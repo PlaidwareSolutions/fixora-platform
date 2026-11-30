@@ -1,8 +1,12 @@
 import { randomUUID } from 'node:crypto';
 
+import { createServiceWorker } from '@fixora/domain-service-execution/application';
 import { createDeclaredPolicies } from '@fixora/domain-trust-risk';
+import { findRepositoryRoot, loadEventContracts } from '@fixora/platform-events';
+import { type EventConsumer, consumeOnce } from '@fixora/platform-idempotency';
 import type { Transaction } from '@fixora/platform-database';
-import { runWithContext } from '@fixora/platform-observability';
+import { createLogger, createMemorySink, runWithContext } from '@fixora/platform-observability';
+import { createOutbox } from '@fixora/platform-outbox';
 import { createMemoryObjectStore } from '@fixora/platform-storage/testing';
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 
@@ -89,6 +93,8 @@ describe('FIX-SVC-002 review M4: completion behind the real completion evidence 
         policy: 'real',
         objectStore: store,
         evidenceLimits: { allowedContentTypes: ['image/jpeg'], maxSizeBytes: 20_971_520 },
+        // FIX-HO-014 Part 2 (OD-W7-13): the interim statement, as Development and Staging serve it
+        signoffStatementVersion: 'INTERIM_TEST',
       },
     });
     world = new SupplyWorld(a());
@@ -181,6 +187,41 @@ describe('FIX-SVC-002 review M4: completion behind the real completion evidence 
       },
     });
     await step('startWork', '/start');
+    // FIX-HO-014 D-2: a finding and a part, read by the creator once the work is completed
+    // review MINOR-1: a first finding the technician then corrects; the household reads the correction only
+    const loose = await step('recordTechnicianFinding', '/findings', {
+      description: 'The trap looked loose.',
+      observed_at: new Date().toISOString(),
+    });
+    await step('recordTechnicianFinding', '/findings', {
+      description: 'The trap was cracked.',
+      observed_at: new Date().toISOString(),
+      supersedes_finding_id: (data(loose) as unknown as { finding: { id: string } }).finding.id,
+    });
+    await step('recordInstalledPart', '/parts', {
+      description: 'P-trap',
+      quantity: 1,
+      installed_at: new Date().toISOString(),
+    });
+    const read = (operationId: string, suffix: string, principal: Principal) =>
+      a().call({
+        operationId,
+        method: 'GET',
+        path: `/api/v1/work-orders/${id}${suffix}`,
+        principal,
+      });
+    const completedWork = [
+      ['getTechnicianFindingsAsHomeowner', '/findings'],
+      ['getInstalledPartsAsHomeowner', '/parts'],
+    ] as const;
+    // before completion even the creator is refused, as a caller who may not view the property
+    for (const [operationId, suffix] of completedWork) {
+      const early = await read(operationId, suffix, owner.principal);
+      expect([early.status, (early.body as { error: { code: string } }).error.code]).toEqual([
+        403,
+        'AUTH_FORBIDDEN',
+      ]);
+    }
     const complete = () =>
       call('completeWork', `/technician/work-orders/${id}/complete`, technician.principal, {
         expected_version: version,
@@ -208,6 +249,64 @@ describe('FIX-SVC-002 review M4: completion behind the real completion evidence 
       refusedNone.status,
       (refusedNone.body as { error: { code: string } }).error.code,
     ]).toEqual([422, 'SERVICE_COMPLETION_CONDITIONS_UNCONFIGURED']);
+    // FIX-SVC-007 D-4 to D-6: the refusal left one record, read by staff through the audited list;
+    // the same Idempotency-Key retried is one attempt (one more record), and only staff may read
+    const refusedRecords = async () => {
+      const rows: Record<string, unknown>[] = [];
+      let after: string | null = null;
+      do {
+        const page = await a().call({
+          operationId: 'listRefusedCompletions',
+          method: 'GET',
+          path: `/api/v1/manage/refused-completions${after === null ? '' : `?after=${after}`}`,
+          principal: staff.principal,
+        });
+        expect(page.status, JSON.stringify(page.body)).toBe(200);
+        const body = (
+          page.body as {
+            data: { refused_completions: Record<string, unknown>[]; next_after: string | null };
+          }
+        ).data;
+        rows.push(...body.refused_completions);
+        after = body.next_after;
+      } while (after !== null);
+      return rows.filter((row) => row.work_order_id === id);
+    };
+    expect(await refusedRecords()).toEqual([
+      expect.objectContaining({
+        service_request_id: requestId,
+        work_order_version: version,
+        work_order_state: 'IN_PROGRESS',
+        refusal_code: 'SERVICE_COMPLETION_CONDITIONS_UNCONFIGURED',
+        basis: 'NO_ACTIVE_VERSION',
+        policy_decision_id: null,
+      }),
+    ]);
+    // FIX-SVC-002 D-19: no answer names the technician row or the assignment
+    expect(JSON.stringify(await refusedRecords())).not.toContain(technicianId);
+    expect(JSON.stringify(await refusedRecords())).not.toContain(assignmentId);
+    const attemptKey = randomUUID();
+    for (let i = 0; i < 2; i += 1) {
+      const retried = await a().call({
+        operationId: 'completeWork',
+        method: 'POST',
+        path: `/api/v1/technician/work-orders/${id}/complete`,
+        principal: technician.principal,
+        key: attemptKey,
+        body: { expected_version: version },
+      });
+      expect(retried.status).toBe(422);
+    }
+    expect(await refusedRecords()).toHaveLength(2);
+    for (const principal of [technician.principal, owner.principal]) {
+      const denied = await a().call({
+        operationId: 'listRefusedCompletions',
+        method: 'GET',
+        path: '/api/v1/manage/refused-completions',
+        principal,
+      });
+      expect(denied.status).toBe(403);
+    }
     await activate({
       minimumBeforeCount: 0,
       minimumAfterCount: 1,
@@ -279,5 +378,287 @@ describe('FIX-SVC-002 review M4: completion behind the real completion evidence 
       [id],
     );
     expect(rows).toHaveLength(1);
+
+    // FIX-HO-014 D-2 (OD-W7-09 placeholder C): the creator reads the completed work; a co-owner
+    // and a member of the same household who did not book are refused alike, as is a stranger
+    const findings = await read('getTechnicianFindingsAsHomeowner', '/findings', owner.principal);
+    expect(findings.status, JSON.stringify(findings.body)).toBe(200);
+    // review MINOR-1: exactly the current finding, not the one it corrects
+    expect(
+      (findings.body as { data: { findings: { description: string }[] } }).data.findings.map(
+        (f) => f.description,
+      ),
+    ).toEqual(['The trap was cracked.']);
+    expect(findings.body).toMatchObject({
+      data: {
+        work_order_id: id,
+        findings: [{ description: 'The trap was cracked.', source_type: 'TECHNICIAN_CONFIRMED' }],
+        can_record_finding: false,
+        can_accept_work_order: false,
+      },
+    });
+    const parts = await read('getInstalledPartsAsHomeowner', '/parts', owner.principal);
+    expect(parts.status, JSON.stringify(parts.body)).toBe(200);
+    expect(parts.body).toMatchObject({
+      data: { parts: [{ description: 'P-trap', quantity: 1 }], can_record_part: false },
+    });
+    const outcome = await read('getServiceOutcome', '/outcome', owner.principal);
+    expect(outcome.status).toBe(200);
+    expect(outcome.body).toMatchObject({ data: { work_order_id: id, outcome: null } });
+    const coOwner = await world.user();
+    const member = await world.user();
+    for (const [who, role] of [
+      [coOwner, 'owner'],
+      [member, 'member'],
+    ] as const) {
+      await world.sql(
+        'INSERT INTO identity.household_members (household_id, user_id, household_role) VALUES ($1, $2, $3)',
+        [owner.householdId, who.userId, role],
+      );
+    }
+    const stranger = await world.user();
+    // review MINOR-3: a former member, the work order's own technician and staff. A membership row
+    // is never deleted and ends only when its account closes (migration 0012 guards), so the former
+    // member is one whose account closed and whose membership then ended
+    const former = await world.user();
+    await world.sql(
+      'INSERT INTO identity.household_members (household_id, user_id, household_role) VALUES ($1, $2, $3)',
+      [owner.householdId, former.userId, 'member'],
+    );
+    await world.sql("UPDATE identity.users SET status = 'CLOSED' WHERE id = $1", [former.userId]);
+    await world.sql(
+      'UPDATE identity.household_members SET ended_at = now() WHERE household_id = $1 AND user_id = $2',
+      [owner.householdId, former.userId],
+    );
+    for (const principal of [
+      coOwner.principal,
+      member.principal,
+      stranger.principal,
+      former.principal,
+      technician.principal,
+      staff.principal,
+    ]) {
+      for (const [operationId, suffix] of [
+        ...completedWork,
+        ['getServiceOutcome', '/outcome'],
+      ] as const) {
+        const refused = await read(operationId, suffix, principal);
+        expect([
+          operationId,
+          refused.status,
+          (refused.body as { error: { code: string } }).error.code,
+        ]).toEqual([operationId, 403, 'AUTH_FORBIDDEN']);
+      }
+    }
+    // FIX-HO-014 Part 3 (G-HO-014-1 option A): the creator reports a problem over HTTP; a co-owner,
+    // a member and a stranger are refused, a stale version conflicts, the work order stays
+    // COMPLETED at the next version, nothing reaches the outbox, and staff read the statement
+    const reportedVersion = data(done).work_order?.version ?? 0;
+    const concern = (principal: Principal, expected: number) =>
+      call('recordCustomerConcern', `/work-orders/${id}/concerns`, principal, {
+        expected_version: expected,
+        statement: 'The trap drips again since the visit.',
+      });
+    for (const principal of [coOwner.principal, member.principal, stranger.principal]) {
+      const refused = await concern(principal, reportedVersion);
+      expect([refused.status, (refused.body as { error: { code: string } }).error.code]).toEqual([
+        403,
+        'AUTH_FORBIDDEN',
+      ]);
+    }
+    const staleConcern = await concern(owner.principal, reportedVersion - 1);
+    expect([
+      staleConcern.status,
+      (staleConcern.body as { error: { code: string } }).error.code,
+    ]).toEqual([409, 'VERSION_CONFLICT']);
+    const outboxBefore = await world.sql(
+      'SELECT count(*)::int AS n FROM platform.outbox_events WHERE aggregate_id = $1',
+      [id],
+    );
+    const reported = await concern(owner.principal, reportedVersion);
+    expect(reported.status, JSON.stringify(reported.body)).toBe(200);
+    expect(reported.body).toMatchObject({
+      data: {
+        work_order: { state: 'COMPLETED', version: reportedVersion + 1 },
+        customer_concern: { work_order_id: id, statement: 'The trap drips again since the visit.' },
+      },
+    });
+    expect(
+      await world.sql(
+        'SELECT count(*)::int AS n FROM platform.outbox_events WHERE aggregate_id = $1',
+        [id],
+      ),
+    ).toEqual(outboxBefore);
+    const open: Record<string, unknown>[] = [];
+    let cursor: string | null = null;
+    do {
+      const page = await a().call({
+        operationId: 'listOpenCustomerConcerns',
+        method: 'GET',
+        path: `/api/v1/manage/customer-concerns${cursor === null ? '' : `?after=${cursor}`}`,
+        principal: staff.principal,
+      });
+      expect(page.status, JSON.stringify(page.body)).toBe(200);
+      const body = (
+        page.body as { data: { concerns: Record<string, unknown>[]; next_after: string | null } }
+      ).data;
+      open.push(...body.concerns);
+      cursor = body.next_after;
+    } while (cursor !== null);
+    expect(open.filter((row) => row.work_order_id === id)).toEqual([
+      expect.objectContaining({
+        work_order_state: 'COMPLETED',
+        work_order_version_read: reportedVersion,
+        statement: 'The trap drips again since the visit.',
+      }),
+    ]);
+    expect(JSON.stringify(open)).not.toContain(owner.userId);
+    for (const principal of [technician.principal, owner.principal]) {
+      const denied = await a().call({
+        operationId: 'listOpenCustomerConcerns',
+        method: 'GET',
+        path: '/api/v1/manage/customer-concerns',
+        principal,
+      });
+      expect(denied.status).toBe(403);
+    }
+    // FIX-HO-014 Part 2 (G-HO-014-2 option A): the creator signs off over HTTP; the read states it
+    // first, a co-owner and a member are refused, a stale version conflicts, and the real outbox
+    // carries CUSTOMER_SIGNED_OFF with recorded_for_homeowner false
+    const stated = await read('getServiceOutcome', '/outcome', owner.principal);
+    // FIX-HO-014 Part 3: the statement above moved the version on
+    const completedVersion = reportedVersion + 1;
+    expect(stated.body).toMatchObject({
+      data: { work_order_version: completedVersion, can_sign_off: true },
+    });
+    const signoff = (principal: Principal, expected: number) =>
+      call('recordCustomerSignoffAsHomeowner', `/work-orders/${id}/signoff`, principal, {
+        expected_version: expected,
+      });
+    for (const principal of [coOwner.principal, member.principal, stranger.principal]) {
+      const refused = await signoff(principal, completedVersion);
+      expect([refused.status, (refused.body as { error: { code: string } }).error.code]).toEqual([
+        403,
+        'AUTH_FORBIDDEN',
+      ]);
+    }
+    const stale = await signoff(owner.principal, completedVersion - 1);
+    expect([stale.status, (stale.body as { error: { code: string } }).error.code]).toEqual([
+      409,
+      'VERSION_CONFLICT',
+    ]);
+    const signed = await signoff(owner.principal, completedVersion);
+    expect(signed.status, JSON.stringify(signed.body)).toBe(200);
+    expect(data(signed).work_order?.state).toBe('CUSTOMER_REVIEW');
+    expect(
+      await world.sql(
+        "SELECT payload_json->>'recorded_for_homeowner' AS recorded_for_homeowner, payload_json->>'signed_off_by_user_id' AS signer FROM platform.outbox_events WHERE event_type = 'fixora.service_execution.customer_signed_off' AND payload_json->>'work_order_id' = $1",
+        [id],
+      ),
+    ).toEqual([{ recorded_for_homeowner: 'false', signer: owner.userId }]);
+    const after = await read('getServiceOutcome', '/outcome', owner.principal);
+    expect(after.body).toMatchObject({ data: { can_sign_off: false } });
+    // FIX-SVC-007 D-4: the shortfall and the completion recorded nothing more
+    expect(await refusedRecords()).toHaveLength(2);
+  });
+
+  test('FIX-SVC-007 D-2, D-14: a consumer refusal is listed for staff by its request, never by its assignment or technician row; only staff may read it', async () => {
+    const root = findRepositoryRoot(process.cwd());
+    if (root === undefined) throw new Error('no repository root');
+    // the real consumer over a Fulfillment port that does not know the assignment: a person must act
+    const worker = createServiceWorker({
+      logger: createLogger({
+        identity: {
+          service_name: 'fixora-api',
+          service_version: 'test',
+          environment: 'development',
+        },
+        sink: createMemorySink(),
+      }),
+      outbox: createOutbox({ contracts: loadEventContracts({ repositoryRoot: root }) }),
+      fulfillment: {
+        assignment: () => Promise.resolve(null),
+        request: () => Promise.resolve(null),
+      },
+    });
+    const consumer = worker.consumers.find(
+      (c) => c.name === 'service-execution.technician-assigned',
+    );
+    if (consumer === undefined) throw new Error('no consumer');
+    const requestId = randomUUID();
+    const assignmentId = randomUUID();
+    const ghostTechnicianId = randomUUID();
+    const event: Parameters<EventConsumer['handle']>[1] = {
+      event_id: randomUUID(),
+      event_type: 'fixora.marketplace_fulfillment.technician_assigned',
+      event_version: 1,
+      aggregate_type: 'Assignment',
+      aggregate_id: assignmentId,
+      occurred_at: new Date().toISOString(),
+      recorded_at: new Date().toISOString(),
+      actor_type: 'user',
+      actor_id: randomUUID(),
+      market_id: null,
+      correlation_id: randomUUID(),
+      causation_id: null,
+      payload: {
+        assignment_id: assignmentId,
+        service_request_id: requestId,
+        technician_id: ghostTechnicianId,
+        job_offer_id: null,
+        assignment_source: 'MANUAL_DISPATCH',
+        assigned_at: new Date().toISOString(),
+      },
+      metadata: { producer: 'marketplace-fulfillment', schema: 'technician_assigned.v1' },
+    };
+    await runWithContext({ correlation_id: event.correlation_id }, () =>
+      a().database.transaction((tx) =>
+        consumeOnce(tx, { consumer: consumer.name, event }, (inner) =>
+          consumer.handle(inner, event),
+        ),
+      ),
+    );
+    const listed: Record<string, unknown>[] = [];
+    let after: string | null = null;
+    do {
+      const page = await a().call({
+        operationId: 'listNeedsPersonRecords',
+        method: 'GET',
+        path: `/api/v1/manage/needs-person-records${after === null ? '' : `?after=${after}`}`,
+        principal: staff.principal,
+      });
+      expect(page.status, JSON.stringify(page.body)).toBe(200);
+      const body = (
+        page.body as { data: { records: Record<string, unknown>[]; next_after: string | null } }
+      ).data;
+      listed.push(...body.records);
+      after = body.next_after;
+    } while (after !== null);
+    const mine = listed.filter((row) => row.service_request_id === requestId);
+    expect(mine).toEqual([
+      expect.objectContaining({
+        kind: 'CREATION_NEEDS_PERSON',
+        error_code: 'SERVICE_ASSIGNMENT_NOT_FOUND',
+        work_order_id: null,
+        work_order_state: null,
+        source_event_id: event.event_id,
+      }),
+    ]);
+    const text = JSON.stringify(listed);
+    expect(text).not.toContain(assignmentId);
+    expect(text).not.toContain(ghostTechnicianId);
+    expect(text).not.toContain(technicianId);
+    for (const row of listed) {
+      expect(Object.keys(row).some((k) => /assignment|technician|user/.test(k))).toBe(false);
+    }
+    for (const principal of [technician.principal, owner.principal]) {
+      const denied = await a().call({
+        operationId: 'listNeedsPersonRecords',
+        method: 'GET',
+        path: '/api/v1/manage/needs-person-records',
+        principal,
+      });
+      expect(denied.status).toBe(403);
+    }
   });
 });

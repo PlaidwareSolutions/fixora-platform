@@ -29,6 +29,7 @@ import { operationRepository } from '../../infrastructure/repositories/operation
 import { paymentRepository } from '../../infrastructure/repositories/payment-repository.js';
 import {
   customerPaymentProfileRepository,
+  providerEventRepository,
   reconciliationRepository,
 } from '../../infrastructure/repositories/records-repositories.js';
 import { COMMERCE_COMMANDS_COUNTER, type CommerceRuntime } from './runtime.js';
@@ -258,6 +259,7 @@ export function runtimeFor(
     operations: operationRepository,
     intents: intentRepository,
     reconciliation: reconciliationRepository,
+    providerEvents: providerEventRepository,
     profiles: customerPaymentProfileRepository,
     database,
     providers,

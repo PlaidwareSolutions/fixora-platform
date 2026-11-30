@@ -3,7 +3,7 @@ import { randomUUID } from 'node:crypto';
 import type { Database, Transaction } from '@fixora/platform-database';
 import type { Outbox } from '@fixora/platform-outbox';
 import { createLogger, createMemorySink, runWithContext } from '@fixora/platform-observability';
-import { systemActorId } from '@fixora/platform-events';
+import { type SystemActorRegistry, systemActorId } from '@fixora/platform-events';
 
 import {
   type RetrySettings,
@@ -70,6 +70,8 @@ export interface WorkerOptions extends WorldOptions {
   readonly database?: Pick<Database, 'transaction'>;
   readonly retry?: RetrySettings;
   readonly unfulfilled?: UnfulfilledThreshold;
+  /** An injected system-actor registry (the commands' actor lookup and the audit writer); the platform's by default. */
+  readonly systemActors?: SystemActorRegistry;
 }
 
 export interface WorldOptions {
@@ -240,6 +242,7 @@ export function createWorld(env: {
         backoffMaxMs: 600_000,
       },
       ...(options.unfulfilled === undefined ? {} : { unfulfilled: options.unfulfilled }),
+      ...(options.systemActors === undefined ? {} : { systemActors: options.systemActors }),
       clock: options.clock ?? (() => clockNow),
     });
   }

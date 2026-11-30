@@ -1,9 +1,11 @@
 # CI run time, November 2026
 
-**Status:** IN PROGRESS on branch `ci/shorten-run` (not merged). Owner decision of 2026-11-28
-(founder round 25, "Other answers"): shorten the run first, inside the ONE job (no extra jobs, no
-matrix; in-job parallelism, caching, skipping what a change cannot affect and overlap are allowed),
-and report the saving before any budget change. The job limit (75 minutes) is unchanged.
+**Status:** sections 1 to 10 merged with PR #499 (one job, integration four packages at a time).
+Section 11 is IN PROGRESS on branch `ci/parallel-browser-job` (not merged): the owner decision of
+2026-11-29 accepts more Actions minutes for a shorter wall time, and the run becomes three parallel
+jobs gated by `checks`. Owner decision of 2026-11-28 (founder round 25, "Other answers"), for
+sections 1 to 10: shorten the run first, inside the ONE job, and report the saving before any budget
+change.
 
 ## 1. Starting point
 
@@ -369,3 +371,162 @@ per database since 2026-11-27. What remains shared:
   name stops the run rather than being dropped, and the message names the statement to run by hand.
 - **Two runs on one base database** replace each other's per-package databases. Keep one base
   database per lane.
+
+## 11. Three parallel jobs gated by `checks` (owner decision of 2026-11-29)
+
+The owner accepts more Actions minutes for a shorter wall time. PR #499's own run (one job, 54 min)
+measured: lint 6.2, typecheck 2.0, test 4.3, build 1.7, integration 19.2 and e2e 17.4 minutes. That
+is 50.8 minutes in those steps. The remaining 3.2 minutes are setup and cache save (about 1.5),
+format:check (about 1.0), test:architecture (about 0.4), the e2e browser install (0.2) and the small
+checks. **Target: a wall time near 30 minutes.**
+
+### 11.1 Layout
+
+| Job | Steps after the shared setup | Services | Timeout | Expected time |
+| --- | --- | --- | --- | --- |
+| `static` | lint, format:check, typecheck, test:architecture, test, build, bundles:check, contracts:validate, db:validate | none | 30 min | about 17 min |
+| `integration` | `test:integration --concurrency=4 && test:integration:recovery` (Redis isolation on) | PostgreSQL, Redis | 40 min | about 21 to 23 min |
+| `browser` | e2e:install, test:e2e | PostgreSQL | 40 min | about 20 to 22 min |
+| `checks` | the gate (below) | none | 5 min | under 1 min, after the longest job |
+
+Every work job sets up the same way: checkout (full history, since `ci:prepare` diffs against the
+base and the progress-metrics tests read `origin/main`), pnpm, Node, its Turborepo cache, the frozen
+install and `ci:prepare`. `static` and `integration` also have the conditional FFmpeg step, because
+the real-binary suites run in both unit and integration. `browser` does not have it.
+
+- **Cache.** Each job has its own Turborepo cache lineage (`turbo-Linux-<job>-<sha>`, restored from
+  `turbo-Linux-<job>-` and then from the old shared prefix). One key per commit could be saved by only
+  one of the three jobs, and the other two would lose what they built.
+- **Builds.** The integration and browser jobs do not run `pnpm build`. Their Turborepo tasks build
+  what turbo.json declares for them: `^build` (the packages a task's package depends on) and, for
+  `test:e2e`, the API's E2E build and the four app builds. In the one-job layout, `pnpm build` ran
+  before these steps and hid every built artefact that a suite uses without declaring it. The
+  review of PR #515 found one such artefact, and the search below found one more:
+
+  | Suite or script | Reads | How it is now satisfied |
+  | --- | --- | --- |
+  | `@fixora/api` integration: `vertical-slice`, `diagnosis-journey`, `vs-004-book-match-dispatch`, `fulfillment-automatic-matching` (via `src/test-support/worker-process.ts`) | `apps/worker/dist/main.js`; no package depends on `@fixora/worker` | `@fixora/api#test:integration` depends on `@fixora/worker#build` (turbo.json) |
+  | The restore drill rehearsal (`pnpm test:integration:recovery`, after the suites in the same step) | `platform/database/dist/cli.js` (`DATABASE_CLI`) | `@fixora/platform-database#test:integration` depends on its own `build` (turbo.json). Until now it was satisfied only because most integration packages depend on the database package |
+  | The browser harness (`tests/e2e/src/harness/servers.ts`, `contractor.ts`) | `apps/api/dist/e2e/…`, the `.next` builds of homeowner, technician and contractor | already declared: `test:e2e` depends on `@fixora/api#build:e2e` and the app builds, including operations |
+
+  Searched for `dist/`, `main.js`, `spawn`, `fork`, `execFile` and `spawnSync` in test-support, the
+  integration tests, the E2E harness and `scripts/recovery`. The other matches start system tools
+  (`git`, `psql`, `ffmpeg`, `sh`, `docker`, `railway`) or fake a `dist/` in a temporary directory
+  (`restore-drill.test.mjs`). The `static` job keeps its old order, with `pnpm build` after
+  `pnpm test`, so the unit tests see exactly what they saw before. Evidence: with `apps/worker/dist`
+  moved aside, `turbo run test:integration --filter=@fixora/api --dry=json` lists
+  `@fixora/worker#build` among the API task's dependencies. On the previous turbo.json the same dry
+  run has no `@fixora/worker#build` in the graph.
+- **Documentation-only pull requests.** The scope rule is unchanged per job. Integration and browser
+  skip their suites and finish after setup.
+- **Concurrency.** The group (`ci-<ref>`) and `cancel-in-progress` are as before.
+
+**Expected wall time: about 22 to 24 minutes.** This is the longest of integration and browser,
+plus the service start-up and the gate. It is an estimate from the #499 step times. The first run of
+this branch is the measurement. The integration job is the longest; `browser` and `static` have
+some slack.
+
+### 11.2 The gate and why it holds
+
+Branch protection requires a status named exactly `checks`, and the merge tooling reads the run's
+conclusion. The design keeps both without a settings change:
+
+1. **`checks` is the job that `needs` the three work jobs.** By default a job whose needed job fails
+   is **skipped**, and GitHub treats a skipped required status check as passing ("a job that is
+   skipped will report its status as Success", GitHub documentation on required status checks).
+   With `needs` alone, a red browser job would therefore leave `checks` skipped, and the merge
+   would be allowed. That is exactly the failure to prevent.
+2. **`if: always()`** makes `checks` run whatever its needs concluded: success, failure, cancelled
+   or skipped. Its one step reads `RESULTS: ${{ join(needs.*.result, ' ') }}` through `env`, and runs
+   `test "$RESULTS" = "success success success"`. Any `failure`, `cancelled` (also a timed-out job)
+   or `skipped` result makes it exit 1, so `checks` is red. A work job missing from `needs` yields
+   two entries, and the test fails as well. The comparison does not depend on the order of the
+   entries.
+3. **The run's conclusion** is failure whenever any job fails, so the merge tooling's gate holds
+   independently of `checks`.
+4. **Cancellation.** When a newer push cancels the run (`cancel-in-progress`), `always()` still runs
+   `checks`. It sees `cancelled` and fails, and that commit is superseded anyway. `!cancelled()`
+   was rejected, because it would let a cancelled run leave `checks` skipped, which reads as passing
+   for that commit.
+
+The work jobs carry no job-level `if:` and no `needs`, so none of them can be skipped by a
+condition or by another job's failure. `continue-on-error` is refused anywhere in the file, at step
+and at job level.
+
+### 11.3 What the workflow checker enforces now
+
+`scripts/check-ci-workflow.mjs` keeps every guarantee it had and extends them per job:
+
+- **Unchanged:** read-only permissions; no secret and no credential in any URL; trust
+  authentication on the services; the checkout does not persist credentials; the restore drill is
+  chained in the integration step; the Redis isolation line is inside that step's `env:`; the
+  documentation-only condition only on code-only steps.
+- **Jobs and commands:** exactly the jobs `static`, `integration`, `browser` and `checks`. Each work
+  job runs its root commands in order. `ci:prepare` comes right after the install, and the FFmpeg
+  step comes right after that only in `static` and `integration`. Nothing else runs with `pnpm`, and
+  no foreign step runs.
+- **Job settings:** each job has exactly its services; a work job has no job-level `if:` or
+  `needs`; every job has a `timeout-minutes`; the concurrency group and `cancel-in-progress` are
+  unchanged.
+- **The gate:** `checks` is named `checks`, needs exactly `[static, integration, browser]`, runs
+  `if: always()`, and has exactly the one gate step with its `RESULTS` env. It has no checkout, no
+  action and no service.
+
+New tests prove that each of these weakenings fails:
+
+- a job removed, or a fifth job added;
+- the browser job made non-blocking with `continue-on-error`, at job or at step level;
+- `checks` without one of its needs, without `if: always()` or with another condition, with a gate
+  step that always passes, or renamed;
+- a command dropped from a job, or moved to another job;
+- a work job that waits for another, carries a condition, lacks its timeout or has the wrong
+  services;
+- FFmpeg in the browser job;
+- a condition on the gate step (a skipped only step would leave `checks` green);
+- a `defaults:` block or a `shell:` anywhere;
+- an action outside `actions/checkout`, `pnpm/action-setup`, `actions/setup-node` and
+  `actions/cache` at `v4` (or those three setup actions out of order), or a non-pnpm run step in a
+  work job;
+- `cancel-in-progress` turned off.
+
+### 11.4 Billed minutes per run (estimates)
+
+GitHub bills each job separately and rounds each up to the whole minute. Setup (checkout, pnpm,
+Node, cache restore and install) is repeated in every job, along with the service start-up and the
+builds a job's Turborepo tasks need.
+
+| Layout | Wall time | Billed minutes per full run |
+| --- | --- | --- |
+| Before: one job (#499) | 54 min | about 54 to 55 |
+| Two jobs: A = static + integration, B = browser | about 37 min | about 37 + 21 + 1 = **59** |
+| **Three jobs (this change)**: static, integration, browser + gate | **about 22 to 24 min** | about 18 + 22 to 23 + 20 to 22 + 1 = **61 to 64** |
+
+The two-job split misses the target. Job A is the static work plus integration, about 37 minutes.
+The three-job split brings the longest job under 25 minutes for about 2 to 5 more billed minutes
+than two jobs. A documentation-only pull request costs about 13 billed minutes before and about 18
+after: static runs its steps, and the other two set up, skip and stop, at about 2 minutes each plus
+the 1-minute gate.
+
+**Monthly effect (estimate).** The change adds about 7 to 10 billed minutes per full run, which is
+13 to 19 percent more run minutes. At about 40 runs a day (1,200 a month), that is **about 8,400 to
+12,000 more minutes a month**. At GitHub's published rate for the standard Linux runner, $0.008 a
+minute (check the account's current rate and any included minutes), that is **about $67 to $96 more
+a month**.
+
+The baseline needs a caution. At 40 full one-job runs a day, the bill before this change would
+already be about 64,800 minutes, or about $518 a month, far above the repository's $100 monthly
+Actions budget. Either most runs are shorter (cache hits, documentation-only runs, cancelled
+superseded runs), or the account has included minutes. Over the next week, read the real minutes
+from the billing page against the run count. The percentage (13 to 19 percent more) is the more
+reliable figure. Three Turborepo cache lineages also use more of the repository's 10 GB cache
+storage. Older entries are evicted first, and nothing in this change pays for extra storage.
+
+### 11.5 Not done
+
+- **A fourth job,** for example splitting lint from the unit tests. `static`, at about 17 minutes,
+  is not the longest job, so a fourth job would add setup minutes and save no wall time.
+- **Sharding the browser suites** across jobs. The specs share global server state (section 7), so
+  each shard would need its own API, database and web servers, plus a decision on which specs may
+  run apart. The integration job is the longest anyway.
+- **Larger runners.** These are new spend and would need the owner's decision.
+

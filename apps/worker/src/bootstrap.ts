@@ -25,6 +25,8 @@ import {
   createServiceWorker,
 } from '@fixora/domain-service-execution/application';
 import { ENGAGEMENT_AGGREGATE_OPERATION_RETENTION } from '@fixora/domain-engagement/application';
+import { createEcosystemWorker } from '@fixora/domain-ecosystem/application';
+import { createOperationsWorker } from '@fixora/domain-operations/application';
 import {
   SUPPLY_AGGREGATE_OPERATION_RETENTION,
   UNKNOWN_SERVICE_AREA,
@@ -41,6 +43,7 @@ import {
   createPrivacyExportConsumer as createDiagnosisPrivacyExportConsumer,
 } from '@fixora/domain-diagnosis-ai/application';
 import {
+  createEquipmentFactConsumer,
   createPrivacyExportConsumer as createHomePrivacyExportConsumer,
   createServiceHistoryConsumers,
 } from '@fixora/domain-home-intelligence/application';
@@ -140,6 +143,7 @@ import {
 } from './fulfillment-config.js';
 import { composeFulfillmentPorts } from './fulfillment-composition.js';
 import { composeEngagementWorker } from './engagement-composition.js';
+import { composeEmailChannel, emailProviderSection } from './email-composition.js';
 import { createEligibilityBlockPort } from './supply-blocks.js';
 import { createRequirementsPort } from './supply-requirements.js';
 import { singleFlightSampler, tickRecorder, workflowHealthSampler } from './telemetry.js';
@@ -298,8 +302,11 @@ export async function startWorker(options: WorkerBootstrapOptions): Promise<void
       privacyExportSection,
       privacyExportJobSection,
       fulfillmentMatchingSection,
+      emailProviderSection,
     ],
   });
+  // FIX-ENG-006 D-4: refused here, before anything opens, unless none or switched on and complete
+  const emailChannel = composeEmailChannel(config.emailProvider, config.runtime.APP_ENV);
   const settings = dispatchSettingsFrom(config.outbox);
   const healthSettings = workerHealthSettingsFrom(config.worker_health);
   const retentionSettings = retentionExpirySettingsFrom(config.retention_expiry);
@@ -567,6 +574,7 @@ export async function startWorker(options: WorkerBootstrapOptions): Promise<void
             requestFacts: decisionFulfillment.lookups.requestFacts,
             workOrderFacts: decisionService.lookups.workOrderFacts,
           },
+          ...(emailChannel === undefined ? {} : { emailChannel }),
         });
         // FIX-COM-004 Part 1 (D-7, D-8, D-13): the Commerce consumers and the record-only
         // ReconcilePayments sweep over the worker's outbox; no payment provider is composed
@@ -595,10 +603,19 @@ export async function startWorker(options: WorkerBootstrapOptions): Promise<void
           ...serviceExecution.consumers,
           ...engagement.consumers,
           ...engagement.erasureConsumers,
+          // G-OPS-001-1 (reporting half; founder round 31): the Operations held report of the
+          // ADR-0017 run, one audit row per account intent and generation; it erases nothing
+          ...createOperationsWorker().consumers,
+          // G-ECO-DEL-1 (reporting half): the Ecosystem held report of the ADR-0017 run, one audit
+          // row per account intent and generation; it erases nothing
+          ...createEcosystemWorker().consumers,
           // FIX-HOME-008 D-15: the completed-work learning projections (home rows only, no port)
           ...createServiceHistoryConsumers(),
           // FIX-COM-004 D-8: the seven Commerce consumers of specification section 10
           ...commerce.consumers,
+          // FIX-SVC-008 D-16 (FIX-HOME-008 Part 2): the technician-confirmed equipment facts of
+          // PART_INSTALLED version 2, through the Property aggregate's operations and this outbox
+          createEquipmentFactConsumer({ outbox, logger, telemetry }),
         ];
         const router = createConsumerRouter({
           database,

@@ -1,0 +1,214 @@
+import { randomUUID } from 'node:crypto';
+
+import type { AuditEventInput } from '@fixora/platform-audit';
+import type { Transaction } from '@fixora/platform-database';
+import { RETENTION_CLASSES } from '@fixora/platform-retention';
+import { describe, expect, test } from 'vitest';
+
+import { COMMERCE_SYSTEM_ACTORS } from './actors.js';
+import type { CommerceConsumedEvent } from './consumers.js';
+import {
+  ACCOUNT_ERASURE_HELD_ACTION,
+  COMMERCE_HELD_REPORT_CONSUMER,
+  COMMERCE_HELD_REPORT_INTENT_CLAIM,
+  type CommerceClaimOnce,
+  type CommerceRetentionEntry,
+  commerceHeldReport,
+  createCommerceHeldReportConsumer,
+  heldReportRequestOf,
+  intentClaimKey,
+} from './erasure-held-report.js';
+
+/**
+ * G-COM-DEL-1 (reporting half; plan `docs/implementation/G-COM-DEL-1-plan.md`): the Commerce held
+ * report's builder and consumer, hermetic, in the shape shared with Service Execution and Operations.
+ * The worker integration suite (`apps/worker/src/commerce-held-report.integration.test.ts`) proves
+ * the row it writes through the real marker, that the report equals the `commerce` schema and that
+ * no `commerce` row is touched.
+ */
+const RECORD_BLOCKER = 'OD-W6-14 periods (counsel with a CPA; FD-14 follow-up F-3)';
+const OPERATION_BLOCKER =
+  'FIX-COM-004 Part 2 (the expiry operation and its worker binding; FIX-COM-001 plan section 7, FIX-COM-004 plan D-1)';
+/** The registry's Commerce classes, in its order (platform/retention/src/registry.ts). */
+const COMMERCE_TABLES = [
+  ['commerce.payments', 'commerce-payment'],
+  ['commerce.payment_authorizations', 'commerce-payment-authorization'],
+  ['commerce.payment_captures', 'commerce-payment-capture'],
+  ['commerce.platform_fees', 'commerce-platform-fee'],
+  ['commerce.payee_amounts', 'commerce-payee-amount'],
+  ['commerce.processing_fees', 'commerce-processing-fee'],
+  ['commerce.refunds', 'commerce-refund'],
+  ['commerce.disputes', 'commerce-dispute'],
+  ['commerce.payouts', 'commerce-payout'],
+  ['commerce.payout_adjustments', 'commerce-payout-adjustment'],
+  ['commerce.reconciliation_items', 'commerce-reconciliation-item'],
+  ['commerce.provider_events', 'commerce-provider-event'],
+  ['commerce.customer_payment_profile_references', 'commerce-customer-payment-profile-reference'],
+  ['commerce.provider_call_intents', 'commerce-provider-call-intent'],
+  ['commerce.payout_claim_holds', 'commerce-payout-claim-hold'],
+  ['commerce.work_order_service_facts', 'commerce-work-order-service-fact'],
+  ['commerce.provider_event_facts', 'commerce-provider-event-fact'],
+  ['commerce.provider_event_fact_amounts', 'commerce-provider-event-fact-amount'],
+  ['commerce.reconciliation_item_operations', 'commerce-reconciliation-item-operation'],
+  ['commerce.aggregate_operations', 'commerce-aggregate-operation'],
+] as const;
+
+const intentId = randomUUID();
+const userId = randomUUID();
+const TX = {
+  query: () => Promise.reject(new Error('no statement may be sent')),
+} as unknown as Transaction;
+
+describe('G-COM-DEL-1: the Commerce held report builder', () => {
+  test('the report is exactly the shared shape: every Commerce class in registry order, HELD with its blocker verbatim', () => {
+    expect(commerceHeldReport(RETENTION_CLASSES, { intentId, generation: 2 })).toEqual({
+      report: 'account-erasure-held.v1',
+      domain: 'commerce',
+      intent_id: intentId,
+      generation: 2,
+      erased: 0,
+      tables: COMMERCE_TABLES.map(([table, retention_class]) => ({
+        table,
+        retention_class,
+        disposition: 'HELD',
+        blocked_by:
+          retention_class === 'commerce-aggregate-operation' ? OPERATION_BLOCKER : RECORD_BLOCKER,
+      })),
+    });
+  });
+
+  test('the table list is derived from the registry: another owner is never listed, one class reports one table', () => {
+    const report = commerceHeldReport(RETENTION_CLASSES, { intentId, generation: 1 });
+    for (const entry of RETENTION_CLASSES.filter((e) => e.owner !== '@fixora/domain-commerce')) {
+      expect(report.tables.map((t) => t.retention_class)).not.toContain(entry.id);
+    }
+    const [first] = RETENTION_CLASSES.filter((e) => e.owner === '@fixora/domain-commerce');
+    if (first === undefined) throw new Error('no commerce class');
+    expect(commerceHeldReport([first], { intentId, generation: 1 }).tables).toHaveLength(1);
+  });
+
+  test('an active class is EXPIRES with its window verbatim and no blocker', () => {
+    const registry: CommerceRetentionEntry[] = [
+      {
+        id: 'commerce-fixture',
+        owner: '@fixora/domain-commerce',
+        table: 'commerce.fixture',
+        status: 'active',
+        window: { days: 30 },
+      },
+    ];
+    expect(commerceHeldReport(registry, { intentId, generation: 1 }).tables).toEqual([
+      {
+        table: 'commerce.fixture',
+        retention_class: 'commerce-fixture',
+        disposition: 'EXPIRES',
+        window: { days: 30 },
+      },
+    ]);
+  });
+
+  test('a registry with no Commerce class is a TypeError: a report never says nothing is held', () => {
+    expect(() =>
+      commerceHeldReport(
+        RETENTION_CLASSES.filter((e) => e.owner !== '@fixora/domain-commerce'),
+        { intentId, generation: 1 },
+      ),
+    ).toThrow(TypeError);
+  });
+
+  test('the request reader takes the intent, the generation and the user, lower-cased, or refuses', () => {
+    expect(
+      heldReportRequestOf({
+        intent_id: intentId.toUpperCase(),
+        generation: 3,
+        user_id: userId.toUpperCase(),
+      }),
+    ).toEqual({ intentId, generation: 3, userId });
+    for (const payload of [
+      undefined,
+      { intent_id: 'x', generation: 1, user_id: userId },
+      { intent_id: intentId, generation: 1, user_id: 'x' },
+      { intent_id: intentId, generation: 0, user_id: userId },
+      { intent_id: intentId, generation: 1.5, user_id: userId },
+    ]) {
+      expect(() => heldReportRequestOf(payload)).toThrow(TypeError);
+    }
+  });
+
+  test('the intent claim key is a version 5 uuid, stable for one intent and generation and different otherwise', () => {
+    const key = intentClaimKey(intentId, 1);
+    expect(key).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-5[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/);
+    expect(intentClaimKey(intentId, 1)).toBe(key);
+    expect(intentClaimKey(intentId, 2)).not.toBe(key);
+    expect(intentClaimKey(randomUUID(), 1)).not.toBe(key);
+  });
+});
+
+describe('G-COM-DEL-1: the Commerce held report consumer', () => {
+  const event = (payload: Record<string, unknown>): CommerceConsumedEvent => ({
+    event_id: randomUUID(),
+    event_type: 'fixora.customer_identity.account_erasure_requested',
+    event_version: 1,
+    occurred_at: '2026-11-29T12:00:00.000Z',
+    payload,
+  });
+  const payload = { intent_id: intentId, generation: 1, user_id: userId };
+
+  function harness(outcome: 'applied' | 'duplicate' = 'applied') {
+    const claims: { consumer: string; eventId: string }[] = [];
+    const audits: AuditEventInput[] = [];
+    const claimOnce: CommerceClaimOnce = async (tx, claim, work) => {
+      claims.push({ ...claim });
+      if (outcome === 'applied') await work(tx);
+      return outcome;
+    };
+    const consumer = createCommerceHeldReportConsumer({
+      audit: (_tx, input) => {
+        audits.push(input);
+        return Promise.resolve();
+      },
+      retention: RETENTION_CLASSES,
+      claimOnce,
+    });
+    return { consumer, claims, audits };
+  }
+
+  test('is commerce.erasure-held-report on ACCOUNT_ERASURE_REQUESTED version 1', () => {
+    const { consumer } = harness();
+    expect([consumer.name, consumer.eventType, consumer.versions]).toEqual([
+      COMMERCE_HELD_REPORT_CONSUMER,
+      'fixora.customer_identity.account_erasure_requested',
+      [1],
+    ]);
+  });
+
+  test('one delivery: one intent claim on the intent and generation, one audit row in the shared shape, no statement of its own', async () => {
+    const { consumer, claims, audits } = harness();
+    expect(await consumer.handle(TX, event(payload))).toBe('applied');
+    expect(claims).toEqual([
+      { consumer: COMMERCE_HELD_REPORT_INTENT_CLAIM, eventId: intentClaimKey(intentId, 1) },
+    ]);
+    expect(audits).toEqual([
+      {
+        actor: { type: 'system', id: COMMERCE_SYSTEM_ACTORS['commerce.erasure-held-report'] },
+        action: ACCOUNT_ERASURE_HELD_ACTION,
+        resource: { type: 'user', id: userId },
+        after: commerceHeldReport(RETENTION_CLASSES, { intentId, generation: 1 }),
+      },
+    ]);
+  });
+
+  test('a claim already taken for the intent and generation writes nothing and is skipped', async () => {
+    const { consumer, audits } = harness('duplicate');
+    expect(await consumer.handle(TX, event(payload))).toBe('skipped');
+    expect(audits).toEqual([]);
+  });
+
+  test('a malformed payload throws before any claim or audit', async () => {
+    const { consumer, claims, audits } = harness();
+    await expect(consumer.handle(TX, event({ ...payload, user_id: 'nobody' }))).rejects.toThrow(
+      TypeError,
+    );
+    expect([claims, audits]).toEqual([[], []]);
+  });
+});

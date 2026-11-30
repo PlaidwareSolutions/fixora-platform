@@ -70,7 +70,9 @@ import {
   SECTION_SOURCES,
   SHARED_WATCH_PATTERNS,
   checkManifest,
+  checkEmailSendBudget,
   checkManifestSet,
+  emailSendCapsOf,
   composedSections,
   isCanonicalPath,
   loadContext,
@@ -2683,6 +2685,41 @@ describe('verify', () => {
       assert.equal(sealed.code, 0, sealed.output);
     });
 
+    test('a sealed name another selector lists follows that selector only: the email webhook secret may be absent while EMAIL_PROVIDER is none and AUTH_PROVIDER is stytch (FIX-ENG-006)', () => {
+      const EMAIL_KEY = 'EMAIL_PROVIDER_WEBHOOK_SECRET';
+      const manifest = copy(IDS);
+      const api = byName(manifest, 'fixora-api');
+      assert.equal(api.variables.AUTH_PROVIDER, 'stytch');
+      api.variables.EMAIL_PROVIDER = 'none';
+      if (!api.sealedVariables.includes(EMAIL_KEY)) api.sealedVariables.push(EMAIL_KEY);
+      const state = appliedState(manifest);
+      unseal(state, 'fixora-api', [EMAIL_KEY]);
+      const off = run('verify', manifest, fakeRailway(state));
+      assert.equal(off.code, 0, off.output);
+      // switched on, the same absence is drift, named for its own selector
+      api.variables.EMAIL_PROVIDER = 'resend';
+      const onState = appliedState(manifest);
+      unseal(onState, 'fixora-api', [EMAIL_KEY]);
+      const on = run('verify', manifest, fakeRailway(onState));
+      assert.equal(on.code, 1);
+      assert.ok(
+        on.output.includes(
+          `RAILWAY_DRIFT fixora-api: sealed variable ${EMAIL_KEY} is not set while EMAIL_PROVIDER is resend`,
+        ),
+        on.output,
+      );
+      // and a Stytch secret is still required by AUTH_PROVIDER
+      const stytchState = appliedState(manifest);
+      unseal(stytchState, 'fixora-api', ['STYTCH_SECRET']);
+      const stytch = run('verify', manifest, fakeRailway(stytchState));
+      assert.ok(
+        stytch.output.includes(
+          'RAILWAY_DRIFT fixora-api: sealed variable STYTCH_SECRET is not set while AUTH_PROVIDER is stytch',
+        ),
+        stytch.output,
+      );
+    });
+
     const AI_KEY = 'DIAGNOSIS_ANTHROPIC_API_KEY';
 
     test('the AI provider ships merged and off in both environments: none, with the sealed key slot named (FIX-DIAG-007 Part 2)', () => {
@@ -3171,6 +3208,55 @@ describe('deploy/railway/staging.json (FIX-DEP-002)', () => {
       assert.ok(found.includes(expected), `${expected} in ${found.join('; ')}`);
     });
   }
+
+  test('FIX-ENG-006 review M-2: the email limits of every environment share one account budget (RAILWAY_EMAIL_BUDGET)', () => {
+    const caps = emailSendCapsOf(repoRoot);
+    // the caps are the free tier's published limits, read from the section source
+    assert.deepEqual(caps, { daily: 100, monthly: 3000 });
+    const entries = () => [
+      { fileName: 'development.json', manifest: copy() },
+      { fileName: 'staging.json', manifest: staging() },
+    ];
+    assert.deepEqual(
+      checkEmailSendBudget(entries(), caps),
+      [],
+      'the committed manifests set no limit',
+    );
+    const worker = (entry) => entry.manifest.services.find((s) => s.name === 'fixora-worker');
+    const set = (daily, monthly) => {
+      const e = entries();
+      worker(e[0]).variables.EMAIL_PROVIDER_DAILY_SEND_LIMIT = String(daily[0]);
+      worker(e[1]).variables.EMAIL_PROVIDER_DAILY_SEND_LIMIT = String(daily[1]);
+      worker(e[0]).variables.EMAIL_PROVIDER_MONTHLY_SEND_LIMIT = String(monthly[0]);
+      worker(e[1]).variables.EMAIL_PROVIDER_MONTHLY_SEND_LIMIT = String(monthly[1]);
+      return checkEmailSendBudget(e, caps).map(
+        (item) => `${item.code} ${item.service} ${item.message}`,
+      );
+    };
+    // at the caps, summed: allowed
+    assert.deepEqual(set([60, 40], [2000, 1000]), []);
+    // one over, on either period: refused, naming both files and the key, never a value
+    const daily = set([60, 41], [2000, 1000]);
+    assert.equal(daily.length, 1);
+    assert.match(
+      daily[0],
+      /^RAILWAY_EMAIL_BUDGET development\.json, staging\.json EMAIL_PROVIDER_DAILY_SEND_LIMIT /,
+    );
+    assert.equal(/\b(60|41)\b/.test(daily[0]), false);
+    assert.equal(set([60, 40], [2000, 1001]).length, 1);
+    // each environment within the cap alone, over it together
+    assert.equal(set([100, 100], [3000, 3000]).length, 2);
+    // a value that is not a whole number counts as over
+    assert.equal(set(['ten', 1], [1, 1]).length, 1);
+    // and checkManifest reports it through the cross-file rules
+    const e = entries();
+    worker(e[0]).variables.EMAIL_PROVIDER_DAILY_SEND_LIMIT = '100';
+    const context = { ...loadContext(repoRoot), manifests: [e[1]] };
+    worker(e[1]).variables.EMAIL_PROVIDER_DAILY_SEND_LIMIT = '1';
+    assert.ok(
+      checkManifest(e[0].manifest, context).some((item) => item.code === 'RAILWAY_EMAIL_BUDGET'),
+    );
+  });
 
   test('the cross-file rules name the files, never an ID, and pass the committed pair', () => {
     const entries = () => [

@@ -18,7 +18,6 @@ import { isCode } from '../../domain/value-objects/checks.js';
 import {
   type CommandResult,
   type FulfillmentRuntime,
-  audit,
   claimOperation,
   handOver,
   observed,
@@ -178,7 +177,7 @@ export async function takeOverServiceRequest(
       reasonCodes: [STAFF_TAKEOVER, input.reasonCode],
       evaluatedAt: now,
     });
-    await audit(tx, {
+    await runtime.audit(tx, {
       actor: { type: 'user', id: actor.userId },
       action: 'service_request.take_over',
       resource: { type: 'service_request', id: requestId },

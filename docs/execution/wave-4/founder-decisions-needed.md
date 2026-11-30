@@ -63,6 +63,8 @@ Also open from earlier waves and relevant here: OD-W3-12 closed by W3-C3 (applie
 
 ### OD-W4-05 Technician location: capture, consent and retention (founder with counsel)
 
+**2026-11-29 (founder, round 31): decided, option A** (`docs/01-business/founder-decisions/founder-round-31.md`).
+
 - **Question.** Does Wave 4 capture technician location at all, with what consent, in what form, and for how long is it kept? FD-14 covers raw media and consents but does not name location; the architecture says location is purpose-limited and retained only as long as justified.
 - **Blocks.** FIX-FUL-001 (retention class), FIX-FUL-002, 004, FIX-TECH-005, FIX-HO-010.
 - **Options.** (A) No location in Wave 4: en route and arrival are explicit taps; ETA is OD-W4-06. (B) Location shared only while en route, with in-app consent, deleted on arrival or after a founder-set period. (C) Continuous location while on shift (heavier consent and retention; likely a native-client question).
@@ -70,6 +72,8 @@ Also open from earlier waves and relevant here: OD-W3-12 closed by W3-C3 (applie
 - **Placeholder until decided (fails closed).** The `UpdateOperationalLocation` command refuses; the table exists with a placeholder retention class and nothing is written.
 
 ### OD-W4-06 ETA source (founder (spend))
+
+**2026-11-29 (founder, round 31): decided, option A** (`docs/01-business/founder-decisions/founder-round-31.md`).
 
 - **Question.** Where does an ETA come from: technician-entered, a straight-line estimate from known positions, or a routing provider? A routing provider is a new vendor, a data processor and a cost.
 - **Blocks.** FIX-FUL-004 (`RecalculateETA`), FIX-HO-010.
@@ -225,6 +229,18 @@ Also open from earlier waves and relevant here: OD-W3-12 closed by W3-C3 (applie
 - **Options.** (A) A follow-up requirement adds `TECHNICIAN_DEACTIVATED` to the catalog, publishes it from Supply through the outbox and consumes it in Fulfillment exactly as the suspension is consumed (idempotent, its own exception reason). (B) Fulfillment's exception list reads Supply's status at query time (a cross-domain read on a polled list).
 - **Recommendation.** A (lead item; a catalog addition is a specification amendment, not a founder value).
 - **Placeholder until decided.** Staff learn of a deactivated assignee out of band; the takeover then resolves the request as for a suspension.
+
+### OD-FUL-RET-01 (founder with counsel) Retention of Fulfillment records (requests, availability windows, offers, candidates, decisions, assignments, dispatch attempts, appointments and reschedules, ETA records and technician operational positions): how long each is kept and what an account deletion does to them
+
+**Open (fails closed). Registered 2026-11-29 by session A's ruling, raised by G-FUL-DEL-1:** eleven Fulfillment tables shipped since Wave 4 with no retention class (migrations 0041, 0042 and 0047); only the idempotency keys had one (`fulfillment-aggregate-operation`, FD-14 statement 8).
+
+- **Question.** How long is each Fulfillment record kept (the service request, the homeowner's availability windows, match candidates, job offers, fulfillment decisions, assignments, dispatch attempts, appointments and their reschedules, and the ETA records and technician positions once anything writes them), and what does an account deletion (ADR-0017) do to each?
+- **Why it is open.** FD-14 names no period for these records. OD-W5-11 (founder round 17) keeps the Service Execution work-order records, which follow an assignment, under a deferred class until counsel names a period; the Fulfillment records they come from had no class at all.
+- **Blocks.** Real customers, through G-FUL-DEL-1 (its erasure half) and FIX-PROD-005's erasure test; not the build.
+- **Options.** No option carries a period; the periods are counsel's and the founder's. (A) Decide the Fulfillment periods in the same counsel package as OD-W5-11, so a request and its work order are treated alike. (B) Decide them separately, record by record.
+- **Recommendation.** A (FD-14 follow-up F-4).
+- **Placeholder until decided (fails closed).** Deferred class, never purged, reported held in a deletion run: each table is registered under a deferred retention class owned by `@fixora/domain-marketplace-fulfillment` and blocked by OD-FUL-RET-01; the ETA records and the technician positions are also blocked by OD-W4-06 and OD-W4-05 (option A for the alpha, founder round 31: nothing is written to them). Account erasure stays switched off for real people.
+- **See also.** FD-14, OD-W5-11 (`docs/execution/wave-5/founder-decisions-needed.md`), OD-W4-05, OD-W4-06, G-FUL-DEL-1.
 
 ### OD-SUP-006-01 Three Supply staff mutations join the 15-minute recent sign-in list (founder ratification; raised by the FIX-SUP-006 plan, D-4)
 

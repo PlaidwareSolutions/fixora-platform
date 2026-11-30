@@ -8,7 +8,7 @@ import { providerOrigins } from './lib/sign-in-provider';
  * The request hook of the technician app (FIX-TECH-001 D1; Next 16's `proxy`): a fresh nonce per
  * request, the CSP set on the forwarded request (so the renderer applies the nonce to its inline
  * scripts) and on the response, with the other security headers and `Cache-Control: no-store` on
- * every page. `/health` and the static assets are excluded by the matcher.
+ * every page. `/health`, `/sw.js` and the static assets are excluded by the matcher.
  */
 export function proxy(request: NextRequest): NextResponse {
   const nonce = Buffer.from(crypto.randomUUID()).toString('base64');
@@ -28,5 +28,6 @@ export function proxy(request: NextRequest): NextResponse {
 }
 
 export const config = {
-  matcher: [{ source: '/((?!health$|_next/static|_next/image|favicon\\.ico).*)' }],
+  // FIX-TECH-015 D2: `/sw.js` sets its own headers (a worker CSP, `no-store`) in its route handler
+  matcher: [{ source: '/((?!health$|sw\\.js$|_next/static|_next/image|favicon\\.ico).*)' }],
 };

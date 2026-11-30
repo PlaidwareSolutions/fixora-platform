@@ -535,3 +535,148 @@ Filtered to `@fixora/platform-auth`, `@fixora/platform-auth-stytch`, `@fixora/au
 unit tests among them); `test:architecture` passed; workspace validation passed; the Railway manifest
 tests 286 passed, 0 failed; the secret scan passed; `prettier --check` passed on every changed file.
 Browser: operations 60/60, management 28/28 (21 FIX-MGMT-001 tests kept, 7 new), each on its own ports.
+
+## 13. Part 2b plan: the shared staff shell (OD-W8-28 A), 2026-11-29
+
+**Branch:** `req/FIX-SEC-005-part-2b`, stacked on `req/FIX-SEC-005-part-2` at `391a3f50` (2a merges
+first). A refactor: no behaviour change in either app. Rule R-1 stands.
+
+### 13.1 Facts verified in code
+
+Comparing `apps/operations/src` with `apps/management/src` module by module:
+
+- **Identical:** `lib/gate.ts`, `lib/person-guard.ts`, `lib/session-limit.ts`,
+  `components/sign-out-button.tsx`.
+- **Comments only:** `lib/drafts.ts`, `lib/reporting.ts`.
+- **One app's value:** `lib/notices.ts` (management adds `recent_sign_in_required`),
+  `lib/security-headers.ts` (operations adds the evidence origin to `img-src` and `media-src`),
+  `lib/load-access.ts` (the second admission read: `listHumanReviewQueue` or `listPolicies`),
+  `components/second-factor.tsx` (the route reported: `/ops` or `/manage`),
+  `components/sign-in-form.tsx` (the element id prefix: `ops` or `mgmt`),
+  `components/state-view.tsx` (four sentences of copy), `components/access-gate.tsx` (the brand).
+- **Mostly shared, with an app part:** `lib/access.ts` (the entry permission and the navigation
+  list; management adds `RECENT_SIGN_IN_CODE`), `lib/app-context.tsx` (management dismisses the recent
+  sign-in notice on a sign-in or sign-out), `lib/use-access.ts` (management factors the after-answer
+  step into `afterAccessAnswer`; the same behaviour).
+- **App-specific, staying in each app:** `lib/settings.ts`, `lib/public-config.ts`,
+  `lib/server-settings.ts`, `lib/sign-in-provider.ts` (they name the identity provider and are the
+  modules `ARCH_VENDOR_SDK_SINGLE_MODULE` allows), `lib/shell-context.tsx`,
+  `components/shell-frame.tsx`, `components/session-notice.tsx` (management's online-only and
+  recent-sign-in behaviour differ in substance), `lib/recent-sign-in.ts` (management only), the review
+  screens (operations only) and all pages and route handlers.
+
+### 13.2 Where the shared code lives, and why that satisfies the architecture rules
+
+A new workspace package **`packages/staff-shell` (`@fixora/staff-shell`)**, a browser library:
+
+- It extends `@fixora/tsconfig/library.json` (not the Node preset), with the DOM library and the React
+  JSX runtime, so the architecture suite treats it as browser-safe; it imports no server package
+  (`@fixora/platform-*`, `@fixora/platform-config` server entry, Node built-ins) and no Node global,
+  so `ARCH_BROWSER_SERVER_IMPORT` and `ARCH_BROWSER_ENV_READ` hold when the apps' browser graphs walk
+  into it.
+- It names no vendor and imports no vendor SDK: it depends on `@fixora/auth-client` (the port and the
+  session controller only) and `@fixora/api-client`. Each app injects its sign-in provider from its
+  own `lib/sign-in-provider.ts`, which stays the one composition module that names the vendor, so
+  `ARCH_VENDOR_SDK_SINGLE_MODULE` is unchanged.
+- It is a client library, not a deployable, and holds no configuration: each app passes a profile
+  (its name, brand, home path, element id prefix, entry permission, navigation, second admission
+  read, the four sentences of its access copy) and its own settings.
+- Rejected: `@fixora/ui` (design components owned by the client requirements, not session logic);
+  keeping the copies (OD-W8-28 A).
+
+### 13.3 What moves, and how
+
+The modules of the first two groups of 13.1 and the shared parts of the third move into
+`@fixora/staff-shell` with their tests. Where both apps held a test of the same module, the package
+keeps one, run for both profiles (`describe.each` over the operations and management profiles), so
+nothing is copied and both apps' behaviour is still asserted. App-specific values come from the
+profile. The apps import the shared modules and keep thin modules where they hold an app part (the
+navigation list, the entry permission constant the seed contract test reads, the management notice
+dismissal). The source scans that covered the moved code are applied to the package's source as well.
+
+### 13.4 Proof of no behaviour change
+
+- Both apps' remaining unit tests and both browser suites pass with changes to import paths only; any
+  other test change is listed in the record with its reason.
+- The moved tests pass in the package for both profiles.
+- The package, lockfile importer entry and the apps' dependencies are added; with `pnpm install` not
+  allowed in this round, the workspace links are made by hand as in 2a and the lead's frozen install
+  confirms them.
+
+### 13.5 Implementation record (2b)
+
+**Built.** `packages/staff-shell` (`@fixora/staff-shell`): `access.ts` (the access rules, taking the
+entry permission and the navigation list as arguments), `gate.ts`, `drafts.ts`, `notices.ts` (the union
+of both apps' notice names), `reporting.ts`, `person-guard.ts`, `session-limit.ts`,
+`security-headers.ts` (the evidence origin optional), `profile.ts` (`StaffShellProfile`),
+`services.tsx` (`buildStaffServices`, `StaffServicesProvider`, `useServices`, `useSessionState`,
+`useNotice`, `AppContext`), `use-access.ts`, `access-gate.tsx`, `state-view.tsx` (the profile's
+sentences over the shared copy), `sign-in-form.tsx` (the profile's id prefix), `second-factor.tsx`
+(the profile's home path), `sign-out-button.tsx`; `test-support.tsx` (tests only, not built or
+exported); a README. In each app: `lib/app-context.tsx` is the profile and the app's `build` and
+`AppProviders` over the shared services (management keeps its recent sign-in notice dismissal);
+`lib/access.ts` binds the shared rules to the app's entry permission and keeps its navigation; every
+other moved module is imported from the package. Stays in each app: settings, public and server
+configuration, the sign-in provider composition, `load-access.ts`, `shell-context.tsx`,
+`shell-frame.tsx`, `session-notice.tsx`, management's `recent-sign-in.ts`, operations' review screens,
+pages and route handlers. The lockfile has the package's importer entry and the apps' links to it,
+written by hand; the package's and the apps' `node_modules` links were made by hand (no install).
+
+**Moved tests** (with the code; one copy where both apps held one): `gate`, `drafts`, `person-guard`,
+`reporting`, `session-limit`, `security-headers`, `state-view` (the operations copies; the management
+copies were the same assertions over other sample data and are removed) and `use-access` (management's;
+operations had none). New package tests: `shell.test.tsx` (the entry permission argument, the brand
+and shell of the profile, the profile copy over the shared copy, the cookie mode and the sign-out
+cleanup of the shared services) and `source-scan.test.ts` (the apps' scan rules over the package, and
+its boundary: no vendor, no server package, no `process.env`, no Node import).
+
+**App tests changed, other than import paths:**
+
+| Test | Change | Why |
+| --- | --- | --- |
+| `apps/{operations,management}/src/lib/test-services.tsx` (test support) | adds `profile: PROFILE` to the services it builds | the shared services carry the app's profile |
+| both apps' `source-scan.test.ts`, "names every operation it calls as a single-quoted literal" | expected `[]` instead of the session-limit wrapper | the wrapper moved to the package, whose scan holds it |
+| `apps/management/src/lib/source-scan.test.ts`, "reports no id, code or typed text" | no longer requires at least one report in the app | the shell's reports moved to the package, whose scan requires them |
+
+Every other test of both apps passes with import-path changes only; both browser suites pass with no
+change at all (operations 60/60, management 28/28).
+
+### 13.6 Break by hand (2b; after `099fd04a`, each restored with `git checkout`, the package rebuilt)
+
+| Break (in the shared shell) | Package | Operations | Management |
+| --- | --- | --- | --- |
+| X1 the entry permission ignored | 1 failed | 3 failed | 3 failed |
+| X2 the brand fixed instead of the profile's | 1 failed | passed | passed |
+| X3 the app's copy not applied | 1 failed | 1 failed | 1 failed |
+| X4 the admission reads not the app's (inside the hook's effect) | passed | passed | passed (unit); management browser suite 13 of 20 shell and second-factor tests failed |
+| X5 drafts kept at sign-out | 1 failed | 1 failed | 1 failed |
+| X6 the cookie mode of the API client dropped | 1 failed | passed | passed |
+| X7 browser storage used | 1 failed (scan) | passed | passed |
+
+X4 sits in a React effect, which the static-render unit tests do not run; the browser suites are its
+test, as before the move.
+
+### 13.7 Checks (2b)
+
+Filtered to `@fixora/staff-shell`, `@fixora/operations-web`, `@fixora/management-web` and their
+dependencies (`--concurrency=2`): `typecheck` 13/13, `lint` 13/13, `test` 13/13 (staff-shell 74,
+operations 266, management 191 unit tests); `test:architecture` 260 passed; workspace validation
+(58 packages) and the secret scan passed; `prettier --check` passed on every changed file. Browser:
+operations 60/60 (ports 5600 to 5603) and management 28/28 (ports 5604 to 5606), both unchanged.
+
+### 13.8 Review fix round (2b, draft PR #513)
+
+- Management's proxy test asserts FIX-MGMT-001 D11 again: the CSP has exactly `img-src 'self' data:;`
+  and `media-src 'self';` (the deleted management header test held it). Break: an evidence origin
+  passed in management's proxy, 1 failed.
+- The package's report scan forbids the union of both apps' old patterns (operations' `review_id`,
+  `reviewId`, `caseId`, `case_id`, `entry.`, `notes`, `guidance`, `read_url`, `assets` added). Break: a
+  shared report carrying a review id, 1 failed.
+- `@fixora/staff-shell/security-headers` is its own entry (no `'use client'`, no import), and both
+  proxies import it, so no React client module is in a proxy's import graph. Both apps build; both
+  proxy tests pass.
+- The access hook's epoch rule is the pure `nextStored(stored, epoch, answer)` (a two-line mechanical
+  extraction, no behaviour change), with three unit tests. Break: a grant carried over to a new person
+  epoch, 1 failed.
+- Results: staff-shell 77, operations 266, management 192 unit tests; operations browser 60/60,
+  management browser 28/28.

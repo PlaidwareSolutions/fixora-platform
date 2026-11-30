@@ -821,8 +821,8 @@ describe('FIX-SUP-002 Supply routes through the API', () => {
         expires_at: '2030-01-01T00:00:00Z',
         license: {
           license_number: 'needle-778',
-          issuing_authority: 'Fixture Board',
-          jurisdiction: 'US-TX',
+          issuing_authority: 'needle-authority-778',
+          jurisdiction: 'US-NDQ',
         },
       },
     );
@@ -871,8 +871,19 @@ describe('FIX-SUP-002 Supply routes through the API', () => {
       'technician_id',
       'version',
     ]);
+    // the typed licence detail is the reviewer's evidence read only (OD-SUP-007-01): the company's
+    // reads withhold each value
+    const listed = await get(
+      c.admin,
+      'listTechnicianCredentials',
+      `/technicians/${slot.id}/credentials`,
+    );
+    expect(listed.status).toBe(200);
+    expect(JSON.stringify([submitted.body, view.body, listed.body])).not.toMatch(
+      /needle-778|needle-authority-778|US-NDQ/,
+    );
     // no signed link or key is in any log line
-    expect(JSON.stringify(a().sink.records)).not.toContain('needle-778');
+    expect(JSON.stringify(a().sink.records)).not.toMatch(/needle-778|needle-authority-778|US-NDQ/);
     expect(JSON.stringify(a().sink.records)).not.toContain(key);
   });
 

@@ -398,6 +398,33 @@ export const SUPPLY_AGREEMENT_VERSION_STALE = defineError({
   owner: APPLICATION_OWNER,
 });
 
+/**
+ * FIX-SUP-007 (OD-W8-23 A): the request adds a retired trade or skill to a record (a new choice). A
+ * retired code the record already holds may stay on a replace; only an addition is refused.
+ */
+export const SUPPLY_REFERENCE_RETIRED = defineError({
+  code: 'SUPPLY_REFERENCE_RETIRED',
+  category: 'VALIDATION',
+  status: 422,
+  retryable: false,
+  message: 'The request names a trade or skill that is retired and cannot be chosen again.',
+  owner: APPLICATION_OWNER,
+  description: 'details.fields lists the offending fields.',
+});
+
+/**
+ * FIX-SUP-007 (plan D-3): a credential's evidence is read by a reviewer only while a decision on it is
+ * open (`SUBMITTED` or `VERIFYING`).
+ */
+export const SUPPLY_CREDENTIAL_NOT_UNDER_REVIEW = defineError({
+  code: 'SUPPLY_CREDENTIAL_NOT_UNDER_REVIEW',
+  category: 'CONFLICT',
+  status: 409,
+  retryable: false,
+  message: 'The credential is not under review.',
+  owner: APPLICATION_OWNER,
+});
+
 export const SUPPLY_APPLICATION_ERRORS = Object.freeze([
   SUPPLY_REQUEST_INVALID,
   SUPPLY_REFERENCE_UNKNOWN,
@@ -416,4 +443,6 @@ export const SUPPLY_APPLICATION_ERRORS = Object.freeze([
   SUPPLY_BACKGROUND_CHECK_UNAVAILABLE,
   SUPPLY_AGREEMENT_NOT_AVAILABLE,
   SUPPLY_AGREEMENT_VERSION_STALE,
+  SUPPLY_REFERENCE_RETIRED,
+  SUPPLY_CREDENTIAL_NOT_UNDER_REVIEW,
 ]);

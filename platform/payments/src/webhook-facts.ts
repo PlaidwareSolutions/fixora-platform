@@ -162,9 +162,16 @@ export async function readPaymentWebhook(
   READ_EVENTS.add(event);
   const parsed = normalised(event.payload);
   const source = webhookSource('payments', provider);
+  // FIX-COM-004 Part 2 review MINOR-1 and re-review MINOR-C: an amount of zero or below is no amount
+  // a money fact can carry (every asked amount is positive, ADR-0018 M-6). On a confirmation it makes
+  // the fact unclear, like a missing amount, not a refusal the provider would retry forever (ADR-0019
+  // PC-7: a webhook without a usable provider amount is an unclear fact, which reaches a person). On a
+  // decline, which providers commonly report with zero, the amount is dropped and the decline kept.
+  // The raw value is kept nowhere: a person reads it on the provider's side.
+  const nonPositive = parsed.amount !== null && parsed.amount.amountMinor <= 0n;
+  const amount = nonPositive ? null : parsed.amount;
   // ambiguous: the provider's time and reference are still its statement, kept for the event record
-  const outcome =
-    parsed.outcome === 'CONFIRMED' && parsed.amount === null ? 'UNKNOWN' : parsed.outcome;
+  const outcome = parsed.outcome === 'CONFIRMED' && amount === null ? 'UNKNOWN' : parsed.outcome;
   const joined = await joinAsk(
     tx,
     provider,
@@ -177,7 +184,7 @@ export async function readPaymentWebhook(
     subject: parsed.subject,
     outcome,
     providerReference: parsed.providerReference,
-    amount: parsed.amount,
+    amount,
     ask: joined.ask,
     occurredAt: parsed.occurredAt,
     origin: { kind: 'PROVIDER_EVENT', source, eventId: event.eventId },
@@ -191,6 +198,18 @@ export async function readPaymentWebhook(
   }
   const delivery: PaymentWebhookFact = Object.freeze({ eventId: event.eventId, fact });
   return delivery;
+}
+
+/**
+ * The operation id a `HELD` webhook fact carried, when the provider echoed Fixora's key; `null`
+ * otherwise (FIX-COM-004 Part 2, plan P2-D3). Commerce keeps it with its record of the webhook
+ * (ADR-0019 PC-7), because a held capture or raise can re-join by it only. A read; it mints nothing.
+ */
+export function heldOperationIdOf(fact: PaymentProviderFact): string | null {
+  if (!isPaymentProviderFact(fact)) {
+    throw new TypeError('heldOperationIdOf: fact must be one this package minted');
+  }
+  return fact.ask.kind === 'HELD' ? (HELD_OPERATION.get(fact) ?? null) : null;
 }
 
 export type WebhookSettlementOutcome = 'NONE' | 'SETTLED' | 'NOT_OPEN';

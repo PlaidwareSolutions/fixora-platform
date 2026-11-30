@@ -2,11 +2,13 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
 
 import type { DetailOffer } from '../lib/offer-actions';
+import { INTENTS_STORAGE_KEY, createIntentStore } from '../lib/pending-intents';
 import {
   type Detail,
   DetailBody,
   announcementOf,
   focusKeyOf,
+  loadedStep,
   takesFocus,
 } from './job-offer-detail';
 
@@ -240,5 +242,64 @@ describe('the offer detail states (FIX-TECH-003)', () => {
     const out = html({ phase: 'error', state: 'unavailable', reference: 'ref-3' });
     expect(out).toContain('ref-3');
     expect(out).toContain('Back to job offers');
+  });
+});
+
+describe('FIX-TECH-OWNER-BIND: the offer opened by another person shows nothing of the first', () => {
+  const KEY = 'dddddddd-dddd-4ddd-8ddd-dddddddddddd';
+  const device = () => {
+    let value: string | null = JSON.stringify({
+      version: 1,
+      intents: [
+        {
+          offerId: 'o1',
+          ownerId: 'user-a',
+          action: 'accept',
+          idempotencyKey: KEY,
+          correlationId: 'eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee',
+          createdAt: NOW,
+        },
+      ],
+    });
+    return {
+      getItem: (key: string) => (key === INTENTS_STORAGE_KEY ? value : null),
+      setItem: (_key: string, next: string) => {
+        value = next;
+      },
+      raw: () => value,
+    };
+  };
+  /** What the screen shows after its read, exactly as `JobOfferDetailScreen` decides it for an open offer. */
+  const shown = (owner: string | undefined, storage = device()) => {
+    const store = createIntentStore(storage, { now: () => NOW });
+    const { stored, step } = loadedStep(store, offer(), owner);
+    const detail: Detail =
+      step.kind === 'unconfirmed' && stored !== undefined
+        ? { phase: 'unconfirmed', offer: offer(), action: stored.action, initial: true }
+        : { phase: 'ready', offer: offer(), confirmingDecline: false };
+    return { out: html(detail), stored };
+  };
+
+  it('person A sees their own unresolved acceptance as "not confirmed" with the check', () => {
+    const { out, stored } = shown('user-a');
+    expect(stored?.idempotencyKey).toBe(KEY);
+    expect(out).toContain('We could not confirm your acceptance');
+    expect(out).toContain('Check with Fixora');
+  });
+
+  it('person B sees the plain open offer: no "not confirmed", no check, and A\'s key is gone from the device', () => {
+    const storage = device();
+    const { out, stored } = shown('user-b', storage);
+    expect(stored).toBeUndefined();
+    expect(out).not.toContain('We could not confirm');
+    expect(out).not.toContain('Check with Fixora');
+    expect(out).toContain('data-testid="accept"');
+    expect(storage.raw()).not.toContain(KEY);
+  });
+
+  it('no owner known: nothing stored is shown', () => {
+    const { out, stored } = shown(undefined);
+    expect(stored).toBeUndefined();
+    expect(out).not.toContain('We could not confirm');
   });
 });

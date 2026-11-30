@@ -49,6 +49,14 @@ fulfillment decisions), the **JobOffer**, the **Assignment**, the **Appointment*
 ephemeral projections (**TechnicianOperationalLocation**, **ETARecord**). Roots carry `version` and
 are saved by compare-and-set. Operation ids are recorded in `fulfillment.aggregate_operations`.
 
+**G-FUL-DEL-1: retention classes and the held report** (plan
+[`G-FUL-DEL-1-plan.md`](../../docs/implementation/G-FUL-DEL-1-plan.md), 2026-11-29). Every table has
+a retention class (the eleven that had none are deferred on OD-FUL-RET-01). A sixth consumer,
+`marketplace-fulfillment.erasure-held-report` on `ACCOUNT_ERASURE_REQUESTED`, writes one audit row
+`account-erasure.held` per intent and generation listing every table of the retention registry this
+package owns with its class (`erasure-held-report.ts`). It erases nothing and reads and writes no
+`fulfillment` row; the erasure half stays open.
+
 ## Data classification
 
 Everything is INTERNAL unless stated: requests and appointments are CONFIDENTIAL (a homeowner's
@@ -69,6 +77,7 @@ position, a postal code and an id are never logged; the repositories log nothing
 | OD-W4-10 cancellation      | no reason or consequence column                                                                     |
 | OD-FUL-007-01 replacement  | the homeowner's `reschedule.windows` is always empty: no replacement time is offered                |
 | OD-W4-12 trades, urgency   | opaque `trade_code`; no urgency column                                                              |
+| OD-FUL-RET-01 retention    | every table but the operation keys under a deferred retention class; nothing purged                 |
 
 ## Tests
 

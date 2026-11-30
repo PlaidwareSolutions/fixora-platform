@@ -11,6 +11,8 @@ import type {
   WorkOrder,
   WorkOrderRepository,
 } from '../../domain/aggregates/model.js';
+import type { CustomerConcernRepository } from '../../domain/aggregates/customer-concerns.js';
+import type { ExceptionRecordRepository } from '../../domain/aggregates/exception-records.js';
 import { toWorkOrderDto, type WorkOrderDto } from '../../domain/aggregates/dto.js';
 import {
   SERVICE_IDEMPOTENCY_MISMATCH,
@@ -76,6 +78,10 @@ export interface ServiceRuntime {
   readonly scopeChanges: ScopeChangeRepository;
   readonly evidence: CompletionEvidenceRepository;
   readonly operations: OperationRepository;
+  /** FIX-SVC-007: the needs-person records and the refused completions (plan D-2, D-4). */
+  readonly exceptions: ExceptionRecordRepository;
+  /** FIX-HO-014 Part 3: the homeowner's statements of a problem (G-HO-014-1 option A). */
+  readonly concerns: CustomerConcernRepository;
   readonly fulfillment: ServiceFulfillmentPort | undefined;
   readonly technicians: ServiceTechnicianPort | undefined;
   /** Trust & Risk `EvaluatePolicy` (ADR-0010 PE-22); absent, completion is refused as unconfigured. */
@@ -83,6 +89,12 @@ export interface ServiceRuntime {
   readonly outcomeCodes: ServiceOutcomeCodesPort;
   /** OD-SVC-003-03: the reasons of the staff close; `null` (no list passed) refuses every close. */
   readonly closeReasons: ServiceCloseReasonsPort;
+  /**
+   * FIX-HO-014 Part 2 (OD-W7-13): the version label of the sign-off statement this composition
+   * serves to the homeowner; `null` (production: the wording is interim, pending counsel review)
+   * refuses the homeowner's own sign-off and states `can_sign_off` false.
+   */
+  readonly signoffStatementVersion: string | null;
   /** OD-SVC-003-04 option D: Customer & Identity's property access; absent, the staff close refuses. */
   readonly propertyAccess: ServicePropertyAccessPort | undefined;
   readonly store: EvidenceStore | undefined;

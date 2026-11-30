@@ -59,7 +59,10 @@ audit row and no event.
 ## Data classification
 
 Credential state, licence and policy numbers, background-check results, training records, the
-evidence objects and their metadata are RESTRICTED. `legal_name` and user ids are CONFIDENTIAL.
+evidence objects and their metadata are RESTRICTED. The typed licence and policy detail (number, issuing
+authority, jurisdiction, carrier, policy number) is answered only by the staff reviewer's
+`GetCredentialEvidence` (OD-SUP-007-01, founder round 31); every other read, every audit row, event
+and log line withholds it. `legal_name` and user ids are CONFIDENTIAL.
 Trades and skills are INTERNAL. Evidence bytes live in private R2 under
 `contractors/{id}/credentials/`, `contractors/{id}/insurance/` and `technicians/{id}/credentials/`;
 PostgreSQL holds metadata only, and a key is never authorization.
@@ -113,8 +116,19 @@ payload), the two expiration scans (`supply-credential-expiration-scan`,
 actor) and `supply-eligibility-recalculation` (a change-only decision record). `CLAIM_OPENED` is not
 consumed (no producer before Wave 6). `TechnicianActivationReviewProjection` and
 `BackgroundCheckStatusSync` are not built (no reader; OD-W3-04). The warning window before expiry is
-OD-SUP-004-01 (decided 2026-11-08: 30 days, set per environment, never in code): while unset, nothing is marked early. `supply.eligibility_decisions` and `supply.eligibility_recalculation_requests` are kept until OD-W3-09 is decided. `supply.aggregate_operations`
-is retention class `supply-aggregate-operation` (30 days, FD-14 statement 8).
+OD-SUP-004-01 (decided 2026-11-08: 30 days, set per environment, never in code): while unset, nothing is marked early. `supply.aggregate_operations`
+is retention class `supply-aggregate-operation` (30 days, FD-14 statement 8). Since G-SUP-DEL-1
+(found 2026-11-29) every other `supply` table has its own deferred class in the retention registry:
+the licence, insurance and background-check records (`credentials`, `licenses`,
+`insurance_policies`, `background_checks`, `evidence_objects`) are blocked by OD-W3-09, every other
+record (the eligibility decisions and recalculation requests included) by OD-SUP-RET-01 (Wave 3
+register). No retention job purges them and an account erasure erases nothing in them;
+`src/infrastructure/repositories/retention.test.ts` and the schema suite require one class per table.
+The held report of the ADR-0017 account-deletion run (G-SUP-DEL-1, reporting half):
+`marketplace-supply.erasure-held-report` consumes `ACCOUNT_ERASURE_REQUESTED` and writes, once per
+account intent and generation, one `account-erasure.held` audit row that lists every `supply` table
+held under its class (built from the registry at run time); it reads and writes no `supply` row and
+erases nothing. The erasure half stays open and blocks real customers.
 
 ## What is deliberately absent
 

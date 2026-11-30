@@ -2,7 +2,7 @@ import type { CommerceEventActor } from '../ports/ports.js';
 
 /**
  * The registered Commerce system actors (FIX-COM-004 plan D-2, D-5; ADR-0012 R4, R7). Entries of
- * `contracts/schemas/system-actors.json` (registry version 24); `system-actors.test.ts` holds these
+ * `contracts/schemas/system-actors.json` (registry version 24; `commerce.provider-webhook` since 27, FIX-COM-004 Part 2, a provisional number held for this lane); `system-actors.test.ts` holds these
  * constants equal to the file, and the outbox refuses an id the registry does not name
  * (`EVENT_ACTOR_INVALID`). Commerce takes no dependency on `@fixora/platform-events` (D-2).
  */
@@ -15,6 +15,13 @@ export const COMMERCE_SYSTEM_ACTORS = Object.freeze({
   'commerce.claim-opened': 'fcffa3f3-6dab-457f-91f8-f34c1fb5a584',
   /** Releases that claim's payout hold (`CLAIM_CLOSED`). */
   'commerce.claim-closed': '3b0d48cd-371c-4d4f-8d3e-b439a3cd6460',
+  /** Part 2 (P2-D7): the recorder of verified payment webhooks (`ProcessProviderWebhook`). */
+  'commerce.provider-webhook': '8df1bfeb-6803-4bd5-b804-c3dcf081067a',
+  /**
+   * G-COM-DEL-1 (reporting half): the held report of the account-deletion run, registry version 32
+   * (a provisional number: 30 and 31 are other branches'; the lead orders the registry at stacking).
+   */
+  'commerce.erasure-held-report': '03482629-6d7e-42ec-89ec-45a649fae11e',
 } as const);
 
 export type CommerceSystemActorKey = keyof typeof COMMERCE_SYSTEM_ACTORS;
@@ -26,3 +33,4 @@ export function commerceSystemActor(key: CommerceSystemActorKey): CommerceEventA
 /** The actor of an applied answer nobody confirmed: the after-commit step, unless a job runs it. */
 export const PROVIDER_ANSWER_ACTOR = commerceSystemActor('commerce.provider-answer');
 export const RECONCILE_PAYMENTS_ACTOR = commerceSystemActor('commerce.reconcile-payments');
+export const PROVIDER_WEBHOOK_ACTOR = commerceSystemActor('commerce.provider-webhook');

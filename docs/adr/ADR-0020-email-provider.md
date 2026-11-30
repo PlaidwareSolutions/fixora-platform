@@ -1,6 +1,6 @@
 # ADR-0020: The transactional email provider is Resend
 
-**Status:** Proposed (drafted 2026-11-28 by engineering to record the owner's answers of the same day, `docs/01-business/founder-decisions/founder-round-29.md`; the owner accepts it by merging the pull request that adds it, as ADR-0016 was accepted; the number is the next free one on `main` at drafting and is re-derived at merge if another record lands first)
+**Status:** Accepted (the owner merged #488 on 2026-11-28, which is the acceptance, as ADR-0016's was; drafted the same day by engineering to record the owner's answers, `docs/01-business/founder-decisions/founder-round-29.md`)
 **Date:** 2026-11-28
 **Deciders:** Owner (the vendor, the monthly spend ceiling and the sending-domain plan, in a question round with the Wave 7 lead on 2026-11-28); engineering recorded the evidence and made no recommendation
 

@@ -32,7 +32,7 @@ const REQUEST = {
 } as never;
 
 describe('the Trust & Risk permissions (D3)', () => {
-  test('are twenty-six declared keys owned by trust-risk, in the <resource>.<action> grammar', () => {
+  test('are twenty-seven declared keys owned by trust-risk, in the <resource>.<action> grammar', () => {
     expect(PERMISSION_TABLE.map((row) => row.key)).toEqual([
       'policy-version.create',
       'policy-version.validate',
@@ -41,6 +41,7 @@ describe('the Trust & Risk permissions (D3)', () => {
       'policy-version.retire',
       'policy-version.read',
       'policy-decision.read',
+      'policy.preview',
       'retention-hold.place',
       'retention-hold.release',
       'retention-hold.read',
@@ -90,7 +91,7 @@ describe('the Trust & Risk permissions (D3)', () => {
       'risk.claim.read',
     ]);
     expect(TRUST_RISK_PERMISSIONS).toEqual(PERMISSION_TABLE.map((row) => row.permission));
-    expect(new Set(TRUST_RISK_PERMISSIONS.map((permission) => permission.key)).size).toBe(26);
+    expect(new Set(TRUST_RISK_PERMISSIONS.map((permission) => permission.key)).size).toBe(27);
   });
 
   test('name resource types in the identity.permissions grammar, or none (R17)', () => {
@@ -104,6 +105,7 @@ describe('the Trust & Risk permissions (D3)', () => {
     ).toEqual([
       'policy-version.create',
       'policy-version.read',
+      'policy.preview',
       'retention-hold.place',
       'retention-hold.read',
       'risk.finding.read',

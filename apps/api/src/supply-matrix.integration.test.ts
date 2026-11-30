@@ -247,6 +247,13 @@ describe('FIX-SUP-005 the Supply authorization matrix (acceptance criterion 1)',
     (await world.sql<{ n: string }>('SELECT count(*)::text AS n FROM supply.trades'))[0]?.n ?? '';
   const skillCount = async (): Promise<string> =>
     (await world.sql<{ n: string }>('SELECT count(*)::text AS n FROM supply.skills'))[0]?.n ?? '';
+  /** FIX-SUP-007: the retired trades and skills (a denial retires nothing, an allow one). */
+  const retiredCount = async (): Promise<string> =>
+    (
+      await world.sql<{ n: string }>(
+        'SELECT ((SELECT count(*) FROM supply.trades WHERE retired_at IS NOT NULL) + (SELECT count(*) FROM supply.skills WHERE retired_at IS NOT NULL))::text AS n',
+      )
+    )[0]?.n ?? '';
   let codeSequence = 0;
   /** A fresh opaque fixture code (the suite shares one database). */
   const fixtureCode = (prefix: string): string => {
@@ -938,6 +945,91 @@ describe('FIX-SUP-005 the Supply authorization matrix (acceptance criterion 1)',
         };
       },
     },
+    // FIX-SUP-007: retirement (power actions with a reason) and the reviewer's reads
+    {
+      operationId: 'retireTrade',
+      permission: 'trade.manage',
+      kind: 'staff',
+      make: async (c, w) => {
+        const trade = await w.post(c.staff, 'createTrade', '/manage/trades', {
+          trade_code: fixtureCode('RETIRED'),
+        });
+        if (trade.status !== 201) throw new Error(`createTrade answered ${String(trade.status)}`);
+        return {
+          method: 'POST',
+          path: `/manage/trades/${String(trade.data.id)}/retire`,
+          body: { reason_code: 'FIXTURE_MISTYPED' },
+          ids: {},
+          allow: [{ label: 'staff, signed in within 15 minutes', who: c.staff, status: 200 }],
+          deny: powerDeny(c),
+          writes: false,
+          created: retiredCount,
+        };
+      },
+    },
+    {
+      operationId: 'retireSkill',
+      permission: 'trade.manage',
+      kind: 'staff',
+      make: async (c, w) => {
+        const trade = await w.post(c.staff, 'createTrade', '/manage/trades', {
+          trade_code: fixtureCode('HOLDS'),
+        });
+        if (trade.status !== 201) throw new Error(`createTrade answered ${String(trade.status)}`);
+        const skill = await w.post(
+          c.staff,
+          'createSkill',
+          `/manage/trades/${String(trade.data.id)}/skills`,
+          { skill_code: 'FIXTURE_SERVICE' },
+        );
+        if (skill.status !== 201) throw new Error(`createSkill answered ${String(skill.status)}`);
+        return {
+          method: 'POST',
+          path: `/manage/skills/${String(skill.data.id)}/retire`,
+          body: { reason_code: 'FIXTURE_OBSOLETE' },
+          ids: {},
+          allow: [{ label: 'staff, signed in within 15 minutes', who: c.staff, status: 200 }],
+          deny: powerDeny(c),
+          writes: false,
+          created: retiredCount,
+        };
+      },
+    },
+    {
+      operationId: 'listTechnicianActivationReview',
+      permission: 'credential.review.read',
+      kind: 'staff',
+      make: async (c, w) => {
+        await w.technicianAt(c.a, 'REVIEW');
+        return {
+          method: 'GET',
+          path: '/manage/technician-activation-reviews?status=REVIEW',
+          ids: {},
+          allow: [{ label: 'staff', who: c.staff, status: 200 }],
+          deny: staffDeny(c),
+          writes: false,
+        };
+      },
+    },
+    {
+      operationId: 'getCredentialEvidence',
+      permission: 'credential.review.read',
+      kind: 'staff',
+      make: async (c, w) => {
+        const technician = await w.invite(c.a);
+        const credential = await w.credential(c.a, technician.id);
+        await w.evidence(c.a, credential.id);
+        return {
+          method: 'GET',
+          path: `/manage/credentials/${credential.id}/evidence`,
+          // a denial writes no audit row on the credential: the fingerprint counts them
+          ids: { credentials: [credential.id] },
+          allow: [{ label: 'staff', who: c.staff, status: 200 }],
+          deny: staffDeny(c),
+          writes: false,
+        };
+      },
+    },
     {
       operationId: 'reviseTechnicianSkills',
       permission: 'technician.skills.revise',
@@ -1188,8 +1280,9 @@ describe('FIX-SUP-005 the Supply authorization matrix (acceptance criterion 1)',
     expect(supply.map((route) => route.operationId).sort()).toEqual(
       rows.map((row) => row.operationId).sort(),
     );
-    // FIX-SUP-006: 41 to 48; FIX-TECH-014: 49 (getMyCredentialStatus)
-    expect(supply).toHaveLength(49);
+    // FIX-SUP-006: 41 to 48; FIX-TECH-014: 49 (getMyCredentialStatus); FIX-SUP-007: 53 (retireTrade,
+    // retireSkill, listTechnicianActivationReview, getCredentialEvidence)
+    expect(supply).toHaveLength(53);
     // both directions: what the Supply module emits (not what SUPPLY_PERMISSIONS lists) is in the
     // matrix, and every key an emitted route uses is in SUPPLY_PERMISSIONS
     const emitted = supplyRoutes({
@@ -1203,7 +1296,7 @@ describe('FIX-SUP-005 the Supply authorization matrix (acceptance criterion 1)',
     for (const route of emitted) {
       expect(keys.has(route.access?.permission.key ?? ''), route.operationId).toBe(true);
     }
-    expect(rows.filter((row) => row.kind === 'staff')).toHaveLength(16);
+    expect(rows.filter((row) => row.kind === 'staff')).toHaveLength(20);
     expect(rows.filter((row) => row.kind === 'public')).toHaveLength(33);
     for (const route of supply) {
       const row = rows.find((candidate) => candidate.operationId === route.operationId);
@@ -1299,7 +1392,8 @@ describe('FIX-SUP-005 the Supply authorization matrix (acceptance criterion 1)',
     // FIX-SUP-006: 58 to 64 allows, 303 to 367 denials (seven rows; review m2 retired the administrator
     // write, which now allows no one, and m3 added staff to the two self rows)
     // FIX-TECH-014: one row, one allow and nine denials (the own-availability refusals)
-    expect(executed).toEqual({ allow: 65, deny: 376 });
+    // FIX-SUP-007: four rows, four allows, 34 denials (two power actions of nine, two staff reads of eight)
+    expect(executed).toEqual({ allow: 69, deny: 410 });
   });
 
   test('an unknown id answers 403 like a foreign organization, on every public-side route, and the H-3 attack is decided on the resource', async () => {
@@ -1654,10 +1748,15 @@ describe('FIX-SUP-005 the Supply authorization matrix (acceptance criterion 1)',
     const url = `/contractors/${cast.a.id}/service-zone-options`;
     control.regionOptions = [];
     // the trades are exactly the rows Supply holds: none is seeded, and the ones in this database
-    // were created by staff through createTrade (the FIX-SUP-006 rows of this suite)
+    // were created by staff through createTrade (the FIX-SUP-006 rows of this suite); FIX-SUP-007:
+    // the active ones only (the retireTrade row retired one)
     const held = await world.sql<{ id: string; trade_code: string }>(
-      'SELECT id::text AS id, trade_code FROM supply.trades ORDER BY trade_code',
+      'SELECT id::text AS id, trade_code FROM supply.trades WHERE retired_at IS NULL ORDER BY trade_code',
     );
+    const retired = await world.sql<{ n: string }>(
+      'SELECT count(*)::text AS n FROM supply.trades WHERE retired_at IS NOT NULL',
+    );
+    expect(Number(retired[0]?.n)).toBeGreaterThan(0);
     const empty = await world.get(cast.a.admin, 'getServiceZoneOptions', url);
     expect([empty.status, empty.data.regions, empty.data.trades]).toEqual([200, [], held]);
     const region = {

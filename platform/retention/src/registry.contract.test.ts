@@ -26,6 +26,15 @@ const round15 = readFileSync(
 /** The paragraph under the OD-ID-006-02 heading: the founder's words on the export file. */
 const exportDecision = /^### OD-ID-006-02 [^\n]*DECIDED\n\n(.+)$/m.exec(round15)?.[1] ?? '';
 
+/** G-SUP-DEL-1: the Supply classes OD-W3-09 covers (licence, insurance and background-check records). */
+const SUPPLY_DOCUMENT_CLASSES: ReadonlySet<string> = new Set([
+  'supply-background-check',
+  'supply-credential',
+  'supply-license',
+  'supply-insurance-policy',
+  'supply-evidence-object',
+]);
+
 describe('the real retention registry (FD-14 statement 8)', () => {
   test('is valid and lists the five classes in run order with their owner, status and classification', () => {
     expect(validateRetentionRegistry(RETENTION_CLASSES)).toEqual([]);
@@ -201,6 +210,29 @@ describe('the real retention registry (FD-14 statement 8)', () => {
         'service.scope_version_price_lines',
         'CONFIDENTIAL',
       ],
+      // FIX-HO-014 Part 3: the homeowner's statement of a problem (OD-W7-07 option A)
+      [
+        'service-customer-concern',
+        'deferred',
+        '@fixora/domain-service-execution',
+        'service.customer_concerns',
+        'CONFIDENTIAL',
+      ],
+      // FIX-SVC-007 D-10: the records a person must look at, deferred (OD-W8-12)
+      [
+        'service-needs-person-record',
+        'deferred',
+        '@fixora/domain-service-execution',
+        'service.needs_person_records',
+        'INTERNAL',
+      ],
+      [
+        'service-refused-completion',
+        'deferred',
+        '@fixora/domain-service-execution',
+        'service.refused_completions',
+        'INTERNAL',
+      ],
       [
         'service-aggregate-operation',
         'active', // FIX-SVC-004 D-12
@@ -323,6 +355,28 @@ describe('the real retention registry (FD-14 statement 8)', () => {
         'commerce.work_order_service_facts',
         'INTERNAL',
       ],
+      // FIX-COM-004 Part 2 (migration 0092)
+      [
+        'commerce-provider-event-fact',
+        'deferred',
+        '@fixora/domain-commerce',
+        'commerce.provider_event_facts',
+        'CONFIDENTIAL',
+      ],
+      [
+        'commerce-provider-event-fact-amount',
+        'deferred',
+        '@fixora/domain-commerce',
+        'commerce.provider_event_fact_amounts',
+        'CONFIDENTIAL',
+      ],
+      [
+        'commerce-reconciliation-item-operation',
+        'deferred',
+        '@fixora/domain-commerce',
+        'commerce.reconciliation_item_operations',
+        'INTERNAL',
+      ],
       [
         'commerce-aggregate-operation',
         'deferred',
@@ -387,6 +441,14 @@ describe('the real retention registry (FD-14 statement 8)', () => {
         '@fixora/domain-engagement',
         'engagement.erasure_intents',
         'CONFIDENTIAL',
+      ],
+      // FIX-ENG-006 D-9: the email spend guard's claims, deferred
+      [
+        'engagement-email-send-claim',
+        'deferred',
+        '@fixora/domain-engagement',
+        'engagement.email_send_claims',
+        'INTERNAL',
       ],
       [
         'engagement-aggregate-operation',
@@ -479,6 +541,14 @@ describe('the real retention registry (FD-14 statement 8)', () => {
         'home.service_history_outcomes',
         'CONFIDENTIAL',
       ],
+      // FIX-SVC-008 D-15: the equipment-fact consumer's ledger, deferred with the history
+      [
+        'home-part-equipment-fact-record',
+        'deferred',
+        '@fixora/domain-home-intelligence',
+        'home.part_equipment_fact_records',
+        'CONFIDENTIAL',
+      ],
       // FIX-HOME-009 D-16: the homeowner's records, deferred to the OD-W7-14 period
       [
         'home-warranty',
@@ -501,6 +571,360 @@ describe('the real retention registry (FD-14 statement 8)', () => {
         '@fixora/domain-customer-identity',
         'identity.contact_addresses',
         'CONFIDENTIAL',
+      ],
+      // FIX-ECO-001 D-17: every ecosystem table, deferred (OD-W10-07; the key class until FIX-ECO-002)
+      [
+        'ecosystem-partner',
+        'deferred',
+        '@fixora/domain-ecosystem',
+        'ecosystem.partners',
+        'CONFIDENTIAL',
+      ],
+      [
+        'ecosystem-partner-organization',
+        'deferred',
+        '@fixora/domain-ecosystem',
+        'ecosystem.partner_organizations',
+        'CONFIDENTIAL',
+      ],
+      [
+        'ecosystem-integration',
+        'deferred',
+        '@fixora/domain-ecosystem',
+        'ecosystem.integrations',
+        'CONFIDENTIAL',
+      ],
+      [
+        'ecosystem-integration-credential-ref',
+        'deferred',
+        '@fixora/domain-ecosystem',
+        'ecosystem.integration_credential_refs',
+        'CONFIDENTIAL',
+      ],
+      [
+        'ecosystem-webhook-endpoint',
+        'deferred',
+        '@fixora/domain-ecosystem',
+        'ecosystem.webhook_endpoints',
+        'CONFIDENTIAL',
+      ],
+      [
+        'ecosystem-webhook-delivery',
+        'deferred',
+        '@fixora/domain-ecosystem',
+        'ecosystem.webhook_deliveries',
+        'CONFIDENTIAL',
+      ],
+      [
+        'ecosystem-partner-entitlement',
+        'deferred',
+        '@fixora/domain-ecosystem',
+        'ecosystem.partner_entitlements',
+        'CONFIDENTIAL',
+      ],
+      [
+        'ecosystem-external-identifier',
+        'deferred',
+        '@fixora/domain-ecosystem',
+        'ecosystem.external_identifiers',
+        'CONFIDENTIAL',
+      ],
+      [
+        'ecosystem-external-catalog-ref',
+        'deferred',
+        '@fixora/domain-ecosystem',
+        'ecosystem.external_catalog_refs',
+        'CONFIDENTIAL',
+      ],
+      [
+        'ecosystem-sync-checkpoint',
+        'deferred',
+        '@fixora/domain-ecosystem',
+        'ecosystem.sync_checkpoints',
+        'INTERNAL',
+      ],
+      [
+        'ecosystem-aggregate-operation',
+        'deferred',
+        '@fixora/domain-ecosystem',
+        'ecosystem.aggregate_operations',
+        'INTERNAL',
+      ],
+      // FIX-OPS-001 D-13: every operations table, deferred to OD-W8-12
+      [
+        'operations-queue',
+        'deferred',
+        '@fixora/domain-operations',
+        'operations.ops_queues',
+        'INTERNAL',
+      ],
+      [
+        'operations-case',
+        'deferred',
+        '@fixora/domain-operations',
+        'operations.ops_cases',
+        'CONFIDENTIAL',
+      ],
+      [
+        'operations-assignment',
+        'deferred',
+        '@fixora/domain-operations',
+        'operations.ops_assignments',
+        'CONFIDENTIAL',
+      ],
+      [
+        'operations-escalation',
+        'deferred',
+        '@fixora/domain-operations',
+        'operations.ops_escalations',
+        'CONFIDENTIAL',
+      ],
+      [
+        'operations-internal-note',
+        'deferred',
+        '@fixora/domain-operations',
+        'operations.internal_notes',
+        'RESTRICTED',
+      ],
+      [
+        'operations-manual-action',
+        'deferred',
+        '@fixora/domain-operations',
+        'operations.manual_actions',
+        'CONFIDENTIAL',
+      ],
+      ['operations-sla', 'deferred', '@fixora/domain-operations', 'operations.slas', 'INTERNAL'],
+      [
+        'operations-runbook-reference',
+        'deferred',
+        '@fixora/domain-operations',
+        'operations.runbook_references',
+        'INTERNAL',
+      ], // G-SUP-DEL-1 (found 2026-11-29): every other supply table, deferred (OD-W3-09, OD-SUP-RET-01)
+      [
+        'supply-trade',
+        'deferred',
+        '@fixora/domain-marketplace-supply',
+        'supply.trades',
+        'INTERNAL',
+      ],
+      [
+        'supply-skill',
+        'deferred',
+        '@fixora/domain-marketplace-supply',
+        'supply.skills',
+        'INTERNAL',
+      ],
+      [
+        'supply-contractor',
+        'deferred',
+        '@fixora/domain-marketplace-supply',
+        'supply.contractors',
+        'CONFIDENTIAL',
+      ],
+      [
+        'supply-technician',
+        'deferred',
+        '@fixora/domain-marketplace-supply',
+        'supply.technicians',
+        'CONFIDENTIAL',
+      ],
+      [
+        'supply-service-profile',
+        'deferred',
+        '@fixora/domain-marketplace-supply',
+        'supply.service_profiles',
+        'CONFIDENTIAL',
+      ],
+      [
+        'supply-technician-skill',
+        'deferred',
+        '@fixora/domain-marketplace-supply',
+        'supply.technician_skills',
+        'CONFIDENTIAL',
+      ],
+      [
+        'supply-equipment-expertise',
+        'deferred',
+        '@fixora/domain-marketplace-supply',
+        'supply.equipment_expertise',
+        'CONFIDENTIAL',
+      ],
+      [
+        'supply-job-preference',
+        'deferred',
+        '@fixora/domain-marketplace-supply',
+        'supply.job_preferences',
+        'CONFIDENTIAL',
+      ],
+      [
+        'supply-minimum-ticket',
+        'deferred',
+        '@fixora/domain-marketplace-supply',
+        'supply.minimum_tickets',
+        'CONFIDENTIAL',
+      ],
+      [
+        'supply-availability',
+        'deferred',
+        '@fixora/domain-marketplace-supply',
+        'supply.availability',
+        'CONFIDENTIAL',
+      ],
+      [
+        'supply-background-check',
+        'deferred',
+        '@fixora/domain-marketplace-supply',
+        'supply.background_checks',
+        'RESTRICTED',
+      ],
+      [
+        'supply-training-record',
+        'deferred',
+        '@fixora/domain-marketplace-supply',
+        'supply.training_records',
+        'RESTRICTED',
+      ],
+      [
+        'supply-service-zone',
+        'deferred',
+        '@fixora/domain-marketplace-supply',
+        'supply.service_zones',
+        'CONFIDENTIAL',
+      ],
+      [
+        'supply-credential',
+        'deferred',
+        '@fixora/domain-marketplace-supply',
+        'supply.credentials',
+        'RESTRICTED',
+      ],
+      [
+        'supply-license',
+        'deferred',
+        '@fixora/domain-marketplace-supply',
+        'supply.licenses',
+        'RESTRICTED',
+      ],
+      [
+        'supply-insurance-policy',
+        'deferred',
+        '@fixora/domain-marketplace-supply',
+        'supply.insurance_policies',
+        'RESTRICTED',
+      ],
+      [
+        'supply-evidence-object',
+        'deferred',
+        '@fixora/domain-marketplace-supply',
+        'supply.evidence_objects',
+        'RESTRICTED',
+      ],
+      [
+        'supply-manual-confirmation',
+        'deferred',
+        '@fixora/domain-marketplace-supply',
+        'supply.manual_confirmations',
+        'CONFIDENTIAL',
+      ],
+      [
+        'supply-eligibility-recalculation-request',
+        'deferred',
+        '@fixora/domain-marketplace-supply',
+        'supply.eligibility_recalculation_requests',
+        'INTERNAL',
+      ],
+      [
+        'supply-eligibility-decision',
+        'deferred',
+        '@fixora/domain-marketplace-supply',
+        'supply.eligibility_decisions',
+        'CONFIDENTIAL',
+      ],
+      [
+        'supply-contractor-agreement-acceptance',
+        'deferred',
+        '@fixora/domain-marketplace-supply',
+        'supply.contractor_agreement_acceptances',
+        'CONFIDENTIAL',
+      ],
+      // G-FUL-DEL-1 (registered 2026-11-29): every other fulfillment table, deferred (OD-FUL-RET-01)
+      [
+        'fulfillment-service-request',
+        'deferred',
+        '@fixora/domain-marketplace-fulfillment',
+        'fulfillment.service_requests',
+        'CONFIDENTIAL',
+      ],
+      [
+        'fulfillment-request-availability-window',
+        'deferred',
+        '@fixora/domain-marketplace-fulfillment',
+        'fulfillment.request_availability_windows',
+        'CONFIDENTIAL',
+      ],
+      [
+        'fulfillment-match-candidate',
+        'deferred',
+        '@fixora/domain-marketplace-fulfillment',
+        'fulfillment.match_candidates',
+        'INTERNAL',
+      ],
+      [
+        'fulfillment-job-offer',
+        'deferred',
+        '@fixora/domain-marketplace-fulfillment',
+        'fulfillment.job_offers',
+        'INTERNAL',
+      ],
+      [
+        'fulfillment-decision',
+        'deferred',
+        '@fixora/domain-marketplace-fulfillment',
+        'fulfillment.fulfillment_decisions',
+        'INTERNAL',
+      ],
+      [
+        'fulfillment-assignment',
+        'deferred',
+        '@fixora/domain-marketplace-fulfillment',
+        'fulfillment.assignments',
+        'INTERNAL',
+      ],
+      [
+        'fulfillment-dispatch-attempt',
+        'deferred',
+        '@fixora/domain-marketplace-fulfillment',
+        'fulfillment.dispatch_attempts',
+        'INTERNAL',
+      ],
+      [
+        'fulfillment-appointment',
+        'deferred',
+        '@fixora/domain-marketplace-fulfillment',
+        'fulfillment.appointments',
+        'CONFIDENTIAL',
+      ],
+      [
+        'fulfillment-appointment-reschedule',
+        'deferred',
+        '@fixora/domain-marketplace-fulfillment',
+        'fulfillment.appointment_reschedules',
+        'CONFIDENTIAL',
+      ],
+      [
+        'fulfillment-eta-record',
+        'deferred',
+        '@fixora/domain-marketplace-fulfillment',
+        'fulfillment.eta_records',
+        'CONFIDENTIAL',
+      ],
+      [
+        'fulfillment-technician-operational-location',
+        'deferred',
+        '@fixora/domain-marketplace-fulfillment',
+        'fulfillment.technician_operational_locations',
+        'RESTRICTED',
       ],
     ]);
   });
@@ -579,7 +1003,12 @@ describe('the real retention registry (FD-14 statement 8)', () => {
         'service-rejection-path-choice',
         'service-scope-version-price',
         'service-scope-version-price-line',
+        // FIX-HO-014 Part 3: the homeowner's statement of a problem
+        'service-customer-concern',
       ].map((id): [string, unknown] => [id, expect.stringContaining('OD-W5-11') as unknown]),
+      // FIX-SVC-007 D-10: the records a person must look at wait for OD-W8-12's period
+      ['service-needs-person-record', expect.stringContaining('OD-W8-12')],
+      ['service-refused-completion', expect.stringContaining('OD-W8-12')],
       // FIX-COM-001 D-14: the financial records wait for OD-W6-14; the key for FIX-COM-004
       ...[
         'commerce-payment',
@@ -598,6 +1027,9 @@ describe('the real retention registry (FD-14 statement 8)', () => {
         'commerce-provider-call-intent',
         'commerce-payout-claim-hold',
         'commerce-work-order-service-fact',
+        'commerce-provider-event-fact',
+        'commerce-provider-event-fact-amount',
+        'commerce-reconciliation-item-operation',
       ].map((id): [string, unknown] => [id, expect.stringContaining('OD-W6-14') as unknown]),
       ['commerce-aggregate-operation', expect.stringContaining('FIX-COM-004')],
       // FIX-ENG-001 D-13: the engagement records wait for OD-W7-14's period (the key class is active since FIX-ENG-004)
@@ -611,6 +1043,8 @@ describe('the real retention registry (FD-14 statement 8)', () => {
         'engagement-review',
         // FIX-ENG-004 D-12: the erasure tombstones
         'engagement-erasure-intent',
+        // FIX-ENG-006 D-9: the email spend guard's claims
+        'engagement-email-send-claim',
       ].map((id): [string, unknown] => [id, expect.stringContaining('OD-W7-14') as unknown]),
       // FIX-RISK-007 D-12: the incident record waits for OD-RISK-007-01
       ['risk-incident', expect.stringContaining('OD-RISK-007-01')],
@@ -631,6 +1065,8 @@ describe('the real retention registry (FD-14 statement 8)', () => {
         'home-service-history-finding',
         'home-installed-part-projection',
         'home-service-history-outcome',
+        // FIX-SVC-008 D-15
+        'home-part-equipment-fact-record',
       ].map((id): [string, unknown] => [id, expect.stringContaining('OD-W7-14') as unknown]),
       // FIX-HOME-009 D-16: the homeowner's records stay with the house until a period is named
       ...['home-warranty', 'home-maintenance-record'].map((id): [string, unknown] => [
@@ -639,31 +1075,118 @@ describe('the real retention registry (FD-14 statement 8)', () => {
       ]),
       // FIX-ID-008 D-10: the contact address waits for OD-W7-14's period
       ['identity-contact-address', expect.stringContaining('OD-W7-14')],
+      // FIX-ECO-001 D-17: every ecosystem record waits for OD-W10-07; the key for FIX-ECO-002
+      ...[
+        'ecosystem-partner',
+        'ecosystem-partner-organization',
+        'ecosystem-integration',
+        'ecosystem-integration-credential-ref',
+        'ecosystem-webhook-endpoint',
+        'ecosystem-webhook-delivery',
+        'ecosystem-partner-entitlement',
+        'ecosystem-external-identifier',
+        'ecosystem-external-catalog-ref',
+        'ecosystem-sync-checkpoint',
+      ].map((id): [string, unknown] => [id, expect.stringContaining('OD-W10-07') as unknown]),
+      ['ecosystem-aggregate-operation', expect.stringContaining('FIX-ECO-002')],
+      // FIX-OPS-001 D-13: every operations table waits for OD-W8-12's period
+      ...[
+        'operations-queue',
+        'operations-case',
+        'operations-assignment',
+        'operations-escalation',
+        'operations-internal-note',
+        'operations-manual-action',
+        'operations-sla',
+        'operations-runbook-reference',
+      ].map((id): [string, unknown] => [id, expect.stringContaining('OD-W8-12') as unknown]), // G-SUP-DEL-1: the documents wait for OD-W3-09, every other supply record for OD-SUP-RET-01
+      ...[
+        'supply-trade',
+        'supply-skill',
+        'supply-contractor',
+        'supply-technician',
+        'supply-service-profile',
+        'supply-technician-skill',
+        'supply-equipment-expertise',
+        'supply-job-preference',
+        'supply-minimum-ticket',
+        'supply-availability',
+        'supply-background-check',
+        'supply-training-record',
+        'supply-service-zone',
+        'supply-credential',
+        'supply-license',
+        'supply-insurance-policy',
+        'supply-evidence-object',
+        'supply-manual-confirmation',
+        'supply-eligibility-recalculation-request',
+        'supply-eligibility-decision',
+        'supply-contractor-agreement-acceptance',
+      ].map((id): [string, unknown] => [
+        id,
+        // anchored: the OD-SUP-RET-01 blocker also names OD-W3-09, so a contains check cannot tell them apart
+        expect.stringMatching(
+          SUPPLY_DOCUMENT_CLASSES.has(id) ? /^OD-W3-09 periods / : /^OD-SUP-RET-01 /,
+        ) as unknown,
+      ]),
+      // G-FUL-DEL-1: the fulfillment records wait for OD-FUL-RET-01; location and ETA also for OD-W4-05 and OD-W4-06
+      ...[
+        'fulfillment-service-request',
+        'fulfillment-request-availability-window',
+        'fulfillment-match-candidate',
+        'fulfillment-job-offer',
+        'fulfillment-decision',
+        'fulfillment-assignment',
+        'fulfillment-dispatch-attempt',
+        'fulfillment-appointment',
+        'fulfillment-appointment-reschedule',
+      ].map((id): [string, unknown] => [id, expect.stringMatching(/^OD-FUL-RET-01 /) as unknown]),
+      ['fulfillment-eta-record', expect.stringMatching(/^OD-W4-06 [\s\S]* and OD-FUL-RET-01 /)],
+      [
+        'fulfillment-technician-operational-location',
+        expect.stringMatching(/^OD-W4-05 [\s\S]* and OD-FUL-RET-01 /),
+      ],
     ]);
     for (const entry of deferred) {
       expect(entry.reason, entry.id).toMatch(
         entry.id === 'diagnosis-raw-media'
           ? /FD-14 statement 5/
-          : entry.id === 'commerce-aggregate-operation'
+          : entry.id === 'commerce-aggregate-operation' ||
+              entry.id === 'ecosystem-aggregate-operation'
             ? /FD-14 statement 8/
-            : entry.id.startsWith('service-')
-              ? /OD-W5-11/
-              : entry.id.startsWith('commerce-') || entry.id.startsWith('payment-provider-call')
-                ? /OD-W6-14/
-                : entry.id.startsWith('home-')
-                  ? /FD-14 statement 2[\s\S]*nothing is purged by a job/
-                  : entry.id.startsWith('engagement-') || entry.id === 'identity-contact-address'
-                    ? /OD-W7-14[\s\S]*never purged automatically/
-                    : entry.id === 'risk-incident'
-                      ? /OD-RISK-007-01[\s\S]*never purged automatically/
-                      : entry.id.startsWith('risk-complaint')
-                        ? /OD-RISK-008-03[\s\S]*never purged automatically/
-                        : entry.id.startsWith('risk-claim')
-                          ? /OD-W6-14[\s\S]*never purged automatically/
-                          : /redelivery horizon/,
+            : entry.id.startsWith('fulfillment-')
+              ? /OD-FUL-RET-01[\s\S]*never purged automatically/
+              : entry.id.startsWith('ecosystem-')
+                ? /OD-W10-07[\s\S]*never purged by a job, deleted only through the ADR-0017 erasure path/
+                : entry.id.startsWith('service-')
+                  ? /OD-W5-11/
+                  : entry.id.startsWith('commerce-') || entry.id.startsWith('payment-provider-call')
+                    ? /OD-W6-14/
+                    : entry.id.startsWith('home-')
+                      ? /FD-14 statement 2[\s\S]*nothing is purged by a job/
+                      : entry.id.startsWith('supply-')
+                        ? /OD-W3-09[\s\S]*never purged by a retention job/
+                        : entry.id.startsWith('operations-')
+                          ? /OD-W8-12[\s\S]*never purged automatically/
+                          : entry.id.startsWith('engagement-') ||
+                              entry.id === 'identity-contact-address'
+                            ? /OD-W7-14[\s\S]*never purged automatically/
+                            : entry.id === 'risk-incident'
+                              ? /OD-RISK-007-01[\s\S]*never purged automatically/
+                              : entry.id.startsWith('risk-complaint')
+                                ? /OD-RISK-008-03[\s\S]*never purged automatically/
+                                : entry.id.startsWith('risk-claim')
+                                  ? /OD-W6-14[\s\S]*never purged automatically/
+                                  : /redelivery horizon/,
       );
       expect(entry, entry.id).not.toHaveProperty('window');
       expect(entry, entry.id).not.toHaveProperty('operation');
+      // G-SUP-DEL-1: no Supply reason or blocker names a period (OD-W3-09 and OD-SUP-RET-01 are open)
+      if (entry.id.startsWith('supply-')) {
+        expect(`${entry.reason} ${entry.blockedBy}`, entry.id).not.toMatch(
+          /\b\d+\s*(?:days?|weeks?|months?|years?)\b/i,
+        );
+      }
     }
   });
 

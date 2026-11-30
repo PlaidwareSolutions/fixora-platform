@@ -370,7 +370,7 @@ function CaptureForm({
         handlers.send();
       }}
     >
-      <h3 id="evidence-form-heading">Add a photo</h3>
+      <h2 id="evidence-form-heading">Add a photo</h2>
       <p className="notice" data-testid="evidence-limits">
         {limitsWords(limits)} A photo is evidence only once Fixora attaches it.
       </p>
@@ -438,7 +438,7 @@ function CaptureForm({
       </p>
       {picked === undefined ? null : (
         <section aria-labelledby="evidence-picked-heading" data-testid="evidence-picked">
-          <h4 id="evidence-picked-heading">The photo on this page</h4>
+          <h3 id="evidence-picked-heading">The photo on this page</h3>
           <p className="notice">
             <span className="evidence-text">{typeWords(picked.contentType)}</span>,{' '}
             {sizeWords(picked.sizeBytes)}. It is on this page only and is not evidence until Fixora

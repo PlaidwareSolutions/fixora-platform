@@ -1,0 +1,46 @@
+{
+  "name": "@fixora/platform-notifications",
+  "version": "0.0.0",
+  "private": true,
+  "description": "The notification provider capability of the Fixora platform (FIX-ENG-006, Initial Deployment Specification section 43): the vendor-neutral EmailProvider port, the normalised email delivery fact a delivery webhook yields, a test double that never delivers on a test-only entry, and the Resend adapter of ADR-0020 (plain fetch, its webhook verifier and its configuration section) on its own entry. No vendor SDK; nothing is composed here.",
+  "type": "module",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    },
+    "./resend": {
+      "types": "./dist/resend/index.d.ts",
+      "default": "./dist/resend/index.js"
+    },
+    "./testing": {
+      "types": "./dist/testing.d.ts",
+      "default": "./dist/testing.js"
+    }
+  },
+  "files": [
+    "dist"
+  ],
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "lint": "eslint .",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@fixora/platform-adapters": "workspace:*",
+    "@fixora/platform-config": "workspace:*",
+    "@fixora/platform-errors": "workspace:*",
+    "@fixora/platform-webhooks": "workspace:*",
+    "@fixora/shared-types": "workspace:*"
+  },
+  "devDependencies": {
+    "@fixora/eslint-config": "workspace:*",
+    "@fixora/test-utils": "workspace:*",
+    "@fixora/tsconfig": "workspace:*",
+    "@types/node": "catalog:",
+    "eslint": "catalog:",
+    "typescript": "catalog:",
+    "vitest": "catalog:"
+  }
+}

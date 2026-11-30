@@ -225,6 +225,9 @@ export const CHILD_WRITE_STATES = Object.freeze({
   installedPart: Object.freeze(['IN_PROGRESS'] as const),
   serviceOutcome: Object.freeze(['COMPLETED', 'CUSTOMER_REVIEW', 'CLOSED'] as const),
   customerSignoff: Object.freeze(['CUSTOMER_REVIEW'] as const),
+  // FIX-HO-014 Part 3 (OD-W7-07 option A): the homeowner's statement of a problem, after completion
+  // and until a person closes the work order
+  customerConcern: Object.freeze(['COMPLETED', 'CUSTOMER_REVIEW'] as const),
   // OD-W5-06 option A (FIX-SVC-002 review M3): the path is recorded only while the rejection waits
   rejectionPathChoice: Object.freeze(['CUSTOMER_REJECTED'] as const),
   evidence: Object.freeze([

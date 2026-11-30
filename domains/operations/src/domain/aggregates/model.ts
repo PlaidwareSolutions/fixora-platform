@@ -1,0 +1,308 @@
+import type { Transaction } from '@fixora/platform-database';
+
+import type { ManualActionState, OpsCaseState } from '../value-objects/vocabulary.js';
+
+/**
+ * The aggregates and repository interfaces of Operations (FIX-OPS-001 decisions D-1 to D-16).
+ * Domain-private: `contracts/public.ts` exports vocabularies only. Every repository method takes the
+ * caller's `Transaction` and opens none; a call outside one is a `TypeError`. The repositories write
+ * no audit row and no event, evaluate no policy, check no permission and decide no state move:
+ * commands do (FIX-OPS-002, FIX-OPS-003, FIX-OPS-004). A root save is a compare-and-set on
+ * `version`, and EVERY child write of a case (an assignment, its end, an escalation, a note) compares
+ * and bumps the case's version in the same transaction, so it is written only under the version the
+ * command read (the FIX-SVC-001 review M2 lesson). An unknown root is its own not-found error.
+ *
+ * Ids of other domains (subjects, targets, staff users) are opaque lower-case uuids: no repository
+ * reads another schema, and no record copies another domain's state (invariant 1).
+ */
+
+// OpsCase aggregate: the root with its assignments, escalations and notes (decisions D-4 to D-7) --
+
+export interface OpsCase {
+  readonly id: string;
+  readonly caseKind: string;
+  readonly subjectType: string;
+  readonly subjectId: string;
+  readonly opsQueueId: string | null;
+  readonly state: OpsCaseState;
+  readonly stateChangedAt: Date;
+  readonly openedAt: Date;
+  readonly version: number;
+  readonly createdAt: Date;
+  readonly updatedAt: Date;
+}
+
+export interface NewOpsCase {
+  readonly id?: string;
+  /** An opaque code; the kinds are FIX-OPS-002 and FIX-OPS-004's (OD-W8-14, OD-W8-15). */
+  readonly caseKind: string;
+  /** The kind of record of another domain the case is about: an opaque code. */
+  readonly subjectType: string;
+  readonly subjectId: string;
+  readonly opsQueueId?: string | null;
+  readonly openedAt: Date;
+}
+
+/** What a case save may move: the state and the queue, under the version read. */
+export interface OpsCaseChange {
+  readonly id: string;
+  readonly version: number;
+  readonly state: OpsCaseState;
+  readonly opsQueueId: string | null;
+}
+
+export interface OpsAssignment {
+  readonly id: string;
+  readonly opsCaseId: string;
+  readonly assigneeUserId: string;
+  readonly assignedByUserId: string;
+  readonly assignedAt: Date;
+  readonly endedAt: Date | null;
+  readonly createdAt: Date;
+}
+
+export interface NewOpsAssignment {
+  readonly id?: string;
+  readonly assigneeUserId: string;
+  /** Equal to the assignee when a person takes the case (OD-W8-15). */
+  readonly assignedByUserId: string;
+  readonly assignedAt: Date;
+}
+
+export interface EndOpsAssignment {
+  readonly assignmentId: string;
+  readonly endedAt: Date;
+}
+
+export interface OpsEscalation {
+  readonly id: string;
+  readonly opsCaseId: string;
+  readonly escalatedByUserId: string;
+  readonly reasonCode: string;
+  readonly escalatedAt: Date;
+  readonly createdAt: Date;
+}
+
+export interface NewOpsEscalation {
+  readonly id?: string;
+  readonly escalatedByUserId: string;
+  /** An opaque code; no list is seeded (FIX-OPS-002). */
+  readonly reasonCode: string;
+  readonly escalatedAt: Date;
+}
+
+/** RESTRICTED (OD-W8-07 A): staff only, never shown to customers, never logged. */
+export interface InternalNote {
+  readonly id: string;
+  readonly opsCaseId: string;
+  readonly authorUserId: string;
+  readonly bodyText: string;
+  readonly writtenAt: Date;
+  readonly createdAt: Date;
+}
+
+export interface NewInternalNote {
+  readonly id?: string;
+  readonly authorUserId: string;
+  readonly bodyText: string;
+  readonly writtenAt: Date;
+}
+
+/** A child written under the case's version: the record and the case's new version. */
+export interface CaseChildWrite<T> {
+  readonly record: T;
+  readonly caseVersion: number;
+}
+
+export interface Reassignment {
+  readonly ended: OpsAssignment;
+  readonly started: OpsAssignment;
+  readonly caseVersion: number;
+}
+
+export interface OpsCaseRepository {
+  createCase(tx: Transaction, input: NewOpsCase): Promise<OpsCase>;
+  loadCase(tx: Transaction, id: string): Promise<OpsCase | undefined>;
+  /** The cases about one subject, oldest first (the lookup a consumer makes before it creates). */
+  listCasesBySubject(
+    tx: Transaction,
+    subjectType: string,
+    subjectId: string,
+  ): Promise<readonly OpsCase[]>;
+  saveCase(tx: Transaction, change: OpsCaseChange): Promise<OpsCase>;
+  /** Refused with `OPERATIONS_CASE_ALREADY_ASSIGNED` while the case has a current assignment. */
+  startAssignment(
+    tx: Transaction,
+    caseId: string,
+    expectedVersion: number,
+    input: NewOpsAssignment,
+  ): Promise<CaseChildWrite<OpsAssignment>>;
+  /** Ends the case's current assignment; any other id is `OPERATIONS_ASSIGNMENT_NOT_FOUND`. */
+  endAssignment(
+    tx: Transaction,
+    caseId: string,
+    expectedVersion: number,
+    input: EndOpsAssignment,
+  ): Promise<CaseChildWrite<OpsAssignment>>;
+  /** Ends the current assignment and starts the next under one case version. */
+  reassign(
+    tx: Transaction,
+    caseId: string,
+    expectedVersion: number,
+    input: { readonly end: EndOpsAssignment; readonly next: NewOpsAssignment },
+  ): Promise<Reassignment>;
+  currentAssignment(tx: Transaction, caseId: string): Promise<OpsAssignment | undefined>;
+  listAssignments(tx: Transaction, caseId: string): Promise<readonly OpsAssignment[]>;
+  recordEscalation(
+    tx: Transaction,
+    caseId: string,
+    expectedVersion: number,
+    input: NewOpsEscalation,
+  ): Promise<CaseChildWrite<OpsEscalation>>;
+  listEscalations(tx: Transaction, caseId: string): Promise<readonly OpsEscalation[]>;
+  addNote(
+    tx: Transaction,
+    caseId: string,
+    expectedVersion: number,
+    input: NewInternalNote,
+  ): Promise<CaseChildWrite<InternalNote>>;
+  listNotes(tx: Transaction, caseId: string): Promise<readonly InternalNote[]>;
+}
+
+// ManualAction aggregate (decision D-8) ----------------------------------------------------------
+
+export interface ManualAction {
+  readonly id: string;
+  readonly opsCaseId: string | null;
+  readonly actionKind: string;
+  readonly targetType: string;
+  readonly targetId: string;
+  readonly reasonCode: string;
+  readonly proposedByUserId: string;
+  readonly proposedAt: Date;
+  readonly state: ManualActionState;
+  readonly stateChangedAt: Date;
+  readonly authorizedByUserId: string | null;
+  readonly authorizedAt: Date | null;
+  readonly executionOperationId: string | null;
+  readonly executionStartedAt: Date | null;
+  readonly outcomeCode: string | null;
+  readonly finishedAt: Date | null;
+  readonly version: number;
+  readonly createdAt: Date;
+  readonly updatedAt: Date;
+}
+
+export interface NewManualAction {
+  readonly id?: string;
+  readonly opsCaseId?: string | null;
+  /** An opaque code; the closed list is FIX-OPS-002's (OD-W8-17). */
+  readonly actionKind: string;
+  readonly targetType: string;
+  readonly targetId: string;
+  /** The recorded reason (invariant 3; OD-W8-04, OD-W8-17). */
+  readonly reasonCode: string;
+  readonly proposedByUserId: string;
+  readonly proposedAt: Date;
+}
+
+/**
+ * A manual-action save: the state and every later step as the command decided them, under the
+ * version read. A step already written cannot be changed or cleared (the schema refuses it).
+ */
+export interface ManualActionChange {
+  readonly id: string;
+  readonly version: number;
+  readonly state: ManualActionState;
+  readonly authorizedByUserId: string | null;
+  readonly authorizedAt: Date | null;
+  readonly executionOperationId: string | null;
+  readonly executionStartedAt: Date | null;
+  readonly outcomeCode: string | null;
+  readonly finishedAt: Date | null;
+}
+
+export interface ManualActionRepository {
+  proposeAction(tx: Transaction, input: NewManualAction): Promise<ManualAction>;
+  loadAction(tx: Transaction, id: string): Promise<ManualAction | undefined>;
+  findActionByExecutionOperation(
+    tx: Transaction,
+    executionOperationId: string,
+  ): Promise<ManualAction | undefined>;
+  listActionsForCase(tx: Transaction, caseId: string): Promise<readonly ManualAction[]>;
+  listActionsForTarget(
+    tx: Transaction,
+    targetType: string,
+    targetId: string,
+  ): Promise<readonly ManualAction[]>;
+  saveAction(tx: Transaction, change: ManualActionChange): Promise<ManualAction>;
+}
+
+// OpsQueue (decision D-10), RunbookReference (D-11), SLA (D-9) -----------------------------------
+
+export interface OpsQueue {
+  readonly id: string;
+  readonly queueKey: string;
+  readonly createdAt: Date;
+}
+
+export interface OpsQueueRepository {
+  createQueue(
+    tx: Transaction,
+    input: { readonly id?: string; readonly queueKey: string },
+  ): Promise<OpsQueue>;
+  loadQueue(tx: Transaction, id: string): Promise<OpsQueue | undefined>;
+  findQueueByKey(tx: Transaction, queueKey: string): Promise<OpsQueue | undefined>;
+  listQueues(tx: Transaction): Promise<readonly OpsQueue[]>;
+}
+
+export interface RunbookReference {
+  readonly id: string;
+  readonly runbookKey: string;
+  readonly documentPath: string;
+  readonly opsQueueId: string | null;
+  readonly version: number;
+  readonly createdAt: Date;
+  readonly updatedAt: Date;
+}
+
+export interface NewRunbookReference {
+  readonly id?: string;
+  readonly runbookKey: string;
+  /** `docs/runbooks/<kebab-name>.md`: a runbook in the repository, never a link. */
+  readonly documentPath: string;
+  readonly opsQueueId?: string | null;
+}
+
+export interface RunbookReferenceChange {
+  readonly id: string;
+  readonly version: number;
+  readonly documentPath: string;
+  readonly opsQueueId: string | null;
+}
+
+export interface RunbookReferenceRepository {
+  createRunbookReference(tx: Transaction, input: NewRunbookReference): Promise<RunbookReference>;
+  loadRunbookReference(tx: Transaction, id: string): Promise<RunbookReference | undefined>;
+  findRunbookReferenceByKey(
+    tx: Transaction,
+    runbookKey: string,
+  ): Promise<RunbookReference | undefined>;
+  listRunbookReferencesForQueue(
+    tx: Transaction,
+    queueId: string,
+  ): Promise<readonly RunbookReference[]>;
+  saveRunbookReference(tx: Transaction, change: RunbookReferenceChange): Promise<RunbookReference>;
+}
+
+/** No SLA target exists (OD-W8-05 B): the table refuses every row, so no write exists here. */
+export interface Sla {
+  readonly id: string;
+  readonly opsQueueId: string;
+  readonly createdAt: Date;
+}
+
+export interface SlaRepository {
+  /** Always empty while OD-W8-05's placeholder stands. */
+  listSlasForQueue(tx: Transaction, queueId: string): Promise<readonly Sla[]>;
+}

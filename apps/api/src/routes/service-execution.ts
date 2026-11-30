@@ -11,9 +11,11 @@ import {
   TECHNICIAN_WORK_ORDER_SCOPE,
   WORK_ORDER_CREATE,
   WORK_ORDER_ENDED_ASSIGNMENT_CLOSE,
+  WORK_ORDER_CONCERN_RECORD,
   WORK_ORDER_HOMEOWNER_INSTRUCTION,
   WORK_ORDER_READ,
   WORK_ORDER_REJECTION_PATH_CONFIRM,
+  WORK_ORDER_SIGNOFF,
   WORK_ORDER_STAFF_READ,
 } from '@fixora/domain-service-execution/application';
 import { VERSION_CONFLICT } from '@fixora/platform-database';
@@ -37,8 +39,8 @@ import { staffAccess } from '../http/staff-access.js';
  * contractor of the WORK ORDER's technician row (resolve-then-authorize; an unknown work order
  * resolves to no organization and is denied like another company's), homeowner routes on the
  * property of the work order's service request (an unknown one is a resource that exists for
- * nobody), staff routes under `/api/v1/manage` with the staff session rules. The approve and reject
- * routes need a recent sign-in (ADR-0014 decision 2; OD-W5-05). Every POST is idempotent
+ * nobody), staff routes under `/api/v1/manage` with the staff session rules. The approve, reject,
+ * homeowner sign-off and homeowner concern routes need a recent sign-in (ADR-0014 decision 2; OD-W5-05). Every POST is idempotent
  * (FIX-API-003) and opts in to the bounded serialization retry; every work-order mutation but
  * creation and the upload request carries `expected_version` (FIX-API-004). The actor is
  * `request.actor`, never a body field. Each command re-checks who the actor is (D-13, D-18).
@@ -55,6 +57,14 @@ export interface ServiceExecutionRoutesOptions {
    * organization its data comes from).
    */
   readonly contractorExists: (contractorId: string) => Promise<boolean>;
+  /**
+   * FIX-SVC-008 D-2: built by the bootstrap (`composeWorkOrderEquipment`, S4) over the work order's
+   * request, Fulfillment's property of it and Home Intelligence's equipment, every read on the
+   * DECISION pool (ADR-0011 P1; review MAJOR-1): the route calls it inside its transaction. Empty
+   * for an unknown work order, request or property, or an archived property. Read only when a part
+   * names the equipment it was fitted to; the command checks the name against it.
+   */
+  readonly workOrderEquipmentIds: (workOrderId: string) => Promise<readonly string[]>;
 }
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
@@ -150,7 +160,13 @@ const ok = (data: unknown): ApiResponse => ({ status: 200, data: data as JsonVal
 const created = (data: unknown): ApiResponse => ({ status: 201, data: data as JsonValue });
 
 export function serviceExecutionRoutes(options: ServiceExecutionRoutesOptions): RouteDefinition[] {
-  const { application, requestProperty, contractorOfTechnician, contractorExists } = options;
+  const {
+    application,
+    requestProperty,
+    contractorOfTechnician,
+    contractorExists,
+    workOrderEquipmentIds,
+  } = options;
   const { commands, queries, lookups } = application;
 
   function route(input: {
@@ -241,6 +257,18 @@ export function serviceExecutionRoutes(options: ServiceExecutionRoutesOptions): 
     return Object.freeze({ type: 'property', id: (await requestProperty(id)) ?? id });
   }
 
+  /**
+   * FIX-SVC-008 D-2 (S4): the equipment ids of the work order's property, only when a part names
+   * one; read on the decision pool by the composed closure (P1, review MAJOR-1).
+   */
+  async function equipmentOfWorkOrder(
+    request: ApiRequest,
+    equipmentId: unknown,
+  ): Promise<readonly string[] | undefined> {
+    if (equipmentId === undefined || equipmentId === null) return undefined;
+    return workOrderEquipmentIds(pathId(request, 'workOrderId', 'work_order_id'));
+  }
+
   /** The common input of a work-order mutation: actor, a fresh operation id, the path id, the version. */
   const onWorkOrder = (request: ApiRequest) => ({
     actor: actingUser(request),
@@ -248,6 +276,19 @@ export function serviceExecutionRoutes(options: ServiceExecutionRoutesOptions): 
     workOrderId: pathId(request, 'workOrderId', 'work_order_id'),
     ...(request.expectedVersion === undefined ? {} : { expectedVersion: request.expectedVersion }),
   });
+
+  /** FIX-SVC-007: the `after` cursor of a staff list (a record id), validated at the edge. */
+  const afterOf = (request: ApiRequest): string | undefined => {
+    const after = request.query.get('after') ?? undefined;
+    if (after !== undefined && !UUID.test(after)) throw requestInvalid(['after']);
+    return after;
+  };
+
+  /** FIX-SVC-007 D-6: the request's `Idempotency-Key`, as the attempt key (never stored). */
+  const attemptKeyOf = (request: ApiRequest): { attemptKey?: string } => {
+    const key = request.header('idempotency-key');
+    return typeof key === 'string' && key.length > 0 ? { attemptKey: key } : {};
+  };
 
   const technician = (userId: string) => ({ kind: 'TECHNICIAN' as const, userId });
   const homeowner = (userId: string) => ({ kind: 'HOMEOWNER' as const, userId });
@@ -475,7 +516,9 @@ export function serviceExecutionRoutes(options: ServiceExecutionRoutesOptions): 
           'model_number',
           'serial_number',
           'supersedes_installed_part_id',
+          'equipment_id',
         ]);
+        const propertyEquipment = await equipmentOfWorkOrder(request, body.equipment_id);
         const result = await commands.recordInstalledPart(transactionOf(request), {
           ...onWorkOrder(request),
           description: body.description,
@@ -486,6 +529,8 @@ export function serviceExecutionRoutes(options: ServiceExecutionRoutesOptions): 
           modelNumber: body.model_number,
           serialNumber: body.serial_number,
           supersedesInstalledPartId: body.supersedes_installed_part_id,
+          equipmentId: body.equipment_id,
+          ...(propertyEquipment === undefined ? {} : { propertyEquipmentIds: propertyEquipment }),
         });
         return ok(result.data);
       },
@@ -535,7 +580,12 @@ export function serviceExecutionRoutes(options: ServiceExecutionRoutesOptions): 
       '/technician/work-orders/:workOrderId/complete',
       'completeWork',
       TECHNICIAN_WORK_ORDER_PROGRESS,
-      (request) => commands.completeWork(transactionOf(request), onWorkOrder(request)),
+      // FIX-SVC-007 D-6: the request's Idempotency-Key names the attempt a refusal record is keyed by
+      (request) =>
+        commands.completeWork(transactionOf(request), {
+          ...onWorkOrder(request),
+          ...attemptKeyOf(request),
+        }),
       [
         ...COMMAND_ERRORS,
         error('SERVICE_COMPLETION_CONDITIONS_UNCONFIGURED'),
@@ -563,6 +613,9 @@ export function serviceExecutionRoutes(options: ServiceExecutionRoutesOptions): 
         ['/scope-history', 'getScopeHistory', queries.getScopeHistory],
         ['/approval-status', 'getCustomerApprovalStatus', queries.getCustomerApprovalStatus],
         ['/outcome', 'getServiceOutcome', queries.getServiceOutcome],
+        // FIX-HO-014 D-2 (OD-W7-09 placeholder C): the request's creator reads completed work
+        ['/findings', 'getTechnicianFindingsAsHomeowner', queries.getTechnicianFindings],
+        ['/parts', 'getInstalledPartsAsHomeowner', queries.getInstalledParts],
       ] as const
     ).map(([suffix, operationId, query]) =>
       route({
@@ -610,6 +663,48 @@ export function serviceExecutionRoutes(options: ServiceExecutionRoutesOptions): 
         },
       }),
     ),
+
+    // FIX-HO-014 Part 2 (G-HO-014-2 option A; API section 13): the homeowner's own sign-off; the
+    // key is the household owner role's and the command narrows it to the request's creator
+    route({
+      method: 'POST',
+      path: '/work-orders/:workOrderId/signoff',
+      operationId: 'recordCustomerSignoffAsHomeowner',
+      permission: WORK_ORDER_SIGNOFF,
+      audience: 'homeowner',
+      versioned: true,
+      recent: true,
+      errors: [...COMMAND_ERRORS, error('SERVICE_SIGNOFF_STATEMENT_NOT_APPROVED')],
+      handle: async (request) => {
+        readBody(request.body, ['expected_version']);
+        const result = await commands.recordCustomerSignoffAsHomeowner(
+          transactionOf(request),
+          onWorkOrder(request),
+        );
+        return ok(result.data);
+      },
+    }),
+
+    // FIX-HO-014 Part 3 (G-HO-014-1 option A; OD-W7-07 option A): the homeowner's "report a
+    // problem"; the key is the household owner role's and the command narrows it to the creator
+    route({
+      method: 'POST',
+      path: '/work-orders/:workOrderId/concerns',
+      operationId: 'recordCustomerConcern',
+      permission: WORK_ORDER_CONCERN_RECORD,
+      audience: 'homeowner',
+      versioned: true,
+      recent: true,
+      errors: COMMAND_ERRORS,
+      handle: async (request) => {
+        const body = readBody(request.body, ['expected_version', 'statement']);
+        const result = await commands.recordCustomerConcern(transactionOf(request), {
+          ...onWorkOrder(request),
+          statement: body.statement,
+        });
+        return ok(result.data);
+      },
+    }),
 
     // ---- staff (the audited script, OD-W5-02; the homeowner-instruction path, OD-W5-09) ---------
     route({
@@ -675,6 +770,38 @@ export function serviceExecutionRoutes(options: ServiceExecutionRoutesOptions): 
         if (after !== undefined && !UUID.test(after)) throw requestInvalid(['after']);
         return ok(await queries.listPendingScopeChanges(after));
       },
+    }),
+    // FIX-SVC-007 D-8 (OD-W5-02 option B): the records a person must look at, audited per page
+    route({
+      method: 'GET',
+      path: '/manage/needs-person-records',
+      operationId: 'listNeedsPersonRecords',
+      permission: WORK_ORDER_STAFF_READ,
+      audience: 'staff',
+      errors: [REQUEST_INVALID],
+      handle: async (request) =>
+        ok(await queries.listNeedsPersonRecords(actingUser(request).userId, afterOf(request))),
+    }),
+    route({
+      method: 'GET',
+      path: '/manage/refused-completions',
+      operationId: 'listRefusedCompletions',
+      permission: WORK_ORDER_STAFF_READ,
+      audience: 'staff',
+      errors: [REQUEST_INVALID],
+      handle: async (request) =>
+        ok(await queries.listRefusedCompletions(actingUser(request).userId, afterOf(request))),
+    }),
+    // FIX-HO-014 Part 3: the homeowners' statements on work orders not yet closed (the OD-W5-02 person path)
+    route({
+      method: 'GET',
+      path: '/manage/customer-concerns',
+      operationId: 'listOpenCustomerConcerns',
+      permission: WORK_ORDER_STAFF_READ,
+      audience: 'staff',
+      errors: [REQUEST_INVALID],
+      handle: async (request) =>
+        ok(await queries.listOpenCustomerConcerns(actingUser(request).userId, afterOf(request))),
     }),
     route({
       method: 'POST',

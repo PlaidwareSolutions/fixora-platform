@@ -6,6 +6,7 @@ import {
   evidenceWriteOptions,
   findingWriteOptions,
   installedPartWriteOptions,
+  prepareCustomerConcern,
   prepareCustomerSignoff,
   prepareEvidence,
   prepareFinding,
@@ -114,6 +115,12 @@ const drivers: Record<ChildRecord, (state: WorkOrderState) => unknown> = {
       signedOffByUserId: HOMEOWNER_ID,
       signedOffAt: T2,
     }),
+  customerConcern: (s) =>
+    prepareCustomerConcern(workOrder(s), {
+      reportedByUserId: HOMEOWNER_ID,
+      statement: 'The drain still leaks.',
+      reportedAt: T2,
+    }),
   rejectionPathChoice: (s) =>
     prepareRejectionPathChoice(workOrder(s), {
       actor: TECH,
@@ -162,6 +169,7 @@ describe('each child record is written only in its listed states', () => {
       installedPart: ['IN_PROGRESS'],
       serviceOutcome: ['COMPLETED', 'CUSTOMER_REVIEW', 'CLOSED'],
       customerSignoff: ['CUSTOMER_REVIEW'],
+      customerConcern: ['COMPLETED', 'CUSTOMER_REVIEW'],
       rejectionPathChoice: ['CUSTOMER_REJECTED'],
       evidence: [
         'ARRIVED',

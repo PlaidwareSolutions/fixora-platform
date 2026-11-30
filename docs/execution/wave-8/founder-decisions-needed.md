@@ -371,6 +371,8 @@ Carried from earlier registers and relevant here (references only, section 3): O
 - **Engineering recommendation.** A.
 - **Placeholder (superseded by the adoption; kept for the record).** B for FIX-MGMT-001's build; no deployable is added.
 
+### (e) Engineering gaps raised by requirement plans
+
 ### G-SEC-005-1 The staff session layer's provider calls are unverified against a live project (lead; raised by the FIX-SEC-005 plan, 2026-11-28)
 
 - **Question.** The backend-for-frontend's server adapter (`platform/auth-stytch`, FIX-SEC-005 D10) calls the identity provider's backend API: the login-only email send, the code check, the session check without a duration, revocation, the user read and the authenticator calls. Their field names, the answer to an unknown address, the error types of a project without the authenticator setting, and whether a session check without a duration leaves the session's expiry alone are taken from the vendor's public reference. Do they hold on the real project?
@@ -406,6 +408,7 @@ Carried from earlier registers and relevant here (references only, section 3): O
 - **Options.** (A) Rely on Cloudflare Access in front of the host and the provider's own limits. (B) An edge rate limit on the path at Cloudflare (owner configuration). (C) An application limit in the layer using the platform rate limiter (engineering work).
 - **Engineering recommendation.** A once the host is behind Access, with B or C if the live proof shows a need. No rate value is proposed here: a value is the owner's or set from evidence.
 - **Placeholder until decided (fails closed).** A: no limit beyond Access and the provider's; R-1 stands until the host is behind Access.
+
 ### G-MGMT-001-1 No permission key means "may use Management" (engineering gap; raised by the FIX-MGMT-001 plan, 2026-11-28; OD-W8-03, OD-0012-3)
 
 - **Question.** The Management gate admits a person whose effective permissions hold an entry key (ADR-0012 R19: navigation from permissions, never role names). No Management key exists. Should one be seeded?
@@ -428,6 +431,28 @@ Carried from earlier registers and relevant here (references only, section 3): O
 - **Options.** (A) A second Playwright project (WebKit or Firefox) in both staff suites, installed in CI, at the baseline rows. (B) Earlier, with each screen row.
 - **Engineering recommendation.** A.
 - **Placeholder until decided.** Chromium only.
+
+### G-RISK-014-1 The policy preview cannot simulate a draft version (lead item; raised by the FIX-RISK-014 plan; links OD-W8-21, FIX-MGMT-005)
+
+- **Gap.** `previewPolicy` (OD-W8-21 A, the staff route `previewPolicy` of FIX-RISK-014) evaluates the version in force for a subject path; it never evaluates the values of a DRAFT or VALIDATED version. FIX-MGMT-005's "simulate" therefore shows what the current policy answers, beside `ValidatePolicyVersion`'s check of the draft.
+- **What would close it.** A query that evaluates a named unactivated version's values without persistence: a specification amendment (section 8) and a requirement. Nothing is built for it.
+- **Placeholder.** The preview answers for the version in force only.
+
+### G-SVC-007-1 to G-SVC-007-3 (raised by `docs/implementation/FIX-SVC-007-plan.md` and its review)
+
+- **G-SVC-007-1 (lead; engineering, canonical event registry; raised by `docs/implementation/FIX-SVC-007-plan.md`, D-11).** OD-W8-14 A opens a case for the Service Execution needs-person records "once their owning domains publish an event for them", and FIX-OPS-004 must not read another schema. FIX-SVC-007 builds the records (`service.needs_person_records`, `service.refused_completions`) and their staff lists, but no event for either is in the canonical registry (`docs/05-platform/canonical-event-registry.yaml`, `contracts/events/registry.json`), and a lane may not invent one. **Needed:** the event name(s) and payloads (ids and closed codes only) registered, then Service Execution appends them through the outbox in the transaction that writes each record. **Placeholder:** no event; the records are read through `listNeedsPersonRecords` and `listRefusedCompletions` (the OD-W8-14 placeholder: "until then stays where it is today"). Blocks the FIX-OPS-004 consumers of these two sources only.
+- **G-SVC-007-2 (lead; engineering, abuse; raised by the FIX-SVC-007 review).** `CompleteWork` has no rate limit (no route binds a rate-limit bucket yet, FIX-SEC-002), and while no completion policy version is active every completion is refused and recorded in `service.refused_completions`, one row per new `Idempotency-Key`. **Risk:** the work order's own ACTIVE technician on a live assignment can add rows without bound by sending new keys; the table is append only and never purged (OD-W8-12), and the staff list grows with it. **Needed:** a rate-limit bucket on the technician routes (FIX-SEC-002's mechanism, with a rule the lead sets as a technical setting), or a cap per work order and basis. **Placeholder:** none; the risk stands, bounded by the small number of technicians.
+- **G-SVC-007-3 (lead; engineering, staff read; raised by the FIX-SVC-007 review).** No staff route states a service request's assignment (the Fulfillment `/manage/service-requests/{requestId}/...` routes are candidates and commands; `getServiceRequest` is the household's), and the needs-person list does not answer it (FIX-SVC-002 D-19). **Needed:** a Fulfillment staff read of a request's assignments, for the creation records. **Placeholder:** the named engineer reads `service.needs_person_records.assignment_id` read only (OD-W5-02 option A).
+
+### G-OPS-001-1 No row owns the Operations account-erasure participant or its privacy-export section (lead; raised by the FIX-OPS-001 plan, 2026-11-28; OD-W8-12 A, OD-W8-07 A)
+
+- **Question.** OD-W8-12 A says Operations joins the ADR-0017 participant contract, and OD-W8-07 leaves whether notes go into a privacy export to counsel. No Wave 8 row builds an Operations consumer of `USER_DELETION_DUE` or an Operations section of the privacy export: FIX-OPS-004 consumes failure signals only. Which row builds them, and how are notes handled, whose free text may name a person that no erasure by user id can find?
+- **Why.** FIX-OPS-001 creates `operations` tables keyed by user ids (staff who acted, the subject of a case or a manual action by reference) and every table refuses DELETE (FIX-OPS-001 D-12). Without a participant, an activated erasure would leave those rows; Engagement's precedent is FIX-ENG-004's participant (`docs/runbooks/account-erasure.md`).
+- **Blocks.** Activating account erasure for real users (the runbook now says so); nothing in the Wave 8 build.
+- **Options.** (A) FIX-OPS-004 Part A gains the participant (the `USER_DELETION_DUE` consumer, a tombstone and an expand migration relaxing exactly the guards it needs), and the export section once counsel answers OD-W8-07. (B) A new Wave 8 or Wave 11 row for both. (C) Defer to Wave 11 with every account a test account until then.
+- **Engineering recommendation.** A for the participant; the export section waits for counsel's OD-W8-07 answer.
+- **Placeholder until decided (fails closed).** Nothing in `operations` is erased or exported; account erasure is not activated for real users before the participant exists (the OD-W8-12 placeholder already holds that no real person's data is in `operations` while every account is a test account).
+- **Decided in part, founder round 31 (2026-11-29): the reporting half is built** (`docs/implementation/FIX-OPS-001-erasure-report-plan.md`): the consumer `operations.erasure-held-report` of `ACCOUNT_ERASURE_REQUESTED` writes one `account-erasure.held` audit row per account intent and generation naming every `operations` table held under its class; nothing is erased. **The erasure half stays open and blocks real customers** (relaxing the guards under ADR-0017, the rule for notes naming a person, the privacy-export section after OD-W8-07); the placeholder above stands for it.
 
 ## 3. Carried from earlier waves (references only; each stays open or decided in its own register)
 
@@ -461,6 +486,8 @@ Registered by `docs/implementation/FIX-PLAT-009-plan.md` (section 4). Neither ch
 
 ### OD-PLAT-009-01 Free-text reasons and change summaries in the audit read (founder; privacy; links OD-W8-06, OD-W8-08, OD-W8-12)
 
+**2026-11-29 (founder, round 31): decided, option A** (`docs/01-business/founder-decisions/founder-round-31.md`).
+
 - **Question.** May a `platform_admin` see an audit row's free-text reason and its before and after summaries through the audit read, and if so, only on an explicit reveal that is itself logged?
 - **Why.** OD-W8-08's option A text says "reasons shown", while OD-W8-06 A, decided in the same round, shows addresses, contact details and photos only on an explicit logged reveal; reasons are free text written by staff and marked RESTRICTED in places (`docs/implementation/FIX-RISK-012-plan.md`, D-13), and summaries are shaped by each writer, so either can hold personal detail. No decision says how a reveal of them works.
 - **Blocks.** Any display of reasons or summaries in FIX-OPSW-012 and FIX-MGMT-013.
@@ -474,3 +501,30 @@ Registered by `docs/implementation/FIX-PLAT-009-plan.md` (section 4). Neither ch
 - **Remedy.** A closed, tested list of code-shaped identifiers (the retention registry ids, the risk queue ids) that may be shown. No privacy decision is needed for registry codes.
 - **Placeholder.** Withheld.
 
+### G-PLAT-EVT-REDELIVER-1 A published event is never redelivered to a consumer that failed it (engineering; owner: platform (outbox/worker); raised by the FIX-RISK-009 withdrawal review, 2026-11-29; blocks live payouts)
+
+- **Gap.** Once an event is published, nothing delivers it again to a consumer that failed it. The redispatch sweep treats a consumer as owed an event only when that consumer reads the event's version, has no marker and has **no open `platform.job_failures` record** for it (`apps/worker/src/redispatch.ts:164-170`, reading `READ_OPEN_JOB_FAILURE_KEYS_SQL`, `platform/outbox/src/dispatch-sql.ts:70-71`); a row nobody is owed is settled at once (`redispatch.ts:175-177,196-199`), and a row older than the cutoff is recorded `EVENT_REDISPATCH_EXPIRED` and settled (`redispatch.ts:178,183-199`). The sweep reads only rows not yet settled (`dispatch-sql.ts:65`). An open record exists whenever the worker refused the version (`EVENT_CONTRACT_VIOLATION`, `apps/worker/src/consumers.ts:307-312`) or the consumer exhausted its retries (`onExhausted` and `recordExhausted`, `consumers.ts:172-181,329-354`). Resolving the record only changes its status (`RESOLVE_JOB_FAILURE_SQL`, `dispatch-sql.ts:31-32`), and `retryParked` acts only on a row the dispatcher never published (`RETRY_PARKED_SQL`, `dispatch-sql.ts:20-21`: `published_at IS NULL`). Clearing `redispatch_settled_at` alone would not help while the record is open: the next sweep would find nobody owed and settle the row again. So any published event that a consumer refused, exhausted or that passed the cutoff is never applied by that consumer, by any supported path. Exception, by accident and not supported: while another consumer of the same event is still owed it, the row is not settled, and if the record is resolved in that window the sweep counts this consumer as owed again and republishes the event to it (`apps/worker/src/redispatch.ts:164-179,215-223`); once every other consumer has applied it (or the row passed the cutoff), the sweep never reads the row again. (Qualified 2026-11-29 in the G-COM-DEL-1 review, m-2.)
+- **Consequence for the claim withdrawal (FIX-RISK-009).** A withdrawal's or a close's `CLAIM_CLOSED` whose `commerce.claim-closed` delivery exhausts its retries, or reaches a worker that does not read its version, leaves that claim's payout hold in place, with no supported replay. The same holds for a `CLAIM_OPENED` that fails (then a hold is never placed).
+- **Mitigation today.** No payout reads a hold yet: `openClaimHoldsOf` and `loadClaimHold` of Commerce's consumed-fact repository have no production caller (`domains/commerce/src/infrastructure/repositories/consumed-fact-repository.ts:162,175`, declared in `domain/aggregates/model.ts:741-742`; searched across `domains`, `apps` and `platform`, tests excluded). The withdrawal ships the consumer first (Part A) and the producer later (Part B, `docs/runbooks/claim-withdrawal.md`), so the version case does not arise if the runbook is followed.
+- **Remedy (owed work).** An operator command that, for ONE event id and ONE named consumer, resolves that consumer's failure record and re-delivers the stored envelope to that consumer only (under `consumeOnce`, so an applied event stays applied), audited with the operator, the event id and the consumer, and not through the sweep. Its builder changes the pinning test `redispatch.integration.test.ts` ("G-PLAT-EVT-REDELIVER-1 (today's behaviour) ...").
+- **Blocks.** Live payouts (any payout that reads a claim hold), and every other consumer whose missed effect matters.
+
+## 6. Raised at planning: FIX-SUP-007 (reviewer reads and trade and skill retirement)
+
+### OD-SUP-007-01 What the reviewer's evidence read shows beside the document (owner; privacy; raised by the FIX-SUP-007 plan, D-5)
+
+**2026-11-29 (founder, round 31): decided, option A** (`docs/01-business/founder-decisions/founder-round-31.md`). Built on branch `req/OD-SUP-007-01-reviewer-typed-detail` (`docs/implementation/OD-SUP-007-01-plan.md`).
+
+**Not blocking; the read fails closed.** `GetCredentialEvidence` gives a staff reviewer the restricted credential view (kind, opaque code, status, expiry, decision reason code) and short-lived links to the documents. Every Supply read so far withholds the typed licence number, issuing authority, jurisdiction, carrier and policy number (FIX-SUP-002, FIX-CON-005, FIX-TECH-014). A reviewer checking a licence against the board's search (`docs/01-business/founder-decisions/texas-trade-licensing-evidence-2026-11.md`) needs the number, which today they read in the document itself.
+
+- **Question.** May the reviewer's read also show the typed licence or policy detail beside the document?
+- **Options.** (A) Yes, in the reviewer's read only, audited as the read is. (B) No; the reviewer reads it in the document.
+- **Engineering recommendation.** A (the reviewer already sees the document that carries the same facts; the typed value lets them compare what the company typed with the document).
+- **Placeholder until decided (fails closed).** B: not shown.
+
+### OD-SUP-007-02 Booking a published result whose trade was later retired (product mechanics; the lead may adopt; raised by the FIX-SUP-007 plan, D-7)
+
+- **Question.** A homeowner holds a published result naming a trade staff later retire. May it still be booked and matched?
+- **Options.** (A) Yes: retirement is "kept for history" and the result is immutable; only new results are refused. (B) No: refuse booking and matching for a retired trade.
+- **Engineering recommendation.** A.
+- **Placeholder (as built).** A: `techniciansForTrade` is unchanged.

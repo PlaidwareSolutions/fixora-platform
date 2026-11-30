@@ -4,7 +4,7 @@ import { fileURLToPath } from 'node:url';
 
 import type { JsonValue, Transaction } from '@fixora/platform-database';
 import * as testing from '@fixora/platform-database/testing';
-import { findRepositoryRoot, loadEventContracts } from '@fixora/platform-events';
+import { SYSTEM_ACTORS, findRepositoryRoot, loadEventContracts } from '@fixora/platform-events';
 import { runWithContext } from '@fixora/platform-observability';
 import { createOutbox } from '@fixora/platform-outbox';
 import { readOutboxEvents } from '@fixora/platform-outbox/testing';
@@ -484,6 +484,38 @@ describe('FIX-FUL-004: the time-driven Fulfillment jobs', () => {
     ]);
     expect(manual[0]?.after_summary).toMatchObject({ authority: 'dispatch.match' });
     world.poolCandidates.length = 0;
+  });
+
+  test('an injected system-actor registry reaches the audited staff-run audit write too (the matching job under an id only the injected registry holds)', async () => {
+    const entry = SYSTEM_ACTORS.entries.find((e) => e.key === 'fulfillment.matching-job');
+    if (entry === undefined) throw new Error('the matching job actor is not registered');
+    // the same key under an actor id the platform registry does not hold: only an injected registry
+    // that reaches recordAuditEvent lets the dispatch steps' audit rows be written under it
+    const injected = { ...entry, actor_id: randomUUID() };
+    const registry = {
+      version: SYSTEM_ACTORS.version,
+      entries: [...SYSTEM_ACTORS.entries.filter((e) => e.key !== entry.key), injected],
+    };
+    // a world whose worker and outbox both hold the injected registry (the outbox checks the actor too)
+    const injectedWorld = createWorld({
+      db,
+      bare,
+      outbox: createOutbox({ contracts: loadEventContracts({ repositoryRoot: root }), registry }),
+      readOutbox: readOutboxEvents,
+    });
+    const a = injectedWorld.technician();
+    injectedWorld.poolCandidates.push(a.technicianId);
+    const id = await book();
+    await run(injectedWorld.buildWorker({ systemActors: registry }).matchServiceRequest);
+    const rows = (await readAuditEvents(db(), { actorId: injected.actor_id })).filter(
+      (r) => r.resource_id === id,
+    );
+    expect(rows.map((r) => [r.actor_type, r.action, r.reason])).toEqual([
+      ['system', 'service_request.start_matching', 'AUTOMATIC_DISPATCH_STEP'],
+      ['system', 'service_request.generate_candidates', 'AUTOMATIC_DISPATCH_STEP'],
+      ['system', 'service_request.offer', 'AUTOMATIC_DISPATCH_STEP'],
+    ]);
+    expect(await stateOf(id)).toBe('OFFERING');
   });
 
   test('review m7: a source that is down is a retried failed step, never an escalation; a definite answer still escalates', async () => {

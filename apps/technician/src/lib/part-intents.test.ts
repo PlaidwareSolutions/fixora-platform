@@ -44,7 +44,9 @@ const BODY: PartBody = {
   model_number: null,
   serial_number: 'SN-1',
   supersedes_installed_part_id: null,
+  equipment_id: null,
 };
+const E1 = 'eeeeeeee-1111-4111-8111-111111111111';
 
 describe('the part intent store (D-6): one persisted key and exact body per job, owner-bound', () => {
   it('writes the intent before any send; a second tab and a reload see the same key and body', () => {
@@ -138,6 +140,47 @@ describe('the part intent store (D-6): one persisted key and exact body per job,
       ...BODY,
       supersedes_installed_part_id: P1,
     });
+  });
+
+  it('U-7 FIX-SVC-008 Part B D-6: an entry stored before Part B (no equipment_id) reads as none; an id is kept; any other value drops the entry; another choice while unresolved is blocked', () => {
+    const storage = deviceStorage();
+    const entry = (body: Record<string, unknown>) => ({
+      subjectId: REQUEST,
+      ownerId: A,
+      workOrderId: WORK_ORDER,
+      action: 'record',
+      idempotencyKey: 'aaaaaaaa-aaaa-4aaa-8aaa-000000000001',
+      correlationId: 'aaaaaaaa-aaaa-4aaa-8aaa-000000000002',
+      body,
+      createdAt: Date.now(),
+    });
+    const write = (body: Record<string, unknown>) => {
+      storage.setItem(
+        PART_INTENTS_STORAGE_KEY,
+        JSON.stringify({ version: 1, intents: [entry(body)] }),
+      );
+    };
+    const before: Record<string, unknown> = { ...BODY };
+    delete before.equipment_id;
+    expect(Object.keys(before)).not.toContain('equipment_id');
+    write(before);
+    expect(createPartIntentStore(storage).get(REQUEST, A)?.body).toEqual({
+      ...BODY,
+      equipment_id: null,
+    });
+    write({ ...BODY, equipment_id: E1 });
+    expect(createPartIntentStore(storage).get(REQUEST, A)?.body.equipment_id).toBe(E1);
+    for (const bad of ['x', 7, '', {}, E1.slice(1)]) {
+      write({ ...BODY, equipment_id: bad });
+      expect(createPartIntentStore(storage).get(REQUEST, A), JSON.stringify(bad)).toBeUndefined();
+    }
+    // the choice is part of the stored body: another choice while a send is unresolved is blocked
+    const store = createPartIntentStore(deviceStorage(), { generateId: ids() });
+    store.begin(REQUEST, A, WORK_ORDER, 'record', { ...BODY, equipment_id: E1 });
+    expect(store.begin(REQUEST, A, WORK_ORDER, 'record', BODY).kind).toBe('blocked');
+    expect(store.begin(REQUEST, A, WORK_ORDER, 'record', { ...BODY, equipment_id: E1 }).kind).toBe(
+      'intent',
+    );
   });
 
   it('the part store and the finding store are separate: neither reads or sends the other', () => {

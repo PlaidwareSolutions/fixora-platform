@@ -93,6 +93,7 @@ import type {
   PropertySystemAddedResponse,
   PropertyTwinResponse,
   ProvenanceHistoryResponse,
+  TechnicianEquipmentListResponse,
   TechnicianPropertyContextResponse,
 } from '../application/queries/dto.js';
 import {
@@ -103,6 +104,7 @@ import {
   getPropertyTwin,
   getProvenanceHistory,
   getTechnicianPropertyContext,
+  listEquipmentForTechnician,
   listEquipment,
   listPropertiesByIds,
 } from '../application/queries/property-queries.js';
@@ -305,6 +307,14 @@ export interface HomeIntelligenceQueries {
     propertyId: string,
     equipmentId: string | null,
   ) => Promise<TechnicianPropertyContextResponse>;
+  /**
+   * FIX-SVC-008 D-11 (G-SVC-008-1 option A): `ListEquipmentForTechnician`, every equipment item's
+   * id and category key and the systems' categories (an archived or unknown property is
+   * `HOME_PROPERTY_NOT_FOUND`). The route authorises.
+   */
+  readonly listEquipmentForTechnician: (
+    propertyId: string,
+  ) => Promise<TechnicianEquipmentListResponse>;
   // FIX-HOME-006
   readonly checkServiceability: (postalCode: unknown) => Promise<ServiceabilityResponse>;
   readonly listMyWaitlistEntries: (userId: string) => Promise<WaitlistEntryListResponse>;
@@ -412,6 +422,7 @@ export function createHomeIntelligenceApplication(
     listPropertiesByIds: (propertyIds) => listPropertiesByIds(reads, propertyIds),
     getPropertyContextForTechnician: (propertyId, equipmentId) =>
       getTechnicianPropertyContext(reads, propertyId, equipmentId),
+    listEquipmentForTechnician: (propertyId) => listEquipmentForTechnician(reads, propertyId),
     checkServiceability: (postalCode) => checkServiceability(geographyReads, postalCode),
     listMyWaitlistEntries: (userId) => listMyWaitlistEntries(geographyReads, userId),
     listMarkets: () => listMarkets(geographyReads),
@@ -479,6 +490,16 @@ export {
   WORK_COMPLETED_CONSUMER,
   createServiceHistoryConsumers,
 } from '../infrastructure/projections/service-history-consumers.js';
+
+// FIX-SVC-008 (FIX-HOME-008 Part 2): the technician-confirmed equipment facts of PART_INSTALLED
+// version 2 (composed by fixora-worker, D-16) and the technician's equipment list (D-11).
+export {
+  EQUIPMENT_FACT_AUDIT_ACTIONS,
+  type EquipmentFactConsumerOptions,
+  PART_INSTALLED_EQUIPMENT_FACTS_CONSUMER,
+  createEquipmentFactConsumer,
+} from '../infrastructure/projections/equipment-fact-consumer.js';
+export type { TechnicianEquipmentListResponse } from '../application/queries/dto.js';
 export {
   SERVICE_HISTORY_PAGE_LIMIT,
   type ProjectedStatus,

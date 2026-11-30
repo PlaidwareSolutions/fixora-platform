@@ -8,6 +8,7 @@ import {
   type ActionIntentStore,
   type ActionKind,
   type DroppedTap,
+  type OwnerId,
   deviceActionIntentStore,
 } from '../lib/action-intents';
 import {
@@ -31,6 +32,7 @@ import { useServices } from '../lib/app-context';
 import { isOnline } from '../lib/connectivity';
 import { mapsLinkFor } from '../lib/maps-link';
 import { loadAssignment } from '../lib/offer-actions';
+import { loadOwner, ownerAllows } from '../lib/owner';
 import { routeAppointmentTap } from '../lib/offline-taps';
 import { ROUTES, briefPath } from '../lib/routes';
 import { zoneOf } from '../lib/zoned-time';
@@ -447,11 +449,17 @@ export function focusKeyOf(detail: Detail): string {
  * FIX-TECH-016 Part 2: what the screen shows once the appointment is read. A tap the Wave 4 build
  * queued offline is deleted first (never sent) and named on whichever state follows; a stored
  * unresolved send is "not confirmed", checked only by the person's tap. Nothing here sends.
+ * FIX-TECH-OWNER-BIND: only the signed-in person's stored send is shown; anyone else's (or one with
+ * no owner) is never shown and is deleted.
  */
-export function loadedDetail(appointment: AppointmentView, store: ActionIntentStore): Detail {
+export function loadedDetail(
+  appointment: AppointmentView,
+  store: ActionIntentStore,
+  ownerId: OwnerId,
+): Detail {
   const dropped = store.dropQueuedTap(appointment.id);
   const extra = dropped === undefined ? {} : { dropped };
-  const stored = store.get(appointment.id);
+  const stored = store.get(appointment.id, ownerId);
   if (stored !== undefined && isAppointmentAction(stored.action)) {
     return { phase: 'unconfirmed', appointment, action: stored.action, initial: true, ...extra };
   }
@@ -465,12 +473,13 @@ export function loadedDetail(appointment: AppointmentView, store: ActionIntentSt
 export function startTap(
   store: ActionIntentStore,
   subjectId: string,
+  ownerId: OwnerId,
   action: Action,
   payload: Readonly<Record<string, unknown>>,
   online: boolean,
 ): 'refused_offline' | 'blocked' | 'send' {
   if (routeAppointmentTap(action, online) === 'refuse_offline') return 'refused_offline';
-  return store.begin(subjectId, action, payload).kind === 'blocked' ? 'blocked' : 'send';
+  return store.begin(subjectId, ownerId, action, payload).kind === 'blocked' ? 'blocked' : 'send';
 }
 
 /** Whether a state replaced the controls and so should take focus. */
@@ -857,6 +866,8 @@ export function AppointmentDetailScreen({ appointmentId }: { readonly appointmen
   const live = useRef(true);
   const sendingRef = useRef(false);
   const appointmentRef = useRef<AppointmentView | undefined>(undefined);
+  /** FIX-TECH-OWNER-BIND: the signed-in person as the server names them; the owner of the stored send. */
+  const ownerRef = useRef<string | undefined>(undefined);
   /** FIX-TECH-016 review MINOR-2: refusals counted, so a repeated one is announced and focused again. */
   const refusalsRef = useRef(0);
   const focusRef = useRef<HTMLElement>(null);
@@ -870,20 +881,47 @@ export function AppointmentDetailScreen({ appointmentId }: { readonly appointmen
   /** Sends one stored intent; the screen only ever shows what the server answered. */
   const run = useCallback(
     async (appointment: AppointmentView, action: Action) => {
-      const intent = store.get(appointment.id);
+      const intent = store.get(appointment.id, ownerRef.current);
       if (intent === undefined || sendingRef.current) return;
       sendingRef.current = true;
-      show({ phase: 'sending', appointment, action });
       try {
+        // review MINOR-1: the person signed in is read again right before the stored key goes out;
+        // anyone else (or no answer) and nothing is sent
+        const gate = await ownerAllows(
+          api,
+          session,
+          intent.ownerId,
+          createCorrelation().correlationId,
+          {
+            failed: (failure) => {
+              show({
+                phase: 'error',
+                state: classifyFailure(failure),
+                reference: failure.correlationId,
+              });
+            },
+            other: (ownerId) => {
+              ownerRef.current = ownerId;
+              show({ phase: 'loading' });
+              setAttempt((n) => n + 1);
+            },
+          },
+        );
+        if (gate === undefined) return;
+        show({ phase: 'sending', appointment, action });
         let settled: Settled;
         if (action === 'reschedule') {
-          settled = settleReschedule(await sendReschedule(api, session, appointment.id, intent));
+          settled = settleReschedule(
+            await sendReschedule(api, gate.session, appointment.id, intent),
+          );
         } else if (action === 'cancel') {
-          settled = settleCancel(await sendCancel(api, session, appointment.id, intent));
+          settled = settleCancel(await sendCancel(api, gate.session, appointment.id, intent));
         } else {
-          const outcome = await sendProgress(api, session, appointment.id, intent);
+          const outcome = await sendProgress(api, gate.session, appointment.id, intent);
           settled = action === 'en_route' ? settleEnRoute(outcome) : settleArrived(outcome);
         }
+        // G-OWNER-BIND-1: a retry dropped after a renewal to someone else: nothing more is done here
+        if (gate.stopped()) return;
         let current: AppointmentView | undefined = appointment;
         if (settled.kind === 'reread' || isProgressRefusal(settled)) {
           // a refusal or conflict: the server's state of the appointment decides what is shown, never a guess
@@ -914,7 +952,7 @@ export function AppointmentDetailScreen({ appointmentId }: { readonly appointmen
           );
           if (again.ok) settled = { kind: settled.kind, appointment: again.data };
         }
-        if (resolvesIntent(settled)) store.resolve(appointment.id);
+        if (resolvesIntent(settled)) store.resolve(appointment.id, ownerRef.current);
         if (settled.kind === 'rescheduled') {
           appointmentRef.current = settled.appointment;
           reporter.report({ kind: 'funnel', name: 'appointment_reschedule_confirmed', route });
@@ -958,11 +996,22 @@ export function AppointmentDetailScreen({ appointmentId }: { readonly appointmen
         );
         return;
       }
+      // FIX-TECH-OWNER-BIND: only the signed-in person's stored send is shown or sent; without the
+      // server's word on who that is, the screen shows the error and nothing stored
+      const owner = await session.withRenewal(() => loadOwner(api, correlationId), isExpiredAnswer);
+      if (!isLive()) return;
+      if (!owner.ok) {
+        const state = classifyFailure(owner.failure);
+        reporter.report({ kind: 'error', name: 'load_failed', route, state, correlationId });
+        show({ phase: 'error', state, reference: owner.failure.correlationId });
+        return;
+      }
+      ownerRef.current = owner.data;
       const appointment = answer.data;
       appointmentRef.current = appointment;
       reporter.report({ kind: 'funnel', name: 'appointment_opened', route });
       // FIX-TECH-016 Part 2: a Wave 4 queued tap is deleted here, never sent; nothing is sent on load
-      show(loadedDetail(appointment, store));
+      show(loadedDetail(appointment, store, owner.data));
       // the area is the one thing the appointment does not carry: the assignment read states it
       const assignment = await loadAssignment(api, appointment.requestId, correlationId);
       // read through a function: `live` changes while the read is awaited
@@ -985,7 +1034,7 @@ export function AppointmentDetailScreen({ appointmentId }: { readonly appointmen
       if (appointment === undefined || sendingRef.current) return;
       // FIX-TECH-016 Part 2: a progress tap made while the device says it is offline is refused in
       // place, before anything is stored or sent; nothing is queued (the device's word is a hint)
-      const step = startTap(store, appointment.id, action, payload, isOnline());
+      const step = startTap(store, appointment.id, ownerRef.current, action, payload, isOnline());
       if (step === 'refused_offline' && isProgress(action)) {
         refusalsRef.current += 1;
         show({ phase: 'refused_offline', appointment, action, seq: refusalsRef.current });
@@ -1030,7 +1079,8 @@ export function AppointmentDetailScreen({ appointmentId }: { readonly appointmen
     // "Check with Fixora": the same stored key and body, so the server returns the prior result
     check: () => {
       const appointment = appointmentRef.current;
-      const stored = appointment === undefined ? undefined : store.get(appointment.id);
+      const stored =
+        appointment === undefined ? undefined : store.get(appointment.id, ownerRef.current);
       if (appointment !== undefined && stored !== undefined && isAppointmentAction(stored.action)) {
         void run(appointment, stored.action);
       } else setAttempt((n) => n + 1);

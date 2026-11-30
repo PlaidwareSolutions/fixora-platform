@@ -1,6 +1,6 @@
 # FIX-SUP-007 - Marketplace Supply: reviewer reads and trade and skill retirement
 
-**Status:** READY
+**Status:** DONE
 **Wave:** 8 - Operations Hardening
 **Sequence:** unnumbered row (`-`) before sequence 07 of the Wave 8 sequence (approved, founder round 23 (2026-11-27); see `docs/execution/wave-8/execution-sequence.md`). Needed by FIX-OPSW-007 and by FIX-MGMT-003's retire control.
 **Priority:** P0

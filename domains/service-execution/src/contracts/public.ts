@@ -66,3 +66,16 @@ export {
   type ServiceExecutionWorkOrderCounts,
   type WorkOrderStateCounts,
 } from '../application/queries/organization-counts.js';
+// FIX-SVC-007 (plan D-8): the two staff lists' response DTOs and their closed vocabularies, types only
+export type {
+  CompletionRefusalBasis,
+  NeedsPersonKind,
+  NeedsPersonRecordListDto,
+  RefusedCompletionListDto,
+} from '../domain/aggregates/exception-record-dto.js';
+// FIX-HO-014 Part 3: the homeowner's statement of a problem and the staff list, types only
+export type {
+  CustomerConcernDto,
+  CustomerConcernState,
+  OpenCustomerConcernListDto,
+} from '../domain/aggregates/customer-concern-dto.js';

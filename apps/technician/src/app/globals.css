@@ -213,3 +213,68 @@ blockquote {
 .evidence-text {
   overflow-wrap: anywhere;
 }
+
+/* FIX-TECH-015: the update and local-state notices; their own class, not the state views' `.state`
+   (an app-wide selector the screens and specs use). The secondary action is outlined. */
+.pwa-notice {
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 0.75rem 1rem;
+  margin: 1rem 0;
+}
+.pwa-notice h2 {
+  margin-top: 0;
+  font-size: 1.125rem;
+}
+.pwa-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin-bottom: 0;
+}
+.pwa-actions button.secondary {
+  background: var(--surface);
+  color: var(--accent);
+}
+.shell-footer {
+  max-width: 40rem;
+  margin: 2rem auto 1rem;
+  padding: 0 1rem;
+  color: var(--muted);
+  font-size: 0.875rem;
+}
+
+/* FIX-TECH-019 (accessibility baseline, plan D-2 A3): touch targets of at least 44 x 44 CSS px at
+   phone width for the stand-alone links (the header navigation, a link alone in its paragraph) and
+   the "About this app" summary; buttons and inputs already have it above. A link inside a sentence
+   keeps its line (WCAG 2.5.8 inline exception). */
+header.shell a,
+p > a:only-child {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  min-width: 44px;
+}
+/* review minor 1: the summary keeps its disclosure marker (a list item), and its 44 px from the line */
+summary {
+  display: list-item;
+  min-height: 44px;
+  line-height: 44px;
+}
+select {
+  font: inherit;
+  min-height: 44px;
+}
+
+/* FIX-TECH-019 (plan D-2 A9): nothing animates today; this guard keeps a later transition or
+   animation still for a person who asked the system for reduced motion */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0s !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0s !important;
+    scroll-behavior: auto !important;
+  }
+}

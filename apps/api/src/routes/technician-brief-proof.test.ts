@@ -70,6 +70,7 @@ function build(options: {
         calls.media += 1;
         return Promise.reject(new Error('the media must not be read'));
       },
+      equipment: () => Promise.reject(new Error('the equipment must not be read')),
     },
   });
   const route = routes.find((r) => r.operationId === 'getTechnicianDiagnosticBrief');

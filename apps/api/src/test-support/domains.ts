@@ -33,6 +33,7 @@ import type { Outbox } from '@fixora/platform-outbox';
 
 import { composeTechnicianBrief } from '../composition/technician-brief.js';
 import { REFUSING_OVERRIDE_SCOPE } from '../composition/override-scope.js';
+import { REFUSING_BLOCK_SUBJECT } from '../composition/block-subject.js';
 import { REFUSING_SOLE_HOLDER_QUERY } from '../composition/trust-risk.js';
 import type { ApiDomains } from '../routes/index.js';
 
@@ -98,7 +99,12 @@ export function stubFulfillmentRoutes(): ApiDomains['fulfillment'] {
           getTechnicianBriefMedia: refuse('media'),
         },
       },
-      home: { queries: { getPropertyContextForTechnician: refuse('property') } },
+      home: {
+        queries: {
+          getPropertyContextForTechnician: refuse('property'),
+          listEquipmentForTechnician: refuse('property'),
+        },
+      },
     }),
   });
 }
@@ -121,6 +127,7 @@ export function stubServiceExecutionRoutes(): ApiDomains['serviceExecution'] {
     requestProperty: refuse('request'),
     contractorOfTechnician: refuse('technician'),
     contractorExists: refuse('contractor'),
+    workOrderEquipmentIds: refuse('equipment'),
   });
 }
 
@@ -223,6 +230,7 @@ export function stubApiDomains(): ApiDomains {
       overrideScope: REFUSING_OVERRIDE_SCOPE,
       incidentWorkOrder: () =>
         Promise.reject(new Error('the route-table stub reads no work order')),
+      blockSubject: REFUSING_BLOCK_SUBJECT,
       environment: 'development' as const,
     }),
     diagnosis: Object.freeze({

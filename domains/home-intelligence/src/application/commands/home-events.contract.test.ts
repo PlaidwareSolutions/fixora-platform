@@ -185,11 +185,15 @@ function createdSource(): HomeEventSource {
 }
 
 describe('the registered contracts (AC-01, AC-09)', () => {
-  test('the seven Wave 1 events, the two FIX-HOME-009 records and the deletion intent are registered with both metadata fields; the other five stay pending', () => {
-    // the seven of FIX-HOME-004, the two records of FIX-HOME-009 (D-12), then the waitlist deletion
-    // intent of FIX-HOME-007 (ADR-0017), in catalog order
+  test('the seven Wave 1 events, the confirmed fact, the two FIX-HOME-009 records and the deletion intent are registered with both metadata fields; the other four stay pending', () => {
+    // the seven of FIX-HOME-004 with FIX-SVC-008's PROPERTY_FACT_CONFIRMED (D-13) in its catalog
+    // place, the two records of FIX-HOME-009 (D-12), then the waitlist deletion intent of
+    // FIX-HOME-007 (ADR-0017), in catalog order
+    const wave1 = HOME_INTELLIGENCE_EVENTS.map((event) => event.constant);
     expect(registered.map((entry) => entry.constant)).toEqual([
-      ...HOME_INTELLIGENCE_EVENTS.map((event) => event.constant),
+      ...wave1.slice(0, 5),
+      'PROPERTY_FACT_CONFIRMED',
+      ...wave1.slice(5),
       'WARRANTY_RECORDED',
       'MAINTENANCE_COMPLETED',
       'HOME_WAITLIST_DELETION_REQUESTED',
@@ -202,7 +206,6 @@ describe('the registered contracts (AC-01, AC-09)', () => {
       homeEntries.filter((entry) => entry.status === 'pending').map((e) => e.constant),
     ).toEqual([
       'PROPERTY_FACT_INFERRED',
-      'PROPERTY_FACT_CONFIRMED',
       // FIX-HOME-009 AC-3 (D-7): no expiry or due event while OD-W7-05 and OD-W7-10 are open
       'WARRANTY_EXPIRING',
       'MAINTENANCE_DUE',
@@ -231,9 +234,11 @@ describe('the registered contracts (AC-01, AC-09)', () => {
 
   test('a fact subject ties its type to its id: the property with null, a system or equipment item with a uuid (review R1)', () => {
     const factEvents = registered.filter((entry) =>
-      ['PROPERTY_FACT_DISPUTED', 'PROPERTY_FACT_SUPERSEDED'].includes(entry.constant),
+      ['PROPERTY_FACT_CONFIRMED', 'PROPERTY_FACT_DISPUTED', 'PROPERTY_FACT_SUPERSEDED'].includes(
+        entry.constant,
+      ),
     );
-    expect(factEvents).toHaveLength(2);
+    expect(factEvents).toHaveLength(3);
     const id = randomUUID();
     const accepted = [
       { type: 'property', id: null },
@@ -391,7 +396,8 @@ describe('redaction (AC-06; rule 3)', () => {
         expect(node.maxLength).toBe(MAX_ATTRIBUTE_LENGTH);
       });
     }
-    expect(seen).toBe(2);
+    // PROPERTY_FACT_DISPUTED, PROPERTY_FACT_SUPERSEDED and (FIX-SVC-008) PROPERTY_FACT_CONFIRMED
+    expect(seen).toBe(3);
   });
 
   test('no example string holds whitespace, an at sign or more than 64 characters', () => {

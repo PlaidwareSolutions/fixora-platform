@@ -26,9 +26,15 @@ Record: `docs/implementation/FIX-OPSW-005-plan.md`.
 
 ## The access gate (FIX-OPSW-001)
 
+Since FIX-SEC-005 Part 2b the gate, its screens, the second-factor screens, the sign-in form, the draft
+store, the notices, the reporter, the headers and the client services are the shared
+`@fixora/staff-shell` (OD-W8-28 A), which Management uses too; this app passes its profile
+(`src/lib/app-context.tsx`) and keeps its entry permission, navigation, admission reads, shell frame,
+notice, settings and review screens.
+
 Every page, including a path that does not exist, is inside one gate in the root layout
-(`src/components/access-gate.tsx`). Nothing of the application renders until the server has said yes.
-The decision is `gate()` in `src/lib/gate.ts`, a pure function of whether sign-in is configured, the
+(`@fixora/staff-shell` `access-gate.tsx`). Nothing of the application renders until the server has said yes.
+The decision is `gate()` in `@fixora/staff-shell` `gate.ts`, a pure function of whether sign-in is configured, the
 session state and the server's answer to `getCurrentUserContext` (`GET /api/v1/me`, through
 `@fixora/api-client`).
 
@@ -50,12 +56,12 @@ session state and the server's answer to `getCurrentUserContext` (`GET /api/v1/m
 session has a second factor or is within the staff 8 hours, so after it grants, the gate also reads the
 review queue (`listHumanReviewQueue`, a staff route that declares both rules) and discards the data. Its
 `AUTH_MULTI_FACTOR_REQUIRED` opens the second-factor screen; its `AUTH_SESSION_TOO_OLD` (from any call,
-`src/lib/session-limit.ts`) signs the person out at the provider, drops what was typed and says that the
+`@fixora/staff-shell` `session-limit.ts`) signs the person out at the provider, drops what was typed and says that the
 8-hour staff session ended, so the next sign-in is a new provider session.
 
 ## The second factor (FIX-SEC-004 Part 3)
 
-`src/components/second-factor.tsx`, inside the gate's `second_factor_required` screen. It asks the provider
+`@fixora/staff-shell` `second-factor.tsx`, inside the gate's `second_factor_required` screen. It asks the provider
 (through `@fixora/auth-client`'s `secondFactor`, implemented by the provider adapter only) whether the person
 has an authenticator: if not, "Set up an authenticator app" shows the provider's key, QR image and recovery
 codes, then asks for the first code; if so, it asks for the code. On success the gate asks the server again;
@@ -95,7 +101,7 @@ Evidence is read on a click only (the server audits every read). The links are h
 only when `PUBLIC_EVIDENCE_ORIGIN` names the storage origin (`img-src` and `media-src` then name it), and
 dropped at expiry; they never reach the address, a log, a report or storage (`read_url` appears in one file).
 
-What a reviewer types is held in an in-memory draft store above the gate (`src/lib/drafts.ts`), so it
+What a reviewer types is held in an in-memory draft store above the gate (`@fixora/staff-shell` `drafts.ts`), so it
 survives the shell being removed. It is cleared on sign-out, never given to another person, and cleared when
 access is refused for the person. The last access grant is kept when a re-ask ends `unavailable`, `timeout` or
 `offline` (a notice shows and actions are switched off); every other denial removes the shell as before.
@@ -170,7 +176,7 @@ no data and no text about a person; protected data is read through the API, whic
 The application's server keeps the provider session (ADR-0013 option C, FIX-SEC-005; see "The
 backend-for-frontend" above); the browser holds only the HttpOnly cookie. Fixora code writes nothing to
 `localStorage`, `sessionStorage` (the development fixture keeps its test token there), a script-readable
-cookie, a URL, a log or a report (`src/lib/source-scan.test.ts`, `src/lib/reporting.ts`). Staff sessions
+cookie, a URL, a log or a report (`src/lib/source-scan.test.ts`, `@fixora/staff-shell` `reporting.ts`). Staff sessions
 are started at 8 hours (OD-HO-001-04 item 7) and the server refuses an older one (FIX-SEC-004 Part 1,
 OD-OPSW-001-04 option (a)). Only the email-code method is offered, with the authenticator app as the
 second factor, and the email send is login-only. The test provider is refused outside

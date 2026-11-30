@@ -107,3 +107,15 @@ Register: `docs/execution/wave-8/founder-decisions-needed.md`. No value here is 
 ## Definition of Done
 
 As the Wave 3 to Wave 7 domain requirement files: plan recorded, independent review at the tier the plan assigns (HIGH expected: staff authority), CI on the exact head, contracts, manifests and docs updated, completion record. DONE only by the reconciliation after merge to `main`.
+
+## Hand-off from FIX-OPS-001 (2026-11-28)
+
+Carried from the FIX-OPS-001 record (`docs/implementation/FIX-OPS-001-plan.md`, section 7 and decisions D-1 to D-18). They add to the criteria above; dependencies and scope are unchanged.
+
+- [ ] **Expected versions.** Every command passes the expected root version to every repository write: each case child (assignment, its end, escalation, note) compares and bumps the case version, so a stale write is `VERSION_CONFLICT` and writes nothing. A second current assignment is `OPERATIONS_CASE_ALREADY_ASSIGNED`; a reassignment uses `reassign` (end and start under one case version).
+- [ ] **`proposeAction` does not compare the case version** (a manual action is its own aggregate, D-1). Either `ProposeManualAction` takes the case's version in the same transaction (for example a `saveCase` at the version read) or the plan states by rule why a proposal may land on a case that moved; the plan says which, with a test.
+- [ ] **Queues, kinds and codes.** The queues are created here (no queue is seeded, OD-W8-15, D-10). The closed list of manual-action kinds and the reason codes are this row's (OD-W8-17); `ProposeManualAction` refuses every kind until the list exists. The "what will change" summary of OD-W8-17 is added here by an expand migration if needed (D-8). `subject_type` and `target_type` are held to a catalogue that never names another domain's sensitive fact by its type.
+- [ ] **Note text never in an audit or event payload** (D-7, D-19): audit payloads name the note by id only; a test proves the text is absent.
+- [ ] **Second-person rule** (OD-W8-04 B): a second person who did not propose it authorizes only policy version approval and staff role changes; money follows OD-W6-08 unchanged. The schema records `proposed_by_user_id` and `authorized_by_user_id` and holds no such CHECK (D-8); the rule is FIX-OPS-003's, applied here.
+- [ ] **No SLA write.** `operations.slas` refuses every row while OD-W8-05 stands; `GetSLAStatus` shows age only from `opened_at` (D-9).
+- [ ] **Idempotency.** No domain operation table exists (D-15); if a command needs one beyond FIX-API-003's store and `execution_operation_id`, it is an expand migration with its own retention class.

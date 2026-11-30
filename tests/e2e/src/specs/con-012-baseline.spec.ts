@@ -170,6 +170,7 @@ function dispatch(path: string, refused: boolean): { status: number; body: unkno
         { id: REGION, display_name: 'Fixture region', status: 'OPEN', postal_codes: ['55501'] },
       ],
       trades: [],
+      held_retired_trades: [],
     });
   }
   if (path === `/contractors/${ORG}/service-zones`) {

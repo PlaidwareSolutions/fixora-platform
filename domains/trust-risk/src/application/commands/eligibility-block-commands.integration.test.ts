@@ -1,4 +1,7 @@
 import { randomUUID } from 'node:crypto';
+import { readFileSync, readdirSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 
 import { readAuditEvents } from '@fixora/platform-audit/testing';
 import type { Database, QueryRow, Transaction } from '@fixora/platform-database';
@@ -15,9 +18,12 @@ import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 
 import { createTrustRiskApplication } from '../../contracts/application.js';
 import {
+  ELIGIBILITY_BLOCK_ALREADY_ACTIVE,
   ELIGIBILITY_BLOCK_NOT_FOUND,
   ELIGIBILITY_BLOCK_TRANSITION_INVALID,
   RISK_ACTOR_NOT_PERMITTED,
+  RISK_TRANSITION_REASON_REQUIRED,
+  RISK_WRITE_REJECTED,
 } from '../../domain/errors/risk-errors.js';
 import { createDeclaredPolicies } from '../../domain/value-objects/declared-policies.js';
 import { USER } from '../../domain/value-objects/fixtures.test-support.js';
@@ -52,6 +58,17 @@ import {
 const CONSUMER_ID: string = systemActorId('trust-risk.credential-expired', SYSTEM_ACTORS);
 const OTHER_SYSTEM_ID = systemActorId('trust-risk.safety-escalated', SYSTEM_ACTORS);
 const CONSUMER = { type: 'system' as const, id: CONSUMER_ID };
+/** FIX-RISK-014 review item 2: the one-ACTIVE-manual-block migration, whatever number it carries. */
+const MIGRATIONS = join(
+  dirname(fileURLToPath(import.meta.url)),
+  '../../../../../platform/database/migrations',
+);
+const MIGRATION_ONE_ACTIVE_MANUAL = join(
+  MIGRATIONS,
+  readdirSync(MIGRATIONS).find((name) =>
+    name.endsWith('_risk-eligibility-block-one-active-manual.sql'),
+  ) ?? 'missing.sql',
+);
 
 interface BlockRow extends QueryRow {
   readonly id: string;
@@ -76,6 +93,7 @@ describe('FIX-RISK-010 the eligibility block commands against a real PostgreSQL'
   const manual = (subjectId: string, change: Record<string, unknown> = {}) => ({
     subject: { type: 'technician', id: subjectId },
     reasonCode: 'MANUAL_STAFF_BLOCK',
+    reason: 'Blocked by staff for this test',
     operationId: randomUUID(),
     actor: USER,
     ...change,
@@ -162,7 +180,11 @@ describe('FIX-RISK-010 the eligibility block commands against a real PostgreSQL'
       expect(audit[0]).toMatchObject({
         action: 'risk.eligibility-block.create',
         resource_type: 'eligibility_block',
+        // FIX-RISK-014 D-3: the person's reason is in the audit row, and only there
+        reason: 'Blocked by staff for this test',
       });
+      expect(JSON.stringify(block)).not.toContain('Blocked by staff');
+      expect(JSON.stringify(events[0]?.payload_json)).not.toContain('Blocked by staff');
       expect(audit[0]?.after_summary).toEqual({
         status: 'ACTIVE',
         reasonCode: 'MANUAL_STAFF_BLOCK',
@@ -231,6 +253,151 @@ describe('FIX-RISK-010 the eligibility block commands against a real PostgreSQL'
       expect(await rowsOf(subjectId)).toEqual([]);
     });
 
+    // FIX-RISK-014 D-3: a person's reason is required, checked before any write
+    test.each([
+      ['no reason', { reason: undefined }],
+      ['a blank reason', { reason: '   ' }],
+      ['a reason with a control character', { reason: 'line\u0007bell' }],
+      ['a reason that is not text', { reason: 42 }],
+    ])(
+      'refuses a person with %s as RISK_TRANSITION_REASON_REQUIRED and writes nothing',
+      async (_name, change) => {
+        const subjectId = randomUUID();
+        const audits = (await readAuditEvents(db(), { actorId: USER.id })).length;
+        const error = await appRejection(
+          inTx((tx) => ops().createBlock.handle(tx, manual(subjectId, change) as never)),
+        );
+        expect(error.code).toBe(RISK_TRANSITION_REASON_REQUIRED.code);
+        expect(await rowsOf(subjectId)).toEqual([]);
+        expect(await readAuditEvents(db(), { actorId: USER.id })).toHaveLength(audits);
+      },
+    );
+
+    test('the credential consumer needs no reason, and its audit row carries none', async () => {
+      const subjectId = randomUUID();
+      const { block } = await inTx((tx) =>
+        ops().createBlock.handle(
+          tx,
+          manual(subjectId, {
+            reasonCode: 'CREDENTIAL_EXPIRED',
+            causeId: randomUUID(),
+            actor: CONSUMER,
+            reason: undefined,
+          }) as never,
+        ),
+      );
+      const audit = await auditOf(block.id, CONSUMER_ID);
+      expect(audit).toHaveLength(1);
+      expect(audit[0]?.reason).toBeNull();
+    });
+
+    test('D-5: an operation id stored by another person is RISK_WRITE_REJECTED, nothing written', async () => {
+      const subjectId = randomUUID();
+      const input = manual(subjectId);
+      await inTx((tx) => ops().createBlock.handle(tx, input));
+      const other = { type: 'user', id: randomUUID() };
+      const error = await appRejection(
+        inTx((tx) => ops().createBlock.handle(tx, { ...input, actor: other })),
+      );
+      expect(error.code).toBe(RISK_WRITE_REJECTED.code);
+      expect(await rowsOf(subjectId)).toHaveLength(1);
+      expect(await readAuditEvents(db(), { actorId: other.id })).toEqual([]);
+    });
+
+    // FIX-RISK-014 review item 2: one ACTIVE manual staff block per subject, held by the index of 0086
+    test('a second manual block on a subject with one ACTIVE is ELIGIBILITY_BLOCK_ALREADY_ACTIVE; nothing written', async () => {
+      const subjectId = randomUUID();
+      const first = await inTx((tx) => ops().createBlock.handle(tx, manual(subjectId)));
+      const audits = (await readAuditEvents(db(), { actorId: USER.id })).length;
+      const error = await appRejection(
+        inTx((tx) => ops().createBlock.handle(tx, manual(subjectId))),
+      );
+      expect(error.code).toBe(ELIGIBILITY_BLOCK_ALREADY_ACTIVE.code);
+      expect(await rowsOf(subjectId)).toHaveLength(1);
+      expect(await readAuditEvents(db(), { actorId: USER.id })).toHaveLength(audits);
+      expect(await outboxOf(first.block.id)).toHaveLength(1);
+      // the same operation id again is still a replay of the first create
+      const input = manual(randomUUID());
+      const made = await inTx((tx) => ops().createBlock.handle(tx, input));
+      const again = await inTx((tx) => ops().createBlock.handle(tx, input));
+      expect([again.replayed, again.block.id]).toEqual([true, made.block.id]);
+    });
+
+    test('two simultaneous manual creates on one subject: exactly one succeeds', async () => {
+      const subjectId = randomUUID();
+      const results = await Promise.allSettled([
+        inTx((tx) => ops().createBlock.handle(tx, manual(subjectId))),
+        inTx((tx) => ops().createBlock.handle(tx, manual(subjectId))),
+      ]);
+      expect(results.filter((result) => result.status === 'fulfilled')).toHaveLength(1);
+      const refused = results.find((result) => result.status === 'rejected');
+      expect(refused?.status === 'rejected' && (refused.reason as { code?: string }).code).toBe(
+        ELIGIBILITY_BLOCK_ALREADY_ACTIVE.code,
+      );
+      expect(await rowsOf(subjectId)).toHaveLength(1);
+    });
+
+    test('0086 fails safely: over two ACTIVE manual blocks of one subject the index build is refused and nothing changes', async () => {
+      const subjectId = randomUUID();
+      const indexSql = readFileSync(MIGRATION_ONE_ACTIVE_MANUAL, 'utf8')
+        .split('\n')
+        .filter((line) => !line.startsWith('--'))
+        .join('\n');
+      await expect(
+        db().transaction(async (tx) => {
+          await tx.query('DROP INDEX risk.eligibility_blocks_active_manual_key');
+          for (let i = 0; i < 2; i += 1) {
+            await tx.query(
+              "INSERT INTO risk.eligibility_blocks (subject_type, subject_id, reason_code, operation_id, created_by_actor_type, created_by_actor_id) VALUES ('technician', $1, 'MANUAL_STAFF_BLOCK', $2, 'user', $3)",
+              [subjectId, randomUUID(), USER.id],
+            );
+          }
+          await tx.query(indexSql);
+        }),
+      ).rejects.toThrow();
+      // the transaction rolled back: the index stands and no row was kept
+      expect(await rowsOf(subjectId)).toEqual([]);
+      const [index] = (
+        await inTx((tx) =>
+          tx.query<{ n: string }>(
+            "SELECT count(*)::text AS n FROM pg_indexes WHERE schemaname = 'risk' AND indexname = 'eligibility_blocks_active_manual_key'",
+          ),
+        )
+      ).rows;
+      expect(index?.n).toBe('1');
+    });
+
+    test('a credential block does not stop a manual one, and a cleared manual block allows a new one', async () => {
+      const subjectId = randomUUID();
+      await inTx((tx) =>
+        ops().createBlock.handle(
+          tx,
+          manual(subjectId, {
+            reasonCode: 'CREDENTIAL_EXPIRED',
+            causeId: randomUUID(),
+            actor: CONSUMER,
+            reason: undefined,
+          }) as never,
+        ),
+      );
+      const { block } = await inTx((tx) => ops().createBlock.handle(tx, manual(subjectId)));
+      await inTx((tx) =>
+        ops().clearBlock.handle(tx, {
+          blockId: block.id,
+          reasonCode: 'ISSUED_IN_ERROR',
+          operationId: randomUUID(),
+          actor: USER,
+        }),
+      );
+      const again = await inTx((tx) => ops().createBlock.handle(tx, manual(subjectId)));
+      expect(again.replayed).toBe(false);
+      expect((await rowsOf(subjectId)).map((row) => row.status).sort()).toEqual([
+        'ACTIVE',
+        'ACTIVE',
+        'CLEARED',
+      ]);
+    });
+
     test('a failing audit write or outbox append rolls the block back', async () => {
       const subjectId = randomUUID();
       await expect(
@@ -255,6 +422,8 @@ describe('FIX-RISK-010 the eligibility block commands against a real PostgreSQL'
       const lines = JSON.stringify(view.sink.records);
       expect(lines).toContain('MANUAL_STAFF_BLOCK');
       expect(lines).not.toContain(subjectId);
+      // FIX-RISK-014 D-3: never the reason text
+      expect(lines).not.toContain('Blocked by staff');
     });
   });
 
@@ -428,7 +597,6 @@ describe('FIX-RISK-010 the eligibility block commands against a real PostgreSQL'
       const first = await inTx((tx) =>
         application.commands.createEligibilityBlock(tx, manual(subjectId)),
       );
-      await inTx((tx) => application.commands.createEligibilityBlock(tx, manual(subjectId)));
       await inTx((tx) =>
         application.commands.clearEligibilityBlock(tx, {
           blockId: first.block.id,
@@ -437,6 +605,8 @@ describe('FIX-RISK-010 the eligibility block commands against a real PostgreSQL'
           actor: USER,
         }),
       );
+      // FIX-RISK-014 review item 2: a new manual block only once the first is cleared
+      await inTx((tx) => application.commands.createEligibilityBlock(tx, manual(subjectId)));
       const reader = randomUUID();
       const result = await inUnitOfWork(() =>
         application.queries.getEligibilityBlocks({ subject, actor: { type: 'user', id: reader } }),

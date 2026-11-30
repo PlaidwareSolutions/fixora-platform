@@ -91,6 +91,7 @@ import {
 
 import { composeCustomerIdentity } from '../composition/customer-identity.js';
 import { createIncidentWorkOrderReader } from '../composition/incident-work-order.js';
+import { createBlockSubjectReader } from '../composition/block-subject.js';
 import { composeOverrideScope } from '../composition/override-scope.js';
 import {
   createEligibilityBlockAdapter,
@@ -98,6 +99,7 @@ import {
   createStepGateAdapter,
 } from '../composition/supply.js';
 import { composeTechnicianBrief } from '../composition/technician-brief.js';
+import { composeWorkOrderEquipment } from '../composition/work-order-equipment.js';
 import {
   createDiagnosisBookingReader,
   createTradeCatalogAdapter,
@@ -455,6 +457,14 @@ export interface IdentityApi {
     fail(error: Error | undefined): void;
   };
   /**
+   * FIX-RISK-014 D-4: the block create route's subject read, the real composition over Supply's
+   * facade on the decision pool; it counts reads and can be made to fail.
+   */
+  readonly blockSubject: {
+    readonly reads: number;
+    fail(error: Error | undefined): void;
+  };
+  /**
    * FIX-ID-007: the organization confirmation the organization routes call; the real Supply facade
    * on the decision pool unless a test makes it fail. It counts reads.
    */
@@ -529,8 +539,20 @@ export interface StartIdentityApiOptions {
    * Trust & Risk facade with the suite's `declared` policies.
    */
   readonly serviceExecution?: Partial<
-    Pick<ServiceApplicationDeps, 'objectStore' | 'evidenceLimits' | 'outcomeCodes' | 'closeReasons'>
-  > & { readonly policy?: 'real' };
+    Pick<
+      ServiceApplicationDeps,
+      'objectStore' | 'evidenceLimits' | 'outcomeCodes' | 'closeReasons' | 'signoffStatementVersion'
+    >
+  > & {
+    readonly policy?: 'real';
+    /**
+     * FIX-SVC-008 review MAJOR-1 (ADR-0011 P1): the Fulfillment and Supply ports of the Service
+     * Execution commands on the decision pool, exactly as the bootstrap composes them, instead of
+     * this harness's single request pool, so a suite can saturate the request pool and prove a
+     * command reads nothing else on it.
+     */
+    readonly portsOnDecisionPool?: boolean;
+  };
   /**
    * FIX-COM-002: the Commerce routes, composed as the bootstrap composes them (the real ports over
    * Service Execution, Fulfillment, Supply, Customer & Identity and Trust & Risk with the suite's
@@ -795,6 +817,25 @@ export async function startIdentityApi(
       incidentWorkOrderFailure = error;
     },
   };
+  // FIX-RISK-014 D-4: the real subject read on the decision pool, counted; it can be made to fail
+  const realBlockSubject = createBlockSubjectReader(
+    createMarketplaceSupplyFacade({ database: decision }),
+  );
+  let blockSubjectFailure: Error | undefined;
+  let blockSubjectReads = 0;
+  const blockSubjectReader = (subject: Parameters<typeof realBlockSubject>[0]) => {
+    blockSubjectReads += 1;
+    if (blockSubjectFailure !== undefined) return Promise.reject(blockSubjectFailure);
+    return realBlockSubject(subject);
+  };
+  const blockSubject = {
+    get reads() {
+      return blockSubjectReads;
+    },
+    fail(error: Error | undefined) {
+      blockSubjectFailure = error;
+    },
+  };
   // D3: the real geography query on the decision pool, counted and replaceable
   const homeFacade = createHomeIntelligenceFacade({ database: decision });
   let geographyFailure: Error | undefined;
@@ -953,17 +994,36 @@ export async function startIdentityApi(
     telemetry: riskTelemetry,
     outbox,
   });
+  // FIX-SVC-008 review MAJOR-1 (P1): the request facts the part's equipment check reads, on the
+  // decision pool as the bootstrap's `fulfillmentForService`
+  const decisionFulfillment = composeFulfillmentApplication({
+    database: decision,
+    logger,
+    telemetry: riskTelemetry,
+    outbox,
+  });
   // FIX-DIAG-010 review item 3 (ADR-0011 P1): the booking's Diagnosis read on the decision pool
   const diagnosisBooking = createDiagnosisBookingReader({ database: decision });
   const serviceSupply = createMarketplaceSupplyFacade({ database: faults });
   const serviceExecution = {
     application: composeServiceApplication({
       database: faults,
+      // FIX-SVC-007 D-5: refused completions are recorded on the decision pool, as the bootstrap
+      refusalDatabase: decision,
       logger,
       telemetry: riskTelemetry,
       outbox, // FIX-SVC-004 D-4: the same real outbox, so a route's events are validated
-      fulfillment: createServiceFulfillmentAdapter(serviceFulfillment.lookups),
-      technicians: createServiceTechnicianAdapter(serviceSupply),
+      ...(options.serviceExecution?.portsOnDecisionPool === true
+        ? {
+            fulfillment: createServiceFulfillmentAdapter(decisionFulfillment.lookups),
+            technicians: createServiceTechnicianAdapter(
+              createMarketplaceSupplyFacade({ database: decision }),
+            ),
+          }
+        : {
+            fulfillment: createServiceFulfillmentAdapter(serviceFulfillment.lookups),
+            technicians: createServiceTechnicianAdapter(serviceSupply),
+          }),
       // OD-SVC-003-04 option D: the production adapter over the real Customer & Identity facade
       propertyAccess: createServicePropertyAccessAdapter(identityFacade),
       ...(options.serviceExecution?.objectStore === undefined
@@ -979,6 +1039,11 @@ export async function startIdentityApi(
       ...(options.serviceExecution?.closeReasons === undefined
         ? {}
         : { closeReasons: options.serviceExecution.closeReasons }),
+      // FIX-HO-014 Part 2 (OD-W7-13): the sign-off statement a suite serves (absent: none, as in
+      // production)
+      ...(options.serviceExecution?.signoffStatementVersion === undefined
+        ? {}
+        : { signoffStatementVersion: options.serviceExecution.signoffStatementVersion }),
       // review M4: the production policy adapter over a real Trust & Risk facade, when asked for
       ...(options.serviceExecution?.policy === 'real'
         ? {
@@ -1000,6 +1065,17 @@ export async function startIdentityApi(
     contractorOfTechnician: async (technicianId: string) =>
       (await serviceSupply.technicianAffiliation(technicianId))?.contractorId,
     contractorExists: (contractorId: string) => serviceSupply.contractorExists(contractorId),
+    // FIX-SVC-008 D-2 (S4, P1; review MAJOR-1): as the bootstrap, every read on the decision pool
+    workOrderEquipmentIds: composeWorkOrderEquipment({
+      workOrderFacts: composeServiceApplication({
+        database: decision,
+        logger,
+        telemetry: riskTelemetry,
+        outbox, // never used: only the lookups of this instance are read
+      }).lookups.workOrderFacts,
+      requestFacts: (id: string) => decisionFulfillment.lookups.requestFacts(id),
+      home: homeOnDecisionPool,
+    }),
   };
   // FIX-CON-009: the work-order counts, and the switchable failures of the three report reads
   const workOrderCounts = createServiceExecutionWorkOrderCounts({ database: faults });
@@ -1150,6 +1226,7 @@ export async function startIdentityApi(
           isSoleActivePlatformHolder,
           overrideScope: scopeReader,
           incidentWorkOrder: incidentWorkOrderReader,
+          blockSubject: blockSubjectReader,
           environment: options.environment ?? 'development',
           telemetry: riskTelemetry,
         },
@@ -1236,6 +1313,7 @@ export async function startIdentityApi(
     soleHolder,
     overrideScope,
     incidentWorkOrder,
+    blockSubject,
     organizations,
     authorizer,
     provider,

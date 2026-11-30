@@ -1,6 +1,6 @@
 # FIX-ECO-001 - Ecosystem Platform: schema, aggregate and repository foundation
 
-**Status:** READY
+**Status:** DONE
 **Wave:** 10 - Ecosystem
 **Sequence:** 01 of 8 (approved, founder round 24 (2026-11-27); see `docs/execution/wave-10/execution-sequence.md`). Goes first and alone: it sets the `ecosystem` layout.
 **Priority:** P0

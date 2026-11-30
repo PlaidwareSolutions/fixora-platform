@@ -91,12 +91,28 @@ interface Mocks {
   readonly accept?: (route: Route) => Promise<void>;
   readonly decline?: (route: Route) => Promise<void>;
   readonly assignment?: (route: Route) => Promise<void>;
+  /** FIX-TECH-OWNER-BIND: the self read naming the signed-in person (default: USER). */
+  readonly memberships?: (route: Route) => Promise<void>;
 }
 
-/** Mocks the offer read, the two writes and the assignment read. A preflight reaches the real API. */
+/** FIX-TECH-OWNER-BIND: the person the mocked memberships read names (the owner of stored responses). */
+const USER = '44444444-4444-4444-8444-444444444444';
+
+/**
+ * Mocks the offer read, the two writes, the assignment read and (FIX-TECH-OWNER-BIND) the self read
+ * that names the signed-in person. A preflight reaches the real API.
+ */
 async function mockDetail(page: Page, mocks: Mocks): Promise<void> {
   const method = (wanted: string, handler: (route: Route) => Promise<void>) => (route: Route) =>
     route.request().method() === wanted ? handler(route) : route.continue();
+  await page.route(
+    `${API_ORIGIN}/api/v1/me/organization-memberships`,
+    method(
+      'GET',
+      mocks.memberships ??
+        ((route) => answer(route, 200, { data: { user_id: USER, memberships: [] } })),
+    ),
+  );
   await page.route(
     `${API_ORIGIN}/api/v1/technician/job-offers/${OFFER}`,
     method('GET', mocks.read ?? ((route) => answer(route, 200, { data: offer() }))),
@@ -245,6 +261,8 @@ test.describe('FIX-TECH-003 mocked API origin: every state, the allowlist and th
     signInAs,
   }) => {
     await signInAs('homeowner');
+    // FIX-TECH-OWNER-BIND: a stored response is this person's own (the mocked self read names USER)
+    const ownerId = USER;
     const posts = recordPosts(page);
     let state = 'OFFERED';
     await mockDetail(page, {
@@ -253,7 +271,7 @@ test.describe('FIX-TECH-003 mocked API origin: every state, the allowlist and th
     });
     const seed = async (): Promise<void> => {
       await page.evaluate(
-        ([key, offerId]) => {
+        ([key, offerId, owner]) => {
           localStorage.setItem(
             key,
             JSON.stringify({
@@ -261,6 +279,7 @@ test.describe('FIX-TECH-003 mocked API origin: every state, the allowlist and th
               intents: [
                 {
                   offerId,
+                  ownerId: owner,
                   action: 'decline',
                   idempotencyKey: 'dddddddd-dddd-4ddd-8ddd-dddddddddddd',
                   correlationId: 'eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee',
@@ -270,7 +289,7 @@ test.describe('FIX-TECH-003 mocked API origin: every state, the allowlist and th
             }),
           );
         },
-        [INTENTS_KEY, OFFER] as const,
+        [INTENTS_KEY, OFFER, ownerId] as const,
       );
     };
     await page.goto(`/offers/${OFFER}`);
@@ -296,6 +315,126 @@ test.describe('FIX-TECH-003 mocked API origin: every state, the allowlist and th
     await page.getByRole('button', { name: 'Check with Fixora' }).click();
     await expect(page.locator('[data-state="declined"]')).toBeVisible();
     expect(posts.map((p) => p.key)).toEqual(['dddddddd-dddd-4ddd-8ddd-dddddddddddd']);
+  });
+
+  test('FIX-TECH-OWNER-BIND review MINOR-1: the server names another person at "Check with Fixora": nothing is sent, and the stored response is not shown again', async ({
+    page,
+    signInAs,
+  }) => {
+    await signInAs('homeowner');
+    const posts = recordPosts(page);
+    let person = USER;
+    const named: string[] = [];
+    await mockDetail(page, {
+      memberships: (route) => {
+        named.push(person);
+        return answer(route, 200, { data: { user_id: person, memberships: [] } });
+      },
+      decline: (route) => answer(route, 200, { data: { offer: offer('DECLINED') } }),
+    });
+    await page.goto(`/offers/${OFFER}`);
+    await page.evaluate(
+      ([key, offerId, owner]) => {
+        localStorage.setItem(
+          key,
+          JSON.stringify({
+            version: 1,
+            intents: [
+              {
+                offerId,
+                ownerId: owner,
+                action: 'decline',
+                idempotencyKey: 'dddddddd-dddd-4ddd-8ddd-dddddddddddd',
+                correlationId: 'eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee',
+                createdAt: Date.now(),
+              },
+            ],
+          }),
+        );
+      },
+      [INTENTS_KEY, OFFER, USER] as const,
+    );
+    await page.reload();
+    await expect(page.locator('[data-state="unconfirmed"]')).toContainText(
+      'We could not confirm your decline',
+    );
+    // the session lapsed and someone else signed in, unseen by the app: the server now names them
+    person = '55555555-5555-4555-8555-555555555555';
+    await page.getByRole('button', { name: 'Check with Fixora' }).click();
+    await expect(page.getByTestId('accept')).toBeVisible();
+    await expect(page.locator('[data-state="unconfirmed"]')).toHaveCount(0);
+    await page.waitForTimeout(1_000);
+    expect(posts).toEqual([]);
+    expect(named).toContain(person);
+    expect(await storedIntents(page)).toEqual([]);
+  });
+
+  test('G-OWNER-BIND-1: the accept answers 401 and the renewal lands on another person: the retry is NOT sent (one POST)', async ({
+    page,
+    signInAs,
+  }) => {
+    await signInAs('homeowner');
+    const posts = recordPosts(page);
+    let person = USER;
+    await mockDetail(page, {
+      memberships: (route) => answer(route, 200, { data: { user_id: person, memberships: [] } }),
+      accept: (route) => {
+        person = '55555555-5555-4555-8555-555555555555';
+        return answer(route, 401, error('AUTH_CREDENTIAL_EXPIRED'));
+      },
+    });
+    await page.goto(`/offers/${OFFER}`);
+    await page.getByTestId('accept').click();
+    await expect(page.getByTestId('accept')).toBeVisible();
+    await page.waitForTimeout(1_500);
+    expect(posts).toHaveLength(1);
+    await expect(page.locator('[data-state="unconfirmed"]')).toHaveCount(0);
+    await expect(page.locator('[data-state="accepted"]')).toHaveCount(0);
+    // the dropped retry is not an expiry: the renewed session stays signed in, no sign-in prompt
+    await expect(page.locator('[data-state="session_expired"]')).toHaveCount(0);
+    expect(await storedIntents(page)).toEqual([]);
+  });
+
+  test('FIX-TECH-OWNER-BIND review MINOR-2: the self read fails (500): the ordinary error state, and no stored response is shown or sent', async ({
+    page,
+    signInAs,
+  }) => {
+    await signInAs('homeowner');
+    const posts = recordPosts(page);
+    await mockDetail(page, {
+      memberships: (route) => answer(route, 500, error('INTERNAL_UNEXPECTED')),
+    });
+    await page.goto(`/offers/${OFFER}`);
+    await page.evaluate(
+      ([key, offerId, owner]) => {
+        localStorage.setItem(
+          key,
+          JSON.stringify({
+            version: 1,
+            intents: [
+              {
+                offerId,
+                ownerId: owner,
+                action: 'accept',
+                idempotencyKey: 'dddddddd-dddd-4ddd-8ddd-dddddddddddd',
+                correlationId: 'eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee',
+                createdAt: Date.now(),
+              },
+            ],
+          }),
+        );
+      },
+      [INTENTS_KEY, OFFER, USER] as const,
+    );
+    await page.reload();
+    await expect(page.getByTestId('support-reference')).toBeVisible();
+    await expect(page.locator('[data-state="unconfirmed"]')).toHaveCount(0);
+    await expect(page.getByTestId('accept')).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Check with Fixora' })).toHaveCount(0);
+    await page.waitForTimeout(1_000);
+    expect(posts).toEqual([]);
+    // nothing was read for anyone, so the stored response is untouched (it is the owner's, kept)
+    expect(await storedIntents(page)).toHaveLength(1);
   });
 
   test('lost race: its own state, never merged, with a way back to the inbox', async ({

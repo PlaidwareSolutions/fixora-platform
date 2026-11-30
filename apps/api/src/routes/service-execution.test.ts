@@ -49,8 +49,15 @@ const EXPECTED: Record<string, string> = {
   getScopeHistory: 'work-order.read',
   getCustomerApprovalStatus: 'work-order.read',
   getServiceOutcome: 'work-order.read',
+  // FIX-HO-014 D-2 (OD-W7-09 placeholder C): the creator's reads of completed work
+  getTechnicianFindingsAsHomeowner: 'work-order.read',
+  getInstalledPartsAsHomeowner: 'work-order.read',
   approveScopeChange: 'scope-change.decide',
   rejectScopeChange: 'scope-change.decide',
+  // FIX-HO-014 Part 2 (G-HO-014-2 option A): the homeowner's own sign-off
+  recordCustomerSignoffAsHomeowner: 'work-order.signoff',
+  // FIX-HO-014 Part 3 (G-HO-014-1 option A): the homeowner's "report a problem"
+  recordCustomerConcern: 'work-order.concern.record',
   // staff
   createWorkOrder: 'work-order.create',
   getWorkOrderAsStaff: 'work-order.staff-read',
@@ -67,16 +74,25 @@ const EXPECTED: Record<string, string> = {
   // OD-SVC-003-02 (founder round 21)
   listEndedAssignmentWorkOrders: 'work-order.staff-read',
   closeWorkOrderAfterAssignmentEnded: 'work-order.ended-assignment.close',
+  // FIX-SVC-007 D-9 (OD-W5-02 option B)
+  listNeedsPersonRecords: 'work-order.staff-read',
+  listRefusedCompletions: 'work-order.staff-read',
+  // FIX-HO-014 Part 3: the staff list of the open homeowner statements
+  listOpenCustomerConcerns: 'work-order.staff-read',
 };
 
 describe('serviceExecutionRoutes', () => {
-  test('the thirty-eight operations, each authenticated with the permission the plan names; no staff outcome or close route (review M5)', () => {
+  test('the forty-five operations, each authenticated with the permission the plan names; no staff outcome or close route (review M5)', () => {
     expect([...byId.keys()].sort()).toEqual(Object.keys(EXPECTED).sort());
     // FIX-SVC-005 F-4: 31 -> 32 (listPendingScopeChanges); FIX-TECH-011 D-3: 32 -> 33 (getInstalledPartsAsTechnician)
     // G-TECH-009-1: 33 -> 34 (listUnconfirmedRejectionPaths)
     // OD-SVC-003-02: 34 -> 36 (listEndedAssignmentWorkOrders, closeWorkOrderAfterAssignmentEnded)
     // FIX-TECH-021 D-2: 36 -> 38 (confirmScopeV2, requestScopeChangeV2)
-    expect(ROUTES).toHaveLength(38);
+    // FIX-HO-014 D-2: 38 -> 40 (getTechnicianFindingsAsHomeowner, getInstalledPartsAsHomeowner)
+    // FIX-SVC-007: 40 -> 42 (listNeedsPersonRecords, listRefusedCompletions)
+    // FIX-HO-014 Part 2: 42 -> 43 (recordCustomerSignoffAsHomeowner)
+    // FIX-HO-014 Part 3: 43 -> 45 (recordCustomerConcern, listOpenCustomerConcerns)
+    expect(ROUTES).toHaveLength(45);
     expect(byId.has('recordServiceOutcome')).toBe(false);
     expect(byId.has('closeWorkOrder')).toBe(false);
     for (const route of ROUTES) {
@@ -120,15 +136,24 @@ describe('serviceExecutionRoutes', () => {
     }
     // FIX-TECH-011 D-3: 17 -> 18; FIX-TECH-021 D-2: 18 -> 20
     expect(ROUTES.filter((r) => r.path.startsWith('/api/v1/technician/'))).toHaveLength(20);
-    // FIX-SVC-005 F-4: 6 -> 7; G-TECH-009-1: 7 -> 8; OD-SVC-003-02: 8 -> 10
-    expect(ROUTES.filter((r) => r.path.startsWith('/api/v1/manage/'))).toHaveLength(10);
+    // FIX-SVC-005 F-4: 6 -> 7; G-TECH-009-1: 7 -> 8; OD-SVC-003-02: 8 -> 10; FIX-SVC-007: 10 -> 12
+    // FIX-HO-014 Part 3: 12 -> 13 (listOpenCustomerConcerns)
+    expect(ROUTES.filter((r) => r.path.startsWith('/api/v1/manage/'))).toHaveLength(13);
   });
 
   test('the creator decision routes need a recent sign-in (OD-W5-05, ADR-0014 decision 2), and so does the staff-recorded sign-off (review M5, the stricter rule)', () => {
     const recent = ROUTES.filter((route) => route.access?.recentAuthentication === true)
       .map((route) => route.operationId)
       .sort();
-    expect(recent).toEqual(['approveScopeChange', 'recordCustomerSignoff', 'rejectScopeChange']);
+    // FIX-HO-014 Part 2: + the homeowner's own sign-off (OD-W5-05: a recent sign-in)
+    expect(recent).toEqual([
+      'approveScopeChange',
+      // FIX-HO-014 Part 3: + the homeowner's "report a problem" (OD-W5-05: a recent sign-in)
+      'recordCustomerConcern',
+      'recordCustomerSignoff',
+      'recordCustomerSignoffAsHomeowner',
+      'rejectScopeChange',
+    ]);
   });
 
   test('review m2: the list route is authorised in the contractor its path names, never in "the first of the user\'s"', () => {
@@ -332,5 +357,210 @@ describe('OD-SVC-003-02: the staff close and its staff list', () => {
       ),
     ).toBe('SERVICE_REQUEST_INVALID');
     expect(calls).toHaveLength(2);
+  });
+});
+
+describe('FIX-SVC-007: the staff lists of the needs-person records and the refused completions', () => {
+  const USER = '00000000-0000-4000-8000-00000000c001';
+  const WORK_ORDER = '00000000-0000-4000-8000-00000000c002';
+  const request = (overrides: Partial<ApiRequest>): ApiRequest =>
+    ({
+      method: 'GET',
+      path: '/',
+      params: { workOrderId: WORK_ORDER },
+      query: new URLSearchParams(),
+      header: () => undefined,
+      context: { correlation_id: 'c' },
+      principal: { kind: 'authenticated', identity: { provider: 'fake', subject: 's' } },
+      actor: { kind: 'user', id: USER, status: 'ACTIVE' },
+      authorizer: { name: 'none', decide: () => Promise.resolve({ kind: 'deny' }) },
+      body: {},
+      signal: new AbortController().signal,
+      transaction: {} as never,
+      ...overrides,
+    }) as ApiRequest;
+  const codeOf = async (work: Promise<unknown>): Promise<string> => {
+    try {
+      await work;
+    } catch (error) {
+      if (isAppError(error)) return error.code;
+      throw error;
+    }
+    throw new Error('expected a refusal');
+  };
+  function routesRecording() {
+    const calls: unknown[][] = [];
+    const base = stubServiceExecutionRoutes();
+    const application = {
+      ...base.application,
+      commands: {
+        ...base.application.commands,
+        completeWork: (tx: unknown, input: Record<string, unknown>) => {
+          calls.push(['completeWork', input]);
+          return Promise.resolve({ data: { work_order: {} } });
+        },
+      },
+      queries: {
+        ...base.application.queries,
+        listNeedsPersonRecords: (viewer: string, after?: string) => {
+          calls.push(['needs-person', viewer, after]);
+          return Promise.resolve({ records: [], next_after: null });
+        },
+        listRefusedCompletions: (viewer: string, after?: string) => {
+          calls.push(['refused', viewer, after]);
+          return Promise.resolve({ refused_completions: [], next_after: null });
+        },
+        listOpenCustomerConcerns: (viewer: string, after?: string) => {
+          calls.push(['concerns', viewer, after]);
+          return Promise.resolve({ concerns: [], next_after: null });
+        },
+      },
+    } as never;
+    const table = new Map(
+      serviceExecutionRoutes({ ...base, application }).map((r) => [r.operationId, r]),
+    );
+    return { calls, table };
+  }
+
+  test('both are GET staff routes under /manage with the staff rules, work-order.staff-read and no recent sign-in (not power actions)', () => {
+    const paths = {
+      listNeedsPersonRecords: '/api/v1/manage/needs-person-records',
+      listRefusedCompletions: '/api/v1/manage/refused-completions',
+      // FIX-HO-014 Part 3: the same rules
+      listOpenCustomerConcerns: '/api/v1/manage/customer-concerns',
+    };
+    for (const [operationId, path] of Object.entries(paths)) {
+      const route = byId.get(operationId);
+      expect(route?.path, operationId).toBe(path);
+      expect(route?.method, operationId).toBe('GET');
+      expect(route?.access?.permission.key, operationId).toBe('work-order.staff-read');
+      expect(route?.access?.requiredFactors, operationId).toBe('multi');
+      expect(route?.access?.sessionAge, operationId).toBe('staff');
+      expect(route?.access?.recentAuthentication ?? false, operationId).toBe(false);
+      expect(route?.access?.resource, operationId).toBeUndefined();
+      expect(route?.access?.organization, operationId).toBeUndefined();
+      expect(
+        route?.errors.map((e) => e.code),
+        operationId,
+      ).toEqual(['SERVICE_REQUEST_INVALID']);
+    }
+  });
+
+  test('each list reads as the request actor (its audit row names them) with the cursor; a malformed cursor is refused before the query', async () => {
+    const { calls, table } = routesRecording();
+    const after = '00000000-0000-4000-8000-00000000c003';
+    for (const [operationId, tag] of [
+      ['listNeedsPersonRecords', 'needs-person'],
+      ['listRefusedCompletions', 'refused'],
+      ['listOpenCustomerConcerns', 'concerns'],
+    ] as const) {
+      calls.length = 0;
+      const route = table.get(operationId);
+      await route?.handle(request({ query: new URLSearchParams({ after }) }));
+      await route?.handle(request({}));
+      expect(calls, operationId).toEqual([
+        [tag, USER, after],
+        [tag, USER, undefined],
+      ]);
+      expect(
+        await codeOf(
+          Promise.resolve(route?.handle(request({ query: new URLSearchParams({ after: 'x' }) }))),
+        ),
+        operationId,
+      ).toBe('SERVICE_REQUEST_INVALID');
+      expect(calls, operationId).toHaveLength(2);
+    }
+  });
+
+  test('D-6: the completion route hands the request Idempotency-Key to the command as the attempt key, and none when absent', async () => {
+    const { calls, table } = routesRecording();
+    const complete = table.get('completeWork');
+    await complete?.handle(
+      request({
+        method: 'POST',
+        body: { expected_version: 3 },
+        expectedVersion: 3,
+        header: (name: string) => (name === 'idempotency-key' ? 'key-1' : undefined),
+      }),
+    );
+    await complete?.handle(
+      request({ method: 'POST', body: { expected_version: 3 }, expectedVersion: 3 }),
+    );
+    expect(calls[0]?.[1]).toMatchObject({ attemptKey: 'key-1', workOrderId: WORK_ORDER });
+    expect(calls[1]?.[1]).not.toHaveProperty('attemptKey');
+  });
+});
+
+describe('FIX-HO-014 Part 3: the homeowner reports a problem', () => {
+  const USER = '00000000-0000-4000-8000-00000000e001';
+  const WORK_ORDER = '00000000-0000-4000-8000-00000000e002';
+  const request = (body: unknown): ApiRequest =>
+    ({
+      method: 'POST',
+      path: '/',
+      params: { workOrderId: WORK_ORDER },
+      query: new URLSearchParams(),
+      header: () => undefined,
+      context: { correlation_id: 'c' },
+      principal: { kind: 'authenticated', identity: { provider: 'fake', subject: 's' } },
+      actor: { kind: 'user', id: USER, status: 'ACTIVE' },
+      authorizer: { name: 'none', decide: () => Promise.resolve({ kind: 'deny' }) },
+      body,
+      // the pipeline reads `expected_version` from the body (FIX-API-004)
+      expectedVersion: 3,
+      signal: new AbortController().signal,
+      transaction: {} as never,
+    }) as unknown as ApiRequest;
+  const recording = () => {
+    const calls: unknown[] = [];
+    const base = stubServiceExecutionRoutes();
+    const application = {
+      ...base.application,
+      commands: {
+        ...base.application.commands,
+        recordCustomerConcern: (_tx: unknown, input: unknown) => {
+          calls.push(input);
+          return Promise.resolve({ data: { work_order: {} } });
+        },
+      },
+    } as never;
+    const route = serviceExecutionRoutes({ ...base, application }).find(
+      (r) => r.operationId === 'recordCustomerConcern',
+    );
+    return { calls, route };
+  };
+
+  test('a property-typed homeowner POST on the work order with a recent sign-in, idempotent, versioned; the command errors only', () => {
+    const route = byId.get('recordCustomerConcern');
+    expect(route?.method).toBe('POST');
+    expect(route?.path).toBe('/api/v1/work-orders/:workOrderId/concerns');
+    expect(route?.access?.permission.key).toBe('work-order.concern.record');
+    expect(route?.access?.recentAuthentication).toBe(true);
+    expect(route?.idempotency).toBe('required');
+    expect(route?.concurrency).toBe('expected-version');
+    expect(route?.errors.map((e) => e.code)).not.toContain(
+      'SERVICE_SIGNOFF_STATEMENT_NOT_APPROVED',
+    );
+  });
+
+  test('the route hands the statement and the version to the command as the request actor; any other body field is refused before the command', async () => {
+    const { calls, route } = recording();
+    await route?.handle(request({ expected_version: 3, statement: 'Still leaking.' }));
+    expect(calls).toEqual([
+      expect.objectContaining({
+        actor: { type: 'user', userId: USER },
+        workOrderId: WORK_ORDER,
+        expectedVersion: 3,
+        statement: 'Still leaking.',
+      }),
+    ]);
+    let code = '';
+    try {
+      await route?.handle(request({ expected_version: 3, statement: 'x', actor_id: USER }));
+    } catch (error) {
+      code = isAppError(error) ? error.code : 'other';
+    }
+    expect(code).toBe('SERVICE_REQUEST_INVALID');
+    expect(calls).toHaveLength(1);
   });
 });

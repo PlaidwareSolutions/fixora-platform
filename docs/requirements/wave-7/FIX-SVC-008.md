@@ -1,6 +1,6 @@
 # FIX-SVC-008 - Service Execution: equipment identifiers on an installed part, and the technician-confirmed equipment facts they teach the Digital Twin
 
-**Status:** READY
+**Status:** DONE
 **Wave:** 7 - Completion / Digital Twin Learning / Engagement
 **Sequence:** 12 of 19 (row added 2026-11-27, owner question round, `docs/01-business/founder-decisions/founder-round-22.md`; see `docs/execution/wave-7/execution-sequence.md`). Before FIX-VS-008, which proves the whole chain. Correction W7-C12 of the outline.
 **Priority:** P0

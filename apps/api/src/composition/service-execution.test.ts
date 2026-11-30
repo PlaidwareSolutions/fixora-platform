@@ -10,6 +10,8 @@ import {
   createServiceFulfillmentAdapter,
   createServicePropertyAccessAdapter,
   createServiceTechnicianAdapter,
+  INTERIM_SIGNOFF_STATEMENT_VERSION,
+  interimSignoffStatementVersion,
 } from './service-execution.js';
 
 /**
@@ -151,6 +153,13 @@ describe('the Service Execution composition', () => {
     expect(source).toMatch(
       /const identityFacade = createCustomerIdentityFacade\(\{ database: decisionDatabase \}\);/,
     );
+    // FIX-HO-014 Part 2 (OD-W7-13): the interim sign-off statement, never in production
+    expect(deps).toMatch(
+      /signoffStatementVersion: interimSignoffStatementVersion\(config\.runtime\.APP_ENV\),/,
+    );
+    expect(interimSignoffStatementVersion('production')).toBeNull();
+    expect(interimSignoffStatementVersion('development')).toBe(INTERIM_SIGNOFF_STATEMENT_VERSION);
+    expect(interimSignoffStatementVersion('staging')).toBe(INTERIM_SIGNOFF_STATEMENT_VERSION);
     const list = await PROVISIONAL_CLOSE_REASONS.current();
     expect(list?.codes).toHaveLength(5);
     expect(list?.listVersion).toContain('provisional');

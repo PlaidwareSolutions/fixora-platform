@@ -7,7 +7,11 @@ import {
 } from '@fixora/platform-auth';
 import { createFakeAuthenticationProvider } from '@fixora/platform-auth/testing';
 import { createLogger, createMemorySink } from '@fixora/platform-observability';
+import { pinMessage, pinnedNames, sortedNames } from '@fixora/test-utils/pins';
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
+
+const UPDATE_PINS =
+  'cd apps/api && FIXORA_UPDATE_PINS=1 ./node_modules/.bin/vitest run src/api.contract.test.ts src/staff-routes.test.ts';
 
 import { createRouter, defineRoute } from './http/router.js';
 import { type ApiServer, createApiServer } from './http/server.js';
@@ -53,6 +57,10 @@ const POWER_ACTIONS = [
   // need a sign-in within 15 minutes in every environment
   'closeClaim',
   'closeUserAccount',
+  // FIX-RISK-014 D-2: creating an eligibility block changes a technician's eligibility, a new staff
+  // power action under OD-W8-24 A (lead-adopted, founder round 23: every new command on another
+  // person's access, money, eligibility or a governed value; the founder told with the report)
+  'createEligibilityBlock',
   // FIX-ENG-002 D-10: a template version changes what every later notice says, and a suppression
   // cannot be lifted (OD-ENG-001-03); the founder's list names neither, and the lead applied the
   // stricter rule (fail closed) pending the owner's word, as FIX-SVC-002 M5 and FIX-SUP-006 D-4 did
@@ -78,6 +86,10 @@ const POWER_ACTIONS = [
   'reinstateUser',
   'releaseRetentionHold',
   'retirePolicyVersion',
+  // FIX-SUP-007 (OD-W8-24 A, adopted and reported in founder round 23): retiring a trade or a skill
+  // changes a governed value (what can be chosen), so it is a power action; the founder is told
+  'retireSkill',
+  'retireTrade',
   'reviseTechnicianSkills',
   'revokeRole',
   'suspendUser',
@@ -106,23 +118,13 @@ const TECHNICIAN_SELF_ROUTES = [
 describe('the staff-route declaration (AC-01)', () => {
   const staff = ROUTES.filter((route) => isStaff(route.path));
 
-  test('the staff routes are the 98 routes under /manage, every one authenticated', () => {
-    // FIX-SVC-002 adds six: createWorkOrder, getWorkOrderAsStaff, listWorkOrdersForServiceRequestAsStaff,
-    // recordCustomerSignoff, getRejectionPath, confirmRejectionPath (the review round replaced the
-    // outcome and close routes, review M5)
-    // FIX-SUP-006 adds five: listTradesWithSkills, createTrade, createSkill, reviseTechnicianSkills,
-    // and overrideTechnicianAvailability (the staff fallback write of review m2)
-    // FIX-SVC-005 F-4 adds one: listPendingScopeChanges (66 -> 67)
-    // FIX-ENG-002 adds three: createMessageTemplateVersion, createSuppression,
-    // getNotificationDeliveryStatus (67 -> 70)
-    // G-TECH-009-1 adds one: listUnconfirmedRejectionPaths (70 -> 71)
-    // FIX-RISK-007 adds three: openIncident, getIncident, listIncidents (71 -> 74)
-    // FIX-COM-002 adds four: capturePayment, refundPayment, reconcilePayment, getPaymentAsStaff (74 -> 78)
-    // FIX-RISK-008 adds eight: openComplaint, the five steps, getComplaint, listComplaints (78 -> 86)
-    // OD-SVC-003-02 adds two: listEndedAssignmentWorkOrders, closeWorkOrderAfterAssignmentEnded (86 -> 88)
-    // FIX-RISK-009 adds eight: the six claim commands, getClaim, listClaims (88 -> 96)
-    // FIX-PLAT-009 adds two: listAuditEvents, listJobFailures (96 -> 98); neither is a power action
-    expect(staff).toHaveLength(98);
+  test('the staff routes are the pinned routes under /manage, every one authenticated', () => {
+    // Pinned by name, one per line (src/pins/staff-routes.txt, derived-count-pins-plan.md).
+    const names = staff.map((route) => route.operationId);
+    const file = new URL('./pins/staff-routes.txt', import.meta.url);
+    expect(sortedNames(names), pinMessage(file, names, UPDATE_PINS)).toEqual(
+      pinnedNames(file, names),
+    );
     for (const route of staff) expect(route.auth, route.operationId).toBe('authenticated');
   });
 
@@ -224,6 +226,10 @@ const HOMEOWNER_RECENT_ROUTES: readonly string[] = [
   // FIX-SVC-002 (OD-W5-05, ADR-0014 decision 2): the creator's scope-change decision
   'approveScopeChange',
   'rejectScopeChange',
+  // FIX-HO-014 Part 2 (OD-W5-05, ADR-0014 decision 2): the creator's own sign-off
+  'recordCustomerSignoffAsHomeowner',
+  // FIX-HO-014 Part 3 (OD-W5-05, ADR-0014 decision 2): the creator's "report a problem"
+  'recordCustomerConcern',
   // FIX-COM-002 (OD-W6-18 option A, ADR-0014 decision 2): the payer's authorization and its raise
   'authorizePayment',
   'adjustAuthorization',
