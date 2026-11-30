@@ -6,6 +6,7 @@ import {
   decideContext,
   holdsAny,
   navigationFor,
+  nextAccess,
 } from './access.js';
 import { GateView } from './access-gate.js';
 import { buildStaffServices } from './services.js';
@@ -99,6 +100,27 @@ describe('the shared access rules take the application entry permission', () => 
     expect(holdsAny(['b.read'], ['a.read', 'b.read'])).toBe(true);
     expect(holdsAny(['c.read'], ['a.read', 'b.read'])).toBe(false);
     expect(holdsAny(['a.read'], [])).toBe(false);
+  });
+});
+
+describe('a granted re-ask replaces the permission list (founder round 32)', () => {
+  const entry = ['a.read', 'b.read'] as const;
+
+  it('a narrower grant replaces the wider one: the list is the latest answer, never a union', () => {
+    const wide = decideContext(ME(['a.read', 'b.read']), entry);
+    const narrow = decideContext(ME(['b.read']), entry);
+    const next = nextAccess(wide, narrow);
+    expect(next).toEqual(narrow);
+    expect(next.phase === 'granted' && next.permissions).toEqual(['b.read']);
+  });
+
+  it('a degraded grant that is then answered with a narrower one takes the narrower list', () => {
+    const wide = decideContext(ME(['a.read', 'b.read']), entry);
+    const degraded = nextAccess(wide, { phase: 'denied', state: 'unavailable' });
+    expect(degraded).toMatchObject({ phase: 'granted', degraded: 'unavailable' });
+    expect(nextAccess(degraded, decideContext(ME(['b.read']), entry))).toEqual(
+      decideContext(ME(['b.read']), entry),
+    );
   });
 });
 

@@ -3,7 +3,12 @@ import { describe, expect, it } from 'vitest';
 
 import { GateView } from '@fixora/staff-shell';
 
-import { CREDENTIAL_REVIEW_PERMISSION, DIAGNOSIS_REVIEW_PERMISSION } from '../lib/access';
+import {
+  CREDENTIAL_REVIEW_PERMISSION,
+  DIAGNOSIS_REVIEW_PERMISSION,
+  decideContext,
+  nextAccess,
+} from '../lib/access';
 import { render, testServices } from '../lib/test-services';
 import { OperationsHome } from './operations-home';
 import { CredentialReviewOnly, DiagnosisReviewOnly, PAGE_REFUSED } from './require-permission';
@@ -78,6 +83,37 @@ describe('the page gate', () => {
     );
     expect(markup).not.toContain(SCREEN);
     expect(markup).toContain('data-state="forbidden"');
+  });
+});
+
+describe('a re-ask that narrows the list takes the surface away at once', () => {
+  it('after [diagnosis, credential] -> [credential] the AI review gate refuses and the credential gate admits', () => {
+    const me = (permissions: string[]) => ({
+      registered: true,
+      account_status: 'ACTIVE',
+      user_id: 'u-1',
+      permissions,
+    });
+    const wide = decideContext(me(BOTH));
+    const access = nextAccess(wide, decideContext(me(CREDENTIAL)));
+    if (access.phase !== 'granted') throw new Error('expected a grant');
+    expect(access.permissions).toEqual(CREDENTIAL);
+    const ai = inShell(
+      access.permissions,
+      <DiagnosisReviewOnly>
+        <p>{SCREEN}</p>
+      </DiagnosisReviewOnly>,
+    );
+    expect(ai).not.toContain(SCREEN);
+    expect(ai).toContain('data-state="forbidden"');
+    expect(ai).not.toContain('href="/ops/ai-review"');
+    const credentials = inShell(
+      access.permissions,
+      <CredentialReviewOnly>
+        <p>{SCREEN}</p>
+      </CredentialReviewOnly>,
+    );
+    expect(credentials).toContain(SCREEN);
   });
 });
 

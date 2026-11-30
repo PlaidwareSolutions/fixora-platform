@@ -45,6 +45,29 @@ function hits(pattern: RegExp): string[] {
 const notFixture = (path: string): boolean => !/(^|\/)fixtures\.ts$/.test(path);
 
 describe('source scans', () => {
+  it.each([
+    ['ops/ai-review', 'DiagnosisReviewOnly', 'CredentialReviewOnly'],
+    ['ops/credentials', 'CredentialReviewOnly', 'DiagnosisReviewOnly'],
+  ])(
+    'every page under app/%s wraps its whole screen in %s, and never in the other gate (founder round 32)',
+    (dir, gate, other) => {
+      const pages = PAGES.filter(
+        ({ path }) => path.startsWith(`app/${dir}/`) && path.endsWith('/page.tsx'),
+      );
+      expect(pages.length).toBeGreaterThanOrEqual(2);
+      for (const { path, text } of pages) {
+        const code = text.replace(/\/\*[\s\S]*?\*\//g, '');
+        expect(code, path).toContain(`import { ${gate} } from`);
+        expect(code, path).toContain("components/require-permission'");
+        // the component returns exactly one gate element with the screen inside it
+        expect(code, path).toMatch(
+          new RegExp(`return \\(\\s*<${gate}>[\\s\\S]*</${gate}>\\s*\\);`),
+        );
+        expect(code, path).not.toContain(other);
+      }
+    },
+  );
+
   it('no application module imports the test fixtures', () => {
     expect(hits(/from '\.{1,2}\/(?:[a-z-]+\/)*fixtures'/)).toEqual([]);
   });
