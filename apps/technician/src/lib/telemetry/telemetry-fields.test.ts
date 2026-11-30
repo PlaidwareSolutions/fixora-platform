@@ -133,6 +133,30 @@ describe('fuzzing the reporter with customer content and coordinates (AC-3, runt
     }
   });
 
+  it('workflow_abandoned never delivers a customer sample in any field, nor beside its stage (Part 2, T-TF-3b)', () => {
+    const seen: ClientReport[] = [];
+    const reporter = createReporter((report) => seen.push(report));
+    const abandoned = {
+      kind: 'funnel',
+      name: 'workflow_abandoned',
+      route: '/jobs/[requestId]/findings',
+      code: 'entry_unsent',
+    } as const;
+    for (const field of ALLOWED) {
+      for (const sample of SAMPLES) reporter.report({ ...abandoned, [field]: sample });
+    }
+    for (const extra of ['words', 'description', 'stage', 'draft', 'lat', 'lng', 'durationMs']) {
+      reporter.report({ ...abandoned, [extra]: 'ok' });
+    }
+    // only the job path in `route` passes, and then as its template
+    expect(seen.length).toBeGreaterThan(0);
+    for (const report of seen) {
+      expect(Object.keys(report).sort()).toEqual(['code', 'kind', 'name', 'route']);
+      for (const sample of SAMPLES) expect(leaks(report, sample), sample).toBe(false);
+      expect(JSON.stringify(report)).not.toContain(JOB);
+    }
+  });
+
   it('drops every report that carries a field outside the list, location fields included (T-TF-4)', () => {
     const seen: ClientReport[] = [];
     const reporter = createReporter((report) => seen.push(report));
@@ -187,7 +211,7 @@ describe('fuzzing the reporter with customer content and coordinates (AC-3, runt
       kind: ['error', 'funnel'],
       name: ['api_failed', 'load_failed', 'findings_viewed', 'offline_operation_queued'],
       route: ['/sync', `/jobs/${JOB}/findings`, '/jobs/[requestId]/evidence'],
-      code: ['network', 'SERVICE_WRITE_NOT_ALLOWED_IN_STATE', 'uncaught_error'],
+      code: ['network', 'SERVICE_WRITE_NOT_ALLOWED_IN_STATE', 'uncaught_error', 'entry_unsent'],
       state: ['conflict', 'offline', 'upload_failed'],
       correlationId: ['7b7b7b7b-1111-4111-8111-111111111111'],
       operation: ['recordTechnicianFinding', 'getTechnicianFindings'],
