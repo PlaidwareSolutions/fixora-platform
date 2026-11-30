@@ -206,7 +206,7 @@ describe('FIX-ID-005 authorisation through the API with the real Authorizer', ()
     listUsers: () => undefined,
     getUser: () => undefined,
     findUsersByEmail: () => ({ email: 'probe@example.test' }),
-    revealUserContactDetails: () => undefined,
+    revealUserContactDetails: () => ({ reason: 'Probe' }),
     listRoleAssignments: () => undefined,
     listRoleChangeRequests: () => undefined,
     proposeRoleChange: (_h, target) => ({

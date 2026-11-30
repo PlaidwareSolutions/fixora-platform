@@ -209,7 +209,11 @@ describe('FIX-ID-009 staff administration reads', () => {
     expect(
       (
         await rejection(
-          app.queries.revealUserContactDetails({ actor: as(reader), userId: randomUUID() }),
+          app.queries.revealUserContactDetails({
+            actor: as(reader),
+            userId: randomUUID(),
+            body: { reason: 'Checking a case' },
+          }),
         )
       ).code,
     ).toBe('IDENTITY_USER_NOT_FOUND');
@@ -257,7 +261,7 @@ describe('FIX-ID-009 staff administration reads', () => {
     expect(JSON.stringify(h().sink.records)).not.toContain(address);
   });
 
-  test('D-8, D-9: the reveal alone answers the address, and writes exactly one audit row that names no address', async () => {
+  test('D-8, D-9 (founder round 33): the reveal alone answers the address, and writes exactly one audit row that names no address and holds the reason', async () => {
     const reader = await staff();
     const address = newAddress();
     const person = await personWithAddress(address);
@@ -265,10 +269,34 @@ describe('FIX-ID-009 staff administration reads', () => {
     // every audit row the reader wrote, registration included (the whole-table count is the API suite's)
     const auditRows = async () => (await readAuditEvents(db(), { actorId: reader })).length;
     const before = await auditRows();
+    // founder round 33 (OD-ID-009-02 point 2): no reason, a blank one, an over-long one or another
+    // field is refused before anything is read or written
+    const REQUIRED = 'IDENTITY_REASON_REQUIRED';
+    const INVALID = 'IDENTITY_REQUEST_INVALID';
+    for (const [body, code] of [
+      [undefined, REQUIRED],
+      [{}, REQUIRED],
+      [{ reason: '   ' }, REQUIRED],
+      [{ reason: 'x'.repeat(501) }, REQUIRED],
+      [{ reason: 7 }, REQUIRED],
+      [{ reason: 'ok', extra: 1 }, INVALID],
+      ['text', INVALID],
+    ] as const) {
+      const refused = await rejection(
+        inRequest(() =>
+          app.queries.revealUserContactDetails({ actor: as(reader), userId: person, body }),
+        ),
+      );
+      expect(refused.code, JSON.stringify(body)).toBe(code);
+    }
+    expect(await auditRows()).toBe(before);
+    const reason = `Case follow-up ${randomUUID()}`;
+    h().sink.clear();
     const revealed = await inRequest(() =>
       app.queries.revealUserContactDetails({
         actor: as(reader),
         userId: person,
+        body: { reason },
       }),
     );
     expect(revealed).toEqual({
@@ -282,16 +310,23 @@ describe('FIX-ID-009 staff administration reads', () => {
       resource_type: 'user',
       resource_id: person,
       after_summary: { channels: 1 },
-      reason: null,
+      reason,
     });
     expect(JSON.stringify(entry)).not.toContain(address);
     expect(JSON.stringify(h().sink.records)).not.toContain(address);
+    // the reason is in the audit row only: no log line and no outbox row holds it
+    expect(JSON.stringify(h().sink.records)).not.toContain(reason);
+    expect(JSON.stringify(await sql('SELECT * FROM platform.outbox_events'))).not.toContain(reason);
     // a person without an address answers an empty list
     const bare = (await userAt(h(), 'ACTIVE')).userId;
     expect(
       (
         await inRequest(() =>
-          app.queries.revealUserContactDetails({ actor: as(reader), userId: bare }),
+          app.queries.revealUserContactDetails({
+            actor: as(reader),
+            userId: bare,
+            body: { reason: 'No address on file' },
+          }),
         )
       ).contact_addresses,
     ).toEqual([]);

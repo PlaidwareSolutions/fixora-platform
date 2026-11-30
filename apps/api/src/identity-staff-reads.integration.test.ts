@@ -17,8 +17,11 @@ import {
  * FIX-ID-009 through the real pipeline, PostgreSQL and the real Customer & Identity `Authorizer`
  * (plan decisions D-2 to D-15; founder round 23, OD-W8-03 B, OD-W8-04 B, OD-W8-06 A):
  *
- * - every new route refuses an anonymous caller (401), a homeowner (403) and an operations agent
- *   (403), with nothing written (identity, audit, idempotency and outbox rows counted);
+ * - every new route refuses an anonymous caller (401) and a homeowner (403), and an operations agent
+ *   (403) every route but listUsers, getUser and the reveal (founder round 33, OD-ID-009-01 C),
+ *   with nothing written (identity, audit, idempotency and outbox rows counted);
+ * - the reveal is a power action with a required reason (founder round 33, OD-ID-009-02 point 2),
+ *   for an administrator and an operations agent alike; the reason is in the audit row only;
  * - an administrator's reads answer identifiers, status and assignments only; the reveal alone
  *   answers the address and writes exactly one audit row; no audit row, request log line or
  *   idempotency record holds the address;
@@ -75,7 +78,7 @@ describe('FIX-ID-009 staff administration reads and staff role changes through t
         'revealUserContactDetails',
         'POST',
         `/api/v1/manage/users/${userId}/contact-details/reveal`,
-        undefined,
+        { reason: 'Case follow-up' },
       ],
       ['listRoleAssignments', 'GET', '/api/v1/manage/role-assignments', undefined],
       ['listRoleChangeRequests', 'GET', '/api/v1/manage/role-change-requests', undefined],
@@ -99,6 +102,8 @@ describe('FIX-ID-009 staff administration reads and staff role changes through t
       ],
     ] as const;
   const IDEMPOTENT = new Set(['proposeRoleChange', 'approveRoleChange', 'declineRoleChange']);
+  /** Founder round 33 (OD-ID-009-01 option C): what an operations agent may call. */
+  const OPS_AGENT_ALLOWED = new Set(['listUsers', 'getUser', 'revealUserContactDetails']);
   const send = (
     principal: Principal | undefined,
     [operationId, method, path, body]: ReturnType<typeof calls>[number],
@@ -140,7 +145,7 @@ describe('FIX-ID-009 staff administration reads and staff role changes through t
     await api?.close();
   });
 
-  test('D-4, D-5: every new route refuses anonymous (401), a homeowner (403) and an operations agent (403), and writes nothing', async () => {
+  test('D-4, D-5: every new route refuses anonymous (401) and a homeowner (403), an operations agent (403) all but the three of option C, and writes nothing', async () => {
     const before = await snapshot();
     for (const entry of calls(randomUUID(), person.userId)) {
       expect((await send(undefined, entry)).status, `${entry[0]} anonymous`).toBe(401);
@@ -148,6 +153,7 @@ describe('FIX-ID-009 staff administration reads and staff role changes through t
         ['homeowner', homeowner],
         ['ops_agent', agent],
       ] as const) {
+        if (who === 'ops_agent' && OPS_AGENT_ALLOWED.has(entry[0])) continue;
         const answered = await send(account.principal, entry);
         expect([answered.status, answered.code], `${entry[0]} ${who}`).toEqual([
           403,
@@ -183,13 +189,19 @@ describe('FIX-ID-009 staff administration reads and staff role changes through t
       contact_addresses: [{ channel: 'email', address, state: 'UNVERIFIED', verified_at: null }],
     });
     expect(await auditCount()).toBe(before + 1);
-    const [entry] = await a().admin.rows<{ action: string; actor_id: string; resource_id: string }>(
-      'SELECT action, actor_id, resource_id FROM platform.audit_events ORDER BY occurred_at DESC, audit_id DESC LIMIT 1',
+    const [entry] = await a().admin.rows<{
+      action: string;
+      actor_id: string;
+      resource_id: string;
+      reason: string;
+    }>(
+      'SELECT action, actor_id, resource_id, reason FROM platform.audit_events ORDER BY occurred_at DESC, audit_id DESC LIMIT 1',
     );
     expect(entry).toEqual({
       action: 'identity.user.contact_reveal',
       actor_id: adminA.userId,
       resource_id: person.userId,
+      reason: 'Case follow-up',
     });
 
     const audits = await a().admin.rows('SELECT * FROM platform.audit_events');
@@ -244,11 +256,12 @@ describe('FIX-ID-009 staff administration reads and staff role changes through t
       proposed_by: adminA.userId,
       decided_by: adminB.userId,
     });
-    // the new operations agent holds the dispatch keys and none of the administration reads
+    // the new operations agent holds the dispatch keys and, of the administration reads, only the
+    // two of founder round 33 (OD-ID-009-01 C): no email lookup, no role-assignment read
     const listed = await a().call({
-      operationId: 'listUsers',
+      operationId: 'listRoleAssignments',
       method: 'GET',
-      path: '/api/v1/manage/users',
+      path: '/api/v1/manage/role-assignments',
       principal: subject.principal,
     });
     expect([listed.status, listed.code]).toEqual([403, 'AUTH_FORBIDDEN']);
@@ -271,6 +284,69 @@ describe('FIX-ID-009 staff administration reads and staff role changes through t
       'policy-version.',
     ]) {
       expect(keys).not.toContain(key);
+    }
+  });
+
+  test('founder round 33 (OD-ID-009-02 point 2): the reveal needs a reason and a sign-in within 15 minutes, for an administrator and an operations agent; the reason is in the audit row only', async () => {
+    const reveal = (principal: Principal, body: unknown) =>
+      a().call({
+        operationId: 'revealUserContactDetails',
+        method: 'POST',
+        path: `/api/v1/manage/users/${person.userId}/contact-details/reveal`,
+        principal,
+        key: null,
+        ...(body === undefined ? {} : { body }),
+      });
+    const reason = `Reveal reason ${randomUUID()}`;
+    for (const [who, account] of [
+      ['platform_admin', adminA],
+      ['ops_agent', agent],
+    ] as const) {
+      const before = await snapshot();
+      // a JSON body is required at all (the pipeline's 400), and in it a reason (422)
+      const noBody = await reveal(account.principal, undefined);
+      expect([noBody.status, noBody.code], `${who} no body`).toEqual([
+        400,
+        'API_BODY_INVALID_JSON',
+      ]);
+      const noReason = await reveal(account.principal, {});
+      expect([noReason.status, noReason.code], `${who} no reason`).toEqual([
+        422,
+        'IDENTITY_REASON_REQUIRED',
+      ]);
+      const blank = await reveal(account.principal, { reason: ' ' });
+      expect([blank.status, blank.code], `${who} blank`).toEqual([422, 'IDENTITY_REASON_REQUIRED']);
+      const stale = await reveal(sessionAs(account.principal, 'not-recent'), { reason });
+      expect([stale.status, stale.code], `${who} stale`).toEqual([
+        401,
+        'AUTH_RECENT_SIGN_IN_REQUIRED',
+      ]);
+      expect(await snapshot(), who).toEqual(before);
+      expect(JSON.stringify([noBody.body, noReason.body, blank.body, stale.body])).not.toContain(
+        reason,
+      );
+
+      a().sink.clear();
+      const revealed = await reveal(account.principal, { reason });
+      expect(revealed.status, who).toBe(200);
+      expect(revealed.data, who).toMatchObject({ user_id: person.userId });
+      expect(await auditCount(), who).toBe(before.audit + 1);
+      const [entry] = await a().admin.rows<{ action: string; actor_id: string; reason: string }>(
+        'SELECT action, actor_id, reason FROM platform.audit_events ORDER BY occurred_at DESC, audit_id DESC LIMIT 1',
+      );
+      expect(entry, who).toEqual({
+        action: 'identity.user.contact_reveal',
+        actor_id: account.userId,
+        reason,
+      });
+      // never in a log line, an error, an event or a stored response
+      expect(JSON.stringify(a().sink.records), who).not.toContain(reason);
+      expect(
+        JSON.stringify(await a().admin.rows('SELECT * FROM platform.outbox_events')),
+      ).not.toContain(reason);
+      expect(
+        JSON.stringify(await a().admin.rows('SELECT * FROM platform.idempotency_records')),
+      ).not.toContain(reason);
     }
   });
 

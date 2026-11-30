@@ -150,4 +150,22 @@ node scripts/staff/staff-call.mjs call listRefusedCompletions --environment deve
 
 Records written before this list existed (before FIX-SVC-007 merged) are audit rows only and are not listed.
 
+**Owner review of staff accounts (founder round 33, OD-ID-009-02 point 3).** At an interval set by the owner (not yet named; registered as OD-ID-009-03), the owner, or a `platform_admin` reading for the owner, reads who holds a staff role and what changed since the last review, through the staff reads of FIX-ID-009. Read-only; nothing is changed by the review itself.
+
+| Step | Operation | Parameters | What to check |
+| --- | --- | --- | --- |
+| Staff accounts | `listRoleAssignments` | `--query role_key=platform_admin`, then `--query role_key=ops_agent`; while `next_after` is not `null`, repeat with `--query after=<next_after>` | each active holder is a person the owner expects to hold that role, with one account each (two accounts of one person defeat the second-person rule; software cannot tell) |
+| Ended grants | `listRoleAssignments` | `--query include_revoked=true` | revocations since the last review are expected |
+| Account status | `getUser` | `--param userId=<user_id>` of each holder | the account is `ACTIVE`; a holder who left is suspended or closed and the role revoked through a proposal and a second person |
+| Pending changes | `listRoleChangeRequests` | `--query status=PROPOSED` | no proposal is left waiting without a reason the owner knows |
+
+```sh
+node scripts/staff/staff-call.mjs call listRoleAssignments --environment staging --query role_key=platform_admin
+node scripts/staff/staff-call.mjs call listRoleChangeRequests --environment staging --query status=PROPOSED
+```
+
+Any change the review asks for goes through `proposeRoleChange` and a second administrator's `approveRoleChange`. The review needs no contact details; do not use `revealUserContactDetails` for it.
+
+**Revealing contact details (founder round 33, OD-ID-009-02 point 2).** `revealUserContactDetails` is a power action: sign in within 15 minutes first, and give a reason in a body file (`--body-file`, `{"reason": "..."}`). The reason is kept in the audit row only; write no personal data in it. The local record keeps the body's hash like every other call.
+
 **Case review (OD-W2-05).** The steps of [Diagnosis review](diagnosis-review.md): `listHeldCases`, `routeHeldCaseToReview`, `listHumanReviewQueue`, `getDiagnosticEvidence`, `startHumanReview`, `closeWithSafetyGuidance`, `concludeHeldCaseWithResult`.

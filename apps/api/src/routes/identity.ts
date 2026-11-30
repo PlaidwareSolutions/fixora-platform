@@ -849,18 +849,23 @@ export function identityRoutes(application: CustomerIdentityApplication): RouteD
       method: 'POST',
       path: '/manage/users/:userId/contact-details/reveal',
       operationId: 'revealUserContactDetails',
+      body: 'json',
+      // founder round 33 (OD-ID-009-02 point 2): the reveal is a power action (a sign-in within 15
+      // minutes, the same rule and error as the others) and takes a reason, kept in the audit row only
       access: staffAccess(
         access(USER_CONTACT_REVEAL, (request) => {
           pathId(request, 'userId', 'user_id');
           return undefined;
         }),
+        { powerAction: true },
       ),
-      errors: STAFF_READ_ERRORS,
+      errors: [...STAFF_READ_ERRORS, REASON_REQUIRED],
       handle: async (request) =>
         ok(
           await queries.revealUserContactDetails({
             actor: actingUser(request),
             userId: pathId(request, 'userId', 'user_id'),
+            body: request.body,
           }),
         ),
     }),

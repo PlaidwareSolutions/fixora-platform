@@ -542,6 +542,11 @@ export type ProposeRoleChangeRequest = {
   readonly reason: string;
 };
 
+/** Why the contact details are revealed, for the audit record only (founder round 33, OD-ID-009-02 point 2). */
+export type RevealContactDetailsRequest = {
+  readonly reason: string;
+};
+
 /** A decision on a role change request, with a reason. */
 export type DecideRoleChangeRequest = {
   readonly reason: string;
@@ -4164,7 +4169,7 @@ export interface OperationTypes {
   readonly revealUserContactDetails: {
     readonly params: { readonly userId: string; };
     readonly query: undefined;
-    readonly body: undefined;
+    readonly body: RevealContactDetailsRequest;
     readonly data: RevealedContactDetailsResponse;
   };
   readonly reinstateUser: {

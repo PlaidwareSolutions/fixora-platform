@@ -1444,6 +1444,33 @@ describe('FIX-SUP-005 the Supply authorization matrix (acceptance criterion 1)',
     expect(read.status).toBe(200);
   });
 
+  test('founder round 33 addition: an operations agent reads technicians and their eligibility in any company through platform scope (R17 (b)), and writes nothing', async () => {
+    const agent = await world.user();
+    await world.sql(
+      "INSERT INTO identity.role_assignments (user_id, role_id, scope_type) SELECT $1, id, 'platform' FROM identity.roles WHERE key = 'ops_agent'",
+      [agent.userId],
+    );
+    const technician = await world.invite(cast.b);
+    const list = await world.get(agent, 'listTechnicians', `/contractors/${cast.b.id}/technicians`);
+    expect(list.status, JSON.stringify(list.body)).toBe(200);
+    const read = await world.get(agent, 'getTechnician', `/technicians/${technician.id}`);
+    expect(read.status, JSON.stringify(read.body)).toBe(200);
+    const eligibility = await world.get(
+      agent,
+      'getTechnicianEligibility',
+      `/technicians/${technician.id}/eligibility`,
+    );
+    expect(eligibility.status, JSON.stringify(eligibility.body)).toBe(200);
+    // reads only: the company's profile write and the technician invitation are refused
+    const profile = await world.post(
+      agent,
+      'updateContractorProfile',
+      `/contractors/${cast.b.id}/profile`,
+      { legal_name: 'Renamed', expected_version: 1 },
+    );
+    expect([profile.status, profile.code]).toEqual([403, 'AUTH_FORBIDDEN']);
+  });
+
   test('listTechnicians returns only its own technicians and a foreign cursor yields nothing (FIX-CON-003)', async () => {
     // B's first, so a cursor that lost its contractor scope would still return all of A's rows
     const foreign = await world.invite(cast.b);

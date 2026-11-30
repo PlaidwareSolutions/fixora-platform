@@ -136,6 +136,14 @@ const ROLE_MATRIX: Readonly<Record<string, readonly string[]>> = Object.freeze({
     'credential.reject',
     // FIX-SUP-007 hand-off H-1, carried out by the owner's decision (founder round 32)
     'credential.review.read',
+    // founder round 33 (OD-ID-009-01 option C): reading users and the logged reveal
+    'user.read',
+    'user.contact.reveal',
+    // founder round 33 addition: staff reads only (technicians, their eligibility, blocks, overrides)
+    'technician.read',
+    'technician.eligibility.read',
+    'risk.eligibility-block.read',
+    'risk.manual-override.read',
   ],
   platform_admin: [
     // FIX-ID-002 privileged keys (0019)

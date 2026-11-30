@@ -50,6 +50,12 @@ ops_agent dispatch.assign
 ops_agent dispatch.escalate
 ops_agent dispatch.exception.read
 ops_agent dispatch.match
+ops_agent risk.eligibility-block.read
+ops_agent risk.manual-override.read
+ops_agent technician.eligibility.read
+ops_agent technician.read
+ops_agent user.contact.reveal
+ops_agent user.read
 platform_admin audit-event.read
 platform_admin background-check.record
 platform_admin contractor.create

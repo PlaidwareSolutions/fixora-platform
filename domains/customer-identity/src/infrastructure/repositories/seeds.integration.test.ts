@@ -108,8 +108,10 @@ describe('FIX-ID-001 seeds (read-only): the reference data of 0007', () => {
   // FIX-ID-009 D-2, D-3 (founder round 23, OD-W8-03 B): cases, queues, dispatch and credential
   // reviews; no money, policy, role-change or account-closure action. credential.review.read since
   // founder round 32 (FIX-SUP-007 hand-off H-1); no diagnostic review key. The case and queue keys
-  // join OPS_AGENT_KEYS when FIX-OPS-002 declares them (hand-off H-1).
-  test('FIX-ID-009 D-2, D-3: ops_agent is staff at platform scope with exactly the dispatch and credential-review keys, and no forbidden family', async () => {
+  // join OPS_AGENT_KEYS when FIX-OPS-002 declares them (hand-off H-1). Founder round 33
+  // (OD-ID-009-01 option C): user.read and user.contact.reveal, never the email lookup or the
+  // role-assignment read; and four staff reads (technicians, eligibility, blocks, overrides).
+  test('FIX-ID-009 D-2, D-3: ops_agent is staff at platform scope with exactly the dispatch, credential-review, user and staff-read keys, and no forbidden family', async () => {
     const OPS_AGENT_KEYS = [
       'credential.read',
       'credential.reject',
@@ -119,16 +121,41 @@ describe('FIX-ID-001 seeds (read-only): the reference data of 0007', () => {
       'dispatch.escalate',
       'dispatch.exception.read',
       'dispatch.match',
+      'risk.eligibility-block.read',
+      'risk.manual-override.read',
+      'technician.eligibility.read',
+      'technician.read',
+      'user.contact.reveal',
+      'user.read',
     ];
     // review m-3: the families ops_agent may hold at all (an allow-list), and the administrator
     // keys a reviewer named that must never reach it, checked by name as well
     const OPS_AGENT_ALLOWED_FAMILIES = ['dispatch.', 'credential.'];
+    // founder round 33 (OD-ID-009-01 C and its addition): the only keys outside those families, by
+    // exact name; every one a read
+    const OPS_AGENT_ALLOWED_KEYS = [
+      'user.read',
+      'user.contact.reveal',
+      'technician.read',
+      'technician.eligibility.read',
+      'risk.eligibility-block.read',
+      'risk.manual-override.read',
+    ];
     const OPS_AGENT_FORBIDDEN_KEYS = [
       'organization-member.roles.change',
       'organization-invitation.create',
       'property-access.grant',
       'property-access.revoke',
       'technician.payment-readiness.confirm',
+      // founder round 33 addition: the reads only, never these neighbours
+      'risk.eligibility-block.create',
+      'risk.eligibility-block.clear',
+      'risk.manual-override.create',
+      'technician.suspend',
+      'technician.activate',
+      'technician.approve',
+      'technician.reject',
+      'technician.skills.set',
       'scope-change.decide',
       'message-template.version.create',
       'geography.manage',
@@ -136,6 +163,8 @@ describe('FIX-ID-001 seeds (read-only): the reference data of 0007', () => {
       'suppression.create',
       'work-order.ended-assignment.close',
       'user.close',
+      'user.find-by-email',
+      'role-assignment.read',
       'role.assign',
       'role.revoke',
       'role-change.propose',
@@ -175,13 +204,14 @@ describe('FIX-ID-001 seeds (read-only): the reference data of 0007', () => {
     ).map((row) => row.key);
     expect(held).toEqual(OPS_AGENT_KEYS);
     for (const key of held) {
+      const named = OPS_AGENT_ALLOWED_KEYS.includes(key);
       expect(
-        OPS_AGENT_ALLOWED_FAMILIES.some((family) => key.startsWith(family)),
+        named || OPS_AGENT_ALLOWED_FAMILIES.some((family) => key.startsWith(family)),
         key,
       ).toBe(true);
       expect(OPS_AGENT_FORBIDDEN_KEYS, key).not.toContain(key);
       expect(
-        OPS_AGENT_FORBIDDEN_PREFIXES.some((prefix) => key.startsWith(prefix)),
+        !named && OPS_AGENT_FORBIDDEN_PREFIXES.some((prefix) => key.startsWith(prefix)),
         key,
       ).toBe(false);
     }

@@ -2127,7 +2127,7 @@ export const OPERATIONS = {
     idempotent: false,
     versioned: false,
     stream: false,
-    body: 'none',
+    body: 'required',
     successStatuses: [200],
     envelope: true,
   },

@@ -3908,7 +3908,7 @@ paths:
     get:
       operationId: listUsers
       summary: 'List users (staff)'
-      description: 'ListUsers (FIX-ID-009 D-6; OD-W8-06 A): one keyset page of users ordered by id, each with identifiers, status, instants and active role assignments only; never a contact address, provider subject or household. Optionally by status or by an active role. Every read writes one audit row (identity.user.list) naming the count and the filters. Not idempotent. Staff route: two factors and the staff session. Permission user.read (platform_admin only).'
+      description: 'ListUsers (FIX-ID-009 D-6; OD-W8-06 A): one keyset page of users ordered by id, each with identifiers, status, instants and active role assignments only; never a contact address, provider subject or household. Optionally by status or by an active role. Every read writes one audit row (identity.user.list) naming the count and the filters. Not idempotent. Staff route: two factors and the staff session. Permission user.read (platform_admin and, since founder round 33, ops_agent).'
       security:
         - bearerAuth: []
       parameters:
@@ -3991,7 +3991,7 @@ paths:
     get:
       operationId: getUser
       summary: 'Read a user (staff)'
-      description: "GetUser (FIX-ID-009 D-6): one user's identifiers, status, instants and active role assignments; never a contact address. An unknown id is 404 and writes nothing; a read writes one audit row (identity.user.read). Staff route: two factors and the staff session. Permission user.read (platform_admin only)."
+      description: "GetUser (FIX-ID-009 D-6): one user's identifiers, status, instants and active role assignments; never a contact address. An unknown id is 404 and writes nothing; a read writes one audit row (identity.user.read). Staff route: two factors and the staff session. Permission user.read (platform_admin and, since founder round 33, ops_agent)."
       security:
         - bearerAuth: []
       parameters:
@@ -4053,7 +4053,7 @@ paths:
     post:
       operationId: revealUserContactDetails
       summary: "Reveal a person's contact details (staff)"
-      description: "RevealUserContactDetails (FIX-ID-009 D-8; OD-W8-06 A): the person's contact addresses, on an explicit act that is logged: one audit row (identity.user.contact_reveal) naming the user and the number of channels, never an address. An erased person answers an empty list; an unknown id is 404 and writes nothing. No body; not idempotent (a stored response would keep the address). Staff route: two factors and the staff session. Permission user.contact.reveal (platform_admin only)."
+      description: "RevealUserContactDetails (FIX-ID-009 D-8; OD-W8-06 A; founder round 33, OD-ID-009-02 point 2): the person's contact addresses, on an explicit act that is logged: one audit row (identity.user.contact_reveal) naming the user, the number of channels and the reason given, never an address. A reason is required (IDENTITY_REASON_REQUIRED, 422) and is kept in the audit row only, never in a log line, error, event or metric. A power action: a sign-in within 15 minutes (AUTH_RECENT_SIGN_IN_REQUIRED, 401), the same rule as the other staff power actions. An erased person answers an empty list; an unknown id is 404 and writes nothing. Not idempotent (a stored response would keep the address). Staff route: two factors and the staff session. Permission user.contact.reveal (platform_admin and, since founder round 33, ops_agent)."
       security:
         - bearerAuth: []
       parameters:
@@ -4064,6 +4064,12 @@ paths:
           schema:
             type: string
             format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RevealContactDetailsRequest'
       responses:
         '200':
           description: 'The contact addresses.'
@@ -4088,25 +4094,32 @@ paths:
           $ref: '#/components/responses/Forbidden'
         '404':
           $ref: '#/components/responses/NotFound'
+        '422':
+          $ref: '#/components/responses/UnprocessableEntity'
         '500':
           $ref: '#/components/responses/InternalError'
         '503':
           $ref: '#/components/responses/ServiceUnavailable'
       x-fixora-error-codes:
         - API_ACTOR_NOT_REGISTERED
+        - API_BODY_INVALID_JSON
+        - API_BODY_TOO_LARGE
         - API_REQUEST_TIMEOUT
+        - API_UNSUPPORTED_MEDIA_TYPE
         - AUTH_AUTHORIZER_UNAVAILABLE
         - AUTH_CREDENTIAL_EXPIRED
         - AUTH_CREDENTIAL_INVALID
         - AUTH_FORBIDDEN
         - AUTH_MULTI_FACTOR_REQUIRED
         - AUTH_PROVIDER_UNAVAILABLE
+        - AUTH_RECENT_SIGN_IN_REQUIRED
         - AUTH_REQUIRED
         - AUTH_SESSION_TOO_OLD
         - DATABASE_COMMIT_UNKNOWN
         - DATABASE_SERIALIZATION_FAILURE
         - DATABASE_STATEMENT_FAILED
         - DATABASE_UNAVAILABLE
+        - IDENTITY_REASON_REQUIRED
         - IDENTITY_REQUEST_INVALID
         - IDENTITY_STATE_INVALID
         - IDENTITY_USER_NOT_FOUND
@@ -24351,6 +24364,16 @@ components:
         reason:
           type: string
           description: 'Why, for the audit record: not blank, at most 500 characters.'
+    RevealContactDetailsRequest:
+      description: 'Why the contact details are revealed, for the audit record only (founder round 33, OD-ID-009-02 point 2).'
+      type: object
+      required:
+        - reason
+      additionalProperties: false
+      properties:
+        reason:
+          type: string
+          description: 'Why, for the audit record: not blank, at most 500 characters. Kept in the audit row only.'
     DecideRoleChangeRequest:
       description: 'A decision on a role change request, with a reason.'
       type: object

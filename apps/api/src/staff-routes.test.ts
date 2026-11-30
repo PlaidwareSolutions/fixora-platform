@@ -96,6 +96,9 @@ const POWER_ACTIONS = [
   // changes a governed value (what can be chosen), so it is a power action; the founder is told
   'retireSkill',
   'retireTrade',
+  // founder round 33 (OD-ID-009-02 point 2): revealing a person's contact details needs a reason and a
+  // sign-in within 15 minutes, for every holder of user.contact.reveal
+  'revealUserContactDetails',
   'reviseTechnicianSkills',
   'revokeRole',
   'suspendUser',

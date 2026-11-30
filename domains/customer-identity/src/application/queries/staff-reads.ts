@@ -21,6 +21,8 @@ import {
   assertUserActor,
   audit,
   iso,
+  readBody,
+  readReason,
   requestInvalid,
 } from '../commands/command-support.js';
 import { declareIdentityPermission } from '../commands/permission.js';
@@ -255,6 +257,7 @@ function audited<T>(
       actor: { type: 'user', id: actor.userId },
       action: entry.action,
       ...(entry.resource === undefined ? {} : { resource: entry.resource }),
+      ...(entry.reason === undefined ? {} : { reason: entry.reason }),
       after: entry.after,
     });
     return data;
@@ -264,6 +267,8 @@ function audited<T>(
 interface AuditEntry {
   readonly action: string;
   readonly resource?: { readonly type: string; readonly id: string };
+  /** The reason the actor gave; stored in the audit row only (founder round 33, OD-ID-009-02). */
+  readonly reason?: string;
   readonly after: Readonly<Record<string, string | number | boolean | null | readonly string[]>>;
 }
 
@@ -373,17 +378,20 @@ export function findUsersByEmail(
  * `RevealUserContactDetails` (D-8; OD-W8-06 A): a person's contact addresses, on an explicit staff
  * act that is logged. An erased user answers an empty list (erasure removed the rows); an unknown id
  * is `IDENTITY_USER_NOT_FOUND`. The audit row names the user and the number of channels, never an
- * address.
+ * address. Founder round 33 (OD-ID-009-02 point 2): the actor gives a reason (`IDENTITY_REASON_REQUIRED`
+ * otherwise, the limits of every Customer & Identity reason), kept in the audit row only and never
+ * in a log line, error, event or metric; the API adds the recent sign-in of a power action.
  */
 export function revealUserContactDetails(
   runtime: CommandRuntime,
   database: Database,
-  input: { readonly actor: UserActor; readonly userId: string },
+  input: { readonly actor: UserActor; readonly userId: string; readonly body?: unknown },
 ): Promise<RevealedContactDetailsDto> {
   const record = inputOf(input, 'RevealUserContactDetails');
   const actor = assertUserActor(record.actor, 'RevealUserContactDetails');
   const userId = readUserIdFilter(record.userId, 'user_id');
   if (userId === null) throw requestInvalid(['user_id']);
+  const reason = readReason(readBody(record.body, ['reason']));
   return audited(runtime, database, actor, async (tx) => {
     const [user] = await staffReadRepository.usersById(tx, [userId]);
     if (user === undefined) throw new AppError(IDENTITY_USER_NOT_FOUND);
@@ -405,6 +413,7 @@ export function revealUserContactDetails(
       entry: {
         action: 'identity.user.contact_reveal',
         resource: { type: 'user', id: userId },
+        reason,
         after: { channels: rows.length },
       },
     };
