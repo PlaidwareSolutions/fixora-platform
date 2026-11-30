@@ -168,6 +168,21 @@ describe('the abandonment tracker', () => {
     expect(abandoned()).toHaveLength(2);
   });
 
+  it('a screen without a revision re-arms when its stage changes: a confirmation closed and opened again after a report is reported again (browser finding, T-AB-6b)', () => {
+    const { tracker, abandoned } = setup();
+    const a = tracker.holder('/jobs/[requestId]/complete');
+    a.attach();
+    a.set('confirm_open');
+    tracker.depart(); // pagehide, page restored
+    a.set('confirm_open');
+    tracker.depart();
+    expect(abandoned()).toHaveLength(1);
+    a.set(undefined); // "Not now"
+    a.set('confirm_open'); // opened again
+    tracker.depart();
+    expect(abandoned()).toHaveLength(2);
+  });
+
   it('a reporting fault never reaches the page', () => {
     const tracker = createAbandonmentTracker(() => {
       throw new Error('sink');

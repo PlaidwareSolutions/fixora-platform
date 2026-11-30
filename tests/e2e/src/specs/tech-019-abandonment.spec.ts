@@ -44,18 +44,45 @@ async function signIn(page: Page, token: string): Promise<void> {
   );
 }
 
-/** Every report the development sink printed, as the sink received it. */
-function reportsOf(page: Page): Report[] {
+const KEPT = 'e2e.fixora-reports';
+
+/**
+ * Every report the development sink printed, as the sink received it (read as JSON text). A report
+ * printed while the document is being left (`pagehide`) never reaches Playwright's console listener
+ * (found by this lane: the app does print it, the unloading document's console is not delivered), so
+ * the same init script also appends every report to this tab's sessionStorage, read back after the
+ * reload by `keptReports`. Test-side observation of the development sink only; the app is unchanged.
+ */
+async function reportsOf(page: Page): Promise<Report[]> {
+  await page.addInitScript((key: string) => {
+    /* eslint-disable no-console -- observing the development sink, which is the console */
+    const print = console.info.bind(console);
+    console.info = (...args: unknown[]) => {
+      if (args[0] === '[fixora report]') {
+        const text = JSON.stringify(args[1]);
+        print(`[fixora report json] ${text}`);
+        sessionStorage.setItem(key, `${sessionStorage.getItem(key) ?? ''}${text}\n`);
+      }
+      print(...args);
+    };
+    /* eslint-enable no-console */
+  }, KEPT);
   const seen: Report[] = [];
   page.on('console', (message) => {
-    if (!message.text().startsWith('[fixora report]')) return;
-    const argument = message.args()[1];
-    if (argument === undefined) return;
-    void argument.jsonValue().then((value: unknown) => {
-      seen.push(value as Report);
-    });
+    const text = message.text();
+    if (!text.startsWith('[fixora report json] ')) return;
+    seen.push(JSON.parse(text.slice('[fixora report json] '.length)) as Report);
   });
   return seen;
+}
+
+/** Every report this tab's sink received, across documents (a reload included). */
+async function keptReports(page: Page): Promise<Report[]> {
+  const text = await page.evaluate((key) => sessionStorage.getItem(key) ?? '', KEPT);
+  return text
+    .split('\n')
+    .filter((line) => line !== '')
+    .map((line) => JSON.parse(line) as Report);
 }
 
 const abandoned = (reports: readonly Report[]): Report[] =>
@@ -138,7 +165,7 @@ test.describe.serial('FIX-TECH-019 Part 2: workflow abandonment on the real serv
   test('R1: leaving the findings with nothing typed reports nothing', async ({ page }) => {
     const job = await acceptedJob();
     await signIn(page, job.technician.token);
-    const reports = reportsOf(page);
+    const reports = await reportsOf(page);
     await openFindings(page, job, reports);
     await leaveToJobs(page, reports);
     expect(abandoned(reports)).toEqual([]);
@@ -149,7 +176,7 @@ test.describe.serial('FIX-TECH-019 Part 2: workflow abandonment on the real serv
   }) => {
     const job = await acceptedJob();
     await signIn(page, job.technician.token);
-    const reports = reportsOf(page);
+    const reports = await reportsOf(page);
     await openFindings(page, job, reports);
     const words = `Water stain behind the heater, Mrs Alvarez ${String(Date.now())}`;
     await page.getByTestId('finding-input').fill(words);
@@ -173,13 +200,15 @@ test.describe.serial('FIX-TECH-019 Part 2: workflow abandonment on the real serv
   test('R2: a reload with words typed (pagehide) reports entry_unsent once', async ({ page }) => {
     const job = await acceptedJob();
     await signIn(page, job.technician.token);
-    const reports = reportsOf(page);
+    const reports = await reportsOf(page);
     await openFindings(page, job, reports);
     await page.getByTestId('finding-input').fill('Water stain behind the heater');
     await page.reload();
     await expect(page.getByTestId('finding-form')).toBeVisible();
-    await expect.poll(() => abandoned(reports).length).toBe(1);
-    expectOnly(abandoned(reports)[0], '/jobs/[requestId]/findings', 'entry_unsent', [
+    // the report of the left document, as its sink received it (see reportsOf)
+    const kept = abandoned(await keptReports(page));
+    expect(kept).toHaveLength(1);
+    expectOnly(kept[0], '/jobs/[requestId]/findings', 'entry_unsent', [
       'Water stain',
       job.requestId,
     ]);
@@ -188,7 +217,7 @@ test.describe.serial('FIX-TECH-019 Part 2: workflow abandonment on the real serv
   test('R4: after a finding Fixora saved, leaving reports nothing', async ({ page }) => {
     const job = await acceptedJob();
     await signIn(page, job.technician.token);
-    const reports = reportsOf(page);
+    const reports = await reportsOf(page);
     await openFindings(page, job, reports);
     await page.getByTestId('finding-input').fill('Water stain behind the heater');
     await page.getByTestId('save-finding').click();
@@ -205,7 +234,7 @@ test.describe.serial('FIX-TECH-019 Part 2: workflow abandonment on the real serv
   }) => {
     const job = await acceptedJob();
     await signIn(page, job.technician.token);
-    const reports = reportsOf(page);
+    const reports = await reportsOf(page);
     await openFindings(page, job, reports);
     await goOffline(context, page);
     await page.getByTestId('finding-input').fill('Water stain behind the heater');
@@ -215,10 +244,14 @@ test.describe.serial('FIX-TECH-019 Part 2: workflow abandonment on the real serv
       'queued',
     );
     await page.getByTestId('finding-forget').click();
-    // the words of the forgotten finding are back in the form
-    await expect(page.getByTestId('finding-input')).toHaveValue('Water stain behind the heater');
+    // the forget re-reads the findings, which fails offline; online, Try again reads them, and the
+    // words of the forgotten finding are back in the form (in memory, never sent)
     await context.setOffline(false);
     await expect.poll(() => page.evaluate(() => navigator.onLine)).toBe(true);
+    const retry = page.getByRole('button', { name: 'Try again' });
+    await expect(retry).toBeVisible();
+    await retry.click();
+    await expect(page.getByTestId('finding-input')).toHaveValue('Water stain behind the heater');
     await leaveToJobs(page, reports);
     expect(abandoned(reports)).toEqual([]);
 
@@ -239,7 +272,7 @@ test.describe.serial('FIX-TECH-019 Part 2: workflow abandonment on the real serv
     const seeded = world.offers[0];
     if (seeded === undefined) throw new Error('no offer was seeded');
     await signIn(page, seeded.technician.token);
-    const reports = reportsOf(page);
+    const reports = await reportsOf(page);
     const leaveToOffers = async (): Promise<void> => {
       await page.getByTestId('back-to-offers').click();
       await expect(page).toHaveURL(/\/offers$/);

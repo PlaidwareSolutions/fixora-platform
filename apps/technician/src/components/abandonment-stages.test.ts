@@ -28,15 +28,14 @@ const settled = { kind: 'settled', settled: { kind: 'saved' } } as never;
 const confirming = {} as never;
 
 describe('the unsent stage of each form screen (T-ST)', () => {
-  it('findings: words typed, not while a send is in flight or waiting (T-ST-1)', () => {
+  it('findings: words typed, in any phase (a failed read keeps them on the page), not while a send is in flight or waiting (T-ST-1)', () => {
     const words = { text: 'Water stain', correcting: null };
     const none = { text: '  ', correcting: null };
-    expect(findingsStage(ready, none, undefined)).toBeUndefined();
-    expect(findingsStage(ready, words, undefined)).toBe('entry_unsent');
-    expect(findingsStage(ready, words, settled)).toBe('entry_unsent'); // a refusal kept the words
-    expect(findingsStage(ready, words, sending)).toBeUndefined();
-    expect(findingsStage(ready, words, pending)).toBeUndefined();
-    expect(findingsStage(loading, words, undefined)).toBeUndefined();
+    expect(findingsStage(none, undefined)).toBeUndefined();
+    expect(findingsStage(words, undefined)).toBe('entry_unsent');
+    expect(findingsStage(words, settled)).toBe('entry_unsent'); // a refusal kept the words
+    expect(findingsStage(words, sending)).toBeUndefined();
+    expect(findingsStage(words, pending)).toBeUndefined();
   });
 
   it('scope: the confirmation open, or words or a price typed (T-ST-2)', () => {
@@ -49,7 +48,9 @@ describe('the unsent stage of each form screen (T-ST)', () => {
     expect(scopeStage(ready, words, undefined, confirming)).toBe('confirm_open');
     expect(scopeStage(ready, words, pending, undefined)).toBeUndefined();
     expect(scopeStage(ready, words, sending, undefined)).toBeUndefined();
-    expect(scopeStage(loading, words, undefined, confirming)).toBeUndefined();
+    // a failed read keeps the words on the page; a confirmation counts only on the ready form
+    expect(scopeStage(loading, words, undefined, confirming)).toBe('entry_unsent');
+    expect(scopeStage(loading, empty, undefined, confirming)).toBeUndefined();
   });
 
   it('scope change: the confirmation open, or words, a price or a chosen path (T-ST-3)', () => {
@@ -61,16 +62,16 @@ describe('the unsent stage of each form screen (T-ST)', () => {
     expect(scopeChangeStage(ready, empty, path, undefined, undefined)).toBe('entry_unsent');
     expect(scopeChangeStage(ready, empty, undefined, undefined, confirming)).toBe('confirm_open');
     expect(scopeChangeStage(ready, words, undefined, pending, undefined)).toBeUndefined();
-    expect(scopeChangeStage(loading, words, undefined, undefined, undefined)).toBeUndefined();
+    expect(scopeChangeStage(loading, words, undefined, undefined, undefined)).toBe('entry_unsent');
+    expect(scopeChangeStage(loading, empty, undefined, undefined, confirming)).toBeUndefined();
   });
 
   it('parts: any field typed or an item chosen (T-ST-4)', () => {
-    expect(partsStage(ready, EMPTY_PART, undefined)).toBeUndefined();
-    expect(partsStage(ready, { ...EMPTY_PART, quantity: '2' }, undefined)).toBe('entry_unsent');
-    expect(partsStage(ready, { ...EMPTY_PART, equipmentId: 'e' }, undefined)).toBe('entry_unsent');
-    expect(partsStage(ready, { ...EMPTY_PART, serialNumber: 'SN' }, sending)).toBeUndefined();
-    expect(partsStage(ready, { ...EMPTY_PART, serialNumber: 'SN' }, pending)).toBeUndefined();
-    expect(partsStage(loading, { ...EMPTY_PART, description: 'x' }, undefined)).toBeUndefined();
+    expect(partsStage(EMPTY_PART, undefined)).toBeUndefined();
+    expect(partsStage({ ...EMPTY_PART, quantity: '2' }, undefined)).toBe('entry_unsent');
+    expect(partsStage({ ...EMPTY_PART, equipmentId: 'e' }, undefined)).toBe('entry_unsent');
+    expect(partsStage({ ...EMPTY_PART, serialNumber: 'SN' }, sending)).toBeUndefined();
+    expect(partsStage({ ...EMPTY_PART, serialNumber: 'SN' }, pending)).toBeUndefined();
   });
 
   it('evidence: a photo in memory, even while its upload runs; a kind chosen alone (T-ST-5)', () => {

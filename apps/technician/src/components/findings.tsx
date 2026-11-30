@@ -845,15 +845,12 @@ export function takesFocus(outcome: Outcome | undefined): boolean {
 }
 
 /**
- * FIX-TECH-019 Part 2 D-4: what the findings screen holds unsent: words typed in the form shown, with
- * no send of them in flight or waiting for an answer (a stored send was sent; the device keeps it).
+ * FIX-TECH-019 Part 2 D-4: what the findings screen holds unsent: words typed, with no send of them in
+ * flight or waiting for an answer (a stored send was sent; the device keeps it). In every phase: a
+ * failed or refused read keeps the words on the page ("Your text that was not saved").
  */
-export function unsentStage(
-  screen: Screen,
-  draft: Draft,
-  outcome: Outcome | undefined,
-): AbandonStage | undefined {
-  if (screen.phase !== 'ready' || draft.text.trim() === '') return undefined;
+export function unsentStage(draft: Draft, outcome: Outcome | undefined): AbandonStage | undefined {
+  if (draft.text.trim() === '') return undefined;
   return outcome?.kind === 'sending' || outcome?.kind === 'pending' ? undefined : 'entry_unsent';
 }
 
@@ -883,7 +880,7 @@ export function FindingsScreen({ requestId }: { readonly requestId: string }) {
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const route = '/jobs/[requestId]/findings';
   // FIX-TECH-019 Part 2: the screen's one holdsUnsent signal
-  const unsent = useHoldsUnsent(route, unsentStage(screen, draft, outcome), draft);
+  const unsent = useHoldsUnsent(route, unsentStage(draft, outcome), draft);
   const scopeHref = scopePath(requestId);
 
   // the brief, in component memory only, read on every visit (FIX-TECH-006 D6); it never blocks the findings

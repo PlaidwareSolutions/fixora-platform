@@ -1110,7 +1110,7 @@ function screenOf(answer: ScopeChangeAnswer): Screen {
 
 /**
  * FIX-TECH-019 Part 2 D-4: what the scope-change screen holds unsent: the in-place confirmation open,
- * or words, a price or a chosen path in the form shown with no send in flight or waiting for an answer.
+ * or words, a price or a chosen path with no send in flight or waiting for an answer, in every phase.
  */
 export function unsentStage(
   screen: Screen,
@@ -1119,8 +1119,8 @@ export function unsentStage(
   outcome: Outcome | undefined,
   confirming: Confirming | undefined,
 ): AbandonStage | undefined {
-  if (screen.phase !== 'ready') return undefined;
-  if (confirming !== undefined) return 'confirm_open';
+  if (screen.phase === 'ready' && confirming !== undefined) return 'confirm_open';
+  // the words, price and path stay on the page in every phase (a failed read shows them as not saved)
   if (draft.text.trim() === '' && isEmptyPriceDraft(draft.price) && choice === undefined) {
     return undefined;
   }

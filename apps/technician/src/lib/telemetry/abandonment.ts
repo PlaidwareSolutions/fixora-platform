@@ -30,7 +30,7 @@ export function furthest(
 export interface UnsentHolder {
   /** After every commit: what the screen holds now, and the identity of its draft (D-5). */
   set(stage: AbandonStage | undefined, revision?: unknown): void;
-  /** Nothing is held until the revision changes (a successful send, "Forget it"; D-5). */
+  /** Nothing is held until the stage or the revision changes ("Forget it"; D-5). */
   release(): void;
   attach(): void;
   /** The screen unmounted: kept until the end of this task, so a route change in it still sees it. */
@@ -48,17 +48,25 @@ interface HolderState {
   stage: AbandonStage | undefined;
   revision: unknown;
   attached: boolean;
-  /** `pending`: release asked, bound to the revision of the next `set`. */
+  /** `pending`: release asked, bound to the stage and revision of the next `set`. */
   released:
     | { readonly kind: 'none' }
     | { readonly kind: 'pending' }
-    | { readonly kind: 'bound'; readonly revision: unknown };
+    | {
+        readonly kind: 'bound';
+        readonly stage: AbandonStage | undefined;
+        readonly revision: unknown;
+      };
 }
 
 const held = (state: HolderState): AbandonStage | undefined => {
   if (state.stage === undefined) return undefined;
   if (state.released.kind === 'pending') return undefined;
-  if (state.released.kind === 'bound' && state.released.revision === state.revision)
+  if (
+    state.released.kind === 'bound' &&
+    state.released.stage === state.stage &&
+    state.released.revision === state.revision
+  )
     return undefined;
   return state.stage;
 };
@@ -85,8 +93,13 @@ export function createAbandonmentTracker(
         set(stage: AbandonStage | undefined, revision?: unknown) {
           state.stage = stage;
           state.revision = revision;
-          if (state.released.kind === 'pending') state.released = { kind: 'bound', revision };
-          else if (state.released.kind === 'bound' && state.released.revision !== revision)
+          // a release (or a report) holds until the screen changes: its stage or its draft
+          if (state.released.kind === 'pending')
+            state.released = { kind: 'bound', stage, revision };
+          else if (
+            state.released.kind === 'bound' &&
+            (state.released.stage !== stage || state.released.revision !== revision)
+          )
             state.released = { kind: 'none' };
         },
         release() {
@@ -114,7 +127,8 @@ export function createAbandonmentTracker(
           best = state;
         }
       }
-      for (const state of holders) state.released = { kind: 'bound', revision: state.revision };
+      for (const state of holders)
+        state.released = { kind: 'bound', stage: state.stage, revision: state.revision };
       if (best === undefined || stage === undefined) return;
       try {
         report({ kind: 'funnel', name: 'workflow_abandoned', route: best.route, code: stage });

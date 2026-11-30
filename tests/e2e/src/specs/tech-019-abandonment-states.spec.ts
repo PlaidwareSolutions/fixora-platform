@@ -125,18 +125,45 @@ async function mock(page: Page): Promise<string[]> {
 
 type Report = Readonly<Record<string, string>>;
 
-/** Every report the development sink printed, as the sink received it. */
-function reportsOf(page: Page): Report[] {
+const KEPT = 'e2e.fixora-reports';
+
+/**
+ * Every report the development sink printed, as the sink received it (read as JSON text). A report
+ * printed while the document is being left (`pagehide`) never reaches Playwright's console listener
+ * (found by this lane: the app does print it, the unloading document's console is not delivered), so
+ * the same init script also appends every report to this tab's sessionStorage, read back after the
+ * reload by `keptReports`. Test-side observation of the development sink only; the app is unchanged.
+ */
+async function reportsOf(page: Page): Promise<Report[]> {
+  await page.addInitScript((key: string) => {
+    /* eslint-disable no-console -- observing the development sink, which is the console */
+    const print = console.info.bind(console);
+    console.info = (...args: unknown[]) => {
+      if (args[0] === '[fixora report]') {
+        const text = JSON.stringify(args[1]);
+        print(`[fixora report json] ${text}`);
+        sessionStorage.setItem(key, `${sessionStorage.getItem(key) ?? ''}${text}\n`);
+      }
+      print(...args);
+    };
+    /* eslint-enable no-console */
+  }, KEPT);
   const seen: Report[] = [];
   page.on('console', (message) => {
-    if (!message.text().startsWith('[fixora report]')) return;
-    const argument = message.args()[1];
-    if (argument === undefined) return;
-    void argument.jsonValue().then((value: unknown) => {
-      seen.push(value as Report);
-    });
+    const text = message.text();
+    if (!text.startsWith('[fixora report json] ')) return;
+    seen.push(JSON.parse(text.slice('[fixora report json] '.length)) as Report);
   });
   return seen;
+}
+
+/** Every report this tab's sink received, across documents (a reload included). */
+async function keptReports(page: Page): Promise<Report[]> {
+  const text = await page.evaluate((key) => sessionStorage.getItem(key) ?? '', KEPT);
+  return text
+    .split('\n')
+    .filter((line) => line !== '')
+    .map((line) => JSON.parse(line) as Report);
 }
 
 const abandoned = (reports: readonly Report[]): Report[] =>
@@ -170,7 +197,7 @@ test.describe('FIX-TECH-019 Part 2: workflow abandonment (mocked states)', () =>
   test('evidence: leaving with nothing chosen reports nothing', async ({ page, signInAs }) => {
     await signInAs('homeowner');
     const posts = await mock(page);
-    const reports = reportsOf(page);
+    const reports = await reportsOf(page);
     await page.goto(`/jobs/${REQUEST}/evidence`);
     await expect(page.getByTestId('evidence-form')).toBeVisible();
     await expect.poll(() => reports.some((r) => r.name === 'evidence_viewed')).toBe(true);
@@ -185,7 +212,7 @@ test.describe('FIX-TECH-019 Part 2: workflow abandonment (mocked states)', () =>
   }) => {
     await signInAs('homeowner');
     const posts = await mock(page);
-    const reports = reportsOf(page);
+    const reports = await reportsOf(page);
     await page.goto(`/jobs/${REQUEST}/evidence`);
     await expect(page.getByTestId('evidence-form')).toBeVisible();
     await page.getByTestId('evidence-kind-AFTER').check();
@@ -203,7 +230,7 @@ test.describe('FIX-TECH-019 Part 2: workflow abandonment (mocked states)', () =>
   }) => {
     await signInAs('homeowner');
     await mock(page);
-    const reports = reportsOf(page);
+    const reports = await reportsOf(page);
     await page.goto(`/jobs/${REQUEST}/evidence`);
     await page.getByTestId('evidence-kind-AFTER').check();
     await leaveToJobs(page, reports);
@@ -217,7 +244,7 @@ test.describe('FIX-TECH-019 Part 2: workflow abandonment (mocked states)', () =>
   }) => {
     await signInAs('homeowner');
     const posts = await mock(page);
-    const reports = reportsOf(page);
+    const reports = await reportsOf(page);
     await page.goto(`/jobs/${REQUEST}/complete`);
     await page.getByTestId('completion-open').click();
     await expect(page.getByTestId('completion-confirm')).toBeVisible();
@@ -233,7 +260,7 @@ test.describe('FIX-TECH-019 Part 2: workflow abandonment (mocked states)', () =>
   }) => {
     await signInAs('homeowner');
     await mock(page);
-    const reports = reportsOf(page);
+    const reports = await reportsOf(page);
     await page.goto(`/jobs/${REQUEST}/complete`);
     await page.getByTestId('completion-open').click();
     await expect(page.getByTestId('completion-confirm')).toBeVisible();
@@ -249,13 +276,15 @@ test.describe('FIX-TECH-019 Part 2: workflow abandonment (mocked states)', () =>
   }) => {
     await signInAs('homeowner');
     await mock(page);
-    const reports = reportsOf(page);
+    await reportsOf(page);
     await page.goto(`/jobs/${REQUEST}/complete`);
     await page.getByTestId('completion-open').click();
     await expect(page.getByTestId('completion-confirm')).toBeVisible();
     await page.reload();
     await expect(page.getByTestId('completion-open')).toBeVisible();
-    await expect.poll(() => abandoned(reports).length).toBe(1);
-    expectOnly(abandoned(reports)[0], '/jobs/[requestId]/complete', 'confirm_open');
+    // the report of the left document, as its sink received it (see reportsOf)
+    const kept = abandoned(await keptReports(page));
+    expect(kept).toHaveLength(1);
+    expectOnly(kept[0], '/jobs/[requestId]/complete', 'confirm_open');
   });
 });

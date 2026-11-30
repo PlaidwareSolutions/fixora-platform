@@ -893,7 +893,7 @@ export function takesFocus(outcome: Outcome | undefined): boolean {
 
 /**
  * FIX-TECH-019 Part 2 D-4: what the scope screen holds unsent: the in-place confirmation open, or
- * words or a price typed in the form shown with no send in flight or waiting for an answer.
+ * words or a price typed with no send in flight or waiting for an answer, in every phase.
  */
 export function unsentStage(
   screen: Screen,
@@ -901,8 +901,8 @@ export function unsentStage(
   outcome: Outcome | undefined,
   confirming: Confirming | undefined,
 ): AbandonStage | undefined {
-  if (screen.phase !== 'ready') return undefined;
-  if (confirming !== undefined) return 'confirm_open';
+  if (screen.phase === 'ready' && confirming !== undefined) return 'confirm_open';
+  // the words and price stay on the page in every phase (a failed read shows them as not saved)
   if (draft.text.trim() === '' && isEmptyPriceDraft(draft.price)) return undefined;
   return outcome?.kind === 'sending' || outcome?.kind === 'pending' ? undefined : 'entry_unsent';
 }

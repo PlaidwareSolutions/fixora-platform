@@ -1145,14 +1145,11 @@ export function firstProblemField(problems: Problems): string | undefined {
 
 /**
  * FIX-TECH-019 Part 2 D-4: what the parts screen holds unsent: any field typed or an equipment item
- * chosen in the form shown, with no send in flight or waiting for an answer.
+ * chosen, with no send in flight or waiting for an answer, in every phase of the screen.
  */
-export function unsentStage(
-  screen: Screen,
-  draft: Draft,
-  outcome: Outcome | undefined,
-): AbandonStage | undefined {
-  if (screen.phase !== 'ready' || isEmptyDraft(draft)) return undefined;
+export function unsentStage(draft: Draft, outcome: Outcome | undefined): AbandonStage | undefined {
+  // the part stays on the page in every phase (a failed read shows it as not saved)
+  if (isEmptyDraft(draft)) return undefined;
   return outcome?.kind === 'sending' || outcome?.kind === 'pending' ? undefined : 'entry_unsent';
 }
 
@@ -1187,7 +1184,7 @@ export function PartsScreen({ requestId }: { readonly requestId: string }) {
   const inputRef = useRef<HTMLTextAreaElement & HTMLInputElement>(null);
   const route = '/jobs/[requestId]/parts';
   // FIX-TECH-019 Part 2: the screen's one holdsUnsent signal
-  const unsent = useHoldsUnsent(route, unsentStage(screen, draft, outcome), draft);
+  const unsent = useHoldsUnsent(route, unsentStage(draft, outcome), draft);
 
   useEffect(() => {
     mounted.current = true;
