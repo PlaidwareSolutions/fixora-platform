@@ -3,7 +3,7 @@ import { join } from 'node:path';
 
 import { describe, expect, it } from 'vitest';
 
-import { OPERATIONS_ENTRY_PERMISSION } from './access';
+import { CREDENTIAL_REVIEW_PERMISSION, OPERATIONS_ENTRY_PERMISSION } from './access';
 
 /**
  * Contract tests (AC-08, AC-11): the one permission the shell tests is in the permission seed for
@@ -126,6 +126,27 @@ describe('the review screens: permissions and operations (FIX-OPSW-005 M-12, AC-
       'evidence_returns_used',
     ]) {
       expect(required).toContain(`        - ${field}`);
+    }
+  });
+});
+
+describe('the credential review screens: the navigation key (FIX-OPSW-007 D-1)', () => {
+  const permission = `'${CREDENTIAL_REVIEW_PERMISSION}'`;
+
+  it('is declared with no resource type and granted to platform_admin only, in no household role cell', () => {
+    const declared = statements(allSql, 'identity.permissions').filter((s) =>
+      s.includes(permission),
+    );
+    expect(declared).toHaveLength(1);
+    expect(declared[0]).toMatch(new RegExp(`\\(${permission}, NULL, false\\)`));
+    const grants = statements(allSql, 'identity.role_permissions').filter((s) =>
+      s.includes(permission),
+    );
+    expect(grants.length).toBeGreaterThan(0);
+    expect(grants.every((s) => s.includes("p.key = 'credential.review.read'"))).toBe(true);
+    for (const grant of grants) expect(grant).toContain("r.key = 'platform_admin'");
+    for (const cell of statements(allSql, 'identity.household_role_permissions')) {
+      expect(cell).not.toContain(permission);
     }
   });
 });

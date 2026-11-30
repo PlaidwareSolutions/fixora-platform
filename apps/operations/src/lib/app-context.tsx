@@ -67,6 +67,13 @@ export function build(settings: ClientSettings): AppServices {
     profile: PROFILE,
     createProvider: (extras) => createSignInProvider(settings, tabStorage(), extras),
   });
+  // FIX-OPSW-007 D-10 (FIX-MGMT-001 D10): the "sign in again to confirm it is you" notice belongs to
+  // one step-up only
+  services.session.subscribe((state) => {
+    if (state.status === 'signed_in' || state.status === 'signed_out') {
+      services.notices.dismiss('recent_sign_in_required');
+    }
+  });
   return services;
 }
 

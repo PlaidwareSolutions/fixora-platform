@@ -2,7 +2,7 @@
 
 import type { ReactNode } from 'react';
 
-import type { ActionState } from '../../lib/review/use-action';
+import type { ActionRefusal, ActionState } from '../../lib/review/use-action';
 import { useShell } from '../../lib/shell-context';
 
 /**
@@ -27,12 +27,16 @@ export function ActionPanel({
   readonly statement: string;
   /** The shape checks the contract already requires pass. */
   readonly valid: boolean;
-  readonly action: ActionState;
+  readonly action: Pick<
+    ActionState<ActionRefusal>,
+    'confirming' | 'busy' | 'setConfirming' | 'clearRefusal'
+  >;
   readonly onConfirm: () => void;
   readonly children?: ReactNode;
 }) {
-  const { degraded, staleLists } = useShell();
-  const disabled = degraded !== undefined || staleLists === true || action.busy;
+  const { degraded, staleLists, readingAgain } = useShell();
+  const disabled =
+    degraded !== undefined || staleLists === true || readingAgain === true || action.busy;
   return (
     <section className="action" aria-labelledby={`${id}-title`} data-action={id}>
       <h3 id={`${id}-title`}>{title}</h3>
