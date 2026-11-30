@@ -74,6 +74,8 @@ const CLAIM_CODES = [
   'CLAIM_OUTCOME_NOT_LISTED',
   // founder round 25 (FIX-RISK-009 plan section 12, R25-6)
   'POLICY_TEST_VALUES_NOT_PERMITTED',
+  // the withdrawal plan, Part B (founder round 25, OD-RISK-009-04)
+  'CLAIM_WITHDRAWAL_SEPARATION_REQUIRED',
 ];
 
 function ownerOf(code: string): string {

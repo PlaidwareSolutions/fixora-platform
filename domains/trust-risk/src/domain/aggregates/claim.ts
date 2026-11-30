@@ -39,10 +39,24 @@ export function nextClaimStatus(status: ClaimStatus): ClaimStatus | undefined {
   return CLAIM_STATUSES[index + 1];
 }
 
-/** The statuses that carry an outcome: from the decision on. */
-export function hasOutcome(status: ClaimStatus): boolean {
-  return status === 'DECISION' || status === 'REMEDIATION' || status === 'CLOSED';
+/**
+ * The statuses a claim opened in error may be withdrawn from, straight to `CLOSED` with no outcome
+ * (founder round 25, OD-RISK-009-04 option A; the withdrawal plan W-6). The `claims_transition` guard
+ * and the `claim_transitions_step_check` CHECK of migration 0099 restate it.
+ */
+export const WITHDRAWABLE_CLAIM_STATUSES = Object.freeze(['OPEN', 'EVIDENCE_GATHERING'] as const);
+
+export type WithdrawableClaimStatus = (typeof WITHDRAWABLE_CLAIM_STATUSES)[number];
+
+export function isWithdrawable(status: unknown): status is WithdrawableClaimStatus {
+  return (
+    typeof status === 'string' &&
+    (WITHDRAWABLE_CLAIM_STATUSES as readonly string[]).includes(status)
+  );
 }
+
+/** The fixed reasons a claim is closed with (`CLAIM_CLOSED` version 2, OD-RISK-009-05 option A). */
+export type ClaimClosedReason = 'DECIDED' | 'WITHDRAWN_IN_ERROR';
 
 /** The statuses in which evidence may still be recorded (D-2: there is no arrow back from REVIEW). */
 export function acceptsEvidence(status: ClaimStatus): boolean {
@@ -240,5 +254,34 @@ export function claimAdvance(input: unknown): ClaimAdvance {
     outcome: checkedOutcome,
     actor: person(input.actor, 'claimAdvance: actor'),
     operationId: uuid(input.operationId, 'claimAdvance: operationId'),
+  });
+}
+
+/** What `withdraw` applies: `OPEN` or `EVIDENCE_GATHERING` -> `CLOSED`, version-checked, by a person. */
+export interface ClaimWithdrawal {
+  readonly claimId: string;
+  readonly from: WithdrawableClaimStatus;
+  readonly expectedVersion: number;
+  readonly actor: ClaimPerson;
+  readonly operationId: string;
+}
+
+export function claimWithdrawal(input: unknown): ClaimWithdrawal {
+  if (!isRecord(input)) throw new TypeError('claimWithdrawal: input must be an object');
+  const { from, expectedVersion } = input;
+  if (!isWithdrawable(from)) {
+    throw new TypeError('claimWithdrawal: from must be OPEN or EVIDENCE_GATHERING');
+  }
+  if (typeof expectedVersion !== 'number' || !Number.isSafeInteger(expectedVersion)) {
+    throw new TypeError('claimWithdrawal: expectedVersion must be an integer');
+  }
+  if (expectedVersion < 1)
+    throw new TypeError('claimWithdrawal: expectedVersion must be at least 1');
+  return Object.freeze({
+    claimId: uuid(input.claimId, 'claimWithdrawal: claimId'),
+    from,
+    expectedVersion,
+    actor: person(input.actor, 'claimWithdrawal: actor'),
+    operationId: uuid(input.operationId, 'claimWithdrawal: operationId'),
   });
 }

@@ -62,6 +62,8 @@ const CONTRACT: readonly (readonly [string, string, number, boolean, string])[] 
   ['CLAIM_OUTCOMES_NOT_APPROVED', 'POLICY', 422, false, 'FIX-RISK-009'],
   ['CLAIM_OUTCOME_NOT_LISTED', 'VALIDATION', 422, false, 'FIX-RISK-009'],
   ['POLICY_TEST_VALUES_NOT_PERMITTED', 'VALIDATION', 422, false, 'FIX-RISK-009'],
+  // the withdrawal plan, Part B (founder round 25, OD-RISK-009-04)
+  ['CLAIM_WITHDRAWAL_SEPARATION_REQUIRED', 'CONFLICT', 409, false, 'FIX-RISK-009'],
 ];
 
 describe('the Trust & Risk error contract', () => {

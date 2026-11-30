@@ -108,6 +108,7 @@ function fakeApplication(
       decideClaim: command('decideClaim', { claim_id: 'c' }),
       startClaimRemediation: command('startClaimRemediation', { claim_id: 'c' }),
       closeClaim: command('closeClaim', { claim_id: 'c' }),
+      withdrawClaim: command('withdrawClaim', { claim_id: 'c' }),
       // FIX-RISK-014
       createEligibilityBlock: command('createEligibilityBlock', { block: BLOCK, replayed: false }),
     },
@@ -326,6 +327,8 @@ describe('Trust & Risk route declarations (AC-07, D2, D5, D14)', () => {
       'risk.claim.progress',
     ],
     ['POST', '/api/v1/manage/claims/:claimId/close', 'closeClaim', 'risk.claim.progress'],
+    // FIX-RISK-009 withdrawal Part B (founder round 25, OD-RISK-009-04; lead ruling OQ-WD-1)
+    ['POST', '/api/v1/manage/claims/:claimId/withdrawal', 'withdrawClaim', 'risk.claim.progress'],
     ['GET', '/api/v1/manage/claims/:claimId', 'getClaim', 'risk.claim.read'],
     ['GET', '/api/v1/manage/claims', 'listClaims', 'risk.claim.read'],
     // FIX-RISK-014 D-1
@@ -351,7 +354,7 @@ describe('Trust & Risk route declarations (AC-07, D2, D5, D14)', () => {
     ['POST', '/api/v1/manage/policies/:policyName/preview', 'previewPolicy', 'policy.preview'],
   ];
 
-  test('the thirty-seven routes, each authenticated with access declaring its Trust & Risk permission', () => {
+  test('the thirty-eight routes, each authenticated with access declaring its Trust & Risk permission', () => {
     const list = routes({ log: [], inputs: [] });
     expect(
       list.map((route) => [
@@ -387,7 +390,7 @@ describe('Trust & Risk route declarations (AC-07, D2, D5, D14)', () => {
         route.path.includes('/policy-versions/:versionId/') ||
         route.path.endsWith('/release') ||
         route.path.includes('/complaints/:complaintId/') ||
-        /\/claims\/:claimId\/(review|decision|remediation|close)$/.test(route.path);
+        /\/claims\/:claimId\/(review|decision|remediation|close|withdrawal)$/.test(route.path);
       expect(route.concurrency, route.operationId).toBe(versioned ? 'expected-version' : 'none');
     }
   });
@@ -1202,13 +1205,14 @@ describe('FIX-RISK-009 the claim routes and their work order read', () => {
     }
   });
 
-  test('OD-RISK-009-03 (founder round 25): deciding and closing need a sign-in within 15 minutes in every environment; the other claim routes do not', () => {
+  test('OD-RISK-009-03 (founder round 25): deciding, closing and withdrawing need a sign-in within 15 minutes in every environment; the other claim routes do not', () => {
     const list = routes({ log: [], inputs: [] });
     const recent = list
       .filter((route) => route.path.includes('/claims'))
       .filter((route) => route.access?.recentAuthentication === true)
       .map((route) => route.operationId);
-    expect(recent).toEqual(['decideClaim', 'closeClaim']);
+    // the withdrawal: lead ruling OQ-WD-2 (a withdrawal closes the claim)
+    expect(recent).toEqual(['decideClaim', 'closeClaim', 'withdrawClaim']);
   });
 
   test.each(['development', 'staging', 'production'] as const)(
@@ -1294,6 +1298,54 @@ describe('FIX-RISK-009 the claim routes and their work order read', () => {
       ),
     ).toBe('RISK_REQUEST_INVALID');
     expect(refused.log).toEqual([]);
+  });
+});
+
+describe('FIX-RISK-009 withdrawal Part B: the withdrawal route', () => {
+  const CLAIM = '8a1b2c3d-4e5f-4a6b-8c9d-000000090201';
+  test.each(['development', 'staging', 'production'] as const)(
+    'the withdrawal passes the claim, the If-Match version and the configured environment (%s)',
+    async (environment) => {
+      const calls: Calls = { log: [], inputs: [] };
+      await byId(routes(calls, { environment }), 'withdrawClaim').handle(
+        request({
+          params: { claimId: CLAIM },
+          body: { expected_version: 2 },
+          // the pipeline's validated If-Match value, not the body's
+          expectedVersion: 7,
+          header: () => 'development',
+        }),
+      );
+      expect(calls.log).toEqual(['withdrawClaim']);
+      expect(calls.inputs[0]).toMatchObject({
+        claimId: CLAIM,
+        expectedVersion: 7,
+        environment,
+        actor: { type: 'user', id: USER_ID },
+      });
+    },
+  );
+
+  test.each([
+    ['an environment', { environment: 'development' }],
+    ['a reason', { reason: 'opened by mistake' }],
+    ['a closed reason', { closed_reason: 'WITHDRAWN_IN_ERROR' }],
+    ['an outcome code', { outcome_code: 'TEST_OUTCOME_A' }],
+  ])('a body with %s is RISK_REQUEST_INVALID and never reaches the command', async (_l, extra) => {
+    const refused: Calls = { log: [], inputs: [] };
+    expect(
+      await codeOf(
+        byId(routes(refused, { environment: 'production' }), 'withdrawClaim').handle(
+          request({ params: { claimId: CLAIM }, body: { expected_version: 2, ...extra } }),
+        ),
+      ),
+    ).toBe('RISK_REQUEST_INVALID');
+    expect(refused.log).toEqual([]);
+  });
+
+  test('the withdrawal lists the separation refusal among its errors', () => {
+    const route = byId(routes({ log: [], inputs: [] }), 'withdrawClaim');
+    expect(route.errors.map((e) => e.code)).toContain('CLAIM_WITHDRAWAL_SEPARATION_REQUIRED');
   });
 });
 

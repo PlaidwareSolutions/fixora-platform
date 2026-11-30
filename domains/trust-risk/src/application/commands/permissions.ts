@@ -144,7 +144,7 @@ export const CLAIM_OPEN = declare(
 );
 export const CLAIM_PROGRESS = declare(
   'risk.claim.progress',
-  'Move a claim along its state machine other than deciding it: record an evidence reference, submit it for review, start its remediation, close it (RecordClaimEvidence, SubmitClaimForReview, StartClaimRemediation, CloseClaim).',
+  'Move a claim along its state machine other than deciding it: record an evidence reference, submit it for review, start its remediation, close it, or withdraw a claim opened in error (RecordClaimEvidence, SubmitClaimForReview, StartClaimRemediation, CloseClaim, WithdrawClaim).',
 );
 export const CLAIM_DECIDE = declare(
   'risk.claim.decide',
@@ -218,6 +218,8 @@ export const PERMISSION_TABLE: readonly PermissionTableRow[] = Object.freeze([
     'SubmitClaimForReview',
     'StartClaimRemediation',
     'CloseClaim',
+    // founder round 25 (OD-RISK-009-04); lead ruling OQ-WD-1: no new key
+    'WithdrawClaim',
   ]),
   row(CLAIM_DECIDE, null, ['DecideClaim']),
   row(CLAIM_READ, null, ['GetClaim', 'ListClaims']),

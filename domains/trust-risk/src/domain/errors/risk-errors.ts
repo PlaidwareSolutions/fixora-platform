@@ -591,6 +591,19 @@ export const CLAIM_DECISION_SEPARATION_REQUIRED = defineError({
   owner: CLAIM,
 });
 
+/**
+ * Founder round 25 (OD-RISK-009-04 option A): in Production a claim opened in error is withdrawn by
+ * a person different from the one who opened it; in Development and Staging one person may do both.
+ */
+export const CLAIM_WITHDRAWAL_SEPARATION_REQUIRED = defineError({
+  code: 'CLAIM_WITHDRAWAL_SEPARATION_REQUIRED',
+  category: 'CONFLICT',
+  status: 409,
+  retryable: false,
+  message: 'A claim must be withdrawn by someone other than the person who opened it.',
+  owner: CLAIM,
+});
+
 /** No approved claim outcome list is in force (FIX-RISK-009 decision D-3; OD-W6-16). */
 export const CLAIM_OUTCOMES_NOT_APPROVED = defineError({
   code: 'CLAIM_OUTCOMES_NOT_APPROVED',
@@ -718,4 +731,5 @@ export const RISK_ERRORS = Object.freeze([
   CLAIM_OUTCOMES_NOT_APPROVED,
   CLAIM_OUTCOME_NOT_LISTED,
   POLICY_TEST_VALUES_NOT_PERMITTED,
+  CLAIM_WITHDRAWAL_SEPARATION_REQUIRED,
 ] as const);

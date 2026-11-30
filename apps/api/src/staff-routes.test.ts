@@ -96,6 +96,8 @@ const POWER_ACTIONS = [
   // FIX-FUL-008 D-4: the staff takeover ends a technician's assignment; the requirement asks for a
   // recent sign-in, and the founder sees the list grown by one (OD-FUL-008-02)
   'takeOverServiceRequest',
+  // FIX-RISK-009 withdrawal Part B (lead ruling OQ-WD-2): withdrawing closes the claim
+  'withdrawClaim',
 ];
 
 /**

@@ -223,7 +223,8 @@ describe('the API and its OpenAPI contract', () => {
     // FIX-RISK-008: +8 (openComplaint, five steps, getComplaint, listComplaints)
     // FIX-RISK-009: +8 (the claim routes)
     // FIX-RISK-014: +5 (the block create and read, the override history, the version list, the preview)
-    expect(risk).toHaveLength(37);
+    // FIX-RISK-009 withdrawal Part B: +1 (withdrawClaim)
+    expect(risk).toHaveLength(38);
     for (const route of risk) {
       const path = route.path.replace(/:([A-Za-z0-9_]+)/g, '{$1}');
       const statuses = declaredStatuses(contract.document, route.method, path);

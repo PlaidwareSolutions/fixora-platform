@@ -11552,7 +11552,7 @@
       "post": {
         "operationId": "closeClaim",
         "summary": "Close a claim",
-        "description": "CloseClaim (FIX-RISK-009): moves a claim from REMEDIATION to CLOSED at the version the client read. Audited; publishes CLAIM_CLOSED, on which Commerce releases the claim's payout hold. Needs a sign-in within 15 minutes in every environment (OD-RISK-009-03). Staff only. Permission risk.claim.progress.",
+        "description": "CloseClaim (FIX-RISK-009): moves a claim from REMEDIATION to CLOSED at the version the client read. Audited; publishes CLAIM_CLOSED (version 2, closed_reason DECIDED), on which Commerce releases the claim's payout hold. Needs a sign-in within 15 minutes in every environment (OD-RISK-009-03). Staff only. Permission risk.claim.progress.",
         "security": [
           {
             "bearerAuth": []
@@ -11652,6 +11652,129 @@
           "AUTH_SESSION_TOO_OLD",
           "CLAIM_NOT_FOUND",
           "CLAIM_TRANSITION_INVALID",
+          "DATABASE_COMMIT_UNKNOWN",
+          "DATABASE_SERIALIZATION_FAILURE",
+          "DATABASE_STATEMENT_FAILED",
+          "DATABASE_UNAVAILABLE",
+          "EXPECTED_VERSION_INVALID",
+          "EXPECTED_VERSION_REQUIRED",
+          "IDEMPOTENCY_KEY_INVALID",
+          "IDEMPOTENCY_KEY_REQUIRED",
+          "IDEMPOTENCY_KEY_REUSED",
+          "IDEMPOTENCY_REQUEST_IN_PROGRESS",
+          "INTERNAL_UNEXPECTED",
+          "RISK_ACTOR_NOT_PERMITTED",
+          "RISK_REQUEST_INVALID",
+          "RISK_WRITE_REJECTED",
+          "VERSION_CONFLICT"
+        ]
+      }
+    },
+    "/api/v1/manage/claims/{claimId}/withdrawal": {
+      "post": {
+        "operationId": "withdrawClaim",
+        "summary": "Withdraw a claim opened in error",
+        "description": "WithdrawClaim (FIX-RISK-009 withdrawal; founder round 25, OD-RISK-009-04 option A): a claim opened in error (a mis-keyed work order, a duplicate) moves from OPEN or EVIDENCE_GATHERING straight to CLOSED at the version the client read, with no outcome. A claim in REVIEW or later is refused (CLAIM_TRANSITION_INVALID). In Production the person who opened the claim may not withdraw it (CLAIM_WITHDRAWAL_SEPARATION_REQUIRED; the configured environment decides, never the request). No reason text is taken: the fixed reason is WITHDRAWN_IN_ERROR. Audited; publishes CLAIM_CLOSED version 2 with closed_reason WITHDRAWN_IN_ERROR, on which Commerce releases the claim's payout hold. Needs a sign-in within 15 minutes in every environment. Staff only. Permission risk.claim.progress.",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "claimId",
+            "in": "path",
+            "required": true,
+            "description": "The claim id.",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "description": "The client key of this mutation (FIX-API-003): a retry with the same key and body within 30 days (FD-14 statement 8) replays the stored result; another body is refused 409; after 30 days the key is forgotten and a retry is a new request.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ClaimStepRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Withdrawn.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data",
+                    "meta"
+                  ],
+                  "additionalProperties": false,
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/ClaimResponse"
+                    },
+                    "meta": {
+                      "$ref": "#/components/schemas/ResponseMeta"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        },
+        "x-fixora-error-codes": [
+          "API_ACTOR_NOT_REGISTERED",
+          "API_BODY_INVALID_JSON",
+          "API_BODY_TOO_LARGE",
+          "API_REQUEST_TIMEOUT",
+          "API_UNSUPPORTED_MEDIA_TYPE",
+          "AUTH_AUTHORIZER_UNAVAILABLE",
+          "AUTH_CREDENTIAL_EXPIRED",
+          "AUTH_CREDENTIAL_INVALID",
+          "AUTH_FORBIDDEN",
+          "AUTH_MULTI_FACTOR_REQUIRED",
+          "AUTH_PROVIDER_UNAVAILABLE",
+          "AUTH_RECENT_SIGN_IN_REQUIRED",
+          "AUTH_REQUIRED",
+          "AUTH_SESSION_TOO_OLD",
+          "CLAIM_NOT_FOUND",
+          "CLAIM_TRANSITION_INVALID",
+          "CLAIM_WITHDRAWAL_SEPARATION_REQUIRED",
           "DATABASE_COMMIT_UNKNOWN",
           "DATABASE_SERIALIZATION_FAILURE",
           "DATABASE_STATEMENT_FAILED",
@@ -35376,7 +35499,7 @@
         }
       },
       "ClaimResponse": {
-        "description": "A claim (FIX-RISK-009): references to the work order, its service request and an optional incident, the status, the outcome code and the v<n> label of the trust-risk.claim-outcomes version that listed it (both null before the decision) and instants. No free text, operation or actor.",
+        "description": "A claim (FIX-RISK-009): references to the work order, its service request and an optional incident, the status, the outcome code and the v<n> label of the trust-risk.claim-outcomes version that listed it (both null before the decision, and on a claim withdrawn as opened in error, which is CLOSED with neither) and instants. No free text, operation or actor.",
         "type": "object",
         "required": [
           "claim_id",

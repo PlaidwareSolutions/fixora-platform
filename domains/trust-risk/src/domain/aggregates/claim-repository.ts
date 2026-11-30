@@ -7,6 +7,7 @@ import type {
   ClaimStatus,
   ClaimTransition,
   NewClaim,
+  ClaimWithdrawal,
   NewClaimEvidence,
 } from './claim.js';
 
@@ -55,6 +56,15 @@ export interface ClaimRepository {
   advance(
     tx: Transaction,
     input: ClaimAdvance,
+  ): Promise<{ readonly claim: ClaimAggregate; readonly transition: ClaimTransition } | undefined>;
+  /**
+   * Withdraws a claim opened in error (OD-RISK-009-04): an `UPDATE` to `CLOSED` matched on the id,
+   * the `from` status (`OPEN` or `EVIDENCE_GATHERING`), the expected version and no outcome (version
+   * plus one, the outcome untouched), then the step's row. `undefined` when no row matched.
+   */
+  withdraw(
+    tx: Transaction,
+    input: ClaimWithdrawal,
   ): Promise<{ readonly claim: ClaimAggregate; readonly transition: ClaimTransition } | undefined>;
   /** The step an operation id stored, or `undefined`. */
   findTransitionByOperation(
