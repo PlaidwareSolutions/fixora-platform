@@ -304,3 +304,17 @@ Homeowner pages: critical +1, non-critical -1 (the completion page). Server: non
 | SB3 | the concern statement stated for every viewer and the port failure swallowed | domain integration "H-8 can_report_problem: ..." and "H-8 S6: ..." |
 
 The client breaks are listed in 11.6.
+
+### 11.6 Break-by-hand, client (committed first at `365481af`; each restored with `git checkout`)
+
+| # | Rule broken | Named test that failed |
+| --- | --- | --- |
+| CB1 | a 409 settled as recorded | unit "settles from the server answer only: ..." |
+| CB2 | the offline check dropped (a send while offline) | unit "offline never commits: ..."; source scan "FIX-HO-014 H-6, H-8: the completion page sends only from its one command module ..." |
+| CB3 | the body without `expected_version` | unit "sends exactly the confirmed action with the read version ..." |
+| CB4 | the bound counted in UTF-16 units and one over | unit "the statement bound is the server one ..." |
+| CB5 | the sign-off offered without the OD-W7-13 environment gate | source scan "FIX-HO-014 H-6, H-8: ..." |
+| CB6 | a missing or mistyped statement read as false | unit "H-6, H-8: the version and the two statements are the server's ..." |
+| CB7 | one key for an edited text (the text left out of the payload) | unit "one intent per action and work order ..."; "offline never commits: ..." |
+| CB8 | a step-up or a lost send drops the attempt (a new key on the next confirm) | unit "a step-up, a lost connection or a failure keeps the attempt ..." |
+| CB9 | an optimistic "recorded" notice whatever the answer (homeowner rebuilt) | mocked browser "H-6: a stale version (409) ...", "H-6, H-8 offline never commits: ...", "H-8: report a problem: ..." |
