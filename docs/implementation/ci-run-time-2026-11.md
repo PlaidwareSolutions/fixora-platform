@@ -489,6 +489,12 @@ New tests prove that each of these weakenings fails:
   work job;
 - `cancel-in-progress` turned off.
 
+**Amendment (2026-11-30, owner decision, founder round 32).** The browser job may carry one
+`actions/upload-artifact@v4` step, right after `pnpm test:e2e`, that runs only on failure and keeps
+the Playwright `test-results` directories for 7 days. The checker allows that action and its one
+condition in that one place and shape only (`CI_ARTIFACT_STEP_MISPLACED`,
+`CI_ARTIFACT_STEP_INVALID`); the record is in `docs/implementation/FIX-DEP-006-plan.md` section 4.
+
 ### 11.4 Billed minutes per run (estimates)
 
 GitHub bills each job separately and rounds each up to the whole minute. Setup (checkout, pnpm,
