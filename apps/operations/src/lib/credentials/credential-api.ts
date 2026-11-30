@@ -17,6 +17,7 @@ import {
   runCommand,
 } from '@fixora/api-client';
 
+import { RECENT_SIGN_IN_CODE } from '../access';
 import { isExpiredAnswer } from '../load-access';
 import type { ReviewDeps } from '../review/review-api';
 import type { ActionResult } from '../review/use-action';
@@ -154,6 +155,15 @@ export const readCredentialEvidence = (
     deps.api.call('getCredentialEvidence', { params: { credentialId }, correlationId }),
   );
 
+/**
+ * Renewing the same session does not make a sign-in recent (FIX-MGMT-001 D10): the power action's
+ * refusal is not an expired credential, so it is answered by the step-up (D-10), not by a renewal and
+ * a resend.
+ */
+const isExpiredForCommand = (answer: ApiResult<unknown>): boolean =>
+  !(!answer.ok && answer.failure.kind === 'api' && answer.failure.code === RECENT_SIGN_IN_CODE) &&
+  isExpiredAnswer(answer);
+
 async function submit<T>(
   deps: CredentialDeps,
   scope: string,
@@ -163,7 +173,7 @@ async function submit<T>(
   const intent = deps.drafts.intentFor(scope, JSON.stringify(body), () => createIntent());
   const bound = deps.session.bind();
   const outcome = await runCommand(
-    (attempt) => bound.withRenewal(() => send(attempt), isExpiredAnswer),
+    (attempt) => bound.withRenewal(() => send(attempt), isExpiredForCommand),
     {
       intent,
       ...(deps.sleep === undefined ? {} : { sleep: deps.sleep }),

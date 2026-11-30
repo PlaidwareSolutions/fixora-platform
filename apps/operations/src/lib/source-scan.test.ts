@@ -41,7 +41,14 @@ function hits(pattern: RegExp): string[] {
   ).map(({ path }) => path);
 }
 
+/** The synthetic test records (each `fixtures.ts` under lib), imported by tests only (scanned below). */
+const notFixture = (path: string): boolean => !/(^|\/)fixtures\.ts$/.test(path);
+
 describe('source scans', () => {
+  it('no application module imports the test fixtures', () => {
+    expect(hits(/from '\.{1,2}\/(?:[a-z-]+\/)*fixtures'/)).toEqual([]);
+  });
+
   it('finds the sources it is meant to scan', () => {
     expect(SOURCES.length).toBeGreaterThan(10);
   });
@@ -125,7 +132,11 @@ describe('source scans', () => {
       'components/credentials/credential-evidence.tsx',
       'components/review/evidence-panel.tsx',
     ];
-    expect(hits(/read_url/).sort()).toEqual(holders);
+    expect(
+      hits(/read_url/)
+        .filter(notFixture)
+        .sort(),
+    ).toEqual(holders);
     // and each keeps it in component state: no storage, no address, no log, no report
     for (const holder of holders) {
       const text = SOURCES.find(({ path }) => path === holder)?.text;
@@ -139,7 +150,9 @@ describe('source scans', () => {
 
   it('keeps the typed licence and policy detail in the credential evidence component only (OD-SUP-007-01 A; FIX-OPSW-007 D-6)', () => {
     expect(
-      hits(/license_number|policy_number|carrier_name|issuing_authority|jurisdiction|typed_detail/),
+      hits(
+        /license_number|policy_number|carrier_name|issuing_authority|jurisdiction|typed_detail/,
+      ).filter(notFixture),
     ).toEqual(['components/credentials/credential-evidence.tsx']);
   });
 

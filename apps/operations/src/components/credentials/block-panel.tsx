@@ -25,7 +25,7 @@ import { BLOCK_REASON, BLOCK_STATUS, CLEAR_REASON, OVERRIDE_KIND } from './label
  * text is held in the in-memory draft store and is never shown back by the server.
  */
 
-const CLEAR_STATEMENT =
+export const CLEAR_STATEMENT =
   'This clears the block with the clear reason you chose and records your reason with your account, the policy concerned and the state before and after; the record is audited, and your reason is never shown back. It needs a sign-in from the last 15 minutes, and the server refuses it if you belong to the company concerned or are the technician. Clearing does not make the technician eligible by itself: every other requirement still applies. It cannot be undone.';
 
 function ClearBlock({
