@@ -52,6 +52,8 @@ The ids below come from the answers of earlier steps or from the contractor and 
 
 **Onboarding (FIX-VS-003 Part 2b, plan section 7.1).**
 
+> **Screen in progress (FIX-OPSW-007 Part 1, on stubs only).** The Operations app's credential review screens (`/ops/credentials`) carry the review legs below from "Find the records" to "Clear a block". Until they are live on Staging and have passed their part of FIX-VS-009, the script stays the current path for every leg (OD-W8-27 A; rule R-1). The company creation, the invitation and the staff block creation stay on the script (G-OPSW-007-3).
+
 | Step | Operation | Parameters and body |
 | --- | --- | --- |
 | Create the company | `createContractor` | body `{"legal_name": "..."}` (a synthetic name) |

@@ -28,7 +28,7 @@ The requirement has three separable pieces with different blockers. This pull re
 | F6 | Block and history reads: `getEligibilityBlocks` and `getOverrideHistory` (`subject_type` `technician`/`contractor`, `subject_id`; each audited with subject and count); `overrideEligibilityBlock` (`clear_reason_code` one of `CREDENTIAL_RENEWED`, `ISSUED_IN_ERROR`, `MANUAL_STAFF_CLEAR`; `reason` 1 to 1,000 characters, no control character, never returned), a power action (`POWER_ACTIONS`, 15-minute sign-in) | `apps/api/src/staff-routes.test.ts`; FIX-RISK-012, FIX-RISK-014 D-1, D-6 | The block panel (D-9); the step-up on `AUTH_RECENT_SIGN_IN_REQUIRED` (D-10) |
 | F7 | Reads of one technician: `getTechnician` (status, version, `contractor_id`), `listTechnicianCredentials`, `listContractorCredentials`, `getTechnicianEligibility` (eligible, closed `reason_codes`, policy name and version). Organisation-typed routes outside `/manage`; `platform_admin` reaches them by platform scope (FIX-SUP-007 F15) | `apps/api/src/routes/supply.ts` | The workbench reads them; the company's own credentials (company insurance) are verified from the same screen (runbook "Find the records") |
 | F8 | The queue lists `IDENTITY_PENDING` to `APPROVED` only; no staff read lists `ACTIVE` or `SUSPENDED` technicians across companies | FIX-SUP-007 D-4 | Suspending an `ACTIVE` technician opens the workbench by id (a deep link or the id typed in the queue's "Open by id" field); gap G-OPSW-007-2 |
-| F9 | The BFF forwards only `FORWARDED_OPERATION_IDS`; a source scan holds that list equal to the operations the code calls | `src/lib/server/forwarded-operations.ts`, `src/lib/source-scan.test.ts` | Seventeen operations are added in the same change |
+| F9 | The BFF forwards only `FORWARDED_OPERATION_IDS`; a source scan holds that list equal to the operations the code calls | `src/lib/server/forwarded-operations.ts`, `src/lib/source-scan.test.ts` | Nineteen operations are added in the same change |
 | F10 | No power action was called from this app before; Management's precedent (FIX-MGMT-001 D10) answers `AUTH_RECENT_SIGN_IN_REQUIRED` by raising the shared `recent_sign_in_required` notice and marking the session expired, so the gate shows the sign-in form in place and the drafts above the gate are kept | `apps/management/src/lib/recent-sign-in.ts`, `packages/staff-shell/src/notices.ts` | D-10 follows it |
 | F11 | The recency check runs in the pipeline before the idempotency key is read | `apps/api/src/http/pipeline.ts` (access checks before the key) | A retry after the step-up may reuse the same key: the refused request stored nothing |
 | F12 | Supply reason codes are opaque and pattern-checked; no list is defined for credential rejection, payment readiness, technician rejection or suspension | `readReasonCode`; the runbook (`"reason_code": "..."`) | The reviewer types the code (as OPSW-005 types the guidance reference); G-OPSW-007-1 |
@@ -39,7 +39,7 @@ The requirement has three separable pieces with different blockers. This pull re
 | ID | Topic | Adopted option | Rejected alternatives |
 | --- | --- | --- | --- |
 | D-1 | Routes and navigation | `/ops/credentials` (queue) and `/ops/credentials/{technicianId}` (workbench; specification section 5 names `/ops/credentials/:id`). A navigation entry "Credential review" shown when the server's list holds `credential.review.read` (presentation only, ADR-0012 R19); the home page links it. The shell's entry key is unchanged | A credential-keyed route (`/ops/credentials/{credentialId}`): a reviewer decides a technician's onboarding, which spans several credentials and steps |
-| D-2 | Calls | Every call through `src/lib/credentials/credential-api.ts` (the generated client, renewal once through the session controller, one `Idempotency-Key` per submission from the in-memory draft store, the person-bound retry of G-CMD-RETRY-PERSON-1), the same mechanics as `src/lib/review/review-api.ts`. Seventeen operations are forwarded by the BFF | A second runner (duplicated mechanics) |
+| D-2 | Calls | Every call through `src/lib/credentials/credential-api.ts` (the generated client, renewal once through the session controller, one `Idempotency-Key` per submission from the in-memory draft store, the person-bound retry of G-CMD-RETRY-PERSON-1), the same mechanics as `src/lib/review/review-api.ts`. Nineteen operations are forwarded by the BFF | A second runner (duplicated mechanics) |
 | D-3 | Workbench data | On open, refresh, tab visible and back online: `getTechnician`, then together `listTechnicianCredentials`, `listContractorCredentials`, `getTechnicianEligibility`, and `getEligibilityBlocks` and `getOverrideHistory` for the technician and for its company. All or nothing: a failed re-read keeps what is shown, says so and switches actions off (the OPSW-005 stale rule). While a read is in flight or the browser is offline, actions are off; they come back only after the read answers (specification section 11, amendment A-43) | Partial rendering per read (a screen whose parts disagree on the version); a timer |
 | D-4 | What is offered | Pure functions `technicianOffer(status)` and `credentialOffer(status)` in `src/lib/credentials/offer.ts`, a presentation copy of the published transition table (F3, F4): `IDENTITY_PENDING` identity step; `DOCUMENTS_PENDING` documents step; `PAYMENT_PENDING` payment readiness; `TRAINING_PENDING` training step; `SANDBOX_TEST` sandbox step; `REVIEW` approve and reject; `APPROVED` activate and suspend; `ACTIVE` suspend; credential `SUBMITTED` start verification; `VERIFYING` verify and reject; evidence read in `SUBMITTED` and `VERIFYING`. The background check in every non-terminal status. A contract test parses `transitions.ts` and fails if the table drifts. The server still decides every command | Offering every command always (the reviewer meets refusals the server already stated through the status); importing the domain package into the client (forbidden: a client holds no domain code) |
 | D-5 | Confirmation and versions | Every command goes through the existing `ActionPanel`: the effect is stated first, nothing is sent until "Confirm", the fields are locked while confirming, the expected version is the one the last read returned, and the panel is keyed by that version so a re-read that changes it closes the confirmation. `VERSION_CONFLICT` and every state refusal re-read | A modal dialog (new component, no gain) |
@@ -51,7 +51,7 @@ The requirement has three separable pieces with different blockers. This pull re
 | D-11 | Analytics (OD-W8-26 A) | Through the reporter only, closed names and states: `queue_opened` (route `/ops/credentials`), `case_opened` (the workbench), `credential_review_completed` (`<action>:ok`) and `credential_action` errors (`<action>:refused|failed` with the correlation id). No id, code, reason, typed value or link | A vendor (none chosen) |
 | D-12 | Case link seam (Part 2) | `src/lib/credentials/case-link.ts` exports `CASE_LINK = { available: false }` and the workbench shows "Linking this review to an operations case is not available yet (FIX-OPS-002)". It calls nothing and offers no control; a unit test pins that it is unavailable, so Part 2 must change the test with the feature | A disabled button (suggests a control that exists) |
 | D-13 | Rule R-1 on screen | Both screens show the existing "not for real data" notice | |
-| D-14 | Browser suite | `e2e/credential-stub.ts`, a stateful real-shaped stub of the seventeen routes (bearer, `Idempotency-Key` on every POST, closed body fields per operation, versions, replays, state rules, the independence refusal, evidence audit count, the override's power-action refusal), and `e2e/specs/credentials.spec.ts` with axe (WCAG 2.2 AA tags) on every data screen. `ApiRequestView` in `@fixora/test-utils/staff-session-stubs` gains `query` (additive). Run at port base 3471 | Mocking in the page (the no-mocked-server rule: the app's own server calls the stub) |
+| D-14 | Browser suite | `e2e/credential-stub.ts`, a stateful real-shaped stub of the nineteen routes (bearer, `Idempotency-Key` on every POST, closed body fields per operation, versions, replays, state rules, the independence refusal, evidence audit count, the override's power-action refusal), and `e2e/specs/credentials.spec.ts` with axe (WCAG 2.2 AA tags) on every data screen. `ApiRequestView` in `@fixora/test-utils/staff-session-stubs` gains `query` (additive). Run at port base 3471 | Mocking in the page (the no-mocked-server rule: the app's own server calls the stub) |
 
 None of D-1 to D-14 is a Constitution section 31 trigger (no ADR): a client of existing routes.
 
@@ -83,4 +83,46 @@ Part 2 (case link) and Part 3 (live) of section 1; background-check vendor integ
 
 ## 8. Implementation record
 
-Filled in at the end of the build (section 8.1 onward).
+Built as decided (D-1 to D-14), one pull request for Part 1. No server, contract, migration, event, permission or configuration change.
+
+### 8.1 What was added
+
+- **Library** (`apps/operations/src/lib/credentials/`): `credential-api.ts` (the nineteen calls; a command's refusal for a fresh sign-in is not treated as an expired credential, so it is never renewed and resent, see 8.3), `offer.ts`, `bodies.ts`, `refusals.ts`, `use-credential-data.ts` (queue paging, the all-or-nothing workbench read, offline and re-read state), `case-link.ts` (the Part 2 seam), `fixtures.ts` (synthetic test records, imported by tests only).
+- **Screens** (`src/components/credentials/`): `credential-queue.tsx`, `technician-workbench.tsx`, `credential-evidence.tsx`, `decision-forms.tsx`, `block-panel.tsx`, `credential-notice.tsx`, `labels.ts`; pages `src/app/ops/credentials/page.tsx` and `src/app/ops/credentials/[technicianId]/page.tsx`; the home link and the navigation entry (`credential.review.read`).
+- **Shared within the app (minimal):** `useAction` and `ActionResult` are generic over the refusal type and take report names (the review screens keep their defaults); `ActionPanel` also waits for `readingAgain` (a read in flight, no notice); the session notice shows `recent_sign_in_required`, dismissed on the next sign-in or sign-out (`app-context.tsx`); `access.ts` re-exports `RECENT_SIGN_IN_CODE`; the BFF forwards the nineteen operations.
+- **Test support:** `ApiRequestView` of `@fixora/test-utils/staff-session-stubs` gains `query` (additive; the management suite is unaffected).
+- **Docs:** `apps/operations/README.md`; the staff-script runbook note (the script stays current, OD-W8-27 A); register section 7 (G-OPSW-007-1 to G-OPSW-007-3); the requirement's status IN PROGRESS.
+
+### 8.2 Tests
+
+- Unit and component (`pnpm --filter @fixora/operations-web test`): 323 tests in the app (268 before; new files `offer.test.ts` 5, `refusals.test.ts` 6, `bodies.test.ts` 6, `credential-api.test.ts` 10, `case-link.test.ts` 1, `credential-workbench.test.tsx` 23; `access.test.ts`, `seed.contract.test.ts` and `source-scan.test.ts` extended).
+- Browser (`e2e/specs/credentials.spec.ts`, Chromium, axe WCAG 2.2 AA tags on every data screen): 12 tests; the whole operations suite 73 of 73 at port base 3471.
+
+| Criterion | Named tests that passed |
+| --- | --- |
+| AC-1 | "onboarding (AC-1): every review leg of the staff script from the screen ..."; `offer.test.ts` |
+| AC-2 | "a reviewer of the technician's own company (AC-2) ..."; `refusals.test.ts` "AC-2: each independence refusal ..." |
+| AC-3 | "documents and typed detail (AC-3): read on a click only, audited per read, dropped at expiry ..."; `source-scan.test.ts` typed-detail and link scans; `credential-workbench.test.tsx` "no document is in the markup before a click" |
+
+### 8.3 Found while building
+
+- `withRenewal` treats any 401 as an expired credential: a power action's `AUTH_RECENT_SIGN_IN_REQUIRED` was renewed and resent once before the refusal reached the screen (the unit test "a refusal for a fresh sign-in keeps the key ..." caught it). The credential commands now exclude that code from renewal, as Management's `confirmRecentSignIn` does. The review screens call no power action and are unchanged.
+
+### 8.4 Break-by-hand (each from a committed state, restored with `git checkout`, `git status` clean after)
+
+| # | Break | Named test that failed |
+| --- | --- | --- |
+| B1 | The evidence read made on mount (prefetch) | browser "documents and typed detail (AC-3) ..." (a request before the click) |
+| B2 | `APPROVED` also offers approve | `offer.test.ts` "every technician status offers exactly the staff operations its table rows allow" and "the four steps ..." |
+| B3 | The typed licence number reported from the evidence component | `source-scan.test.ts` "keeps an evidence link out of every file but the two evidence components" and "reports no id, code ..." |
+| B4 | The step-up does nothing on `AUTH_RECENT_SIGN_IN_REQUIRED` | browser "clearing a block: without a fresh sign-in ..." |
+| B5 | The command renews on the recent sign-in refusal | `credential-api.test.ts` "a refusal for a fresh sign-in keeps the key ..." |
+| B6 | `SUPPLY_SELF_APPROVAL_REFUSED` unmapped | `refusals.test.ts` "AC-2: each independence refusal has its own id and text" |
+| B7 | Offline no longer switches actions off | browser "offline: actions are switched off ..." |
+| B8 | The answer not dropped at the link expiry | browser "documents and typed detail (AC-3) ..." |
+| B9 | `ActionPanel` ignores a read in flight | `credential-workbench.test.tsx` "every decision is switched off when a read is in flight" |
+| B10 | The case link seam made available | `case-link.test.ts` |
+
+### 8.5 Checks run on this branch
+
+Recorded in section 8.6 after the final run.

@@ -528,3 +528,25 @@ Registered by `docs/implementation/FIX-PLAT-009-plan.md` (section 4). Neither ch
 - **Options.** (A) Yes: retirement is "kept for history" and the result is immutable; only new results are refused. (B) No: refuse booking and matching for a retired trade.
 - **Engineering recommendation.** A.
 - **Placeholder (as built).** A: `techniciansForTrade` is unchanged.
+
+## 7. Raised at planning: FIX-OPSW-007 (credential review workbench, Part 1)
+
+### G-OPSW-007-1 No list of Supply decision reason codes (owner list, lead mechanics; raised by `docs/implementation/FIX-OPSW-007-plan.md`, D-7; links OD-W3-02)
+
+- **Question.** Rejecting a credential, confirming payment readiness, rejecting a technician and suspending one each take a `reason_code`. Supply accepts any opaque upper-case code (`readReasonCode`); no list is defined anywhere. Which codes may staff use for each decision?
+- **Why.** A free code is recorded with every decision and audited; without a list two reviewers can record the same cause under different codes, and a mistyped code cannot be corrected.
+- **Blocks.** Nothing at build. Consistent reporting on decisions before invited technicians.
+- **Options.** (A) A governed list per decision (configuration, not code), read by the screen and checked by the server. (B) As built: typed, pattern-checked.
+- **Engineering recommendation.** A, with the list named by the owner.
+- **Placeholder (as built, fails closed to the server's check).** B: the reviewer types the code; the screen checks the pattern only and says no list is approved.
+
+### G-OPSW-007-2 No staff read lists active or suspended technicians, or states a background check outside the queue (lead; raised by the FIX-OPSW-007 plan, F8)
+
+- **Gap.** `listTechnicianActivationReview` lists `IDENTITY_PENDING` to `APPROVED` only, and no staff read lists `ACTIVE` or `SUSPENDED` technicians across companies; `background_check_recorded` is only on the queue's items. Suspending an active technician, or clearing an active technician's block, needs the technician's identifier.
+- **What would close it.** The search of FIX-OPSW-004 (OD-W8-19), or a Supply staff read of one technician's review facts.
+- **Placeholder.** The workbench opens by identifier (a deep link or the queue's "Open a technician" field); the background check is shown only as the server's answer to a record.
+
+### G-OPSW-007-3 Legs of the staff script not on the credential screen in Part 1 (lead; raised by the FIX-OPSW-007 plan, D-9, section 4; OD-W8-27 A)
+
+- **Gap.** The onboarding legs "Create the company" (`createContractor`) and "Invite its first administrator" (`inviteToOrganization`, a one-time link) are company administration, not credential review, and the staff block creation (`createEligibilityBlock`, FIX-RISK-014) is not in FIX-OPSW-007's flow. None is on the screen.
+- **Placeholder.** The audited staff script stays their path (OD-W8-27 A: the script stays for every leg without a live screen); which requirement builds them is the lead's.
