@@ -20,7 +20,12 @@ export function isExpiredAnswer(answer: ApiResult<unknown>): boolean {
 }
 
 export interface SubmitOptions<T> {
-  readonly session: Pick<SessionController, 'withRenewal'>;
+  /**
+   * The real controller binds the submission to the person signed in now (G-CMD-RETRY-PERSON-1);
+   * a test fake that has only `withRenewal` keeps the unbound behaviour.
+   */
+  readonly session: Pick<SessionController, 'withRenewal'> &
+    Partial<Pick<SessionController, 'bind'>>;
   readonly send: (intent: Intent) => Promise<ApiResult<T>>;
   /** The intent of an earlier failed attempt of this same submission, if any. */
   readonly intent?: Intent;
@@ -30,11 +35,16 @@ export interface SubmitOptions<T> {
 }
 
 export async function submitCommand<T>(options: SubmitOptions<T>): Promise<CommandOutcome<T>> {
+  // G-CMD-RETRY-PERSON-1: every attempt goes out for the person signed in now; a retry after a
+  // person change or a sign-out during the wait is not sent (the run ends as `aborted`)
+  const bound = options.session.bind?.();
+  const session = bound ?? options.session;
   const outcome = await runCommand(
-    (intent) => options.session.withRenewal(() => options.send(intent), isExpiredAnswer),
+    (intent) => session.withRenewal(() => options.send(intent), isExpiredAnswer),
     {
       ...(options.intent === undefined ? {} : { intent: options.intent }),
       ...(options.sleep === undefined ? {} : { sleep: options.sleep }),
+      ...(bound === undefined ? {} : { stillCurrent: bound.current }),
     },
   );
   if (!outcome.ok && outcome.state === 'conflict') options.refetch?.();
