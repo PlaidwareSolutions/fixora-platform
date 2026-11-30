@@ -103,7 +103,7 @@ Each decision stays inside the delegated boundary (sequencing, evidence, process
 | Queues, kinds, subject types | `catalogue.test.ts`; `case-commands.integration` (the seeded queues equal the catalogue) |
 | Interim case moves | `case-moves.test.ts` (every state times every command, the table read from the module and compared with a literal table in the test) |
 | Note text never in an audit or a log | `case-commands.integration` ("note text reaches no audit row and no log line") |
-| No SLA write; age only | `queries.integration.test.ts` (`GetSLAStatus` answers age from `opened_at`, no target) |
+| No SLA write; age only | `case-commands.integration` (`GetSLAStatus` answers age from `opened_at`, no target) |
 | Escalation refused while no reason list exists | `case-commands.integration` (composition with the empty list) and the route suite |
 | Permission seed | `apps/api/src/home-permissions.integration.test.ts`, `authorization-matrix.integration.test.ts`, `seeds.integration.test.ts` (census pins) |
 
@@ -130,8 +130,52 @@ Events and consumers (FIX-OPS-004); the authorization matrix and failure battery
 
 ## 8. Break-by-hand record
 
-Filled in at the end of the build.
+Each rule was broken once by a scripted one-edit mutation of the named file on a committed tree, the named suite was run (integration suites through the shared slot script, local PostgreSQL 16, database `fixora_test_ops002`), and the file was restored; `git status` was clean after every run. **18 of 18 caught**, each a failed assertion. Two were first missed and the tests were strengthened before the break was redone: A4 (no test pinned which key each route authorises: `apps/api/src/routes/operations.test.ts` added) and I3 (the three-way concurrent create did not race reliably: a deterministic test now holds the subject lock in one transaction and proves the command waits on it).
 
-## 9. Validation
+| # | Rule broken | Suite that failed |
+| --- | --- | --- |
+| U1 | Assign allowed on a `RESOLVED` case | `case-moves.test` |
+| U2 | Escalate allowed on an `ESCALATED` case | `case-moves.test` |
+| U3 | Resolve allowed on an `OPEN` case | `case-moves.test` |
+| U4 | A `PAYMENT` kind added to the catalogue (no queue seeded) | `catalogue.test` |
+| U5 | A subject type naming a fact about a person | `catalogue.test` |
+| I1 | The escalation reason list not checked | `case-commands.integration` |
+| I2 | A second case per subject and kind allowed | `case-commands.integration` |
+| I3 | No subject lock in `CreateOpsCase` | `case-commands.integration` ("waits on the subject lock") |
+| I4 | Note text put in the audit row | `case-commands.integration` |
+| I5 | Reassigning the current assignee not refused | `case-commands.integration` |
+| I6 | The expected version not compared before the rules | `case-commands.integration` |
+| I7 | `GetOpsCase` not audited | `case-commands.integration` |
+| I8 | The queue page lists `CLOSED` cases | `case-commands.integration` |
+| I9 | The queue counts include `CLOSED` cases | `case-commands.integration` |
+| A1 | An Operations route without the staff rules | `apps/api` `staff-routes.test` |
+| A2 | `closeOpsCase` not versioned | `apps/api` `api.contract.test` |
+| A3 | `platform_admin` not linked to `ops-case.close` (migration `0100`) | `apps/api` `authorization-matrix.integration` |
+| A4 | The close route on the resolve key | `apps/api` `routes/operations.test` |
 
-Filled in at the end of the build.
+## 9. Validation (real numbers)
+
+On the branch head, local PostgreSQL 16 (`fixora_test_ops002`), Redis database 15. Only filtered runs (the lane rule); CI is the full gate.
+
+| Check | Result |
+| --- | --- |
+| `pnpm install --frozen-lockfile --offline` | the two importer edits (`domains/operations`: `platform-auth` added, `platform-observability` moved to dependencies; `apps/api`: `domain-operations`) made by hand, as FIX-OPS-001 did (the offline install cannot resolve); the lockfile then passed the supply-chain check locally. The two new workspace links were made by hand in the local `node_modules` |
+| `turbo run typecheck lint test test:contract` filtered to `domain-operations`, `api`, `worker`, `api-client`, `platform-database`, `domain-customer-identity` (`--concurrency=2`) | 60 of 60 tasks successful: `api` 1362 unit (after the route-table test) and 7 contract, `worker` 102, `api-client` 39, `platform-database` 407, `domain-customer-identity` 215 and 9, `domain-operations` 122 unit and 7 contract |
+| `pnpm format:check` | all files pass |
+| `pnpm --filter @fixora/architecture-tests run test`; `pnpm test:architecture` | 251 passed; 42 of 42 tasks |
+| `node --test scripts/*.test.mjs` | 240 passed |
+| `pnpm contracts:generate`; `contracts:validate` | regenerated (`contracts/generated/api/*`, `packages/api-client/src/generated/*`); OK, 297 operations (was 286), generated artefacts current, baseline compared |
+| `events:validate` | OK, 184 catalogued event types, 130 registered contracts, unchanged |
+| `db:validate` | OK, 101 migrations (0001..0101) |
+| `check-planning-docs.mjs` | OK (220 files) |
+| Domain integration (`domains/operations`, real PostgreSQL) | 6 files, 62 tests passed |
+| `apps/api` integration: `operations-routes`, `bootstrap`, `staff-routes`, `home-permissions`, `authorization-matrix`, `platform-records` | 6 files, 38 tests passed |
+| `domains/customer-identity` `seeds.integration` | 5 passed (pins updated with `FIXORA_UPDATE_PINS=1`) |
+| `platform/database` `migrations-gate.integration` | 11 passed |
+| Not run | the repository-wide `pnpm test:integration` and browser suites (no client change); PostgreSQL 18 (CI) |
+
+**Count pins (old to new):** API routes 286 to 297 (`apps/api/src/pins/routes.txt`); published operations 286 to 297 (the unpublished list unchanged); staff routes 111 to 122 (`apps/api/src/pins/staff-routes.txt`); `POWER_ACTIONS` unchanged; permission keys 166 to 174 and role-permission links 165 to 173 (Customer & Identity seed pins; the authorization matrix and the permission-row census list the eight keys); tables unchanged (no table); retention classes unchanged; system actors unchanged (none needed); migrations 99 to 101, contiguous.
+
+## 10. Completion
+
+Part 1 built. Review tier HIGH (staff authority, RESTRICTED note text on a read, a Customer & Identity permission migration). DONE only by the reconciliation after merge to `main`, and only once Part 2 lands (G-OPS-002-1). The migration numbers `0100` and `0101` are the lane's reservation; the lead renumbers at merge (file names and header lines only; the domain sources name the queue migration by its slug). After merge, the two migrations apply on Development and Staging before the API starts; no Railway variable, event or provider is added. Owner actions: none; the owner is asked for the escalation reasons (OD-OPS-002-01).
