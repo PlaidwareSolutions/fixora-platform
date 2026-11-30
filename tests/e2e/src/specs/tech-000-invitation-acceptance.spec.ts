@@ -462,6 +462,17 @@ test.describe('G-CMD-RETRY-PERSON-1: a send is never retried under another perso
     signInAs,
   }) => {
     const errors = pageErrors(page);
+    // every report the development sink prints (the tech-019 way), by name
+    const reports: string[] = [];
+    page.on('console', (message) => {
+      if (!message.text().startsWith('[fixora report]')) return;
+      void message
+        .args()[1]
+        ?.jsonValue()
+        .then((value: unknown) => {
+          reports.push(String((value as { name?: unknown }).name));
+        });
+    });
     await signInAs('homeowner');
     const seen = await mockAccept(page, [reply(403, error('API_ACTOR_NOT_REGISTERED')), accepted]);
     let release: (() => void) | undefined;
@@ -480,10 +491,14 @@ test.describe('G-CMD-RETRY-PERSON-1: a send is never retried under another perso
     await page.getByRole('button', { name: 'Accept invitation' }).click();
     await expect.poll(() => registrations).toBe(1);
     await signOutThenSignInB(page);
+    const reportsBefore = reports.length;
     release?.();
     await page.waitForTimeout(2_000);
     expect(seen.keys).toHaveLength(1);
     expect(registrations).toBe(1);
+    // review minor 1: nothing of A's tap is reported once the person changed
+    expect(reports.slice(reportsBefore)).not.toContain('invitation_registered');
+    expect(reports).not.toContain('invitation_registered');
     expect(errors).toEqual([]);
     await expect(page.getByText('The request was cancelled.')).toHaveCount(0);
   });

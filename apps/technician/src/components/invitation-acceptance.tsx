@@ -131,6 +131,8 @@ export function InvitationAcceptance() {
       );
       if (bound.current()) registration.current = kept(registered);
       if (!registered.ok) return registered;
+      // review minor 1: once the binding is stale nothing is reported (the report would be B's)
+      if (!bound.current()) return registered;
       reporter.report({ kind: 'funnel', name: 'invitation_registered', route: ACCEPT_PATH });
       // same intent (same idempotency key) as the first attempt, on purpose: see above
       return callAccept();

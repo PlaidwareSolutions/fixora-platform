@@ -1823,6 +1823,10 @@ describe('G-CMD-RETRY-PERSON-1: every send is bound to the person of its mounted
     expect(accept.match(/const bound = session\.bind\(\);/g)).toHaveLength(1);
     expect(accept.match(/runBound\(\s*bound,/g)).toHaveLength(2);
     expect(accept).toMatch(/setAccepting\(false\);\s*if \(!bound\.current\(\)\) return;/);
+    // review minor 1: nothing is reported once stale
+    expect(accept).toMatch(
+      /if \(!bound\.current\(\)\) return registered;\s*reporter\.report\(\{ kind: 'funnel', name: 'invitation_registered'/,
+    );
     expect(accept).toMatch(/if \(bound\.current\(\)\) intent\.current = kept\(outcome\);/);
     expect(accept).toMatch(/if \(bound\.current\(\)\) registration\.current = kept\(registered\);/);
     // Protected keys its screen on the epoch and renders it only while signed in or expired
