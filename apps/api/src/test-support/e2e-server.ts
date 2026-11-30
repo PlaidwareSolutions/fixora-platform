@@ -38,7 +38,10 @@ import {
   createServiceExecutionWorkOrderCounts,
 } from '@fixora/domain-service-execution';
 import { composeServiceApplication } from '@fixora/domain-service-execution/application';
-import { composeOperationsApplication } from '@fixora/domain-operations/application';
+import {
+  ESCALATION_REASONS,
+  composeOperationsApplication,
+} from '@fixora/domain-operations/application';
 import {
   composeEngagementApplication,
   createEngagementContactFactsAdapter,
@@ -877,7 +880,7 @@ export async function startE2eApi(): Promise<{ close(): Promise<void> }> {
             application: composeOperationsApplication({
               database,
               logger,
-              escalationReasons: [],
+              escalationReasons: ESCALATION_REASONS,
             }),
           },
           // FIX-CON-009: the job report, three owner reads on the decision pool, as the bootstrap

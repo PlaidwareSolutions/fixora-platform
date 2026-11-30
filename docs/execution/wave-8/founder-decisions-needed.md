@@ -552,6 +552,7 @@ Raised by `docs/implementation/FIX-OPS-002-plan.md` (2026-11-30).
 
 - **Gap.** The case commands need moves that the section 5 drawing leaves implicit (from where `ESCALATED` is reached; resolving a case that is not waiting). Part 1 uses the drawn arrows and a small interim set recorded in the dated specification amendment of 2026-11-30; FIX-OPS-003 confirms or replaces them when it reads the drawing.
 - **Placeholder (fails closed).** Only the moves of the amendment; no command moves a case to `IN_PROGRESS` or a waiting state.
+- **For FIX-OPS-003 to decide (HIGH review of the Part 1 build, 2026-11-30).** (a) A case nobody took can reach `RESOLVED` through `OPEN -> ESCALATED -> RESOLVED`, although resolve refuses `OPEN`; it cannot happen today because every escalation is refused (OD-OPS-002-01), and FIX-OPS-003 decides whether resolving an escalated case needs a current assignment. (b) Resolve and close never end the current assignment, so a `CLOSED` case keeps one; FIX-OPS-003 decides whether closing (or resolving) ends it.
 
 ### G-OPS-002-3 An assignee is not checked to be staff (lead; raised by the FIX-OPS-002 plan, D-8)
 

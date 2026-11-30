@@ -146,7 +146,10 @@ import {
   composeServiceApplication,
 } from '@fixora/domain-service-execution/application';
 import type { EngagementApplication } from '@fixora/domain-engagement/application';
-import { composeOperationsApplication } from '@fixora/domain-operations/application';
+import {
+  ESCALATION_REASONS,
+  composeOperationsApplication,
+} from '@fixora/domain-operations/application';
 import type { RegisteredPaymentProviders } from '@fixora/platform-payments';
 import {
   COMMERCE_DECIDED_VALUE_POLICIES,
@@ -1164,7 +1167,7 @@ export async function startIdentityApi(
           application: composeOperationsApplication({
             database: faults,
             logger,
-            escalationReasons: options.operationsEscalationReasons ?? [],
+            escalationReasons: options.operationsEscalationReasons ?? ESCALATION_REASONS,
           }),
         },
         // FIX-CON-009: the job report over the harness's database, as the bootstrap composes it

@@ -250,6 +250,61 @@ describe('FIX-OPS-002 Part 1: case commands and queries', () => {
     expect(refused.details).toEqual({ case_id: opened.id });
   });
 
+  test('GetOpsCase on a fresh case: current_assignment is present and null, and one viewed row with note_count 0', async () => {
+    const created = await openCase();
+    const viewer = user();
+    const view = await reads.getOpsCase(viewer, created.id);
+    expect(view).toHaveProperty('current_assignment', null);
+    expect(view).toMatchObject({ assignments: [], escalations: [], notes: [] });
+    const audits = await auditsOf(viewer.userId);
+    expect(audits.map((a) => [a.action, a.resource_id])).toEqual([
+      ['operations.case.viewed', created.id],
+    ]);
+    expect(audits[0]?.after_summary).toEqual({ version: 1, note_count: 0 });
+  });
+
+  test('D-5: the subject lock is a transaction lock, released when the create commits', async () => {
+    const subjectId = newId();
+    const key = `operations.ops_cases:DISPATCH:SERVICE_REQUEST:${subjectId}`;
+    // advisory locks of this database whose 64-bit key is the subject's (held by any connection)
+    const held = async (): Promise<number> =>
+      Number(
+        (
+          await db().transaction((tx) =>
+            tx.query<{ n: string }>(
+              `SELECT count(*)::text AS n FROM pg_locks l
+               WHERE l.locktype = 'advisory'
+                 AND l.database = (SELECT oid FROM pg_database WHERE datname = current_database())
+                 AND ((l.classid::bigint << 32) | l.objid::bigint) = hashtextextended($1, 0)`,
+              [key],
+            ),
+          )
+        ).rows[0]?.n,
+      );
+    // the probe sees the lock while a transaction holds it
+    let release: () => void = () => undefined;
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    let taken: () => void = () => undefined;
+    const isTaken = new Promise<void>((resolve) => {
+      taken = resolve;
+    });
+    const holding = run(async (tx) => {
+      await opsCaseRepository.lockCaseSubject(tx, 'DISPATCH', 'SERVICE_REQUEST', subjectId);
+      taken();
+      await gate;
+    });
+    await isTaken;
+    expect(await held()).toBe(1);
+    release();
+    await holding;
+    expect(await held()).toBe(0);
+    // and after a create through the command commits, nothing stays locked
+    await openCase(user(), subjectId);
+    expect(await held()).toBe(0);
+  });
+
   test('AssignOpsCase: OPEN -> ASSIGNED under the expected version, a take, a reassignment, and the same assignee refused', async () => {
     const created = await openCase();
     const lead = user();

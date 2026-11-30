@@ -206,6 +206,29 @@ describe('FIX-OPS-002 Part 1: the Operations case and queue routes', () => {
     expect(audits.some((r) => r.summary.includes(NEEDLE))).toBe(false);
   });
 
+  test('GetOpsCase on a fresh case answers current_assignment null and writes one viewed row with note_count 0', async () => {
+    const opened = caseOf((await create(admin)).data);
+    const before = Number(
+      (
+        await a().admin.rows<{ n: string }>(
+          "SELECT count(*)::text AS n FROM platform.audit_events WHERE action = 'operations.case.viewed' AND resource_id = $1",
+          [opened.id],
+        )
+      )[0]?.n,
+    );
+    expect(before).toBe(0);
+    // the harness checks every answer against the contract's response schema
+    const view = await call(admin, 'getOpsCase', 'GET', `/cases/${opened.id}`);
+    expect(view.status).toBe(200);
+    expect(Object.keys(view.data)).toContain('current_assignment');
+    expect(view.data.current_assignment).toBeNull();
+    const rows = await a().admin.rows<{ actor_id: string; after_summary: unknown }>(
+      "SELECT actor_id, after_summary FROM platform.audit_events WHERE action = 'operations.case.viewed' AND resource_id = $1",
+      [opened.id],
+    );
+    expect(rows).toEqual([{ actor_id: adminId, after_summary: { version: 1, note_count: 0 } }]);
+  });
+
   test('invariant 5: a person assigned a case who holds no key cannot act on it, and writes nothing', async () => {
     const opened = caseOf((await create(admin)).data);
     const assigned = await call(admin, 'assignOpsCase', 'POST', `/cases/${opened.id}/assignment`, {

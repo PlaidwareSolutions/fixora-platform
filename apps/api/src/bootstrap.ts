@@ -45,7 +45,10 @@ import { findRepositoryRoot, loadEventContracts } from '@fixora/platform-events'
 import { createOutbox } from '@fixora/platform-outbox';
 
 import { createMarketplaceSupplyFacade } from '@fixora/domain-marketplace-supply';
-import { composeOperationsApplication } from '@fixora/domain-operations/application';
+import {
+  ESCALATION_REASONS,
+  composeOperationsApplication,
+} from '@fixora/domain-operations/application';
 import {
   createServiceExecutionFacade,
   createServiceExecutionWorkOrderCounts,
@@ -597,7 +600,7 @@ export async function startApi(options: ApiBootstrapOptions): Promise<void> {
               database,
               logger,
               telemetry,
-              escalationReasons: [],
+              escalationReasons: ESCALATION_REASONS,
             }),
           },
           // FIX-CON-009 (plan D-2; ADR-0011 S2, P1): the job report, three owner reads on the

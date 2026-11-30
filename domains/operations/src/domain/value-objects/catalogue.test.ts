@@ -3,7 +3,7 @@ import { fileURLToPath } from 'node:url';
 
 import { describe, expect, test } from 'vitest';
 
-import { CASE_KINDS, SUBJECT_TYPES, caseKindEntry } from './catalogue.js';
+import { CASE_KINDS, ESCALATION_REASONS, SUBJECT_TYPES, caseKindEntry } from './catalogue.js';
 import { isCode } from './checks.js';
 
 /** FIX-OPS-002 plan D-3 (OD-W8-15 A): the closed catalogue of case kinds, queues and subject types. */
@@ -58,6 +58,11 @@ describe('FIX-OPS-002 D-3: the case-kind catalogue', () => {
         /SUSPEND|UNSAFE|HAZARD|FRAUD|RISK|BLOCK|REJECT|EXPIRE|FAIL|ADDRESS|EMAIL|PHONE|PAYMENT|MONEY/,
       );
     }
+  });
+
+  test('OD-OPS-002-01: no escalation reason exists until the owner names the list (D-13)', () => {
+    expect(ESCALATION_REASONS).toEqual([]);
+    expect(Object.isFrozen(ESCALATION_REASONS)).toBe(true);
   });
 
   test('an unknown or non-string kind has no entry', () => {

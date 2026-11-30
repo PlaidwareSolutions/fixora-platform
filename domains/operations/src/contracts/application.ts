@@ -113,7 +113,7 @@ export {
 export type { OperationsPermission } from '../application/commands/permissions.js';
 export { OPERATIONS_APPLICATION_ERRORS } from '../domain/errors/operations-application-errors.js';
 export { OPERATIONS_ERRORS } from '../domain/errors/operations-errors.js';
-export { CASE_KINDS } from '../domain/value-objects/catalogue.js';
+export { CASE_KINDS, ESCALATION_REASONS } from '../domain/value-objects/catalogue.js';
 export { QUEUE_PAGE_DEFAULT, QUEUE_PAGE_LIMIT } from '../application/queries/queries.js';
 export type {
   ManualActionHistory,

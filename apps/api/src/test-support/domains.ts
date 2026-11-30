@@ -25,7 +25,10 @@ import {
   PENDING_TRANSITION_SINK as COMMERCE_PENDING_SINK,
   composeCommerceApplication,
 } from '@fixora/domain-commerce/application';
-import { composeOperationsApplication } from '@fixora/domain-operations/application';
+import {
+  ESCALATION_REASONS,
+  composeOperationsApplication,
+} from '@fixora/domain-operations/application';
 import { createDeclaredPolicies } from '@fixora/domain-trust-risk';
 import { createTrustRiskApplication } from '@fixora/domain-trust-risk/application';
 import type { Database } from '@fixora/platform-database';
@@ -174,7 +177,7 @@ export function stubOperationsRoutes(): ApiDomains['operations'] {
     application: composeOperationsApplication({
       logger,
       database: NO_DATABASE,
-      escalationReasons: [],
+      escalationReasons: ESCALATION_REASONS,
     }),
   });
 }

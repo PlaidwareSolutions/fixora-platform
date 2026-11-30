@@ -124,6 +124,8 @@ Each key rule is broken by hand once (section 8).
 
 Nothing is invented.
 
+**Observations for FIX-OPS-003 (HIGH review, 2026-11-30; recorded under G-OPS-002-2).** (a) A case nobody took can be resolved through `OPEN -> ESCALATED -> RESOLVED` (resolve refuses `OPEN` only); unreachable while every escalation is refused (OD-OPS-002-01). (b) `ResolveOpsCase` and `CloseOpsCase` never end the current assignment, so a `CLOSED` case keeps a current one; whether closing ends it is FIX-OPS-003's to decide.
+
 ## 7. Out of scope
 
 Events and consumers (FIX-OPS-004); the authorization matrix and failure battery (FIX-OPS-005); screens (FIX-OPSW rows); Part 2 (section 0).

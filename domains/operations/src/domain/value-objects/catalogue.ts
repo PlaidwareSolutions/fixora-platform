@@ -42,3 +42,12 @@ export function caseKindEntry(kind: unknown): CaseKindEntry | undefined {
 export const SUBJECT_TYPES: readonly string[] = Object.freeze(
   [...new Set(CASE_KINDS.flatMap((e) => e.subjectTypes))].sort(),
 );
+
+/**
+ * The closed list of escalation reason codes (FIX-OPS-002 plan D-13). The owner's list
+ * (OD-OPS-002-01, not decided): EMPTY, so every escalation is refused. Every composition on main
+ * passes this constant, never a literal list; `catalogue.test.ts` pins it empty and
+ * `apps/api/src/operations-composition.test.ts` pins that the bootstrap and the harnesses use it.
+ * Naming the list is a change here, with the owner's decision recorded.
+ */
+export const ESCALATION_REASONS: readonly string[] = Object.freeze([]);
