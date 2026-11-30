@@ -87,6 +87,8 @@ interface Mocks {
   readonly userId?: string;
   /** G-OWNER-BIND-2: the self read itself, when a state names another person or fails at a later read. */
   readonly memberships?: Handler;
+  /** G-OWNER-BIND-2 review M-1: the work-order list read fails while this says so. */
+  readonly failWorkOrders?: () => boolean;
   readonly findings?: Handler;
   readonly record?: Handler;
   readonly accept?: Handler;
@@ -133,6 +135,8 @@ async function mock(page: Page, mocks: Mocks = {}): Promise<void> {
       });
     }
     if (path === `/technician/contractors/${CONTRACTOR}/work-orders`) {
+      if (mocks.failWorkOrders?.() === true)
+        return answer(route, 500, error('INTERNAL_UNEXPECTED'));
       return answer(route, 200, { data: { work_orders: [workOrder(3)] } });
     }
     if (path === `/technician/service-requests/${REQUEST}/diagnostic-brief`) {
@@ -836,8 +840,62 @@ test.describe('G-OWNER-BIND-2: the person is read again right before a stored fi
     renew = true;
     person = PERSON_B;
     await page.getByTestId('accept-work-order').click();
+    // review m-1: the screen reads again as A; no answer or "not confirmed" view of B's accept
+    await expect(page.getByTestId('accept-work-order')).toBeVisible();
     await page.waitForTimeout(1_500);
     expect(accepts).toHaveLength(1);
     await expect(page.locator('[data-state="session_expired"]')).toHaveCount(0);
+    await expect(page.getByTestId('finding-result')).toHaveCount(0);
+    await expect(page.getByTestId('accept-sent')).toHaveCount(0);
+    // and B's stored accept is gone from the device after A's read
+    expect(JSON.parse(await storedText(page))).toEqual({ version: 1, intents: [] });
+  });
+});
+
+test.describe('G-OWNER-BIND-2 review M-1: nothing of the first person stays when the next person’s read fails', () => {
+  test('a renewal lands on another person whose read then fails: the first person’s finding is not shown, the entry kept', async ({
+    page,
+    signInAs,
+  }) => {
+    await signInAs('homeowner');
+    const posts = findingPosts(page);
+    let person: string | null = PERSON_A;
+    await mock(page, {
+      memberships: membershipsOf(() => person),
+      failWorkOrders: () => person === PERSON_B,
+      record: (route) => {
+        // the session expired; the renewal that follows signs in someone else
+        person = PERSON_B;
+        return answer(route, 401, error('AUTH_CREDENTIAL_EXPIRED'));
+      },
+    });
+    await openAndWrite(page);
+    await page.getByTestId('save-finding').click();
+    await expect(page.getByTestId('support-reference')).toBeVisible();
+    await page.waitForTimeout(1_000);
+    expect(posts).toHaveLength(1);
+    await expect(page.locator('main')).not.toContainText(WORDS);
+    // the entry stays on the device until the right person's read deletes it, never shown
+    expect(await storedText(page)).toContain(WORDS);
+  });
+
+  test('another person at the tap whose read then fails: nothing sent, the first person’s finding is not shown', async ({
+    page,
+    signInAs,
+  }) => {
+    await signInAs('homeowner');
+    const posts = findingPosts(page);
+    let person: string | null = PERSON_A;
+    await mock(page, {
+      memberships: membershipsOf(() => person),
+      failWorkOrders: () => person === PERSON_B,
+    });
+    await openAndWrite(page);
+    person = PERSON_B;
+    await page.getByTestId('save-finding').click();
+    await expect(page.getByTestId('support-reference')).toBeVisible();
+    await page.waitForTimeout(1_000);
+    expect(posts).toEqual([]);
+    await expect(page.locator('main')).not.toContainText(WORDS);
   });
 });

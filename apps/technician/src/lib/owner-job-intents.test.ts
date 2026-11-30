@@ -53,6 +53,11 @@ const change: ScopeChangeIntent = {
   action: 'request',
   body: { expected_version: 3, work_description: 'Also the trap', price: null },
 } as unknown as ScopeChangeIntent;
+const path: ScopeChangeIntent = {
+  ...base,
+  action: 'path',
+  body: { expected_version: 4, choice: 'RESUME' },
+};
 const part: PartIntent = {
   ...base,
   action: 'record',
@@ -82,6 +87,11 @@ const SENDS: readonly (readonly [string, string, Send])[] = [
     'scope change: request',
     'requestScopeChangeV2',
     (api, s) => sendScopeChangeIntent(api, s, change),
+  ],
+  [
+    'scope change: path',
+    'recordRejectionPathChoice',
+    (api, s) => sendScopeChangeIntent(api, s, path),
   ],
   ['parts: record', 'recordInstalledPart', (api, s) => sendPart(api, s, part)],
 ];
@@ -166,6 +176,7 @@ function world(after: string | null, expireFirst: boolean) {
   const log: string[] = [];
   const screen: JobSendScreen = {
     clearOutcome: () => log.push('clear'),
+    forget: () => log.push('forget'),
     show: (next) => {
       log.push(`show:${next.phase}`);
       shown.push(next);
@@ -196,10 +207,10 @@ describe('G-OWNER-BIND-2: the job-intent refusal at the gate (before any send)',
     const w = world(A, false);
     const gate = await ownerAllows(naming(B) as never, plain, A, 'c', w.refusal);
     expect(gate).toBeUndefined();
-    expect(w.log).toEqual(['clear', 'show:loading', 'reload']);
+    expect(w.log).toEqual(['forget', 'show:loading', 'reload']);
   });
 
-  it('no answer: nothing allowed; the outcome is dropped, the ordinary error with its reference, no re-read', async () => {
+  it('no answer before the send: nothing allowed; the outcome is dropped, the words kept, the ordinary error with its reference, no re-read', async () => {
     const w = world(A, false);
     const gate = await ownerAllows(naming(null) as never, plain, A, 'c', w.refusal);
     expect(gate).toBeUndefined();
@@ -256,18 +267,18 @@ describe.each(SENDS)('G-OWNER-BIND-2 on the real session controller: %s', (_, op
     expect(w.sent).toEqual([{ operation, key: KEY }]);
     expect(w.session.getState().status).toBe('signed_in');
     expect(gate.stopped()).toBe(true);
-    expect(w.log).toEqual(['clear', 'show:loading', 'reload']);
+    expect(w.log).toEqual(['forget', 'show:loading', 'reload']);
     // a later attempt of the same send is dropped too, without a request
     await send(w.api, gate.session);
     expect(w.sent).toHaveLength(1);
   });
 
-  it('the owner read fails after the renewal: ONE send, the ordinary error, no re-read', async () => {
+  it('the owner read fails after the renewal: ONE send, the words dropped (review M-1), the ordinary error, no re-read', async () => {
     const w = world(null, true);
     const gate = await gated(w);
     await send(w.api, gate.session);
     expect(w.sent).toEqual([{ operation, key: KEY }]);
     expect(gate.stopped()).toBe(true);
-    expect(w.log).toEqual(['clear', 'show:error']);
+    expect(w.log).toEqual(['forget', 'show:error']);
   });
 });

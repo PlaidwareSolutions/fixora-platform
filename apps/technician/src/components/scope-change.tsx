@@ -1210,6 +1210,17 @@ export function ScopeChangeScreen({ requestId }: { readonly requestId: string })
         clearOutcome: () => {
           if (mounted.current) setOutcome(undefined);
         },
+        forget: () => {
+          if (!mounted.current) return;
+          setDraft(EMPTY_DRAFT);
+          setChoice(undefined);
+          setOutcome(undefined);
+          setProblem(undefined);
+          setPathMissing(false);
+          setPriceShown(false);
+          confirmingRef.current = undefined;
+          setConfirming(undefined);
+        },
         show: (next) => {
           if (!mounted.current) return;
           applyRead(next);

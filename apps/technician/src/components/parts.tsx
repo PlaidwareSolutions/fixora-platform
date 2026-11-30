@@ -1196,6 +1196,13 @@ export function PartsScreen({ requestId }: { readonly requestId: string }) {
         clearOutcome: () => {
           if (mounted.current) setOutcome(undefined);
         },
+        forget: () => {
+          if (!mounted.current) return;
+          setDraft(EMPTY_DRAFT);
+          setOutcome(undefined);
+          setProblems(NO_PROBLEMS);
+          setGone(undefined);
+        },
         show: (next) => {
           if (!mounted.current) return;
           setScreen(next);

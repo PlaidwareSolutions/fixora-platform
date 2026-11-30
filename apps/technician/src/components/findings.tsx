@@ -958,6 +958,12 @@ export function FindingsScreen({ requestId }: { readonly requestId: string }) {
         clearOutcome: () => {
           if (mounted.current) setOutcome(undefined);
         },
+        forget: () => {
+          if (!mounted.current) return;
+          setDraft(EMPTY_DRAFT);
+          setOutcome(undefined);
+          setProblem(undefined);
+        },
         show: (next) => {
           if (!mounted.current) return;
           setScreen(next);
