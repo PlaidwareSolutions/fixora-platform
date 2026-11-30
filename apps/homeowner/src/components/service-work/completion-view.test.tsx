@@ -34,6 +34,7 @@ const VIEW: CompletedWorkView = {
     },
   ],
   outcome: { summary: 'The trap was replaced.', recordedAt: AT },
+  actions: { version: 7, canSignOff: true, canReport: true },
 };
 const render = (view: CompletedWorkView, outcome: 'completed' | 'closed' = 'completed') =>
   renderToStaticMarkup(
@@ -61,16 +62,32 @@ describe('FIX-HO-014 D-5: the completion page', () => {
     expect(html).toContain('The trap was replaced.');
   });
 
-  it('Part 1: no sign-off or report control, no form, no button but the card retry; support is linked', () => {
+  it('H-6, H-8: the view itself draws no control; the screen passes the controls it drew from the read', () => {
     const html = render(VIEW);
-    expect(html).toContain('This app does not offer a sign-off yet.');
-    expect(html).toContain('data-testid="completion-support"');
-    expect(html).not.toMatch(/<form|<button/);
-    expect(html).not.toMatch(/report a problem/i);
+    expect(html).not.toMatch(/<form|<button|completion-signoff|completion-problem/);
+    const withControls = renderToStaticMarkup(
+      <CompletedWork
+        view={VIEW}
+        outcome="completed"
+        stale={false}
+        onRetry={noop}
+        requestId={REQUEST}
+        controls={<p data-testid="the-controls">controls</p>}
+      />,
+    );
+    // the controls come after the record and the outcome
+    expect(withControls.indexOf('the-controls')).toBeGreaterThan(
+      withControls.indexOf('completion-outcome'),
+    );
   });
 
   it('D-6 and OD-W7-07 A: no money word and no window, countdown or close, in every state', () => {
-    const empty: CompletedWorkView = { findings: [], parts: [], outcome: null };
+    const empty: CompletedWorkView = {
+      findings: [],
+      parts: [],
+      outcome: null,
+      actions: { version: 7, canSignOff: false, canReport: false },
+    };
     const pages = [
       render(VIEW),
       render(empty, 'closed'),

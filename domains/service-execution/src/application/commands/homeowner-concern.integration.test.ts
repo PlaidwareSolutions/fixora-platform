@@ -58,10 +58,16 @@ describe('FIX-HO-014 Part 3: the homeowner reports a problem with completed work
     audit: (actorId) => readAuditEvents(db(), { actorId }),
     outbox: (aggregateId) => readOutboxEvents(db(), { aggregateId }),
   };
-  const fresh = () => {
+  const fresh = (statement?: string | null) => {
     world = newWorld(createMemoryObjectStore({ ttlSeconds: 900 }));
-    app = composeFor(db(), world);
+    app = composeFor(
+      db(),
+      world,
+      statement === undefined ? {} : { signoffStatementVersion: statement },
+    );
   };
+  const canReport = async (userId: string, id: string) =>
+    (await app.queries.getServiceOutcome({ kind: 'HOMEOWNER', userId }, id)).can_report_problem;
   const { stage } = stagesOf({ app: () => app, world: () => world, inTx, staffUserId: STAFF });
   const versionOf = async (id: string) =>
     (await app.queries.getWorkOrder({ kind: 'STAFF', userId: STAFF }, id)).version;
@@ -252,6 +258,85 @@ describe('FIX-HO-014 Part 3: the homeowner reports a problem with completed work
       world.failTechnicians = false;
     }
     expect(await written(p, id)).toBe(before);
+  });
+
+  test("H-8 can_report_problem: true for the creator in COMPLETED and CUSTOMER_REVIEW, by the command's own steps; false before completion, after the close, for a creator who is the technician, and for technician and staff viewers; a production composition (no sign-off statement) still offers it", async () => {
+    fresh();
+    const p = seedAssignment(world, { appointmentState: 'ARRIVED' });
+    const s = await stage(p, 'IN_PROGRESS');
+    // before completion the household reads the outcome, and the read states false (the state rule)
+    expect(await canReport(p.homeownerUserId, s.workOrderId)).toBe(false);
+
+    const { p: q, id, version } = await completed();
+    expect(
+      await app.queries.getServiceOutcome({ kind: 'HOMEOWNER', userId: q.homeownerUserId }, id),
+    ).toMatchObject({ work_order_version: version, can_report_problem: true, can_sign_off: true });
+    // the read and the command agree: the creator's statement is accepted, and the read still offers it
+    await report(q.homeownerUserId, id, version);
+    expect(await canReport(q.homeownerUserId, id)).toBe(true);
+    // CUSTOMER_REVIEW (after the homeowner's sign-off): still offered, the sign-off no longer
+    await inTx((tx) =>
+      app.commands.recordCustomerSignoffAsHomeowner(tx, {
+        actor: user(q.homeownerUserId),
+        operationId: op(),
+        workOrderId: id,
+        expectedVersion: version + 1,
+      }),
+    );
+    expect(
+      await app.queries.getServiceOutcome({ kind: 'HOMEOWNER', userId: q.homeownerUserId }, id),
+    ).toMatchObject({ can_report_problem: true, can_sign_off: false });
+    // technician and staff viewers read false whatever the state
+    expect(
+      (await app.queries.getServiceOutcome({ kind: 'STAFF', userId: STAFF }, id))
+        .can_report_problem,
+    ).toBe(false);
+    expect(
+      (await app.queries.getServiceOutcome({ kind: 'TECHNICIAN', userId: q.technicianUserId }, id))
+        .can_report_problem,
+    ).toBe(false);
+
+    // after a person closed the work order the creator still reads it, and the read states false
+    const { p: r, id: closedId } = await completed();
+    await closeByPerson(closedId);
+    expect(await canReport(r.homeownerUserId, closedId)).toBe(false);
+    expect(await codeOf(report(r.homeownerUserId, closedId, await versionOf(closedId)))).toBe(
+      'SERVICE_WRITE_NOT_ALLOWED_IN_STATE',
+    );
+
+    // OD-SVC-005-01: a creator who is the work order technician is not offered it (and is refused)
+    const { p: t, id: ownId, version: ownVersion } = await completed();
+    const parties = world.requests.get(t.requestId);
+    if (parties === undefined) throw new Error('no request');
+    world.requests.set(t.requestId, { ...parties, requesterUserId: t.technicianUserId });
+    expect(await canReport(t.technicianUserId, ownId)).toBe(false);
+    expect(await codeOf(report(t.technicianUserId, ownId, ownVersion))).toBe(T);
+
+    // OD-W7-13 governs the sign-off statement only: with no statement served the concern stays offered
+    fresh(null);
+    const { p: u, id: prodId, version: prodVersion } = await completed();
+    expect(
+      await app.queries.getServiceOutcome({ kind: 'HOMEOWNER', userId: u.homeownerUserId }, prodId),
+    ).toMatchObject({ can_report_problem: true, can_sign_off: false });
+    expect((await report(u.homeownerUserId, prodId, prodVersion)).outcome).toBe('changed');
+  });
+
+  test('H-8 S6: a failed Fulfillment or Supply read on the outcome read is the retryable port error, never a pass, also where only the concern is possible', async () => {
+    fresh(null);
+    const { p, id } = await completed();
+    world.failFulfillment = true;
+    try {
+      expect(await codeOf(canReport(p.homeownerUserId, id))).toBe('SERVICE_PORT_UNAVAILABLE');
+    } finally {
+      world.failFulfillment = false;
+    }
+    world.failTechnicians = true;
+    try {
+      expect(await codeOf(canReport(p.homeownerUserId, id))).toBe('SERVICE_PORT_UNAVAILABLE');
+    } finally {
+      world.failTechnicians = false;
+    }
+    expect(await canReport(p.homeownerUserId, id)).toBe(true);
   });
 
   /** The OD-W5-09 person path: the sign-off at the homeowner's instruction, an outcome, the close. */

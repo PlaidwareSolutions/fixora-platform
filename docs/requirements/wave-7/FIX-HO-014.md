@@ -18,6 +18,8 @@
 
 > **Plan note 2026-11-29 (Part 3, server, `docs/implementation/FIX-HO-014-plan.md` section 10).** G-HO-014-1 option A built: the homeowner's "report a problem" (`RecordCustomerConcern`, `POST /api/v1/work-orders/{id}/concerns`, permission `work-order.concern.record`, Customer & Identity migration `0097`), the record `service.customer_concerns` (Service Execution migration `0098`; both numbers provisional), and the staff list of open statements (`GET /api/v1/manage/customer-concerns`). No event. The completion page's "report a problem" control is not in this part.
 
+> **Plan note 2026-11-29 (hand-offs H-6 and H-8, `docs/implementation/FIX-HO-014-plan.md` section 11).** The completion page now carries the creator's sign-off and "report a problem", each offered only from the server's outcome read (`can_sign_off`, shown only in Development and Staging under the interim label, OD-W7-13; and the new `can_report_problem`, added to `GetServiceOutcome` by the command's own steps, no route or migration), each with an in-place confirm, `expected_version`, one idempotency key per attempt, the recent sign-in step-up and the server's answer only; nothing is sent offline. Acceptance criterion 2 is met by Parts 2, 3 and this part together. The page is now a critical workflow for the service worker.
+
 ## Business Objective
 
 Let the homeowner see the completed work and sign it off or report a problem themselves, replacing the interim in which only a person at Fixora could record sign-off on the homeowner's instruction (OD-W5-09).
