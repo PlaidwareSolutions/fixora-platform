@@ -17,20 +17,40 @@ A provider outage neither signs the person in nor out; sign-out always ends sign
 provider call fails, and runs every registered cleanup so the app drops its in-memory copies of user
 data. A session state is never authority: every protected screen reads the server.
 
-**Same person or not (FIX-AUTH-CLIENT-RENEWAL-SUBJECT, lead ruling 2026-11-29; FIX-HO-001 plan 2.15).**
-Every way into `signed_in` (a sign-in, the renewal inside `withRenewal`, a restore) is compared with
-the person signed in before on this controller, by the provider's `subject()`. The first arrival
-after a sign-out compares with nobody. A later one is the same person only when both subjects are
-known and equal; otherwise (another person, or an unknown subject on either side) it fails closed:
-the deep link is dropped on this controller (a reload or a redirecting sign-in starts over; the destination is in sessionStorage), the sign-out cleanups run and the state's `epoch` moves on, so screens
-keyed on it start afresh, while the session stays signed in. A renewal that changes the person is not
-resent (the first person's call never goes out as the second) and does not mark the session expired;
-`withRenewal` returns the first answer. A call is resent only while the generation it was first sent under still
-holds: the generation moves on every such change and at every sign-out, so a late "expired" answer,
-or a sign-out and sign-in during a renewal, never resends the first person's call as someone else. Every adapter names the person: the identity provider's
-adapter by the SDK's session user id, the server-session adapter by the server's opaque value, and
-the fixture adapter by the uuid of its minted token (`fixture-<uuid>`, renewed as
+**Same person or not (FIX-AUTH-CLIENT-RENEWAL-SUBJECT, lead ruling 2026-11-29; FIX-HO-001 plan
+2.15).** Every way into `signed_in` (a sign-in, the renewal inside `withRenewal`, a restore) is
+compared with the person signed in before on this controller, by the provider's `subject()`. The
+first arrival after a sign-out compares with nobody. A later one is the same person only when both
+subjects are known and equal; otherwise (another person, or an unknown subject on either side) it
+fails closed: the deep link is dropped on this controller (a reload or a redirecting sign-in starts
+over; the destination is in sessionStorage), the sign-out cleanups run and the state's `epoch` moves
+on, so screens keyed on it start afresh, while the session stays signed in. A renewal that changes
+the person is not resent (the first person's call never goes out as the second) and does not mark
+the session expired; `withRenewal` returns the first answer. A call is resent only while the
+generation it was first sent under still holds: the generation moves on every such change and at
+every sign-out, so a late "expired" answer, or a sign-out and sign-in during a renewal, never
+resends the first person's call as someone else. Every adapter names the person: the identity
+provider's adapter by the SDK's session user id, the server-session adapter by the server's opaque
+value, and the fixture adapter by the uuid of its minted token (`fixture-<uuid>`, renewed as
 `fixture-<uuid>-<8 hex>`); any other fixture token names nobody.
+
+**A run bound to the person (G-CMD-RETRY-PERSON-1, lead ruling 2026-11-29).** `session.bind()`
+returns `{ withRenewal, current() }` tied to the generation of that moment. Its `withRenewal` sends
+every call under that generation (a renewal resends only while it holds) and, once it has moved,
+makes no request and rejects with `SessionChangedError`. `current()` answers `false` after a
+person-changing arrival or any sign-out (even when the same person signs in again), and stays `true`
+through a same-person renewal and an in-place re-sign-in by the same person. A submission binds once
+and passes `bound.current` to `runCommand`'s `stillCurrent` (`@fixora/api-client`), which ends the
+run as `aborted` with nothing sent instead of retrying under someone else:
+
+```ts
+const bound = session.bind();
+runCommand((intent) => bound.withRenewal(() => send(intent), isExpiredAnswer), {
+  stillCurrent: bound.current,
+});
+```
+
+A caller that drives its own retries checks `bound.current()` before each one.
 
 ## Adapters
 

@@ -25,6 +25,13 @@ type). Never edit the generated files and never hand-write a path, type or DTO.
 | `createCorrelation()`, `createIntent()`            | one correlation id per user action; one `Idempotency-Key` per submission, held in memory                                                                                                                                                                                                                                                                                                                                                                     |
 | `runCommand(send, { intent })`                     | the submission runner: retries a timeout, a network failure, `IDEMPOTENCY_REQUEST_IN_PROGRESS`, 429 (`Retry-After`) and 503 with the **same key**; a replay is success; `VERSION_CONFLICT` returns `currentVersion` for a refetch, never an overwrite; `IDEMPOTENCY_KEY_REUSED` is never retried                                                                                                                                                             |
 
+**Retries bound to the person (G-CMD-RETRY-PERSON-1, lead ruling 2026-11-29).** `runCommand(send,
+{ stillCurrent })` asks `stillCurrent()` before every attempt after the first (after the wait); when
+it answers `false` the run ends as `{ ok: false, state: 'aborted', failure: { kind: 'aborted' } }`
+with the same intent and nothing sent. Pass the session controller's `session.bind().current` and
+send through `bound.withRenewal`, so a retry never goes out under a person who signed in while the
+run waited. Without `stillCurrent` the runner behaves exactly as before.
+
 The credential hook is the transport seam of ADR-0013 (Accepted 2026-11-03): today the credential travels as a
 bearer header; a cookie or backend-for-frontend decision changes this hook, not the screens.
 

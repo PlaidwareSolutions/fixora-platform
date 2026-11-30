@@ -23,8 +23,9 @@ export type {
   SignInRequest,
   StartEnrolmentOutcome,
 } from './port.js';
-export { createSessionController } from './session.js';
+export { SessionChangedError, createSessionController } from './session.js';
 export type {
+  BoundSession,
   SessionController,
   SessionControllerOptions,
   SessionListener,

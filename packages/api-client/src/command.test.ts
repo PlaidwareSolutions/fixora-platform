@@ -174,3 +174,71 @@ describe('runCommand', () => {
     expect(waits).toEqual([10_000]);
   });
 });
+
+describe('runCommand bound to the person it was started for (G-CMD-RETRY-PERSON-1)', () => {
+  const unavailable = (): ApiResult<never> => failure(503, 'SERVICE_UNAVAILABLE');
+
+  it('ends as aborted, nothing more sent, when the person may have changed during the wait', async () => {
+    let current = true;
+    const keys: string[] = [];
+    const asked: number[] = [];
+    const outcome = await runCommand(
+      (intent: Intent) => {
+        keys.push(intent.idempotencyKey);
+        return Promise.resolve(unavailable());
+      },
+      {
+        sleep: () => {
+          current = false; // another call's renewal found another person while this one waited
+          return Promise.resolve();
+        },
+        stillCurrent: () => {
+          asked.push(keys.length);
+          return current;
+        },
+      },
+    );
+    expect(keys).toHaveLength(1);
+    expect(asked).toEqual([1]); // asked after the wait, never before the first attempt
+    expect(outcome.ok).toBe(false);
+    if (outcome.ok) return;
+    expect(outcome.state).toBe('aborted');
+    expect(outcome.failure).toEqual({
+      kind: 'aborted',
+      correlationId: outcome.intent.correlationId,
+    });
+    expect(outcome.intent.idempotencyKey).toBe(keys[0]);
+  });
+
+  it('retries as today while the predicate answers true', async () => {
+    const keys: string[] = [];
+    const answers: ApiResult<{ id: string }>[] = [
+      unavailable(),
+      { ok: true, status: 201, data: { id: 'h1' }, replayed: false, correlationId: C },
+    ];
+    const outcome = await runCommand(
+      (intent: Intent) => {
+        keys.push(intent.idempotencyKey);
+        return Promise.resolve(answers.shift() ?? unavailable());
+      },
+      { sleep: noSleep, stillCurrent: () => true },
+    );
+    expect(outcome.ok).toBe(true);
+    expect(keys).toHaveLength(2);
+    expect(new Set(keys).size).toBe(1);
+  });
+
+  it('is never asked for a run that needs no retry', async () => {
+    let asked = 0;
+    const outcome = await runCommand(() => Promise.resolve(unavailable()), {
+      attempts: 1,
+      sleep: noSleep,
+      stillCurrent: () => {
+        asked += 1;
+        return false;
+      },
+    });
+    expect(asked).toBe(0);
+    expect(!outcome.ok && outcome.state).toBe('unavailable');
+  });
+});
