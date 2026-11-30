@@ -9,9 +9,9 @@
 -- 1. identity.roles: `ops_agent`, kind `staff`, scope `platform` until a second market (OD-W8-03 B;
 --    ADR-0012 role table amended). No `management` role (OD-0012-3: not now), no `market_admin`.
 -- 2. identity.role_permissions: `ops_agent` holds exactly the dispatch keys (Fulfillment, 0043 and
---    0048) and the credential review keys of Supply's 0032 (read, verify, reject). The credential
---    review queue read key of 0091 (credential.review.read) is not linked here: whether ops_agent
---    holds it is with the owner (OD-ID-009-01; FIX-SUP-007 hand-off H-1 not carried out). It holds no money,
+--    0048), the credential review keys of Supply's 0032 (read, verify, reject) and the credential
+--    review queue read of 0091 (credential.review.read; FIX-SUP-007 hand-off H-1, carried out by
+--    the owner's decision in founder round 32). No diagnostic review key. It holds no money,
 --    policy, role-change, account-closure, user, risk or reviewer key. The case and queue keys arrive
 --    with FIX-OPS-002, which links them (hand-off H-1). platform_admin keeps every link it has.
 -- 3. identity.permissions: four staff read keys with no resource type and no recovery mark, held by
@@ -36,7 +36,8 @@ WHERE r.key = 'ops_agent'
     'dispatch.match',
     'credential.read',
     'credential.verify',
-    'credential.reject'
+    'credential.reject',
+    'credential.review.read'
   )
 ON CONFLICT (role_id, permission_id) DO NOTHING;
 

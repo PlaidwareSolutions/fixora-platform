@@ -106,12 +106,14 @@ describe('FIX-ID-001 seeds (read-only): the reference data of 0007', () => {
   });
 
   // FIX-ID-009 D-2, D-3 (founder round 23, OD-W8-03 B): cases, queues, dispatch and credential
-  // reviews; no money, policy, role-change or account-closure action. The case and queue keys join
-  // OPS_AGENT_KEYS when FIX-OPS-002 declares them (hand-off H-1).
+  // reviews; no money, policy, role-change or account-closure action. credential.review.read since
+  // founder round 32 (FIX-SUP-007 hand-off H-1); no diagnostic review key. The case and queue keys
+  // join OPS_AGENT_KEYS when FIX-OPS-002 declares them (hand-off H-1).
   test('FIX-ID-009 D-2, D-3: ops_agent is staff at platform scope with exactly the dispatch and credential-review keys, and no forbidden family', async () => {
     const OPS_AGENT_KEYS = [
       'credential.read',
       'credential.reject',
+      'credential.review.read',
       'credential.verify',
       'dispatch.assign',
       'dispatch.escalate',

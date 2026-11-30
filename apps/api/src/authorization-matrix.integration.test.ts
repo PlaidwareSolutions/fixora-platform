@@ -134,6 +134,8 @@ const ROLE_MATRIX: Readonly<Record<string, readonly string[]>> = Object.freeze({
     'credential.read',
     'credential.verify',
     'credential.reject',
+    // FIX-SUP-007 hand-off H-1, carried out by the owner's decision (founder round 32)
+    'credential.review.read',
   ],
   platform_admin: [
     // FIX-ID-002 privileged keys (0019)
@@ -272,7 +274,7 @@ const ROLE_MATRIX: Readonly<Record<string, readonly string[]>> = Object.freeze({
     'technician.skills.revise',
     // review m2: the staff fallback write of a technician's availability (OD-W4-11 A)
     'technician.availability.override',
-    // FIX-SUP-007 (0091): the reviewer's reads, platform_admin only until FIX-ID-009 seeds ops_agent
+    // FIX-SUP-007 (0091): the reviewer's reads; ops_agent holds it too since founder round 32
     'credential.review.read',
   ],
 });

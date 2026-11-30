@@ -44,6 +44,7 @@ homeowner waitlist.leave
 homeowner waitlist.read
 ops_agent credential.read
 ops_agent credential.reject
+ops_agent credential.review.read
 ops_agent credential.verify
 ops_agent dispatch.assign
 ops_agent dispatch.escalate

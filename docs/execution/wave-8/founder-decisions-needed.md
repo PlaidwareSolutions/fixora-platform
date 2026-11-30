@@ -561,7 +561,7 @@ Registered by `docs/implementation/FIX-PLAT-009-plan.md` (section 4). Neither ch
 - **Options.** A, B, C or D above.
 - **Engineering recommendation.** None on who sees personal data; engineering's view is B or C, with every read audited as built.
 - **Placeholder (fail closed, as built).** A: the three keys are held by `platform_admin` only.
-- **Also open (FIX-SUP-007 hand-off H-1, not carried out).** Should `ops_agent` hold `credential.review.read` (the credential review queue read of `0091`), and should the Operations app admit an `ops_agent` who does not hold `diagnostic.review.read`? Until decided, `ops_agent` cannot read the credential review queue.
+- **Answered in part, founder round 32 (FIX-SUP-007 hand-off H-1).** `ops_agent` holds `credential.review.read` (the credential review queue read of `0091`) and not `diagnostic.review.read`: an operations agent sees credential work only. Linked by FIX-ID-009's `0105`. Letting the Operations app admit an `ops_agent` without `diagnostic.review.read` is session C's change. The rest of OD-ID-009-01 (the user reads) stays open.
 
 ### OD-ID-009-02 Owner awareness: what one administrator can still do alone, the reveal's limits, and two accounts held by one person (owner; privacy and governance; raised by the FIX-ID-009 review, 2026-11-28)
 
