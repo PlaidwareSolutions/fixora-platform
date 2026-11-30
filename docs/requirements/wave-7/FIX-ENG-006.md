@@ -1,6 +1,6 @@
 # FIX-ENG-006 - Engagement: delivery channels, provider adapters and delivery webhooks
 
-**Status:** IN PROGRESS
+**Status:** DONE
 **Wave:** 7 - Completion / Digital Twin Learning / Engagement
 **Sequence:** 07 of 19 (approved 2026-11-23; see `docs/execution/wave-7/execution-sequence.md`). Added by correction W7-C7 in founder round 19. Email only; may merge switched off.
 **Priority:** P1
