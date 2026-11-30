@@ -1,4 +1,4 @@
--- 0102_operations-case-signals.sql (FIX-OPS-004 Part A1)
+-- 0104_operations-case-signals.sql (FIX-OPS-004 Part A1)
 -- owner: operations
 --
 -- The "one case per subject and kind" rule and the record of the signals a case receives (plan

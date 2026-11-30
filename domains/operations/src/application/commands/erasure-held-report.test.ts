@@ -31,7 +31,7 @@ const OPERATIONS_TABLES = [
   ['operations.manual_actions', 'operations-manual-action'],
   ['operations.slas', 'operations-sla'],
   ['operations.runbook_references', 'operations-runbook-reference'],
-  // FIX-OPS-004 Part A1 (migration 0102)
+  // FIX-OPS-004 Part A1 (migration 0104)
   ['operations.ops_case_signals', 'operations-case-signal'],
 ] as const;
 

@@ -1062,7 +1062,7 @@ export const RETENTION_CLASSES: RetentionRegistry = Object.freeze([
     'References from Operations to runbooks in the repository (docs/runbooks), optionally for one queue.',
     'A runbook reference holds no personal data; its period is named with the other operations records under OD-W8-12 (founder with counsel).',
   ),
-  // FIX-OPS-004 Part A1 (plan D-6): the signals a case received (migration 0102)
+  // FIX-OPS-004 Part A1 (plan D-6): the signals a case received (migration 0104)
   operationsRecord(
     'operations-case-signal',
     'operations.ops_case_signals',

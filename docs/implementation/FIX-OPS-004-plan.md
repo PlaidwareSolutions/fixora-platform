@@ -4,7 +4,7 @@
 **Branch:** `req/FIX-OPS-004-case-producers`, worktree `/Users/nawaz/projects/fixora-wt-ops004`, cut from `origin/train/3-base` at `1219a31c` (FIX-OPS-001, FIX-OPS-002 Part 1 and FIX-OPS-003 included). Not pushed (the lead pushes).
 **Decisions that bind (not reopened):** founder round 23 (2026-11-27): OD-W8-14 A (every failure that today ends in "a person must act" opens a case; one case per subject and kind; no count threshold), OD-W8-05 B (age only: no SLA target, `SLAMonitor` computes nothing, no `SLA_AT_RISK`), OD-W8-15 A (lead-adopted: one queue per kind, routing assigns a queue only, the AI review queue stays Diagnosis's and is a tile), OD-W8-18 C (lead-adopted: a projection for ordering, detail on demand), OD-W8-25 A (in-app only).
 **Standing rule (owner, 2026-11-30):** where the requirement or the register gives an engineering recommendation it is adopted and recorded as "adopted under the owner's standing rule of 2026-11-30; the owner may reopen". A value only the founder or counsel can name is never invented.
-**Migration:** `0102_operations-case-signals.sql` (owner `operations`), from the lane's reserved `0102` and `0103`. **System-actor registry:** version 34 (five consumer actors, D-10); the lead confirms the number with session A before merge.
+**Migration:** `0104_operations-case-signals.sql` (owner `operations`), from the lane's reserved `0104` to `0108` (renumbered from `0102` on the lead's instruction, 2026-11-30: `0102` and `0103` went to FIX-ID-009). **System-actor registry:** version 34 (five consumer actors, D-10); the lead confirms the number with session A before merge.
 
 ## 0. The split
 
@@ -39,7 +39,7 @@ The requirement is already two parts (A: producers merged; B: Commerce and claim
 | invariants | 1 (the subject is a reference), 4 (no timeline decides anything: none exists in A1), 5 (a consumer assigns no person) |
 | authorization | none (consumers and jobs are registered system actors; no route) |
 | policy | none; no threshold or count (OD-W8-05, OD-W8-14) |
-| persistence owner | `operations`; migration `0102` |
+| persistence owner | `operations`; migration `0104` |
 | sync dependencies | none: everything a consumer needs is in the event |
 | published events | `OPS_CASE_CREATED`, `OPS_CASE_ASSIGNED`, `OPS_CASE_ESCALATED`, `OPS_CASE_RESOLVED`, `OPS_CASE_CLOSED` (D-8) |
 | consumed events | `MANUAL_DISPATCH_REQUIRED`, `CREDENTIAL_REJECTED`, `CREDENTIAL_EXPIRED`, `NOTIFICATION_FAILED`, `SAFETY_ESCALATED` (D-2) |
@@ -70,7 +70,7 @@ The requirement is already two parts (A: producers merged; B: Commerce and claim
 
 ## 4. Files
 
-- `platform/database/migrations/0102_operations-case-signals.sql`; `platform/database/src/testing.ts` (table list).
+- `platform/database/migrations/0104_operations-case-signals.sql`; `platform/database/src/testing.ts` (table list).
 - `platform/retention/src/registry.ts` (one deferred class).
 - `platform/events/src/actors.ts`, `contracts/schemas/system-actors.json` (version 34, five entries).
 - `contracts/events/operations/*.v1.schema.json` and `*.v1.examples.json` (five events); `contracts/events/registry.json` (five `registered`); `contracts/events/README.md`.

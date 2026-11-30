@@ -13,7 +13,7 @@ import { describe, expect, test } from 'vitest';
 const migrations = fileURLToPath(
   new URL('../../../../../platform/database/migrations/', import.meta.url),
 );
-// FIX-OPS-001 created the eight tables; FIX-OPS-004 Part A1 adds the signal record (0102)
+// FIX-OPS-001 created the eight tables; FIX-OPS-004 Part A1 adds the signal record (0104)
 const files = readdirSync(migrations).filter(
   (name) =>
     name.endsWith('_operations-foundation.sql') || name.endsWith('_operations-case-signals.sql'),
