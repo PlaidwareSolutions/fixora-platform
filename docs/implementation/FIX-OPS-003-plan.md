@@ -136,8 +136,52 @@ Commands and persistence wiring of manual actions, ports, routes, permission key
 
 ## 9. Break-by-hand record
 
-Filled after implementation.
+Each rule was broken once by a scripted one-edit mutation of the named file on a committed tree, the domain unit suite (`src/domain`) was run, and the file was restored with `git checkout`; `git status` was clean after every run. The integration break (I1) ran through the shared slot script on PostgreSQL 16 (`fixora_test_ops003`). **20 of 20 caught**, each by failed assertions (no compile or load error).
 
-## 10. Validation
+| # | Rule broken | Suite(s) that failed |
+| --- | --- | --- |
+| M1 | An unknown answer (not an object) classified `APPLIED` | `machines.test` (walk), `manual-action-machine.test` |
+| M1b | An answer to another call (foreign operation id) accepted | `machines.test`, `manual-action-machine.test` |
+| M1c | The finish ignores an `UNRESOLVED` answer | `machines.test`, `manual-action-machine.test` |
+| M2 | The proposer may authorize policy version approval | `separation-of-duties.test` |
+| M2b | `authorizeAction` skips the duty check | `separation-of-duties.test`, `manual-action-machine.test` |
+| M3a | Undrawn case arrow `RESOLVED -> ESCALATED` added | `machines.test` |
+| M3b | Undrawn action arrow `AUTHORIZED -> REJECTED` added | `machines.test`, `manual-action-machine.test` |
+| M3c | Reassignment allowed on `OPEN` (a stay widened) | `machines.test` |
+| M4a | `recordFailed` answers an owning-domain call | `manual-action-machine.test` |
+| M4b | `recordRejected` accepts an `APPLIED` answer | `manual-action-machine.test` |
+| M4c | `recordFailed` rewrites an execution step | `manual-action-machine.test`, `machines.test`, `invariants.test` |
+| M5 | The not-taken guard removed | `machines.test` |
+| M6 | Money authorized by one person (slot ignored) | `separation-of-duties.test` |
+| M7 | The fresh sign-in not checked | `separation-of-duties.test` |
+| M8 | The case-open check removed (D-14) | `manual-action-machine.test` |
+| M9 | `requireAccountable` not called on a finish | `manual-action-machine.test` |
+| M10 | A `node:fs` import in `case-machine.ts` | `sources.test` |
+| M11 | The reason not required | `separation-of-duties.test` |
+| M12 | An undeclared kind accepted | `invariants.test`, `manual-action-machine.test` |
+| I1 | `ResolveOpsCase` passes `taken: true` always | `case-commands.integration` ("an escalated case nobody took is not resolved") |
 
-Filled after implementation.
+## 10. Validation (real numbers)
+
+On the branch head, local PostgreSQL 16 (`fixora_test_ops003`), Redis database 5. Only filtered runs (the lane rule); CI is the full gate.
+
+| Check | Result |
+| --- | --- |
+| `pnpm install --frozen-lockfile --offline` | done; no lockfile change |
+| `turbo run typecheck lint test test:contract` filtered to `domain-operations`, `api`, `worker` (`--concurrency=2`) | 50 of 50 tasks: `domain-operations` 331 unit (17 files) and 7 contract, `api` 1367 unit (64 files) and 7 contract, `worker` 102 |
+| `prettier --check` on every changed file | pass |
+| Domain integration (`domains/operations`, real PostgreSQL, slot script) | 6 files, 65 tests passed |
+| `apps/api` integration: `operations-routes`, `bootstrap` (slot script) | 2 files, 10 tests passed |
+| `pnpm --filter @fixora/architecture-tests run test`; `pnpm test:architecture` | 251 passed (38 files); 42 of 42 tasks |
+| `pnpm contracts:generate`; `contracts:validate` | regenerated (`contracts/generated/api/openapi.json`, `operations.json`: one error code); OK, 297 operations, generated artefacts current, baseline compared |
+| `events:validate` | OK, 184 catalogued event types, 130 registered contracts (unchanged) |
+| `db:validate` | OK, 101 migrations (0001..0101); none added |
+| `node --test scripts/*.test.mjs` | 240 passed. It failed 1 on the train base before this change (`every committed manifest transcribes its domain specification`: the FIX-OPS-002 amendment bullet `**Section 8, ListOpsQueues.**` gave `CLOSED` as a query name); the bullet label is now `**Section 8 (ListOpsQueues).**`, wording unchanged, and this plan's own section 7 bullet is labelled `Sections 5 and 7` for the same reason |
+| `check-planning-docs.mjs` | OK (222 files) |
+| Not run | the repository-wide `pnpm test:integration`, `pnpm build` and browser suites (no client change); PostgreSQL 18 (CI) |
+
+**Count pins:** no route, permission key, staff route, published operation, table, retention class, system actor or package added; none changes. The application entry exports one more name (`OPERATIONS_RULE_ERRORS`, pinned in `public.contract.test.ts`).
+
+## 11. Completion
+
+Built. Review tier HIGH (staff authority: the OD-W8-04 check; one error code added to an existing staff route's contract). DONE only by the reconciliation after merge to `main`. Owner actions: none. For the lead: ratify G-OPS-003-1 (the branch reading). Hand-offs to FIX-OPS-002 Part 2: declare kinds in `MANUAL_ACTION_KINDS` with their ports; call `proposeAction`, `authorizeAction` (passing `signedInRecently` from the staff session), `startExecution` (save, then call), and `executionAnswerStep` with the `record*` operations; the port contract keeps `REFUSED` and `FAILED` meaning nothing was committed; list `OPERATIONS_RULE_ERRORS` codes on the new routes.
