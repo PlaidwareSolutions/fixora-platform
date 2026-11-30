@@ -229,3 +229,9 @@ Production: about 150 changed lines over 16 files (most helpers 3 to 5 lines; `l
 | Browser, whole `technician` and `technician-pwa` projects, `--no-deps`, ports 5960 to 5966, `fixora_test_techcmd_e2e`, Redis database 7, technician app rebuilt first | 474 passed (14.5 min), no flaky test |
 | Browser, the 12 G-CMD-RETRY-PERSON-1 states again after the harness import move | 12 passed |
 | Not run | integration suites (no package, API or database change); `contracts:validate`, `events:validate`, `db:validate` (no contract, event or database file touched) |
+
+## 12. Review fix round (review of `895a068a`: no blocker or major; three minors)
+
+**Minor 1 (fixed).** `components/invitation-acceptance.tsx`: when the binding went stale while the registration answered ok, `invitation_registered` was still reported (under B) before the repeat acceptance answered `aborted`. Now `if (!bound.current()) return registered;` comes before the report, so nothing is reported once stale (plan section 0, A-5, now holds as written). Pinned by the source scan (the check right before the report); the held-registration browser state (`tech-000`) now also collects the development report sink's lines (the `tech-019` way) and asserts no `invitation_registered` at all. Break-by-hand (committed at `7b6f1494` first, restored after): the check removed: the scan pin fails and the browser state fails (`Received array: ["invitation_registered"]`).
+
+**Minors 2 and 3 (accepted, recorded).** Left as the review's registered notes; no code change.
