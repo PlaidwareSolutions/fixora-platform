@@ -226,7 +226,7 @@ test('nothing is sent until Confirm, and Go back sends nothing', async ({ page }
   await enter(page, cs, workbench(1));
   const approve = panel(page, 'approve');
   await approve.getByRole('button', { name: 'Review and confirm' }).click();
-  await expect(page.getByTestId('approve-statement')).toContainText('independent');
+  await expect(page.getByTestId('approve-statement')).toContainText('if you belong to the company');
   await approve.getByRole('button', { name: 'Go back' }).click();
   // a reason is required before reject can be confirmed, and an invalid code is never sent
   const reject = panel(page, 'reject-technician');
@@ -363,7 +363,7 @@ test('clearing a block: without a fresh sign-in the screen asks for one, keeps t
   cs.technicians = [technician(1, { status: 'ACTIVE' })];
   cs.blocks = [staffBlock(1)];
   await enter(page, cs, workbench(1));
-  await expect(page.getByTestId('eligibility')).toContainText('FIXTURE_BLOCKED');
+  await expect(page.getByTestId('eligibility-reasons')).toContainText('FIXTURE_BLOCKED');
   const clear = panel(page, `clear-${blockId(1)}`);
   await clear.getByLabel('Clear reason').selectOption('MANUAL_STAFF_CLEAR');
   await clear.getByLabel(/Your reason/).fill('issued for the wrong technician');
