@@ -1661,10 +1661,10 @@ describe('FIX-TECH-OWNER-BIND: the action and offer intent stores are bound to t
           const end = index + span.length;
           const stop = text.indexOf(STOP, end);
           expect(stop, `${name}: ${helper} is followed by the stop check`).toBeGreaterThan(-1);
-          expect(text.slice(end, stop), `${name}: ${helper}`).not.toMatch(
-            // review m-2: no state setter at all (any `setX(`), no apply, resolve, report or announcement
-            /\bset[A-Z][A-Za-z]*\(|applyRead\(|apply\(|store\.resolve\(|announce\(|report\(|reread\(|resolves[A-Z]|confirmingRef|\.current\s*=|if \(|return\b/,
-          );
+          // second review min-1: an allow-list, only the closing of the send's own expression
+          // (parentheses, the semicolon, whitespace; comments are already stripped) may stand
+          // between the send and the stop check
+          expect(text.slice(end, stop), `${name}: ${helper}`).toMatch(/^[\s);]*$/);
         });
       }
       // exactly one stop check per send
