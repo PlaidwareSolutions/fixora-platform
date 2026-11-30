@@ -110,9 +110,8 @@ function server(session: { credential(): Promise<string | undefined> }) {
   };
 }
 
-function world() {
-  const storage = device();
-  const idp = provider();
+/** One page load: a new session controller over the device's storage and provider (a reload reuses both). */
+function world(storage = device(), idp = provider()) {
   const session = createSessionController({ provider: idp.provider });
   // registered exactly as `lib/app-context.tsx` does (the source scan pins that registration)
   clearFindingIntentsOnSignOut(session, storage);
@@ -196,21 +195,39 @@ describe('FIX-TECH-OWNER-BIND: a handed-over phone shows and sends nothing of th
     await bSeesNothing(w, keys);
   });
 
-  it('A never signs out (the session lapses and B signs in on the same tab): nothing of A is returned or sent, and the action and offer stores delete it', async () => {
+  it('A never signs out (the session lapses, the tab reloads and B signs in): nothing of A is returned or sent, and the action and offer stores delete it', async () => {
+    const first = world();
+    const keys = await aLeavesSends(first);
+    // the provider session is gone and the tab reloads: a NEW controller, so no cleanup has run
+    first.idp.as(undefined);
+    const reload = world(first.storage, first.idp);
+    await reload.session.restore();
+    expect(reload.session.getState().status).toBe('signed_out');
+    expect(reload.storage.keys().length).toBe(4);
+    reload.idp.as(B);
+    await reload.session.restore();
+    // a page load compares with nobody (the first arrival): no epoch, no cleanup
+    expect(reload.session.getState()).toEqual({ status: 'signed_in' });
+    await bSeesNothing(reload, keys);
+    // the stores of this fix and the finding store deleted A's entries on B's read; the queue keeps
+    // them unread for the sign-out clear (FIX-TECH-016 review MINOR-4) and never sends them
+    for (const key of keys.slice(0, 3)) expect(reload.storage.text()).not.toContain(key);
+    expect(reload.queue.list(A)).toHaveLength(1);
+  });
+
+  it('A never signs out and B arrives on the SAME controller (FIX-AUTH-CLIENT-RENEWAL-SUBJECT): the controller runs the sign-out cleanups, queue included', async () => {
     const w = world();
     const keys = await aLeavesSends(w);
-    // the provider session is gone (a reload after it lapsed): no cleanup has run
     w.idp.as(undefined);
     await w.session.restore();
     expect(w.session.getState().status).toBe('signed_out');
     expect(w.storage.keys().length).toBe(4);
     w.idp.as(B);
     await w.session.restore();
+    expect(w.session.getState()).toMatchObject({ status: 'signed_in', epoch: 1 });
+    expect(w.storage.keys()).toEqual([]);
     await bSeesNothing(w, keys);
-    // the stores of this fix and the finding store deleted A's entries on B's read; the queue keeps
-    // them unread for the sign-out clear (FIX-TECH-016 review MINOR-4) and never sends them
-    for (const key of keys.slice(0, 3)) expect(w.storage.text()).not.toContain(key);
-    expect(w.queue.list(A)).toHaveLength(1);
+    expect(w.queue.list(A)).toHaveLength(0);
   });
 
   it('a different person signing in over an expired session runs the same cleanups', async () => {

@@ -33,8 +33,11 @@ export interface SessionState {
    */
   readonly signedOutByUser?: boolean;
   /**
-   * Counts the times a different person signed in over an expired session in place; a screen
-   * keyed on it starts fresh instead of showing the first person's data.
+   * Counts the times the person signed in may have changed under a mounted screen: a sign-in, a
+   * renewal or a restore that arrives while someone was already signed in on this controller and
+   * does not name the same provider subject (a different subject, or one that cannot be compared
+   * because either is unknown: fail closed). A screen keyed on it starts fresh instead of showing
+   * the first person's data.
    */
   readonly epoch?: number;
 }
@@ -68,9 +71,12 @@ export interface SessionController {
   markExpired(): void;
   /**
    * Runs an API call and, if it answers "session expired", renews the session where the provider
-   * allows it: `provider.restore()` once and, if that signs the person in, the call once more.
+   * allows it: `provider.restore()` once and, if that signs the SAME person in, the call once more.
    * Only if the answer is still "expired" is the session marked expired (the person signs in
-   * again). Never more than one renewal and one resend per call: no loop.
+   * again). Never more than one renewal and one resend per call: no loop. If the renewal signs in
+   * a person who cannot be shown to be the same one (another subject, or an unknown one on either
+   * side), the call is NOT resent: the sign-out cleanups run, the epoch moves on (mounted screens
+   * start afresh), the session stays signed in for the new person, and the first answer is returned.
    */
   withRenewal<T>(call: () => Promise<T>, isExpired: (answer: T) => boolean): Promise<T>;
   /** Ends the session at the provider, forgets the deep link, runs the sign-out cleanups. */
@@ -78,6 +84,8 @@ export interface SessionController {
   /** Registers a cleanup run at sign-out (the app clears its in-memory copies of user data). */
   onSignOut(cleanup: () => void): () => void;
 }
+
+type Renewal = 'same' | 'changed' | 'failed';
 
 export interface SessionControllerOptions {
   readonly provider: SignInProvider;
@@ -90,9 +98,21 @@ export function createSessionController(options: SessionControllerOptions): Sess
   const listeners = new Set<SessionListener>();
   const cleanups = new Set<() => void>();
   let epoch = 0;
-  /** The provider's id of the person last signed in, for the in-place re-sign-in comparison. */
+  /** The provider's id of the person last signed in, for the same-person comparison. */
   let person: string | undefined;
-  let renewing: Promise<boolean> | undefined;
+  /**
+   * Whether someone has been signed in on this controller since the last sign-out, named or not:
+   * an arrival while held is compared with `person`, and an unknown subject fails closed.
+   */
+  let held = false;
+  /**
+   * Moves whenever the person a call could have been sent as may have gone: on every `'changed'`
+   * arrival and at every sign-out (review MAJOR 1). A call is resent only if its generation is still
+   * the one it was first sent under, so a late "expired" answer, or a sign-out and sign-in during a
+   * renewal, never resends the first person's call as someone else.
+   */
+  let generation = 0;
+  let renewing: Promise<Renewal> | undefined;
 
   function set(status: SessionStatus, signedOutByUser = false, bump = false): SessionState {
     if (bump) epoch += 1;
@@ -129,18 +149,55 @@ export function createSessionController(options: SessionControllerOptions): Sess
     }
   }
 
+  /**
+   * Every way into `signed_in` comes through here (FIX-AUTH-CLIENT-RENEWAL-SUBJECT, lead ruling of
+   * 2026-11-29). The first arrival after a sign-out is nobody's successor. A later one is the same
+   * person only when both subjects are known and equal; otherwise (another person, or either side
+   * unknown) it fails closed: the deep link and the first person's in-memory copies are dropped,
+   * and the caller bumps the epoch.
+   */
+  function arrive(now: string | undefined): 'first' | 'same' | 'changed' {
+    if (!held) {
+      held = true;
+      person = now;
+      return 'first';
+    }
+    const same = person !== undefined && now !== undefined && now === person;
+    person = now;
+    if (same) return 'same';
+    generation += 1;
+    options.destinations?.clear();
+    runCleanups();
+    return 'changed';
+  }
+
   function markExpired(): void {
     if (state.status === 'signed_in') set('session_expired');
   }
 
-  /** One renewal at a time, however many calls found the session expired together. */
-  function renew(): Promise<boolean> {
-    if (state.status !== 'signed_in') return Promise.resolve(false);
-    renewing ??= (async () => {
+  /**
+   * One renewal at a time, however many calls found the session expired together; the person is
+   * compared once, inside the shared renewal, so the cleanups and the epoch move at most once.
+   */
+  function renew(): Promise<Renewal> {
+    if (state.status !== 'signed_in') return Promise.resolve('failed');
+    renewing ??= (async (): Promise<Renewal> => {
+      const startedAt = generation;
       try {
-        return (await provider.restore()) === 'signed_in';
-      } catch {
-        return false;
+        let outcome;
+        try {
+          outcome = await provider.restore();
+        } catch {
+          return 'failed';
+        }
+        // a sign-out (or an expiry) while the provider answered wins: nothing is renewed or resent
+        if (outcome !== 'signed_in' || state.status !== 'signed_in') return 'failed';
+        // the person changed while the provider answered (a sign-out and sign-in, or a sign-in that
+        // was someone else): the change has already run its cleanups; nothing here is the same
+        if (generation !== startedAt) return 'changed';
+        if (arrive(subjectOf()) !== 'changed') return 'same';
+        set('signed_in', false, true);
+        return 'changed';
       } finally {
         renewing = undefined;
       }
@@ -178,14 +235,10 @@ export function createSessionController(options: SessionControllerOptions): Sess
       } catch {
         outcome = 'unavailable' as const;
       }
-      if (outcome === 'signed_in') person = subjectOf();
-      return set(
-        outcome === 'signed_in'
-          ? 'signed_in'
-          : outcome === 'unavailable'
-            ? 'unavailable'
-            : 'signed_out',
-      );
+      if (outcome === 'signed_in') {
+        return set('signed_in', false, arrive(subjectOf()) === 'changed');
+      }
+      return set(outcome === 'unavailable' ? 'unavailable' : 'signed_out');
     },
     async signIn(request: SignInRequest) {
       const before = state.status;
@@ -198,19 +251,9 @@ export function createSessionController(options: SessionControllerOptions): Sess
         outcome = { kind: 'failed', reason: 'unavailable' };
       }
       if (outcome.kind === 'signed_in') {
-        const now = subjectOf();
-        // a different person over an expired session: nothing of the first person stays (review 16)
-        const other =
-          before === 'session_expired' &&
-          person !== undefined &&
-          now !== undefined &&
-          now !== person;
-        if (now !== undefined) person = now;
-        if (other) {
-          options.destinations?.clear();
-          runCleanups();
-        }
-        set('signed_in', false, other);
+        // a person who may differ from the one signed in before (over an expired session, or on a
+        // held one: attach, step-up): nothing of the first person stays (review 16; fail closed)
+        set('signed_in', false, arrive(subjectOf()) === 'changed');
       } else if (outcome.kind !== 'redirecting') {
         // a provider outage neither signs in nor signs out (AC-08): the earlier state stands
         set(before === 'signing_in' || before === 'restoring' ? 'signed_out' : before);
@@ -284,17 +327,28 @@ export function createSessionController(options: SessionControllerOptions): Sess
     },
     markExpired,
     async withRenewal<T>(call: () => Promise<T>, isExpired: (answer: T) => boolean) {
+      // the generation the call is sent under: it may be resent only while that one still holds
+      const sentAs = generation;
       let answer = await call();
       if (!isExpired(answer)) return answer;
-      if (await renew()) answer = await call();
-      if (isExpired(answer)) markExpired();
+      // a late answer: the person it was sent as has already gone (another call's renewal, or a
+      // sign-out); nothing is renewed for it, resent or marked expired
+      if (generation !== sentAs) return answer;
+      const renewal = await renew();
+      // another (or an unnamed) person now holds the session: the first person's call is not
+      // resent, and the new person is not asked to sign in again; the remount discards the caller
+      if (renewal === 'changed' || generation !== sentAs) return answer;
+      if (renewal === 'same') answer = await call();
+      if (isExpired(answer) && generation === sentAs) markExpired();
       return answer;
     },
     async signOut() {
+      generation += 1; // a call sent before the sign-out is never resent after it
       set('signing_out');
       await provider.signOut().catch(() => undefined);
       options.destinations?.clear();
       person = undefined;
+      held = false;
       runCleanups();
       set('signed_out', true);
     },

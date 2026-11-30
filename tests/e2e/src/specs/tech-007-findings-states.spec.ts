@@ -929,3 +929,96 @@ test.describe('G-OWNER-BIND-2 second review MAJ-1: a renewal inside the owner re
     expect(await storedText(page)).toContain(WORDS);
   });
 });
+
+/** FIX-TECH-OWNER-BIND-3: another person's fixture token (another uuid), put in the tab before a renewal. */
+const PERSON_B_TOKEN = 'fixture-46666666-4444-4444-8444-444444444444';
+const mountId = (page: Page): Promise<string | null> =>
+  page.locator('[data-mount-id]').first().getAttribute('data-mount-id');
+
+test.describe('FIX-TECH-OWNER-BIND-3: the screen’s own load after a renewal', () => {
+  test('the load is renewed to ANOTHER provider person whose read then fails: the screen starts afresh, nothing of the first person shown or kept, nothing sent', async ({
+    page,
+    signInAs,
+  }) => {
+    await signInAs('homeowner');
+    const posts = findingPosts(page);
+    let phase: 'a' | 'expire' | 'b' = 'a';
+    await mock(page, {
+      memberships: async (route) => {
+        if (phase === 'expire') {
+          // the session expired at the load's self read; the tab now holds another person, whom
+          // the renewal finds; that person's reads then fail
+          phase = 'b';
+          await page.evaluate(
+            ([key, value]) => {
+              sessionStorage.setItem(key, value);
+            },
+            [FIXTURE_SESSION_KEY, PERSON_B_TOKEN] as const,
+          );
+          return answer(route, 401, error('AUTH_CREDENTIAL_EXPIRED'));
+        }
+        return membershipsOf(() => (phase === 'b' ? null : PERSON_A))(route);
+      },
+      record: (route) => route.abort('connectionreset'),
+    });
+    await openAndWrite(page);
+    await page.getByTestId('save-finding').click();
+    await expect(page.getByTestId('finding-result')).toContainText('may or may not');
+    await expect(page.locator('main')).toContainText(WORDS);
+    expect(await storedText(page)).toContain(WORDS);
+    // the lost send's own attempts (the command runner retries a lost answer); nothing after them
+    const sent = posts.length;
+    const mounted = await mountId(page);
+    phase = 'expire';
+    await page.getByTestId('findings-refresh').click();
+    await expect(page.getByTestId('support-reference').first()).toBeVisible();
+    await page.waitForTimeout(1_000);
+    expect(phase).toBe('b');
+    // the exposure itself: the error state never shows the first person's words
+    await expect(page.locator('main')).not.toContainText(WORDS);
+    expect(posts).toHaveLength(sent);
+    expect(await mountId(page)).not.toBe(mounted);
+    await expect(page.locator('[data-state="session_expired"]')).toHaveCount(0);
+    // the sign-out cleanups ran on the person change: the first person's stored send is gone
+    expect(await storedText(page)).not.toContain(WORDS);
+  });
+
+  test('a renewal of the SAME person keeps the screen mounted and the stored send; the retry goes out once with the same key', async ({
+    page,
+    signInAs,
+  }) => {
+    await signInAs('homeowner');
+    const posts = findingPosts(page);
+    let expire = false;
+    await mock(page, {
+      memberships: membershipsOf(() => PERSON_A),
+      record: (route) => {
+        if (expire) {
+          // the session expired at the check; the renewal keeps the same token (the same person)
+          expire = false;
+          return answer(route, 401, error('AUTH_CREDENTIAL_EXPIRED'));
+        }
+        return route.abort('connectionreset');
+      },
+    });
+    await openAndWrite(page);
+    await page.getByTestId('save-finding').click();
+    await expect(page.getByTestId('finding-result')).toContainText('may or may not');
+    // the lost send's own attempts (the command runner retries a lost answer)
+    const sent = posts.length;
+    const mounted = await mountId(page);
+    expire = true;
+    await page.getByTestId('finding-check').click();
+    // the same attempts again, plus exactly ONE resend of the expired one after the renewal
+    await expect.poll(() => posts.length).toBe(2 * sent + 1);
+    await expect(page.getByTestId('finding-result')).toContainText('may or may not');
+    await page.waitForTimeout(1_000);
+    expect(posts).toHaveLength(2 * sent + 1);
+    expect(new Set(posts.map((p) => p.key)).size).toBe(1);
+    expect(new Set(posts.map((p) => p.body)).size).toBe(1);
+    expect(await mountId(page)).toBe(mounted);
+    await expect(page.getByTestId('finding-sent-text')).toHaveText(WORDS);
+    await expect(page.locator('[data-state="session_expired"]')).toHaveCount(0);
+    expect(await storedText(page)).toContain(WORDS);
+  });
+});

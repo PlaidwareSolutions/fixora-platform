@@ -21,7 +21,8 @@ describe('build: what typed text does at sign-out and at an ended session', () =
 
   it('an ended session over a provider that names no person drops the drafts at the next sign-in (fixture adapter)', async () => {
     const { session, drafts, provider } = build(CONFIGURED);
-    expect('subject' in provider).toBe(false);
+    // the fixture adapter names its person only by a minted uuid token; this token names nobody
+    expect(provider.subject?.()).toBeUndefined();
     expect(
       (await session.signIn({ method: 'fixture', token: 'fixture-0123456789' } as const)).kind,
     ).toBe('signed_in');

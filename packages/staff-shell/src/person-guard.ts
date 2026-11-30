@@ -6,8 +6,9 @@ import type { DraftStore } from './drafts.js';
  * Drops what was typed when the person at the keyboard may have changed (FIX-OPSW-005 minor 13): after
  * a session ended, signing in again keeps the drafts only if the provider names the same person
  * before and after. If either id is unknown the person cannot be told apart, so it fails closed and
- * the drafts go. (The session controller keeps the screen in that case; this is the app's own rule for
- * its in-memory copies. The shared controller is not changed.) Returns the unsubscribe function.
+ * the drafts go. (Since FIX-AUTH-CLIENT-RENEWAL-SUBJECT the session controller also fails closed
+ * there and moves the epoch; this guard stays as the app's own rule for its in-memory copies, defence
+ * in depth.) Returns the unsubscribe function.
  */
 export function guardDrafts(
   session: Pick<SessionController, 'subscribe' | 'getState'>,
