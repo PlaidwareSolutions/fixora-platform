@@ -78,8 +78,29 @@ Offline behaviour, realtime behaviour (polling or SSE through FIX-API-006), acce
 
 Set by `docs/implementation/FIX-TECH-017-plan.md` ("Status of this row" and section 0), on the lead's ruling of 2026-11-29 (session A). This requirement **stays IN PROGRESS after Part 1 merges**; nothing in this file or the plan marks it DONE.
 
-- **Part 1 (this build):** the Sync Center (`/sync`) for every operation the app can hold today: the offline queue's one allowlisted type (`service.record_finding`), the unresolved sends of the job, appointment and offer stores, and the answers held in this tab's memory. Criteria 2 and 3 are met; criterion 1 is met for everything the app can hold today.
-- **Later (waits on FIX-TECH-016 Parts 3 and 4):** evidence metadata with photos held on the device (OD-TECH-016-01, founder), non-authoritative notes (G-TECH-016-1) and completion-checklist progress (G-TECH-016-2). Each appears in the Sync Center when its part adds it to the queue. Until then criterion 1 ("every pending operation appears") is not met for those kinds, because they cannot be pending.
+- **Part 1 (this build):** the Sync Center (`/sync`) for every operation the app can hold today: the offline queue's one allowlisted type (`service.record_finding`), the unresolved sends of the job, appointment and offer stores, and the answers held in this tab's memory. Criteria 2 and 3 are built; criterion 1 is built for everything the app can hold today (statuses below).
+- **Later (only if a decision below is reopened):** evidence metadata with photos held on the device, non-authoritative notes and completion-checklist progress. None of them can be pending for the alpha (2026-11-30 entry below), so the Sync Center has no row for them. Each appears in the Sync Center if and when its FIX-TECH-016 part adds it to the queue.
+
+**Decisions and rulings of 2026-11-29 and 2026-11-30 (recorded 2026-11-30).**
+
+- **OD-TECH-016-01, founder round 31 (2026-11-29), owner decision:** "option A for the alpha. Photos are added only while online; nothing of a photo is kept on a technician's device. To be asked again, with counsel, before the paid pilot." (`docs/01-business/founder-decisions/founder-round-31.md`).
+- **G-TECH-016-1, lead ruling (session A, 2026-11-30):** no notes queue for the alpha; no Service Execution note record exists and none is added now; the offline allowlist stays `service.record_finding` only. **Revisit:** together with OD-TECH-016-01, before the paid pilot.
+- **G-TECH-016-2, lead ruling (session A, 2026-11-30):** no checklist-progress queue for the alpha; it stays tied to G-TECH-012-2 (the founder's list of checklist items), which is not answered. **Revisit:** when G-TECH-012-2 is answered.
+- The two lead rulings are product mechanics under the owner's adopt-and-report rule. They are not owner decisions and they may be reopened. Both gaps stay registered, marked "ruled for the alpha: nothing queued", not closed.
+
+**Where the criteria stand once Part 1 merges** (restated 2026-11-30; each criterion has exactly one status; this is not a statement that the requirement is complete, and its status is decided by the lead at reconciliation):
+
+- **Criterion 1 "Every pending operation appears and clears on commit":**
+  - queued findings (`service.record_finding`) and the unresolved sends of the six intent stores: built (evidence: unit `apps/technician/src/lib/sync-center.test.ts` and `lib/offline-replay.test.ts`; unmocked `tests/e2e/src/specs/tech-017-sync-center.spec.ts` "AC-1"; mocked `tech-017-sync-center-states.spec.ts` "kept sends of every store are listed"; plan sections 4, 7.2 B5, B6 and 9.3).
+  - pending uploads (photos and evidence metadata): not applicable under OD-TECH-016-01 option A (founder round 31) for the alpha; revisit when OD-TECH-016-01 is asked again, with counsel, before the paid pilot.
+  - non-authoritative notes: ruled nothing-to-queue under the lead ruling of 2026-11-30 (G-TECH-016-1); revisit together with OD-TECH-016-01 before the paid pilot.
+  - completion checklist progress: ruled nothing-to-queue under the lead ruling of 2026-11-30 (G-TECH-016-2); revisit when G-TECH-012-2 (the founder's list of checklist items) is answered.
+- **Criterion 2 "A conflict shows current state, keeps the draft and offers review":** built (evidence: unmocked `tech-017-sync-center.spec.ts` "AC-2"; unit `reviewOf` in `lib/sync-center.test.ts`; plan sections 4 and 7.2 B1, B7).
+- **Criterion 3 "A conflict on scope or assignment cannot be resolved without a server decision":** built (evidence: mocked `tech-017-sync-center-states.spec.ts` both "AC-3" tests; unit `reviewOf` in `lib/sync-center.test.ts`; plan sections 4 and 7.2 B1, B2).
+
+Three of criterion 1's kinds are deferrals for the alpha with a named revisit point, not met criteria. **The requirement stays IN PROGRESS.**
+
+**Hand-off to the Sync Center (2026-11-30).** The "pending upload" part of criterion 1 is empty by decision (OD-TECH-016-01 option A for the alpha): nothing of a photo is on the device, so there is nothing to list. Notes and checklist progress are ruled nothing-to-queue (G-TECH-016-1, G-TECH-016-2). When any of these is revisited and a type is added to the queue, the Sync Center gets its row then (its words, last try and review), as plan hand-off H-1 already says; H-1 stays.
 
 ## Tests
 
@@ -92,7 +113,7 @@ Set by the plan. Each key rule is broken by hand once and the named test must fa
 
 ## Open Decisions
 
-OD-W5-12.
+OD-W5-12. OD-TECH-016-01 decided for the alpha (founder round 31, option A; ask again with counsel before the paid pilot). G-TECH-016-1 and G-TECH-016-2 registered, ruled for the alpha: nothing queued (lead, 2026-11-30).
 
 Register: `docs/execution/wave-5/founder-decisions-needed.md`. No value here is invented.
 
