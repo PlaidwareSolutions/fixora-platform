@@ -311,6 +311,8 @@ describe('fixora-worker bootstrap against real services', () => {
         'operations.erasure-held-report',
         // G-SUP-DEL-1 (reporting half): the Marketplace Supply held report of the ADR-0017 run
         'marketplace-supply.erasure-held-report',
+        // G-ECO-DEL-1 (reporting half): the Ecosystem held report of the ADR-0017 run
+        'ecosystem.erasure-held-report',
         // FIX-HOME-008 D-15: the five completed-work learning consumers
         'home-intelligence.service-requested',
         'home-intelligence.work-completed',

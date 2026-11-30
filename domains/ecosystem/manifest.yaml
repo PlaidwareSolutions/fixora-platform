@@ -64,7 +64,10 @@ publishes:
   - WEBHOOK_DELIVERY_FAILED
   - EXTERNAL_CATALOG_SYNCED
 # Section 10
-consumes: []
+consumes:
+  # G-ECO-DEL-1 (reporting half, 2026-11-29): the held report of the ADR-0017 account-deletion run
+  # (docs/04-domains/13-ecosystem.md amendment 2026-11-29)
+  - ACCOUNT_ERASURE_REQUESTED
 # Section 10, verbatim: the specification describes consumption by policy rather than by enumeration.
 consumes_statement: Selected canonical events exposed to entitled partners.
 # Section 11, verbatim. Targets are not resolved to package names here: no package-level dependency
