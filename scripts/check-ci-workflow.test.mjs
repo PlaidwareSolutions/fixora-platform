@@ -860,6 +860,21 @@ describe('the failure-artifact step (owner decision, founder round 32, 2026-11-3
           ),
           continued,
         ],
+        // an empty if: holding a mapping, and a with: carrying a value (an anchor) over its inputs
+        [
+          workflow.replace(
+            "      - run: pnpm test:e2e\n        if: steps.scope.outputs.docs_only != 'true'\n",
+            '      - run: pnpm test:e2e\n        if:\n          a: b\n',
+          ),
+          continued,
+        ],
+        [
+          workflow.replace(
+            '      - uses: actions/cache@v4\n        with:\n          path: ~/.cache/ms-playwright\n',
+            '      - uses: actions/cache@v4\n        with: &w\n          path: ~/.cache/ms-playwright\n',
+          ),
+          continued,
+        ],
         // a with: input continued, and a mapping under a non-block input
         [
           workflow.replace(
