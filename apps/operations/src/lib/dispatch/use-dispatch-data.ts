@@ -76,12 +76,18 @@ export interface ReadState<T> {
 function useRead<T>(
   deps: DispatchDeps | undefined,
   read: ((deps: DispatchDeps) => Promise<DispatchResult<T>>) | undefined,
+  onSuccess?: (data: T) => void,
 ): ReadState<T> {
   const { reporter } = useServices();
   const [state, setState] = useState<Loaded<T>>({ phase: 'loading' });
   const [tick, setTick] = useState(0);
   const [answered, setAnswered] = useState(-1);
   const latest = useRef(0);
+  // the caller's success callback, kept current without restarting the read
+  const succeeded = useRef(onSuccess);
+  useEffect(() => {
+    succeeded.current = onSuccess;
+  }, [onSuccess]);
   const refresh = useCallback(() => {
     setTick((value) => value + 1);
   }, []);
@@ -95,6 +101,7 @@ function useRead<T>(
       setAnswered(tick);
       if (result.ok) {
         setState({ phase: 'ready', data: result.data });
+        succeeded.current?.(result.data);
         return;
       }
       const { refusal } = result;
@@ -161,8 +168,13 @@ export async function readDispatchWorkbench(
   };
 }
 
+/**
+ * `onSuccess` runs for every successful read of the latest run only (a read superseded by a refresh
+ * reports nothing), so a command's answer is judged only by reads started after it (review I-1).
+ */
 export function useDispatchWorkbench(
   requestId: string | undefined,
+  onSuccess?: (data: DispatchWorkbenchData) => void,
 ): ReadState<DispatchWorkbenchData> {
   const deps = useDispatchDeps();
   const read = useCallback(
@@ -175,5 +187,5 @@ export function useDispatchWorkbench(
         : readDispatchWorkbench(d, requestId),
     [requestId],
   );
-  return useRead(deps, read);
+  return useRead(deps, read, onSuccess);
 }

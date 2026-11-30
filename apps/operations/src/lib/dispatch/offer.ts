@@ -28,3 +28,47 @@ const OFFERS: Readonly<Record<string, readonly DispatchAction[]>> = Object.freez
 export function dispatchOffer(state: string): readonly DispatchAction[] {
   return Object.hasOwn(OFFERS, state) ? (OFFERS[state] ?? []) : [];
 }
+
+/**
+ * The states the open exceptions list ALWAYS holds (FIX-OPSW-006 review I-1): the server lists every
+ * `MANUAL_DISPATCH` request unconditionally (`listServiceRequestsNeedingDispatch`, first bind value of
+ * `DISPATCH_STATES`); `OFFERING`, `CREATED`, `ASSIGNED` and `SCHEDULED` only under conditions the
+ * screen cannot see, and `MATCHING` never. `offer.test.ts` holds this to the repository's source.
+ */
+export const ALWAYS_LISTED: readonly string[] = Object.freeze(['MANUAL_DISPATCH']);
+
+/**
+ * Whether the server's answer to a command on this screen still stands after a successful read that
+ * does not list the request: not for a state the list must hold (the read contradicts it).
+ */
+export const answerOutlivesRead = (state: string): boolean => !ALWAYS_LISTED.includes(state);
+
+/**
+ * What is offered from the server's answer to this screen's last command (review I-2): never the
+ * takeover, which needs the request's listed state and version (G-OPSW-006-2).
+ */
+export function answerOffer(state: string): readonly DispatchAction[] {
+  return dispatchOffer(state).filter((action) => action !== 'take_over');
+}
+
+/** The server's answer to a command on this screen: the request's state and version. */
+export interface KeptAnswer {
+  readonly state: string;
+  readonly version: number;
+}
+
+/**
+ * What a successful read does to a kept answer (review I-1). The workbench calls it only for reads
+ * started after the command (an earlier read in flight is discarded by the command's refresh). A read
+ * that lists the request replaces the answer (the list's entry is newer); one that does not list it
+ * contradicts an answer in a state the list must hold. Only an answer in a state the list may not show
+ * (`MATCHING`, an `OFFERING` with a live offer) outlives such a read; a refusal that re-reads drops it
+ * elsewhere.
+ */
+export function answerAfterRead(
+  answer: KeptAnswer | undefined,
+  listed: boolean,
+): KeptAnswer | undefined {
+  if (answer === undefined || listed) return undefined;
+  return answerOutlivesRead(answer.state) ? answer : undefined;
+}

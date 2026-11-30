@@ -32,7 +32,13 @@ import { requestStateLabel } from './labels';
  * code or id is reported.
  */
 
-/** Section 15 names (OD-W8-26 A): a completed dispatch action, and a refused or failed one. */
+/**
+ * Section 15 names (OD-W8-26 A): a completed dispatch action, and a refused or failed one. One name
+ * for every action on purpose (review N-6): the specification's section 15 names one dispatch event,
+ * `dispatch_override_completed`, and no per-action name is defined; the action is the closed
+ * `<action>:<ok|refused|failed>` state of the report, so each action is still told apart without an
+ * invented event name.
+ */
 export const DISPATCH_REPORTS: ActionReportNames = Object.freeze({
   ok: 'dispatch_override_completed',
   failed: 'dispatch_action',
@@ -135,6 +141,9 @@ function Decision<T extends { readonly request: AnsweredRequest }>({
   );
 }
 
+/** The longest code the server's pattern accepts (`^[A-Z][A-Z0-9_]{0,63}$`). */
+const MAX_CODE_LENGTH = 64;
+
 function ReasonCodeField({
   id,
   value,
@@ -144,20 +153,28 @@ function ReasonCodeField({
   readonly value: string;
   readonly onChange: (value: string) => void;
 }) {
+  const invalid = value !== '' && !CODE_PATTERN.test(value);
   return (
     <>
       <label htmlFor={id}>Reason code (capital letters, digits, underscore)</label>
       <input
         id={id}
         value={value}
+        maxLength={MAX_CODE_LENGTH}
         autoComplete="off"
         spellCheck={false}
-        aria-invalid={value !== '' && !CODE_PATTERN.test(value)}
-        aria-describedby={`${id}-hint`}
+        aria-invalid={invalid}
+        aria-describedby={invalid ? `${id}-error ${id}-hint` : `${id}-hint`}
         onChange={(event) => {
           onChange(event.target.value);
         }}
       />
+      {invalid ? (
+        <p id={`${id}-error`} className="field-error" data-testid={`${id}-error`}>
+          Not a reason code: start with a capital letter, then use only capital letters, digits and
+          underscores, at most 64 characters. Nothing is sent until it is one.
+        </p>
+      ) : null}
       <p id={`${id}-hint`} className="hint">
         No list of reason codes is approved yet (G-OPSW-006-1): type the code your lead gave you. It
         is a closed code, never free text, and it is recorded and audited with the action; never

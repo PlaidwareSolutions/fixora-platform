@@ -3,7 +3,14 @@ import { join } from 'node:path';
 
 import { describe, expect, it } from 'vitest';
 
-import { type DispatchAction, dispatchOffer } from './offer';
+import {
+  ALWAYS_LISTED,
+  type DispatchAction,
+  answerAfterRead,
+  answerOffer,
+  answerOutlivesRead,
+  dispatchOffer,
+} from './offer';
 
 /**
  * The offers (FIX-OPSW-006 D-4) and the contract test that holds them to Marketplace Fulfillment's
@@ -27,6 +34,7 @@ const TABLE = read('domain', 'state-machines', 'transitions.ts');
 const VOCABULARY = read('domain', 'value-objects', 'vocabulary.ts');
 const MATCHING = read('application', 'commands', 'matching-commands.ts');
 const ASSIGNMENT = read('domain', 'state-machines', 'assignment-operations.ts');
+const REPOSITORY = read('infrastructure', 'repositories', 'service-request-repository.ts');
 
 const STATES: string[] = [
   ...(
@@ -98,5 +106,43 @@ describe('the dispatch offers follow Fulfillment’s sources (D-4)', () => {
     for (const state of ['CANCELLED', 'UNFULFILLED', 'SOMETHING_NEW', 'toString', '__proto__']) {
       expect(dispatchOffer(state), state).toEqual([]);
     }
+  });
+});
+
+describe('what the open exceptions list must hold, and the server’s answer to a command (review I-1, I-2)', () => {
+  it('ALWAYS_LISTED is the state the repository lists unconditionally, and only that one', () => {
+    // DISPATCH_STATES binds $3 and $4: the first is listed whatever else holds, the second only with no live offer
+    const states = /DISPATCH_STATES[^=]*= \[([^\]]*)\]/.exec(REPOSITORY)?.[1] ?? '';
+    const bound = [...states.matchAll(/'([A-Z_]+)'/g)].map((m) => m[1]);
+    expect(bound.slice(0, 2)).toEqual(['MANUAL_DISPATCH', 'OFFERING']);
+    expect(REPOSITORY).toMatch(/WHERE r\.state = \$3\s+OR \(r\.state = \$4 AND NOT EXISTS/);
+    expect(ALWAYS_LISTED).toEqual([bound[0]]);
+  });
+
+  it('an answer outlives a read that does not list the request only in a state the list may not show', () => {
+    expect(answerOutlivesRead('MANUAL_DISPATCH')).toBe(false);
+    for (const state of ['MATCHING', 'OFFERING', 'ASSIGNED', 'SCHEDULED']) {
+      expect(answerOutlivesRead(state), state).toBe(true);
+    }
+  });
+
+  it('a read that lists the request always replaces the answer; one that does not keeps it only where it may', () => {
+    const answer = (state: string) => ({ state, version: 3 });
+    expect(answerAfterRead(undefined, false)).toBeUndefined();
+    for (const state of ['MATCHING', 'OFFERING', 'MANUAL_DISPATCH', 'ASSIGNED']) {
+      expect(answerAfterRead(answer(state), true), state).toBeUndefined();
+    }
+    expect(answerAfterRead(answer('MANUAL_DISPATCH'), false)).toBeUndefined();
+    expect(answerAfterRead(answer('MATCHING'), false)).toEqual(answer('MATCHING'));
+    expect(answerAfterRead(answer('OFFERING'), false)).toEqual(answer('OFFERING'));
+  });
+
+  it('an answer never offers the takeover: it needs the listed state and version', () => {
+    for (const state of ['ASSIGNED', 'SCHEDULED']) {
+      expect(dispatchOffer(state), state).toEqual(['take_over']);
+      expect(answerOffer(state), state).toEqual([]);
+    }
+    expect(answerOffer('MATCHING')).toEqual(dispatchOffer('MATCHING'));
+    expect(answerOffer('OFFERING')).toEqual(dispatchOffer('OFFERING'));
   });
 });

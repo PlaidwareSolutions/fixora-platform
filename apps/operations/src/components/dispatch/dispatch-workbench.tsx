@@ -2,13 +2,18 @@
 
 import { StateView } from '@fixora/staff-shell';
 import Link from 'next/link';
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 
 import { useServices } from '../../lib/app-context';
 import { UUID } from '../../lib/dispatch/bodies';
 import { DISPATCH_CASE_LINK } from '../../lib/dispatch/case-link';
 import { type DispatchDeps, dispatchScope } from '../../lib/dispatch/dispatch-api';
-import { dispatchOffer } from '../../lib/dispatch/offer';
+import {
+  type KeptAnswer,
+  answerAfterRead,
+  answerOffer,
+  dispatchOffer,
+} from '../../lib/dispatch/offer';
 import type { DispatchRefusal } from '../../lib/dispatch/refusals';
 import {
   type DispatchWorkbenchData,
@@ -53,7 +58,13 @@ export function DispatchWorkbenchBody({
   // the state and version are the server's: the list's entry, else its answer to this screen's last
   // command; with neither, no command is offered
   const current: AnsweredRequest | undefined = entry ?? answered;
-  const offers = current === undefined ? [] : dispatchOffer(current.state);
+  // from an answer, never the takeover: it needs the listed state and version (review I-2)
+  const offers =
+    entry !== undefined
+      ? dispatchOffer(entry.state)
+      : answered !== undefined
+        ? answerOffer(answered.state)
+        : [];
   return (
     <>
       <section aria-labelledby="request-title" data-section="request">
@@ -175,14 +186,23 @@ export function DispatchWorkbenchBody({
 
 export function DispatchWorkbench({ requestId }: { readonly requestId: string }) {
   const valid = UUID.test(requestId);
-  const { state, refresh, busy, offline } = useDispatchWorkbench(valid ? requestId : undefined);
+  const [answered, setAnswered] = useState<KeptAnswer | undefined>(undefined);
+  // review I-1: every successful read after a command (a refresh, the tab becoming visible, coming
+  // back online) either replaces the answer with the list's entry or keeps it only where the list
+  // may not show the request
+  const onRead = useCallback((data: DispatchWorkbenchData) => {
+    setAnswered((previous) => answerAfterRead(previous, data.entry !== undefined));
+  }, []);
+  const { state, refresh, busy, offline } = useDispatchWorkbench(
+    valid ? requestId : undefined,
+    onRead,
+  );
   const deps: DispatchDeps | undefined = useDispatchDeps();
   const shell = useShell();
   const { reporter } = useServices();
   const [blocked, setBlocked] = useState<DispatchRefusal | undefined>(undefined);
   const [notice, setNotice] = useState<DispatchRefusal | undefined>(undefined);
   const [done, setDone] = useState<string | undefined>(undefined);
-  const [answered, setAnswered] = useState<AnsweredRequest | undefined>(undefined);
   const scope = dispatchScope(requestId);
 
   useEffect(() => {

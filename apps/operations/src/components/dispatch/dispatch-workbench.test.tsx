@@ -119,6 +119,21 @@ describe('the server’s answer to this screen’s last command (D-3)', () => {
     expect(has(markup, 'start-matching')).toBe(false);
   });
 
+  it('review I-2: an answer never offers the takeover; after an assignment the screen shows the result and no action', () => {
+    for (const state of ['ASSIGNED', 'SCHEDULED']) {
+      const markup = body(dispatchWorkbench({ entry: undefined }), {
+        answered: { state, version: 9 },
+      });
+      expect(markup, state).toContain('data-testid="from-answer"');
+      expect(has(markup, 'take-over'), state).toBe(false);
+      expect(markup, state).toContain('data-testid="no-action"');
+    }
+    // the same state from the list does offer it
+    expect(
+      has(body(dispatchWorkbench({ entry: exception({ state: 'ASSIGNED' }) })), 'take-over'),
+    ).toBe(true);
+  });
+
   it('the list’s entry wins over an answer', () => {
     const markup = body(dispatchWorkbench({ entry: exception({ state: 'MANUAL_DISPATCH' }) }), {
       answered: { state: 'MATCHING', version: 6 },
@@ -140,6 +155,40 @@ describe('the takeover (D-8; AC-2)', () => {
     expect(markup).not.toContain('data-testid="take-over-statement"');
     // a typed code is required: the button is disabled while the field is empty
     expect(enabledConfirms(markup)).toBe(0);
+  });
+});
+
+describe('reason codes (review N-5)', () => {
+  it('the field is limited to 64 characters and an invalid code has its own visible error, tied to the field', () => {
+    const { services } = testServices(scriptedProvider(), CONFIGURED);
+    services.drafts.set('dispatch-test:escalate-reason', 'not a code');
+    const deps = { drafts: services.drafts } as unknown as DispatchDeps;
+    const markup = render(
+      services,
+      <ShellContext.Provider value={{ userId: ME }}>
+        <DispatchWorkbenchBody
+          data={dispatchWorkbench({ entry: exception({ state: 'MATCHING' }) })}
+          context={{
+            deps,
+            scope: 'dispatch-test',
+            requestId: REQUEST_ID,
+            onDone: noop,
+            onRefetch: noop,
+            onBlock: noop,
+            onNotice: noop,
+          }}
+          notice={undefined}
+        />
+      </ShellContext.Provider>,
+    );
+    expect(markup).toContain('maxLength="64"');
+    expect(markup).toContain('data-testid="escalate-reason-error"');
+    expect(markup).toContain('aria-describedby="escalate-reason-error escalate-reason-hint"');
+    expect(markup).toContain('aria-invalid="true"');
+    // a valid or empty field shows no error
+    expect(body(dispatchWorkbench({ entry: exception({ state: 'MATCHING' }) }))).not.toContain(
+      'escalate-reason-error',
+    );
   });
 });
 

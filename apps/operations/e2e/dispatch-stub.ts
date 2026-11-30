@@ -162,6 +162,8 @@ export class DispatchStub {
   readonly violations: string[] = [];
   /** The session's sign-in is within the 15 minutes of a power action. */
   recentSignIn = true;
+  /** Hold every answer of the exception list this long (a slow read). */
+  listDelayMs = 0;
   failNext: { match: RegExp; answer: ApiAnswer; times?: number } | undefined;
   private readonly stored = new Map<string, { fingerprint: string; answer: ApiAnswer }>();
   private counter = 0;
@@ -209,6 +211,11 @@ export class DispatchStub {
     );
   }
 
+  private slow(data: unknown): ApiAnswer {
+    const answer = ok(data);
+    return this.listDelayMs > 0 ? { ...answer, delayMs: this.listDelayMs } : answer;
+  }
+
   private view(r: StubRequest) {
     return {
       id: r.id,
@@ -224,7 +231,7 @@ export class DispatchStub {
     const { path, query } = request;
     if (path === '/api/v1/manage/dispatch-exceptions') {
       if (Object.keys(query).length > 0) this.violations.push(`${path}: query`);
-      return ok({
+      return this.slow({
         exceptions: this.serviceRequests
           .filter((r) => this.listed(r))
           .sort((a, b) => a.state_changed_at.localeCompare(b.state_changed_at))

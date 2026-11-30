@@ -180,6 +180,17 @@ describe('one key per submission, nothing resent on a refusal (D-2; AC-2, AC-3)'
     expect(seen[1]?.headers['idempotency-key']).toBe(seen[0]?.headers['idempotency-key']);
   });
 
+  it('a command that succeeded forgets its key: the same body sent again later is a new request with a new key (review N-1)', async () => {
+    const answer = () =>
+      ok({ request: request('OFFERING'), routed_to: 'OFFERING', reason: null, admitted: 0 });
+    const { deps, seen } = await setup([answer(), answer()]);
+    expect((await offerJob(deps, SCOPE, REQUEST_ID)).ok).toBe(true);
+    // the offer was declined; the dispatcher offers again with the same (empty) body
+    expect((await offerJob(deps, SCOPE, REQUEST_ID)).ok).toBe(true);
+    expect(seen).toHaveLength(2);
+    expect(seen[1]?.headers['idempotency-key']).not.toBe(seen[0]?.headers['idempotency-key']);
+  });
+
   it('a 503 is retried with the same key; a sign-out during the wait stops it (G-CMD-RETRY-PERSON-1)', async () => {
     const same = await setup([
       problem(503, 'AUTH_AUTHORIZER_UNAVAILABLE'),

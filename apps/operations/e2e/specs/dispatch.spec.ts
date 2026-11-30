@@ -154,7 +154,12 @@ test('the dispatch legs (AC-1): start matching, generate, read candidates, offer
     .selectOption(technicianId(2));
   await confirm(page, 'assign');
   await decided(page, `Technician ${technicianId(2).slice(0, 8)} is assigned`);
-  await expect(panel(page, 'take-over')).toBeVisible();
+  // review I-2 (changed on purpose, plan section 9.7): the assigned request is in no list, so the
+  // screen shows the server's answer and offers no takeover (it needs the listed version)
+  await expect(page.getByTestId('from-answer')).toBeVisible();
+  await expect(page.getByTestId('request-state')).toHaveText('Assigned');
+  await expect(panel(page, 'take-over')).toHaveCount(0);
+  await expect(page.getByTestId('no-action')).toBeVisible();
   await axe(page);
 
   expect(posts(ds).map((r) => r.path.replace(/[0-9a-f-]{36}/g, ':id'))).toEqual([
@@ -440,4 +445,84 @@ test('a failed re-read keeps what is shown, says so and switches actions off unt
   await expect(button).toBeEnabled();
   expect(posts(ds)).toHaveLength(0);
   noViolations(ds);
+});
+
+test('review I-1: a later read that contradicts the server’s answer drops it; one that cannot show the request keeps it', async ({
+  page,
+}) => {
+  const ds = new DispatchStub();
+  ds.pool = [technicianId(1)];
+  ds.serviceRequests = [serviceRequest(1, { state: 'OFFERING', reason: null, version: 2 })];
+  ds.serviceRequests[0]?.candidates.push(stubCandidate(1));
+  await enter(page, ds, workbench(1));
+  // an offer goes out: the request leaves the list (a live offer), the answer stands in
+  await confirm(page, 'offer');
+  await decided(page, 'An offer was sent');
+  await expect(page.getByTestId('from-answer')).toBeVisible();
+  await page.getByRole('button', { name: 'Refresh' }).click();
+  await expect.poll(() => listReads(ds)).toBeGreaterThan(2);
+  // OFFERING with a live offer is a state the list may not show: the answer still stands
+  await expect(page.getByTestId('from-answer')).toBeVisible();
+  await expect(panel(page, 'escalate')).toBeVisible();
+
+  // escalate: MANUAL_DISPATCH, listed; then another person assigns it elsewhere
+  await panel(page, 'escalate')
+    .getByLabel(/Reason code/)
+    .fill('FIXTURE_ESCALATION');
+  await confirm(page, 'escalate');
+  await decided(page, 'manual dispatch');
+  await expect(panel(page, 'assign')).toBeVisible();
+  const record = ds.find(requestId(1));
+  if (record !== undefined) {
+    record.state = 'ASSIGNED';
+    record.version += 1;
+  }
+  const reads = listReads(ds);
+  await page.getByRole('button', { name: 'Refresh' }).click();
+  await expect.poll(() => listReads(ds)).toBeGreaterThan(reads);
+  // the read no longer lists it: no old answer, no assign
+  await expect(page.getByTestId('not-listed')).toBeVisible();
+  await expect(page.getByTestId('from-answer')).toHaveCount(0);
+  await expect(panel(page, 'assign')).toHaveCount(0);
+  await expect(page.getByTestId('no-action')).toBeVisible();
+  // the tab becoming visible again reads under the same rule: still nothing
+  await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+  await expect(panel(page, 'assign')).toHaveCount(0);
+  noViolations(ds);
+});
+
+test('review N-2: an open confirmation closes when the version it names changes', async ({
+  page,
+}) => {
+  const ds = new DispatchStub();
+  ds.serviceRequests = [serviceRequest(1, { state: 'SCHEDULED', flagged: true, version: 7 })];
+  await enter(page, ds, workbench(1));
+  const takeOver = panel(page, 'take-over');
+  await takeOver.getByLabel(/Reason code/).fill('FIXTURE_TECHNICIAN_UNAVAILABLE');
+  await takeOver.getByRole('button', { name: 'Review and confirm' }).click();
+  await expect(page.getByTestId('take-over-statement')).toContainText('version 7');
+  const record = ds.find(requestId(1));
+  if (record !== undefined) record.version = 8;
+  await page.getByRole('button', { name: 'Refresh' }).click();
+  await expect(page.getByTestId('request-version')).toHaveText('8');
+  await expect(page.getByTestId('take-over-statement')).toHaveCount(0);
+  await expect(panel(page, 'take-over').getByRole('button', { name: /^Confirm: / })).toHaveCount(0);
+  expect(posts(ds)).toHaveLength(0);
+});
+
+test('review N-3: actions are off while a read is in flight and come back when it answers', async ({
+  page,
+}) => {
+  const ds = new DispatchStub();
+  ds.serviceRequests = [
+    serviceRequest(1, { state: 'MANUAL_DISPATCH', candidates: [stubCandidate(1)] }),
+  ];
+  await enter(page, ds, workbench(1));
+  const button = panel(page, 'assign').getByRole('button', { name: 'Review and confirm' });
+  await expect(button).toBeEnabled();
+  ds.listDelayMs = 3_000;
+  await page.getByRole('button', { name: 'Refresh' }).click();
+  await expect(button).toBeDisabled();
+  await expect(button).toBeEnabled({ timeout: 10_000 });
+  expect(posts(ds)).toHaveLength(0);
 });
