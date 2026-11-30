@@ -173,7 +173,7 @@ function matchingOutcome(data: MatchingResponse, what: string): string {
   }
   const offer =
     data.offer === undefined ? '' : ` An offer was sent (offer ${shortRef(data.offer.id)}).`;
-  return `${what}: the request is ${requestStateLabel(data.request.state).toLowerCase()}; ${String(data.admitted)} admitted.${offer}`;
+  return `${what}: the request is offering; ${String(data.admitted)} admitted.${offer}`;
 }
 
 /** The candidate select's value for a technician typed by hand. */

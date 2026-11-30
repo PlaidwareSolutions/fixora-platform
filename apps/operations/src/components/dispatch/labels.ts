@@ -7,7 +7,7 @@
 const REQUEST_STATE: Readonly<Record<string, string>> = Object.freeze({
   CREATED: 'Created, matching not started',
   MATCHING: 'Matching',
-  OFFERING: 'Offering, no live offer',
+  OFFERING: 'Offering',
   MANUAL_DISPATCH: 'Waiting for a person (manual dispatch)',
   ASSIGNED: 'Assigned',
   SCHEDULED: 'Scheduled',
