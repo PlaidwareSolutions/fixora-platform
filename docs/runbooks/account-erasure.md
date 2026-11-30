@@ -65,7 +65,7 @@ ORDER BY occurred_at;
 
 - Intents by state (`identity.deletion_intents`), requests by state (`identity.deletion_requests`), decisions by state (`risk.deletion_decisions`).
 - The retained count of the erasure pass summary; a `REQUESTED` intent older than the veto window with no decision row (the stranded symptom above, or an unreadable veto-window policy).
-- `platform.job_failures` rows `event-consumer:customer-identity.*`, `event-consumer:service-execution.erasure-held-report`, `event-consumer:operations.erasure-held-report`, `event-consumer:marketplace-fulfillment.erasure-held-report`, `event-consumer:trust-risk.identity-deletion-requested` and `event-consumer:engagement.deletion-*` / `engagement.erasure-requested` (a decision that arrived before its request retries as `ENGAGEMENT_ERASURE_OUT_OF_ORDER` until the request lands).
+- `platform.job_failures` rows `event-consumer:customer-identity.*`, `event-consumer:service-execution.erasure-held-report`, `event-consumer:operations.erasure-held-report`, `event-consumer:marketplace-fulfillment.erasure-held-report`, `event-consumer:marketplace-supply.erasure-held-report`, `event-consumer:trust-risk.identity-deletion-requested` and `event-consumer:engagement.deletion-*` / `engagement.erasure-requested` (a decision that arrived before its request retries as `ENGAGEMENT_ERASURE_OUT_OF_ORDER` until the request lands).
 
 ## What not to do
 
