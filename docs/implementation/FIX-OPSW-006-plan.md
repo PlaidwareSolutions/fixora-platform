@@ -162,7 +162,7 @@ Filtered runs only (lane rule), `--concurrency=2`; `pnpm install --frozen-lockfi
 
 Survivors M3, M7, M8 and M13 of the review's mutation list: the list itself was not in the fix-round brief, so they could not be identified here; the new hand-breaks above cover I-1, I-2 and N-1 to N-5.
 
-Counts after the round: operations unit 394 of 394; `dispatch.spec.ts` 15 of 15; the whole operations browser suite (see the report of the round for the final run).
+Counts after the round: operations unit 394 of 394; `dispatch.spec.ts` 15 of 15; the whole operations browser suite 89 of 89 (port base 5640); architecture suite 251 of 251 and `pnpm test:architecture` 42 of 42; `node --test scripts/*.test.mjs` 240 of 240; `contracts:validate` OK (286 operations); `format:check` clean; planning docs OK.
 
 ### 9.6 Review tier
 
