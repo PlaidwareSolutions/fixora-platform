@@ -579,7 +579,7 @@ function createRuntime(deps: RuntimeDeps, sink: TransitionSink): FulfillmentRunt
       recordAuditEvent(
         tx,
         input,
-        {},
+        deps.systemActors === undefined ? {} : { registry: deps.systemActors },
       ),
     clock: deps.clock ?? (() => new Date()),
     newId: deps.newId ?? randomUUID,
