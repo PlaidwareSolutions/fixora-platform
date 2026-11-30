@@ -85,7 +85,7 @@ describe('source scans', () => {
     expect(loose).toEqual([]);
   });
 
-  it('calls exactly the operations of the shell, the review screens and (FIX-OPSW-007) the credential review screens, only from lib/ (AC-11; the admission check reads the queue, FIX-SEC-004 D7)', () => {
+  it('calls exactly the operations of the shell, the review screens, (FIX-OPSW-007) the credential review screens and (FIX-OPSW-006) the dispatch screens, only from lib/ (AC-11; the admission check reads the queue, FIX-SEC-004 D7)', () => {
     const calls = SOURCES.flatMap(({ path, text }) =>
       [...text.matchAll(/\.call\(\s*'([A-Za-z]+)'/g)].map((m) => `${path}:${m[1] ?? ''}`),
     ).sort();
@@ -110,6 +110,17 @@ describe('source scans', () => {
       'suspendTechnician',
       'verifyCredential',
     ].map((operation) => `lib/credentials/credential-api.ts:${operation}`);
+    const dispatch = [
+      'assignTechnician',
+      'escalateManualDispatch',
+      'generateMatchCandidates',
+      'getMatchCandidates',
+      'listOpenDispatchExceptions',
+      'listWorkOrdersForServiceRequestAsStaff',
+      'offerJob',
+      'startMatching',
+      'takeOverServiceRequest',
+    ].map((operation) => `lib/dispatch/dispatch-api.ts:${operation}`);
     expect(calls).toEqual(
       [
         'lib/load-access.ts:getCurrentUserContext',
@@ -123,6 +134,7 @@ describe('source scans', () => {
         'lib/review/review-api.ts:routeHeldCaseToReview',
         'lib/review/review-api.ts:startHumanReview',
         ...credentials,
+        ...dispatch,
       ].sort(),
     );
   });

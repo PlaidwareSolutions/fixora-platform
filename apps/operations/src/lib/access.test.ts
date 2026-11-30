@@ -6,6 +6,7 @@ import {
   MULTI_FACTOR_CODE,
   NAVIGATION,
   CREDENTIAL_REVIEW_PERMISSION,
+  DISPATCH_EXCEPTION_PERMISSION,
   OPERATIONS_ENTRY_PERMISSION,
   accessFromResult,
   decideContext,
@@ -211,8 +212,34 @@ describe('navigationFor (AC-07)', () => {
     expect(navigationFor([])).toEqual([]);
   });
 
-  it('has the home, the AI review queue and (FIX-OPSW-007) the credential review queue: no other queue or case entry', () => {
-    expect(NAVIGATION.map((e) => e.path)).toEqual(['/ops', '/ops/ai-review', '/ops/credentials']);
+  it('has the home, the AI review queue, (FIX-OPSW-007) the credential review queue and (FIX-OPSW-006) the dispatch exceptions: no other queue or case entry', () => {
+    expect(NAVIGATION.map((e) => e.path)).toEqual([
+      '/ops',
+      '/ops/ai-review',
+      '/ops/credentials',
+      '/ops/dispatch',
+    ]);
+  });
+
+  it('shows the dispatch exceptions only when the server list holds dispatch.exception.read (FIX-OPSW-006 D-1)', () => {
+    expect(DISPATCH_EXCEPTION_PERMISSION).toBe('dispatch.exception.read');
+    expect(
+      navigationFor([OPERATIONS_ENTRY_PERMISSION, DISPATCH_EXCEPTION_PERMISSION]).map(
+        (e) => e.path,
+      ),
+    ).toEqual(['/ops', '/ops/ai-review', '/ops/dispatch']);
+    // another dispatch key, or the entry key alone, does not show it
+    for (const key of [
+      'dispatch.assign',
+      'dispatch.match',
+      'dispatch.escalate',
+      'work-order.staff-read',
+    ]) {
+      expect(
+        navigationFor([OPERATIONS_ENTRY_PERMISSION, key]).map((e) => e.path),
+        key,
+      ).toEqual(['/ops', '/ops/ai-review']);
+    }
   });
 
   it('shows credential review only when the server list holds credential.review.read (FIX-OPSW-007 D-1)', () => {
