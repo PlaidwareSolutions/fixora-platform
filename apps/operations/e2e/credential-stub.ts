@@ -1,0 +1,639 @@
+import type { ApiAnswer, ApiRequestView, MeAnswer } from './fixtures';
+import { STORAGE_ORIGIN } from './playwright.config';
+
+/**
+ * A real-shaped stand-in for the Marketplace Supply and Trust & Risk staff routes the credential
+ * review screens call (FIX-OPSW-007 D-14). It keeps state, answers with the contract's envelopes and
+ * codes, and applies the server's rules where the screens depend on them (the transition table,
+ * versions, evidence before verification, the independence refusal, eligibility before activation,
+ * the evidence read only under review, the clear's fresh sign-in, the reason limits, idempotency).
+ * It also checks what it is sent: the bearer, the `Idempotency-Key` of every POST and the closed set
+ * of body fields; anything else is recorded as a violation a test asserts is empty. It counts the
+ * audited reads as the server would write their audit rows. It proves this app against the
+ * contract; it does not prove the server.
+ */
+
+export const ME_ID = '11111111-1111-4111-8111-111111111111';
+const NIL = '00000000-0000-4000-8000-000000000000';
+
+export const CREDENTIAL_REVIEWER_ME: MeAnswer = {
+  status: 200,
+  body: {
+    data: {
+      registered: true,
+      user_id: ME_ID,
+      account_status: 'ACTIVE',
+      version: 1,
+      households: [],
+      permissions: [
+        'diagnostic.review.read',
+        'credential.review.read',
+        'credential.verify',
+        'risk.eligibility-block.read',
+        'risk.manual-override.read',
+        'risk.manual-override.create',
+      ],
+    },
+    meta: {},
+  },
+};
+
+const uuid = (n: number): string => `${String(n).padStart(8, '0')}-0000-4000-8000-000000000000`;
+export const technicianId = (n: number): string => uuid(500 + n);
+export const contractorId = (n: number): string => uuid(600 + n);
+export const credentialId = (n: number): string => uuid(700 + n);
+export const blockId = (n: number): string => uuid(800 + n);
+const evidenceId = (n: number): string => uuid(900 + n);
+
+type TechStatus =
+  | 'INVITED'
+  | 'PROFILE_STARTED'
+  | 'IDENTITY_PENDING'
+  | 'DOCUMENTS_PENDING'
+  | 'PAYMENT_PENDING'
+  | 'TRAINING_PENDING'
+  | 'SANDBOX_TEST'
+  | 'REVIEW'
+  | 'APPROVED'
+  | 'ACTIVE'
+  | 'REJECTED'
+  | 'SUSPENDED'
+  | 'INACTIVE';
+type CredStatus = 'SUBMITTED' | 'VERIFYING' | 'VERIFIED' | 'REJECTED' | 'EXPIRING' | 'EXPIRED';
+
+export interface StubTechnician {
+  id: string;
+  contractor_id: string;
+  status: TechStatus;
+  status_changed_at: string;
+  version: number;
+  service_profile_approved: boolean;
+  background_check_recorded: boolean;
+}
+
+export interface StubCredential {
+  id: string;
+  contractor_id: string;
+  technician_id: string | null;
+  kind: 'LICENSE' | 'INSURANCE' | 'OTHER';
+  credential_code: string;
+  status: CredStatus;
+  expires_at: string | null;
+  decision_reason_code: string | null;
+  version: number;
+  /** Confirmed documents (content types). */
+  documents: string[];
+  typed: {
+    license_number: string | null;
+    issuing_authority: string | null;
+    jurisdiction: string | null;
+    carrier_name: string | null;
+    policy_number: string | null;
+  };
+}
+
+export interface StubBlock {
+  eligibility_block_id: string;
+  subject: { type: 'technician' | 'contractor'; id: string };
+  reason_code: 'CREDENTIAL_EXPIRED' | 'INSURANCE_EXPIRED' | 'MANUAL_STAFF_BLOCK';
+  status: 'ACTIVE' | 'CLEARED' | 'EXPIRED';
+  clear_reason_code: 'CREDENTIAL_RENEWED' | 'ISSUED_IN_ERROR' | 'MANUAL_STAFF_CLEAR' | null;
+  cleared_at: string | null;
+  version: number;
+  created_at: string;
+}
+
+export interface Recorded {
+  readonly method: string;
+  readonly path: string;
+  readonly query: Readonly<Record<string, string>>;
+  readonly key: string | undefined;
+  readonly body: unknown;
+  readonly authorization: string | undefined;
+}
+
+const err = (status: number, code: string, details: Record<string, unknown> = {}): ApiAnswer => ({
+  status,
+  body: {
+    error: { code, message: 'SERVER PROSE THAT MUST NOT BE SHOWN', retryable: false, details },
+  },
+});
+const ok = (data: unknown, status = 200): ApiAnswer => ({
+  status,
+  body: { data, meta: { request_id: NIL, correlation_id: NIL } },
+});
+
+const CODE = /^[A-Z][A-Z0-9_]{0,63}$/;
+const VERSION = ['expected_version'];
+const REASONED = ['expected_version', 'reason_code'];
+const BODY_FIELDS: Record<string, readonly string[]> = {
+  'start-verification': VERSION,
+  verify: VERSION,
+  'reject-credential': REASONED,
+  step: VERSION,
+  'payment-readiness': REASONED,
+  approve: VERSION,
+  activate: VERSION,
+  'reject-technician': REASONED,
+  suspend: REASONED,
+  'background-checks': ['provider_key', 'provider_reference'],
+  override: ['clear_reason_code', 'reason'],
+};
+const STEP_FROM: Record<string, [TechStatus, TechStatus]> = {
+  identity: ['IDENTITY_PENDING', 'DOCUMENTS_PENDING'],
+  documents: ['DOCUMENTS_PENDING', 'PAYMENT_PENDING'],
+  training: ['TRAINING_PENDING', 'SANDBOX_TEST'],
+  sandbox: ['SANDBOX_TEST', 'REVIEW'],
+};
+const QUEUE: readonly TechStatus[] = [
+  'IDENTITY_PENDING',
+  'DOCUMENTS_PENDING',
+  'PAYMENT_PENDING',
+  'TRAINING_PENDING',
+  'SANDBOX_TEST',
+  'REVIEW',
+  'APPROVED',
+];
+
+export function technician(n: number, overrides: Partial<StubTechnician> = {}): StubTechnician {
+  return {
+    id: technicianId(n),
+    contractor_id: contractorId(1),
+    status: 'REVIEW',
+    status_changed_at: `2026-11-1${String(n)}T10:00:00.000Z`,
+    version: 3,
+    service_profile_approved: true,
+    background_check_recorded: false,
+    ...overrides,
+  };
+}
+
+export function credential(n: number, overrides: Partial<StubCredential> = {}): StubCredential {
+  return {
+    id: credentialId(n),
+    contractor_id: contractorId(1),
+    technician_id: technicianId(1),
+    kind: 'LICENSE',
+    credential_code: `FIXTURE_LICENCE_${String(n)}`,
+    status: 'SUBMITTED',
+    expires_at: '2027-11-30T00:00:00.000Z',
+    decision_reason_code: null,
+    version: 1,
+    documents: ['application/pdf'],
+    typed: {
+      license_number: `FIXTURE-LN-${String(n)}`,
+      issuing_authority: 'FIXTURE AUTHORITY',
+      jurisdiction: 'FIXTURE STATE',
+      carrier_name: null,
+      policy_number: null,
+    },
+    ...overrides,
+  };
+}
+
+export function staffBlock(n: number, overrides: Partial<StubBlock> = {}): StubBlock {
+  return {
+    eligibility_block_id: blockId(n),
+    subject: { type: 'technician', id: technicianId(1) },
+    reason_code: 'MANUAL_STAFF_BLOCK',
+    status: 'ACTIVE',
+    clear_reason_code: null,
+    cleared_at: null,
+    version: 1,
+    created_at: '2026-11-20T09:00:00.000Z',
+    ...overrides,
+  };
+}
+
+export class CredentialStub {
+  technicians: StubTechnician[] = [];
+  credentials: StubCredential[] = [];
+  blocks: StubBlock[] = [];
+  overrides: Record<string, unknown>[] = [];
+  readonly requests: Recorded[] = [];
+  readonly violations: string[] = [];
+  /** Audit rows the server would have written for the audited reads. */
+  readonly audited: { evidence: number; blocks: number; history: number } = {
+    evidence: 0,
+    blocks: 0,
+    history: 0,
+  };
+  /** The signed-in person belongs to the technician's company (Supply invariant 4). */
+  sameCompany = false;
+  /** The session's sign-in is within the 15 minutes of a power action. */
+  recentSignIn = true;
+  /** How long an evidence link lives. */
+  linkLifetimeMs = 120_000;
+  /** The queue's page size. */
+  pageSize = 50;
+  failNext: { match: RegExp; answer: ApiAnswer; times?: number } | undefined;
+  private readonly stored = new Map<string, { fingerprint: string; answer: ApiAnswer }>();
+
+  requestsTo(pattern: RegExp): Recorded[] {
+    return this.requests.filter((r) => pattern.test(`${r.method} ${r.path}`));
+  }
+
+  find(id: string): StubTechnician | undefined {
+    return this.technicians.find((t) => t.id === id);
+  }
+
+  handler = (request: ApiRequestView): ApiAnswer | undefined => {
+    const { method, path } = request;
+    // the shell's own reads are not this stub's
+    if (path === '/api/v1/me' || path === '/api/v1/manage/diagnostic-reviews') return undefined;
+    const key = request.headers['idempotency-key'];
+    this.requests.push({
+      method,
+      path,
+      query: request.query,
+      key,
+      body: request.body,
+      authorization: request.headers.authorization,
+    });
+    if (!/^Bearer [A-Za-z0-9._-]+$/.test(request.headers.authorization ?? '')) {
+      this.violations.push(`${method} ${path}: no bearer credential`);
+    }
+    if (this.failNext?.match.test(path) === true) {
+      const { answer, times = 1 } = this.failNext;
+      this.failNext = times > 1 ? { ...this.failNext, times: times - 1 } : undefined;
+      return answer;
+    }
+    return method === 'GET' ? this.read(request) : this.write(request, key);
+  };
+
+  // reads -------------------------------------------------------------------------------------------
+
+  private view(c: StubCredential) {
+    return {
+      id: c.id,
+      contractor_id: c.contractor_id,
+      technician_id: c.technician_id,
+      kind: c.kind,
+      credential_code: c.credential_code,
+      status: c.status,
+      expires_at: c.expires_at,
+      decision_reason_code: c.decision_reason_code,
+      version: c.version,
+    };
+  }
+
+  private techView(t: StubTechnician) {
+    return {
+      id: t.id,
+      contractor_id: t.contractor_id,
+      status: t.status,
+      status_changed_at: t.status_changed_at,
+      version: t.version,
+      service_profile_approved: t.service_profile_approved,
+    };
+  }
+
+  private activeBlocks(t: StubTechnician): StubBlock[] {
+    return this.blocks.filter(
+      (b) =>
+        b.status === 'ACTIVE' &&
+        ((b.subject.type === 'technician' && b.subject.id === t.id) ||
+          (b.subject.type === 'contractor' && b.subject.id === t.contractor_id)),
+    );
+  }
+
+  private eligibilityOf(t: StubTechnician): { eligible: boolean; reason_codes: string[] } {
+    const reasons: string[] = [];
+    if (this.activeBlocks(t).length > 0) reasons.push('FIXTURE_BLOCKED');
+    const own = this.credentials.filter((c) => c.technician_id === t.id);
+    if (own.some((c) => c.status !== 'VERIFIED')) reasons.push('FIXTURE_CREDENTIAL_NOT_VERIFIED');
+    return { eligible: reasons.length === 0, reason_codes: reasons };
+  }
+
+  private read(request: ApiRequestView): ApiAnswer | undefined {
+    const { path, query } = request;
+    if (path === '/api/v1/manage/technician-activation-reviews') {
+      const listed = this.technicians
+        .filter((t) => QUEUE.includes(t.status))
+        .filter((t) => query.status === undefined || t.status === query.status)
+        .sort((a, b) => a.id.localeCompare(b.id));
+      const start =
+        query.after === undefined ? 0 : listed.findIndex((t) => t.id === query.after) + 1;
+      const page = listed.slice(start, start + this.pageSize);
+      const more = start + this.pageSize < listed.length;
+      return ok({
+        items: page.map((t) => ({
+          technician_id: t.id,
+          contractor_id: t.contractor_id,
+          status: t.status,
+          status_changed_at: t.status_changed_at,
+          version: t.version,
+          service_profile_approved: t.service_profile_approved,
+          background_check_recorded: t.background_check_recorded,
+          credentials: this.credentials
+            .filter((c) => c.technician_id === t.id)
+            .map((c) => ({ ...this.view(c), evidence_count: c.documents.length })),
+          contractor_credentials_under_review: this.credentials.filter(
+            (c) =>
+              c.contractor_id === t.contractor_id &&
+              c.technician_id === null &&
+              (c.status === 'SUBMITTED' || c.status === 'VERIFYING'),
+          ).length,
+        })),
+        next_after: more ? (page.at(-1)?.id ?? null) : null,
+      });
+    }
+    let m = /^\/api\/v1\/technicians\/([0-9a-f-]{36})(\/credentials|\/eligibility)?$/.exec(path);
+    if (m !== null) {
+      const t = this.find(m[1] ?? '');
+      if (t === undefined) return err(404, 'SUPPLY_TECHNICIAN_NOT_FOUND');
+      if (m[2] === '/credentials') {
+        return ok({
+          technician_id: t.id,
+          credentials: this.credentials
+            .filter((c) => c.technician_id === t.id)
+            .map((c) => this.view(c)),
+        });
+      }
+      if (m[2] === '/eligibility') {
+        return ok({
+          technician_id: t.id,
+          ...this.eligibilityOf(t),
+          policy_name: null,
+          policy_version: null,
+        });
+      }
+      return ok(this.techView(t));
+    }
+    m = /^\/api\/v1\/contractors\/([0-9a-f-]{36})\/credentials$/.exec(path);
+    if (m !== null) {
+      const id = m[1] ?? '';
+      return ok({
+        contractor_id: id,
+        credentials: this.credentials
+          .filter((c) => c.contractor_id === id && c.technician_id === null)
+          .map((c) => this.view(c)),
+      });
+    }
+    if (
+      path === '/api/v1/manage/eligibility-blocks' ||
+      path === '/api/v1/manage/manual-overrides'
+    ) {
+      const keys = Object.keys(query).sort().join(',');
+      if (
+        keys !== 'subject_id,subject_type' ||
+        (query.subject_type !== 'technician' && query.subject_type !== 'contractor')
+      ) {
+        this.violations.push(`${path}: query ${keys}`);
+        return err(400, 'RISK_REQUEST_INVALID');
+      }
+      const same = (s: { type: string; id: string }): boolean =>
+        s.type === query.subject_type && s.id === query.subject_id;
+      if (path.endsWith('eligibility-blocks')) {
+        this.audited.blocks += 1;
+        return ok({ blocks: this.blocks.filter((b) => same(b.subject)).reverse() });
+      }
+      this.audited.history += 1;
+      return ok({
+        overrides: this.overrides.filter((o) => same(o.subject as { type: string; id: string })),
+      });
+    }
+    m = /^\/api\/v1\/manage\/credentials\/([0-9a-f-]{36})\/evidence$/.exec(path);
+    if (m !== null) {
+      const wanted = m[1];
+      const c = this.credentials.find((x) => x.id === wanted);
+      if (c === undefined) return err(404, 'SUPPLY_CREDENTIAL_NOT_FOUND');
+      if (c.status !== 'SUBMITTED' && c.status !== 'VERIFYING') {
+        return err(409, 'SUPPLY_CREDENTIAL_NOT_UNDER_REVIEW');
+      }
+      this.audited.evidence += 1;
+      const none = c.documents.length === 0;
+      return ok({
+        credential: this.view(c),
+        typed_detail: none
+          ? {
+              license_number: null,
+              issuing_authority: null,
+              jurisdiction: null,
+              carrier_name: null,
+              policy_number: null,
+            }
+          : c.typed,
+        evidence: c.documents.map((type, i) => ({
+          evidence_id: evidenceId(i + 1),
+          content_type: type,
+          size_bytes: 20480,
+          uploaded_at: '2026-11-19T10:00:00.000Z',
+          read_url: `${STORAGE_ORIGIN}/signed/${c.id}/${String(i)}?signature=secret-signature`,
+          expires_at: new Date(Date.now() + this.linkLifetimeMs).toISOString(),
+        })),
+      });
+    }
+    return undefined;
+  }
+
+  // writes ------------------------------------------------------------------------------------------
+
+  private write(request: ApiRequestView, key: string | undefined): ApiAnswer | undefined {
+    const { path } = request;
+    const base = '/api/v1/manage';
+    let m = new RegExp(
+      `^${base}/credentials/([0-9a-f-]{36})/(start-verification|verify|reject)$`,
+    ).exec(path);
+    if (m !== null) {
+      const name = m[2] === 'reject' ? 'reject-credential' : (m[2] ?? '');
+      const id = m[1] ?? '';
+      return this.command(name, request, key, () => this.credentialCommand(name, id, request.body));
+    }
+    m = new RegExp(
+      `^${base}/technicians/([0-9a-f-]{36})/(steps/([a-z]+)/confirm|payment-readiness/confirm|approve|activate|reject|suspend|background-checks)$`,
+    ).exec(path);
+    if (m !== null) {
+      const raw = m[2] ?? '';
+      const name = raw.startsWith('steps/')
+        ? 'step'
+        : raw === 'payment-readiness/confirm'
+          ? 'payment-readiness'
+          : raw === 'reject'
+            ? 'reject-technician'
+            : raw;
+      const id = m[1] ?? '';
+      const step = m[3];
+      return this.command(name, request, key, () =>
+        this.technicianCommand(name, id, step, request.body),
+      );
+    }
+    m = new RegExp(`^${base}/eligibility-blocks/([0-9a-f-]{36})/override$`).exec(path);
+    if (m !== null) {
+      // the pipeline checks the fresh sign-in before the key is read (F11): nothing is stored
+      if (!this.recentSignIn) return err(401, 'AUTH_RECENT_SIGN_IN_REQUIRED');
+      const id = m[1] ?? '';
+      return this.command('override', request, key, () => this.override(id, request.body));
+    }
+    return undefined;
+  }
+
+  private command(
+    name: string,
+    request: ApiRequestView,
+    key: string | undefined,
+    run: () => ApiAnswer,
+  ): ApiAnswer {
+    const { method, path, body } = request;
+    if (key === undefined || !/^[0-9a-f-]{36}$/.test(key)) {
+      this.violations.push(`${method} ${path}: no Idempotency-Key`);
+      return err(400, 'IDEMPOTENCY_KEY_REQUIRED');
+    }
+    if (typeof body !== 'object' || body === null || Array.isArray(body)) {
+      this.violations.push(`${method} ${path}: body is not an object`);
+      return err(400, 'SUPPLY_REQUEST_INVALID');
+    }
+    const fields = Object.keys(body).sort();
+    const allowed = [...(BODY_FIELDS[name] ?? [])].sort();
+    if (fields.join(',') !== allowed.join(',')) {
+      this.violations.push(`${method} ${path}: body fields ${JSON.stringify(fields)}`);
+      return err(400, 'SUPPLY_REQUEST_INVALID');
+    }
+    const fingerprint = `${path}|${JSON.stringify(body)}`;
+    const earlier = this.stored.get(key);
+    if (earlier !== undefined) {
+      if (earlier.fingerprint !== fingerprint) return err(409, 'IDEMPOTENCY_KEY_REUSED');
+      return { ...earlier.answer, headers: { 'idempotency-replayed': 'true' } };
+    }
+    const answer = run();
+    if (answer.status < 300) this.stored.set(key, { fingerprint, answer });
+    return answer;
+  }
+
+  private versioned(body: unknown, current: number): ApiAnswer | undefined {
+    const record = body as Record<string, unknown>;
+    return record.expected_version === current
+      ? undefined
+      : err(409, 'VERSION_CONFLICT', { current_version: current });
+  }
+
+  private reasonCode(body: unknown): ApiAnswer | undefined {
+    const value = (body as Record<string, unknown>).reason_code;
+    return typeof value === 'string' && CODE.test(value)
+      ? undefined
+      : err(400, 'SUPPLY_REQUEST_INVALID', { fields: ['reason_code'] });
+  }
+
+  private credentialCommand(name: string, id: string, body: unknown): ApiAnswer {
+    const c = this.credentials.find((x) => x.id === id);
+    if (c === undefined) return err(404, 'SUPPLY_CREDENTIAL_NOT_FOUND');
+    const conflict = this.versioned(body, c.version);
+    if (conflict !== undefined) return conflict;
+    if (name === 'reject-credential') {
+      const bad = this.reasonCode(body);
+      if (bad !== undefined) return bad;
+    }
+    const from = name === 'start-verification' ? 'SUBMITTED' : 'VERIFYING';
+    if (c.status !== from) {
+      return err(409, 'SUPPLY_INVALID_STATE_TRANSITION', { from: c.status, operation: name });
+    }
+    if (name !== 'start-verification' && this.sameCompany) {
+      return err(403, 'SUPPLY_SELF_APPROVAL_REFUSED');
+    }
+    if (name === 'verify' && c.documents.length === 0) {
+      return err(409, 'SUPPLY_CREDENTIAL_EVIDENCE_MISSING');
+    }
+    c.status =
+      name === 'start-verification' ? 'VERIFYING' : name === 'verify' ? 'VERIFIED' : 'REJECTED';
+    if (name === 'reject-credential') {
+      c.decision_reason_code = String((body as Record<string, unknown>).reason_code);
+    }
+    c.version += 1;
+    return ok(this.view(c));
+  }
+
+  private technicianCommand(
+    name: string,
+    id: string,
+    step: string | undefined,
+    body: unknown,
+  ): ApiAnswer {
+    const t = this.find(id);
+    if (t === undefined) return err(404, 'SUPPLY_TECHNICIAN_NOT_FOUND');
+    if (name === 'background-checks') return err(503, 'SUPPLY_BACKGROUND_CHECK_UNAVAILABLE');
+    const conflict = this.versioned(body, t.version);
+    if (conflict !== undefined) return conflict;
+    if (name === 'payment-readiness' || name === 'reject-technician' || name === 'suspend') {
+      const bad = this.reasonCode(body);
+      if (bad !== undefined) return bad;
+    }
+    const table: Record<string, [TechStatus[], TechStatus]> = {
+      'payment-readiness': [['PAYMENT_PENDING'], 'TRAINING_PENDING'],
+      approve: [['REVIEW'], 'APPROVED'],
+      'reject-technician': [['REVIEW'], 'REJECTED'],
+      activate: [['APPROVED'], 'ACTIVE'],
+      suspend: [['APPROVED', 'ACTIVE'], 'SUSPENDED'],
+    };
+    let transition: [TechStatus[], TechStatus] | undefined = table[name];
+    if (name === 'step') {
+      const pair = STEP_FROM[step ?? ''];
+      if (pair === undefined) return err(400, 'SUPPLY_REQUEST_INVALID', { fields: ['step'] });
+      transition = [[pair[0]], pair[1]];
+    }
+    if (transition === undefined) return err(404, 'NOT_FOUND');
+    if (!transition[0].includes(t.status)) {
+      return err(409, 'SUPPLY_INVALID_STATE_TRANSITION', { from: t.status, operation: name });
+    }
+    if (name !== 'suspend' && this.sameCompany) return err(403, 'SUPPLY_SELF_APPROVAL_REFUSED');
+    if (name === 'activate') {
+      const eligibility = this.eligibilityOf(t);
+      if (!eligibility.eligible) {
+        return err(422, 'SUPPLY_NOT_ELIGIBLE', { reason_codes: eligibility.reason_codes });
+      }
+    }
+    t.status = transition[1];
+    t.version += 1;
+    t.status_changed_at = new Date().toISOString();
+    return ok(this.techView(t));
+  }
+
+  private override(id: string, rawBody: unknown): ApiAnswer {
+    const body = rawBody as Record<string, unknown>;
+    const reason = body.reason;
+    if (
+      typeof reason !== 'string' ||
+      reason.trim() === '' ||
+      reason.replace(/[\uD800-\uDBFF][\uDC00-\uDFFF]/g, '_').length > 1000 ||
+      /\p{Cc}/u.test(reason)
+    ) {
+      return err(400, 'RISK_TRANSITION_REASON_REQUIRED', { reason: 'missing' });
+    }
+    const b = this.blocks.find((x) => x.eligibility_block_id === id);
+    if (b === undefined) return err(404, 'ELIGIBILITY_BLOCK_NOT_FOUND');
+    if (this.sameCompany) return err(403, 'OVERRIDE_CONTRACTOR_PERSON_REFUSED');
+    if (b.status !== 'ACTIVE') return err(409, 'ELIGIBILITY_BLOCK_TRANSITION_INVALID');
+    const clear = body.clear_reason_code;
+    if (clear === 'CREDENTIAL_RENEWED' && b.reason_code === 'MANUAL_STAFF_BLOCK') {
+      return err(422, 'ELIGIBILITY_BLOCK_CLEAR_REASON_MISMATCH');
+    }
+    if (
+      clear !== 'MANUAL_STAFF_CLEAR' &&
+      clear !== 'ISSUED_IN_ERROR' &&
+      clear !== 'CREDENTIAL_RENEWED'
+    ) {
+      return err(400, 'RISK_REQUEST_INVALID');
+    }
+    b.status = 'CLEARED';
+    b.clear_reason_code = clear;
+    b.cleared_at = new Date().toISOString();
+    b.version += 1;
+    const entry = {
+      manual_override_id: uuid(1000 + this.overrides.length),
+      kind: 'ELIGIBILITY_BLOCK_CLEAR',
+      subject: b.subject,
+      eligibility_block_id: b.eligibility_block_id,
+      clear_reason_code: clear,
+      policy_name: 'fixture-eligibility',
+      policy_version: null,
+      created_at: b.cleared_at,
+    };
+    this.overrides.unshift({
+      ...entry,
+      actor_id: ME_ID,
+      signed_in_at: b.cleared_at,
+      before: { status: 'ACTIVE' },
+      after: { status: 'CLEARED' },
+    });
+    return ok({ override: entry, block: { ...b } });
+  }
+}

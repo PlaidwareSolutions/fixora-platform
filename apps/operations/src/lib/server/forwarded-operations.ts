@@ -16,6 +16,26 @@ export const FORWARDED_OPERATION_IDS = Object.freeze([
   'completeHumanReview',
   'closeWithSafetyGuidance',
   'concludeHeldCaseWithResult',
+  // FIX-OPSW-007: the credential review queue and workbench (Supply and Trust & Risk staff routes)
+  'listTechnicianActivationReview',
+  'getTechnician',
+  'listTechnicianCredentials',
+  'listContractorCredentials',
+  'getTechnicianEligibility',
+  'getEligibilityBlocks',
+  'getOverrideHistory',
+  'getCredentialEvidence',
+  'startCredentialVerification',
+  'verifyCredential',
+  'rejectCredential',
+  'confirmOnboardingStep',
+  'confirmPaymentReadiness',
+  'approveTechnician',
+  'activateTechnician',
+  'rejectTechnician',
+  'suspendTechnician',
+  'recordBackgroundCheck',
+  'overrideEligibilityBlock',
 ] as const satisfies readonly OperationId[]);
 
 /** Method and contract path of each forwarded operation, from the generated operation table. */

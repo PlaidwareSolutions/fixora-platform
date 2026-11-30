@@ -492,7 +492,7 @@ Not a founder decision today. OD-W5-08 option B decided one governed list; FIX-S
 
 ### OD-TECH-016-01 May a photo taken while offline be kept on the device until it can be uploaded, and for how long (founder, privacy; raised by the FIX-TECH-016 plan, D-2)
 
-**2026-11-29 (founder, round 31): decided, option A** (`docs/01-business/founder-decisions/founder-round-31.md`).
+**2026-11-29 (founder, round 31): decided, option A for the alpha** (`docs/01-business/founder-decisions/founder-round-31.md`): "option A for the alpha. Photos are added only while online; nothing of a photo is kept on a technician's device. To be asked again, with counsel, before the paid pilot." **Ask again:** with counsel, before the paid pilot. Until then the placeholder below is the decided behaviour for the alpha and FIX-TECH-016 Part 3 is not built (recorded 2026-11-30 in FIX-TECH-016, FIX-TECH-017 and their plans).
 
 - **Question.** OD-W5-12 option A lets "evidence metadata" queue offline, but evidence metadata alone does nothing: an upload request (`requestEvidenceUpload`) returns a signed link that must be used at once and is never kept on the device (G-TECH-010-2), and the photo itself is needed to upload. Queuing evidence therefore means keeping the photo (and its kind, type and size) in the device's storage until the connection is back. A work-order photo can show the inside of a customer's home. May the technician app keep such a photo on the device while it waits, and if so for how long after it was taken or after the job (FD-14 F-4, the device retention window, is undecided)?
 - **Why.** No register allows customer-home media at rest on a technician's device; the app keeps none today (FIX-TECH-010).
@@ -507,9 +507,13 @@ Not a founder decision today. OD-W5-08 option B decided one governed list; FIX-S
 
 ### G-TECH-016-1 No server record of a non-authoritative note exists, so none is queued (lead item, contract; raised by the FIX-TECH-016 plan, D-2)
 
+**Ruled for the alpha: nothing queued** (lead ruling, session A, 2026-11-30; still registered, not closed). No notes queue for the alpha; no Service Execution note record exists and none is added now; the offline allowlist stays `service.record_finding` only. **Revisit:** together with OD-TECH-016-01, before the paid pilot. This is product mechanics under the owner's adopt-and-report rule, not an owner decision, and it may be reopened.
+
 Not a founder decision. The Technician App Specification section 11 and OD-W5-12 option A list "non-authoritative notes" among the types that may queue offline, but Service Execution has no notes command, field or read: the technician's own words are findings, scope versions, scope changes and parts. **Now:** no note is queued or recorded; the offline allowlist holds `service.record_finding` only (`apps/technician/src/lib/offline-queue.ts`). **Remedy (if notes are wanted):** a Service Execution record of a note (command, read, audit), then one allowlisted operation type with its sender and settle; owner: the lead.
 
 ### G-TECH-016-2 No server record of completion-checklist progress exists, so none is queued (lead item, contract; raised by the FIX-TECH-016 plan, D-2)
+
+**Ruled for the alpha: nothing queued** (lead ruling, session A, 2026-11-30; still registered, not closed). No checklist-progress queue for the alpha; it stays tied to G-TECH-012-2 (the founder's list of checklist items), which is not answered. **Revisit:** when G-TECH-012-2 is answered. This is product mechanics under the owner's adopt-and-report rule, not an owner decision, and it may be reopened.
 
 Not a founder decision. "Completion checklist progress" may queue offline under OD-W5-12 option A, but the checklist is the server's statement of the evidence minimums (G-TECH-012-2); nothing records a technician ticking an item. **Now:** nothing is queued. **Remedy:** decided with G-TECH-012-2 if the founder's list names checklist items; then one allowlisted operation type; owner: the lead.
 

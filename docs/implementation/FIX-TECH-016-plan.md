@@ -5,6 +5,7 @@
 **Decision rule:** the owner removed the plan-approval gate; every decision below is the recommended option. No founder, legal or commercial value is set: no device retention window, no list, no wording of the founder's.
 **Server, contract, migration, permission, event:** none. The replay is the normal route (API and Contract Specification section 15, option A), which already performs every check of Client Experience Standard section 13 (F2). The batching endpoint is not added.
 **Split:** the requirement is built in parts. **Part 1 (this branch)** is the queue mechanism and the one operation type a recorded decision allows and a server command exists for (D-1). **Later parts** are each gated by a decision or a server record that does not exist yet (section 7); they are not built here.
+**Status note (2026-11-30):** Parts 1 and 2 are merged. Parts 3 and 4 are not built for the alpha: OD-TECH-016-01 is decided option A for the alpha (founder round 31; ask again with counsel before the paid pilot), and G-TECH-016-1 and G-TECH-016-2 are ruled "nothing queued" for the alpha by the lead (2026-11-30; revisit points in section 11). The requirement stays IN PROGRESS; nothing in this plan marks it DONE.
 
 ## 1. Understanding
 
@@ -36,7 +37,7 @@ A technician in poor connectivity writes a finding and taps Save while the devic
 | ID | Topic | Adopted option | Rejected alternatives |
 | --- | --- | --- | --- |
 | D-1 | **The allowlist (Part 1)** | Exactly one operation type: **`service.record_finding`** (operation version 1, entity `WorkOrder`), the replay of `recordTechnicianFinding` (a new finding or a correction of one). It is the spec's "draft finding updates": the server keeps no draft, a finding is the technician's own correctable record (a correction supersedes it, the earlier one stays in the history), and it is none of the never-queue kinds. The allowlist is a frozen map in `lib/offline-queue.ts`; an envelope of any other type is unreadable (dropped when read, never sent) | An empty allowlist (the decision names finding updates; the requirement would build nothing usable); queueing `acceptWorkOrder` (a state transition, not one of the four types) |
-| D-2 | **The other three spec types** | Not queued in Part 1, because nothing server-side takes them: **notes** have no command (G-TECH-016-1); **completion checklist progress** has no record (G-TECH-016-2, with G-TECH-012-2); **evidence metadata** needs the photo held on the device until it can be uploaded, which no register allows (OD-TECH-016-01, privacy, founder) | Queueing the upload request alone (its answer is a signed link that must be used at once and is never persisted; without the photo it achieves nothing); holding photos in IndexedDB now (a device-retention choice of the founder's) |
+| D-2 | **The other three spec types** | Not queued in Part 1, because nothing server-side takes them: **notes** have no command (G-TECH-016-1); **completion checklist progress** has no record (G-TECH-016-2, with G-TECH-012-2); **evidence metadata** needs the photo held on the device until it can be uploaded, which no register allows (OD-TECH-016-01, privacy, founder; since decided option A for the alpha, section 11) | Queueing the upload request alone (its answer is a signed link that must be used at once and is never persisted; without the photo it achieves nothing); holding photos in IndexedDB now (a device-retention choice of the founder's) |
 | D-3 | **The envelope** (CES section 13) | `operation_id` (the `Idempotency-Key`, one per queued tap, never changed), `operation_type`, `operation_version`, `entity_type`, `entity_id` (the work order), `expected_entity_version` (equal to `payload.expected_version`; an entry where they differ is unreadable), `created_at` (ISO, device clock), `payload` (the exact request body), plus `subject_id` (the job's request id, the screen's key), `owner_id`, `correlation_id` and `status` (`QUEUED`, `CONFLICT`, `REJECTED`) with, for the last two, the settled reason. Stored as `{version: 1, operations: [...]}` | A separate store per operation type (the Sync Center needs one list) |
 | D-4 | **Device storage and retention** | `localStorage` key `fixora.technician.offline-queue.v1`, through `deviceStorage()` (F9). It holds the technician's own words and ids only: no photo, link, brief, address, name or answer body. The same rules as the job intent stores: owner-bound (another person's entry or one with no owner is deleted when read, never shown or sent), **cleared at every sign-out** through the session's own cleanups, an entry removed once the server committed it or the person forgets it, and the 30-day engineering bound (the key is useless after the server forgets it, FD-14 statement 8), which is not a device retention window. Conflicted and rejected entries are kept with their text until the person forgets it or signs out, so the draft is never lost (AC-3). "When the server says the assignment ended" has no server signal yet (G-TECH-007-2); no window is invented | A founder window (none named); clearing conflicts automatically (loses the draft) |
 | D-5 | One unresolved send per job | A job holds at most one queued entry, and none while its finding intent store holds an unresolved send (and the reverse): the second tap is blocked and the existing one is shown. This also keeps a second queued finding from carrying a version the first will make stale | Several queued findings per job (each later one would conflict by construction) |
@@ -73,9 +74,9 @@ None of D-1 to D-13 is a Constitution section 31 trigger: a client-side store of
 
 ## 5. Open decisions and gaps (registered in `docs/execution/wave-5/founder-decisions-needed.md`)
 
-- **OD-TECH-016-01 (founder, privacy):** may a photo taken while offline be held on the device until it can be uploaded, and for how long? Placeholder: no photo or evidence metadata is kept on the device; offline, the evidence screen sends and keeps nothing (as built).
-- **G-TECH-016-1 (lead, contract):** no server record of a non-authoritative note exists, so none is queued.
-- **G-TECH-016-2 (lead, contract):** no server record of completion-checklist progress exists (G-TECH-012-2), so none is queued.
+- **OD-TECH-016-01 (founder, privacy):** may a photo taken while offline be held on the device until it can be uploaded, and for how long? Placeholder: no photo or evidence metadata is kept on the device; offline, the evidence screen sends and keeps nothing (as built). **Decided 2026-11-29, option A for the alpha (founder round 31); ask again with counsel before the paid pilot (section 11).**
+- **G-TECH-016-1 (lead, contract):** no server record of a non-authoritative note exists, so none is queued. **Ruled for the alpha: nothing queued** (lead, 2026-11-30; still registered; section 11).
+- **G-TECH-016-2 (lead, contract):** no server record of completion-checklist progress exists (G-TECH-012-2), so none is queued. **Ruled for the alpha: nothing queued** (lead, 2026-11-30; still registered; section 11).
 - **G-TECH-016-3 (lead ruling):** the appointment detail queues en-route and arrival taps offline (FIX-TECH-005 D5), which OD-W5-12 A and this requirement's never-queue list exclude.
 
 ## 6. Out of scope
@@ -85,8 +86,8 @@ The Sync Center screen (FIX-TECH-017), the batching endpoint, offline replicatio
 ## 7. Later parts (not built here)
 
 - **Part 2 (on the lead's ruling of G-TECH-016-3):** the appointment's en-route and arrival taps refuse offline and keep nothing, or are moved onto this queue as allowlisted types if the lead and founder add them; their spec and unit tests change with them.
-- **Part 3 (on OD-TECH-016-01):** evidence metadata with the photo held on the device under the founder's rule, uploaded on reconnect through a freshly requested link (never a stored one).
-- **Part 4 (on G-TECH-016-1 or 2):** notes or checklist progress, once a server record exists, each as one allowlisted type with its own sender and settle.
+- **Part 3 (on OD-TECH-016-01; decided option A for the alpha on 2026-11-29, so not built for the alpha; only if the question asked again before the paid pilot allows a photo on the device):** evidence metadata with the photo held on the device under the founder's rule, uploaded on reconnect through a freshly requested link (never a stored one).
+- **Part 4 (on G-TECH-016-1 or 2; ruled nothing queued for the alpha on 2026-11-30, so not built for the alpha):** notes or checklist progress, once a server record exists, each as one allowlisted type with its own sender and settle.
 
 ## 8. Implementation record (Part 1)
 
@@ -252,3 +253,16 @@ Parts 3 and 4; the Sync Center; any server or contract change; the actions regis
 
 **Evidence:** technician unit suite 61 files, 1148 passed, 1 todo; `pnpm typecheck`, `pnpm lint`, `pnpm format:check`, `pnpm test:architecture` (34 passed) and `check-planning-docs.mjs` (178 files) all exit 0; browser, technician project, `tech-003 tech-005 tech-016` (both specs), clean build at the merged head, ports 5640 to 5646: 44 of 44 passed.
 
+## 11. Decisions of founder round 31 and lead rulings (recorded 2026-11-30; hand-off for Parts 3 and 4)
+
+No code changes with this section. It records what Parts 3 and 4 wait on now and when they are looked at again.
+
+| Item | Kind | What it says | Ask again or revisit |
+| --- | --- | --- | --- |
+| OD-TECH-016-01 | Owner decision, founder round 31 (2026-11-29), `docs/01-business/founder-decisions/founder-round-31.md` | "option A for the alpha. Photos are added only while online; nothing of a photo is kept on a technician's device. To be asked again, with counsel, before the paid pilot." | Before the paid pilot, with counsel |
+| G-TECH-016-1 | Lead ruling (session A, 2026-11-30) | No notes queue for the alpha. No Service Execution note record exists and none is added now; the offline allowlist stays `service.record_finding` only | Together with OD-TECH-016-01, before the paid pilot |
+| G-TECH-016-2 | Lead ruling (session A, 2026-11-30) | No checklist-progress queue for the alpha. It stays tied to G-TECH-012-2 (the founder's list of checklist items), which is not answered | When G-TECH-012-2 is answered |
+
+The two lead rulings are product mechanics under the owner's adopt-and-report rule. They are not owner decisions and they may be reopened. G-TECH-016-1 and G-TECH-016-2 stay registered in `docs/execution/wave-5/founder-decisions-needed.md`, marked "ruled for the alpha: nothing queued", not closed.
+
+**Hand-off.** If OD-TECH-016-01 is answered otherwise before the paid pilot, Part 3 is planned then (section 7). If G-TECH-016-1 or G-TECH-016-2 is reopened, Part 4 needs a server record first (a Service Execution note command, read and audit; or the checklist items of G-TECH-012-2). Any type added to the allowlist also adds its Sync Center rows (FIX-TECH-017 plan, hand-off H-1). The per-criterion status is in the requirement's Parts section ("Where the criteria stand once Part 2 merges").

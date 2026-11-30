@@ -63,7 +63,7 @@ Also open from earlier waves and relevant here: OD-W3-12 closed by W3-C3 (applie
 
 ### OD-W4-05 Technician location: capture, consent and retention (founder with counsel)
 
-**2026-11-29 (founder, round 31): decided, option A** (`docs/01-business/founder-decisions/founder-round-31.md`).
+**2026-11-29 (founder, round 31): decided, option A for the alpha** (`docs/01-business/founder-decisions/founder-round-31.md`), for OD-W4-05 and OD-W4-06 together: "option A for both, for the alpha. No location is captured and no ETA is shown; en route and arrival are taps. To be decided again before the invited beta." **Ask again:** before the invited beta. Until then the placeholder below is the decided behaviour for the alpha (recorded 2026-11-30 in FIX-TECH-018 and its plan).
 
 - **Question.** Does Wave 4 capture technician location at all, with what consent, in what form, and for how long is it kept? FD-14 covers raw media and consents but does not name location; the architecture says location is purpose-limited and retained only as long as justified.
 - **Blocks.** FIX-FUL-001 (retention class), FIX-FUL-002, 004, FIX-TECH-005, FIX-HO-010.
@@ -73,7 +73,7 @@ Also open from earlier waves and relevant here: OD-W3-12 closed by W3-C3 (applie
 
 ### OD-W4-06 ETA source (founder (spend))
 
-**2026-11-29 (founder, round 31): decided, option A** (`docs/01-business/founder-decisions/founder-round-31.md`).
+**2026-11-29 (founder, round 31): decided, option A for the alpha** (`docs/01-business/founder-decisions/founder-round-31.md`), for OD-W4-05 and OD-W4-06 together: "option A for both, for the alpha. No location is captured and no ETA is shown; en route and arrival are taps. To be decided again before the invited beta." **Ask again:** before the invited beta. Until then the placeholder below is the decided behaviour for the alpha (recorded 2026-11-30 in FIX-TECH-018 and its plan).
 
 - **Question.** Where does an ETA come from: technician-entered, a straight-line estimate from known positions, or a routing provider? A routing provider is a new vendor, a data processor and a cost.
 - **Blocks.** FIX-FUL-004 (`RecalculateETA`), FIX-HO-010.

@@ -16,7 +16,8 @@ import type { SessionController } from '@fixora/auth-client';
 import type { DraftStore } from '@fixora/staff-shell';
 import { isExpiredAnswer } from '../load-access';
 import { closeBody, completeBody, concludeBody, versionBody } from './bodies';
-import { type Refusal, refusalOf } from './refusals';
+import { refusalOf } from './refusals';
+import type { ActionResult } from './use-action';
 
 /**
  * Every call the review screens make (FIX-OPSW-005 D6): the generated client only, the credential
@@ -36,9 +37,7 @@ export interface ReviewDeps {
   readonly sleep?: (ms: number) => Promise<void>;
 }
 
-export type ReviewResult<T> =
-  | { readonly ok: true; readonly data: T; readonly replayed: boolean }
-  | { readonly ok: false; readonly refusal: Refusal };
+export type ReviewResult<T> = ActionResult<T>;
 
 function readWith<T>(deps: ReviewDeps, send: (correlationId: string) => Promise<ApiResult<T>>) {
   const { correlationId } = createCorrelation();
