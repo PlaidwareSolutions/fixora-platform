@@ -64,6 +64,32 @@ Any server, contract or event-catalog (canonical) change; a vendor or sink (the 
 - G-TECH-019-2 is closed by this part when merged (the register entry is updated with a "Built" note; DONE only by reconciliation).
 - Carried: OD-W5-16 values, OD-HO-001-05.
 
-## 6. Implementation record
+## 6. Implementation record (2026-11-30)
 
-(Filled in at the end of the build.)
+**Built as planned**, with one addition found while building: the visit-time choice lives inside the presentational `VisitForm`, which the static component tests render without the app's providers, so `useHoldsUnsent` does nothing outside `AppProviders` (it reads the context and falls back to an inert holder) instead of throwing. The form calls the signal itself; when the form is replaced (a send, an answer) its holder unmounts without a route change and is dropped (D-3).
+
+**New files:** `apps/technician/src/lib/telemetry/abandonment.ts` (stages, tracker, `pagehide` watch), `lib/telemetry/use-holds-unsent.ts` (the hook), `lib/telemetry/abandonment.test.ts` (T-AB-1 to 7), `components/abandonment-stages.test.ts` (T-ST-1 to 10); `tests/e2e/src/specs/tech-019-abandonment.spec.ts` (unmocked), `tech-019-abandonment-states.spec.ts` (mocked, contract-checked).
+**Changed (small, localized):** `lib/telemetry/events.ts` (the row and its closed `codes`; `RESERVED_CODES`), `lib/telemetry/vocabulary.ts` (the stages in `REPORT_CODES`), `lib/reporting.ts` (the closed-code rule both ways), `lib/app-context.tsx` (`AppServices.abandonment`, the route-change watcher on `usePathname`, the `pagehide` watch); the ten form screens (an exported pure `unsentStage` and one `useHoldsUnsent` call each; `release()` first in the four "Forget it" handlers); the reporter, fuzz and scan tests (`reporting.test.ts`, `telemetry-fields.test.ts` T-TF-3b, `telemetry-scan.test.ts` T-TS-10); the Part 1 plan's section 3 table (the new row, pinned by T-TS-4); the requirement's Status; the register (G-TECH-019-2 built note); a dated amendment to the Technician App Specification section 20. No server, contract, generated file, manifest, migration, canonical event, permission or route changed; no dependency added.
+
+### 6.1 Break-by-hand (committed tree first; each restored with `git checkout`; the tree was clean after each)
+
+| Rule broken | Change | Test that failed |
+| --- | --- | --- |
+| B1 nothing reported when nothing is held | `depart()` reports `entry_unsent` when no holder holds anything | T-AB-1 (and T-AB-2, 4, 5, 5b, 6: the extra report) |
+| B2 a route change in the same task still sees an unmounted screen | `detach()` deletes at once | T-AB-4 |
+| B3 never after "Forget it" | `release()` a no-op | T-AB-5, T-AB-5b |
+| B4 a stored send is not unsent work | findings counts words while `pending` | T-ST-1 |
+| B5 the closed stage | the reporter's "row with codes must carry one" rule removed | `reporting.test.ts` "workflow_abandoned carries exactly one closed stage" |
+| B6 every form screen sets the signal | the `useHoldsUnsent` call removed from completion | T-TS-10 |
+
+### 6.2 Checks (scoped; CI is the full gate)
+
+| Check | Result |
+| --- | --- |
+| Technician unit suite (`vitest run` in `apps/technician`) | 91 files, 1675 passed, 1 todo |
+| `tsc --noEmit` and `eslint .` (technician); `tsc` and `eslint` on the new e2e specs | clean |
+| `prettier --check` (technician `src`, the new specs, the touched docs) | clean |
+| `node --test scripts/*.test.mjs` (after merging `train/3-base` 1219a31c) | 264 tests, 263 pass, 1 skipped, 0 fail |
+| `check-planning-docs.mjs` | OK (224 files) |
+| `@fixora/architecture-tests` `test`; `turbo run test:architecture --concurrency=2` | 38 files, 251 passed; 42 of 42 tasks |
+| `pnpm contracts:validate` | OK, 297 operations, generated artefacts current |
