@@ -288,9 +288,13 @@ describe('fixora-worker bootstrap against real services', () => {
         'fulfillment.diagnostic-result-ready',
         // FIX-SVC-004 D-10: the assignment ends at completion
         'fulfillment.work-completed',
+        // G-FUL-DEL-1 (reporting half): the Marketplace Fulfillment held report of the ADR-0017 run
+        'marketplace-fulfillment.erasure-held-report',
         // FIX-SVC-004 D-7, D-8: the two Service Execution consumers
         'service-execution.technician-assigned',
         'service-execution.technician-arrived',
+        // G-SVC-DEL-1: the Service Execution held report in the account-deletion run
+        'service-execution.erasure-held-report',
         // FIX-ENG-004 section 4: the six notice consumers, the projection and the erasure participant
         'engagement.diagnostic-result-ready',
         'engagement.technician-assigned',
@@ -303,6 +307,12 @@ describe('fixora-worker bootstrap against real services', () => {
         'engagement.erasure-requested',
         'engagement.deletion-cleared',
         'engagement.deletion-vetoed',
+        // G-OPS-001-1 (reporting half): the Operations held report of the ADR-0017 run
+        'operations.erasure-held-report',
+        // G-SUP-DEL-1 (reporting half): the Marketplace Supply held report of the ADR-0017 run
+        'marketplace-supply.erasure-held-report',
+        // G-ECO-DEL-1 (reporting half): the Ecosystem held report of the ADR-0017 run
+        'ecosystem.erasure-held-report',
         // FIX-HOME-008 D-15: the five completed-work learning consumers
         'home-intelligence.service-requested',
         'home-intelligence.work-completed',
@@ -319,6 +329,8 @@ describe('fixora-worker bootstrap against real services', () => {
         'commerce.claim-opened',
         'commerce.claim-closed',
         'commerce.eligibility-block-created',
+        // G-COM-DEL-1 (reporting half): the Commerce held report of the ADR-0017 run
+        'commerce.erasure-held-report',
       ]) as string[],
     });
     // FIX-ENG-004 review M-4: the Engagement erasure pass is never scheduled by the build (the
@@ -404,6 +416,8 @@ describe('fixora-worker bootstrap against real services', () => {
         // FIX-SVC-006 D-13 (migration `_service-scope-price.sql`)
         'service-scope-version-price',
         'service-scope-version-price-line',
+        // FIX-HO-014 Part 3: the homeowner's statements of a problem (OD-W5-11)
+        'service-customer-concern',
         // FIX-SVC-007 D-10 (migration `_service-exception-records.sql`): deferred (OD-W8-12)
         'service-needs-person-record',
         'service-refused-completion',
@@ -489,6 +503,40 @@ describe('fixora-worker bootstrap against real services', () => {
         'operations-manual-action',
         'operations-sla',
         'operations-runbook-reference',
+        // G-SUP-DEL-1 (found 2026-11-29): every other supply table, deferred (OD-W3-09, OD-SUP-RET-01)
+        'supply-trade',
+        'supply-skill',
+        'supply-contractor',
+        'supply-technician',
+        'supply-service-profile',
+        'supply-technician-skill',
+        'supply-equipment-expertise',
+        'supply-job-preference',
+        'supply-minimum-ticket',
+        'supply-availability',
+        'supply-background-check',
+        'supply-training-record',
+        'supply-service-zone',
+        'supply-credential',
+        'supply-license',
+        'supply-insurance-policy',
+        'supply-evidence-object',
+        'supply-manual-confirmation',
+        'supply-eligibility-recalculation-request',
+        'supply-eligibility-decision',
+        'supply-contractor-agreement-acceptance',
+        // G-FUL-DEL-1 (registered 2026-11-29): every other fulfillment table, deferred (OD-FUL-RET-01)
+        'fulfillment-service-request',
+        'fulfillment-request-availability-window',
+        'fulfillment-match-candidate',
+        'fulfillment-job-offer',
+        'fulfillment-decision',
+        'fulfillment-assignment',
+        'fulfillment-dispatch-attempt',
+        'fulfillment-appointment',
+        'fulfillment-appointment-reschedule',
+        'fulfillment-eta-record',
+        'fulfillment-technician-operational-location',
       ],
     });
     const finished = sink.records.find(

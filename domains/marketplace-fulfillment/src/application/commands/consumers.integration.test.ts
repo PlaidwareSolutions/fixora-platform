@@ -133,7 +133,7 @@ describe('FIX-FUL-004: the Fulfillment event consumers', () => {
     );
   const outboxCount = async (requestId: string) => (await world.eventsOfRequest(requestId)).length;
 
-  test('the five consumers are declared for version 1, each under a registered consumer actor of the same name', () => {
+  test('the consumers are declared for version 1, each under a registered consumer actor of the same name', () => {
     const consumers = worker().consumers;
     expect(consumers.map((c) => [c.name, c.eventType, c.versions])).toEqual([
       [TECHNICIAN_SUSPENDED_CONSUMER, 'fixora.marketplace_supply.technician_suspended', [1]],
@@ -146,6 +146,12 @@ describe('FIX-FUL-004: the Fulfillment event consumers', () => {
       [DIAGNOSTIC_RESULT_READY_CONSUMER, 'fixora.diagnosis_ai.diagnostic_result_ready', [1]],
       // FIX-SVC-004 D-10 (OD-W5-11 option A)
       [WORK_COMPLETED_CONSUMER, 'fixora.service_execution.work_completed', [1]],
+      // G-FUL-DEL-1: the held report (erasure-held-report.integration.test.ts)
+      [
+        'marketplace-fulfillment.erasure-held-report',
+        'fixora.customer_identity.account_erasure_requested',
+        [1],
+      ],
     ]);
     expect(consumers.map((c) => c.name)).toEqual([...FULFILLMENT_CONSUMER_NAMES]);
     for (const name of FULFILLMENT_CONSUMER_NAMES) {

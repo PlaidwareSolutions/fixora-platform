@@ -1,4 +1,4 @@
-import { type AuditEventInput, recordAuditEvent } from '@fixora/platform-audit';
+import type { AuditEventInput } from '@fixora/platform-audit';
 import type { Transaction } from '@fixora/platform-database';
 import { AppError, isAppError } from '@fixora/platform-errors';
 import {
@@ -332,10 +332,6 @@ export const claimOf = (request: ServiceRequest): ServiceRequestChange =>
 export const auditActor = (actor: Actor): { type: 'user' | 'system'; id: string } =>
   actor.type === 'user' ? { type: 'user', id: actor.userId } : { type: 'system', id: actor.id };
 
-export async function audit(tx: Transaction, input: AuditEventInput): Promise<void> {
-  await recordAuditEvent(tx, input);
-}
-
 /**
  * The audit row of a dispatch step (FIX-FUL-005 F-2; OD-W4-01: the audited script runs
  * `StartMatching`, `GenerateMatchCandidates` and `OfferJob` under a named staff actor; FIX-FUL-009
@@ -382,7 +378,7 @@ export async function auditedStaffRun<
   const result = await work();
   if (result.outcome === 'changed' && before !== undefined) {
     const automatic = auditActor.type === 'system';
-    await audit(tx, {
+    await runtime.audit(tx, {
       actor: auditActor,
       action: spec.action,
       resource: { type: 'service_request', id: requestId },

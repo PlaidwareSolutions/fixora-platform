@@ -11,9 +11,11 @@ import {
   TECHNICIAN_WORK_ORDER_SCOPE,
   WORK_ORDER_CREATE,
   WORK_ORDER_ENDED_ASSIGNMENT_CLOSE,
+  WORK_ORDER_CONCERN_RECORD,
   WORK_ORDER_HOMEOWNER_INSTRUCTION,
   WORK_ORDER_READ,
   WORK_ORDER_REJECTION_PATH_CONFIRM,
+  WORK_ORDER_SIGNOFF,
   WORK_ORDER_STAFF_READ,
 } from '@fixora/domain-service-execution/application';
 import { VERSION_CONFLICT } from '@fixora/platform-database';
@@ -37,8 +39,8 @@ import { staffAccess } from '../http/staff-access.js';
  * contractor of the WORK ORDER's technician row (resolve-then-authorize; an unknown work order
  * resolves to no organization and is denied like another company's), homeowner routes on the
  * property of the work order's service request (an unknown one is a resource that exists for
- * nobody), staff routes under `/api/v1/manage` with the staff session rules. The approve and reject
- * routes need a recent sign-in (ADR-0014 decision 2; OD-W5-05). Every POST is idempotent
+ * nobody), staff routes under `/api/v1/manage` with the staff session rules. The approve, reject,
+ * homeowner sign-off and homeowner concern routes need a recent sign-in (ADR-0014 decision 2; OD-W5-05). Every POST is idempotent
  * (FIX-API-003) and opts in to the bounded serialization retry; every work-order mutation but
  * creation and the upload request carries `expected_version` (FIX-API-004). The actor is
  * `request.actor`, never a body field. Each command re-checks who the actor is (D-13, D-18).
@@ -662,6 +664,48 @@ export function serviceExecutionRoutes(options: ServiceExecutionRoutesOptions): 
       }),
     ),
 
+    // FIX-HO-014 Part 2 (G-HO-014-2 option A; API section 13): the homeowner's own sign-off; the
+    // key is the household owner role's and the command narrows it to the request's creator
+    route({
+      method: 'POST',
+      path: '/work-orders/:workOrderId/signoff',
+      operationId: 'recordCustomerSignoffAsHomeowner',
+      permission: WORK_ORDER_SIGNOFF,
+      audience: 'homeowner',
+      versioned: true,
+      recent: true,
+      errors: [...COMMAND_ERRORS, error('SERVICE_SIGNOFF_STATEMENT_NOT_APPROVED')],
+      handle: async (request) => {
+        readBody(request.body, ['expected_version']);
+        const result = await commands.recordCustomerSignoffAsHomeowner(
+          transactionOf(request),
+          onWorkOrder(request),
+        );
+        return ok(result.data);
+      },
+    }),
+
+    // FIX-HO-014 Part 3 (G-HO-014-1 option A; OD-W7-07 option A): the homeowner's "report a
+    // problem"; the key is the household owner role's and the command narrows it to the creator
+    route({
+      method: 'POST',
+      path: '/work-orders/:workOrderId/concerns',
+      operationId: 'recordCustomerConcern',
+      permission: WORK_ORDER_CONCERN_RECORD,
+      audience: 'homeowner',
+      versioned: true,
+      recent: true,
+      errors: COMMAND_ERRORS,
+      handle: async (request) => {
+        const body = readBody(request.body, ['expected_version', 'statement']);
+        const result = await commands.recordCustomerConcern(transactionOf(request), {
+          ...onWorkOrder(request),
+          statement: body.statement,
+        });
+        return ok(result.data);
+      },
+    }),
+
     // ---- staff (the audited script, OD-W5-02; the homeowner-instruction path, OD-W5-09) ---------
     route({
       method: 'POST',
@@ -747,6 +791,17 @@ export function serviceExecutionRoutes(options: ServiceExecutionRoutesOptions): 
       errors: [REQUEST_INVALID],
       handle: async (request) =>
         ok(await queries.listRefusedCompletions(actingUser(request).userId, afterOf(request))),
+    }),
+    // FIX-HO-014 Part 3: the homeowners' statements on work orders not yet closed (the OD-W5-02 person path)
+    route({
+      method: 'GET',
+      path: '/manage/customer-concerns',
+      operationId: 'listOpenCustomerConcerns',
+      permission: WORK_ORDER_STAFF_READ,
+      audience: 'staff',
+      errors: [REQUEST_INVALID],
+      handle: async (request) =>
+        ok(await queries.listOpenCustomerConcerns(actingUser(request).userId, afterOf(request))),
     }),
     route({
       method: 'POST',

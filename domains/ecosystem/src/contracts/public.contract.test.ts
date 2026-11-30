@@ -38,8 +38,23 @@ describe('FIX-ECO-001 public contract surface (AC-5, AC-6)', () => {
     expect(strip('./public.ts')).not.toMatch(/Dto\b|dto\.js/);
   });
 
-  test('the events entry exports nothing: events arrive with FIX-ECO-004', async () => {
+  test('the events entry exports only the consumed event types: published events arrive with FIX-ECO-004', async () => {
     const events = await import('./events.js');
-    expect(Object.keys(events)).toEqual([]);
+    expect(Object.keys(events)).toEqual(['CONSUMED_EVENT_TYPES']);
+    // G-ECO-DEL-1 (reporting half): the held report is the one consumer so far
+    expect(events.CONSUMED_EVENT_TYPES).toEqual({
+      ACCOUNT_ERASURE_REQUESTED: 'fixora.customer_identity.account_erasure_requested',
+    });
+  });
+
+  test('the application entry exports the worker composition and the report names, nothing else', async () => {
+    const application = await import('./application.js');
+    expect(Object.keys(application).sort()).toEqual([
+      'ACCOUNT_ERASURE_HELD_ACTION',
+      'ACCOUNT_ERASURE_HELD_REPORT',
+      'ECOSYSTEM_HELD_REPORT_CONSUMER',
+      'ECOSYSTEM_HELD_REPORT_INTENT_CLAIM',
+      'createEcosystemWorker',
+    ]);
   });
 });

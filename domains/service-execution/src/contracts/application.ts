@@ -32,6 +32,9 @@ import { createServiceConsumers } from '../application/commands/consumers.js';
 import { createOutboxTransitionSink } from '../application/commands/outbox-sink.js';
 import {
   approveScopeChangeCommand,
+  type CustomerConcernInput,
+  recordCustomerConcernCommand,
+  recordCustomerSignoffAsHomeownerCommand,
   rejectScopeChangeCommand,
   type ScopeDecisionInput,
 } from '../application/commands/homeowner-commands.js';
@@ -102,6 +105,7 @@ import {
   listWorkOrdersForServiceRequest,
   forRequestCreator,
   withDecisionRights,
+  withSignoffRight,
   withPriceVisibility,
   withoutPricesCurrent,
   withoutPricesHistory,
@@ -113,6 +117,9 @@ import {
   withEndedAssignmentStatus,
 } from '../application/queries/ended-assignment.js';
 import { completionEvidenceRepository } from '../infrastructure/repositories/completion-evidence-repository.js';
+import { customerConcernRepository } from '../infrastructure/repositories/customer-concern-repository.js';
+import { listOpenCustomerConcerns } from '../application/queries/customer-concerns.js';
+import type { OpenCustomerConcernListDto } from '../domain/aggregates/customer-concerns.js';
 import { exceptionRecordRepository } from '../infrastructure/repositories/exception-record-repository.js';
 import { recordingRefusedCompletion } from '../application/commands/refused-completion.js';
 import {
@@ -146,11 +153,13 @@ export {
   TECHNICIAN_WORK_ORDER_READ,
   TECHNICIAN_WORK_ORDER_RECORD,
   TECHNICIAN_WORK_ORDER_SCOPE,
+  WORK_ORDER_CONCERN_RECORD,
   WORK_ORDER_CREATE,
   WORK_ORDER_ENDED_ASSIGNMENT_CLOSE,
   WORK_ORDER_HOMEOWNER_INSTRUCTION,
   WORK_ORDER_READ,
   WORK_ORDER_REJECTION_PATH_CONFIRM,
+  WORK_ORDER_SIGNOFF,
   WORK_ORDER_STAFF_READ,
   type ServicePermission,
 } from '../application/commands/permissions.js';
@@ -170,6 +179,15 @@ export {
   TECHNICIAN_ARRIVED_CONSUMER,
   TECHNICIAN_ASSIGNED_CONSUMER,
 } from '../application/commands/consumers.js';
+// G-SVC-DEL-1 (founder round 31): the held report in the ADR-0017 account-deletion run
+export {
+  ACCOUNT_ERASURE_HELD_ACTION,
+  ACCOUNT_ERASURE_HELD_REPORT,
+  ERASURE_HELD_REPORT_CONSUMER,
+  ERASURE_HELD_REPORT_INTENT_CLAIM,
+  serviceHeldTables,
+} from '../application/commands/erasure-held-report.js';
+export type { HeldReportTable } from '../application/commands/erasure-held-report.js';
 export {
   SERVICE_AGGREGATE_OPERATION_CLASS_ID,
   SERVICE_AGGREGATE_OPERATION_RETENTION,
@@ -198,6 +216,7 @@ export type {
 export type {
   CloseAfterAssignmentEndedCommandInput,
   CommandResult,
+  CustomerConcernInput,
   CustomerSignoffInput,
   RejectionPathInput,
   ServicePolicyPort,
@@ -258,6 +277,13 @@ export interface ServiceApplicationDeps {
   /** Absent: no outcome is recorded (OD-SVC-002-02). */
   readonly outcomeCodes?: ServiceOutcomeCodesPort;
   /**
+   * FIX-HO-014 Part 2 (OD-W7-13; founder round 16): the version label of the sign-off statement
+   * served to the homeowner. Absent or `null`: the homeowner's own sign-off is refused
+   * (`SERVICE_SIGNOFF_STATEMENT_NOT_APPROVED`) and the outcome read states `can_sign_off` false.
+   * The `fixora-api` composition passes the interim label everywhere except production.
+   */
+  readonly signoffStatementVersion?: string | null;
+  /**
    * Absent: no stranded work order is closed (OD-SVC-003-02 D-4). The production composition passes
    * `PROVISIONAL_CLOSE_REASONS` (OD-SVC-003-03 option D, founder round 25).
    */
@@ -311,6 +337,16 @@ export interface ServiceApplication {
     readonly attachCompletionEvidence: Command<EvidenceAttachInput>;
     readonly completeWork: Command<CompleteWorkInput>;
     readonly recordCustomerSignoff: Command<CustomerSignoffInput>;
+    /**
+     * FIX-HO-014 Part 2 (G-HO-014-2 option A): the homeowner's own path of `RecordCustomerSignoff`
+     * (the request's creator, a recent sign-in on the route); not a new section 7 command.
+     */
+    readonly recordCustomerSignoffAsHomeowner: Command<WorkOrderCommandInput>;
+    /**
+     * FIX-HO-014 Part 3 (G-HO-014-1 option A): the homeowner's "report a problem" after completed
+     * work (`RecordCustomerConcern`; the request's creator, a recent sign-in on the route).
+     */
+    readonly recordCustomerConcern: Command<CustomerConcernInput>;
     /** OD-W5-06 option A (review M3): the technician records the path after a rejection. */
     readonly recordRejectionPathChoice: Command<RejectionPathInput>;
     /** OD-W5-06 option A (review M3): a person confirms it; the work order moves. */
@@ -375,6 +411,11 @@ export interface ServiceApplication {
       viewerUserId: string,
       after?: string,
     ) => Promise<RefusedCompletionListDto>;
+    /** FIX-HO-014 Part 3: the homeowners' statements on work orders not yet closed (staff; audited). */
+    readonly listOpenCustomerConcerns: (
+      viewerUserId: string,
+      after?: string,
+    ) => Promise<OpenCustomerConcernListDto>;
   };
   /** What a route needs BEFORE its transaction opens (ADR-0011 S5); never returned to a client. */
   readonly lookups: {
@@ -396,10 +437,12 @@ function createRuntime(deps: ServiceApplicationDeps, sink: TransitionSink): Serv
     evidence: completionEvidenceRepository,
     operations: operationRepository,
     exceptions: exceptionRecordRepository,
+    concerns: customerConcernRepository,
     fulfillment: deps.fulfillment,
     technicians: deps.technicians,
     policy: deps.policy,
     outcomeCodes: deps.outcomeCodes ?? UNCONFIGURED,
+    signoffStatementVersion: deps.signoffStatementVersion ?? null,
     closeReasons: deps.closeReasons ?? UNCONFIGURED_CLOSE_REASONS,
     propertyAccess: deps.propertyAccess,
     store: deps.objectStore,
@@ -459,6 +502,9 @@ export function composeServiceApplication(deps: ServiceApplicationDeps): Service
         completeWorkCommand(runtime, tx, input),
       ),
     recordCustomerSignoff: (tx, input) => recordCustomerSignoffCommand(runtime, tx, input),
+    recordCustomerSignoffAsHomeowner: (tx, input) =>
+      recordCustomerSignoffAsHomeownerCommand(runtime, tx, input),
+    recordCustomerConcern: (tx, input) => recordCustomerConcernCommand(runtime, tx, input),
     recordServiceOutcome: (tx, input) => recordServiceOutcomeCommand(runtime, tx, input),
     closeWorkOrder: (tx, input) => closeWorkOrderCommand(runtime, tx, input),
     recordRejectionPathChoice: (tx, input) => recordRejectionPathChoiceCommand(runtime, tx, input),
@@ -498,8 +544,9 @@ export function composeServiceApplication(deps: ServiceApplicationDeps): Service
       forRequestCreator(runtime, await read((tx) => getInstalledParts(runtime, tx, viewer, id))),
     getCompletionEvidence: (viewer, id) =>
       read((tx) => getCompletionEvidence(runtime, tx, viewer, id)),
+    // FIX-HO-014 Part 2: the creator step, then whether the creator may sign off now, after it closed
     getServiceOutcome: async (viewer, id) =>
-      forRequestCreator(runtime, await read((tx) => getServiceOutcome(runtime, tx, viewer, id))),
+      withSignoffRight(runtime, await read((tx) => getServiceOutcome(runtime, tx, viewer, id))),
     // FIX-HO-012 D-2: the status in the transaction, the decision's actor steps after it closed
     getCustomerApprovalStatus: async (viewer, id) =>
       withDecisionRights(
@@ -531,6 +578,9 @@ export function composeServiceApplication(deps: ServiceApplicationDeps): Service
       read((tx) => listNeedsPersonRecords(runtime, tx, viewerUserId, after)),
     listRefusedCompletions: (viewerUserId, after) =>
       read((tx) => listRefusedCompletions(runtime, tx, viewerUserId, after)),
+    // FIX-HO-014 Part 3: the page and its audit row in one transaction
+    listOpenCustomerConcerns: (viewerUserId, after) =>
+      read((tx) => listOpenCustomerConcerns(runtime, tx, viewerUserId, after)),
   });
   const lookups: ServiceApplication['lookups'] = Object.freeze({
     workOrderFacts: async (id: string) => {
@@ -629,7 +679,7 @@ export interface ServiceWorkerOptions {
 }
 
 export interface ServiceWorker {
-  /** `service-execution.technician-assigned` and `service-execution.technician-arrived` (D-7, D-8). */
+  /** `service-execution.technician-assigned`, `.technician-arrived` (D-7, D-8) and `.erasure-held-report` (G-SVC-DEL-1). */
   readonly consumers: readonly EventConsumer[];
 }
 

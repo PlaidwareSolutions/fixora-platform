@@ -93,6 +93,8 @@ describe('FIX-SVC-002 review M4: completion behind the real completion evidence 
         policy: 'real',
         objectStore: store,
         evidenceLimits: { allowedContentTypes: ['image/jpeg'], maxSizeBytes: 20_971_520 },
+        // FIX-HO-014 Part 2 (OD-W7-13): the interim statement, as Development and Staging serve it
+        signoffStatementVersion: 'INTERIM_TEST',
       },
     });
     world = new SupplyWorld(a());
@@ -448,6 +450,114 @@ describe('FIX-SVC-002 review M4: completion behind the real completion evidence 
         ]).toEqual([operationId, 403, 'AUTH_FORBIDDEN']);
       }
     }
+    // FIX-HO-014 Part 3 (G-HO-014-1 option A): the creator reports a problem over HTTP; a co-owner,
+    // a member and a stranger are refused, a stale version conflicts, the work order stays
+    // COMPLETED at the next version, nothing reaches the outbox, and staff read the statement
+    const reportedVersion = data(done).work_order?.version ?? 0;
+    const concern = (principal: Principal, expected: number) =>
+      call('recordCustomerConcern', `/work-orders/${id}/concerns`, principal, {
+        expected_version: expected,
+        statement: 'The trap drips again since the visit.',
+      });
+    for (const principal of [coOwner.principal, member.principal, stranger.principal]) {
+      const refused = await concern(principal, reportedVersion);
+      expect([refused.status, (refused.body as { error: { code: string } }).error.code]).toEqual([
+        403,
+        'AUTH_FORBIDDEN',
+      ]);
+    }
+    const staleConcern = await concern(owner.principal, reportedVersion - 1);
+    expect([
+      staleConcern.status,
+      (staleConcern.body as { error: { code: string } }).error.code,
+    ]).toEqual([409, 'VERSION_CONFLICT']);
+    const outboxBefore = await world.sql(
+      'SELECT count(*)::int AS n FROM platform.outbox_events WHERE aggregate_id = $1',
+      [id],
+    );
+    const reported = await concern(owner.principal, reportedVersion);
+    expect(reported.status, JSON.stringify(reported.body)).toBe(200);
+    expect(reported.body).toMatchObject({
+      data: {
+        work_order: { state: 'COMPLETED', version: reportedVersion + 1 },
+        customer_concern: { work_order_id: id, statement: 'The trap drips again since the visit.' },
+      },
+    });
+    expect(
+      await world.sql(
+        'SELECT count(*)::int AS n FROM platform.outbox_events WHERE aggregate_id = $1',
+        [id],
+      ),
+    ).toEqual(outboxBefore);
+    const open: Record<string, unknown>[] = [];
+    let cursor: string | null = null;
+    do {
+      const page = await a().call({
+        operationId: 'listOpenCustomerConcerns',
+        method: 'GET',
+        path: `/api/v1/manage/customer-concerns${cursor === null ? '' : `?after=${cursor}`}`,
+        principal: staff.principal,
+      });
+      expect(page.status, JSON.stringify(page.body)).toBe(200);
+      const body = (
+        page.body as { data: { concerns: Record<string, unknown>[]; next_after: string | null } }
+      ).data;
+      open.push(...body.concerns);
+      cursor = body.next_after;
+    } while (cursor !== null);
+    expect(open.filter((row) => row.work_order_id === id)).toEqual([
+      expect.objectContaining({
+        work_order_state: 'COMPLETED',
+        work_order_version_read: reportedVersion,
+        statement: 'The trap drips again since the visit.',
+      }),
+    ]);
+    expect(JSON.stringify(open)).not.toContain(owner.userId);
+    for (const principal of [technician.principal, owner.principal]) {
+      const denied = await a().call({
+        operationId: 'listOpenCustomerConcerns',
+        method: 'GET',
+        path: '/api/v1/manage/customer-concerns',
+        principal,
+      });
+      expect(denied.status).toBe(403);
+    }
+    // FIX-HO-014 Part 2 (G-HO-014-2 option A): the creator signs off over HTTP; the read states it
+    // first, a co-owner and a member are refused, a stale version conflicts, and the real outbox
+    // carries CUSTOMER_SIGNED_OFF with recorded_for_homeowner false
+    const stated = await read('getServiceOutcome', '/outcome', owner.principal);
+    // FIX-HO-014 Part 3: the statement above moved the version on
+    const completedVersion = reportedVersion + 1;
+    expect(stated.body).toMatchObject({
+      data: { work_order_version: completedVersion, can_sign_off: true },
+    });
+    const signoff = (principal: Principal, expected: number) =>
+      call('recordCustomerSignoffAsHomeowner', `/work-orders/${id}/signoff`, principal, {
+        expected_version: expected,
+      });
+    for (const principal of [coOwner.principal, member.principal, stranger.principal]) {
+      const refused = await signoff(principal, completedVersion);
+      expect([refused.status, (refused.body as { error: { code: string } }).error.code]).toEqual([
+        403,
+        'AUTH_FORBIDDEN',
+      ]);
+    }
+    const stale = await signoff(owner.principal, completedVersion - 1);
+    expect([stale.status, (stale.body as { error: { code: string } }).error.code]).toEqual([
+      409,
+      'VERSION_CONFLICT',
+    ]);
+    const signed = await signoff(owner.principal, completedVersion);
+    expect(signed.status, JSON.stringify(signed.body)).toBe(200);
+    expect(data(signed).work_order?.state).toBe('CUSTOMER_REVIEW');
+    expect(
+      await world.sql(
+        "SELECT payload_json->>'recorded_for_homeowner' AS recorded_for_homeowner, payload_json->>'signed_off_by_user_id' AS signer FROM platform.outbox_events WHERE event_type = 'fixora.service_execution.customer_signed_off' AND payload_json->>'work_order_id' = $1",
+        [id],
+      ),
+    ).toEqual([{ recorded_for_homeowner: 'false', signer: owner.userId }]);
+    const after = await read('getServiceOutcome', '/outcome', owner.principal);
+    expect(after.body).toMatchObject({ data: { can_sign_off: false } });
     // FIX-SVC-007 D-4: the shortfall and the completion recorded nothing more
     expect(await refusedRecords()).toHaveLength(2);
   });

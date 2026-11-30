@@ -1839,9 +1839,16 @@ export type RetireReferenceRequest = {
   readonly reason_code: string;
 };
 
-/** The restricted view of a credential under review and, per confirmed document, its metadata and a short-lived signed read link (FIX-SUP-007). No object key, bucket or checksum. */
+/** The restricted view of a credential under review, the licence or policy detail the company typed (OD-SUP-007-01) and, per confirmed document, its metadata and a short-lived signed read link (FIX-SUP-007). No object key, bucket or checksum. */
 export type CredentialEvidenceReadResponse = {
   readonly credential: SupplyCredentialResponse;
+  readonly typed_detail: {
+    readonly license_number: string | null;
+    readonly issuing_authority: string | null;
+    readonly jurisdiction: string | null;
+    readonly carrier_name: string | null;
+    readonly policy_number: string | null;
+  };
   readonly evidence: ReadonlyArray<{
     readonly evidence_id: string;
     readonly content_type: string;
@@ -2387,6 +2394,12 @@ export type WorkOrderVersionRequest = {
   readonly expected_version: number;
 };
 
+/** FIX-HO-014 Part 3: the homeowner's statement of a problem with completed work, at the version they read: their own text, 1 to 4000 characters with something other than white space and no control character other than tab, line feed and carriage return. */
+export type CustomerConcernRequest = {
+  readonly expected_version: number;
+  readonly statement: string;
+};
+
 /** The technician's own finding (invariant 1): text, when it was observed, and the finding it corrects, if any. */
 export type TechnicianFindingRequest = {
   readonly expected_version: number;
@@ -2595,7 +2608,7 @@ export type WorkTaskRequest = {
   readonly completed_at: string;
 };
 
-/** FIX-SVC-008 D-11 (review MAJOR-2; OD-W4-16 placeholder, G-SVC-008-1): the equipment items of an assigned request property in recording order: every id, the category key of the case own equipment only (null for every other item), and the systems categories. */
+/** FIX-SVC-008 D-11 (G-SVC-008-1 decided 2026-11-29, founder round 31: option A): the equipment items of an assigned request property in recording order: every id and category key, and the systems categories. For an unknown or stopped case every category_key is null and systems is empty. Nothing else: no model, serial, fact, provenance or actor. */
 export type TechnicianPropertyEquipmentResponse = {
   readonly request_id: string;
   readonly equipment: ReadonlyArray<{
@@ -2687,6 +2700,20 @@ export type NeedsPersonRecordListResponse = {
     readonly work_order_state: "CREATED" | "ACCEPTED" | "TECH_REVIEW" | "SCOPE_CONFIRMED" | "SCHEDULED" | "EN_ROUTE" | "ARRIVED" | "IN_PROGRESS" | "COMPLETED" | "CUSTOMER_REVIEW" | "CLOSED" | "SCOPE_CHANGE_PENDING" | "CUSTOMER_APPROVED" | "CUSTOMER_REJECTED" | "CANCELLED" | null;
     readonly source_event_id: string;
     readonly recorded_at: string;
+  }>;
+  readonly next_after: string | null;
+};
+
+/** The homeowners' statements of a problem on work orders not yet closed by a person, oldest first (FIX-HO-014 Part 3). Ids, the open state, the version read, the statement and an instant per row; never the homeowner's user id. */
+export type OpenCustomerConcernListResponse = {
+  readonly concerns: ReadonlyArray<{
+    readonly concern_id: string;
+    readonly work_order_id: string;
+    readonly service_request_id: string;
+    readonly work_order_state: "COMPLETED" | "CUSTOMER_REVIEW";
+    readonly work_order_version_read: number;
+    readonly statement: string;
+    readonly reported_at: string;
   }>;
   readonly next_after: string | null;
 };
@@ -2873,6 +2900,15 @@ export type WorkOrderCommandResponse = {
   readonly upload?: EvidenceUploadLinkResponse;
   readonly outcome?: ServiceOutcomeResponse;
   readonly rejection_path?: RejectionPathChoiceResponse;
+  readonly customer_concern?: CustomerConcernResponse;
+};
+
+/** FIX-HO-014 Part 3: the homeowner's statement of a problem as recorded, answered to its author. */
+export type CustomerConcernResponse = {
+  readonly id: string;
+  readonly work_order_id: string;
+  readonly statement: string;
+  readonly reported_at: string;
 };
 
 /** The current authorised scope version and the pending proposal, if any, and what ConfirmScope (with no price and with a price), StartWork, RequestScopeChange (with no price and with a price) and RecordRejectionPathChoice accept now, with the path recorded after the latest rejection (FIX-TECH-008, FIX-TECH-009 and FIX-TECH-021 D-3/D-4: read in the same transaction and computed by the commands' own steps). */
@@ -2967,9 +3003,11 @@ export type CompletionEvidenceListResponse = {
   };
 };
 
-/** The outcome nothing supersedes, or null while none is recorded. */
+/** The outcome nothing supersedes, or null while none is recorded; the work order's version (the expected_version a sign-off sends back) and whether the caller may sign off now (FIX-HO-014 Part 2: the request's creator only, by the command's own steps; false for every other viewer and wherever no sign-off statement is served, OD-W7-13). */
 export type ServiceOutcomeViewResponse = {
   readonly work_order_id: string;
+  readonly work_order_version: number;
+  readonly can_sign_off: boolean;
   readonly outcome: {
     readonly id: string;
     readonly work_order_id: string;
@@ -3503,6 +3541,12 @@ export interface OperationTypes {
     readonly query: undefined;
     readonly body: ExpectedVersionRequest;
     readonly data: SupplyCredentialResponse;
+  };
+  readonly listOpenCustomerConcerns: {
+    readonly params: undefined;
+    readonly query: { readonly after?: string; };
+    readonly body: undefined;
+    readonly data: OpenCustomerConcernListResponse;
   };
   readonly listHumanReviewQueue: {
     readonly params: undefined;
@@ -4740,6 +4784,12 @@ export interface OperationTypes {
     readonly body: undefined;
     readonly data: CustomerApprovalStatusResponse;
   };
+  readonly recordCustomerConcern: {
+    readonly params: { readonly workOrderId: string; };
+    readonly query: undefined;
+    readonly body: CustomerConcernRequest;
+    readonly data: WorkOrderCommandResponse;
+  };
   readonly getTechnicianFindingsAsHomeowner: {
     readonly params: { readonly workOrderId: string; };
     readonly query: undefined;
@@ -4793,6 +4843,12 @@ export interface OperationTypes {
     readonly query: undefined;
     readonly body: undefined;
     readonly data: ScopeHistoryResponse;
+  };
+  readonly recordCustomerSignoffAsHomeowner: {
+    readonly params: { readonly workOrderId: string; };
+    readonly query: undefined;
+    readonly body: WorkOrderVersionRequest;
+    readonly data: WorkOrderCommandResponse;
   };
   readonly getHealthLive: {
     readonly params: undefined;

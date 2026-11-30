@@ -114,6 +114,42 @@ const commerceRecord = (
     blockedBy: COMMERCE_RECORD_BLOCKER,
   });
 
+const SUPPLY_OWNER = '@fixora/domain-marketplace-supply';
+/** OD-W3-09 covers the licence, insurance and background-check documents and their records only. */
+const SUPPLY_DOCUMENT_BLOCKER =
+  'OD-W3-09 periods (founder with counsel; counsel annex A-4; FD-14 follow-up F-4)';
+/** Every other Supply record waits for OD-SUP-RET-01 (Wave 3 register, raised 2026-11-29). */
+const SUPPLY_RECORD_BLOCKER =
+  'OD-SUP-RET-01 (founder with counsel; FD-14 follow-up F-4; answered together with OD-W3-09, which covers the documents and also names deletion rules for technicians)';
+
+/** The placeholder of OD-W3-09 and OD-SUP-RET-01, as the Wave 3 register states it, closing every Supply reason. */
+const SUPPLY_PLACEHOLDER =
+  'Until then (OD-W3-09 and OD-SUP-RET-01 placeholder: keep everything until decided) records are retained under this deferred class and never purged by a retention job, and an account erasure erases nothing in this table (G-SUP-DEL-1). Activated, with a window and an ADR-0017 deletion path, by one reviewed registry change.';
+
+/**
+ * One Marketplace Supply table under the OD-W3-09 or OD-SUP-RET-01 deferral (G-SUP-DEL-1, found
+ * 2026-11-29: the tables shipped since Wave 3 without a class). Each class states its own reason,
+ * including exactly what the schema and the domain's commands do to its rows today.
+ */
+const supplyRecord = (
+  id: string,
+  table: string,
+  classification: DataClassification,
+  description: string,
+  reason: string,
+  blockedBy: typeof SUPPLY_DOCUMENT_BLOCKER | typeof SUPPLY_RECORD_BLOCKER,
+): DeferredRetentionClass =>
+  Object.freeze({
+    id,
+    owner: SUPPLY_OWNER,
+    table,
+    classification,
+    description,
+    status: 'deferred',
+    reason: `${reason} ${SUPPLY_PLACEHOLDER}`,
+    blockedBy,
+  });
+
 /**
  * The registered classes, in run order: the FD-14 statement 8 windows that are decided (consumer
  * markers since FIX-ID-004 stated the redelivery horizon), then the webhook receipt markers, whose
@@ -154,7 +190,7 @@ const OPERATIONS_RECORD_BLOCKER = 'OD-W8-12 period (founder with counsel; FD-14 
 
 /** The OD-W8-12 placeholder, as the Wave 8 register states it, closing every operations reason. */
 const OD_W8_12_PLACEHOLDER =
-  'Until then (OD-W8-12 placeholder) records are retained under this deferred class, never purged automatically, nothing is deleted by a retention job, and the schema refuses DELETE; no Operations account-erasure participant exists yet (G-OPS-001-1). Activated, with a window and an ADR-0017 deletion path, by one reviewed registry change.';
+  'Until then (OD-W8-12 placeholder) records are retained under this deferred class, never purged automatically, nothing is deleted by a retention job, and the schema refuses DELETE; the Operations participant reports these records held and erases nothing (G-OPS-001-1). Activated, with a window and an ADR-0017 deletion path, by one reviewed registry change.';
 
 /**
  * One Operations table under the OD-W8-12 deferral (FIX-OPS-001 decision D-13; founder round 23:
@@ -177,6 +213,46 @@ const operationsRecord = (
     reason: `${reason} ${OD_W8_12_PLACEHOLDER}`,
     blockedBy: OPERATIONS_RECORD_BLOCKER,
   });
+
+const FULFILLMENT_OWNER = '@fixora/domain-marketplace-fulfillment';
+const FULFILLMENT_RECORD_BLOCKER =
+  'OD-FUL-RET-01 period (founder with counsel; FD-14, OD-W5-11, G-FUL-DEL-1)';
+
+/** The OD-FUL-RET-01 placeholder, as the Wave 4 register states it, closing every fulfillment reason. */
+const OD_FUL_RET_01_PLACEHOLDER =
+  'Until then (OD-FUL-RET-01 placeholder) records are retained under this deferred class, never purged automatically, nothing is deleted by a retention job, and the account-deletion run reports them held and erases nothing (G-FUL-DEL-1). Activated, with a window and an ADR-0017 deletion path, by one reviewed registry change.';
+
+/**
+ * One Marketplace Fulfillment table under the OD-FUL-RET-01 deferral (G-FUL-DEL-1; registered
+ * 2026-11-29: the eleven tables shipped with migrations 0041, 0042 and 0047 without a class). Each
+ * class states its own reason, including exactly which changes its schema refuses.
+ */
+const fulfillmentRecord = (
+  id: string,
+  table: string,
+  classification: DataClassification,
+  description: string,
+  reason: string,
+  blockedBy: string = FULFILLMENT_RECORD_BLOCKER,
+): DeferredRetentionClass =>
+  Object.freeze({
+    id,
+    owner: FULFILLMENT_OWNER,
+    table,
+    classification,
+    description,
+    status: 'deferred',
+    reason: `${reason} ${OD_FUL_RET_01_PLACEHOLDER}`,
+    blockedBy,
+  });
+
+/** The reason of an aggregate root of FIX-FUL-001: its schema refuses DELETE and TRUNCATE. */
+const FULFILLMENT_ROOT_REASON =
+  'How long Fulfillment records are kept, and what an account deletion does to them, is OD-FUL-RET-01 (founder with counsel; FD-14 names no period for them). The schema refuses DELETE and TRUNCATE on this table (history is kept).';
+
+/** The reason of an append-only Fulfillment record: its schema refuses UPDATE, DELETE and TRUNCATE. */
+const FULFILLMENT_APPEND_ONLY_REASON =
+  'How long Fulfillment records are kept, and what an account deletion does to them, is OD-FUL-RET-01 (founder with counsel; FD-14 names no period for them). The schema refuses UPDATE, DELETE and TRUNCATE on this table (append only).';
 
 /**
  * The registered classes, in run order: the FD-14 statement 8 windows that are decided (consumer
@@ -387,6 +463,17 @@ export const RETENTION_CLASSES: RetentionRegistry = Object.freeze([
     'service.scope_version_price_lines',
     'CONFIDENTIAL',
     "The lines of a scope version's price, one per kind (labor, materials), each an amount and currency (append only).",
+  ),
+  // FIX-HO-014 Part 3 (migration `_service-customer-concerns.sql`): the homeowner's statement of a
+  // problem with completed work (OD-W7-07 option A), a work-order record under the OD-W5-11 deferral
+  // (review m3: the command's 200 answer carries the statement, so the HTTP idempotency record keeps
+  // a copy for 30 days under the active `http-idempotency-key` class, FD-14 statement 8, as the
+  // technician's finding answer does; a counsel follow-up under G-HO-014-1)
+  serviceRecord(
+    'service-customer-concern',
+    'service.customer_concerns',
+    'CONFIDENTIAL',
+    "The homeowner's statements of a problem with completed work, with the homeowner's own text (append only).",
   ),
   // FIX-SVC-007 D-10 (migration `_service-exception-records.sql`): the records a person must look at
   // (OD-W5-02 option B), deferred until counsel and the owner name a period (OD-W8-12)
@@ -974,6 +1061,256 @@ export const RETENTION_CLASSES: RetentionRegistry = Object.freeze([
     'INTERNAL',
     'References from Operations to runbooks in the repository (docs/runbooks), optionally for one queue.',
     'A runbook reference holds no personal data; its period is named with the other operations records under OD-W8-12 (founder with counsel).',
+  ),
+  // G-SUP-DEL-1 (found 2026-11-29): every other table of the supply schema, deferred (OD-W3-09
+  // for the documents, OD-SUP-RET-01 for the rest); the key class above is active (FIX-SUP-004 D-12)
+  supplyRecord(
+    'supply-trade',
+    'supply.trades',
+    'INTERNAL',
+    'Trade reference codes (no person, no customer data).',
+    'How long this record is kept, and what an account deletion does to it, is OD-SUP-RET-01 (founder with counsel); OD-W3-09 covers the credential documents, and the Wave 2 register also lists deletion rules for technicians (they are users too) under it, so counsel answers the two together. The schema refuses DELETE and TRUNCATE (migration 0090: retirement is the only remedy).',
+    SUPPLY_RECORD_BLOCKER,
+  ),
+  supplyRecord(
+    'supply-skill',
+    'supply.skills',
+    'INTERNAL',
+    'Skill reference codes of a trade (no person, no customer data).',
+    'How long this record is kept, and what an account deletion does to it, is OD-SUP-RET-01 (founder with counsel); OD-W3-09 covers the credential documents, and the Wave 2 register also lists deletion rules for technicians (they are users too) under it, so counsel answers the two together. The schema refuses DELETE and TRUNCATE (migration 0090: retirement is the only remedy).',
+    SUPPLY_RECORD_BLOCKER,
+  ),
+  supplyRecord(
+    'supply-contractor',
+    'supply.contractors',
+    'CONFIDENTIAL',
+    'Contractor organizations: the business legal name and the version.',
+    'How long this record is kept, and what an account deletion does to it, is OD-SUP-RET-01 (founder with counsel); OD-W3-09 covers the credential documents, and the Wave 2 register also lists deletion rules for technicians (they are users too) under it, so counsel answers the two together. No trigger refuses DELETE (an in-schema foreign key may still refuse deleting a parent while child rows exist) and no command deletes a row.',
+    SUPPLY_RECORD_BLOCKER,
+  ),
+  supplyRecord(
+    'supply-technician',
+    'supply.technicians',
+    'CONFIDENTIAL',
+    'Technicians of a contractor: the Customer & Identity user id by reference, the onboarding state and when it changed.',
+    'How long this record is kept, and what an account deletion does to it, is OD-SUP-RET-01 (founder with counsel); OD-W3-09 covers the credential documents, and the Wave 2 register also lists deletion rules for technicians (they are users too) under it, so counsel answers the two together. No trigger refuses DELETE (an in-schema foreign key may still refuse deleting a parent while child rows exist) and no command deletes a row.',
+    SUPPLY_RECORD_BLOCKER,
+  ),
+  supplyRecord(
+    'supply-service-profile',
+    'supply.service_profiles',
+    'CONFIDENTIAL',
+    "A technician's service profile: who approved it and when.",
+    'How long this record is kept, and what an account deletion does to it, is OD-SUP-RET-01 (founder with counsel); OD-W3-09 covers the credential documents, and the Wave 2 register also lists deletion rules for technicians (they are users too) under it, so counsel answers the two together. No trigger refuses DELETE (an in-schema foreign key may still refuse deleting a parent while child rows exist) and no command deletes a row.',
+    SUPPLY_RECORD_BLOCKER,
+  ),
+  supplyRecord(
+    'supply-technician-skill',
+    'supply.technician_skills',
+    'CONFIDENTIAL',
+    'The skills a technician holds (technician and skill ids).',
+    "How long this record is kept, and what an account deletion does to it, is OD-SUP-RET-01 (founder with counsel); OD-W3-09 covers the credential documents, and the Wave 2 register also lists deletion rules for technicians (they are users too) under it, so counsel answers the two together. No command deletes a row except the domain's own replacement of a technician's set, which deletes the previous rows when the set is revised; no trigger refuses DELETE (an in-schema foreign key may still refuse deleting a parent while child rows exist).",
+    SUPPLY_RECORD_BLOCKER,
+  ),
+  supplyRecord(
+    'supply-equipment-expertise',
+    'supply.equipment_expertise',
+    'CONFIDENTIAL',
+    "A technician's equipment expertise codes.",
+    "How long this record is kept, and what an account deletion does to it, is OD-SUP-RET-01 (founder with counsel); OD-W3-09 covers the credential documents, and the Wave 2 register also lists deletion rules for technicians (they are users too) under it, so counsel answers the two together. No command deletes a row except the domain's own replacement of a technician's set, which deletes the previous rows when the set is revised; no trigger refuses DELETE (an in-schema foreign key may still refuse deleting a parent while child rows exist).",
+    SUPPLY_RECORD_BLOCKER,
+  ),
+  supplyRecord(
+    'supply-job-preference',
+    'supply.job_preferences',
+    'CONFIDENTIAL',
+    "A technician's job preference codes.",
+    "How long this record is kept, and what an account deletion does to it, is OD-SUP-RET-01 (founder with counsel); OD-W3-09 covers the credential documents, and the Wave 2 register also lists deletion rules for technicians (they are users too) under it, so counsel answers the two together. No command deletes a row except the domain's own replacement of a technician's set, which deletes the previous rows when the set is revised; no trigger refuses DELETE (an in-schema foreign key may still refuse deleting a parent while child rows exist).",
+    SUPPLY_RECORD_BLOCKER,
+  ),
+  supplyRecord(
+    'supply-minimum-ticket',
+    'supply.minimum_tickets',
+    'CONFIDENTIAL',
+    'That a technician has a minimum ticket for a trade (no amount: OD-SUP-001-01).',
+    "How long this record is kept, and what an account deletion does to it, is OD-SUP-RET-01 (founder with counsel); OD-W3-09 covers the credential documents, and the Wave 2 register also lists deletion rules for technicians (they are users too) under it, so counsel answers the two together. No command deletes a row except the domain's own replacement of a technician's set, which deletes the previous rows when the set is revised; no trigger refuses DELETE (an in-schema foreign key may still refuse deleting a parent while child rows exist).",
+    SUPPLY_RECORD_BLOCKER,
+  ),
+  supplyRecord(
+    'supply-availability',
+    'supply.availability',
+    'CONFIDENTIAL',
+    "A technician's availability windows (supply intent only; no assignment).",
+    "How long this record is kept, and what an account deletion does to it, is OD-SUP-RET-01 (founder with counsel); OD-W3-09 covers the credential documents, and the Wave 2 register also lists deletion rules for technicians (they are users too) under it, so counsel answers the two together. No command deletes a row except the domain's own replacement of a technician's set, which deletes the previous rows when the set is revised; no trigger refuses DELETE (an in-schema foreign key may still refuse deleting a parent while child rows exist).",
+    SUPPLY_RECORD_BLOCKER,
+  ),
+  supplyRecord(
+    'supply-background-check',
+    'supply.background_checks',
+    'RESTRICTED',
+    'Recorded background-check results: provider key and reference, outcome code and time; no report body.',
+    "How long licence, insurance and background-check records are kept, during a technician's engagement and after they leave, is OD-W3-09 (founder with counsel). The schema refuses UPDATE; no trigger refuses DELETE (an in-schema foreign key may still refuse deleting a parent while child rows exist) and no command deletes a row.",
+    SUPPLY_DOCUMENT_BLOCKER,
+  ),
+  supplyRecord(
+    'supply-training-record',
+    'supply.training_records',
+    'RESTRICTED',
+    "A technician's completed training: the code, when, and who recorded it.",
+    'How long this record is kept, and what an account deletion does to it, is OD-SUP-RET-01 (founder with counsel); OD-W3-09 covers the credential documents, and the Wave 2 register also lists deletion rules for technicians (they are users too) under it, so counsel answers the two together. The schema refuses UPDATE; no trigger refuses DELETE (an in-schema foreign key may still refuse deleting a parent while child rows exist) and no command deletes a row.',
+    SUPPLY_RECORD_BLOCKER,
+  ),
+  supplyRecord(
+    'supply-service-zone',
+    'supply.service_zones',
+    'CONFIDENTIAL',
+    'Service zones of a contractor or one of its technicians: trade, service region and ZIP code.',
+    "How long this record is kept, and what an account deletion does to it, is OD-SUP-RET-01 (founder with counsel); OD-W3-09 covers the credential documents, and the Wave 2 register also lists deletion rules for technicians (they are users too) under it, so counsel answers the two together. No command deletes a row except the domain's own replacement of a contractor's or technician's zone set, which deletes the previous rows when the set is revised; no trigger refuses DELETE (an in-schema foreign key may still refuse deleting a parent while child rows exist).",
+    SUPPLY_RECORD_BLOCKER,
+  ),
+  supplyRecord(
+    'supply-credential',
+    'supply.credentials',
+    'RESTRICTED',
+    'Credentials of a contractor or a technician (licence, insurance or other): the code, the state, who decided it and the expiry.',
+    "How long licence, insurance and background-check records are kept, during a technician's engagement and after they leave, is OD-W3-09 (founder with counsel). Credentials of kind OTHER sit here too: the OD-W3-09 title is credential and insurance documents, although counsel annex A-4 names only licence documents, insurance certificates and background-check outcomes. The schema guards updates; no trigger refuses DELETE (an in-schema foreign key may still refuse deleting a parent while child rows exist) and no command deletes a row.",
+    SUPPLY_DOCUMENT_BLOCKER,
+  ),
+  supplyRecord(
+    'supply-license',
+    'supply.licenses',
+    'RESTRICTED',
+    'Licence detail of a credential: the issuing authority, the licence number (never logged) and the trade.',
+    "How long licence, insurance and background-check records are kept, during a technician's engagement and after they leave, is OD-W3-09 (founder with counsel). No trigger refuses DELETE (an in-schema foreign key may still refuse deleting a parent while child rows exist) and no command deletes a row.",
+    SUPPLY_DOCUMENT_BLOCKER,
+  ),
+  supplyRecord(
+    'supply-insurance-policy',
+    'supply.insurance_policies',
+    'RESTRICTED',
+    'Insurance detail of a contractor credential: the carrier, the policy number (never logged) and the effective date.',
+    "How long licence, insurance and background-check records are kept, during a technician's engagement and after they leave, is OD-W3-09 (founder with counsel). No trigger refuses DELETE (an in-schema foreign key may still refuse deleting a parent while child rows exist) and no command deletes a row.",
+    SUPPLY_DOCUMENT_BLOCKER,
+  ),
+  supplyRecord(
+    'supply-evidence-object',
+    'supply.evidence_objects',
+    'RESTRICTED',
+    'Metadata of a private credential object in R2 (Data Architecture section 17; retention_policy SUPPLY_RETENTION_UNDECIDED); never the bytes.',
+    "How long licence, insurance and background-check records are kept, during a technician's engagement and after they leave, is OD-W3-09 (founder with counsel). The schema guards inserts and updates (a deleted object does not return); no trigger refuses DELETE (an in-schema foreign key may still refuse deleting a parent while child rows exist) and no command deletes a row.",
+    SUPPLY_DOCUMENT_BLOCKER,
+  ),
+  supplyRecord(
+    'supply-manual-confirmation',
+    'supply.manual_confirmations',
+    'CONFIDENTIAL',
+    'Recorded manual confirmations of an onboarding step by a Fixora person: actor, reason code and time.',
+    'How long this record is kept, and what an account deletion does to it, is OD-SUP-RET-01 (founder with counsel); OD-W3-09 covers the credential documents, and the Wave 2 register also lists deletion rules for technicians (they are users too) under it, so counsel answers the two together. The schema refuses UPDATE; no trigger refuses DELETE (an in-schema foreign key may still refuse deleting a parent while child rows exist) and no command deletes a row.',
+    SUPPLY_RECORD_BLOCKER,
+  ),
+  supplyRecord(
+    'supply-eligibility-recalculation-request',
+    'supply.eligibility_recalculation_requests',
+    'INTERNAL',
+    'Requests to recalculate eligibility, one per consumed event (the event id, pending or done).',
+    'How long this record is kept, and what an account deletion does to it, is OD-SUP-RET-01 (founder with counsel); OD-W3-09 covers the credential documents, and the Wave 2 register also lists deletion rules for technicians (they are users too) under it, so counsel answers the two together. No trigger refuses DELETE (an in-schema foreign key may still refuse deleting a parent while child rows exist) and no command deletes a row.',
+    SUPPLY_RECORD_BLOCKER,
+  ),
+  supplyRecord(
+    'supply-eligibility-decision',
+    'supply.eligibility_decisions',
+    'CONFIDENTIAL',
+    'Eligibility evaluations that differ from the previous one: decision, closed reason codes, policy name and version, time.',
+    'How long this record is kept, and what an account deletion does to it, is OD-SUP-RET-01 (founder with counsel); OD-W3-09 covers the credential documents, and the Wave 2 register also lists deletion rules for technicians (they are users too) under it, so counsel answers the two together. The schema refuses UPDATE; no trigger refuses DELETE (an in-schema foreign key may still refuse deleting a parent while child rows exist) and no command deletes a row.',
+    SUPPLY_RECORD_BLOCKER,
+  ),
+  supplyRecord(
+    'supply-contractor-agreement-acceptance',
+    'supply.contractor_agreement_acceptances',
+    'CONFIDENTIAL',
+    'A contractor administrator accepted a labelled version of the contractor agreement: actor, version label and time.',
+    'How long this record is kept, and what an account deletion does to it, is OD-SUP-RET-01 (founder with counsel); OD-W3-09 covers the credential documents, and the Wave 2 register also lists deletion rules for technicians (they are users too) under it, so counsel answers the two together. The schema refuses UPDATE, DELETE and TRUNCATE (migration 0038: a consent record).',
+    SUPPLY_RECORD_BLOCKER,
+  ),
+  // G-FUL-DEL-1 (registered 2026-11-29): every other fulfillment table, deferred (OD-FUL-RET-01)
+  fulfillmentRecord(
+    'fulfillment-service-request',
+    'fulfillment.service_requests',
+    'CONFIDENTIAL',
+    "A homeowner's service request: area-level fields only, the address stays in Home Intelligence (OD-W4-09).",
+    FULFILLMENT_ROOT_REASON,
+  ),
+  fulfillmentRecord(
+    'fulfillment-request-availability-window',
+    'fulfillment.request_availability_windows',
+    'CONFIDENTIAL',
+    'The windows in which the homeowner is available for a request (append only).',
+    FULFILLMENT_APPEND_ONLY_REASON,
+  ),
+  fulfillmentRecord(
+    'fulfillment-match-candidate',
+    'fulfillment.match_candidates',
+    'INTERNAL',
+    'Admissions of a technician to a request under a stored eligibility result.',
+    FULFILLMENT_ROOT_REASON,
+  ),
+  fulfillmentRecord(
+    'fulfillment-job-offer',
+    'fulfillment.job_offers',
+    'INTERNAL',
+    'Offers of one request to one admitted technician, bound to that admission.',
+    FULFILLMENT_ROOT_REASON,
+  ),
+  fulfillmentRecord(
+    'fulfillment-decision',
+    'fulfillment.fulfillment_decisions',
+    'INTERNAL',
+    'Versioned policy decisions of a request (append only).',
+    FULFILLMENT_APPEND_ONLY_REASON,
+  ),
+  fulfillmentRecord(
+    'fulfillment-assignment',
+    'fulfillment.assignments',
+    'INTERNAL',
+    'The technician assigned to a request, one active row per request, and why an assignment ended.',
+    FULFILLMENT_ROOT_REASON,
+  ),
+  fulfillmentRecord(
+    'fulfillment-dispatch-attempt',
+    'fulfillment.dispatch_attempts',
+    'INTERNAL',
+    'Dispatch attempts of a request (append only).',
+    FULFILLMENT_APPEND_ONLY_REASON,
+  ),
+  fulfillmentRecord(
+    'fulfillment-appointment',
+    'fulfillment.appointments',
+    'CONFIDENTIAL',
+    'When the assigned technician is expected at the customer.',
+    FULFILLMENT_ROOT_REASON,
+  ),
+  fulfillmentRecord(
+    'fulfillment-appointment-reschedule',
+    'fulfillment.appointment_reschedules',
+    'CONFIDENTIAL',
+    'Which side retired an appointment for a replacement (append only).',
+    FULFILLMENT_APPEND_ONLY_REASON,
+  ),
+  fulfillmentRecord(
+    'fulfillment-eta-record',
+    'fulfillment.eta_records',
+    'CONFIDENTIAL',
+    'Expected arrival times of an appointment.',
+    'No ETA is computed or shown (OD-W4-06 option A for the alpha, founder round 31) and nothing writes this table; how long an ETA would be kept is OD-FUL-RET-01 (founder with counsel), to be decided again with OD-W4-06 before the invited beta. The schema refuses UPDATE on this table; it does not refuse DELETE or TRUNCATE.',
+    `OD-W4-06 (option A for the alpha, founder round 31: nothing is written) and ${FULFILLMENT_RECORD_BLOCKER}`,
+  ),
+  fulfillmentRecord(
+    'fulfillment-technician-operational-location',
+    'fulfillment.technician_operational_locations',
+    'RESTRICTED',
+    "A technician's operational position: an ephemeral projection, one current row per technician, never logged and never identity truth.",
+    "No location is captured (OD-W4-05 option A for the alpha, founder round 31): the write refuses and nothing writes this table, and no job calls the repository's expired-position delete. How long a position would be kept is OD-W4-05 with OD-FUL-RET-01 (founder with counsel), to be decided again before the invited beta. The schema refuses no change on this table.",
+    `OD-W4-05 (option A for the alpha, founder round 31: nothing is written) and ${FULFILLMENT_RECORD_BLOCKER}`,
   ),
 ] satisfies readonly RetentionClass[]);
 

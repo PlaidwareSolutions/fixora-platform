@@ -73,3 +73,9 @@ export type {
   NeedsPersonRecordListDto,
   RefusedCompletionListDto,
 } from '../domain/aggregates/exception-record-dto.js';
+// FIX-HO-014 Part 3: the homeowner's statement of a problem and the staff list, types only
+export type {
+  CustomerConcernDto,
+  CustomerConcernState,
+  OpenCustomerConcernListDto,
+} from '../domain/aggregates/customer-concern-dto.js';

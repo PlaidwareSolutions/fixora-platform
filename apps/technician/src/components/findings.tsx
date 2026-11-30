@@ -35,6 +35,7 @@ import {
 import type { OfflineOperation } from '../lib/offline-queue';
 import { draftOfQueued, routeAccept, routeSave, shownAfterReplay } from '../lib/offline-findings';
 import type { ReplayResult } from '../lib/offline-replay';
+import { jobSendRefusal, ownerAllows } from '../lib/owner';
 import { type ReadGate, createReadGate } from '../lib/read-gate';
 import { ROUTES, briefPath, scopePath } from '../lib/routes';
 import { type TextProblem, textProblem } from '../lib/text-bound';
@@ -929,7 +930,13 @@ export function FindingsScreen({ requestId }: { readonly requestId: string }) {
         return;
       }
       if (now.settled.kind === 'saved') {
-        reporter.report({ kind: 'funnel', name: 'technician_finding_saved', route });
+        // FIX-TECH-019 D-10: the replayed request's correlation id
+        reporter.report({
+          kind: 'funnel',
+          name: 'technician_finding_saved',
+          route,
+          correlationId: result.operation.correlation_id,
+        });
       }
       announce({ kind: 'settled', settled: now.settled, queued: result.operation });
       reread();
@@ -942,11 +949,45 @@ export function FindingsScreen({ requestId }: { readonly requestId: string }) {
     const intent = held();
     if (intent === undefined || sendingRef.current) return;
     sendingRef.current = true;
+    // shown at once, so an earlier answer is never left on the page while the person is read
+    // again; a refusal drops it
     announce({ kind: 'sending', action: intent.action });
     try {
+      // G-OWNER-BIND-2: what a send stopped by the owner check does (lib/owner.ts)
+      const refusal = jobSendRefusal({
+        clearOutcome: () => {
+          if (mounted.current) setOutcome(undefined);
+        },
+        forget: () => {
+          if (!mounted.current) return;
+          setDraft(EMPTY_DRAFT);
+          setOutcome(undefined);
+          setProblem(undefined);
+        },
+        show: (next) => {
+          if (!mounted.current) return;
+          setScreen(next);
+          setRefreshing(false);
+        },
+        reload: () => {
+          if (mounted.current) setAttempt((n) => n + 1);
+        },
+      });
+      // G-OWNER-BIND-2: the person signed in is read again right before the stored key goes out;
+      // anyone else (or no answer) and nothing is sent
+      const gate = await ownerAllows(
+        api,
+        session,
+        intent.ownerId,
+        createCorrelation().correlationId,
+        refusal,
+      );
+      if (gate === undefined) return;
       if (intent.action === 'accept') {
         // the lead ruling on G-TECH-007-1: the same discipline as a finding (stored key and body)
-        const accepted = settleAccept(await sendAccept(api, session, intent));
+        const accepted = settleAccept(await sendAccept(api, gate.session, intent));
+        // G-OWNER-BIND-2: a retry dropped after a renewal to someone else: nothing more is done here
+        if (gate.stopped()) return;
         if (resolvesAccept(accepted)) store.resolve(requestId, intent.idempotencyKey);
         if (accepted.kind === 'accept_unconfirmed' || accepted.kind === 'accept_not_delivered') {
           announce({
@@ -964,7 +1005,9 @@ export function FindingsScreen({ requestId }: { readonly requestId: string }) {
         reread();
         return;
       }
-      const settled = settleFinding(await sendFinding(api, session, intent));
+      const settled = settleFinding(await sendFinding(api, gate.session, intent));
+      // G-OWNER-BIND-2: a retry dropped after a renewal to someone else: nothing more is done here
+      if (gate.stopped()) return;
       if (resolvesFinding(settled)) store.resolve(requestId, intent.idempotencyKey);
       if (settled.kind === 'unconfirmed' || settled.kind === 'not_delivered') {
         announce({
@@ -975,7 +1018,12 @@ export function FindingsScreen({ requestId }: { readonly requestId: string }) {
         return;
       }
       if (settled.kind === 'saved') {
-        reporter.report({ kind: 'funnel', name: 'technician_finding_saved', route });
+        reporter.report({
+          kind: 'funnel',
+          name: 'technician_finding_saved',
+          route,
+          correlationId: intent.correlationId,
+        });
         if (mounted.current) setDraft(EMPTY_DRAFT);
       } else if (isRefusal(settled) && mounted.current) {
         // a refusal loses no draft: the text sent is the text kept (the intent is the owner's own)
@@ -1166,7 +1214,12 @@ export function FindingsScreen({ requestId }: { readonly requestId: string }) {
         });
         if (queued.kind === 'refused') return;
         if (queued.kind === 'queued') {
-          reporter.report({ kind: 'funnel', name: 'offline_operation_queued', route });
+          reporter.report({
+            kind: 'funnel',
+            name: 'offline_operation_queued',
+            route,
+            correlationId: queued.operation.correlation_id,
+          });
           setDraft(EMPTY_DRAFT);
           announce({ kind: 'queued', operation: queued.operation });
         } else {

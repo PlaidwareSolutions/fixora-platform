@@ -14,7 +14,8 @@
  * `ELIGIBILITY_BLOCK_CREATED`. `SERVICE_REQUEST_CANCELLED` is neither published nor consumed (A-1,
  * ruling of the FIX-FUL-004 review: exactly fourteen events, no consumer without a producer);
  * `ELIGIBILITY_BLOCK_CLEARED` is deliberately not consumed (D-4). Since FIX-SVC-004 (D-10) it also
- * consumes Service Execution's `WORK_COMPLETED`, which ends the work order's assignment.
+ * consumes Service Execution's `WORK_COMPLETED`, which ends the work order's assignment, and since
+ * G-FUL-DEL-1 Customer & Identity's `ACCOUNT_ERASURE_REQUESTED`, for the held report only.
  */
 
 export type {
@@ -100,3 +101,6 @@ export const TECHNICIAN_SUSPENDED_EVENT_TYPE = 'fixora.marketplace_supply.techni
 export const ELIGIBILITY_BLOCK_CREATED_EVENT_TYPE = 'fixora.trust_risk.eligibility_block_created';
 /** FIX-SVC-004 D-10 (OD-W5-11 option A): the completion that ends the work order's assignment. */
 export const WORK_COMPLETED_EVENT_TYPE = 'fixora.service_execution.work_completed';
+/** Customer & Identity's account erasure intent (G-FUL-DEL-1: the held report; ADR-0017). */
+export const ACCOUNT_ERASURE_REQUESTED_EVENT_TYPE =
+  'fixora.customer_identity.account_erasure_requested';

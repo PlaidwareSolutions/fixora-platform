@@ -534,6 +534,8 @@ Not a founder decision; a note for the owners of FIX-COM-004 and OD-SVC-004-01. 
 
 ### OD-RISK-009-05 Which event releases the payout hold of a withdrawn claim (owner; raised by FIX-RISK-009 plan section 12, R25-4; links OD-RISK-009-04, FIX-COM-004)
 
+**2026-11-29 (founder, round 31): decided, option A** (`docs/01-business/founder-decisions/founder-round-31.md`).
+
 - **Question.** The withdrawal decided under OD-RISK-009-04 must release the payout hold. Commerce releases a hold on `CLAIM_CLOSED`, whose version 1 schema requires an outcome code (from the approved list) and that list's version id. A withdrawn claim has neither, and no outcome code may be invented. Which event does the withdrawal publish?
 - **Why.** A withdrawal with no event would close the claim and leave its hold in place; publishing `CLAIM_CLOSED` version 1 needs a code that does not exist.
 - **Blocks.** Building the withdrawal (command, staff route, migration `0084`, the arrows OPEN -> CLOSED and EVIDENCE_GATHERING -> CLOSED).
@@ -542,6 +544,12 @@ Not a founder decision; a note for the owners of FIX-COM-004 and OD-SVC-004-01. 
   - (B) A new catalogued event `CLAIM_WITHDRAWN` version 1 (`claim_id`, `work_order_id`, `service_request_id`, `status`), which only the owner can add to the catalog; Commerce adds a consumer that releases the hold. `CLAIM_CLOSED` keeps meaning "decided and closed".
 - **Recommendation (engineering, labelled).** None chosen here (the lead's instruction). Engineering notes that (A) keeps one release path in Commerce and (B) keeps `CLAIM_CLOSED`'s meaning; both need a Commerce change.
 - **Placeholder until decided (fails closed).** None built: a claim opened by mistake stays open and keeps any hold FIX-COM-004 places.
+- **Lead rulings 2026-11-29 (the owner may reopen; `docs/implementation/FIX-RISK-009-withdrawal-plan.md` section 10).** The withdrawal reuses `risk.claim.progress`; a recent sign-in is required in every environment; no free text, the fixed code `WITHDRAWN_IN_ERROR` only; Commerce keeps versions 1 and 2; the build ships in two merges (Part A, the consumer; Part B, the producer), Part B deployed only after Part A's worker is live.
+- **Built 2026-11-29, Part A (branch `req/FIX-RISK-009-claim-withdrawal`).** `CLAIM_CLOSED` version 2 registered (`claim_closed.v2.schema.json`, registry, canonical YAML, catalog amendment); Commerce's `commerce.claim-closed` reads versions 1 and 2 through one handler. The producer still publishes version 1, and no claim can be withdrawn yet: until Part B a claim opened by mistake stays open and keeps its hold.
+
+### G-RISK-009-3 A settled event is never redelivered (pointer; raised by the FIX-RISK-009 withdrawal plan, section 11)
+
+Restated 2026-11-29 (withdrawal review A-M1) as the platform gap **G-PLAT-EVT-REDELIVER-1** in `docs/execution/wave-8/founder-decisions-needed.md` (owner: platform (outbox/worker); blocks live payouts). The first statement here was too narrow: not only a version a worker refuses, but any published event whose consumer has an open failure record (a refused version or exhausted retries), or that passed the sweep's cutoff, is never redelivered, and clearing `redispatch_settled_at` alone would not help. For the withdrawal: a `CLAIM_CLOSED` that `commerce.claim-closed` fails leaves that claim's payout hold in place with no supported replay; no payout reads a hold yet. Owner of the pointer: the lead.
 
 ### G-RISK-009-2 Service Execution's `CLAIM_OPENED` consumer has no builder (engineering gap; raised by the FIX-RISK-009 plan, review NOTE-4)
 

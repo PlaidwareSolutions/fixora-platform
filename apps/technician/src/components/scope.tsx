@@ -16,6 +16,7 @@ import {
   type PriceDraft,
   readPriceEntry,
 } from '../lib/price-entry';
+import { jobSendRefusal, ownerAllows } from '../lib/owner';
 import { type ReadGate, createReadGate } from '../lib/read-gate';
 import {
   ROUTES,
@@ -948,9 +949,46 @@ export function ScopeScreen({ requestId }: { readonly requestId: string }) {
     const intent = held();
     if (intent === undefined || sendingRef.current) return;
     sendingRef.current = true;
+    // shown at once, so an earlier answer is never left on the page while the person is read
+    // again; a refusal drops it
     announce({ kind: 'sending', action: intent.action });
     try {
-      const outcomeOf = await sendScopeIntent(api, session, intent);
+      // G-OWNER-BIND-2: what a send stopped by the owner check does (lib/owner.ts)
+      const refusal = jobSendRefusal({
+        clearOutcome: () => {
+          if (mounted.current) setOutcome(undefined);
+        },
+        forget: () => {
+          if (!mounted.current) return;
+          setDraft(EMPTY_DRAFT);
+          setOutcome(undefined);
+          setProblem(undefined);
+          setPriceShown(false);
+          confirmingRef.current = undefined;
+          setConfirming(undefined);
+        },
+        show: (next) => {
+          if (!mounted.current) return;
+          setScreen(next);
+          setRefreshing(false);
+        },
+        reload: () => {
+          if (mounted.current) setAttempt((n) => n + 1);
+        },
+      });
+      // G-OWNER-BIND-2: the person signed in is read again right before the stored key goes out;
+      // anyone else (or no answer) and nothing is sent
+      const gate = await ownerAllows(
+        api,
+        session,
+        intent.ownerId,
+        createCorrelation().correlationId,
+        refusal,
+      );
+      if (gate === undefined) return;
+      const outcomeOf = await sendScopeIntent(api, gate.session, intent);
+      // G-OWNER-BIND-2: a retry dropped after a renewal to someone else: nothing more is done here
+      if (gate.stopped()) return;
       const settled: ScopeSettled =
         intent.action === 'start' ? settleStart(outcomeOf) : settleConfirm(outcomeOf);
       if (resolvesScope(settled)) store.resolve(requestId, intent.idempotencyKey);

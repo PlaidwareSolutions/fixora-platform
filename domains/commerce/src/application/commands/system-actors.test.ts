@@ -18,18 +18,25 @@ const registry = JSON.parse(readFileSync(registryPath, 'utf8')) as {
 };
 
 describe('FIX-COM-004 D-5: the Commerce system actors', () => {
-  test('each constant is the registry entry of its key, owned by FIX-COM-004, of its kind', () => {
+  test('each constant is the registry entry of its key, with its owner and kind', () => {
     const kinds: Record<string, string> = {
       'commerce.provider-answer': 'automation',
       'commerce.reconcile-payments': 'job',
       'commerce.claim-opened': 'consumer',
       'commerce.claim-closed': 'consumer',
       'commerce.provider-webhook': 'automation',
+      // G-COM-DEL-1 (reporting half): owned by the domain, as service-execution.erasure-held-report
+      'commerce.erasure-held-report': 'consumer',
     };
+    const owners: Record<string, string> = { 'commerce.erasure-held-report': 'commerce' };
     expect(Object.keys(COMMERCE_SYSTEM_ACTORS).sort()).toEqual(Object.keys(kinds).sort());
     for (const [key, id] of Object.entries(COMMERCE_SYSTEM_ACTORS)) {
       const entry = registry.entries.find((e) => e.key === key);
-      expect(entry, key).toMatchObject({ actor_id: id, kind: kinds[key], owner: 'FIX-COM-004' });
+      expect(entry, key).toMatchObject({
+        actor_id: id,
+        kind: kinds[key],
+        owner: owners[key] ?? 'FIX-COM-004',
+      });
     }
   });
 

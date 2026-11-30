@@ -21,6 +21,7 @@ describe('FIX-OPS-001 D-20: the source touches only the operations schema', () =
     expect(sources.some((s) => s.name.startsWith('domain/'))).toBe(true);
     expect(sources.some((s) => s.name.startsWith('infrastructure/'))).toBe(true);
     expect(sources.some((s) => s.name.startsWith('contracts/'))).toBe(true);
+    expect(sources.some((s) => s.name.startsWith('application/'))).toBe(true);
   });
 
   test('no source names another schema, changes the search_path or touches a table outside operations', () => {
@@ -28,7 +29,7 @@ describe('FIX-OPS-001 D-20: the source touches only the operations schema', () =
   });
 
   test('the sources import only own modules, the platform and node:crypto', () => {
-    for (const { name, text } of sources) expect(importFindings(text), name).toEqual([]);
+    for (const { name, text } of sources) expect(importFindings(text, name), name).toEqual([]);
   });
 
   test('the scan sees what it must: probes with a quoted identifier, a search_path change and a plain foreign table', () => {
@@ -54,6 +55,20 @@ describe('FIX-OPS-001 D-20: the source touches only the operations schema', () =
       boundaryFindings(asSource(stmt('SELECT 1 FROM', 'operations', 'ops_cases', true))),
     ).toEqual([]);
     expect(importFindings("import x from 'pg';")).toEqual(['pg']);
+    // G-OPS-001-1: the held report's platform packages are allowed in the application layer and
+    // its composition entry only; the domain model and the repositories stay refused
+    const audit = "import { recordAuditEvent } from '@fixora/platform-audit';";
+    expect(importFindings(audit, 'infrastructure/repositories/ops-case-repository.ts')).toEqual([
+      '@fixora/platform-audit',
+    ]);
+    expect(importFindings(audit, 'domain/aggregates/model.ts')).toEqual(['@fixora/platform-audit']);
+    expect(importFindings(audit, 'contracts/public.ts')).toEqual(['@fixora/platform-audit']);
+    expect(importFindings(audit)).toEqual(['@fixora/platform-audit']);
+    expect(importFindings(audit, 'application/commands/erasure-held-report.ts')).toEqual([]);
+    expect(importFindings(audit, 'contracts/application.ts')).toEqual([]);
+    expect(
+      importFindings("import x from '@fixora/domain-fulfillment';", 'application/commands/x.ts'),
+    ).toEqual(['@fixora/domain-fulfillment']);
     expect(importFindings("import x from '@fixora/domain-fulfillment';")).not.toEqual([]);
     expect(importFindings("import '@fixora/domain-fulfillment';")).toEqual([
       '@fixora/domain-fulfillment',
@@ -61,5 +76,33 @@ describe('FIX-OPS-001 D-20: the source touches only the operations schema', () =
     expect(importFindings("const m = await import('@fixora/domain-fulfillment');")).toEqual([
       '@fixora/domain-fulfillment',
     ]);
+    // template-literal and double-quoted specifiers are seen too
+    expect(importFindings('const m = await import(`pg`);')).toEqual(['pg']);
+    expect(importFindings('import x from "pg";')).toEqual(['pg']);
+    expect(importFindings('import "@fixora/domain-engagement";')).toEqual([
+      '@fixora/domain-engagement',
+    ]);
+    expect(
+      importFindings(
+        'const m = await import("@fixora/platform-audit");',
+        'infrastructure/repositories/ops-case-repository.ts',
+      ),
+    ).toEqual(['@fixora/platform-audit']);
+    expect(
+      importFindings('import x from "@fixora/platform-audit";', 'contracts/application.ts'),
+    ).toEqual([]);
+    expect(
+      importFindings(
+        'import x from "@fixora/platform-audit";',
+        'application/commands/erasure-held-report.ts',
+      ),
+    ).toEqual([]);
+    // no over-match: a method named from or import, a word in a string, a computed specifier
+    expect(importFindings("const a = Array.from('abc'); const b = loader.import('pg');")).toEqual(
+      [],
+    );
+    expect(importFindings("const reimport = 1; const s = 'imported';")).toEqual([]);
+    expect(importFindings('const m = await import(`${name}`);')).toEqual([]);
+    expect(importFindings("import { a } from './own.js';")).toEqual([]);
   });
 });

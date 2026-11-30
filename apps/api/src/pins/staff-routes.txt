@@ -55,6 +55,7 @@ listIncidents
 listJobFailures
 listMarkets
 listNeedsPersonRecords
+listOpenCustomerConcerns
 listOpenDispatchExceptions
 listPendingScopeChanges
 listPolicies

@@ -42,10 +42,47 @@ export function boundaryFindings(source: string): string[] {
   return found;
 }
 
-/** Import specifiers that are not an own module, node:crypto or an allowed platform package. */
-export function importFindings(source: string): string[] {
-  const allowed = /^@fixora\/(platform-database|platform-errors|shared-types)$/;
-  return [...stripComments(source).matchAll(/from '([^']+)'/g)]
-    .map((m) => m[1] ?? '')
-    .filter((s) => !(s.startsWith('.') || s === 'node:crypto' || allowed.test(s)));
+/** The packages every source may import. */
+const ALLOWED_EVERYWHERE = /^@fixora\/(platform-database|platform-errors|shared-types)$/;
+/**
+ * The packages only the application layer and its composition entry may import: since G-ECO-DEL-1
+ * (reporting half) the held report uses the event envelope type, the audit writer, the system-actor
+ * registry, the consumer marker and the retention registry. The domain model, the repositories and
+ * the public contract stay on the three packages above; no other domain and no vendor package is
+ * ever allowed.
+ */
+const ALLOWED_IN_APPLICATION =
+  /^@fixora\/(event-types|platform-audit|platform-events|platform-idempotency|platform-retention)$/;
+
+/** Whether `file` (relative to `src/`) is the application layer or its composition entry. */
+const isApplicationSource = (file: string): boolean =>
+  file.replaceAll('\\', '/').startsWith('application/') ||
+  file.replaceAll('\\', '/') === 'contracts/application.ts';
+
+/**
+ * A static (`from '...'`), side-effect (`import '...'`) or dynamic (`import('...')`) import, with a
+ * single-quoted, double-quoted or template-literal specifier (a template with a substitution is
+ * not a fixed specifier and is not matched). The keyword may not follow a dot or an identifier
+ * character, and only `import` takes a parenthesis, so `Array.from('x')` or `x.import('y')` is
+ * never read as an import.
+ */
+const IMPORT_SPECIFIER = /(?<![\w$.])(?:from\s*|import\s*(?:\(\s*)?)(['"`])([^'"`\n$]+)\1/g;
+
+/**
+ * Import specifiers of one source file (`file` relative to `src/`) that are not an own module,
+ * node:crypto or a platform package allowed for that file.
+ */
+export function importFindings(source: string, file = ''): string[] {
+  const application = isApplicationSource(file);
+  return [...stripComments(source).matchAll(IMPORT_SPECIFIER)]
+    .map((m) => m[2] ?? '')
+    .filter(
+      (s) =>
+        !(
+          s.startsWith('.') ||
+          s === 'node:crypto' ||
+          ALLOWED_EVERYWHERE.test(s) ||
+          (application && ALLOWED_IN_APPLICATION.test(s))
+        ),
+    );
 }

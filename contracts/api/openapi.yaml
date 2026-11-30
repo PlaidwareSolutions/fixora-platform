@@ -13329,7 +13329,7 @@ paths:
     get:
       operationId: getCredentialEvidence
       summary: 'The evidence of a credential under review (staff)'
-      description: 'GetCredentialEvidence (FIX-SUP-007): for a credential under review (SUBMITTED or VERIFYING; otherwise SUPPLY_CREDENTIAL_NOT_UNDER_REVIEW), the restricted credential view and, per confirmed document, its metadata and a short-lived signed read link (at most 300 seconds). Never the object key or bucket. Every read writes one audit row before any link is issued. No store composed is SUPPLY_STORAGE_UNAVAILABLE. Permission credential.review.read, a staff route.'
+      description: 'GetCredentialEvidence (FIX-SUP-007): for a credential under review (SUBMITTED or VERIFYING; otherwise SUPPLY_CREDENTIAL_NOT_UNDER_REVIEW), the restricted credential view, the licence or policy detail the company typed (typed_detail, OD-SUP-007-01; this read only) and, per confirmed document, its metadata and a short-lived signed read link (at most 300 seconds). Never the object key or bucket. Every read writes one audit row (status, document count, the names of the typed fields shown; never a value) before any link is issued. No store composed is SUPPLY_STORAGE_UNAVAILABLE. Permission credential.review.read, a staff route.'
       security:
         - bearerAuth: []
       parameters:
@@ -17089,7 +17089,7 @@ paths:
     get:
       operationId: listTechnicianPropertyEquipment
       summary: 'The equipment a part of my request may be fitted to'
-      description: 'FIX-SVC-008 D-11 (review MAJOR-2; OD-W4-16 placeholder, G-SVC-008-1): every equipment item of the request property by id, the category key of the case own equipment only (null for every other item) and the categories of the property systems as the brief shows them (none for an unknown or stopped case), for the technician who names the item an installed part was fitted to (recordInstalledPart equipment_id). The access rule of the diagnostic brief (FIX-TECH-006): the assigned technician only, while the assignment is live and the technician row ACTIVE; permission technician.diagnostic-brief.read, then the assignment itself, proved again at read time. Every request that is not the caller live assignment, and an archived property, answers the same 403. Nothing here is a model, a serial, a fact, a price, an address, a name, a contact or a property id.'
+      description: 'FIX-SVC-008 D-11 (G-SVC-008-1 decided 2026-11-29, founder round 31: option A): every equipment item of the request property by id and category key, and the categories of the property systems (for an unknown or stopped case, as the brief, the ids only: every category_key null and no system), for the technician who names the item an installed part was fitted to (recordInstalledPart equipment_id). The access rule of the diagnostic brief (FIX-TECH-006): the assigned technician only, while the assignment is live and the technician row ACTIVE; permission technician.diagnostic-brief.read, then the assignment itself, proved again at read time. Every request that is not the caller live assignment, and an archived property, answers the same 403. Nothing here is a model, a serial, a fact, a price, an address, a name, a contact or a property id.'
       security:
         - bearerAuth: []
       parameters:
@@ -19858,7 +19858,7 @@ paths:
     get:
       operationId: getServiceOutcome
       summary: 'Get the service outcome'
-      description: "GetServiceOutcome: the outcome nothing supersedes, or null. FIX-HO-014 D-2 (OD-W7-09 placeholder C): of the household, only the request's creator reads it; any other household viewer answers 403 AUTH_FORBIDDEN, as a caller who may not view the property. Permission work-order.read."
+      description: "GetServiceOutcome: the outcome nothing supersedes, or null. FIX-HO-014 D-2 (OD-W7-09 placeholder C): of the household, only the request's creator reads it; any other household viewer answers 403 AUTH_FORBIDDEN, as a caller who may not view the property. FIX-HO-014 Part 2: it also states the work order's version and whether the caller may sign off now (can_sign_off; the sign-off command's own steps and its independence check, asked after the read; a failed read of the technician while a sign-off is possible is SERVICE_PORT_UNAVAILABLE). Permission work-order.read."
       security:
         - bearerAuth: []
       parameters:
@@ -20175,6 +20175,195 @@ paths:
         - SERVICE_SCOPE_CHANGE_NOT_FOUND
         - SERVICE_SCOPE_CHANGE_PENDING
         - SERVICE_SCOPE_VERSION_STALE
+        - SERVICE_WORK_ORDER_NOT_FOUND
+        - SERVICE_WRITE_CONFLICT
+        - SERVICE_WRITE_NOT_ALLOWED_IN_STATE
+        - SERVICE_WRITE_REJECTED
+        - VERSION_CONFLICT
+  /api/v1/work-orders/{workOrderId}/signoff:
+    post:
+      operationId: recordCustomerSignoffAsHomeowner
+      summary: 'Sign off completed work (homeowner)'
+      description: "RecordCustomerSignoff by the homeowner (FIX-HO-014 Part 2; G-HO-014-2 option A; OD-W7-07 option A: the work was completed as described). It is not an acceptance of payment; the CUSTOMER_SIGNED_OFF event it publishes is a payout-eligibility fact Commerce consumes where a release rule requires the customer sign-off. Only the request's creator, after a recent sign-in (OD-W5-05; ADR-0014), independent of the work order's technician, at the version they read: the customer review is opened (COMPLETED to CUSTOMER_REVIEW) and the creator's sign-off of the technician completion is recorded, in one transaction. Anyone else answers 403 AUTH_FORBIDDEN, as a caller who may not view the property. While the sign-off statement is interim wording pending counsel review (OD-W7-13) a production composition serves no statement and the creator's call answers 422 SERVICE_SIGNOFF_STATEMENT_NOT_APPROVED, nothing written (a non-creator is answered 403 first). Permission work-order.signoff (the household owner role)."
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: workOrderId
+          in: path
+          required: true
+          description: 'The work order id.'
+          schema:
+            type: string
+            format: uuid
+        - name: Idempotency-Key
+          in: header
+          required: true
+          description: 'The client key of this mutation (FIX-API-003): a retry with the same key and body within 30 days (FD-14 statement 8) replays the stored result; another body is refused 409; after 30 days the key is forgotten and a retry is a new request.'
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/WorkOrderVersionRequest'
+      responses:
+        '200':
+          description: 'OK.'
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - data
+                  - meta
+                additionalProperties: false
+                properties:
+                  data:
+                    $ref: '#/components/schemas/WorkOrderCommandResponse'
+                  meta:
+                    $ref: '#/components/schemas/ResponseMeta'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '422':
+          $ref: '#/components/responses/UnprocessableEntity'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+      x-fixora-error-codes:
+        - API_ACTOR_NOT_REGISTERED
+        - API_BODY_INVALID_JSON
+        - API_BODY_TOO_LARGE
+        - API_REQUEST_TIMEOUT
+        - API_UNSUPPORTED_MEDIA_TYPE
+        - AUTH_AUTHORIZER_UNAVAILABLE
+        - AUTH_CREDENTIAL_EXPIRED
+        - AUTH_CREDENTIAL_INVALID
+        - AUTH_FORBIDDEN
+        - AUTH_MULTI_FACTOR_REQUIRED
+        - AUTH_PROVIDER_UNAVAILABLE
+        - AUTH_RECENT_SIGN_IN_REQUIRED
+        - AUTH_REQUIRED
+        - AUTH_SESSION_TOO_OLD
+        - DATABASE_COMMIT_UNKNOWN
+        - DATABASE_SERIALIZATION_FAILURE
+        - DATABASE_STATEMENT_FAILED
+        - DATABASE_UNAVAILABLE
+        - EXPECTED_VERSION_INVALID
+        - EXPECTED_VERSION_REQUIRED
+        - IDEMPOTENCY_KEY_INVALID
+        - IDEMPOTENCY_KEY_REQUIRED
+        - IDEMPOTENCY_KEY_REUSED
+        - IDEMPOTENCY_REQUEST_IN_PROGRESS
+        - INTERNAL_UNEXPECTED
+        - SERVICE_IDEMPOTENCY_MISMATCH
+        - SERVICE_INVALID_STATE_TRANSITION
+        - SERVICE_PORT_UNAVAILABLE
+        - SERVICE_PRECONDITION_NOT_MET
+        - SERVICE_REQUEST_INVALID
+        - SERVICE_SIGNOFF_STATEMENT_NOT_APPROVED
+        - SERVICE_WORK_ORDER_NOT_FOUND
+        - SERVICE_WRITE_CONFLICT
+        - SERVICE_WRITE_NOT_ALLOWED_IN_STATE
+        - SERVICE_WRITE_REJECTED
+        - VERSION_CONFLICT
+  /api/v1/work-orders/{workOrderId}/concerns:
+    post:
+      operationId: recordCustomerConcern
+      summary: 'Report a problem with completed work (homeowner)'
+      description: "RecordCustomerConcern (FIX-HO-014 Part 3; G-HO-014-1 option A; OD-W7-07 option A: report a problem records the homeowner's statement on the work order and reaches a person). Only the request's creator, after a recent sign-in (OD-W5-05; ADR-0014), independent of the work order's technician, at the version they read, while the work order waits for a person after completion (COMPLETED or CUSTOMER_REVIEW; otherwise 409 SERVICE_WRITE_NOT_ALLOWED_IN_STATE): the statement (the homeowner's own text, 1 to 4000 characters) is recorded under the work order's version, which moves on; the work order's state does not change, no event is published and no complaint is opened. Several statements may be recorded. A person reads them through listOpenCustomerConcerns. Anyone else answers 403 AUTH_FORBIDDEN, as a caller who may not view the property. Permission work-order.concern.record (the household owner role)."
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: workOrderId
+          in: path
+          required: true
+          description: 'The work order id.'
+          schema:
+            type: string
+            format: uuid
+        - name: Idempotency-Key
+          in: header
+          required: true
+          description: 'The client key of this mutation (FIX-API-003): a retry with the same key and body within 30 days (FD-14 statement 8) replays the stored result; another body is refused 409; after 30 days the key is forgotten and a retry is a new request.'
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CustomerConcernRequest'
+      responses:
+        '200':
+          description: 'OK.'
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - data
+                  - meta
+                additionalProperties: false
+                properties:
+                  data:
+                    $ref: '#/components/schemas/WorkOrderCommandResponse'
+                  meta:
+                    $ref: '#/components/schemas/ResponseMeta'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+      x-fixora-error-codes:
+        - API_ACTOR_NOT_REGISTERED
+        - API_BODY_INVALID_JSON
+        - API_BODY_TOO_LARGE
+        - API_REQUEST_TIMEOUT
+        - API_UNSUPPORTED_MEDIA_TYPE
+        - AUTH_AUTHORIZER_UNAVAILABLE
+        - AUTH_CREDENTIAL_EXPIRED
+        - AUTH_CREDENTIAL_INVALID
+        - AUTH_FORBIDDEN
+        - AUTH_MULTI_FACTOR_REQUIRED
+        - AUTH_PROVIDER_UNAVAILABLE
+        - AUTH_RECENT_SIGN_IN_REQUIRED
+        - AUTH_REQUIRED
+        - AUTH_SESSION_TOO_OLD
+        - DATABASE_COMMIT_UNKNOWN
+        - DATABASE_SERIALIZATION_FAILURE
+        - DATABASE_STATEMENT_FAILED
+        - DATABASE_UNAVAILABLE
+        - EXPECTED_VERSION_INVALID
+        - EXPECTED_VERSION_REQUIRED
+        - IDEMPOTENCY_KEY_INVALID
+        - IDEMPOTENCY_KEY_REQUIRED
+        - IDEMPOTENCY_KEY_REUSED
+        - IDEMPOTENCY_REQUEST_IN_PROGRESS
+        - INTERNAL_UNEXPECTED
+        - SERVICE_IDEMPOTENCY_MISMATCH
+        - SERVICE_INVALID_STATE_TRANSITION
+        - SERVICE_PORT_UNAVAILABLE
+        - SERVICE_PRECONDITION_NOT_MET
+        - SERVICE_REQUEST_INVALID
         - SERVICE_WORK_ORDER_NOT_FOUND
         - SERVICE_WRITE_CONFLICT
         - SERVICE_WRITE_NOT_ALLOWED_IN_STATE
@@ -20545,6 +20734,64 @@ paths:
                 properties:
                   data:
                     $ref: '#/components/schemas/RefusedCompletionListResponse'
+                  meta:
+                    $ref: '#/components/schemas/ResponseMeta'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+      x-fixora-error-codes:
+        - API_ACTOR_NOT_REGISTERED
+        - API_REQUEST_TIMEOUT
+        - AUTH_AUTHORIZER_UNAVAILABLE
+        - AUTH_CREDENTIAL_EXPIRED
+        - AUTH_CREDENTIAL_INVALID
+        - AUTH_FORBIDDEN
+        - AUTH_MULTI_FACTOR_REQUIRED
+        - AUTH_PROVIDER_UNAVAILABLE
+        - AUTH_REQUIRED
+        - AUTH_SESSION_TOO_OLD
+        - DATABASE_COMMIT_UNKNOWN
+        - DATABASE_SERIALIZATION_FAILURE
+        - DATABASE_STATEMENT_FAILED
+        - DATABASE_UNAVAILABLE
+        - INTERNAL_UNEXPECTED
+        - SERVICE_REQUEST_INVALID
+  /api/v1/manage/customer-concerns:
+    get:
+      operationId: listOpenCustomerConcerns
+      summary: 'List the open homeowner statements of a problem (staff)'
+      description: "FIX-HO-014 Part 3 (G-HO-014-1 option A; the OD-W5-02 person path): every statement of a problem recorded by a request's creator (recordCustomerConcern) whose work order a person has not closed yet (it is still COMPLETED or CUSTOMER_REVIEW), oldest first. Per row the concern, work order and request ids, the work order's current state, the version the homeowner read, the statement (the homeowner's own text, the case fact the person acts on) and when it was recorded; never the homeowner's user id. A statement is not a complaint. One keyset page; every page read is audited (the page size, never the text). Permission work-order.staff-read."
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: after
+          in: query
+          required: false
+          description: 'The `next_after` of the previous page (a concern id). An id that names no concern yields an empty page.'
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: 'OK.'
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - data
+                  - meta
+                additionalProperties: false
+                properties:
+                  data:
+                    $ref: '#/components/schemas/OpenCustomerConcernListResponse'
                   meta:
                     $ref: '#/components/schemas/ResponseMeta'
         '400':
@@ -27312,15 +27559,42 @@ components:
           type: string
           pattern: '^[A-Z][A-Z0-9_]{0,63}$'
     CredentialEvidenceReadResponse:
-      description: 'The restricted view of a credential under review and, per confirmed document, its metadata and a short-lived signed read link (FIX-SUP-007). No object key, bucket or checksum.'
+      description: 'The restricted view of a credential under review, the licence or policy detail the company typed (OD-SUP-007-01) and, per confirmed document, its metadata and a short-lived signed read link (FIX-SUP-007). No object key, bucket or checksum.'
       type: object
       required:
         - credential
+        - typed_detail
         - evidence
       additionalProperties: false
       properties:
         credential:
           $ref: '#/components/schemas/SupplyCredentialResponse'
+        typed_detail:
+          description: 'RESTRICTED. The licence or policy detail the company typed, shown to the reviewer beside the document (OD-SUP-007-01, founder round 31, option A). In this read only: never in another read, an audit row, a log line or an event. A field the credential kind does not carry is null (OTHER: every field). Shown beside a document only: while the credential has no confirmed document, every field is null (lead ruling of 2026-11-29, fail closed).'
+          type: object
+          additionalProperties: false
+          required:
+            - license_number
+            - issuing_authority
+            - jurisdiction
+            - carrier_name
+            - policy_number
+          properties:
+            license_number:
+              description: 'LICENSE only.'
+              type: [string, 'null']
+            issuing_authority:
+              description: 'LICENSE only.'
+              type: [string, 'null']
+            jurisdiction:
+              description: 'LICENSE only. ISO 3166-2.'
+              type: [string, 'null']
+            carrier_name:
+              description: 'INSURANCE only.'
+              type: [string, 'null']
+            policy_number:
+              description: 'INSURANCE only.'
+              type: [string, 'null']
         evidence:
           type: array
           items:
@@ -28505,6 +28779,14 @@ components:
       additionalProperties: false
       properties:
         expected_version: { type: integer, minimum: 1 }
+    CustomerConcernRequest:
+      description: "FIX-HO-014 Part 3: the homeowner's statement of a problem with completed work, at the version they read: their own text, 1 to 4000 characters with something other than white space and no control character other than tab, line feed and carriage return."
+      type: object
+      required: [expected_version, statement]
+      additionalProperties: false
+      properties:
+        expected_version: { type: integer, minimum: 1 }
+        statement: { type: string, minLength: 1, maxLength: 4000 }
     TechnicianFindingRequest:
       description: "The technician's own finding (invariant 1): text, when it was observed, and the finding it corrects, if any."
       type: object
@@ -28923,7 +29205,7 @@ components:
         description: { type: string, minLength: 1, maxLength: 4000 }
         completed_at: { type: string, format: date-time }
     TechnicianPropertyEquipmentResponse:
-      description: 'FIX-SVC-008 D-11 (review MAJOR-2; OD-W4-16 placeholder, G-SVC-008-1): the equipment items of an assigned request property in recording order: every id, the category key of the case own equipment only (null for every other item), and the systems categories.'
+      description: 'FIX-SVC-008 D-11 (G-SVC-008-1 decided 2026-11-29, founder round 31: option A): the equipment items of an assigned request property in recording order: every id and category key, and the systems categories. For an unknown or stopped case every category_key is null and systems is empty. Nothing else: no model, serial, fact, provenance or actor.'
       type: object
       required: [request_id, equipment, systems]
       additionalProperties: false
@@ -29128,6 +29410,45 @@ components:
               recorded_at: { type: string, format: date-time }
         next_after:
           description: 'The record id to pass as after for the next page; null on the last page.'
+          type: [string, 'null']
+          format: uuid
+    OpenCustomerConcernListResponse:
+      description: "The homeowners' statements of a problem on work orders not yet closed by a person, oldest first (FIX-HO-014 Part 3). Ids, the open state, the version read, the statement and an instant per row; never the homeowner's user id."
+      type: object
+      required: [concerns, next_after]
+      additionalProperties: false
+      properties:
+        concerns:
+          type: array
+          items:
+            type: object
+            required:
+              [
+                concern_id,
+                work_order_id,
+                service_request_id,
+                work_order_state,
+                work_order_version_read,
+                statement,
+                reported_at,
+              ]
+            additionalProperties: false
+            properties:
+              concern_id: { type: string, format: uuid }
+              work_order_id: { type: string, format: uuid }
+              service_request_id: { type: string, format: uuid }
+              work_order_state:
+                description: 'The current state of the work order: one of the two open ones.'
+                type: string
+                enum: [COMPLETED, CUSTOMER_REVIEW]
+              work_order_version_read:
+                description: "The work order's version the homeowner read when recording the statement."
+                type: integer
+                minimum: 1
+              statement: { type: string, minLength: 1, maxLength: 4000 }
+              reported_at: { type: string, format: date-time }
+        next_after:
+          description: 'The concern id to pass as `after` for the next page; null on the last page.'
           type: [string, 'null']
           format: uuid
     RefusedCompletionListResponse:
@@ -29554,6 +29875,18 @@ components:
           $ref: '#/components/schemas/ServiceOutcomeResponse'
         rejection_path:
           $ref: '#/components/schemas/RejectionPathChoiceResponse'
+        customer_concern:
+          $ref: '#/components/schemas/CustomerConcernResponse'
+    CustomerConcernResponse:
+      description: "FIX-HO-014 Part 3: the homeowner's statement of a problem as recorded, answered to its author."
+      type: object
+      required: [id, work_order_id, statement, reported_at]
+      additionalProperties: false
+      properties:
+        id: { type: string, format: uuid }
+        work_order_id: { type: string, format: uuid }
+        statement: { type: string, minLength: 1, maxLength: 4000 }
+        reported_at: { type: string, format: date-time }
     CurrentScopeResponse:
       description: "The current authorised scope version and the pending proposal, if any, and what ConfirmScope (with no price and with a price), StartWork, RequestScopeChange (with no price and with a price) and RecordRejectionPathChoice accept now, with the path recorded after the latest rejection (FIX-TECH-008, FIX-TECH-009 and FIX-TECH-021 D-3/D-4: read in the same transaction and computed by the commands' own steps)."
       type: object
@@ -29807,12 +30140,14 @@ components:
                   minimum: { type: integer, minimum: 1 }
                   verified_count: { type: integer, minimum: 0 }
     ServiceOutcomeViewResponse:
-      description: 'The outcome nothing supersedes, or null while none is recorded.'
+      description: "The outcome nothing supersedes, or null while none is recorded; the work order's version (the expected_version a sign-off sends back) and whether the caller may sign off now (FIX-HO-014 Part 2: the request's creator only, by the command's own steps; false for every other viewer and wherever no sign-off statement is served, OD-W7-13)."
       type: object
-      required: [work_order_id, outcome]
+      required: [work_order_id, outcome, work_order_version, can_sign_off]
       additionalProperties: false
       properties:
         work_order_id: { type: string, format: uuid }
+        work_order_version: { type: integer, minimum: 1 }
+        can_sign_off: { type: boolean }
         outcome:
           type: [object, 'null']
           required: [id, work_order_id, outcome_code, summary, recorded_at, supersedes_outcome_id]

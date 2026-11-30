@@ -36,9 +36,17 @@ import {
 import { type ReplayGate, createAppReplayGate } from './pwa/replay-gate';
 import { startPwa } from './pwa/start';
 import { type UpdateController, createUpdateController } from './pwa/update-controller';
-import { type ClientReporter, consoleSink, createReporter, silentSink } from './reporting';
+import {
+  type ClientReporter,
+  appStamp,
+  consoleSink,
+  createReporter,
+  silentSink,
+} from './reporting';
 import type { ClientSettings } from './settings';
 import { createSignInProvider } from './sign-in-provider';
+import { observeApi, startFieldTelemetry } from './telemetry/field-telemetry';
+import { SERVICE_WORKER_ENABLED } from './pwa/identity';
 
 /**
  * The client services of the technician app (FIX-TECH-001 D1; the shape of FIX-HO-001 D3, D7,
@@ -100,12 +108,22 @@ function build(settings: ClientSettings): AppServices {
   // the offer responses (both stores are owner-bound as well)
   clearActionIntentsOnSignOut(session);
   clearOfferIntentsOnSignOut(session);
-  const api = createApiClient({
-    baseUrl: settings.apiBaseUrl,
-    client: settings.client,
-    credential: () => session.credential(),
-  });
-  const reporter = createReporter(settings.appEnv === 'development' ? consoleSink : silentSink);
+  // FIX-TECH-019 D-5, D-6: the strict reporter, stamped with the app, the build id and the network
+  const reporter = createReporter(
+    settings.appEnv === 'development' ? consoleSink : silentSink,
+    appStamp(settings.client.buildId),
+  );
+  // FIX-TECH-019 D-7: every API failure is reported with the correlation id its call sent
+  const api = observeApi(
+    createApiClient({
+      baseUrl: settings.apiBaseUrl,
+      client: settings.client,
+      credential: () => session.credential(),
+    }),
+    (fields) => {
+      reporter.report(fields);
+    },
+  );
   // FIX-TECH-015 D12: update and local-state reports carry a name, the route and a closed code only
   const pwaReport = (kind: 'error' | 'funnel', name: string, code?: string): void => {
     const route = typeof window === 'undefined' ? '' : window.location.pathname;
@@ -156,6 +174,18 @@ export function AppProviders({
   // FIX-TECH-016 D-7: the queue is replayed when the device comes back online or a person signs in
   useEffect(
     () => startReplayTriggers(services.offline.replayer, services.session, window),
+    [services],
+  );
+  // FIX-TECH-019 D-7, D-8: runtime errors, network transitions and the service worker switch,
+  // registered once per page load, after the replay triggers
+  useEffect(
+    () =>
+      startFieldTelemetry(window, {
+        report: (fields) => {
+          services.reporter.report(fields);
+        },
+        serviceWorkerEnabled: SERVICE_WORKER_ENABLED,
+      }),
     [services],
   );
   return <AppContext.Provider value={services}>{children}</AppContext.Provider>;
