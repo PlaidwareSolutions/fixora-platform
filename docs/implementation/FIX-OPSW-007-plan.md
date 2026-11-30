@@ -137,3 +137,15 @@ Filtered runs only (lane rule), `--concurrency=2`; `pnpm install --frozen-lockfi
 ### 8.6 Review tier
 
 HIGH, as the requirement states: staff authority over a technician's onboarding and eligibility, RESTRICTED typed licence and policy detail on screen, and a power action's fresh sign-in. No server rule changed; the one behaviour change outside the new screens is that `ActionPanel` also waits for a read in flight when a screen says so (the review screens never set it).
+
+## 9. HIGH review fix round (review of `9a51726d`: no blocker)
+
+| Item | Change | Test | Break-by-hand (failed as required, restored) |
+| --- | --- | --- | --- |
+| 1 | The evidence read's refusals whose text says the record was read again (effect `refetch`: credential not under review, credential or technician not found) now read the workbench again; `evidenceRead` in `credential-evidence.tsx` holds the rule | `credential-workbench.test.tsx` "the evidence read (review round item 1)" (4) | the `refetch` branch removed: 3 tests failed |
+| 2 | None (the rule was there); a test through a real failed re-read | browser "a failed re-read keeps what is shown, says so and switches actions off ..." | `actionsOff` made offline only: the test failed at "toBeDisabled" |
+| 3 | None; a test of the person-bound retry | `credential-api.test.ts` "a submission is bound to the person it was started for" (2) | `stillCurrent` removed: "a 503, then a sign-out during the wait" failed |
+| 4 | None; a test of the R-1 notice on the workbench | `credential-workbench.test.tsx` "rule R-1 on the workbench"; the browser onboarding test also asserts it | the notice removed from the workbench: the unit test failed |
+| 5 | The console scan also bans `console.info`, `console.table`, `console.dir` and `console.trace`; nothing in `src` uses them | `source-scan.test.ts` "puts no credential, token or session value in a URL, a log ..." | a `console.info` added: the scan failed |
+
+Checks after the round: operations-web unit 330 of 330; typecheck and lint clean; `pnpm format:check` clean; production build pass; `credentials.spec.ts` 13 of 13; the whole operations browser suite 74 of 74 (port base 3471).
