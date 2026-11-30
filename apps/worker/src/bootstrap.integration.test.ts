@@ -503,6 +503,7 @@ describe('fixora-worker bootstrap against real services', () => {
         'operations-manual-action',
         'operations-sla',
         'operations-runbook-reference',
+        'operations-case-signal',
         // G-SUP-DEL-1 (found 2026-11-29): every other supply table, deferred (OD-W3-09, OD-SUP-RET-01)
         'supply-trade',
         'supply-skill',
