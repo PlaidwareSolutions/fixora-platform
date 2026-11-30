@@ -17,8 +17,10 @@ import {
  * - a `platform_admin` runs a case from creation to closure through the eleven routes;
  * - invariant 5: assigning a case to a person who holds no key does not let them act, and their
  *   refused attempts write nothing;
- * - every route is refused (403) to a user with no role and to an `ops_agent` without links, and (staff
- *   rules) to an administrator signed in with one factor;
+ * - every route is refused (403) to a user with no role, and (staff rules) to an administrator signed
+ *   in with one factor;
+ * - an `ops_agent` (OD-W8-03 B; its eight links seeded by FIX-ID-009's 0102, lead ruling of
+ *   2026-11-30) works a case end to end and is refused the money and manual-action routes;
  * - escalation is refused while no reason list exists (OD-OPS-002-01);
  * - an idempotent replay returns the stored answer and opens no second case;
  * - a note's text never reaches an audit row.
@@ -37,6 +39,7 @@ describe('FIX-OPS-002 Part 1: the Operations case and queue routes', () => {
   let nobody: Principal;
   let nobodyId = '';
   let opsAgent: Principal;
+  let opsAgentId = '';
 
   async function assignRole(userId: string, roleKey: string): Promise<void> {
     await a().admin.rows(
@@ -108,13 +111,10 @@ describe('FIX-OPS-002 Part 1: the Operations case and queue routes', () => {
     const second = await activeUser(a());
     nobody = second.principal;
     nobodyId = second.userId;
-    // OD-W8-03 B: ops_agent is FIX-ID-009's; until it is seeded this suite creates the role with no
-    // links, so the refusal holds either way (the FIX-PLAT-009 suite's fixture)
+    // OD-W8-03 B: ops_agent and its links are seeded by FIX-ID-009's 0102
     const agent = await activeUser(a());
     opsAgent = agent.principal;
-    await a().admin.rows(
-      "INSERT INTO identity.roles (key, kind, scope_type) VALUES ('ops_agent', 'staff', 'platform') ON CONFLICT (key) DO NOTHING RETURNING id",
-    );
+    opsAgentId = agent.userId;
     await assignRole(agent.userId, 'ops_agent');
     // the real Customer & Identity Authorizer over the seeded keys (migration identity-operations-permissions)
     a().authorizer.useReal();
@@ -259,7 +259,7 @@ describe('FIX-OPS-002 Part 1: the Operations case and queue routes', () => {
     expect(await auditCount(nobodyId)).toBe(0);
   });
 
-  test('every route is refused to a user with no role, an ops_agent without links, and one sign-in factor', async () => {
+  test('every route is refused to a user with no role and to one sign-in factor', async () => {
     const opened = caseOf((await create(admin)).data);
     const id = opened.id;
     const routes: [string, 'GET' | 'POST', string, unknown?][] = [
@@ -291,17 +291,116 @@ describe('FIX-OPS-002 Part 1: the Operations case and queue routes', () => {
       ['closeOpsCase', 'POST', `/cases/${id}/closure`, { expected_version: 1 }],
     ];
     for (const [operationId, method, path, body] of routes) {
-      for (const principal of [nobody, opsAgent]) {
-        const result = await call(principal, operationId, method, path, body);
-        expect(result.status, operationId).toBe(403);
-        expect(result.code, operationId).toBe('AUTH_FORBIDDEN');
-      }
+      const result = await call(nobody, operationId, method, path, body);
+      expect(result.status, operationId).toBe(403);
+      expect(result.code, operationId).toBe('AUTH_FORBIDDEN');
       const weak = await call(sessionAs(admin, 'one-factor'), operationId, method, path, body);
       expect(weak.status, `${operationId} one factor`).toBe(401);
       expect(weak.code, `${operationId} one factor`).toBe('AUTH_MULTI_FACTOR_REQUIRED');
       expect((await call(undefined, operationId, method, path, body)).status).toBe(401);
     }
     expect(await caseRow(id)).toEqual({ state: 'OPEN', version: 1 });
+  });
+
+  test('OD-W8-03 B (FIX-ID-009 0102): an ops_agent works a case end to end and is refused the money and manual-action routes', async () => {
+    const queues = await call(opsAgent, 'listOpsQueues', 'GET', '/queues');
+    expect(queues.status, JSON.stringify(queues.body)).toBe(200);
+    const created = await create(opsAgent);
+    expect(created.status, JSON.stringify(created.body)).toBe(201);
+    const opened = caseOf(created.data);
+    const page = await call(
+      opsAgent,
+      'listOpsQueueCases',
+      'GET',
+      `/queues/${opened.ops_queue_id}/cases?limit=100`,
+    );
+    expect((page.data.cases as { id: string }[]).map((c) => c.id)).toContain(opened.id);
+    const taken = await call(opsAgent, 'assignOpsCase', 'POST', `/cases/${opened.id}/assignment`, {
+      assignee_user_id: opsAgentId,
+      expected_version: 1,
+    });
+    expect(caseOf(taken.data)).toMatchObject({ state: 'ASSIGNED', version: 3 });
+    // the escalation is authorised: it reaches the domain, which refuses it while no reason list
+    // exists (OD-OPS-002-01), not the Authorizer
+    const escalated = await call(
+      opsAgent,
+      'escalateOpsCase',
+      'POST',
+      `/cases/${opened.id}/escalations`,
+      { reason_code: 'NEEDS_SENIOR_REVIEW', expected_version: 3 },
+    );
+    expect([escalated.status, escalated.code]).toEqual([
+      400,
+      'OPERATIONS_ESCALATION_REASON_UNKNOWN',
+    ]);
+    const note = await call(opsAgent, 'addOpsCaseNote', 'POST', `/cases/${opened.id}/notes`, {
+      body_text: 'called the customer',
+      expected_version: 3,
+    });
+    expect(note.status, JSON.stringify(note.body)).toBe(200);
+    for (const [operationId, path] of [
+      ['getOpsCase', `/cases/${opened.id}`],
+      ['getOpsCaseSlaStatus', `/cases/${opened.id}/sla-status`],
+      ['getOpsCaseManualActions', `/cases/${opened.id}/manual-actions`],
+    ] as const) {
+      expect((await call(opsAgent, operationId, 'GET', path)).status, operationId).toBe(200);
+    }
+    const resolved = await call(
+      opsAgent,
+      'resolveOpsCase',
+      'POST',
+      `/cases/${opened.id}/resolution`,
+      {
+        expected_version: 4,
+      },
+    );
+    expect(caseOf(resolved.data)).toMatchObject({ state: 'RESOLVED', version: 5 });
+    const closed = await call(opsAgent, 'closeOpsCase', 'POST', `/cases/${opened.id}/closure`, {
+      expected_version: 5,
+    });
+    expect(caseOf(closed.data)).toMatchObject({ state: 'CLOSED', version: 6 });
+    expect(await auditCount(opsAgentId)).toBeGreaterThanOrEqual(6);
+
+    // money and manual-action routes (no key of the 22): refused by the Authorizer, nothing written
+    const before = await auditCount(opsAgentId);
+    for (const [operationId, path, body] of [
+      [
+        'capturePayment',
+        `/api/v1/manage/payments/${randomUUID()}/capture`,
+        { expected_version: 1 },
+      ],
+      ['refundPayment', `/api/v1/manage/payments/${randomUUID()}/refunds`, { expected_version: 1 }],
+      [
+        'reconcilePayment',
+        `/api/v1/manage/payments/${randomUUID()}/reconcile`,
+        { expected_version: 1 },
+      ],
+      [
+        'closeWorkOrderAfterAssignmentEnded',
+        `/api/v1/manage/work-orders/${randomUUID()}/close-after-assignment-ended`,
+        { expected_version: 1, reason_code: 'ANY' },
+      ],
+      [
+        'overrideEligibilityBlock',
+        `/api/v1/manage/eligibility-blocks/${randomUUID()}/override`,
+        { expected_version: 1, reason: 'Probe' },
+      ],
+      [
+        'createEligibilityBlock',
+        '/api/v1/manage/eligibility-blocks',
+        { subject_type: 'technician', subject_id: randomUUID(), reason: 'Probe' },
+      ],
+    ] as const) {
+      const refused = await a().call({
+        operationId,
+        method: 'POST',
+        path,
+        principal: opsAgent,
+        body,
+      });
+      expect([refused.status, refused.code], operationId).toEqual([403, 'AUTH_FORBIDDEN']);
+    }
+    expect(await auditCount(opsAgentId)).toBe(before);
   });
 
   test('OD-OPS-002-01: escalation is refused while no reason list exists, writing nothing', async () => {

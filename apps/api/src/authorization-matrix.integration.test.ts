@@ -145,6 +145,16 @@ const ROLE_MATRIX: Readonly<Record<string, readonly string[]>> = Object.freeze({
     'technician.eligibility.read',
     'risk.eligibility-block.read',
     'risk.manual-override.read',
+    // OD-W8-03 B (cases and queues): FIX-OPS-002's eight keys, linked by FIX-ID-009's 0102 (lead
+    // ruling, session A, 2026-11-30)
+    'ops-queue.read',
+    'ops-case.read',
+    'ops-case.create',
+    'ops-case.assign',
+    'ops-case.escalate',
+    'ops-case.note.add',
+    'ops-case.resolve',
+    'ops-case.close',
   ],
   platform_admin: [
     // FIX-ID-002 privileged keys (0019)
@@ -286,7 +296,7 @@ const ROLE_MATRIX: Readonly<Record<string, readonly string[]>> = Object.freeze({
     // FIX-SUP-007 (0091): the reviewer's reads; ops_agent holds it too since founder round 32
     'credential.review.read',
     // FIX-OPS-002 Part 1 (the identity-operations-permissions migration): the Operations case and
-    // queue keys, platform_admin only until FIX-ID-009 seeds ops_agent (OD-W8-03 B)
+    // queue keys; ops_agent holds them too since FIX-ID-009's 0102 (OD-W8-03 B)
     'ops-queue.read',
     'ops-case.read',
     'ops-case.create',

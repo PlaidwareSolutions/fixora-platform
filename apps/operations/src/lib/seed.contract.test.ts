@@ -165,7 +165,7 @@ describe('the review screens: permissions and operations (FIX-OPSW-005 M-12, AC-
 describe('the credential review screens: the navigation key (FIX-OPSW-007 D-1)', () => {
   const permission = `'${CREDENTIAL_REVIEW_PERMISSION}'`;
 
-  // founder round 32 (FIX-SUP-007 hand-off H-1, built by FIX-ID-009's 0105): ops_agent holds it too
+  // founder round 32 (FIX-SUP-007 hand-off H-1, built by FIX-ID-009's 0102): ops_agent holds it too
   it('is declared with no resource type and granted to platform_admin and ops_agent only, in no household role cell', () => {
     const declared = statements(allSql, 'identity.permissions').filter((s) =>
       s.includes(permission),

@@ -26,8 +26,9 @@ The aggregates and their domain-private repositories live in `src/domain/aggrega
 `ResolveOpsCase`, `CloseOpsCase` (`src/application/commands/case-commands.ts`) and `ListOpsQueues`
 with its per-queue page, `GetOpsCase` (audited: it shows note text), `GetSLAStatus` (age only) and
 `GetManualActionHistory` (`src/application/queries/queries.ts`), mounted by `fixora-api` under
-`/api/v1/manage/ops` with eight platform keys held by `platform_admin`
-(`src/application/commands/permissions.ts`; migration `identity-operations-permissions`). The case
+`/api/v1/manage/ops` with eight platform keys held by `platform_admin` and `ops_agent`
+(`src/application/commands/permissions.ts`; migration `identity-operations-permissions`, and
+FIX-ID-009's `identity-ops-agent-and-staff-reads` for the `ops_agent` links, OD-W8-03 B). The case
 kinds and their queues are the closed catalogue of `src/domain/value-objects/catalogue.ts`, seeded by
 migration `operations-case-queues`. The case moves are interim (`src/domain/state-machines/case-moves.ts`)
 until FIX-OPS-003. Escalation reasons are the owner's list (OD-OPS-002-01): none exists, so every

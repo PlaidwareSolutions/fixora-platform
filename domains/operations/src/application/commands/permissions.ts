@@ -6,7 +6,8 @@ import { OPERATIONS_DOMAIN } from '../../domain/value-objects/log-context.js';
  * The permissions of the Operations case and queue routes (FIX-OPS-002 plan D-6; ADR-0012 R16, R17;
  * founder round 23, OD-W8-03 B). The rows equal to these are seeded by Customer & Identity's
  * migration `identity-operations-permissions` (R11): platform keys with no resource type, held by
- * `platform_admin` only until FIX-ID-009 seeds `ops_agent`. A route authorises one of them, never a
+ * `platform_admin` and, through FIX-ID-009's `identity-ops-agent-and-staff-reads`, `ops_agent`
+ * (OD-W8-03 B). A route authorises one of them, never a
  * role name (R16). Holding a key is the only authority: an assignment grants nothing (invariant 5).
  */
 export interface OperationsPermission {

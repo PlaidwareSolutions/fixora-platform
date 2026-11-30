@@ -555,7 +555,7 @@ Registered by `docs/implementation/FIX-PLAT-009-plan.md` (section 4). Neither ch
 
 ### OD-ID-009-01 Whether an operations agent may look a person up (owner; privacy; raised by the FIX-ID-009 plan, 2026-11-28)
 
-**Decided, founder round 33: option C**, with an addition. `ops_agent` holds `user.read` and `user.contact.reveal`, not `user.find-by-email` and not `role-assignment.read`; and four staff reads, nothing that overrides, decides or writes: `technician.read`, `technician.eligibility.read`, `risk.eligibility-block.read`, `risk.manual-override.read`. With founder round 32's `credential.review.read` it holds 14 keys. Built by FIX-ID-009 (`0105`; `docs/implementation/FIX-ID-009-plan.md` section 6.8).
+**Decided, founder round 33: option C**, with an addition. `ops_agent` holds `user.read` and `user.contact.reveal`, not `user.find-by-email` and not `role-assignment.read`; and four staff reads, nothing that overrides, decides or writes: `technician.read`, `technician.eligibility.read`, `risk.eligibility-block.read`, `risk.manual-override.read`. With founder round 32's `credential.review.read` it holds 14 keys; with FIX-OPS-002's eight case and queue keys (OD-W8-03 B; lead ruling on where the link is seeded, session A, 2026-11-30, adopted under the owner's standing rule of 2026-11-30; the owner may reopen) it holds 22. Built by FIX-ID-009 (`0102`; `docs/implementation/FIX-ID-009-plan.md` section 6.8).
 
 - **Question.** FIX-ID-009 seeds `ops_agent` with the dispatch and credential-review keys (OD-W8-03 option B) and adds staff reads of users (`user.read`), an exact email lookup (`user.find-by-email`, OD-W8-06's named permission) and a logged reveal of contact addresses (`user.contact.reveal`). May an operations agent hold any of them while working a case: (A) none, `platform_admin` only; (B) `user.read` only (identifiers, status and assignments), no email lookup and no reveal; (C) `user.read` and the logged reveal, no email lookup; (D) all three?
 - **Why.** OD-W8-03 lists what `ops_agent` holds (cases, queues, dispatch, credential reviews) and does not name user administration; OD-W8-06 lets staff "holding a named permission" search by exact email and reveal contact details on a logged act, without naming who holds it.
@@ -563,7 +563,7 @@ Registered by `docs/implementation/FIX-PLAT-009-plan.md` (section 4). Neither ch
 - **Options.** A, B, C or D above.
 - **Engineering recommendation.** None on who sees personal data; engineering's view is B or C, with every read audited as built.
 - **Placeholder (fail closed, as built).** A: the three keys are held by `platform_admin` only.
-- **Answered in part, founder round 32 (FIX-SUP-007 hand-off H-1).** `ops_agent` holds `credential.review.read` (the credential review queue read of `0091`) and not `diagnostic.review.read`: an operations agent sees credential work only. Linked by FIX-ID-009's `0105`. Letting the Operations app admit an `ops_agent` without `diagnostic.review.read` is session C's change. The rest of OD-ID-009-01 was decided in founder round 33 (above).
+- **Answered in part, founder round 32 (FIX-SUP-007 hand-off H-1).** `ops_agent` holds `credential.review.read` (the credential review queue read of `0091`) and not `diagnostic.review.read`: an operations agent sees credential work only. Linked by FIX-ID-009's `0102`. Letting the Operations app admit an `ops_agent` without `diagnostic.review.read` is session C's change. The rest of OD-ID-009-01 was decided in founder round 33 (above).
 
 ### OD-ID-009-02 Owner awareness: what one administrator can still do alone, the reveal's limits, and two accounts held by one person (owner; privacy and governance; raised by the FIX-ID-009 review, 2026-11-28)
 
@@ -589,6 +589,12 @@ Registered by `docs/implementation/FIX-PLAT-009-plan.md` (section 4). Neither ch
   - **Never the last decider** (review round m-A): a revocation that would leave no `ACTIVE` holder of `role-change.decide` is refused (`IDENTITY_LAST_ROLE_CHANGE_DECIDER`), and two approvals that revoke each other's grants serialise, so the second is refused; the environment always keeps one administrator who can approve.
   - An environment with one active `platform_admin` (a fresh Development) can therefore apply no staff role change through the API; Staging has two administrators already.
 - **Placeholder (as built).** The owner-approved bootstrap that creates an environment's first administrator (`docs/runbooks/staff-script.md` step 1) is unchanged and is the owner's; no single-person exception exists in any environment (unlike PE-19's Development exception, OD-0010-1, which the founder did not extend to role changes).
+
+### G-ID-009-2 The staff script keeps an unsalted hash of the reveal's reason (engineering; owner the lead; raised by the FIX-ID-009 round 33 review, 2026-11-30)
+
+- **Gap.** `scripts/staff/staff-call.mjs` writes, for every call, the SHA-256 of the request body to the operator's local record, unsalted. Since founder round 33 the contact reveal's body is a free-text reason; a short or predictable reason can be recovered from its hash, so the reason exists outside the audit row in a guessable form.
+- **Remedy.** Do not hash the `reason` field, or salt the hash per record.
+- **Placeholder (as built).** Not fixed in FIX-ID-009; the runbook (`docs/runbooks/staff-script.md`, "Revealing contact details") tells the operator to write no personal data in the reason.
 
 ### OD-ID-009-03 How often the owner reviews the staff accounts (owner value; raised by founder round 33, OD-ID-009-02 point 3)
 

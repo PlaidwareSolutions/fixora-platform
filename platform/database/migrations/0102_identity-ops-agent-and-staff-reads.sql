@@ -1,4 +1,4 @@
--- 0105_identity-ops-agent-and-staff-reads.sql (FIX-ID-009; version provisional, renumbered at merge)
+-- 0102_identity-ops-agent-and-staff-reads.sql (FIX-ID-009)
 -- owner: customer-identity
 --
 -- The Wave 8 staff role and the staff administration read keys (FIX-ID-009 plan decisions D-1 to
@@ -8,19 +8,25 @@
 --
 -- 1. identity.roles: `ops_agent`, kind `staff`, scope `platform` until a second market (OD-W8-03 B;
 --    ADR-0012 role table amended). No `management` role (OD-0012-3: not now), no `market_admin`.
--- 2. identity.role_permissions: `ops_agent` holds exactly the dispatch keys (Fulfillment, 0043 and
---    0048), the credential review keys of Supply's 0032 (read, verify, reject) and the credential
---    review queue read of 0091 (credential.review.read; FIX-SUP-007 hand-off H-1, carried out by
---    the owner's decision in founder round 32). No diagnostic review key. Since founder round 33
---    (OD-ID-009-01 option C) it also holds user.read and user.contact.reveal (item 3), and four staff
---    reads: technician.read and technician.eligibility.read (Supply, 0032; organization-typed, so
---    held through this platform assignment they read any company's technicians, as platform_admin
---    does, R17 (b)), risk.eligibility-block.read (0035) and risk.manual-override.read (0037). No key
---    that overrides, decides or writes. It holds no money,
---    policy, role-change, account-closure, user, risk or reviewer key. The case and queue keys arrive
---    with FIX-OPS-002, which links them (hand-off H-1). platform_admin keeps every link it has.
--- 3. identity.permissions: four staff read keys with no resource type and no recovery mark, held by
---    platform_admin only (R12): user.read (list and get users: identifiers, status and assignments
+-- 2. identity.role_permissions: `ops_agent` holds exactly 22 keys:
+--    - the dispatch keys (Fulfillment, 0043 and 0048) and the credential review keys of Supply's
+--      0032 (read, verify, reject) (OD-W8-03 B);
+--    - credential.review.read of 0091 (FIX-SUP-007 hand-off H-1; founder round 32); no diagnostic
+--      review key;
+--    - user.read and user.contact.reveal (founder round 33, OD-ID-009-01 option C; item 3);
+--    - four staff reads (founder round 33): technician.read and technician.eligibility.read (Supply,
+--      0032; organization-typed, so held through this platform assignment they read any company's
+--      technicians, as platform_admin does, R17 (b)), risk.eligibility-block.read (0035) and
+--      risk.manual-override.read (0037);
+--    - FIX-OPS-002's eight case and queue keys of 0100 (ops-queue.read, ops-case.read, .create,
+--      .assign, .escalate, .note.add, .resolve, .close; OD-W8-03 B "cases, queues"; none is a power
+--      action), linked here rather than in 0100 (lead ruling, session A, 2026-11-30, adopted under
+--      the owner's standing rule of 2026-11-30; 0100 is unchanged).
+--    It holds no money, policy, role-change, account-closure, manual-action, override-create,
+--    block-create or reviewer key, no email lookup and no role-assignment read. platform_admin keeps
+--    every link it has.
+-- 3. identity.permissions: four staff read keys with no resource type and no recovery mark, linked to
+--    platform_admin (R12): user.read (list and get users: identifiers, status and assignments
 --    only), user.find-by-email (the named permission of OD-W8-06 for an exact email lookup),
 --    user.contact.reveal (the logged reveal of a person's contact addresses) and
 --    role-assignment.read (role assignments and role-change requests). ops_agent holds user.read and
@@ -49,7 +55,18 @@ WHERE r.key = 'ops_agent'
     'technician.read',
     'technician.eligibility.read',
     'risk.eligibility-block.read',
-    'risk.manual-override.read'
+    'risk.manual-override.read',
+    -- OD-W8-03 B (cases and queues): FIX-OPS-002's eight keys of 0100; none is a power action.
+    -- Seeded here by the lead's ruling on where the link lives (session A, 2026-11-30, adopted under
+    -- the owner's standing rule of 2026-11-30; the owner may reopen)
+    'ops-queue.read',
+    'ops-case.read',
+    'ops-case.create',
+    'ops-case.assign',
+    'ops-case.escalate',
+    'ops-case.note.add',
+    'ops-case.resolve',
+    'ops-case.close'
   )
 ON CONFLICT (role_id, permission_id) DO NOTHING;
 

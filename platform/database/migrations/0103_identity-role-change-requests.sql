@@ -1,4 +1,4 @@
--- 0106_identity-role-change-requests.sql (FIX-ID-009; version provisional, renumbered at merge)
+-- 0103_identity-role-change-requests.sql (FIX-ID-009)
 -- owner: customer-identity
 --
 -- A second person for staff role changes (FIX-ID-009 plan decisions D-10 to D-14; founder round 23,

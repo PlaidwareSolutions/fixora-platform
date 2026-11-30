@@ -121,6 +121,14 @@ describe('FIX-ID-001 seeds (read-only): the reference data of 0007', () => {
       'dispatch.escalate',
       'dispatch.exception.read',
       'dispatch.match',
+      'ops-case.assign',
+      'ops-case.close',
+      'ops-case.create',
+      'ops-case.escalate',
+      'ops-case.note.add',
+      'ops-case.read',
+      'ops-case.resolve',
+      'ops-queue.read',
       'risk.eligibility-block.read',
       'risk.manual-override.read',
       'technician.eligibility.read',
@@ -130,7 +138,8 @@ describe('FIX-ID-001 seeds (read-only): the reference data of 0007', () => {
     ];
     // review m-3: the families ops_agent may hold at all (an allow-list), and the administrator
     // keys a reviewer named that must never reach it, checked by name as well
-    const OPS_AGENT_ALLOWED_FAMILIES = ['dispatch.', 'credential.'];
+    // OD-W8-03 B: cases and queues (FIX-OPS-002's keys, linked by 0102; lead ruling 2026-11-30)
+    const OPS_AGENT_ALLOWED_FAMILIES = ['dispatch.', 'credential.', 'ops-case.', 'ops-queue.'];
     // founder round 33 (OD-ID-009-01 C and its addition): the only keys outside those families, by
     // exact name; every one a read
     const OPS_AGENT_ALLOWED_KEYS = [
