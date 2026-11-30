@@ -21,7 +21,8 @@
 # `scripts/check-ci-workflow.mjs` validates this file's shape (run by `pnpm test`): the four jobs,
 # the commands of each in order, the gate, the services, read-only permissions, a frozen install,
 # and (since 2026-11-01) the one documentation-only condition, which may skip only the code-only
-# steps and never lint, format:check or test. Branch protection that makes the `checks` status
+# steps and never lint, format:check or test; since 2026-11-30 it also holds the browser job's one
+# failure-artifact upload to its exact shape. Branch protection that makes the `checks` status
 # required is configured in GitHub, outside this file (FIX-DEP-006 implementation record).
 
 name: CI
@@ -240,6 +241,23 @@ jobs:
         if: steps.scope.outputs.docs_only != 'true'
         env:
           DATABASE_URL: postgres://fixora@localhost:5432/fixora_test
+      # Owner decision, founder round 32, 2026-11-30: when a step of this job has failed, keep the
+      # Playwright traces and screenshots the suites already write (Playwright's default output
+      # directory next to each config's package.json) for 7 days. It runs only after a failure, so it
+      # cannot turn a passing job red, and a failed job stays failed whatever it does. The repository
+      # is public, so these artifacts are downloadable by any signed-in GitHub user: the job reads no
+      # secret and the harness uses fixture identities and tokens only. Keep it that way, or remove
+      # this step first. scripts/check-ci-workflow.mjs holds the step to exactly this shape.
+      - uses: actions/upload-artifact@v4
+        if: failure() && steps.scope.outputs.docs_only != 'true'
+        with:
+          name: e2e-test-results
+          path: |
+            tests/e2e/test-results
+            apps/operations/test-results
+            apps/management/test-results
+          if-no-files-found: ignore
+          retention-days: 7
 
   # The required status. `if: always()` makes it run whatever the needed jobs did, so it is never
   # skipped (GitHub treats a skipped required check as passing), and the step fails unless each
