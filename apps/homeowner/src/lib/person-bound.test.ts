@@ -171,6 +171,54 @@ describe('an upload run is bound to the person who chose the file (capture)', ()
   });
 });
 
+describe('an upload run checks its person at every iteration (capture loop)', () => {
+  it('a failed PUT, the person changes during the backoff: the file is NOT sent again, nothing more is reported', async () => {
+    const p = await people();
+    const sent: string[] = [];
+    const reports: string[] = [];
+    const api = {
+      call: (operation: string) => {
+        sent.push(operation);
+        return Promise.resolve(
+          good({
+            asset_id: 'asset-a',
+            upload_url: 'https://storage.example.test/a',
+            method: 'PUT',
+            expires_at: new Date(2_000_000_000_000).toISOString(),
+            required_headers: {},
+          }),
+        );
+      },
+    };
+    let puts = 0;
+    const transport: Transport = () => {
+      puts += 1;
+      return Promise.reject(new Error('network'));
+    };
+    const flow = createCaptureFlow(
+      {
+        api: api as never,
+        session: p.session,
+        reporter: createReporter((report) => {
+          if (report.kind === 'funnel') reports.push(report.name);
+        }),
+        transport,
+        now: () => 1_000_000,
+        online: () => true,
+        sleep: () => p.becomes('person-b'),
+      },
+      () => '/diagnose/capture',
+    );
+    const result = await flow
+      .createUpload(CASE, { localId: 'f1', blob: new Blob(['abcd']), contentType: 'video/webm' })
+      .run();
+    expect(result).toEqual({ ok: false, reason: 'cancelled', retryable: false });
+    expect(puts).toBe(1);
+    expect(sent).toEqual(['requestMediaUpload']);
+    expect(reports).not.toContain('upload_retried');
+  });
+});
+
 describe('saveAnswers is bound once per save (diagnose)', () => {
   it('the person changes while answer 1 is answered: answer 2 is not sent, the save ends aborted', async () => {
     const p = await people();
