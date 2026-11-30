@@ -914,6 +914,32 @@ test('a command that meets a 503, a 429 or a deadline keeps the text and reuses 
   noViolations(rs);
 });
 
+test('G-CMD-RETRY-PERSON-1: a 503, then a sign-out and a sign-in during the wait: the command is never retried for the next person (exactly one POST)', async ({
+  page,
+}) => {
+  expectConsoleErrors(REFUSED_STATUS);
+  const rs = new ReviewStub();
+  rs.reviews = [review(1)];
+  await enter(page, rs, open(1));
+  rs.failNext = {
+    match: /\/complete$/,
+    answer: { status: 503, headers: { 'retry-after': '6' }, body: unavailable.body },
+  };
+  const form = panel(page, 'complete');
+  await press(form, 'Review and confirm').click();
+  await press(form, 'Confirm: Complete as result ready').click();
+  await expect.poll(() => rs.requestsTo(/\/complete$/).length).toBe(1);
+  const startedAt = Date.now();
+  // within the wait and without a page load: the reviewer signs out, then someone signs in
+  await page.getByRole('button', { name: 'Sign out' }).click();
+  await expect(page.getByRole('heading', { name: 'You are signed out' })).toBeVisible();
+  await signInWithEmailCode(page);
+  await page.waitForTimeout(Math.max(0, 8_000 - (Date.now() - startedAt)));
+  // the earlier runner sent attempt 2 when the wait ended, whoever was signed in by then
+  expect(rs.requestsTo(/\/complete$/)).toHaveLength(1);
+  noViolations(rs);
+});
+
 test('a refusal of routing survives the row leaving the held list', async ({ page }) => {
   expectConsoleErrors(REFUSED_STATUS);
   const rs = new ReviewStub();
