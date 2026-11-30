@@ -6,6 +6,10 @@ import {
   TECHNICIAN_WEB_ORIGIN,
   checkMockedAnswer,
   expect,
+  pageErrors,
+  pastTheWait,
+  signOutThenSignInB,
+  unavailableWithWait,
   mintPrincipal,
   takeContractViolations,
   test,
@@ -283,4 +287,26 @@ test('360 px: the queued state fits without a horizontal scroll', async ({
   await queuedOffline(page);
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(360);
   await checkAccessibility();
+});
+
+test.describe('G-CMD-RETRY-PERSON-1: a send is never retried under another person (FIX-TECH-CMD-RETRY-PERSON)', () => {
+  test("hole 1: the replay of A's queued finding answers 503 with a wait, then A signs out and B signs in during it: NOT retried (one POST) and NOT present (the queue is gone), no page error", async ({
+    page,
+    signInAs,
+  }) => {
+    const errors = pageErrors(page);
+    await signInAs('homeowner');
+    const posts = findingPosts(page);
+    await mock(page, { record: (route) => unavailableWithWait(route, TECHNICIAN_WEB_ORIGIN) });
+    await queuedOffline(page);
+    expect(posts).toEqual([]);
+    await page.context().setOffline(false);
+    await expect.poll(() => posts.length).toBe(1);
+    const startedAt = Date.now();
+    await signOutThenSignInB(page);
+    await pastTheWait(page, startedAt);
+    expect(posts).toHaveLength(1);
+    expect(errors).toEqual([]);
+    expect(await storedQueue(page)).toBeNull();
+  });
 });

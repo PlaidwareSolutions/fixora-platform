@@ -5,6 +5,10 @@ import {
   TECHNICIAN_WEB_ORIGIN,
   checkMockedAnswer,
   expect,
+  pageErrors,
+  pastTheWait,
+  signOutThenSignInB,
+  unavailableWithWait,
   takeContractViolations,
   test,
 } from '../harness/index.js';
@@ -439,5 +443,27 @@ test.describe('Complete work (mocked states)', () => {
     await page.goto(`/jobs/${REQUEST}/complete`);
     await expect(page.getByTestId('completion-refused')).toBeVisible();
     await expect(page.getByTestId('completion-open')).toHaveCount(0);
+  });
+});
+
+test.describe('G-CMD-RETRY-PERSON-1: a send is never retried under another person (FIX-TECH-CMD-RETRY-PERSON)', () => {
+  test('the completion answers 503 with a wait, then A signs out and B signs in during it: exactly ONE complete POST, no page error', async ({
+    page,
+    signInAs,
+  }) => {
+    const errors = pageErrors(page);
+    await signInAs('homeowner');
+    const seen = await mock(page, {
+      complete: (route) => unavailableWithWait(route, TECHNICIAN_WEB_ORIGIN),
+    });
+    await openConfirm(page);
+    await page.getByTestId('completion-confirm-yes').click();
+    await expect.poll(() => completes(seen).length).toBe(1);
+    const startedAt = Date.now();
+    await signOutThenSignInB(page);
+    await pastTheWait(page, startedAt);
+    expect(completes(seen)).toHaveLength(1);
+    expect(errors).toEqual([]);
+    await expect(page.getByTestId('completion-result')).toHaveCount(0);
   });
 });

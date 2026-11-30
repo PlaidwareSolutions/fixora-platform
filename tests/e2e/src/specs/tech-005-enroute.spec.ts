@@ -6,6 +6,10 @@ import {
   TECHNICIAN_WEB_ORIGIN,
   checkMockedAnswer,
   expect,
+  pageErrors,
+  pastTheWait,
+  signOutThenSignInB,
+  unavailableWithWait,
   servesMalformedOnPurpose,
   takeContractViolations,
   test,
@@ -846,5 +850,77 @@ test.describe('the navigation hand-off is a plain maps link, only when an addres
     await expect(page.getByTestId('maps-link')).toHaveCount(0);
     expect(errors).toEqual([]);
     expect(await geo()).toBe(0);
+  });
+});
+
+test.describe('G-CMD-RETRY-PERSON-1: a send is never retried under another person (FIX-TECH-CMD-RETRY-PERSON)', () => {
+  test('a 503 with a wait, then A signs out and B signs in during it: exactly ONE en-route POST, no page error, nothing of A kept', async ({
+    page,
+    signInAs,
+  }) => {
+    const errors = pageErrors(page);
+    await signInAs('homeowner');
+    const posts = recordPosts(page);
+    await mock(page, {
+      memberships: membershipsOf(() => PERSON_A),
+      one: (route) => answer(route, 200, { data: read('CONFIRMED', ALLOW_EN_ROUTE) }),
+      enRoute: (route) => unavailableWithWait(route, TECHNICIAN_WEB_ORIGIN),
+    });
+    await page.goto(`/schedule/${APPT}`);
+    await page.getByTestId('en-route').click();
+    await expect.poll(() => posts.length).toBe(1);
+    const startedAt = Date.now();
+    await signOutThenSignInB(page);
+    await pastTheWait(page, startedAt);
+    expect(posts.filter((p) => p.path.endsWith('/en-route'))).toHaveLength(1);
+    expect(errors).toEqual([]);
+    expect(await storedIntents(page)).toEqual([]);
+    // the screen started afresh for B: nothing of A's tap is shown
+    await expect(page.locator('[data-state="unconfirmed"]')).toHaveCount(0);
+    await expect(page.locator('[data-state="en_route"]')).toHaveCount(0);
+  });
+
+  test("a 503 with a wait, then another call's renewal names ANOTHER provider person during it: ONE POST, the screen remounted, no page error, no sign-in prompt", async ({
+    page,
+    signInAs,
+  }) => {
+    const errors = pageErrors(page);
+    await signInAs('homeowner');
+    const posts = recordPosts(page);
+    let lists = 0;
+    await mock(page, {
+      memberships: membershipsOf(() => PERSON_A),
+      one: (route) => answer(route, 200, { data: read('CONFIRMED', ALLOW_EN_ROUTE) }),
+      enRoute: (route) => unavailableWithWait(route, TECHNICIAN_WEB_ORIGIN),
+      // the schedule read answers "expired" once: its renewal reads the tab's (now another) token
+      list: (route) => {
+        lists += 1;
+        return lists === 1
+          ? answer(route, 401, error('AUTH_CREDENTIAL_EXPIRED'))
+          : answer(route, 200, { data: { appointments: [] } });
+      },
+    });
+    await page.goto(`/schedule/${APPT}`);
+    const mounted = await page.locator('[data-mount-id]').first().getAttribute('data-mount-id');
+    await page.getByTestId('en-route').click();
+    await expect.poll(() => posts.length).toBe(1);
+    const startedAt = Date.now();
+    await page.evaluate(
+      ([key, value]) => {
+        sessionStorage.setItem(key, value);
+      },
+      [FIXTURE_SESSION_KEY, 'fixture-46666666-4444-4444-8444-444444444444'] as const,
+    );
+    // another call, client-side: the schedule list's read (the en-route run is still waiting)
+    await page.getByRole('link', { name: 'Schedule', exact: true }).click();
+    await expect.poll(() => lists).toBeGreaterThan(0);
+    await expect
+      .poll(() => page.locator('[data-mount-id]').first().getAttribute('data-mount-id'))
+      .not.toBe(mounted);
+    await pastTheWait(page, startedAt);
+    expect(posts.filter((p) => p.path.endsWith('/en-route'))).toHaveLength(1);
+    expect(errors).toEqual([]);
+    await expect(page.locator('[data-state="session_expired"]')).toHaveCount(0);
+    expect(await storedIntents(page)).toEqual([]);
   });
 });

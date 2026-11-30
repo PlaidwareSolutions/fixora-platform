@@ -6,6 +6,10 @@ import {
   TECHNICIAN_WEB_ORIGIN,
   checkMockedAnswer,
   expect,
+  pageErrors,
+  pastTheWait,
+  signOutThenSignInB,
+  unavailableWithWait,
   takeContractViolations,
   test,
 } from '../harness/index.js';
@@ -583,5 +587,57 @@ test.describe('Evidence (mocked states)', () => {
         () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
       ),
     ).toBeLessThanOrEqual(0);
+  });
+});
+
+test.describe('G-CMD-RETRY-PERSON-1: a send is never retried under another person (FIX-TECH-CMD-RETRY-PERSON)', () => {
+  test('the slot request answers 503 with a wait, then A signs out and B signs in during it: exactly ONE slot POST, no upload, no attach, no page error', async ({
+    page,
+    signInAs,
+  }) => {
+    const errors = pageErrors(page);
+    await signInAs('homeowner');
+    const counts = await mock(page, {
+      request: (route) => unavailableWithWait(route, TECHNICIAN_WEB_ORIGIN),
+    });
+    await openAndPick(page);
+    await page.getByTestId('evidence-send').click();
+    await expect.poll(() => counts.posts.length).toBe(1);
+    const startedAt = Date.now();
+    await signOutThenSignInB(page);
+    await pastTheWait(page, startedAt);
+    expect(counts.posts).toHaveLength(1);
+    expect(counts.puts).toBe(0);
+    expect(errors).toEqual([]);
+  });
+
+  test('the upload is held, and A signs out and B signs in during it: once it ends NO attach is sent (the photo run is bound to its screen), no page error', async ({
+    page,
+    signInAs,
+  }) => {
+    const errors = pageErrors(page);
+    await signInAs('homeowner');
+    let release: (() => void) | undefined;
+    const held = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const counts = await mock(page, {
+      storage: async (route) => {
+        await held;
+        await route.fulfill({
+          status: 200,
+          headers: { 'access-control-allow-origin': TECHNICIAN_WEB_ORIGIN },
+        });
+      },
+    });
+    await openAndPick(page);
+    await page.getByTestId('evidence-send').click();
+    await expect.poll(() => counts.puts).toBe(1);
+    await signOutThenSignInB(page);
+    release?.();
+    await page.waitForTimeout(2_000);
+    expect(counts.posts.filter((p) => p.endsWith('/attach'))).toEqual([]);
+    expect(counts.posts).toHaveLength(1);
+    expect(errors).toEqual([]);
   });
 });
