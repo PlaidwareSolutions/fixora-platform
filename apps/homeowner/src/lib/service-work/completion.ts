@@ -51,6 +51,19 @@ export interface OutcomeView {
   readonly recordedAt: string;
 }
 
+/**
+ * FIX-HO-014 H-6, H-8: what the outcome read states the reader may do now, and the version a command
+ * sends back as `expected_version`. Only the server's booleans; the client holds no rule.
+ */
+export interface CompletionActions {
+  /** The work order's version the read saw (`work_order_version`). */
+  readonly version: number;
+  /** `can_sign_off`: the creator's sign-off would be accepted now (false where no statement is served). */
+  readonly canSignOff: boolean;
+  /** `can_report_problem`: the creator's statement of a problem would be accepted now. */
+  readonly canReport: boolean;
+}
+
 export interface CompletedWorkView {
   /** The findings nothing supersedes, in the server's order. */
   readonly findings: readonly FindingView[];
@@ -58,6 +71,8 @@ export interface CompletedWorkView {
   readonly parts: readonly PartView[];
   /** The outcome nothing supersedes (the server's own choice), or null while none is recorded. */
   readonly outcome: OutcomeView | null;
+  /** H-6, H-8: the server's statements of the sign-off and the statement of a problem. */
+  readonly actions: CompletionActions;
 }
 
 export type CompletedWorkAnswer =
@@ -158,6 +173,19 @@ function outcomeOf(raw: unknown, workOrderId: string): OutcomeView | null | unde
   return Object.freeze({ summary, recordedAt });
 }
 
+/** H-6, H-8: the outcome read's version and its two statements; anything else is unreadable. */
+function actionsOf(raw: unknown, workOrderId: string): CompletionActions | undefined {
+  if (!isRecord(raw) || !sameId(own(raw, 'work_order_id'), workOrderId)) return undefined;
+  const version = own(raw, 'work_order_version');
+  const canSignOff = own(raw, 'can_sign_off');
+  const canReport = own(raw, 'can_report_problem');
+  if (typeof version !== 'number' || !Number.isSafeInteger(version) || version < 1) {
+    return undefined;
+  }
+  if (typeof canSignOff !== 'boolean' || typeof canReport !== 'boolean') return undefined;
+  return Object.freeze({ version, canSignOff, canReport });
+}
+
 /** The three reads of one completed work order as one allowlist. */
 export function parseCompletedWork(
   findings: unknown,
@@ -168,7 +196,13 @@ export function parseCompletedWork(
   const findingViews = findingsOf(findings, workOrderId);
   const partViews = partsOf(parts, workOrderId);
   const outcomeView = outcomeOf(outcome, workOrderId);
-  if (findingViews === undefined || partViews === undefined || outcomeView === undefined) {
+  const actions = actionsOf(outcome, workOrderId);
+  if (
+    findingViews === undefined ||
+    partViews === undefined ||
+    outcomeView === undefined ||
+    actions === undefined
+  ) {
     return { kind: 'unreadable' };
   }
   return {
@@ -177,6 +211,7 @@ export function parseCompletedWork(
       findings: Object.freeze(findingViews),
       parts: Object.freeze(partViews),
       outcome: outcomeView,
+      actions,
     }),
   };
 }

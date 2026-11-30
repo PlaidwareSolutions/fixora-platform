@@ -27453,7 +27453,7 @@
       "get": {
         "operationId": "getServiceOutcome",
         "summary": "Get the service outcome",
-        "description": "GetServiceOutcome: the outcome nothing supersedes, or null. FIX-HO-014 D-2 (OD-W7-09 placeholder C): of the household, only the request's creator reads it; any other household viewer answers 403 AUTH_FORBIDDEN, as a caller who may not view the property. FIX-HO-014 Part 2: it also states the work order's version and whether the caller may sign off now (can_sign_off; the sign-off command's own steps and its independence check, asked after the read; a failed read of the technician while a sign-off is possible is SERVICE_PORT_UNAVAILABLE). Permission work-order.read.",
+        "description": "GetServiceOutcome: the outcome nothing supersedes, or null. FIX-HO-014 D-2 (OD-W7-09 placeholder C): of the household, only the request's creator reads it; any other household viewer answers 403 AUTH_FORBIDDEN, as a caller who may not view the property. FIX-HO-014 Part 2: it also states the work order's version and whether the caller may sign off now (can_sign_off; the sign-off command's own steps and its independence check, asked after the read; a failed read of the technician while a sign-off is possible is SERVICE_PORT_UNAVAILABLE). FIX-HO-014 hand-off H-8: it also states whether the caller may report a problem now (can_report_problem; RecordCustomerConcern's state rule and the same independence check; a failed read of the technician while a statement is possible is SERVICE_PORT_UNAVAILABLE). Permission work-order.read.",
         "security": [
           {
             "bearerAuth": []
@@ -43398,13 +43398,14 @@
         }
       },
       "ServiceOutcomeViewResponse": {
-        "description": "The outcome nothing supersedes, or null while none is recorded; the work order's version (the expected_version a sign-off sends back) and whether the caller may sign off now (FIX-HO-014 Part 2: the request's creator only, by the command's own steps; false for every other viewer and wherever no sign-off statement is served, OD-W7-13).",
+        "description": "The outcome nothing supersedes, or null while none is recorded; the work order's version (the expected_version a sign-off or a statement of a problem sends back), whether the caller may sign off now (FIX-HO-014 Part 2: the request's creator only, by the command's own steps; false for every other viewer and wherever no sign-off statement is served, OD-W7-13) and whether the caller may report a problem now (FIX-HO-014 hand-off H-8: RecordCustomerConcern's own steps, the request's creator only, independent of the technician, in COMPLETED and CUSTOMER_REVIEW; false for every other viewer).",
         "type": "object",
         "required": [
           "work_order_id",
           "outcome",
           "work_order_version",
-          "can_sign_off"
+          "can_sign_off",
+          "can_report_problem"
         ],
         "additionalProperties": false,
         "properties": {
@@ -43417,6 +43418,9 @@
             "minimum": 1
           },
           "can_sign_off": {
+            "type": "boolean"
+          },
+          "can_report_problem": {
             "type": "boolean"
           },
           "outcome": {

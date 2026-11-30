@@ -3003,11 +3003,12 @@ export type CompletionEvidenceListResponse = {
   };
 };
 
-/** The outcome nothing supersedes, or null while none is recorded; the work order's version (the expected_version a sign-off sends back) and whether the caller may sign off now (FIX-HO-014 Part 2: the request's creator only, by the command's own steps; false for every other viewer and wherever no sign-off statement is served, OD-W7-13). */
+/** The outcome nothing supersedes, or null while none is recorded; the work order's version (the expected_version a sign-off or a statement of a problem sends back), whether the caller may sign off now (FIX-HO-014 Part 2: the request's creator only, by the command's own steps; false for every other viewer and wherever no sign-off statement is served, OD-W7-13) and whether the caller may report a problem now (FIX-HO-014 hand-off H-8: RecordCustomerConcern's own steps, the request's creator only, independent of the technician, in COMPLETED and CUSTOMER_REVIEW; false for every other viewer). */
 export type ServiceOutcomeViewResponse = {
   readonly work_order_id: string;
   readonly work_order_version: number;
   readonly can_sign_off: boolean;
+  readonly can_report_problem: boolean;
   readonly outcome: {
     readonly id: string;
     readonly work_order_id: string;

@@ -314,7 +314,12 @@ describe('FIX-HO-014 D-4, D-8: the completion load and its call bounds', () => {
     expect(
       completionRefreshes({ kind: 'not_complete', workOrderId: WO, outcome: 'cancelled' }),
     ).toBe(false);
-    const view = { findings: [], parts: [], outcome: null };
+    const view = {
+      findings: [],
+      parts: [],
+      outcome: null,
+      actions: { version: 3, canSignOff: false, canReport: false },
+    };
     expect(
       completionRefreshes({ kind: 'completed', workOrderId: WO, outcome: 'completed', view }),
     ).toBe(true);

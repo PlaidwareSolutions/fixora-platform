@@ -98,7 +98,7 @@ describe('FIX-HO-011 source scans', () => {
     ].map((name) => code(resolve(SRC, name)));
     for (const t of page)
       expect(
-        /getCurrentScope|getScopeHistory|getCustomerApprovalStatus|getCompletionEvidence|outcome_code|submitCommand|useCommandBook/.test(
+        /getCurrentScope|getScopeHistory|getCustomerApprovalStatus|getCompletionEvidence|outcome_code|submitCommand/.test(
           t,
         ),
       ).toBe(false);
@@ -107,18 +107,50 @@ describe('FIX-HO-011 source scans', () => {
       expect(completion).toContain(field);
   });
 
-  it('FIX-HO-014 Part 1: nothing is sent from the completion page (no command, no idempotency key, no sign-off control)', () => {
+  it('FIX-HO-014 H-6, H-8: the completion page sends only from its one command module, through the command book; the view and the allowlist send nothing', () => {
     for (const name of [
       'components/service-work/completion-screen.tsx',
       'components/service-work/completion-view.tsx',
+      'components/service-work/completion-controls.tsx',
       'lib/service-work/completion.ts',
       'app/service/[requestId]/complete/page.tsx',
     ]) {
       const t = code(resolve(SRC, name));
       expect(
-        /method:\s*'POST'|idempotency|recordCustomerSignoff|\/signoff|onSubmit|<form|api\.call/i.test(
+        /method:\s*'POST'|idempotencyKey|recordCustomerSignoff|recordCustomerConcern|\/signoff|\/concerns|api\.call/i.test(
           t,
         ),
+        name,
+      ).toBe(false);
+    }
+    const actions = code(resolve(SRC, 'lib/service-work/completion-actions.ts'));
+    expect(actions).toContain("'recordCustomerSignoffAsHomeowner'");
+    expect(actions).toContain("'recordCustomerConcern'");
+    expect(actions).toContain('expected_version: action.version');
+    expect(actions).toMatch(/if \(!deps\.online\(\)\) return \{ kind: 'offline' \}/);
+    const screen = code(resolve(SRC, 'components/service-work/completion-screen.tsx'));
+    expect(screen).toContain('useCommandBook(retry)');
+    expect(screen).toContain('attemptAction(');
+    // H-6, H-8: each control is offered from the server statements only, never from a state word
+    expect(screen).toContain(
+      'view?.actions.canSignOff === true && signoffWordingShown(settings.appEnv)',
+    );
+    expect(screen).toContain('view?.actions.canReport === true');
+    expect(screen).not.toMatch(/outcome [!=]==|data-outcome/);
+    const completion = code(resolve(SRC, 'lib/service-work/completion.ts'));
+    for (const field of ["'work_order_version'", "'can_sign_off'", "'can_report_problem'"])
+      expect(completion).toContain(field);
+  });
+
+  it('FIX-HO-014 H-8: the text of a statement is never logged, reported or stored (no reporter, no console, no storage in the command module or the controls)', () => {
+    for (const name of [
+      'lib/service-work/completion-actions.ts',
+      'components/service-work/completion-controls.tsx',
+      'components/service-work/completion-screen.tsx',
+    ]) {
+      const t = code(resolve(SRC, name));
+      expect(
+        /reporter|useReporter|report\(|console\.|analytics|localStorage|sessionStorage/.test(t),
         name,
       ).toBe(false);
     }
@@ -128,7 +160,10 @@ describe('FIX-HO-011 source scans', () => {
     const all = [...files, resolve(SRC, 'components/tracking/tracking-screens.tsx')];
     for (const f of all) {
       const t = code(f);
-      expect(/getCompletionEvidence|customer-signoff|recordCustomerSignoff/.test(t), f).toBe(false);
+      expect(/getCompletionEvidence|customer-signoff/.test(t), f).toBe(false);
+      // FIX-HO-014 H-6, H-8: the homeowner's sign-off and statement only from their one module
+      if (!f.endsWith('lib/service-work/completion-actions.ts'))
+        expect(/recordCustomerSignoff|recordCustomerConcern/.test(t), f).toBe(false);
       if (!f.endsWith('lib/service-work/decision.ts'))
         expect(/approveScopeChange|rejectScopeChange/.test(t), f).toBe(false);
       if (!f.endsWith('lib/service-work/load.ts'))
