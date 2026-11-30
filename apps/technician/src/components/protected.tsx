@@ -4,6 +4,7 @@ import { usePathname, useRouter } from 'next/navigation';
 import { type ReactNode, useEffect, useRef, useState } from 'react';
 
 import { useServices, useSessionState } from '../lib/app-context';
+import { protectedView } from '../lib/protected-view';
 import { ROUTES } from '../lib/routes';
 import { SignInMethods } from './sign-in-methods';
 import { StateView } from './state-view';
@@ -25,9 +26,9 @@ export function Protected({ children }: { readonly children: ReactNode }) {
   const router = useRouter();
   const path = usePathname();
   const [mountBase] = useState(() => Math.random().toString(36).slice(2));
-  // a different person signing in over an expired session starts the screen afresh (review 16)
-  const epoch = state.epoch ?? 0;
-  const mountId = `${mountBase}-${String(epoch)}`;
+  // a different person signing in over an expired session starts the screen afresh (review 16);
+  // G-CMD-RETRY-PERSON-1: every generation move unmounts or remounts the screen (lib/protected-view.ts)
+  const view = protectedView(state, mountBase);
   const expired = useRef(false);
   useEffect(() => {
     if (status === 'signed_out') {
@@ -46,10 +47,10 @@ export function Protected({ children }: { readonly children: ReactNode }) {
       destinations.clear(); // re-authenticated in place: the screen is still here
     }
   }, [status, state.signedOutByUser, path, router, destinations]);
-  if (status === 'signed_in' || status === 'session_expired') {
+  if (view.screen) {
     return (
-      <div key={mountId} data-mount-id={mountId}>
-        {status === 'session_expired' ? (
+      <div key={view.key} data-mount-id={view.key}>
+        {view.expired ? (
           <section aria-labelledby="reauth-heading" className="state" data-state="session_expired">
             <h2 id="reauth-heading">Your session has ended</h2>
             <p>Sign in again to continue. What you entered on this page is kept.</p>
