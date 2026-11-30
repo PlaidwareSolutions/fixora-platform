@@ -2685,6 +2685,41 @@ describe('verify', () => {
       assert.equal(sealed.code, 0, sealed.output);
     });
 
+    test('a sealed name another selector lists follows that selector only: the email webhook secret may be absent while EMAIL_PROVIDER is none and AUTH_PROVIDER is stytch (FIX-ENG-006)', () => {
+      const EMAIL_KEY = 'EMAIL_PROVIDER_WEBHOOK_SECRET';
+      const manifest = copy(IDS);
+      const api = byName(manifest, 'fixora-api');
+      assert.equal(api.variables.AUTH_PROVIDER, 'stytch');
+      api.variables.EMAIL_PROVIDER = 'none';
+      if (!api.sealedVariables.includes(EMAIL_KEY)) api.sealedVariables.push(EMAIL_KEY);
+      const state = appliedState(manifest);
+      unseal(state, 'fixora-api', [EMAIL_KEY]);
+      const off = run('verify', manifest, fakeRailway(state));
+      assert.equal(off.code, 0, off.output);
+      // switched on, the same absence is drift, named for its own selector
+      api.variables.EMAIL_PROVIDER = 'resend';
+      const onState = appliedState(manifest);
+      unseal(onState, 'fixora-api', [EMAIL_KEY]);
+      const on = run('verify', manifest, fakeRailway(onState));
+      assert.equal(on.code, 1);
+      assert.ok(
+        on.output.includes(
+          `RAILWAY_DRIFT fixora-api: sealed variable ${EMAIL_KEY} is not set while EMAIL_PROVIDER is resend`,
+        ),
+        on.output,
+      );
+      // and a Stytch secret is still required by AUTH_PROVIDER
+      const stytchState = appliedState(manifest);
+      unseal(stytchState, 'fixora-api', ['STYTCH_SECRET']);
+      const stytch = run('verify', manifest, fakeRailway(stytchState));
+      assert.ok(
+        stytch.output.includes(
+          'RAILWAY_DRIFT fixora-api: sealed variable STYTCH_SECRET is not set while AUTH_PROVIDER is stytch',
+        ),
+        stytch.output,
+      );
+    });
+
     const AI_KEY = 'DIAGNOSIS_ANTHROPIC_API_KEY';
 
     test('the AI provider ships merged and off in both environments: none, with the sealed key slot named (FIX-DIAG-007 Part 2)', () => {
