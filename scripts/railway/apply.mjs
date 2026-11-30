@@ -728,15 +728,19 @@ function drift(live, desired) {
   // FIX-HO-001 D8: with the provider selected, an absent sealed variable would stop the service.
   // A selector names the sealed variables it needs (FIX-DIAG-009: `DIAGNOSIS_PROCESSING=on` needs
   // the two R2 credentials; `DIAGNOSIS_AI_PROVIDER=anthropic` the provider key) or, without a list,
-  // every sealed variable of the service; each name is reported once.
+  // every sealed variable of the service that no other selector names; each name is reported once.
+  // A name another selector lists belongs to that selector alone (FIX-ENG-006: with
+  // `EMAIL_PROVIDER=none` the API's webhook secret may be absent although `AUTH_PROVIDER` is
+  // `stytch`), so a provider still ships merged and off beside one that is on.
   const reported = new Set();
+  const namedElsewhere = new Set(SEALED_SELECTORS.flatMap((selector) => selector.names ?? []));
   for (const selected of SEALED_SELECTORS) {
     if (!selectorHolds(selected, desired.variables) && !selectorHolds(selected, live.variables)) {
       continue;
     }
-    const names = (selected.names ?? sealedNamesOf(desired)).filter((name) =>
-      sealedNamesOf(desired).includes(name),
-    );
+    const names = (
+      selected.names ?? sealedNamesOf(desired).filter((name) => !namedElsewhere.has(name))
+    ).filter((name) => sealedNamesOf(desired).includes(name));
     for (const name of names) {
       if (reported.has(name) || (live.sealedPresent ?? []).includes(name)) continue;
       reported.add(name);
