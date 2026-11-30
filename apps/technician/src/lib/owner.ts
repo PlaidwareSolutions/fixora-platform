@@ -63,8 +63,9 @@ export interface OwnerRefusal {
   /** The server did not say who is signed in: the screen's ordinary error. */
   readonly failed: (failure: ApiFailure) => void;
   /**
-   * G-OWNER-BIND-2 review M-1: the owner read failed AFTER a renewal during the send (`stopped()`),
-   * so the person now signed in is unknown; when given, it is run instead of `failed`.
+   * G-OWNER-BIND-2 review M-1 and second review MAJ-1: the owner read failed AFTER a renewal, during
+   * the send (`stopped()`) or during the owner read before it, so the person now signed in is
+   * unknown; when given, it is run instead of `failed`.
    */
   readonly failedAfterRenewal?: (failure: ApiFailure) => void;
 }
@@ -104,9 +105,22 @@ export async function ownerAllows(
   correlationId: string,
   refuse: OwnerRefusal,
 ): Promise<OwnerGate | undefined> {
-  const who = await checkOwner(api, session, ownerId, correlationId);
+  // second review MAJ-1: whether the owner read itself was renewed (its call made twice): a renewal
+  // may have signed in someone else, so a failure after it is a failure after a renewal
+  let ownerReads = 0;
+  const counted: Pick<SessionController, 'withRenewal'> = {
+    withRenewal: <T>(call: () => Promise<T>, isExpired: (answer: T) => boolean): Promise<T> =>
+      session.withRenewal(() => {
+        ownerReads += 1;
+        return call();
+      }, isExpired),
+  };
+  const who = await checkOwner(api, counted, ownerId, correlationId);
   if (who.kind === 'other') refuse.other(who.ownerId);
-  if (who.kind === 'failed') refuse.failed(who.failure);
+  if (who.kind === 'failed') {
+    if (ownerReads > 1) (refuse.failedAfterRenewal ?? refuse.failed)(who.failure);
+    else refuse.failed(who.failure);
+  }
   if (who.kind !== 'same') return undefined;
   let stop: Exclude<OwnerCheck, { kind: 'same' }> | undefined;
   const bound: Pick<SessionController, 'withRenewal'> = {

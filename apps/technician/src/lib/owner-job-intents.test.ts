@@ -228,6 +228,90 @@ describe('G-OWNER-BIND-2: the job-intent refusal at the gate (before any send)',
   });
 });
 
+describe('G-OWNER-BIND-2 second review MAJ-1: a renewal inside the owner read before the send', () => {
+  /** A device signed in as A whose owner read answers "expired", is renewed, then `again`. */
+  function expiring(again: ApiResult<unknown>) {
+    let restores = 0;
+    const provider = {
+      name: 'test',
+      methods: ['email_code'],
+      oauthProviders: [],
+      contentSecurityOrigins: { connect: [], script: [], frame: [] },
+      restore: () => {
+        restores += 1;
+        return Promise.resolve('signed_in');
+      },
+      signIn: () => Promise.resolve({ kind: 'signed_in' }),
+      signOut: () => Promise.resolve(),
+      credential: () => Promise.resolve('token'),
+    } as unknown as SignInProvider;
+    const session = createSessionController({ provider });
+    let reads = 0;
+    const commands: string[] = [];
+    const api = {
+      call: (operation: string) => {
+        if (operation !== 'getOrganizationMemberships') {
+          commands.push(operation);
+          return Promise.resolve({
+            ok: true,
+            status: 200,
+            replayed: false,
+            correlationId: 'c',
+            data: {},
+          });
+        }
+        reads += 1;
+        return Promise.resolve(reads === 1 ? expired : again);
+      },
+    } as never;
+    const log: string[] = [];
+    const refusal = jobSendRefusal({
+      clearOutcome: () => log.push('clear'),
+      forget: () => log.push('forget'),
+      show: (next) => log.push(`show:${next.phase}`),
+      reload: () => log.push('reload'),
+    });
+    return { session, api, log, refusal, commands, reads: () => reads, restores: () => restores };
+  }
+
+  it('expired, renewed, then the re-read fails: nothing allowed, the earlier words dropped, the ordinary error', async () => {
+    const w = expiring({ ok: false, failure: OUTAGE });
+    await w.session.restore();
+    const gate = await ownerAllows(w.api, w.session, A, 'c', w.refusal);
+    expect(gate).toBeUndefined();
+    expect(w.reads()).toBe(2);
+    expect(w.restores()).toBe(2); // the page load, then the renewal
+    expect(w.log).toEqual(['forget', 'show:error']);
+    expect(w.commands).toEqual([]);
+  });
+
+  it('expired, renewed, then the re-read names the same person: allowed, nothing dropped', async () => {
+    const w = expiring({
+      ok: true,
+      status: 200,
+      replayed: false,
+      correlationId: 'c',
+      data: { user_id: A, memberships: [] },
+    });
+    await w.session.restore();
+    const gate = await ownerAllows(w.api, w.session, A, 'c', w.refusal);
+    expect(gate).toBeDefined();
+    expect(w.log).toEqual([]);
+  });
+
+  it('a refusal without failedAfterRenewal (the five earlier screens) still gets failed', async () => {
+    const w = expiring({ ok: false, failure: OUTAGE });
+    await w.session.restore();
+    const seen: string[] = [];
+    const gate = await ownerAllows(w.api, w.session, A, 'c', {
+      other: () => seen.push('other'),
+      failed: (f) => seen.push(`failed:${f.correlationId}`),
+    });
+    expect(gate).toBeUndefined();
+    expect(seen).toEqual(['failed:ref-500']);
+  });
+});
+
 describe.each(SENDS)('G-OWNER-BIND-2 on the real session controller: %s', (_, operation, send) => {
   async function gated(w: ReturnType<typeof world>) {
     await w.session.restore(); // signed in as A

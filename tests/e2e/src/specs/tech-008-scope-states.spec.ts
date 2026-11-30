@@ -714,3 +714,33 @@ test.describe('G-OWNER-BIND-2 review M-1: nothing of the first person stays when
     await expect(page.locator('main')).not.toContainText(WORDS);
   });
 });
+
+test.describe('G-OWNER-BIND-2 second review MAJ-1: a renewal inside the owner read before the send', () => {
+  test('the owner read is expired, renewed, then fails: nothing sent, the first person’s scope confirmation not shown, the entry kept', async ({
+    page,
+    signInAs,
+  }) => {
+    await signInAs('homeowner');
+    const posts = scopePosts(page);
+    let phase: 'a' | 'expire' | 'fail' = 'a';
+    await mock(page, {
+      memberships: (route) => {
+        if (phase === 'expire') {
+          // the session expired at the owner read; the renewal signs in, the re-read then fails
+          phase = 'fail';
+          return answer(route, 401, error('AUTH_CREDENTIAL_EXPIRED'));
+        }
+        return membershipsOf(() => (phase === 'fail' ? null : PERSON_A))(route);
+      },
+    });
+    await openAndWrite(page);
+    phase = 'expire';
+    await confirmTap(page);
+    await expect(page.getByTestId('support-reference')).toBeVisible();
+    await page.waitForTimeout(1_000);
+    expect(phase).toBe('fail');
+    expect(posts).toEqual([]);
+    await expect(page.locator('main')).not.toContainText(WORDS);
+    expect((await stored(page)) ?? '').toContain(WORDS);
+  });
+});

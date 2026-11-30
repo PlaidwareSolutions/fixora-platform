@@ -679,3 +679,33 @@ test.describe('G-OWNER-BIND-2 review m-3: the path after a rejection is gated th
     expect((await stored(page)) ?? '').not.toContain(STORED_CHOICE);
   });
 });
+
+test.describe('G-OWNER-BIND-2 second review MAJ-1: a renewal inside the owner read before the send', () => {
+  test('the owner read is expired, renewed, then fails: nothing sent, the first person’s scope change request not shown, the entry kept', async ({
+    page,
+    signInAs,
+  }) => {
+    await signInAs('homeowner');
+    const posts = changePosts(page);
+    let phase: 'a' | 'expire' | 'fail' = 'a';
+    await mock(page, {
+      memberships: (route) => {
+        if (phase === 'expire') {
+          // the session expired at the owner read; the renewal signs in, the re-read then fails
+          phase = 'fail';
+          return answer(route, 401, error('AUTH_CREDENTIAL_EXPIRED'));
+        }
+        return membershipsOf(() => (phase === 'fail' ? null : PERSON_A))(route);
+      },
+    });
+    await openAndWrite(page);
+    phase = 'expire';
+    await requestTap(page);
+    await expect(page.getByTestId('support-reference')).toBeVisible();
+    await page.waitForTimeout(1_000);
+    expect(phase).toBe('fail');
+    expect(posts).toEqual([]);
+    await expect(page.locator('main')).not.toContainText(WORDS);
+    expect((await stored(page)) ?? '').toContain(WORDS);
+  });
+});
