@@ -70,5 +70,12 @@ Break by hand (each restored; only the restored state is committed):
 | Shared: an empty list admits | `shell.test.tsx` (3) |
 | Shared: a string entry ignored | `shell.test.tsx` (2) and the Management unit suite (4) |
 | Admission read always the diagnosis queue | `load-access.test.ts` (credential-only) |
+| Review round: a granted re-ask keeps the union of the old and new lists (shared `nextAccess`) | `shell.test.tsx` (2 narrowing cases); `require-permission.test.tsx` (the AI review gate after `[diagnosis, credential]` narrows to `[credential]`) |
+| Review round: an AI review page not wrapped in its gate | `source-scan.test.ts` (every page under `app/ops/ai-review` wraps its screen in `DiagnosisReviewOnly`) |
+| Review round: the technician workbench page wrapped in the diagnosis gate | `source-scan.test.ts` (every page under `app/ops/credentials` wraps its screen in `CredentialReviewOnly`, never the other gate) |
 
-Hand-off: the existing FIX-OPSW-007 contract test "the credential review screens: the navigation key" still asserts that every `credential.review.read` grant names `platform_admin`; the lane that grants it to `ops_agent` must widen that test (this change did not, to stay out of that lane's scope).
+Hand-offs:
+
+- **The `ops_agent` grant needs the whole read set (session B).** `credential.review.read` admits a person to the shell and the credential queue, but the technician workbench also reads the technician, its credentials, its eligibility, its blocks and its override history, whose routes require `technician.read`, `credential.read`, `technician.eligibility.read`, `risk.eligibility-block.read` and `risk.manual-override.read`. A grant of `credential.review.read` alone lets an operations agent in and shows the queue, but every workbench read is refused by its route. The grant must carry that whole set (and the decision keys the agent is meant to use).
+- **Unit runs use the built shared package.** The applications import `@fixora/staff-shell` from its `dist`, so after a change to the shared package rebuild it (`pnpm --filter @fixora/staff-shell run build`) before running the application suites; otherwise they test the old shared code.
+- The existing FIX-OPSW-007 contract test "the credential review screens: the navigation key" still asserts that every `credential.review.read` grant names `platform_admin`; the lane that grants it to `ops_agent` must widen that test (this change did not, to stay out of that lane's scope).
