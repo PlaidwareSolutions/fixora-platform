@@ -51,4 +51,24 @@ Granting `credential.review.read` to `ops_agent` (session B); any server or cont
 
 ## 5. Implementation record
 
-Filled in after implementation.
+Built as planned; no decision changed.
+
+- **Shared** (`packages/staff-shell/src/access.ts`, `index.ts`): `EntryPermission`, `holdsAny`; `decideContext`, `accessFromResult` and `NavEntry.permission` take a key or a list. A string is tested exactly as before (`includes`). Management is untouched.
+- **Operations** (`apps/operations`): `src/lib/access.ts` (`DIAGNOSIS_REVIEW_PERMISSION`, `CREDENTIAL_REVIEW_PERMISSION`, `OPERATIONS_ENTRY_PERMISSIONS`, navigation per surface); `src/lib/load-access.ts` (admission read by key); `src/lib/shell-context.tsx` and `src/components/shell-frame.tsx` (the list handed to the pages); `src/components/require-permission.tsx` (`RequirePermission`, `DiagnosisReviewOnly`, `CredentialReviewOnly`); `src/components/operations-home.tsx` (the home's links by key; pages may not import `lib/`, a source scan enforces it, so the key tests live in components); the four surface pages wrapped; `src/lib/source-scan.test.ts` (the admission read `listTechnicianActivationReview` added to the pinned call list).
+- **Tests:** `packages/staff-shell/src/shell.test.tsx` (+5); `src/lib/access.test.ts`, `src/lib/load-access.test.ts`, `src/components/require-permission.test.tsx` (new), `src/lib/seed.contract.test.ts` (both entry keys: declared once with no resource type, granted to `platform_admin`, granted to staff-kind roles only, in no household cell; written so that a later `ops_agent` grant, a staff role, still passes); `e2e/specs/entry-rule.spec.ts` (new: credential-only, diagnosis-only, both, neither; requests counted at the API stub).
+- **Docs:** `apps/operations/README.md` (the entry rule, the admission read), `packages/staff-shell/README.md`.
+
+Break by hand (each restored; only the restored state is committed):
+
+| Mutation | Failed |
+| --- | --- |
+| Entry rule back to `diagnostic.review.read` only | `access.test.ts` (either key admits), `load-access.test.ts` (4 credential-only cases), browser: credential-only |
+| `credential.review.read` also mounts the AI review pages | `require-permission.test.tsx` (AI review with the credential key), browser: credential-only |
+| Navigation shows "AI review" for either key | `access.test.ts` (2), `require-permission.test.tsx` (1), browser: credential-only |
+| Home links credential review without the key | `require-permission.test.tsx` (diagnosis-only), browser: diagnosis-only |
+| Shared: a single key matched by namespace (changes Management's entry) | `shell.test.tsx` (single key equals a one-key list) |
+| Shared: an empty list admits | `shell.test.tsx` (3) |
+| Shared: a string entry ignored | `shell.test.tsx` (2) and the Management unit suite (4) |
+| Admission read always the diagnosis queue | `load-access.test.ts` (credential-only) |
+
+Hand-off: the existing FIX-OPSW-007 contract test "the credential review screens: the navigation key" still asserts that every `credential.review.read` grant names `platform_admin`; the lane that grants it to `ops_agent` must widen that test (this change did not, to stay out of that lane's scope).
