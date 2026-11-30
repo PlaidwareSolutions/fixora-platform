@@ -161,6 +161,8 @@ Each rule was broken once by a scripted one-edit mutation of the named file on a
 | M12 | An undeclared kind accepted | `invariants.test`, `manual-action-machine.test` |
 | I1 | `ResolveOpsCase` passes `taken: true` always | `case-commands.integration` ("an escalated case nobody took is not resolved") |
 
+**HIGH review fix round (2026-11-30): 1 of 1 caught.** N1: the fresh sign-in check reverted to `!input.signedInRecently` (a string `"false"` or `1` counts as signed in): `separation-of-duties.test` ("N1: a recent sign-in counts only as an exact true") failed; restored. After the fix round: operations unit 332, domain integration 65, api `operations-routes` integration 7, `contracts:validate` OK (297), `node --test scripts/*.test.mjs` 240 of 240, lint and typecheck clean.
+
 ## 10. Validation (real numbers)
 
 On the branch head, local PostgreSQL 16 (`fixora_test_ops003`), Redis database 5. Only filtered runs (the lane rule); CI is the full gate.
