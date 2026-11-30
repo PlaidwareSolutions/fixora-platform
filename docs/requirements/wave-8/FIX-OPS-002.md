@@ -119,3 +119,7 @@ Carried from the FIX-OPS-001 record (`docs/implementation/FIX-OPS-001-plan.md`, 
 - [ ] **Second-person rule** (OD-W8-04 B): a second person who did not propose it authorizes only policy version approval and staff role changes; money follows OD-W6-08 unchanged. The schema records `proposed_by_user_id` and `authorized_by_user_id` and holds no such CHECK (D-8); the rule is FIX-OPS-003's, applied here.
 - [ ] **No SLA write.** `operations.slas` refuses every row while OD-W8-05 stands; `GetSLAStatus` shows age only from `opened_at` (D-9).
 - [ ] **Idempotency.** No domain operation table exists (D-15); if a command needs one beyond FIX-API-003's store and `execution_operation_id`, it is an expand migration with its own retention class.
+
+## Permissions declared (Part 1, 2026-11-30; ADR-0012 R11, R17)
+
+Recorded by the Part 1 plan (`docs/implementation/FIX-OPS-002-plan.md`, D-6). Eight platform keys, no resource type, no R18 recovery mark, held by `platform_admin` only until FIX-ID-009 seeds `ops_agent` (OD-W8-03 B); seeded by the Customer & Identity migration `identity-operations-permissions`: `ops-queue.read`, `ops-case.read`, `ops-case.create`, `ops-case.assign`, `ops-case.escalate`, `ops-case.note.add`, `ops-case.resolve`, `ops-case.close`. None is a power action (OD-W8-24 A). Part 2 declares the manual-action keys.

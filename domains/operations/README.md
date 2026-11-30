@@ -21,8 +21,20 @@ The aggregates and their domain-private repositories live in `src/domain/aggrega
 | `RunbookReference` (versioned)                 | `runbook_references`                                                                                             | `runbookReferenceRepository` |
 | `SLA` (no row may exist: OD-W8-05)             | `slas`                                                                                                           | `slaRepository` (read only)  |
 
-Not here yet: commands and queries (FIX-OPS-002), the state machines and invariants as rules
-(FIX-OPS-003), events, consumers and jobs (FIX-OPS-004). No route, permission or event exists.
+**FIX-OPS-002 Part 1 (case and queue commands and queries).** `composeOperationsApplication` in the
+`./application` entry: `CreateOpsCase`, `AssignOpsCase`, `EscalateOpsCase`, `AddInternalNote`,
+`ResolveOpsCase`, `CloseOpsCase` (`src/application/commands/case-commands.ts`) and `ListOpsQueues`
+with its per-queue page, `GetOpsCase` (audited: it shows note text), `GetSLAStatus` (age only) and
+`GetManualActionHistory` (`src/application/queries/queries.ts`), mounted by `fixora-api` under
+`/api/v1/manage/ops` with eight platform keys held by `platform_admin`
+(`src/application/commands/permissions.ts`; migration `identity-operations-permissions`). The case
+kinds and their queues are the closed catalogue of `src/domain/value-objects/catalogue.ts`, seeded by
+migration `operations-case-queues`. The case moves are interim (`src/domain/state-machines/case-moves.ts`)
+until FIX-OPS-003. Escalation reasons are the owner's list (OD-OPS-002-01): none exists, so every
+escalation is refused. The record is `docs/implementation/FIX-OPS-002-plan.md`.
+
+Not here yet: manual-action commands and their ports (FIX-OPS-002 Part 2, after FIX-OPS-003), the
+state machines and invariants as rules (FIX-OPS-003), events, consumers and jobs (FIX-OPS-004).
 
 ## Rules this foundation keeps
 
