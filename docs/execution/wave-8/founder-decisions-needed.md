@@ -596,6 +596,14 @@ Registered by `docs/implementation/FIX-PLAT-009-plan.md` (section 4). Neither ch
 - **Remedy.** Before the script is ever opened to these two operations, write `body_sha256` as `null` for them, or use a keyed HMAC instead of a plain hash.
 - **Placeholder (as built).** Not fixed in FIX-ID-009; the script stays closed to both (`scripts/staff/staff-call.test.mjs`, adopted under the owner's standing rule of 2026-11-30; the owner may reopen). As built the reveal has no caller: no Operations or Management screen calls it.
 
+### G-ID-009-3 A staff-kind role reaches six non-staff Supply routes without a staff session (engineering, security; owner: lead; resolve before any real operations-agent account is created; raised by the FIX-ID-009 review, 2026-11-30)
+
+- **Gap.** A principal whose access to a route comes from a staff-kind role must hold a staff session (a second factor and the eight-hour limit). Today `ops_agent`, a staff-kind role, reaches six Supply technician routes with a normal session, because those routes are not staff routes: `listTechnicians`, `getTechnician`, `getTechnicianSkills`, `getTechnicianAvailability`, `getTechnicianServiceZones` and `getTechnicianEligibility` (not under `/manage`, not in `apps/api/src/pins/staff-routes.txt`; their keys `technician.read` and `technician.eligibility.read` are also held by `contractor_admin`). `platform_admin` has the same reach today. The responses carry no contact field (checked in the generated contract for `listTechnicians`, `getTechnician` and `getTechnicianEligibility`). `getEligibilityBlocks` and `getOverrideHistory` are staff routes and are unaffected.
+- **Facts.** No `ops_agent` account exists in any environment: no migration inserts any role assignment (`INSERT INTO identity.role_assignments` appears in none of `platform/database/migrations/`), and no file under `scripts/` or `deploy/` names `ops_agent`, so nothing in the repository creates one; that no person has created one by hand in Development or Staging is the lead's statement, not shown from the repository.
+- **Remedy.** Remedy options (not built in FIX-ID-009): staff-route twins of those six reads under `/manage` for the Operations workbench; or a server rule that refuses a grant held through a staff-kind role on a non-staff route unless the caller holds a staff session.
+- **Blocks.** Creating any real `ops_agent` account in any environment.
+- **Placeholder (as built).** Not fixed in FIX-ID-009.
+
 ### OD-ID-009-03 How often the owner reviews the staff accounts (owner value; raised by founder round 33, OD-ID-009-02 point 3)
 
 - **Question.** At what interval does the owner read the staff account and role-assignment list (`docs/runbooks/staff-script.md`, "Owner review of staff accounts")?
