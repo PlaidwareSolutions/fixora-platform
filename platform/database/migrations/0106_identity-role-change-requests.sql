@@ -11,8 +11,8 @@
 -- APPROVED by a user who is not its proposer, and for an assignment not its subject either (the
 -- command applies the change in the same transaction and records the assignment), or DECLINED.
 -- The database repeats only the founder's rule (OD-W8-04 B): the approver is not the proposer. No free text: the reason of each step is its audit row's. Ids,
--- codes and instants only, so like identity.role_assignments it has no retention class and erasure
--- keeps its ids (FD-14 statement 3).
+-- codes and instants only; erasure keeps its ids (FD-14 statement 3). Its retention class is the
+-- deferred identity-role-change-request (platform/retention registry, blocked by G-ID-RET-1).
 CREATE TABLE identity.role_change_requests (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   kind text NOT NULL CONSTRAINT role_change_requests_kind_check CHECK (kind IN ('ASSIGN', 'REVOKE')),
@@ -97,7 +97,7 @@ CREATE TRIGGER role_change_requests_reject_truncate
   FOR EACH STATEMENT EXECUTE FUNCTION identity.role_change_requests_guard();
 
 COMMENT ON TABLE identity.role_change_requests IS
-  'INTERNAL. A proposed change of a staff role (FIX-ID-009, OD-W8-04 B): applied only when a user who did not propose it (and, for an assignment, is not its subject) approves it. Ids, codes and instants only.';
+  'CONFIDENTIAL. A proposed change of a staff role (FIX-ID-009, OD-W8-04 B): applied only when a user who did not propose it (and, for an assignment, is not its subject) approves it. Ids, codes and instants only.';
 
 -- Permissions: two staff keys with no resource type and no recovery mark, held by platform_admin only
 -- (R12). role-change.propose proposes an assignment or revocation of a staff role; role-change.decide

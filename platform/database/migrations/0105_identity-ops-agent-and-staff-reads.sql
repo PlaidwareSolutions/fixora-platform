@@ -9,7 +9,9 @@
 -- 1. identity.roles: `ops_agent`, kind `staff`, scope `platform` until a second market (OD-W8-03 B;
 --    ADR-0012 role table amended). No `management` role (OD-0012-3: not now), no `market_admin`.
 -- 2. identity.role_permissions: `ops_agent` holds exactly the dispatch keys (Fulfillment, 0043 and
---    0048) and the credential review keys (Supply, 0032) that exist today. It holds no money,
+--    0048) and the credential review keys of Supply's 0032 (read, verify, reject). The credential
+--    review queue read key of 0091 (credential.review.read) is not linked here: whether ops_agent
+--    holds it is with the owner (OD-ID-009-01; FIX-SUP-007 hand-off H-1 not carried out). It holds no money,
 --    policy, role-change, account-closure, user, risk or reviewer key. The case and queue keys arrive
 --    with FIX-OPS-002, which links them (hand-off H-1). platform_admin keeps every link it has.
 -- 3. identity.permissions: four staff read keys with no resource type and no recovery mark, held by

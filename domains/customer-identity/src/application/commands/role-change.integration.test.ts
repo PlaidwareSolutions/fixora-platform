@@ -359,6 +359,18 @@ describe('FIX-ID-009 a second person for staff role changes', () => {
     const declined = valueOf(await decline(proposer, requestId));
     expect(declined.data).toMatchObject({ status: 'DECLINED', decided_by: proposer });
     expect(await activeStaffAssignments(subject)).toBe(0);
+    // the decline writes its own audit row: the decider as actor, with the reason given
+    expect(
+      (await readAuditEvents(db(), { actorId: proposer }))
+        .filter((entry) => entry.resource_id === requestId)
+        .map((entry) => [entry.action, entry.actor_id, entry.reason])
+        .sort(),
+    ).toEqual(
+      [
+        ['identity.role_change.propose', proposer, 'r'],
+        ['identity.role_change.decline', proposer, 'Not needed'],
+      ].sort(),
+    );
     expect(codeOf(await decline(proposer, requestId))).toBe('IDENTITY_TRANSITION_NOT_ALLOWED');
     // a declined proposal no longer blocks a new one
     valueOf(await propose(proposer, body));
