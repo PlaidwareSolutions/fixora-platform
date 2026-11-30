@@ -98,3 +98,12 @@ Register: `docs/execution/wave-8/founder-decisions-needed.md`. No value here is 
 ## Definition of Done
 
 As the Wave 3 to Wave 7 domain requirement files: plan recorded, independent review at the tier the plan assigns (HIGH expected: staff authority), CI on the exact head, contracts, manifests and docs updated, completion record. DONE only by the reconciliation after merge to `main`.
+
+## Hand-off from FIX-OPS-001 (2026-11-28)
+
+Carried from the FIX-OPS-001 record (`docs/implementation/FIX-OPS-001-plan.md`, section 7, decisions D-3 and D-8). They add to the criteria above; dependencies and scope are unchanged.
+
+- [ ] **The `REJECTED` arrows.** The schema allows `REJECTED` with or without an authorization or an execution, and requires only a finish (`manual_actions_state_steps_check`). This row decides where `REJECTED` may be reached from (the drawing branches it under `EXECUTING`), each arrow by a dated specification amendment, and whether a person rejecting needs a column (an expand migration; none exists).
+- [ ] **The second-person rule** (OD-W8-04 B) as a pure check over `proposed_by_user_id` and `authorized_by_user_id`: a second person who did not propose it for policy version approval and staff role changes only; account closure and an eligibility override are one person with a recorded reason and a fresh sign-in; money follows OD-W6-08 unchanged (Wave 8 adds no money rule).
+- [ ] **What the schema already holds.** Each manual-action step is written once and never cleared; an execution needs an authorization; an ambiguous answer may stay `EXECUTING`. The machines must not need a step to be rewritten.
+- [ ] **Proposal and case version.** `proposeAction` does not compare the case version (D-1); whether a proposal on a moved case is legal is stated here as a rule or enforced by FIX-OPS-002 taking the case version (see the FIX-OPS-002 hand-off).

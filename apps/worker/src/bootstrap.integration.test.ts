@@ -309,6 +309,8 @@ describe('fixora-worker bootstrap against real services', () => {
         'home-intelligence.technician-finding-recorded',
         'home-intelligence.part-installed',
         'home-intelligence.service-outcome-recorded',
+        // FIX-SVC-008 D-16: the technician-confirmed equipment facts
+        'home-intelligence.part-installed-equipment-facts',
         // FIX-COM-004 D-8: the seven Commerce consumers of specification section 10
         'commerce.scope-confirmed',
         'commerce.scope-change-approved',
@@ -402,6 +404,9 @@ describe('fixora-worker bootstrap against real services', () => {
         // FIX-SVC-006 D-13 (migration `_service-scope-price.sql`)
         'service-scope-version-price',
         'service-scope-version-price-line',
+        // FIX-SVC-007 D-10 (migration `_service-exception-records.sql`): deferred (OD-W8-12)
+        'service-needs-person-record',
+        'service-refused-completion',
         // FIX-COM-001 D-14: every commerce table, deferred (OD-W6-14; the key class until FIX-COM-004)
         'commerce-payment',
         'commerce-payment-authorization',
@@ -421,6 +426,10 @@ describe('fixora-worker bootstrap against real services', () => {
         // FIX-COM-004 Part 1 (migration 0082)
         'commerce-payout-claim-hold',
         'commerce-work-order-service-fact',
+        // FIX-COM-004 Part 2 (migration 0092)
+        'commerce-provider-event-fact',
+        'commerce-provider-event-fact-amount',
+        'commerce-reconciliation-item-operation',
         'commerce-aggregate-operation',
         // FIX-ENG-001 D-13: every engagement table, deferred (OD-W7-14)
         'engagement-message-template',
@@ -432,6 +441,8 @@ describe('fixora-worker bootstrap against real services', () => {
         'engagement-review',
         // FIX-ENG-004 D-12 (the key class active since FIX-ENG-004 D-13)
         'engagement-erasure-intent',
+        // FIX-ENG-006 D-9: the email spend guard's claims, deferred (OD-W7-14)
+        'engagement-email-send-claim',
         // FIX-RISK-007 D-12: the incident record, deferred (OD-RISK-007-01)
         'risk-incident',
         // FIX-RISK-008 D-15: the complaint records, deferred (OD-RISK-008-03)
@@ -450,11 +461,34 @@ describe('fixora-worker bootstrap against real services', () => {
         'home-service-history-finding',
         'home-installed-part-projection',
         'home-service-history-outcome',
+        // FIX-SVC-008 D-15: the equipment-fact consumer's ledger, deferred (OD-W7-14 period)
+        'home-part-equipment-fact-record',
         // FIX-HOME-009 D-16: the homeowner's records, deferred (OD-W7-14 period)
         'home-warranty',
         'home-maintenance-record',
         // FIX-ID-008 D-10: the contact address, deferred (OD-W7-14)
         'identity-contact-address',
+        // FIX-ECO-001 D-17: every ecosystem table, deferred (OD-W10-07; the key class until FIX-ECO-002)
+        'ecosystem-partner',
+        'ecosystem-partner-organization',
+        'ecosystem-integration',
+        'ecosystem-integration-credential-ref',
+        'ecosystem-webhook-endpoint',
+        'ecosystem-webhook-delivery',
+        'ecosystem-partner-entitlement',
+        'ecosystem-external-identifier',
+        'ecosystem-external-catalog-ref',
+        'ecosystem-sync-checkpoint',
+        'ecosystem-aggregate-operation',
+        // FIX-OPS-001 D-13: every operations table, deferred (OD-W8-12)
+        'operations-queue',
+        'operations-case',
+        'operations-assignment',
+        'operations-escalation',
+        'operations-internal-note',
+        'operations-manual-action',
+        'operations-sla',
+        'operations-runbook-reference',
       ],
     });
     const finished = sink.records.find(

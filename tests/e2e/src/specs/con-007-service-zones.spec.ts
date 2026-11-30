@@ -52,6 +52,8 @@ interface World {
     postal_codes: string[];
   }[];
   trades: { id: string; trade_code: string }[];
+  /** FIX-SUP-007: the retired trades the company's zones still name (never a choice). */
+  heldRetired: { id: string; trade_code: string }[];
   /** The contractor's version: a zone write compares and bumps it, also for a technician's zones. */
   version: number;
   company: Zone[];
@@ -72,6 +74,7 @@ function newWorld(): World {
       },
     ],
     trades: [],
+    heldRetired: [],
     version: 4,
     company: [],
     technician: [],
@@ -151,7 +154,14 @@ async function mockServer(page: Page, world: World, role: string): Promise<void>
       }
       if (request.method() === 'GET' && path === '/service-zone-options') {
         world.optionReads += 1;
-        return answer(route, 200, { data: { regions: world.regions, trades: world.trades }, meta });
+        return answer(route, 200, {
+          data: {
+            regions: world.regions,
+            trades: world.trades,
+            held_retired_trades: world.heldRetired,
+          },
+          meta,
+        });
       }
       if (path === '/service-zones') return apply(route, 'company', null);
       if (request.method() === 'GET' && path === '/technicians') {
@@ -318,6 +328,35 @@ test('AC: listed trades are offered by their code and a chosen one is submitted'
   expect(world.saves[0]?.body).toEqual({
     expected_version: 4,
     zones: [{ trade_id: TRADE, service_region_id: REGION, postal_code: '55502' }],
+  });
+});
+
+test('FIX-SUP-007: a zone on a retired trade names it as no longer offered, it is never offered, and a save keeps it', async ({
+  page,
+  checkAccessibility,
+}) => {
+  const world = newWorld();
+  world.heldRetired = [{ id: TRADE, trade_code: 'FIXTURE_RETIRED' }];
+  world.company = [{ trade_id: TRADE, service_region_id: REGION, postal_code: '55501' }];
+  await mockServer(page, world, 'contractor_admin');
+  await signIn(page);
+  await openZones(page);
+  await expect(page.getByTestId('zone-trade-retired')).toHaveText(
+    'FIXTURE_RETIRED (no longer offered)',
+  );
+  // the retired trade is no choice: no trade is active, so the picker offers none at all
+  await expect(page.getByLabel('Trade')).toHaveCount(0);
+  await checkAccessibility();
+  // another area is added and the whole set saved: the held zone is sent back as it was
+  await addArea(page, '55502');
+  await page.getByRole('button', { name: 'Save service areas' }).click();
+  await expect(page.getByTestId('zones-saved')).toBeVisible();
+  expect(world.saves[0]?.body).toEqual({
+    expected_version: 4,
+    zones: [
+      { trade_id: TRADE, service_region_id: REGION, postal_code: '55501' },
+      { trade_id: null, service_region_id: REGION, postal_code: '55502' },
+    ],
   });
 });
 

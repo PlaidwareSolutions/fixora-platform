@@ -1,8 +1,12 @@
 import { randomUUID } from 'node:crypto';
 
+import { createServiceWorker } from '@fixora/domain-service-execution/application';
 import { createDeclaredPolicies } from '@fixora/domain-trust-risk';
+import { findRepositoryRoot, loadEventContracts } from '@fixora/platform-events';
+import { type EventConsumer, consumeOnce } from '@fixora/platform-idempotency';
 import type { Transaction } from '@fixora/platform-database';
-import { runWithContext } from '@fixora/platform-observability';
+import { createLogger, createMemorySink, runWithContext } from '@fixora/platform-observability';
+import { createOutbox } from '@fixora/platform-outbox';
 import { createMemoryObjectStore } from '@fixora/platform-storage/testing';
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 
@@ -243,6 +247,64 @@ describe('FIX-SVC-002 review M4: completion behind the real completion evidence 
       refusedNone.status,
       (refusedNone.body as { error: { code: string } }).error.code,
     ]).toEqual([422, 'SERVICE_COMPLETION_CONDITIONS_UNCONFIGURED']);
+    // FIX-SVC-007 D-4 to D-6: the refusal left one record, read by staff through the audited list;
+    // the same Idempotency-Key retried is one attempt (one more record), and only staff may read
+    const refusedRecords = async () => {
+      const rows: Record<string, unknown>[] = [];
+      let after: string | null = null;
+      do {
+        const page = await a().call({
+          operationId: 'listRefusedCompletions',
+          method: 'GET',
+          path: `/api/v1/manage/refused-completions${after === null ? '' : `?after=${after}`}`,
+          principal: staff.principal,
+        });
+        expect(page.status, JSON.stringify(page.body)).toBe(200);
+        const body = (
+          page.body as {
+            data: { refused_completions: Record<string, unknown>[]; next_after: string | null };
+          }
+        ).data;
+        rows.push(...body.refused_completions);
+        after = body.next_after;
+      } while (after !== null);
+      return rows.filter((row) => row.work_order_id === id);
+    };
+    expect(await refusedRecords()).toEqual([
+      expect.objectContaining({
+        service_request_id: requestId,
+        work_order_version: version,
+        work_order_state: 'IN_PROGRESS',
+        refusal_code: 'SERVICE_COMPLETION_CONDITIONS_UNCONFIGURED',
+        basis: 'NO_ACTIVE_VERSION',
+        policy_decision_id: null,
+      }),
+    ]);
+    // FIX-SVC-002 D-19: no answer names the technician row or the assignment
+    expect(JSON.stringify(await refusedRecords())).not.toContain(technicianId);
+    expect(JSON.stringify(await refusedRecords())).not.toContain(assignmentId);
+    const attemptKey = randomUUID();
+    for (let i = 0; i < 2; i += 1) {
+      const retried = await a().call({
+        operationId: 'completeWork',
+        method: 'POST',
+        path: `/api/v1/technician/work-orders/${id}/complete`,
+        principal: technician.principal,
+        key: attemptKey,
+        body: { expected_version: version },
+      });
+      expect(retried.status).toBe(422);
+    }
+    expect(await refusedRecords()).toHaveLength(2);
+    for (const principal of [technician.principal, owner.principal]) {
+      const denied = await a().call({
+        operationId: 'listRefusedCompletions',
+        method: 'GET',
+        path: '/api/v1/manage/refused-completions',
+        principal,
+      });
+      expect(denied.status).toBe(403);
+    }
     await activate({
       minimumBeforeCount: 0,
       minimumAfterCount: 1,
@@ -385,6 +447,108 @@ describe('FIX-SVC-002 review M4: completion behind the real completion evidence 
           (refused.body as { error: { code: string } }).error.code,
         ]).toEqual([operationId, 403, 'AUTH_FORBIDDEN']);
       }
+    }
+    // FIX-SVC-007 D-4: the shortfall and the completion recorded nothing more
+    expect(await refusedRecords()).toHaveLength(2);
+  });
+
+  test('FIX-SVC-007 D-2, D-14: a consumer refusal is listed for staff by its request, never by its assignment or technician row; only staff may read it', async () => {
+    const root = findRepositoryRoot(process.cwd());
+    if (root === undefined) throw new Error('no repository root');
+    // the real consumer over a Fulfillment port that does not know the assignment: a person must act
+    const worker = createServiceWorker({
+      logger: createLogger({
+        identity: {
+          service_name: 'fixora-api',
+          service_version: 'test',
+          environment: 'development',
+        },
+        sink: createMemorySink(),
+      }),
+      outbox: createOutbox({ contracts: loadEventContracts({ repositoryRoot: root }) }),
+      fulfillment: {
+        assignment: () => Promise.resolve(null),
+        request: () => Promise.resolve(null),
+      },
+    });
+    const consumer = worker.consumers.find(
+      (c) => c.name === 'service-execution.technician-assigned',
+    );
+    if (consumer === undefined) throw new Error('no consumer');
+    const requestId = randomUUID();
+    const assignmentId = randomUUID();
+    const ghostTechnicianId = randomUUID();
+    const event: Parameters<EventConsumer['handle']>[1] = {
+      event_id: randomUUID(),
+      event_type: 'fixora.marketplace_fulfillment.technician_assigned',
+      event_version: 1,
+      aggregate_type: 'Assignment',
+      aggregate_id: assignmentId,
+      occurred_at: new Date().toISOString(),
+      recorded_at: new Date().toISOString(),
+      actor_type: 'user',
+      actor_id: randomUUID(),
+      market_id: null,
+      correlation_id: randomUUID(),
+      causation_id: null,
+      payload: {
+        assignment_id: assignmentId,
+        service_request_id: requestId,
+        technician_id: ghostTechnicianId,
+        job_offer_id: null,
+        assignment_source: 'MANUAL_DISPATCH',
+        assigned_at: new Date().toISOString(),
+      },
+      metadata: { producer: 'marketplace-fulfillment', schema: 'technician_assigned.v1' },
+    };
+    await runWithContext({ correlation_id: event.correlation_id }, () =>
+      a().database.transaction((tx) =>
+        consumeOnce(tx, { consumer: consumer.name, event }, (inner) =>
+          consumer.handle(inner, event),
+        ),
+      ),
+    );
+    const listed: Record<string, unknown>[] = [];
+    let after: string | null = null;
+    do {
+      const page = await a().call({
+        operationId: 'listNeedsPersonRecords',
+        method: 'GET',
+        path: `/api/v1/manage/needs-person-records${after === null ? '' : `?after=${after}`}`,
+        principal: staff.principal,
+      });
+      expect(page.status, JSON.stringify(page.body)).toBe(200);
+      const body = (
+        page.body as { data: { records: Record<string, unknown>[]; next_after: string | null } }
+      ).data;
+      listed.push(...body.records);
+      after = body.next_after;
+    } while (after !== null);
+    const mine = listed.filter((row) => row.service_request_id === requestId);
+    expect(mine).toEqual([
+      expect.objectContaining({
+        kind: 'CREATION_NEEDS_PERSON',
+        error_code: 'SERVICE_ASSIGNMENT_NOT_FOUND',
+        work_order_id: null,
+        work_order_state: null,
+        source_event_id: event.event_id,
+      }),
+    ]);
+    const text = JSON.stringify(listed);
+    expect(text).not.toContain(assignmentId);
+    expect(text).not.toContain(ghostTechnicianId);
+    expect(text).not.toContain(technicianId);
+    for (const row of listed) {
+      expect(Object.keys(row).some((k) => /assignment|technician|user/.test(k))).toBe(false);
+    }
+    for (const principal of [technician.principal, owner.principal]) {
+      const denied = await a().call({
+        operationId: 'listNeedsPersonRecords',
+        method: 'GET',
+        path: '/api/v1/manage/needs-person-records',
+        principal,
+      });
+      expect(denied.status).toBe(403);
     }
   });
 });

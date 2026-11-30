@@ -342,8 +342,20 @@ describe('FIX-SVC-004: the Service Execution events through the transactional ou
       'scope_change_rejected',
       'scope_change_requested',
     ]);
-    // nothing of the free text, the serial number or the object key leaves the domain
-    expect(JSON.stringify(all.map((r) => r.payload_json))).not.toMatch(/NEEDLE|work-orders\//);
+    // nothing of the free text or the object key leaves the domain; the serial number travels on
+    // PART_INSTALLED version 2 only, in its own field (FIX-SVC-008 D-3, CONFIDENTIAL)
+    expect(payload(all, 'part_installed').serial_number).toBe('SN-NEEDLE-0042');
+    const IDENTIFIERS = ['manufacturer', 'model_number', 'serial_number'];
+    const others = all.map((r) =>
+      r.event_type === 'fixora.service_execution.part_installed'
+        ? Object.fromEntries(
+            Object.entries(r.payload_json as Record<string, unknown>).filter(
+              ([key]) => !IDENTIFIERS.includes(key),
+            ),
+          )
+        : r.payload_json,
+    );
+    expect(JSON.stringify(others)).not.toMatch(/NEEDLE|work-orders\//);
     // the actors: the technician's own user, the homeowner who decided, the person who recorded
     const actorOf = (fact: string) =>
       all.find((r) => r.event_type === `fixora.service_execution.${fact}`)?.actor_id;

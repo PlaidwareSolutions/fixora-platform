@@ -80,6 +80,7 @@ import {
   requestInvalid,
   result,
 } from './runtime.js';
+import { completionUnconfigured, withRefusalAttempt } from './refused-completion.js';
 
 /**
  * The technician's commands of specification section 7 (FIX-SVC-002 plan section 3): each runs as
@@ -448,11 +449,21 @@ export interface InstalledPartInput extends WorkOrderCommandInput {
   readonly modelNumber?: unknown;
   readonly serialNumber?: unknown;
   readonly supersedesInstalledPartId?: unknown;
+  /** FIX-SVC-008 D-1: the Home equipment item the part was fitted to; absent or `null` for none. */
+  readonly equipmentId?: unknown;
+  /**
+   * FIX-SVC-008 D-2 (ADR-0011 S4, P1): the equipment ids of the work order's property, read by the
+   * route on the decision pool when `equipmentId` is given; `undefined` when not read. An
+   * `equipmentId` outside it is `SERVICE_REQUEST_INVALID`, checked after the actor checks with the
+   * other input checks, before the state rule (review NIT-1).
+   */
+  readonly propertyEquipmentIds?: readonly string[];
 }
 
 /**
  * `RecordInstalledPart` (invariants 3 and 6): a named task must be one performed under the current
- * authorised version; a task is optional (D-10); a correction supersedes an existing part.
+ * authorised version; a task is optional (D-10); a correction supersedes an existing part. A named
+ * equipment must be one of the work order's property (FIX-SVC-008 D-2).
  */
 export const recordInstalledPartCommand = (
   runtime: ServiceRuntime,
@@ -471,6 +482,19 @@ export const recordInstalledPartCommand = (
     const manufacturer = optionalText(input.manufacturer, 'manufacturer', MAX_IDENTIFIER_LENGTH);
     const modelNumber = optionalText(input.modelNumber, 'model_number', MAX_IDENTIFIER_LENGTH);
     const serialNumber = optionalText(input.serialNumber, 'serial_number', MAX_IDENTIFIER_LENGTH);
+    const equipmentId = optionalId(input.equipmentId, 'equipment_id');
+    // FIX-SVC-008 D-2: only an equipment item of the work order's own property, as the route read
+    // it from the owner (S4); no list read, an unknown or archived property, or another
+    // property's item is the same refusal, naming the field only
+    if (
+      equipmentId !== null &&
+      !(
+        Array.isArray(input.propertyEquipmentIds) &&
+        input.propertyEquipmentIds.includes(equipmentId)
+      )
+    ) {
+      throw requestInvalid(['equipment_id']);
+    }
     const tasks = await runtime.workOrders.listWorkTasks(tx, c.workOrder.id);
     if (workTaskId !== null && !tasks.some((t) => t.id === workTaskId)) {
       throw requestInvalid(['work_task_id']);
@@ -484,6 +508,7 @@ export const recordInstalledPartCommand = (
       manufacturer,
       modelNumber,
       serialNumber,
+      equipmentId,
       supersedesInstalledPartId: supersedes,
       parts: await runtime.workOrders.listInstalledParts(tx, c.workOrder.id),
       tasks,
@@ -508,7 +533,8 @@ export const recordInstalledPartCommand = (
       action: 'work-order.part.record',
       before: c.workOrder,
       after,
-      extra: { installed_part_id: installedPart.id },
+      // FIX-SVC-008 D-14: the equipment reference, never a make, model or serial number
+      extra: { installed_part_id: installedPart.id, equipment_id: installedPart.equipmentId },
     });
     return result('changed', after, { installed_part: toInstalledPartDto(installedPart) });
   });
@@ -528,8 +554,8 @@ const MINIMUM_PARAMETERS: readonly (readonly [EvidenceKind, string])[] = Object.
   ['COMPLETION', 'minimumCompletionCount'],
 ]);
 
-const unconfigured = (): AppError =>
-  new AppError(SERVICE_COMPLETION_CONDITIONS_UNCONFIGURED, { details: { ops_review: true } });
+// FIX-SVC-007 D-4, D-7: each "not configured" refusal of the gate carries its basis (server-side)
+const unconfigured = completionUnconfigured;
 
 /** The verified evidence per kind, as the policy's context and the domain rule count it. */
 function verifiedCounts(evidence: readonly CompletionEvidence[]): Map<EvidenceKind, number> {
@@ -582,7 +608,7 @@ async function completionGate(
   context: { readonly workOrderId: string; readonly actorUserId: string },
   evidence: readonly CompletionEvidence[],
 ): Promise<{ readonly conditions: CompletionConditions; readonly decisionId: string }> {
-  if (runtime.policy === undefined) throw unconfigured();
+  if (runtime.policy === undefined) throw unconfigured('POLICY_NOT_COMPOSED');
   const counts = verifiedCounts(evidence);
   let decision;
   try {
@@ -596,7 +622,7 @@ async function completionGate(
     });
   } catch (error) {
     if (isAppError(error) && error.code === 'POLICY_UNRESOLVED' && isNoActiveVersion(error)) {
-      throw unconfigured();
+      throw unconfigured('NO_ACTIVE_VERSION');
     }
     throw portUnavailable();
   }
@@ -623,9 +649,11 @@ async function completionGate(
         details: { missing_kinds: missing },
       });
     }
-    throw unconfigured();
+    throw unconfigured('DENY_WITHOUT_SHORTFALL', decision.decisionId);
   }
-  if (decision.outcome !== 'allow') throw unconfigured();
+  if (decision.outcome !== 'allow') {
+    throw unconfigured('POLICY_OUTCOME_NOT_DECIDED', decision.decisionId);
+  }
   let values;
   try {
     values = await runtime.policy.valuesOf(decision);
@@ -773,17 +801,30 @@ export const completeWorkCommand = (
     // the state first: no policy decision is recorded for a completion the machine refuses anyway
     moveTarget(WORK_ORDER_MACHINE, c.workOrder.state, 'completeWork');
     const evidence = await runtime.evidence.listEvidence(tx, c.workOrder.id);
-    const gate = await completionGate(
-      runtime,
-      { workOrderId: c.workOrder.id, actorUserId: c.actor.userId },
-      evidence,
-    );
-    const complete = completeWork(c.workOrder, {
-      actor: c.technician,
-      conditions: gate.conditions,
-      evidence,
-      completedAt: c.now,
-    });
+    let gate: Awaited<ReturnType<typeof completionGate>> | undefined;
+    let complete: ReturnType<typeof completeWork>;
+    try {
+      gate = await completionGate(
+        runtime,
+        { workOrderId: c.workOrder.id, actorUserId: c.actor.userId },
+        evidence,
+      );
+      complete = completeWork(c.workOrder, {
+        actor: c.technician,
+        conditions: gate.conditions,
+        evidence,
+        completedAt: c.now,
+      });
+    } catch (error) {
+      // FIX-SVC-007 D-4: a refusal for unconfigured conditions carries the attempt's facts, so the
+      // application records it after this transaction refused (the refusal itself is unchanged)
+      throw withRefusalAttempt(error, {
+        workOrder: c.workOrder,
+        actorUserId: c.actor.userId,
+        attemptedAt: c.now,
+        allowedDecisionId: gate?.decisionId ?? null,
+      });
+    }
     const completed = await save(runtime, tx, complete.change);
     const { completion } = await runtime.workOrders.recordTechnicianCompletion(
       tx,

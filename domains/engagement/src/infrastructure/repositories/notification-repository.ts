@@ -12,6 +12,7 @@ import type {
 import {
   ENGAGEMENT_DELIVERY_ATTEMPT_NOT_FOUND,
   ENGAGEMENT_NOTIFICATION_NOT_FOUND,
+  ENGAGEMENT_WRITE_CONFLICT,
 } from '../../domain/errors/engagement-errors.js';
 import { isMintedChange } from '../../domain/state-machines/changes.js';
 import {
@@ -137,6 +138,10 @@ const OUTCOME_SQL = `UPDATE engagement.delivery_attempts SET
   provider_reference = coalesce($5, provider_reference)
   WHERE id = $1 AND notification_id = $2 RETURNING ${ATTEMPT_COLUMNS}`;
 
+// FIX-ENG-006 D-6: the provider reference only, written once on an attempt with no outcome yet
+const REFERENCE_SQL = `UPDATE engagement.delivery_attempts SET provider_reference = $3
+  WHERE id = $1 AND notification_id = $2 AND provider_reference IS NULL AND outcome_code IS NULL
+  RETURNING ${ATTEMPT_COLUMNS}`;
 const INSERT_COLUMNS = `(id, recipient_user_id, notification_type, channel, template_version_id,
     related_record_type, related_record_id, source_event_id)`;
 const INSERT_SQL = `INSERT INTO engagement.notifications ${INSERT_COLUMNS}
@@ -375,6 +380,62 @@ export function createNotificationRepository(): NotificationRepository {
       return Object.freeze({ deliveryAttempt: toAttempt(row), notificationVersion });
     },
 
+    async recordProviderReference(tx: Transaction, notificationId, expectedVersion, input) {
+      const operation = 'recordProviderReference';
+      assertTransaction(tx, operation);
+      assertThat(isUuid(notificationId), operation, 'notificationId', 'a lowercase uuid');
+      assertThat(isVersionNumber(expectedVersion), operation, 'expectedVersion', 'a version');
+      assertThat(isRecord(input), operation, 'input', 'an object');
+      assertThat(isUuid(input.deliveryAttemptId), operation, 'deliveryAttemptId', 'a uuid');
+      assertThat(
+        isProviderReference(input.providerReference),
+        operation,
+        'providerReference',
+        'an opaque token of 1 to 256 characters',
+      );
+      const owned = (await tx.query(ATTEMPT_OF_SQL, [input.deliveryAttemptId, notificationId]))
+        .rows[0];
+      if (owned === undefined) throw new AppError(ENGAGEMENT_DELIVERY_ATTEMPT_NOT_FOUND);
+      const notificationVersion = await bumpRoot(
+        tx,
+        'notifications',
+        notificationId,
+        expectedVersion,
+        ENGAGEMENT_NOTIFICATION_NOT_FOUND,
+      );
+      const row = (
+        await write<AttemptRow>(tx, REFERENCE_SQL, [
+          input.deliveryAttemptId,
+          notificationId,
+          input.providerReference,
+        ])
+      ).rows[0];
+      if (row === undefined) {
+        // a reference or an outcome is already written: results are written once
+        throw new AppError(ENGAGEMENT_WRITE_CONFLICT);
+      }
+      return Object.freeze({ deliveryAttempt: toAttempt(row), notificationVersion });
+    },
+
+    async findEmailAttemptsByProviderReference(tx: Transaction, providerReference) {
+      const operation = 'findEmailAttemptsByProviderReference';
+      assertTransaction(tx, operation);
+      assertThat(
+        isProviderReference(providerReference),
+        operation,
+        'providerReference',
+        'an opaque token of 1 to 256 characters',
+      );
+      const { rows } = await tx.query<NotificationRow & Record<string, unknown>>(
+        `SELECT ${NOTIFICATION_COLUMNS_OF_N}, ${ATTEMPT_COLUMNS_OF_A.replace(/a\.(\w+)/g, 'a.$1 AS attempt_$1')}
+         FROM engagement.delivery_attempts a JOIN engagement.notifications n ON n.id = a.notification_id
+         WHERE a.provider_reference = $1 AND n.channel = 'EMAIL'
+         ORDER BY a.created_at, a.id`,
+        [providerReference],
+      );
+      return Object.freeze(rows.map(splitJoinedRow));
+    },
+
     async listDeliveryAttempts(tx: Transaction, notificationId) {
       assertTransaction(tx, 'listDeliveryAttempts');
       assertThat(
@@ -520,24 +581,25 @@ export function createNotificationRepository(): NotificationRepository {
         before,
         limit,
       ]);
-      return Object.freeze(
-        rows.map((row) =>
-          Object.freeze({
-            notification: toNotification(row),
-            attempt: toAttempt({
-              id: row.attempt_id,
-              notification_id: row.attempt_notification_id,
-              attempt_number: row.attempt_attempt_number,
-              attempted_at: row.attempt_attempted_at,
-              provider_reference: row.attempt_provider_reference,
-              outcome_code: row.attempt_outcome_code,
-              outcome_recorded_at: row.attempt_outcome_recorded_at,
-              created_at: row.attempt_created_at,
-            } as AttemptRow),
-          }),
-        ),
-      );
+      return Object.freeze(rows.map(splitJoinedRow));
     },
+  });
+}
+
+/** A notification row joined with one attempt's `attempt_*` columns. */
+function splitJoinedRow(row: NotificationRow & Record<string, unknown>) {
+  return Object.freeze({
+    notification: toNotification(row),
+    attempt: toAttempt({
+      id: row.attempt_id,
+      notification_id: row.attempt_notification_id,
+      attempt_number: row.attempt_attempt_number,
+      attempted_at: row.attempt_attempted_at,
+      provider_reference: row.attempt_provider_reference,
+      outcome_code: row.attempt_outcome_code,
+      outcome_recorded_at: row.attempt_outcome_recorded_at,
+      created_at: row.attempt_created_at,
+    } as AttemptRow),
   });
 }
 

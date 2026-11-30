@@ -201,6 +201,21 @@ describe('the real retention registry (FD-14 statement 8)', () => {
         'service.scope_version_price_lines',
         'CONFIDENTIAL',
       ],
+      // FIX-SVC-007 D-10: the records a person must look at, deferred (OD-W8-12)
+      [
+        'service-needs-person-record',
+        'deferred',
+        '@fixora/domain-service-execution',
+        'service.needs_person_records',
+        'INTERNAL',
+      ],
+      [
+        'service-refused-completion',
+        'deferred',
+        '@fixora/domain-service-execution',
+        'service.refused_completions',
+        'INTERNAL',
+      ],
       [
         'service-aggregate-operation',
         'active', // FIX-SVC-004 D-12
@@ -323,6 +338,28 @@ describe('the real retention registry (FD-14 statement 8)', () => {
         'commerce.work_order_service_facts',
         'INTERNAL',
       ],
+      // FIX-COM-004 Part 2 (migration 0092)
+      [
+        'commerce-provider-event-fact',
+        'deferred',
+        '@fixora/domain-commerce',
+        'commerce.provider_event_facts',
+        'CONFIDENTIAL',
+      ],
+      [
+        'commerce-provider-event-fact-amount',
+        'deferred',
+        '@fixora/domain-commerce',
+        'commerce.provider_event_fact_amounts',
+        'CONFIDENTIAL',
+      ],
+      [
+        'commerce-reconciliation-item-operation',
+        'deferred',
+        '@fixora/domain-commerce',
+        'commerce.reconciliation_item_operations',
+        'INTERNAL',
+      ],
       [
         'commerce-aggregate-operation',
         'deferred',
@@ -387,6 +424,14 @@ describe('the real retention registry (FD-14 statement 8)', () => {
         '@fixora/domain-engagement',
         'engagement.erasure_intents',
         'CONFIDENTIAL',
+      ],
+      // FIX-ENG-006 D-9: the email spend guard's claims, deferred
+      [
+        'engagement-email-send-claim',
+        'deferred',
+        '@fixora/domain-engagement',
+        'engagement.email_send_claims',
+        'INTERNAL',
       ],
       [
         'engagement-aggregate-operation',
@@ -479,6 +524,14 @@ describe('the real retention registry (FD-14 statement 8)', () => {
         'home.service_history_outcomes',
         'CONFIDENTIAL',
       ],
+      // FIX-SVC-008 D-15: the equipment-fact consumer's ledger, deferred with the history
+      [
+        'home-part-equipment-fact-record',
+        'deferred',
+        '@fixora/domain-home-intelligence',
+        'home.part_equipment_fact_records',
+        'CONFIDENTIAL',
+      ],
       // FIX-HOME-009 D-16: the homeowner's records, deferred to the OD-W7-14 period
       [
         'home-warranty',
@@ -501,6 +554,135 @@ describe('the real retention registry (FD-14 statement 8)', () => {
         '@fixora/domain-customer-identity',
         'identity.contact_addresses',
         'CONFIDENTIAL',
+      ],
+      // FIX-ECO-001 D-17: every ecosystem table, deferred (OD-W10-07; the key class until FIX-ECO-002)
+      [
+        'ecosystem-partner',
+        'deferred',
+        '@fixora/domain-ecosystem',
+        'ecosystem.partners',
+        'CONFIDENTIAL',
+      ],
+      [
+        'ecosystem-partner-organization',
+        'deferred',
+        '@fixora/domain-ecosystem',
+        'ecosystem.partner_organizations',
+        'CONFIDENTIAL',
+      ],
+      [
+        'ecosystem-integration',
+        'deferred',
+        '@fixora/domain-ecosystem',
+        'ecosystem.integrations',
+        'CONFIDENTIAL',
+      ],
+      [
+        'ecosystem-integration-credential-ref',
+        'deferred',
+        '@fixora/domain-ecosystem',
+        'ecosystem.integration_credential_refs',
+        'CONFIDENTIAL',
+      ],
+      [
+        'ecosystem-webhook-endpoint',
+        'deferred',
+        '@fixora/domain-ecosystem',
+        'ecosystem.webhook_endpoints',
+        'CONFIDENTIAL',
+      ],
+      [
+        'ecosystem-webhook-delivery',
+        'deferred',
+        '@fixora/domain-ecosystem',
+        'ecosystem.webhook_deliveries',
+        'CONFIDENTIAL',
+      ],
+      [
+        'ecosystem-partner-entitlement',
+        'deferred',
+        '@fixora/domain-ecosystem',
+        'ecosystem.partner_entitlements',
+        'CONFIDENTIAL',
+      ],
+      [
+        'ecosystem-external-identifier',
+        'deferred',
+        '@fixora/domain-ecosystem',
+        'ecosystem.external_identifiers',
+        'CONFIDENTIAL',
+      ],
+      [
+        'ecosystem-external-catalog-ref',
+        'deferred',
+        '@fixora/domain-ecosystem',
+        'ecosystem.external_catalog_refs',
+        'CONFIDENTIAL',
+      ],
+      [
+        'ecosystem-sync-checkpoint',
+        'deferred',
+        '@fixora/domain-ecosystem',
+        'ecosystem.sync_checkpoints',
+        'INTERNAL',
+      ],
+      [
+        'ecosystem-aggregate-operation',
+        'deferred',
+        '@fixora/domain-ecosystem',
+        'ecosystem.aggregate_operations',
+        'INTERNAL',
+      ],
+      // FIX-OPS-001 D-13: every operations table, deferred to OD-W8-12
+      [
+        'operations-queue',
+        'deferred',
+        '@fixora/domain-operations',
+        'operations.ops_queues',
+        'INTERNAL',
+      ],
+      [
+        'operations-case',
+        'deferred',
+        '@fixora/domain-operations',
+        'operations.ops_cases',
+        'CONFIDENTIAL',
+      ],
+      [
+        'operations-assignment',
+        'deferred',
+        '@fixora/domain-operations',
+        'operations.ops_assignments',
+        'CONFIDENTIAL',
+      ],
+      [
+        'operations-escalation',
+        'deferred',
+        '@fixora/domain-operations',
+        'operations.ops_escalations',
+        'CONFIDENTIAL',
+      ],
+      [
+        'operations-internal-note',
+        'deferred',
+        '@fixora/domain-operations',
+        'operations.internal_notes',
+        'RESTRICTED',
+      ],
+      [
+        'operations-manual-action',
+        'deferred',
+        '@fixora/domain-operations',
+        'operations.manual_actions',
+        'CONFIDENTIAL',
+      ],
+      ['operations-sla', 'deferred', '@fixora/domain-operations', 'operations.slas', 'INTERNAL'],
+      [
+        'operations-runbook-reference',
+        'deferred',
+        '@fixora/domain-operations',
+        'operations.runbook_references',
+        'INTERNAL',
       ],
     ]);
   });
@@ -580,6 +762,9 @@ describe('the real retention registry (FD-14 statement 8)', () => {
         'service-scope-version-price',
         'service-scope-version-price-line',
       ].map((id): [string, unknown] => [id, expect.stringContaining('OD-W5-11') as unknown]),
+      // FIX-SVC-007 D-10: the records a person must look at wait for OD-W8-12's period
+      ['service-needs-person-record', expect.stringContaining('OD-W8-12')],
+      ['service-refused-completion', expect.stringContaining('OD-W8-12')],
       // FIX-COM-001 D-14: the financial records wait for OD-W6-14; the key for FIX-COM-004
       ...[
         'commerce-payment',
@@ -598,6 +783,9 @@ describe('the real retention registry (FD-14 statement 8)', () => {
         'commerce-provider-call-intent',
         'commerce-payout-claim-hold',
         'commerce-work-order-service-fact',
+        'commerce-provider-event-fact',
+        'commerce-provider-event-fact-amount',
+        'commerce-reconciliation-item-operation',
       ].map((id): [string, unknown] => [id, expect.stringContaining('OD-W6-14') as unknown]),
       ['commerce-aggregate-operation', expect.stringContaining('FIX-COM-004')],
       // FIX-ENG-001 D-13: the engagement records wait for OD-W7-14's period (the key class is active since FIX-ENG-004)
@@ -611,6 +799,8 @@ describe('the real retention registry (FD-14 statement 8)', () => {
         'engagement-review',
         // FIX-ENG-004 D-12: the erasure tombstones
         'engagement-erasure-intent',
+        // FIX-ENG-006 D-9: the email spend guard's claims
+        'engagement-email-send-claim',
       ].map((id): [string, unknown] => [id, expect.stringContaining('OD-W7-14') as unknown]),
       // FIX-RISK-007 D-12: the incident record waits for OD-RISK-007-01
       ['risk-incident', expect.stringContaining('OD-RISK-007-01')],
@@ -631,6 +821,8 @@ describe('the real retention registry (FD-14 statement 8)', () => {
         'home-service-history-finding',
         'home-installed-part-projection',
         'home-service-history-outcome',
+        // FIX-SVC-008 D-15
+        'home-part-equipment-fact-record',
       ].map((id): [string, unknown] => [id, expect.stringContaining('OD-W7-14') as unknown]),
       // FIX-HOME-009 D-16: the homeowner's records stay with the house until a period is named
       ...['home-warranty', 'home-maintenance-record'].map((id): [string, unknown] => [
@@ -639,28 +831,59 @@ describe('the real retention registry (FD-14 statement 8)', () => {
       ]),
       // FIX-ID-008 D-10: the contact address waits for OD-W7-14's period
       ['identity-contact-address', expect.stringContaining('OD-W7-14')],
+      // FIX-ECO-001 D-17: every ecosystem record waits for OD-W10-07; the key for FIX-ECO-002
+      ...[
+        'ecosystem-partner',
+        'ecosystem-partner-organization',
+        'ecosystem-integration',
+        'ecosystem-integration-credential-ref',
+        'ecosystem-webhook-endpoint',
+        'ecosystem-webhook-delivery',
+        'ecosystem-partner-entitlement',
+        'ecosystem-external-identifier',
+        'ecosystem-external-catalog-ref',
+        'ecosystem-sync-checkpoint',
+      ].map((id): [string, unknown] => [id, expect.stringContaining('OD-W10-07') as unknown]),
+      ['ecosystem-aggregate-operation', expect.stringContaining('FIX-ECO-002')],
+      // FIX-OPS-001 D-13: every operations table waits for OD-W8-12's period
+      ...[
+        'operations-queue',
+        'operations-case',
+        'operations-assignment',
+        'operations-escalation',
+        'operations-internal-note',
+        'operations-manual-action',
+        'operations-sla',
+        'operations-runbook-reference',
+      ].map((id): [string, unknown] => [id, expect.stringContaining('OD-W8-12') as unknown]),
     ]);
     for (const entry of deferred) {
       expect(entry.reason, entry.id).toMatch(
         entry.id === 'diagnosis-raw-media'
           ? /FD-14 statement 5/
-          : entry.id === 'commerce-aggregate-operation'
+          : entry.id === 'commerce-aggregate-operation' ||
+              entry.id === 'ecosystem-aggregate-operation'
             ? /FD-14 statement 8/
-            : entry.id.startsWith('service-')
-              ? /OD-W5-11/
-              : entry.id.startsWith('commerce-') || entry.id.startsWith('payment-provider-call')
-                ? /OD-W6-14/
-                : entry.id.startsWith('home-')
-                  ? /FD-14 statement 2[\s\S]*nothing is purged by a job/
-                  : entry.id.startsWith('engagement-') || entry.id === 'identity-contact-address'
-                    ? /OD-W7-14[\s\S]*never purged automatically/
-                    : entry.id === 'risk-incident'
-                      ? /OD-RISK-007-01[\s\S]*never purged automatically/
-                      : entry.id.startsWith('risk-complaint')
-                        ? /OD-RISK-008-03[\s\S]*never purged automatically/
-                        : entry.id.startsWith('risk-claim')
-                          ? /OD-W6-14[\s\S]*never purged automatically/
-                          : /redelivery horizon/,
+            : entry.id.startsWith('ecosystem-')
+              ? /OD-W10-07[\s\S]*never purged by a job, deleted only through the ADR-0017 erasure path/
+              : entry.id.startsWith('service-')
+                ? /OD-W5-11/
+                : entry.id.startsWith('commerce-') || entry.id.startsWith('payment-provider-call')
+                  ? /OD-W6-14/
+                  : entry.id.startsWith('home-')
+                    ? /FD-14 statement 2[\s\S]*nothing is purged by a job/
+                    : entry.id.startsWith('operations-')
+                      ? /OD-W8-12[\s\S]*never purged automatically/
+                      : entry.id.startsWith('engagement-') ||
+                          entry.id === 'identity-contact-address'
+                        ? /OD-W7-14[\s\S]*never purged automatically/
+                        : entry.id === 'risk-incident'
+                          ? /OD-RISK-007-01[\s\S]*never purged automatically/
+                          : entry.id.startsWith('risk-complaint')
+                            ? /OD-RISK-008-03[\s\S]*never purged automatically/
+                            : entry.id.startsWith('risk-claim')
+                              ? /OD-W6-14[\s\S]*never purged automatically/
+                              : /redelivery horizon/,
       );
       expect(entry, entry.id).not.toHaveProperty('window');
       expect(entry, entry.id).not.toHaveProperty('operation');

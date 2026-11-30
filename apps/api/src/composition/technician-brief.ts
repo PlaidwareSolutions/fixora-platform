@@ -2,6 +2,7 @@ import { DIAGNOSIS_APPLICATION_ERRORS } from '@fixora/domain-diagnosis-ai/applic
 import { type ErrorDefinition, isAppError } from '@fixora/platform-errors';
 
 import type {
+  BriefEquipmentList,
   BriefMediaResult,
   BriefPropertyContext,
   BriefResult,
@@ -22,6 +23,38 @@ export interface BriefHomeQueries {
     propertyId: string,
     equipmentId: string | null,
   ): Promise<BriefPropertyContext>;
+  /** FIX-SVC-008 D-11: `ListEquipmentForTechnician`. */
+  listEquipmentForTechnician(
+    propertyId: string,
+    caseEquipmentId: string | null,
+  ): Promise<BriefEquipmentList>;
+}
+
+/** The equipment list, `undefined` for an unknown or archived property; every other failure propagates. */
+async function equipmentListOf(
+  home: { readonly queries: BriefHomeQueries },
+  propertyId: string,
+  caseEquipmentId: string | null,
+): Promise<BriefEquipmentList | undefined> {
+  try {
+    return await home.queries.listEquipmentForTechnician(propertyId, caseEquipmentId);
+  } catch (error) {
+    if (isAppError(error) && error.code === 'HOME_PROPERTY_NOT_FOUND') return undefined;
+    throw error;
+  }
+}
+
+/**
+ * FIX-SVC-008 D-2 (ADR-0011 S4): the equipment ids of a property, for the Service Execution route
+ * that checks the equipment a part names; none for an unknown or archived property.
+ */
+export async function equipmentIdsOf(
+  home: { readonly queries: BriefHomeQueries },
+  propertyId: string,
+): Promise<readonly string[]> {
+  // ids only: no category is needed for the check
+  const list = await equipmentListOf(home, propertyId, null);
+  return Object.freeze((list?.equipment ?? []).map((item) => item.equipment_id));
 }
 
 /**
@@ -67,6 +100,8 @@ export function composeTechnicianBrief(deps: {
         throw error;
       }
     },
+    equipment: (propertyId, caseEquipmentId) =>
+      equipmentListOf(deps.home, propertyId, caseEquipmentId),
   };
   return Object.freeze(readers);
 }

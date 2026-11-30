@@ -12,6 +12,7 @@ import type { ApiResult } from '@fixora/api-client';
 
 import type { ActionIntent } from './action-intents';
 import { type AppointmentView, toView } from './appointments';
+import { PROGRESS_BODY } from './location-eta';
 import { parseUtcInput } from './time';
 
 /**
@@ -130,7 +131,8 @@ export function sendCancel(
 
 /**
  * The en-route and arrival taps (FIX-TECH-005). The request body is empty by contract
- * (`DispatchCommandRequest`: "no input beyond the path"; no location, OD-W4-05), so there is no
+ * (`DispatchCommandRequest`: "no input beyond the path"; no location, OD-W4-05; FIX-TECH-018
+ * `PROGRESS_BODY`), so there is no
  * field to carry an offline tap's original time: a queued tap is sent as a fresh command and the
  * server's time is its own (hand-off H1). The stored key goes out unchanged on every retry.
  */
@@ -150,7 +152,7 @@ export function sendProgress(
       session.withRenewal(() => {
         const input = {
           params: { appointmentId },
-          body: {},
+          body: PROGRESS_BODY,
           idempotencyKey: next.idempotencyKey,
           correlationId: next.correlationId,
         };

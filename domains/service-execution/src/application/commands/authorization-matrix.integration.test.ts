@@ -332,6 +332,9 @@ describe('FIX-SVC-005: the command-level authorization matrix (19 commands, 10 q
     'listUnconfirmedRejectionPaths',
     // OD-SVC-003-02
     'listWorkOrdersWithEndedAssignment',
+    // FIX-SVC-007 (the staff lists; who may read them is the route's, held by the API matrix)
+    'listNeedsPersonRecords',
+    'listRefusedCompletions',
   ] as const;
 
   test('the inventory: every command and every query of the application has a row, and every row names one (D-3)', () => {

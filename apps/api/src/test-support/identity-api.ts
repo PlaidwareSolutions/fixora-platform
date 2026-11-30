@@ -99,6 +99,7 @@ import {
   createStepGateAdapter,
 } from '../composition/supply.js';
 import { composeTechnicianBrief } from '../composition/technician-brief.js';
+import { composeWorkOrderEquipment } from '../composition/work-order-equipment.js';
 import {
   createDiagnosisBookingReader,
   createTradeCatalogAdapter,
@@ -539,7 +540,16 @@ export interface StartIdentityApiOptions {
    */
   readonly serviceExecution?: Partial<
     Pick<ServiceApplicationDeps, 'objectStore' | 'evidenceLimits' | 'outcomeCodes' | 'closeReasons'>
-  > & { readonly policy?: 'real' };
+  > & {
+    readonly policy?: 'real';
+    /**
+     * FIX-SVC-008 review MAJOR-1 (ADR-0011 P1): the Fulfillment and Supply ports of the Service
+     * Execution commands on the decision pool, exactly as the bootstrap composes them, instead of
+     * this harness's single request pool, so a suite can saturate the request pool and prove a
+     * command reads nothing else on it.
+     */
+    readonly portsOnDecisionPool?: boolean;
+  };
   /**
    * FIX-COM-002: the Commerce routes, composed as the bootstrap composes them (the real ports over
    * Service Execution, Fulfillment, Supply, Customer & Identity and Trust & Risk with the suite's
@@ -981,17 +991,36 @@ export async function startIdentityApi(
     telemetry: riskTelemetry,
     outbox,
   });
+  // FIX-SVC-008 review MAJOR-1 (P1): the request facts the part's equipment check reads, on the
+  // decision pool as the bootstrap's `fulfillmentForService`
+  const decisionFulfillment = composeFulfillmentApplication({
+    database: decision,
+    logger,
+    telemetry: riskTelemetry,
+    outbox,
+  });
   // FIX-DIAG-010 review item 3 (ADR-0011 P1): the booking's Diagnosis read on the decision pool
   const diagnosisBooking = createDiagnosisBookingReader({ database: decision });
   const serviceSupply = createMarketplaceSupplyFacade({ database: faults });
   const serviceExecution = {
     application: composeServiceApplication({
       database: faults,
+      // FIX-SVC-007 D-5: refused completions are recorded on the decision pool, as the bootstrap
+      refusalDatabase: decision,
       logger,
       telemetry: riskTelemetry,
       outbox, // FIX-SVC-004 D-4: the same real outbox, so a route's events are validated
-      fulfillment: createServiceFulfillmentAdapter(serviceFulfillment.lookups),
-      technicians: createServiceTechnicianAdapter(serviceSupply),
+      ...(options.serviceExecution?.portsOnDecisionPool === true
+        ? {
+            fulfillment: createServiceFulfillmentAdapter(decisionFulfillment.lookups),
+            technicians: createServiceTechnicianAdapter(
+              createMarketplaceSupplyFacade({ database: decision }),
+            ),
+          }
+        : {
+            fulfillment: createServiceFulfillmentAdapter(serviceFulfillment.lookups),
+            technicians: createServiceTechnicianAdapter(serviceSupply),
+          }),
       // OD-SVC-003-04 option D: the production adapter over the real Customer & Identity facade
       propertyAccess: createServicePropertyAccessAdapter(identityFacade),
       ...(options.serviceExecution?.objectStore === undefined
@@ -1028,6 +1057,17 @@ export async function startIdentityApi(
     contractorOfTechnician: async (technicianId: string) =>
       (await serviceSupply.technicianAffiliation(technicianId))?.contractorId,
     contractorExists: (contractorId: string) => serviceSupply.contractorExists(contractorId),
+    // FIX-SVC-008 D-2 (S4, P1; review MAJOR-1): as the bootstrap, every read on the decision pool
+    workOrderEquipmentIds: composeWorkOrderEquipment({
+      workOrderFacts: composeServiceApplication({
+        database: decision,
+        logger,
+        telemetry: riskTelemetry,
+        outbox, // never used: only the lookups of this instance are read
+      }).lookups.workOrderFacts,
+      requestFacts: (id: string) => decisionFulfillment.lookups.requestFacts(id),
+      home: homeOnDecisionPool,
+    }),
   };
   // FIX-CON-009: the work-order counts, and the switchable failures of the three report reads
   const workOrderCounts = createServiceExecutionWorkOrderCounts({ database: faults });

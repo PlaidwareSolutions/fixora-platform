@@ -134,4 +134,18 @@ node scripts/staff/staff-call.mjs call closeWorkOrderAfterAssignmentEnded --envi
 
 A work order whose assignment is still live while its technician is no longer `ACTIVE` is not on this list and cannot be closed (G-SVC-003-05-1); end the assignment through Fulfillment's takeover first, or read it from the records and record it for the lead.
 
+**Records a person must look at (FIX-SVC-007; OD-W5-02 option B).** Two read-only lists. **Nothing prompts anyone**: during a controlled run the named engineer polls both (no reminder or age limit is decided). Neither changes anything; a person resolves each record through the existing Service Execution commands above, never by editing a table. Each page read writes an audit row naming you. Neither is a power action.
+
+| Step | Operation | Parameters and body | Answer |
+| --- | --- | --- | --- |
+| Needs-person records | `listNeedsPersonRecords` | none; while `next_after` is not `null`, repeat with `--query after=<next_after>` | rows oldest first: `record_id`, `kind`, `error_code`, `service_request_id`, `work_order_id`, `work_order_state`, `source_event_id`, `recorded_at`. `CREATION_NEEDS_PERSON` with `SERVICE_OPEN_WORK_ORDER_EXISTS`: the request's earlier work order is still open in or after `IN_PROGRESS`, so the new assignment has no work order (record it for the lead); with `SERVICE_ASSIGNMENT_NOT_FOUND`: Fulfillment did not know the assignment (no staff route states the assignment: read `assignment_id` of the record from `service.needs_person_records`, read only, then `createWorkOrder` if Fulfillment knows it). `VISIT_NOT_REACHED`: an arrival the live appointment no longer shows (a reschedule or a no-show); read the work order and its appointment |
+| Refused completions | `listRefusedCompletions` | none; paged the same way | rows oldest first: `record_id`, `work_order_id`, `service_request_id`, `work_order_version`, `work_order_state`, `refusal_code`, `basis`, `policy_decision_id`, `attempted_at`, `recorded_at`. `basis` says why: `NO_ACTIVE_VERSION` (no completion policy version is active: the owner's OD-W5-08 values), `POLICY_OUTCOME_NOT_DECIDED`, `DENY_WITHOUT_SHORTFALL`, `CONDITIONS_INVALID` (the active version cannot be used) or `POLICY_NOT_COMPOSED` (a deployment fault). The completion stays refused until the cause is fixed; record each for the lead |
+
+```sh
+node scripts/staff/staff-call.mjs call listNeedsPersonRecords --environment development
+node scripts/staff/staff-call.mjs call listRefusedCompletions --environment development
+```
+
+Records written before this list existed (before FIX-SVC-007 merged) are audit rows only and are not listed.
+
 **Case review (OD-W2-05).** The steps of [Diagnosis review](diagnosis-review.md): `listHeldCases`, `routeHeldCaseToReview`, `listHumanReviewQueue`, `getDiagnosticEvidence`, `startHumanReview`, `closeWithSafetyGuidance`, `concludeHeldCaseWithResult`.

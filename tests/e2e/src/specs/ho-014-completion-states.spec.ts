@@ -168,6 +168,8 @@ async function install(page: Page, over: Partial<Stub> = {}): Promise<Stub> {
           quantity: 1,
           installed_at: AT,
           supersedes_installed_part_id: null,
+          // FIX-SVC-008: the equipment item the part was fitted to; none here (train 2026-12-01)
+          equipment_id: null,
         },
       ],
       work_order_version: 7,

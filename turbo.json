@@ -79,6 +79,15 @@
         "$TURBO_ROOT$/platform/database/migrations/**"
       ]
     },
+    "@fixora/domain-ecosystem#test": {
+      "dependsOn": ["^build"],
+      "inputs": [
+        "$TURBO_DEFAULT$",
+        "$TURBO_ROOT$/docs/04-domains/13-ecosystem.md",
+        "$TURBO_ROOT$/docs/01-business/founder-decisions/founder-round-24.md",
+        "$TURBO_ROOT$/platform/database/migrations/**"
+      ]
+    },
     "@fixora/domain-engagement#test": {
       "dependsOn": ["^build"],
       "inputs": [
@@ -86,6 +95,15 @@
         "$TURBO_ROOT$/docs/04-domains/09-engagement.md",
         "$TURBO_ROOT$/docs/01-business/founder-decisions/founder-round-19.md",
         "$TURBO_ROOT$/docs/implementation/FIX-ENG-003-plan.md",
+        "$TURBO_ROOT$/platform/database/migrations/**"
+      ]
+    },
+    "@fixora/domain-operations#test": {
+      "dependsOn": ["^build"],
+      "inputs": [
+        "$TURBO_DEFAULT$",
+        "$TURBO_ROOT$/docs/04-domains/11-operations.md",
+        "$TURBO_ROOT$/docs/01-business/founder-decisions/founder-round-23.md",
         "$TURBO_ROOT$/platform/database/migrations/**"
       ]
     },

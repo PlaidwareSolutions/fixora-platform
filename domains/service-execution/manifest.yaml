@@ -66,6 +66,9 @@ operations:
     - ListUnconfirmedRejectionPaths
     # Amendment 2026-11-27 (OD-SVC-003-02): the staff list of work orders stranded after their assignment ended
     - ListWorkOrdersWithEndedAssignment
+    # Amendment 2026-11-28 (FIX-SVC-007): the staff lists of the needs-person records and the refused completions
+    - ListNeedsPersonRecords
+    - ListRefusedCompletions
   # Section 16
   jobs:
     - CompletionEvidenceValidation

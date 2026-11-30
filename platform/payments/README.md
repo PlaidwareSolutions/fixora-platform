@@ -68,6 +68,9 @@ A payment adapter's `WebhookVerifier` normalises its payload into
 `/webhooks/payments/<provider>` route (composed only when a provider, the owning domain's recorder
 and the database exist; none in Part 1) turns it into a fact. A malformed payload is
 `WEBHOOK_PAYLOAD_INVALID`; a confirmed payload without an amount becomes an `UNKNOWN` fact.
+`heldOperationIdOf(fact)` reads the operation id a held webhook fact carried (or `null`), so the
+owning domain can keep it with its record of the webhook (ADR-0019 PC-7; FIX-COM-004 Part 2): a held
+capture or raise can re-join by it only. It is a read and mints nothing.
 
 ## Commands
 

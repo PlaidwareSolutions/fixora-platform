@@ -18,7 +18,7 @@ import { type Company, type Person, SupplyWorld } from './test-support/supply-wo
 /**
  * FIX-SVC-005 (plan D-1 to D-5, D-10 to D-12; section 3): every Service Execution route against
  * every actor kind over the real HTTP pipeline, the real PostgreSQL and the real Customer & Identity
- * `Authorizer` with the migrated seeds (migration 0056). One row per route (38; FIX-TECH-011 added getInstalledPartsAsTechnician, G-TECH-009-1 listUnconfirmedRejectionPaths, OD-SVC-003-02 listEndedAssignmentWorkOrders and closeWorkOrderAfterAssignmentEnded, FIX-TECH-021 confirmScopeV2 and requestScopeChangeV2). Every actor kind
+ * `Authorizer` with the migrated seeds (migration 0056). One row per route (42; FIX-HO-014 added getTechnicianFindingsAsHomeowner and getInstalledPartsAsHomeowner, FIX-SVC-007 added listNeedsPersonRecords and listRefusedCompletions, FIX-TECH-011 added getInstalledPartsAsTechnician, G-TECH-009-1 listUnconfirmedRejectionPaths, OD-SVC-003-02 listEndedAssignmentWorkOrders and closeWorkOrderAfterAssignmentEnded, FIX-TECH-021 confirmScopeV2 and requestScopeChangeV2). Every actor kind
  * meets every route: the row names who is ALLOWED and what an allowed call answers; every other kind
  * is DENIED (401 anonymous, the staff session codes on the staff routes for a weak staff session,
  * otherwise the one non-participant block) and no denial may write anything. Within a row every 403
@@ -171,7 +171,7 @@ const answer = (r: CallResult) =>
     r.headers.get('idempotency-replayed'),
   ]);
 
-describe('FIX-SVC-005 the Service Execution authorization matrix (38 routes x 14 actor kinds)', () => {
+describe('FIX-SVC-005 the Service Execution authorization matrix (42 routes x 14 actor kinds)', () => {
   let api: IdentityApi | undefined;
   const a = (): IdentityApi => {
     if (api === undefined) throw new Error('api not started');
@@ -803,6 +803,25 @@ describe('FIX-SVC-005 the Service Execution authorization matrix (38 routes x 14
       path: () => '/manage/unconfirmed-rejection-paths',
       allow: { who: ['staff'], status: 200 },
     },
+    // FIX-SVC-007 (OD-W5-02 option B): the records a person must look at (the same key and rules)
+    {
+      operationId: 'listNeedsPersonRecords',
+      permission: 'work-order.staff-read',
+      staff: true,
+      method: 'GET',
+      stage: 'IN_PROGRESS',
+      path: () => '/manage/needs-person-records',
+      allow: { who: ['staff'], status: 200 },
+    },
+    {
+      operationId: 'listRefusedCompletions',
+      permission: 'work-order.staff-read',
+      staff: true,
+      method: 'GET',
+      stage: 'IN_PROGRESS',
+      path: () => '/manage/refused-completions',
+      allow: { who: ['staff'], status: 200 },
+    },
     {
       operationId: 'recordCustomerSignoff',
       permission: 'work-order.homeowner-instruction',
@@ -867,7 +886,7 @@ describe('FIX-SVC-005 the Service Execution authorization matrix (38 routes x 14
     return [403, 'AUTH_FORBIDDEN'];
   }
 
-  test('the inventory: the matrix covers exactly the 40 Service Execution routes, each with the permission it declares; the staff rows are exactly the /manage ones', () => {
+  test('the inventory: the matrix covers exactly the 42 Service Execution routes, each with the permission it declares; the staff rows are exactly the /manage ones', () => {
     const routes = serviceExecutionRoutes(stubServiceExecutionRoutes());
     const declared = new Map(
       routes.map((r) => [
@@ -877,7 +896,8 @@ describe('FIX-SVC-005 the Service Execution authorization matrix (38 routes x 14
     );
     // FIX-TECH-011 D-3: 32 -> 33; G-TECH-009-1: 33 -> 34; OD-SVC-003-02: 34 -> 36; FIX-TECH-021 D-2: 36 -> 38
     // FIX-HO-014 D-2: 38 -> 40
-    expect(ROWS).toHaveLength(40);
+    // FIX-SVC-007: 40 -> 42 (listNeedsPersonRecords, listRefusedCompletions)
+    expect(ROWS).toHaveLength(42);
     expect(new Map(ROWS.map((r) => [r.operationId, r.permission]))).toEqual(declared);
     for (const route of routes) {
       const row = ROWS.find((r) => r.operationId === route.operationId);
@@ -1165,6 +1185,13 @@ describe('FIX-SVC-005 the Service Execution authorization matrix (38 routes x 14
       (await get('listUnconfirmedRejectionPaths', '/manage/unconfirmed-rejection-paths', stale))
         .status,
     ).toBe(200);
+    // FIX-SVC-007 D-9: both record lists are routine staff reads, not power actions
+    for (const [operationId, path] of [
+      ['listNeedsPersonRecords', '/manage/needs-person-records'],
+      ['listRefusedCompletions', '/manage/refused-completions'],
+    ] as const) {
+      expect((await get(operationId, path, stale)).status, operationId).toBe(200);
+    }
     // OD-SVC-003-02: neither the stranded list nor the close is a power action (OD-HO-001-04 item
     // 6 lists neither): an older staff session passes the route and meets the command's own answer
     expect(

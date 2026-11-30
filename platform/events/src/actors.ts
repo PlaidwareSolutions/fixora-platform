@@ -53,7 +53,7 @@ export interface SystemActorRegistry {
  * `version`; no entry is ever removed or changed.
  */
 export const SYSTEM_ACTORS: SystemActorRegistry = Object.freeze({
-  version: 24,
+  version: 27,
   entries: Object.freeze([
     Object.freeze({
       key: 'anonymous',
@@ -666,6 +666,36 @@ export const SYSTEM_ACTORS: SystemActorRegistry = Object.freeze({
       since: 24,
       description:
         "The Commerce consumer of CLAIM_CLOSED (FIX-COM-004 D-9): releases exactly that claim's payout hold in commerce.payout_claim_holds, never another, and audits it (payout.claim-hold.release).",
+    }),
+    // FIX-SVC-008 D-15: version 25 (re-derived at merge: #479 takes 24)
+    Object.freeze({
+      key: 'home-intelligence.part-installed-equipment-facts',
+      actor_id: 'b0d8aef3-93b4-4787-adae-950dac79bb4a',
+      kind: 'consumer',
+      owner: 'FIX-SVC-008',
+      since: 25,
+      description:
+        "The Home Intelligence consumer of PART_INSTALLED v1 and v2 (FIX-SVC-008 D-6; OD-W7-22 A): records a fitted part's make, model and serial as technician-confirmed equipment facts (the technician is their actor); the recording mechanism, actor of its ledger and audit rows.",
+    }),
+    // FIX-ENG-006: version 26 (renumbered at the batch merge: FIX-SVC-008 takes 25)
+    Object.freeze({
+      key: 'engagement.email-delivery-webhook',
+      actor_id: 'c2ef8874-2671-4e43-8367-170987711b23',
+      kind: 'webhook',
+      owner: 'FIX-ENG-006',
+      since: 26,
+      description:
+        "The Engagement handler of the email provider's delivery webhook (FIX-ENG-006 plan D-8, D-11; ProcessProviderDeliveryWebhook): in the receipt's transaction, records an open email attempt's DELIVERED or FAILED_PERMANENT outcome once and suppresses the recipient on EMAIL after a bounce or complaint; composed only when the email channel is switched on.",
+    }),
+    // FIX-COM-004 Part 2: version 27 (after FIX-SVC-008 25 and FIX-ENG-006 26)
+    Object.freeze({
+      key: 'commerce.provider-webhook',
+      actor_id: '8df1bfeb-6803-4bd5-b804-c3dcf081067a',
+      kind: 'automation',
+      owner: 'FIX-COM-004',
+      since: 27,
+      description:
+        "The Commerce recorder of verified payment webhooks, ProcessProviderWebhook (FIX-COM-004 Part 2, plan P2-D4, P2-D7; ADR-0019 PC-7): records the provider event and the fact Commerce keeps with it in the webhook receipt's transaction and applies a joined fact through the Commerce operations; the actor of the payment.provider-answer.apply audit row, the Commerce events and the reconciliation items that recorder writes.",
     }),
   ]),
 });

@@ -44,6 +44,10 @@ export function contentSecurityPolicy(options: SecurityHeaderOptions): string {
       ...(options.storageOrigin === undefined ? [] : [options.storageOrigin]),
     ])}`,
     `frame-src ${frame}`,
+    // FIX-TECH-015 D11: the one worker is this origin's `/sw.js`, stated explicitly rather than
+    // inherited from script-src; it also keeps any worker or manifest of another origin out
+    "worker-src 'self'",
+    "manifest-src 'self'",
     "frame-ancestors 'none'",
     "base-uri 'self'",
     "form-action 'self'",

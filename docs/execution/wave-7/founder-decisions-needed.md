@@ -476,6 +476,8 @@ Not a founder decision (OD-W7-08 option A and OD-W7-22 option A are decided). FI
 
 **Placeholder until decided (fails closed).** No equipment fact is written (OD-W7-22's placeholder C in effect: "no equipment fact is written from an event"); no `PROPERTY_FACT_CONFIRMED`, `PROPERTY_FACT_SUPERSEDED` or `EQUIPMENT_IDENTIFIED` is published by the learning consumers; FIX-VS-008 must expect none. Plan: `docs/implementation/FIX-HOME-008-plan.md` (D-1, D-3, sections 6 and 9).
 
+**Built 2026-11-28 by FIX-SVC-008 Part A (branch `req/FIX-SVC-008-equipment-facts`, not yet merged; `docs/implementation/FIX-SVC-008-plan.md`).** `PART_INSTALLED` version 2 and the consumer `home-intelligence.part-installed-equipment-facts` write the technician-confirmed facts and publish `PROPERTY_FACT_CONFIRMED`; the placeholder above holds until that branch merges. The technician screen that picks the equipment is FIX-SVC-008 Part B.
+
 ### G-HOME-008-2 Person references in the service-history projections on account erasure, and the technician's export (lead item, with counsel's FD-14 F-1 review; raised by the FIX-HOME-008 review, 2026-11-27)
 
 - **Question.** Five Home Intelligence tables, `home.service_request_links`, `home.service_history_entries`, `home.service_history_findings`, `home.installed_part_projections` and `home.service_history_outcomes`, each store `actor_id`: the internal user id of the technician who recorded the finding, part or completion, of the staff user who recorded an outcome, or of the person who created the request. `home.service_request_links` also stores `requester_user_id`, the request's creator, kept so `ListServiceHistory` returns an entry only to that creator (OD-W7-09 placeholder C). With the property id and the instants, these rows are a durable record of which technician worked at which house and when. When a technician's, staff member's or homeowner's account is erased, what happens to these ids? And must a technician's own privacy export list the rows they acted on?
@@ -485,6 +487,15 @@ Not a founder decision (OD-W7-08 option A and OD-W7-22 option A are decided). FI
 - **Engineering recommendation.** None given: the choice turns on counsel's FD-14 F-1 answer (whether a person's link to a house's history is personal data that erasure must remove) and on OD-HOME-007-01, which it should be decided together with. Any option other than A needs a **migration that relaxes the append-only triggers** of the affected tables (they refuse UPDATE, DELETE and TRUNCATE today), plus a Home export section if the export changes.
 - **Placeholder until decided (fails closed).** Rows are kept; nothing is erased or rewritten; no export lists them.
 
+### G-SVC-008-1 What the technician's equipment list shows of the other equipment items (founder (privacy), OD-W4-16; raised by the FIX-SVC-008 plan, D-11, 2026-11-28; placeholder made fail-closed by the FIX-SVC-008 review, MAJOR-2)
+
+- **Question.** To name the home equipment an installed part was fitted to (G-HOME-008-1 remedy (a): "the technician screen picks the equipment"), the assigned technician reads the property's equipment list (`listTechnicianPropertyEquipment`, under the diagnostic brief's access rule). Every item carries its id (the record check needs it). OD-W4-16's placeholder names what the brief shows: the case's equipment (category, model, serial) and the categories of the property's systems. May the list also show the category key (for example `furnace`) of the property's other equipment items, or does the founder name it as an added attribute?
+- **Why.** Without a category the technician cannot tell the other items apart, so a pick among them is blind. The categories are of the same kind as the system categories the brief already shows, but OD-W4-16 is a founder privacy decision and names each added attribute.
+- **Blocks.** FIX-SVC-008 Part B's usefulness for equipment other than the case's (the screen can still offer the case's equipment, named, and the others by position only). Nothing of Part A.
+- **Options.** (A) Every equipment item's id and category key. (B) The founder names equipment categories as an added attribute first, then A. (C) The placeholder kept: ids for every item, a category only for the case's own equipment.
+- **Engineering recommendation.** A, for the reason above; it awaits the owner.
+- **Placeholder until decided (fails closed; built).** C: every equipment id; the category key of the case's own equipment only (as the brief shows it), `null` for every other item; the systems' categories; no model, serial, fact, provenance or actor. Enforced in Home Intelligence's `ListEquipmentForTechnician` (it takes the case's equipment id).
+
 ### G-HO-017-2 Preferences stored for a channel that is not switched on (lead; raised by the FIX-HO-017 Part 2 review, 2026-11-27; OD-W7-03, OD-W7-15)
 
 - **Question.** `UpdateCommunicationPreference` accepts any channel token in the key grammar (FIX-ID-002 D11; the lead ruled 2026-11-27 not to change that now), so a raw client can store preferences for a channel that is not switched on, such as `email`. The preference screen never offers one (`choices` names switched-on channels only), but such a row would take effect the day that channel is switched on. What happens to those rows then?
@@ -493,6 +504,35 @@ Not a founder decision (OD-W7-08 option A and OD-W7-22 option A are decided). FI
 - **Options.** (A) Refuse a channel that is not switched on in `UpdateCommunicationPreference` (a change to FIX-ID-002's open vocabulary). (B) The requirement that switches a channel on (FIX-ENG-006) ignores or resets the rows stored before the switch-on.
 - **Engineering recommendation.** B, carried by FIX-ENG-006 (hand-off note in `docs/requirements/wave-7/FIX-ENG-006.md`).
 - **Placeholder until decided (fails closed).** Rows may be stored; nothing is delivered on a channel that is not switched on: for a transactional topic `GetContactFacts` answers `UNDECIDED` on such a channel, which Engagement reads as refused; for `marketing` the basis is the marketing consent on any channel, and nothing marketing is in the notification catalogue, so nothing is sent either.
+
+### G-ENG-006-1 Preference rows stored before a channel is switched on, held only by Engagement's projection (lead; raised by the FIX-ENG-006 plan, D-12, 2026-11-28; G-HO-017-2)
+
+**Lead ruling 2026-11-28 (FIX-ENG-006 review):** option B stays the recommendation and is done in the email switch-on change (`GetContactFacts` answers `NOT_SET` for an `email` row last changed before the switch-on); Engagement's narrowing check stays as a second guard. Until then A, as built.
+
+- **Question.** G-HO-017-2 option B is built in Engagement: for an `EMAIL` send, Customer & Identity's `ENABLED` answer counts only if Engagement's preference projection shows a change at or after the email switch-on instant (`EMAIL_SWITCH_ON`, `null` on main). Customer & Identity, which owns the rows and their times, still answers the stored value. Should the rule also live in Customer & Identity?
+- **Why.** The lane could not change Customer & Identity. The projection can lag (a change after the switch-on not yet projected refuses, never permits), and the projection is otherwise read by no send (FIX-ENG-004); the one narrowing read is held by a source scan.
+- **Blocks.** Nothing (email is off).
+- **Options.** (A) As built. (B) `GetContactFacts` answers `NOT_SET` for an `email` row last changed before the switch-on, in the switch-on change that adds `email` to `SWITCHED_ON_CHANNELS`; Engagement's check stays as a second guard.
+- **Engineering recommendation.** B, in the switch-on change.
+- **Placeholder until decided (fails closed).** A: every `EMAIL` preference is ignored while no switch-on record exists.
+
+### G-ENG-006-2 The spend guard's windows and the provider's own counting (lead; raised by the FIX-ENG-006 plan, D-9, 2026-11-28; ADR-0020 vendor question 6)
+
+- **Question.** The guard counts Fixora's own claimed sends per UTC calendar day and month against the owner's limits. The evidence table does not say when the provider resets its free-tier counts, nor whether its account usage is readable through the API.
+- **Why.** A different reset (a rolling window, another time zone) could let the provider's own count exceed a tier limit while Fixora's stays within it.
+- **Blocks.** Switching email on.
+- **Options.** (A) UTC windows with owner limits set below the published figures. (B) A usage read, if the vendor offers one (vendor question 6).
+- **Engineering recommendation.** A until question 6 is answered; then B if available.
+- **Placeholder until decided (fails closed).** No limit is configured anywhere, so nothing is sent.
+
+### G-ENG-006-3 An email send with an unknown outcome is never settled by a delivery webhook (lead; raised by the FIX-ENG-006 review, M-1, 2026-11-28)
+
+- **Question.** When the provider call ends with an unknown outcome (a timeout, a lost connection, a `5xx`, a `409`, an unreadable answer), the attempt keeps no provider message id. The delivery webhook joins a fact to its attempt by that id only (`data.email_id`), so the fact of such a send, its delivery, bounce or complaint, finds no attempt: it is refused retryable (`ENGAGEMENT_DELIVERY_FACT_UNMATCHED`) and never recorded, no suppression is created after a bounce or complaint, and the provider's retries of that fact continue until its own schedule gives up. How is such a send settled?
+- **Why.** The plan's first text said "a later webhook may still settle it"; that is wrong for an unknown-outcome send (corrected in the plan, D-6 and section 3, and in the specification amendment of 2026-11-28). A lost complaint means a person who complained could be emailed again.
+- **Blocks.** Switching email on. Not the switched-off merge.
+- **Options.** (A) A bounded reconcile: repeat the identical request with the same `Idempotency-Key` inside the provider's 24-hour key window, to learn the message id the provider already holds (the evidence table records that the same key and payload return the same response and send nothing again). (B) Send a tag carrying the attempt id and have the verifier normalise it from the webhook payload, so the fact joins to the attempt without the message id. (C) Acknowledge (`202`) and ignore a fact for a message no attempt holds once it is older than a bounded age, so the provider does not retry it forever.
+- **Engineering recommendation.** A or B, chosen after the vendor-documentation check (vendor facts 3 and 9 of the FIX-ENG-006 plan, section 9), and C in addition. C needs an age nobody has named, so it is not built.
+- **Placeholder until decided (fails closed).** Email stays off (`EMAIL_SWITCH_ON` is `null`, `EMAIL_PROVIDER=none` everywhere); an unknown-outcome attempt stays open and is flagged once for a person by the stale-`SENT` check.
 
 ### G-HOME-009-1 No maintenance done on a completed job can reach the home record (lead item; with OD-W7-05; raised by the FIX-HOME-009 plan, D-6, 2026-11-27)
 

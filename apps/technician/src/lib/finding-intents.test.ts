@@ -260,3 +260,25 @@ describe('the finding intent store (FIX-TECH-007 D-6)', () => {
     expect(storage.raw()).toBeNull();
   });
 });
+
+describe('FIX-TECH-017 S-4: list and hasAny read as get does', () => {
+  it('list returns the owner’s sends oldest first, never another person’s, and writes nothing; hasAny sees anyone’s', () => {
+    const storage = memoryStorage();
+    let t = 1000;
+    const store = createFindingIntentStore(storage, { now: () => (t += 1), generateId: ids() });
+    expect(store.hasAny()).toBe(false);
+    store.begin(OTHER_REQUEST, A, WORK_ORDER, 'record', BODY);
+    store.begin(REQUEST, A, WORK_ORDER, 'accept', { expected_version: 4 });
+    expect(store.list(A).map((i) => [i.subjectId, i.action])).toEqual([
+      [OTHER_REQUEST, 'record'],
+      [REQUEST, 'accept'],
+    ]);
+    expect(store.hasAny()).toBe(true);
+    const before = storage.raw();
+    expect(store.list(B)).toEqual([]);
+    // second review MINOR-1: listing is read only; A's entries stay stored (get still deletes them)
+    expect(storage.raw()).toBe(before);
+    expect(store.hasAny()).toBe(true);
+    expect(store.list(A)).toHaveLength(2);
+  });
+});

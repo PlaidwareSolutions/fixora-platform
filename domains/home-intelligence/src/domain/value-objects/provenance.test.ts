@@ -134,12 +134,14 @@ describe('FIX-HOME-001 D5 and D11: provenance value types', () => {
   });
 
   test('D11: a source reference is null or an internal kind and a uuid, never free text', () => {
-    expect(SOURCE_REFERENCE_KINDS).toEqual(['document', 'template']);
+    // FIX-SVC-008 D-12: the work order a technician-confirmed fact was recorded on
+    expect(SOURCE_REFERENCE_KINDS).toEqual(['document', 'template', 'work_order']);
     expect(Object.isFrozen(SOURCE_REFERENCE_KINDS)).toBe(true);
     for (const ok of [
       null,
       'document:2f0c2f7e-1d0a-4c43-9b2a-6c1b3d1f2e3a',
       'template:6c0d4f8e-3a1b-4c2d-8e9f-0a1b2c3d4e5f',
+      'work_order:7a3b5c10-4d2e-4f60-8a1b-000000000030',
     ]) {
       expect(isSourceReference(ok)).toBe(true);
     }

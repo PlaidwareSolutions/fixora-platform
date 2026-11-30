@@ -16,6 +16,9 @@ describe('securityHeaders', () => {
     expect(csp).toContain(`script-src 'self' 'nonce-${NONCE}' 'strict-dynamic'`);
     expect(csp).toContain("connect-src 'self' https://api.example.test https://idp.example.test");
     expect(csp).toContain("frame-ancestors 'none'");
+    // FIX-TECH-015 D11: only this origin's worker and manifest
+    expect(csp).toContain("worker-src 'self';");
+    expect(csp).toContain("manifest-src 'self';");
     expect(csp).toContain('upgrade-insecure-requests');
     expect(csp).not.toContain('unsafe-eval');
     expect(headers).toMatchObject({

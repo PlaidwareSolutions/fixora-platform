@@ -58,6 +58,8 @@ const part = (id: string, extra: Record<string, unknown> = {}) => ({
   quantity: 1,
   installed_at: '2030-01-05T15:00:00Z',
   supersedes_installed_part_id: null,
+  // FIX-SVC-008: the equipment item the part was fitted to; none here (train 2026-12-01)
+  equipment_id: null,
   ...extra,
 });
 const partsBody = (extra: Record<string, unknown> = {}) => ({

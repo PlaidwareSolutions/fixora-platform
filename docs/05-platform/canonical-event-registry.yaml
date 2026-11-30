@@ -497,6 +497,13 @@ events:
   owner: service-execution
   version: 1
   classification: business_fact
+# FIX-SVC-008 (G-HOME-008-1 remedy (a), founder round 22): version 2 carries the equipment the part
+# was fitted to and its make, model and serial number
+- constant: PART_INSTALLED
+  event_type: fixora.service_execution.part_installed
+  owner: service-execution
+  version: 2
+  classification: business_fact
 - constant: COMPLETION_EVIDENCE_ATTACHED
   event_type: fixora.service_execution.completion_evidence_attached
   owner: service-execution

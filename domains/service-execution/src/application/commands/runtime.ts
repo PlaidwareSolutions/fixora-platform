@@ -11,6 +11,7 @@ import type {
   WorkOrder,
   WorkOrderRepository,
 } from '../../domain/aggregates/model.js';
+import type { ExceptionRecordRepository } from '../../domain/aggregates/exception-records.js';
 import { toWorkOrderDto, type WorkOrderDto } from '../../domain/aggregates/dto.js';
 import {
   SERVICE_IDEMPOTENCY_MISMATCH,
@@ -76,6 +77,8 @@ export interface ServiceRuntime {
   readonly scopeChanges: ScopeChangeRepository;
   readonly evidence: CompletionEvidenceRepository;
   readonly operations: OperationRepository;
+  /** FIX-SVC-007: the needs-person records and the refused completions (plan D-2, D-4). */
+  readonly exceptions: ExceptionRecordRepository;
   readonly fulfillment: ServiceFulfillmentPort | undefined;
   readonly technicians: ServiceTechnicianPort | undefined;
   /** Trust & Risk `EvaluatePolicy` (ADR-0010 PE-22); absent, completion is refused as unconfigured. */

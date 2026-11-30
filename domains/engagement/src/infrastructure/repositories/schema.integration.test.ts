@@ -57,7 +57,10 @@ describe('FIX-ENG-001 AC-1, AC-2, AC-4: the engagement schema', () => {
         `SELECT table_name FROM information_schema.tables WHERE table_schema = 'engagement'`,
       )
     ).map((r) => r.table_name);
-    expect(tables.sort()).toEqual([...Object.values(ENTITY_TABLES), 'aggregate_operations'].sort());
+    // FIX-ENG-006 D-9: the spend guard's claims (no entity of section 3: a ledger, no personal data)
+    expect(tables.sort()).toEqual(
+      [...Object.values(ENTITY_TABLES), 'aggregate_operations', 'email_send_claims'].sort(),
+    );
     expect(tables.some((name) => /conversation|message$|messages|referral/.test(name))).toBe(false);
   });
 
@@ -198,12 +201,18 @@ describe('FIX-ENG-001 AC-1, AC-2, AC-4: the engagement schema', () => {
       `SELECT c.relname AS name, obj_description(c.oid) AS comment
        FROM pg_class c WHERE c.relnamespace = 'engagement'::regnamespace AND c.relkind = 'r'`,
     );
-    expect(comments).toHaveLength(9);
+    expect(comments).toHaveLength(10);
     const level = (name: string) => comments.find((r) => r.name === name)?.comment?.split(':')[0];
     for (const row of comments) {
       expect(row.comment, row.name).toMatch(/^(INTERNAL|CONFIDENTIAL|RESTRICTED):/);
     }
-    for (const name of ['message_templates', 'template_versions', 'aggregate_operations']) {
+    for (const name of [
+      'message_templates',
+      'template_versions',
+      'aggregate_operations',
+      // FIX-ENG-006 D-9
+      'email_send_claims',
+    ]) {
       expect(level(name), name).toBe('INTERNAL');
     }
     for (const name of [
@@ -284,6 +293,8 @@ describe('FIX-ENG-001 AC-1, AC-2, AC-4: the engagement schema', () => {
         'updated_at',
       ],
       // FIX-ENG-004 D-12: the erasure tombstone
+      // FIX-ENG-006 D-9: the key and the claim instant, nothing personal
+      email_send_claims: ['idempotency_key', 'claimed_at'],
       erasure_intents: [
         'id',
         'user_id',

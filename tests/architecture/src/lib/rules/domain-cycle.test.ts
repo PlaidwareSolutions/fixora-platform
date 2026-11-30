@@ -158,6 +158,8 @@ describe('ARCH_DOMAIN_CYCLE', () => {
       'domains/engagement DiagnosticCaseOwner diagnosis-ai',
       'domains/engagement ServiceRequestParties marketplace-fulfillment',
       'domains/engagement WorkOrderRequest service-execution',
+      // FIX-ENG-006 D-10: the verified address at an email hand-off (Customer & Identity's query port)
+      'domains/engagement DeliveryAddress customer-identity',
       'domains/home-intelligence WaitlistConsent customer-identity',
       // FIX-FUL-009 review M2: Fulfillment's ports (FIX-FUL-002's and the eligibility sources), in manifest order
       'domains/marketplace-fulfillment TradeCandidates marketplace-supply',

@@ -380,6 +380,9 @@ importers:
       '@fixora/platform-integrations':
         specifier: workspace:*
         version: link:../../platform/integrations
+      '@fixora/platform-notifications':
+        specifier: workspace:*
+        version: link:../../platform/notifications
       '@fixora/platform-observability':
         specifier: workspace:*
         version: link:../../platform/observability
@@ -752,6 +755,9 @@ importers:
       '@fixora/platform-idempotency':
         specifier: workspace:*
         version: link:../../platform/idempotency
+      '@fixora/platform-notifications':
+        specifier: workspace:*
+        version: link:../../platform/notifications
       '@fixora/platform-observability':
         specifier: workspace:*
         version: link:../../platform/observability
@@ -1004,19 +1010,47 @@ importers:
         version: 4.1.11(@types/node@24.19.0)(vite@8.3.1(@types/node@24.19.0))
 
   domains/ecosystem:
+    dependencies:
+      '@fixora/platform-database':
+        specifier: workspace:*
+        version: link:../../platform/database
+      '@fixora/platform-errors':
+        specifier: workspace:*
+        version: link:../../platform/errors
+      '@fixora/shared-types':
+        specifier: workspace:*
+        version: link:../../packages/shared-types
     devDependencies:
       '@fixora/eslint-config':
         specifier: workspace:*
         version: link:../../packages/eslint-config
+      '@fixora/platform-config':
+        specifier: workspace:*
+        version: link:../../platform/config
+      '@fixora/platform-observability':
+        specifier: workspace:*
+        version: link:../../platform/observability
+      '@fixora/platform-retention':
+        specifier: workspace:*
+        version: link:../../platform/retention
+      '@fixora/test-utils':
+        specifier: workspace:*
+        version: link:../../packages/test-utils
       '@fixora/tsconfig':
         specifier: workspace:*
         version: link:../../packages/tsconfig
+      '@types/node':
+        specifier: 'catalog:'
+        version: 24.19.0
       eslint:
         specifier: 'catalog:'
         version: 10.11.0(supports-color@10.2.2)
       typescript:
         specifier: 'catalog:'
         version: 6.0.3
+      vitest:
+        specifier: 'catalog:'
+        version: 4.1.11(@types/node@24.19.0)(vite@8.3.1(@types/node@24.19.0))
 
   domains/engagement:
     dependencies:
@@ -1314,19 +1348,47 @@ importers:
         version: 4.1.11(@types/node@24.19.0)(vite@8.3.1(@types/node@24.19.0))
 
   domains/operations:
+    dependencies:
+      '@fixora/platform-database':
+        specifier: workspace:*
+        version: link:../../platform/database
+      '@fixora/platform-errors':
+        specifier: workspace:*
+        version: link:../../platform/errors
+      '@fixora/shared-types':
+        specifier: workspace:*
+        version: link:../../packages/shared-types
     devDependencies:
       '@fixora/eslint-config':
         specifier: workspace:*
         version: link:../../packages/eslint-config
+      '@fixora/platform-config':
+        specifier: workspace:*
+        version: link:../../platform/config
+      '@fixora/platform-observability':
+        specifier: workspace:*
+        version: link:../../platform/observability
+      '@fixora/platform-retention':
+        specifier: workspace:*
+        version: link:../../platform/retention
+      '@fixora/test-utils':
+        specifier: workspace:*
+        version: link:../../packages/test-utils
       '@fixora/tsconfig':
         specifier: workspace:*
         version: link:../../packages/tsconfig
+      '@types/node':
+        specifier: 'catalog:'
+        version: 24.19.0
       eslint:
         specifier: 'catalog:'
         version: 10.11.0(supports-color@10.2.2)
       typescript:
         specifier: 'catalog:'
         version: 6.0.3
+      vitest:
+        specifier: 'catalog:'
+        version: 4.1.11(@types/node@24.19.0)(vite@8.3.1(@types/node@24.19.0))
 
   domains/service-execution:
     dependencies:
@@ -2129,6 +2191,46 @@ importers:
         version: 4.1.11(@types/node@24.19.0)(vite@8.3.1(@types/node@24.19.0))
 
   platform/integrations:
+    dependencies:
+      '@fixora/platform-adapters':
+        specifier: workspace:*
+        version: link:../adapters
+      '@fixora/platform-config':
+        specifier: workspace:*
+        version: link:../config
+      '@fixora/platform-errors':
+        specifier: workspace:*
+        version: link:../errors
+      '@fixora/platform-webhooks':
+        specifier: workspace:*
+        version: link:../webhooks
+      '@fixora/shared-types':
+        specifier: workspace:*
+        version: link:../../packages/shared-types
+    devDependencies:
+      '@fixora/eslint-config':
+        specifier: workspace:*
+        version: link:../../packages/eslint-config
+      '@fixora/test-utils':
+        specifier: workspace:*
+        version: link:../../packages/test-utils
+      '@fixora/tsconfig':
+        specifier: workspace:*
+        version: link:../../packages/tsconfig
+      '@types/node':
+        specifier: 'catalog:'
+        version: 24.19.0
+      eslint:
+        specifier: 'catalog:'
+        version: 10.11.0(supports-color@10.2.2)
+      typescript:
+        specifier: 'catalog:'
+        version: 6.0.3
+      vitest:
+        specifier: 'catalog:'
+        version: 4.1.11(@types/node@24.19.0)(vite@8.3.1(@types/node@24.19.0))
+
+  platform/notifications:
     dependencies:
       '@fixora/platform-adapters':
         specifier: workspace:*

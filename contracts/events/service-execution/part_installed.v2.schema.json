@@ -1,0 +1,78 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:fixora:events:service_execution:part_installed:v2",
+  "title": "fixora.service_execution.part_installed payload, version 2",
+  "description": "The technician recorded an installed part (append only, invariant 6). Version 2 (FIX-SVC-008 plan D-3; G-HOME-008-1 remedy (a), founder round 22) is version 1 plus service_request_id (the work order's request, so the consumer finds the part's property when the part is recorded), equipment_id (the Home Intelligence equipment item of the work order's property the part was fitted to, checked at record time, or null) and the part's manufacturer, model_number and serial_number exactly as recorded (each 1 to 200 characters or null). It reverses FIX-SVC-004 D-3 for this version: the identifiers travel in the event and Home Intelligence reads them from the payload (ADR-0011 R2); FIX-SVC-004 hand-off H-3 is withdrawn. CONFIDENTIAL (serial numbers): a consumer never writes them to a log line, an audit summary, a metric label or an error. Version 1 is retired in place (registered, no longer published). Never a work description, finding text, part description, summary, bucket or object key, price or address.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "installed_part_id",
+    "work_order_id",
+    "work_task_id",
+    "quantity",
+    "technician_id",
+    "installed_at",
+    "supersedes_installed_part_id",
+    "service_request_id",
+    "equipment_id",
+    "manufacturer",
+    "model_number",
+    "serial_number"
+  ],
+  "properties": {
+    "installed_part_id": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "work_order_id": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "work_task_id": {
+      "type": ["string", "null"],
+      "format": "uuid"
+    },
+    "quantity": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "technician_id": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "installed_at": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "supersedes_installed_part_id": {
+      "type": ["string", "null"],
+      "format": "uuid"
+    },
+    "service_request_id": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "equipment_id": {
+      "type": ["string", "null"],
+      "format": "uuid"
+    },
+    "manufacturer": {
+      "type": ["string", "null"],
+      "minLength": 1,
+      "maxLength": 200,
+      "pattern": "\\S"
+    },
+    "model_number": {
+      "type": ["string", "null"],
+      "minLength": 1,
+      "maxLength": 200,
+      "pattern": "\\S"
+    },
+    "serial_number": {
+      "type": ["string", "null"],
+      "minLength": 1,
+      "maxLength": 200,
+      "pattern": "\\S"
+    }
+  }
+}

@@ -14,9 +14,11 @@ describe('FIX-SVC-001: every repository method refuses a call outside a transact
     })),
   );
 
-  test('the walk covers the four repositories and every method', () => {
+  test('the walk covers the five repositories and every method', () => {
     expect(Object.keys(repositories).sort()).toEqual([
       'completionEvidenceRepository',
+      // FIX-SVC-007: the needs-person records and the refused completions
+      'exceptionRecordRepository',
       'operationRepository',
       'scopeChangeRepository',
       'workOrderRepository',
@@ -25,7 +27,9 @@ describe('FIX-SVC-001: every repository method refuses a call outside a transact
     // FIX-SVC-005 F-4: + listPendingScopeChanges (38 -> 39)
     // G-TECH-009-1: + listUnconfirmedRejectionPaths (39 -> 40)
     // OD-SVC-003-02: + listRejectedWorkOrders (40 -> 41)
-    expect(entries).toHaveLength(41);
+    // FIX-SVC-007: + recordNeedsPerson, recordRefusedCompletion, listNeedsPerson,
+    // listRefusedCompletions (41 -> 45)
+    expect(entries).toHaveLength(45);
   });
 
   test.each(entries)('$name', async ({ call }) => {

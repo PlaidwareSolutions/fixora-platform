@@ -20,6 +20,7 @@ import {
   settleSave,
 } from '../lib/availability';
 import { type TechnicianProfile, loadTechnicianContext } from '../lib/context';
+import { type OwnerRefusal, ownerAllows } from '../lib/owner';
 import { toUtcInput, whenUtc } from '../lib/time';
 import { isExpiredAnswer, useLoad } from '../lib/use-load';
 import { StateView } from './state-view';
@@ -291,8 +292,37 @@ export function EditorBody(props: {
   );
 }
 
+/**
+ * FIX-TECH-OWNER-BIND review: what the editor does when the owner check stops a stored save. Another
+ * person: the context is read again (`onOwnerChanged`); no answer: the ordinary error. Nothing is sent.
+ */
+export function saveRefusal(
+  show: (next: Editor) => void,
+  onOwnerChanged: () => void,
+): OwnerRefusal {
+  return {
+    failed: (failure) => {
+      show({ phase: 'error', state: classifyFailure(failure), reference: failure.correlationId });
+    },
+    other: () => {
+      show({ phase: 'loading' });
+      onOwnerChanged();
+    },
+  };
+}
+
 /** One technician's editor: read, edit, send with a stored key, pending until the server confirms. */
-export function AvailabilityEditor({ technicianId }: { readonly technicianId: string }) {
+export function AvailabilityEditor({
+  technicianId,
+  ownerId,
+  onOwnerChanged = () => undefined,
+}: {
+  readonly technicianId: string;
+  /** FIX-TECH-OWNER-BIND: the signed-in person as the server named them; the owner of the stored save. */
+  readonly ownerId: string | undefined;
+  /** Review MINOR-1: the server now names someone else; the context is read again, nothing is sent. */
+  readonly onOwnerChanged?: () => void;
+}) {
   const { api, session, reporter } = useServices();
   const [editor, setEditor] = useState<Editor>({ phase: 'loading' });
   const [view, setView] = useState<AvailabilityView | undefined>(undefined);
@@ -317,15 +347,26 @@ export function AvailabilityEditor({ technicianId }: { readonly technicianId: st
 
   /** Sends the stored intent; afterwards the server's own list is read and shown. */
   const run = useCallback(async () => {
-    const intent = store.get(technicianId);
+    const intent = store.get(technicianId, ownerId);
     if (intent?.action !== 'availability' || sendingRef.current) return;
     sendingRef.current = true;
-    show({ phase: 'sending' });
     try {
-      const settled: SaveSettled = settleSave(
-        await sendAvailability(api, session, technicianId, intent),
+      // review MINOR-1: the person signed in is read again right before the stored key goes out
+      const gate = await ownerAllows(
+        api,
+        session,
+        intent.ownerId,
+        createCorrelation().correlationId,
+        saveRefusal(show, onOwnerChanged),
       );
-      if (resolvesSave(settled)) store.resolve(technicianId);
+      if (gate === undefined) return;
+      show({ phase: 'sending' });
+      const settled: SaveSettled = settleSave(
+        await sendAvailability(api, gate.session, technicianId, intent),
+      );
+      // G-OWNER-BIND-1: a retry dropped after a renewal to someone else: nothing more is done here
+      if (gate.stopped()) return;
+      if (resolvesSave(settled)) store.resolve(technicianId, ownerId);
       if (settled.kind === 'unconfirmed') {
         show({ phase: 'unconfirmed' });
         return;
@@ -360,7 +401,7 @@ export function AvailabilityEditor({ technicianId }: { readonly technicianId: st
     } finally {
       sendingRef.current = false;
     }
-  }, [api, session, reporter, show, store, technicianId, adopt]);
+  }, [api, session, reporter, show, store, technicianId, ownerId, adopt, onOwnerChanged]);
 
   useEffect(() => {
     live.current = true;
@@ -379,7 +420,7 @@ export function AvailabilityEditor({ technicianId }: { readonly technicianId: st
       }
       adopt(answer.data);
       // a stored unresolved save is shown as "not confirmed" and never resent by itself (D7)
-      const stored = store.get(technicianId);
+      const stored = store.get(technicianId, ownerId);
       const body = stored?.action === 'availability' ? bodyOf(stored.payload) : undefined;
       if (stored !== undefined && body !== undefined) {
         setDraft(
@@ -387,14 +428,14 @@ export function AvailabilityEditor({ technicianId }: { readonly technicianId: st
         );
         show({ phase: 'unconfirmed', initial: true });
       } else {
-        if (stored !== undefined) store.resolve(technicianId);
+        if (stored !== undefined) store.resolve(technicianId, ownerId);
         show({ phase: 'ready' });
       }
     })();
     return () => {
       live.current = false;
     };
-  }, [api, session, reporter, technicianId, attempt, show, store, adopt]);
+  }, [api, session, reporter, technicianId, ownerId, attempt, show, store, adopt]);
 
   const focusKey = takesFocus(editor)
     ? `${editor.phase}:${editor.phase === 'ready' ? (editor.notice?.kind ?? '') : ''}`
@@ -432,7 +473,7 @@ export function AvailabilityEditor({ technicianId }: { readonly technicianId: st
         show({ phase: 'ready', notice: { kind: 'problem', text } });
         return;
       }
-      const begun = store.begin(technicianId, 'availability', built.payload);
+      const begun = store.begin(technicianId, ownerId, 'availability', built.payload);
       if (begun.kind === 'blocked') {
         show({ phase: 'ready', notice: { kind: 'blocked' } });
         return;
@@ -441,7 +482,7 @@ export function AvailabilityEditor({ technicianId }: { readonly technicianId: st
     },
     // "Check with Fixora": the same stored key and body, so the server returns the prior result
     check: () => {
-      if (store.get(technicianId) !== undefined) void run();
+      if (store.get(technicianId, ownerId) !== undefined) void run();
       else setAttempt((n) => n + 1);
     },
     reload: () => {
@@ -496,7 +537,11 @@ export function AvailabilityScreen() {
           aria-labelledby={`avail-${profile.technician.id}`}
         >
           <h2 id={`avail-${profile.technician.id}`}>{profile.contractorName ?? 'Your company'}</h2>
-          <AvailabilityEditor technicianId={profile.technician.id} />
+          <AvailabilityEditor
+            technicianId={profile.technician.id}
+            ownerId={result.data.userId}
+            onOwnerChanged={retry}
+          />
         </section>
       ))}
     </>

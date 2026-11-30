@@ -7,25 +7,56 @@ Operations domain module. Owning PostgreSQL schema: `operations`. Specification:
 
 ## Status
 
-Skeleton created by FIX-REPO-004. The package compiles, typechecks and lints; `manifest.yaml`
-declares the boundary transcribed from the specification; both contract entry points are
-intentionally empty. Entities, state machines, commands, queries, repositories, migrations, events
-and tests arrive with the domain's foundation requirements (Build System Reference section 14,
-Layer 2). The schema itself is created by FIX-DATA-001. Nothing is added ahead of those
-requirements.
+**FIX-OPS-001 (schema, aggregate and repository foundation).** Migration
+`platform/database/migrations/0095_operations-foundation.sql` (reserved as `0090`, numbered
+`0089` by the lead at merge, 2026-11-28, renumbered `0095` at the batch merge of 2026-11-29) creates the eight tables of specification section 3 in the `operations` schema.
+The aggregates and their domain-private repositories live in `src/domain/aggregates/model.ts` and
+`src/infrastructure/repositories/`. The record is `docs/implementation/FIX-OPS-001-plan.md`.
+
+| Aggregate                                      | Tables                                                                                                           | Repository                   |
+| ---------------------------------------------- | ---------------------------------------------------------------------------------------------------------------- | ---------------------------- |
+| `OpsCase` (versioned)                          | `ops_cases`, with `ops_assignments`, `ops_escalations` (append only), `internal_notes` (append only, RESTRICTED) | `opsCaseRepository`          |
+| `ManualAction` (versioned; steps written once) | `manual_actions`                                                                                                 | `manualActionRepository`     |
+| `OpsQueue` (immutable)                         | `ops_queues`                                                                                                     | `opsQueueRepository`         |
+| `RunbookReference` (versioned)                 | `runbook_references`                                                                                             | `runbookReferenceRepository` |
+| `SLA` (no row may exist: OD-W8-05)             | `slas`                                                                                                           | `slaRepository` (read only)  |
+
+Not here yet: commands and queries (FIX-OPS-002), the state machines and invariants as rules
+(FIX-OPS-003), events, consumers and jobs (FIX-OPS-004). No route, permission or event exists.
+
+## Rules this foundation keeps
+
+- **References only (invariant 1; ADR-0011).** A case's subject, a manual action's target and every
+  staff user are bare ids of other domains with a type code; no foreign key leaves the schema and no
+  column copies another domain's state.
+- **Every case child is written under the case's version.** An assignment, its end, an escalation
+  and a note each compare and bump the case version in the same transaction; a stale write is
+  `VERSION_CONFLICT` and writes nothing. A case holds at most one current assignment.
+- **Assignment grants nothing (invariant 5).** No role, permission or scope column exists.
+- **Manual-action steps are never removed.** Authorization, execution (with the operation id the
+  execute step sends to the owning command, unique) and result are each written once; the schema
+  refuses a state whose steps are missing and an execution without an authorization. An ambiguous
+  answer may stay `EXECUTING`. The second-person rule of OD-W8-04 is FIX-OPS-003's.
+- **Internal notes (OD-W8-07 A).** Free text, staff only, RESTRICTED, append only, not indexed for
+  search, never logged, never in an event or audit payload. Whether notes go into a privacy export
+  is counsel's.
+- **No SLA target (OD-W8-05 B).** `operations.slas` refuses every row until the FD-15 values are
+  named.
+- **No seeded queue (OD-W8-15).** FIX-OPS-002 creates the queues.
+- **Nothing is deleted (OD-W8-12 A).** Every table refuses DELETE and TRUNCATE; each has a deferred
+  retention class in `@fixora/platform-retention`. No Operations account-erasure participant exists
+  yet (G-OPS-001-1): account erasure must not be activated for real users before it does
+  (`docs/runbooks/account-erasure.md`).
 
 ## Boundary
 
 - The public surface is the exports map only: `@fixora/domain-operations` resolves to
-  `src/contracts/public.ts` and `@fixora/domain-operations/events` to `src/contracts/events.ts`. The
-  `domain/`, `application/` and `infrastructure/` layers are internal and cannot be imported
-  by another package.
-- No dependency on another domain package is declared. Cross-domain interaction goes through public
-  interfaces or canonical events (Architecture Constitution section 3); how synchronous
-  public-interface calls are wired between modules is not decided by FIX-REPO-004 (see
-  `domains/README.md`).
-- Layers under `src/` follow Repository & Workspace Specification section 5; `domains/README.md`
-  documents the layout and the validator rules that keep it.
-- Compiled with `@fixora/tsconfig/library.json`: no Node.js globals until a requirement adds
-  Node-dependent infrastructure and switches the preset.
+  `src/contracts/public.ts` (the two state vocabularies, nothing else) and
+  `@fixora/domain-operations/events` to `src/contracts/events.ts` (empty until FIX-OPS-004). The
+  `domain/`, `application/` and `infrastructure/` layers are internal.
+- No dependency on another domain package is declared. `src/infrastructure/repositories/boundary.test.ts`
+  scans every source for SQL outside `operations` and for imports beyond the platform.
+- Compiled with `@fixora/tsconfig/node.json` (the repositories use `node:crypto`).
+- Tests: `pnpm test` (unit and contract), `pnpm test:contract`, and `pnpm test:integration` against
+  the dedicated PostgreSQL test database named by `DATABASE_URL`.
 - Other domains never write the `operations` schema, and this domain never writes theirs.

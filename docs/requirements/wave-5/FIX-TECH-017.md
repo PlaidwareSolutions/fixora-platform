@@ -1,6 +1,6 @@
 # FIX-TECH-017 - Reconnect/conflict Sync Center
 
-**Status:** READY
+**Status:** IN PROGRESS (Part 1: every operation the app can hold today; criterion 1 waits on FIX-TECH-016 Parts 3 and 4 for photos, notes and checklist progress)
 **Wave:** 5 - Service Execution / Scope Change
 **Sequence:** 18 of 23 (approved 2026-11-16; see `docs/execution/wave-5/execution-sequence.md`).
 **Priority:** P1
@@ -73,6 +73,13 @@ Offline behaviour, realtime behaviour (polling or SSE through FIX-API-006), acce
 - [ ] Every pending operation appears and clears on commit.
 - [ ] A conflict shows current state, keeps the draft and offers review.
 - [ ] A conflict on scope or assignment cannot be resolved without a server decision.
+
+## Parts
+
+Set by `docs/implementation/FIX-TECH-017-plan.md` ("Status of this row" and section 0), on the lead's ruling of 2026-11-29 (session A). This requirement **stays IN PROGRESS after Part 1 merges**; nothing in this file or the plan marks it DONE.
+
+- **Part 1 (this build):** the Sync Center (`/sync`) for every operation the app can hold today: the offline queue's one allowlisted type (`service.record_finding`), the unresolved sends of the job, appointment and offer stores, and the answers held in this tab's memory. Criteria 2 and 3 are met; criterion 1 is met for everything the app can hold today.
+- **Later (waits on FIX-TECH-016 Parts 3 and 4):** evidence metadata with photos held on the device (OD-TECH-016-01, founder), non-authoritative notes (G-TECH-016-1) and completion-checklist progress (G-TECH-016-2). Each appears in the Sync Center when its part adds it to the queue. Until then criterion 1 ("every pending operation appears") is not met for those kinds, because they cannot be pending.
 
 ## Tests
 

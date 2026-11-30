@@ -1,6 +1,6 @@
 # FIX-OPS-001 - Operations: schema, aggregate and repository foundation
 
-**Status:** READY
+**Status:** IN PROGRESS
 **Wave:** 8 - Operations Hardening
 **Sequence:** 01 of 30 (approved, founder round 23 (2026-11-27); see `docs/execution/wave-8/execution-sequence.md`). First and alone in `domains/operations`: it sets the package layout.
 **Priority:** P0

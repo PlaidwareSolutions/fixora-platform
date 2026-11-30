@@ -16,7 +16,7 @@ import { randomUUID } from 'node:crypto';
 import { type AuditEventInput, recordAuditEvent } from '@fixora/platform-audit';
 import type { Database, Transaction } from '@fixora/platform-database';
 import { NOOP_TELEMETRY, type Logger, type Telemetry } from '@fixora/platform-observability';
-import type { RegisteredPaymentProviders } from '@fixora/platform-payments';
+import type { PaymentWebhookFact, RegisteredPaymentProviders } from '@fixora/platform-payments';
 import { isRecord } from '@fixora/shared-types';
 
 import {
@@ -44,8 +44,13 @@ import {
 import {
   COMMERCE_SYSTEM_ACTORS,
   PROVIDER_ANSWER_ACTOR,
+  PROVIDER_WEBHOOK_ACTOR,
   RECONCILE_PAYMENTS_ACTOR,
 } from '../application/commands/actors.js';
+import {
+  type ProviderWebhookOutcome,
+  recordProviderWebhook,
+} from '../application/commands/provider-webhook.js';
 import {
   COMMERCE_CONSUMER_NAMES,
   type CommerceConsumedEvent,
@@ -105,6 +110,7 @@ import { operationRepository } from '../infrastructure/repositories/operation-re
 import { paymentRepository } from '../infrastructure/repositories/payment-repository.js';
 import {
   customerPaymentProfileRepository,
+  providerEventRepository,
   reconciliationRepository,
 } from '../infrastructure/repositories/records-repositories.js';
 
@@ -148,6 +154,7 @@ export {
   NO_EVENT,
   PART_2,
   PROVIDER_ANSWER_ACTOR,
+  PROVIDER_WEBHOOK_ACTOR,
   RECONCILE_PAYMENTS_ACTOR,
   RECONCILE_PAYMENTS_SETTINGS,
   // re-review N-4: the work-order states Commerce knows, held equal to Service Execution's in apps/api
@@ -158,6 +165,7 @@ export type {
   CommerceConsumedEvent,
   CommerceConsumerEffect,
   CommerceEventConsumer,
+  ProviderWebhookOutcome,
   SweepRun,
   SweepSummary,
 };
@@ -273,6 +281,22 @@ export interface CommerceApplication {
     /** `ReconcilePayments`, part 1 (D-7): record-only; never calls a provider. */
     readonly reconcilePayments: (run?: SweepRun) => Promise<SweepSummary>;
   };
+  /**
+   * FIX-COM-004 Part 2 (P2-D4, P2-D8): `ProcessProviderWebhook`, the `PaymentWebhookRecorder` the
+   * API's payments webhook route takes. It runs in the receipt's transaction and never opens one.
+   * No deployable composes it until a provider is chosen (OD-W6-17) and the Part 3 sweep exists.
+   */
+  readonly providerWebhooks: {
+    /** The record with what it did (tests, a later sweep's report). */
+    readonly record: (
+      transaction: Transaction,
+      delivery: PaymentWebhookFact,
+    ) => Promise<ProviderWebhookOutcome>;
+    /** The same record in the route's `PaymentWebhookRecorder` shape. */
+    readonly recorder: {
+      readonly record: (transaction: Transaction, delivery: PaymentWebhookFact) => Promise<void>;
+    };
+  };
 }
 
 function createRuntime(deps: CommerceApplicationDeps, sink: TransitionSink): CommerceRuntime {
@@ -282,6 +306,7 @@ function createRuntime(deps: CommerceApplicationDeps, sink: TransitionSink): Com
     operations: operationRepository,
     intents: intentRepository,
     reconciliation: reconciliationRepository,
+    providerEvents: providerEventRepository,
     profiles: customerPaymentProfileRepository,
     database: deps.database,
     providers: deps.providers,
@@ -359,6 +384,15 @@ export function composeCommerceApplication(deps: CommerceApplicationDeps): Comme
     consumers: createCommerceConsumers(runtime, consumedFactRepository),
     jobs: Object.freeze({
       reconcilePayments: (run?: SweepRun) => reconcilePaymentsSweep(runtime, run),
+    }),
+    providerWebhooks: Object.freeze({
+      record: (transaction: Transaction, delivery: PaymentWebhookFact) =>
+        recordProviderWebhook(runtime, runtime.providerEvents, transaction, delivery),
+      recorder: Object.freeze({
+        record: async (transaction: Transaction, delivery: PaymentWebhookFact) => {
+          await recordProviderWebhook(runtime, runtime.providerEvents, transaction, delivery);
+        },
+      }),
     }),
   });
 }

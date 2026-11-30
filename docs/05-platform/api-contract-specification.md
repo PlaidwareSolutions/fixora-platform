@@ -634,6 +634,11 @@ Recorded under the delegated authority of the engineering lead for spec amendmen
 - **Section 18, new route `GET /api/v1/manage/job-failures`.** `listJobFailures`: permission `job-failure.read` (`platform_admin` only), the staff session rules, query parameters `status`, `job_type`, `entity_type` with `entity_id`, `failed_from`, `failed_before` and `after`; one keyset page; every read audited. Read only: no route resolves, retries, edits or deletes a failure.
 - **Error code.** `PLATFORM_RECORD_QUERY_INVALID` (400, VALIDATION): an unknown, repeated or malformed query parameter, named in `details.fields`; nothing is read.
 
+# Amendment 2026-11-28: FIX-SUP-007 (the reviewer's reads and trade and skill retirement)
+
+Recorded under the delegated authority of the engineering lead for spec amendments; the text above is unchanged and reads together with this note (`docs/implementation/FIX-SUP-007-plan.md`; Marketplace Supply specification, amendment of the same date).
+
+- **Section 18, Staff API Surface.** Four staff routes under `/api/v1/manage`: `POST /trades/{tradeId}/retire` (`retireTrade`) and `POST /skills/{skillId}/retire` (`retireSkill`), permission `trade.manage`, staff power actions, body `{ reason_code }`; `GET /technician-activation-reviews` (`listTechnicianActivationReview`, `limit`, `after`, `status`) and `GET /credentials/{credentialId}/evidence` (`getCredentialEvidence`), permission `credential.review.read`. The evidence read returns signed links of at most 300 seconds as bearer credentials in the response body only (`Cache-Control: no-store`), and is audited per read. New stable codes: `SUPPLY_REFERENCE_RETIRED` (422) and `SUPPLY_CREDENTIAL_NOT_UNDER_REVIEW` (409). `TradeResponse` and `SkillResponse` gain `retired_at`; `ServiceZoneOptionsResponse` gains `held_retired_trades` (the retired trades the company's zones still name, never a choice); evidence links are signed as downloads (`attachment`). The published contract is `contracts/api/openapi.yaml`.
 
 # Amendment 2026-11-28: FIX-ECO-006 (partner webhooks both ways)
 

@@ -24,6 +24,7 @@ describe('FIX-COM-004 D-5: the Commerce system actors', () => {
       'commerce.reconcile-payments': 'job',
       'commerce.claim-opened': 'consumer',
       'commerce.claim-closed': 'consumer',
+      'commerce.provider-webhook': 'automation',
     };
     expect(Object.keys(COMMERCE_SYSTEM_ACTORS).sort()).toEqual(Object.keys(kinds).sort());
     for (const [key, id] of Object.entries(COMMERCE_SYSTEM_ACTORS)) {

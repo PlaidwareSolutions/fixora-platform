@@ -61,6 +61,7 @@ const held = {
 const stored = (payload: Record<string, unknown>): ActionIntent => ({
   subjectId: 't1',
   action: 'availability',
+  ownerId: 'user-a',
   idempotencyKey: '11111111-1111-4111-8111-111111111111',
   correlationId: '22222222-2222-4222-8222-222222222222',
   payload,
