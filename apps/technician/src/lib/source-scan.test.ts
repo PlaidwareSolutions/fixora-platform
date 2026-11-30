@@ -54,7 +54,6 @@ const code = (file: string): string =>
     .replace(/\/\*[\s\S]*?\*\//g, '')
     .replace(/(^|[^:])\/\/.*$/gm, '$1');
 
-/** The text of every `name(...)` call in `text`, parentheses balanced. */
 /**
  * G-OWNER-BIND-2: a job-intent screen's one send refusal (`jobSendRefusal({ ... })` inside `run`)
  * shows loading or the ordinary error outside the read gate, by design. The read pins count the
@@ -68,6 +67,7 @@ function withoutRefusal(text: string): string {
   return text.replace(block, '');
 }
 
+/** The text of every `name(...)` call in `text`, parentheses balanced. */
 function callSpans(text: string, name: string): string[] {
   const spans: string[] = [];
   const opener = new RegExp(`\\b${name}\\(`, 'g');
@@ -1662,7 +1662,8 @@ describe('FIX-TECH-OWNER-BIND: the action and offer intent stores are bound to t
           const stop = text.indexOf(STOP, end);
           expect(stop, `${name}: ${helper} is followed by the stop check`).toBeGreaterThan(-1);
           expect(text.slice(end, stop), `${name}: ${helper}`).not.toMatch(
-            /store\.resolve\(|announce\(|report\(|setDraft\(|setAttempt\(|setChoice\(|setGone\(|reread\(|resolves[A-Z]|if \(|return\b/,
+            // review m-2: no state setter at all (any `setX(`), no apply, resolve, report or announcement
+            /\bset[A-Z][A-Za-z]*\(|applyRead\(|apply\(|store\.resolve\(|announce\(|report\(|reread\(|resolves[A-Z]|confirmingRef|\.current\s*=|if \(|return\b/,
           );
         });
       }
