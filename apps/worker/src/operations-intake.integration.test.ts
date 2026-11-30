@@ -224,7 +224,10 @@ describe('FIX-OPS-004: the Operations case intake through the real router and Re
         );
         expect((await dispatcher.tick()).published).toBeGreaterThanOrEqual(1);
         await until(async () => (await casesAbout(subjectId)) === 1);
-        // received again: the same event published once more
+        // received again: the same event published once more (BullMQ keeps a finished job's id, so
+        // the run's keys are cleared first, as a redelivery after its retention would find them)
+        const keys = await harness.remainingKeys();
+        if (keys.length > 0) await connection.client.del(...keys);
         await publisher.publish(published);
         await until(() =>
           Promise.resolve(

@@ -202,7 +202,8 @@ describe('FIX-OPS-004 Part A1: the case intake against PostgreSQL', () => {
       const audits = (await readAuditEvents(db(), { actorId: actorIdOf(name) })).filter(
         (a) => a.resource_id === opened.id,
       );
-      expect(audits.map((a) => a.action)).toEqual([
+      // both rows share the transaction's time, so their read order is not fixed
+      expect(audits.map((a) => a.action).sort()).toEqual([
         'operations.case.created',
         'operations.case.signal-recorded',
       ]);
