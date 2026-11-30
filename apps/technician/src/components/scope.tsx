@@ -51,6 +51,8 @@ import { whenUtc } from '../lib/time';
 import { isExpiredAnswer } from '../lib/use-load';
 import { type Confirming, confirmedBody, reviewDraft, stillNamed } from '../lib/confirm-state';
 import { NotForRelease, PriceFields, PriceLines, VersionPrice } from './price-fields';
+import type { AbandonStage } from '../lib/telemetry/abandonment';
+import { useHoldsUnsent } from '../lib/telemetry/use-holds-unsent';
 import { StateView } from './state-view';
 
 /**
@@ -890,6 +892,22 @@ export function takesFocus(outcome: Outcome | undefined): boolean {
 }
 
 /** The scope of one job: find its work order, read the scope, send one command at a time, show the server's answer. */
+/**
+ * FIX-TECH-019 Part 2 D-4: what the scope screen holds unsent: the in-place confirmation open, or
+ * words or a price typed in the form shown with no send in flight or waiting for an answer.
+ */
+export function unsentStage(
+  screen: Screen,
+  draft: Draft,
+  outcome: Outcome | undefined,
+  confirming: Confirming | undefined,
+): AbandonStage | undefined {
+  if (screen.phase !== 'ready') return undefined;
+  if (confirming !== undefined) return 'confirm_open';
+  if (draft.text.trim() === '' && isEmptyPriceDraft(draft.price)) return undefined;
+  return outcome?.kind === 'sending' || outcome?.kind === 'pending' ? undefined : 'entry_unsent';
+}
+
 export function ScopeScreen({ requestId }: { readonly requestId: string }) {
   const { api, session, reporter } = useServices();
   // G-CMD-RETRY-PERSON-1: the screen's ONE binding, taken at mount (plan section 0)
@@ -918,6 +936,8 @@ export function ScopeScreen({ requestId }: { readonly requestId: string }) {
   const focusRef = useRef<HTMLElement>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const route = '/jobs/[requestId]/scope';
+  // FIX-TECH-019 Part 2: the screen's one holdsUnsent signal
+  const unsent = useHoldsUnsent(route, unsentStage(screen, draft, outcome, confirming), draft);
 
   useEffect(() => {
     mounted.current = true;
@@ -1220,6 +1240,8 @@ export function ScopeScreen({ requestId }: { readonly requestId: string }) {
     },
     // the person may drop their own stored send; it undoes nothing on the server
     forget: () => {
+      // Part 2 D-5: after "Forget it" nothing is reported until the person changes the form
+      unsent.release();
       const mine = held();
       if (mine !== undefined) store.resolve(requestId, mine.idempotencyKey);
       if (mine?.action === 'confirm' && draft.text.trim() === '') {

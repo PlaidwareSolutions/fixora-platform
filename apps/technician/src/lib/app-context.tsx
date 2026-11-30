@@ -11,11 +11,13 @@ import {
   createDestinationStore,
   createSessionController,
 } from '@fixora/auth-client';
+import { usePathname } from 'next/navigation';
 import {
   type ReactNode,
   createContext,
   useContext,
   useEffect,
+  useRef,
   useState,
   useSyncExternalStore,
 } from 'react';
@@ -46,6 +48,11 @@ import {
 } from './reporting';
 import type { ClientSettings } from './settings';
 import { createSignInProvider } from './sign-in-provider';
+import {
+  type AbandonmentTracker,
+  createAbandonmentTracker,
+  startDepartureWatch,
+} from './telemetry/abandonment';
 import { observeApi, startFieldTelemetry } from './telemetry/field-telemetry';
 import { SERVICE_WORKER_ENABLED } from './pwa/identity';
 
@@ -75,6 +82,8 @@ export interface AppServices {
     readonly gate: ReplayGate;
     readonly localState: LocalStateNotice;
   };
+  /** FIX-TECH-019 Part 2: what the form screens hold unsent, reported only on a real departure. */
+  readonly abandonment: AbandonmentTracker;
 }
 
 export const AppContext = createContext<AppServices | null>(null);
@@ -153,7 +162,22 @@ function build(settings: ClientSettings): AppServices {
     offline.replayer.clear();
   });
   const pwa = { updates, gate, localState };
-  return { settings, provider, session, destinations, api, reporter, notices, offline, pwa };
+  // FIX-TECH-019 Part 2 D-6, D-7: one tracker per page load, reporting through the strict reporter
+  const abandonment = createAbandonmentTracker((fields) => {
+    reporter.report(fields);
+  });
+  return {
+    settings,
+    provider,
+    session,
+    destinations,
+    api,
+    reporter,
+    notices,
+    offline,
+    pwa,
+    abandonment,
+  };
 }
 
 export function AppProviders({
@@ -189,6 +213,16 @@ export function AppProviders({
       }),
     [services],
   );
+  // FIX-TECH-019 Part 2 D-3: a departure is a route change or the page being hidden (pagehide); a
+  // screen that unmounts in the same commit as the route change is still seen (abandonment.ts)
+  const path = usePathname();
+  const lastPath = useRef(path);
+  useEffect(() => {
+    if (lastPath.current === path) return;
+    lastPath.current = path;
+    services.abandonment.depart();
+  }, [path, services]);
+  useEffect(() => startDepartureWatch(window, services.abandonment), [services]);
   return <AppContext.Provider value={services}>{children}</AppContext.Provider>;
 }
 

@@ -38,6 +38,8 @@ import { ROUTES, briefPath } from '../lib/routes';
 import { zoneOf } from '../lib/zoned-time';
 import { isExpiredAnswer } from '../lib/use-load';
 import { WindowText } from './appointments';
+import type { AbandonStage } from '../lib/telemetry/abandonment';
+import { useHoldsUnsent } from '../lib/telemetry/use-holds-unsent';
 import { StateView } from './state-view';
 
 type Action = 'reschedule' | 'cancel' | 'en_route' | 'arrived';
@@ -858,6 +860,14 @@ export function ActionButtons({
 }
 
 /** The appointment detail: read on load, act only as the server allows, answer through the server. */
+/**
+ * FIX-TECH-019 Part 2 D-4: what the appointment screen holds unsent: the reschedule or cancel step
+ * open (nothing is sent until it is submitted).
+ */
+export function unsentStage(detail: Detail): AbandonStage | undefined {
+  return detail.phase === 'ready' && detail.form !== 'none' ? 'confirm_open' : undefined;
+}
+
 export function AppointmentDetailScreen({ appointmentId }: { readonly appointmentId: string }) {
   const { api, session, reporter } = useServices();
   // G-CMD-RETRY-PERSON-1: the screen's ONE binding, taken at mount (plan section 0)
@@ -875,6 +885,8 @@ export function AppointmentDetailScreen({ appointmentId }: { readonly appointmen
   const focusRef = useRef<HTMLElement>(null);
   const [attempt, setAttempt] = useState(0);
   const route = '/schedule/[appointmentId]';
+  // FIX-TECH-019 Part 2: the screen's one holdsUnsent signal
+  useHoldsUnsent(route, unsentStage(detail));
 
   const show = useCallback((next: Detail) => {
     if (live.current) setDetail(next);

@@ -41,6 +41,8 @@ import { ROUTES, briefPath, scopePath } from '../lib/routes';
 import { type TextProblem, textProblem } from '../lib/text-bound';
 import { whenUtc } from '../lib/time';
 import { isExpiredAnswer, useLoad } from '../lib/use-load';
+import type { AbandonStage } from '../lib/telemetry/abandonment';
+import { useHoldsUnsent } from '../lib/telemetry/use-holds-unsent';
 import { StateView } from './state-view';
 
 /**
@@ -843,6 +845,19 @@ export function takesFocus(outcome: Outcome | undefined): boolean {
 }
 
 /** Findings of one job: find its work order, read the findings, save one at a time, show the server's answer. */
+/**
+ * FIX-TECH-019 Part 2 D-4: what the findings screen holds unsent: words typed in the form shown, with
+ * no send of them in flight or waiting for an answer (a stored send was sent; the device keeps it).
+ */
+export function unsentStage(
+  screen: Screen,
+  draft: Draft,
+  outcome: Outcome | undefined,
+): AbandonStage | undefined {
+  if (screen.phase !== 'ready' || draft.text.trim() === '') return undefined;
+  return outcome?.kind === 'sending' || outcome?.kind === 'pending' ? undefined : 'entry_unsent';
+}
+
 export function FindingsScreen({ requestId }: { readonly requestId: string }) {
   const { api, session, reporter, offline } = useServices();
   // G-CMD-RETRY-PERSON-1: the screen's ONE binding, taken at mount (plan section 0)
@@ -867,6 +882,8 @@ export function FindingsScreen({ requestId }: { readonly requestId: string }) {
   const focusRef = useRef<HTMLElement>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const route = '/jobs/[requestId]/findings';
+  // FIX-TECH-019 Part 2: the screen's one holdsUnsent signal
+  const unsent = useHoldsUnsent(route, unsentStage(screen, draft, outcome), draft);
   const scopeHref = scopePath(requestId);
 
   // the brief, in component memory only, read on every visit (FIX-TECH-006 D6); it never blocks the findings
@@ -1267,6 +1284,8 @@ export function FindingsScreen({ requestId }: { readonly requestId: string }) {
     },
     // the person may drop their own stored send; it undoes nothing on the server
     forget: () => {
+      // Part 2 D-5: after "Forget it" nothing is reported until the person changes the words
+      unsent.release();
       const kept = queuedOp();
       if (kept !== undefined) {
         offline.queue.remove(kept.operation_id);
