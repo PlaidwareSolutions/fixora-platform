@@ -175,6 +175,38 @@ const setMarker = (page: Page, value: string) =>
   }, value);
 const updateNotice = (page: Page) => page.locator('[data-pwa="update"]');
 
+/**
+ * Presses "Update now" and waits for the page to reload. The reload is seen by the page marker
+ * being gone, not by a `load` event: a listener can miss a fast reload on a slow runner (train 1
+ * CI failed once with the click done and no event seen), while a marker cannot be missed. On a
+ * failure the message names what the notice said and what the worker held.
+ */
+async function updateNow(page: Page): Promise<void> {
+  await setMarker(page, 'before update');
+  await page.getByRole('button', { name: 'Update now' }).click();
+  try {
+    // a read made while the page is navigating throws; that is not yet the answer
+    await expect
+      .poll(() => marker(page).catch(() => 'navigating'), { timeout: 45_000 })
+      .toBe('reloaded');
+  } catch (error) {
+    const seen = await page
+      .evaluate(async () => {
+        const registration = await navigator.serviceWorker.getRegistration();
+        return {
+          state: document.querySelector('[data-pwa="update"]')?.getAttribute('data-pwa-state'),
+          waiting: registration?.waiting?.state ?? 'none',
+          active: registration?.active?.state ?? 'none',
+        };
+      })
+      .catch(() => 'the page could not be read');
+    throw new Error(
+      `"Update now" did not reload the page within 45 s; it saw ${JSON.stringify(seen)}`,
+      { cause: error },
+    );
+  }
+}
+
 /** The fixture's WCAG 2.2 AA scan, for a second tab (the fixture is bound to the first). */
 async function expectAccessible(page: Page): Promise<void> {
   const results = await new AxeBuilder({ page })
@@ -385,12 +417,7 @@ test.describe.serial('the worker on a real job', () => {
     expect(await serverFindings(j)).toEqual([words]);
 
     // applied only on the person's "Update now": the waiting build takes over, one reload
-    await setMarker(other, 'before update');
-    await Promise.all([
-      other.waitForEvent('load'),
-      other.getByRole('button', { name: 'Update now' }).click(),
-    ]);
-    await expect.poll(() => marker(other)).toBe('reloaded');
+    await updateNow(other);
     await expect
       .poll(() =>
         other.evaluate(async () => {
@@ -423,10 +450,7 @@ test.describe.serial('the worker on a real job', () => {
     await signIn(other, j.technician.token);
     await other.goto('/jobs');
     await expect(updateNotice(other)).toHaveAttribute('data-pwa-state', 'ready');
-    await Promise.all([
-      other.waitForEvent('load'),
-      other.getByRole('button', { name: 'Update now' }).click(),
-    ]);
+    await updateNow(other);
     // nothing reloads here; on the critical page the stale tab says so WITHOUT a button (review m1)
     await page.waitForTimeout(1_000);
     expect(await marker(page)).toBe('kept');
