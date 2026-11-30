@@ -30,6 +30,7 @@ export const OPERATIONS_ENTRY_PERMISSION = 'diagnostic.review.read';
 export {
   KEPT_DENIALS,
   MULTI_FACTOR_CODE,
+  RECENT_SIGN_IN_CODE,
   SESSION_TOO_OLD_CODE,
   nextAccess,
 } from '@fixora/staff-shell';
@@ -45,6 +46,13 @@ export function accessFromResult(result: ApiResult<unknown>): AccessState {
   return sharedAccessFromResult(result, OPERATIONS_ENTRY_PERMISSION);
 }
 
+/**
+ * The key of the credential review screens (FIX-SUP-007 D-1: the queue and the evidence read).
+ * Presentation only: it decides whether the navigation shows the entry; every call is authorised by
+ * its route. A contract test ties it to the seed.
+ */
+export const CREDENTIAL_REVIEW_PERMISSION = 'credential.review.read';
+
 export const NAVIGATION: readonly NavEntry[] = Object.freeze([
   Object.freeze({
     label: 'Operations home',
@@ -55,6 +63,11 @@ export const NAVIGATION: readonly NavEntry[] = Object.freeze([
     label: 'AI review',
     path: '/ops/ai-review',
     permission: OPERATIONS_ENTRY_PERMISSION,
+  }),
+  Object.freeze({
+    label: 'Credential review',
+    path: '/ops/credentials',
+    permission: CREDENTIAL_REVIEW_PERMISSION,
   }),
 ]);
 

@@ -78,10 +78,31 @@ describe('source scans', () => {
     expect(loose).toEqual([]);
   });
 
-  it('calls exactly the nine operations of the shell and the review screens, only from lib/ (AC-11; the admission check reads the queue, FIX-SEC-004 D7)', () => {
+  it('calls exactly the operations of the shell, the review screens and (FIX-OPSW-007) the credential review screens, only from lib/ (AC-11; the admission check reads the queue, FIX-SEC-004 D7)', () => {
     const calls = SOURCES.flatMap(({ path, text }) =>
       [...text.matchAll(/\.call\(\s*'([A-Za-z]+)'/g)].map((m) => `${path}:${m[1] ?? ''}`),
     ).sort();
+    const credentials = [
+      'activateTechnician',
+      'approveTechnician',
+      'confirmOnboardingStep',
+      'confirmPaymentReadiness',
+      'getCredentialEvidence',
+      'getEligibilityBlocks',
+      'getOverrideHistory',
+      'getTechnician',
+      'getTechnicianEligibility',
+      'listContractorCredentials',
+      'listTechnicianActivationReview',
+      'listTechnicianCredentials',
+      'overrideEligibilityBlock',
+      'recordBackgroundCheck',
+      'rejectCredential',
+      'rejectTechnician',
+      'startCredentialVerification',
+      'suspendTechnician',
+      'verifyCredential',
+    ].map((operation) => `lib/credentials/credential-api.ts:${operation}`);
     expect(calls).toEqual(
       [
         'lib/load-access.ts:getCurrentUserContext',
@@ -94,18 +115,32 @@ describe('source scans', () => {
         'lib/review/review-api.ts:listHumanReviewQueue',
         'lib/review/review-api.ts:routeHeldCaseToReview',
         'lib/review/review-api.ts:startHumanReview',
+        ...credentials,
       ].sort(),
     );
   });
 
-  it('keeps an evidence link out of every file but the evidence panel (AC-04, AC-15)', () => {
-    expect(hits(/read_url/)).toEqual(['components/review/evidence-panel.tsx']);
-    // and the panel keeps it in component state: no storage, no address, no log, no report
-    const panel = SOURCES.find(({ path }) => path === 'components/review/evidence-panel.tsx');
-    expect(panel?.text).toBeDefined();
-    expect(/reporter|report\(|history\.|location\.|navigator\./.test(panel?.text ?? '')).toBe(
-      false,
-    );
+  it('keeps an evidence link out of every file but the two evidence components (AC-04, AC-15; FIX-OPSW-007 AC-3)', () => {
+    const holders = [
+      'components/credentials/credential-evidence.tsx',
+      'components/review/evidence-panel.tsx',
+    ];
+    expect(hits(/read_url/).sort()).toEqual(holders);
+    // and each keeps it in component state: no storage, no address, no log, no report
+    for (const holder of holders) {
+      const text = SOURCES.find(({ path }) => path === holder)?.text;
+      expect(text, holder).toBeDefined();
+      expect(
+        /reporter|report\(|history\.|location\.|navigator\.|Storage/.test(text ?? ''),
+        holder,
+      ).toBe(false);
+    }
+  });
+
+  it('keeps the typed licence and policy detail in the credential evidence component only (OD-SUP-007-01 A; FIX-OPSW-007 D-6)', () => {
+    expect(
+      hits(/license_number|policy_number|carrier_name|issuing_authority|jurisdiction|typed_detail/),
+    ).toEqual(['components/credentials/credential-evidence.tsx']);
   });
 
   it('reports no id, code, note, link or guidance reference (AC-15)', () => {
@@ -113,8 +148,9 @@ describe('source scans', () => {
     expect(reporting.length).toBeGreaterThan(0);
     for (const { path, text } of reporting) {
       for (const call of text.matchAll(/reporter\.report\(\{[\s\S]*?\}\);/g)) {
-        expect(call[0], path).not.toMatch(
-          /review_id|reviewId|caseId|case_id|entry\.|notes|guidance|code[^r]|read_url|assets/,
+        // the route literal ('/ops/credentials') is a path, not data
+        expect(call[0].replace(/'\/ops[a-z/-]*'/g, "''"), path).not.toMatch(
+          /review_id|reviewId|caseId|case_id|entry\.|notes|guidance|code[^r]|read_url|assets|technician|credential[^_]|blockId|reason[^_]|typed/,
         );
       }
     }

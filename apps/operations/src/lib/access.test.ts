@@ -5,6 +5,7 @@ import { describe, expect, it } from 'vitest';
 import {
   MULTI_FACTOR_CODE,
   NAVIGATION,
+  CREDENTIAL_REVIEW_PERMISSION,
   OPERATIONS_ENTRY_PERMISSION,
   accessFromResult,
   decideContext,
@@ -210,7 +211,16 @@ describe('navigationFor (AC-07)', () => {
     expect(navigationFor([])).toEqual([]);
   });
 
-  it('has the home and the AI review queue in Wave 2: no other queue or case entry', () => {
-    expect(NAVIGATION.map((e) => e.path)).toEqual(['/ops', '/ops/ai-review']);
+  it('has the home, the AI review queue and (FIX-OPSW-007) the credential review queue: no other queue or case entry', () => {
+    expect(NAVIGATION.map((e) => e.path)).toEqual(['/ops', '/ops/ai-review', '/ops/credentials']);
+  });
+
+  it('shows credential review only when the server list holds credential.review.read (FIX-OPSW-007 D-1)', () => {
+    expect(
+      navigationFor([OPERATIONS_ENTRY_PERMISSION, CREDENTIAL_REVIEW_PERMISSION]).map((e) => e.path),
+    ).toEqual(['/ops', '/ops/ai-review', '/ops/credentials']);
+    expect(navigationFor([CREDENTIAL_REVIEW_PERMISSION]).map((e) => e.path)).toEqual([
+      '/ops/credentials',
+    ]);
   });
 });

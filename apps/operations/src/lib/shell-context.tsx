@@ -16,6 +16,8 @@ export interface ShellState {
   readonly retryAccess?: (() => void) | undefined;
   /** A list re-read failed and the lists shown may be out of date: actions are switched off. */
   readonly staleLists?: boolean | undefined;
+  /** A read is in flight (FIX-OPSW-007 D-3): actions wait for its answer, with no notice. */
+  readonly readingAgain?: boolean | undefined;
 }
 
 export const ShellContext = createContext<ShellState>({});
