@@ -22,10 +22,12 @@ Every way into `signed_in` (a sign-in, the renewal inside `withRenewal`, a resto
 the person signed in before on this controller, by the provider's `subject()`. The first arrival
 after a sign-out compares with nobody. A later one is the same person only when both subjects are
 known and equal; otherwise (another person, or an unknown subject on either side) it fails closed:
-the deep link is dropped, the sign-out cleanups run and the state's `epoch` moves on, so screens
+the deep link is dropped on this controller (a reload or a redirecting sign-in starts over; the destination is in sessionStorage), the sign-out cleanups run and the state's `epoch` moves on, so screens
 keyed on it start afresh, while the session stays signed in. A renewal that changes the person is not
 resent (the first person's call never goes out as the second) and does not mark the session expired;
-`withRenewal` returns the first answer. Every adapter names the person: the identity provider's
+`withRenewal` returns the first answer. A call is resent only while the generation it was first sent under still
+holds: the generation moves on every such change and at every sign-out, so a late "expired" answer,
+or a sign-out and sign-in during a renewal, never resends the first person's call as someone else. Every adapter names the person: the identity provider's
 adapter by the SDK's session user id, the server-session adapter by the server's opaque value, and
 the fixture adapter by the uuid of its minted token (`fixture-<uuid>`, renewed as
 `fixture-<uuid>-<8 hex>`); any other fixture token names nobody.

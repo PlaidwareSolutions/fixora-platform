@@ -161,7 +161,10 @@ test('AC-08: an expired credential mid-flow is renewed in place, the screen stay
   await expect(page.getByTestId('household-role')).toHaveText('owner');
 });
 
-test('FIX-AUTH-CLIENT-RENEWAL-SUBJECT: a DIFFERENT person signing in over the expired panel starts the screen afresh (the mount changes)', async ({
+// FIX-HO-001 review 16 end to end: two known, different subjects over the expired panel. This path was
+// already covered by the earlier controller rule (it passes with the old session.ts too); the state
+// below is the one only the FIX-AUTH-CLIENT-RENEWAL-SUBJECT rule covers.
+test('review 16: a DIFFERENT person signing in over the expired panel starts the screen afresh (the mount changes)', async ({
   page,
 }) => {
   const first = await mintPrincipal('homeowner');
@@ -183,6 +186,39 @@ test('FIX-AUTH-CLIENT-RENEWAL-SUBJECT: a DIFFERENT person signing in over the ex
   await expect
     .poll(() => page.locator('[data-mount-id]').first().getAttribute('data-mount-id'))
     .not.toBe(mounted);
+});
+
+test("FIX-AUTH-CLIENT-RENEWAL-SUBJECT: a renewal that finds ANOTHER person in the tab never resends the first person's household creation (one POST), starts the screen afresh and asks nobody to sign in", async ({
+  page,
+}) => {
+  const first = await mintPrincipal('homeowner');
+  const posts: string[] = [];
+  page.on('request', (request) => {
+    if (request.method() === 'POST' && request.url() === `${API_ORIGIN}/api/v1/households`)
+      posts.push(request.url());
+  });
+  await signInThroughScreen(page, first.token);
+  await expect(page).toHaveURL(/\/onboarding\/terms$/);
+  await page.getByRole('button', { name: 'Accept and continue' }).click();
+  await expect(page).toHaveURL(/\/onboarding\/household$/);
+  const mounted = await page.locator('[data-mount-id]').first().getAttribute('data-mount-id');
+  const second = await mintPrincipal('homeowner');
+  await expirePrincipal(first);
+  // the tab now holds another person's token (another uuid), which the renewal reads; the earlier
+  // controller resent A's household creation under it (two POSTs)
+  await page.evaluate(
+    ([key, value]) => {
+      sessionStorage.setItem(key, value);
+    },
+    [FIXTURE_SESSION_KEY, second.token] as const,
+  );
+  await page.getByRole('button', { name: 'Create my household' }).click();
+  await expect
+    .poll(() => page.locator('[data-mount-id]').first().getAttribute('data-mount-id'))
+    .not.toBe(mounted);
+  await page.waitForTimeout(1_500);
+  expect(posts).toHaveLength(1);
+  await expect(page.getByRole('region', { name: 'Your session has ended' })).toHaveCount(0);
 });
 
 test('AC-12: sign-out ends the session, clears the tab, and back navigation shows nothing protected', async ({
