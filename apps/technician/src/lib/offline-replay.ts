@@ -1,5 +1,5 @@
 import { type ApiClient, type RunCommandOptions, createCorrelation } from '@fixora/api-client';
-import type { SessionController } from '@fixora/auth-client';
+import type { BoundSession, SessionController } from '@fixora/auth-client';
 
 import type { FindingIntent } from './finding-intents';
 import { type FindingSettled, sendFinding, settleFinding } from './findings';
@@ -121,7 +121,7 @@ export interface Replayer {
 }
 
 type Caller = Pick<ApiClient, 'call'>;
-type Session = Pick<SessionController, 'withRenewal' | 'getState'>;
+type Session = Pick<SessionController, 'withRenewal' | 'getState' | 'bind'>;
 
 /** A queued envelope as the finding sender's stored intent (the same key, correlation id and body). */
 function findingIntentOf(operation: OfflineOperation): FindingIntent {
@@ -201,9 +201,10 @@ export function createReplayer(options: ReplayerOptions): Replayer {
   };
 
   /** The signed-in person as the server names them, or undefined (nothing is sent then). */
-  async function owner(caller: Caller): Promise<string | undefined> {
+  async function owner(caller: Caller, round: BoundSession): Promise<string | undefined> {
     const { correlationId } = createCorrelation();
-    const answer = await session.withRenewal(
+    if (!round.current()) return undefined;
+    const answer = await round.withRenewal(
       () => caller.call('getOrganizationMemberships', { correlationId }),
       isExpiredAnswer,
     );
@@ -216,11 +217,16 @@ export function createReplayer(options: ReplayerOptions): Replayer {
     const start = session.getState();
     // final-tip review MINOR-1: no round (not even the owner read) for entries this build cannot send
     if (start.status !== 'signed_in' || !queue.hasReadable()) return [];
-    /** The session the round started in, still signed in (review MINOR-3). */
-    const same = (): boolean => {
-      const now = session.getState();
-      return now.status === 'signed_in' && now.epoch === start.epoch;
-    };
+    // G-CMD-RETRY-PERSON-1: ONE binding per round (the replayer lives outside the screens, so it
+    // binds per round, not per mount): the owner read and every send of the round go through it
+    const round = session.bind();
+    /**
+     * The person the round started for, still signed in (review MINOR-3). The person is compared
+     * through the binding's generation only (false after any sign-out, even when someone signs in
+     * again before the wait ends, and after a person-changing arrival); `signed_in` keeps an
+     * expired session from sending (it is not a person check).
+     */
+    const same = (): boolean => round.current() && session.getState().status === 'signed_in';
     // every request of the round goes through this check first, the runner's retries included
     const guarded: Caller = {
       call: ((operation: string, input: { readonly correlationId?: string }) =>
@@ -231,7 +237,7 @@ export function createReplayer(options: ReplayerOptions): Replayer {
               failure: { kind: 'aborted', correlationId: input.correlationId ?? '' },
             })) as Caller['call'],
     };
-    const ownerId = await owner(guarded);
+    const ownerId = await owner(guarded, round);
     if (ownerId === undefined || !same()) return [];
     remember(ownerId);
     const results: ReplayResult[] = [];
@@ -246,7 +252,7 @@ export function createReplayer(options: ReplayerOptions): Replayer {
       if (options.mayContinue?.() === false) break;
       const outcome = await sendFinding(
         guarded,
-        session,
+        round,
         findingIntentOf(operation),
         options.command,
       );

@@ -1,11 +1,11 @@
 'use client';
 
-import { type ClientState, type Intent, runCommand } from '@fixora/api-client';
+import type { ClientState, CommandOutcome, Intent } from '@fixora/api-client';
 import Link from 'next/link';
 import { useCallback, useEffect, useRef, useState } from 'react';
 
 import { useServices, useSessionStatus } from '../lib/app-context';
-import { isExpiredAnswer } from '../lib/use-load';
+import { runBound } from '../lib/owner';
 import {
   ACCEPT_PATH,
   type LinkReading,
@@ -87,21 +87,26 @@ export function InvitationAcceptance() {
     if (token === undefined || accepting) return;
     setAccepting(true);
     setRetryState(undefined);
+    // G-CMD-RETRY-PERSON-1: ONE binding per tap (this page is outside `Protected`, so it is not
+    // remounted by a person change): every call of the acceptance, the registration and the repeat
+    // go through it; a stale binding sends nothing more
+    const bound = session.bind();
+    /** An intent kept for the next try; one of an `aborted` run is dropped (plan section 0.3). */
+    const kept = (outcome: CommandOutcome<unknown>): Intent | undefined =>
+      !outcome.ok && outcome.state === 'aborted' ? undefined : outcome.intent;
     const callAccept = () =>
-      runCommand(
+      runBound(
+        bound,
         (next) =>
-          session.withRenewal(
-            () =>
-              api.call('acceptOrganizationInvitation', {
-                idempotencyKey: next.idempotencyKey,
-                correlationId: next.correlationId,
-                body: acceptBody(token),
-              }),
-            isExpiredAnswer,
-          ),
+          api.call('acceptOrganizationInvitation', {
+            idempotencyKey: next.idempotencyKey,
+            correlationId: next.correlationId,
+            body: acceptBody(token),
+          }),
         intent.current === undefined ? {} : { intent: intent.current },
       ).then((outcome) => {
-        intent.current = outcome.intent; // one intent per secret, kept across retries (D4)
+        // one intent per secret, kept across retries (D4); never written back for another person
+        if (bound.current()) intent.current = kept(outcome);
         return outcome;
       });
     // A signed-in person with no Fixora account yet is registered here, once (its own intent, no
@@ -114,19 +119,17 @@ export function InvitationAcceptance() {
       // "FIX-CON-004 G-4" in apps/api (organization.integration.test.ts).
       const first = await callAccept();
       if (!needsRegistration(first)) return first;
-      const registered = await runCommand(
+      // a stale binding answers `aborted` here without a request (runBound)
+      const registered = await runBound(
+        bound,
         (next) =>
-          session.withRenewal(
-            () =>
-              api.call('registerUser', {
-                idempotencyKey: next.idempotencyKey,
-                correlationId: next.correlationId,
-              }),
-            isExpiredAnswer,
-          ),
+          api.call('registerUser', {
+            idempotencyKey: next.idempotencyKey,
+            correlationId: next.correlationId,
+          }),
         registration.current === undefined ? {} : { intent: registration.current },
       );
-      registration.current = registered.intent;
+      if (bound.current()) registration.current = kept(registered);
       if (!registered.ok) return registered;
       reporter.report({ kind: 'funnel', name: 'invitation_registered', route: ACCEPT_PATH });
       // same intent (same idempotency key) as the first attempt, on purpose: see above
@@ -134,6 +137,9 @@ export function InvitationAcceptance() {
     };
     void attempt().then((outcome) => {
       setAccepting(false);
+      // G-CMD-RETRY-PERSON-1: the person may have changed during the tap: the page stays as its
+      // sign-out cleanup left it; nothing is reported, kept or shown
+      if (!bound.current()) return;
       const result = settle(outcome);
       if (result === 'retry') {
         const failed = !outcome.ok ? outcome : undefined;

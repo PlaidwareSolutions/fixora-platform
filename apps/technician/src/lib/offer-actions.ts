@@ -1,18 +1,16 @@
-import {
-  type AcceptJobOfferResponse,
-  type ApiClient,
-  type ApiResult,
-  type CommandOutcome,
-  type Intent,
-  type RunCommandOptions,
-  type TechnicianAssignmentResponse,
-  type TechnicianOfferCommandResponse,
-  type TechnicianOfferResponse,
-  classifyFailure,
-  runCommand,
+import type {
+  AcceptJobOfferResponse,
+  ApiClient,
+  ApiResult,
+  CommandOutcome,
+  Intent,
+  RunCommandOptions,
+  TechnicianAssignmentResponse,
+  TechnicianOfferCommandResponse,
+  TechnicianOfferResponse,
 } from '@fixora/api-client';
-import type { SessionController } from '@fixora/auth-client';
 
+import { type SendSession, runBound } from './owner';
 import { type OfferView, toView } from './offers';
 import type { PendingIntent } from './pending-intents';
 
@@ -85,10 +83,7 @@ export async function loadAssignment(
   return answer.ok ? { ...answer, data: toAssignmentView(answer.data) } : answer;
 }
 
-type Renewal = Pick<SessionController, 'withRenewal'>;
-
-const sessionExpired = (answer: ApiResult<unknown>): boolean =>
-  !answer.ok && classifyFailure(answer.failure) === 'session_expired';
+type Renewal = SendSession;
 
 /** The send of one intent through the shared runner: transient failures retry with the SAME key. */
 export function sendAccept(
@@ -98,18 +93,15 @@ export function sendAccept(
   intent: Intent,
   options: RunCommandOptions = {},
 ): Promise<CommandOutcome<AcceptJobOfferResponse>> {
-  return runCommand<AcceptJobOfferResponse>(
+  return runBound<AcceptJobOfferResponse>(
+    session,
     (next) =>
-      session.withRenewal(
-        () =>
-          api.call('acceptJobOffer', {
-            params: { offerId },
-            body: commandBody(),
-            idempotencyKey: next.idempotencyKey,
-            correlationId: next.correlationId,
-          }),
-        sessionExpired,
-      ),
+      api.call('acceptJobOffer', {
+        params: { offerId },
+        body: commandBody(),
+        idempotencyKey: next.idempotencyKey,
+        correlationId: next.correlationId,
+      }),
     { ...options, intent },
   );
 }
@@ -121,18 +113,15 @@ export function sendDecline(
   intent: Intent,
   options: RunCommandOptions = {},
 ): Promise<CommandOutcome<TechnicianOfferCommandResponse>> {
-  return runCommand<TechnicianOfferCommandResponse>(
+  return runBound<TechnicianOfferCommandResponse>(
+    session,
     (next) =>
-      session.withRenewal(
-        () =>
-          api.call('declineJobOffer', {
-            params: { offerId },
-            body: commandBody(),
-            idempotencyKey: next.idempotencyKey,
-            correlationId: next.correlationId,
-          }),
-        sessionExpired,
-      ),
+      api.call('declineJobOffer', {
+        params: { offerId },
+        body: commandBody(),
+        idempotencyKey: next.idempotencyKey,
+        correlationId: next.correlationId,
+      }),
     { ...options, intent },
   );
 }

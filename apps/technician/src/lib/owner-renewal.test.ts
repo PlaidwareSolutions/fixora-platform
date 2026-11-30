@@ -120,7 +120,10 @@ describe('G-OWNER-BIND-1: no retry under another person after a renewal', () => 
     expect(w.sends).toEqual([1]);
     expect(w.session.getState()).toEqual({ status: 'signed_in', epoch: 1 });
     expect(w.reads.length).toBe(readsBefore); // no owner re-read: nothing was about to be resent
-    expect(gate.stopped()).toBe(false);
+    // G-CMD-RETRY-PERSON-1 (plan D-10): the binding is stale, so the screen uses nothing of the
+    // answer; no refusal runs (the epoch has moved: the screen is being remounted)
+    expect(gate.current()).toBe(false);
+    expect(gate.stopped()).toBe(true);
     expect(w.refused).toEqual([]);
   });
 

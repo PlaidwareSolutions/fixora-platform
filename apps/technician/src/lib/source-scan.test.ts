@@ -634,7 +634,7 @@ describe('FIX-TECH-008 scope source scans', () => {
     expect(code(join(SRC, 'lib/job-intents.ts'))).not.toMatch(/price|amount|total|currency|money/i);
     // the confirmation body is the version, the words and the stored price, nothing else
     const lib = code(join(SRC, 'lib/scope.ts'));
-    const confirm = /api\.call\('confirmScopeV2', \{[\s\S]*?\n {8}\}\);/.exec(lib)?.[0] ?? '';
+    const confirm = /api\.call\('confirmScopeV2', \{[\s\S]*?\n\s*\}\);/.exec(lib)?.[0] ?? '';
     expect(confirm).not.toBe('');
     expect(confirm).toMatch(
       /body: \{\s*expected_version: body\.expected_version,\s*work_description: body\.work_description,\s*price: body\.price,\s*\}/,
@@ -782,13 +782,13 @@ describe('FIX-TECH-009 scope-change source scans', () => {
 
   it('FIX-TECH-021 D-8: the request body is the version, the words and the stored price; the path body its choice', () => {
     const lib = code(join(SRC, 'lib/scope-change.ts'));
-    const request = /api\.call\('requestScopeChangeV2', \{[\s\S]*?\n {8}\}\);/.exec(lib)?.[0] ?? '';
+    const request = /api\.call\('requestScopeChangeV2', \{[\s\S]*?\n\s*\}\);/.exec(lib)?.[0] ?? '';
     expect(request).not.toBe('');
     expect(request).toMatch(
       /body: \{\s*expected_version: body\.expected_version,\s*work_description: body\.work_description,\s*price: body\.price,\s*\}/,
     );
     const path =
-      /api\.call\('recordRejectionPathChoice', \{[\s\S]*?\n {10}\}\);/.exec(lib)?.[0] ?? '';
+      /api\.call\('recordRejectionPathChoice', \{[\s\S]*?\n\s*\}\);/.exec(lib)?.[0] ?? '';
     expect(path).not.toBe('');
     expect(path).toMatch(
       /body: \{ expected_version: body\.expected_version, choice: body\.choice \}/,
@@ -932,7 +932,7 @@ describe('FIX-TECH-011 parts source scans', () => {
       );
     }
     const lib = code(join(SRC, 'lib/parts.ts'));
-    const send = /api\.call\('recordInstalledPart', \{[\s\S]*?\n {10}\}\)/.exec(lib)?.[0] ?? '';
+    const send = /api\.call\('recordInstalledPart', \{[\s\S]*?\n\s*\}\)/.exec(lib)?.[0] ?? '';
     expect(send).not.toBe('');
     expect(send).toMatch(
       /body: \{\s*expected_version: body\.expected_version,\s*description: body\.description,\s*quantity: body\.quantity,\s*installed_at: body\.installed_at,\s*manufacturer: body\.manufacturer,\s*model_number: body\.model_number,\s*serial_number: body\.serial_number,\s*supersedes_installed_part_id: body\.supersedes_installed_part_id,\s*\.\.\.\(body\.equipment_id === null \? \{\} : \{ equipment_id: body\.equipment_id \}\),\s*\}/,
@@ -1237,7 +1237,7 @@ describe('FIX-TECH-012 completion source scans', () => {
     expect(run.indexOf('isOnline()')).toBeGreaterThan(-1);
     expect(run.indexOf('isOnline()')).toBeLessThan(run.indexOf('sendCompletion('));
     expect(text).toMatch(/abortRef\.current\?\.abort\(\);/);
-    expect(run).toMatch(/sendCompletion\(api, session, attempt, controller\.signal\)/);
+    expect(run).toMatch(/sendCompletion\(api, bound, attempt, controller\.signal\)/);
     const after = run.slice(run.indexOf('sendCompletion('));
     expect(after.indexOf('if (!live()) return;')).toBeGreaterThan(-1);
     expect(after.indexOf('if (!live()) return;')).toBeLessThan(after.indexOf('settleCompletion('));
@@ -1575,7 +1575,7 @@ describe('FIX-TECH-OWNER-BIND: the action and offer intent stores are bound to t
     };
     for (const [name, send] of Object.entries(sends)) {
       const text = code(join(SRC, name));
-      const check = text.search(/ownerAllows\(\s*api,\s*session,\s*intent\.ownerId/);
+      const check = text.search(/ownerAllows\(\s*api,\s*bound,\s*intent\.ownerId/);
       const same = text.indexOf('if (gate === undefined) return;');
       const first = text.search(send);
       expect(check, name).toBeGreaterThan(-1);
@@ -1639,7 +1639,7 @@ describe('FIX-TECH-OWNER-BIND: the action and offer intent stores are bound to t
       // one gate per screen, on the stored entry's own owner, with the shared refusal
       expect(text.match(/const gate = await ownerAllows\(/g), name).toHaveLength(1);
       expect(text, name).toMatch(
-        /const gate = await ownerAllows\(\s*api,\s*session,\s*intent\.ownerId,\s*createCorrelation\(\)\.correlationId,\s*refusal,\s*\);\s*if \(gate === undefined\) return;/,
+        /const gate = await ownerAllows\(\s*api,\s*bound,\s*intent\.ownerId,\s*createCorrelation\(\)\.correlationId,\s*refusal,\s*\);\s*if \(gate === undefined\) return;/,
       );
       expect(text, name).toMatch(/const refusal = jobSendRefusal\(\{/);
       const gate = text.search(/const gate = await ownerAllows\(/);

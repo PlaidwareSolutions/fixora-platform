@@ -147,7 +147,11 @@ describe('FIX-TECH-018 the taps send no coordinates', () => {
     replayed: false,
     correlationId: 'c',
   };
-  const session = { withRenewal: <T>(call: () => Promise<T>) => call() } as never;
+  const session = {
+    withRenewal: <T>(call: () => Promise<T>) => call(),
+    // G-CMD-RETRY-PERSON-1: a binding that never goes stale (the helpers take a bound session)
+    current: () => true,
+  } as never;
   const intent = (
     action: 'en_route' | 'arrived',
     payload: Record<string, unknown>,

@@ -1,16 +1,14 @@
-import {
-  type ApiClient,
-  type ApiFailure,
-  type ApiResult,
-  type CommandOutcome,
-  type Intent,
-  type RunCommandOptions,
-  type WorkOrderCommandResponse,
-  runCommand,
-  classifyFailure,
+import type {
+  ApiClient,
+  ApiFailure,
+  ApiResult,
+  CommandOutcome,
+  Intent,
+  RunCommandOptions,
+  WorkOrderCommandResponse,
 } from '@fixora/api-client';
-import type { SessionController } from '@fixora/auth-client';
 
+import { type SendSession, runBound } from './owner';
 import { POLL_INTERVAL_MS } from './offers';
 import {
   type NamedField,
@@ -48,7 +46,7 @@ export const SCOPE_CHANGE_OPERATIONS = Object.freeze([
 export const CHANGE_POLL_INTERVAL_MS = POLL_INTERVAL_MS;
 
 type Caller = Pick<ApiClient, 'call'>;
-type Renewal = Pick<SessionController, 'withRenewal'>;
+type Renewal = SendSession;
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -273,9 +271,6 @@ export function startChangePoll(options: ChangePollOptions): () => void {
   };
 }
 
-const sessionExpired = (answer: ApiResult<unknown>): boolean =>
-  !answer.ok && classifyFailure(answer.failure) === 'session_expired';
-
 /**
  * The send of one stored intent: the stored body goes out unchanged, with the stored key, on every
  * retry. `requestScopeChangeV2` carries the words and the stored price, always (FIX-TECH-021 D-8);
@@ -292,30 +287,30 @@ export function sendScopeChangeIntent(
     correlationId: intent.correlationId,
   };
   const params = { workOrderId: intent.workOrderId };
-  return runCommand<WorkOrderCommandResponse>(
-    (next) =>
-      session.withRenewal(() => {
-        if (intent.action === 'path') {
-          const body = intent.body as PathBody;
-          return api.call('recordRejectionPathChoice', {
-            params,
-            body: { expected_version: body.expected_version, choice: body.choice },
-            idempotencyKey: next.idempotencyKey,
-            correlationId: next.correlationId,
-          });
-        }
-        const body = intent.body as RequestBody;
-        return api.call('requestScopeChangeV2', {
+  return runBound<WorkOrderCommandResponse>(
+    session,
+    (next) => {
+      if (intent.action === 'path') {
+        const body = intent.body as PathBody;
+        return api.call('recordRejectionPathChoice', {
           params,
-          body: {
-            expected_version: body.expected_version,
-            work_description: body.work_description,
-            price: body.price,
-          },
+          body: { expected_version: body.expected_version, choice: body.choice },
           idempotencyKey: next.idempotencyKey,
           correlationId: next.correlationId,
         });
-      }, sessionExpired),
+      }
+      const body = intent.body as RequestBody;
+      return api.call('requestScopeChangeV2', {
+        params,
+        body: {
+          expected_version: body.expected_version,
+          work_description: body.work_description,
+          price: body.price,
+        },
+        idempotencyKey: next.idempotencyKey,
+        correlationId: next.correlationId,
+      });
+    },
     { ...options, intent: key },
   );
 }

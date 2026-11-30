@@ -1,15 +1,12 @@
-import {
-  type ApiClient,
-  type AppointmentCommandResponse,
-  type CommandOutcome,
-  type Intent,
-  type RunCommandOptions,
-  classifyFailure,
-  runCommand,
+import type {
+  ApiClient,
+  AppointmentCommandResponse,
+  CommandOutcome,
+  Intent,
+  RunCommandOptions,
 } from '@fixora/api-client';
-import type { SessionController } from '@fixora/auth-client';
-import type { ApiResult } from '@fixora/api-client';
 
+import { type SendSession, runBound } from './owner';
 import type { ActionIntent } from './action-intents';
 import { type AppointmentView, toView } from './appointments';
 import { PROGRESS_BODY } from './location-eta';
@@ -28,7 +25,7 @@ export const APPOINTMENT_ACTION_OPERATIONS = Object.freeze([
 ] as const);
 
 type Caller = Pick<ApiClient, 'call'>;
-type Renewal = Pick<SessionController, 'withRenewal'>;
+type Renewal = SendSession;
 
 /**
  * The reasons offered to a technician: the subset of the server's provisional closed list (OD-W4-10)
@@ -68,9 +65,6 @@ export function cancelPayload(reasonCode: string): { readonly reason_code: strin
   return CANCEL_REASON_CODES.includes(reasonCode) ? { reason_code: reasonCode } : undefined;
 }
 
-const sessionExpired = (answer: ApiResult<unknown>): boolean =>
-  !answer.ok && classifyFailure(answer.failure) === 'session_expired';
-
 /** The send of one stored intent: the stored payload goes out unchanged, with the stored key, on every retry. */
 export function sendReschedule(
   api: Caller,
@@ -83,21 +77,18 @@ export function sendReschedule(
     idempotencyKey: intent.idempotencyKey,
     correlationId: intent.correlationId,
   };
-  return runCommand<AppointmentCommandResponse>(
+  return runBound<AppointmentCommandResponse>(
+    session,
     (next) =>
-      session.withRenewal(
-        () =>
-          api.call('rescheduleAppointmentAsTechnician', {
-            params: { appointmentId },
-            body: {
-              starts_at: String(intent.payload.starts_at),
-              ends_at: String(intent.payload.ends_at),
-            },
-            idempotencyKey: next.idempotencyKey,
-            correlationId: next.correlationId,
-          }),
-        sessionExpired,
-      ),
+      api.call('rescheduleAppointmentAsTechnician', {
+        params: { appointmentId },
+        body: {
+          starts_at: String(intent.payload.starts_at),
+          ends_at: String(intent.payload.ends_at),
+        },
+        idempotencyKey: next.idempotencyKey,
+        correlationId: next.correlationId,
+      }),
     { ...options, intent: key },
   );
 }
@@ -113,18 +104,15 @@ export function sendCancel(
     idempotencyKey: intent.idempotencyKey,
     correlationId: intent.correlationId,
   };
-  return runCommand<AppointmentCommandResponse>(
+  return runBound<AppointmentCommandResponse>(
+    session,
     (next) =>
-      session.withRenewal(
-        () =>
-          api.call('cancelAppointmentAsTechnician', {
-            params: { appointmentId },
-            body: { reason_code: String(intent.payload.reason_code) },
-            idempotencyKey: next.idempotencyKey,
-            correlationId: next.correlationId,
-          }),
-        sessionExpired,
-      ),
+      api.call('cancelAppointmentAsTechnician', {
+        params: { appointmentId },
+        body: { reason_code: String(intent.payload.reason_code) },
+        idempotencyKey: next.idempotencyKey,
+        correlationId: next.correlationId,
+      }),
     { ...options, intent: key },
   );
 }
@@ -147,19 +135,19 @@ export function sendProgress(
     idempotencyKey: intent.idempotencyKey,
     correlationId: intent.correlationId,
   };
-  return runCommand<AppointmentCommandResponse>(
-    (next) =>
-      session.withRenewal(() => {
-        const input = {
-          params: { appointmentId },
-          body: PROGRESS_BODY,
-          idempotencyKey: next.idempotencyKey,
-          correlationId: next.correlationId,
-        };
-        return intent.action === 'arrived'
-          ? api.call('markTechnicianArrived', input)
-          : api.call('markTechnicianEnRoute', input);
-      }, sessionExpired),
+  return runBound<AppointmentCommandResponse>(
+    session,
+    (next) => {
+      const input = {
+        params: { appointmentId },
+        body: PROGRESS_BODY,
+        idempotencyKey: next.idempotencyKey,
+        correlationId: next.correlationId,
+      };
+      return intent.action === 'arrived'
+        ? api.call('markTechnicianArrived', input)
+        : api.call('markTechnicianEnRoute', input);
+    },
     { ...options, intent: key },
   );
 }

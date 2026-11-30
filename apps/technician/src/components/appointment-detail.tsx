@@ -28,7 +28,7 @@ import {
   settleReschedule,
 } from '../lib/appointment-actions';
 import { type AppointmentView, loadAppointment, stateCopy } from '../lib/appointments';
-import { useServices } from '../lib/app-context';
+import { useMountBinding, useServices } from '../lib/app-context';
 import { isOnline } from '../lib/connectivity';
 import { mapsLinkFor } from '../lib/maps-link';
 import { loadAssignment } from '../lib/offer-actions';
@@ -860,6 +860,8 @@ export function ActionButtons({
 /** The appointment detail: read on load, act only as the server allows, answer through the server. */
 export function AppointmentDetailScreen({ appointmentId }: { readonly appointmentId: string }) {
   const { api, session, reporter } = useServices();
+  // G-CMD-RETRY-PERSON-1: the screen's ONE binding, taken at mount (plan section 0)
+  const bound = useMountBinding();
   const [detail, setDetail] = useState<Detail>({ phase: 'loading' });
   const [area, setArea] = useState<string | null | undefined>(undefined);
   const [store] = useState<ActionIntentStore>(() => deviceActionIntentStore());
@@ -889,7 +891,7 @@ export function AppointmentDetailScreen({ appointmentId }: { readonly appointmen
         // anyone else (or no answer) and nothing is sent
         const gate = await ownerAllows(
           api,
-          session,
+          bound,
           intent.ownerId,
           createCorrelation().correlationId,
           {
@@ -952,6 +954,8 @@ export function AppointmentDetailScreen({ appointmentId }: { readonly appointmen
           );
           if (again.ok) settled = { kind: settled.kind, appointment: again.data };
         }
+        // G-CMD-RETRY-PERSON-1: the person may have changed during the re-read: nothing is applied
+        if (!gate.current()) return;
         if (resolvesIntent(settled)) store.resolve(appointment.id, ownerRef.current);
         if (settled.kind === 'rescheduled') {
           appointmentRef.current = settled.appointment;
@@ -972,7 +976,7 @@ export function AppointmentDetailScreen({ appointmentId }: { readonly appointmen
         sendingRef.current = false;
       }
     },
-    [api, session, reporter, show, store],
+    [api, bound, reporter, show, store],
   );
 
   // first load: read the appointment; a stored unresolved intent is shown as "not confirmed" and never resent by itself (D7)

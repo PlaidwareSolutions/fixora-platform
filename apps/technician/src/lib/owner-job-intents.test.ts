@@ -203,7 +203,11 @@ const naming = (userId: string | null) => ({
           },
     ),
 });
-const plain = { withRenewal: <T>(call: () => Promise<T>) => call() };
+const plain = {
+  withRenewal: <T>(call: () => Promise<T>) => call(),
+  // a binding that never goes stale (G-CMD-RETRY-PERSON-1: the gate takes a bound session)
+  current: () => true,
+};
 
 describe('G-OWNER-BIND-2: the job-intent refusal at the gate (before any send)', () => {
   it('another person: nothing allowed; the outcome is dropped, the screen loads and reads again', async () => {

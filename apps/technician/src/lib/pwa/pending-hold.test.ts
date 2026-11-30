@@ -82,6 +82,7 @@ function world(sends: ApiResult<unknown>[], options: { mayContinue?: () => boole
   const session = {
     withRenewal: <T>(run: () => Promise<T>) => run(),
     getState: () => ({ status: 'signed_in', epoch: 1 }),
+    bind: () => ({ withRenewal: <T>(run: () => Promise<T>) => run(), current: () => true }),
   } as never;
   const replayer = createReplayer({
     api,
@@ -185,6 +186,7 @@ describe('the pending hold', () => {
     const session = {
       withRenewal: <T>(run: () => Promise<T>) => run(),
       getState: () => ({ status: 'signed_in', epoch: 1 }),
+      bind: () => ({ withRenewal: <T>(run: () => Promise<T>) => run(), current: () => true }),
     } as never;
     const snapshot = { stale: false };
     const gate = createAppReplayGate({

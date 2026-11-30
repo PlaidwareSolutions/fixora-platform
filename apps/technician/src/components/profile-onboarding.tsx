@@ -9,7 +9,7 @@ import {
 import { type ReactNode, type Ref, useCallback, useEffect, useRef, useState } from 'react';
 
 import { type ActionIntentStore, deviceActionIntentStore } from '../lib/action-intents';
-import { useServices } from '../lib/app-context';
+import { useMountBinding, useServices } from '../lib/app-context';
 import { isOnline } from '../lib/connectivity';
 import { type OwnerRefusal, ownerAllows } from '../lib/owner';
 import {
@@ -290,7 +290,9 @@ export function ProfileOnboarding({
   readonly onOwnerChanged?: () => void;
   readonly cardFor: (technician: TechnicianResponse) => ReactNode;
 }) {
-  const { api, session, reporter } = useServices();
+  const { api, reporter } = useServices();
+  // G-CMD-RETRY-PERSON-1: the screen's ONE binding, taken at mount (plan section 0)
+  const bound = useMountBinding();
   const [store] = useState<ActionIntentStore>(() => deviceActionIntentStore());
   const [flow, setFlow] = useState<Flow>({ base: initial, sending: false });
   const live = useRef(true);
@@ -323,7 +325,7 @@ export function ProfileOnboarding({
         // review MINOR-1: the person signed in is read again right before the stored key goes out
         const gate = await ownerAllows(
           api,
-          session,
+          bound,
           intent.ownerId,
           createCorrelation().correlationId,
           stepRefusal(base, show, onOwnerChanged),
@@ -387,7 +389,7 @@ export function ProfileOnboarding({
         sendingRef.current = false;
       }
     },
-    [api, session, reporter, store, ownerId, show, onRefused, onSend, onOwnerChanged],
+    [api, bound, reporter, store, ownerId, show, onRefused, onSend, onOwnerChanged],
   );
 
   const focusKey = `${flow.base.kind}:${flow.notice?.kind ?? ''}:${String(flow.sending)}`;

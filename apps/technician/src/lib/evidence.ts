@@ -5,10 +5,9 @@ import {
   type CommandOutcome,
   type WorkOrderCommandResponse,
   classifyFailure,
-  runCommand,
 } from '@fixora/api-client';
-import type { SessionController } from '@fixora/auth-client';
 
+import { type SendSession, runBound } from './owner';
 import type { UploadLink } from './uploader';
 
 /**
@@ -27,7 +26,7 @@ export const EVIDENCE_OPERATIONS = Object.freeze([
 ] as const);
 
 type Caller = Pick<ApiClient, 'call'>;
-type Renewal = Pick<SessionController, 'withRenewal'>;
+type Renewal = SendSession;
 
 /**
  * The contract's evidence kinds, in the order the screen offers them (`evidence.test.ts` checks the
@@ -197,9 +196,6 @@ export async function loadEvidence(
   return answer;
 }
 
-const sessionExpired = (answer: ApiResult<unknown>): boolean =>
-  !answer.ok && classifyFailure(answer.failure) === 'session_expired';
-
 /** The photo as declared to Fixora: the device's own type and exact size, never changed here. */
 export interface PhotoFacts {
   readonly kind: EvidenceKind;
@@ -214,21 +210,17 @@ export function requestSlot(
   workOrderId: string,
   photo: PhotoFacts,
 ): Promise<CommandOutcome<WorkOrderCommandResponse>> {
-  return runCommand<WorkOrderCommandResponse>((intent) =>
-    session.withRenewal(
-      () =>
-        api.call('requestCompletionEvidenceUpload', {
-          params: { workOrderId },
-          body: {
-            evidence_kind: photo.kind,
-            content_type: photo.contentType,
-            size_bytes: photo.sizeBytes,
-          },
-          idempotencyKey: intent.idempotencyKey,
-          correlationId: intent.correlationId,
-        }),
-      sessionExpired,
-    ),
+  return runBound<WorkOrderCommandResponse>(session, (intent) =>
+    api.call('requestCompletionEvidenceUpload', {
+      params: { workOrderId },
+      body: {
+        evidence_kind: photo.kind,
+        content_type: photo.contentType,
+        size_bytes: photo.sizeBytes,
+      },
+      idempotencyKey: intent.idempotencyKey,
+      correlationId: intent.correlationId,
+    }),
   );
 }
 
@@ -239,17 +231,13 @@ export function attachPhoto(
   workOrderId: string,
   evidenceId: string,
 ): Promise<CommandOutcome<WorkOrderCommandResponse>> {
-  return runCommand<WorkOrderCommandResponse>((intent) =>
-    session.withRenewal(
-      () =>
-        api.call('attachCompletionEvidence', {
-          params: { workOrderId, evidenceId },
-          body: {},
-          idempotencyKey: intent.idempotencyKey,
-          correlationId: intent.correlationId,
-        }),
-      sessionExpired,
-    ),
+  return runBound<WorkOrderCommandResponse>(session, (intent) =>
+    api.call('attachCompletionEvidence', {
+      params: { workOrderId, evidenceId },
+      body: {},
+      idempotencyKey: intent.idempotencyKey,
+      correlationId: intent.correlationId,
+    }),
   );
 }
 

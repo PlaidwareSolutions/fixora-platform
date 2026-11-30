@@ -5,10 +5,9 @@ import {
   type Intent,
   type WorkOrderCommandResponse,
   classifyFailure,
-  runCommand,
 } from '@fixora/api-client';
-import type { SessionController } from '@fixora/auth-client';
 
+import { type SendSession, runBound } from './owner';
 import { EVIDENCE_KINDS, type EvidenceKind } from './evidence';
 
 /**
@@ -25,7 +24,7 @@ export const COMPLETION_OPERATIONS = Object.freeze([
 ] as const);
 
 type Caller = Pick<ApiClient, 'call'>;
-type Renewal = Pick<SessionController, 'withRenewal'>;
+type Renewal = SendSession;
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 type Raw = Record<string, unknown>;
@@ -149,9 +148,6 @@ export async function loadCompletion(
   return read;
 }
 
-const sessionExpired = (answer: ApiResult<unknown>): boolean =>
-  !answer.ok && classifyFailure(answer.failure) === 'session_expired';
-
 /** One confirmed completion: the work order it was confirmed on, the version it named, its key. */
 export interface CompletionAttempt {
   readonly workOrderId: string;
@@ -166,19 +162,16 @@ export function sendCompletion(
   attempt: CompletionAttempt,
   signal?: AbortSignal,
 ): Promise<CommandOutcome<WorkOrderCommandResponse>> {
-  return runCommand<WorkOrderCommandResponse>(
+  return runBound<WorkOrderCommandResponse>(
+    session,
     (next) =>
-      session.withRenewal(
-        () =>
-          api.call('completeWork', {
-            params: { workOrderId: attempt.workOrderId },
-            body: { expected_version: attempt.expectedVersion },
-            idempotencyKey: next.idempotencyKey,
-            correlationId: next.correlationId,
-            ...(signal === undefined ? {} : { signal }),
-          }),
-        sessionExpired,
-      ),
+      api.call('completeWork', {
+        params: { workOrderId: attempt.workOrderId },
+        body: { expected_version: attempt.expectedVersion },
+        idempotencyKey: next.idempotencyKey,
+        correlationId: next.correlationId,
+        ...(signal === undefined ? {} : { signal }),
+      }),
     { intent: attempt.intent },
   );
 }

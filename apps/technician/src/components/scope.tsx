@@ -4,7 +4,7 @@ import { type ClientState, classifyFailure, createCorrelation } from '@fixora/ap
 import Link from 'next/link';
 import { type ReactNode, type Ref, useCallback, useEffect, useRef, useState } from 'react';
 
-import { useServices } from '../lib/app-context';
+import { useMountBinding, useServices } from '../lib/app-context';
 import { isRequestId } from '../lib/brief';
 import { isOnline } from '../lib/connectivity';
 import { findWorkOrder } from '../lib/findings';
@@ -892,6 +892,8 @@ export function takesFocus(outcome: Outcome | undefined): boolean {
 /** The scope of one job: find its work order, read the scope, send one command at a time, show the server's answer. */
 export function ScopeScreen({ requestId }: { readonly requestId: string }) {
   const { api, session, reporter } = useServices();
+  // G-CMD-RETRY-PERSON-1: the screen's ONE binding, taken at mount (plan section 0)
+  const bound = useMountBinding();
   const valid = isRequestId(requestId);
   const [screen, setScreen] = useState<Screen>({ phase: 'loading' });
   const [draft, setDraft] = useState<Draft>(EMPTY_DRAFT);
@@ -980,7 +982,7 @@ export function ScopeScreen({ requestId }: { readonly requestId: string }) {
       // anyone else (or no answer) and nothing is sent
       const gate = await ownerAllows(
         api,
-        session,
+        bound,
         intent.ownerId,
         createCorrelation().correlationId,
         refusal,
@@ -1031,7 +1033,7 @@ export function ScopeScreen({ requestId }: { readonly requestId: string }) {
     } finally {
       sendingRef.current = false;
     }
-  }, [api, session, reporter, requestId, store, announce, held, reread]);
+  }, [api, bound, reporter, requestId, store, announce, held, reread]);
 
   useEffect(() => {
     const token = gate.begin();

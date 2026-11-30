@@ -4,7 +4,7 @@ import { type ClientState, classifyFailure, createCorrelation } from '@fixora/ap
 import Link from 'next/link';
 import { type ReactNode, type Ref, useCallback, useEffect, useRef, useState } from 'react';
 
-import { useServices } from '../lib/app-context';
+import { useMountBinding, useServices } from '../lib/app-context';
 import { isOnline } from '../lib/connectivity';
 import {
   type AssignmentView,
@@ -537,6 +537,8 @@ export function loadedStep(
 /** The offer detail: read on load, answer through the server, reconcile a stored intent (plan D6). */
 export function JobOfferDetailScreen({ offerId }: { readonly offerId: string }) {
   const { api, session, reporter } = useServices();
+  // G-CMD-RETRY-PERSON-1: the screen's ONE binding, taken at mount (plan section 0)
+  const bound = useMountBinding();
   const [detail, setDetail] = useState<Detail>({ phase: 'loading' });
   const [nowMs, setNowMs] = useState(() => Date.now());
   const [store] = useState<IntentStore>(() => deviceIntentStore());
@@ -565,7 +567,7 @@ export function JobOfferDetailScreen({ offerId }: { readonly offerId: string }) 
         // anyone else (or no answer) and nothing is sent
         const gate = await ownerAllows(
           api,
-          session,
+          bound,
           intent.ownerId,
           createCorrelation().correlationId,
           {
@@ -601,6 +603,8 @@ export function JobOfferDetailScreen({ offerId }: { readonly offerId: string }) 
           } else settled = settleState(again.data.state);
           if (again.ok && settled.kind !== 'conflict') offerRef.current = again.data;
         }
+        // G-CMD-RETRY-PERSON-1: the person may have changed during the re-read: nothing is applied
+        if (!gate.current()) return;
         if (resolvesIntent(settled)) store.resolve(offer.id, ownerRef.current);
         if (settled.kind === 'accepted') {
           reporter.report({ kind: 'funnel', name: 'job_offer_accept_confirmed', route });
@@ -613,7 +617,7 @@ export function JobOfferDetailScreen({ offerId }: { readonly offerId: string }) 
         sendingRef.current = false;
       }
     },
-    [api, session, reporter, show, store],
+    [api, bound, reporter, show, store],
   );
 
   // first load: read the offer, then reconcile a stored intent against it (D6.4)
@@ -757,6 +761,8 @@ export function JobOfferDetailScreen({ offerId }: { readonly offerId: string }) 
       }
       void (async () => {
         const again = await loadOffer(api, offer.id, createCorrelation().correlationId);
+        // G-CMD-RETRY-PERSON-1: the person may have changed during the read: nothing more is done
+        if (!bound.current()) return;
         if (!again.ok) {
           // nothing was sent; the stored response stays for the next tap
           show({ phase: 'unconfirmed', offer, action: stored.action });

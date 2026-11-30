@@ -7,10 +7,9 @@ import {
   type RunCommandOptions,
   type WorkOrderCommandResponse,
   classifyFailure,
-  runCommand,
 } from '@fixora/api-client';
-import type { SessionController } from '@fixora/auth-client';
 
+import { type SendSession, runBound } from './owner';
 import { type PriceView, readPrice } from './price-entry';
 import type { ConfirmBody, ScopeIntent } from './scope-intents';
 import { serverHeldText } from './text-bound';
@@ -34,7 +33,7 @@ export const SCOPE_OPERATIONS = Object.freeze([
 ] as const);
 
 type Caller = Pick<ApiClient, 'call'>;
-type Renewal = Pick<SessionController, 'withRenewal'>;
+type Renewal = SendSession;
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -230,9 +229,6 @@ export async function loadScopeBodies(
   return { ...current, data: { kind: 'bodies', current: current.data, history: history.data } };
 }
 
-const sessionExpired = (answer: ApiResult<unknown>): boolean =>
-  !answer.ok && classifyFailure(answer.failure) === 'session_expired';
-
 /**
  * The send of one stored intent: the stored body goes out unchanged, with the stored key, on every
  * retry. `confirmScopeV2` carries the words and the stored price, always (FIX-TECH-021 D-8);
@@ -249,29 +245,29 @@ export function sendScopeIntent(
     correlationId: intent.correlationId,
   };
   const params = { workOrderId: intent.workOrderId };
-  return runCommand<WorkOrderCommandResponse>(
-    (next) =>
-      session.withRenewal(() => {
-        if (intent.action === 'start') {
-          return api.call('startWork', {
-            params,
-            body: { expected_version: intent.body.expected_version },
-            idempotencyKey: next.idempotencyKey,
-            correlationId: next.correlationId,
-          });
-        }
-        const body = intent.body as ConfirmBody;
-        return api.call('confirmScopeV2', {
+  return runBound<WorkOrderCommandResponse>(
+    session,
+    (next) => {
+      if (intent.action === 'start') {
+        return api.call('startWork', {
           params,
-          body: {
-            expected_version: body.expected_version,
-            work_description: body.work_description,
-            price: body.price,
-          },
+          body: { expected_version: intent.body.expected_version },
           idempotencyKey: next.idempotencyKey,
           correlationId: next.correlationId,
         });
-      }, sessionExpired),
+      }
+      const body = intent.body as ConfirmBody;
+      return api.call('confirmScopeV2', {
+        params,
+        body: {
+          expected_version: body.expected_version,
+          work_description: body.work_description,
+          price: body.price,
+        },
+        idempotencyKey: next.idempotencyKey,
+        correlationId: next.correlationId,
+      });
+    },
     { ...options, intent: key },
   );
 }
