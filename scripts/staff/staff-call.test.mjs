@@ -121,9 +121,13 @@ describe('what the script may call', () => {
     const manage = [...operations.values()].filter((o) => o.path.startsWith('/api/v1/manage/'));
     assert.ok(manage.length >= 50);
     // FIX-RISK-014 D-8: the policy preview is a POST that takes no idempotency key, and the script
-    // sends no mutation without one, so it stays off the script (a Management screen reads it)
+    // sends no mutation without one, so it stays off the script (a Management screen reads it).
+    // FIX-ID-009 (adopted under the owner's standing rule of 2026-11-30; the owner may reopen): the
+    // email lookup and the contact reveal are non-idempotent POSTs, not callable through the generic
+    // script: a reason or an email address is a body the script would hash (G-ID-009-2)
+    const CLOSED = new Set(['previewPolicy', 'findUsersByEmail', 'revealUserContactDetails']);
     for (const operation of manage) {
-      const expected = operation.operationId !== 'previewPolicy';
+      const expected = !CLOSED.has(operation.operationId);
       assert.equal(isAllowed(operation), expected, operation.operationId);
     }
     assert.equal(operations.get(ACTOR_OPERATION)?.path, '/api/v1/me');

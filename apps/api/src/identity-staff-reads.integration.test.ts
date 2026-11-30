@@ -303,6 +303,7 @@ describe('FIX-ID-009 staff administration reads and staff role changes through t
       ['ops_agent', agent],
     ] as const) {
       const before = await snapshot();
+      a().sink.clear();
       // a JSON body is required at all (the pipeline's 400), and in it a reason (422)
       const noBody = await reveal(account.principal, undefined);
       expect([noBody.status, noBody.code], `${who} no body`).toEqual([
@@ -325,6 +326,8 @@ describe('FIX-ID-009 staff administration reads and staff role changes through t
       expect(JSON.stringify([noBody.body, noReason.body, blank.body, stale.body])).not.toContain(
         reason,
       );
+      // a refused request's reason (the stale sign-in sent one) reaches no log line either
+      expect(JSON.stringify(a().sink.records), `${who} refused`).not.toContain(reason);
 
       a().sink.clear();
       const revealed = await reveal(account.principal, { reason });

@@ -590,11 +590,11 @@ Registered by `docs/implementation/FIX-PLAT-009-plan.md` (section 4). Neither ch
   - An environment with one active `platform_admin` (a fresh Development) can therefore apply no staff role change through the API; Staging has two administrators already.
 - **Placeholder (as built).** The owner-approved bootstrap that creates an environment's first administrator (`docs/runbooks/staff-script.md` step 1) is unchanged and is the owner's; no single-person exception exists in any environment (unlike PE-19's Development exception, OD-0010-1, which the founder did not extend to role changes).
 
-### G-ID-009-2 The staff script keeps an unsalted hash of the reveal's reason (engineering; owner the lead; raised by the FIX-ID-009 round 33 review, 2026-11-30)
+### G-ID-009-2 The staff script would keep an unsalted hash of a reveal's reason or a lookup's email address (engineering; owner the lead; raised by the FIX-ID-009 round 33 review, 2026-11-30)
 
-- **Gap.** `scripts/staff/staff-call.mjs` writes, for every call, the SHA-256 of the request body to the operator's local record, unsalted. Since founder round 33 the contact reveal's body is a free-text reason; a short or predictable reason can be recovered from its hash, so the reason exists outside the audit row in a guessable form.
-- **Remedy.** Do not hash the `reason` field, or salt the hash per record.
-- **Placeholder (as built).** Not fixed in FIX-ID-009; the runbook (`docs/runbooks/staff-script.md`, "Revealing contact details") tells the operator to write no personal data in the reason.
+- **Gap.** `scripts/staff/staff-call.mjs` writes, for every call, the SHA-256 of the request body to the operator's local record, unsalted. The bodies of `revealUserContactDetails` (a free-text reason, founder round 33) and `findUsersByEmail` (an email address) could be recovered from such a hash. Today the script refuses both operations (non-idempotent POSTs; its own test names them closed), so nothing is hashed yet; the gap is what opening the script to them would create.
+- **Remedy.** Before the script is ever opened to these two operations, write `body_sha256` as `null` for them, or use a keyed HMAC instead of a plain hash.
+- **Placeholder (as built).** Not fixed in FIX-ID-009; the script stays closed to both (`scripts/staff/staff-call.test.mjs`, adopted under the owner's standing rule of 2026-11-30; the owner may reopen). As built the reveal has no caller: no Operations or Management screen calls it.
 
 ### OD-ID-009-03 How often the owner reviews the staff accounts (owner value; raised by founder round 33, OD-ID-009-02 point 3)
 
