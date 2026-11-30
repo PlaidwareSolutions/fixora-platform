@@ -688,11 +688,12 @@ test.describe('FIX-TECH-OWNER-BIND-3: the screen’s own load after a renewal', 
     phase = 'expire';
     await page.getByTestId('parts-refresh').click();
     await expect(page.getByTestId('support-reference').first()).toBeVisible();
-    await expect.poll(() => mountId(page)).not.toBe(mounted);
     await page.waitForTimeout(1_000);
     expect(phase).toBe('b');
-    expect(posts).toHaveLength(sent);
+    // the exposure itself: the error state never shows the first person's words
     await expect(page.locator('main')).not.toContainText(WORDS);
+    expect(posts).toHaveLength(sent);
+    expect(await mountId(page)).not.toBe(mounted);
     await expect(page.locator('[data-state="session_expired"]')).toHaveCount(0);
     // the sign-out cleanups ran on the person change: the first person's stored send is gone
     expect((await stored(page)) ?? '').not.toContain(WORDS);
