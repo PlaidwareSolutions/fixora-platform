@@ -97,6 +97,10 @@ function CompletionScreen({ requestId }: { readonly requestId: string }) {
     (view?.actions.version !== confirming.version ||
       (confirming.kind === 'signoff' ? !signoffOffered : !problemOffered));
   const open = closed ? undefined : confirming;
+  // review MINOR-4: a re-read that closes an open confirm state moves focus to the notice saying so
+  useEffect(() => {
+    if (closed) document.getElementById(IDS.notice)?.focus();
+  }, [closed]);
 
   const moving = state.phase === 'success' && completionRefreshes(state.data) && !busy;
   useEffect(() => {
@@ -145,9 +149,13 @@ function CompletionScreen({ requestId }: { readonly requestId: string }) {
     );
     sending.current = false;
     setBusy(false);
+    // review MINOR-4: an answer that keeps the confirm state open leaves focus on its confirm button
+    // (it was disabled while sending), so the person can confirm again from the keyboard
+    const sendButton = action.kind === 'signoff' ? IDS.signoffSend : IDS.problemSend;
     if (result.kind === 'step_up') {
       // ADR-0014: the confirm state stays open for the same action; the person confirms again
       setStepUp(true);
+      focusOn(sendButton);
       return;
     }
     if (result.kind === 'failed') {
@@ -155,6 +163,7 @@ function CompletionScreen({ requestId }: { readonly requestId: string }) {
         state: result.state,
         ...(result.reference === undefined ? {} : { reference: result.reference }),
       });
+      focusOn(sendButton);
       return;
     }
     setNotice({ kind: 'result', result });
@@ -168,7 +177,7 @@ function CompletionScreen({ requestId }: { readonly requestId: string }) {
       if (result.kind !== 'conflict') retry();
       setRereadAfter(sentAt);
     }
-    focusOn(IDS.notice);
+    focusOn(keepsAttempt(result) ? sendButton : IDS.notice);
   }
 
   const clearAnswer = (): void => {

@@ -64,6 +64,8 @@ interface Stub {
   concern: { status: number; code?: string } | 'abort';
   /** Every command the page sent, with its key and body. */
   readonly sent: { path: string; key: string | undefined; body: unknown }[];
+  /** When set, the outcome read waits for it before answering (a re-read that has not landed yet). */
+  outcomeGate: Promise<void> | null;
 }
 
 test.afterEach(() => {
@@ -102,6 +104,7 @@ async function install(page: Page, over: Partial<Stub> = {}): Promise<Stub> {
     signoff: { status: 200 },
     concern: { status: 200 },
     sent: [],
+    outcomeGate: null,
     ...over,
   };
   page.on('request', (request) => {
@@ -196,8 +199,9 @@ async function install(page: Page, over: Partial<Stub> = {}): Promise<Stub> {
       correctable_part_ids: [],
     }),
   );
-  await page.route(`${API_ORIGIN}/api/v1/work-orders/${WO}/outcome`, (route) =>
-    refusedOr(route, {
+  await page.route(`${API_ORIGIN}/api/v1/work-orders/${WO}/outcome`, async (route) => {
+    if (stub.outcomeGate !== null && route.request().method() !== 'OPTIONS') await stub.outcomeGate;
+    await refusedOr(route, {
       work_order_id: WO,
       outcome:
         stub.outcome === undefined
@@ -214,8 +218,8 @@ async function install(page: Page, over: Partial<Stub> = {}): Promise<Stub> {
       work_order_version: stub.version,
       can_sign_off: stub.canSignOff,
       can_report_problem: stub.canReport,
-    }),
-  );
+    });
+  });
   // H-6, H-8: the two commands; each send is recorded with its key and body
   await page.route(
     new RegExp(`${API_ORIGIN}/api/v1/work-orders/${WO}/(signoff|concerns)$`),
@@ -511,6 +515,8 @@ test('H-6, H-8 offline never commits: with the browser offline nothing is sent a
   expect(stub.sent).toEqual([]);
   // the confirm state stays for the same attempt
   await expect(page.getByTestId('completion-signoff-confirm')).toBeVisible();
+  // review MINOR-4: focus stays on the confirm button, so the person confirms again by keyboard
+  await expect(page.getByTestId('completion-signoff-send')).toBeFocused();
   await context.setOffline(false);
 
   // online, but the answer is lost: never shown as recorded; the same key on the next confirm
@@ -520,8 +526,9 @@ test('H-6, H-8 offline never commits: with the browser offline nothing is sent a
   await expect(page.getByTestId('completion-action-notice')).not.toContainText('recorded your');
   const lost = stub.sent.length;
   expect(lost).toBeGreaterThanOrEqual(1);
+  await expect(page.getByTestId('completion-signoff-send')).toBeFocused();
   stub.signoff = { status: 200 };
-  await page.getByTestId('completion-signoff-send').click();
+  await page.keyboard.press('Enter');
   await expect(page.getByTestId('completion-action-notice')).toHaveText(
     'Fixora recorded your sign-off.',
   );
@@ -620,4 +627,169 @@ test('H-8 bounded text: an empty statement and one over 4000 characters are stop
   await expect(page.getByTestId('completion-problem-review')).toBeFocused();
   await expect(field).toHaveValue('x'.repeat(4000));
   expect(stub.sent).toEqual([]);
+});
+
+/** The revalidating load reads again on `online`, as after a reconnect or a poll. */
+const reread = (page: Page) =>
+  page.evaluate(() => {
+    window.dispatchEvent(new Event('online'));
+  });
+
+test('review MAJOR-1: a re-read stating another version closes the open confirm state, says so and moves focus to the notice; a re-read withdrawing the offer does the same; nothing is sent', async ({
+  page,
+  signInAs,
+}) => {
+  await signInAs('homeowner');
+  const stub = await install(page, { canSignOff: true, canReport: true, version: 1 });
+  await open(page);
+  await page.getByTestId('completion-signoff-choose').click();
+  await expect(page.getByTestId('completion-signoff-confirm')).toBeVisible();
+  stub.version = 2;
+  await reread(page);
+  await expect(page.getByTestId('completion-action-notice')).toHaveAttribute(
+    'data-kind',
+    'confirm_closed',
+  );
+  await expect(page.getByTestId('completion-action-notice')).toBeFocused();
+  await expect(page.getByTestId('completion-signoff-confirm')).toHaveCount(0);
+  await expect(page.getByTestId('completion-signoff-send')).toHaveCount(0);
+
+  // the problem confirm at version 2, then the read withdraws the offer (same version)
+  await page.getByTestId('completion-problem-open').click();
+  await page.getByLabel('What is the problem?').fill('Water on the floor.');
+  await page.getByTestId('completion-problem-review').click();
+  await expect(page.getByTestId('completion-problem-confirm')).toBeVisible();
+  stub.canReport = false;
+  await reread(page);
+  await expect(page.getByTestId('completion-problem-not-offered')).toBeVisible();
+  await expect(page.getByTestId('completion-problem-send')).toHaveCount(0);
+  await expect(page.getByTestId('completion-action-notice')).toHaveAttribute(
+    'data-kind',
+    'confirm_closed',
+  );
+
+  // the sign-off offer withdrawn while its confirm is open
+  await page.getByTestId('completion-signoff-choose').click();
+  await expect(page.getByTestId('completion-signoff-confirm')).toBeVisible();
+  stub.canSignOff = false;
+  await reread(page);
+  await expect(page.getByTestId('completion-signoff-not-offered')).toBeVisible();
+  await expect(page.getByTestId('completion-signoff-send')).toHaveCount(0);
+  expect(stub.sent).toEqual([]);
+  expect(stub.calls.filter((c) => c.startsWith('POST '))).toEqual([]);
+});
+
+test('review MAJOR-1: after a 200 no new attempt opens until a read newer than the send has landed', async ({
+  page,
+  signInAs,
+}) => {
+  await signInAs('homeowner');
+  const stub = await install(page, { canReport: true });
+  await open(page);
+  await page.getByTestId('completion-problem-open').click();
+  await page.getByLabel('What is the problem?').fill('First report.');
+  await page.getByTestId('completion-problem-review').click();
+  // hold every outcome read from now on: the re-read after the 200 has not landed
+  let release: () => void = () => undefined;
+  stub.outcomeGate = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  await page.getByTestId('completion-problem-send').click();
+  await expect(page.getByTestId('completion-action-notice')).toHaveText(
+    'Fixora recorded what you sent. A person at Fixora reads it.',
+  );
+  await expect(page.getByTestId('completion-problem-open')).toBeDisabled();
+  await page.waitForTimeout(500);
+  await expect(page.getByTestId('completion-problem-open')).toBeDisabled();
+  stub.outcomeGate = null;
+  release();
+  await expect(page.getByTestId('completion-problem-open')).toBeEnabled();
+  // the next attempt is made at the version the newer read stated
+  await page.getByTestId('completion-problem-open').click();
+  await page.getByLabel('What is the problem?').fill('Second report.');
+  await page.getByTestId('completion-problem-review').click();
+  await page.getByTestId('completion-problem-send').click();
+  await expect(page.getByTestId('completion-action-notice')).toHaveText(
+    'Fixora recorded what you sent. A person at Fixora reads it.',
+  );
+  expect(stub.sent.map((p) => (p.body as { expected_version: number }).expected_version)).toEqual([
+    7, 8,
+  ]);
+});
+
+test('review MAJOR-2: two clicks dispatched in the same tick on a confirm button send ONE command', async ({
+  page,
+  signInAs,
+}) => {
+  await signInAs('homeowner');
+  const stub = await install(page, { canSignOff: true, canReport: true });
+  await open(page);
+  await page.getByTestId('completion-signoff-choose').click();
+  await expect(page.getByTestId('completion-signoff-send')).toBeEnabled();
+  await page.evaluate(() => {
+    const button = document.querySelector<HTMLButtonElement>(
+      '[data-testid="completion-signoff-send"]',
+    );
+    button?.click();
+    button?.click();
+  });
+  await expect(page.getByTestId('completion-action-notice')).toHaveText(
+    'Fixora recorded your sign-off.',
+  );
+  await page.waitForTimeout(500);
+  expect(stub.sent.map((p) => p.path)).toEqual([signoffPath]);
+});
+
+test('review MINOR-3: the statement leaves the device only in the POST body: not in the console, local or session storage, nor in any URL', async ({
+  page,
+  signInAs,
+}) => {
+  await signInAs('homeowner');
+  const MARKER = `leak-marker-${String(Date.now())}-zq`;
+  const consoleLines: string[] = [];
+  page.on('console', (message) => consoleLines.push(message.text()));
+  const urls: string[] = [];
+  page.on('request', (request) => urls.push(request.url()));
+  const stub = await install(page, { canReport: true });
+  await open(page);
+  await page.getByTestId('completion-problem-open').click();
+  await page.getByLabel('What is the problem?').fill(`The sink drips. ${MARKER}`);
+  await page.getByTestId('completion-problem-review').click();
+  await page.getByTestId('completion-problem-send').click();
+  await expect(page.getByTestId('completion-action-notice')).toHaveText(
+    'Fixora recorded what you sent. A person at Fixora reads it.',
+  );
+  const stored = await page.evaluate(() =>
+    JSON.stringify([Object.entries(localStorage), Object.entries(sessionStorage), document.cookie]),
+  );
+  expect(stored).not.toContain(MARKER);
+  expect(consoleLines.join('\n')).not.toContain(MARKER);
+  expect(urls.join('\n')).not.toContain(MARKER);
+  // the one place it went: the POST body
+  expect(stub.sent.filter((p) => JSON.stringify(p.body).includes(MARKER))).toHaveLength(1);
+  // and it is not left on the page once recorded (the form closed and its text cleared)
+  await expect(page.locator('main')).not.toContainText(MARKER);
+});
+
+test('review MINOR-4: a failed send (503) leaves the confirm state open with focus on its confirm button; Enter sends again with the same key', async ({
+  page,
+  signInAs,
+}) => {
+  await signInAs('homeowner');
+  const stub = await install(page, {
+    canSignOff: true,
+    canReport: true,
+    signoff: { status: 503, code: 'DATABASE_UNAVAILABLE' },
+  });
+  await open(page);
+  await page.getByTestId('completion-signoff-choose').click();
+  await page.getByTestId('completion-signoff-send').click();
+  await expect(page.locator('[data-state="unavailable"]')).toBeVisible({ timeout: 15_000 });
+  await expect(page.getByTestId('completion-signoff-send')).toBeFocused();
+  stub.signoff = { status: 200 };
+  await page.keyboard.press('Enter');
+  await expect(page.getByTestId('completion-action-notice')).toHaveText(
+    'Fixora recorded your sign-off.',
+  );
+  expect(new Set(stub.sent.map((p) => p.key)).size).toBe(1);
 });

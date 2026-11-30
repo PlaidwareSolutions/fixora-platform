@@ -31,6 +31,8 @@ export const IDS = Object.freeze({
   problemSummary: 'completion-problem-summary',
   problemReview: 'completion-problem-review',
   problemConfirm: 'completion-problem-confirm-heading',
+  signoffSend: 'completion-signoff-send',
+  problemSend: 'completion-problem-send',
   notice: 'completion-action-notice',
 });
 
@@ -95,6 +97,7 @@ export function SignoffSection({
           <p>
             <button
               type="button"
+              id={IDS.signoffSend}
               data-testid="completion-signoff-send"
               disabled={busy}
               onClick={onConfirm}
@@ -292,6 +295,7 @@ export function ProblemSection(props: ProblemSectionProps) {
           <p>
             <button
               type="button"
+              id={IDS.problemSend}
               data-testid="completion-problem-send"
               disabled={busy}
               onClick={onConfirm}
