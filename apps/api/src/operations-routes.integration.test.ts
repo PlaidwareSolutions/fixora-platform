@@ -270,8 +270,8 @@ describe('FIX-OPS-002 Part 1: the Operations case and queue routes', () => {
     for (const [operationId, method, path, body] of routes) {
       for (const principal of [nobody, opsAgent]) {
         const result = await call(principal, operationId, method, path, body);
-        expect(result.status, `${operationId}`).toBe(403);
-        expect(result.code, `${operationId}`).toBe('AUTH_FORBIDDEN');
+        expect(result.status, operationId).toBe(403);
+        expect(result.code, operationId).toBe('AUTH_FORBIDDEN');
       }
       const weak = await call(sessionAs(admin, 'one-factor'), operationId, method, path, body);
       expect(weak.status, `${operationId} one factor`).toBe(401);
