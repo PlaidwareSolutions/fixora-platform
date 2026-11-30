@@ -231,6 +231,20 @@ only after Part A's worker is live (a worker that does not list a version record
 violation and its sweep settles the row; `docs/runbooks/claim-withdrawal.md`). Version 1 is retired:
 no longer published (`RETIRED_TRUST_RISK_EVENTS`), still registered so delivered events validate.
 
+## Operations case events (FIX-OPS-004 Part A1)
+
+`fixora.operations.ops_case_created`, `ops_case_assigned`, `ops_case_escalated`, `ops_case_resolved`
+and `ops_case_closed` v1 under `operations/` (producer `operations`, aggregate `OpsCase`),
+`additionalProperties: false`, every field required (`ops_queue_id` and `previous_assignment_id`
+may be null), payload types in the Operations `./events` entry. All five are **`CONFIDENTIAL`** with
+retention class `delivered-outbox-event`: they carry identifiers (case, queue, assignment, assignee,
+escalation and, on creation, the subject record of another domain), the case kind, a closed reason
+code, the state and the case version. Never note text, a subject's own detail or contact data. The
+producers are the Operations case commands (staff) and, for `ops_case_created`, the Operations case
+intake consumers (registered system actors; `causation_id` names the failure signal). No consumer
+exists yet. `MANUAL_ACTION_PROPOSED`, `MANUAL_ACTION_EXECUTED`, `MANUAL_ACTION_FAILED` and
+`SLA_AT_RISK` stay `pending` (G-OPS-004-2).
+
 ## Registry metadata: `pii_classification` and `retention_class`
 
 Canonical Event Catalog section 24 asks each registered entry for these two fields and leaves the

@@ -1,0 +1,103 @@
+import { CONSUMED_EVENT_TYPES } from '../../contracts/events.js';
+import { isRecord, isUuid } from '../../domain/value-objects/checks.js';
+
+/**
+ * The failure signals that open or link an Operations case (FIX-OPS-004 plan D-2; OD-W8-14 A, founder
+ * round 23: every failure that today ends in "a person must act"; one case per subject and kind; no
+ * count threshold). One entry per consumed event: the consumer (its name is also its registered
+ * system actor's key, D-10), the case kind and a pure function from the validated payload to the
+ * subject the case is about, or `undefined` when this signal needs no person (then nothing is
+ * written). Everything comes from the event: no other schema is read.
+ *
+ * Not here, by decision: `HUMAN_REVIEW_REQUESTED` (D-3, OD-W8-15 A: Diagnosis's own review queue,
+ * shown as a tile) and `TECHNICIAN_SUSPENDED` (D-4, G-OPS-004-3: the event carries no open-work fact).
+ * The Part B signals of Commerce wait for their producers.
+ */
+export interface SignalSubject {
+  readonly subjectType: string;
+  readonly subjectId: string;
+}
+
+export interface SignalDefinition {
+  readonly consumer: string;
+  readonly eventType: string;
+  readonly version: number;
+  readonly caseKind: string;
+  /** The subject of the case, or `undefined` when the signal needs no person. */
+  readonly subjectOf: (payload: unknown) => SignalSubject | undefined;
+}
+
+const lower = (value: unknown): unknown =>
+  typeof value === 'string' ? value.toLowerCase() : value;
+
+function idOf(consumer: string, payload: unknown, field: string): string {
+  const value = isRecord(payload) ? lower(payload[field]) : undefined;
+  if (!isUuid(value)) throw new TypeError(`${consumer}: ${field} is not a uuid`);
+  return value;
+}
+
+const subject = (subjectType: string, subjectId: string): SignalSubject =>
+  Object.freeze({ subjectType, subjectId });
+
+function define(
+  consumer: string,
+  eventType: string,
+  caseKind: string,
+  subjectOf: (consumer: string, payload: unknown) => SignalSubject | undefined,
+): SignalDefinition {
+  return Object.freeze({
+    consumer,
+    eventType,
+    version: 1,
+    caseKind,
+    subjectOf: (payload: unknown) => subjectOf(consumer, payload),
+  });
+}
+
+/** A credential names its technician, or none when it is the contractor's (D-13). */
+function credentialSubject(consumer: string, payload: unknown): SignalSubject {
+  const technician = isRecord(payload) ? payload.technician_id : undefined;
+  return technician === null
+    ? subject('CONTRACTOR', idOf(consumer, payload, 'contractor_id'))
+    : subject('TECHNICIAN', idOf(consumer, payload, 'technician_id'));
+}
+
+export const CASE_SIGNALS: readonly SignalDefinition[] = Object.freeze([
+  // Fulfillment: matching could not place the request; a person dispatches it
+  define(
+    'operations.manual-dispatch-required',
+    CONSUMED_EVENT_TYPES.MANUAL_DISPATCH_REQUIRED,
+    'DISPATCH',
+    (c, p) => subject('SERVICE_REQUEST', idOf(c, p, 'service_request_id')),
+  ),
+  // Supply: a credential was rejected or expired; a person follows it up
+  define(
+    'operations.credential-rejected',
+    CONSUMED_EVENT_TYPES.CREDENTIAL_REJECTED,
+    'CREDENTIAL',
+    credentialSubject,
+  ),
+  define(
+    'operations.credential-expired',
+    CONSUMED_EVENT_TYPES.CREDENTIAL_EXPIRED,
+    'CREDENTIAL',
+    credentialSubject,
+  ),
+  // Engagement: a notice failed for good (`escalate` is true exactly on a final failure, FIX-ENG-004
+  // D-5); an attempt failure is still being retried by Engagement and needs no person yet
+  define(
+    'operations.notification-failed',
+    CONSUMED_EVENT_TYPES.NOTIFICATION_FAILED,
+    'NOTIFICATION_FAILURE',
+    (c, p) => {
+      if (!isRecord(p) || typeof p.escalate !== 'boolean') {
+        throw new TypeError(`${c}: escalate is not a boolean`);
+      }
+      return p.escalate ? subject('NOTIFICATION', idOf(c, p, 'notification_id')) : undefined;
+    },
+  ),
+  // Diagnosis: a safety escalation was recorded on a diagnostic case
+  define('operations.safety-escalated', CONSUMED_EVENT_TYPES.SAFETY_ESCALATED, 'SAFETY', (c, p) =>
+    subject('DIAGNOSTIC_CASE', idOf(c, p, 'diagnostic_case_id')),
+  ),
+]);

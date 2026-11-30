@@ -1,7 +1,9 @@
 import { readAuditEvents } from '@fixora/platform-audit/testing';
 import * as testing from '@fixora/platform-database/testing';
 import type { Transaction } from '@fixora/platform-database';
+import { findRepositoryRoot, loadEventContracts } from '@fixora/platform-events';
 import { createLogger, createMemorySink, runWithContext } from '@fixora/platform-observability';
+import { createOutbox } from '@fixora/platform-outbox';
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 
 import {
@@ -40,13 +42,18 @@ describe('FIX-OPS-002 Part 1: case commands and queries', () => {
   let clockAt = new Date('2026-11-30T10:00:00.000Z');
   beforeAll(() => {
     const clock = () => clockAt;
+    const repositoryRoot = findRepositoryRoot(process.cwd());
+    if (repositoryRoot === undefined) throw new Error('no repository root');
+    const outbox = createOutbox({ contracts: loadEventContracts({ repositoryRoot }) });
     app = composeOperationsApplication({
+      outbox,
       database: db(),
       logger,
       escalationReasons: [TEST_REASON],
       clock,
     });
     undecided = composeOperationsApplication({
+      outbox,
       database: db(),
       logger,
       escalationReasons: [],

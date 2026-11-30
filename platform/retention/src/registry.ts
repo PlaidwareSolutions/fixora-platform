@@ -1062,6 +1062,14 @@ export const RETENTION_CLASSES: RetentionRegistry = Object.freeze([
     'References from Operations to runbooks in the repository (docs/runbooks), optionally for one queue.',
     'A runbook reference holds no personal data; its period is named with the other operations records under OD-W8-12 (founder with counsel).',
   ),
+  // FIX-OPS-004 Part A1 (plan D-6): the signals a case received (migration 0102)
+  operationsRecord(
+    'operations-case-signal',
+    'operations.ops_case_signals',
+    'INTERNAL',
+    'The failure signals of other domains a case received: event id, event type, whether it opened or linked the case, and when (append only).',
+    'Kept with the case it belongs to until OD-W8-12 (founder with counsel) names a period.',
+  ),
   // G-SUP-DEL-1 (found 2026-11-29): every other table of the supply schema, deferred (OD-W3-09
   // for the documents, OD-SUP-RET-01 for the rest); the key class above is active (FIX-SUP-004 D-12)
   supplyRecord(
