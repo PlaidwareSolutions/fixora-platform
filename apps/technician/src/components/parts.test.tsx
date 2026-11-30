@@ -19,6 +19,7 @@ import {
   type EquipmentGone,
   announcementOf,
   correctionOf,
+  goneAfterRead,
   goneReason,
   draftOfSent,
   firstProblemField,
@@ -519,6 +520,21 @@ describe('FIX-SVC-008 Part B: "Fitted to" (D-1, D-5)', () => {
     expect(html).not.toContain('set back');
     expect(html).not.toContain('no longer');
     expect(html).not.toContain('you chose');
+  });
+
+  it('C-6f second review min-2: a list Fixora answered clears only the notices that said it could not be read', () => {
+    const list = { kind: 'list', items: [] } as const;
+    for (const answered of [list, { kind: 'not_listed' } as const]) {
+      expect(goneAfterRead('not_read', answered)).toBeUndefined();
+      expect(goneAfterRead('earlier_not_read', answered)).toBeUndefined();
+      expect(goneAfterRead('not_offered', answered)).toBe('not_offered');
+      expect(goneAfterRead('earlier_not_offered', answered)).toBe('earlier_not_offered');
+      expect(goneAfterRead(undefined, answered)).toBeUndefined();
+    }
+    for (const kind of ['failed', 'unreadable', 'not_read'] as const) {
+      expect(goneAfterRead('not_read', { kind }), kind).toBe('not_read');
+      expect(goneAfterRead('earlier_not_read', { kind }), kind).toBe('earlier_not_read');
+    }
   });
 
   it('C-6d the reason follows what the list says: an answer, or only that it could not be read', () => {

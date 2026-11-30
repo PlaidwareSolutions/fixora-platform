@@ -275,6 +275,18 @@ const GONE_WORDS: Readonly<Record<EquipmentGone, string>> = Object.freeze({
   earlier_not_read: EQUIPMENT_EARLIER_NOT_READ,
 });
 
+/**
+ * Second review min-2: a list Fixora answered clears a notice that only said the list could not be
+ * read ("Read the parts again" must not leave it standing); any other notice stays.
+ */
+export function goneAfterRead(
+  gone: EquipmentGone | undefined,
+  equipment: EquipmentState,
+): EquipmentGone | undefined {
+  const answered = equipment.kind === 'list' || equipment.kind === 'not_listed';
+  return answered && (gone === 'not_read' || gone === 'earlier_not_read') ? undefined : gone;
+}
+
 /** The words of a gone notice. */
 export function goneWords(gone: EquipmentGone): string {
   return GONE_WORDS[gone];
@@ -1357,6 +1369,7 @@ export function PartsScreen({ requestId }: { readonly requestId: string }) {
       }
       viewRef.current = view;
       equipmentRef.current = equipment;
+      setGone((current) => goneAfterRead(current, equipment));
       // the choice is bound to the list it was made from: an item no longer offered goes back to
       // none, and the person is told (never dropped silently)
       const chosen = draftRef.current.equipmentId;

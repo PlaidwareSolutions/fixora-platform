@@ -346,6 +346,33 @@ test.describe('"Fitted to" (mocked states)', () => {
     await checkAccessibility();
   });
 
+  test('T-M-5e second review min-2: "Read the parts again" after the list could not be read removes that notice once the list is read', async ({
+    page,
+    signInAs,
+  }) => {
+    await signInAs('homeowner');
+    const posts = partPosts(page);
+    let listFails = false;
+    await mock(page, {
+      equipment: (r) =>
+        listFails ? answer(r, 500, error('INTERNAL_UNEXPECTED')) : answer(r, 200, MIXED),
+    });
+    await openAndWrite(page);
+    await page.getByTestId('part-equipment-2').check();
+    listFails = true;
+    await page.getByTestId('parts-refresh').click();
+    await expect(page.getByTestId('part-equipment-gone')).toContainText(
+      'The equipment list could not be read just now',
+    );
+    listFails = false;
+    await page.getByTestId('parts-refresh').click();
+    await expect(page.getByTestId('part-equipment-2')).toBeVisible();
+    await expect(page.getByTestId('part-equipment-gone')).toHaveCount(0);
+    await expect(page.getByTestId('parts-live')).not.toContainText('could not be read just now');
+    await expect(page.getByTestId('part-equipment-none')).toBeChecked();
+    expect(posts).toHaveLength(0);
+  });
+
   test('T-M-5d review m-4: "Correct this part" while the list could not be read says only that', async ({
     page,
     signInAs,
