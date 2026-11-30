@@ -363,3 +363,23 @@ Recorded under founder round 23, OD-W8-01 option A (correction W8-C14: the speci
 - **Section 8, ListOpsQueues.** It also answers one queue's cases that are not `CLOSED`, oldest first (the queue's page). GetSLAStatus answers a case's age from `opened_at` only (OD-W8-05 B).
 - **Escalation reasons.** An escalation records a reason code from the owner's closed list (OD-OPS-002-01); no list exists yet, so every escalation is refused.
 - **Not yet built.** ProposeManualAction, AuthorizeManualAction, ExecuteManualAction, GetUnifiedTimeline and SearchOperationalEntities (FIX-OPS-002 Part 2 after FIX-OPS-003; FIX-OPS-004; FIX-OPSW-003; G-OPS-002-1).
+
+# Amendment 2026-11-30: FIX-OPS-003 (the machines, the invariants and separation of duties)
+
+Recorded under founder round 23, OD-W8-01 option A (correction W8-C14: the specification amendments land as dated notes with wording closed at planning), OD-W8-04 option B with the founder's list and OD-W8-17 option A (lead-adopted). The text above is unchanged and reads together with this note, which replaces the interim case moves of the FIX-OPS-002 note above (G-OPS-002-2). It records the plan `docs/implementation/FIX-OPS-003-plan.md` (decisions D-2 to D-10, D-14); it adds no entity, state, command, event or table.
+
+- **Section 5, the `\-> ESCALATED` branch (D-2, G-OPS-003-1).** The backslash sits under `RESOLVED`; the branch is **not** read as `RESOLVED -> ESCALATED` (escalation asks for help with open work, and a resolved case has none). It is read as escalation from every open working state: `OPEN`, `ASSIGNED`, `IN_PROGRESS`, `WAITING_EXTERNAL`, `WAITING_CUSTOMER`. Not from `ESCALATED`, `RESOLVED` or `CLOSED`.
+- **Section 5, the arrows the drawing leaves implicit (D-3).** A case that waited resumes work (`WAITING_* -> IN_PROGRESS`); work finished without waiting on anyone, or the escalated work done, is resolved (`ASSIGNED`, `IN_PROGRESS`, `ESCALATED -> RESOLVED`). No arrow leaves `CLOSED`, none leaves `RESOLVED` but the close, and no arrow de-escalates; reopening is FIX-OPS-004's.
+
+```text
+OpsCase:
+OPEN/ASSIGNED/IN_PROGRESS/WAITING_EXTERNAL/WAITING_CUSTOMER -> ESCALATED
+WAITING_EXTERNAL/WAITING_CUSTOMER -> IN_PROGRESS
+ASSIGNED/IN_PROGRESS/ESCALATED -> RESOLVED
+```
+
+- **Section 5, a case is taken before it is worked (D-4).** Starting work, waiting, resuming and resolving need the case to have a current assignment (every drawn path to `RESOLVED` runs through `ASSIGNED`): an escalated case nobody took is not resolved (`OPERATIONS_CASE_NOT_TAKEN`). Resolving and closing keep the current assignment as the record of who held the case last (D-5); it grants nothing (invariant 5).
+- **Section 5, the ManualAction machine as drawn (D-6, D-9, D-10).** No arrow is added. `REJECTED` is reached only from `EXECUTING`: the owning domain refused the operation and committed nothing; `FAILED` is the owning domain's definite failure with nothing committed. Neither makes any further call. An answer that is not exactly known leaves the action `EXECUTING` for reconciliation (section 17), never `SUCCEEDED`. A person declining a proposal has no arrow yet (G-OPS-003-2): a proposal nobody authorizes stays `PROPOSED`.
+- **Section 6, invariant 2 (OD-W8-17 A).** Each manual-action kind declares exactly one owning-domain operation, one record type of that domain and one duty; no kind is declared until FIX-OPS-002 Part 2 adds them with their ports.
+- **Section 7, AuthorizeManualAction (OD-W8-04 B).** A person other than the proposer authorizes policy version approval and staff role changes; account closure and an eligibility override are one person with a recorded reason and a recent sign-in; every other kind is one person with a recorded reason. Money: the amount above which a second person authorizes is not named; until it is, no money kind is authorized through a manual action (money actions follow OD-W6-08 unchanged) and no second-person rule for money is applied.
+- **Section 7, a manual action and its case (D-14).** A manual action serving a case is proposed, authorized and executed only while the case is not `RESOLVED` or `CLOSED`; the answer of an action already executing is always recorded.
