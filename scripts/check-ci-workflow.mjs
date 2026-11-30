@@ -26,7 +26,8 @@
  *     line of the file that names `upload-artifact` lies inside that one validated step, and the
  *     action and its condition are exempt only when it validates (the condition by its line number);
  *   - the reader is line-based, so the file uses LF line endings and each job's `steps:` (its last key)
- *     holds only `- key: value` steps at six spaces, their lines at eight or more, and comments;
+ *     holds only `- run:` or `- uses:` steps at six spaces (no other run or uses key in a step),
+ *     their lines at eight or more, and comments;
  *     anything else there (a bare `-`, a flow-style step, another indent, a comment that would end the
  *     section early) is a finding rather than a line the checks silently skip.
  *
@@ -275,12 +276,19 @@ export function stepsLayout(jobText) {
       current = undefined;
       if (comment) continue;
       if (STEP_START.test(line)) {
+        // the command or action is on the dash line, where the command and action lists read it
+        if (!/^ {6}- (?:run|uses):/.test(line)) {
+          problems.push(`"${line.trim()}": a step's first key is run or uses`);
+        }
         current = { lines: [line], at: [i] };
         steps.push(current);
       } else {
         problems.push(`"${line.trim()}" is not a step of the form "- key: value" at six spaces`);
       }
     } else if (indent >= 8 && current !== undefined) {
+      if (/^\s*(?:run|uses):/.test(line)) {
+        problems.push(`"${line.trim()}": run and uses appear only on a step's dash line`);
+      }
       current.lines.push(line);
       current.at.push(i);
     } else if (!comment) {
