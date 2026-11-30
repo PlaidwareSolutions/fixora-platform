@@ -155,9 +155,11 @@ What is offered is `dispatchOffer(state)` in `src/lib/dispatch/offer.ts`, a pres
 Fulfillment's state rules that `offer.test.ts` holds to the domain's sources: `CREATED` start matching;
 `MATCHING` generate candidates and escalate; `OFFERING` offer and escalate; `MANUAL_DISPATCH` assign (a
 candidate or a technician by identifier; eligibility is checked again by the server, never waived);
-`ASSIGNED` and `SCHEDULED` the takeover. The state and version are the list's; while the list does not
-hold the request (a `MATCHING` request is never listed) the request the server returned to this screen's
-last command stands in, and is dropped on any refusal that re-reads. A request in neither has no action
+`ASSIGNED` and `SCHEDULED` the takeover. The state and version are the list's; while the list cannot
+show the request (a `MATCHING` request, or `OFFERING` with a live offer) the request the server returned
+to this screen's last command stands in. Any later successful read that lists the request, or that does
+not list an answered `MANUAL_DISPATCH` request, drops that answer, as does a refusal that re-reads; the
+takeover is offered only from the list, never from an answer. A request in neither has no action
 (G-OPSW-006-2). Every action states its effect before "Confirm"; every refusal has its own text
 (`src/lib/dispatch/refusals.ts`), `VERSION_CONFLICT` re-reads and nothing is resent automatically.
 Reason codes are typed (no list is approved, G-OPSW-006-1).
@@ -251,8 +253,8 @@ Everything below is owned by later requirements and must not be added ahead of t
   requirements); the AI review queue and workbench are FIX-OPSW-005, the credential review queue and
   workbench FIX-OPSW-007, the dispatch exception list and workbench FIX-OPSW-006.
 - A step-up screen of its own for power actions (FIX-OPSW-007's block clear and FIX-OPSW-006's
-  takeover use the shared notice and the gate's sign-in form) and a recovery-code screen for a lost authenticator (the runbook's support path
-  stands in).
+  takeover use the shared notice and the gate's sign-in form) and a recovery-code screen for a lost
+  authenticator (the runbook's support path stands in).
 - Staff provisioning, search, notifications, analytics beyond the reporter.
 - Design tokens and UI components (`@fixora/design-system`, `@fixora/ui`, client requirements).
 - The startup call that loads this client's configuration and its delivery to the browser. Typed
