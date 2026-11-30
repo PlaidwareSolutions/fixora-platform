@@ -1,16 +1,13 @@
-import {
-  type ApiClient,
-  type ApiResult,
-  type ClientState,
-  type CommandOutcome,
-  type Intent,
-  type RunCommandOptions,
-  type TechnicianResponse,
-  classifyFailure,
-  runCommand,
+import type {
+  ApiClient,
+  ClientState,
+  CommandOutcome,
+  Intent,
+  RunCommandOptions,
+  TechnicianResponse,
 } from '@fixora/api-client';
-import type { SessionController } from '@fixora/auth-client';
 
+import { type SendSession, runBound } from './owner';
 import type { ActionIntent, ActionIntentStore, OwnerId } from './action-intents';
 
 /**
@@ -27,7 +24,7 @@ export const PROFILE_ACTION_OPERATIONS = Object.freeze([
 export type ProfileAction = 'profile_start' | 'profile_submit';
 
 type Caller = Pick<ApiClient, 'call'>;
-type Renewal = Pick<SessionController, 'withRenewal'>;
+type Renewal = SendSession;
 
 /** The status the server holds between the start and the submit (the Supply onboarding machine). */
 export const STARTED_STATUS: TechnicianResponse['status'] = 'PROFILE_STARTED';
@@ -65,9 +62,6 @@ export function beginStep(
   return begun.kind === 'intent' ? begun.intent : undefined;
 }
 
-const sessionExpired = (answer: ApiResult<unknown>): boolean =>
-  !answer.ok && classifyFailure(answer.failure) === 'session_expired';
-
 /** The send of one stored intent: the stored version goes out unchanged, with the stored key, on every retry. */
 export function sendStep(
   api: Caller,
@@ -82,25 +76,26 @@ export function sendStep(
   };
   const version = intent.payload.expected_version;
   const body = { expected_version: typeof version === 'number' ? version : Number.NaN };
-  return runCommand<TechnicianResponse>(
-    (next) =>
+  return runBound<TechnicianResponse>(
+    session,
+    (next) => {
       // a damaged stored payload is never sent
-      !Number.isSafeInteger(body.expected_version)
-        ? Promise.resolve({
-            ok: false as const,
-            failure: { kind: 'malformed' as const, status: 0, correlationId: next.correlationId },
-          })
-        : session.withRenewal(() => {
-            const input = {
-              params: { technicianId },
-              body,
-              idempotencyKey: next.idempotencyKey,
-              correlationId: next.correlationId,
-            };
-            return intent.action === 'profile_submit'
-              ? api.call('submitTechnicianProfile', input)
-              : api.call('createTechnicianProfile', input);
-          }, sessionExpired),
+      if (!Number.isSafeInteger(body.expected_version)) {
+        return Promise.resolve({
+          ok: false as const,
+          failure: { kind: 'malformed' as const, status: 0, correlationId: next.correlationId },
+        });
+      }
+      const input = {
+        params: { technicianId },
+        body,
+        idempotencyKey: next.idempotencyKey,
+        correlationId: next.correlationId,
+      };
+      return intent.action === 'profile_submit'
+        ? api.call('submitTechnicianProfile', input)
+        : api.call('createTechnicianProfile', input);
+    },
     { ...options, intent: key },
   );
 }

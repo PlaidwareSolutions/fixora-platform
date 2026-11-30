@@ -250,6 +250,7 @@ describe('the offline replay carries the envelope correlation id (D-10)', () => 
       session: {
         withRenewal: (run: () => Promise<unknown>) => run(),
         getState: () => ({ status: 'signed_in' }),
+        bind: () => ({ withRenewal: (run: () => Promise<unknown>) => run(), current: () => true }),
       } as never,
       queue,
       reporter: { report },
@@ -351,6 +352,10 @@ describe('the conflict and refused replays carry the envelope correlation id too
         session: {
           withRenewal: (run: () => Promise<unknown>) => run(),
           getState: () => ({ status: 'signed_in' }),
+          bind: () => ({
+            withRenewal: (run: () => Promise<unknown>) => run(),
+            current: () => true,
+          }),
         } as never,
         queue,
         reporter: { report },

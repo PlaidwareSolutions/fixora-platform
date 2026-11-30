@@ -7,10 +7,9 @@ import {
   type RunCommandOptions,
   type WorkOrderCommandResponse,
   classifyFailure,
-  runCommand,
 } from '@fixora/api-client';
-import type { SessionController } from '@fixora/auth-client';
 
+import { type SendSession, runBound } from './owner';
 import type { PartBody, PartIntent } from './part-intents';
 import { codePoints, serverHeldText } from './text-bound';
 
@@ -30,7 +29,7 @@ export const PARTS_OPERATIONS = Object.freeze([
 ] as const);
 
 type Caller = Pick<ApiClient, 'call'>;
-type Renewal = Pick<SessionController, 'withRenewal'>;
+type Renewal = SendSession;
 
 /**
  * The contract's bounds of `InstalledPartRequest` (held once here; `parts.test.ts` checks each EQUALS
@@ -324,9 +323,6 @@ export function detailProblem(text: string): 'too_long' | undefined {
 /** The detail as sent: null when nothing but spaces is typed (never an empty text), else exactly as typed. */
 export const detailValue = (text: string): string | null => (text.trim() === '' ? null : text);
 
-const sessionExpired = (answer: ApiResult<unknown>): boolean =>
-  !answer.ok && classifyFailure(answer.failure) === 'session_expired';
-
 /**
  * The send of one stored intent: the stored body goes out unchanged, with the stored key, on every
  * retry. FIX-SVC-008 Part B D-6: `equipment_id` is sent only when the body names an item; for none
@@ -344,28 +340,25 @@ export function sendPart(
     correlationId: intent.correlationId,
   };
   const body: PartBody = intent.body;
-  return runCommand<WorkOrderCommandResponse>(
+  return runBound<WorkOrderCommandResponse>(
+    session,
     (next) =>
-      session.withRenewal(
-        () =>
-          api.call('recordInstalledPart', {
-            params: { workOrderId: intent.workOrderId },
-            body: {
-              expected_version: body.expected_version,
-              description: body.description,
-              quantity: body.quantity,
-              installed_at: body.installed_at,
-              manufacturer: body.manufacturer,
-              model_number: body.model_number,
-              serial_number: body.serial_number,
-              supersedes_installed_part_id: body.supersedes_installed_part_id,
-              ...(body.equipment_id === null ? {} : { equipment_id: body.equipment_id }),
-            },
-            idempotencyKey: next.idempotencyKey,
-            correlationId: next.correlationId,
-          }),
-        sessionExpired,
-      ),
+      api.call('recordInstalledPart', {
+        params: { workOrderId: intent.workOrderId },
+        body: {
+          expected_version: body.expected_version,
+          description: body.description,
+          quantity: body.quantity,
+          installed_at: body.installed_at,
+          manufacturer: body.manufacturer,
+          model_number: body.model_number,
+          serial_number: body.serial_number,
+          supersedes_installed_part_id: body.supersedes_installed_part_id,
+          ...(body.equipment_id === null ? {} : { equipment_id: body.equipment_id }),
+        },
+        idempotencyKey: next.idempotencyKey,
+        correlationId: next.correlationId,
+      }),
     { ...options, intent: key },
   );
 }

@@ -5,7 +5,7 @@ import Link from 'next/link';
 import { type ReactNode, type Ref, useCallback, useEffect, useRef, useState } from 'react';
 
 import { type ActionIntentStore, deviceActionIntentStore } from '../lib/action-intents';
-import { useServices } from '../lib/app-context';
+import { useMountBinding, useServices } from '../lib/app-context';
 import { loadAppointments } from '../lib/appointments';
 import { loadOwner, ownerAllows } from '../lib/owner';
 import { type JobView, findMyJob } from '../lib/jobs';
@@ -849,6 +849,8 @@ const sentOf = (payload: Readonly<Record<string, unknown>>): SentWindow => ({
 /** Set the visit time: read the job and the availability, send once, show the server's answer. */
 export function VisitTimeScreen({ requestId }: { readonly requestId: string }) {
   const { api, session, reporter } = useServices();
+  // G-CMD-RETRY-PERSON-1: the screen's ONE binding, taken at mount (plan section 0)
+  const bound = useMountBinding();
   const [visit, setVisit] = useState<Visit>({ phase: 'loading' });
   const [store] = useState<ActionIntentStore>(() => deviceActionIntentStore());
   const [attempt, setAttempt] = useState(0);
@@ -880,7 +882,7 @@ export function VisitTimeScreen({ requestId }: { readonly requestId: string }) {
       // anyone else (or no answer) and nothing is sent
       const gate = await ownerAllows(
         api,
-        session,
+        bound,
         intent.ownerId,
         createCorrelation().correlationId,
         {
@@ -937,6 +939,8 @@ export function VisitTimeScreen({ requestId }: { readonly requestId: string }) {
       if (settled.kind === 'changed') {
         // the server's list decides what is shown now, never a guess
         const again = await findMyJob(api, requestId, createCorrelation().correlationId);
+        // G-CMD-RETRY-PERSON-1: the person may have changed during the re-read: nothing is applied
+        if (!gate.current()) return;
         const reread = again.ok ? (again.data.kind === 'found' ? again.data.job : null) : undefined;
         show({ phase: 'settled', zone, settled, reread });
         return;
@@ -945,7 +949,7 @@ export function VisitTimeScreen({ requestId }: { readonly requestId: string }) {
     } finally {
       sendingRef.current = false;
     }
-  }, [api, session, reporter, requestId, show, store]);
+  }, [api, bound, reporter, requestId, show, store]);
 
   // load: the job from the caller's own list, a stored intent first (never resent by itself), then availability
   useEffect(() => {

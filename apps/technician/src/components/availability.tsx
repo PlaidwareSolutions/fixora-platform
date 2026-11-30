@@ -4,7 +4,7 @@ import { type ClientState, classifyFailure, createCorrelation } from '@fixora/ap
 import { type Ref, useCallback, useEffect, useRef, useState } from 'react';
 
 import { type ActionIntentStore, deviceActionIntentStore } from '../lib/action-intents';
-import { useServices } from '../lib/app-context';
+import { useMountBinding, useServices } from '../lib/app-context';
 import {
   type AvailabilityView,
   type DraftRow,
@@ -324,6 +324,8 @@ export function AvailabilityEditor({
   readonly onOwnerChanged?: () => void;
 }) {
   const { api, session, reporter } = useServices();
+  // G-CMD-RETRY-PERSON-1: the screen's ONE binding, taken at mount (plan section 0)
+  const bound = useMountBinding();
   const [editor, setEditor] = useState<Editor>({ phase: 'loading' });
   const [view, setView] = useState<AvailabilityView | undefined>(undefined);
   const [draft, setDraft] = useState<readonly DraftRow[]>([]);
@@ -354,7 +356,7 @@ export function AvailabilityEditor({
       // review MINOR-1: the person signed in is read again right before the stored key goes out
       const gate = await ownerAllows(
         api,
-        session,
+        bound,
         intent.ownerId,
         createCorrelation().correlationId,
         saveRefusal(show, onOwnerChanged),
@@ -374,7 +376,8 @@ export function AvailabilityEditor({
       if (settled.kind === 'saved' || settled.kind === 'conflict') {
         // the answer to show is the server's own list, read again
         const again = await loadAvailability(api, technicianId, createCorrelation().correlationId);
-        if (!live.current) return;
+        // G-CMD-RETRY-PERSON-1: the person may have changed during the re-read: nothing is applied
+        if (!live.current || !gate.current()) return;
         if (again.ok) {
           adopt(again.data);
           if (settled.kind === 'saved') {
@@ -401,7 +404,7 @@ export function AvailabilityEditor({
     } finally {
       sendingRef.current = false;
     }
-  }, [api, session, reporter, show, store, technicianId, ownerId, adopt, onOwnerChanged]);
+  }, [api, bound, reporter, show, store, technicianId, ownerId, adopt, onOwnerChanged]);
 
   useEffect(() => {
     live.current = true;

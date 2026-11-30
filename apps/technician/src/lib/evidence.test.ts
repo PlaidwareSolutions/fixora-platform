@@ -230,7 +230,11 @@ describe('parseEvidence: the read as an allowlist', () => {
 });
 
 describe('the two steps send exactly the contract', () => {
-  const session = { withRenewal: <T>(run: () => Promise<T>) => run() } as never;
+  const session = {
+    withRenewal: <T>(run: () => Promise<T>) => run(),
+    // G-CMD-RETRY-PERSON-1: a binding that never goes stale (the helpers take a bound session)
+    current: () => true,
+  } as never;
   it('requestSlot sends the device type and exact size, a key, and nothing else; attachPhoto sends an empty body', async () => {
     const seen: { operation: string; input: Record<string, unknown> }[] = [];
     const api = {

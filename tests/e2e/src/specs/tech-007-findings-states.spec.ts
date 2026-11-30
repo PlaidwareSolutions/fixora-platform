@@ -10,6 +10,12 @@ import {
   takeContractViolations,
   test,
 } from '../harness/index.js';
+import {
+  pageErrors,
+  pastTheWait,
+  signOutThenSignInB,
+  unavailableWithWait,
+} from '../harness/person-change.js';
 
 /**
  * FIX-TECH-007: the states of the findings screen that the real server cannot be driven to on demand
@@ -1020,5 +1026,27 @@ test.describe('FIX-TECH-OWNER-BIND-3: the screen’s own load after a renewal', 
     await expect(page.getByTestId('finding-sent-text')).toHaveText(WORDS);
     await expect(page.locator('[data-state="session_expired"]')).toHaveCount(0);
     expect(await storedText(page)).toContain(WORDS);
+  });
+});
+
+test.describe('G-CMD-RETRY-PERSON-1: a send is never retried under another person (FIX-TECH-CMD-RETRY-PERSON)', () => {
+  test('the finding answers 503 with a wait, then A signs out and B signs in during it: exactly ONE record POST, no page error, nothing of A kept or shown', async ({
+    page,
+    signInAs,
+  }) => {
+    const errors = pageErrors(page);
+    await signInAs('homeowner');
+    const posts = findingPosts(page);
+    await mock(page, { record: (route) => unavailableWithWait(route, TECHNICIAN_WEB_ORIGIN) });
+    await openAndWrite(page);
+    await page.getByTestId('save-finding').click();
+    await expect.poll(() => posts.length).toBe(1);
+    const startedAt = Date.now();
+    await signOutThenSignInB(page);
+    await pastTheWait(page, startedAt);
+    expect(posts).toHaveLength(1);
+    expect(errors).toEqual([]);
+    expect(await storedText(page)).not.toContain(WORDS);
+    await expect(page.locator('main')).not.toContainText(WORDS);
   });
 });

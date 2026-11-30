@@ -8,6 +8,12 @@ import {
   takeContractViolations,
   test,
 } from '../harness/index.js';
+import {
+  pageErrors,
+  pastTheWait,
+  signOutThenSignInB,
+  unavailableWithWait,
+} from '../harness/person-change.js';
 
 /**
  * The fixture market's zone (seeded by migration 0017), built rather than written out: the
@@ -708,5 +714,28 @@ test.describe('Set the visit time (mocked states)', () => {
     await expect(page.locator('[data-state="visit_absent"]')).toBeVisible();
     const stored = await page.evaluate((key) => localStorage.getItem(key), INTENTS_KEY);
     expect(!stored?.includes(REQUEST)).toBe(true);
+  });
+});
+
+test.describe('G-CMD-RETRY-PERSON-1: a send is never retried under another person (FIX-TECH-CMD-RETRY-PERSON)', () => {
+  test('the visit time answers 503 with a wait, then A signs out and B signs in during it: exactly ONE schedule POST, no page error, nothing of A kept', async ({
+    page,
+    signInAs,
+  }) => {
+    const errors = pageErrors(page);
+    await signInAs('homeowner');
+    const posts = schedulePosts(page);
+    await mock(page, { schedule: (route) => unavailableWithWait(route, TECHNICIAN_WEB_ORIGIN) });
+    await openAndFill(page);
+    await page.getByTestId('send-visit-time').click();
+    await expect.poll(() => posts.length).toBe(1);
+    const startedAt = Date.now();
+    await signOutThenSignInB(page);
+    await pastTheWait(page, startedAt);
+    expect(posts).toHaveLength(1);
+    expect(errors).toEqual([]);
+    const stored = await page.evaluate((key) => localStorage.getItem(key), INTENTS_KEY);
+    expect(stored?.includes(REQUEST) ?? false).toBe(false);
+    await expect(page.locator('[data-state="visit_unconfirmed"]')).toHaveCount(0);
   });
 });

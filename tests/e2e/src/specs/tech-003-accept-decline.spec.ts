@@ -11,6 +11,12 @@ import {
   seedOffers,
   test,
 } from '../harness/index.js';
+import {
+  pageErrors,
+  pastTheWait,
+  signOutThenSignInB,
+  unavailableWithWait,
+} from '../harness/person-change.js';
 
 /**
  * FIX-TECH-003 in the browser: the offer detail with accept and decline.
@@ -945,5 +951,30 @@ test.describe
     await expect(page.locator('[data-state="forbidden"]')).toContainText('not available to you');
     expect(await page.locator('main').innerText()).not.toContain('99701');
     await context.close();
+  });
+});
+
+test.describe('G-CMD-RETRY-PERSON-1: a send is never retried under another person (FIX-TECH-CMD-RETRY-PERSON)', () => {
+  test('the accept answers 503 with a wait, then A signs out and B signs in during it: exactly ONE accept POST, no page error, nothing of A kept', async ({
+    page,
+    signInAs,
+  }) => {
+    const errors = pageErrors(page);
+    await signInAs('homeowner');
+    const posts = recordPosts(page);
+    await mockDetail(page, {
+      accept: (route) => unavailableWithWait(route, TECHNICIAN_WEB_ORIGIN),
+    });
+    await page.goto(`/offers/${OFFER}`);
+    await page.getByTestId('accept').click();
+    await expect.poll(() => posts.length).toBe(1);
+    const startedAt = Date.now();
+    await signOutThenSignInB(page);
+    await pastTheWait(page, startedAt);
+    expect(posts.filter((p) => p.path.endsWith('/accept'))).toHaveLength(1);
+    expect(errors).toEqual([]);
+    expect(await storedIntents(page)).toBeNull();
+    await expect(page.locator('[data-state="unconfirmed"]')).toHaveCount(0);
+    await expect(page.locator('[data-state="accepted"]')).toHaveCount(0);
   });
 });

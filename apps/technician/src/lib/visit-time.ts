@@ -6,10 +6,9 @@ import {
   type Intent,
   type RunCommandOptions,
   classifyFailure,
-  runCommand,
 } from '@fixora/api-client';
-import type { SessionController } from '@fixora/auth-client';
 
+import { type SendSession, runBound } from './owner';
 import type { ActionIntent } from './action-intents';
 import { type AppointmentView, toView } from './appointments';
 import { loadAvailability } from './availability';
@@ -29,7 +28,7 @@ import type { JobWindow } from './jobs';
 export const VISIT_TIME_OPERATIONS = Object.freeze(['scheduleAppointment'] as const);
 
 type Caller = Pick<ApiClient, 'call'>;
-type Renewal = Pick<SessionController, 'withRenewal'>;
+type Renewal = SendSession;
 
 /** A span the arrival window may be placed in: one homeowner window met by one availability window. */
 export interface VisitRange {
@@ -195,9 +194,6 @@ export async function loadOwnAvailability(
   };
 }
 
-const sessionExpired = (answer: ApiResult<unknown>): boolean =>
-  !answer.ok && classifyFailure(answer.failure) === 'session_expired';
-
 /** The send of one stored intent: the stored body goes out unchanged, with the stored key, on every retry. */
 export function sendSchedule(
   api: Caller,
@@ -210,21 +206,18 @@ export function sendSchedule(
     idempotencyKey: intent.idempotencyKey,
     correlationId: intent.correlationId,
   };
-  return runCommand<AppointmentCommandResponse>(
+  return runBound<AppointmentCommandResponse>(
+    session,
     (next) =>
-      session.withRenewal(
-        () =>
-          api.call('scheduleAppointment', {
-            params: { requestId },
-            body: {
-              starts_at: String(intent.payload.starts_at),
-              ends_at: String(intent.payload.ends_at),
-            },
-            idempotencyKey: next.idempotencyKey,
-            correlationId: next.correlationId,
-          }),
-        sessionExpired,
-      ),
+      api.call('scheduleAppointment', {
+        params: { requestId },
+        body: {
+          starts_at: String(intent.payload.starts_at),
+          ends_at: String(intent.payload.ends_at),
+        },
+        idempotencyKey: next.idempotencyKey,
+        correlationId: next.correlationId,
+      }),
     { ...options, intent: key },
   );
 }

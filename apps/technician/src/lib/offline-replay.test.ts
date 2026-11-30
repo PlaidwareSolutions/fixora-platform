@@ -71,11 +71,28 @@ const memberships = (userId = A) => ok({ user_id: userId, memberships: [] });
 /** A session whose state the test changes (sign-out, another person: review MINOR-3). */
 function controllable(status = 'signed_in') {
   const state: { status: string; epoch?: number } = { status };
+  const withRenewal = <T>(run: () => Promise<T>) => run();
   return {
     state,
     session: {
-      withRenewal: <T>(run: () => Promise<T>) => run(),
+      withRenewal,
       getState: () => ({ ...state }),
+      /**
+       * G-CMD-RETRY-PERSON-1: a stand-in for the controller's generation: once the test has signed
+       * out or moved the epoch, the binding stays stale (the real controller is used in
+       * `send-person-bound.test.ts`)
+       */
+      bind: () => {
+        const at = state.epoch ?? 0;
+        let stale = false;
+        return {
+          withRenewal,
+          current: () => {
+            if (state.status === 'signed_out' || (state.epoch ?? 0) !== at) stale = true;
+            return !stale;
+          },
+        };
+      },
     },
   };
 }
