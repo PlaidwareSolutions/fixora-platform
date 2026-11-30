@@ -124,4 +124,27 @@ Part B; Part A2; notifications to staff beyond in-app signals (OD-W8-25); any au
 
 **Pins changed.** System-actor registry version 33 -> 34 (five entries); retention registry nine operations classes (`registry.contract.test.ts`, `retention.test.ts`, held-report unit and integration tables); `BUNDLED_MIGRATION_TABLES` (+`operations.ops_case_signals`); the repository method count of `transaction-required.test.ts` (+4); the catalogue's subject types (+`CONTRACTOR`); the public contract's export lists; `CONFLICT_CONSTRAINTS` (+3); the schema suite (tables, columns, keys, indexes, classifications, TRUNCATE). No route, permission key, staff route or published API operation was added, so the API count pins are unchanged.
 
-**Hand-breaks run so far (unit).** (a) `NOTIFICATION_FAILED` opening a case without `escalate`: `case-signals.test.ts` fails, restored. (b) `SLAMonitor` flagging a case with no target: both inert-run tests of `sla-jobs.test.ts` fail, restored. The integration hand-breaks of section 6 (inner idempotency, outbox atomicity, the version-conflict retry, a new case after `RESOLVED`) wait for the integration run, held by the lead while the train gate runs.
+**Integration (2026-11-30, after the lead's go; database `fixora_test_ops004`, Redis db 7, through `with-int-slot.sh`).** The migration file was renamed to `0102` in the working tree for these runs only (the bundled runner refuses the `0102`/`0103` gap until FIX-ID-009 lands) and renamed back; nothing of the rename is committed.
+
+| Suite | Result |
+| --- | --- |
+| `domains/operations`, whole integration package (7 files) | 86/86 pass |
+| `apps/worker` `operations-intake.integration.test.ts` (real outbox, dispatcher, BullMQ, router) | 1/1 pass |
+| `apps/worker` `bootstrap.integration.test.ts` (start-up retention class list pinned) | 7/7 pass |
+| `apps/api` `operations-routes.integration.test.ts` and `bootstrap.integration.test.ts` | 10/10 pass |
+
+Fixed on the way: the two audit rows of one transaction share a time, so their read order is not fixed (the test sorts them); the FIX-OPS-001 repository round-trip created two working cases of one kind about one subject, which the new key refuses (it now closes the first); the worker test clears the run's BullMQ keys before republishing (BullMQ keeps a finished job's id); the worker start-up pin lists `operations-case-signal`.
+
+**Hand-breaks (each on a clean tree, restored with `git checkout`).**
+
+| # | Break | Failing tests |
+| --- | --- | --- |
+| U1 | `NOTIFICATION_FAILED` opens a case without `escalate` | `case-signals.test.ts` |
+| U2 | `SLAMonitor` flags a case with no target | both inert-run tests of `sla-jobs.test.ts` |
+| 1 | inner idempotency removed (`hasSignal` skipped) | the five "received twice (and republished)" tests and the out-of-order test |
+| 2 | the event appended in its own transaction, outside the command's | the five D-8 event tests and the intake atomicity test |
+| 3 | no retry on `VERSION_CONFLICT` | "one conflict: the case is reloaded and the signal linked" |
+| 4 | a signal links to a `RESOLVED` case (working = not `CLOSED`) | the linking test, the out-of-order test, the staff create after `RESOLVED` |
+| 5 | the intake takes no subject lock | the concurrency test |
+| 6 | no `OPS_CASE_ESCALATED` append | the escalate event test |
+| 7 | no `OPS_CASE_CLOSED` append | the resolve-and-close event test (one event where two were expected) |
