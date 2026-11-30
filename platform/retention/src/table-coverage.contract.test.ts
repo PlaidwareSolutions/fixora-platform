@@ -28,9 +28,9 @@ const MIGRATIONS = join(repositoryRoot, 'platform', 'database', 'migrations');
 const REGISTERS = join(repositoryRoot, 'docs', 'execution');
 
 /**
- * The frozen snapshot of 2026-11-29: how many tables each schema had listed without a class. A list
- * may only shrink below its count (a table that gains a class is deleted from its list); no schema
- * outside the snapshot may be listed. A new table therefore cannot be waved through by adding it to
+ * The frozen snapshot of 2026-11-29: how many tables each schema had listed without a class. Each
+ * list must hold exactly its pinned count, so a table that gains a class is deleted from its list and
+ * its pin is lowered in the same change; no schema outside the snapshot may be listed. A new table therefore cannot be waved through by adding it to
  * a list: it needs a class. Lowering a count here, never raising it, is the reviewed change that
  * follows a class being registered. `supply` (21) left the snapshot when Marketplace Supply's
  * classes were stacked with Fulfillment's (G-SUP-DEL-1): every `supply` table now has a class.
@@ -197,14 +197,18 @@ describe('every table of every domain schema has a retention class', () => {
     }
   });
 
-  test('the lists may only shrink: no schema outside the 2026-11-29 snapshot, no count above it', () => {
+  test('the lists equal the frozen snapshot: a class removes a table from its list and lowers its pin in the same change', () => {
     const counts = Object.values(SNAPSHOT_2026_11_29);
     expect(counts.reduce((sum, n) => sum + n, 0)).toBe(SNAPSHOT_TOTAL);
-    for (const [schema, entry] of Object.entries(UNCLASSIFIED)) {
-      const frozen = SNAPSHOT_2026_11_29[schema];
-      expect(frozen, `${schema} is not in the snapshot: give its tables a class`).toBeDefined();
-      expect(entry.tables.length, schema).toBeLessThanOrEqual(frozen ?? 0);
+    for (const schema of Object.keys(UNCLASSIFIED)) {
+      expect(
+        SNAPSHOT_2026_11_29[schema],
+        `${schema} is not in the snapshot: give its tables a class`,
+      ).toBeDefined();
     }
-    expect(listed.length).toBeLessThanOrEqual(SNAPSHOT_TOTAL);
+    for (const [schema, frozen] of Object.entries(SNAPSHOT_2026_11_29)) {
+      expect(UNCLASSIFIED[schema]?.tables.length ?? 0, schema).toBe(frozen);
+    }
+    expect(listed).toHaveLength(SNAPSHOT_TOTAL);
   });
 });

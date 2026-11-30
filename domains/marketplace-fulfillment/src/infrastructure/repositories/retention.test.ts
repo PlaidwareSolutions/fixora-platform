@@ -30,16 +30,53 @@ const created = [...sql.matchAll(CREATE_TABLE)].map(
 );
 const tables = created.filter((table) => table.startsWith('fulfillment.'));
 
-/** The changes a schema trigger refuses outright (the two unconditional refusal functions only). */
+/**
+ * The changes a schema trigger refuses outright (the two unconditional refusal functions only). A
+ * refusal of `UPDATE OF <columns>` refuses only some updates: it is `UPDATE_OF`, which no reason's
+ * wording claims, so such a trigger fails the exact-claims test until the reason says what it refuses.
+ */
 type Change = 'UPDATE' | 'DELETE' | 'TRUNCATE';
+type Refusal = Change | 'UPDATE_OF';
 const REFUSERS = new Set(['fulfillment.reject_append_only_change', 'fulfillment.reject_delete']);
-const TRIGGER =
-  /CREATE\s+(?:OR\s+REPLACE\s+)?TRIGGER\s+\w+\s+BEFORE\s+([A-Z ]+?)\s+ON\s+([a-z_][a-z0-9_]*\.[a-z_][a-z0-9_]*)[\s\S]*?EXECUTE\s+(?:FUNCTION|PROCEDURE)\s+([a-z_][a-z0-9_.]*)\s*\(/gi;
-const refusedBySchema = (table: string): Set<Change> => {
-  const refused = new Set<Change>();
-  for (const m of sql.matchAll(TRIGGER)) {
-    if ((m[2] ?? '').toLowerCase() !== table || !REFUSERS.has((m[3] ?? '').toLowerCase())) continue;
-    for (const op of (m[1] ?? '').toUpperCase().split(/\s+OR\s+/)) refused.add(op.trim() as Change);
+const NAME = String.raw`(?:"[^"]+"|[A-Za-z_][\w$]*)`;
+const QUALIFIED = String.raw`(${NAME}(?:\.${NAME})?)`;
+const EVENT = String.raw`(?:INSERT|DELETE|TRUNCATE|UPDATE(?:\s+OF\s+[\w$",\s]+?)?)`;
+/** CREATE [OR REPLACE] [CONSTRAINT] TRIGGER, any timing and event list, then the function; or DROP TRIGGER. */
+const TRIGGER_STATEMENT = new RegExp(
+  String.raw`CREATE\s+(?:OR\s+REPLACE\s+)?(?:CONSTRAINT\s+)?TRIGGER\s+(${NAME})\s+(BEFORE|AFTER|INSTEAD\s+OF)\s+(${EVENT}(?:\s+OR\s+${EVENT})*)\s+ON\s+(?:ONLY\s+)?${QUALIFIED}[\s\S]*?EXECUTE\s+(?:FUNCTION|PROCEDURE)\s+${QUALIFIED}\s*\(` +
+    String.raw`|DROP\s+TRIGGER\s+(?:IF\s+EXISTS\s+)?(${NAME})\s+ON\s+${QUALIFIED}`,
+  'gi',
+);
+/** Any CREATE ... TRIGGER or DROP TRIGGER at all: the parser must account for each one. */
+const ANY_CREATE_TRIGGER = /CREATE\s+(?:OR\s+REPLACE\s+)?(?:CONSTRAINT\s+)?TRIGGER\b/gi;
+const ANY_DROP_TRIGGER = /DROP\s+TRIGGER\b/gi;
+const unquote = (name: string): string => name.replace(/"/g, '').toLowerCase();
+const triggerStatements = [...sql.matchAll(TRIGGER_STATEMENT)];
+/** The triggers in force after every migration, in file order: a later CREATE OR REPLACE replaces, a DROP removes. */
+const triggers = new Map<string, { timing: string; events: string; fn: string; table: string }>();
+for (const m of triggerStatements) {
+  if (m[1] !== undefined) {
+    const table = unquote(m[4] ?? '');
+    triggers.set(`${table}|${unquote(m[1])}`, {
+      timing: (m[2] ?? '').toUpperCase().replace(/\s+/g, ' '),
+      events: (m[3] ?? '').toUpperCase(),
+      fn: unquote(m[5] ?? ''),
+      table,
+    });
+  } else {
+    triggers.delete(`${unquote(m[7] ?? '')}|${unquote(m[6] ?? '')}`);
+  }
+}
+const refusedBySchema = (table: string): Set<Refusal> => {
+  const refused = new Set<Refusal>();
+  for (const trigger of triggers.values()) {
+    if (trigger.table !== table || trigger.timing !== 'BEFORE' || !REFUSERS.has(trigger.fn))
+      continue;
+    for (const event of trigger.events.split(/\s+OR\s+(?=INSERT|DELETE|TRUNCATE|UPDATE)/)) {
+      const op = event.trim();
+      if (/^UPDATE\s+OF\b/.test(op)) refused.add('UPDATE_OF');
+      else if (op === 'UPDATE' || op === 'DELETE' || op === 'TRUNCATE') refused.add(op);
+    }
   }
   return refused;
 };
@@ -111,6 +148,14 @@ describe('G-FUL-DEL-1: one retention class per fulfillment table', () => {
   test('the parser accounts for every CREATE TABLE of the migrations', () => {
     expect(created.length).toBeGreaterThan(100);
     expect(created).toHaveLength([...sql.matchAll(ANY_CREATE_TABLE)].length);
+  });
+
+  test('the trigger parser accounts for every CREATE TRIGGER and DROP TRIGGER of the migrations', () => {
+    const creates = triggerStatements.filter((m) => m[1] !== undefined).length;
+    const drops = triggerStatements.length - creates;
+    expect(creates).toBeGreaterThan(100);
+    expect(creates).toBe([...sql.matchAll(ANY_CREATE_TRIGGER)].length);
+    expect(drops).toBe([...sql.matchAll(ANY_DROP_TRIGGER)].length);
   });
 
   test("each deferred reason states exactly the changes the schema's triggers refuse outright", () => {
