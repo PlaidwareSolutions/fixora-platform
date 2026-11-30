@@ -114,6 +114,7 @@ import {
   createServiceFulfillmentAdapter,
   createServicePolicyAdapter,
   createServiceTechnicianAdapter,
+  interimSignoffStatementVersion,
 } from '../composition/service-execution.js';
 import { composeTechnicianBrief } from '../composition/technician-brief.js';
 import { composeWorkOrderEquipment } from '../composition/work-order-equipment.js';
@@ -902,6 +903,9 @@ export async function startE2eApi(): Promise<{ close(): Promise<void> }> {
               // FIX-TECH-012: the production completion policy adapter over the real Trust & Risk
               // facade, as the bootstrap; no version is active until a spec activates a FIXTURE one
               policy: createServicePolicyAdapter(trustRiskFacade),
+              // FIX-HO-014 H-6: as the bootstrap, the interim sign-off statement version this
+              // environment serves (development: served; production would read null, OD-W7-13)
+              signoffStatementVersion: interimSignoffStatementVersion(IDENTITY.environment),
             }),
             requestProperty: async (serviceRequestId) =>
               (await fulfillment.lookups.requestFacts(serviceRequestId))?.propertyId,

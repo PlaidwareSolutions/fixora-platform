@@ -135,7 +135,10 @@ export const parts = (rows: unknown[]) => ({
   can_record_part: false,
   correctable_part_ids: [],
 });
-export const outcome = (summary: string | null | undefined) => ({
+export const outcome = (
+  summary: string | null | undefined,
+  actions: { readonly can_sign_off?: boolean; readonly can_report_problem?: boolean } = {},
+) => ({
   work_order_id: WO,
   outcome:
     summary === undefined
@@ -148,7 +151,8 @@ export const outcome = (summary: string | null | undefined) => ({
           recorded_at: AT,
           supersedes_outcome_id: null,
         },
-  // FIX-HO-014 Part 2: the version and the server's sign-off statement (no control reads it yet)
+  // FIX-HO-014 Part 2 and H-8: the version and the server's two statements
   work_order_version: 3,
-  can_sign_off: false,
+  can_sign_off: actions.can_sign_off ?? false,
+  can_report_problem: actions.can_report_problem ?? false,
 });

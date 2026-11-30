@@ -9,9 +9,9 @@ import { ROUTES } from '../routes';
  * Built from the route table (review m7), so a renamed route cannot silently drop out. Every page
  * under `src/app` must be classified either here or in `NON_CRITICAL_PAGES` with a reason;
  * `critical.test.ts` walks `src/app` and fails on a page in neither list, so a new page forces a
- * decision. Scope approval (FIX-HO-012, `/service/[requestId]/scope-change`) is here; the completion
- * page (FIX-HO-014 Part 1) is a read and is not; sign-off (FIX-HO-014 Part 2) and payment add their
- * routes here with their screens (plan hand-off H-2).
+ * decision. Scope approval (FIX-HO-012, `/service/[requestId]/scope-change`) is here; so is the
+ * completion page since it carries the sign-off and the typed statement of a problem (FIX-HO-014
+ * H-6, H-8); payment adds its route here with its screen (plan hand-off H-2).
  */
 
 /** A placeholder for a dynamic segment (`/households/[householdId]`). */
@@ -47,6 +47,8 @@ export const CRITICAL_PAGES: Readonly<Record<string, string>> = Object.freeze({
   [ROUTES.accountPrivacy]: 'consents and deletion request',
   // FIX-HO-012: the decision on a scope change (an answer being sent is held in memory)
   [ROUTES.serviceScopeChange(SEGMENT)]: 'scope change decision being sent',
+  // FIX-HO-014 H-6, H-8: the sign-off being confirmed and a typed statement of a problem (in memory)
+  [ROUTES.serviceComplete(SEGMENT)]: 'sign-off and typed problem statement being sent',
 });
 
 /** Every other page, each with the reason it may show an offer (nothing typed is held in memory). */
@@ -68,8 +70,6 @@ export const NON_CRITICAL_PAGES: Readonly<Record<string, string>> = Object.freez
   [pathOf(ROUTES.diagnoseRequest(SEGMENT))]: 'read only, single-tap actions',
   // FIX-HO-011: the scope of work is a read; FIX-HO-012's decision has its own critical route
   [ROUTES.serviceScope(SEGMENT)]: 'read only',
-  // FIX-HO-014 Part 1: the completed work is a read; sign-off (Part 2) adds its own classification
-  [ROUTES.serviceComplete(SEGMENT)]: 'read only',
   // FIX-HO-017: the inbox; marking a notice read is a single tap, nothing typed
   [ROUTES.notifications]: 'single-tap actions, nothing typed',
   // FIX-HO-017 Part 2: the preference choices; each change is a tap and an in-place confirm

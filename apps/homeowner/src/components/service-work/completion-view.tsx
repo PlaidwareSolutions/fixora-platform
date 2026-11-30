@@ -1,6 +1,7 @@
 'use client';
 
 import Link from 'next/link';
+import type { ReactNode } from 'react';
 
 import type { CompletedWorkView, FindingView, PartView } from '../../lib/service-work/completion';
 import { ROUTES } from '../../lib/routes';
@@ -9,11 +10,11 @@ import { WorkStatusCard } from './work-status';
 
 /**
  * The completion page's views (FIX-HO-014 Part 1, D-5). The technician's record is labelled as such
- * and set apart from the preliminary result of the diagnosis (AC-1). Read-only, as the OD-W7-07
- * placeholder screen: no sign-off or "report a problem" control exists (Parts 2 and 3; G-HO-014-1,
- * G-HO-014-2), no evidence (OD-W7-09 placeholder C), no amount of any kind (W7-C10; FIX-TECH-021
- * hand-off H-5), and no window, countdown or close (OD-W7-07 A; FD-10 open). Every word of a row is
- * the server's, shown as text.
+ * and set apart from the preliminary result of the diagnosis (AC-1). The sign-off and "report a
+ * problem" controls (hand-offs H-6, H-8) are the screen's, passed in as `controls` and drawn below
+ * the record (`completion-controls.tsx`). No evidence (OD-W7-09 placeholder C), no amount of any
+ * kind (W7-C10; FIX-TECH-021 hand-off H-5), and no window, countdown or close (OD-W7-07 A; FD-10
+ * open). Every word of a row is the server's, shown as text.
  */
 
 const recorded = new Intl.DateTimeFormat('en-US', {
@@ -74,12 +75,15 @@ export function CompletedWork({
   stale,
   onRetry,
   requestId,
+  controls,
 }: {
   readonly view: CompletedWorkView;
   readonly outcome: WorkOutcome;
   readonly stale: boolean;
   readonly onRetry: () => void;
   readonly requestId: string;
+  /** H-6, H-8: the sign-off and "report a problem" sections the screen draws from the server's read. */
+  readonly controls?: ReactNode;
 }) {
   return (
     <>
@@ -133,23 +137,8 @@ export function CompletedWork({
           </>
         )}
       </section>
-      <SignoffNotOffered />
+      {controls}
     </>
-  );
-}
-
-/** D-5: Part 1 offers no sign-off (the OD-W7-07 placeholder); a person can help (OD-W5-09). */
-export function SignoffNotOffered() {
-  return (
-    <section data-testid="completion-signoff" aria-labelledby="completion-signoff-heading">
-      <h2 id="completion-signoff-heading">Sign-off</h2>
-      <p>
-        This app does not offer a sign-off yet.{' '}
-        <Link href={ROUTES.support} data-testid="completion-support">
-          Fixora support can help
-        </Link>
-      </p>
-    </section>
   );
 }
 
