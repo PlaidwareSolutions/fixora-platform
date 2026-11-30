@@ -88,3 +88,43 @@ Build on this head; the package API is final:
 4. A helper that retries on its own (outside `runCommand`, for example the offline replay or a "Check with Fixora" re-send) checks `bound.current()` before each retry and stops without sending when it is `false`; a stale `bound.withRenewal` rejects with `SessionChangedError` (exported) and sends nothing, so catch it where a send could start after a wait.
 5. Treat the outcome state `aborted` (failure kind `aborted`) as "nothing sent; the person may have changed": no error copy is needed beyond what the screen already does on a remount; keep any stored intent for its owner (the owner-checked stores already never show it to another person).
 6. Tests in the same shape: a 503, then a sign-out (or another call's renewal to another provider subject) during the `sleep`: one send, `aborted`.
+
+## 9. Review fix round 1 (HIGH review of `d590b574`: one MAJOR, four minors)
+
+Merged `origin/train/3-base` (`f63cddde`, session B's sign-off and report-a-problem controls) first, without conflict.
+
+**MAJOR 1 (fixed): bind once per user action, or once per mounted screen.**
+
+- `submitCommand` (homeowner, contractor) takes `session: SubmitSession = Pick<SessionController, 'withRenewal' | 'bind'> | BoundSession`. A `BoundSession` (it has `current`) is used as is; the controller is bound for this one submission. A stale binding answers `aborted` at once, without a request (`boundOf`, exported). There is no unbound form.
+- Homeowner `createCaptureFlow` and `createIntakeFlow` bind once at creation (each is created per mount of its screen with `useMemo`; a person change remounts it under `Protected`), and every command of the flow defaults to that binding: an upload handle's request, PUT, confirm, the frees of its abandoned assets, every retry and the discard; every answer of `saveAnswers`; the grant, withdraw, people confirmation, abandon and submit. The upload loop checks the binding at the top of every iteration, after the abandon flush, after the PUT and before the confirm, and once it is stale stops with `cancelled` (not retryable) without flushing abandons or retrying anything; `flushAbandons` stops at a stale binding; `reasonOf` maps `aborted` to `cancelled`, not retryable.
+- Homeowner command hooks bind once per mount (`const [owner] = useState(() => session.bind())`): `useCommandBook` (every multi-step action: grant then join, the equipment and waitlist steps), `useCommand` (`lib/use-server.ts`), `useSend` (booking), `useAppointmentAction` (tracking). Contractor `useCommand` likewise.
+- Contractor evidence upload: moved from `components/credentials.tsx` into `lib/credential-upload.ts` `uploadEvidence` (bound once; the request and the confirm on the same binding; a stale binding after the PUT ends it as `gone`, nothing confirmed). The component maps the result as before.
+- Operations `review-api.ts` `submit`: one command per action (bound per submission); the drafts' kept intent is dropped on `aborted`.
+- Kept intents: an intent book (`intent-book.ts`) and the hooks' `useCommand` drop the intent of an `aborted` run; the operations drafts forget it. Decision: drop, not key the book to the binding, because the book already belongs to one mount (one person) and dropping is the smaller rule.
+- **Unmount cancel of uploads: not done.** Cancelling on unmount would also stop a same-person upload when the person navigates away (today it finishes and is confirmed), and the cancel path frees the asset (an abandon). With the flow bound to its mount, a remount after a person change already sends nothing more from the old loop (tested), so the cancel would buy nothing for the gap and change same-person behaviour.
+
+**Sweep (homeowner, contractor, operations, management, staff-shell): every user action that sends more than one command or re-sends a stored intent.**
+
+| Where | What | Handling |
+| --- | --- | --- |
+| homeowner `lib/capture/flow.ts` upload `run()`/`work()`, `discard()` | request, PUT, confirm, abandons, retries | flow binding; loop checks; stops `cancelled` |
+| homeowner capture screen withdraw (`components/capture/capture-screens.tsx` 594-615) | discards then `withdrawConsent` | the same flow binding |
+| homeowner `lib/diagnose/flow.ts` `saveAnswers` | one command per changed answer | flow binding; stops at the first `aborted` |
+| homeowner `onboarding/onboard-flow.tsx` 201/222 | grant then join | `useCommandBook` mount binding |
+| homeowner `onboarding/equipment-flow.tsx`, `waitlist-flow.tsx`, `notifications/inbox-screen.tsx`, `service-work/scope-change-screen.tsx` | kept intents across presses, multi-step | `useCommandBook` mount binding; aborted dropped |
+| homeowner `service-work/completion-screen.tsx` (session B) | one command per tap, failed attempt kept | `useCommandBook` mount binding (see finding below) |
+| homeowner `booking/use-booking.ts`, `tracking/use-appointment-action.ts`, `lib/use-server.ts` `useCommand` | kept intent across presses | mount binding; aborted dropped |
+| contractor `lib/credential-upload.ts` | request, PUT, confirm | one binding; `gone` after the PUT |
+| contractor `lib/use-server.ts` `useCommand` | kept intent across presses | mount binding; aborted dropped |
+| operations `lib/review/review-api.ts` | one command per action; intent kept in epoch-keyed drafts | per-submission binding; aborted forgets; drafts cleared at sign-out and keyed by epoch |
+| management, staff-shell | no command with a key (`confirmRecentSignIn` is a keyless single call; reads only) | nothing to bind |
+
+**Completion book finding (session B's `completion-actions.ts`, read only).** The book is `useCommandBook(retry)` inside `CompletionScreen` (`completion-screen.tsx:56`), a `useRef` of the hook (per mount), rendered under `<Protected>` (`:294-301`), whose children are keyed by the epoch (`protected.tsx`). So it does NOT outlive the mount: a person change remounts the screen and drops the book; a sign-out unmounts it. Proven in `apps/homeowner/src/lib/person-bound.test.ts` on the real controller: the same person after an in-place step-up reuses the kept key; after another person signs in in place the epoch moves (the screen remounts) and the new mount sends a new key, never the kept one; plus a source scan pinning the hook-local book, the `Protected` wrapper and the epoch key. No edit to session B's files.
+
+**MINOR 1 (fixed).** Both browser states assert no page error (`page.on('pageerror')`): the run must end by the runner's own `aborted`, not by a rejected send. **MINOR 2 (fixed).** `bind` is required in every production session type (`SubmitSession`, `CaptureDeps`, `FlowDeps`, `ReviewDeps`, `EvidenceUploadDeps`); no test fake needed changing. **MINOR 3 (recorded).** README and register: a person change made in another tab is not seen by this tab's controller until a renewal or an arrival here names the other person; whether the identity provider's token store is shared across tabs is unverified. **MINOR 4 (fixed).** README: `current` is a function property, passed as `bound.current`, called as `bound.current()`.
+
+**Evidence.** homeowner 947 passed; contractor 252; operations 268; management 192; staff-shell 77; auth-client 102; api-client 39; architecture 251; typecheck and lint of the touched apps clean (one existing homeowner warning, `diagnose-views.tsx:240`).
+
+**Break-by-hand (committed first, restored after each).** BH1 capture flow binds per command: 2 fail. BH2 capture loop checks removed: the backoff test fails (the file is sent again; before that test was added the break survived, because `submitCommand`'s own check also stops the commands). BH3 intake flow binds per command: 2 fail. BH4 intent book keeps aborted intents: 1 fails. BH5 `submitCommand` stale pre-check removed: 1 fails. BH6 contractor confirm on a fresh bind and no check after the PUT: 1 fails. BH7 a hook binds per command: the source scan fails.
+
+**For session D (technician), in addition to section 8.** Bind once per mounted screen or user action, not per command: a screen's send helpers, its owner gate's re-check, its kept intents and any loop share one `BoundSession`; a loop checks `bound.current()` at the top of each iteration and after every long await; an intent kept after `aborted` is dropped; a `BoundSession` can be passed wherever a session is taken (it has `withRenewal`), and `bound.current` is passed as is to `stillCurrent`.
