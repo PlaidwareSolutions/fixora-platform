@@ -1,0 +1,623 @@
+import { readAuditEvents } from '@fixora/platform-audit/testing';
+import * as testing from '@fixora/platform-database/testing';
+import type { Transaction } from '@fixora/platform-database';
+import { createLogger, createMemorySink, runWithContext } from '@fixora/platform-observability';
+import { afterAll, beforeAll, describe, expect, test } from 'vitest';
+
+import {
+  CASE_KINDS,
+  type OperationsApplication,
+  composeOperationsApplication,
+} from '../../contracts/application.js';
+import { opsCaseRepository } from '../../infrastructure/repositories/ops-case-repository.js';
+import { opsQueueRepository } from '../../infrastructure/repositories/queue-repository.js';
+import {
+  NEEDLE_NOTE,
+  appRejection,
+  newId,
+  proposeAction,
+  useTestDatabase,
+} from '../../infrastructure/repositories/operations.test-support.js';
+
+/**
+ * FIX-OPS-002 Part 1 against a real PostgreSQL (plan section 5): the six case commands and the four
+ * queries over the composed application, each command in one committed transaction as the route
+ * runs it. Every refusal is proved to write nothing by the case version, the child rows and the
+ * audit rows of the acting user. Fresh subjects and users per test.
+ */
+const TEST_REASON = 'NEEDS_SENIOR_REVIEW';
+const sink = createMemorySink();
+const logger = createLogger({
+  identity: { service_name: 'fixora-api', service_version: 'test', environment: 'development' },
+  sink,
+  level: 'debug',
+});
+
+describe('FIX-OPS-002 Part 1: case commands and queries', () => {
+  const { db, inTx } = useTestDatabase(testing, { beforeAll, afterAll });
+  let app: OperationsApplication;
+  let undecided: OperationsApplication;
+  let clockAt = new Date('2026-11-30T10:00:00.000Z');
+  beforeAll(() => {
+    const clock = () => clockAt;
+    app = composeOperationsApplication({
+      database: db(),
+      logger,
+      escalationReasons: [TEST_REASON],
+      clock,
+    });
+    undecided = composeOperationsApplication({
+      database: db(),
+      logger,
+      escalationReasons: [],
+      clock,
+    });
+  });
+
+  const user = (userId = newId()) => ({ type: 'user' as const, userId });
+  /** A unit of work as the route runs it: inside a request context (the audit writer needs one). */
+  const ctx = <T>(fn: () => Promise<T>): Promise<T> =>
+    runWithContext({ correlation_id: newId(), request_id: `request-${newId()}` }, fn);
+  const run = <T>(work: (tx: Transaction) => Promise<T>) => ctx(() => inTx(work));
+  const reads = {
+    listOpsQueues: () => ctx(() => app.queries.listOpsQueues()),
+    listOpsQueueCases: (queueId: string, limit?: number) =>
+      ctx(() => app.queries.listOpsQueueCases(queueId, limit)),
+    getOpsCase: (viewer: unknown, caseId: string) =>
+      ctx(() => app.queries.getOpsCase(viewer, caseId)),
+    getOpsCaseSlaStatus: (caseId: string) => ctx(() => app.queries.getOpsCaseSlaStatus(caseId)),
+    getManualActionHistory: (caseId: string) =>
+      ctx(() => app.queries.getManualActionHistory(caseId)),
+  };
+
+  async function openCase(actor = user(), subjectId = newId(), caseKind = 'DISPATCH') {
+    const result = await run((tx) =>
+      app.commands.createOpsCase(tx, {
+        actor,
+        caseId: newId(),
+        caseKind,
+        subjectType: caseKind === 'DISPATCH' ? 'SERVICE_REQUEST' : 'WORK_ORDER',
+        subjectId,
+      }),
+    );
+    return result.data.case;
+  }
+
+  async function snapshot(caseId: string) {
+    return run(async (tx) => ({
+      case: await opsCaseRepository.loadCase(tx, caseId),
+      assignments: (await opsCaseRepository.listAssignments(tx, caseId)).length,
+      escalations: (await opsCaseRepository.listEscalations(tx, caseId)).length,
+      notes: (await opsCaseRepository.listNotes(tx, caseId)).length,
+    }));
+  }
+  const auditsOf = async (userId: string) => readAuditEvents(db(), { actorId: userId });
+
+  test('the queues are seeded, one per catalogue kind, and ListOpsQueues answers each with its count', async () => {
+    const keys = (await run((tx) => opsQueueRepository.listQueues(tx))).map((q) => q.queueKey);
+    for (const e of CASE_KINDS) expect(keys).toContain(e.queueKey);
+    const before = await reads.listOpsQueues();
+    const dispatch = before.queues.find((q) => q.queue_key === 'DISPATCH');
+    const created = await openCase();
+    const after = await reads.listOpsQueues();
+    const next = after.queues.find((q) => q.queue_key === 'DISPATCH');
+    expect(next?.open_case_count).toBe((dispatch?.open_case_count ?? 0) + 1);
+    expect(next?.oldest_opened_at).not.toBeNull();
+    expect(created.ops_queue_id).toBe(next?.id);
+  });
+
+  test('CreateOpsCase opens the case OPEN in its kind queue and audits it without the subject', async () => {
+    const actor = user();
+    const subjectId = newId();
+    const created = await openCase(actor, subjectId);
+    expect(created).toMatchObject({
+      case_kind: 'DISPATCH',
+      subject_type: 'SERVICE_REQUEST',
+      subject_id: subjectId,
+      state: 'OPEN',
+      version: 1,
+      opened_at: clockAt.toISOString(),
+    });
+    const [row] = await auditsOf(actor.userId);
+    expect(row).toMatchObject({
+      action: 'operations.case.created',
+      resource_type: 'ops_case',
+      resource_id: created.id,
+    });
+    expect(JSON.stringify(row)).not.toContain(subjectId);
+  });
+
+  test('CreateOpsCase refuses an unknown kind, a subject type the kind does not allow and bad fields, writing nothing', async () => {
+    const actor = user();
+    const base = {
+      actor,
+      caseId: newId(),
+      caseKind: 'DISPATCH',
+      subjectType: 'SERVICE_REQUEST',
+      subjectId: newId(),
+    };
+    const kind = await appRejection(
+      run((tx) => app.commands.createOpsCase(tx, { ...base, caseKind: 'PAYMENT' })),
+    );
+    expect(kind.code).toBe('OPERATIONS_CASE_KIND_UNKNOWN');
+    const type = await appRejection(
+      run((tx) => app.commands.createOpsCase(tx, { ...base, subjectType: 'TECHNICIAN' })),
+    );
+    expect(type.code).toBe('OPERATIONS_SUBJECT_TYPE_NOT_ALLOWED');
+    const bad = await appRejection(
+      run((tx) => app.commands.createOpsCase(tx, { ...base, subjectId: 'x', caseKind: 'lower' })),
+    );
+    expect(bad.code).toBe('OPERATIONS_REQUEST_INVALID');
+    expect(bad.details).toEqual({ fields: ['case_kind', 'subject_id'] });
+    expect(await run((tx) => opsCaseRepository.loadCase(tx, base.caseId))).toBeUndefined();
+    expect(await auditsOf(actor.userId)).toHaveLength(0);
+  });
+
+  test('one case per subject and kind while it is not CLOSED (OD-W8-14 A, D-5); another kind is its own case', async () => {
+    const subjectId = newId();
+    const first = await openCase(user(), subjectId, 'SERVICE_RECOVERY');
+    const actor = user();
+    const dup = await appRejection(
+      run((tx) =>
+        app.commands.createOpsCase(tx, {
+          actor,
+          caseId: newId(),
+          caseKind: 'SERVICE_RECOVERY',
+          subjectType: 'WORK_ORDER',
+          subjectId,
+        }),
+      ),
+    );
+    expect(dup.code).toBe('OPERATIONS_CASE_DUPLICATE');
+    expect(dup.details).toEqual({ case_id: first.id });
+    expect(await auditsOf(actor.userId)).toHaveLength(0);
+    const other = await run((tx) =>
+      app.commands.createOpsCase(tx, {
+        actor,
+        caseId: newId(),
+        caseKind: 'SAFETY',
+        subjectType: 'WORK_ORDER',
+        subjectId,
+      }),
+    );
+    expect(other.data.case.case_kind).toBe('SAFETY');
+  });
+
+  test('two concurrent creates for one subject and kind: exactly one case is written', async () => {
+    const subjectId = newId();
+    const attempt = () =>
+      run((tx) =>
+        app.commands.createOpsCase(tx, {
+          actor: user(),
+          caseId: newId(),
+          caseKind: 'DISPATCH',
+          subjectType: 'SERVICE_REQUEST',
+          subjectId,
+        }),
+      );
+    const results = await Promise.allSettled([attempt(), attempt(), attempt()]);
+    expect(results.filter((r) => r.status === 'fulfilled')).toHaveLength(1);
+    const cases = await run((tx) =>
+      opsCaseRepository.listCasesBySubject(tx, 'SERVICE_REQUEST', subjectId),
+    );
+    expect(cases).toHaveLength(1);
+  });
+
+  test('D-5: CreateOpsCase waits on the subject lock, so a create racing an open one sees it and is refused', async () => {
+    const subjectId = newId();
+    let release: () => void = () => undefined;
+    const held = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    let lockTaken: () => void = () => undefined;
+    const taken = new Promise<void>((resolve) => {
+      lockTaken = resolve;
+    });
+    // transaction A takes the subject's lock, then opens a case under it and commits
+    const first = run(async (tx) => {
+      await opsCaseRepository.lockCaseSubject(tx, 'DISPATCH', 'SERVICE_REQUEST', subjectId);
+      lockTaken();
+      await held;
+      const queue = await opsQueueRepository.findQueueByKey(tx, 'DISPATCH');
+      return opsCaseRepository.createCase(tx, {
+        caseKind: 'DISPATCH',
+        subjectType: 'SERVICE_REQUEST',
+        subjectId,
+        opsQueueId: queue?.id ?? null,
+        openedAt: clockAt,
+      });
+    });
+    await taken;
+    // transaction B: the command must block on the lock until A commits
+    let settled = false;
+    const second = run((tx) =>
+      app.commands.createOpsCase(tx, {
+        actor: user(),
+        caseId: newId(),
+        caseKind: 'DISPATCH',
+        subjectType: 'SERVICE_REQUEST',
+        subjectId,
+      }),
+    ).finally(() => {
+      settled = true;
+    });
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    expect(settled).toBe(false);
+    release();
+    const opened = await first;
+    const refused = await appRejection(second);
+    expect(refused.code).toBe('OPERATIONS_CASE_DUPLICATE');
+    expect(refused.details).toEqual({ case_id: opened.id });
+  });
+
+  test('GetOpsCase on a fresh case: current_assignment is present and null, and one viewed row with note_count 0', async () => {
+    const created = await openCase();
+    const viewer = user();
+    const view = await reads.getOpsCase(viewer, created.id);
+    expect(view).toHaveProperty('current_assignment', null);
+    expect(view).toMatchObject({ assignments: [], escalations: [], notes: [] });
+    const audits = await auditsOf(viewer.userId);
+    expect(audits.map((a) => [a.action, a.resource_id])).toEqual([
+      ['operations.case.viewed', created.id],
+    ]);
+    expect(audits[0]?.after_summary).toEqual({ version: 1, note_count: 0 });
+  });
+
+  test('D-5: the subject lock is a transaction lock, released when the create commits', async () => {
+    const subjectId = newId();
+    const key = `operations.ops_cases:DISPATCH:SERVICE_REQUEST:${subjectId}`;
+    // advisory locks of this database whose 64-bit key is the subject's (held by any connection)
+    const held = async (): Promise<number> =>
+      Number(
+        (
+          await db().transaction((tx) =>
+            tx.query<{ n: string }>(
+              `SELECT count(*)::text AS n FROM pg_locks l
+               WHERE l.locktype = 'advisory'
+                 AND l.database = (SELECT oid FROM pg_database WHERE datname = current_database())
+                 AND ((l.classid::bigint << 32) | l.objid::bigint) = hashtextextended($1, 0)`,
+              [key],
+            ),
+          )
+        ).rows[0]?.n,
+      );
+    // the probe sees the lock while a transaction holds it
+    let release: () => void = () => undefined;
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    let taken: () => void = () => undefined;
+    const isTaken = new Promise<void>((resolve) => {
+      taken = resolve;
+    });
+    const holding = run(async (tx) => {
+      await opsCaseRepository.lockCaseSubject(tx, 'DISPATCH', 'SERVICE_REQUEST', subjectId);
+      taken();
+      await gate;
+    });
+    await isTaken;
+    expect(await held()).toBe(1);
+    release();
+    await holding;
+    expect(await held()).toBe(0);
+    // and after a create through the command commits, nothing stays locked
+    await openCase(user(), subjectId);
+    expect(await held()).toBe(0);
+  });
+
+  test('AssignOpsCase: OPEN -> ASSIGNED under the expected version, a take, a reassignment, and the same assignee refused', async () => {
+    const created = await openCase();
+    const lead = user();
+    const agent = newId();
+    const assigned = await run((tx) =>
+      app.commands.assignOpsCase(tx, {
+        actor: lead,
+        caseId: created.id,
+        expectedVersion: 1,
+        assignmentId: newId(),
+        assigneeUserId: agent,
+      }),
+    );
+    // startAssignment bumps to 2, the move to ASSIGNED saves 3
+    expect(assigned.data.case).toMatchObject({ state: 'ASSIGNED', version: 3 });
+    const same = await appRejection(
+      run((tx) =>
+        app.commands.assignOpsCase(tx, {
+          actor: lead,
+          caseId: created.id,
+          expectedVersion: 3,
+          assignmentId: newId(),
+          assigneeUserId: agent,
+        }),
+      ),
+    );
+    expect(same.code).toBe('OPERATIONS_CASE_ALREADY_ASSIGNED');
+    const taker = user();
+    const taken = await run((tx) =>
+      app.commands.assignOpsCase(tx, {
+        actor: taker,
+        caseId: created.id,
+        expectedVersion: 3,
+        assignmentId: newId(),
+        assigneeUserId: taker.userId,
+      }),
+    );
+    // a reassignment is no move: one version for the end and start
+    expect(taken.data.case).toMatchObject({ state: 'ASSIGNED', version: 4 });
+    const view = await reads.getOpsCase(taker, created.id);
+    expect(view.assignments).toHaveLength(2);
+    expect(view.current_assignment?.assignee_user_id).toBe(taker.userId);
+    expect(view.assignments[0]?.ended_at).not.toBeNull();
+    const [audit] = await auditsOf(taker.userId);
+    expect(audit?.after_summary).toMatchObject({ taken: true, state: 'ASSIGNED', version: 4 });
+  });
+
+  test('a stale expected version is VERSION_CONFLICT on every versioned command and writes nothing', async () => {
+    const created = await openCase();
+    const actor = user();
+    const stale = { actor, caseId: created.id, expectedVersion: 2 };
+    const attempts = [
+      (tx: Transaction) =>
+        app.commands.assignOpsCase(tx, {
+          ...stale,
+          assignmentId: newId(),
+          assigneeUserId: newId(),
+        }),
+      (tx: Transaction) =>
+        app.commands.escalateOpsCase(tx, {
+          ...stale,
+          escalationId: newId(),
+          reasonCode: TEST_REASON,
+        }),
+      (tx: Transaction) =>
+        app.commands.addInternalNote(tx, { ...stale, noteId: newId(), bodyText: 'a note' }),
+      (tx: Transaction) => app.commands.resolveOpsCase(tx, stale),
+      (tx: Transaction) => app.commands.closeOpsCase(tx, stale),
+    ];
+    const before = await snapshot(created.id);
+    for (const attempt of attempts) {
+      const error = await appRejection(run(attempt));
+      expect(error.code).toBe('VERSION_CONFLICT');
+      expect(error.details).toEqual({ current_version: 1 });
+    }
+    expect(await snapshot(created.id)).toEqual(before);
+    expect(await auditsOf(actor.userId)).toHaveLength(0);
+  });
+
+  test('EscalateOpsCase records the escalation and moves to ESCALATED; again is refused', async () => {
+    const created = await openCase();
+    const actor = user();
+    const escalated = await run((tx) =>
+      app.commands.escalateOpsCase(tx, {
+        actor,
+        caseId: created.id,
+        expectedVersion: 1,
+        escalationId: newId(),
+        reasonCode: TEST_REASON,
+      }),
+    );
+    expect(escalated.data.case).toMatchObject({ state: 'ESCALATED', version: 3 });
+    const again = await appRejection(
+      run((tx) =>
+        app.commands.escalateOpsCase(tx, {
+          actor,
+          caseId: created.id,
+          expectedVersion: 3,
+          escalationId: newId(),
+          reasonCode: TEST_REASON,
+        }),
+      ),
+    );
+    expect(again.code).toBe('OPERATIONS_CASE_MOVE_NOT_ALLOWED');
+    expect(again.details).toEqual({ state: 'ESCALATED' });
+    const [audit] = await auditsOf(actor.userId);
+    expect(audit?.after_summary).toMatchObject({ reason_code: TEST_REASON, state: 'ESCALATED' });
+  });
+
+  test('OD-OPS-002-01: with no reason list composed every escalation is refused and writes nothing', async () => {
+    const created = await openCase();
+    const actor = user();
+    const before = await snapshot(created.id);
+    const refused = await appRejection(
+      run((tx) =>
+        undecided.commands.escalateOpsCase(tx, {
+          actor,
+          caseId: created.id,
+          expectedVersion: 1,
+          escalationId: newId(),
+          reasonCode: TEST_REASON,
+        }),
+      ),
+    );
+    expect(refused.code).toBe('OPERATIONS_ESCALATION_REASON_UNKNOWN');
+    expect(await snapshot(created.id)).toEqual(before);
+    expect(await auditsOf(actor.userId)).toHaveLength(0);
+    // and the list in use refuses a code outside it
+    const outside = await appRejection(
+      run((tx) =>
+        app.commands.escalateOpsCase(tx, {
+          actor,
+          caseId: created.id,
+          expectedVersion: 1,
+          escalationId: newId(),
+          reasonCode: 'SOMETHING_ELSE',
+        }),
+      ),
+    );
+    expect(outside.code).toBe('OPERATIONS_ESCALATION_REASON_UNKNOWN');
+  });
+
+  test('AddInternalNote: the note is kept, shown to GetOpsCase, and its text reaches no audit row, log line or error', async () => {
+    const created = await openCase();
+    const actor = user();
+    const text = `${NEEDLE_NOTE} the customer asked to be called after five`;
+    const added = await run((tx) =>
+      app.commands.addInternalNote(tx, {
+        actor,
+        caseId: created.id,
+        expectedVersion: 1,
+        noteId: newId(),
+        bodyText: text,
+      }),
+    );
+    expect(added.data.case.version).toBe(2);
+    expect(added.data.case.state).toBe('OPEN');
+    const view = await reads.getOpsCase(actor, created.id);
+    expect(view.notes.map((n) => n.body_text)).toEqual([text]);
+    const audits = await auditsOf(actor.userId);
+    expect(audits.map((a) => a.action)).toEqual([
+      'operations.case.note-added',
+      'operations.case.viewed',
+    ]);
+    expect(audits[0]?.after_summary).toMatchObject({ note_id: added.data.note_id });
+    expect(audits[1]?.after_summary).toEqual({ version: 2, note_count: 1 });
+    expect(JSON.stringify(audits)).not.toContain(NEEDLE_NOTE);
+    // a refused note (whitespace only) names the field, never the text
+    const blank = await appRejection(
+      run((tx) =>
+        app.commands.addInternalNote(tx, {
+          actor,
+          caseId: created.id,
+          expectedVersion: 2,
+          noteId: newId(),
+          bodyText: '   ',
+        }),
+      ),
+    );
+    expect(blank.details).toEqual({ fields: ['body_text'] });
+    expect(JSON.stringify(sink.records)).not.toContain(NEEDLE_NOTE);
+  });
+
+  test('ResolveOpsCase and CloseOpsCase: OPEN cannot be resolved; ASSIGNED -> RESOLVED -> CLOSED; a CLOSED case takes nothing', async () => {
+    const created = await openCase();
+    const actor = user();
+    const open = await appRejection(
+      run((tx) =>
+        app.commands.resolveOpsCase(tx, { actor, caseId: created.id, expectedVersion: 1 }),
+      ),
+    );
+    expect(open.code).toBe('OPERATIONS_CASE_MOVE_NOT_ALLOWED');
+    await run((tx) =>
+      app.commands.assignOpsCase(tx, {
+        actor,
+        caseId: created.id,
+        expectedVersion: 1,
+        assignmentId: newId(),
+        assigneeUserId: actor.userId,
+      }),
+    );
+    const early = await appRejection(
+      run((tx) => app.commands.closeOpsCase(tx, { actor, caseId: created.id, expectedVersion: 3 })),
+    );
+    expect(early.code).toBe('OPERATIONS_CASE_MOVE_NOT_ALLOWED');
+    const resolved = await run((tx) =>
+      app.commands.resolveOpsCase(tx, { actor, caseId: created.id, expectedVersion: 3 }),
+    );
+    expect(resolved.data.case).toMatchObject({ state: 'RESOLVED', version: 4 });
+    const closed = await run((tx) =>
+      app.commands.closeOpsCase(tx, { actor, caseId: created.id, expectedVersion: 4 }),
+    );
+    expect(closed.data.case).toMatchObject({ state: 'CLOSED', version: 5 });
+    const note = await appRejection(
+      run((tx) =>
+        app.commands.addInternalNote(tx, {
+          actor,
+          caseId: created.id,
+          expectedVersion: 5,
+          noteId: newId(),
+          bodyText: 'late',
+        }),
+      ),
+    );
+    expect(note.code).toBe('OPERATIONS_CASE_MOVE_NOT_ALLOWED');
+    // a CLOSED case lets a new case of that kind open for the subject (D-5)
+    const reopened = await openCase(actor, created.subject_id);
+    expect(reopened.id).not.toBe(created.id);
+  });
+
+  test('an unknown case is OPERATIONS_CASE_NOT_FOUND for every command and query', async () => {
+    const actor = user();
+    const missing = newId();
+    const target = { actor, caseId: missing, expectedVersion: 1 };
+    for (const attempt of [
+      (tx: Transaction) => app.commands.resolveOpsCase(tx, target),
+      (tx: Transaction) =>
+        app.commands.addInternalNote(tx, { ...target, noteId: newId(), bodyText: 'x' }),
+    ]) {
+      expect((await appRejection(run(attempt))).code).toBe('OPERATIONS_CASE_NOT_FOUND');
+    }
+    for (const read of [
+      () => reads.getOpsCase(actor, missing),
+      () => reads.getOpsCaseSlaStatus(missing),
+      () => reads.getManualActionHistory(missing),
+    ]) {
+      expect((await appRejection(read())).code).toBe('OPERATIONS_CASE_NOT_FOUND');
+    }
+    expect((await appRejection(reads.listOpsQueueCases(newId()))).code).toBe(
+      'OPERATIONS_QUEUE_NOT_FOUND',
+    );
+  });
+
+  test('GetSLAStatus answers age only from opened_at (OD-W8-05 B), with no target', async () => {
+    const created = await openCase();
+    clockAt = new Date(clockAt.getTime() + 90_500);
+    const status = await reads.getOpsCaseSlaStatus(created.id);
+    expect(status).toEqual({
+      case_id: created.id,
+      state: 'OPEN',
+      opened_at: created.opened_at,
+      measured_at: clockAt.toISOString(),
+      age_seconds: 90,
+    });
+  });
+
+  test("the queue page lists the queue's open cases oldest first, with has_more, and leaves CLOSED out", async () => {
+    // a closed case of the same queue first: it is neither listed nor counted
+    const actor = user();
+    const done = await openCase(actor, newId(), 'SERVICE_RECOVERY');
+    await run((tx) =>
+      app.commands.assignOpsCase(tx, {
+        actor,
+        caseId: done.id,
+        expectedVersion: 1,
+        assignmentId: newId(),
+        assigneeUserId: actor.userId,
+      }),
+    );
+    await run((tx) =>
+      app.commands.resolveOpsCase(tx, { actor, caseId: done.id, expectedVersion: 3 }),
+    );
+    await run((tx) =>
+      app.commands.closeOpsCase(tx, { actor, caseId: done.id, expectedVersion: 4 }),
+    );
+    const created = await openCase(user(), newId(), 'SERVICE_RECOVERY');
+    const queueId = created.ops_queue_id ?? '';
+    const counted = (await reads.listOpsQueues()).queues.find((q) => q.id === queueId);
+    const openRows = await run((tx) => opsCaseRepository.listOpenCasesForQueue(tx, queueId, 101));
+    expect(counted?.open_case_count).toBe(openRows.length);
+    const page = await reads.listOpsQueueCases(queueId, 1);
+    expect(page.queue.queue_key).toBe('SERVICE_RECOVERY');
+    expect(page.cases).toHaveLength(1);
+    const all = await reads.listOpsQueueCases(queueId, 100);
+    expect(all.cases.map((c) => c.id)).toContain(created.id);
+    expect(all.cases.map((c) => c.id)).not.toContain(done.id);
+    expect(all.cases.every((c) => c.state !== 'CLOSED')).toBe(true);
+    const opened = all.cases.map((c) => c.opened_at);
+    expect([...opened].sort()).toEqual(opened);
+    expect(page.has_more).toBe(all.cases.length > 1);
+    expect((await appRejection(reads.listOpsQueueCases(queueId, 101))).code).toBe(
+      'OPERATIONS_REQUEST_INVALID',
+    );
+  });
+
+  test('GetManualActionHistory answers the manual actions of the case as purpose-built views', async () => {
+    const created = await openCase();
+    expect((await reads.getManualActionHistory(created.id)).manual_actions).toEqual([]);
+    const action = await run((tx) => proposeAction(tx, { opsCaseId: created.id }));
+    const history = await reads.getManualActionHistory(created.id);
+    expect(history.manual_actions).toEqual([
+      expect.objectContaining({ id: action.id, state: 'PROPOSED', authorized_by_user_id: null }),
+    ]);
+    expect(Object.keys(history.manual_actions[0] ?? {})).not.toContain('execution_operation_id');
+  });
+});

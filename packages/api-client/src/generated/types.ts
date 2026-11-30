@@ -3151,6 +3151,141 @@ export type NotificationDeliveryStatusResponse = {
   readonly awaiting: "AWAIT_ANSWER" | "NEEDS_PERSON" | null;
 };
 
+/** A new Operations case (FIX-OPS-002 D-3): a case kind of the closed catalogue and a record of another domain by reference. The subject type must be one the kind allows. */
+export type CreateOpsCaseRequest = {
+  readonly case_kind: "DISPATCH" | "CREDENTIAL" | "SERVICE_RECOVERY" | "NOTIFICATION_FAILURE" | "SAFETY" | "COMPLAINT_CLAIM";
+  readonly subject_type: "CLAIM" | "COMPLAINT" | "DIAGNOSTIC_CASE" | "NOTIFICATION" | "SERVICE_REQUEST" | "TECHNICIAN" | "WORK_ORDER";
+  readonly subject_id: string;
+};
+
+/** Assign the case at the version the client read (FIX-API-004); the caller's own id is a take. */
+export type AssignOpsCaseRequest = {
+  readonly assignee_user_id: string;
+  readonly expected_version: number;
+};
+
+/** Escalate the case at the version the client read, with a reason code of the owner's closed list (none exists yet: OD-OPS-002-01). */
+export type EscalateOpsCaseRequest = {
+  readonly reason_code: string;
+  readonly expected_version: number;
+};
+
+/** An internal note at the case version the client read: free text of 1 to 4000 characters with at least one that is not whitespace (staff only, OD-W8-07 A). */
+export type AddOpsCaseNoteRequest = {
+  readonly body_text: string;
+  readonly expected_version: number;
+};
+
+/** A case command at the version the client read (FIX-API-004). */
+export type OpsCaseVersionRequest = {
+  readonly expected_version: number;
+};
+
+/** An Operations case: its kind, the record it is about (a reference), its queue, state and version. */
+export type OpsCaseSummary = {
+  readonly id: string;
+  readonly case_kind: string;
+  readonly subject_type: string;
+  readonly subject_id: string;
+  readonly ops_queue_id: string | null;
+  readonly state: "OPEN" | "ASSIGNED" | "IN_PROGRESS" | "WAITING_EXTERNAL" | "WAITING_CUSTOMER" | "RESOLVED" | "CLOSED" | "ESCALATED";
+  readonly state_changed_at: string;
+  readonly opened_at: string;
+  readonly version: number;
+};
+
+/** The case after the command, and the id of the assignment, escalation or note it wrote. */
+export type OpsCaseCommandResponse = {
+  readonly case: OpsCaseSummary;
+  readonly assignment_id?: string;
+  readonly escalation_id?: string;
+  readonly note_id?: string;
+};
+
+/** An assignment of a case: who holds it, who assigned it, when it started and ended. */
+export type OpsAssignmentView = {
+  readonly id: string;
+  readonly assignee_user_id: string;
+  readonly assigned_by_user_id: string;
+  readonly assigned_at: string;
+  readonly ended_at: string | null;
+};
+
+/** An Operations case for staff: the case, its current assignment, assignment history, escalations and internal notes (staff only, OD-W8-07 A). */
+export type OpsCaseViewResponse = {
+  readonly case: OpsCaseSummary;
+  readonly current_assignment: {
+    readonly id: string;
+    readonly assignee_user_id: string;
+    readonly assigned_by_user_id: string;
+    readonly assigned_at: string;
+    readonly ended_at: null;
+  } | null;
+  readonly assignments: readonly OpsAssignmentView[];
+  readonly escalations: ReadonlyArray<{
+    readonly id: string;
+    readonly escalated_by_user_id: string;
+    readonly reason_code: string;
+    readonly escalated_at: string;
+  }>;
+  readonly notes: ReadonlyArray<{
+    readonly id: string;
+    readonly author_user_id: string;
+    readonly body_text: string;
+    readonly written_at: string;
+  }>;
+};
+
+/** Every Operations queue with its count of cases that are not CLOSED and the opened_at of the oldest (age only, OD-W8-05 B). */
+export type OpsQueueListResponse = {
+  readonly queues: ReadonlyArray<{
+    readonly id: string;
+    readonly queue_key: string;
+    readonly open_case_count: number;
+    readonly oldest_opened_at: string | null;
+  }>;
+};
+
+/** One queue's cases that are not CLOSED, oldest first. */
+export type OpsQueueCasePageResponse = {
+  readonly queue: {
+    readonly id: string;
+    readonly queue_key: string;
+  };
+  readonly cases: readonly OpsCaseSummary[];
+  readonly has_more: boolean;
+};
+
+/** A case's age under OD-W8-05 B: from opened_at to measured_at, in whole seconds. No target exists. */
+export type OpsCaseSlaStatusResponse = {
+  readonly case_id: string;
+  readonly state: string;
+  readonly opened_at: string;
+  readonly measured_at: string;
+  readonly age_seconds: number;
+};
+
+/** The manual actions recorded for a case, oldest first (empty until FIX-OPS-002 Part 2). */
+export type OpsManualActionHistoryResponse = {
+  readonly case_id: string;
+  readonly manual_actions: ReadonlyArray<{
+    readonly id: string;
+    readonly action_kind: string;
+    readonly target_type: string;
+    readonly target_id: string;
+    readonly reason_code: string;
+    readonly state: "PROPOSED" | "AUTHORIZED" | "EXECUTING" | "SUCCEEDED" | "FAILED" | "REJECTED";
+    readonly proposed_by_user_id: string;
+    readonly proposed_at: string;
+    readonly authorized_by_user_id: string | null;
+    readonly authorized_at: string | null;
+    readonly execution_started_at: string | null;
+    readonly outcome_code: string | null;
+    readonly finished_at: string | null;
+    readonly version: number;
+  }>;
+};
+
 /** The path parameters, request body and success `data` type of every operation, by operation id. */
 export interface OperationTypes {
   readonly getApiRoot: {
@@ -3698,6 +3833,72 @@ export interface OperationTypes {
     readonly query: undefined;
     readonly body: undefined;
     readonly data: NotificationDeliveryStatusResponse;
+  };
+  readonly createOpsCase: {
+    readonly params: undefined;
+    readonly query: undefined;
+    readonly body: CreateOpsCaseRequest;
+    readonly data: OpsCaseCommandResponse;
+  };
+  readonly getOpsCase: {
+    readonly params: { readonly caseId: string; };
+    readonly query: undefined;
+    readonly body: undefined;
+    readonly data: OpsCaseViewResponse;
+  };
+  readonly assignOpsCase: {
+    readonly params: { readonly caseId: string; };
+    readonly query: undefined;
+    readonly body: AssignOpsCaseRequest;
+    readonly data: OpsCaseCommandResponse;
+  };
+  readonly closeOpsCase: {
+    readonly params: { readonly caseId: string; };
+    readonly query: undefined;
+    readonly body: OpsCaseVersionRequest;
+    readonly data: OpsCaseCommandResponse;
+  };
+  readonly escalateOpsCase: {
+    readonly params: { readonly caseId: string; };
+    readonly query: undefined;
+    readonly body: EscalateOpsCaseRequest;
+    readonly data: OpsCaseCommandResponse;
+  };
+  readonly getOpsCaseManualActions: {
+    readonly params: { readonly caseId: string; };
+    readonly query: undefined;
+    readonly body: undefined;
+    readonly data: OpsManualActionHistoryResponse;
+  };
+  readonly addOpsCaseNote: {
+    readonly params: { readonly caseId: string; };
+    readonly query: undefined;
+    readonly body: AddOpsCaseNoteRequest;
+    readonly data: OpsCaseCommandResponse;
+  };
+  readonly resolveOpsCase: {
+    readonly params: { readonly caseId: string; };
+    readonly query: undefined;
+    readonly body: OpsCaseVersionRequest;
+    readonly data: OpsCaseCommandResponse;
+  };
+  readonly getOpsCaseSlaStatus: {
+    readonly params: { readonly caseId: string; };
+    readonly query: undefined;
+    readonly body: undefined;
+    readonly data: OpsCaseSlaStatusResponse;
+  };
+  readonly listOpsQueues: {
+    readonly params: undefined;
+    readonly query: undefined;
+    readonly body: undefined;
+    readonly data: OpsQueueListResponse;
+  };
+  readonly listOpsQueueCases: {
+    readonly params: { readonly queueId: string; };
+    readonly query: { readonly limit?: number; };
+    readonly body: undefined;
+    readonly data: OpsQueueCasePageResponse;
   };
   readonly getPaymentAsStaff: {
     readonly params: { readonly paymentId: string; };

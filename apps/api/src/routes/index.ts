@@ -25,6 +25,7 @@ import {
 } from './integrations-webhook.js';
 import { type EmailWebhookComposition, emailWebhookRoutes } from './email-webhook.js';
 import { type TrustRiskRoutesOptions, trustRiskRoutes } from './trust-risk.js';
+import { type OperationsRoutesOptions, operationsRoutes } from './operations.js';
 import { type PlatformRecordRoutesOptions, platformRecordRoutes } from './platform-records.js';
 
 /**
@@ -85,6 +86,8 @@ export interface ApiDomains {
    * platform packages, not a domain; each read writes its own audit row (OD-W8-08 A).
    */
   readonly platformRecords: PlatformRecordRoutesOptions;
+  /** FIX-OPS-002 Part 1: the Operations case and queue routes under `/api/v1/manage/ops`. */
+  readonly operations: OperationsRoutesOptions;
 }
 
 /**
@@ -116,5 +119,6 @@ export function apiRoutes(
     ...contractorJobReportRoutes(domains.contractorJobReport),
     ...commerceRoutes(domains.commerce),
     ...platformRecordRoutes(domains.platformRecords),
+    ...operationsRoutes(domains.operations),
   ];
 }

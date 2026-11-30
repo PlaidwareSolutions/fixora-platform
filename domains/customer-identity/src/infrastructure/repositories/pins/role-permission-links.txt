@@ -67,6 +67,14 @@ platform_admin geography.read
 platform_admin job-failure.read
 platform_admin message-template.version.create
 platform_admin notification.delivery-status.read
+platform_admin ops-case.assign
+platform_admin ops-case.close
+platform_admin ops-case.create
+platform_admin ops-case.escalate
+platform_admin ops-case.note.add
+platform_admin ops-case.read
+platform_admin ops-case.resolve
+platform_admin ops-queue.read
 platform_admin organization-invitation.create
 platform_admin organization-invitation.revoke
 platform_admin organization-member.list

@@ -15,6 +15,10 @@ import {
 } from '@fixora/domain-engagement/application';
 import { HOME_ERRORS } from '@fixora/domain-home-intelligence/application';
 import {
+  OPERATIONS_APPLICATION_ERRORS,
+  OPERATIONS_ERRORS,
+} from '@fixora/domain-operations/application';
+import {
   COMMERCE_APPLICATION_ERRORS,
   COMMERCE_ERRORS,
   COMMERCE_RULE_ERRORS,
@@ -120,6 +124,9 @@ const CATALOG = createErrorCatalog([
   ...POLICY_ERRORS,
   // FIX-PLAT-009: the staff reads of platform records
   ...PLATFORM_RECORD_ERRORS,
+  // FIX-OPS-002 Part 1: the Operations case and queue routes
+  ...OPERATIONS_ERRORS,
+  ...OPERATIONS_APPLICATION_ERRORS,
 ]);
 
 /** The statuses an operation declares, `$ref` responses included. */
