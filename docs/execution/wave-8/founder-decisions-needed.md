@@ -528,3 +528,34 @@ Registered by `docs/implementation/FIX-PLAT-009-plan.md` (section 4). Neither ch
 - **Options.** (A) Yes: retirement is "kept for history" and the result is immutable; only new results are refused. (B) No: refuse booking and matching for a retired trade.
 - **Engineering recommendation.** A.
 - **Placeholder (as built).** A: `techniciansForTrade` is unchanged.
+
+## 7. Raised at planning: FIX-OPS-002 (Operations command and query layer, Part 1)
+
+Raised by `docs/implementation/FIX-OPS-002-plan.md` (2026-11-30).
+
+### OD-OPS-002-01 The closed list of escalation reasons (owner; product wording and codes; raised by the FIX-OPS-002 plan, D-13)
+
+- **Question.** When a staff member escalates an Operations case, which reasons may they record? `operations.ops_escalations.reason_code` is a closed code with no list (FIX-OPS-001 D-6).
+- **Why.** A list of reason codes is the founder's, as the staff-close reasons were (founder round 21, "Not decided here"; OD-SVC-003-03 round 25). An escalation reason is shown to staff and recorded in the audit history.
+- **Blocks.** `EscalateOpsCase` (built, refusing every reason); FIX-OPSW-010's escalate control.
+- **Options.** (A) The founder names a short list now (for example one code per kind of help needed). (B) A provisional list the founder confirms later, as round 25 did for the close reasons. (C) No escalation in the pilot; staff reassign instead.
+- **Engineering recommendation.** None on the codes (the founder's list). Mechanism: the list is passed to the command by the composition (as Service Execution's close reasons), so naming it is a one-line change with no migration.
+- **Placeholder until decided (fails closed).** No escalation reason exists: every escalation is refused with `OPERATIONS_ESCALATION_REASON_UNKNOWN` and writes nothing.
+
+### G-OPS-002-1 The manual-action half of FIX-OPS-002 waits for FIX-OPS-003 (lead; raised by the FIX-OPS-002 plan, D-1)
+
+- **Gap.** FIX-OPS-002 depends on FIX-OPS-003 (the `ManualAction` machine, where `REJECTED` may be reached from, and the OD-W8-04 second-person check), which has no branch. Part 1 builds the case and queue commands and reads; `ProposeManualAction`, `AuthorizeManualAction`, `ExecuteManualAction`, the closed kinds of OD-W8-17 and one declared port per kind are Part 2, after FIX-OPS-003 merges.
+- **Blocks.** FIX-OPSW-011 (manual-action screen); the manual-action acceptance criteria of FIX-OPS-002.
+- **Placeholder (fails closed).** No manual action can be proposed; `GetManualActionHistory` answers an empty list.
+
+### G-OPS-002-2 The case moves are interim until FIX-OPS-003 (lead; raised by the FIX-OPS-002 plan, D-4)
+
+- **Gap.** The case commands need moves that the section 5 drawing leaves implicit (from where `ESCALATED` is reached; resolving a case that is not waiting). Part 1 uses the drawn arrows and a small interim set recorded in the dated specification amendment of 2026-11-30; FIX-OPS-003 confirms or replaces them when it reads the drawing.
+- **Placeholder (fails closed).** Only the moves of the amendment; no command moves a case to `IN_PROGRESS` or a waiting state.
+
+### G-OPS-002-3 An assignee is not checked to be staff (lead; raised by the FIX-OPS-002 plan, D-8)
+
+- **Gap.** `AssignOpsCase` records any user id as the assignee: Customer & Identity has no read another domain may use to ask whether a person holds a staff key. Invariant 5 holds (an assignment grants nothing; every command authorizes its own caller), but a case can be assigned to someone who cannot act on it.
+- **Options.** (A) The staff screen picks the assignee from FIX-ID-009's staff read, and a later row adds a Customer & Identity facade read the command checks. (B) Leave as is.
+- **Engineering recommendation.** A.
+- **Placeholder.** As built: no check; the assignee gains nothing.
