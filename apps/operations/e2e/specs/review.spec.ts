@@ -917,6 +917,9 @@ test('a command that meets a 503, a 429 or a deadline keeps the text and reuses 
 test('G-CMD-RETRY-PERSON-1: a 503, then a sign-out and a sign-in during the wait: the command is never retried for the next person (exactly one POST)', async ({
   page,
 }) => {
+  // review MINOR 1: the run must end by the runner's own check (aborted), not by a rejected send
+  const pageErrors: string[] = [];
+  page.on('pageerror', (error) => pageErrors.push(error.message));
   expectConsoleErrors(REFUSED_STATUS);
   const rs = new ReviewStub();
   rs.reviews = [review(1)];
@@ -937,6 +940,7 @@ test('G-CMD-RETRY-PERSON-1: a 503, then a sign-out and a sign-in during the wait
   await page.waitForTimeout(Math.max(0, 8_000 - (Date.now() - startedAt)));
   // the earlier runner sent attempt 2 when the wait ended, whoever was signed in by then
   expect(rs.requestsTo(/\/complete$/)).toHaveLength(1);
+  expect(pageErrors).toEqual([]);
   noViolations(rs);
 });
 

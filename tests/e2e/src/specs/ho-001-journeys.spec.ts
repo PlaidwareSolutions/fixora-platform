@@ -225,6 +225,9 @@ test("FIX-AUTH-CLIENT-RENEWAL-SUBJECT: a renewal that finds ANOTHER person in th
 test("G-CMD-RETRY-PERSON-1: a 503, then A signs out and B signs in during the wait: A's household creation is never retried under B (exactly one POST)", async ({
   page,
 }) => {
+  // review MINOR 1: the run must end by the runner's own check (aborted), not by a rejected send
+  const pageErrors: string[] = [];
+  page.on('pageerror', (error) => pageErrors.push(error.message));
   const posts: string[] = [];
   let first = true;
   await page.route(`${API_ORIGIN}/api/v1/households`, async (route) => {
@@ -265,6 +268,7 @@ test("G-CMD-RETRY-PERSON-1: a 503, then A signs out and B signs in during the wa
   await expect(page).toHaveURL(/\/onboarding\/terms$/);
   await page.waitForTimeout(Math.max(0, 8_000 - (Date.now() - startedAt)));
   expect(posts).toHaveLength(1); // the earlier runner sent attempt 2 under B's token
+  expect(pageErrors).toEqual([]);
 });
 
 test('AC-12: sign-out ends the session, clears the tab, and back navigation shows nothing protected', async ({

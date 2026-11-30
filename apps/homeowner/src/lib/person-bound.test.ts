@@ -342,3 +342,30 @@ describe("the completion page's command book belongs to the mounted screen (sess
     expect(guard).toContain('<div key={mountId}');
   });
 });
+
+describe('every command hook binds once per mount (source scan; the hooks have no DOM test here)', () => {
+  const read = (path: string) => readFileSync(resolve(__dirname, path), 'utf8');
+  for (const path of [
+    './onboarding-property/use-command-book.ts',
+    './booking/use-booking.ts',
+    './tracking/use-appointment-action.ts',
+    './use-server.ts',
+  ]) {
+    it(path, () => {
+      const source = read(path);
+      expect(source).toContain('const [owner] = useState(() => session.bind());');
+      // every submission of the hook goes out on the mount's binding, never on the raw controller
+      expect(source.match(/submitCommand\(\{\s*session: owner,/g)?.length ?? 0).toBe(
+        source.match(/submitCommand\(\{/g)?.length ?? -1,
+      );
+    });
+  }
+  it('the capture and intake flows bind at creation and default every command to it', () => {
+    for (const path of ['./capture/flow.ts', './diagnose/flow.ts']) {
+      const source = read(path);
+      expect(source).toContain('const owner = deps.session.bind();');
+      expect(source).toContain('session: SubmitSession = owner,');
+      expect(source).not.toMatch(/deps\.session\.bind\(\)[\s\S]*deps\.session\.bind\(\)/);
+    }
+  });
+});

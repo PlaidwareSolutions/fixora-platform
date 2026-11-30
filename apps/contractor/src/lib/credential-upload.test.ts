@@ -1,5 +1,7 @@
 import type { ApiFailure, ApiResult } from '@fixora/api-client';
 import { createSessionController } from '@fixora/auth-client';
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 
 import { isExpiredAnswer } from './commands';
@@ -82,5 +84,14 @@ describe('uploadEvidence: the request and the confirm go out for one person', ()
     );
     expect(result).toEqual({ kind: 'received' });
     expect(w.sent).toEqual(['requestCredentialEvidenceUpload', 'confirmCredentialEvidenceUpload']);
+  });
+});
+
+describe('the command hook binds once per mount (source scan)', () => {
+  it('useCommand sends on the mount binding and drops an aborted intent', () => {
+    const source = readFileSync(resolve(__dirname, './use-server.ts'), 'utf8');
+    expect(source).toContain('const [owner] = useState(() => session.bind());');
+    expect(source).toMatch(/submitCommand\(\{\s*session: owner,/);
+    expect(source).toContain("result.ok || result.state === 'aborted' ? undefined : result.intent");
   });
 });

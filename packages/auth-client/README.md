@@ -35,13 +35,14 @@ value, and the fixture adapter by the uuid of its minted token (`fixture-<uuid>`
 `fixture-<uuid>-<8 hex>`); any other fixture token names nobody.
 
 **A run bound to the person (G-CMD-RETRY-PERSON-1, lead ruling 2026-11-29).** `session.bind()`
-returns `{ withRenewal, current() }` tied to the generation of that moment. Its `withRenewal` sends
-every call under that generation (a renewal resends only while it holds) and, once it has moved,
-makes no request and rejects with `SessionChangedError`. `current()` answers `false` after a
-person-changing arrival or any sign-out (even when the same person signs in again), and stays `true`
-through a same-person renewal and an in-place re-sign-in by the same person. A submission binds once
-and passes `bound.current` to `runCommand`'s `stillCurrent` (`@fixora/api-client`), which ends the
-run as `aborted` with nothing sent instead of retrying under someone else:
+returns a `BoundSession`, `{ withRenewal, current }`, tied to the generation of that moment.
+`withRenewal` (a method) sends every call under that generation (a renewal resends only while it
+holds) and, once it has moved, makes no request and rejects with `SessionChangedError`. `current` is a
+function property, `() => boolean`: pass it as is (`bound.current`), call it as `bound.current()`. It
+answers `false` after a person-changing arrival or any sign-out (even when the same person signs in
+again), and stays `true` through a same-person renewal and an in-place re-sign-in by the same person.
+A submission passes `bound.current` to `runCommand`'s `stillCurrent` (`@fixora/api-client`), which
+ends the run as `aborted` with nothing sent instead of retrying under someone else:
 
 ```ts
 const bound = session.bind();
@@ -50,7 +51,19 @@ runCommand((intent) => bound.withRenewal(() => send(intent), isExpiredAnswer), {
 });
 ```
 
-A caller that drives its own retries checks `bound.current()` before each one.
+Bind once per USER ACTION, or once per mounted screen, not once per command: every command of one
+action (a request, its PUT, its confirm, the frees of its abandoned assets, the steps of a multi-step
+action) and every retry of a kept intent goes through the same `BoundSession`, and a loop checks
+`bound.current()` at the top of each iteration and after every long await. The homeowner and
+contractor apps bind each mounted screen's command hook and flow once (a person change remounts the
+screen under `Protected`, so the new mount binds afresh). A caller that drives its own retries checks
+`bound.current()` before each one.
+
+**Residue, not handled here.** The generation moves only on what THIS controller sees: a sign-in, a
+renewal, a restore or a sign-out in this tab. A person change made in another tab of the same browser
+is not seen until this tab's next renewal or arrival names the other person; whether the identity
+provider's browser token store is shared across tabs is unverified (registered with
+G-CMD-RETRY-PERSON-1).
 
 ## Adapters
 
