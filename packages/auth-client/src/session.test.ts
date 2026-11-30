@@ -512,6 +512,63 @@ describe('one comparison for every way into signed_in (FIX-AUTH-CLIENT-RENEWAL-S
     expect(counts.cleaned).toBe(1);
     expect(controller.getState()).toEqual({ status: 'signed_in' });
   });
+
+  // review MAJOR 1: the resend is bound to the person the call was SENT as, not the current one
+  it('a late "expired" answer after another call already renewed to B is never resent as B', async () => {
+    const { controller, counts, provider } = await signedIn(['user-a', 'user-b', 'user-b']);
+    let releaseY = (): void => undefined;
+    const yHeld = new Promise<void>((resolve) => {
+      releaseY = resolve;
+    });
+    let ySent = 0;
+    const y = controller.withRenewal(async (): Promise<Answer> => {
+      ySent += 1;
+      if (ySent === 1) await yHeld; // in flight as A until after X's renewal settled
+      return 'expired';
+    }, expired);
+    const x = sender(['expired', 'ok']);
+    expect(await controller.withRenewal(x.call, expired)).toBe('expired'); // R1 found B
+    expect(controller.getState()).toEqual({ status: 'signed_in', epoch: 1 });
+    releaseY();
+    expect(await y).toBe('expired');
+    expect(ySent).toBe(1); // A's body never went out under B's session
+    expect(x.sent.count).toBe(1);
+    expect(provider.calls.restore).toBe(1); // no second renewal for the late answer
+    expect(counts.cleaned).toBe(1);
+    expect(controller.getState()).toEqual({ status: 'signed_in', epoch: 1 }); // not marked expired
+  });
+
+  it("A signs out and B signs in while the renewal is pending: A's call is not resent, B is not asked to sign in", async () => {
+    // boot names A; B's sign-in names B; the pending renewal's restore then also names B
+    const { controller, counts, provider } = await signedIn(['user-a', 'user-b', 'user-b']);
+    const release = provider.holdNext();
+    const { sent, call } = sender(['expired', 'ok']);
+    const pending = controller.withRenewal(call, expired);
+    await Promise.resolve();
+    expect(provider.calls.restore).toBe(1); // the renewal is pending at the provider
+    await controller.signOut();
+    await controller.signIn(request); // B, the first arrival after the sign-out
+    release();
+    expect(await pending).toBe('expired');
+    expect(sent.count).toBe(1);
+    expect(counts.cleaned).toBe(1); // the sign-out's own run
+    expect(controller.getState()).toEqual({ status: 'signed_in' });
+  });
+
+  it('a person-changing sign-in on the held session while the renewal is pending: no resend, one cleanup, one epoch', async () => {
+    const { controller, counts, provider } = await signedIn(['user-a', 'user-b', 'user-b']);
+    const release = provider.holdNext();
+    const { sent, call } = sender(['expired', 'ok']);
+    const pending = controller.withRenewal(call, expired);
+    await Promise.resolve();
+    expect(provider.calls.restore).toBe(1); // the renewal is pending at the provider
+    await controller.signIn(request); // B on A's held session: changed
+    release();
+    expect(await pending).toBe('expired');
+    expect(sent.count).toBe(1);
+    expect(counts.cleaned).toBe(1);
+    expect(controller.getState()).toEqual({ status: 'signed_in', epoch: 1 });
+  });
 });
 
 describe('the fixture adapter names its person by the minted uuid (FIX-AUTH-CLIENT-RENEWAL-SUBJECT)', () => {

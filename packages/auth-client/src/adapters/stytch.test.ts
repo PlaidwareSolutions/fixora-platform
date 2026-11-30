@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
+import { createSessionController } from '../session.js';
 import { createStytchSignInProvider } from './stytch.js';
 
 const TOKEN = 'public-token-test-0123456789abcdef';
@@ -389,5 +390,102 @@ describe('a refusal that is the deployment, not the person (FIX-HO-001 review 18
       kind: 'failed',
       reason: 'invalid',
     });
+  });
+});
+
+describe('the provider user id through a renewal (FIX-AUTH-CLIENT-RENEWAL-SUBJECT; structural, not the live SDK)', () => {
+  /** A vendor stand-in holding one live session whose user id the test sets (`undefined`: absent). */
+  function liveSdk(userId: () => string | undefined) {
+    let restores = 0;
+    return {
+      restores: () => restores,
+      ...fakeSdk({
+        session: {
+          getTokens: () => ({ session_token: 's', session_jwt: 'a.b.c' }),
+          getSync: () => {
+            const id = userId();
+            return id === undefined
+              ? { started_at: '2026-11-01T00:00:00Z' }
+              : { started_at: '2026-11-01T00:00:00Z', user_id: id };
+          },
+          authenticate: () => {
+            restores += 1;
+            return Promise.resolve({});
+          },
+          revoke: () => Promise.resolve({}),
+        },
+      }),
+    };
+  }
+  const adapter = (load: ReturnType<typeof fakeSdk>['load']) =>
+    createStytchSignInProvider({
+      publicToken: TOKEN,
+      sessionMinutes: 60 * 24 * 365,
+      passkeyDomain: 'h',
+      load,
+      now: () => Date.parse('2026-11-02T00:00:00Z'),
+    });
+  type Answer = 'ok' | 'expired';
+  const expired = (answer: Answer) => answer === 'expired';
+
+  it('is known and equal before and after a restore that answers signed_in: the renewal resends once, the screen stays', async () => {
+    const vendor = liveSdk(() => 'user-test-1');
+    const provider = adapter(vendor.load);
+    expect(await provider.restore()).toBe('signed_in');
+    const before = provider.subject?.();
+    expect(await provider.restore()).toBe('signed_in');
+    expect(before).toBe('user-test-1');
+    expect(provider.subject?.()).toBe(before);
+
+    const controller = createSessionController({
+      provider: adapter(liveSdk(() => 'user-test-1').load),
+    });
+    await controller.restore();
+    const answers: Answer[] = ['expired', 'ok'];
+    let sent = 0;
+    const result = await controller.withRenewal(() => {
+      sent += 1;
+      return Promise.resolve<Answer>(answers.shift() ?? 'expired');
+    }, expired);
+    expect(result).toBe('ok');
+    expect(sent).toBe(2);
+    expect(controller.getState()).toEqual({ status: 'signed_in' });
+  });
+
+  it('a vendor session without a user id names nobody: the renewal fails closed (the screen restarts, nothing resent), never a pass', async () => {
+    const vendor = liveSdk(() => undefined);
+    const provider = adapter(vendor.load);
+    expect(await provider.restore()).toBe('signed_in');
+    expect(provider.subject?.()).toBeUndefined();
+
+    const controller = createSessionController({ provider });
+    await controller.restore();
+    let cleaned = 0;
+    controller.onSignOut(() => {
+      cleaned += 1;
+    });
+    let sent = 0;
+    const result = await controller.withRenewal(() => {
+      sent += 1;
+      return Promise.resolve<Answer>(sent === 1 ? 'expired' : 'ok');
+    }, expired);
+    expect(result).toBe('expired');
+    expect(sent).toBe(1);
+    expect(cleaned).toBe(1);
+    expect(controller.getState()).toEqual({ status: 'signed_in', epoch: 1 });
+  });
+
+  it('another user id after the restore is another person: the renewal fails closed', async () => {
+    let id = 'user-test-1';
+    const controller = createSessionController({ provider: adapter(liveSdk(() => id).load) });
+    await controller.restore();
+    id = 'user-test-2';
+    let sent = 0;
+    await controller.withRenewal(() => {
+      sent += 1;
+      return Promise.resolve<Answer>(sent === 1 ? 'expired' : 'ok');
+    }, expired);
+    expect(sent).toBe(1);
+    expect(controller.getState()).toEqual({ status: 'signed_in', epoch: 1 });
   });
 });

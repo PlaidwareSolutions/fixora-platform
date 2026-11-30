@@ -105,6 +105,13 @@ export function createSessionController(options: SessionControllerOptions): Sess
    * an arrival while held is compared with `person`, and an unknown subject fails closed.
    */
   let held = false;
+  /**
+   * Moves whenever the person a call could have been sent as may have gone: on every `'changed'`
+   * arrival and at every sign-out (review MAJOR 1). A call is resent only if its generation is still
+   * the one it was first sent under, so a late "expired" answer, or a sign-out and sign-in during a
+   * renewal, never resends the first person's call as someone else.
+   */
+  let generation = 0;
   let renewing: Promise<Renewal> | undefined;
 
   function set(status: SessionStatus, signedOutByUser = false, bump = false): SessionState {
@@ -158,6 +165,7 @@ export function createSessionController(options: SessionControllerOptions): Sess
     const same = person !== undefined && now !== undefined && now === person;
     person = now;
     if (same) return 'same';
+    generation += 1;
     options.destinations?.clear();
     runCleanups();
     return 'changed';
@@ -174,6 +182,7 @@ export function createSessionController(options: SessionControllerOptions): Sess
   function renew(): Promise<Renewal> {
     if (state.status !== 'signed_in') return Promise.resolve('failed');
     renewing ??= (async (): Promise<Renewal> => {
+      const startedAt = generation;
       try {
         let outcome;
         try {
@@ -183,6 +192,9 @@ export function createSessionController(options: SessionControllerOptions): Sess
         }
         // a sign-out (or an expiry) while the provider answered wins: nothing is renewed or resent
         if (outcome !== 'signed_in' || state.status !== 'signed_in') return 'failed';
+        // the person changed while the provider answered (a sign-out and sign-in, or a sign-in that
+        // was someone else): the change has already run its cleanups; nothing here is the same
+        if (generation !== startedAt) return 'changed';
         if (arrive(subjectOf()) !== 'changed') return 'same';
         set('signed_in', false, true);
         return 'changed';
@@ -315,17 +327,23 @@ export function createSessionController(options: SessionControllerOptions): Sess
     },
     markExpired,
     async withRenewal<T>(call: () => Promise<T>, isExpired: (answer: T) => boolean) {
+      // the generation the call is sent under: it may be resent only while that one still holds
+      const sentAs = generation;
       let answer = await call();
       if (!isExpired(answer)) return answer;
+      // a late answer: the person it was sent as has already gone (another call's renewal, or a
+      // sign-out); nothing is renewed for it, resent or marked expired
+      if (generation !== sentAs) return answer;
       const renewal = await renew();
       // another (or an unnamed) person now holds the session: the first person's call is not
       // resent, and the new person is not asked to sign in again; the remount discards the caller
-      if (renewal === 'changed') return answer;
+      if (renewal === 'changed' || generation !== sentAs) return answer;
       if (renewal === 'same') answer = await call();
-      if (isExpired(answer)) markExpired();
+      if (isExpired(answer) && generation === sentAs) markExpired();
       return answer;
     },
     async signOut() {
+      generation += 1; // a call sent before the sign-out is never resent after it
       set('signing_out');
       await provider.signOut().catch(() => undefined);
       options.destinations?.clear();
