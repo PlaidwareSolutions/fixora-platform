@@ -25,7 +25,7 @@ The offline queue (`lib/offline-queue.ts`, `lib/offline-replay.ts`) is untouched
 
 ## 1. Understanding
 
-A technician on the appointment detail taps "I'm on my way" and later "I've arrived". With location disallowed (OD-W4-05 open, fail-closed option A) the app must request no location permission, read no position, send no coordinates and promise no location in its words; with no ETA source decided (OD-W4-06 open, option A) it offers no arrival estimate. The explicit taps are the state transitions (Technician App Specification section 7, journey 2: "Location supports operations but does not replace explicit state transitions") and keep working whatever the browser's geolocation permission is (requirement AC 2). Section 17 ("No background location promise until supported and approved") and Client Experience Standard section 18 ("Location access must be purpose-specific") are met by asking for nothing.
+A technician on the appointment detail taps "I'm on my way" and later "I've arrived". With location disallowed (OD-W4-05 decided option A for the alpha, founder round 31) the app must request no location permission, read no position, send no coordinates and promise no location in its words; with no ETA source decided (OD-W4-06 decided option A for the alpha, founder round 31) it offers no arrival estimate. The explicit taps are the state transitions (Technician App Specification section 7, journey 2: "Location supports operations but does not replace explicit state transitions") and keep working whatever the browser's geolocation permission is (requirement AC 2). Section 17 ("No background location promise until supported and approved") and Client Experience Standard section 18 ("Location access must be purpose-specific") are met by asking for nothing.
 
 ### 1.1 Facts from the code (base `1664d133`)
 
@@ -68,7 +68,7 @@ Break-by-hand (commit first, restore after): (B1) `sendProgress` sends `{ latitu
 
 ## 5. Open decisions and gaps
 
-- **OD-W4-05** (location) and **OD-W4-06** (ETA) stay open and fail closed exactly as registered: `UpdateOperationalLocation` refuses; no ETA is shown. No new register entry. **Decided 2026-11-29, option A for both, for the alpha (founder round 31); to be decided again before the invited beta.** The behaviour is unchanged: `UpdateOperationalLocation` still refuses and no ETA is shown.
+- **OD-W4-05** (location) and **OD-W4-06** (ETA) fail closed exactly as registered: `UpdateOperationalLocation` refuses; no ETA is shown. No new register entry. **Decided 2026-11-29, option A for both, for the alpha (founder round 31); to be decided again before the invited beta.** The behaviour is unchanged: `UpdateOperationalLocation` still refuses and no ETA is shown.
 
 ## 6. When OD-W4-05 or OD-W4-06 is decided (hand-off)
 
