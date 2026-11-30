@@ -167,6 +167,32 @@ describe('assign (D-9)', () => {
     expect(enabledConfirms(markup)).toBe(1);
   });
 
+  it('a kept choice that is no longer offered is not what is sent: the select falls back to what it shows', () => {
+    const { services } = testServices(scriptedProvider(), CONFIGURED);
+    services.drafts.set('dispatch-test:assign-pick', OTHER_TECHNICIAN_ID);
+    const deps = { drafts: services.drafts } as unknown as DispatchDeps;
+    const markup = render(
+      services,
+      <ShellContext.Provider value={{ userId: ME }}>
+        <DispatchWorkbenchBody
+          data={dispatchWorkbench({ entry: exception({ state: 'MANUAL_DISPATCH' }) })}
+          context={{
+            deps,
+            scope: 'dispatch-test',
+            requestId: REQUEST_ID,
+            onDone: noop,
+            onRefetch: noop,
+            onBlock: noop,
+            onNotice: noop,
+          }}
+          notice={undefined}
+        />
+      </ShellContext.Provider>,
+    );
+    expect(markup).toContain(`<option value="${TECHNICIAN_ID}" selected="">`);
+    expect(markup).not.toContain('id="assign-technician-id"');
+  });
+
   it('with no candidate, the identifier field is asked for and nothing can be confirmed until it is a uuid', () => {
     const markup = body(
       dispatchWorkbench({ entry: exception({ state: 'MANUAL_DISPATCH' }), candidates: [] }),

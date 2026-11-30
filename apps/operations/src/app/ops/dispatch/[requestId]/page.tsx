@@ -10,5 +10,6 @@ import { DispatchWorkbench } from '../../../../components/dispatch/dispatch-work
  */
 export default function DispatchWorkbenchPage() {
   const params = useParams<{ requestId: string }>();
-  return <DispatchWorkbench requestId={params.requestId} />;
+  // a new request is a new workbench: nothing typed, answered or refused carries over (D-3)
+  return <DispatchWorkbench key={params.requestId} requestId={params.requestId} />;
 }

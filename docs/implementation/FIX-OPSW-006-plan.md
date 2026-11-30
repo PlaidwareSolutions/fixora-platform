@@ -91,4 +91,58 @@ Part 2 and Part 3 of section 1; changing matching rules or eligibility; the susp
 
 ## 9. Implementation record
 
-To be written when the build is done.
+Built as decided (D-1 to D-13), one pull request for Part 1. No server, contract, migration, event, permission or configuration change; `pnpm contracts:generate` and the count pins were not needed (section 6).
+
+### 9.1 What was added
+
+- **Library** (`apps/operations/src/lib/dispatch/`): `dispatch-api.ts` (the nine calls; the takeover's fresh-sign-in refusal is never renewed and resent), `offer.ts`, `bodies.ts`, `refusals.ts`, `use-dispatch-data.ts` (the list, the all-or-nothing workbench read, offline and re-read state), `case-link.ts` (the Part 2 seam), `fixtures.ts` (synthetic test records, imported by tests only).
+- **Screens** (`src/components/dispatch/`): `dispatch-list.tsx`, `dispatch-workbench.tsx`, `dispatch-forms.tsx`, `dispatch-notice.tsx`, `labels.ts`; pages `src/app/ops/dispatch/page.tsx` and `src/app/ops/dispatch/[requestId]/page.tsx`; the home link and the navigation entry (`dispatch.exception.read`, `src/lib/access.ts`).
+- **BFF:** the nine operations added to `src/lib/server/forwarded-operations.ts` (the scan keeps it equal to the calls).
+- **Docs:** `apps/operations/README.md`; the staff-script runbook note (the script stays current, OD-W8-27 A); register section 8 (G-OPSW-006-1 to G-OPSW-006-3); the requirement's status IN PROGRESS.
+
+### 9.2 Found while building (D-3 amended)
+
+A `MATCHING` request is never in the exception list (F1), so after "Start matching" the request left the list and "Generate candidates" could not be offered from the list alone, which would have broken AC-1. Every dispatch command returns the request's state and version, so the workbench keeps the request the server returned to this screen's last command and uses it only while the list does not hold the request; the list's entry wins, and any refusal that re-reads drops it. A request in neither still has no action (G-OPSW-006-2). Rejected: inventing a state after a command (the client would hold a rule), and a server read of one request (a server change, out of scope).
+
+### 9.3 Tests
+
+- Unit and component (`apps/operations`, `vitest run`): 386 tests in 27 files (330 before; new files `offer.test.ts` 5, `refusals.test.ts` 7, `dispatch-api.test.ts` 12, `case-link.test.ts` 1, `dispatch-workbench.test.tsx` 24; `access.test.ts`, `seed.contract.test.ts` and `source-scan.test.ts` extended).
+- Browser (`e2e/specs/dispatch.spec.ts`, Chromium, axe WCAG 2.2 AA tags on every data screen, port base 5640): 12 of 12; the whole operations suite 86 of 86.
+
+| Criterion | Named tests that passed |
+| --- | --- |
+| AC-1 | browser "the dispatch legs (AC-1) ..." and "the takeover (AC-1) ..."; `offer.test.ts`; `dispatch-workbench.test.tsx` "the actions offered per request state" |
+| AC-2 | browser "a takeover without a fresh sign-in (AC-2) ..."; `dispatch-api.test.ts` "a refusal for a fresh sign-in is not renewed or resent ..."; `refusals.test.ts` "AC-2 ..." |
+| AC-3 | browser "a version conflict (AC-3) ..."; `dispatch-api.test.ts` "a version conflict is one request ..."; `refusals.test.ts` "AC-3 ..." |
+| AC-4 | `source-scan.test.ts` (pages are client components with no data import); `dispatch-workbench.test.tsx` "AC-4 ..." and "the workbench page (AC-4 ...)" |
+| Seed | `seed.contract.test.ts` "the dispatch screens: permissions and operations" (five keys, nine operations, each operation's stated permission) |
+
+### 9.4 Break-by-hand (each from a committed state, restored with `git checkout`, `git status` clean after)
+
+| # | Break | Named test that failed |
+| --- | --- | --- |
+| B1 | `ASSIGNED` also offers assign | `offer.test.ts` "every state offers exactly ..."; `dispatch-workbench.test.tsx` "ASSIGNED offers ..." |
+| B2 | A request the server does not list falls back to a default state | `dispatch-workbench.test.tsx` "AC-4: a request the server does not list offers no action ..." |
+| B3 | The step-up does nothing on `AUTH_RECENT_SIGN_IN_REQUIRED` | browser "a takeover without a fresh sign-in (AC-2) ..." |
+| B4 | The command renews and resends on `AUTH_RECENT_SIGN_IN_REQUIRED` | `dispatch-api.test.ts` "a refusal for a fresh sign-in is not renewed or resent ..." |
+| B5 | A `VERSION_CONFLICT` resends the same request by itself | browser "a version conflict (AC-3) ..." (two takeover requests instead of one) |
+| B6 | `VISIT_UNDER_WAY` not named; `FULFILLMENT_PRECONDITION_NOT_MET` unmapped | `refusals.test.ts` "a visit under way is named ..." and "every Fulfillment code the nine routes declare ..." |
+| B7 | The navigation entry keyed to a role name | `source-scan.test.ts` "holds no role name ..."; `access.test.ts` "shows the dispatch exceptions only when ..." |
+| B8 | The navigation key changed to one not in the seed; the seed widened to another role (migration 0043 edited) | `seed.contract.test.ts` "the navigation key is one of the dispatch keys" and three "... granted to platform_admin only ..." |
+| B9 | Offline no longer switches actions off | browser "offline: actions are switched off ..." |
+| B10 | The case link seam made available | `case-link.test.ts` |
+| B11 | A page imports the data module | `source-scan.test.ts` "every component file under app/ ... no data import" |
+
+### 9.5 Checks run on this branch
+
+Filtered runs only (lane rule), `--concurrency=2`; `pnpm install --frozen-lockfile --offline`.
+
+- `pnpm exec turbo run typecheck lint test test:contract --filter=@fixora/operations-web`: 13 of 13 tasks; operations unit 386 of 386.
+- `pnpm --filter @fixora/operations-web build` (Next.js production build): pass. Browser suite (`OPERATIONS_E2E_PORT_BASE=5640`): `dispatch.spec.ts` 12 of 12; the whole operations suite 86 of 86.
+- Architecture suite whole: `pnpm --filter @fixora/architecture-tests run test` 251 of 251 (38 files); `pnpm test:architecture` 42 of 42 tasks.
+- `pnpm format:check` clean; `node scripts/engineering-control/check-planning-docs.mjs` OK (221 files); `pnpm contracts:validate` OK (286 operations, generated artefacts current, baseline compared); `pnpm events:validate` and `pnpm db:validate` pass (cache hits of unchanged inputs).
+- Not run: integration suites (no package with database or API integration tests changed), the API count-pin files (nothing they count was added), the whole-repository build, test and e2e (CI on the exact head is the full gate), a second browser (G-MGMT-001-3), and a recorded screen-reader pass (OD-W8-26 A; to be recorded before the screen goes live, with Part 3).
+
+### 9.6 Review tier
+
+HIGH, as the requirement states: staff authority over who serves a homeowner's request and an irreversible staff power action. No server rule changed; nothing outside `apps/operations` changed except documents.

@@ -190,7 +190,9 @@ function AssignDecision({
   const open = candidates.filter((c) => !c.withdrawn);
   const [picked, setPicked] = useDraft(`${scope}:assign-pick`);
   const [typed, setTyped] = useDraft(`${scope}:assign-typed`);
-  const choice = picked === '' ? (open[0]?.technician_id ?? OTHER) : picked;
+  // what is sent is what the select shows: a kept choice that is no longer offered falls back
+  const offered = picked === OTHER || open.some((c) => c.technician_id === picked);
+  const choice = offered ? picked : (open[0]?.technician_id ?? OTHER);
   const technicianId = choice === OTHER ? typed.trim().toLowerCase() : choice;
   return (
     <Decision
