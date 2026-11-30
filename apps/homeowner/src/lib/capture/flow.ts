@@ -281,6 +281,10 @@ export function createCaptureFlow(deps: CaptureDeps, route: () => string) {
       // a function, so no narrowing hides a cancel that arrives while an await is pending
       const isCancelled = (): boolean => cancelled;
       const pendingAbandons: string[] = [];
+      // G-CMD-RETRY-PERSON-1: the file belongs to the person who chose it. Every command of every run
+      // of this handle (request, confirm, the frees of its abandoned assets, a retry, a discard) is
+      // bound to them; after a person change or a sign-out the handle sends nothing more, for anyone.
+      const owner = deps.session.bind();
 
       const go = (event: MediaEvent): void => {
         const next = nextState(state, event);
@@ -456,8 +460,7 @@ export function createCaptureFlow(deps: CaptureDeps, route: () => string) {
 
       const work = async (): Promise<UploadResult> => {
         if (state === 'UPLOADED') return fail('unexpected', false);
-        // one press of upload (or retry), one person: every command of this run is bound to them
-        const bound = deps.session.bind();
+        const bound = owner;
         if (state === 'SELECTED_OR_CAPTURED') go('validate');
         else if (state === 'FAILED') go('retry');
         for (;;) {
@@ -539,7 +542,7 @@ export function createCaptureFlow(deps: CaptureDeps, route: () => string) {
           if (assetId !== undefined) pendingAbandons.push(assetId);
           assetId = undefined;
           link = undefined;
-          await flushAbandons(deps.session.bind());
+          await flushAbandons(owner);
         },
         cancel() {
           cancelled = true;

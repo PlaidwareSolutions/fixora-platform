@@ -9,7 +9,7 @@ import Link from 'next/link';
 import { type ReactNode, useEffect, useId, useRef, useState } from 'react';
 
 import { useServices } from '../lib/app-context';
-import { submitCommand } from '../lib/commands';
+import { uploadEvidence } from '../lib/credential-upload';
 import {
   CODE_HINT,
   type CredentialForm,
@@ -34,7 +34,7 @@ import {
   labelOf,
 } from '../lib/technician-status';
 import type { FUNNEL_EVENTS } from '../lib/reporting';
-import { putObject, xhrTransport } from '../lib/uploader';
+import { xhrTransport } from '../lib/uploader';
 import { useCommand, useLoad } from '../lib/use-server';
 import { OrganizationView } from './organization-view';
 import { StateView, type ViewState } from './state-view';
@@ -275,52 +275,19 @@ export function UploadControl({
       return;
     }
     setState({ phase: 'working' });
-    // one upload, one person (G-CMD-RETRY-PERSON-1): the request and the confirm go out for the
-    // person who chose the file; after a person change nothing more is sent
-    const bound = session.bind();
-    const asked = await submitCommand({
-      session: bound,
-      send: (intent) =>
-        api.call('requestCredentialEvidenceUpload', {
-          params: { credentialId },
-          idempotencyKey: intent.idempotencyKey,
-          correlationId: intent.correlationId,
-          body: { content_type: file.type, size_bytes: file.size },
-        }),
-    });
-    if (!asked.ok) {
-      setState(failure(asked));
+    const result = await uploadEvidence(
+      { api, session, transport: xhrTransport, now: Date.now },
+      credentialId,
+      file,
+    );
+    // another person (or none) now: the screen has started afresh; nothing more to show here
+    if (result.kind === 'gone') return;
+    if (result.kind === 'refused') {
+      setState(failure(result.outcome));
       return;
     }
-    const sent = await putObject({
-      link: {
-        url: asked.data.upload_url,
-        method: asked.data.method,
-        headers: asked.data.required_headers,
-        expiresAt: new Date(asked.data.expires_at),
-      },
-      body: file,
-      transport: xhrTransport,
-      now: Date.now,
-    });
-    // the PUT is the long wait: if the person changed during it the screen has started afresh
-    if (!bound.current()) return;
-    // an earlier attempt of this same object landed (the store refuses to overwrite): confirm it
-    if (sent.kind !== 'stored' && sent.kind !== 'exists') {
-      setState({ phase: 'problem', problem: sent.kind === 'expired' ? 'try_again' : 'not_stored' });
-      return;
-    }
-    const confirmed = await submitCommand({
-      session: bound,
-      send: (intent) =>
-        api.call('confirmCredentialEvidenceUpload', {
-          params: { credentialId, evidenceId: asked.data.evidence_id },
-          idempotencyKey: intent.idempotencyKey,
-          correlationId: intent.correlationId,
-        }),
-    });
-    if (!confirmed.ok) {
-      setState(failure(confirmed));
+    if (result.kind === 'not_stored') {
+      setState({ phase: 'problem', problem: result.expired ? 'try_again' : 'not_stored' });
       return;
     }
     setState({ phase: 'received' });
