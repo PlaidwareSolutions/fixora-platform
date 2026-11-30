@@ -32,8 +32,6 @@ const DOMAINS = join(repositoryRoot, 'domains');
 
 const DELETION_DUE = 'USER_DELETION_DUE';
 const ERASURE_REQUESTED = 'ACCOUNT_ERASURE_REQUESTED';
-const GAP = (id: string): string =>
-  `no ADR-0017 participant or held report yet; registered as ${id} (and G-SVC-DEL-2)`;
 
 type Coverage =
   /** An ADR-0017 participant: erases or tombstones its own rows on the account's events. */
@@ -44,6 +42,10 @@ type Coverage =
   | { readonly role: 'arbiter' }
   /** Owns no table in the retention registry. */
   | { readonly role: 'no-tables' }
+  /**
+   * No participant or held report yet: the reason names the registered gap. No domain is exempt
+   * since the second train (2026-12): every domain with a table reports or takes part.
+   */
   | { readonly role: 'exempt'; readonly reason: string };
 
 /** Every domain, by directory. Changing a row is a reviewed change to this gap's record. */
