@@ -13,7 +13,6 @@ import {
   type CommandResult,
   type FulfillmentRuntime,
   actorNotPermitted,
-  audit,
   claimOf,
   claimOperation,
   handOver,
@@ -164,7 +163,7 @@ export async function assignTechnician(
       reasonCodes: ['MANUAL_DISPATCH'],
       evaluatedAt: now,
     });
-    await audit(tx, {
+    await runtime.audit(tx, {
       actor: { type: 'user', id: actor.userId },
       action: 'service_request.assign',
       resource: { type: 'service_request', id: requestId },

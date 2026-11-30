@@ -37,7 +37,6 @@ import {
   type FulfillmentRuntime,
   MATCHING_JOB_KEY,
   actorNotPermitted,
-  audit,
   auditActor,
   observedStaffRun,
   claimOperation,
@@ -367,7 +366,7 @@ export async function escalateManualDispatch(
     // a person's escalation, and since FIX-FUL-009 second review item 1 the matching job's (its
     // `JOB_FAILED` routing), as the other dispatch steps (D-11): the system actor, its registered key as
     // the authority, and the escalation's reason code, as each automatic step records its result's reason
-    await audit(tx, {
+    await runtime.audit(tx, {
       actor: auditActor(actor),
       action: 'service_request.escalate',
       resource: { type: 'service_request', id: requestId },
@@ -476,7 +475,7 @@ export async function cancelServiceRequest(
       reasonCodes: [input.reasonCode],
       evaluatedAt: now,
     });
-    await audit(tx, {
+    await runtime.audit(tx, {
       actor: { type: 'user', id: actor.userId },
       action: 'service_request.cancel',
       resource: { type: 'service_request', id: requestId },
