@@ -3214,7 +3214,13 @@ export type OpsAssignmentView = {
 /** An Operations case for staff: the case, its current assignment, assignment history, escalations and internal notes (staff only, OD-W8-07 A). */
 export type OpsCaseViewResponse = {
   readonly case: OpsCaseSummary;
-  readonly current_assignment: OpsAssignmentView | null;
+  readonly current_assignment: {
+    readonly id: string;
+    readonly assignee_user_id: string;
+    readonly assigned_by_user_id: string;
+    readonly assigned_at: string;
+    readonly ended_at: null;
+  } | null;
   readonly assignments: readonly OpsAssignmentView[];
   readonly escalations: ReadonlyArray<{
     readonly id: string;

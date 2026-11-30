@@ -45469,14 +45469,40 @@
             "$ref": "#/components/schemas/OpsCaseSummary"
           },
           "current_assignment": {
-            "oneOf": [
-              {
-                "$ref": "#/components/schemas/OpsAssignmentView"
+            "description": "The assignment that has not ended, or null.",
+            "type": [
+              "object",
+              "null"
+            ],
+            "required": [
+              "id",
+              "assignee_user_id",
+              "assigned_by_user_id",
+              "assigned_at",
+              "ended_at"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "id": {
+                "type": "string",
+                "format": "uuid"
               },
-              {
+              "assignee_user_id": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "assigned_by_user_id": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "assigned_at": {
+                "type": "string",
+                "format": "date-time"
+              },
+              "ended_at": {
                 "type": "null"
               }
-            ]
+            }
           },
           "assignments": {
             "type": "array",
