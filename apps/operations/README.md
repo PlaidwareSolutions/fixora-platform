@@ -158,7 +158,8 @@ candidate or a technician by identifier; eligibility is checked again by the ser
 `ASSIGNED` and `SCHEDULED` the takeover. The state and version are the list's; while the list cannot
 show the request (a `MATCHING` request, or `OFFERING` with a live offer) the request the server returned
 to this screen's last command stands in. Any later successful read that lists the request, or that does
-not list an answered `MANUAL_DISPATCH` request, drops that answer, as does a refusal that re-reads; the
+not list an answered `MANUAL_DISPATCH` request (a state the list holds unless it is full: the server caps
+it), drops that answer, as does a refusal that re-reads; the
 takeover is offered only from the list, never from an answer. A request in neither has no action
 (G-OPSW-006-2). Every action states its effect before "Confirm"; every refusal has its own text
 (`src/lib/dispatch/refusals.ts`), `VERSION_CONFLICT` re-reads and nothing is resent automatically.
