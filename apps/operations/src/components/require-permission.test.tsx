@@ -32,13 +32,13 @@ const BOTH = [DIAGNOSIS_REVIEW_PERMISSION, CREDENTIAL_REVIEW_PERMISSION];
 
 describe('the page gate', () => {
   it.each([
-    ['AI review', DiagnosisReviewOnly, DIAGNOSIS, true],
-    ['AI review', DiagnosisReviewOnly, CREDENTIAL, false],
-    ['AI review', DiagnosisReviewOnly, BOTH, true],
-    ['credential review', CredentialReviewOnly, CREDENTIAL, true],
-    ['credential review', CredentialReviewOnly, DIAGNOSIS, false],
-    ['credential review', CredentialReviewOnly, BOTH, true],
-  ] as const)('%s page with %j mounts its screen: %s', (_label, Gate, held, mounts) => {
+    ['AI review', DIAGNOSIS, true, DiagnosisReviewOnly],
+    ['AI review', CREDENTIAL, false, DiagnosisReviewOnly],
+    ['AI review', BOTH, true, DiagnosisReviewOnly],
+    ['credential review', CREDENTIAL, true, CredentialReviewOnly],
+    ['credential review', DIAGNOSIS, false, CredentialReviewOnly],
+    ['credential review', BOTH, true, CredentialReviewOnly],
+  ] as const)('%s page with %j mounts its screen: %s', (_label, held, mounts, Gate) => {
     const markup = inShell(
       held,
       <Gate>
