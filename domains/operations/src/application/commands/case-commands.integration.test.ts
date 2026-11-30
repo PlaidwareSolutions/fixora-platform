@@ -470,13 +470,35 @@ describe('FIX-OPS-002 Part 1: case commands and queries', () => {
   });
 
   test("the queue page lists the queue's open cases oldest first, with has_more, and leaves CLOSED out", async () => {
+    // a closed case of the same queue first: it is neither listed nor counted
+    const actor = user();
+    const done = await openCase(actor, newId(), 'SERVICE_RECOVERY');
+    await run((tx) =>
+      app.commands.assignOpsCase(tx, {
+        actor,
+        caseId: done.id,
+        expectedVersion: 1,
+        assignmentId: newId(),
+        assigneeUserId: actor.userId,
+      }),
+    );
+    await run((tx) =>
+      app.commands.resolveOpsCase(tx, { actor, caseId: done.id, expectedVersion: 3 }),
+    );
+    await run((tx) =>
+      app.commands.closeOpsCase(tx, { actor, caseId: done.id, expectedVersion: 4 }),
+    );
     const created = await openCase(user(), newId(), 'SERVICE_RECOVERY');
     const queueId = created.ops_queue_id ?? '';
+    const counted = (await reads.listOpsQueues()).queues.find((q) => q.id === queueId);
+    const openRows = await run((tx) => opsCaseRepository.listOpenCasesForQueue(tx, queueId, 101));
+    expect(counted?.open_case_count).toBe(openRows.length);
     const page = await reads.listOpsQueueCases(queueId, 1);
     expect(page.queue.queue_key).toBe('SERVICE_RECOVERY');
     expect(page.cases).toHaveLength(1);
     const all = await reads.listOpsQueueCases(queueId, 100);
     expect(all.cases.map((c) => c.id)).toContain(created.id);
+    expect(all.cases.map((c) => c.id)).not.toContain(done.id);
     expect(all.cases.every((c) => c.state !== 'CLOSED')).toBe(true);
     const opened = all.cases.map((c) => c.opened_at);
     expect([...opened].sort()).toEqual(opened);
