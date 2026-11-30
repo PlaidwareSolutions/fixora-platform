@@ -77,7 +77,9 @@ export function checkAuthorizationDuty(input: AuthorizationDutyInput): Authoriza
     }
     return 'SECOND_PERSON';
   }
-  if (FRESH_SIGN_IN_DUTIES.includes(input.duty) && !input.signedInRecently) {
+  // fail closed on anything but an exact `true` (a JSON string or a number never counts)
+  // eslint-disable-next-line @typescript-eslint/no-unnecessary-boolean-literal-compare
+  if (FRESH_SIGN_IN_DUTIES.includes(input.duty) && input.signedInRecently !== true) {
     throw new AppError(OPERATIONS_FRESH_SIGN_IN_REQUIRED);
   }
   return 'ONE_PERSON_WITH_REASON';

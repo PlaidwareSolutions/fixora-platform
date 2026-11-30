@@ -595,6 +595,8 @@ Raised by `docs/implementation/FIX-OPS-003-plan.md` (2026-11-30). No founder, le
 - **Options.** (A) Ratify the amendment's reading. (B) The literal reading (a resolved case can be escalated; reopening would then be implied, which is FIX-OPS-004's).
 - **Engineering recommendation.** A.
 - **Placeholder (as built).** A: never from `RESOLVED`, `CLOSED` or `ESCALATED`.
+- **Lead-ratified 2026-11-30: option A** (the reading as built, matching FIX-OPS-002's interim moves); reversible by a dated amendment. Not an owner decision.
+- **Also lead-ratified 2026-11-30 (FIX-OPS-003 plan D-8, under OD-W8-04):** while the money amount slot is empty, a money kind is refused at authorization for every authorizer; no second-person rule for money is applied. Reversible by a dated amendment. Not an owner decision; the amount stays the owner's under OD-W8-04.
 
 ### G-OPS-003-2 No arrow or column for a person declining a proposal (lead; product mechanics; raised by the FIX-OPS-003 plan, D-6)
 

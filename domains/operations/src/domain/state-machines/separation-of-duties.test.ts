@@ -136,6 +136,21 @@ describe('OD-W8-04 B: who may authorize what who proposed', () => {
     expect(outcome('MONEY', SECOND, 'TEST_REASON', true)).not.toBe(SECOND_PERSON_REQUIRED);
   });
 
+  test('N1: a recent sign-in counts only as an exact true ("false", 1, "true" and undefined refuse)', () => {
+    for (const duty of FRESH_SIGN_IN_DUTIES) {
+      for (const notTrue of ['false', 1, 'true', undefined, null]) {
+        expect(
+          outcome(duty, SECOND, 'TEST_REASON', notTrue as unknown as boolean),
+          String(notTrue),
+        ).toBe(FRESH);
+        expect(
+          throughMachine(duty, SECOND, 'TEST_REASON', notTrue as unknown as boolean),
+          String(notTrue),
+        ).toBe(FRESH);
+      }
+    }
+  });
+
   test('a malformed duty or person is a programming error', () => {
     expect(() =>
       checkAuthorizationDuty({
