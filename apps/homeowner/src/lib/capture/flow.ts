@@ -140,6 +140,11 @@ export function reasonOf(outcome: Extract<CommandOutcome<unknown>, { ok: false }
 
 export function createCaptureFlow(deps: CaptureDeps, route: () => string) {
   const book = createIntentBook();
+  // G-CMD-RETRY-PERSON-1: a flow belongs to one mount of the capture screen, and so to the person it
+  // was mounted for (a person change remounts the screen under `Protected`). Every command of the
+  // flow, including several commands of one action, goes out for that person only; once the person
+  // may have changed (or signed out) the flow sends nothing more.
+  const owner = deps.session.bind();
   // one upload at a time per case: each confirmed asset moves the case version, so two at once collide
   const queues = new Map<string, Promise<unknown>>();
   const enqueue = <T>(caseId: string, work: () => Promise<T>): Promise<T> => {
@@ -158,7 +163,7 @@ export function createCaptureFlow(deps: CaptureDeps, route: () => string) {
     step: string,
     payload: string,
     send: Parameters<typeof submitCommand<T>>[0]['send'],
-    session: SubmitSession = deps.session,
+    session: SubmitSession = owner,
   ): Promise<CommandOutcome<T>> {
     const known = book.intentFor(step, payload);
     const outcome = await submitCommand<T>({
@@ -281,10 +286,8 @@ export function createCaptureFlow(deps: CaptureDeps, route: () => string) {
       // a function, so no narrowing hides a cancel that arrives while an await is pending
       const isCancelled = (): boolean => cancelled;
       const pendingAbandons: string[] = [];
-      // G-CMD-RETRY-PERSON-1: the file belongs to the person who chose it. Every command of every run
-      // of this handle (request, confirm, the frees of its abandoned assets, a retry, a discard) is
-      // bound to them; after a person change or a sign-out the handle sends nothing more, for anyone.
-      const owner = deps.session.bind();
+      // the file belongs to the flow's person: every command of every run of this handle (request,
+      // confirm, the frees of its abandoned assets, a retry, a discard) is bound to them (`owner`)
 
       const go = (event: MediaEvent): void => {
         const next = nextState(state, event);

@@ -50,12 +50,15 @@ export type CheckResult =
 
 export function createIntakeFlow(deps: FlowDeps, route: () => string) {
   const book = createIntentBook();
+  // G-CMD-RETRY-PERSON-1: the flow belongs to one mount of the intake screens, so to its person
+  // (a person change remounts them): every command of the flow goes out for that person only.
+  const owner = deps.session.bind();
 
   async function run<T>(
     step: string,
     payload: string,
     send: Parameters<typeof submitCommand<T>>[0]['send'],
-    session: SubmitSession = deps.session,
+    session: SubmitSession = owner,
   ): Promise<CommandOutcome<T>> {
     const known = book.intentFor(step, payload);
     const outcome = await submitCommand<T>({
@@ -92,9 +95,7 @@ export function createIntakeFlow(deps: FlowDeps, route: () => string) {
     ): Promise<SaveResult> {
       let version = startVersion;
       let latest: DiagnosticCaseResponse | undefined;
-      // one user action, one person: every answer of this save goes out for the person who pressed
-      // save; once that person may have changed the next answer is not sent (aborted)
-      const bound = deps.session.bind();
+      // one save, one person: once the flow's person may have changed the next answer is not sent
       for (const change of changes) {
         const expected = version;
         const key = change.question.question_key;
@@ -108,7 +109,6 @@ export function createIntakeFlow(deps: FlowDeps, route: () => string) {
               idempotencyKey: intent.idempotencyKey,
               correlationId: intent.correlationId,
             }),
-          bound,
         );
         if (!outcome.ok) return { ok: false, outcome, version, case: latest };
         version = outcome.data.version;
