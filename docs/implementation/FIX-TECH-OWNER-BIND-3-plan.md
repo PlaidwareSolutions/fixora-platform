@@ -48,7 +48,8 @@ Unit-level (run in this lane):
 
 Browser-level:
 
-4. Break 1 again with the app rebuilt: the four AC-4 states fail (A's words shown in the error state; or two memberships reads).
+4. Break 1 again with the app rebuilt (expected: the AC-4 states; found: they pass, see 6.2).
+4a. Break 2 with the app rebuilt: the four AC-4 states fail on A's words.
 5. `Protected` ignores the epoch (`mountId` without the epoch): the AC-4 states fail on the mount id and on A's words.
 
 ## 5. Out of scope
@@ -57,4 +58,32 @@ The residue of D-2 (server-only person change under an unchanged provider subjec
 
 ## 6. Implementation record
 
-(Filled in after the tests ran.)
+**Finding: closed by the package change; no technician code change.** With FIX-AUTH-CLIENT-RENEWAL-SUBJECT in place, a load renewed to another provider person never resends the read, the app's cleanups empty the stores and the epoch remounts the screen, so the failed read of the next person shows an error with nothing of the first person. Every test below passed on the unmodified `apps/technician`; breaks 2 and 5 reproduce the original exposure (the first person's words in the error state) in all four screens.
+
+**Added.** Unit `apps/technician/src/lib/owner-load-renewal.test.ts` (13 cases): for `findWorkOrder` and each screen read (`loadFindings`, `loadScope`, `loadScopeChange`, `loadParts`, `loadEquipment`), on the real controller with the app's four job-intent cleanups registered over one device storage: renewal to another person (one read, the expired answer back, `{ status: 'signed_in', epoch: 1 }`, all four stores empty); renewal to the same person (two reads, no epoch, all four stores kept); a provider that cannot name the person after the renewal (fails closed). Browser, one state per screen, "FIX-TECH-OWNER-BIND-3: the screen's own load after a renewal" in `tech-007-findings-states`, `tech-008-scope-states`, `tech-009-scope-change-states`, `tech-011-parts-states`: A writes, the send is lost (A's words on screen and stored), the load ("Read ... again") answers 401 while the tab's fixture token is now another uuid's, the next self read fails (500): the support reference shows, A's words are absent from `main`, no command POST after A's own attempts, the mount id changed, no sign-in prompt, A's stored entry gone. Plus, in `tech-007-findings-states`, "a renewal of the SAME person keeps the screen mounted and the stored send; the retry goes out once with the same key" (the check: the runner's attempts again plus exactly one resend after the renewal, every POST one key and one body, mount id unchanged, the entry kept). Note for reviewers: a lost answer is sent `n` times by the command runner's own attempts (3 here), so the states count POSTs relative to that `n`, never as a literal 1.
+
+**Residue (D-2), for the register.** A server-only person change under an unchanged provider subject during a load still leaves the first person's words in that mount's error state. Not reachable with the deployed adapters; not fixed here.
+
+### 6.1 Evidence (local, scoped; CI is the full gate)
+
+| Check | Result |
+| --- | --- |
+| Technician unit suite (`turbo run test --filter=@fixora/technician-web`) | 88 files, 1515 passed, 1 todo (1502 before; +13) |
+| `turbo run typecheck lint --filter=@fixora/technician-web --filter=@fixora/e2e-tests` | 9 tasks successful |
+| Prettier check on every changed file | pass |
+| `pnpm --filter @fixora/architecture-tests run test` (whole suite); `pnpm test:architecture` | 38 files, 251 passed; 42 tasks successful |
+| `node --test scripts/*.test.mjs` | 240 tests, 239 pass, 1 skipped, 0 fail |
+| `node scripts/engineering-control/check-planning-docs.mjs` | OK (216 files) |
+| Browser, the five new states (`technician`, `--no-deps`, ports 5960 to 5966, `fixora_test_techload_e2e`) | 5 passed |
+| Browser, whole `technician` and `technician-pwa` projects, `--no-deps`, same ports and database | 460 passed (12.2 min), no flaky test |
+| Browser, every `FIX-TECH-OWNER-BIND-3`, `FIX-AUTH-CLIENT-RENEWAL-SUBJECT` and `G-OWNER-BIND` state of the technician project (the tech-005 package-branch states included) | 43 passed |
+
+### 6.2 Break-by-hand (committed tree first; each restored with `git checkout`, the app rebuilt after)
+
+| Break | Failed |
+| --- | --- |
+| 1 and 4. `withRenewal` resends on `'changed'` (package, temporary) | unit: 7 new cases (two reads) and the existing `owner-renewal.test.ts` provider-change case. Browser: the five states still pass, because the resent READ's answer goes to the unmounted screen and is discarded; the resend of a read is therefore caught at unit level only (recorded, not a gap: the epoch remount is what keeps the words off the screen, see break 5) |
+| 2. The subject comparison removed (`same = true` in `arrive`, package, temporary: the old exposure) | unit: 10 (the 7 new, `owner-renewal` provider change, two `owner-bind` cleanups cases). Browser: the four other-person states fail on "A's words absent from `main`" (the exposure reproduced); the same-person state passes |
+| 3. The app's cleanups not registered in the unit world | unit: the 7 other-person cases (stores still held) |
+| 5. `Protected` ignores the epoch (`mountId` without it) | browser: the four other-person states fail on A's words in `main` |
+
