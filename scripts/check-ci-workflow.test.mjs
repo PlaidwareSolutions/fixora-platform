@@ -9,6 +9,7 @@ import assert from 'node:assert/strict';
 import { fileURLToPath } from 'node:url';
 
 import {
+  ARTIFACT_STEP,
   GATE_COMMAND,
   MEDIA_TOOLS_COMMAND,
   PREPARE_COMMAND,
@@ -21,6 +22,7 @@ import {
   jobServices,
   main,
   runCommands,
+  stepBlocks,
 } from './check-ci-workflow.mjs';
 
 const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..');
@@ -450,5 +452,185 @@ describe('the documentation-only scope (2026-11-01)', () => {
         "      - run: pnpm ci:media-tools\n        if: steps.scope.outputs.media_tools == 'true'\n      - run: pnpm build\n",
       );
     assert.ok(codes(moved).includes('CI_PREPARE_MISPLACED'));
+  });
+});
+
+describe('the failure-artifact step (owner decision, founder round 32, 2026-11-30)', () => {
+  const step = [
+    '      - uses: actions/upload-artifact@v4\n',
+    "        if: failure() && steps.scope.outputs.docs_only != 'true'\n",
+    '        with:\n',
+    '          name: e2e-test-results\n',
+    '          path: |\n',
+    '            tests/e2e/test-results\n',
+    '            apps/operations/test-results\n',
+    '            apps/management/test-results\n',
+    '          if-no-files-found: ignore\n',
+    '          retention-days: 7\n',
+  ].join('');
+  const e2eStep =
+    "      - run: pnpm test:e2e\n        if: steps.scope.outputs.docs_only != 'true'\n        env:\n          DATABASE_URL: postgres://fixora@localhost:5432/fixora_test\n";
+  const without = workflow.replace(step, '');
+  /** The workflow with the step's text changed by `edit`. */
+  const changed = (edit) => workflow.replace(step, edit(step));
+
+  test('the real workflow has exactly one, right after the browser suites, and no finding', () => {
+    assert.ok(workflow.includes(step));
+    assert.equal(workflow.split(ARTIFACT_STEP.action).length, 2, 'once in the file');
+    const browser = jobBlocks(workflow).find((job) => job.id === 'browser');
+    const steps = stepBlocks(browser.text);
+    const at = steps.findIndex((each) => each.uses === ARTIFACT_STEP.action);
+    assert.equal(steps[at - 1].run, 'pnpm test:e2e');
+    assert.equal(at, steps.length - 1, 'the last step of the job');
+    assert.deepEqual(checkWorkflow(workflow), []);
+    // without it the contract still holds (allowed, not required)
+    assert.deepEqual(checkWorkflow(without), []);
+  });
+
+  test('the action in another work job or in the gate', () => {
+    const inStatic = without.replace(
+      "      - run: pnpm db:validate\n        if: steps.scope.outputs.docs_only != 'true'\n",
+      `      - run: pnpm db:validate\n        if: steps.scope.outputs.docs_only != 'true'\n${step}`,
+    );
+    assert.ok(inStatic.includes(step));
+    assert.ok(codes(inStatic).includes('CI_ARTIFACT_STEP_MISPLACED'));
+    assert.ok(codes(inStatic).includes('CI_FOREIGN_ACTION'));
+    const gateStep = `      - run: ${GATE_COMMAND}\n`;
+    const inGate = without.replace(gateStep, step + gateStep);
+    assert.ok(codes(inGate).includes('CI_ARTIFACT_STEP_MISPLACED'));
+    assert.ok(codes(inGate).includes('CI_GATE_WEAKENED'));
+  });
+
+  test('a second upload step', () => {
+    const twice = workflow.replace(step, step + step);
+    assert.equal(twice.split(ARTIFACT_STEP.action).length, 3);
+    assert.ok(codes(twice).includes('CI_ARTIFACT_STEP_MISPLACED'));
+  });
+
+  test('the step placed before the browser suites, or not directly after them', () => {
+    const before = without.replace(e2eStep, step + e2eStep);
+    assert.ok(before.includes(step + e2eStep));
+    assert.ok(codes(before).includes('CI_ARTIFACT_STEP_MISPLACED'));
+    const afterInstall = without.replace(
+      "      - run: pnpm e2e:install\n        if: steps.scope.outputs.docs_only != 'true'\n",
+      `      - run: pnpm e2e:install\n        if: steps.scope.outputs.docs_only != 'true'\n${step}`,
+    );
+    assert.ok(codes(afterInstall).includes('CI_ARTIFACT_STEP_MISPLACED'));
+  });
+
+  test('a different condition, or none', () => {
+    for (const condition of [
+      'if: always()',
+      'if: failure()',
+      "if: steps.scope.outputs.docs_only != 'true'",
+      "if: success() && steps.scope.outputs.docs_only != 'true'",
+      "if: failure() || steps.scope.outputs.docs_only != 'true'",
+    ]) {
+      const weakened = changed((text) => text.replace(ARTIFACT_STEP.condition, condition));
+      assert.ok(codes(weakened).includes('CI_ARTIFACT_STEP_INVALID'), condition);
+    }
+    const none = changed((text) => text.replace(`        ${ARTIFACT_STEP.condition}\n`, ''));
+    assert.ok(codes(none).includes('CI_ARTIFACT_STEP_INVALID'));
+    // the artifact condition on any other step is still refused
+    const onCache = workflow.replace(
+      '      - uses: actions/cache@v4\n        with:\n          path: ~/.cache/ms-playwright\n',
+      `      - uses: actions/cache@v4\n        ${ARTIFACT_STEP.condition}\n        with:\n          path: ~/.cache/ms-playwright\n`,
+    );
+    assert.ok(codes(onCache).includes('CI_CONDITION_NOT_ALLOWED'));
+  });
+
+  test('retention above 7 days, not a whole number, or absent', () => {
+    for (const days of ['8', '90', '0', '7.5', 'seven']) {
+      const weakened = changed((text) =>
+        text.replace('retention-days: 7\n', `retention-days: ${days}\n`),
+      );
+      assert.ok(codes(weakened).includes('CI_ARTIFACT_STEP_INVALID'), days);
+    }
+    const absent = changed((text) => text.replace('          retention-days: 7\n', ''));
+    assert.ok(codes(absent).includes('CI_ARTIFACT_STEP_INVALID'));
+    assert.deepEqual(
+      codes(changed((text) => text.replace('retention-days: 7\n', 'retention-days: 1\n'))),
+      [],
+    );
+  });
+
+  test('if-no-files-found other than ignore, another name, or another input', () => {
+    for (const edit of [
+      (text) => text.replace('if-no-files-found: ignore', 'if-no-files-found: error'),
+      (text) => text.replace('          if-no-files-found: ignore\n', ''),
+      (text) => text.replace('name: e2e-test-results', 'name: anything'),
+      (text) => text + '          include-hidden-files: true\n',
+      (text) => text + '          overwrite: true\n',
+    ]) {
+      assert.ok(codes(changed(edit)).includes('CI_ARTIFACT_STEP_INVALID'), edit.toString());
+    }
+  });
+
+  test('a path outside the test-results directories of the repository', () => {
+    for (const path of [
+      '.',
+      '..',
+      '**',
+      '~/.cache',
+      '/home/runner',
+      '../test-results',
+      'tests/e2e',
+      'tests/e2e/test-results/**',
+      'tests/*/test-results',
+      './tests/e2e/test-results',
+      '!tests/e2e/test-results',
+      '$HOME/test-results',
+    ]) {
+      const listed = changed((text) =>
+        text.replace('            tests/e2e/test-results\n', `            ${path}\n`),
+      );
+      assert.ok(codes(listed).includes('CI_ARTIFACT_STEP_INVALID'), path);
+      const inline = changed((text) =>
+        text.replace(
+          '          path: |\n            tests/e2e/test-results\n            apps/operations/test-results\n            apps/management/test-results\n',
+          `          path: ${path}\n`,
+        ),
+      );
+      assert.ok(codes(inline).includes('CI_ARTIFACT_STEP_INVALID'), path);
+    }
+    const noPath = changed((text) =>
+      text.replace(
+        '          path: |\n            tests/e2e/test-results\n            apps/operations/test-results\n            apps/management/test-results\n',
+        '',
+      ),
+    );
+    assert.ok(codes(noPath).includes('CI_ARTIFACT_STEP_INVALID'));
+  });
+
+  test('a secrets, env or other expression anywhere in the step, or an env block', () => {
+    for (const edit of [
+      (text) =>
+        text.replace('            tests/e2e/test-results\n', '            ${{ secrets.TOKEN }}\n'),
+      (text) => text.replace('name: e2e-test-results', 'name: e2e-${{ env.SUFFIX }}'),
+      (text) => text.replace('name: e2e-test-results', 'name: e2e-${{ github.run_id }}'),
+      (text) => text + '        env:\n          SUFFIX: one\n',
+    ]) {
+      assert.ok(codes(changed(edit)).includes('CI_ARTIFACT_STEP_INVALID'), edit.toString());
+    }
+    const secret = changed((text) =>
+      text.replace('            tests/e2e/test-results\n', '            ${{ secrets.TOKEN }}\n'),
+    );
+    assert.ok(codes(secret).includes('CI_READS_SECRET'));
+  });
+
+  test('continue-on-error on the step, or another step key', () => {
+    const tolerated = changed((text) => text + '        continue-on-error: true\n');
+    assert.ok(codes(tolerated).includes('CI_ARTIFACT_STEP_INVALID'));
+    assert.ok(codes(tolerated).includes('CI_CONTINUE_ON_ERROR'));
+    const capped = changed((text) => text + '        timeout-minutes: 1\n');
+    assert.ok(codes(capped).includes('CI_ARTIFACT_STEP_INVALID'));
+  });
+
+  test('another version or another upload action is still foreign', () => {
+    for (const action of ['actions/upload-artifact@v3', 'actions/upload-artifact@main']) {
+      const other = changed((text) => text.replace(ARTIFACT_STEP.action, action));
+      assert.ok(codes(other).includes('CI_FOREIGN_ACTION'), action);
+      assert.ok(codes(other).includes('CI_ARTIFACT_STEP_INVALID'), action);
+    }
   });
 });

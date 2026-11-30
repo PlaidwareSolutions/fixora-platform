@@ -18,7 +18,11 @@
  *     so it can never be green or skipped while a work job is red, cancelled or skipped;
  *   - no step or job may `continue-on-error`; one run per ref (concurrency, cancel-in-progress);
  *   - the integration step receives `DATABASE_URL`, `REDIS_URL` and the Redis isolation variable, and
- *     the file carries no credential; the checkout does not persist credentials.
+ *     the file carries no credential; the checkout does not persist credentials;
+ *   - (owner decision, founder round 32, 2026-11-30) the one action outside the setup list is
+ *     `actions/upload-artifact@v4`, at most once, only in `browser`, only as the step right after
+ *     `pnpm test:e2e`, only on that step's failure, keeping only `test-results` directories of the
+ *     repository for at most 7 days, with no expression, environment or tolerated failure.
  *
  * A finding is a shape the gate must not have; the check never passes a workflow it cannot read.
  *
@@ -83,6 +87,29 @@ export const ALLOWED_ACTIONS = Object.freeze([
   'actions/setup-node@v4',
   'actions/cache@v4',
 ]);
+
+/**
+ * The failure-artifact step (owner decision, founder round 32, 2026-11-30): when the browser suites
+ * fail, the Playwright traces and screenshots they already write (`trace: 'retain-on-failure'`,
+ * `screenshot: 'only-on-failure'`) are uploaded and kept 7 days. It is the one action a work job may
+ * use beyond `ALLOWED_ACTIONS`, and only in this exact shape. The repository is public, so the
+ * artifact is downloadable by any signed-in GitHub user: the step carries no expression at all, and
+ * its paths are only the Playwright output directories (`<package>/test-results`, Playwright's
+ * default next to each config's `package.json`).
+ */
+export const ARTIFACT_STEP = Object.freeze({
+  action: 'actions/upload-artifact@v4',
+  job: 'browser',
+  after: 'pnpm test:e2e',
+  condition: "if: failure() && steps.scope.outputs.docs_only != 'true'",
+  name: 'e2e-test-results',
+  maxRetentionDays: 7,
+  /** The `with:` inputs, exactly. */
+  inputs: Object.freeze(['name', 'path', 'if-no-files-found', 'retention-days']),
+});
+
+/** One `path:` entry of the artifact step: a relative `test-results` directory, no `.`, glob or `$`. */
+export const ARTIFACT_PATH_ENTRY = /^(?:[A-Za-z0-9_-]+\/)*test-results$/;
 
 /** `uses:` values of the text, in file order. */
 export function usesSteps(text) {
@@ -184,20 +211,171 @@ export const SKIPPABLE_COMMANDS = Object.freeze([
   'pnpm test:e2e',
 ]);
 
-/** Each step-level `if:` line with the `run:` command of the step it belongs to (`undefined` when none). */
+/**
+ * Each step-level `if:` line with the `run:` command, or the `uses:` action, of the step it belongs
+ * to (`undefined` when the step's first line is neither).
+ */
 export function conditions(text) {
   const lines = text.split('\n');
   const found = [];
   let command;
+  let uses;
   for (const raw of lines) {
     const run = /^\s*-\s*run:\s*(.+?)\s*$/.exec(raw);
-    if (run) command = run[1];
-    else if (/^\s*-\s/.test(raw)) command = undefined; // a new step without run
+    const action = /^\s*-\s*uses:\s*(.+?)\s*$/.exec(raw);
+    if (run || action || /^\s*-\s/.test(raw)) {
+      command = run?.[1]; // a new step
+      uses = action?.[1];
+    }
     if (/^ {4}if:/.test(raw)) continue; // a job-level condition, checked per job
     const condition = /^\s*(?:-\s*)?(if:.*?)\s*$/.exec(raw);
-    if (condition) found.push({ condition: condition[1], command });
+    if (condition) found.push({ condition: condition[1], command, uses });
   }
   return found;
+}
+
+/**
+ * The steps of a job, in order: each from its six-space `- ` line to the next line indented six
+ * spaces or less (a comment between steps ends the step before it), with the step's `run:` command
+ * or `uses:` action.
+ */
+export function stepBlocks(jobText) {
+  const steps = [];
+  let inSteps = false;
+  let current;
+  for (const line of jobText.split('\n')) {
+    if (/^ {4}steps:\s*$/.test(line)) {
+      inSteps = true;
+      continue;
+    }
+    if (!inSteps || line.trim() === '') continue;
+    const indent = /^( *)/.exec(line)[1].length;
+    if (indent < 6) {
+      inSteps = false;
+      current = undefined;
+    } else if (/^ {6}-\s/.test(line)) {
+      current = [line];
+      steps.push(current);
+    } else if (indent === 6) current = undefined;
+    else current?.push(line);
+  }
+  return steps.map((lines) => {
+    const key = (name) =>
+      lines
+        .map((line) => new RegExp(`^\\s*(?:-\\s*)?${name}:\\s*(.+?)\\s*$`).exec(line))
+        .find(Boolean)?.[1];
+    return { lines, text: lines.join('\n'), run: key('run'), uses: key('uses') };
+  });
+}
+
+/** Content findings for the failure-artifact step (`ARTIFACT_STEP`); empty when it is exact. */
+export function artifactStepProblems(step) {
+  const problems = [];
+  if (step.lines[0] !== `      - uses: ${ARTIFACT_STEP.action}`) {
+    problems.push(`its first line is "- uses: ${ARTIFACT_STEP.action}"`);
+  }
+  if (/\$\{\{/.test(step.text)) {
+    problems.push('it carries no ${{ }} expression (no env, secret or context value)');
+  }
+  if (/continue-on-error/.test(step.text)) problems.push('it does not continue on error');
+  const keys = [];
+  const inputs = new Map();
+  const paths = [];
+  let stepKey;
+  let input;
+  for (const line of step.lines.slice(1)) {
+    if (/^\s*#/.test(line)) continue;
+    const indent = /^( *)/.exec(line)[1].length;
+    const pair = /^\s*([A-Za-z0-9_-]+):\s*(.*?)\s*$/.exec(line);
+    if (indent === 8 && pair) {
+      stepKey = pair[1];
+      input = undefined;
+      keys.push(pair[1]);
+      if (pair[1] === 'if' && `if: ${pair[2]}` !== ARTIFACT_STEP.condition) {
+        problems.push(`its condition is exactly "${ARTIFACT_STEP.condition}"`);
+      }
+    } else if (indent === 10 && stepKey === 'with' && pair) {
+      input = pair[1];
+      if (inputs.has(input)) problems.push(`with: ${input} appears once`);
+      inputs.set(input, pair[2]);
+      if (input === 'path' && pair[2] !== '|') paths.push(pair[2]);
+    } else if (indent >= 12 && input === 'path' && inputs.get('path') === '|') {
+      paths.push(line.trim());
+    } else {
+      problems.push(`unexpected line "${line.trim()}"`);
+    }
+  }
+  if (keys.length !== 2 || !keys.includes('if') || !keys.includes('with')) {
+    problems.push(`its keys are exactly uses, if and with (found: ${keys.join(', ') || 'none'})`);
+  }
+  const names = [...inputs.keys()];
+  if (
+    names.length !== ARTIFACT_STEP.inputs.length ||
+    ARTIFACT_STEP.inputs.some((name) => !inputs.has(name))
+  ) {
+    problems.push(
+      `its inputs are exactly ${ARTIFACT_STEP.inputs.join(', ')} (found: ${names.join(', ') || 'none'})`,
+    );
+  }
+  if (inputs.has('name') && inputs.get('name') !== ARTIFACT_STEP.name) {
+    problems.push(`name: ${ARTIFACT_STEP.name}`);
+  }
+  if (inputs.has('if-no-files-found') && inputs.get('if-no-files-found') !== 'ignore') {
+    problems.push('if-no-files-found: ignore');
+  }
+  const retention = inputs.get('retention-days');
+  if (
+    retention !== undefined &&
+    (!/^[1-9]\d*$/.test(retention) || Number(retention) > ARTIFACT_STEP.maxRetentionDays)
+  ) {
+    problems.push(
+      `retention-days is a whole number of at most ${String(ARTIFACT_STEP.maxRetentionDays)} (found: ${retention})`,
+    );
+  }
+  if (inputs.has('path')) {
+    const bad = paths.filter((path) => !ARTIFACT_PATH_ENTRY.test(path));
+    if (paths.length === 0 || bad.length > 0) {
+      problems.push(
+        `path lists only test-results directories inside the repository, no ".", glob or expression (found: ${bad.join(', ') || 'none'})`,
+      );
+    }
+  }
+  return problems;
+}
+
+/**
+ * Findings for the failure-artifact step across the workflow: none in any job but `browser`, at most
+ * one there, right after the browser suites, and in exactly its shape.
+ */
+function checkArtifactSteps(jobs, fail) {
+  const isArtifact = (step) => step.uses !== undefined && /upload-artifact/.test(step.uses);
+  for (const job of jobs) {
+    const steps = stepBlocks(job.text);
+    const found = steps.flatMap((step, at) => (isArtifact(step) ? [{ step, at }] : []));
+    if (found.length === 0) continue;
+    if (job.id !== ARTIFACT_STEP.job) {
+      fail(
+        'CI_ARTIFACT_STEP_MISPLACED',
+        `${job.id}: ${ARTIFACT_STEP.action} belongs only to the ${ARTIFACT_STEP.job} job`,
+      );
+      continue;
+    }
+    if (found.length > 1) {
+      fail('CI_ARTIFACT_STEP_MISPLACED', `${job.id}: ${ARTIFACT_STEP.action} appears at most once`);
+    }
+    const suites = steps.findIndex((step) => step.run === ARTIFACT_STEP.after);
+    for (const { step, at } of found) {
+      if (suites === -1 || at !== suites + 1) {
+        fail(
+          'CI_ARTIFACT_STEP_MISPLACED',
+          `${job.id}: ${ARTIFACT_STEP.action} is the step right after ${ARTIFACT_STEP.after}`,
+        );
+      }
+      for (const problem of artifactStepProblems(step)) {
+        fail('CI_ARTIFACT_STEP_INVALID', `${job.id}: the ${ARTIFACT_STEP.action} step: ${problem}`);
+      }
+    }
+  }
 }
 
 /** `run:` lines of the text, in file order, trimmed. */
@@ -285,7 +463,9 @@ function checkWorkJob(id, jobText, spec, fail) {
     );
   }
   const jobConditions = conditions(jobText);
-  for (const { condition, command } of jobConditions) {
+  for (const { condition, command, uses } of jobConditions) {
+    // the failure-artifact step's own condition is checked with the step (checkArtifactSteps)
+    if (id === ARTIFACT_STEP.job && uses === ARTIFACT_STEP.action) continue;
     if (command === MEDIA_TOOLS_COMMAND) {
       if (condition !== MEDIA_TOOLS_CONDITION) {
         fail(
@@ -323,11 +503,15 @@ function checkWorkJob(id, jobText, spec, fail) {
     fail('CI_FOREIGN_RUN_STEP', `${id}: every run step is a pnpm root command; nothing else runs`);
   }
   const actions = usesSteps(jobText);
-  const foreign = actions.filter((action) => !ALLOWED_ACTIONS.includes(action));
+  const foreign = actions.filter(
+    (action) =>
+      !ALLOWED_ACTIONS.includes(action) &&
+      !(id === ARTIFACT_STEP.job && action === ARTIFACT_STEP.action),
+  );
   if (foreign.length > 0) {
     fail(
       'CI_FOREIGN_ACTION',
-      `${id}: a work job uses only ${ALLOWED_ACTIONS.join(', ')} (found: ${foreign.join(', ')})`,
+      `${id}: a work job uses only ${ALLOWED_ACTIONS.join(', ')}${id === ARTIFACT_STEP.job ? ` and ${ARTIFACT_STEP.action}` : ''} (found: ${foreign.join(', ')})`,
     );
   }
   const setup = ALLOWED_ACTIONS.slice(0, 3);
@@ -413,6 +597,7 @@ export function checkWorkflow(text) {
     const spec = WORK_JOBS[job.id];
     if (spec !== undefined) checkWorkJob(job.id, job.text, spec, fail);
   }
+  checkArtifactSteps(jobs, fail);
 
   const gate = jobs.find((job) => job.id === GATE_JOB);
   if (gate !== undefined) {
