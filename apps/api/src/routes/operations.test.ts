@@ -38,7 +38,7 @@ describe('FIX-OPS-002: the Operations route table', () => {
   test('no route is a power action; every POST is idempotent, and every command on a case versioned', () => {
     for (const route of routes) {
       const expected = EXPECTED[route.operationId];
-      expect(route.access?.recentAuthentication, route.operationId).toBeUndefined();
+      expect(route.access?.recentAuthentication ?? false, route.operationId).toBe(false);
       expect(route.idempotency, route.operationId).toBe(
         route.method === 'POST' ? 'required' : 'none',
       );
