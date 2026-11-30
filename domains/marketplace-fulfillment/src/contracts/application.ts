@@ -573,7 +573,14 @@ function createRuntime(deps: RuntimeDeps, sink: TransitionSink): FulfillmentRunt
     systemActors: deps.systemActors,
     logger: deps.logger.child({ domain: 'marketplace-fulfillment' }),
     counter: telemetry.counter(FULFILLMENT_COMMANDS_COUNTER),
-    audit: (tx: Transaction, input: AuditEventInput) => recordAuditEvent(tx, input),
+    // G-FUL-DEL-1 review: the injected registry reaches the audit writer too, as it reaches the
+    // consumer's actor lookup (the Operations and Supply workers do the same)
+    audit: (tx: Transaction, input: AuditEventInput) =>
+      recordAuditEvent(
+        tx,
+        input,
+        {},
+      ),
     clock: deps.clock ?? (() => new Date()),
     newId: deps.newId ?? randomUUID,
   });

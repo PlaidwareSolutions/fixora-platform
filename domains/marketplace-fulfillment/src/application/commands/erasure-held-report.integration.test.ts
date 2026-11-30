@@ -13,7 +13,7 @@ import {
   systemActorId,
 } from '@fixora/platform-events';
 import { type EventConsumer, consumeOnce } from '@fixora/platform-idempotency';
-import { runWithContext } from '@fixora/platform-observability';
+import { createLogger, createMemorySink, runWithContext } from '@fixora/platform-observability';
 import { createOutbox } from '@fixora/platform-outbox';
 import { readOutboxEvents } from '@fixora/platform-outbox/testing';
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
@@ -21,6 +21,7 @@ import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 import {
   ACCOUNT_ERASURE_HELD_ACTION,
   ERASURE_HELD_REPORT_CONSUMER,
+  createFulfillmentWorker,
   fulfillmentHeldTables,
 } from '../../contracts/application.js';
 import { useTestDatabase } from '../../infrastructure/repositories/fulfillment.test-support.js';
@@ -89,7 +90,10 @@ describe('G-FUL-DEL-1: the Marketplace Fulfillment held report on ACCOUNT_ERASUR
    * usable) and the error is caught inside the transaction, which then COMMITS: whatever the claims
    * left behind is kept, so only their own release can make the retry apply.
    */
-  const deliver = (event: EventEnvelope, options: { readonly failAudit?: boolean } = {}) =>
+  const deliver = (
+    event: EventEnvelope,
+    options: { readonly failAudit?: boolean; readonly consumer?: EventConsumer } = {},
+  ) =>
     runWithContext({ correlation_id: event.correlation_id }, () =>
       db().transaction(async (tx) => {
         const recorded: Transaction = {
@@ -102,7 +106,7 @@ describe('G-FUL-DEL-1: the Marketplace Fulfillment held report on ACCOUNT_ERASUR
             return tx.query(sql, params);
           },
         };
-        const c = consumer();
+        const c = options.consumer ?? consumer();
         const run = consumeOnce(recorded, { consumer: c.name, event }, (inner) =>
           c.handle(inner, event),
         );
@@ -215,6 +219,44 @@ describe('G-FUL-DEL-1: the Marketplace Fulfillment held report on ACCOUNT_ERASUR
     expect(await reportsOf(userId)).toHaveLength(0);
     expect(await deliver(event)).toEqual({ outcome: 'applied', result: 'applied' });
     expect(await reportsOf(userId)).toHaveLength(1);
+  });
+
+  test('an injected system-actor registry reaches both the consumer and the audit writer', async () => {
+    const actor = SYSTEM_ACTORS.entries.find((e) => e.key === ERASURE_HELD_REPORT_CONSUMER);
+    if (actor === undefined) throw new Error('the system actor is not registered');
+    // the same key under an actor id the platform registry does not hold: only an injected registry
+    // that reaches recordAuditEvent lets the row be written under it
+    const injected = { ...actor, actor_id: randomUUID() };
+    const registry = {
+      version: SYSTEM_ACTORS.version,
+      entries: [...SYSTEM_ACTORS.entries.filter((e) => e.key !== actor.key), injected],
+    };
+    const withRegistry = createFulfillmentWorker({
+      database: db(),
+      logger: createLogger({
+        identity: {
+          service_name: 'fixora-worker',
+          service_version: 'test',
+          environment: 'development',
+        },
+        sink: createMemorySink(),
+      }),
+      outbox,
+      matching: { wired: false },
+      jobs: { intervalMs: 60_000, runBoundMs: 30_000, pageSize: 50 },
+      retry: { maxConsecutiveFailures: 3, backoffBaseMs: 60_000, backoffMaxMs: 600_000 },
+      systemActors: registry,
+    }).consumers.find((c) => c.name === ERASURE_HELD_REPORT_CONSUMER);
+    if (withRegistry === undefined) throw new Error('no held-report consumer');
+    const userId = randomUUID();
+    expect(
+      await deliver(erasureRequested(randomUUID(), userId, 1), { consumer: withRegistry }),
+    ).toEqual({ outcome: 'applied', result: 'applied' });
+    const rows = (await readAuditEvents(db(), { actorId: injected.actor_id })).filter(
+      (row) => row.resource_id === userId,
+    );
+    expect(rows).toHaveLength(1);
+    expect(await reportsOf(userId)).toEqual([]);
   });
 
   test('a malformed payload writes nothing and leaves no marker: the delivery retries', async () => {
