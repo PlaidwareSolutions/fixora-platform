@@ -1,6 +1,12 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import { accessFromResult, decideContext } from './access.js';
+import {
+  type NavEntry,
+  accessFromResult,
+  decideContext,
+  holdsAny,
+  navigationFor,
+} from './access.js';
 import { GateView } from './access-gate.js';
 import { buildStaffServices } from './services.js';
 import { StateView } from './state-view.js';
@@ -43,6 +49,74 @@ describe('the shared access rules take the application entry permission', () => 
         'a.read',
       ),
     ).toEqual({ phase: 'denied', state: 'forbidden' });
+  });
+
+  it('a single key behaves exactly as a list of that one key (the Management rule is unchanged)', () => {
+    const cases = [['a.read'], ['b.read'], [], ['a.read', 'b.read'], ['a.readx'], ['A.READ']];
+    for (const held of cases) {
+      expect(decideContext(ME(held), 'a.read')).toEqual(decideContext(ME(held), ['a.read']));
+    }
+    expect(decideContext(ME(['a.readx']), 'a.read')).toEqual({
+      phase: 'denied',
+      state: 'forbidden',
+    });
+  });
+
+  it('a list admits a person who holds any one of its keys, and only then (founder round 32)', () => {
+    const entry = ['a.read', 'b.read'] as const;
+    expect(decideContext(ME(['a.read']), entry)).toMatchObject({ phase: 'granted' });
+    expect(decideContext(ME(['b.read']), entry)).toMatchObject({ phase: 'granted' });
+    expect(decideContext(ME(['b.read', 'a.read']), entry)).toMatchObject({ phase: 'granted' });
+    expect(decideContext(ME(['c.read']), entry)).toEqual({ phase: 'denied', state: 'forbidden' });
+    expect(decideContext(ME([]), entry)).toEqual({ phase: 'denied', state: 'forbidden' });
+    expect(
+      accessFromResult(
+        { ok: true, status: 200, data: ME(['b.read']), replayed: false, correlationId: 'c' },
+        entry,
+      ),
+    ).toMatchObject({ phase: 'granted', permissions: ['b.read'] });
+    // the other checks still come first: a list never admits an unregistered or restricted account
+    expect(decideContext({ registered: false, permissions: ['a.read'] }, entry)).toEqual({
+      phase: 'denied',
+      state: 'not_registered',
+    });
+    expect(decideContext({ ...ME(['a.read']), account_status: 'SUSPENDED' }, entry)).toEqual({
+      phase: 'denied',
+      state: 'account_restricted',
+    });
+  });
+
+  it('an empty entry list admits nobody (fail closed)', () => {
+    expect(decideContext(ME(['a.read', 'b.read']), [])).toEqual({
+      phase: 'denied',
+      state: 'forbidden',
+    });
+  });
+
+  it('holdsAny reads one key or any key of a list', () => {
+    expect(holdsAny(['a.read'], 'a.read')).toBe(true);
+    expect(holdsAny(['a.read'], 'b.read')).toBe(false);
+    expect(holdsAny(['b.read'], ['a.read', 'b.read'])).toBe(true);
+    expect(holdsAny(['c.read'], ['a.read', 'b.read'])).toBe(false);
+    expect(holdsAny(['a.read'], [])).toBe(false);
+  });
+});
+
+describe('the shared navigation takes one key or a list per entry', () => {
+  const NAV: readonly NavEntry[] = [
+    { label: 'Home', path: '/', permission: ['a.read', 'b.read'] },
+    { label: 'A', path: '/a', permission: 'a.read' },
+    { label: 'B', path: '/b', permission: 'b.read' },
+    { label: 'Never', path: '/n', permission: [] },
+  ];
+  const paths = (held: string[]) => navigationFor(NAV, held).map((e) => e.path);
+
+  it('shows an entry when the list holds its key or any key of its list', () => {
+    expect(paths(['a.read'])).toEqual(['/', '/a']);
+    expect(paths(['b.read'])).toEqual(['/', '/b']);
+    expect(paths(['a.read', 'b.read'])).toEqual(['/', '/a', '/b']);
+    expect(paths(['c.read'])).toEqual([]);
+    expect(paths([])).toEqual([]);
   });
 });
 

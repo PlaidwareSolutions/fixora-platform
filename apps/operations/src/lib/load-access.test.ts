@@ -1,7 +1,7 @@
 import { createApiClient } from '@fixora/api-client';
 import { describe, expect, it } from 'vitest';
 
-import { OPERATIONS_ENTRY_PERMISSION } from './access';
+import { CREDENTIAL_REVIEW_PERMISSION, DIAGNOSIS_REVIEW_PERMISSION } from './access';
 import { loadAccess } from './load-access';
 import { scriptedProvider, testServices } from './test-services';
 
@@ -56,7 +56,7 @@ const STAFF = {
   registered: true,
   account_status: 'ACTIVE',
   households: [],
-  permissions: [OPERATIONS_ENTRY_PERMISSION],
+  permissions: [DIAGNOSIS_REVIEW_PERMISSION],
 };
 
 async function signedIn(restore: 'signed_in' | 'signed_out' = 'signed_in') {
@@ -160,6 +160,57 @@ describe('loadAccess', () => {
     const { session } = await signedIn();
     const { client } = api([make()]);
     expect(await loadAccess(client, session)).toMatchObject({ phase: 'denied', state });
+  });
+
+  it('a credential-only reviewer is checked with the credential queue, never the diagnosis queue (founder round 32)', async () => {
+    const { session } = await signedIn();
+    const { client, seen } = api([
+      ok({ ...STAFF, permissions: [CREDENTIAL_REVIEW_PERMISSION] }),
+      ok({ items: [], next_after: null }),
+    ]);
+    expect(await loadAccess(client, session)).toMatchObject({
+      phase: 'granted',
+      permissions: [CREDENTIAL_REVIEW_PERMISSION],
+    });
+    expect(seen).toHaveLength(2);
+    expect(seen[1]?.url).toBe(
+      'https://api.example.test/api/v1/manage/technician-activation-reviews?limit=1',
+    );
+    expect(seen.some((s) => s.url.includes('diagnostic'))).toBe(false);
+  });
+
+  it('a holder of both keys is checked with the diagnosis queue, as before', async () => {
+    const { session } = await signedIn();
+    const { client, seen } = api([
+      ok({ ...STAFF, permissions: [CREDENTIAL_REVIEW_PERMISSION, DIAGNOSIS_REVIEW_PERMISSION] }),
+      ok(QUEUE),
+    ]);
+    expect(await loadAccess(client, session)).toMatchObject({ phase: 'granted' });
+    expect(seen[1]?.url).toBe('https://api.example.test/api/v1/manage/diagnostic-reviews');
+  });
+
+  it.each([
+    ['a missing second factor', 'AUTH_MULTI_FACTOR_REQUIRED', 401, 'second_factor_required'],
+    ['a session past the staff limit', 'AUTH_SESSION_TOO_OLD', 401, 'session_expired'],
+    ['a refusal by the server', 'AUTH_FORBIDDEN', 403, 'forbidden'],
+  ] as const)(
+    'the credential admission read failing on %s denies a credential-only reviewer',
+    async (_label, code, status, state) => {
+      const { session } = await signedIn();
+      const { client, seen } = api([
+        ok({ ...STAFF, permissions: [CREDENTIAL_REVIEW_PERMISSION] }),
+        problem(status, code),
+      ]);
+      expect(await loadAccess(client, session)).toMatchObject({ phase: 'denied', state });
+      expect(seen).toHaveLength(2);
+    },
+  );
+
+  it('a staff account with neither key is refused after the context alone', async () => {
+    const { session } = await signedIn();
+    const { client, seen } = api([ok({ ...STAFF, permissions: ['credential.verify'] })]);
+    expect(await loadAccess(client, session)).toEqual({ phase: 'denied', state: 'forbidden' });
+    expect(seen).toHaveLength(1);
   });
 
   it('a client-side timeout is the timeout state', async () => {

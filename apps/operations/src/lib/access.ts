@@ -15,13 +15,28 @@ import {
  */
 
 /**
- * The permission whose presence in the server's list admits a person to the shell. Operations has
- * no key of its own yet; the reviewer key of the permission seed (migration 0024, FIX-DIAG-002;
- * ADR-0012 R12: a reviewer is a staff role in Wave 2) is the only Operations-facing key that exists
- * and the one the first Operations screen will itself require. Widening this is one edit here when
- * an owning requirement seeds a broader key. A contract test ties it to the seed.
+ * The key of the AI review screens: the reviewer key of the permission seed (migration 0024,
+ * FIX-DIAG-002; ADR-0012 R12). Presentation only: it decides whether the navigation shows the entry
+ * and whether the page mounts; every call is authorised by its route. A contract test ties it to the
+ * seed.
  */
-export const OPERATIONS_ENTRY_PERMISSION = 'diagnostic.review.read';
+export const DIAGNOSIS_REVIEW_PERMISSION = 'diagnostic.review.read';
+
+/**
+ * The key of the credential review screens (FIX-SUP-007 D-1: the queue and the evidence read).
+ * Presentation only, as above. A contract test ties it to the seed.
+ */
+export const CREDENTIAL_REVIEW_PERMISSION = 'credential.review.read';
+
+/**
+ * Who may enter the Operations shell (founder round 32): a person whose server list holds either
+ * surface's key. Each surface stays gated by its own key (`NAVIGATION`, `RequirePermission`). Widening
+ * this is one edit here when an owning requirement seeds another Operations surface key.
+ */
+export const OPERATIONS_ENTRY_PERMISSIONS: readonly string[] = Object.freeze([
+  DIAGNOSIS_REVIEW_PERMISSION,
+  CREDENTIAL_REVIEW_PERMISSION,
+]);
 
 /**
  * The shared access rules of the staff shell (`@fixora/staff-shell`, FIX-SEC-005 Part 2b), bound to
@@ -32,37 +47,37 @@ export {
   MULTI_FACTOR_CODE,
   RECENT_SIGN_IN_CODE,
   SESSION_TOO_OLD_CODE,
+  holdsAny,
   nextAccess,
 } from '@fixora/staff-shell';
-export type { AccessState, DenialState, KeptDenial, NavEntry } from '@fixora/staff-shell';
+export type {
+  AccessState,
+  DenialState,
+  EntryPermission,
+  KeptDenial,
+  NavEntry,
+} from '@fixora/staff-shell';
 
 /** The decision from the server's answer, for this application's entry permission. */
 export function decideContext(data: unknown): AccessState {
-  return sharedDecideContext(data, OPERATIONS_ENTRY_PERMISSION);
+  return sharedDecideContext(data, OPERATIONS_ENTRY_PERMISSIONS);
 }
 
 /** The access state of one API answer, for this application's entry permission. */
 export function accessFromResult(result: ApiResult<unknown>): AccessState {
-  return sharedAccessFromResult(result, OPERATIONS_ENTRY_PERMISSION);
+  return sharedAccessFromResult(result, OPERATIONS_ENTRY_PERMISSIONS);
 }
-
-/**
- * The key of the credential review screens (FIX-SUP-007 D-1: the queue and the evidence read).
- * Presentation only: it decides whether the navigation shows the entry; every call is authorised by
- * its route. A contract test ties it to the seed.
- */
-export const CREDENTIAL_REVIEW_PERMISSION = 'credential.review.read';
 
 export const NAVIGATION: readonly NavEntry[] = Object.freeze([
   Object.freeze({
     label: 'Operations home',
     path: '/ops',
-    permission: OPERATIONS_ENTRY_PERMISSION,
+    permission: OPERATIONS_ENTRY_PERMISSIONS,
   }),
   Object.freeze({
     label: 'AI review',
     path: '/ops/ai-review',
-    permission: OPERATIONS_ENTRY_PERMISSION,
+    permission: DIAGNOSIS_REVIEW_PERMISSION,
   }),
   Object.freeze({
     label: 'Credential review',

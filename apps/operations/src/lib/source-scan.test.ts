@@ -114,6 +114,8 @@ describe('source scans', () => {
       [
         'lib/load-access.ts:getCurrentUserContext',
         'lib/load-access.ts:listHumanReviewQueue',
+        // founder round 32: a credential-only person's admission read is the credential queue
+        'lib/load-access.ts:listTechnicianActivationReview',
         'lib/review/review-api.ts:closeWithSafetyGuidance',
         'lib/review/review-api.ts:completeHumanReview',
         'lib/review/review-api.ts:concludeHeldCaseWithResult',

@@ -61,15 +61,28 @@ export function nextAccess(previous: AccessState | undefined, answer: AccessStat
   return answer;
 }
 
+/**
+ * The key or keys whose presence admits a person or shows an entry: one key, or a list of which any
+ * one is enough (the Operations entry rule of founder round 32). An empty list admits nobody.
+ */
+export type EntryPermission = string | readonly string[];
+
+/** Whether the server's permission list holds the key, or any key of the list. Presentation only. */
+export function holdsAny(permissions: readonly string[], required: EntryPermission): boolean {
+  if (typeof required === 'string') return permissions.includes(required);
+  return required.some((key) => permissions.includes(key));
+}
+
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
 /**
  * The decision from the server's answer. Deny by default: only a registered, `ACTIVE` account that
- * holds the entry permission is granted; a malformed answer is `unexpected`, never a grant.
+ * holds the entry permission (or one key of the entry list) is granted; a malformed answer is
+ * `unexpected`, never a grant.
  */
-export function decideContext(data: unknown, entryPermission: string): AccessState {
+export function decideContext(data: unknown, entryPermission: EntryPermission): AccessState {
   if (!isRecord(data) || typeof data.registered !== 'boolean') {
     return { phase: 'denied', state: 'unexpected' };
   }
@@ -84,7 +97,7 @@ export function decideContext(data: unknown, entryPermission: string): AccessSta
   if (!Array.isArray(permissions) || !permissions.every((p) => typeof p === 'string')) {
     return { phase: 'denied', state: 'unexpected' };
   }
-  if (!permissions.includes(entryPermission)) {
+  if (!holdsAny(permissions, entryPermission)) {
     return { phase: 'denied', state: 'forbidden' };
   }
   return {
@@ -127,7 +140,10 @@ export const RECENT_SIGN_IN_CODE = 'AUTH_RECENT_SIGN_IN_REQUIRED';
  * to "session expired", which would send the person round a sign-in loop; here it is its own state
  * (D5). A client state this app does not map is `unexpected`.
  */
-export function accessFromResult(result: ApiResult<unknown>, entryPermission: string): AccessState {
+export function accessFromResult(
+  result: ApiResult<unknown>,
+  entryPermission: EntryPermission,
+): AccessState {
   if (result.ok) return decideContext(result.data, entryPermission);
   const { failure } = result;
   if (failure.kind === 'api' && failure.code === MULTI_FACTOR_CODE) {
@@ -141,11 +157,14 @@ export function accessFromResult(result: ApiResult<unknown>, entryPermission: st
   return { phase: 'denied', state, reference: failure.correlationId };
 }
 
-/** One navigation entry and the permission that shows it; each application declares its own list. */
+/**
+ * One navigation entry and the permission that shows it (one key, or a list of which any one shows
+ * it); each application declares its own list.
+ */
 export interface NavEntry {
   readonly label: string;
   readonly path: string;
-  readonly permission: string;
+  readonly permission: EntryPermission;
 }
 
 /** The entries of a navigation list the server's permission list shows. Presentation only. */
@@ -153,5 +172,5 @@ export function navigationFor(
   navigation: readonly NavEntry[],
   permissions: readonly string[],
 ): readonly NavEntry[] {
-  return navigation.filter((entry) => permissions.includes(entry.permission));
+  return navigation.filter((entry) => holdsAny(permissions, entry.permission));
 }

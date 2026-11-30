@@ -1,0 +1,110 @@
+import type { ReactNode } from 'react';
+import { describe, expect, it } from 'vitest';
+
+import { GateView } from '@fixora/staff-shell';
+
+import { CREDENTIAL_REVIEW_PERMISSION, DIAGNOSIS_REVIEW_PERMISSION } from '../lib/access';
+import { render, testServices } from '../lib/test-services';
+import { OperationsHome } from './operations-home';
+import { CredentialReviewOnly, DiagnosisReviewOnly, PAGE_REFUSED } from './require-permission';
+
+/**
+ * Founder round 32: the shell admits a holder of either surface's key; each surface's pages mount
+ * only for their own key, and the home links only the surfaces the list allows. Rendered inside the
+ * real shell frame, which hands the server's permission list down. Presentation only (ADR-0012 R19).
+ */
+
+const SCREEN = 'SURFACE-SCREEN-MOUNTED';
+
+function inShell(permissions: readonly string[], page: ReactNode): string {
+  const { services } = testServices();
+  return render(
+    services,
+    <GateView outcome={{ kind: 'shell', permissions }} onRetry={() => undefined}>
+      {page}
+    </GateView>,
+  );
+}
+
+const DIAGNOSIS = [DIAGNOSIS_REVIEW_PERMISSION];
+const CREDENTIAL = [CREDENTIAL_REVIEW_PERMISSION];
+const BOTH = [DIAGNOSIS_REVIEW_PERMISSION, CREDENTIAL_REVIEW_PERMISSION];
+
+describe('the page gate', () => {
+  it.each([
+    ['AI review', DiagnosisReviewOnly, DIAGNOSIS, true],
+    ['AI review', DiagnosisReviewOnly, CREDENTIAL, false],
+    ['AI review', DiagnosisReviewOnly, BOTH, true],
+    ['credential review', CredentialReviewOnly, CREDENTIAL, true],
+    ['credential review', CredentialReviewOnly, DIAGNOSIS, false],
+    ['credential review', CredentialReviewOnly, BOTH, true],
+  ] as const)('%s page with %j mounts its screen: %s', (_label, Gate, held, mounts) => {
+    const markup = inShell(
+      held,
+      <Gate>
+        <p>{SCREEN}</p>
+      </Gate>,
+    );
+    if (mounts) {
+      expect(markup).toContain(SCREEN);
+      expect(markup).not.toContain('data-state="forbidden"');
+    } else {
+      expect(markup).not.toContain(SCREEN);
+      expect(markup).toContain('data-state="forbidden"');
+      expect(markup).toContain(PAGE_REFUSED.title);
+    }
+  });
+
+  it('the refusal names no surface and no key', () => {
+    const markup = inShell(
+      CREDENTIAL,
+      <DiagnosisReviewOnly>
+        <p>{SCREEN}</p>
+      </DiagnosisReviewOnly>,
+    );
+    const main = markup.slice(markup.indexOf('<main'));
+    for (const word of ['AI review', 'diagnos', 'credential', 'Credential']) {
+      expect(main).not.toContain(word);
+    }
+  });
+
+  it('outside a shell (no permission list) the gate mounts nothing', () => {
+    const { services } = testServices();
+    const markup = render(
+      services,
+      <CredentialReviewOnly>
+        <p>{SCREEN}</p>
+      </CredentialReviewOnly>,
+    );
+    expect(markup).not.toContain(SCREEN);
+    expect(markup).toContain('data-state="forbidden"');
+  });
+});
+
+describe('the Operations home and navigation per key', () => {
+  const links = (markup: string): string[] =>
+    [...markup.matchAll(/href="(\/ops[^"]*)"/g)].map((m) => m[1] ?? '');
+
+  it('a credential-only reviewer sees credential review only, in the navigation and on the home', () => {
+    const markup = inShell(CREDENTIAL, <OperationsHome />);
+    expect(links(markup)).toEqual(['/ops', '/ops/credentials', '/ops/credentials']);
+    expect(markup).not.toContain('AI review');
+  });
+
+  it('a diagnosis-only reviewer sees AI review only', () => {
+    const markup = inShell(DIAGNOSIS, <OperationsHome />);
+    expect(links(markup)).toEqual(['/ops', '/ops/ai-review', '/ops/ai-review']);
+    expect(markup).not.toContain('Credential review');
+  });
+
+  it('a holder of both sees both', () => {
+    const markup = inShell(BOTH, <OperationsHome />);
+    expect(links(markup)).toEqual([
+      '/ops',
+      '/ops/ai-review',
+      '/ops/credentials',
+      '/ops/ai-review',
+      '/ops/credentials',
+    ]);
+  });
+});
