@@ -133,6 +133,16 @@ const toNote = (row: NoteRow): InternalNote =>
     createdAt: row.created_at,
   });
 
+/** One more than the largest page a query asks for (FIX-OPS-002 D-2: 100, plus one to see `has_more`). */
+const MAX_PAGE = 101;
+const LOCK_SUBJECT_SQL = 'SELECT pg_advisory_xact_lock(hashtextextended($1, 0))';
+
+interface CountRow extends QueryRow {
+  readonly ops_queue_id: string;
+  readonly open_case_count: number;
+  readonly oldest_opened_at: Date;
+}
+
 const SELECT_CASE_SQL = `SELECT ${CASE_COLUMNS} FROM operations.ops_cases WHERE id = $1`;
 const SAVE_CASE_SQL = `UPDATE operations.ops_cases SET
   state_changed_at = CASE WHEN state IS DISTINCT FROM $2 THEN now() ELSE state_changed_at END,
@@ -417,6 +427,53 @@ export function createOpsCaseRepository(): OpsCaseRepository {
         [caseId],
       );
       return Object.freeze(rows.map(toNote));
+    },
+
+    async lockCaseSubject(tx: Transaction, caseKind, subjectType, subjectId) {
+      const operation = 'lockCaseSubject';
+      assertTransaction(tx, operation);
+      assertThat(isCode(caseKind), operation, 'caseKind', 'an upper-case code');
+      assertThat(isCode(subjectType), operation, 'subjectType', 'an upper-case code');
+      assertThat(isUuid(subjectId), operation, 'subjectId', 'a lowercase uuid');
+      await tx.query(LOCK_SUBJECT_SQL, [
+        `operations.ops_cases:${caseKind}:${subjectType}:${subjectId}`,
+      ]);
+    },
+
+    async listOpenCasesForQueue(tx: Transaction, queueId, limit) {
+      const operation = 'listOpenCasesForQueue';
+      assertTransaction(tx, operation);
+      assertThat(isUuid(queueId), operation, 'queueId', 'a lowercase uuid');
+      assertThat(
+        Number.isSafeInteger(limit) && limit >= 1 && limit <= MAX_PAGE,
+        operation,
+        'limit',
+        `an integer from 1 to ${String(MAX_PAGE)}`,
+      );
+      const { rows } = await tx.query<CaseRow>(
+        `SELECT ${CASE_COLUMNS} FROM operations.ops_cases
+         WHERE ops_queue_id = $1 AND state <> 'CLOSED' ORDER BY opened_at, id LIMIT $2`,
+        [queueId, limit],
+      );
+      return Object.freeze(rows.map(toCase));
+    },
+
+    async openCaseCountsByQueue(tx: Transaction) {
+      assertTransaction(tx, 'openCaseCountsByQueue');
+      const { rows } = await tx.query<CountRow>(
+        `SELECT ops_queue_id, count(*)::integer AS open_case_count, min(opened_at) AS oldest_opened_at
+         FROM operations.ops_cases WHERE ops_queue_id IS NOT NULL AND state <> 'CLOSED'
+         GROUP BY ops_queue_id ORDER BY ops_queue_id`,
+      );
+      return Object.freeze(
+        rows.map((row) =>
+          Object.freeze({
+            opsQueueId: row.ops_queue_id,
+            openCaseCount: row.open_case_count,
+            oldestOpenedAt: row.oldest_opened_at,
+          }),
+        ),
+      );
     },
   });
 }

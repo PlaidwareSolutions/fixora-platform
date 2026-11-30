@@ -26,7 +26,7 @@ describe('FIX-OPS-001 public contract surface (AC-4)', () => {
     expect(strip('./public.ts')).not.toMatch(/Note|BodyText|Address|Email|Phone|Amount|Money/);
   });
 
-  test('no DTO is published ahead of FIX-OPS-002', () => {
+  test('no DTO is published on the public facade (FIX-OPS-002 publishes them on the application entry)', () => {
     expect(strip('./public.ts')).not.toMatch(/Dto\b|dto\.js/);
   });
 
@@ -39,14 +39,34 @@ describe('FIX-OPS-001 public contract surface (AC-4)', () => {
     });
   });
 
-  test('the application entry exports the worker composition and the report names, nothing else', async () => {
+  test('the application entry exports the worker composition, the report names and (FIX-OPS-002) the API composition with its keys and errors, nothing else', async () => {
     const application = await import('./application.js');
     expect(Object.keys(application).sort()).toEqual([
       'ACCOUNT_ERASURE_HELD_ACTION',
       'ACCOUNT_ERASURE_HELD_REPORT',
+      'CASE_KINDS',
+      'OPERATIONS_APPLICATION_ERRORS',
+      'OPERATIONS_ERRORS',
       'OPERATIONS_HELD_REPORT_CONSUMER',
       'OPERATIONS_HELD_REPORT_INTENT_CLAIM',
+      'OPERATIONS_PERMISSIONS',
+      'OPS_CASE_ASSIGN',
+      'OPS_CASE_CLOSE',
+      'OPS_CASE_CREATE',
+      'OPS_CASE_ESCALATE',
+      'OPS_CASE_NOTE_ADD',
+      'OPS_CASE_READ',
+      'OPS_CASE_RESOLVE',
+      'OPS_QUEUE_READ',
+      'QUEUE_PAGE_DEFAULT',
+      'QUEUE_PAGE_LIMIT',
+      'composeOperationsApplication',
       'createOperationsWorker',
     ]);
+  });
+
+  test('FIX-OPS-002 D-15: the DTOs are published through the application entry only, never the public facade', () => {
+    expect(strip('./application.ts')).toMatch(/OpsCaseView/);
+    expect(strip('./public.ts')).not.toMatch(/OpsCaseView|OpsNoteView|dto\.js/);
   });
 });

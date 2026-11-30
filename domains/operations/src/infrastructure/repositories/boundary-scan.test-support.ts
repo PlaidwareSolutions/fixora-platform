@@ -51,7 +51,7 @@ const ALLOWED_EVERYWHERE = /^@fixora\/(platform-database|platform-errors|shared-
  * stay on the three packages above; no other domain and no vendor package is ever allowed.
  */
 const ALLOWED_IN_APPLICATION =
-  /^@fixora\/(event-types|platform-audit|platform-events|platform-idempotency|platform-retention)$/;
+  /^@fixora\/(event-types|platform-audit|platform-auth|platform-events|platform-idempotency|platform-observability|platform-retention)$/;
 
 /** Whether `file` (relative to `src/`) is the application layer or its composition entry. */
 const isApplicationSource = (file: string): boolean =>
