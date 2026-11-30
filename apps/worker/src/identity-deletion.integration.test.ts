@@ -31,6 +31,10 @@ import {
   UNKNOWN_SERVICE_AREA,
   createSupplyWorker,
 } from '@fixora/domain-marketplace-supply/application';
+import {
+  OPERATIONS_HELD_REPORT_CONSUMER,
+  createOperationsWorker,
+} from '@fixora/domain-operations/application';
 import { SecretValue } from '@fixora/platform-config';
 import { type Database, type Transaction, createDatabase } from '@fixora/platform-database';
 import {
@@ -170,6 +174,10 @@ describe('FIX-ID-006 Part B account erasure under the two-phase protocol, end to
           expiration: { intervalMs: 3_600_000, runBoundMs: 600_000, warningWindowMs: null },
           recalculation: { intervalMs: 300_000, runBoundMs: 240_000 },
         }).consumers.filter((c) => c.name === SUPPLY_HELD_REPORT_CONSUMER),
+        // G-OPS-001-1: the Operations held report on the same event, composed as the worker does
+        ...createOperationsWorker().consumers.filter(
+          (c) => c.name === OPERATIONS_HELD_REPORT_CONSUMER,
+        ),
       ],
       logger,
       telemetry: NOOP_TELEMETRY,
@@ -286,8 +294,8 @@ describe('FIX-ID-006 Part B account erasure under the two-phase protocol, end to
     Number((await ta().rows<{ n: string }>(text, params))[0]?.n);
   /**
    * G-SVC-DEL-1: the generations of a domain's held reports of a user (Service Execution by
-   * default); G-SUP-DEL-1 and G-FUL-DEL-1: of the Marketplace Supply and Fulfillment held reports,
-   * with `consumer` its consumer.
+   * default); G-SUP-DEL-1, G-FUL-DEL-1 and G-OPS-001-1: of the Marketplace Supply, Fulfillment and
+   * Operations held reports, with `consumer` its consumer.
    */
   const heldReports = async (
     userId: string,
@@ -534,6 +542,8 @@ describe('FIX-ID-006 Part B account erasure under the two-phase protocol, end to
     expect(await heldReports(user, FULFILLMENT_HELD_REPORT_CONSUMER)).toEqual([1]);
     // G-SUP-DEL-1: and once by Marketplace Supply
     expect(await heldReports(user, SUPPLY_HELD_REPORT_CONSUMER)).toEqual([1]);
+    // G-OPS-001-1: and once by Operations
+    expect(await heldReports(user, OPERATIONS_HELD_REPORT_CONSUMER)).toEqual([1]);
     await deliver(REOPENED);
     expect(await intentOf(user)).toMatchObject({ state: 'REQUESTED', generation: 2 });
     expect(await requestState(user)).toBe('DUE');
@@ -542,6 +552,7 @@ describe('FIX-ID-006 Part B account erasure under the two-phase protocol, end to
     expect(await heldReports(user)).toEqual([1, 2]);
     expect(await heldReports(user, FULFILLMENT_HELD_REPORT_CONSUMER)).toEqual([1, 2]);
     expect(await heldReports(user, SUPPLY_HELD_REPORT_CONSUMER)).toEqual([1, 2]);
+    expect(await heldReports(user, OPERATIONS_HELD_REPORT_CONSUMER)).toEqual([1, 2]);
     now = at(1 + WINDOW_HOURS);
     await sweep(now);
     await deliver(CLEARED);
