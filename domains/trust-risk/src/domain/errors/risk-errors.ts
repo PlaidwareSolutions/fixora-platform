@@ -9,6 +9,7 @@ const OVERRIDE = 'FIX-RISK-012';
 const INCIDENT = 'FIX-RISK-007';
 const COMPLAINT = 'FIX-RISK-008';
 const CLAIM = 'FIX-RISK-009';
+const STAFF_ROUTES = 'FIX-RISK-014';
 
 /**
  * The stable errors of the Trust & Risk domain. FIX-RISK-001 (decisions D3 and D11) defined the
@@ -312,6 +313,35 @@ export const ELIGIBILITY_BLOCK_TRANSITION_INVALID = defineError({
 });
 
 /**
+ * The technician or contractor a staff block names is not known to Marketplace Supply (FIX-RISK-014
+ * decision D-4): the create route reads the subject from Supply's facade before the command, and an
+ * unknown subject is refused with nothing written. A failed read is `RISK_INPUT_SOURCE_UNAVAILABLE`.
+ */
+export const ELIGIBILITY_BLOCK_SUBJECT_UNKNOWN = defineError({
+  code: 'ELIGIBILITY_BLOCK_SUBJECT_UNKNOWN',
+  category: 'VALIDATION',
+  status: 422,
+  retryable: false,
+  message: 'The technician or contractor was not found.',
+  owner: STAFF_ROUTES,
+});
+
+/**
+ * The subject already has an ACTIVE manual staff block (FIX-RISK-014 review item 2, lead-adopted):
+ * one person's block on a technician or contractor stands until it is cleared through the override,
+ * so a second is refused with nothing written. The database enforces it (the partial unique index
+ * `eligibility_blocks_active_manual_key`); a retry of the same request is a replay, not this error.
+ */
+export const ELIGIBILITY_BLOCK_ALREADY_ACTIVE = defineError({
+  code: 'ELIGIBILITY_BLOCK_ALREADY_ACTIVE',
+  category: 'CONFLICT',
+  status: 409,
+  retryable: false,
+  message: 'The technician or contractor already has an active staff block.',
+  owner: STAFF_ROUTES,
+});
+
+/**
  * The clear reason does not fit the block's reason (FIX-RISK-012 decision D-3, closing FIX-RISK-010
  * N-2): `CREDENTIAL_RENEWED` clears only a credential block. `details` holds the two closed codes.
  */
@@ -561,6 +591,19 @@ export const CLAIM_DECISION_SEPARATION_REQUIRED = defineError({
   owner: CLAIM,
 });
 
+/**
+ * Founder round 25 (OD-RISK-009-04 option A): in Production a claim opened in error is withdrawn by
+ * a person different from the one who opened it; in Development and Staging one person may do both.
+ */
+export const CLAIM_WITHDRAWAL_SEPARATION_REQUIRED = defineError({
+  code: 'CLAIM_WITHDRAWAL_SEPARATION_REQUIRED',
+  category: 'CONFLICT',
+  status: 409,
+  retryable: false,
+  message: 'A claim must be withdrawn by someone other than the person who opened it.',
+  owner: CLAIM,
+});
+
 /** No approved claim outcome list is in force (FIX-RISK-009 decision D-3; OD-W6-16). */
 export const CLAIM_OUTCOMES_NOT_APPROVED = defineError({
   code: 'CLAIM_OUTCOMES_NOT_APPROVED',
@@ -659,6 +702,8 @@ export const RISK_ERRORS = Object.freeze([
   RISK_INPUT_SOURCE_UNAVAILABLE,
   ELIGIBILITY_BLOCK_NOT_FOUND,
   ELIGIBILITY_BLOCK_TRANSITION_INVALID,
+  ELIGIBILITY_BLOCK_SUBJECT_UNKNOWN,
+  ELIGIBILITY_BLOCK_ALREADY_ACTIVE,
   ELIGIBILITY_BLOCK_CLEAR_REASON_MISMATCH,
   OVERRIDE_CONTRACTOR_PERSON_REFUSED,
   OVERRIDE_SCOPE_UNKNOWN,
@@ -686,4 +731,5 @@ export const RISK_ERRORS = Object.freeze([
   CLAIM_OUTCOMES_NOT_APPROVED,
   CLAIM_OUTCOME_NOT_LISTED,
   POLICY_TEST_VALUES_NOT_PERMITTED,
+  CLAIM_WITHDRAWAL_SEPARATION_REQUIRED,
 ] as const);

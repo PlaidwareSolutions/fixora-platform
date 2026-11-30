@@ -333,3 +333,22 @@ The domain foundation is complete when:
 10. Idempotency/concurrency behavior is tested.
 11. Ops fallback exists for material automation failure.
 12. Architecture dependency tests pass.
+
+# Amendment 2026-11-28: FIX-ECO-001 (column contract and entity readings)
+
+Recorded under the owner's standing delegation for specification amendments (2026-11-03) and correction W10-C8 (approved in founder round 24, 2026-11-27), when FIX-ECO-001 was planned (`docs/implementation/FIX-ECO-001-plan.md`, decisions D-1 to D-17). The text above is unchanged and reads together with this note. It records the columns section 3 leaves to the Data Architecture Specification (outline G-9) and adds no state, arrow, command, query or event.
+
+- **Section 3, `Partner` and `PartnerOrganization` (outline A-6).** A `Partner` is the outside company Fixora connects to: the counterparty that integrations, entitlements, external identifiers and catalogue references belong to, with a stable key that labels its webhook path. A `PartnerOrganization` is an organization unit of one partner that can later be the scope of an organization grant for the partner's own people (ADR-0012 R8). No partner person, sign-in, role or membership exists (outline G-15).
+- **Section 3, `IntegrationCredentialReference` (OD-W10-06 A).** A reference holds the name of the Railway variable that holds the secret, never the secret, with its purpose (outbound signing for one webhook endpoint, or inbound verification) and its rotation instants. A name is used by one reference only.
+- **Section 3, what may be mapped (OD-W10-04 A; outline G-12).** An `ExternalIdentifier` maps a partner system's id to the partner itself or one of its organizations only. Mapping any other domain's record (a person, a home, a job) needs a new founder answer, an expand migration and an ADR-0017 erasure participant.
+- **Section 3, `ExternalCatalogReference` (OD-W10-05 A).** Source, id, version and sync time only; no catalogue content.
+- **Sections 4 and 13.** The concurrency-sensitive aggregates `Integration` (with its endpoints and credential references as children), `WebhookDelivery` and `PartnerEntitlement` carry an aggregate version; the records written by syncs are ordered by their sync time.
+- **Section 6, invariants 3 and 6 in storage.** One delivery per event per endpoint; a delivery names an entitlement of its partner for its event type, and an entitlement or a delivery names only one of the eight events of section 9 (the test event and the health subset are FIX-ECO-004's, G-ECO-001-2).
+
+# Amendment 2026-11-29: G-ECO-DEL-1 reporting half
+
+Recorded under the owner's standing delegation for specification amendments (2026-11-03), on the shape founder round 31 decided for Service Execution and Operations. The text above is unchanged and reads together with this note. The note adds no entity, state, command, published event or table; it records the plan `docs/implementation/G-ECO-DEL-1-erasure-report-plan.md`.
+
+- **Section 10, consumed events.** Ecosystem also consumes `ACCOUNT_ERASURE_REQUESTED` (Customer & Identity, v1), through one consumer, `ecosystem.erasure-held-report`, composed in `fixora-worker`.
+- **What it does.** Once per account intent and generation it writes one `platform.audit_events` row (action `account-erasure.held`, resource `user`, report `account-erasure-held.v1`, `erased: 0`) naming every `ecosystem` table and its retention class, built from the retention registry at run time: a deferred class is `HELD` with its blocker, an active class `EXPIRES` with its window, both copied verbatim. It reads and writes no `ecosystem` row and publishes nothing.
+- **What stays open.** The erasure half of G-ECO-DEL-1 (the counsel annex OD-W10-07 and the domain's retention rule). Ecosystem holds only staff user ids by reference and company data; if FIX-ECO-004 or a later change stores a payload that can carry personal text, a participant must erase or tombstone it. Account erasure is not activated for real users meanwhile (`docs/runbooks/account-erasure.md`).

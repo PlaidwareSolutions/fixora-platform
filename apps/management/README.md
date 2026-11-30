@@ -13,27 +13,25 @@ an access gate that admits only a signed-in staff account the server approves, w
 the 8-hour staff session, and the shell every later Management screen sits inside. Record:
 `docs/implementation/FIX-MGMT-001-plan.md`.
 
-> **Rule R-1: no administrator may use real data in this application, and its public sign-in
-> variables must not be set on any deployed service, until FIX-SEC-005 (the staff-session
-> backend-for-frontend and edge access) is merged and its live proof (AC-14) is recorded, and the
-> owner actions of OD-W8-13 (hostname, Cloudflare Access, allow-lists) are done.** The shell is built
-> and proven on stubs only. Until then the session transport is the provider's script-readable
-> cookies (ADR-0013 option A).
+> **Rule R-1: no administrator may use real data in this application, and its sign-in variables must
+> not be set on any deployed service, until FIX-SEC-005 is complete (its Part 3: the edge binding and
+> the live proof, AC-14) and the owner actions of OD-W8-13 (hostname, Cloudflare Access) are done.**
+> The shell is built and proven on stubs only. Since FIX-SEC-005 Part 2 the session transport is the
+> staff backend-for-frontend (ADR-0013 option C): see "The backend-for-frontend" below.
 
-## The shell is a copy of the Operations shell (OD-W8-28)
+## The shared staff shell (OD-W8-28 A, FIX-SEC-005 Part 2b)
 
-The gate, the second-factor screens, the settings, the draft store and the headers are copied from
-`apps/operations` (FIX-OPSW-001, FIX-SEC-004 Part 3). OD-W8-28 A (adopted) puts them in one shared
-staff-shell package; this copy is the interim state under A until FIX-SEC-005 does the extraction for both
-applications (its primary flow step 2). The copy differs only where the plan's section 3.2 says: the
-entry permission, the second admission read, the one navigation entry, the online-only notice and
-`actionsAllowed`, the recent sign-in helper, and no evidence origin.
+The gate, the second-factor screens, the sign-in form, the draft store, the notices, the reporter, the
+headers and the client services are the shared `@fixora/staff-shell`, which Operations uses too. This
+app passes its profile (`src/lib/app-context.tsx`: brand, home path, its sentences of the access copy,
+its admission reads, its shell frame and notice) and keeps its own entry permission, navigation, the
+online-only notice and `actionsAllowed`, the recent sign-in helper and its settings.
 
 ## The access gate
 
 Every page, including a path that does not exist, is inside one gate in the root layout
-(`src/components/access-gate.tsx`). Nothing of the application renders until the server has said yes.
-The decision is `gate()` in `src/lib/gate.ts`, a pure function of whether sign-in is configured, the
+(`@fixora/staff-shell` `access-gate.tsx`). Nothing of the application renders until the server has said yes.
+The decision is `gate()` in `@fixora/staff-shell` `gate.ts`, a pure function of whether sign-in is configured, the
 session state and the server's answer. The screens (`data-state`) are those of the Operations shell:
 `not_available`, `sign_in_required`, `signed_out`, `session_expired`, `provider_unavailable`,
 `forbidden`, `not_registered`, `account_restricted`, `second_factor_required`, `unavailable`, `offline`,
@@ -45,7 +43,7 @@ registered, `ACTIVE`, the entry permission in the server's list), then `GET /api
 (`listPolicies`, data discarded): `/me` declares no staff rule, and the staff-grant rule of
 `platform/auth` applies the second factor and the 8-hour session to every `/manage` read. Its
 `AUTH_MULTI_FACTOR_REQUIRED` opens the second-factor screen; `AUTH_SESSION_TOO_OLD` (from any call,
-`src/lib/session-limit.ts`) signs the person out and says why. `GET /me/permissions` is not read: its
+`@fixora/staff-shell` `session-limit.ts`) signs the person out and says why. `GET /me/permissions` is not read: its
 permission is a homeowner key (plan D3).
 
 **The entry permission** (`src/lib/access.ts`) is `policy-version.read`: no Management key exists, and
@@ -56,7 +54,7 @@ the navigation follows the server's permission list (ADR-0012 R19).
 
 ## Drafts, connectivity and the recent sign-in
 
-- What an administrator types belongs in the in-memory draft store above the gate (`src/lib/drafts.ts`;
+- What an administrator types belongs in the in-memory draft store above the gate (`@fixora/staff-shell` `drafts.ts`;
   Operations amendment A-43): cleared on sign-out, when a different or unknown person signs in after
   an ended session, and when access is refused for the person. A failure of the server or network
   keeps the last grant with a notice.
@@ -70,23 +68,38 @@ the navigation follows the server's permission list (ADR-0012 R19).
 
 ## Configuration
 
-Runtime keys as for every web client (`.env.example`). Three public keys are optional because no
-Railway service carries them yet (OD-W8-13): `PUBLIC_API_BASE_URL`, `PUBLIC_AUTH_PROVIDER` (`none`,
-`fixture` in development only, or the identity provider) and `PUBLIC_AUTH_PROVIDER_PUBLIC_TOKEN`. They
-are documented in comments of `.env.example` until the owner sets them and the manifest carries them.
-Without them the app shows `not_available` and calls nothing; `/health` still answers (503
-`misconfigured` only when the configuration does not load, as in Operations).
+Runtime keys as for every web client (`.env.example`); the keys below are optional because no Railway
+service carries them yet (OD-W8-13; FIX-SEC-005 plan section 12.5). Public: `PUBLIC_API_BASE_URL`
+(the API origin; with the identity provider only this application's server calls it) and
+`PUBLIC_AUTH_PROVIDER` (`none`, `fixture` in development only, or the identity provider). Server only,
+required together with the identity provider: `STAFF_APP_ORIGIN` (this application's exact public
+origin), `STYTCH_PROJECT_ID`, `STYTCH_SECRET` (sealed by the owner) and `STYTCH_ENV`; and, on a local
+machine and in the browser suite only, `STAFF_PROVIDER_API_ORIGIN`, refused unless `APP_ENV=development`
+and no `RAILWAY_*` variable is set (never on a deployed service, Development included). Without them
+the app shows `not_available` and calls nothing; `/health` answers 503 `misconfigured` when the
+configuration does not load, including the provider selected without its server keys.
+
+## The backend-for-frontend (FIX-SEC-005 Part 2)
+
+The same layer as Operations, one implementation: `@fixora/platform-auth/staff-session` (the cookie,
+the origin check, the store, the `/session` routes, the forwarder) composed by
+`@fixora/platform-auth-stytch/staff-app` (the configuration section, the deployed-service rule, the
+provider adapter, the process-wide holder). This app adds only `src/app/session/[[...action]]/route.ts`,
+`src/app/api/v1/[...path]/route.ts`, its cookie `__Host-fixora-mgmt` and its forwarded operations
+(`src/lib/server/forwarded-operations.ts`: `getCurrentUserContext`, `listPolicies`,
+`confirmRecentSignIn`, held equal to the calls by the source scan). The browser holds only the HttpOnly
+cookie, talks only to its own origin (`connect-src 'self'`) and loads no vendor SDK.
 
 ## Pages hold no data
 
 Every component file under `src/app/` except the root layout is a client component, not async, with
 no data import (`src/lib/source-scan.test.ts`). Fixora code writes nothing to browser storage, a
-cookie, a URL, a log or a report; the provider's own SDK entries are the provider's until FIX-SEC-005.
+script-readable cookie, a URL, a log or a report, and no vendor SDK is loaded (FIX-SEC-005 Part 2).
 
 ## What is deliberately not here
 
 - Every Management screen (FIX-MGMT-002 onward), each with its own navigation entry and permission.
-- The backend-for-frontend and edge access (FIX-SEC-005); hostnames (OD-W8-13).
+- Edge access and the live proof (FIX-SEC-005 Part 3); hostnames (OD-W8-13).
 - Analytics beyond the redacting reporter (specification section 15 names no event for the shell).
 - Design tokens and UI components (`@fixora/design-system`, `@fixora/ui`, client requirements).
 
@@ -102,6 +115,9 @@ cookie, a URL, a log or a report; the provider's own SDK entries are the provide
 
 `pnpm --filter @fixora/management-web test` runs the unit, component and contract tests.
 `pnpm --filter @fixora/management-web test:e2e` runs `e2e/` (Playwright over `next start` of the built
-app on port 5850, provider and API stubbed with `route()`, axe on the screens; build first). The stubs
+app; three ports from `MANAGEMENT_E2E_PORT_BASE`, 5850 by default; the provider's backend API and the
+API are the shared HTTP stubs of `@fixora/test-utils/staff-session-stubs`, which the app's server
+calls; axe on the screens; build first). `e2e/specs/session-transport.spec.ts` proves AC-11 and AC-12
+for this app. The stubs
 prove this app, not the provider or the API; `apps/api/src/mgmt-admission.integration.test.ts` sends
 the same reads to the real pipeline and the real `Authorizer`.

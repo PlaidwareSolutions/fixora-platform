@@ -1,17 +1,14 @@
-import {
-  type ApiClient,
-  type ApiResult,
-  type ClientState,
-  type CommandOutcome,
-  type Intent,
-  type RunCommandOptions,
-  type TechnicianResponse,
-  classifyFailure,
-  runCommand,
+import type {
+  ApiClient,
+  ClientState,
+  CommandOutcome,
+  Intent,
+  RunCommandOptions,
+  TechnicianResponse,
 } from '@fixora/api-client';
-import type { SessionController } from '@fixora/auth-client';
 
-import type { ActionIntent, ActionIntentStore } from './action-intents';
+import { type SendSession, runBound } from './owner';
+import type { ActionIntent, ActionIntentStore, OwnerId } from './action-intents';
 
 /**
  * The technician's own first two onboarding steps (FIX-VS-003 section 7.5): start the profile on an
@@ -27,7 +24,7 @@ export const PROFILE_ACTION_OPERATIONS = Object.freeze([
 export type ProfileAction = 'profile_start' | 'profile_submit';
 
 type Caller = Pick<ApiClient, 'call'>;
-type Renewal = Pick<SessionController, 'withRenewal'>;
+type Renewal = SendSession;
 
 /** The status the server holds between the start and the submit (the Supply onboarding machine). */
 export const STARTED_STATUS: TechnicianResponse['status'] = 'PROFILE_STARTED';
@@ -45,26 +42,25 @@ export const subjectOf = (action: ProfileAction, technicianId: string): string =
  * Begins (or takes up again) the intent of one step at the version the server just showed. A stored
  * intent of the same step for another version is moot, so it is dropped: had it reached the server,
  * the slot would no longer be open (start) or the record no longer started (submit), and the screen
- * would not offer this step at this version.
+ * would not offer this step at this version. Only the owner's intent is ever taken up or dropped
+ * (FIX-TECH-OWNER-BIND); with no owner known nothing is begun.
  */
 export function beginStep(
   store: ActionIntentStore,
+  ownerId: OwnerId,
   action: ProfileAction,
   technicianId: string,
   version: number,
 ): ActionIntent | undefined {
   const subject = subjectOf(action, technicianId);
   const payload = { expected_version: version };
-  let begun = store.begin(subject, action, payload);
+  let begun = store.begin(subject, ownerId, action, payload);
   if (begun.kind === 'blocked') {
-    store.resolve(subject);
-    begun = store.begin(subject, action, payload);
+    store.resolve(subject, ownerId);
+    begun = store.begin(subject, ownerId, action, payload);
   }
   return begun.kind === 'intent' ? begun.intent : undefined;
 }
-
-const sessionExpired = (answer: ApiResult<unknown>): boolean =>
-  !answer.ok && classifyFailure(answer.failure) === 'session_expired';
 
 /** The send of one stored intent: the stored version goes out unchanged, with the stored key, on every retry. */
 export function sendStep(
@@ -80,25 +76,26 @@ export function sendStep(
   };
   const version = intent.payload.expected_version;
   const body = { expected_version: typeof version === 'number' ? version : Number.NaN };
-  return runCommand<TechnicianResponse>(
-    (next) =>
+  return runBound<TechnicianResponse>(
+    session,
+    (next) => {
       // a damaged stored payload is never sent
-      !Number.isSafeInteger(body.expected_version)
-        ? Promise.resolve({
-            ok: false as const,
-            failure: { kind: 'malformed' as const, status: 0, correlationId: next.correlationId },
-          })
-        : session.withRenewal(() => {
-            const input = {
-              params: { technicianId },
-              body,
-              idempotencyKey: next.idempotencyKey,
-              correlationId: next.correlationId,
-            };
-            return intent.action === 'profile_submit'
-              ? api.call('submitTechnicianProfile', input)
-              : api.call('createTechnicianProfile', input);
-          }, sessionExpired),
+      if (!Number.isSafeInteger(body.expected_version)) {
+        return Promise.resolve({
+          ok: false as const,
+          failure: { kind: 'malformed' as const, status: 0, correlationId: next.correlationId },
+        });
+      }
+      const input = {
+        params: { technicianId },
+        body,
+        idempotencyKey: next.idempotencyKey,
+        correlationId: next.correlationId,
+      };
+      return intent.action === 'profile_submit'
+        ? api.call('submitTechnicianProfile', input)
+        : api.call('createTechnicianProfile', input);
+    },
     { ...options, intent: key },
   );
 }

@@ -16,7 +16,7 @@ import { randomUUID } from 'node:crypto';
 import { type AuditEventInput, recordAuditEvent } from '@fixora/platform-audit';
 import type { Database, Transaction } from '@fixora/platform-database';
 import { NOOP_TELEMETRY, type Logger, type Telemetry } from '@fixora/platform-observability';
-import type { RegisteredPaymentProviders } from '@fixora/platform-payments';
+import type { PaymentWebhookFact, RegisteredPaymentProviders } from '@fixora/platform-payments';
 import { isRecord } from '@fixora/shared-types';
 
 import {
@@ -44,8 +44,13 @@ import {
 import {
   COMMERCE_SYSTEM_ACTORS,
   PROVIDER_ANSWER_ACTOR,
+  PROVIDER_WEBHOOK_ACTOR,
   RECONCILE_PAYMENTS_ACTOR,
 } from '../application/commands/actors.js';
+import {
+  type ProviderWebhookOutcome,
+  recordProviderWebhook,
+} from '../application/commands/provider-webhook.js';
 import {
   COMMERCE_CONSUMER_NAMES,
   type CommerceConsumedEvent,
@@ -53,6 +58,12 @@ import {
   type CommerceEventConsumer,
   createCommerceConsumers,
 } from '../application/commands/consumers.js';
+import {
+  type CommerceClaimOnce,
+  type CommerceHeldReportConsumer,
+  type CommerceRetentionEntry,
+  createCommerceHeldReportConsumer,
+} from '../application/commands/erasure-held-report.js';
 import {
   BY_FACT,
   EVENT_OF_FACT,
@@ -105,6 +116,7 @@ import { operationRepository } from '../infrastructure/repositories/operation-re
 import { paymentRepository } from '../infrastructure/repositories/payment-repository.js';
 import {
   customerPaymentProfileRepository,
+  providerEventRepository,
   reconciliationRepository,
 } from '../infrastructure/repositories/records-repositories.js';
 
@@ -119,6 +131,19 @@ export {
   PAYMENT_STAFF_READ,
   type CommercePermission,
 } from '../application/commands/permissions.js';
+export {
+  ACCOUNT_ERASURE_HELD_ACTION,
+  ACCOUNT_ERASURE_HELD_REPORT,
+  COMMERCE_HELD_REPORT_CONSUMER,
+  COMMERCE_HELD_REPORT_INTENT_CLAIM,
+  commerceHeldReport,
+  createCommerceHeldReportConsumer,
+  intentClaimKey as commerceHeldReportIntentKey,
+  type CommerceClaimOnce,
+  type CommerceHeldReportConsumer,
+  type CommerceRetentionEntry,
+  type HeldReport as CommerceHeldReport,
+} from '../application/commands/erasure-held-report.js';
 export { COMMERCE_APPLICATION_ERRORS } from '../domain/errors/commerce-application-errors.js';
 export { COMMERCE_ERRORS } from '../domain/errors/commerce-errors.js';
 export { COMMERCE_RULE_ERRORS } from '../domain/errors/commerce-rule-errors.js';
@@ -148,6 +173,7 @@ export {
   NO_EVENT,
   PART_2,
   PROVIDER_ANSWER_ACTOR,
+  PROVIDER_WEBHOOK_ACTOR,
   RECONCILE_PAYMENTS_ACTOR,
   RECONCILE_PAYMENTS_SETTINGS,
   // re-review N-4: the work-order states Commerce knows, held equal to Service Execution's in apps/api
@@ -158,6 +184,7 @@ export type {
   CommerceConsumedEvent,
   CommerceConsumerEffect,
   CommerceEventConsumer,
+  ProviderWebhookOutcome,
   SweepRun,
   SweepSummary,
 };
@@ -269,9 +296,34 @@ export interface CommerceApplication {
    * shape; `fixora-worker` wraps each with `defineEventConsumer` and runs it under `consumeOnce`.
    */
   readonly consumers: readonly CommerceEventConsumer[];
+  /**
+   * G-COM-DEL-1 (reporting half): the held report of the ADR-0017 account-deletion run, on the
+   * composition root's retention registry and intent claim (`consumeOnce`), with this domain's
+   * audit writer. `fixora-worker` wraps it with `defineEventConsumer`. It erases nothing.
+   */
+  readonly erasureHeldReportConsumer: (ports: {
+    readonly retention: readonly CommerceRetentionEntry[];
+    readonly claimOnce: CommerceClaimOnce;
+  }) => CommerceHeldReportConsumer;
   readonly jobs: {
     /** `ReconcilePayments`, part 1 (D-7): record-only; never calls a provider. */
     readonly reconcilePayments: (run?: SweepRun) => Promise<SweepSummary>;
+  };
+  /**
+   * FIX-COM-004 Part 2 (P2-D4, P2-D8): `ProcessProviderWebhook`, the `PaymentWebhookRecorder` the
+   * API's payments webhook route takes. It runs in the receipt's transaction and never opens one.
+   * No deployable composes it until a provider is chosen (OD-W6-17) and the Part 3 sweep exists.
+   */
+  readonly providerWebhooks: {
+    /** The record with what it did (tests, a later sweep's report). */
+    readonly record: (
+      transaction: Transaction,
+      delivery: PaymentWebhookFact,
+    ) => Promise<ProviderWebhookOutcome>;
+    /** The same record in the route's `PaymentWebhookRecorder` shape. */
+    readonly recorder: {
+      readonly record: (transaction: Transaction, delivery: PaymentWebhookFact) => Promise<void>;
+    };
   };
 }
 
@@ -282,6 +334,7 @@ function createRuntime(deps: CommerceApplicationDeps, sink: TransitionSink): Com
     operations: operationRepository,
     intents: intentRepository,
     reconciliation: reconciliationRepository,
+    providerEvents: providerEventRepository,
     profiles: customerPaymentProfileRepository,
     database: deps.database,
     providers: deps.providers,
@@ -357,8 +410,25 @@ export function composeCommerceApplication(deps: CommerceApplicationDeps): Comme
     }),
     transitionSink: sink,
     consumers: createCommerceConsumers(runtime, consumedFactRepository),
+    erasureHeldReportConsumer: (
+      ports: Parameters<CommerceApplication['erasureHeldReportConsumer']>[0],
+    ) =>
+      createCommerceHeldReportConsumer({
+        audit: runtime.audit,
+        retention: ports.retention,
+        claimOnce: ports.claimOnce,
+      }),
     jobs: Object.freeze({
       reconcilePayments: (run?: SweepRun) => reconcilePaymentsSweep(runtime, run),
+    }),
+    providerWebhooks: Object.freeze({
+      record: (transaction: Transaction, delivery: PaymentWebhookFact) =>
+        recordProviderWebhook(runtime, runtime.providerEvents, transaction, delivery),
+      recorder: Object.freeze({
+        record: async (transaction: Transaction, delivery: PaymentWebhookFact) => {
+          await recordProviderWebhook(runtime, runtime.providerEvents, transaction, delivery);
+        },
+      }),
     }),
   });
 }

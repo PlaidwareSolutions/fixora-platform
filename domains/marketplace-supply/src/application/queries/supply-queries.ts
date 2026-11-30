@@ -22,6 +22,7 @@ import { readOutsideInputs } from '../commands/eligibility-inputs.js';
 import { SELF_AVAILABILITY_CLOSED } from '../commands/technician-commands.js';
 import type { SupplyRuntime } from '../commands/runtime.js';
 import type { TechnicianAggregate } from '../../domain/aggregates/model.js';
+import { type ReviewerReads, createReviewerReads } from './reviewer-reads.js';
 import {
   type AvailabilityResponse,
   type ClaimableTechniciansResponse,
@@ -58,7 +59,7 @@ import {
  * resource belongs to (FIX-ID-007 hand-off H-3): they answer `undefined` for an unknown or malformed
  * id, which the route turns into the same denial as a foreign organization.
  */
-export interface SupplyQueries {
+export interface SupplyQueries extends ReviewerReads {
   getContractor(contractorId: string): Promise<ContractorDto>;
   getTechnician(technicianId: string): Promise<TechnicianView>;
   /**
@@ -92,9 +93,20 @@ export interface SupplyQueries {
     readonly contractorId?: string;
     readonly technicianId?: string;
   }): Promise<ServiceZonesResponse>;
-  /** The trades held as data, in code order; none until the founder's list is loaded (FIX-CON-007). */
+  /**
+   * The trades held as data, in code order; none until the founder's list is loaded (FIX-CON-007).
+   * Active trades only (FIX-SUP-007, OD-W8-23 A): a retired trade is no new choice.
+   */
   listTrades(): Promise<TradesResponse>;
-  /** Every trade in code order with its skills in code order (FIX-SUP-006, staff). */
+  /**
+   * FIX-SUP-007 (review of 2026-11-28): the retired trades this company's zones still name, ids and
+   * codes, so the zone list can name them as no longer offered. Never a choice.
+   */
+  listHeldRetiredTrades(contractorId: string): Promise<TradesResponse>;
+  /**
+   * Every trade in code order with its skills in code order (FIX-SUP-006, staff), retired ones
+   * included with the instant they were retired (FIX-SUP-007: history for staff).
+   */
   listTradesWithSkills(): Promise<TradesWithSkillsResponse>;
   getCredentialStatus(credentialId: string): Promise<CredentialDto>;
   listTechnicianCredentials(technicianId: string): Promise<CredentialsResponse>;
@@ -271,7 +283,15 @@ export function createSupplyQueries(
         );
       }),
 
-    listTrades: () => read(async (tx) => toTradesResponse(await runtime.reference.listTrades(tx))),
+    ...createReviewerReads(runtime, database),
+
+    listTrades: () =>
+      read(async (tx) => toTradesResponse(await runtime.reference.listActiveTrades(tx))),
+
+    listHeldRetiredTrades: (contractorId) =>
+      read(async (tx) =>
+        toTradesResponse(await runtime.reference.listRetiredTradesInZones(tx, contractorId)),
+      ),
 
     listTradesWithSkills: () =>
       read(async (tx) => {

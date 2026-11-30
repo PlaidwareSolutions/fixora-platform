@@ -1,5 +1,5 @@
 import { type ApiClient, type RunCommandOptions, createCorrelation } from '@fixora/api-client';
-import type { SessionController } from '@fixora/auth-client';
+import type { BoundSession, SessionController } from '@fixora/auth-client';
 
 import type { FindingIntent } from './finding-intents';
 import { type FindingSettled, sendFinding, settleFinding } from './findings';
@@ -58,6 +58,31 @@ export interface ReplayResult {
   readonly settled: FindingSettled;
 }
 
+/**
+ * FIX-TECH-017 S-6: one definite answer of a replay, as the Sync Center lists it. Held in this tab's
+ * memory only (never on the device), dropped at every sign-out, on reload, and when the person
+ * removes it. A commit keeps no words (they are Fixora's record now); a conflict or a refusal keeps
+ * the words exactly as Part 1 already holds them for the findings screen, since the device no longer
+ * keeps them anywhere.
+ */
+export interface LoggedAnswer {
+  readonly operationId: string;
+  readonly subjectId: string;
+  readonly ownerId: string;
+  /** The work order. */
+  readonly entityId: string;
+  readonly correlationId: string;
+  readonly operationType: OfflineOperation['operation_type'];
+  /** When the finding was kept on the device (device clock). */
+  readonly queuedAt: string;
+  readonly replay: Exclude<ReplayClass, 'RETRYABLE_FAILURE'>;
+  readonly settled: FindingSettled;
+  /** A conflict or a refusal: the words and the finding they corrected; null for a commit. */
+  readonly words: { readonly text: string; readonly correcting: string | null } | null;
+  /** The order the answers arrived in (newest is highest). */
+  readonly seq: number;
+}
+
 export interface Replayer {
   /** Sends the owner's queued operations now (single flight: a second call joins the running one). */
   replay(): Promise<readonly ReplayResult[]>;
@@ -70,10 +95,33 @@ export interface Replayer {
   take(subjectId: string, ownerId: string): ReplayResult | undefined;
   /** Sign-out: every answer held in memory is dropped. */
   clear(): void;
+  /**
+   * FIX-TECH-015 review M1: whether this tab's memory holds words the device no longer keeps (a
+   * conflict or a refusal not yet handed back to its screen). A reload would lose them, so the
+   * update hold counts them.
+   */
+  holdsWords(): boolean;
+  /** FIX-TECH-017 S-6: the definite answers this tab received in this session, newest first. */
+  answers(): readonly LoggedAnswer[];
+  /** FIX-TECH-017: the last try of a still-queued operation that got no definite answer, if any. */
+  lastTry(operationId: string): FindingSettled | undefined;
+  /** FIX-TECH-017: the person removes an answer from the list (its words go with it). */
+  dismiss(operationId: string): void;
+  /**
+   * FIX-TECH-017 S-7: a conflict or refusal is handed to the job's findings screen once more (memory
+   * only), so the words go back in its form; nothing is sent. False when there is nothing to hand.
+   */
+  restore(operationId: string): boolean;
+  /** FIX-TECH-017 S-5: the owner last read from the server in this session (memory only), if any. */
+  knownOwner(): string | undefined;
+  /** FIX-TECH-017 S-5: the owner a screen has just read from the server. */
+  rememberOwner(ownerId: string): void;
+  /** Called after every change of the answers, the last tries or the known owner. */
+  onChange(listener: () => void): () => void;
 }
 
 type Caller = Pick<ApiClient, 'call'>;
-type Session = Pick<SessionController, 'withRenewal' | 'getState'>;
+type Session = Pick<SessionController, 'withRenewal' | 'getState' | 'bind'>;
 
 /** A queued envelope as the finding sender's stored intent (the same key, correlation id and body). */
 function findingIntentOf(operation: OfflineOperation): FindingIntent {
@@ -96,18 +144,67 @@ export interface ReplayerOptions {
   readonly reporter?: Pick<ClientReporter, 'report'>;
   /** Passed to the command runner (tests shorten its waits). */
   readonly command?: RunCommandOptions;
+  /**
+   * FIX-TECH-015 review m3: checked before every send of a round; false stops the round (the rest
+   * stay queued). The app passes "this page's build was not replaced".
+   */
+  readonly mayContinue?: () => boolean;
 }
 
 export function createReplayer(options: ReplayerOptions): Replayer {
   const { api, session, queue, reporter } = options;
   const listeners = new Set<(result: ReplayResult) => void>();
+  const changes = new Set<() => void>();
   const unseen = new Map<string, ReplayResult>();
+  /** FIX-TECH-017: the log (definite answers) and the last try of a retryable one, memory only. */
+  const log = new Map<string, { readonly entry: LoggedAnswer; readonly result: ReplayResult }>();
+  const tries = new Map<string, FindingSettled>();
+  let seq = 0;
+  let remembered: { readonly id: string; readonly epoch: number } | undefined;
   let running: Promise<readonly ReplayResult[]> | undefined;
 
+  const changed = (): void => {
+    for (const listener of [...changes]) listener();
+  };
+  const epochNow = (): number => session.getState().epoch ?? 0;
+  const remember = (id: string): void => {
+    if (session.getState().status !== 'signed_in') return;
+    const epoch = epochNow();
+    if (remembered?.id === id && remembered.epoch === epoch) return;
+    remembered = { id, epoch };
+    changed();
+  };
+  /** A conflict or a refusal keeps the words (as `unseen` already does); a commit keeps none. */
+  const logged = (result: ReplayResult): LoggedAnswer | undefined => {
+    if (result.replay === 'RETRYABLE_FAILURE') return undefined;
+    const { operation } = result;
+    seq += 1;
+    return Object.freeze({
+      operationId: operation.operation_id,
+      subjectId: operation.subject_id,
+      ownerId: operation.owner_id,
+      entityId: operation.entity_id,
+      correlationId: operation.correlation_id,
+      operationType: operation.operation_type,
+      queuedAt: operation.created_at,
+      replay: result.replay,
+      settled: result.settled,
+      words:
+        result.replay === 'COMMITTED'
+          ? null
+          : Object.freeze({
+              text: operation.payload.description,
+              correcting: operation.payload.supersedes_finding_id,
+            }),
+      seq,
+    });
+  };
+
   /** The signed-in person as the server names them, or undefined (nothing is sent then). */
-  async function owner(caller: Caller): Promise<string | undefined> {
+  async function owner(caller: Caller, round: BoundSession): Promise<string | undefined> {
     const { correlationId } = createCorrelation();
-    const answer = await session.withRenewal(
+    if (!round.current()) return undefined;
+    const answer = await round.withRenewal(
       () => caller.call('getOrganizationMemberships', { correlationId }),
       isExpiredAnswer,
     );
@@ -118,12 +215,18 @@ export function createReplayer(options: ReplayerOptions): Replayer {
 
   async function run(): Promise<readonly ReplayResult[]> {
     const start = session.getState();
-    if (start.status !== 'signed_in' || !queue.hasAny()) return [];
-    /** The session the round started in, still signed in (review MINOR-3). */
-    const same = (): boolean => {
-      const now = session.getState();
-      return now.status === 'signed_in' && now.epoch === start.epoch;
-    };
+    // final-tip review MINOR-1: no round (not even the owner read) for entries this build cannot send
+    if (start.status !== 'signed_in' || !queue.hasReadable()) return [];
+    // G-CMD-RETRY-PERSON-1: ONE binding per round (the replayer lives outside the screens, so it
+    // binds per round, not per mount): the owner read and every send of the round go through it
+    const round = session.bind();
+    /**
+     * The person the round started for, still signed in (review MINOR-3). The person is compared
+     * through the binding's generation only (false after any sign-out, even when someone signs in
+     * again before the wait ends, and after a person-changing arrival); `signed_in` keeps an
+     * expired session from sending (it is not a person check).
+     */
+    const same = (): boolean => round.current() && session.getState().status === 'signed_in';
     // every request of the round goes through this check first, the runner's retries included
     const guarded: Caller = {
       call: ((operation: string, input: { readonly correlationId?: string }) =>
@@ -134,8 +237,9 @@ export function createReplayer(options: ReplayerOptions): Replayer {
               failure: { kind: 'aborted', correlationId: input.correlationId ?? '' },
             })) as Caller['call'],
     };
-    const ownerId = await owner(guarded);
+    const ownerId = await owner(guarded, round);
     if (ownerId === undefined || !same()) return [];
+    remember(ownerId);
     const results: ReplayResult[] = [];
     for (const listed of queue.list(ownerId)) {
       // read again: another tab may have sent or forgotten it meanwhile
@@ -144,9 +248,11 @@ export function createReplayer(options: ReplayerOptions): Replayer {
       // only an allowlisted type is ever read back from the queue (offline-queue.ts); the allowlist
       // holds one type today (`service.record_finding`), so there is one sender; a new type adds its own
       if (!same()) break;
+      // FIX-TECH-015 review m3: a page whose build was replaced mid-round sends nothing more
+      if (options.mayContinue?.() === false) break;
       const outcome = await sendFinding(
         guarded,
-        session,
+        round,
         findingIntentOf(operation),
         options.command,
       );
@@ -157,7 +263,13 @@ export function createReplayer(options: ReplayerOptions): Replayer {
       const route = '/jobs/[requestId]/findings';
       if (replay === 'COMMITTED') {
         queue.remove(operation.operation_id);
-        reporter?.report({ kind: 'funnel', name: 'offline_operation_committed', route });
+        // FIX-TECH-019 D-10: the correlation id the replayed request sent (the envelope's own)
+        reporter?.report({
+          kind: 'funnel',
+          name: 'offline_operation_committed',
+          route,
+          correlationId: operation.correlation_id,
+        });
       } else if (replay === 'CONFLICT' || replay === 'REJECTED') {
         // review MAJOR-1: nothing refused or conflicted stays on the device
         queue.remove(operation.operation_id);
@@ -165,6 +277,7 @@ export function createReplayer(options: ReplayerOptions): Replayer {
           kind: 'funnel',
           name: replay === 'CONFLICT' ? 'offline_operation_conflict' : 'offline_operation_rejected',
           route,
+          correlationId: operation.correlation_id,
         });
       }
       const result: ReplayResult = Object.freeze({
@@ -176,6 +289,14 @@ export function createReplayer(options: ReplayerOptions): Replayer {
       });
       results.push(result);
       unseen.set(operation.subject_id.toLowerCase(), result);
+      // FIX-TECH-017 S-6: the Sync Center's log (memory only) and the last retryable try
+      const entry = logged(result);
+      if (entry === undefined) tries.set(operation.operation_id, settled);
+      else {
+        tries.delete(operation.operation_id);
+        log.set(operation.operation_id, { entry, result });
+      }
+      changed();
       for (const listener of [...listeners]) listener(result);
       // no definite answer: the connection is not usable yet; the rest wait for the next trigger, in order
       if (replay === 'RETRYABLE_FAILURE') break;
@@ -207,6 +328,53 @@ export function createReplayer(options: ReplayerOptions): Replayer {
     },
     clear() {
       unseen.clear();
+      log.clear();
+      tries.clear();
+      remembered = undefined;
+      changed();
+    },
+    answers() {
+      return Object.freeze([...log.values()].map((l) => l.entry).sort((a, b) => b.seq - a.seq));
+    },
+    lastTry(operationId: string) {
+      return tries.get(operationId);
+    },
+    dismiss(operationId: string) {
+      const held = log.get(operationId);
+      if (held === undefined) return;
+      log.delete(operationId);
+      // FIX-TECH-015 third review MAJOR-1: removed here, the words are not handed back to the job's
+      // screen either, and nothing of them is left in this tab's memory
+      const key = held.entry.subjectId.toLowerCase();
+      if (unseen.get(key)?.operationId === operationId) unseen.delete(key);
+      changed();
+    },
+    restore(operationId: string) {
+      const held = log.get(operationId);
+      if (held === undefined || held.entry.replay === 'COMMITTED') return false;
+      unseen.set(held.entry.subjectId.toLowerCase(), held.result);
+      return true;
+    },
+    knownOwner() {
+      const state = session.getState();
+      if (remembered === undefined || state.status !== 'signed_in') return undefined;
+      return remembered.epoch === (state.epoch ?? 0) ? remembered.id : undefined;
+    },
+    rememberOwner(ownerId: string) {
+      if (ownerId !== '') remember(ownerId);
+    },
+    onChange(listener: () => void) {
+      changes.add(listener);
+      return () => {
+        changes.delete(listener);
+      };
+    },
+    holdsWords() {
+      // FIX-TECH-015 (third review MINOR-1): every conflict or refusal is logged with its words when
+      // it is answered, and an unseen answer only ever exists alongside its log entry (`take` leaves
+      // the log, `dismiss` and `clear` remove both, `restore` reads the log), so the log alone says
+      // whether this tab's memory holds words the device no longer keeps
+      return [...log.values()].some((l) => l.entry.words !== null);
     },
   });
 }

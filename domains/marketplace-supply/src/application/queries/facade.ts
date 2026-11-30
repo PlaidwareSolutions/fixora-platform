@@ -100,12 +100,15 @@ export interface MarketplaceSupplyFacade {
   ): Promise<{ readonly eligible: boolean; readonly reasons: readonly EligibilityReason[] } | null>;
   /**
    * `ListTrades` for another domain's port (FIX-DIAG-010: Diagnosis checks a reviewer's bookable
-   * trade): every trade code Supply holds, in code order, codes only. Trades have no status (no
-   * retire, FIX-SUP-006 gap G-SUP-006-1); a retire flag must make this answer active codes only. A
-   * failed read rejects and is never read as "no trades" (ADR-0011 S6).
+   * trade): every **active** trade code Supply holds, in code order, codes only. A retired trade
+   * (FIX-SUP-007, OD-W8-23 A) is not in the answer, so it is refused for new results. A failed read
+   * rejects and is never read as "no trades" (ADR-0011 S6).
    */
   listTradeCodes(): Promise<readonly string[]>;
-  /** The candidate list for a trade code: `null` for a trade Supply does not hold. A superset source. */
+  /**
+   * The candidate list for a trade code: `null` for a trade Supply does not hold. A superset source.
+   * A retired trade and its skills still match (FIX-SUP-007 D-7 d): a published result keeps its trade.
+   */
   techniciansForTrade(tradeCode: string, limit: number): Promise<TradeCandidates | null>;
   /** The eligibility facts of one technician; `null` for an unknown technician or a malformed id. */
   technicianEligibilityFacts(technicianId: string): Promise<TechnicianEligibilityFacts | null>;
@@ -212,7 +215,11 @@ export function createMarketplaceSupplyFacade(options: {
     },
     async listTradeCodes() {
       return database.transaction(async (tx) =>
-        Object.freeze((await referenceRepository.listTrades(tx)).map((trade) => trade.tradeCode)),
+        // FIX-SUP-007 (FIX-DIAG-010 H-3): active codes only, so a new result naming a retired trade
+        // is refused by Diagnosis's own port; a published result keeps its code (immutable)
+        Object.freeze(
+          (await referenceRepository.listActiveTrades(tx)).map((trade) => trade.tradeCode),
+        ),
       );
     },
     async techniciansForTrade(tradeCode: string, limit: number) {

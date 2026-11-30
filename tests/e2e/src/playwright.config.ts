@@ -34,8 +34,10 @@ export default defineConfig({
       testIgnore: [
         /(tech|ful)-\d+-.*\.spec\.ts$/,
         /ho-018-.*\.spec\.ts$/,
-        /ho-01[12]-.*-live\.spec\.ts$/,
+        /ho-01[124]-.*-live\.spec\.ts$/,
         /con-009-.*-live\.spec\.ts$/,
+        // FIX-SVC-008 Part B: the technician's "Fitted to" on the parts screen
+        /svc-008-.*\.spec\.ts$/,
       ],
       use: {
         ...devices['Desktop Chrome'],
@@ -65,13 +67,36 @@ export default defineConfig({
       // FIX-CON-009: the job report's unmocked journey (it opens the contractor app at its own origin)
       testMatch: [
         /(tech|ful)-\d+-.*\.spec\.ts$/,
-        /ho-01[12]-.*-live\.spec\.ts$/,
+        /ho-01[124]-.*-live\.spec\.ts$/,
         /con-009-.*-live\.spec\.ts$/,
+        // FIX-SVC-008 Part B: the parts screen's "Fitted to" (unmocked journey and mocked states)
+        /svc-008-.*\.spec\.ts$/,
       ],
+      // FIX-TECH-015: the worker specs run in technician-pwa (below)
+      testIgnore: /tech-015-.*-pwa\.spec\.ts$/,
       // tech-003 activates the technician-compliance fixture policy, which vs-003's fail-closed
       // no-policy assertion needs to be ABSENT: chromium (vs-003) always runs first
       dependencies: ['chromium'],
-      use: { ...devices['Desktop Chrome'], baseURL: TECHNICIAN_WEB_ORIGIN },
+      // FIX-TECH-015: the technician app registers a service worker; these suites mock API answers
+      // with page.route, which a worker must not stand between (the technician-pwa project proves
+      // the worker never handles an API request), so here it is blocked
+      use: {
+        ...devices['Desktop Chrome'],
+        baseURL: TECHNICIAN_WEB_ORIGIN,
+        serviceWorkers: 'block',
+      },
+    },
+    {
+      // FIX-TECH-015: the technician manifest, worker, caches and update flow, with service workers
+      // allowed and no page.route; after chromium for the same fixture reason as technician
+      name: 'technician-pwa',
+      testMatch: /tech-015-.*-pwa\.spec\.ts$/,
+      dependencies: ['chromium'],
+      use: {
+        ...devices['Desktop Chrome'],
+        baseURL: TECHNICIAN_WEB_ORIGIN,
+        serviceWorkers: 'allow',
+      },
     },
   ],
   webServer: webServers(),

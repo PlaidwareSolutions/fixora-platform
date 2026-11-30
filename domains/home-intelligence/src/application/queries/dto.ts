@@ -152,6 +152,19 @@ export interface TechnicianPropertyContextResponse {
   }[];
 }
 
+/**
+ * FIX-SVC-008 D-11 (G-SVC-008-1 decided 2026-11-29, founder round 31: option A): the equipment
+ * items an assigned technician may name a part was fitted to, in recording order: every item's id
+ * and category key, and the systems' category keys. No model, serial, fact, provenance or actor.
+ */
+export interface TechnicianEquipmentListResponse {
+  readonly equipment: readonly {
+    readonly equipment_id: string;
+    readonly category_key: string;
+  }[];
+  readonly systems: readonly { readonly category_key: string }[];
+}
+
 export interface EquipmentListResponse {
   readonly property_id: string;
   readonly equipment: readonly EquipmentResponse[];

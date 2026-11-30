@@ -51,7 +51,7 @@ describe('composeTrustRisk', () => {
     ]);
   });
 
-  test('composes the twenty-four commands (FIX-RISK-008 and FIX-RISK-009 add six each) and fourteen queries (two each); refuses a missing outbox or database', () => {
+  test('composes the twenty-five commands (FIX-RISK-008 and FIX-RISK-009 add six each, the withdrawal one) and sixteen queries (two each, two of FIX-RISK-014); refuses a missing outbox or database', () => {
     const application = composeTrustRisk({
       database,
       declared,
@@ -61,9 +61,11 @@ describe('composeTrustRisk', () => {
     });
     // FIX-RISK-008: + openComplaint and the five steps, + getComplaint and listComplaints, + 3 keys
     // FIX-RISK-009: + the six claim commands, + getClaim and listClaims, + 4 keys
-    expect(Object.keys(application.commands)).toHaveLength(24);
-    expect(Object.keys(application.queries)).toHaveLength(14);
-    expect(application.permissions).toHaveLength(26);
+    // FIX-RISK-009 withdrawal Part B: +1 (withdrawClaim)
+    expect(Object.keys(application.commands)).toHaveLength(25);
+    // FIX-RISK-014: + listPolicyVersions and previewPolicy, + policy.preview
+    expect(Object.keys(application.queries)).toHaveLength(16);
+    expect(application.permissions).toHaveLength(27);
     expect(() => composeTrustRisk(undefined as never)).toThrow(TypeError);
     expect(() =>
       composeTrustRisk({ database, declared, logger, telemetry: NOOP_TELEMETRY } as never),

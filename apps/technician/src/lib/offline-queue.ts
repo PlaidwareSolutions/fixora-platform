@@ -104,6 +104,11 @@ export interface OfflineQueue {
   remove(operationId: string): void;
   /** Whether any entry is stored, whoever's (decides whether the owner must be read at all). */
   hasAny(): boolean;
+  /**
+   * Final-tip review MINOR-1: whether the queue holds any entry THIS build can read and send
+   * (anyone's). The replayer and the Sync Center use this; the update hold uses `hasAny`.
+   */
+  hasReadable(): boolean;
   /** Called after every change of the queue (this tab's, or another tab's when the device tells). */
   subscribe(listener: () => void): () => void;
 }
@@ -287,6 +292,24 @@ export function createOfflineQueue(
       notify();
     },
     hasAny() {
+      // FIX-TECH-015 lead ruling (session A): kind-agnostic by construction. ANY stored entry counts,
+      // also one of an operation type this build does not read (a later part of FIX-TECH-016 written
+      // by a newer build in another tab), and a record that does not parse: the update hold must not
+      // miss pending work because this build's parser cannot read it. Nothing here sends or reads it
+      if (memoryOnly) return memory.length > 0;
+      const raw = readRaw();
+      if (raw === null || raw === '') return false;
+      try {
+        const parsed: unknown = JSON.parse(raw);
+        if (isPlainRecord(parsed) && Array.isArray(parsed.operations)) {
+          return parsed.operations.length > 0;
+        }
+      } catch {
+        // not JSON: counted below
+      }
+      return true;
+    },
+    hasReadable() {
       return load().length > 0;
     },
     subscribe(listener: () => void) {
@@ -340,4 +363,75 @@ export function clearOfflineQueueOnSignOut(
   return session.onSignOut(() => {
     clearOfflineQueue(storage ?? deviceStorage());
   });
+}
+
+/** What the FIX-TECH-015 local-state check found in the stored queue (D8). */
+export type StoredQueueCheck =
+  /** Nothing stored, or every entry readable: nothing was changed. */
+  | { readonly kind: 'compatible' }
+  /** The record itself is not one this build reads: it was removed whole. */
+  | { readonly kind: 'envelope_rejected'; readonly reason: 'unknown_version' | 'malformed' }
+  /** These entries could not be read (another type or version, a broken field, a duplicate) and were removed. */
+  | { readonly kind: 'entries_rejected'; readonly removed: number }
+  /**
+   * Final-tip review MINOR-2: entries could not be read, but the device refused the rewrite while
+   * readable entries share the record: nothing was removed (deleting sendable work is worse than a
+   * held update); the unreadable ones are still never read or sent (G-TECH-015-6).
+   */
+  | { readonly kind: 'rewrite_refused' };
+
+/**
+ * FIX-TECH-015 D8 (Client Experience Standard section 11 item 6): before any screen reads or
+ * rewrites the queue, every stored entry this build cannot send is removed, and the caller tells
+ * the person. Without this, the parser above ignores such an entry and the next write deletes it
+ * without a word. Every readable entry is kept exactly as stored; nothing is written when nothing
+ * is removed. Never sends anything; an entry of a type outside the allowlist (a later part of
+ * FIX-TECH-016, or another build) is never read as one of ours.
+ */
+export function checkStoredQueue(storage: StorageLike | undefined): StoredQueueCheck {
+  if (storage === undefined) return { kind: 'compatible' };
+  let raw: string | null;
+  try {
+    raw = storage.getItem(OFFLINE_QUEUE_STORAGE_KEY);
+  } catch {
+    return { kind: 'compatible' };
+  }
+  if (raw === null || raw === '') return { kind: 'compatible' };
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(raw);
+  } catch {
+    clearJobIntents(OFFLINE_QUEUE_STORAGE_KEY, storage);
+    return { kind: 'envelope_rejected', reason: 'malformed' };
+  }
+  if (!isPlainRecord(parsed) || !Array.isArray(parsed.operations) || parsed.version !== 1) {
+    clearJobIntents(OFFLINE_QUEUE_STORAGE_KEY, storage);
+    const version = isPlainRecord(parsed) ? parsed.version : undefined;
+    return {
+      kind: 'envelope_rejected',
+      reason: typeof version === 'number' && version !== 1 ? 'unknown_version' : 'malformed',
+    };
+  }
+  const items = parsed.operations as unknown[];
+  // exactly the entries the queue itself reads (one per job and owner, one per key), as stored
+  const readable = new Set(parseAll(raw).map((op) => op.operation_id));
+  const keptRaw: unknown[] = [];
+  for (const item of items) {
+    const op = operationOf(item);
+    if (op === undefined || !readable.has(op.operation_id)) continue;
+    readable.delete(op.operation_id);
+    keptRaw.push(item);
+  }
+  const removed = items.length - keptRaw.length;
+  if (removed === 0) return { kind: 'compatible' };
+  try {
+    storage.setItem(OFFLINE_QUEUE_STORAGE_KEY, JSON.stringify({ version: 1, operations: keptRaw }));
+  } catch {
+    // final-tip review MINOR-2: the device refused the rewrite (a full storage)
+    if (keptRaw.length > 0) return { kind: 'rewrite_refused' };
+    // nothing in it can be sent: removing the whole record loses nothing and frees the hold
+    clearJobIntents(OFFLINE_QUEUE_STORAGE_KEY, storage);
+  }
+  device?.notify();
+  return { kind: 'entries_rejected', removed };
 }

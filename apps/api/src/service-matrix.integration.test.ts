@@ -18,7 +18,7 @@ import { type Company, type Person, SupplyWorld } from './test-support/supply-wo
 /**
  * FIX-SVC-005 (plan D-1 to D-5, D-10 to D-12; section 3): every Service Execution route against
  * every actor kind over the real HTTP pipeline, the real PostgreSQL and the real Customer & Identity
- * `Authorizer` with the migrated seeds (migration 0056). One row per route (38; FIX-TECH-011 added getInstalledPartsAsTechnician, G-TECH-009-1 listUnconfirmedRejectionPaths, OD-SVC-003-02 listEndedAssignmentWorkOrders and closeWorkOrderAfterAssignmentEnded, FIX-TECH-021 confirmScopeV2 and requestScopeChangeV2). Every actor kind
+ * `Authorizer` with the migrated seeds (migration 0056). One row per route (42; FIX-HO-014 added getTechnicianFindingsAsHomeowner and getInstalledPartsAsHomeowner, FIX-SVC-007 added listNeedsPersonRecords and listRefusedCompletions, FIX-TECH-011 added getInstalledPartsAsTechnician, G-TECH-009-1 listUnconfirmedRejectionPaths, OD-SVC-003-02 listEndedAssignmentWorkOrders and closeWorkOrderAfterAssignmentEnded, FIX-TECH-021 confirmScopeV2 and requestScopeChangeV2). Every actor kind
  * meets every route: the row names who is ALLOWED and what an allowed call answers; every other kind
  * is DENIED (401 anonymous, the staff session codes on the staff routes for a weak staff session,
  * otherwise the one non-participant block) and no denial may write anything. Within a row every 403
@@ -171,7 +171,7 @@ const answer = (r: CallResult) =>
     r.headers.get('idempotency-replayed'),
   ]);
 
-describe('FIX-SVC-005 the Service Execution authorization matrix (38 routes x 14 actor kinds)', () => {
+describe('FIX-SVC-005 the Service Execution authorization matrix (42 routes x 14 actor kinds)', () => {
   let api: IdentityApi | undefined;
   const a = (): IdentityApi => {
     if (api === undefined) throw new Error('api not started');
@@ -215,6 +215,8 @@ describe('FIX-SVC-005 the Service Execution authorization matrix (38 routes x 14
         objectStore: store,
         evidenceLimits: { allowedContentTypes: ['image/jpeg'], maxSizeBytes: 20_971_520 },
         closeReasons: { current: () => Promise.resolve(closeReasons) },
+        // FIX-HO-014 Part 2: the interim statement, as Development and Staging serve it
+        signoffStatementVersion: 'INTERIM_TEST',
       },
     });
     world = new SupplyWorld(a());
@@ -455,6 +457,8 @@ describe('FIX-SVC-005 the Service Execution authorization matrix (38 routes x 14
       'customer_signoffs',
       'service_outcomes',
       'rejection_path_choices',
+      // FIX-HO-014 Part 3
+      'customer_concerns',
     ]) {
       const rows = await world.sql<{ id: string }>(
         `SELECT * FROM service.${table} WHERE work_order_id = ANY($1::uuid[]) ORDER BY id`,
@@ -699,7 +703,6 @@ describe('FIX-SVC-005 the Service Execution authorization matrix (38 routes x 14
         ['getCurrentScope', '/scope'],
         ['getScopeHistory', '/scope-history'],
         ['getCustomerApprovalStatus', '/approval-status'],
-        ['getServiceOutcome', '/outcome'],
       ] as const
     ).map(([operationId, suffix]): Row => ({
       operationId,
@@ -709,6 +712,33 @@ describe('FIX-SVC-005 the Service Execution authorization matrix (38 routes x 14
       stage: 'CREATED',
       path: (s) => `${ho(s)}${suffix}`,
       allow: { who: HOUSEHOLD, status: 200 },
+    })),
+    // FIX-HO-014 D-2 (OD-W7-09 placeholder C): of the household only the request's creator reads
+    // the outcome; the findings and parts only once the work is completed, which this composition
+    // cannot reach (no completion policy), so here every caller meets the one refusal (the creator's
+    // read of completed work: service-completion-policy.integration.test.ts)
+    {
+      operationId: 'getServiceOutcome',
+      permission: 'work-order.read',
+      staff: false,
+      method: 'GET',
+      stage: 'CREATED',
+      path: (s) => `${ho(s)}/outcome`,
+      allow: { who: ['owner'], status: 200 },
+    },
+    ...(
+      [
+        ['getTechnicianFindingsAsHomeowner', '/findings'],
+        ['getInstalledPartsAsHomeowner', '/parts'],
+      ] as const
+    ).map(([operationId, suffix]): Row => ({
+      operationId,
+      permission: 'work-order.read',
+      staff: false,
+      method: 'GET',
+      stage: 'IN_PROGRESS',
+      path: (s) => `${ho(s)}${suffix}`,
+      allow: { who: [], status: 200 },
     })),
     ...(['approve', 'reject'] as const).map((verb): Row => ({
       operationId: `${verb}ScopeChange`,
@@ -720,6 +750,30 @@ describe('FIX-SVC-005 the Service Execution authorization matrix (38 routes x 14
       body: decision,
       allow: { who: ['owner'], status: 200 },
     })),
+    // FIX-HO-014 Part 2: the homeowner's own sign-off (owner key; the command narrows to the creator)
+    {
+      operationId: 'recordCustomerSignoffAsHomeowner',
+      permission: 'work-order.signoff',
+      staff: false,
+      method: 'POST',
+      stage: 'IN_PROGRESS',
+      path: (s) => `${ho(s)}/signoff`,
+      body: (s) => ({ expected_version: s.version }),
+      // the creator reaches the command; before completion the specified refusal, nothing written
+      allow: { who: ['owner'], status: 409, code: 'SERVICE_INVALID_STATE_TRANSITION' },
+    },
+    // FIX-HO-014 Part 3: the homeowner's "report a problem" (owner key; the command narrows to the creator)
+    {
+      operationId: 'recordCustomerConcern',
+      permission: 'work-order.concern.record',
+      staff: false,
+      method: 'POST',
+      stage: 'IN_PROGRESS',
+      path: (s) => `${ho(s)}/concerns`,
+      body: (s) => ({ expected_version: s.version, statement: 'The drain still leaks.' }),
+      // the creator reaches the command; before completion the state rule refuses, nothing written
+      allow: { who: ['owner'], status: 409, code: 'SERVICE_WRITE_NOT_ALLOWED_IN_STATE' },
+    },
     // ---- staff (/manage): the audited path of OD-W5-02 and the homeowner-instruction path ----------
     {
       operationId: 'createWorkOrder',
@@ -775,6 +829,35 @@ describe('FIX-SVC-005 the Service Execution authorization matrix (38 routes x 14
       method: 'GET',
       stage: 'REJECTED_WITH_CHOICE',
       path: () => '/manage/unconfirmed-rejection-paths',
+      allow: { who: ['staff'], status: 200 },
+    },
+    // FIX-SVC-007 (OD-W5-02 option B): the records a person must look at (the same key and rules)
+    {
+      operationId: 'listNeedsPersonRecords',
+      permission: 'work-order.staff-read',
+      staff: true,
+      method: 'GET',
+      stage: 'IN_PROGRESS',
+      path: () => '/manage/needs-person-records',
+      allow: { who: ['staff'], status: 200 },
+    },
+    {
+      operationId: 'listRefusedCompletions',
+      permission: 'work-order.staff-read',
+      staff: true,
+      method: 'GET',
+      stage: 'IN_PROGRESS',
+      path: () => '/manage/refused-completions',
+      allow: { who: ['staff'], status: 200 },
+    },
+    // FIX-HO-014 Part 3: the open homeowner statements (the same key and rules)
+    {
+      operationId: 'listOpenCustomerConcerns',
+      permission: 'work-order.staff-read',
+      staff: true,
+      method: 'GET',
+      stage: 'IN_PROGRESS',
+      path: () => '/manage/customer-concerns',
       allow: { who: ['staff'], status: 200 },
     },
     {
@@ -841,7 +924,7 @@ describe('FIX-SVC-005 the Service Execution authorization matrix (38 routes x 14
     return [403, 'AUTH_FORBIDDEN'];
   }
 
-  test('the inventory: the matrix covers exactly the 38 Service Execution routes, each with the permission it declares; the staff rows are exactly the /manage ones', () => {
+  test('the inventory: the matrix covers exactly the 45 Service Execution routes, each with the permission it declares; the staff rows are exactly the /manage ones', () => {
     const routes = serviceExecutionRoutes(stubServiceExecutionRoutes());
     const declared = new Map(
       routes.map((r) => [
@@ -850,7 +933,11 @@ describe('FIX-SVC-005 the Service Execution authorization matrix (38 routes x 14
       ]),
     );
     // FIX-TECH-011 D-3: 32 -> 33; G-TECH-009-1: 33 -> 34; OD-SVC-003-02: 34 -> 36; FIX-TECH-021 D-2: 36 -> 38
-    expect(ROWS).toHaveLength(38);
+    // FIX-HO-014 D-2: 38 -> 40
+    // FIX-SVC-007: 40 -> 42 (listNeedsPersonRecords, listRefusedCompletions)
+    // FIX-HO-014 Part 2: 42 -> 43 (recordCustomerSignoffAsHomeowner)
+    // FIX-HO-014 Part 3: 43 -> 45 (recordCustomerConcern, listOpenCustomerConcerns)
+    expect(ROWS).toHaveLength(45);
     expect(new Map(ROWS.map((r) => [r.operationId, r.permission]))).toEqual(declared);
     for (const route of routes) {
       const row = ROWS.find((r) => r.operationId === route.operationId);
@@ -1105,7 +1192,7 @@ describe('FIX-SVC-005 the Service Execution authorization matrix (38 routes x 14
     expect(await fingerprint(s)).toBe(before);
   });
 
-  test("ADR-0014 decision 2: the creator's decision and the staff sign-off need a sign-in within 15 minutes; the routine staff routes accept an older one; nothing is written by the refusals", async () => {
+  test("ADR-0014 decision 2: the creator's decision, the creator's own sign-off and concern and the staff sign-off need a sign-in within 15 minutes; the routine staff routes accept an older one; nothing is written by the refusals", async () => {
     const s = await seed('SCOPE_CHANGE_PENDING');
     const before = await fingerprint(s);
     for (const verb of ['approve', 'reject'] as const) {
@@ -1117,6 +1204,22 @@ describe('FIX-SVC-005 the Service Execution authorization matrix (38 routes x 14
       );
       expect([got.status, got.code], verb).toEqual([401, 'AUTH_RECENT_SIGN_IN_REQUIRED']);
     }
+    // FIX-HO-014 Part 2 (OD-W5-05): the creator's own sign-off too
+    const own = await post(
+      'recordCustomerSignoffAsHomeowner',
+      `/work-orders/${s.workOrderId}/signoff`,
+      sessionAs(person('owner').principal, 'not-recent'),
+      { expected_version: s.version },
+    );
+    expect([own.status, own.code]).toEqual([401, 'AUTH_RECENT_SIGN_IN_REQUIRED']);
+    // FIX-HO-014 Part 3 (OD-W5-05): the creator's "report a problem" too
+    const concern = await post(
+      'recordCustomerConcern',
+      `/work-orders/${s.workOrderId}/concerns`,
+      sessionAs(person('owner').principal, 'not-recent'),
+      { expected_version: s.version, statement: 'The drain still leaks.' },
+    );
+    expect([concern.status, concern.code]).toEqual([401, 'AUTH_RECENT_SIGN_IN_REQUIRED']);
     const stale = sessionAs(person('staff').principal, 'not-recent');
     const signoff = await post(
       'recordCustomerSignoff',
@@ -1138,6 +1241,15 @@ describe('FIX-SVC-005 the Service Execution authorization matrix (38 routes x 14
       (await get('listUnconfirmedRejectionPaths', '/manage/unconfirmed-rejection-paths', stale))
         .status,
     ).toBe(200);
+    // FIX-SVC-007 D-9: both record lists are routine staff reads, not power actions
+    for (const [operationId, path] of [
+      ['listNeedsPersonRecords', '/manage/needs-person-records'],
+      ['listRefusedCompletions', '/manage/refused-completions'],
+      // FIX-HO-014 Part 3: the open statements, the same routine read
+      ['listOpenCustomerConcerns', '/manage/customer-concerns'],
+    ] as const) {
+      expect((await get(operationId, path, stale)).status, operationId).toBe(200);
+    }
     // OD-SVC-003-02: neither the stranded list nor the close is a power action (OD-HO-001-04 item
     // 6 lists neither): an older staff session passes the route and meets the command's own answer
     expect(

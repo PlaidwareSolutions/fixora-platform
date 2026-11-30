@@ -207,7 +207,7 @@ describe('FIX-SUP-004: the registered Marketplace Supply event contracts', () =>
     }
   });
 
-  test('the manifest publishes exactly the fourteen constants and consumes the four of section 10', () => {
+  test('the manifest publishes exactly the fourteen constants and consumes the four of section 10 and, since G-SUP-DEL-1, ACCOUNT_ERASURE_REQUESTED', () => {
     const manifest = readFileSync(join(root, 'domains/marketplace-supply/manifest.yaml'), 'utf8');
     const list = (key: string): string[] =>
       [
@@ -219,6 +219,8 @@ describe('FIX-SUP-004: the registered Marketplace Supply event contracts', () =>
       'CLAIM_OPENED',
       'ELIGIBILITY_BLOCK_CREATED',
       'ELIGIBILITY_BLOCK_CLEARED',
+      // G-SUP-DEL-1 (reporting half): the held report of the account-deletion run
+      'ACCOUNT_ERASURE_REQUESTED',
     ]);
   });
 

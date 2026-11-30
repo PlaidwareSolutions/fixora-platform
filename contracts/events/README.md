@@ -157,6 +157,16 @@ stays `CONFIDENTIAL`. These are the first second-version entries of the catalog:
 (a constant appears once per version, every version with the same owner) came with them, as the rule
 above asks. Every other payload, `SCOPE_CHANGE_REJECTED` included, still carries no amount.
 
+**Version 2 of `PART_INSTALLED` and `PROPERTY_FACT_CONFIRMED` (FIX-SVC-008; owner round 22, G-HOME-008-1
+remedy (a)).** `PART_INSTALLED` version 2 is version 1 plus `service_request_id`, `equipment_id` and the
+part's `manufacturer`, `model_number` and `serial_number` as stored (each nullable): `CONFIDENTIAL`, so a
+consumer never logs them. It is published for every part; version 1 stays `registered` and is no longer
+published. Its consumers (Home Intelligence's `home-intelligence.part-installed` and
+`home-intelligence.part-installed-equipment-facts`) list both versions in the same change.
+`PROPERTY_FACT_CONFIRMED` v1 (`home-intelligence`) is registered from `pending`: the confirmed fact, its
+status and source, subject and attribute key, and the fact it superseded with its previous status;
+`INTERNAL`, never a value.
+
 ## Trust & Risk eligibility block events (FIX-RISK-010)
 
 `fixora.trust_risk.eligibility_block_created` and `_cleared` v1 under `trust-risk/` (producer
@@ -205,9 +215,21 @@ Trust & Risk `./events` entry. All three are **`CONFIDENTIAL`** with retention c
 policy version), a status and, once decided, an outcome code that is a member of the approved list of
 a `trust-risk.claim-outcomes` policy version (OD-W6-16), and they tie a damage or injury claim to a
 work order. No description, category, amount, party id, media or evidence content. The producers are
-Trust & Risk's `OpenClaim`, `DecideClaim` and `CloseClaim`, called only by staff. Consumers:
+Trust & Risk's `OpenClaim`, `DecideClaim`, `CloseClaim` and (since the withdrawal) `WithdrawClaim`, called only by staff. Consumers:
 Marketplace Supply's `supply.claim-opened` (records nothing, FIX-RISK-009 D-13) and, later,
 Commerce's payout hold (FIX-COM-004).
+
+**Version 2 of `CLAIM_CLOSED` (FIX-RISK-009 withdrawal; founder round 31, OD-RISK-009-05 option A).**
+`claim_closed.v2.schema.json` is the version 1 payload with `outcome_code` and `policy_version_id`
+nullable and a required `closed_reason`: `DECIDED` carries both codes, `WITHDRAWN_IN_ERROR` (a claim
+withdrawn from `OPEN` or `EVIDENCE_GATHERING`, founder round 25, OD-RISK-009-04) carries neither (a
+`oneOf` refuses any other pairing). `CONFIDENTIAL`, `delivered-outbox-event`. Commerce's
+`commerce.claim-closed` reads versions 1 and 2 through one handler (it reads only the three ids). The
+withdrawal plan's Part A registered version 2 and moved the consumer; Part B publishes version 2 for
+every close (`CloseClaim` with `DECIDED`, `WithdrawClaim` with `WITHDRAWN_IN_ERROR`) and is deployed
+only after Part A's worker is live (a worker that does not list a version records it as a contract
+violation and its sweep settles the row; `docs/runbooks/claim-withdrawal.md`). Version 1 is retired:
+no longer published (`RETIRED_TRUST_RISK_EVENTS`), still registered so delivered events validate.
 
 ## Registry metadata: `pii_classification` and `retention_class`
 

@@ -72,6 +72,10 @@ export const CONFLICT_CONSTRAINTS: ReadonlySet<string> = new Set([
   'customer_payment_profile_references_payer_key',
   // FIX-COM-002 (migration 0071): an intent recorded twice under one operation id
   'provider_call_intents_pkey',
+  // FIX-COM-004 Part 2 (migration 0092): a provider event's fact recorded twice
+  'provider_event_facts_pkey',
+  'provider_event_fact_amounts_pkey',
+  'reconciliation_item_operations_pkey',
 ]);
 
 /**

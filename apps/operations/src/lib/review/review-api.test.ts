@@ -1,7 +1,7 @@
 import { createApiClient } from '@fixora/api-client';
 import { describe, expect, it } from 'vitest';
 
-import { createDraftStore } from '../drafts';
+import { createDraftStore } from '@fixora/staff-shell';
 import { scriptedProvider, testServices } from '../test-services';
 import { CASE_ID, REVIEW_ID } from './fixtures';
 import {
@@ -324,5 +324,35 @@ describe('refusals reach the screens as codes, never as server prose (AC-09, AC-
     expect(result).toMatchObject({ ok: false, refusal: { id: 'offline' } });
     expect(seen).toHaveLength(3);
     expect(new Set(seen.map((s) => s.headers['idempotency-key'])).size).toBe(1);
+  });
+});
+
+describe('a submission is bound to the reviewer it was started for (G-CMD-RETRY-PERSON-1)', () => {
+  it('a 503, then a sign-out during the wait: ONE request, the refusal, nothing sent after it', async () => {
+    const { deps, seen, session } = await setup([
+      problem(503, 'AUTH_AUTHORIZER_UNAVAILABLE'),
+      ok(TRANSITION),
+    ]);
+    const result = await closeReview({ ...deps, sleep: () => session.signOut() }, REVIEW_ID, {
+      expectedVersion: 7,
+      guidanceId: 'G',
+      guidanceVersion: 1,
+    });
+    expect(result.ok).toBe(false);
+    expect(seen).toHaveLength(1);
+  });
+
+  it('a 503 with the same reviewer throughout is retried as before (one success)', async () => {
+    const { deps, seen } = await setup([
+      problem(503, 'AUTH_AUTHORIZER_UNAVAILABLE'),
+      ok(TRANSITION),
+    ]);
+    const result = await closeReview(deps, REVIEW_ID, {
+      expectedVersion: 7,
+      guidanceId: 'G',
+      guidanceVersion: 1,
+    });
+    expect(result.ok).toBe(true);
+    expect(seen).toHaveLength(2);
   });
 });

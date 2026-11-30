@@ -7,10 +7,9 @@ import {
   type RunCommandOptions,
   type WorkOrderCommandResponse,
   classifyFailure,
-  runCommand,
 } from '@fixora/api-client';
-import type { SessionController } from '@fixora/auth-client';
 
+import { type SendSession, runBound } from './owner';
 import { loadTechnicianContext } from './context';
 import type { FindingBody, FindingIntent } from './finding-intents';
 import { serverHeldText } from './text-bound';
@@ -32,7 +31,7 @@ export const FINDINGS_OPERATIONS = Object.freeze([
 ] as const);
 
 type Caller = Pick<ApiClient, 'call'>;
-type Renewal = Pick<SessionController, 'withRenewal'>;
+type Renewal = SendSession;
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 /**
@@ -219,9 +218,6 @@ export async function loadFindings(
   return answer;
 }
 
-const sessionExpired = (answer: ApiResult<unknown>): boolean =>
-  !answer.ok && classifyFailure(answer.failure) === 'session_expired';
-
 /** The send of one stored intent: the stored body goes out unchanged, with the stored key, on every retry. */
 export function sendFinding(
   api: Caller,
@@ -234,23 +230,20 @@ export function sendFinding(
     correlationId: intent.correlationId,
   };
   const body = intent.body as FindingBody;
-  return runCommand<WorkOrderCommandResponse>(
+  return runBound<WorkOrderCommandResponse>(
+    session,
     (next) =>
-      session.withRenewal(
-        () =>
-          api.call('recordTechnicianFinding', {
-            params: { workOrderId: intent.workOrderId },
-            body: {
-              expected_version: body.expected_version,
-              description: body.description,
-              observed_at: body.observed_at,
-              supersedes_finding_id: body.supersedes_finding_id,
-            },
-            idempotencyKey: next.idempotencyKey,
-            correlationId: next.correlationId,
-          }),
-        sessionExpired,
-      ),
+      api.call('recordTechnicianFinding', {
+        params: { workOrderId: intent.workOrderId },
+        body: {
+          expected_version: body.expected_version,
+          description: body.description,
+          observed_at: body.observed_at,
+          supersedes_finding_id: body.supersedes_finding_id,
+        },
+        idempotencyKey: next.idempotencyKey,
+        correlationId: next.correlationId,
+      }),
     { ...options, intent: key },
   );
 }
@@ -358,18 +351,15 @@ export function sendAccept(
     correlationId: intent.correlationId,
   };
   const body = intent.body;
-  return runCommand<WorkOrderCommandResponse>(
+  return runBound<WorkOrderCommandResponse>(
+    session,
     (next) =>
-      session.withRenewal(
-        () =>
-          api.call('acceptWorkOrder', {
-            params: { workOrderId: intent.workOrderId },
-            body: { expected_version: body.expected_version },
-            idempotencyKey: next.idempotencyKey,
-            correlationId: next.correlationId,
-          }),
-        sessionExpired,
-      ),
+      api.call('acceptWorkOrder', {
+        params: { workOrderId: intent.workOrderId },
+        body: { expected_version: body.expected_version },
+        idempotencyKey: next.idempotencyKey,
+        correlationId: next.correlationId,
+      }),
     { ...options, intent: key },
   );
 }

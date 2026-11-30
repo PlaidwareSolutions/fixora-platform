@@ -98,6 +98,7 @@ import { composeOrganizationConfirmation } from '../composition/organization.js'
 import { composeContractorJobReport } from '../composition/contractor-job-report.js';
 import { createPlatformRecordReads } from '../composition/platform-records.js';
 import { createIncidentWorkOrderReader } from '../composition/incident-work-order.js';
+import { createBlockSubjectReader } from '../composition/block-subject.js';
 import { composeOverrideScope } from '../composition/override-scope.js';
 import {
   createDeciderScopeAdapter,
@@ -113,8 +114,10 @@ import {
   createServiceFulfillmentAdapter,
   createServicePolicyAdapter,
   createServiceTechnicianAdapter,
+  interimSignoffStatementVersion,
 } from '../composition/service-execution.js';
 import { composeTechnicianBrief } from '../composition/technician-brief.js';
+import { composeWorkOrderEquipment } from '../composition/work-order-equipment.js';
 import { composeTrustRisk } from '../composition/trust-risk.js';
 import { createWaitlistConsentAdapter } from '../composition/waitlist-consent.js';
 import { FULFILLMENT_POLICY_DEFINITIONS } from '../fulfillment-policy-definitions.js';
@@ -301,7 +304,12 @@ function createMintingProvider(): MintingProvider {
     renew(token: string, overrides?: FactOverrides) {
       const record = credentials.get(token);
       if (record === undefined) return undefined;
-      const next = `fixture-${randomUUID()}`;
+      // the renewed token keeps the minted uuid (FIX-AUTH-CLIENT-RENEWAL-SUBJECT): the browser's
+      // fixture adapter names the person by it, so the same person renews as the same subject
+      const stem = /^fixture-([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})/.exec(
+        token,
+      )?.[1];
+      const next = `fixture-${stem ?? randomUUID()}-${randomUUID().slice(0, 8)}`;
       credentials.set(next, {
         subject: record.subject,
         authentication: factsFor(profiles.get(record.subject) ?? 'homeowner', overrides),
@@ -676,6 +684,13 @@ export async function startE2eApi(): Promise<{ close(): Promise<void> }> {
   // facade, real candidate pool over the Supply facade and the Trust & Risk readers). Only the
   // INPUTS no route creates yet (a service request, its offers, the technician's eligibility facts)
   // are seeded by the control server below; every read and write under test is the real route.
+  // FIX-SVC-008 review MAJOR-1 (P1): the request facts the part's equipment check reads, on the
+  // decision pool as the bootstrap's `fulfillmentForService`
+  const decisionFulfillmentLookups = composeFulfillmentApplication({
+    database: decisionDatabase,
+    logger,
+    outbox,
+  }).lookups;
   // FIX-DIAG-010 review item 3 (ADR-0011 P1): the booking's Diagnosis read on the decision pool
   const diagnosisBooking = createDiagnosisBookingReader({ database: decisionDatabase });
   const fulfillmentSupply = createMarketplaceSupplyFacade({ database: decisionDatabase });
@@ -813,6 +828,8 @@ export async function startE2eApi(): Promise<{ close(): Promise<void> }> {
         risk.createEligibilityBlock(tx, {
           subject: { type: 'technician', id: technicianId },
           reasonCode: 'MANUAL_STAFF_BLOCK',
+          // FIX-RISK-014 D-3: a person's block records a reason
+          reason: 'Blocked by staff for this test',
           operationId: randomUUID(),
           actor: { type: 'user', id: staffUserId },
         }),
@@ -872,6 +889,8 @@ export async function startE2eApi(): Promise<{ close(): Promise<void> }> {
           serviceExecution: {
             application: composeServiceApplication({
               database,
+              // FIX-SVC-007 D-5: refused completions recorded on the decision pool, as the bootstrap
+              refusalDatabase: decisionDatabase,
               logger,
               outbox, // FIX-SVC-004 D-4, as the bootstrap
               // as the bootstrap: the lookups of a Fulfillment instance on the decision pool (P1)
@@ -889,12 +908,25 @@ export async function startE2eApi(): Promise<{ close(): Promise<void> }> {
               // FIX-TECH-012: the production completion policy adapter over the real Trust & Risk
               // facade, as the bootstrap; no version is active until a spec activates a FIXTURE one
               policy: createServicePolicyAdapter(trustRiskFacade),
+              // FIX-HO-014 H-6: as the bootstrap, the interim sign-off statement version this
+              // environment serves (development: served; production would read null, OD-W7-13)
+              signoffStatementVersion: interimSignoffStatementVersion(IDENTITY.environment),
             }),
             requestProperty: async (serviceRequestId) =>
               (await fulfillment.lookups.requestFacts(serviceRequestId))?.propertyId,
             contractorOfTechnician: async (technicianId) =>
               (await fulfillmentSupply.technicianAffiliation(technicianId))?.contractorId,
             contractorExists: (contractorId) => fulfillmentSupply.contractorExists(contractorId),
+            // FIX-SVC-008 D-2 (S4, P1; review MAJOR-1): as the bootstrap, on the decision pool
+            workOrderEquipmentIds: composeWorkOrderEquipment({
+              workOrderFacts: composeServiceApplication({
+                database: decisionDatabase,
+                logger,
+                outbox, // never used: only the lookups of this instance are read
+              }).lookups.workOrderFacts,
+              requestFacts: (id) => decisionFulfillmentLookups.requestFacts(id),
+              home: homeOnDecisionPool,
+            }),
           },
           fulfillment: {
             application: fulfillment,
@@ -929,6 +961,10 @@ export async function startE2eApi(): Promise<{ close(): Promise<void> }> {
             // FIX-RISK-007 D-7: as the bootstrap, Service Execution's facade on the decision pool
             incidentWorkOrder: createIncidentWorkOrderReader(
               createServiceExecutionFacade({ database: decisionDatabase }),
+            ),
+            // FIX-RISK-014 D-4: as the bootstrap, Supply's facade on the decision pool
+            blockSubject: createBlockSubjectReader(
+              createMarketplaceSupplyFacade({ database: decisionDatabase }),
             ),
             environment: 'development',
             telemetry: NOOP_TELEMETRY,
@@ -1276,6 +1312,7 @@ export async function startE2eApi(): Promise<{ close(): Promise<void> }> {
             requester_token?: unknown;
             property_id?: unknown;
             with_region?: unknown;
+            diagnostic_case_id?: unknown;
           };
           const tokens = Array.isArray(body.tokens)
             ? body.tokens.filter((t): t is string => typeof t === 'string')
@@ -1299,6 +1336,16 @@ export async function startE2eApi(): Promise<{ close(): Promise<void> }> {
             send(response, 400, {});
             return;
           }
+          // FIX-SVC-008 Part B (rulings 5 and 6): an optional existing case of the seeded property
+          const caseId = body.diagnostic_case_id;
+          if (
+            caseId !== undefined &&
+            (typeof caseId !== 'string' ||
+              !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(caseId))
+          ) {
+            send(response, 400, {});
+            return;
+          }
           send(
             response,
             201,
@@ -1311,6 +1358,13 @@ export async function startE2eApi(): Promise<{ close(): Promise<void> }> {
               ...(requesterSubject === undefined ? {} : { requesterSubject }),
               ...(typeof body.property_id === 'string' ? { propertyId: body.property_id } : {}),
               ...(body.with_region === true ? { withRegion: true } : {}),
+              ...(caseId === undefined
+                ? {}
+                : {
+                    diagnosticCaseId: caseId,
+                    caseProperty: (id: string) =>
+                      diagnosis.application.queries.resolveCaseProperty(id),
+                  }),
             }),
           );
           return;

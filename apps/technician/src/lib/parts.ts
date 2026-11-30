@@ -7,10 +7,9 @@ import {
   type RunCommandOptions,
   type WorkOrderCommandResponse,
   classifyFailure,
-  runCommand,
 } from '@fixora/api-client';
-import type { SessionController } from '@fixora/auth-client';
 
+import { type SendSession, runBound } from './owner';
 import type { PartBody, PartIntent } from './part-intents';
 import { codePoints, serverHeldText } from './text-bound';
 
@@ -25,10 +24,12 @@ import { codePoints, serverHeldText } from './text-bound';
 export const PARTS_OPERATIONS = Object.freeze([
   'getInstalledPartsAsTechnician',
   'recordInstalledPart',
+  // FIX-SVC-008 Part B: the home equipment items a part may name it was fitted to
+  'listTechnicianPropertyEquipment',
 ] as const);
 
 type Caller = Pick<ApiClient, 'call'>;
-type Renewal = Pick<SessionController, 'withRenewal'>;
+type Renewal = SendSession;
 
 /**
  * The contract's bounds of `InstalledPartRequest` (held once here; `parts.test.ts` checks each EQUALS
@@ -38,6 +39,8 @@ type Renewal = Pick<SessionController, 'withRenewal'>;
 export const MAX_DESCRIPTION = 4000;
 export const MAX_DETAIL = 200;
 export const MAX_QUANTITY = 2_147_483_647;
+/** FIX-SVC-008 Part B: the contract's bound of an equipment item's `category_key` (1 to 64). */
+export const MAX_CATEGORY = 64;
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -62,6 +65,8 @@ export interface PartView {
   readonly installedAt: string;
   /** The part this one corrects, as the server links it; null for a first record. */
   readonly corrects: string | null;
+  /** FIX-SVC-008 Part B: the home equipment item the server holds it was fitted to; null for none. */
+  readonly equipmentId: string | null;
 }
 
 export interface PartsView {
@@ -110,6 +115,9 @@ function partOf(value: unknown, workOrderId: string): PartView | undefined {
   if (corrects !== null && !isId(corrects)) return undefined;
   const task = own(value, 'work_task_id');
   if (task !== null && !isId(task)) return undefined;
+  // FIX-SVC-008 Part B D-7: a required field of the contract; missing or malformed is unreadable
+  const equipmentId = own(value, 'equipment_id');
+  if (equipmentId !== null && !isId(equipmentId)) return undefined;
   return Object.freeze({
     id,
     description,
@@ -119,6 +127,7 @@ function partOf(value: unknown, workOrderId: string): PartView | undefined {
     serialNumber,
     installedAt,
     corrects,
+    equipmentId,
   });
 }
 
@@ -188,6 +197,107 @@ export async function loadParts(
   return answer;
 }
 
+/**
+ * FIX-SVC-008 Part B: one home equipment item as the "Fitted to" choice shows it. Only these three are
+ * copied (D-4): the server's id, the item's 1-based position in the server's WHOLE list (its label
+ * number, the same everywhere it is shown) and the category key exactly as the server sent it, or
+ * null when the server sent none. Nothing is inferred; the systems of the answer are never read.
+ */
+export interface EquipmentItem {
+  readonly id: string;
+  readonly number: number;
+  readonly category: string | null;
+}
+
+export type EquipmentAnswer =
+  | { readonly kind: 'list'; readonly items: readonly EquipmentItem[] }
+  /** Any 403, 404 or 409: Fixora does not list this home's equipment here (one answer). */
+  | { readonly kind: 'not_listed' }
+  /** The server answered 200 with a body this app cannot trust: no item is offered. */
+  | { readonly kind: 'unreadable' };
+
+/**
+ * What the screen holds of the list (D-3, D-5): an answer, a read that failed (shown as "could not
+ * be read"), or no read (the screen did not need one).
+ */
+export type EquipmentState =
+  EquipmentAnswer | { readonly kind: 'failed' } | { readonly kind: 'not_read' };
+
+/**
+ * The equipment list as an allowlist (D-4). A body naming another request, an item this app cannot
+ * read whole, or a repeated id is unreadable as a whole: an item is never dropped silently, so no
+ * item's number shifts.
+ */
+export function parseEquipment(raw: unknown, requestId: string): EquipmentAnswer {
+  if (!isRecord(raw) || !sameId(own(raw, 'request_id'), requestId)) return { kind: 'unreadable' };
+  const rows = own(raw, 'equipment');
+  if (!Array.isArray(rows)) return { kind: 'unreadable' };
+  const items: EquipmentItem[] = [];
+  const seen = new Set<string>();
+  for (const row of rows as unknown[]) {
+    if (!isRecord(row)) return { kind: 'unreadable' };
+    const id = own(row, 'equipment_id');
+    if (!isId(id) || seen.has(id.toLowerCase())) return { kind: 'unreadable' };
+    seen.add(id.toLowerCase());
+    const key = own(row, 'category_key');
+    const category = key === null ? null : serverHeldText(key, MAX_CATEGORY);
+    if (category === undefined) return { kind: 'unreadable' };
+    items.push(Object.freeze({ id, number: items.length + 1, category }));
+  }
+  return { kind: 'list', items: Object.freeze(items) };
+}
+
+/**
+ * OD-SVC-008-B1 placeholder A: the items the choice offers are the ones the server gave a category,
+ * a PURE narrowing of the server's list. It never adds an item, never renumbers one (each keeps its
+ * position in the whole list) and keeps the server's order.
+ */
+export const offeredEquipment = (items: readonly EquipmentItem[]): readonly EquipmentItem[] =>
+  items.filter((item) => item.category !== null);
+
+/** One label everywhere (D-7): the item's number and the server's category text, never the id. */
+export const equipmentLabel = (item: EquipmentItem): string =>
+  item.category === null || item.category === ''
+    ? `Equipment item ${String(item.number)}`
+    : `Equipment item ${String(item.number)}, ${item.category}`;
+
+/** The offered item of a list with this id, if any (the check before a send, D-8). */
+export function offeredItem(
+  equipment: EquipmentState,
+  id: string | null,
+): EquipmentItem | undefined {
+  if (id === null || equipment.kind !== 'list') return undefined;
+  return offeredEquipment(equipment.items).find((item) => sameId(item.id, id));
+}
+
+/** The item of a list with this id, offered or not (the stored reference, D-7). */
+export function listedItem(equipment: EquipmentState, id: string): EquipmentItem | undefined {
+  if (equipment.kind !== 'list') return undefined;
+  return equipment.items.find((item) => sameId(item.id, id));
+}
+
+/**
+ * One read of the request's equipment. A 403, 404 or any 409 (`DIAGNOSIS_RESULT_NOT_READY`
+ * included) is "not listed"; every other failure stays a failure.
+ */
+export async function loadEquipment(
+  api: Caller,
+  requestId: string,
+  correlationId: string,
+): Promise<ApiResult<EquipmentAnswer>> {
+  const answer = await api.call('listTechnicianPropertyEquipment', {
+    params: { requestId },
+    correlationId,
+  });
+  if (answer.ok) return { ...answer, data: parseEquipment(answer.data, requestId) };
+  const state = classifyFailure(answer.failure);
+  const conflict = answer.failure.kind === 'api' && answer.failure.status === 409;
+  if (state === 'forbidden' || state === 'not_found' || conflict) {
+    return { ok: true, status: 200, replayed: false, correlationId, data: { kind: 'not_listed' } };
+  }
+  return answer;
+}
+
 /** What a typed quantity would be refused for before any send (the contract: a whole number 1 to MAX). */
 export type QuantityProblem = 'missing' | 'not_whole' | 'too_large';
 
@@ -213,10 +323,12 @@ export function detailProblem(text: string): 'too_long' | undefined {
 /** The detail as sent: null when nothing but spaces is typed (never an empty text), else exactly as typed. */
 export const detailValue = (text: string): string | null => (text.trim() === '' ? null : text);
 
-const sessionExpired = (answer: ApiResult<unknown>): boolean =>
-  !answer.ok && classifyFailure(answer.failure) === 'session_expired';
-
-/** The send of one stored intent: the stored body goes out unchanged, with the stored key, on every retry. */
+/**
+ * The send of one stored intent: the stored body goes out unchanged, with the stored key, on every
+ * retry. FIX-SVC-008 Part B D-6: `equipment_id` is sent only when the body names an item; for none
+ * the key is absent, never null (null and absent fingerprint differently, so a body stored before
+ * Part B is resent byte-identical).
+ */
 export function sendPart(
   api: Caller,
   session: Renewal,
@@ -228,27 +340,25 @@ export function sendPart(
     correlationId: intent.correlationId,
   };
   const body: PartBody = intent.body;
-  return runCommand<WorkOrderCommandResponse>(
+  return runBound<WorkOrderCommandResponse>(
+    session,
     (next) =>
-      session.withRenewal(
-        () =>
-          api.call('recordInstalledPart', {
-            params: { workOrderId: intent.workOrderId },
-            body: {
-              expected_version: body.expected_version,
-              description: body.description,
-              quantity: body.quantity,
-              installed_at: body.installed_at,
-              manufacturer: body.manufacturer,
-              model_number: body.model_number,
-              serial_number: body.serial_number,
-              supersedes_installed_part_id: body.supersedes_installed_part_id,
-            },
-            idempotencyKey: next.idempotencyKey,
-            correlationId: next.correlationId,
-          }),
-        sessionExpired,
-      ),
+      api.call('recordInstalledPart', {
+        params: { workOrderId: intent.workOrderId },
+        body: {
+          expected_version: body.expected_version,
+          description: body.description,
+          quantity: body.quantity,
+          installed_at: body.installed_at,
+          manufacturer: body.manufacturer,
+          model_number: body.model_number,
+          serial_number: body.serial_number,
+          supersedes_installed_part_id: body.supersedes_installed_part_id,
+          ...(body.equipment_id === null ? {} : { equipment_id: body.equipment_id }),
+        },
+        idempotencyKey: next.idempotencyKey,
+        correlationId: next.correlationId,
+      }),
     { ...options, intent: key },
   );
 }
@@ -285,7 +395,8 @@ export type NamedField =
   | 'manufacturer'
   | 'model_number'
   | 'serial_number'
-  | 'supersedes_installed_part_id';
+  | 'supersedes_installed_part_id'
+  | 'equipment_id';
 const NAMED: readonly string[] = [
   'description',
   'quantity',
@@ -294,6 +405,7 @@ const NAMED: readonly string[] = [
   'model_number',
   'serial_number',
   'supersedes_installed_part_id',
+  'equipment_id',
 ];
 
 function namedFields(failure: ApiFailure): readonly NamedField[] {

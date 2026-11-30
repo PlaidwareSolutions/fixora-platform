@@ -1,0 +1,42 @@
+{
+  "name": "@fixora/platform-integrations",
+  "version": "0.0.0",
+  "private": true,
+  "description": "The integrations capability of the Fixora platform (FIX-ECO-006): the PartnerPort the Ecosystem domain calls a partner through, the scripted fake partner composable outside Production, the signed webhook scheme both ways with a two-secret rotation overlap, the integration secret resolver by variable name, and the outbound delivery transport with its destination guard (HTTPS on port 443 only, refused address ranges after resolution, the checked address pinned for the connection, TLS verified, no redirect, no proxy, capped bodies, one deadline). Server-only and vendor-neutral: no partner SDK and no third-party module.",
+  "type": "module",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    },
+    "./scripted": {
+      "types": "./dist/scripted.d.ts",
+      "default": "./dist/scripted.js"
+    }
+  },
+  "files": [
+    "dist"
+  ],
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "lint": "eslint .",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@fixora/platform-adapters": "workspace:*",
+    "@fixora/platform-config": "workspace:*",
+    "@fixora/platform-errors": "workspace:*",
+    "@fixora/platform-webhooks": "workspace:*",
+    "@fixora/shared-types": "workspace:*"
+  },
+  "devDependencies": {
+    "@fixora/eslint-config": "workspace:*",
+    "@fixora/test-utils": "workspace:*",
+    "@fixora/tsconfig": "workspace:*",
+    "@types/node": "catalog:",
+    "eslint": "catalog:",
+    "typescript": "catalog:",
+    "vitest": "catalog:"
+  }
+}

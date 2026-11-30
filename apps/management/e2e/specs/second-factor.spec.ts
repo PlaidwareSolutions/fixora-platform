@@ -169,7 +169,7 @@ test('the staff form never creates a provider user and does not reveal an unknow
   await page.getByLabel('The code we emailed you').fill('123456');
   await page.getByRole('button', { name: 'Continue' }).click();
   await expect(page.getByRole('alert').first()).toBeVisible();
-  expect(stubs.providerRequests).toContain('POST /otps/email/send/primary');
+  expect(stubs.providerRequests).toContain('POST /otps/email/send');
   expect(stubs.providerRequests.some((r) => r.includes('login_or_create'))).toBe(false);
   expect(stubs.apiRequests).toEqual([]);
   await axe(page);

@@ -4,7 +4,7 @@ import { type ClientState, classifyFailure, createCorrelation } from '@fixora/ap
 import Link from 'next/link';
 import { type ReactNode, type Ref, useCallback, useEffect, useRef, useState } from 'react';
 
-import { useServices } from '../lib/app-context';
+import { useMountBinding, useServices } from '../lib/app-context';
 import { isRequestId } from '../lib/brief';
 import { isOnline } from '../lib/connectivity';
 import { findWorkOrder } from '../lib/findings';
@@ -16,6 +16,7 @@ import {
   type PriceDraft,
   readPriceEntry,
 } from '../lib/price-entry';
+import { jobSendRefusal, ownerAllows } from '../lib/owner';
 import { type ReadGate, createReadGate } from '../lib/read-gate';
 import {
   ROUTES,
@@ -891,6 +892,8 @@ export function takesFocus(outcome: Outcome | undefined): boolean {
 /** The scope of one job: find its work order, read the scope, send one command at a time, show the server's answer. */
 export function ScopeScreen({ requestId }: { readonly requestId: string }) {
   const { api, session, reporter } = useServices();
+  // G-CMD-RETRY-PERSON-1: the screen's ONE binding, taken at mount (plan section 0)
+  const bound = useMountBinding();
   const valid = isRequestId(requestId);
   const [screen, setScreen] = useState<Screen>({ phase: 'loading' });
   const [draft, setDraft] = useState<Draft>(EMPTY_DRAFT);
@@ -948,9 +951,46 @@ export function ScopeScreen({ requestId }: { readonly requestId: string }) {
     const intent = held();
     if (intent === undefined || sendingRef.current) return;
     sendingRef.current = true;
+    // shown at once, so an earlier answer is never left on the page while the person is read
+    // again; a refusal drops it
     announce({ kind: 'sending', action: intent.action });
     try {
-      const outcomeOf = await sendScopeIntent(api, session, intent);
+      // G-OWNER-BIND-2: what a send stopped by the owner check does (lib/owner.ts)
+      const refusal = jobSendRefusal({
+        clearOutcome: () => {
+          if (mounted.current) setOutcome(undefined);
+        },
+        forget: () => {
+          if (!mounted.current) return;
+          setDraft(EMPTY_DRAFT);
+          setOutcome(undefined);
+          setProblem(undefined);
+          setPriceShown(false);
+          confirmingRef.current = undefined;
+          setConfirming(undefined);
+        },
+        show: (next) => {
+          if (!mounted.current) return;
+          setScreen(next);
+          setRefreshing(false);
+        },
+        reload: () => {
+          if (mounted.current) setAttempt((n) => n + 1);
+        },
+      });
+      // G-OWNER-BIND-2: the person signed in is read again right before the stored key goes out;
+      // anyone else (or no answer) and nothing is sent
+      const gate = await ownerAllows(
+        api,
+        bound,
+        intent.ownerId,
+        createCorrelation().correlationId,
+        refusal,
+      );
+      if (gate === undefined) return;
+      const outcomeOf = await sendScopeIntent(api, gate.session, intent);
+      // G-OWNER-BIND-2: a retry dropped after a renewal to someone else: nothing more is done here
+      if (gate.stopped()) return;
       const settled: ScopeSettled =
         intent.action === 'start' ? settleStart(outcomeOf) : settleConfirm(outcomeOf);
       if (resolvesScope(settled)) store.resolve(requestId, intent.idempotencyKey);
@@ -993,7 +1033,7 @@ export function ScopeScreen({ requestId }: { readonly requestId: string }) {
     } finally {
       sendingRef.current = false;
     }
-  }, [api, session, reporter, requestId, store, announce, held, reread]);
+  }, [api, bound, reporter, requestId, store, announce, held, reread]);
 
   useEffect(() => {
     const token = gate.begin();

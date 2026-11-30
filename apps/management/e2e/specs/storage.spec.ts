@@ -18,14 +18,10 @@ import {
  * are searched for the permission list, the authenticator key, the recovery codes, the codes and
  * the bearer the API received.
  *
- * What the identity provider's own SDK keeps is named and left as it is: its `stytch_sdk_state_`
- * entry and its session cookies stay script-readable until FIX-SEC-005's backend-for-frontend (its
- * AC-11; ADR-0013 option C; plan hand-off H-3). This test fails if Fixora code adds any entry or
- * cookie of its own, and if any stored value carries a permission key or a factor secret.
+ * Since FIX-SEC-005 Part 2 (P2-D4) no vendor SDK is loaded: the server holds the provider session and
+ * the browser holds only the HttpOnly cookie, which no script can read. The test is therefore
+ * stricter than FIX-MGMT-001's: no storage entry and no script-readable cookie of anyone remain.
  */
-
-const PROVIDER_KEY = /^stytch_sdk_state_/;
-const PROVIDER_COOKIE = /^stytch_session(_jwt)?$/;
 
 async function storageDump(page: Page) {
   return page.evaluate(async () => {
@@ -67,13 +63,9 @@ test('AC-3: nothing Fixora writes holds a secret, a session or the permission li
   await expect(page.getByRole('heading', { name: 'Management', exact: true })).toBeVisible();
 
   const signedIn = await storageDump(page);
-  // the only keys and cookies are the provider's own
-  for (const [key] of [...signedIn.local, ...signedIn.session]) {
-    expect(key, `storage key ${key}`).toMatch(PROVIDER_KEY);
-  }
-  for (const [name] of signedIn.cookies) {
-    expect(name, `cookie ${name ?? ''}`).toMatch(PROVIDER_COOKIE);
-  }
+  // nothing at all: no storage entry and no script-readable cookie
+  expect([...signedIn.local, ...signedIn.session]).toEqual([]);
+  expect(signedIn.cookies).toEqual([]);
   expect(signedIn.indexedDb).toEqual([]);
 
   const permissions = (STAFF_ME.body as { data: { permissions: string[] } }).data.permissions;
@@ -94,11 +86,8 @@ test('AC-3: nothing Fixora writes holds a secret, a session or the permission li
   await page.getByRole('button', { name: 'Sign out' }).click();
   await expect(page.getByRole('heading', { name: 'You are signed out' })).toBeVisible();
   const signedOut = await storageDump(page);
-  for (const [key, value] of [...signedOut.local, ...signedOut.session]) {
-    expect(key).toMatch(PROVIDER_KEY);
-    for (const needle of permissions) expect(value.includes(needle)).toBe(false);
-  }
-  expect(signedOut.cookies.filter(([name]) => name !== undefined && name !== '')).toEqual(
-    signedOut.cookies.filter(([name]) => PROVIDER_COOKIE.test(name ?? '')),
-  );
+  expect([...signedOut.local, ...signedOut.session]).toEqual([]);
+  expect(signedOut.cookies).toEqual([]);
+  // the server-side session is gone too: the HttpOnly cookie was removed at sign-out
+  expect(await page.context().cookies()).toEqual([]);
 });

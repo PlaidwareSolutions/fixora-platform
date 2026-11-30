@@ -3,9 +3,11 @@ import { describe, expect, test } from 'vitest';
 
 import { WORK_ORDER_STATES, type WorkOrderState } from '../value-objects/vocabulary.js';
 import {
+  customerConcernOptions,
   evidenceWriteOptions,
   findingWriteOptions,
   installedPartWriteOptions,
+  prepareCustomerConcern,
   prepareCustomerSignoff,
   prepareEvidence,
   prepareFinding,
@@ -114,6 +116,12 @@ const drivers: Record<ChildRecord, (state: WorkOrderState) => unknown> = {
       signedOffByUserId: HOMEOWNER_ID,
       signedOffAt: T2,
     }),
+  customerConcern: (s) =>
+    prepareCustomerConcern(workOrder(s), {
+      reportedByUserId: HOMEOWNER_ID,
+      statement: 'The drain still leaks.',
+      reportedAt: T2,
+    }),
   rejectionPathChoice: (s) =>
     prepareRejectionPathChoice(workOrder(s), {
       actor: TECH,
@@ -162,6 +170,7 @@ describe('each child record is written only in its listed states', () => {
       installedPart: ['IN_PROGRESS'],
       serviceOutcome: ['COMPLETED', 'CUSTOMER_REVIEW', 'CLOSED'],
       customerSignoff: ['CUSTOMER_REVIEW'],
+      customerConcern: ['COMPLETED', 'CUSTOMER_REVIEW'],
       rejectionPathChoice: ['CUSTOMER_REJECTED'],
       evidence: [
         'ARRIVED',
@@ -171,6 +180,23 @@ describe('each child record is written only in its listed states', () => {
         'CUSTOMER_REJECTED',
       ],
     });
+  });
+
+  test('FIX-HO-014 H-8: customerConcernOptions offers the statement in exactly the states prepareCustomerConcern accepts', () => {
+    for (const state of WORK_ORDER_STATES) {
+      const accepted = (() => {
+        try {
+          drivers.customerConcern(state);
+          return true;
+        } catch {
+          return false;
+        }
+      })();
+      expect(customerConcernOptions(workOrder(state)).canReport, state).toBe(accepted);
+    }
+    expect(WORK_ORDER_STATES.filter((s) => customerConcernOptions(workOrder(s)).canReport)).toEqual(
+      ['COMPLETED', 'CUSTOMER_REVIEW'],
+    );
   });
 
   test('every prepared write carries the version read as its expected version', () => {

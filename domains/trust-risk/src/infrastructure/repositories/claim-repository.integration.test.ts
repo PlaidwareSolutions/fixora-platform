@@ -1,4 +1,6 @@
-import type { Database, QueryParam } from '@fixora/platform-database';
+import { readFileSync } from 'node:fs';
+
+import type { Database, QueryParam, Transaction } from '@fixora/platform-database';
 import {
   BUNDLED_MIGRATION_FUNCTIONS,
   BUNDLED_MIGRATION_TABLES,
@@ -394,5 +396,180 @@ describe('FIX-RISK-009 the claim tables and repository against a real PostgreSQL
     const summary = await db().transaction((tx) => claimRepository.summarizeOpen(tx));
     expect(summary.find((row) => row.status === 'OPEN')?.count).toBe(open_.length);
     expect(summary.some((row) => (row.status as string) === 'CLOSED')).toBe(false);
+  });
+
+  /*
+   * The withdrawal plan, Part B (migration 0099; founder round 25, OD-RISK-009-04 option A). The
+   * repository withdraws from OPEN and EVIDENCE_GATHERING only, with no outcome; the guards admit the
+   * two new arrows and nothing else; and 0099 is safe on rows written under the 0078 rules.
+   */
+  const withdraw = (stored: ClaimAggregate, expectedVersion = stored.version) =>
+    db().transaction((tx) =>
+      claimRepository.withdraw(tx, {
+        claimId: stored.id,
+        from: stored.status as 'OPEN',
+        expectedVersion,
+        actor: OTHER,
+        operationId: newId(),
+      }),
+    );
+
+  test('withdrawal: withdraw moves OPEN or EVIDENCE_GATHERING to CLOSED with no outcome and its step row', async () => {
+    for (const status of ['OPEN', 'EVIDENCE_GATHERING'] as const) {
+      const claim = await claimAt(status);
+      const moved = await withdraw(claim);
+      expect(moved?.claim).toMatchObject({
+        status: 'CLOSED',
+        outcome: null,
+        version: claim.version + 1,
+      });
+      expect(moved?.transition).toMatchObject({ from: status, to: 'CLOSED', actor: OTHER });
+      // a stale version matches nothing
+      expect(await withdraw(claim)).toBeUndefined();
+    }
+  });
+
+  test('withdrawal: the guards refuse every other arrow into CLOSED, an outcome on a withdrawal and a second CLOSED step', async () => {
+    const attempts: [ClaimAggregate['status'], string, string][] = [
+      [
+        'REVIEW',
+        "UPDATE risk.claims SET status = 'CLOSED', version = version + 1 WHERE id = $1",
+        'claims_transition',
+      ],
+      [
+        'DECISION',
+        "UPDATE risk.claims SET status = 'CLOSED', version = version + 1 WHERE id = $1",
+        'claims_transition',
+      ],
+      [
+        'OPEN',
+        "UPDATE risk.claims SET status = 'CLOSED', version = version + 1, outcome_code = 'A', outcome_policy_version_id = $2 WHERE id = $1",
+        'claims_outcome_fixed',
+      ],
+      ['OPEN', "UPDATE risk.claims SET status = 'CLOSED' WHERE id = $1", 'claims_transition'],
+    ];
+    for (const [status, sql, constraint] of attempts) {
+      const claim = await claimAt(status);
+      const params: QueryParam[] = sql.includes('$2') ? [claim.id, policyVersionId] : [claim.id];
+      expect(constraintOf(await rejection(run(sql, params))), `${status}: ${sql}`).toBe(constraint);
+    }
+    const claim = await claimAt('OPEN');
+    const moved = await withdraw(claim);
+    if (moved === undefined) throw new Error('did not withdraw');
+    for (const sql of [
+      "UPDATE risk.claims SET status = 'OPEN', version = version + 1 WHERE id = $1",
+      "UPDATE risk.claims SET status = 'EVIDENCE_GATHERING', version = version + 1 WHERE id = $1",
+    ]) {
+      expect(constraintOf(await rejection(run(sql, [claim.id]))), sql).toBe('claims_transition');
+    }
+    const step = (from: string) =>
+      run(
+        "INSERT INTO risk.claim_transitions (claim_id, from_status, to_status, actor_type, actor_id, operation_id) VALUES ($1, $2, 'CLOSED', 'user', $3, $4)",
+        [claim.id, from, OTHER.id, newId()],
+      );
+    // the claim is CLOSED, so the CHECK decides; a second CLOSED step hits the unique key
+    expect(constraintOf(await rejection(step('REVIEW')))).toBe('claim_transitions_step_check');
+    expect(constraintOf(await rejection(step('DECISION')))).toBe('claim_transitions_step_check');
+    expect(constraintOf(await rejection(step('EVIDENCE_GATHERING')))).toBe(
+      'claim_transitions_claim_step_key',
+    );
+    // a decided claim keeps its outcome through REMEDIATION -> CLOSED
+    expect((await claimAt('CLOSED')).outcome).toEqual({ code: 'TEST_OUTCOME_A', policyVersionId });
+  });
+
+  test('withdrawal: migration 0099 applied over rows of every state written under the 0078 rules leaves them unchanged', async () => {
+    const migrations = new URL('../../../../../platform/database/migrations/', import.meta.url);
+    const m0078 = readFileSync(new URL('0078_risk-claims.sql', migrations), 'utf8');
+    const m0099 = readFileSync(new URL('0099_risk-claim-withdrawal.sql', migrations), 'utf8');
+    const guard0078 = /CREATE FUNCTION risk\.guard_claim_update\(\)[\s\S]*?\$\$;/.exec(m0078)?.[0];
+    if (guard0078 === undefined) throw new Error('0078 has no guard_claim_update');
+    const ROLLBACK = new Error('roll back the test');
+    const seen: Record<string, unknown> = {};
+    const result = await db()
+      .transaction(async (tx: Transaction) => {
+        // the schema as 0078 left it (its CHECKs, NOT VALID only because earlier tests of this file
+        // left withdrawn rows; every row written below is checked by them; the guard from the file)
+        await tx.query(`ALTER TABLE risk.claims DROP CONSTRAINT claims_outcome_check;
+ALTER TABLE risk.claims ADD CONSTRAINT claims_outcome_check CHECK (
+  (outcome_code IS NULL) = (outcome_policy_version_id IS NULL)
+  AND ((outcome_code IS NOT NULL) = (status IN ('DECISION', 'REMEDIATION', 'CLOSED')))
+) NOT VALID;
+ALTER TABLE risk.claim_transitions DROP CONSTRAINT claim_transitions_step_check;
+ALTER TABLE risk.claim_transitions ADD CONSTRAINT claim_transitions_step_check CHECK (
+  (from_status, to_status) IN (
+    ('OPEN', 'EVIDENCE_GATHERING'), ('EVIDENCE_GATHERING', 'REVIEW'), ('REVIEW', 'DECISION'),
+    ('DECISION', 'REMEDIATION'), ('REMEDIATION', 'CLOSED')
+  )
+) NOT VALID;
+${guard0078.replace('CREATE FUNCTION', 'CREATE OR REPLACE FUNCTION')}`);
+        // under 0078 a withdrawal is refused (the precondition of the test)
+        const probe = await claimRepository.open(tx, claimInput());
+        const refused = await tx
+          .query(
+            "SAVEPOINT probe; UPDATE risk.claims SET status = 'CLOSED', version = version + 1 WHERE id = '" +
+              probe.claim.id +
+              "'",
+          )
+          .then(
+            () => 'applied',
+            (error: unknown) => constraintOf(error) ?? 'refused',
+          );
+        await tx.query('ROLLBACK TO SAVEPOINT probe');
+        seen.under0078 = refused;
+        // one claim in each of the six states, by the repository, under the 0078 rules
+        const path = ['EVIDENCE_GATHERING', 'REVIEW', 'DECISION', 'REMEDIATION', 'CLOSED'] as const;
+        const claims: ClaimAggregate[] = [];
+        for (const target of ['OPEN', ...path] as const) {
+          let current = (await claimRepository.open(tx, claimInput())).claim;
+          for (const next of path) {
+            if (current.status === target) break;
+            const moved = await claimRepository.advance(tx, {
+              claimId: current.id,
+              from: current.status,
+              to: next,
+              expectedVersion: current.version,
+              outcome: next === 'DECISION' ? { code: 'TEST_OUTCOME_A', policyVersionId } : null,
+              actor: OTHER,
+              operationId: newId(),
+            });
+            if (moved === undefined) throw new Error('did not move');
+            current = moved.claim;
+          }
+          claims.push(current);
+        }
+        const steps = async () =>
+          Promise.all(claims.map((c) => claimRepository.listTransitions(tx, c.id)));
+        const stepsBefore = await steps();
+        await tx.query(m0099);
+        seen.claims = claims;
+        seen.after = await Promise.all(claims.map((c) => claimRepository.load(tx, c.id)));
+        seen.stepsEqual = JSON.stringify(await steps()) === JSON.stringify(stepsBefore);
+        // and after 0099 the withdrawal arrow exists
+        const fresh = (await claimRepository.open(tx, claimInput())).claim;
+        seen.withdrawn = (
+          await claimRepository.withdraw(tx, {
+            claimId: fresh.id,
+            from: 'OPEN',
+            expectedVersion: 1,
+            actor: OTHER,
+            operationId: newId(),
+          })
+        )?.claim.status;
+        throw ROLLBACK;
+      })
+      .catch((error: unknown) => error);
+    expect(result).toBe(ROLLBACK);
+    expect(seen.under0078).toBe('claims_transition');
+    expect((seen.claims as ClaimAggregate[]).map((c) => [c.status, c.outcome === null])).toEqual([
+      ['OPEN', true],
+      ['EVIDENCE_GATHERING', true],
+      ['REVIEW', true],
+      ['DECISION', false],
+      ['REMEDIATION', false],
+      ['CLOSED', false],
+    ]);
+    expect(seen.after).toEqual(seen.claims);
+    expect(seen.stepsEqual).toBe(true);
+    expect(seen.withdrawn).toBe('CLOSED');
   });
 });

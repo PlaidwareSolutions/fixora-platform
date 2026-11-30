@@ -1,3 +1,4 @@
+import type { AppEnvironment } from '@fixora/platform-config';
 import type { CustomerIdentityFacade } from '@fixora/domain-customer-identity';
 import type { MarketplaceSupplyFacade } from '@fixora/domain-marketplace-supply';
 import {
@@ -78,6 +79,22 @@ export { composeServiceApplication };
 
 /** OD-SVC-003-03 option D (founder round 25): the provisional close reasons the bootstrap passes. */
 export { PROVISIONAL_CLOSE_REASONS };
+
+/**
+ * FIX-HO-014 Part 2 (OD-W7-13, counsel placeholder; founder round 16: interim artifacts are labelled
+ * "INTERIM - pending counsel review", active in test environments only, and a release composition
+ * refuses interim wording; the `interimAgreementVersion` precedent): the version label of the
+ * homeowner's sign-off statement ("the work was completed as described", OD-W7-07 option A). Served
+ * in Development, Staging and tests only; production reads null, so no homeowner is offered or can
+ * record a sign-off on interim wording there. Counsel's wording supersedes this label. A closed code,
+ * because the audit row of the sign-off carries it (FIX-SVC-002 D-19: closed values only).
+ */
+export const INTERIM_SIGNOFF_STATEMENT_VERSION = 'INTERIM_2026_11';
+
+/** The statement version the environment serves: the interim label everywhere except production. */
+export function interimSignoffStatementVersion(appEnv: AppEnvironment): string | null {
+  return appEnv === 'production' ? null : INTERIM_SIGNOFF_STATEMENT_VERSION;
+}
 
 /**
  * Over Trust & Risk's facade (review M4; ADR-0010 PE-22; ADR-0011 S2, S3): `evaluatePolicy` is the

@@ -116,3 +116,63 @@ describe('submitCommand', () => {
     expect(session.getState().status).toBe('session_expired');
   });
 });
+
+describe('submitCommand is bound to the person it was started for (G-CMD-RETRY-PERSON-1)', () => {
+  const unavailable = () => failure(503, 'SERVICE_UNAVAILABLE');
+
+  it('a 503, then a sign-out during the wait: ONE send, aborted, nothing more', async () => {
+    const session = await signedIn();
+    let sent = 0;
+    const outcome = await submitCommand({
+      session,
+      send: () => {
+        sent += 1;
+        return Promise.resolve(unavailable());
+      },
+      sleep: () => session.signOut(),
+    });
+    expect(sent).toBe(1);
+    expect(outcome).toMatchObject({ ok: false, state: 'aborted' });
+  });
+
+  it("a 503, then another call's renewal finds another person during the wait: ONE send, aborted", async () => {
+    let person = 'person-a';
+    const session = createSessionController({
+      provider: scriptedProvider({ subject: () => person }),
+    });
+    await session.restore();
+    let sent = 0;
+    const outcome = await submitCommand({
+      session,
+      send: () => {
+        sent += 1;
+        return Promise.resolve(unavailable());
+      },
+      sleep: async () => {
+        person = 'person-b';
+        await session.withRenewal(
+          () => Promise.resolve(failure(401, 'AUTH_CREDENTIAL_EXPIRED')),
+          (answer) => !answer.ok,
+        );
+      },
+    });
+    expect(session.getState()).toMatchObject({ status: 'signed_in', epoch: 1 });
+    expect(sent).toBe(1);
+    expect(outcome).toMatchObject({ ok: false, state: 'aborted' });
+  });
+
+  it('a 503 with the same person throughout is retried as before, with the same key', async () => {
+    const keys: string[] = [];
+    const outcome = await submitCommand({
+      session: await signedIn(),
+      send: (intent: Intent) => {
+        keys.push(intent.idempotencyKey);
+        return Promise.resolve(unavailable());
+      },
+      sleep: noSleep,
+    });
+    expect(keys).toHaveLength(3);
+    expect(new Set(keys).size).toBe(1);
+    expect(outcome).toMatchObject({ ok: false, state: 'unavailable' });
+  });
+});

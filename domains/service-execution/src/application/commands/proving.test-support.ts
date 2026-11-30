@@ -20,7 +20,7 @@ import {
  * passed in by the suites, because only test files may import a `/testing` entry.
  */
 
-/** The eleven `service` tables that hang off a work order (migrations 0053 and 0057). */
+/** The twelve `service` tables that hang off a work order (migrations 0053, 0057 and FIX-HO-014 Part 3's). */
 export const CHILD_TABLES = Object.freeze([
   'technician_findings',
   'scope_versions',
@@ -33,6 +33,8 @@ export const CHILD_TABLES = Object.freeze([
   'customer_signoffs',
   'service_outcomes',
   'rejection_path_choices',
+  // FIX-HO-014 Part 3: the homeowner's statements of a problem
+  'customer_concerns',
 ]);
 
 export interface Readers {

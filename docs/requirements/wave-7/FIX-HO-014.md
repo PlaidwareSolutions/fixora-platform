@@ -1,6 +1,6 @@
 # FIX-HO-014 - Completion/signoff
 
-**Status:** READY
+**Status:** IN PROGRESS
 **Wave:** 7 - Completion / Digital Twin Learning / Engagement
 **Sequence:** 10 of 19 (approved 2026-11-23; see `docs/execution/wave-7/execution-sequence.md`). The review prompt, if reviews are in, is a second part after FIX-ENG-005.
 **Priority:** P1
@@ -11,6 +11,14 @@
 **Required reading:** Homeowner App Specification (sections 5, 7 journey 6, 10, 11, 14, 16, 17); Service Execution Domain Specification sections 5 to 8; API and Contract Specification section 13 (`POST /api/v1/work-orders/{id}/signoff`); Client Experience Standard; FIX-HO-011 and FIX-HO-012 drafts or records (Wave 5); ADR-0012, ADR-0013, ADR-0014; Wave 5 founder decisions OD-W5-05, OD-W5-09, OD-W5-10 (`docs/execution/wave-5/founder-decisions-needed.md`); `docs/execution/wave-7/outline.md`; `docs/execution/wave-7/founder-decisions-needed.md`
 
 > Early draft from the Wave 7 outline (`docs/execution/wave-7/outline.md`). **READY for planning: the owner approved the sequence and OD-W7-01 in founder round 19 on 2026-11-23** (`docs/01-business/founder-decisions/founder-round-19.md`). It has no plan and its body is not approved as written. Sections left at "Set by the plan" are decided when this requirement is planned. Dependencies are the real ones (outline section 2), not the catalog's column (corrections W7-C1 to W7-C4, applied 2026-11-23). No founder, legal or commercial value is invented here: every unknown is an `OD-W7-nn` stub in `docs/execution/wave-7/founder-decisions-needed.md` with a fail-closed placeholder.
+
+> **Plan note 2026-11-28 (`docs/implementation/FIX-HO-014-plan.md`, D-1).** Built in parts. Part 1 (this branch): the read-only completion page over the request creator's reads of completed work (OD-W7-09 placeholder C), which is the OD-W7-07 placeholder screen. Part 2, the homeowner's sign-off, waits for a reserved identity migration number (G-HO-014-2). Part 3, "report a problem", waits for a decision on the command that records the statement (G-HO-014-1). Part 4, the review request, waits for OD-ENG-001-01. Acceptance criterion 2 is Parts 2 and 3. "Data Changes: None" holds (no migration); the server gains two household read routes and the outcome read is narrowed to the creator, so the review tier is HIGH, not STANDARD.
+
+> **Plan note 2026-11-29 (Part 2, server, `docs/implementation/FIX-HO-014-plan.md` section 9).** G-HO-014-2 option A built: the homeowner's own sign-off route (`POST /api/v1/work-orders/{id}/signoff`, permission `work-order.signoff`, migration `0096`), `can_sign_off` on the outcome read, and the OD-W7-13 production refusal. The completion page's sign-off control is not in this part. "Data Changes: None" no longer holds: one identity migration (reference rows only).
+
+> **Plan note 2026-11-29 (Part 3, server, `docs/implementation/FIX-HO-014-plan.md` section 10).** G-HO-014-1 option A built: the homeowner's "report a problem" (`RecordCustomerConcern`, `POST /api/v1/work-orders/{id}/concerns`, permission `work-order.concern.record`, Customer & Identity migration `0097`), the record `service.customer_concerns` (Service Execution migration `0098`; both numbers provisional), and the staff list of open statements (`GET /api/v1/manage/customer-concerns`). No event. The completion page's "report a problem" control is not in this part.
+
+> **Plan note 2026-11-29 (hand-offs H-6 and H-8, `docs/implementation/FIX-HO-014-plan.md` section 11).** The completion page now carries the creator's sign-off and "report a problem", each offered only from the server's outcome read (`can_sign_off`, shown only in Development and Staging under the interim label, OD-W7-13; and the new `can_report_problem`, added to `GetServiceOutcome` by the command's own steps, no route or migration), each with an in-place confirm, `expected_version`, one idempotency key per attempt, the recent sign-in step-up and the server's answer only; nothing is sent offline. Acceptance criterion 2 is met by Parts 2, 3 and this part together. The page is now a critical workflow for the service worker.
 
 ## Business Objective
 

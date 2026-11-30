@@ -4,7 +4,7 @@ import { type ClientState, classifyFailure, createCorrelation } from '@fixora/ap
 import Link from 'next/link';
 import { type ReactNode, type Ref, useCallback, useEffect, useRef, useState } from 'react';
 
-import { useServices } from '../lib/app-context';
+import { useMountBinding, useServices } from '../lib/app-context';
 import { isOnline } from '../lib/connectivity';
 import {
   type AssignmentView,
@@ -20,10 +20,18 @@ import {
   settleAcceptedRead,
   settleDecline,
   settleState,
+  type StoredStep,
 } from '../lib/offer-actions';
 import { closedCopy, phaseOf } from '../lib/offers';
 import { routeOfferResponse } from '../lib/offline-taps';
-import { type IntentStore, type OfferAction, deviceIntentStore } from '../lib/pending-intents';
+import { loadOwner, ownerAllows } from '../lib/owner';
+import {
+  type IntentStore,
+  type OfferAction,
+  type OwnerId,
+  type PendingIntent,
+  deviceIntentStore,
+} from '../lib/pending-intents';
 import { ROUTES } from '../lib/routes';
 import { isExpiredAnswer } from '../lib/use-load';
 import { OfferCard, when } from './job-offers';
@@ -512,15 +520,33 @@ function DetailContent({
   );
 }
 
+/**
+ * FIX-TECH-OWNER-BIND: the stored response the opened offer is reconciled with, and the step it means:
+ * only the signed-in person's (another person's, or one with no owner, is never shown and is
+ * deleted; with no owner known there is none). Nothing here sends.
+ */
+export function loadedStep(
+  store: IntentStore,
+  offer: Pick<DetailOffer, 'id' | 'state'>,
+  ownerId: OwnerId,
+): { readonly stored: PendingIntent | undefined; readonly step: StoredStep } {
+  const stored = store.get(offer.id, ownerId);
+  return { stored, step: onLoadStep(stored, offer.state) };
+}
+
 /** The offer detail: read on load, answer through the server, reconcile a stored intent (plan D6). */
 export function JobOfferDetailScreen({ offerId }: { readonly offerId: string }) {
   const { api, session, reporter } = useServices();
+  // G-CMD-RETRY-PERSON-1: the screen's ONE binding, taken at mount (plan section 0)
+  const bound = useMountBinding();
   const [detail, setDetail] = useState<Detail>({ phase: 'loading' });
   const [nowMs, setNowMs] = useState(() => Date.now());
   const [store] = useState<IntentStore>(() => deviceIntentStore());
   const live = useRef(true);
   const sendingRef = useRef(false);
   const offerRef = useRef<DetailOffer | undefined>(undefined);
+  /** FIX-TECH-OWNER-BIND: the signed-in person as the server names them; the owner of the stored response. */
+  const ownerRef = useRef<string | undefined>(undefined);
   /** FIX-TECH-016 review MINOR-2: refusals counted, so a repeated one is announced and focused again. */
   const refusalsRef = useRef(0);
   const focusRef = useRef<HTMLElement>(null);
@@ -533,19 +559,40 @@ export function JobOfferDetailScreen({ offerId }: { readonly offerId: string }) 
 
   /** Sends one stored intent; the screen only ever shows what the server answered. */
   const run = useCallback(
-    async (
-      offer: DetailOffer,
-      action: OfferAction,
-      intent: { idempotencyKey: string; correlationId: string },
-    ) => {
+    async (offer: DetailOffer, action: OfferAction, intent: PendingIntent) => {
       if (sendingRef.current) return;
       sendingRef.current = true;
-      show({ phase: 'sending', offer, action });
       try {
+        // review MINOR-1: the person signed in is read again right before the stored key goes out;
+        // anyone else (or no answer) and nothing is sent
+        const gate = await ownerAllows(
+          api,
+          bound,
+          intent.ownerId,
+          createCorrelation().correlationId,
+          {
+            failed: (failure) => {
+              show({
+                phase: 'error',
+                state: classifyFailure(failure),
+                reference: failure.correlationId,
+              });
+            },
+            other: (ownerId) => {
+              ownerRef.current = ownerId;
+              show({ phase: 'loading' });
+              setAttempt((n) => n + 1);
+            },
+          },
+        );
+        if (gate === undefined) return;
+        show({ phase: 'sending', offer, action });
         let settled =
           action === 'accept'
-            ? settleAccept(await sendAccept(api, session, offer.id, intent))
-            : settleDecline(await sendDecline(api, session, offer.id, intent));
+            ? settleAccept(await sendAccept(api, gate.session, offer.id, intent))
+            : settleDecline(await sendDecline(api, gate.session, offer.id, intent));
+        // G-OWNER-BIND-1: a retry dropped after a renewal to someone else: nothing more is done here
+        if (gate.stopped()) return;
         if (settled.kind === 'reread') {
           // a conflict: the server's state of the offer decides what is said, never a guess
           const again = await loadOffer(api, offer.id, createCorrelation().correlationId);
@@ -556,7 +603,9 @@ export function JobOfferDetailScreen({ offerId }: { readonly offerId: string }) 
           } else settled = settleState(again.data.state);
           if (again.ok && settled.kind !== 'conflict') offerRef.current = again.data;
         }
-        if (resolvesIntent(settled)) store.resolve(offer.id);
+        // G-CMD-RETRY-PERSON-1: the person may have changed during the re-read: nothing is applied
+        if (!gate.current()) return;
+        if (resolvesIntent(settled)) store.resolve(offer.id, ownerRef.current);
         if (settled.kind === 'accepted') {
           reporter.report({ kind: 'funnel', name: 'job_offer_accept_confirmed', route });
         } else if (settled.kind === 'declined') {
@@ -568,12 +617,14 @@ export function JobOfferDetailScreen({ offerId }: { readonly offerId: string }) 
         sendingRef.current = false;
       }
     },
-    [api, session, reporter, show, store],
+    [api, bound, reporter, show, store],
   );
 
   // first load: read the offer, then reconcile a stored intent against it (D6.4)
   useEffect(() => {
     live.current = true;
+    // read through a function: `live` changes while a read is awaited, which narrowing cannot see
+    const isLive = (): boolean => live.current;
     const { correlationId } = createCorrelation();
     void (async () => {
       const answer = await session.withRenewal(
@@ -592,24 +643,36 @@ export function JobOfferDetailScreen({ offerId }: { readonly offerId: string }) 
         );
         return;
       }
+      // FIX-TECH-OWNER-BIND: only the signed-in person's stored response is shown or sent; without
+      // the server's word on who that is, the screen shows the error and nothing stored
+      const owner = await session.withRenewal(() => loadOwner(api, correlationId), isExpiredAnswer);
+      if (!isLive()) return;
+      if (!owner.ok) {
+        const state = classifyFailure(owner.failure);
+        reporter.report({ kind: 'error', name: 'load_failed', route, state, correlationId });
+        show({ phase: 'error', state, reference: owner.failure.correlationId });
+        return;
+      }
+      ownerRef.current = owner.data;
       const offer = answer.data;
       offerRef.current = offer;
       reporter.report({ kind: 'funnel', name: 'job_offer_opened', route });
       setNowMs(Date.now());
       // FIX-TECH-016 Part 2 review MAJOR-1: a stored response is never sent by itself; only the
       // person's "Check with Fixora" sends it, after the offer is read again
-      const stored = store.get(offer.id);
-      const step = onLoadStep(stored, offer.state);
+      const { stored, step } = loadedStep(store, offer, owner.data);
       if (step.kind === 'unconfirmed' && stored !== undefined) {
         show({ phase: 'unconfirmed', offer, action: stored.action, initial: true });
         return;
       }
       if (step.kind === 'confirm_declined') {
-        store.resolve(offer.id);
+        store.resolve(offer.id, owner.data);
         show({ phase: 'settled', offer, settled: { kind: 'declined' } });
         return;
       }
-      if (step.kind === 'confirm_accepted' || step.kind === 'clear') store.resolve(offer.id);
+      if (step.kind === 'confirm_accepted' || step.kind === 'clear') {
+        store.resolve(offer.id, owner.data);
+      }
       if (offer.state === 'OFFERED') {
         show({ phase: 'ready', offer, confirmingDecline: false });
       } else if (offer.state === 'ACCEPTED') {
@@ -662,7 +725,7 @@ export function JobOfferDetailScreen({ offerId }: { readonly offerId: string }) 
         });
         return;
       }
-      const intent = store.begin(offer.id, action);
+      const intent = store.begin(offer.id, ownerRef.current, action);
       if (intent === undefined) {
         show({ phase: 'ready', offer, confirmingDecline: false, blocked: true });
         return;
@@ -691,13 +754,15 @@ export function JobOfferDetailScreen({ offerId }: { readonly offerId: string }) 
     // key only if the server still offers it (review MAJOR-1), else the server's state is shown
     check: () => {
       const offer = offerRef.current;
-      const stored = offer === undefined ? undefined : store.get(offer.id);
+      const stored = offer === undefined ? undefined : store.get(offer.id, ownerRef.current);
       if (offer === undefined || stored === undefined || sendingRef.current) {
         setAttempt((n) => n + 1);
         return;
       }
       void (async () => {
         const again = await loadOffer(api, offer.id, createCorrelation().correlationId);
+        // G-CMD-RETRY-PERSON-1: the person may have changed during the read: nothing more is done
+        if (!bound.current()) return;
         if (!again.ok) {
           // nothing was sent; the stored response stays for the next tap
           show({ phase: 'unconfirmed', offer, action: stored.action });
@@ -709,7 +774,7 @@ export function JobOfferDetailScreen({ offerId }: { readonly offerId: string }) 
           await run(again.data, stored.action, stored);
           return;
         }
-        store.resolve(offer.id);
+        store.resolve(offer.id, ownerRef.current);
         if (step.kind === 'confirm_declined') {
           show({ phase: 'settled', offer: again.data, settled: { kind: 'declined' } });
         } else if (step.kind === 'confirm_accepted') {

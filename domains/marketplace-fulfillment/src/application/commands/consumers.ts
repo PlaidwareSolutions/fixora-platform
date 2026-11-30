@@ -9,6 +9,7 @@ import {
 import { isRecord } from '@fixora/shared-types';
 
 import {
+  ACCOUNT_ERASURE_REQUESTED_EVENT_TYPE,
   DIAGNOSTIC_RESULT_READY_EVENT_TYPE,
   ELIGIBILITY_BLOCK_CREATED_EVENT_TYPE,
   TECHNICIAN_AVAILABILITY_CHANGED_EVENT_TYPE,
@@ -26,11 +27,14 @@ import {
   derivedOperationId,
   systemActorOf,
 } from './job-runtime.js';
+import { ERASURE_HELD_REPORT_CONSUMER, onAccountErasureRequested } from './erasure-held-report.js';
 import { withdrawAdmission } from './withdraw-admission.js';
 import { claimOperation, handOver } from './runtime.js';
 
 /**
- * The four Fulfillment consumers (FIX-FUL-004 D-7, D-8, D-9; specification section 10; ADR-0011 T3,
+ * The Fulfillment consumers (FIX-FUL-004 D-7, D-8, D-9; FIX-SVC-004 D-10; and the G-FUL-DEL-1 held
+ * report of `erasure-held-report.ts`, which writes only its audit row and no `fulfillment` row;
+ * specification section 10; ADR-0011 T3,
  * E1, S4). Each runs inside `consumeOnce` in the runner's transaction, as its OWN registered consumer
  * actor, and writes only `fulfillment` rows through the owning commands and repositories. It reads no
  * other schema. Dedupe is twofold: the platform marker refuses a redelivery before the handler, and
@@ -50,6 +54,7 @@ export const TECHNICIAN_AVAILABILITY_CHANGED_CONSUMER =
 export const DIAGNOSTIC_RESULT_READY_CONSUMER = 'fulfillment.diagnostic-result-ready';
 /** FIX-SVC-004 D-10 (OD-W5-11 option A): the assignment ends when the technician completes the work. */
 export const WORK_COMPLETED_CONSUMER = 'fulfillment.work-completed';
+export { ERASURE_HELD_REPORT_CONSUMER };
 
 /** The consumers' registry keys are their names (system-actor registry: "a consumer's key is its consumer name"). */
 export const FULFILLMENT_CONSUMER_NAMES = Object.freeze([
@@ -58,6 +63,8 @@ export const FULFILLMENT_CONSUMER_NAMES = Object.freeze([
   TECHNICIAN_AVAILABILITY_CHANGED_CONSUMER,
   DIAGNOSTIC_RESULT_READY_CONSUMER,
   WORK_COMPLETED_CONSUMER,
+  // G-FUL-DEL-1: the held report (system-actor registry version 31)
+  ERASURE_HELD_REPORT_CONSUMER,
 ] as const);
 
 /** The closed codes the consumers record (decision rows and withdrawal reasons). */
@@ -340,6 +347,11 @@ export function createFulfillmentConsumers(deps: FulfillmentJobRuntime): readonl
 
     consumer(WORK_COMPLETED_CONSUMER, WORK_COMPLETED_EVENT_TYPE, 1, (tx, event) =>
       endOnCompletion(deps, tx, event),
+    ),
+
+    // G-FUL-DEL-1 (reporting half): the held report in the ADR-0017 account-deletion run
+    consumer(ERASURE_HELD_REPORT_CONSUMER, ACCOUNT_ERASURE_REQUESTED_EVENT_TYPE, 1, (tx, event) =>
+      onAccountErasureRequested(runtime, tx, event),
     ),
   ]);
 }

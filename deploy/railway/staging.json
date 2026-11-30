@@ -336,6 +336,7 @@
         "API_HEALTH_CHECK_TIMEOUT_MS": "2000",
         "API_CORS_ALLOWED_ORIGINS": "https://fixora-staging-homeowner.nawazcoded.me,https://fixora-staging-technician.nawazcoded.me,https://fixora-staging-contractor.nawazcoded.me",
         "AUTH_PROVIDER": "stytch",
+        "EMAIL_PROVIDER": "none",
         "PORT": "8080",
         "ORGANIZATION_INVITATION_LIFETIME_MS": "604800000",
         "DIAGNOSIS_MEDIA_ALLOWED_CONTENT_TYPES": "image/jpeg,image/png,image/heic,video/mp4,video/quicktime",
@@ -359,7 +360,8 @@
         "STYTCH_SECRET",
         "STYTCH_ENV",
         "R2_ACCESS_KEY",
-        "R2_SECRET_KEY"
+        "R2_SECRET_KEY",
+        "EMAIL_PROVIDER_WEBHOOK_SECRET"
       ],
       "customDomains": [
         {
@@ -440,6 +442,7 @@
         "ORGANIZATION_INVITATION_EXPIRY_RUN_BOUND_MS": "300000",
         "SUPPLY_EXPIRY_WARNING_WINDOW_DAYS": "30",
         "FULFILLMENT_MATCHING_ENABLED": "false",
+        "EMAIL_PROVIDER": "none",
         "R2_ACCOUNT_ID": "db356ac44b40bc2b194b6838d03eb84b",
         "R2_BUCKET": "fixora-staging-private",
         "STORAGE_SIGNED_URL_TTL_SECONDS": "900",
@@ -450,7 +453,7 @@
         "PRIVACY_EXPORT_JOB_INTERVAL_MS": "60000",
         "PRIVACY_EXPORT_JOB_RUN_BOUND_MS": "30000"
       },
-      "sealedVariables": ["R2_ACCESS_KEY", "R2_SECRET_KEY"]
+      "sealedVariables": ["R2_ACCESS_KEY", "R2_SECRET_KEY", "EMAIL_PROVIDER_SECRET"]
     },
     {
       "name": "fixora-ai-worker",

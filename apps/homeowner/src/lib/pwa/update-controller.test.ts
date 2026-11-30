@@ -258,6 +258,19 @@ describe('the update controller', () => {
     expect(ok.reports).toEqual(['error:pwa_update_failed:update_check_failed']);
   });
 
+  it('a registration that resolves to nothing (workers blocked) is reported, never a crash', async () => {
+    const reports: string[] = [];
+    const registration = new FakeRegistration();
+    const container = new FakeContainer(registration, true);
+    container.register = () => Promise.resolve(undefined as unknown as RegistrationLike);
+    const updates = createUpdateController({
+      report: (kind, name, code) => reports.push(`${kind}:${name}:${String(code)}`),
+    });
+    await updates.start({ container, caches: undefined, enabled: true, reload: () => undefined });
+    expect(reports).toEqual(['error:pwa_registration_failed:no_registration']);
+    expect(updates.getSnapshot().status).not.toBe('ready');
+  });
+
   it('a reporter that throws never breaks the flow', async () => {
     const registration = new FakeRegistration();
     const container = new FakeContainer(registration, true);

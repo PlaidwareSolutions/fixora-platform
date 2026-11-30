@@ -40,6 +40,7 @@ import {
   readId,
   requestInvalid,
   staleVersion,
+  refuseNewlyChosenRetired,
 } from './runtime.js';
 
 /**
@@ -359,6 +360,14 @@ export async function setServiceZones(
         },
       });
     }
+    // FIX-SUP-007: a trade the scope's zones already name may stay; a newly named retired one may not
+    const current = await runtime.zones.listZones(tx, { contractorId, technicianId });
+    await refuseNewlyChosenRetired(runtime, tx, {
+      kind: 'trade',
+      ids: tradeIds,
+      kept: current.flatMap((zone) => (zone.tradeId === null ? [] : [zone.tradeId])),
+      field: 'trade_id',
+    });
     const written = await runtime.zones.replaceZones(
       tx,
       { contractorId, technicianId, contractorVersion: expectedVersion },

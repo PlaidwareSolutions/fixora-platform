@@ -74,7 +74,7 @@ Use a separate `--audit-file` for the technician's calls so their lines are not 
 
 On Staging as shipped the fail-closed answers are the expected ones: `SUPPLY_STEP_GATE_UNDETERMINED` with no step policy, `NO_ACTIVE_REQUIREMENTS` and `SUPPLY_NOT_ELIGIBLE` with no compliance version. A fixture policy is authored through the policy operations (`createPolicyVersion`, `validatePolicyVersion`, `approvePolicyVersion`, `activatePolicyVersion`, and `retirePolicyVersion` afterwards) by **two different staff members** (the author cannot approve on Staging), labelled as a fixture, with opaque codes and no real value.
 
-**Open for the Staging run, not solved by this script:** no API operation places a staff block (the local journey uses its test control server), so the manual fallback leg needs either a block the system creates itself or a decision on how a fixture block is placed; and the fixture policy bodies for the step gates and the compliance version are written with the run sheet, from the policies' own schemas.
+**Open for the Staging run, not solved by this script:** since FIX-RISK-014 the staff route `createEligibilityBlock` (`POST /api/v1/manage/eligibility-blocks`, a power action with a reason; one ACTIVE staff block per subject) places a staff block, and the script may call it like any staff route once that change is deployed; the leg moves to the credential screen only under OD-W8-27 A (FIX-OPSW-007). Until then the local journey still uses its test control server; and the fixture policy bodies for the step gates and the compliance version are written with the run sheet, from the policies' own schemas.
 
 **Trades, skills and a reviewed technician's skills (FIX-SUP-006; exit-readiness plan D-5, founder round 20).** Trades and skills are data that staff enter in each environment (Development and Staging now, Production at its own time); no migration seeds them and nobody writes them by SQL. A code is opaque and upper case (`^[A-Z][A-Z0-9_]{0,63}$`), is never renamed (a renamed trade is a new code) and is never deleted. The three create and revise calls are **power actions**: sign in again within the last 15 minutes before them, or the API answers `AUTH_RECENT_SIGN_IN_REQUIRED`.
 
@@ -133,5 +133,19 @@ node scripts/staff/staff-call.mjs call closeWorkOrderAfterAssignmentEnded --envi
 ```
 
 A work order whose assignment is still live while its technician is no longer `ACTIVE` is not on this list and cannot be closed (G-SVC-003-05-1); end the assignment through Fulfillment's takeover first, or read it from the records and record it for the lead.
+
+**Records a person must look at (FIX-SVC-007; OD-W5-02 option B).** Two read-only lists. **Nothing prompts anyone**: during a controlled run the named engineer polls both (no reminder or age limit is decided). Neither changes anything; a person resolves each record through the existing Service Execution commands above, never by editing a table. Each page read writes an audit row naming you. Neither is a power action.
+
+| Step | Operation | Parameters and body | Answer |
+| --- | --- | --- | --- |
+| Needs-person records | `listNeedsPersonRecords` | none; while `next_after` is not `null`, repeat with `--query after=<next_after>` | rows oldest first: `record_id`, `kind`, `error_code`, `service_request_id`, `work_order_id`, `work_order_state`, `source_event_id`, `recorded_at`. `CREATION_NEEDS_PERSON` with `SERVICE_OPEN_WORK_ORDER_EXISTS`: the request's earlier work order is still open in or after `IN_PROGRESS`, so the new assignment has no work order (record it for the lead); with `SERVICE_ASSIGNMENT_NOT_FOUND`: Fulfillment did not know the assignment (no staff route states the assignment: read `assignment_id` of the record from `service.needs_person_records`, read only, then `createWorkOrder` if Fulfillment knows it). `VISIT_NOT_REACHED`: an arrival the live appointment no longer shows (a reschedule or a no-show); read the work order and its appointment |
+| Refused completions | `listRefusedCompletions` | none; paged the same way | rows oldest first: `record_id`, `work_order_id`, `service_request_id`, `work_order_version`, `work_order_state`, `refusal_code`, `basis`, `policy_decision_id`, `attempted_at`, `recorded_at`. `basis` says why: `NO_ACTIVE_VERSION` (no completion policy version is active: the owner's OD-W5-08 values), `POLICY_OUTCOME_NOT_DECIDED`, `DENY_WITHOUT_SHORTFALL`, `CONDITIONS_INVALID` (the active version cannot be used) or `POLICY_NOT_COMPOSED` (a deployment fault). The completion stays refused until the cause is fixed; record each for the lead |
+
+```sh
+node scripts/staff/staff-call.mjs call listNeedsPersonRecords --environment development
+node scripts/staff/staff-call.mjs call listRefusedCompletions --environment development
+```
+
+Records written before this list existed (before FIX-SVC-007 merged) are audit rows only and are not listed.
 
 **Case review (OD-W2-05).** The steps of [Diagnosis review](diagnosis-review.md): `listHeldCases`, `routeHeldCaseToReview`, `listHumanReviewQueue`, `getDiagnosticEvidence`, `startHumanReview`, `closeWithSafetyGuidance`, `concludeHeldCaseWithResult`.

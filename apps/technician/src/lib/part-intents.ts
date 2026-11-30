@@ -38,6 +38,11 @@ export interface PartBody {
   readonly model_number: string | null;
   readonly serial_number: string | null;
   readonly supersedes_installed_part_id: string | null;
+  /**
+   * FIX-SVC-008 Part B D-6: the home equipment item the part was fitted to, or null for none. Sent
+   * only when it names an item; an entry stored before Part B has no such field and reads as null.
+   */
+  readonly equipment_id: string | null;
 }
 
 export type PartIntent = JobIntent<PartAction, PartBody>;
@@ -61,6 +66,9 @@ function bodyOf(value: unknown, action: unknown): PartBody | undefined {
     return undefined;
   }
   if (supersedes !== null && !isUuid(supersedes)) return undefined;
+  // missing (an entry stored before Part B) is none; anything but none or an id drops the entry
+  const equipment = Object.hasOwn(value, 'equipment_id') ? value.equipment_id : null;
+  if (equipment !== null && !isUuid(equipment)) return undefined;
   return Object.freeze({
     expected_version: version,
     description,
@@ -70,6 +78,7 @@ function bodyOf(value: unknown, action: unknown): PartBody | undefined {
     model_number,
     serial_number,
     supersedes_installed_part_id: supersedes,
+    equipment_id: equipment,
   });
 }
 

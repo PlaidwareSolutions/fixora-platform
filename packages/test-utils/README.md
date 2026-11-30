@@ -3,11 +3,13 @@
 Framework-neutral test helpers and the shared Vitest preset. **Test-time only**: depend on it
 from `devDependencies`, never from runtime `dependencies`; the workspace validator enforces this.
 
-| Export                      | Purpose                                                                           |
-| --------------------------- | --------------------------------------------------------------------------------- |
-| `FakeClock`                 | deterministic clock: `now()`, `nowIso()`, `epochMillis()`, `advance(ms)`, `set()` |
-| `createDeferred<T>()`       | promise settled from outside the code under test, with a `settled` flag           |
-| `@fixora/test-utils/vitest` | `defineFixoraTestConfig(overrides)` and `fixoraTestDefaults`                      |
+| Export                                   | Purpose                                                                                                                                                                                                                   |
+| ---------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `FakeClock`                              | deterministic clock: `now()`, `nowIso()`, `epochMillis()`, `advance(ms)`, `set()`                                                                                                                                         |
+| `createDeferred<T>()`                    | promise settled from outside the code under test, with a `settled` flag                                                                                                                                                   |
+| `@fixora/test-utils/vitest`              | `defineFixoraTestConfig(overrides)` and `fixoraTestDefaults`                                                                                                                                                              |
+| `@fixora/test-utils/staff-session-stubs` | the staff apps' browser-suite stubs of the identity provider's backend API and the API, as loopback HTTP servers in the test worker (FIX-SEC-005 Part 2)                                                                  |
+| `@fixora/test-utils/pins`                | name pins: `pinnedNames(file, live)` and `sortedNames(live)` hold a live set (routes, keys, tables) equal to a committed file of one name per line, sorted; `FIXORA_UPDATE_PINS=1` rewrites the file (refused under `CI`) |
 
 A package's `vitest.config.ts` is:
 

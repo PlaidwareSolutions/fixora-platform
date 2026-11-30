@@ -146,11 +146,17 @@ async function eventOf(
         context,
         await childOf(record, (id) => workOrders.listWorkTasks(tx, id), 'work task'),
       );
-    case 'PART_INSTALLED':
-      return partInstalledEvent(
-        context,
-        await childOf(record, (id) => workOrders.listInstalledParts(tx, id), 'installed part'),
+    case 'PART_INSTALLED': {
+      // FIX-SVC-008 D-3: version 2 names the work order's request, read as saved
+      const part = await childOf(
+        record,
+        (id) => workOrders.listInstalledParts(tx, id),
+        'installed part',
       );
+      const workOrder = await workOrders.loadWorkOrder(tx, part.workOrderId);
+      if (workOrder === undefined) throw missing(record, 'work order of the installed part');
+      return partInstalledEvent(context, part, workOrder);
+    }
     case 'SERVICE_OUTCOME_RECORDED':
       return serviceOutcomeRecordedEvent(
         context,

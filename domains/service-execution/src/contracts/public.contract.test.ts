@@ -49,7 +49,7 @@ describe('FIX-SVC-001 public contract surface (AC-3, AC-4)', () => {
     expect(strip('./public.ts')).not.toMatch(/\bto[A-Z][A-Za-z]*Dto\b/);
   });
 
-  test('FIX-SVC-004: the events entry exports the fifteen identities of section 9, the producer, the aggregates and the two consumed types; constants only', async () => {
+  test('FIX-SVC-004: the events entry exports the fifteen identities of section 9, the producer, the aggregates and the consumed types; constants only', async () => {
     const events = await import('./events.js');
     expect(events.SERVICE_EVENTS.map((e) => e.constant)).toEqual([
       'WORK_ORDER_CREATED',
@@ -68,8 +68,9 @@ describe('FIX-SVC-001 public contract surface (AC-3, AC-4)', () => {
       'SERVICE_OUTCOME_RECORDED',
       'WORK_ORDER_CLOSED',
     ]);
-    // FIX-SVC-006 (W6-C4): the two scope events are published at version 2, version 1 retired
-    const priced = ['SCOPE_CONFIRMED', 'SCOPE_CHANGE_APPROVED'];
+    // FIX-SVC-006 (W6-C4): the two scope events are published at version 2, version 1 retired;
+    // FIX-SVC-008 (D-3): PART_INSTALLED too
+    const priced = ['SCOPE_CONFIRMED', 'SCOPE_CHANGE_APPROVED', 'PART_INSTALLED'];
     for (const e of events.SERVICE_EVENTS) {
       expect(e.eventType).toBe(`fixora.service_execution.${e.constant.toLowerCase()}`);
       expect(e.version, e.constant).toBe(priced.includes(e.constant) ? 2 : 1);
@@ -77,6 +78,7 @@ describe('FIX-SVC-001 public contract surface (AC-3, AC-4)', () => {
     expect(events.RETIRED_SERVICE_EVENTS.map((e) => [e.constant, e.version])).toEqual([
       ['SCOPE_CONFIRMED', 1],
       ['SCOPE_CHANGE_APPROVED', 1],
+      ['PART_INSTALLED', 1],
     ]);
     expect(Object.keys(events).sort()).toEqual(
       [
@@ -87,6 +89,8 @@ describe('FIX-SVC-001 public contract surface (AC-3, AC-4)', () => {
         'SERVICE_AGGREGATES',
         'TECHNICIAN_ASSIGNED_EVENT_TYPE',
         'TECHNICIAN_ARRIVED_EVENT_TYPE',
+        // G-SVC-DEL-1: the held report's trigger
+        'ACCOUNT_ERASURE_REQUESTED_EVENT_TYPE',
       ].sort(),
     );
     expect(events.SERVICE_PRODUCER).toBe('service-execution');

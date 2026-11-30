@@ -10,7 +10,8 @@
  *
  * Every event is appended by the outbox transition sink in the transaction of the state change that
  * names it, from the `TransitionRecord`s the commands hand over. Service Execution consumes
- * `TECHNICIAN_ASSIGNED` and `TECHNICIAN_ARRIVED` (Marketplace Fulfillment). `PAYMENT_AUTHORIZED` and
+ * `TECHNICIAN_ASSIGNED` and `TECHNICIAN_ARRIVED` (Marketplace Fulfillment) and, since G-SVC-DEL-1,
+ * `ACCOUNT_ERASURE_REQUESTED` (Customer & Identity) for the held report. `PAYMENT_AUTHORIZED` and
  * `CLAIM_OPENED` (specification section 10) have no producer and no registered payload before
  * Wave 6, so nothing consumes them yet (plan D-9: no consumer without a producer).
  */
@@ -19,6 +20,7 @@ export type {
   CompletionEvidenceAttachedPayloadV1,
   CustomerSignedOffPayloadV1,
   PartInstalledPayloadV1,
+  PartInstalledPayloadV2,
   ScopeChangeApprovedPayloadV1,
   ScopeChangeApprovedPayloadV2,
   ScopeChangeRejectedPayloadV1,
@@ -65,7 +67,13 @@ export const SCOPE_CHANGE_APPROVED = identity('SCOPE_CHANGE_APPROVED', 2);
 export const SCOPE_CHANGE_REJECTED = identity('SCOPE_CHANGE_REJECTED');
 export const WORK_STARTED = identity('WORK_STARTED');
 export const WORK_TASK_COMPLETED = identity('WORK_TASK_COMPLETED');
-export const PART_INSTALLED = identity('PART_INSTALLED');
+/**
+ * FIX-SVC-008 (G-HOME-008-1 remedy (a), founder round 22): `PART_INSTALLED` is published at version
+ * 2, which adds the work order's request, the equipment the part was fitted to and the part's make,
+ * model and serial number (each nullable; `CONFIDENTIAL`). Version 1 stays registered and is no
+ * longer published (`RETIRED_SERVICE_EVENTS`); Home Intelligence lists both (plan D-3, D-5).
+ */
+export const PART_INSTALLED = identity('PART_INSTALLED', 2);
 export const COMPLETION_EVIDENCE_ATTACHED = identity('COMPLETION_EVIDENCE_ATTACHED');
 export const WORK_COMPLETED = identity('WORK_COMPLETED');
 export const CUSTOMER_SIGNED_OFF = identity('CUSTOMER_SIGNED_OFF');
@@ -91,10 +99,14 @@ export const SERVICE_EVENTS: readonly ServiceEventIdentity[] = Object.freeze([
   WORK_ORDER_CLOSED,
 ]);
 
-/** FIX-SVC-006: the versions registered but no longer published (superseded by version 2). */
+/**
+ * The versions registered but no longer published (superseded by version 2): FIX-SVC-006's two
+ * scope events and FIX-SVC-008's `PART_INSTALLED`.
+ */
 export const RETIRED_SERVICE_EVENTS: readonly ServiceEventIdentity[] = Object.freeze([
   identity('SCOPE_CONFIRMED', 1),
   identity('SCOPE_CHANGE_APPROVED', 1),
+  identity('PART_INSTALLED', 1),
 ]);
 
 /** The `producer` and registry owner of every Service Execution event. */
@@ -115,3 +127,6 @@ export const SERVICE_AGGREGATES = Object.freeze({
 /** The events Service Execution consumes, by machine type (Marketplace Fulfillment's, FIX-FUL-004). */
 export const TECHNICIAN_ASSIGNED_EVENT_TYPE = 'fixora.marketplace_fulfillment.technician_assigned';
 export const TECHNICIAN_ARRIVED_EVENT_TYPE = 'fixora.marketplace_fulfillment.technician_arrived';
+/** Customer & Identity's account erasure intent (G-SVC-DEL-1: the held report; ADR-0017). */
+export const ACCOUNT_ERASURE_REQUESTED_EVENT_TYPE =
+  'fixora.customer_identity.account_erasure_requested';

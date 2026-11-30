@@ -13,6 +13,7 @@ const options: ServiceZoneOptionsResponse = {
     { id: OPEN, display_name: 'Open fixture', status: 'OPEN', postal_codes: ['55501', '55502'] },
   ],
   trades: [],
+  held_retired_trades: [],
 };
 
 describe('the zone list', () => {
@@ -49,6 +50,29 @@ describe('the zone list', () => {
       />,
     );
     expect(markup).toContain('unknown trade');
+  });
+
+  it('names a retired trade the zone still holds by its code, as no longer offered, and never offers it (FIX-SUP-007)', () => {
+    const withRetired = {
+      ...options,
+      held_retired_trades: [{ id: TRADE, trade_code: 'FIXTURE_RETIRED' }],
+    };
+    const markup = renderToStaticMarkup(
+      <ZoneList
+        zones={[{ trade_id: TRADE, service_region_id: OPEN, postal_code: null }]}
+        options={withRetired}
+      />,
+    );
+    expect(markup).toContain('data-testid="zone-trade-retired"');
+    expect(markup).toContain('<code>FIXTURE_RETIRED</code>');
+    expect(markup).toContain('no longer offered');
+    expect(markup).not.toContain('unknown trade');
+    // the picker offers the active list only: no trade choice at all while none is active
+    const picker = renderToStaticMarkup(
+      <ZoneAdder options={withRetired} onAdd={() => undefined} />,
+    );
+    expect(picker).not.toContain('FIXTURE_RETIRED');
+    expect(picker).not.toContain('name="trade"');
   });
 });
 
@@ -87,7 +111,10 @@ describe('the area picker', () => {
 
   it('with no regions says nothing is set up and offers no form', () => {
     const markup = renderToStaticMarkup(
-      <ZoneAdder options={{ regions: [], trades: [] }} onAdd={() => undefined} />,
+      <ZoneAdder
+        options={{ regions: [], trades: [], held_retired_trades: [] }}
+        onAdd={() => undefined}
+      />,
     );
     expect(markup).toContain('No service areas are set up yet');
     expect(markup).not.toContain('<form');

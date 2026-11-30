@@ -6,6 +6,8 @@ import { describe, expect, it } from 'vitest';
 
 import { type PartIntent, createPartIntentStore } from './part-intents';
 import {
+  type EquipmentItem,
+  MAX_CATEGORY,
   MAX_DESCRIPTION,
   MAX_DETAIL,
   MAX_QUANTITY,
@@ -13,8 +15,14 @@ import {
   correctedIds,
   detailProblem,
   detailValue,
+  equipmentLabel,
   isRefusal,
+  listedItem,
+  loadEquipment,
   loadParts,
+  offeredEquipment,
+  offeredItem,
+  parseEquipment,
   parseParts,
   readQuantity,
   resolvesPart,
@@ -61,7 +69,11 @@ function scripted(...answers: ApiResult<unknown>[]) {
     } as never,
   };
 }
-const session = { withRenewal: <T>(run: () => Promise<T>) => run() } as never;
+const session = {
+  withRenewal: <T>(run: () => Promise<T>) => run(),
+  // G-CMD-RETRY-PERSON-1: a binding that never goes stale (the helpers take a bound session)
+  current: () => true,
+} as never;
 
 const row = (id: string, extra: Record<string, unknown> = {}) => ({
   id,
@@ -74,6 +86,7 @@ const row = (id: string, extra: Record<string, unknown> = {}) => ({
   quantity: 2,
   installed_at: '2030-01-05T15:00:00Z',
   supersedes_installed_part_id: null,
+  equipment_id: null,
   ...extra,
 });
 const body = (extra: Record<string, unknown> = {}) => ({
@@ -102,6 +115,7 @@ describe('the read (D-3): an allowlist that decides nothing', () => {
             serialNumber: null,
             installedAt: '2030-01-05T15:00:00Z',
             corrects: null,
+            equipmentId: null,
           },
           {
             id: P2,
@@ -112,6 +126,7 @@ describe('the read (D-3): an allowlist that decides nothing', () => {
             serialNumber: null,
             installedAt: '2030-01-05T15:00:00Z',
             corrects: P1,
+            equipmentId: null,
           },
         ],
         version: 7,
@@ -379,6 +394,7 @@ describe('the send (D-6): one key per intent, the stored body unchanged on every
     model_number: null,
     serial_number: null,
     supersedes_installed_part_id: P1,
+    equipment_id: null,
   });
   const intent = (begun as { intent: PartIntent }).intent;
 
@@ -389,7 +405,11 @@ describe('the send (D-6): one key per intent, the stored body unchanged on every
     );
     const outcome = await sendPart(api, session, intent, { sleep: () => Promise.resolve() });
     expect(outcome.ok).toBe(true);
-    expect(PARTS_OPERATIONS).toEqual(['getInstalledPartsAsTechnician', 'recordInstalledPart']);
+    expect(PARTS_OPERATIONS).toEqual([
+      'getInstalledPartsAsTechnician',
+      'recordInstalledPart',
+      'listTechnicianPropertyEquipment',
+    ]);
     expect(seen.map((s) => s.operation)).toEqual(['recordInstalledPart', 'recordInstalledPart']);
     for (const call of seen) {
       expect(call.input).toEqual({
@@ -407,6 +427,258 @@ describe('the send (D-6): one key per intent, the stored body unchanged on every
         idempotencyKey: intent.idempotencyKey,
         correlationId: intent.correlationId,
       });
+    }
+  });
+});
+
+const E1 = 'eeeeeeee-1111-4111-8111-111111111111';
+const E2 = 'eeeeeeee-2222-4222-8222-222222222222';
+const E3 = 'eeeeeeee-3333-4333-8333-333333333333';
+const list = (equipment: unknown, extra: Record<string, unknown> = {}) => ({
+  request_id: REQUEST,
+  equipment,
+  systems: [{ category_key: 'heating_cooling' }],
+  ...extra,
+});
+const item = (equipment_id: string, category_key: string | null) => ({
+  equipment_id,
+  category_key,
+});
+
+describe('FIX-SVC-008 Part B: the equipment list (D-4) and the stored reference (D-7)', () => {
+  it('U-1 parseEquipment is an allowlist: only id, number and category, numbers 1-based in server order, systems never copied', () => {
+    const answer = parseEquipment(
+      list([item(E1, null), { ...item(E2, 'furnace'), model: 'X1', serial: 'S' }, item(E3, null)]),
+      REQUEST,
+    );
+    expect(answer).toEqual({
+      kind: 'list',
+      items: [
+        { id: E1, number: 1, category: null },
+        { id: E2, number: 2, category: 'furnace' },
+        { id: E3, number: 3, category: null },
+      ],
+    });
+    expect(JSON.stringify(answer)).not.toMatch(/systems|heating_cooling|model|serial/);
+    expect(parseEquipment(list([]), REQUEST)).toEqual({ kind: 'list', items: [] });
+    expect(parseEquipment(list([item(E1, '\u{1F525}'.repeat(MAX_CATEGORY))]), REQUEST).kind).toBe(
+      'list',
+    );
+  });
+
+  it.each([
+    ['another request', list([item(E1, null)], { request_id: P3 })],
+    ['no request id', list([item(E1, null)], { request_id: undefined })],
+    ['a non-array', list({ 0: item(E1, null) })],
+    ['an item that is not a record', list([E1])],
+    ['a non-UUID id', list([item('x', null)])],
+    ['a repeated id (any case)', list([item(E1, null), item(E1.toUpperCase(), 'furnace')])],
+    ['an empty category', list([item(E1, '')])],
+    ['a blank category', list([item(E1, '  ')])],
+    ['a 65-code-point category', list([item(E1, 'x'.repeat(MAX_CATEGORY + 1))])],
+    ['a category that is not text', list([item(E1, 7 as never)])],
+  ])('U-1 %s makes the whole list unreadable', (_name, raw) => {
+    expect(parseEquipment(raw, REQUEST)).toEqual({ kind: 'unreadable' });
+  });
+
+  it('U-1 the category bound EQUALS the contract (1 to 64)', () => {
+    const contract = JSON.parse(
+      readFileSync(
+        resolve(import.meta.dirname, '../../../../contracts/generated/api/openapi.json'),
+        'utf8',
+      ),
+    ) as {
+      components: {
+        schemas: Record<
+          string,
+          {
+            properties: {
+              equipment: {
+                items: { properties: { category_key: { minLength: number; maxLength: number } } };
+              };
+            };
+          }
+        >;
+      };
+    };
+    const key =
+      contract.components.schemas.TechnicianPropertyEquipmentResponse?.properties.equipment.items
+        .properties.category_key;
+    expect(key?.minLength).toBe(1);
+    expect(key?.maxLength).toBe(MAX_CATEGORY);
+  });
+
+  it('U-2 equipmentLabel is built from the number and the server category only', () => {
+    expect(equipmentLabel({ id: E2, number: 2, category: 'furnace' })).toBe(
+      'Equipment item 2, furnace',
+    );
+    expect(equipmentLabel({ id: E1, number: 1, category: null })).toBe('Equipment item 1');
+    // the id is never part of a label
+    expect(equipmentLabel({ id: E2, number: 7, category: 'water_heater' })).not.toContain(E2);
+  });
+
+  it('U-3 parseParts reads equipment_id (null or an id); missing or malformed makes the whole answer unreadable', () => {
+    const named = parseParts(body({ parts: [row(P1, { equipment_id: E2 })] }), WORK_ORDER);
+    expect(named.kind === 'parts' && named.view.parts[0]?.equipmentId).toBe(E2);
+    for (const bad of [undefined, 'x', 7, '']) {
+      expect(
+        parseParts(body({ parts: [row(P1, { equipment_id: bad })] }), WORK_ORDER),
+        String(bad),
+      ).toEqual({ kind: 'unreadable' });
+    }
+  });
+
+  it('U-5 loadEquipment: one call by the request id; 403, 404 and any 409 are not listed; 503 stays a failure', async () => {
+    const read = scripted(ok(list([item(E1, 'furnace')])));
+    const answer = await loadEquipment(read.api, REQUEST, 'c');
+    expect(read.seen).toEqual([
+      {
+        operation: 'listTechnicianPropertyEquipment',
+        input: { params: { requestId: REQUEST }, correlationId: 'c' },
+      },
+    ]);
+    expect(answer.ok && answer.data.kind).toBe('list');
+    for (const [status, code] of [
+      [403, 'FULFILLMENT_ACTOR_NOT_PERMITTED'],
+      [404, 'FULFILLMENT_NOT_FOUND'],
+      [409, 'DIAGNOSIS_RESULT_NOT_READY'],
+    ] as const) {
+      const { api } = scripted(failure(status, code));
+      const got = await loadEquipment(api, REQUEST, 'c');
+      expect(got.ok && got.data, code).toEqual({ kind: 'not_listed' });
+    }
+    const { api } = scripted(failure(503, 'FULFILLMENT_PORT_UNAVAILABLE'));
+    expect((await loadEquipment(api, REQUEST, 'c')).ok).toBe(false);
+    const garbled = scripted(ok({ request_id: P3, equipment: [] }));
+    const unreadable = await loadEquipment(garbled.api, REQUEST, 'c');
+    expect(unreadable.ok && unreadable.data).toEqual({ kind: 'unreadable' });
+  });
+
+  it('U-6 a 400 naming equipment_id is invalid and names it', () => {
+    expect(
+      settlePart(answerOf('validation', 'SERVICE_REQUEST_INVALID', { fields: ['equipment_id'] })),
+    ).toEqual({ kind: 'invalid', fields: ['equipment_id'] });
+  });
+
+  it('the offered item and the listed item are found by id in the current list only', () => {
+    const items: EquipmentItem[] = [
+      { id: E1, number: 1, category: null },
+      { id: E2, number: 2, category: 'furnace' },
+    ];
+    const state = { kind: 'list', items } as const;
+    expect(offeredItem(state, E2)).toBe(items[1]);
+    expect(offeredItem(state, E2.toUpperCase())).toBe(items[1]);
+    expect(offeredItem(state, E1)).toBeUndefined();
+    expect(offeredItem(state, null)).toBeUndefined();
+    expect(offeredItem({ kind: 'failed' }, E2)).toBeUndefined();
+    expect(listedItem(state, E1)).toBe(items[0]);
+    expect(listedItem({ kind: 'not_read' }, E1)).toBeUndefined();
+  });
+});
+
+/** A seeded pseudo-random source (no Math.random in a test: the same lists on every run). */
+function seeded(seed: number): () => number {
+  let state = seed >>> 0;
+  return () => {
+    state = (Math.imul(state, 1_664_525) + 1_013_904_223) >>> 0;
+    return state / 2 ** 32;
+  };
+}
+
+describe('FIX-SVC-008 Part B OD-SVC-008-B1: offeredEquipment is a pure narrowing', () => {
+  const id = (n: number) => `eeeeeeee-0000-4000-8000-${String(n).padStart(12, '0')}`;
+  const make = (categories: readonly (string | null)[]): EquipmentItem[] =>
+    categories.map((category, i) => Object.freeze({ id: id(i + 1), number: i + 1, category }));
+  const narrowing = (items: readonly EquipmentItem[]) => {
+    const copy = [...items];
+    const out = offeredEquipment(items);
+    // the input is not mutated
+    expect(items).toEqual(copy);
+    // every output item is an input item (never added, never rebuilt)
+    for (const kept of out) expect(items.includes(kept)).toBe(true);
+    // the order is the input order
+    const positions = out.map((kept) => items.indexOf(kept));
+    expect(positions).toEqual([...positions].sort((a, b) => a - b));
+    // each keeps its own number (never relabelled)
+    for (const kept of out) expect(kept.number).toBe(items.indexOf(kept) + 1);
+    // exactly the categorized items are kept
+    expect(out).toEqual(items.filter((i) => i.category !== null));
+  };
+
+  it.each([
+    ['all null', [null, null, null]],
+    ['all categorized', ['furnace', 'water_heater', 'boiler']],
+    ['mixed', [null, 'furnace', null, 'boiler']],
+    ['empty', []],
+    ['one item', ['furnace']],
+    ['one uncategorized item', [null]],
+  ] as const)('U-8 %s', (_name, categories) => {
+    narrowing(make(categories));
+  });
+
+  it('U-8 seeded fuzzing over 200 server lists', () => {
+    const next = seeded(8008);
+    const words = ['furnace', 'water_heater', 'zz', 'a', 'boiler'];
+    for (let n = 0; n < 200; n += 1) {
+      const length = Math.floor(next() * 12);
+      const categories = Array.from({ length }, () =>
+        next() < 0.5 ? null : (words[Math.floor(next() * words.length)] ?? null),
+      );
+      narrowing(make(categories));
+    }
+  });
+});
+
+describe('FIX-SVC-008 Part B U-4: the send names equipment only when an item is chosen', () => {
+  const base = {
+    expected_version: 7,
+    description: 'P-trap',
+    quantity: 2,
+    installed_at: '2030-01-05T15:00:00.000Z',
+    manufacturer: null,
+    model_number: null,
+    serial_number: null,
+    supersedes_installed_part_id: null,
+  } as const;
+  const CONTRACT_KEYS = [
+    'description',
+    'expected_version',
+    'installed_at',
+    'manufacturer',
+    'model_number',
+    'quantity',
+    'serial_number',
+    'supersedes_installed_part_id',
+  ];
+
+  it('none: no equipment_id key at all (absent, never null); an item: the key with its id', async () => {
+    for (const [equipment, keys] of [
+      [null, CONTRACT_KEYS],
+      [E2, [...CONTRACT_KEYS, 'equipment_id'].sort()],
+    ] as const) {
+      const store = createPartIntentStore(undefined);
+      const begun = store.begin(REQUEST, OWNER, WORK_ORDER, 'record', {
+        ...base,
+        equipment_id: equipment,
+      });
+      const intent = (begun as { intent: PartIntent }).intent;
+      const { api, seen } = scripted(ok({ work_order: { id: WORK_ORDER } }));
+      await sendPart(api, session, intent);
+      const sent = (seen[0]?.input as { body: Record<string, unknown> }).body;
+      expect(Object.keys(sent).sort(), String(equipment)).toEqual(keys);
+      expect(Object.hasOwn(sent, 'equipment_id')).toBe(equipment !== null);
+      if (equipment !== null) expect(sent.equipment_id).toBe(E2);
+      // the body keys are exactly the contract's request keys
+      const contract = JSON.parse(
+        readFileSync(
+          resolve(import.meta.dirname, '../../../../contracts/generated/api/openapi.json'),
+          'utf8',
+        ),
+      ) as { components: { schemas: Record<string, { properties: Record<string, unknown> }> } };
+      const allowed = Object.keys(
+        contract.components.schemas.InstalledPartRequest?.properties ?? {},
+      );
+      for (const key of Object.keys(sent)) expect(allowed, key).toContain(key);
     }
   });
 });

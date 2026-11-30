@@ -13,6 +13,7 @@ import {
   TEST_MARKER,
   assertSingleDomainWrites,
   createDatabaseTestAdmin,
+  dropOrder,
   migrationSql,
   recordTransactionWrites,
 } from './testing.js';
@@ -215,7 +216,9 @@ describe('createDatabaseTestAdmin', () => {
     expect(Object.isFrozen(BUNDLED_MIGRATION_FUNCTIONS)).toBe(true);
     expect(new Set(BUNDLED_MIGRATION_TABLES).size).toBe(BUNDLED_MIGRATION_TABLES.length);
     expect(BUNDLED_MIGRATION_TABLES).toContain('identity.users');
-    expect(BUNDLED_MIGRATION_TABLES.at(-1)).toBe('platform.audit_events');
+    // sorted by code point, one per line (derived-count-pins-plan.md); tearDown derives the drop order
+    for (const list of [BUNDLED_MIGRATION_TABLES, BUNDLED_MIGRATION_FUNCTIONS])
+      expect([...list]).toEqual([...list].sort((a, b) => (a < b ? -1 : a > b ? 1 : 0)));
     expect(BUNDLED_MIGRATION_TABLES).not.toContain('platform.schema_versions');
     const { database } = fakeDatabase({
       comments: new Map(),
@@ -228,6 +231,28 @@ describe('createDatabaseTestAdmin', () => {
         functions: BUNDLED_MIGRATION_FUNCTIONS,
       }),
     ).not.toThrow();
+  });
+
+  test('dropOrder drops a table only after every listed table that references it', () => {
+    const edges = [
+      { child: 'a.child', parent: 'a.parent' },
+      { child: 'a.grandchild', parent: 'a.child' },
+      { child: 'a.parent', parent: 'a.parent' }, // a self-reference never blocks
+      { child: 'b.unlisted', parent: 'a.parent' }, // an unlisted child is not this teardown's
+    ];
+    expect(dropOrder(['a.parent', 'a.child', 'a.grandchild', 'a.other'], edges)).toEqual([
+      'a.grandchild',
+      'a.child',
+      'a.parent',
+      'a.other',
+    ]);
+    // ties keep the listed order; a cycle keeps the listed order for what remains
+    expect(dropOrder(['x.b', 'x.a'], [])).toEqual(['x.b', 'x.a']);
+    const cycle = [
+      { child: 'c.one', parent: 'c.two' },
+      { child: 'c.two', parent: 'c.one' },
+    ];
+    expect(dropOrder(['c.one', 'c.two', 'c.free'], cycle)).toEqual(['c.free', 'c.one', 'c.two']);
   });
 
   test('applyBundledMigrations (FIX-DEP-007 D4) needs a handle of this package, is a boolean and excludes migrations', () => {

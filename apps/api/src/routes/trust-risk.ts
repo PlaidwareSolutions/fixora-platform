@@ -9,6 +9,7 @@ import {
   COMPLAINT_WORK_ORDER_UNKNOWN,
   CLAIM_DECIDE,
   CLAIM_DECISION_SEPARATION_REQUIRED,
+  CLAIM_WITHDRAWAL_SEPARATION_REQUIRED,
   CLAIM_EVIDENCE_ALREADY_RECORDED,
   CLAIM_EVIDENCE_REFERENCE_UNKNOWN,
   CLAIM_INCIDENT_MISMATCH,
@@ -22,7 +23,11 @@ import {
   CLAIM_TRANSITION_INVALID,
   CLAIM_WORK_ORDER_UNKNOWN,
   ELIGIBILITY_BLOCK_CLEAR_REASON_MISMATCH,
+  ELIGIBILITY_BLOCK_ALREADY_ACTIVE,
+  ELIGIBILITY_BLOCK_CREATE,
   ELIGIBILITY_BLOCK_NOT_FOUND,
+  ELIGIBILITY_BLOCK_READ,
+  ELIGIBILITY_BLOCK_SUBJECT_UNKNOWN,
   ELIGIBILITY_BLOCK_TRANSITION_INVALID,
   INCIDENT_NOT_FOUND,
   INCIDENT_OCCURRED_AT_INVALID,
@@ -32,15 +37,20 @@ import {
   INCIDENT_REASON_NOT_LISTED,
   INCIDENT_WORK_ORDER_UNKNOWN,
   MANUAL_OVERRIDE_CREATE,
+  MANUAL_OVERRIDE_READ,
   OVERRIDE_CONTRACTOR_PERSON_REFUSED,
   OVERRIDE_SCOPE_UNKNOWN,
   POLICY_APPROVAL_SEPARATION_REQUIRED,
+  POLICY_CONTEXT_INVALID,
   POLICY_TEST_VALUES_NOT_PERMITTED,
   POLICY_DECISION_NOT_FOUND,
   POLICY_DECISION_READ,
   POLICY_EFFECTIVE_WINDOW_INVALID,
   POLICY_NOT_DECLARED,
+  POLICY_PREVIEW,
   POLICY_SCOPE_CONFLICT,
+  POLICY_SOURCE_UNAVAILABLE,
+  POLICY_UNRESOLVED,
   POLICY_SCOPE_INVALID,
   POLICY_VERSION_ACTIVATE,
   POLICY_VERSION_APPROVE,
@@ -66,6 +76,7 @@ import {
   type ScopeNode,
   type TrustRiskApplication,
   type TrustRiskUserActor,
+  eligibilityBlockCreatedResponse,
   overrideEligibilityBlockResponse,
 } from '@fixora/domain-trust-risk/application';
 import {
@@ -80,6 +91,7 @@ import { AppError, type ErrorDefinition, isAppError } from '@fixora/platform-err
 import { NOOP_TELEMETRY, type Telemetry, defineCounter } from '@fixora/platform-observability';
 import { type JsonValue, isRecord } from '@fixora/shared-types';
 
+import type { BlockSubjectReader } from '../composition/block-subject.js';
 import type { IncidentWorkOrderReader } from '../composition/incident-work-order.js';
 import type { OverrideScopeReader } from '../composition/override-scope.js';
 import type { SoleHolderQuery } from '../composition/trust-risk.js';
@@ -162,6 +174,12 @@ export interface TrustRiskRoutesOptions {
    * (FIX-RISK-009 D-6).
    */
   readonly incidentWorkOrder: IncidentWorkOrderReader;
+  /**
+   * Built by the bootstrap over Marketplace Supply's facade on the decision pool (FIX-RISK-014 D-4):
+   * whether the technician or contractor a staff block names exists; a rejection is a failed read and
+   * the create route fails closed.
+   */
+  readonly blockSubject: BlockSubjectReader;
   /** The deployment environment from configuration (`APP_ENV`). */
   readonly environment: AppEnvironment;
   /** The refusal counter's telemetry; no-op when absent. */
@@ -186,7 +204,10 @@ const VERSION_COMMAND_ERRORS: readonly ErrorDefinition[] = Object.freeze([
   RISK_WRITE_REJECTED,
 ]);
 
-function unavailable(source: 'geography' | 'sole-holder' | 'work-order', cause: unknown): AppError {
+function unavailable(
+  source: 'geography' | 'sole-holder' | 'work-order' | 'subject',
+  cause: unknown,
+): AppError {
   return new AppError(RISK_INPUT_SOURCE_UNAVAILABLE, {
     details: { source },
     ...(cause === undefined ? {} : { cause }),
@@ -293,6 +314,7 @@ export function trustRiskRoutes(options: TrustRiskRoutesOptions): RouteDefinitio
     isSoleActivePlatformHolder,
     overrideScope,
     incidentWorkOrder,
+    blockSubject,
     environment,
   } = options;
   if (typeof geography !== 'function') {
@@ -306,6 +328,9 @@ export function trustRiskRoutes(options: TrustRiskRoutesOptions): RouteDefinitio
   }
   if (typeof incidentWorkOrder !== 'function') {
     throw new TypeError('trustRiskRoutes: incidentWorkOrder must be a function');
+  }
+  if (typeof blockSubject !== 'function') {
+    throw new TypeError('trustRiskRoutes: blockSubject must be a function');
   }
   const { commands, queries, requests, observations } = application;
   const refused = (options.telemetry ?? NOOP_TELEMETRY).counter(TRUST_RISK_ROUTE_REFUSED);
@@ -343,8 +368,10 @@ export function trustRiskRoutes(options: TrustRiskRoutesOptions): RouteDefinitio
     readonly powerAction?: boolean;
     readonly errors: readonly ErrorDefinition[];
     readonly handle: RouteHandler;
+    /** FIX-RISK-014 D-8: a POST that changes nothing takes no key and no request transaction. */
+    readonly readOnly?: boolean;
   }): RouteDefinition {
-    const mutation = input.method === 'POST';
+    const mutation = input.method === 'POST' && input.readOnly !== true;
     const resource = input.resource;
     // every route here is under /manage: a staff route (FIX-SEC-004 Part 1)
     const access: RouteAccess = staffAccess(
@@ -362,6 +389,7 @@ export function trustRiskRoutes(options: TrustRiskRoutesOptions): RouteDefinitio
       operationId: input.operationId,
       auth: 'authenticated',
       ...(mutation ? { body: 'json' as const, idempotency: 'required' as const } : {}),
+      ...(input.method === 'POST' && !mutation ? { body: 'json' as const } : {}),
       ...(input.versioned === true ? { concurrency: 'expected-version' as const } : {}),
       access,
       errors: input.errors,
@@ -452,7 +480,7 @@ export function trustRiskRoutes(options: TrustRiskRoutesOptions): RouteDefinitio
     RISK_WRITE_REJECTED,
   ]);
 
-  /** FIX-RISK-009 D-15: the eight claim routes; staff only, not power actions. */
+  /** FIX-RISK-009 D-15: the claim routes (nine since the withdrawal); staff only. */
   function claimRoutes(): RouteDefinition[] {
     const claimId = (request: ApiRequest): string =>
       requests.id(request.params.claimId, 'claim_id');
@@ -596,6 +624,34 @@ export function trustRiskRoutes(options: TrustRiskRoutesOptions): RouteDefinitio
       step('remediation', 'startClaimRemediation', 'startClaimRemediation'),
       step('close', 'closeClaim', 'closeClaim'),
       route({
+        method: 'POST',
+        path: '/claims/:claimId/withdrawal',
+        operationId: 'withdrawClaim',
+        // founder round 25 (OD-RISK-009-04 option A); lead ruling OQ-WD-1: the progress key
+        permission: CLAIM_PROGRESS,
+        versioned: true,
+        // lead ruling OQ-WD-2 (round 25 item 3, "decide or close a claim"): a withdrawal closes the
+        // claim and releases its payout hold, so it needs a sign-in within 15 minutes everywhere
+        powerAction: true,
+        errors: [...CLAIM_STEP_ERRORS, CLAIM_WITHDRAWAL_SEPARATION_REQUIRED],
+        handle: async (request) => {
+          const id = claimId(request);
+          // no reason text (lead ruling OQ-WD-3): the body admits `expected_version` only
+          requests.claimStep(request.body);
+          return ok(
+            await commands.withdrawClaim(transactionOf(request), {
+              claimId: id,
+              expectedVersion: expectedVersionOf(request),
+              // round 25: the configured APP_ENV decides whether the opener may withdraw; never a
+              // request field
+              environment,
+              operationId: crypto.randomUUID(),
+              actor: actingUser(request),
+            }),
+          );
+        },
+      }),
+      route({
         method: 'GET',
         path: '/claims/:claimId',
         operationId: 'getClaim',
@@ -618,6 +674,131 @@ export function trustRiskRoutes(options: TrustRiskRoutesOptions): RouteDefinitio
               filter: requests.claimQuery(request.query),
               actor: actingUser(request),
             }),
+          ),
+      }),
+    ];
+  }
+
+  /**
+   * FIX-RISK-014: the staff routes Operations and Management read and the staff block (D-1 to D-8).
+   * Creating a block is a power action (OD-W8-24 A); the reads and the preview are not.
+   */
+  function staffRiskRoutes(): RouteDefinition[] {
+    return [
+      route({
+        method: 'POST',
+        path: '/eligibility-blocks',
+        operationId: 'createEligibilityBlock',
+        // D-2 (OD-W8-24 A): a new staff command on a technician's eligibility needs a sign-in
+        // within 15 minutes; the founder is told with the completion report
+        powerAction: true,
+        permission: ELIGIBILITY_BLOCK_CREATE,
+        errors: [
+          RISK_REQUEST_INVALID,
+          ELIGIBILITY_BLOCK_SUBJECT_UNKNOWN,
+          // review item 2: one ACTIVE manual staff block per subject (migration 0086)
+          ELIGIBILITY_BLOCK_ALREADY_ACTIVE,
+          RISK_TRANSITION_REASON_REQUIRED,
+          RISK_INPUT_SOURCE_UNAVAILABLE,
+          RISK_ACTOR_NOT_PERMITTED,
+          RISK_WRITE_REJECTED,
+        ],
+        handle: async (request) => {
+          // the body's form and the reason first (review item 1, D-3): a refusal reads nothing
+          const body = requests.createBlock(request.body);
+          // D-4 (ADR-0011 S4, S6, P1): the subject is read from Supply on the decision pool; unknown is
+          // refused, a failed or malformed read fails closed, nothing is written
+          let known: unknown;
+          try {
+            known = await blockSubject(body.subject);
+          } catch (error) {
+            throw unavailable('subject', error);
+          }
+          if (typeof known !== 'boolean') {
+            throw unavailable('subject', new Error('the subject answer is not a boolean'));
+          }
+          if (!known) throw new AppError(ELIGIBILITY_BLOCK_SUBJECT_UNKNOWN);
+          return ok(
+            eligibilityBlockCreatedResponse(
+              await commands.createEligibilityBlock(transactionOf(request), {
+                subject: body.subject,
+                // FIX-RISK-010 D-4: the only reason code a person may use
+                reasonCode: 'MANUAL_STAFF_BLOCK',
+                reason: body.reason,
+                // each handler run is one operation; a replay of the request is the idempotency
+                // record's (FIX-API-003), never a second handler run
+                operationId: crypto.randomUUID(),
+                actor: actingUser(request),
+              }),
+            ),
+            201,
+          );
+        },
+      }),
+      route({
+        method: 'GET',
+        path: '/eligibility-blocks',
+        operationId: 'getEligibilityBlocks',
+        permission: ELIGIBILITY_BLOCK_READ,
+        errors: [RISK_REQUEST_INVALID],
+        // D-6 (FIX-RISK-010 D-11): one subject's blocks, audited with a count
+        handle: async (request) =>
+          ok(
+            await queries.getEligibilityBlocks({
+              subject: requests.blockSubjectQuery(request.query),
+              actor: actingUser(request),
+            }),
+          ),
+      }),
+      route({
+        method: 'GET',
+        path: '/manual-overrides',
+        operationId: 'getOverrideHistory',
+        permission: MANUAL_OVERRIDE_READ,
+        errors: [RISK_REQUEST_INVALID],
+        // D-6 (FIX-RISK-012 D-13): one subject's overrides without the reason text, audited
+        handle: async (request) =>
+          ok(
+            await queries.getOverrideHistory({
+              subject: requests.blockSubjectQuery(request.query),
+              actor: actingUser(request),
+            }),
+          ),
+      }),
+      route({
+        method: 'GET',
+        path: '/policies/:policyName/versions',
+        operationId: 'listPolicyVersions',
+        permission: POLICY_VERSION_READ,
+        errors: [RISK_REQUEST_INVALID, POLICY_NOT_DECLARED],
+        // D-7: every version of one policy, without values; a name neither declared nor registered
+        // is POLICY_NOT_DECLARED
+        handle: async (request) =>
+          ok(
+            await queries.listPolicyVersions(
+              requests.policyVersionsPath(request.params.policyName),
+            ),
+          ),
+      }),
+      route({
+        method: 'POST',
+        path: '/policies/:policyName/preview',
+        operationId: 'previewPolicy',
+        permission: POLICY_PREVIEW,
+        // D-8 (ADR-0010 PE-22): no key, no idempotency record, no request transaction, no audit row
+        readOnly: true,
+        errors: [
+          RISK_REQUEST_INVALID,
+          POLICY_NOT_DECLARED,
+          POLICY_CONTEXT_INVALID,
+          POLICY_UNRESOLVED,
+          POLICY_SOURCE_UNAVAILABLE,
+        ],
+        handle: async (request) =>
+          ok(
+            await queries.previewPolicy(
+              requests.previewPolicy(request.params.policyName, request.body),
+            ),
           ),
       }),
     ];
@@ -1115,5 +1296,7 @@ export function trustRiskRoutes(options: TrustRiskRoutesOptions): RouteDefinitio
     }),
     // FIX-RISK-009 D-15
     ...claimRoutes(),
+    // FIX-RISK-014 D-1
+    ...staffRiskRoutes(),
   ];
 }

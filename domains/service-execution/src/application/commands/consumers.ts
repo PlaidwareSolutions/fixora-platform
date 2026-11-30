@@ -9,6 +9,7 @@ import {
 import { isRecord } from '@fixora/shared-types';
 
 import {
+  ACCOUNT_ERASURE_REQUESTED_EVENT_TYPE,
   TECHNICIAN_ARRIVED_EVENT_TYPE,
   TECHNICIAN_ASSIGNED_EVENT_TYPE,
 } from '../../contracts/events.js';
@@ -38,11 +39,13 @@ import {
   handOver,
   systemActorOf,
 } from './runtime.js';
+import { ERASURE_HELD_REPORT_CONSUMER, onAccountErasureRequested } from './erasure-held-report.js';
 import { TECHNICIAN_ASSIGNED_CONSUMER, createWorkOrderCommand } from './staff-commands.js';
 import { VISIT_OPERATIONS } from './technician-commands.js';
 
 /**
- * The two Service Execution consumers (FIX-SVC-004 D-7, D-8; specification section 10; ADR-0011 T3,
+ * The Service Execution consumers (FIX-SVC-004 D-7, D-8, and the G-SVC-DEL-1 held report of
+ * `erasure-held-report.ts`, which writes only its audit row; specification section 10; ADR-0011 T3,
  * E1, S4, S6). Each runs inside `consumeOnce` in the runner's transaction, as its OWN registered
  * consumer actor (ADR-0012 R4), and writes only `service` rows through this domain's own commands,
  * operations and repositories (plus the platform audit row and the outbox). It reads Marketplace
@@ -56,13 +59,17 @@ import { VISIT_OPERATIONS } from './technician-commands.js';
  * never dropped silently.
  */
 
-export { TECHNICIAN_ASSIGNED_CONSUMER };
+export { ERASURE_HELD_REPORT_CONSUMER, TECHNICIAN_ASSIGNED_CONSUMER };
 export const TECHNICIAN_ARRIVED_CONSUMER = 'service-execution.technician-arrived';
 
-/** The consumers' registry keys are their names (system-actor registry version 21). */
+/**
+ * The consumers' registry keys are their names (system-actor registry version 21; the held report of
+ * G-SVC-DEL-1, version 28).
+ */
 export const SERVICE_CONSUMER_NAMES = Object.freeze([
   TECHNICIAN_ASSIGNED_CONSUMER,
   TECHNICIAN_ARRIVED_CONSUMER,
+  ERASURE_HELD_REPORT_CONSUMER,
 ] as const);
 
 /** The audit actions of the two "a person must act" records (OD-W5-02; plan section 5). */
@@ -70,6 +77,9 @@ export const NEEDS_PERSON_ACTIONS = Object.freeze({
   creation: 'work-order.creation-needs-person',
   visitNotReached: 'work-order.visit-not-reached',
 } as const);
+
+/** FIX-SVC-007 D-2: the scope a needs-person record's id is derived in (consumer, event, subject). */
+const NEEDS_PERSON_RECORD_SCOPE = 'needs-person-record';
 
 /**
  * `CreateWorkOrder` refusals a redelivery cannot change (D-7): a person resolves the first two, the
@@ -163,6 +173,17 @@ async function onTechnicianAssigned(
       reason: error.code,
       after: { error_code: error.code },
     });
+    // FIX-SVC-007 D-2: the record staff read, beside the audit row, in the same transaction
+    await runtime.exceptions.recordNeedsPerson(tx, {
+      id: derivedOperationId(NEEDS_PERSON_RECORD_SCOPE, name, eventId, assignmentId),
+      kind: 'CREATION_NEEDS_PERSON',
+      errorCode: error.code,
+      serviceRequestId: uuidField(name, event, 'service_request_id'),
+      assignmentId,
+      workOrderId: null,
+      sourceEventId: eventId,
+      recordedAt: runtime.clock(),
+    });
     try {
       runtime.logger.warn('service consumer needs a person', {
         consumer: name,
@@ -249,6 +270,17 @@ async function onTechnicianArrived(
       reason: catchUp.reason,
       before: { state: workOrder.state, version: workOrder.version },
     });
+    // FIX-SVC-007 D-2: the record staff read, beside the audit row, in the same transaction
+    await runtime.exceptions.recordNeedsPerson(tx, {
+      id: derivedOperationId(NEEDS_PERSON_RECORD_SCOPE, name, eventId, workOrder.id),
+      kind: 'VISIT_NOT_REACHED',
+      errorCode: catchUp.reason,
+      serviceRequestId: workOrder.serviceRequestId,
+      assignmentId: workOrder.assignmentId,
+      workOrderId: workOrder.id,
+      sourceEventId: eventId,
+      recordedAt: runtime.clock(),
+    });
     logged(runtime, name, 'skipped', { work_order_id: workOrder.id, reason: catchUp.reason });
     return 'skipped';
   }
@@ -299,6 +331,13 @@ export function createServiceConsumers(runtime: ServiceRuntime): readonly EventC
       TECHNICIAN_ARRIVED_CONSUMER,
       TECHNICIAN_ARRIVED_EVENT_TYPE,
       onTechnicianArrived,
+    ),
+    // G-SVC-DEL-1 (founder round 31): the held report in the ADR-0017 account-deletion run
+    consumer(
+      runtime,
+      ERASURE_HELD_REPORT_CONSUMER,
+      ACCOUNT_ERASURE_REQUESTED_EVENT_TYPE,
+      onAccountErasureRequested,
     ),
   ]);
 }

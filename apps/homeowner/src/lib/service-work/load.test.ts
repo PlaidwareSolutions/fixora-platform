@@ -2,10 +2,17 @@ import type { ApiClient } from '@fixora/api-client';
 import { describe, expect, it } from 'vitest';
 
 import {
+  FINDING,
+  PART,
   REQUEST,
   V1,
   WO,
   approvalStatus,
+  finding,
+  findings,
+  outcome,
+  part,
+  parts,
   currentScope,
   history,
   version,
@@ -13,6 +20,8 @@ import {
 } from './fixtures.test-support';
 import {
   changeRefreshes,
+  completionRefreshes,
+  loadServiceCompletion,
   loadServiceChange,
   loadServiceScope,
   loadServiceWork,
@@ -219,5 +228,103 @@ describe('FIX-HO-012 D-9: the change page load and its call bound', () => {
     expect(changeRefreshes(view('in_progress'))).toBe(true);
     expect(changeRefreshes(view('closed'))).toBe(false);
     expect(changeRefreshes(view('cancelled'))).toBe(false);
+  });
+});
+
+describe('FIX-HO-014 D-4, D-8: the completion load and its call bounds', () => {
+  const completed = (state: string) => ({
+    getServiceRequest: request('SCHEDULED'),
+    listWorkOrdersForServiceRequest: { work_orders: [workOrder(WO, state)] },
+    getTechnicianFindingsAsHomeowner: findings([finding(FINDING, 'Cracked trap.')]),
+    getInstalledPartsAsHomeowner: parts([part(PART, 'P-trap')]),
+    getServiceOutcome: outcome(undefined),
+  });
+
+  it('once completed: FIVE calls per refresh (request, list, findings, parts, outcome), each on the newest work order', async () => {
+    for (const state of ['COMPLETED', 'CUSTOMER_REVIEW', 'CLOSED']) {
+      const { api, calls } = fake(completed(state));
+      const answer = await loadServiceCompletion(api, REQUEST, C);
+      expect(answer).toMatchObject({ ok: true, data: { kind: 'completed', workOrderId: WO } });
+      expect(calls.map((c) => c.operation)).toEqual([
+        'getServiceRequest',
+        'listWorkOrdersForServiceRequest',
+        'getTechnicianFindingsAsHomeowner',
+        'getInstalledPartsAsHomeowner',
+        'getServiceOutcome',
+      ]);
+      for (const call of calls.slice(2)) expect(call.params).toEqual({ workOrderId: WO });
+    }
+  });
+
+  it('before completion: TWO calls, and the record is not read', async () => {
+    for (const state of ['IN_PROGRESS', 'SCOPE_CHANGE_PENDING', 'CANCELLED', 'SOMETHING_NEW']) {
+      const { api, calls } = fake(completed(state));
+      const answer = await loadServiceCompletion(api, REQUEST, C);
+      expect(answer).toMatchObject({ ok: true, data: { kind: 'not_complete', workOrderId: WO } });
+      expect(calls).toHaveLength(2);
+    }
+  });
+
+  it('an inactive request makes ONE call; no work order is none', async () => {
+    const inactive = fake({ getServiceRequest: request('CANCELLED') });
+    expect(await loadServiceCompletion(inactive.api, REQUEST, C)).toEqual({
+      ok: true,
+      data: { kind: 'inactive' },
+    });
+    expect(inactive.calls).toHaveLength(1);
+    const none = fake({
+      getServiceRequest: request('ASSIGNED'),
+      listWorkOrdersForServiceRequest: { work_orders: [] },
+    });
+    expect(await loadServiceCompletion(none.api, REQUEST, C)).toEqual({
+      ok: true,
+      data: { kind: 'none' },
+    });
+  });
+
+  it('D-7: a refusal of any of the three reads is the failure itself, shown as the server answered', async () => {
+    for (const operation of [
+      'getTechnicianFindingsAsHomeowner',
+      'getInstalledPartsAsHomeowner',
+      'getServiceOutcome',
+    ]) {
+      const refused = fake(completed('COMPLETED'), { [operation]: 403 });
+      expect(await loadServiceCompletion(refused.api, REQUEST, C)).toMatchObject({
+        ok: false,
+        failure: { status: 403 },
+      });
+    }
+    const foreign = fake({
+      ...completed('COMPLETED'),
+      getInstalledPartsAsHomeowner: { ...parts([]), work_order_id: V1 },
+    });
+    expect(await loadServiceCompletion(foreign.api, REQUEST, C)).toEqual({
+      ok: true,
+      data: { kind: 'unreadable' },
+    });
+  });
+
+  it('keeps asking until the work order is closed; not for an inactive or unreadable answer', () => {
+    expect(completionRefreshes({ kind: 'none' })).toBe(true);
+    expect(completionRefreshes({ kind: 'inactive' })).toBe(false);
+    expect(completionRefreshes({ kind: 'unreadable' })).toBe(false);
+    expect(
+      completionRefreshes({ kind: 'not_complete', workOrderId: WO, outcome: 'in_progress' }),
+    ).toBe(true);
+    expect(
+      completionRefreshes({ kind: 'not_complete', workOrderId: WO, outcome: 'cancelled' }),
+    ).toBe(false);
+    const view = {
+      findings: [],
+      parts: [],
+      outcome: null,
+      actions: { version: 3, canSignOff: false, canReport: false },
+    };
+    expect(
+      completionRefreshes({ kind: 'completed', workOrderId: WO, outcome: 'completed', view }),
+    ).toBe(true);
+    expect(
+      completionRefreshes({ kind: 'completed', workOrderId: WO, outcome: 'closed', view }),
+    ).toBe(false);
   });
 });

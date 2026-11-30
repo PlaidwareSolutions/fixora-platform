@@ -47,14 +47,20 @@ describe('FIX-SVC-002 application entry', () => {
       'RecordRejectionPathChoice',
       'ConfirmRejectionPath',
       'CloseWorkOrderAfterAssignmentEnded',
+      // FIX-HO-014 Part 3: the amendment of 2026-11-29 (the homeowner's "report a problem")
+      'RecordCustomerConcern',
     ]);
     const expected = [
       ...table(7).map(lower),
       ...amended(7).map(lower),
       'requestCompletionEvidenceUpload',
+      // FIX-HO-014 Part 2: the homeowner's own path of RecordCustomerSignoff (the amendment of
+      // 2026-11-29 adds no section 7 command)
+      'recordCustomerSignoffAsHomeowner',
     ].sort();
     expect(commands).toEqual(expected);
-    expect(commands).toHaveLength(19);
+    // FIX-HO-014 Part 3: + recordCustomerConcern (20 -> 21)
+    expect(commands).toHaveLength(21);
   });
 
   test('every section 8 query exists, plus the two A-3 list queries, the rejection path and the pending list', () => {
@@ -72,6 +78,11 @@ describe('FIX-SVC-002 application entry', () => {
         'listUnconfirmedRejectionPaths',
         // OD-SVC-003-02: the section 8 amendment of 2026-11-27 (ListWorkOrdersWithEndedAssignment)
         'listWorkOrdersWithEndedAssignment',
+        // FIX-SVC-007: the section 8 amendment of 2026-11-28 (the two staff lists)
+        'listNeedsPersonRecords',
+        'listRefusedCompletions',
+        // FIX-HO-014 Part 3: the section 8 amendment of 2026-11-29 (ListOpenCustomerConcerns)
+        'listOpenCustomerConcerns',
       ].sort(),
     );
   });
@@ -91,10 +102,11 @@ describe('FIX-SVC-002 application entry', () => {
       'FIX-SVC-003',
     ]);
     // OD-SVC-003-02: + SERVICE_CLOSE_REASONS_UNCONFIGURED (12 -> 13)
-    expect(application.SERVICE_APPLICATION_ERRORS).toHaveLength(13);
+    // FIX-HO-014 Part 2: + SERVICE_SIGNOFF_STATEMENT_NOT_APPROVED (13 -> 14)
+    expect(application.SERVICE_APPLICATION_ERRORS).toHaveLength(14);
   });
 
-  test('the eleven permission keys, their resource types and their owner', () => {
+  test('the thirteen permission keys, their resource types and their owner', () => {
     expect(
       application.SERVICE_PERMISSIONS.map((p) => [p.permission.key, p.resourceType]).sort(),
     ).toEqual(
@@ -104,12 +116,16 @@ describe('FIX-SVC-002 application entry', () => {
         ['technician.work-order.read', 'organization'],
         ['technician.work-order.record', 'organization'],
         ['technician.work-order.scope', 'organization'],
+        // FIX-HO-014 Part 3 (migration 0097)
+        ['work-order.concern.record', 'property'],
         ['work-order.create', null],
         // OD-SVC-003-02 (migration 0077)
         ['work-order.ended-assignment.close', null],
         ['work-order.homeowner-instruction', null],
         ['work-order.read', 'property'],
         ['work-order.rejection-path.confirm', null],
+        // FIX-HO-014 Part 2 (migration 0096)
+        ['work-order.signoff', 'property'],
         ['work-order.staff-read', null],
       ].sort(),
     );
@@ -139,7 +155,7 @@ describe('FIX-SVC-002 application entry', () => {
     );
   });
 
-  test('FIX-SVC-004 D-7, D-8: the worker side is exactly the two consumers, under their registry keys', () => {
+  test('FIX-SVC-004 D-7, D-8 and G-SVC-DEL-1: the worker side is exactly the three consumers, under their registry keys', () => {
     const worker = application.createServiceWorker({ logger: LOGGER, outbox: OUTBOX });
     expect(worker.consumers.map((c) => [c.name, c.eventType, c.versions])).toEqual([
       [
@@ -150,6 +166,11 @@ describe('FIX-SVC-002 application entry', () => {
       [
         'service-execution.technician-arrived',
         'fixora.marketplace_fulfillment.technician_arrived',
+        [1],
+      ],
+      [
+        'service-execution.erasure-held-report',
+        'fixora.customer_identity.account_erasure_requested',
         [1],
       ],
     ]);

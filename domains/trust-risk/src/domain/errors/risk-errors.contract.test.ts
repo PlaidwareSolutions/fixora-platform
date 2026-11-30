@@ -33,6 +33,8 @@ const CONTRACT: readonly (readonly [string, string, number, boolean, string])[] 
   ['RISK_INPUT_SOURCE_UNAVAILABLE', 'INTERNAL', 503, true, 'FIX-RISK-005'],
   ['ELIGIBILITY_BLOCK_NOT_FOUND', 'NOT_FOUND', 404, false, 'FIX-RISK-010'],
   ['ELIGIBILITY_BLOCK_TRANSITION_INVALID', 'CONFLICT', 409, false, 'FIX-RISK-010'],
+  ['ELIGIBILITY_BLOCK_SUBJECT_UNKNOWN', 'VALIDATION', 422, false, 'FIX-RISK-014'],
+  ['ELIGIBILITY_BLOCK_ALREADY_ACTIVE', 'CONFLICT', 409, false, 'FIX-RISK-014'],
   ['ELIGIBILITY_BLOCK_CLEAR_REASON_MISMATCH', 'CONFLICT', 409, false, 'FIX-RISK-012'],
   ['OVERRIDE_CONTRACTOR_PERSON_REFUSED', 'POLICY', 403, false, 'FIX-RISK-012'],
   ['OVERRIDE_SCOPE_UNKNOWN', 'POLICY', 403, false, 'FIX-RISK-012'],
@@ -60,6 +62,8 @@ const CONTRACT: readonly (readonly [string, string, number, boolean, string])[] 
   ['CLAIM_OUTCOMES_NOT_APPROVED', 'POLICY', 422, false, 'FIX-RISK-009'],
   ['CLAIM_OUTCOME_NOT_LISTED', 'VALIDATION', 422, false, 'FIX-RISK-009'],
   ['POLICY_TEST_VALUES_NOT_PERMITTED', 'VALIDATION', 422, false, 'FIX-RISK-009'],
+  // the withdrawal plan, Part B (founder round 25, OD-RISK-009-04)
+  ['CLAIM_WITHDRAWAL_SEPARATION_REQUIRED', 'CONFLICT', 409, false, 'FIX-RISK-009'],
 ];
 
 describe('the Trust & Risk error contract', () => {

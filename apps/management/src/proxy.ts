@@ -1,8 +1,10 @@
 import { type NextRequest, NextResponse } from 'next/server';
 
-import { securityHeaders } from './lib/security-headers';
+import { NO_ORIGINS } from '@fixora/auth-client';
+
+// the headers entry only: the proxy's import graph holds no 'use client' React module
+import { securityHeaders } from '@fixora/staff-shell/security-headers';
 import { loadClientSettings } from './lib/server-settings';
-import { providerOrigins } from './lib/sign-in-provider';
 
 /**
  * The request hook of the management app (FIX-OPSW-001 D11; Next 16's `proxy`): a fresh nonce per
@@ -15,8 +17,10 @@ export function proxy(request: NextRequest): NextResponse {
   const settings = loadClientSettings();
   const headers = securityHeaders({
     nonce,
-    apiOrigin: settings.apiBaseUrl,
-    provider: providerOrigins(settings.authProvider),
+    // FIX-SEC-005 D12 (Part 2): with the backend-for-frontend the browser calls only this origin
+    apiOrigin: settings.sameOriginApi ? undefined : settings.apiBaseUrl,
+    // no adapter of this app loads a vendor script or calls a vendor origin from the browser
+    provider: NO_ORIGINS,
     developmentRuntime: process.env.NODE_ENV === 'development',
   });
   const forwarded = new Headers(request.headers);

@@ -19,6 +19,9 @@ export function scriptedProvider(overrides: Partial<SignInProvider> = {}): SignI
     contentSecurityOrigins: { connect: [], frame: [], script: [] },
     restore: () => Promise.resolve('signed_in'),
     signIn: () => Promise.resolve({ kind: 'signed_in' }),
+    // the deployed adapters always name the person (FIX-AUTH-CLIENT-RENEWAL-SUBJECT); an unknown
+    // subject makes the session controller fail closed, so a test of that case overrides it
+    subject: () => 'test-subject',
     credential: () => Promise.resolve('c'),
     signOut: () => Promise.resolve(),
     ...overrides,

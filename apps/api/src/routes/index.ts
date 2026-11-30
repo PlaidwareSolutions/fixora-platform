@@ -19,6 +19,11 @@ import {
 import { type OrganizationRoutesOptions, organizationRoutes } from './organization.js';
 import { type CommerceRoutesOptions, commerceRoutes } from './commerce.js';
 import { type PaymentWebhookComposition, paymentWebhookRoutes } from './payments-webhook.js';
+import {
+  type IntegrationWebhookComposition,
+  integrationWebhookRoutes,
+} from './integrations-webhook.js';
+import { type EmailWebhookComposition, emailWebhookRoutes } from './email-webhook.js';
 import { type TrustRiskRoutesOptions, trustRiskRoutes } from './trust-risk.js';
 import { type PlatformRecordRoutesOptions, platformRecordRoutes } from './platform-records.js';
 
@@ -54,6 +59,18 @@ export interface ApiDomains {
    * route, so every delivery under `/webhooks/payments/` is refused before any statement.
    */
   readonly payments?: PaymentWebhookComposition;
+  /**
+   * FIX-ECO-006 (plan D-13): the partner webhook ingress, one composition per partner, composed only
+   * once Ecosystem's record exists (FIX-ECO-002) or, on Staging, the test receiver (FIX-VS-012 Part 2).
+   * Absent, there is no partner webhook route, so every delivery under `/webhooks/integrations/` is
+   * refused before any statement.
+   */
+  readonly integrations?: readonly IntegrationWebhookComposition[];
+  /**
+   * FIX-ENG-006 (plan D-4, D-8): the email delivery webhook, composed only when the email channel
+   * is switched on. Absent (every environment on main), no route exists under `/webhooks/messaging/`.
+   */
+  readonly emailWebhook?: EmailWebhookComposition;
   /** FIX-ENG-002: the Engagement routes (the inbox and the staff template, suppression and status routes). */
   readonly engagement: EngagementRoutesOptions;
   /** FIX-CON-009: the contractor job report; its three owner reads are composed by the bootstrap. */
@@ -93,6 +110,8 @@ export function apiRoutes(
     ...fulfillmentRoutes(domains.fulfillment),
     ...serviceExecutionRoutes(domains.serviceExecution),
     ...paymentWebhookRoutes(domains.payments),
+    ...integrationWebhookRoutes(domains.integrations, identity.environment),
+    ...emailWebhookRoutes(domains.emailWebhook),
     ...engagementRoutes(domains.engagement),
     ...contractorJobReportRoutes(domains.contractorJobReport),
     ...commerceRoutes(domains.commerce),

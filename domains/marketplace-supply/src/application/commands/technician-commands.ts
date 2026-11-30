@@ -53,6 +53,7 @@ import {
   requestInvalid,
   runTechnician,
   staleVersion,
+  refuseNewlyChosenRetired,
 } from './runtime.js';
 
 /**
@@ -595,6 +596,12 @@ export function assignTechnicianSkills(
     if (skillIds.some((id) => !known.has(id))) {
       throw new AppError(SUPPLY_REFERENCE_UNKNOWN, { details: { fields: ['skill_ids'] } });
     }
+    await refuseNewlyChosenRetired(runtime, tx, {
+      kind: 'skill',
+      ids: skillIds,
+      kept: aggregate.skillIds,
+      field: 'skill_ids',
+    });
     await runtime.technicians.replaceSkills(
       tx,
       { technicianId: input.technicianId, version: expectedVersion },
@@ -678,6 +685,12 @@ export function reviseTechnicianSkills(
     if (skillIds.some((id) => !known.has(id))) {
       throw new AppError(SUPPLY_REFERENCE_UNKNOWN, { details: { fields: ['skill_ids'] } });
     }
+    await refuseNewlyChosenRetired(runtime, tx, {
+      kind: 'skill',
+      ids: skillIds,
+      kept: aggregate.skillIds,
+      field: 'skill_ids',
+    });
     const nextVersion = await runtime.technicians.replaceSkills(
       tx,
       { technicianId: input.technicianId, version: expectedVersion },

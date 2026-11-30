@@ -5,11 +5,14 @@
  */
 
 /** The jobs of specification section 16 that run, and those that do not (with why). */
-export const ENGAGEMENT_JOBS_BUILT = Object.freeze(['SendNotification', 'RetryDelivery'] as const);
+export const ENGAGEMENT_JOBS_BUILT = Object.freeze([
+  'SendNotification',
+  'RetryDelivery',
+  // FIX-ENG-006 plan D-8: the email delivery webhook's handler, in the receipt's transaction
+  'ProcessProviderDeliveryWebhook',
+] as const);
 
 export const ENGAGEMENT_JOBS_NOT_BUILT = Object.freeze({
-  ProcessProviderDeliveryWebhook:
-    'no external channel exists: the provider adapters and their delivery webhooks are FIX-ENG-006 (OD-W7-15)',
   RequestReview:
     'when feedback is asked and after which fact (completion or sign-off) is undecided, and the form does not exist (OD-ENG-001-01: nothing is shown to anyone); RequestReview stays callable, nothing calls it',
   ConversationRetention:

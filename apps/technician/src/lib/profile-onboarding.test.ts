@@ -1,7 +1,11 @@
 import type { ApiFailure, ApiResult } from '@fixora/api-client';
 import { describe, expect, it } from 'vitest';
 
-import { type ActionIntent, createActionIntentStore } from './action-intents';
+import {
+  type ActionIntent,
+  ACTION_INTENTS_STORAGE_KEY,
+  createActionIntentStore,
+} from './action-intents';
 import {
   PROFILE_ACTION_OPERATIONS,
   awaitsSubmit,
@@ -56,7 +60,11 @@ function scripted(...answers: ApiResult<unknown>[]) {
     } as never,
   };
 }
-const session = { withRenewal: <T>(call: () => Promise<T>) => call() } as never;
+const session = {
+  withRenewal: <T>(call: () => Promise<T>) => call(),
+  // G-CMD-RETRY-PERSON-1: a binding that never goes stale (the helpers take a bound session)
+  current: () => true,
+} as never;
 const instant = { sleep: () => Promise.resolve(), backoffMs: 0 };
 const stored = (
   action: ActionIntent['action'],
@@ -64,6 +72,7 @@ const stored = (
 ): ActionIntent => ({
   subjectId: subjectOf('profile_start', 't1'),
   action,
+  ownerId: 'user-a',
   idempotencyKey: '11111111-1111-4111-8111-111111111111',
   correlationId: '22222222-2222-4222-8222-222222222222',
   payload,
@@ -183,11 +192,14 @@ describe('the profile steps (FIX-VS-003 section 7.5)', () => {
   });
 });
 
+const A = 'user-a';
+const B = 'user-b';
+
 describe('the stored intent of a step', () => {
   it('the same step at the same version takes up the same key (a retry after a reload replays)', () => {
     const storage = memoryStorage();
-    const first = beginStep(createActionIntentStore(storage), 'profile_start', 't1', 1);
-    const again = beginStep(createActionIntentStore(storage), 'profile_start', 't1', 1);
+    const first = beginStep(createActionIntentStore(storage), A, 'profile_start', 't1', 1);
+    const again = beginStep(createActionIntentStore(storage), A, 'profile_start', 't1', 1);
     expect(first?.idempotencyKey).toBeDefined();
     expect(again?.idempotencyKey).toBe(first?.idempotencyKey);
     expect(again?.subjectId).toBe('profile_start:t1');
@@ -195,18 +207,31 @@ describe('the stored intent of a step', () => {
 
   it('a stored step for another version is moot and replaced by a fresh key', () => {
     const storage = memoryStorage();
-    const old = beginStep(createActionIntentStore(storage), 'profile_submit', 't1', 2);
-    const fresh = beginStep(createActionIntentStore(storage), 'profile_submit', 't1', 3);
+    const old = beginStep(createActionIntentStore(storage), A, 'profile_submit', 't1', 2);
+    const fresh = beginStep(createActionIntentStore(storage), A, 'profile_submit', 't1', 3);
     expect(fresh?.idempotencyKey).not.toBe(old?.idempotencyKey);
     expect(fresh?.payload).toEqual({ expected_version: 3 });
   });
 
   it('the start and the submit of one record never share a subject', () => {
     const store = createActionIntentStore(memoryStorage());
-    const start = beginStep(store, 'profile_start', 't1', 1);
-    const submit = beginStep(store, 'profile_submit', 't1', 2);
+    const start = beginStep(store, A, 'profile_start', 't1', 1);
+    const submit = beginStep(store, A, 'profile_submit', 't1', 2);
     expect(start?.idempotencyKey).not.toBe(submit?.idempotencyKey);
-    expect(store.get(subjectOf('profile_start', 't1'))?.action).toBe('profile_start');
-    expect(store.get(subjectOf('profile_submit', 't1'))?.action).toBe('profile_submit');
+    expect(store.get(subjectOf('profile_start', 't1'), A)?.action).toBe('profile_start');
+    expect(store.get(subjectOf('profile_submit', 't1'), A)?.action).toBe('profile_submit');
+  });
+
+  it("FIX-TECH-OWNER-BIND: another person's stored step is never taken up (a NEW key) and nothing is begun without an owner", () => {
+    const storage = memoryStorage();
+    const mine = beginStep(createActionIntentStore(storage), A, 'profile_start', 't1', 1);
+    const theirs = beginStep(createActionIntentStore(storage), B, 'profile_start', 't1', 1);
+    expect(theirs?.idempotencyKey).toBeDefined();
+    expect(theirs?.idempotencyKey).not.toBe(mine?.idempotencyKey);
+    expect(theirs?.ownerId).toBe(B);
+    expect(storage.getItem(ACTION_INTENTS_STORAGE_KEY)).not.toContain(mine?.idempotencyKey ?? 'x');
+    expect(beginStep(createActionIntentStore(storage), undefined, 'profile_start', 't1', 1)).toBe(
+      undefined,
+    );
   });
 });

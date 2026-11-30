@@ -6,7 +6,7 @@ import type {
 } from '@fixora/api-client';
 import type { SessionController } from '@fixora/auth-client';
 
-import { submitCommand } from '../commands';
+import { type SubmitSession, submitCommand } from '../commands';
 import { createIntentBook } from '../onboarding-property/intent-book';
 import type { ClientReporter } from '../reporting';
 import type { Change } from './answers';
@@ -23,7 +23,8 @@ import { ROUTES } from '../routes';
  */
 export interface FlowDeps {
   readonly api: Pick<ApiClient, 'call'>;
-  readonly session: Pick<SessionController, 'withRenewal'>;
+  /** `bind` is required: a user action of several commands binds once (G-CMD-RETRY-PERSON-1). */
+  readonly session: Pick<SessionController, 'withRenewal' | 'bind'>;
   readonly reporter: ClientReporter;
   /** Test seam: the wait between the retries of a transient failure. */
   readonly sleep?: (ms: number) => Promise<void>;
@@ -49,15 +50,19 @@ export type CheckResult =
 
 export function createIntakeFlow(deps: FlowDeps, route: () => string) {
   const book = createIntentBook();
+  // G-CMD-RETRY-PERSON-1: the flow belongs to one mount of the intake screens, so to its person
+  // (a person change remounts them): every command of the flow goes out for that person only.
+  const owner = deps.session.bind();
 
   async function run<T>(
     step: string,
     payload: string,
     send: Parameters<typeof submitCommand<T>>[0]['send'],
+    session: SubmitSession = owner,
   ): Promise<CommandOutcome<T>> {
     const known = book.intentFor(step, payload);
     const outcome = await submitCommand<T>({
-      session: deps.session,
+      session,
       send,
       ...(known === undefined ? {} : { intent: known }),
       ...(deps.sleep === undefined ? {} : { sleep: deps.sleep }),
@@ -90,6 +95,7 @@ export function createIntakeFlow(deps: FlowDeps, route: () => string) {
     ): Promise<SaveResult> {
       let version = startVersion;
       let latest: DiagnosticCaseResponse | undefined;
+      // one save, one person: once the flow's person may have changed the next answer is not sent
       for (const change of changes) {
         const expected = version;
         const key = change.question.question_key;

@@ -77,6 +77,12 @@ Set by the plan. Concurrency-sensitive transitions use the aggregate version (sp
 - [ ] Each invariant has a test that fails when the rule is removed by hand.
 - [ ] The specification amendment for A-1 and A-2 is drafted with the plan.
 
+## Hand-off from FIX-ECO-001 (2026-11-28)
+
+Carried from the FIX-ECO-001 review (`docs/implementation/FIX-ECO-001-plan.md`, sections 6 and 7). They add to the criteria above; nothing above is changed, and the dependencies and scope of this requirement are unchanged.
+
+- [ ] Hold "the entitlement is current when a delivery is created" as a pure rule (invariant 6). The FIX-ECO-001 composite key `webhook_deliveries_entitlement_fkey` proves only that a delivery names an entitlement of its partner for its event type, not that the entitlement was unrevoked at creation; a revoked entitlement must stop the next delivery.
+
 ## Tests
 
 Set by the plan. Each key rule is broken by hand once and the named test must fail.

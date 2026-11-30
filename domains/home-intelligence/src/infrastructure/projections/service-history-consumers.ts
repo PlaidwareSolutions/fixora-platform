@@ -33,8 +33,9 @@ import {
  * stored (D-2): the request's creator is kept on the request link only, so the read can apply
  * OD-W7-09's placeholder C; the Supply technician row, the assignment, the policy decision, the
  * evidence and every free text stay where they are. Actor and requester ids are pseudonymous person
- * references (G-HOME-008-2). No equipment fact is written (D-3, G-HOME-008-1)
- * and no event is published (D-9).
+ * references (G-HOME-008-2). These consumers write no equipment fact and publish no event (D-3,
+ * D-9); the technician-confirmed equipment facts of `PART_INSTALLED` version 2 are
+ * `equipment-fact-consumer.ts`'s (FIX-SVC-008, FIX-HOME-008 Part 2).
  *
  * Duplicate and out-of-order delivery: every record is inserted once under its own id and its links
  * and status are resolved on read (D-4, D-5). A payload that reached a handler malformed, an actor
@@ -156,6 +157,8 @@ const effect = (written: ProjectionWrite) => (written === 'inserted' ? 'applied'
 interface ConsumerSpec {
   readonly name: string;
   readonly eventType: string;
+  /** The payload versions consumed; `[1]` unless named (FIX-SVC-008 D-5). */
+  readonly versions?: readonly number[];
   readonly apply: (
     tx: Transaction,
     read: PayloadReader,
@@ -214,8 +217,11 @@ const SPECS: readonly ConsumerSpec[] = Object.freeze([
     },
   },
   {
+    // FIX-SVC-008 D-5: version 2 is version 1 plus the request, the equipment and the identifiers;
+    // the projection reads the version 1 fields of either and stores no identifier (D-2)
     name: PART_INSTALLED_CONSUMER,
     eventType: PART_INSTALLED_EVENT_TYPE,
+    versions: [1, 2],
     apply: (tx, read, provenance) =>
       serviceHistoryProjection.recordInstalledPart(tx, {
         ...provenance,
@@ -262,7 +268,7 @@ export function createServiceHistoryConsumers(
       return defineEventConsumer({
         name: spec.name,
         eventType: spec.eventType,
-        versions: [1],
+        versions: [...(spec.versions ?? [1])],
         async handle(tx, event: EventEnvelope) {
           const read = new PayloadReader(event, spec.name);
           const provenance = provenanceOf(event, spec.name, recordedBy, registry);

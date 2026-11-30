@@ -54,7 +54,11 @@ function scripted(...answers: ApiResult<unknown>[]) {
     } as never,
   };
 }
-const session = { withRenewal: <T>(call: () => Promise<T>) => call() } as never;
+const session = {
+  withRenewal: <T>(call: () => Promise<T>) => call(),
+  // G-CMD-RETRY-PERSON-1: a binding that never goes stale (the helpers take a bound session)
+  current: () => true,
+} as never;
 const instant = { sleep: () => Promise.resolve(), backoffMs: 0 };
 const intent = (
   action: 'reschedule' | 'cancel' | 'en_route' | 'arrived',
@@ -62,6 +66,7 @@ const intent = (
 ): ActionIntent => ({
   subjectId: 'a1',
   action,
+  ownerId: 'user-a',
   idempotencyKey: '11111111-1111-4111-8111-111111111111',
   correlationId: '22222222-2222-4222-8222-222222222222',
   payload,

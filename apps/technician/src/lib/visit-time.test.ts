@@ -53,7 +53,11 @@ function scripted(...answers: ApiResult<unknown>[]) {
     } as never,
   };
 }
-const session = { withRenewal: <T>(run: () => Promise<T>) => run() } as never;
+const session = {
+  withRenewal: <T>(run: () => Promise<T>) => run(),
+  // G-CMD-RETRY-PERSON-1: a binding that never goes stale (the helpers take a bound session)
+  current: () => true,
+} as never;
 const confirmed: AppointmentCommandResponse = {
   appointment: {
     id: 'p1',
@@ -329,7 +333,7 @@ describe("the technician's own availability (FIX-SUP-006 self routes, D-7)", () 
 
 describe('the send (D-8): one key per intent, reused unchanged on every retry', () => {
   const store = createActionIntentStore(undefined);
-  const begun = store.begin(REQUEST, 'schedule', {
+  const begun = store.begin(REQUEST, 'user-a', 'schedule', {
     starts_at: '2030-01-05T15:00:00.000Z',
     ends_at: '2030-01-05T17:00:00.000Z',
   });
@@ -357,11 +361,13 @@ describe('the send (D-8): one key per intent, reused unchanged on every retry', 
   });
 
   it('a double tap begins the same intent (one key), a different window is blocked', () => {
-    const again = store.begin(REQUEST, 'schedule', { ...intent.payload });
+    const again = store.begin(REQUEST, 'user-a', 'schedule', { ...intent.payload });
     expect(again).toEqual({ kind: 'intent', intent });
     expect(
-      store.begin(REQUEST, 'schedule', { starts_at: '2030-01-05T16:00:00.000Z', ends_at: 'x' })
-        .kind,
+      store.begin(REQUEST, 'user-a', 'schedule', {
+        starts_at: '2030-01-05T16:00:00.000Z',
+        ends_at: 'x',
+      }).kind,
     ).toBe('blocked');
   });
 });
@@ -369,7 +375,7 @@ describe('the send (D-8): one key per intent, reused unchanged on every retry', 
 describe('the settle table (plan section 3): every refusal by its code', () => {
   const settle = async (answer: ApiResult<unknown>) => {
     const store = createActionIntentStore(undefined);
-    const begun = store.begin(REQUEST, 'schedule', { starts_at: 'a', ends_at: 'b' });
+    const begun = store.begin(REQUEST, 'user-a', 'schedule', { starts_at: 'a', ends_at: 'b' });
     const outcome = await sendSchedule(
       scripted(answer, answer, answer).api,
       session,

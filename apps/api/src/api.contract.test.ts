@@ -44,8 +44,10 @@ import {
   createErrorCatalog,
 } from '@fixora/platform-errors';
 import { IDEMPOTENCY_ERRORS, IDEMPOTENCY_KEY_HEADER } from '@fixora/platform-idempotency';
+import { POLICY_ERRORS } from '@fixora/platform-policy';
 import { SECURITY_ERRORS } from '@fixora/platform-security';
 import { isRecord } from '@fixora/shared-types';
+import { pinMessage, pinnedNames, readPins, sortedNames } from '@fixora/test-utils/pins';
 import { describe, expect, test } from 'vitest';
 
 import { API_ERRORS } from './http/errors.js';
@@ -73,6 +75,9 @@ const identity = {
 
 const HEALTH = { checks: [], checkTimeoutMs: 100, draining: () => false };
 const ROUTES = apiRoutes(identity, HEALTH, stubApiDomains());
+const pin = (name: string) => new URL(`./pins/${name}.txt`, import.meta.url);
+const UPDATE_PINS =
+  'cd apps/api && FIXORA_UPDATE_PINS=1 ./node_modules/.bin/vitest run src/api.contract.test.ts src/staff-routes.test.ts';
 
 /**
  * The error catalog the API publishes (FIX-ID-002 D13): every definition a route of this process can
@@ -111,6 +116,8 @@ const CATALOG = createErrorCatalog([
   ...COMMERCE_ERRORS,
   ...COMMERCE_RULE_ERRORS,
   ...COMMERCE_APPLICATION_ERRORS,
+  // FIX-RISK-014 D-8: the preview route answers the platform policy engine's refusals
+  ...POLICY_ERRORS,
   // FIX-PLAT-009: the staff reads of platform records
   ...PLATFORM_RECORD_ERRORS,
 ]);
@@ -154,6 +161,11 @@ describe('the API and its OpenAPI contract', () => {
       );
     expect(declared.length).toBeGreaterThan(0);
     expect(new Set(declared.map((route) => route.operationId)).size).toBe(declared.length);
+    // Every route by name (src/pins/routes.txt): a route cannot appear or disappear unnoticed.
+    const names = ROUTES.map((route) => route.operationId);
+    expect(sortedNames(names), pinMessage(pin('routes'), names, UPDATE_PINS)).toEqual(
+      pinnedNames(pin('routes'), names),
+    );
   });
 
   test('each operation publishes exactly the codes its route can answer, each in the composed catalog and answered with a declared status (FIX-ID-002 D13)', () => {
@@ -190,34 +202,18 @@ describe('the API and its OpenAPI contract', () => {
       }
     }
     expect(published).toBe(ROUTES.filter((route) => route.access !== undefined).length);
-    // FIX-SUP-006: +7 (createTrade, createSkill, listTradesWithSkills, reviseTechnicianSkills,
-    // getMyAvailability, setMyAvailability, overrideTechnicianAvailability) on FIX-SVC-002's 199
-    // FIX-FUL-007: +2 (getTechnicianAppointment, listMyAssignments)
-    // FIX-FUL-008: +1 (takeOverServiceRequest)
-    // FIX-FUL-006: +2 (getBookingOffer, listCaseServiceRequests)
-    // FIX-SVC-005: +1 (listPendingScopeChanges)
-    // FIX-ENG-002: +6 (listNotifications, getUnreadNotificationCount, markNotificationRead,
-    // createMessageTemplateVersion, createSuppression, getNotificationDeliveryStatus)
-    // FIX-TECH-011: +1 (getInstalledPartsAsTechnician)
-    // G-TECH-009-1: +1 (listUnconfirmedRejectionPaths)
-    // FIX-RISK-007: +3 (openIncident, getIncident, listIncidents)
-    // FIX-CON-009: +1 (getContractorJobReport)
-    // FIX-COM-002 Part 1: +10 (createPayment, getPaymentStatus, getPayment, getRefund,
-    // authorizePayment, adjustAuthorization, capturePayment, refundPayment, reconcilePayment,
-    // getPaymentAsStaff)
-    // FIX-ID-008: +2 (getContactAddresses, setContactAddress)
-    // FIX-RISK-008: +8 (openComplaint, five steps, getComplaint, listComplaints)
-    // OD-SVC-003-02: +2 (listEndedAssignmentWorkOrders, closeWorkOrderAfterAssignmentEnded)
-    // FIX-RISK-009: +8 (the six claim commands, getClaim, listClaims)
-    // FIX-TECH-021 D-2: +2 (confirmScopeV2, requestScopeChangeV2)
-    // FIX-TECH-014: +1 (getMyCredentialStatus)
-    // FIX-HOME-009: +6 (listWarranties, recordWarranty, correctWarranty, listMaintenanceRecords,
-    // recordMaintenanceCompletion, correctMaintenanceRecord)
-    // FIX-PLAT-009: +2 (listAuditEvents, listJobFailures)
-    // FIX-ID-009: +9 (listUsers, getUser, findUsersByEmail, revealUserContactDetails,
-    // listRoleAssignments, listRoleChangeRequests, proposeRoleChange, approveRoleChange,
-    // declineRoleChange)
-    expect(published).toBe(274);
+    // Which routes exist and which are unpublished are pinned by name, one per line (src/pins/,
+    // docs/implementation/derived-count-pins-plan.md); the published total is derived from them.
+    const unpublished = ROUTES.filter((route) => route.access === undefined).map(
+      (route) => route.operationId,
+    );
+    expect(
+      sortedNames(unpublished),
+      pinMessage(pin('unpublished-operations'), unpublished, UPDATE_PINS),
+    ).toEqual(pinnedNames(pin('unpublished-operations'), unpublished));
+    expect(published).toBe(
+      readPins(pin('routes')).length - readPins(pin('unpublished-operations')).length,
+    );
   });
 
   test('every Trust & Risk operation declares 401 and 403, and 404 when its request can name a missing resource (FIX-RISK-005 AC; reading R-2)', () => {
@@ -226,7 +222,9 @@ describe('the API and its OpenAPI contract', () => {
     // FIX-RISK-007: +3 (openIncident, getIncident, listIncidents)
     // FIX-RISK-008: +8 (openComplaint, five steps, getComplaint, listComplaints)
     // FIX-RISK-009: +8 (the claim routes)
-    expect(risk).toHaveLength(32);
+    // FIX-RISK-014: +5 (the block create and read, the override history, the version list, the preview)
+    // FIX-RISK-009 withdrawal Part B: +1 (withdrawClaim)
+    expect(risk).toHaveLength(38);
     for (const route of risk) {
       const path = route.path.replace(/:([A-Za-z0-9_]+)/g, '{$1}');
       const statuses = declaredStatuses(contract.document, route.method, path);

@@ -67,6 +67,17 @@ describe('source scans', () => {
     ).toEqual([]);
   });
 
+  it('names every operation it calls as a single-quoted literal, so the scans above see them all (2a review)', () => {
+    // the session-limit wrapper, which passes its caller's arguments through, is in the shared
+    // shell since FIX-SEC-005 Part 2b and scanned there (packages/staff-shell/src/source-scan.test.ts)
+    const loose = SOURCES.flatMap(({ path, text }) =>
+      [...text.matchAll(/\.call\(([\s\S]{0,40})/g)]
+        .filter((m) => !/^\s*'[A-Za-z]+'/.test(m[1] ?? ''))
+        .map((m) => `${path}:${(m[1] ?? '').trim().split(/\s/)[0] ?? ''}`),
+    );
+    expect(loose).toEqual([]);
+  });
+
   it('calls exactly the three operations of the shell, only from lib/ (FIX-MGMT-001 section 3.3)', () => {
     const calls = SOURCES.flatMap(({ path, text }) =>
       [...text.matchAll(/\.call\(\s*'([A-Za-z]+)'/g)].map((m) => `${path}:${m[1] ?? ''}`),
@@ -81,8 +92,9 @@ describe('source scans', () => {
   });
 
   it('reports no id, code or typed text', () => {
+    // the shell's own reports moved to the shared shell (FIX-SEC-005 Part 2b) and are scanned there;
+    // any report this app makes itself is held to the same rule
     const reporting = SOURCES.filter(({ text }) => text.includes('reporter.report('));
-    expect(reporting.length).toBeGreaterThan(0);
     for (const { path, text } of reporting) {
       for (const call of text.matchAll(/reporter\.report\(\{[\s\S]*?\}\);/g)) {
         expect(call[0], path).not.toMatch(/user_?[iI]d|email|code[^r]|draft|permissions/);
@@ -112,11 +124,40 @@ describe('source scans', () => {
     ).toEqual([]);
   });
 
-  it('names no vendor outside the one composition and configuration modules', () => {
+  it('names no vendor outside the composition and configuration modules', () => {
     expect(hits(/stytch/i).sort()).toEqual([
       'lib/public-config.ts',
+      'lib/server-settings.ts',
+      'lib/server/staff-session.ts',
       'lib/settings.ts',
       'lib/sign-in-provider.ts',
+    ]);
+  });
+
+  it('never loads the vendor browser SDK adapter: the session is held by the server (FIX-SEC-005 AC-11)', () => {
+    expect(hits(/@fixora\/auth-client\/stytch|@stytch\//)).toEqual([]);
+    expect(hits(/@fixora\/auth-client\/server-session/)).toEqual(['lib/sign-in-provider.ts']);
+  });
+
+  it('forwards exactly the operations the app calls, and nothing else (FIX-SEC-005 D8, P2-D2)', async () => {
+    const called = new Set(
+      SOURCES.flatMap(({ text }) =>
+        [...text.matchAll(/\.call\(\s*'([A-Za-z]+)'/g)].map((m) => m[1] ?? ''),
+      ),
+    );
+    const { FORWARDED_OPERATION_IDS } = await import('./server/forwarded-operations');
+    expect([...FORWARDED_OPERATION_IDS].sort()).toEqual([...called].sort());
+  });
+
+  it('the server composition is reached only from the server route handlers and the settings loader', () => {
+    expect(hits(/server\/staff-session'/).sort()).toEqual([
+      'app/api/v1/[...path]/route.ts',
+      'app/session/[[...action]]/route.ts',
+    ]);
+    expect(hits(/@fixora\/platform-auth/).sort()).toEqual([
+      'lib/server-settings.ts',
+      'lib/server/forwarded-operations.ts',
+      'lib/server/staff-session.ts',
     ]);
   });
 });

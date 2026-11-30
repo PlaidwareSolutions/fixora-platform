@@ -270,7 +270,7 @@ afterAll(async () => {
 });
 
 describe("FIX-HOME-008 completed-work learning consumers (FIX-HOME-008's migration)", () => {
-  test('the five consumers, by name and event type, version 1', () => {
+  test('the five consumers, by name and event type, version 1 (PART_INSTALLED also version 2, FIX-SVC-008 D-5)', () => {
     expect(consumers.map((c) => [c.name, c.eventType, c.versions])).toEqual([
       [SERVICE_REQUESTED_CONSUMER, 'fixora.marketplace_fulfillment.service_requested', [1]],
       [WORK_COMPLETED_CONSUMER, 'fixora.service_execution.work_completed', [1]],
@@ -279,7 +279,7 @@ describe("FIX-HOME-008 completed-work learning consumers (FIX-HOME-008's migrati
         'fixora.service_execution.technician_finding_recorded',
         [1],
       ],
-      [PART_INSTALLED_CONSUMER, 'fixora.service_execution.part_installed', [1]],
+      [PART_INSTALLED_CONSUMER, 'fixora.service_execution.part_installed', [1, 2]],
       [SERVICE_OUTCOME_RECORDED_CONSUMER, 'fixora.service_execution.service_outcome_recorded', [1]],
     ]);
     expect(SERVICE_HISTORY_CONSUMERS).toEqual(consumers.map((c) => c.name));

@@ -109,3 +109,13 @@ Register: `docs/execution/wave-8/founder-decisions-needed.md`. No value here is 
 ## Definition of Done
 
 As the Wave 3 to Wave 7 domain requirement files: plan recorded, independent review at the tier the plan assigns (HIGH expected: staff authority), CI on the exact head, contracts, manifests and docs updated, completion record. DONE only by the reconciliation after merge to `main`.
+
+## Hand-off from FIX-OPS-001 (2026-11-28)
+
+Carried from the FIX-OPS-001 record (`docs/implementation/FIX-OPS-001-plan.md`, section 7; register entry G-OPS-001-1, option A recommended). They add to the criteria above; dependencies and scope are unchanged except as G-OPS-001-1 option A adds, if the lead assigns it here.
+
+- [ ] **One case per subject and kind** (OD-W8-14 A). FIX-OPS-001 built only the non-unique lookup index `ops_cases_subject_kind_idx`; this row decides when a repeat signal links to an open case and when a new case may open (after `RESOLVED`, after `CLOSED`), and adds the unique rule by an expand migration with a test. A unique violation aborts the transaction, so the consumer uses an `ON CONFLICT` insert or a locked lookup, never a caught violation.
+- [ ] **Consumers and `VERSION_CONFLICT`.** A consumer that writes a case child at a version a concurrent command moved reloads the case and retries once inside `consumeOnce`; a second conflict fails the delivery for redelivery.
+- [ ] **Note text never in an event or audit payload.** Event payloads hold identifiers and closed codes only.
+- [ ] **No SLA target** (OD-W8-05): `operations.slas` refuses every row, so `SLAMonitor` computes nothing and publishes no `SLA_AT_RISK`.
+- [ ] **The Operations account-erasure participant (G-OPS-001-1 option A).** A consumer of `USER_DELETION_DUE` and `ACCOUNT_ERASURE_REQUESTED`, a tombstone like `engagement.erasure_intents`, and an expand migration that relaxes only the DELETE guards it needs under ADR-0017, with an explicit rule for the notes of cases whose subject is the erased person (a note's free text may name a person that no erasure by user id can find). The Operations section of the privacy export waits for counsel's answer to OD-W8-07. Until merged, account erasure is not activated for real users (`docs/runbooks/account-erasure.md`). *Amended 2026-11-29 (founder round 31):* the reporting half is built outside this row (`operations.erasure-held-report`, `docs/implementation/FIX-OPS-001-erasure-report-plan.md`); this item keeps the erasure half only, and its `ACCOUNT_ERASURE_REQUESTED` consumer is a second consumer beside the held report.

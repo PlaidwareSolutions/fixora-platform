@@ -10,6 +10,12 @@ import {
   takeContractViolations,
   test,
 } from '../harness/index.js';
+import {
+  pageErrors,
+  pastTheWait,
+  signOutThenSignInB,
+  unavailableWithWait,
+} from '../harness/person-change.js';
 
 /**
  * FIX-TECH-007: the states of the findings screen that the real server cannot be driven to on demand
@@ -85,6 +91,10 @@ type Handler = (route: Route) => Promise<void>;
 interface Mocks {
   /** Review M1: the person the server names for this tab (memberships `user_id`). */
   readonly userId?: string;
+  /** G-OWNER-BIND-2: the self read itself, when a state names another person or fails at a later read. */
+  readonly memberships?: Handler;
+  /** G-OWNER-BIND-2 review M-1: the work-order list read fails while this says so. */
+  readonly failWorkOrders?: () => boolean;
   readonly findings?: Handler;
   readonly record?: Handler;
   readonly accept?: Handler;
@@ -98,6 +108,7 @@ async function mock(page: Page, mocks: Mocks = {}): Promise<void> {
     if (method === 'OPTIONS') return route.continue(); // the real API answers the preflight
     const path = new URL(request.url()).pathname.replace('/api/v1', '');
     if (path === '/me/organization-memberships') {
+      if (mocks.memberships !== undefined) return mocks.memberships(route);
       return answer(route, 200, {
         data: {
           user_id: mocks.userId ?? '44444444-4444-4444-8444-444444444444',
@@ -130,6 +141,8 @@ async function mock(page: Page, mocks: Mocks = {}): Promise<void> {
       });
     }
     if (path === `/technician/contractors/${CONTRACTOR}/work-orders`) {
+      if (mocks.failWorkOrders?.() === true)
+        return answer(route, 500, error('INTERNAL_UNEXPECTED'));
       return answer(route, 200, { data: { work_orders: [workOrder(3)] } });
     }
     if (path === `/technician/service-requests/${REQUEST}/diagnostic-brief`) {
@@ -649,5 +662,391 @@ test.describe('Findings (mocked states)', () => {
     await page.getByRole('button', { name: 'Sign out' }).click();
     await expect(page).not.toHaveURL(/findings/);
     expect(await page.evaluate((key) => localStorage.getItem(key), INTENTS_KEY)).toBeNull();
+  });
+});
+
+/** G-OWNER-BIND-2: the self read naming `user`, or failing with 500 when `user` is null. */
+const membershipsOf =
+  (who: () => string | null): Handler =>
+  (route) => {
+    const user = who();
+    return user === null
+      ? answer(route, 500, error('INTERNAL_UNEXPECTED'))
+      : answer(route, 200, {
+          data: {
+            user_id: user,
+            memberships: [
+              {
+                organization_membership_id: '55555555-5555-4555-8555-555555555555',
+                organization_id: CONTRACTOR,
+                started_at: '2026-11-01T00:00:00Z',
+                role_keys: ['opaque'],
+              },
+            ],
+          },
+        });
+  };
+const PERSON_A = '44444444-4444-4444-8444-444444444444';
+const PERSON_B = '45555555-4444-4444-8444-444444444444';
+const storedText = async (page: Page): Promise<string> =>
+  (await page.evaluate((key) => localStorage.getItem(key), INTENTS_KEY)) ?? '';
+
+test.describe('G-OWNER-BIND-2: the person is read again right before a stored finding is sent', () => {
+  test('another person at the FIRST save: nothing is sent, the screen reads again as them, nothing of the first person kept', async ({
+    page,
+    signInAs,
+  }) => {
+    await signInAs('homeowner');
+    const posts = findingPosts(page);
+    let person: string | null = PERSON_A;
+    await mock(page, { memberships: membershipsOf(() => person) });
+    await openAndWrite(page);
+    person = PERSON_B;
+    await page.getByTestId('save-finding').click();
+    await expect(page.getByTestId('finding-form')).toBeVisible();
+    await expect(page.getByTestId('finding-input')).toHaveValue('');
+    await page.waitForTimeout(1_000);
+    expect(posts).toEqual([]);
+    await expect(page.getByTestId('finding-result')).toHaveCount(0);
+    await expect(page.locator('main')).not.toContainText(WORDS);
+    expect(await storedText(page)).not.toContain(WORDS);
+  });
+
+  test('another person at "Check with Fixora": the stored key is not sent and not shown again', async ({
+    page,
+    signInAs,
+  }) => {
+    await signInAs('homeowner');
+    const posts = findingPosts(page);
+    let person: string | null = PERSON_A;
+    await mock(page, {
+      memberships: membershipsOf(() => person),
+      record: (route) => route.abort('connectionreset'),
+    });
+    await openAndWrite(page);
+    await page.getByTestId('save-finding').click();
+    await expect(page.getByTestId('finding-result')).toContainText('may or may not');
+    const before = posts.length;
+    person = PERSON_B;
+    await page.getByTestId('finding-check').click();
+    await expect(page.getByTestId('finding-form')).toBeVisible();
+    await expect(page.getByTestId('finding-result')).toHaveCount(0);
+    await page.waitForTimeout(1_000);
+    expect(posts.slice(before)).toEqual([]);
+    await expect(page.locator('main')).not.toContainText(WORDS);
+    expect(await storedText(page)).not.toContain(WORDS);
+  });
+
+  test('G-OWNER-BIND-2: the send answers 401 and the renewal lands on another person: the retry is NOT sent (one POST)', async ({
+    page,
+    signInAs,
+  }) => {
+    await signInAs('homeowner');
+    const posts = findingPosts(page);
+    let person: string | null = PERSON_A;
+    await mock(page, {
+      memberships: membershipsOf(() => person),
+      record: (route) => {
+        // the session expired; the renewal that follows signs in someone else
+        person = PERSON_B;
+        return answer(route, 401, error('AUTH_CREDENTIAL_EXPIRED'));
+      },
+    });
+    await openAndWrite(page);
+    await page.getByTestId('save-finding').click();
+    await expect(page.getByTestId('finding-form')).toBeVisible();
+    await expect(page.getByTestId('finding-input')).toHaveValue('');
+    await page.waitForTimeout(1_500);
+    expect(posts).toHaveLength(1);
+    // the dropped retry is not an expiry: the renewed session stays signed in, no sign-in prompt
+    await expect(page.locator('[data-state="session_expired"]')).toHaveCount(0);
+    await expect(page.getByTestId('finding-result')).toHaveCount(0);
+    await expect(page.locator('main')).not.toContainText(WORDS);
+    expect(await storedText(page)).not.toContain(WORDS);
+  });
+
+  test('G-OWNER-BIND-2: the send answers 401 and the renewal is the SAME person: exactly one retry, with the same key', async ({
+    page,
+    signInAs,
+  }) => {
+    await signInAs('homeowner');
+    const posts = findingPosts(page);
+    let calls = 0;
+    await mock(page, {
+      memberships: membershipsOf(() => PERSON_A),
+      record: (route) => {
+        calls += 1;
+        return calls === 1
+          ? answer(route, 401, error('AUTH_CREDENTIAL_EXPIRED'))
+          : answer(route, 200, recorded);
+      },
+    });
+    await openAndWrite(page);
+    await page.getByTestId('save-finding').click();
+    await expect(page.getByTestId('finding-result')).toContainText(
+      'Finding saved. Fixora confirmed it.',
+    );
+    expect(posts).toHaveLength(2);
+    expect(posts[0]?.key).toMatch(/^[0-9a-f-]{36}$/);
+    expect(posts[1]?.key).toBe(posts[0]?.key);
+    expect(posts[1]?.body).toBe(posts[0]?.body);
+    await expect(page.locator('[data-state="session_expired"]')).toHaveCount(0);
+  });
+
+  test('the self read works at opening but FAILS at the save: nothing is sent, the ordinary error, the send is kept', async ({
+    page,
+    signInAs,
+  }) => {
+    await signInAs('homeowner');
+    const posts = findingPosts(page);
+    let person: string | null = PERSON_A;
+    await mock(page, { memberships: membershipsOf(() => person) });
+    await openAndWrite(page);
+    person = null;
+    await page.getByTestId('save-finding').click();
+    await expect(page.getByTestId('support-reference')).toBeVisible();
+    await page.waitForTimeout(1_000);
+    expect(posts).toEqual([]);
+    expect(await storedText(page)).toContain(WORDS);
+  });
+
+  test('accept: another person at the tap sends nothing; a renewal to another person sends ONE request', async ({
+    page,
+    signInAs,
+  }) => {
+    await signInAs('homeowner');
+    const accepts: string[] = [];
+    page.on('request', (request) => {
+      if (
+        request.method() === 'POST' &&
+        request.url().endsWith(`/work-orders/${WORK_ORDER}/accept`)
+      ) {
+        accepts.push(request.headers()['idempotency-key'] ?? '');
+      }
+    });
+    let person: string | null = PERSON_A;
+    let renew = false;
+    await mock(page, {
+      memberships: membershipsOf(() => person),
+      findings: (r) =>
+        answer(r, 200, findingsBody({ can_record_finding: false, can_accept_work_order: true })),
+      accept: (route) => {
+        if (renew) person = PERSON_A;
+        return answer(route, 401, error('AUTH_CREDENTIAL_EXPIRED'));
+      },
+    });
+    await page.goto(`/jobs/${REQUEST}/findings`);
+    await expect(page.getByTestId('accept-work-order')).toBeVisible();
+    person = PERSON_B;
+    await page.getByTestId('accept-work-order').click();
+    await expect(page.getByTestId('accept-work-order')).toBeVisible();
+    await page.waitForTimeout(1_000);
+    expect(accepts).toEqual([]);
+    // now as B: B's own accept, whose renewal lands on yet another person (A): one request only
+    renew = true;
+    person = PERSON_B;
+    await page.getByTestId('accept-work-order').click();
+    // review m-1: the screen reads again as A; no answer or "not confirmed" view of B's accept
+    await expect(page.getByTestId('accept-work-order')).toBeVisible();
+    await page.waitForTimeout(1_500);
+    expect(accepts).toHaveLength(1);
+    await expect(page.locator('[data-state="session_expired"]')).toHaveCount(0);
+    await expect(page.getByTestId('finding-result')).toHaveCount(0);
+    await expect(page.getByTestId('accept-sent')).toHaveCount(0);
+    // and B's stored accept is gone from the device after A's read
+    expect(JSON.parse(await storedText(page))).toEqual({ version: 1, intents: [] });
+  });
+});
+
+test.describe('G-OWNER-BIND-2 review M-1: nothing of the first person stays when the next person’s read fails', () => {
+  test('a renewal lands on another person whose read then fails: the first person’s finding is not shown, the entry kept', async ({
+    page,
+    signInAs,
+  }) => {
+    await signInAs('homeowner');
+    const posts = findingPosts(page);
+    let person: string | null = PERSON_A;
+    await mock(page, {
+      memberships: membershipsOf(() => person),
+      failWorkOrders: () => person === PERSON_B,
+      record: (route) => {
+        // the session expired; the renewal that follows signs in someone else
+        person = PERSON_B;
+        return answer(route, 401, error('AUTH_CREDENTIAL_EXPIRED'));
+      },
+    });
+    await openAndWrite(page);
+    await page.getByTestId('save-finding').click();
+    await expect(page.getByTestId('support-reference')).toBeVisible();
+    await page.waitForTimeout(1_000);
+    expect(posts).toHaveLength(1);
+    await expect(page.locator('main')).not.toContainText(WORDS);
+    // the entry stays on the device until the right person's read deletes it, never shown
+    expect(await storedText(page)).toContain(WORDS);
+  });
+
+  test('another person at the tap whose read then fails: nothing sent, the first person’s finding is not shown', async ({
+    page,
+    signInAs,
+  }) => {
+    await signInAs('homeowner');
+    const posts = findingPosts(page);
+    let person: string | null = PERSON_A;
+    await mock(page, {
+      memberships: membershipsOf(() => person),
+      failWorkOrders: () => person === PERSON_B,
+    });
+    await openAndWrite(page);
+    person = PERSON_B;
+    await page.getByTestId('save-finding').click();
+    await expect(page.getByTestId('support-reference')).toBeVisible();
+    await page.waitForTimeout(1_000);
+    expect(posts).toEqual([]);
+    await expect(page.locator('main')).not.toContainText(WORDS);
+  });
+});
+
+test.describe('G-OWNER-BIND-2 second review MAJ-1: a renewal inside the owner read before the send', () => {
+  test('the owner read is expired, renewed, then fails: nothing sent, the first person’s finding not shown, the entry kept', async ({
+    page,
+    signInAs,
+  }) => {
+    await signInAs('homeowner');
+    const posts = findingPosts(page);
+    let phase: 'a' | 'expire' | 'fail' = 'a';
+    await mock(page, {
+      memberships: (route) => {
+        if (phase === 'expire') {
+          // the session expired at the owner read; the renewal signs in, the re-read then fails
+          phase = 'fail';
+          return answer(route, 401, error('AUTH_CREDENTIAL_EXPIRED'));
+        }
+        return membershipsOf(() => (phase === 'fail' ? null : PERSON_A))(route);
+      },
+    });
+    await openAndWrite(page);
+    phase = 'expire';
+    await page.getByTestId('save-finding').click();
+    await expect(page.getByTestId('support-reference')).toBeVisible();
+    await page.waitForTimeout(1_000);
+    expect(phase).toBe('fail');
+    expect(posts).toEqual([]);
+    await expect(page.locator('main')).not.toContainText(WORDS);
+    expect(await storedText(page)).toContain(WORDS);
+  });
+});
+
+/** FIX-TECH-OWNER-BIND-3: another person's fixture token (another uuid), put in the tab before a renewal. */
+const PERSON_B_TOKEN = 'fixture-46666666-4444-4444-8444-444444444444';
+const mountId = (page: Page): Promise<string | null> =>
+  page.locator('[data-mount-id]').first().getAttribute('data-mount-id');
+
+test.describe('FIX-TECH-OWNER-BIND-3: the screen’s own load after a renewal', () => {
+  test('the load is renewed to ANOTHER provider person whose read then fails: the screen starts afresh, nothing of the first person shown or kept, nothing sent', async ({
+    page,
+    signInAs,
+  }) => {
+    await signInAs('homeowner');
+    const posts = findingPosts(page);
+    let phase: 'a' | 'expire' | 'b' = 'a';
+    await mock(page, {
+      memberships: async (route) => {
+        if (phase === 'expire') {
+          // the session expired at the load's self read; the tab now holds another person, whom
+          // the renewal finds; that person's reads then fail
+          phase = 'b';
+          await page.evaluate(
+            ([key, value]) => {
+              sessionStorage.setItem(key, value);
+            },
+            [FIXTURE_SESSION_KEY, PERSON_B_TOKEN] as const,
+          );
+          return answer(route, 401, error('AUTH_CREDENTIAL_EXPIRED'));
+        }
+        return membershipsOf(() => (phase === 'b' ? null : PERSON_A))(route);
+      },
+      record: (route) => route.abort('connectionreset'),
+    });
+    await openAndWrite(page);
+    await page.getByTestId('save-finding').click();
+    await expect(page.getByTestId('finding-result')).toContainText('may or may not');
+    await expect(page.locator('main')).toContainText(WORDS);
+    expect(await storedText(page)).toContain(WORDS);
+    // the lost send's own attempts (the command runner retries a lost answer); nothing after them
+    const sent = posts.length;
+    const mounted = await mountId(page);
+    phase = 'expire';
+    await page.getByTestId('findings-refresh').click();
+    await expect(page.getByTestId('support-reference').first()).toBeVisible();
+    await page.waitForTimeout(1_000);
+    expect(phase).toBe('b');
+    // the exposure itself: the error state never shows the first person's words
+    await expect(page.locator('main')).not.toContainText(WORDS);
+    expect(posts).toHaveLength(sent);
+    expect(await mountId(page)).not.toBe(mounted);
+    await expect(page.locator('[data-state="session_expired"]')).toHaveCount(0);
+    // the sign-out cleanups ran on the person change: the first person's stored send is gone
+    expect(await storedText(page)).not.toContain(WORDS);
+  });
+
+  test('a renewal of the SAME person keeps the screen mounted and the stored send; the retry goes out once with the same key', async ({
+    page,
+    signInAs,
+  }) => {
+    await signInAs('homeowner');
+    const posts = findingPosts(page);
+    let expire = false;
+    await mock(page, {
+      memberships: membershipsOf(() => PERSON_A),
+      record: (route) => {
+        if (expire) {
+          // the session expired at the check; the renewal keeps the same token (the same person)
+          expire = false;
+          return answer(route, 401, error('AUTH_CREDENTIAL_EXPIRED'));
+        }
+        return route.abort('connectionreset');
+      },
+    });
+    await openAndWrite(page);
+    await page.getByTestId('save-finding').click();
+    await expect(page.getByTestId('finding-result')).toContainText('may or may not');
+    // the lost send's own attempts (the command runner retries a lost answer)
+    const sent = posts.length;
+    const mounted = await mountId(page);
+    expire = true;
+    await page.getByTestId('finding-check').click();
+    // the same attempts again, plus exactly ONE resend of the expired one after the renewal
+    await expect.poll(() => posts.length).toBe(2 * sent + 1);
+    await expect(page.getByTestId('finding-result')).toContainText('may or may not');
+    await page.waitForTimeout(1_000);
+    expect(posts).toHaveLength(2 * sent + 1);
+    expect(new Set(posts.map((p) => p.key)).size).toBe(1);
+    expect(new Set(posts.map((p) => p.body)).size).toBe(1);
+    expect(await mountId(page)).toBe(mounted);
+    await expect(page.getByTestId('finding-sent-text')).toHaveText(WORDS);
+    await expect(page.locator('[data-state="session_expired"]')).toHaveCount(0);
+    expect(await storedText(page)).toContain(WORDS);
+  });
+});
+
+test.describe('G-CMD-RETRY-PERSON-1: a send is never retried under another person (FIX-TECH-CMD-RETRY-PERSON)', () => {
+  test('the finding answers 503 with a wait, then A signs out and B signs in during it: exactly ONE record POST, no page error, nothing of A kept or shown', async ({
+    page,
+    signInAs,
+  }) => {
+    const errors = pageErrors(page);
+    await signInAs('homeowner');
+    const posts = findingPosts(page);
+    await mock(page, { record: (route) => unavailableWithWait(route, TECHNICIAN_WEB_ORIGIN) });
+    await openAndWrite(page);
+    await page.getByTestId('save-finding').click();
+    await expect.poll(() => posts.length).toBe(1);
+    const startedAt = Date.now();
+    await signOutThenSignInB(page);
+    await pastTheWait(page, startedAt);
+    expect(posts).toHaveLength(1);
+    expect(errors).toEqual([]);
+    expect(await storedText(page)).not.toContain(WORDS);
+    await expect(page.locator('main')).not.toContainText(WORDS);
   });
 });

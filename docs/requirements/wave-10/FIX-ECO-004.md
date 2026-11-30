@@ -8,7 +8,7 @@
 **Participating domains:** Ecosystem Platform; any domain whose event a partner is entitled to (none: OD-W10-04 A, founder round 24)
 **Client applications:** -
 **Dependencies:** FIX-ECO-002, FIX-ECO-006, FIX-EVT-001, FIX-EVT-002, FIX-EVT-003, FIX-EVT-003B, FIX-EVT-004
-**Required reading:** Ecosystem Platform Domain Specification (`docs/04-domains/13-ecosystem.md`), sections 9, 10, 16 and 17; `domains/ecosystem/manifest.yaml` (`consumes: []`, `consumes_statement`); `contracts/events/registry.json` (the eight pending Ecosystem events, lines 1846 to 1905); Canonical Event Catalog section 23; API and Contract Specification section 23; the FIX-ENG-004 record (the pattern); `docs/execution/wave-10/outline.md` (A-3, A-4); `docs/execution/wave-10/founder-decisions-needed.md`
+**Required reading:** Ecosystem Platform Domain Specification (`docs/04-domains/13-ecosystem.md`), sections 9, 10, 16 and 17; `domains/ecosystem/manifest.yaml` (`consumes`: only `ACCOUNT_ERASURE_REQUESTED`, for the G-ECO-DEL-1 held report, since 2026-11-29; `consumes_statement`); `contracts/events/registry.json` (the eight pending Ecosystem events, lines 1846 to 1905); Canonical Event Catalog section 23; API and Contract Specification section 23; the FIX-ENG-004 record (the pattern); `docs/execution/wave-10/outline.md` (A-3, A-4); `docs/execution/wave-10/founder-decisions-needed.md`
 
 > Early draft from the Wave 10 outline (`docs/execution/wave-10/outline.md`). **READY for planning: the owner approved the Wave 10 sequence in founder round 24 (2026-11-27) (OD-W10-01 A, OD-W10-02 A; `docs/01-business/founder-decisions/founder-round-24.md`), and the catalog edit lands in the same change.** It has no plan and its body is not approved as written. Sections left at "Set by the plan" are decided when this requirement is planned. Dependencies are the real ones (outline section 2), not the catalog's column (`FIX-ECO-002, FIX-EVT-002`; correction W10-C1, approved in founder round 24 and applied to the catalog). No founder, legal or commercial value is invented here: every unknown is an `OD-W10-nn` stub in `docs/execution/wave-10/founder-decisions-needed.md` with a fail-closed placeholder.
 
@@ -76,6 +76,14 @@ Set by the plan, following FIX-EVT-001 to 004 and the FIX-ENG-004 record. Metric
 - [ ] A duplicate event and a replayed job each deliver once (tested against real PostgreSQL and Redis).
 - [ ] An unentitled event is never delivered (tested).
 - [ ] With the scripted partner down, deliveries end `RETRYING` then `FAILED_FINAL` and reach the fallback; no other consumer is delayed (tested).
+
+## Hand-off from FIX-ECO-001 (2026-11-28)
+
+Carried from the FIX-ECO-001 review (`docs/implementation/FIX-ECO-001-plan.md`, sections 6 and 7). They add to the criteria above; nothing above is changed, and the dependencies and scope of this requirement are unchanged.
+
+- [ ] The consumer that creates a delivery checks "entitlement current at creation" (the FIX-ECO-003 rule) in the same transaction as `createDeliveryForEvent`, reading the entitlement row `FOR SHARE` or by version, so a revocation cannot race the create (FIX-ECO-001 plan section 7, item 2).
+- [ ] Name the test event type and the integration-health subset of Ecosystem's eight events (G-ECO-001-2); the test event is admitted by an expand migration on `partner_entitlements_entitlement_key_check` and `webhook_deliveries_event_type_check`.
+- [ ] (G-ECO-DEL-1, 2026-11-29) The Ecosystem held report (`ecosystem.erasure-held-report`) reports every table held and erases nothing, which is enough only while no stored record can carry personal text. If this requirement stores any outbound or inbound payload, state in the plan whether it can carry personal text; if it can, an ADR-0017 participant that erases or tombstones it is part of this requirement, not the report.
 
 ## Tests
 

@@ -224,7 +224,11 @@ describe('loadCompletion', () => {
 });
 
 describe('sendCompletion sends exactly the contract', () => {
-  const session = { withRenewal: <T>(run: () => Promise<T>) => run() } as never;
+  const session = {
+    withRenewal: <T>(run: () => Promise<T>) => run(),
+    // G-CMD-RETRY-PERSON-1: a binding that never goes stale (the helpers take a bound session)
+    current: () => true,
+  } as never;
   it('sends the confirmed version and nothing else, with the attempt key on every send', async () => {
     const seen: { operation: string; input: Record<string, unknown> }[] = [];
     const api = {

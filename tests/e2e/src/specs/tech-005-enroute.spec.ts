@@ -2,6 +2,7 @@ import type { BrowserContext, Page, Request, Route } from '@playwright/test';
 
 import {
   API_ORIGIN,
+  FIXTURE_SESSION_KEY,
   TECHNICIAN_WEB_ORIGIN,
   checkMockedAnswer,
   expect,
@@ -9,6 +10,12 @@ import {
   takeContractViolations,
   test,
 } from '../harness/index.js';
+import {
+  pageErrors,
+  pastTheWait,
+  signOutThenSignInB,
+  unavailableWithWait,
+} from '../harness/person-change.js';
 
 /**
  * FIX-TECH-005 in the browser: en route and arrival on the appointment detail. FIX-TECH-016 Part 2
@@ -116,6 +123,7 @@ interface Mocks {
   readonly assignment?: Handler;
   readonly enRoute?: Handler;
   readonly arrived?: Handler;
+  readonly memberships?: Handler;
 }
 
 interface Posted {
@@ -149,6 +157,8 @@ async function mock(page: Page, mocks: Mocks = {}): Promise<string[]> {
     const path = new URL(request.url()).pathname.replace('/api/v1', '');
     seen.push(`${method} ${path}`);
     if (path === '/me/organization-memberships') {
+      // FIX-TECH-OWNER-BIND: a state may name another person, or fail, at a later read
+      if (mocks.memberships !== undefined) return mocks.memberships(route);
       return answer(route, 200, {
         data: {
           user_id: '44444444-4444-4444-8444-444444444444',
@@ -204,6 +214,30 @@ async function mock(page: Page, mocks: Mocks = {}): Promise<string[]> {
   });
   return seen;
 }
+
+/** FIX-TECH-OWNER-BIND: the self read naming `user`, or failing with 500 when `user` is null. */
+const membershipsOf =
+  (who: () => string | null): Handler =>
+  (route) => {
+    const user = who();
+    return user === null
+      ? answer(route, 500, error('INTERNAL_UNEXPECTED'))
+      : answer(route, 200, {
+          data: {
+            user_id: user,
+            memberships: [
+              {
+                organization_membership_id: '55555555-5555-4555-8555-555555555555',
+                organization_id: CONTRACTOR,
+                started_at: '2026-11-01T00:00:00Z',
+                role_keys: ['opaque'],
+              },
+            ],
+          },
+        });
+  };
+const PERSON_A = '44444444-4444-4444-8444-444444444444';
+const PERSON_B = '45555555-4444-4444-8444-444444444444';
 
 const ALLOW_EN_ROUTE = { allowed_actions: ['MARK_EN_ROUTE'] };
 const ALLOW_ARRIVED = { allowed_actions: ['MARK_ARRIVED'] };
@@ -364,6 +398,172 @@ test.describe('en route and arrival round-trip, pending until the server confirm
     await expect(page.locator('[data-state="en_route"]')).toBeVisible();
     expect(new Set(posts.map((p) => p.key)).size).toBe(1);
     expect(await storedIntents(page)).toEqual([]);
+  });
+});
+
+test.describe('FIX-TECH-OWNER-BIND review: the person is read again right before a stored key is sent', () => {
+  test('another person at the FIRST tap: nothing is sent, the screen reads again, and the tap is not kept for them', async ({
+    page,
+    signInAs,
+  }) => {
+    await signInAs('homeowner');
+    const posts = recordPosts(page);
+    let person: string | null = PERSON_A;
+    await mock(page, {
+      memberships: membershipsOf(() => person),
+      one: (route) => answer(route, 200, { data: read('CONFIRMED', ALLOW_EN_ROUTE) }),
+      enRoute: (route) => answer(route, 200, { data: { appointment: appointment('EN_ROUTE') } }),
+    });
+    await page.goto(`/schedule/${APPT}`);
+    await expect(page.getByTestId('en-route')).toBeVisible();
+    person = PERSON_B;
+    await page.getByTestId('en-route').click();
+    await expect(page.getByTestId('en-route')).toBeVisible();
+    await page.waitForTimeout(1_000);
+    expect(posts).toEqual([]);
+    await expect(page.locator('[data-state="en_route"]')).toHaveCount(0);
+    expect(await storedIntents(page)).toEqual([]);
+  });
+
+  test('another person at "Check with Fixora": the stored key is not sent and not shown again', async ({
+    page,
+    signInAs,
+  }) => {
+    await signInAs('homeowner');
+    const posts = recordPosts(page);
+    let person: string | null = PERSON_A;
+    await mock(page, {
+      memberships: membershipsOf(() => person),
+      one: (route) => answer(route, 200, { data: read('CONFIRMED', ALLOW_EN_ROUTE) }),
+      enRoute: (route) => route.abort('failed'),
+    });
+    await page.goto(`/schedule/${APPT}`);
+    await page.getByTestId('en-route').click();
+    await expect(page.locator('[data-state="unconfirmed"]')).toContainText('It is not final');
+    const before = posts.length;
+    person = PERSON_B;
+    await page.getByTestId('check').click();
+    await expect(page.getByTestId('en-route')).toBeVisible();
+    await expect(page.locator('[data-state="unconfirmed"]')).toHaveCount(0);
+    await page.waitForTimeout(1_000);
+    expect(posts.slice(before)).toEqual([]);
+    expect(await storedIntents(page)).toEqual([]);
+  });
+
+  test('G-OWNER-BIND-1: the send answers 401 and the renewal lands on another person: the retry is NOT sent (one POST)', async ({
+    page,
+    signInAs,
+  }) => {
+    await signInAs('homeowner');
+    const posts = recordPosts(page);
+    let person: string | null = PERSON_A;
+    await mock(page, {
+      memberships: membershipsOf(() => person),
+      one: (route) => answer(route, 200, { data: read('CONFIRMED', ALLOW_EN_ROUTE) }),
+      enRoute: (route) => {
+        // the session expired; the renewal that follows signs in someone else
+        person = PERSON_B;
+        return answer(route, 401, error('AUTH_CREDENTIAL_EXPIRED'));
+      },
+    });
+    await page.goto(`/schedule/${APPT}`);
+    await page.getByTestId('en-route').click();
+    await expect(page.getByTestId('en-route')).toBeVisible();
+    await page.waitForTimeout(1_500);
+    expect(posts).toHaveLength(1);
+    await expect(page.locator('[data-state="en_route"]')).toHaveCount(0);
+    // the dropped retry is not an expiry: the renewed session stays signed in, no sign-in prompt
+    await expect(page.locator('[data-state="session_expired"]')).toHaveCount(0);
+    await expect(page.locator('[data-state="unconfirmed"]')).toHaveCount(0);
+    expect(await storedIntents(page)).toEqual([]);
+  });
+
+  test('FIX-AUTH-CLIENT-RENEWAL-SUBJECT: the send answers 401 and the renewal holds ANOTHER provider person (the server still names A): ONE POST, the screen starts afresh, no sign-in prompt', async ({
+    page,
+    signInAs,
+  }) => {
+    await signInAs('homeowner');
+    const posts = recordPosts(page);
+    await mock(page, {
+      // the server keeps naming A, so the owner gate alone would let the retry through
+      memberships: membershipsOf(() => PERSON_A),
+      one: (route) => answer(route, 200, { data: read('CONFIRMED', ALLOW_EN_ROUTE) }),
+      enRoute: async (route) => {
+        // the session expired; the tab now holds another person's fixture token (another uuid),
+        // which the renewal reads: the session controller must not resend A's request
+        await page.evaluate(
+          ([key, value]) => {
+            sessionStorage.setItem(key, value);
+          },
+          [FIXTURE_SESSION_KEY, 'fixture-46666666-4444-4444-8444-444444444444'] as const,
+        );
+        return answer(route, 401, error('AUTH_CREDENTIAL_EXPIRED'));
+      },
+    });
+    await page.goto(`/schedule/${APPT}`);
+    await expect(page.getByTestId('en-route')).toBeVisible();
+    const mounted = await page.locator('[data-mount-id]').first().getAttribute('data-mount-id');
+    await page.getByTestId('en-route').click();
+    await expect
+      .poll(() => page.locator('[data-mount-id]').first().getAttribute('data-mount-id'))
+      .not.toBe(mounted);
+    await expect(page.getByTestId('en-route')).toBeVisible();
+    await page.waitForTimeout(1_500);
+    expect(posts).toHaveLength(1);
+    await expect(page.locator('[data-state="en_route"]')).toHaveCount(0);
+    await expect(page.locator('[data-state="session_expired"]')).toHaveCount(0);
+    await expect(page.locator('[data-state="unconfirmed"]')).toHaveCount(0);
+    // the sign-out cleanups ran: nothing of A's tap is kept on the device
+    expect(await storedIntents(page)).toEqual([]);
+  });
+
+  test('G-OWNER-BIND-1: the send answers 401 and the renewal is the SAME person: exactly one retry, with the same key', async ({
+    page,
+    signInAs,
+  }) => {
+    await signInAs('homeowner');
+    const posts = recordPosts(page);
+    let calls = 0;
+    await mock(page, {
+      memberships: membershipsOf(() => PERSON_A),
+      one: (route) => answer(route, 200, { data: read('CONFIRMED', ALLOW_EN_ROUTE) }),
+      enRoute: (route) => {
+        calls += 1;
+        return calls === 1
+          ? answer(route, 401, error('AUTH_CREDENTIAL_EXPIRED'))
+          : answer(route, 200, { data: { appointment: appointment('EN_ROUTE') } });
+      },
+    });
+    await page.goto(`/schedule/${APPT}`);
+    await page.getByTestId('en-route').click();
+    await expect(page.locator('[data-state="en_route"]')).toContainText('Fixora confirmed it');
+    expect(posts).toHaveLength(2);
+    expect(posts[0]?.key).toMatch(/^[0-9a-f-]{36}$/);
+    expect(posts[1]?.key).toBe(posts[0]?.key);
+    await expect(page.locator('[data-state="session_expired"]')).toHaveCount(0);
+    expect(await storedIntents(page)).toEqual([]);
+  });
+
+  test('the self read works at opening but FAILS at the send: nothing is sent, the ordinary error, the tap is kept', async ({
+    page,
+    signInAs,
+  }) => {
+    await signInAs('homeowner');
+    const posts = recordPosts(page);
+    let person: string | null = PERSON_A;
+    await mock(page, {
+      memberships: membershipsOf(() => person),
+      one: (route) => answer(route, 200, { data: read('CONFIRMED', ALLOW_EN_ROUTE) }),
+      enRoute: (route) => answer(route, 200, { data: { appointment: appointment('EN_ROUTE') } }),
+    });
+    await page.goto(`/schedule/${APPT}`);
+    await expect(page.getByTestId('en-route')).toBeVisible();
+    person = null;
+    await page.getByTestId('en-route').click();
+    await expect(page.getByTestId('support-reference')).toBeVisible();
+    await page.waitForTimeout(1_000);
+    expect(posts).toEqual([]);
+    expect(await storedIntents(page)).toHaveLength(1);
   });
 });
 
@@ -652,5 +852,77 @@ test.describe('the navigation hand-off is a plain maps link, only when an addres
     await expect(page.getByTestId('maps-link')).toHaveCount(0);
     expect(errors).toEqual([]);
     expect(await geo()).toBe(0);
+  });
+});
+
+test.describe('G-CMD-RETRY-PERSON-1: a send is never retried under another person (FIX-TECH-CMD-RETRY-PERSON)', () => {
+  test('a 503 with a wait, then A signs out and B signs in during it: exactly ONE en-route POST, no page error, nothing of A kept', async ({
+    page,
+    signInAs,
+  }) => {
+    const errors = pageErrors(page);
+    await signInAs('homeowner');
+    const posts = recordPosts(page);
+    await mock(page, {
+      memberships: membershipsOf(() => PERSON_A),
+      one: (route) => answer(route, 200, { data: read('CONFIRMED', ALLOW_EN_ROUTE) }),
+      enRoute: (route) => unavailableWithWait(route, TECHNICIAN_WEB_ORIGIN),
+    });
+    await page.goto(`/schedule/${APPT}`);
+    await page.getByTestId('en-route').click();
+    await expect.poll(() => posts.length).toBe(1);
+    const startedAt = Date.now();
+    await signOutThenSignInB(page);
+    await pastTheWait(page, startedAt);
+    expect(posts.filter((p) => p.path.endsWith('/en-route'))).toHaveLength(1);
+    expect(errors).toEqual([]);
+    expect(await storedIntents(page)).toEqual([]);
+    // the screen started afresh for B: nothing of A's tap is shown
+    await expect(page.locator('[data-state="unconfirmed"]')).toHaveCount(0);
+    await expect(page.locator('[data-state="en_route"]')).toHaveCount(0);
+  });
+
+  test("a 503 with a wait, then another call's renewal names ANOTHER provider person during it: ONE POST, the screen remounted, no page error, no sign-in prompt", async ({
+    page,
+    signInAs,
+  }) => {
+    const errors = pageErrors(page);
+    await signInAs('homeowner');
+    const posts = recordPosts(page);
+    let lists = 0;
+    await mock(page, {
+      memberships: membershipsOf(() => PERSON_A),
+      one: (route) => answer(route, 200, { data: read('CONFIRMED', ALLOW_EN_ROUTE) }),
+      enRoute: (route) => unavailableWithWait(route, TECHNICIAN_WEB_ORIGIN),
+      // the schedule read answers "expired" once: its renewal reads the tab's (now another) token
+      list: (route) => {
+        lists += 1;
+        return lists === 1
+          ? answer(route, 401, error('AUTH_CREDENTIAL_EXPIRED'))
+          : answer(route, 200, { data: { appointments: [] } });
+      },
+    });
+    await page.goto(`/schedule/${APPT}`);
+    const mounted = await page.locator('[data-mount-id]').first().getAttribute('data-mount-id');
+    await page.getByTestId('en-route').click();
+    await expect.poll(() => posts.length).toBe(1);
+    const startedAt = Date.now();
+    await page.evaluate(
+      ([key, value]) => {
+        sessionStorage.setItem(key, value);
+      },
+      [FIXTURE_SESSION_KEY, 'fixture-46666666-4444-4444-8444-444444444444'] as const,
+    );
+    // another call, client-side: the schedule list's read (the en-route run is still waiting)
+    await page.getByRole('link', { name: 'Schedule', exact: true }).click();
+    await expect.poll(() => lists).toBeGreaterThan(0);
+    await expect
+      .poll(() => page.locator('[data-mount-id]').first().getAttribute('data-mount-id'))
+      .not.toBe(mounted);
+    await pastTheWait(page, startedAt);
+    expect(posts.filter((p) => p.path.endsWith('/en-route'))).toHaveLength(1);
+    expect(errors).toEqual([]);
+    await expect(page.locator('[data-state="session_expired"]')).toHaveCount(0);
+    expect(await storedIntents(page)).toEqual([]);
   });
 });

@@ -31,6 +31,14 @@ export interface FulfillmentSeed {
    * property's region; none by default.
    */
   readonly withRegion?: boolean;
+  /**
+   * FIX-SVC-008 Part B (lead rulings 5 and 6, way (a)): the request names this existing diagnostic
+   * case instead of a random id, so the technician's equipment list reads the case as the brief
+   * does. The case must be on the seeded property: `caseProperty` (the Diagnosis owner's own query)
+   * answers the case's property, and any other answer is refused before anything is written.
+   */
+  readonly diagnosticCaseId?: string;
+  readonly caseProperty?: (caseId: string) => Promise<string | undefined>;
 }
 
 export interface FulfillmentWorld {
@@ -45,10 +53,26 @@ export interface FulfillmentWorld {
 const TRADE = 'PLUMBING';
 const ZIP = '99701';
 
+/** FIX-SVC-008 Part B C-2: a case id is carried only when it is a case of the seeded property. */
+async function checkedCase(seed: FulfillmentSeed): Promise<string | undefined> {
+  const caseId = seed.diagnosticCaseId;
+  if (caseId === undefined) return undefined;
+  const property =
+    seed.propertyId === undefined || seed.caseProperty === undefined
+      ? undefined
+      : await seed.caseProperty(caseId);
+  if (property === undefined || property.toLowerCase() !== seed.propertyId?.toLowerCase()) {
+    throw new TypeError('seedFulfillmentWorld: the diagnostic case is not on the seeded property');
+  }
+  return caseId;
+}
+
 export async function seedFulfillmentWorld(
   database: Database,
   seed: FulfillmentSeed,
 ): Promise<FulfillmentWorld> {
+  // checked before the transaction opens: a refused case writes nothing
+  const caseId = await checkedCase(seed);
   return database.transaction(async (tx) => {
     const one = async (
       text: string,
@@ -102,7 +126,7 @@ export async function seedFulfillmentWorld(
         requestId,
         requesterUserId,
         seed.propertyId ?? randomUUID(),
-        randomUUID(),
+        caseId ?? randomUUID(),
         TRADE,
         ZIP,
         regionId,

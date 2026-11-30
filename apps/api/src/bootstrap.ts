@@ -79,11 +79,13 @@ import {
   createServicePolicyAdapter,
   createServicePropertyAccessAdapter,
   createServiceTechnicianAdapter,
+  interimSignoffStatementVersion,
 } from './composition/service-execution.js';
 import {
   composeEngagementApplication,
   createEngagementContactFactsAdapter,
 } from './composition/engagement.js';
+import { composeEmailWebhook, emailProviderSection } from './composition/email-webhook.js';
 import {
   composeDiagnosis,
   createMediaConsentAdapter,
@@ -94,6 +96,7 @@ import {
 } from './composition/diagnosis.js';
 import { composeHomeIntelligence } from './composition/home-intelligence.js';
 import { composeTechnicianBrief } from './composition/technician-brief.js';
+import { composeWorkOrderEquipment } from './composition/work-order-equipment.js';
 import {
   composeSupply,
   createEligibilityBlockAdapter,
@@ -104,6 +107,7 @@ import {
   createStepGateAdapter,
 } from './composition/supply.js';
 import { createIncidentWorkOrderReader } from './composition/incident-work-order.js';
+import { createBlockSubjectReader } from './composition/block-subject.js';
 import { composeOverrideScope } from './composition/override-scope.js';
 import { composeTrustRisk } from './composition/trust-risk.js';
 import { createWaitlistConsentAdapter } from './composition/waitlist-consent.js';
@@ -206,6 +210,7 @@ export async function startApi(options: ApiBootstrapOptions): Promise<void> {
       stytchSection,
       optionalStorageSection,
       privacyExportSection,
+      emailProviderSection,
     ],
   });
   const settings = apiSettingsFrom(config.api, config.runtime.APP_ENV);
@@ -474,6 +479,9 @@ export async function startApi(options: ApiBootstrapOptions): Promise<void> {
     });
     const serviceExecution = composeServiceApplication({
       database,
+      // FIX-SVC-007 D-5: a completion refused for unconfigured conditions is recorded in its own
+      // transaction on the decision pool while the request transaction is still open (P1)
+      refusalDatabase: decisionDatabase,
       logger,
       telemetry,
       outbox,
@@ -484,6 +492,8 @@ export async function startApi(options: ApiBootstrapOptions): Promise<void> {
       propertyAccess: createServicePropertyAccessAdapter(identityFacade),
       // OD-SVC-003-03 option D (founder round 25): the provisional closed list of close reasons
       closeReasons: PROVISIONAL_CLOSE_REASONS,
+      // FIX-HO-014 Part 2 (OD-W7-13): the interim sign-off statement outside production only
+      signoffStatementVersion: interimSignoffStatementVersion(config.runtime.APP_ENV),
       // review M4: CompleteWork evaluates service.completion-evidence through Trust & Risk
       policy: createServicePolicyAdapter(trustRiskFacade),
       ...(objectStore === undefined ? {} : { objectStore }),
@@ -522,6 +532,8 @@ export async function startApi(options: ApiBootstrapOptions): Promise<void> {
       outbox,
       contactFacts: createEngagementContactFactsAdapter(identityFacade),
     });
+    // FIX-ENG-006 D-4, D-8: the email delivery webhook, only when the channel is switched on
+    const emailWebhook = composeEmailWebhook(config.emailProvider, engagement);
     const router = createRouter(
       apiRoutes(
         identity,
@@ -563,10 +575,14 @@ export async function startApi(options: ApiBootstrapOptions): Promise<void> {
             incidentWorkOrder: createIncidentWorkOrderReader(
               createServiceExecutionFacade({ database: decisionDatabase }),
             ),
+            // FIX-RISK-014 D-4 (ADR-0011 S4, P1): whether the subject of a staff block exists, read
+            // from Marketplace Supply's facade on the decision pool before the command runs
+            blockSubject: createBlockSubjectReader(fulfillmentSupply),
             environment: config.runtime.APP_ENV,
             telemetry,
           },
           engagement: { application: engagement },
+          ...(emailWebhook === undefined ? {} : { emailWebhook }),
           // FIX-COM-002: the Commerce payment routes (no provider composed, OD-W6-17)
           commerce: { application: commerce },
           // FIX-PLAT-009: the staff reads of audit events and job failures, on the request pool
@@ -595,6 +611,18 @@ export async function startApi(options: ApiBootstrapOptions): Promise<void> {
             contractorOfTechnician: async (technicianId) =>
               (await fulfillmentSupply.technicianAffiliation(technicianId))?.contractorId,
             contractorExists: (contractorId) => fulfillmentSupply.contractorExists(contractorId),
+            // FIX-SVC-008 D-2 (S4, P1; review MAJOR-1): the work order's property's equipment ids,
+            // every read on the decision pool (the route reads them inside its transaction)
+            workOrderEquipmentIds: composeWorkOrderEquipment({
+              workOrderFacts: composeServiceApplication({
+                database: decisionDatabase,
+                logger,
+                telemetry,
+                outbox, // never used: only the lookups of this instance are read
+              }).lookups.workOrderFacts,
+              requestFacts: (id) => fulfillmentForService.lookups.requestFacts(id),
+              home: homeOnDecisionPool,
+            }),
           },
           fulfillment: {
             application: fulfillment,

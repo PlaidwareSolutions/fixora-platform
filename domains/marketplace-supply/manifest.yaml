@@ -60,6 +60,9 @@ operations:
     - CreateTrade
     - CreateSkill
     - ReviseTechnicianSkills
+    # FIX-SUP-007: trade and skill retirement (OD-W8-23 A)
+    - RetireTrade
+    - RetireSkill
   # Section 8
   queries:
     - GetTechnician
@@ -79,6 +82,10 @@ operations:
     - ListTradesWithSkills
     # FIX-TECH-014: the technician's own credential status and eligibility
     - GetMyCredentialStatus
+    # FIX-SUP-007: the reviewer's reads; the second is the read model of the
+    # TechnicianActivationReviewProjection job entry below, computed on each request
+    - GetCredentialEvidence
+    - ListTechnicianActivationReview
   # Section 16
   jobs:
     - CredentialExpirationScan
@@ -108,6 +115,9 @@ consumes:
   - CLAIM_OPENED
   - ELIGIBILITY_BLOCK_CREATED
   - ELIGIBILITY_BLOCK_CLEARED
+  # G-SUP-DEL-1 (reporting half, 2026-11-29): the held report of the ADR-0017 account-deletion run
+  # (docs/04-domains/04-marketplace-supply.md section 10 and the dated amendment)
+  - ACCOUNT_ERASURE_REQUESTED
 # Section 11, verbatim. Targets are not resolved to package names here: no package-level dependency
 # between domains exists in FIX-REPO-004 (see domains/README.md).
 sync_dependencies:

@@ -10068,6 +10068,197 @@
           "RISK_REQUEST_INVALID",
           "RISK_WRITE_REJECTED"
         ]
+      },
+      "get": {
+        "operationId": "listPolicyVersions",
+        "summary": "List the versions of a policy",
+        "description": "ListPolicyVersions (FIX-RISK-014; FIX-RISK-002 D11): every version of one policy, whatever its state, by version number, with scope and window and without values; a declared policy with no version yet has none; a name neither declared in code nor registered is POLICY_NOT_DECLARED. Permission policy-version.read.",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "policyName",
+            "in": "path",
+            "required": true,
+            "description": "The declared policy name (ADR-0010 PE-17).",
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 128
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The versions.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data",
+                    "meta"
+                  ],
+                  "additionalProperties": false,
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/PolicyVersionListResponse"
+                    },
+                    "meta": {
+                      "$ref": "#/components/schemas/ResponseMeta"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        },
+        "x-fixora-error-codes": [
+          "API_ACTOR_NOT_REGISTERED",
+          "API_REQUEST_TIMEOUT",
+          "AUTH_AUTHORIZER_UNAVAILABLE",
+          "AUTH_CREDENTIAL_EXPIRED",
+          "AUTH_CREDENTIAL_INVALID",
+          "AUTH_FORBIDDEN",
+          "AUTH_MULTI_FACTOR_REQUIRED",
+          "AUTH_PROVIDER_UNAVAILABLE",
+          "AUTH_REQUIRED",
+          "AUTH_SESSION_TOO_OLD",
+          "DATABASE_COMMIT_UNKNOWN",
+          "DATABASE_SERIALIZATION_FAILURE",
+          "DATABASE_STATEMENT_FAILED",
+          "DATABASE_UNAVAILABLE",
+          "INTERNAL_UNEXPECTED",
+          "POLICY_NOT_DECLARED",
+          "RISK_REQUEST_INVALID"
+        ]
+      }
+    },
+    "/api/v1/manage/policies/{policyName}/preview": {
+      "post": {
+        "operationId": "previewPolicy",
+        "summary": "Preview a policy evaluation",
+        "description": "PreviewPolicy (FIX-RISK-014; ADR-0010 PE-22; OD-W8-21 A): the evaluation EvaluatePolicy would make of the version in force for a subject, a subject path and a context, with nothing recorded: no decision, audit or idempotency row, so it takes no Idempotency-Key. It gates nothing and evaluates the version in force only, never a draft. An undeclared policy is POLICY_NOT_DECLARED, a context outside its schema POLICY_CONTEXT_INVALID, no version in force or an ambiguity POLICY_UNRESOLVED. Permission policy.preview.",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "policyName",
+            "in": "path",
+            "required": true,
+            "description": "The declared policy name (ADR-0010 PE-17).",
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 128
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PreviewPolicyRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The evaluation.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data",
+                    "meta"
+                  ],
+                  "additionalProperties": false,
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/PolicyPreviewResponse"
+                    },
+                    "meta": {
+                      "$ref": "#/components/schemas/ResponseMeta"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "422": {
+            "$ref": "#/components/responses/UnprocessableEntity"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        },
+        "x-fixora-error-codes": [
+          "API_ACTOR_NOT_REGISTERED",
+          "API_BODY_INVALID_JSON",
+          "API_BODY_TOO_LARGE",
+          "API_REQUEST_TIMEOUT",
+          "API_UNSUPPORTED_MEDIA_TYPE",
+          "AUTH_AUTHORIZER_UNAVAILABLE",
+          "AUTH_CREDENTIAL_EXPIRED",
+          "AUTH_CREDENTIAL_INVALID",
+          "AUTH_FORBIDDEN",
+          "AUTH_MULTI_FACTOR_REQUIRED",
+          "AUTH_PROVIDER_UNAVAILABLE",
+          "AUTH_REQUIRED",
+          "AUTH_SESSION_TOO_OLD",
+          "DATABASE_COMMIT_UNKNOWN",
+          "DATABASE_SERIALIZATION_FAILURE",
+          "DATABASE_STATEMENT_FAILED",
+          "DATABASE_UNAVAILABLE",
+          "INTERNAL_UNEXPECTED",
+          "POLICY_CONTEXT_INVALID",
+          "POLICY_NOT_DECLARED",
+          "POLICY_SOURCE_UNAVAILABLE",
+          "POLICY_UNRESOLVED",
+          "RISK_REQUEST_INVALID"
+        ]
       }
     },
     "/api/v1/manage/policy-versions/{versionId}": {
@@ -11141,6 +11332,305 @@
         ]
       }
     },
+    "/api/v1/manage/eligibility-blocks": {
+      "post": {
+        "operationId": "createEligibilityBlock",
+        "summary": "Create a staff eligibility block",
+        "description": "CreateEligibilityBlock (FIX-RISK-014; FIX-RISK-010): a staff member blocks a technician or contractor that Marketplace Supply knows (an unknown one is ELIGIBILITY_BLOCK_SUBJECT_UNKNOWN; a failed read RISK_INPUT_SOURCE_UNAVAILABLE; nothing written), with the reason code MANUAL_STAFF_BLOCK and a reason of their own (1 to 1,000 characters, no control character), which is recorded in the audit row with the actor and never returned, published or logged. Publishes ELIGIBILITY_BLOCK_CREATED. A subject with an ACTIVE staff block already is refused with ELIGIBILITY_BLOCK_ALREADY_ACTIVE (409), enforced by the database. A block is cleared only through overrideEligibilityBlock. A staff power action: two factors and a sign-in within 15 minutes (ADR-0014; OD-W8-24 A). Permission risk.eligibility-block.create.",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "description": "The client key of this mutation (FIX-API-003): a retry with the same key and body within 30 days (FD-14 statement 8) replays the stored result; another body is refused 409; after 30 days the key is forgotten and a retry is a new request.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateEligibilityBlockRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Created: the block is ACTIVE.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data",
+                    "meta"
+                  ],
+                  "additionalProperties": false,
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/EligibilityBlockResponse"
+                    },
+                    "meta": {
+                      "$ref": "#/components/schemas/ResponseMeta"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "422": {
+            "$ref": "#/components/responses/UnprocessableEntity"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        },
+        "x-fixora-error-codes": [
+          "API_ACTOR_NOT_REGISTERED",
+          "API_BODY_INVALID_JSON",
+          "API_BODY_TOO_LARGE",
+          "API_REQUEST_TIMEOUT",
+          "API_UNSUPPORTED_MEDIA_TYPE",
+          "AUTH_AUTHORIZER_UNAVAILABLE",
+          "AUTH_CREDENTIAL_EXPIRED",
+          "AUTH_CREDENTIAL_INVALID",
+          "AUTH_FORBIDDEN",
+          "AUTH_MULTI_FACTOR_REQUIRED",
+          "AUTH_PROVIDER_UNAVAILABLE",
+          "AUTH_RECENT_SIGN_IN_REQUIRED",
+          "AUTH_REQUIRED",
+          "AUTH_SESSION_TOO_OLD",
+          "DATABASE_COMMIT_UNKNOWN",
+          "DATABASE_SERIALIZATION_FAILURE",
+          "DATABASE_STATEMENT_FAILED",
+          "DATABASE_UNAVAILABLE",
+          "ELIGIBILITY_BLOCK_ALREADY_ACTIVE",
+          "ELIGIBILITY_BLOCK_SUBJECT_UNKNOWN",
+          "IDEMPOTENCY_KEY_INVALID",
+          "IDEMPOTENCY_KEY_REQUIRED",
+          "IDEMPOTENCY_KEY_REUSED",
+          "IDEMPOTENCY_REQUEST_IN_PROGRESS",
+          "INTERNAL_UNEXPECTED",
+          "RISK_ACTOR_NOT_PERMITTED",
+          "RISK_INPUT_SOURCE_UNAVAILABLE",
+          "RISK_REQUEST_INVALID",
+          "RISK_TRANSITION_REASON_REQUIRED",
+          "RISK_WRITE_REJECTED"
+        ]
+      },
+      "get": {
+        "operationId": "getEligibilityBlocks",
+        "summary": "Read the eligibility blocks of a technician or contractor",
+        "description": "GetEligibilityBlocks (FIX-RISK-014; FIX-RISK-010 D-11): the ACTIVE and CLEARED blocks of one subject, newest first, at most 50; closed codes, status, version and instants only, never a cause, operation, actor or reason text. The read is audited with a count. Permission risk.eligibility-block.read.",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "subject_type",
+            "in": "query",
+            "required": true,
+            "description": "technician or contractor.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "technician",
+                "contractor"
+              ]
+            }
+          },
+          {
+            "name": "subject_id",
+            "in": "query",
+            "required": true,
+            "description": "The technician or contractor id (Marketplace Supply).",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The blocks.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data",
+                    "meta"
+                  ],
+                  "additionalProperties": false,
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/EligibilityBlockListResponse"
+                    },
+                    "meta": {
+                      "$ref": "#/components/schemas/ResponseMeta"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        },
+        "x-fixora-error-codes": [
+          "API_ACTOR_NOT_REGISTERED",
+          "API_REQUEST_TIMEOUT",
+          "AUTH_AUTHORIZER_UNAVAILABLE",
+          "AUTH_CREDENTIAL_EXPIRED",
+          "AUTH_CREDENTIAL_INVALID",
+          "AUTH_FORBIDDEN",
+          "AUTH_MULTI_FACTOR_REQUIRED",
+          "AUTH_PROVIDER_UNAVAILABLE",
+          "AUTH_REQUIRED",
+          "AUTH_SESSION_TOO_OLD",
+          "DATABASE_COMMIT_UNKNOWN",
+          "DATABASE_SERIALIZATION_FAILURE",
+          "DATABASE_STATEMENT_FAILED",
+          "DATABASE_UNAVAILABLE",
+          "INTERNAL_UNEXPECTED",
+          "RISK_REQUEST_INVALID"
+        ]
+      }
+    },
+    "/api/v1/manage/manual-overrides": {
+      "get": {
+        "operationId": "getOverrideHistory",
+        "summary": "Read the override history of a technician or contractor",
+        "description": "GetOverrideHistory (FIX-RISK-014; FIX-RISK-012 D-13): the manual overrides recorded for one subject, newest first, at most 50, with kind, block, clear reason, related policy, the acting staff member, the sign-in time and the closed before and after summaries; never the reason text. The read is audited with a count. Permission risk.manual-override.read.",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "subject_type",
+            "in": "query",
+            "required": true,
+            "description": "technician or contractor.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "technician",
+                "contractor"
+              ]
+            }
+          },
+          {
+            "name": "subject_id",
+            "in": "query",
+            "required": true,
+            "description": "The technician or contractor id (Marketplace Supply).",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The overrides.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data",
+                    "meta"
+                  ],
+                  "additionalProperties": false,
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/OverrideHistoryResponse"
+                    },
+                    "meta": {
+                      "$ref": "#/components/schemas/ResponseMeta"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        },
+        "x-fixora-error-codes": [
+          "API_ACTOR_NOT_REGISTERED",
+          "API_REQUEST_TIMEOUT",
+          "AUTH_AUTHORIZER_UNAVAILABLE",
+          "AUTH_CREDENTIAL_EXPIRED",
+          "AUTH_CREDENTIAL_INVALID",
+          "AUTH_FORBIDDEN",
+          "AUTH_MULTI_FACTOR_REQUIRED",
+          "AUTH_PROVIDER_UNAVAILABLE",
+          "AUTH_REQUIRED",
+          "AUTH_SESSION_TOO_OLD",
+          "DATABASE_COMMIT_UNKNOWN",
+          "DATABASE_SERIALIZATION_FAILURE",
+          "DATABASE_STATEMENT_FAILED",
+          "DATABASE_UNAVAILABLE",
+          "INTERNAL_UNEXPECTED",
+          "RISK_REQUEST_INVALID"
+        ]
+      }
+    },
     "/api/v1/manage/eligibility-blocks/{blockId}/override": {
       "post": {
         "operationId": "overrideEligibilityBlock",
@@ -12057,7 +12547,7 @@
       "post": {
         "operationId": "closeClaim",
         "summary": "Close a claim",
-        "description": "CloseClaim (FIX-RISK-009): moves a claim from REMEDIATION to CLOSED at the version the client read. Audited; publishes CLAIM_CLOSED, on which Commerce releases the claim's payout hold. Needs a sign-in within 15 minutes in every environment (OD-RISK-009-03). Staff only. Permission risk.claim.progress.",
+        "description": "CloseClaim (FIX-RISK-009): moves a claim from REMEDIATION to CLOSED at the version the client read. Audited; publishes CLAIM_CLOSED (version 2, closed_reason DECIDED), on which Commerce releases the claim's payout hold. Needs a sign-in within 15 minutes in every environment (OD-RISK-009-03). Staff only. Permission risk.claim.progress.",
         "security": [
           {
             "bearerAuth": []
@@ -12157,6 +12647,129 @@
           "AUTH_SESSION_TOO_OLD",
           "CLAIM_NOT_FOUND",
           "CLAIM_TRANSITION_INVALID",
+          "DATABASE_COMMIT_UNKNOWN",
+          "DATABASE_SERIALIZATION_FAILURE",
+          "DATABASE_STATEMENT_FAILED",
+          "DATABASE_UNAVAILABLE",
+          "EXPECTED_VERSION_INVALID",
+          "EXPECTED_VERSION_REQUIRED",
+          "IDEMPOTENCY_KEY_INVALID",
+          "IDEMPOTENCY_KEY_REQUIRED",
+          "IDEMPOTENCY_KEY_REUSED",
+          "IDEMPOTENCY_REQUEST_IN_PROGRESS",
+          "INTERNAL_UNEXPECTED",
+          "RISK_ACTOR_NOT_PERMITTED",
+          "RISK_REQUEST_INVALID",
+          "RISK_WRITE_REJECTED",
+          "VERSION_CONFLICT"
+        ]
+      }
+    },
+    "/api/v1/manage/claims/{claimId}/withdrawal": {
+      "post": {
+        "operationId": "withdrawClaim",
+        "summary": "Withdraw a claim opened in error",
+        "description": "WithdrawClaim (FIX-RISK-009 withdrawal; founder round 25, OD-RISK-009-04 option A): a claim opened in error (a mis-keyed work order, a duplicate) moves from OPEN or EVIDENCE_GATHERING straight to CLOSED at the version the client read, with no outcome. A claim in REVIEW or later is refused (CLAIM_TRANSITION_INVALID). In Production the person who opened the claim may not withdraw it (CLAIM_WITHDRAWAL_SEPARATION_REQUIRED; the configured environment decides, never the request). No reason text is taken: the fixed reason is WITHDRAWN_IN_ERROR. Audited; publishes CLAIM_CLOSED version 2 with closed_reason WITHDRAWN_IN_ERROR, on which Commerce releases the claim's payout hold. Needs a sign-in within 15 minutes in every environment. Staff only. Permission risk.claim.progress.",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "claimId",
+            "in": "path",
+            "required": true,
+            "description": "The claim id.",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "description": "The client key of this mutation (FIX-API-003): a retry with the same key and body within 30 days (FD-14 statement 8) replays the stored result; another body is refused 409; after 30 days the key is forgotten and a retry is a new request.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ClaimStepRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Withdrawn.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data",
+                    "meta"
+                  ],
+                  "additionalProperties": false,
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/ClaimResponse"
+                    },
+                    "meta": {
+                      "$ref": "#/components/schemas/ResponseMeta"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        },
+        "x-fixora-error-codes": [
+          "API_ACTOR_NOT_REGISTERED",
+          "API_BODY_INVALID_JSON",
+          "API_BODY_TOO_LARGE",
+          "API_REQUEST_TIMEOUT",
+          "API_UNSUPPORTED_MEDIA_TYPE",
+          "AUTH_AUTHORIZER_UNAVAILABLE",
+          "AUTH_CREDENTIAL_EXPIRED",
+          "AUTH_CREDENTIAL_INVALID",
+          "AUTH_FORBIDDEN",
+          "AUTH_MULTI_FACTOR_REQUIRED",
+          "AUTH_PROVIDER_UNAVAILABLE",
+          "AUTH_RECENT_SIGN_IN_REQUIRED",
+          "AUTH_REQUIRED",
+          "AUTH_SESSION_TOO_OLD",
+          "CLAIM_NOT_FOUND",
+          "CLAIM_TRANSITION_INVALID",
+          "CLAIM_WITHDRAWAL_SEPARATION_REQUIRED",
           "DATABASE_COMMIT_UNKNOWN",
           "DATABASE_SERIALIZATION_FAILURE",
           "DATABASE_STATEMENT_FAILED",
@@ -16545,6 +17158,7 @@
           "INTERNAL_UNEXPECTED",
           "SUPPLY_CREDENTIAL_NOT_FOUND",
           "SUPPLY_IDEMPOTENCY_MISMATCH",
+          "SUPPLY_REFERENCE_RETIRED",
           "SUPPLY_REFERENCE_UNKNOWN",
           "SUPPLY_REQUEST_INVALID",
           "SUPPLY_WRITE_CONFLICT",
@@ -17043,6 +17657,7 @@
           "INTERNAL_UNEXPECTED",
           "SUPPLY_CONTRACTOR_NOT_FOUND",
           "SUPPLY_IDEMPOTENCY_MISMATCH",
+          "SUPPLY_REFERENCE_RETIRED",
           "SUPPLY_REFERENCE_UNKNOWN",
           "SUPPLY_REQUEST_INVALID",
           "SUPPLY_WRITE_CONFLICT",
@@ -18530,10 +19145,449 @@
           "IDEMPOTENCY_KEY_REUSED",
           "IDEMPOTENCY_REQUEST_IN_PROGRESS",
           "INTERNAL_UNEXPECTED",
+          "SUPPLY_REFERENCE_RETIRED",
           "SUPPLY_REFERENCE_UNKNOWN",
           "SUPPLY_REQUEST_INVALID",
           "SUPPLY_WRITE_CONFLICT",
           "SUPPLY_WRITE_REJECTED"
+        ]
+      }
+    },
+    "/api/v1/manage/trades/{tradeId}/retire": {
+      "post": {
+        "operationId": "retireTrade",
+        "summary": "Retire a trade (staff)",
+        "description": "RetireTrade (FIX-SUP-007, OD-W8-23 A): the trade is hidden from new choices (listTrades, the service-zone options, the cross-domain trade list) and refused for new results (SUPPLY_REFERENCE_RETIRED), and kept on every record that holds it; its skills are retired with it by derivation. No rename, no delete, no un-retire. Retiring a retired trade answers 200 with the current view and writes nothing. Audited with the reason code; no event. Permission trade.manage, a staff power action (a sign-in within 15 minutes). An unknown trade is SUPPLY_REFERENCE_UNKNOWN.",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "tradeId",
+            "in": "path",
+            "required": true,
+            "description": "The trade id.",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "description": "The client key of this mutation (FIX-API-003): a retry with the same key and body within 30 days replays the stored result; another body is refused 409.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RetireReferenceRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Done.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data",
+                    "meta"
+                  ],
+                  "additionalProperties": false,
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/TradeResponse"
+                    },
+                    "meta": {
+                      "$ref": "#/components/schemas/ResponseMeta"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "422": {
+            "$ref": "#/components/responses/UnprocessableEntity"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        },
+        "x-fixora-error-codes": [
+          "API_ACTOR_NOT_REGISTERED",
+          "API_BODY_INVALID_JSON",
+          "API_BODY_TOO_LARGE",
+          "API_REQUEST_TIMEOUT",
+          "API_UNSUPPORTED_MEDIA_TYPE",
+          "AUTH_AUTHORIZER_UNAVAILABLE",
+          "AUTH_CREDENTIAL_EXPIRED",
+          "AUTH_CREDENTIAL_INVALID",
+          "AUTH_FORBIDDEN",
+          "AUTH_MULTI_FACTOR_REQUIRED",
+          "AUTH_PROVIDER_UNAVAILABLE",
+          "AUTH_RECENT_SIGN_IN_REQUIRED",
+          "AUTH_REQUIRED",
+          "AUTH_SESSION_TOO_OLD",
+          "DATABASE_COMMIT_UNKNOWN",
+          "DATABASE_SERIALIZATION_FAILURE",
+          "DATABASE_STATEMENT_FAILED",
+          "DATABASE_UNAVAILABLE",
+          "IDEMPOTENCY_KEY_INVALID",
+          "IDEMPOTENCY_KEY_REQUIRED",
+          "IDEMPOTENCY_KEY_REUSED",
+          "IDEMPOTENCY_REQUEST_IN_PROGRESS",
+          "INTERNAL_UNEXPECTED",
+          "SUPPLY_REFERENCE_UNKNOWN",
+          "SUPPLY_REQUEST_INVALID",
+          "SUPPLY_WRITE_CONFLICT",
+          "SUPPLY_WRITE_REJECTED"
+        ]
+      }
+    },
+    "/api/v1/manage/skills/{skillId}/retire": {
+      "post": {
+        "operationId": "retireSkill",
+        "summary": "Retire a skill (staff)",
+        "description": "RetireSkill (FIX-SUP-007, OD-W8-23 A): the skill is refused as a new choice for a technician (SUPPLY_REFERENCE_RETIRED) and kept on every technician who holds it. No rename, no delete, no un-retire. Retiring a retired skill answers 200 with the current view and writes nothing. Audited with the reason code; no event. Permission trade.manage, a staff power action (a sign-in within 15 minutes). An unknown skill is SUPPLY_REFERENCE_UNKNOWN.",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "skillId",
+            "in": "path",
+            "required": true,
+            "description": "The skill id.",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "description": "The client key of this mutation (FIX-API-003): a retry with the same key and body within 30 days replays the stored result; another body is refused 409.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RetireReferenceRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Done.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data",
+                    "meta"
+                  ],
+                  "additionalProperties": false,
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/SkillResponse"
+                    },
+                    "meta": {
+                      "$ref": "#/components/schemas/ResponseMeta"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "422": {
+            "$ref": "#/components/responses/UnprocessableEntity"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        },
+        "x-fixora-error-codes": [
+          "API_ACTOR_NOT_REGISTERED",
+          "API_BODY_INVALID_JSON",
+          "API_BODY_TOO_LARGE",
+          "API_REQUEST_TIMEOUT",
+          "API_UNSUPPORTED_MEDIA_TYPE",
+          "AUTH_AUTHORIZER_UNAVAILABLE",
+          "AUTH_CREDENTIAL_EXPIRED",
+          "AUTH_CREDENTIAL_INVALID",
+          "AUTH_FORBIDDEN",
+          "AUTH_MULTI_FACTOR_REQUIRED",
+          "AUTH_PROVIDER_UNAVAILABLE",
+          "AUTH_RECENT_SIGN_IN_REQUIRED",
+          "AUTH_REQUIRED",
+          "AUTH_SESSION_TOO_OLD",
+          "DATABASE_COMMIT_UNKNOWN",
+          "DATABASE_SERIALIZATION_FAILURE",
+          "DATABASE_STATEMENT_FAILED",
+          "DATABASE_UNAVAILABLE",
+          "IDEMPOTENCY_KEY_INVALID",
+          "IDEMPOTENCY_KEY_REQUIRED",
+          "IDEMPOTENCY_KEY_REUSED",
+          "IDEMPOTENCY_REQUEST_IN_PROGRESS",
+          "INTERNAL_UNEXPECTED",
+          "SUPPLY_REFERENCE_UNKNOWN",
+          "SUPPLY_REQUEST_INVALID",
+          "SUPPLY_WRITE_CONFLICT",
+          "SUPPLY_WRITE_REJECTED"
+        ]
+      }
+    },
+    "/api/v1/manage/technician-activation-reviews": {
+      "get": {
+        "operationId": "listTechnicianActivationReview",
+        "summary": "The technician activation review queue (staff)",
+        "description": "ListTechnicianActivationReview (FIX-SUP-007), the read model TechnicianActivationReviewProjection computed on each request: one page of the technicians a staff step is open for (IDENTITY_PENDING to SANDBOX_TEST, REVIEW, APPROVED), oldest record first, each with its own credentials (status and dates, no number, no decider, no document key) and evidence counts, and the count of its company's own credentials under review. Identifiers, statuses, server timestamps and counts only; it decides nothing (no eligibility, no priority). Permission credential.review.read, a staff route.",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "description": "Page size, 1 to 50; 50 when absent.",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 50
+            }
+          },
+          {
+            "name": "after",
+            "in": "query",
+            "required": false,
+            "description": "The next_after of the previous page: the last technician id it listed.",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "status",
+            "in": "query",
+            "required": false,
+            "description": "Only the technicians in this queue status.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "IDENTITY_PENDING",
+                "DOCUMENTS_PENDING",
+                "PAYMENT_PENDING",
+                "TRAINING_PENDING",
+                "SANDBOX_TEST",
+                "REVIEW",
+                "APPROVED"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Done.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data",
+                    "meta"
+                  ],
+                  "additionalProperties": false,
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/TechnicianActivationReviewResponse"
+                    },
+                    "meta": {
+                      "$ref": "#/components/schemas/ResponseMeta"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        },
+        "x-fixora-error-codes": [
+          "API_ACTOR_NOT_REGISTERED",
+          "API_REQUEST_TIMEOUT",
+          "AUTH_AUTHORIZER_UNAVAILABLE",
+          "AUTH_CREDENTIAL_EXPIRED",
+          "AUTH_CREDENTIAL_INVALID",
+          "AUTH_FORBIDDEN",
+          "AUTH_MULTI_FACTOR_REQUIRED",
+          "AUTH_PROVIDER_UNAVAILABLE",
+          "AUTH_REQUIRED",
+          "AUTH_SESSION_TOO_OLD",
+          "DATABASE_COMMIT_UNKNOWN",
+          "DATABASE_SERIALIZATION_FAILURE",
+          "DATABASE_STATEMENT_FAILED",
+          "DATABASE_UNAVAILABLE",
+          "INTERNAL_UNEXPECTED",
+          "SUPPLY_REQUEST_INVALID"
+        ]
+      }
+    },
+    "/api/v1/manage/credentials/{credentialId}/evidence": {
+      "get": {
+        "operationId": "getCredentialEvidence",
+        "summary": "The evidence of a credential under review (staff)",
+        "description": "GetCredentialEvidence (FIX-SUP-007): for a credential under review (SUBMITTED or VERIFYING; otherwise SUPPLY_CREDENTIAL_NOT_UNDER_REVIEW), the restricted credential view, the licence or policy detail the company typed (typed_detail, OD-SUP-007-01; this read only) and, per confirmed document, its metadata and a short-lived signed read link (at most 300 seconds). Never the object key or bucket. Every read writes one audit row (status, document count, the names of the typed fields shown; never a value) before any link is issued. No store composed is SUPPLY_STORAGE_UNAVAILABLE. Permission credential.review.read, a staff route.",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "credentialId",
+            "in": "path",
+            "required": true,
+            "description": "The credential id.",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Done.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data",
+                    "meta"
+                  ],
+                  "additionalProperties": false,
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/CredentialEvidenceReadResponse"
+                    },
+                    "meta": {
+                      "$ref": "#/components/schemas/ResponseMeta"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        },
+        "x-fixora-error-codes": [
+          "API_ACTOR_NOT_REGISTERED",
+          "API_REQUEST_TIMEOUT",
+          "AUTH_AUTHORIZER_UNAVAILABLE",
+          "AUTH_CREDENTIAL_EXPIRED",
+          "AUTH_CREDENTIAL_INVALID",
+          "AUTH_FORBIDDEN",
+          "AUTH_MULTI_FACTOR_REQUIRED",
+          "AUTH_PROVIDER_UNAVAILABLE",
+          "AUTH_REQUIRED",
+          "AUTH_SESSION_TOO_OLD",
+          "DATABASE_COMMIT_UNKNOWN",
+          "DATABASE_SERIALIZATION_FAILURE",
+          "DATABASE_STATEMENT_FAILED",
+          "DATABASE_UNAVAILABLE",
+          "INTERNAL_UNEXPECTED",
+          "SUPPLY_CREDENTIAL_NOT_FOUND",
+          "SUPPLY_CREDENTIAL_NOT_UNDER_REVIEW",
+          "SUPPLY_REQUEST_INVALID",
+          "SUPPLY_STORAGE_UNAVAILABLE"
         ]
       }
     },
@@ -18777,6 +19831,7 @@
           "SUPPLY_DECIDER_SCOPE_UNKNOWN",
           "SUPPLY_IDEMPOTENCY_MISMATCH",
           "SUPPLY_INVALID_STATE_TRANSITION",
+          "SUPPLY_REFERENCE_RETIRED",
           "SUPPLY_REFERENCE_UNKNOWN",
           "SUPPLY_REQUEST_INVALID",
           "SUPPLY_SELF_APPROVAL_REFUSED",
@@ -20459,6 +21514,7 @@
           "IDEMPOTENCY_REQUEST_IN_PROGRESS",
           "INTERNAL_UNEXPECTED",
           "SUPPLY_IDEMPOTENCY_MISMATCH",
+          "SUPPLY_REFERENCE_RETIRED",
           "SUPPLY_REFERENCE_UNKNOWN",
           "SUPPLY_REQUEST_INVALID",
           "SUPPLY_TECHNICIAN_NOT_FOUND",
@@ -21123,6 +22179,7 @@
           "INTERNAL_UNEXPECTED",
           "SUPPLY_CONTRACTOR_NOT_FOUND",
           "SUPPLY_IDEMPOTENCY_MISMATCH",
+          "SUPPLY_REFERENCE_RETIRED",
           "SUPPLY_REFERENCE_UNKNOWN",
           "SUPPLY_REQUEST_INVALID",
           "SUPPLY_TECHNICIAN_NOT_FOUND",
@@ -21332,6 +22389,7 @@
           "IDEMPOTENCY_REQUEST_IN_PROGRESS",
           "INTERNAL_UNEXPECTED",
           "SUPPLY_IDEMPOTENCY_MISMATCH",
+          "SUPPLY_REFERENCE_RETIRED",
           "SUPPLY_REFERENCE_UNKNOWN",
           "SUPPLY_REQUEST_INVALID",
           "SUPPLY_SKILLS_LOCKED",
@@ -23607,6 +24665,94 @@
           "DATABASE_UNAVAILABLE",
           "DIAGNOSIS_RESULT_NOT_READY",
           "DIAGNOSIS_STORAGE_UNAVAILABLE",
+          "FULFILLMENT_ACTOR_NOT_PERMITTED",
+          "FULFILLMENT_PORT_UNAVAILABLE",
+          "FULFILLMENT_REQUEST_INVALID",
+          "INTERNAL_UNEXPECTED"
+        ]
+      }
+    },
+    "/api/v1/technician/service-requests/{requestId}/equipment": {
+      "get": {
+        "operationId": "listTechnicianPropertyEquipment",
+        "summary": "The equipment a part of my request may be fitted to",
+        "description": "FIX-SVC-008 D-11 (G-SVC-008-1 decided 2026-11-29, founder round 31: option A): every equipment item of the request property by id and category key, and the categories of the property systems (for an unknown or stopped case, as the brief, the ids only: every category_key null and no system), for the technician who names the item an installed part was fitted to (recordInstalledPart equipment_id). The access rule of the diagnostic brief (FIX-TECH-006): the assigned technician only, while the assignment is live and the technician row ACTIVE; permission technician.diagnostic-brief.read, then the assignment itself, proved again at read time. Every request that is not the caller live assignment, and an archived property, answers the same 403. Nothing here is a model, a serial, a fact, a price, an address, a name, a contact or a property id.",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "requestId",
+            "in": "path",
+            "required": true,
+            "description": "The request id.",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The equipment list.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data",
+                    "meta"
+                  ],
+                  "additionalProperties": false,
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/TechnicianPropertyEquipmentResponse"
+                    },
+                    "meta": {
+                      "$ref": "#/components/schemas/ResponseMeta"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        },
+        "x-fixora-error-codes": [
+          "API_ACTOR_NOT_REGISTERED",
+          "API_REQUEST_TIMEOUT",
+          "AUTH_AUTHORIZER_UNAVAILABLE",
+          "AUTH_CREDENTIAL_EXPIRED",
+          "AUTH_CREDENTIAL_INVALID",
+          "AUTH_FORBIDDEN",
+          "AUTH_MULTI_FACTOR_REQUIRED",
+          "AUTH_PROVIDER_UNAVAILABLE",
+          "AUTH_REQUIRED",
+          "AUTH_SESSION_TOO_OLD",
+          "DATABASE_COMMIT_UNKNOWN",
+          "DATABASE_SERIALIZATION_FAILURE",
+          "DATABASE_STATEMENT_FAILED",
+          "DATABASE_UNAVAILABLE",
+          "DIAGNOSIS_RESULT_NOT_READY",
           "FULFILLMENT_ACTOR_NOT_PERMITTED",
           "FULFILLMENT_PORT_UNAVAILABLE",
           "FULFILLMENT_REQUEST_INVALID",
@@ -27215,11 +28361,94 @@
         ]
       }
     },
+    "/api/v1/work-orders/{workOrderId}/findings": {
+      "get": {
+        "operationId": "getTechnicianFindingsAsHomeowner",
+        "summary": "Get the technician findings of completed work (homeowner)",
+        "description": "GetTechnicianFindings for the household: the technician's current findings of the work order (a finding another one corrects is not listed, FIX-HO-014 review MINOR-1). Of the household only the request's creator reads it, and only once the work order is COMPLETED, CUSTOMER_REVIEW or CLOSED (FIX-HO-014 D-2; OD-W7-09 placeholder C: findings, parts and outcome as text, no evidence); any other household viewer, and the creator before completion, answers 403 AUTH_FORBIDDEN, as a caller who may not view the property. The technician write statements are false for a household viewer. Permission work-order.read.",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "workOrderId",
+            "in": "path",
+            "required": true,
+            "description": "The work order id.",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data",
+                    "meta"
+                  ],
+                  "additionalProperties": false,
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/TechnicianFindingsResponse"
+                    },
+                    "meta": {
+                      "$ref": "#/components/schemas/ResponseMeta"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        },
+        "x-fixora-error-codes": [
+          "API_ACTOR_NOT_REGISTERED",
+          "API_REQUEST_TIMEOUT",
+          "AUTH_AUTHORIZER_UNAVAILABLE",
+          "AUTH_CREDENTIAL_EXPIRED",
+          "AUTH_CREDENTIAL_INVALID",
+          "AUTH_FORBIDDEN",
+          "AUTH_MULTI_FACTOR_REQUIRED",
+          "AUTH_PROVIDER_UNAVAILABLE",
+          "AUTH_REQUIRED",
+          "AUTH_SESSION_TOO_OLD",
+          "DATABASE_COMMIT_UNKNOWN",
+          "DATABASE_SERIALIZATION_FAILURE",
+          "DATABASE_STATEMENT_FAILED",
+          "DATABASE_UNAVAILABLE",
+          "INTERNAL_UNEXPECTED",
+          "SERVICE_PORT_UNAVAILABLE",
+          "SERVICE_REQUEST_INVALID"
+        ]
+      }
+    },
     "/api/v1/work-orders/{workOrderId}/outcome": {
       "get": {
         "operationId": "getServiceOutcome",
         "summary": "Get the service outcome",
-        "description": "GetServiceOutcome: the outcome nothing supersedes, or null. Permission work-order.read.",
+        "description": "GetServiceOutcome: the outcome nothing supersedes, or null. FIX-HO-014 D-2 (OD-W7-09 placeholder C): of the household, only the request's creator reads it; any other household viewer answers 403 AUTH_FORBIDDEN, as a caller who may not view the property. FIX-HO-014 Part 2: it also states the work order's version and whether the caller may sign off now (can_sign_off; the sign-off command's own steps and its independence check, asked after the read; a failed read of the technician while a sign-off is possible is SERVICE_PORT_UNAVAILABLE). FIX-HO-014 hand-off H-8: it also states whether the caller may report a problem now (can_report_problem; RecordCustomerConcern's state rule and the same independence check; a failed read of the technician while a statement is possible is SERVICE_PORT_UNAVAILABLE). Permission work-order.read.",
         "security": [
           {
             "bearerAuth": []
@@ -27252,6 +28481,89 @@
                   "properties": {
                     "data": {
                       "$ref": "#/components/schemas/ServiceOutcomeViewResponse"
+                    },
+                    "meta": {
+                      "$ref": "#/components/schemas/ResponseMeta"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        },
+        "x-fixora-error-codes": [
+          "API_ACTOR_NOT_REGISTERED",
+          "API_REQUEST_TIMEOUT",
+          "AUTH_AUTHORIZER_UNAVAILABLE",
+          "AUTH_CREDENTIAL_EXPIRED",
+          "AUTH_CREDENTIAL_INVALID",
+          "AUTH_FORBIDDEN",
+          "AUTH_MULTI_FACTOR_REQUIRED",
+          "AUTH_PROVIDER_UNAVAILABLE",
+          "AUTH_REQUIRED",
+          "AUTH_SESSION_TOO_OLD",
+          "DATABASE_COMMIT_UNKNOWN",
+          "DATABASE_SERIALIZATION_FAILURE",
+          "DATABASE_STATEMENT_FAILED",
+          "DATABASE_UNAVAILABLE",
+          "INTERNAL_UNEXPECTED",
+          "SERVICE_PORT_UNAVAILABLE",
+          "SERVICE_REQUEST_INVALID"
+        ]
+      }
+    },
+    "/api/v1/work-orders/{workOrderId}/parts": {
+      "get": {
+        "operationId": "getInstalledPartsAsHomeowner",
+        "summary": "Get the installed parts of completed work (homeowner)",
+        "description": "GetInstalledParts for the household: the current parts installed on the work order (a part another one corrects is not listed, FIX-HO-014 review MINOR-1). Of the household only the request's creator reads it, and only once the work order is COMPLETED, CUSTOMER_REVIEW or CLOSED (FIX-HO-014 D-2; OD-W7-09 placeholder C: findings, parts and outcome as text, no evidence); any other household viewer, and the creator before completion, answers 403 AUTH_FORBIDDEN, as a caller who may not view the property. The technician write statements are false for a household viewer. Permission work-order.read.",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "workOrderId",
+            "in": "path",
+            "required": true,
+            "description": "The work order id.",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data",
+                    "meta"
+                  ],
+                  "additionalProperties": false,
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/InstalledPartsResponse"
                     },
                     "meta": {
                       "$ref": "#/components/schemas/ResponseMeta"
@@ -27570,6 +28882,262 @@
           "SERVICE_SCOPE_CHANGE_NOT_FOUND",
           "SERVICE_SCOPE_CHANGE_PENDING",
           "SERVICE_SCOPE_VERSION_STALE",
+          "SERVICE_WORK_ORDER_NOT_FOUND",
+          "SERVICE_WRITE_CONFLICT",
+          "SERVICE_WRITE_NOT_ALLOWED_IN_STATE",
+          "SERVICE_WRITE_REJECTED",
+          "VERSION_CONFLICT"
+        ]
+      }
+    },
+    "/api/v1/work-orders/{workOrderId}/signoff": {
+      "post": {
+        "operationId": "recordCustomerSignoffAsHomeowner",
+        "summary": "Sign off completed work (homeowner)",
+        "description": "RecordCustomerSignoff by the homeowner (FIX-HO-014 Part 2; G-HO-014-2 option A; OD-W7-07 option A: the work was completed as described). It is not an acceptance of payment; the CUSTOMER_SIGNED_OFF event it publishes is a payout-eligibility fact Commerce consumes where a release rule requires the customer sign-off. Only the request's creator, after a recent sign-in (OD-W5-05; ADR-0014), independent of the work order's technician, at the version they read: the customer review is opened (COMPLETED to CUSTOMER_REVIEW) and the creator's sign-off of the technician completion is recorded, in one transaction. Anyone else answers 403 AUTH_FORBIDDEN, as a caller who may not view the property. While the sign-off statement is interim wording pending counsel review (OD-W7-13) a production composition serves no statement and the creator's call answers 422 SERVICE_SIGNOFF_STATEMENT_NOT_APPROVED, nothing written (a non-creator is answered 403 first). Permission work-order.signoff (the household owner role).",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "workOrderId",
+            "in": "path",
+            "required": true,
+            "description": "The work order id.",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "description": "The client key of this mutation (FIX-API-003): a retry with the same key and body within 30 days (FD-14 statement 8) replays the stored result; another body is refused 409; after 30 days the key is forgotten and a retry is a new request.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WorkOrderVersionRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data",
+                    "meta"
+                  ],
+                  "additionalProperties": false,
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/WorkOrderCommandResponse"
+                    },
+                    "meta": {
+                      "$ref": "#/components/schemas/ResponseMeta"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "422": {
+            "$ref": "#/components/responses/UnprocessableEntity"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        },
+        "x-fixora-error-codes": [
+          "API_ACTOR_NOT_REGISTERED",
+          "API_BODY_INVALID_JSON",
+          "API_BODY_TOO_LARGE",
+          "API_REQUEST_TIMEOUT",
+          "API_UNSUPPORTED_MEDIA_TYPE",
+          "AUTH_AUTHORIZER_UNAVAILABLE",
+          "AUTH_CREDENTIAL_EXPIRED",
+          "AUTH_CREDENTIAL_INVALID",
+          "AUTH_FORBIDDEN",
+          "AUTH_MULTI_FACTOR_REQUIRED",
+          "AUTH_PROVIDER_UNAVAILABLE",
+          "AUTH_RECENT_SIGN_IN_REQUIRED",
+          "AUTH_REQUIRED",
+          "AUTH_SESSION_TOO_OLD",
+          "DATABASE_COMMIT_UNKNOWN",
+          "DATABASE_SERIALIZATION_FAILURE",
+          "DATABASE_STATEMENT_FAILED",
+          "DATABASE_UNAVAILABLE",
+          "EXPECTED_VERSION_INVALID",
+          "EXPECTED_VERSION_REQUIRED",
+          "IDEMPOTENCY_KEY_INVALID",
+          "IDEMPOTENCY_KEY_REQUIRED",
+          "IDEMPOTENCY_KEY_REUSED",
+          "IDEMPOTENCY_REQUEST_IN_PROGRESS",
+          "INTERNAL_UNEXPECTED",
+          "SERVICE_IDEMPOTENCY_MISMATCH",
+          "SERVICE_INVALID_STATE_TRANSITION",
+          "SERVICE_PORT_UNAVAILABLE",
+          "SERVICE_PRECONDITION_NOT_MET",
+          "SERVICE_REQUEST_INVALID",
+          "SERVICE_SIGNOFF_STATEMENT_NOT_APPROVED",
+          "SERVICE_WORK_ORDER_NOT_FOUND",
+          "SERVICE_WRITE_CONFLICT",
+          "SERVICE_WRITE_NOT_ALLOWED_IN_STATE",
+          "SERVICE_WRITE_REJECTED",
+          "VERSION_CONFLICT"
+        ]
+      }
+    },
+    "/api/v1/work-orders/{workOrderId}/concerns": {
+      "post": {
+        "operationId": "recordCustomerConcern",
+        "summary": "Report a problem with completed work (homeowner)",
+        "description": "RecordCustomerConcern (FIX-HO-014 Part 3; G-HO-014-1 option A; OD-W7-07 option A: report a problem records the homeowner's statement on the work order and reaches a person). Only the request's creator, after a recent sign-in (OD-W5-05; ADR-0014), independent of the work order's technician, at the version they read, while the work order waits for a person after completion (COMPLETED or CUSTOMER_REVIEW; otherwise 409 SERVICE_WRITE_NOT_ALLOWED_IN_STATE): the statement (the homeowner's own text, 1 to 4000 characters) is recorded under the work order's version, which moves on; the work order's state does not change, no event is published and no complaint is opened. Several statements may be recorded. A person reads them through listOpenCustomerConcerns. Anyone else answers 403 AUTH_FORBIDDEN, as a caller who may not view the property. Permission work-order.concern.record (the household owner role).",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "workOrderId",
+            "in": "path",
+            "required": true,
+            "description": "The work order id.",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "description": "The client key of this mutation (FIX-API-003): a retry with the same key and body within 30 days (FD-14 statement 8) replays the stored result; another body is refused 409; after 30 days the key is forgotten and a retry is a new request.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CustomerConcernRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data",
+                    "meta"
+                  ],
+                  "additionalProperties": false,
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/WorkOrderCommandResponse"
+                    },
+                    "meta": {
+                      "$ref": "#/components/schemas/ResponseMeta"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        },
+        "x-fixora-error-codes": [
+          "API_ACTOR_NOT_REGISTERED",
+          "API_BODY_INVALID_JSON",
+          "API_BODY_TOO_LARGE",
+          "API_REQUEST_TIMEOUT",
+          "API_UNSUPPORTED_MEDIA_TYPE",
+          "AUTH_AUTHORIZER_UNAVAILABLE",
+          "AUTH_CREDENTIAL_EXPIRED",
+          "AUTH_CREDENTIAL_INVALID",
+          "AUTH_FORBIDDEN",
+          "AUTH_MULTI_FACTOR_REQUIRED",
+          "AUTH_PROVIDER_UNAVAILABLE",
+          "AUTH_RECENT_SIGN_IN_REQUIRED",
+          "AUTH_REQUIRED",
+          "AUTH_SESSION_TOO_OLD",
+          "DATABASE_COMMIT_UNKNOWN",
+          "DATABASE_SERIALIZATION_FAILURE",
+          "DATABASE_STATEMENT_FAILED",
+          "DATABASE_UNAVAILABLE",
+          "EXPECTED_VERSION_INVALID",
+          "EXPECTED_VERSION_REQUIRED",
+          "IDEMPOTENCY_KEY_INVALID",
+          "IDEMPOTENCY_KEY_REQUIRED",
+          "IDEMPOTENCY_KEY_REUSED",
+          "IDEMPOTENCY_REQUEST_IN_PROGRESS",
+          "INTERNAL_UNEXPECTED",
+          "SERVICE_IDEMPOTENCY_MISMATCH",
+          "SERVICE_INVALID_STATE_TRANSITION",
+          "SERVICE_PORT_UNAVAILABLE",
+          "SERVICE_PRECONDITION_NOT_MET",
+          "SERVICE_REQUEST_INVALID",
           "SERVICE_WORK_ORDER_NOT_FOUND",
           "SERVICE_WRITE_CONFLICT",
           "SERVICE_WRITE_NOT_ALLOWED_IN_STATE",
@@ -27922,6 +29490,252 @@
                   "properties": {
                     "data": {
                       "$ref": "#/components/schemas/PendingScopeChangeListResponse"
+                    },
+                    "meta": {
+                      "$ref": "#/components/schemas/ResponseMeta"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        },
+        "x-fixora-error-codes": [
+          "API_ACTOR_NOT_REGISTERED",
+          "API_REQUEST_TIMEOUT",
+          "AUTH_AUTHORIZER_UNAVAILABLE",
+          "AUTH_CREDENTIAL_EXPIRED",
+          "AUTH_CREDENTIAL_INVALID",
+          "AUTH_FORBIDDEN",
+          "AUTH_MULTI_FACTOR_REQUIRED",
+          "AUTH_PROVIDER_UNAVAILABLE",
+          "AUTH_REQUIRED",
+          "AUTH_SESSION_TOO_OLD",
+          "DATABASE_COMMIT_UNKNOWN",
+          "DATABASE_SERIALIZATION_FAILURE",
+          "DATABASE_STATEMENT_FAILED",
+          "DATABASE_UNAVAILABLE",
+          "INTERNAL_UNEXPECTED",
+          "SERVICE_REQUEST_INVALID"
+        ]
+      }
+    },
+    "/api/v1/manage/needs-person-records": {
+      "get": {
+        "operationId": "listNeedsPersonRecords",
+        "summary": "List the needs-person records of the Service Execution consumers (staff)",
+        "description": "Every consumer refusal a person must resolve (OD-W5-02 option B): a work order the TECHNICIAN_ASSIGNED consumer could not create (an open work order already exists for the request, or Marketplace Fulfillment does not know the assignment), and an arrival the live appointment no longer shows (VISIT_NOT_REACHED), oldest first. A person resolves each through the existing Service Execution commands; this read changes nothing. Per row only ids (never the assignment, the technician row or a user), closed codes, instants and the current state of the work order the record names; no personal data. One keyset page; every page read is audited. No reminder or age limit applies. Permission work-order.staff-read.",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "after",
+            "in": "query",
+            "required": false,
+            "description": "The `next_after` of the previous page (a record id). An id that names no record yields an empty page.",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data",
+                    "meta"
+                  ],
+                  "additionalProperties": false,
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/NeedsPersonRecordListResponse"
+                    },
+                    "meta": {
+                      "$ref": "#/components/schemas/ResponseMeta"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        },
+        "x-fixora-error-codes": [
+          "API_ACTOR_NOT_REGISTERED",
+          "API_REQUEST_TIMEOUT",
+          "AUTH_AUTHORIZER_UNAVAILABLE",
+          "AUTH_CREDENTIAL_EXPIRED",
+          "AUTH_CREDENTIAL_INVALID",
+          "AUTH_FORBIDDEN",
+          "AUTH_MULTI_FACTOR_REQUIRED",
+          "AUTH_PROVIDER_UNAVAILABLE",
+          "AUTH_REQUIRED",
+          "AUTH_SESSION_TOO_OLD",
+          "DATABASE_COMMIT_UNKNOWN",
+          "DATABASE_SERIALIZATION_FAILURE",
+          "DATABASE_STATEMENT_FAILED",
+          "DATABASE_UNAVAILABLE",
+          "INTERNAL_UNEXPECTED",
+          "SERVICE_REQUEST_INVALID"
+        ]
+      }
+    },
+    "/api/v1/manage/refused-completions": {
+      "get": {
+        "operationId": "listRefusedCompletions",
+        "summary": "List the completions refused for unconfigured conditions (staff)",
+        "description": "Every completion attempt refused with SERVICE_COMPLETION_CONDITIONS_UNCONFIGURED after the technician, assignment and version checks passed, oldest first (OD-W5-02 option B), with why: POLICY_NOT_COMPOSED, NO_ACTIVE_VERSION (no completion policy version is active, POLICY_UNRESOLVED), POLICY_OUTCOME_NOT_DECIDED, DENY_WITHOUT_SHORTFALL or CONDITIONS_INVALID. One record per attempt (a retried request with the same Idempotency-Key adds none). The refusal still stands; this read changes nothing. Per row only ids (never the technician row or a user), closed codes, instants, the version the attempt read and the work order's current state; no personal data. One keyset page; every page read is audited. Permission work-order.staff-read.",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "after",
+            "in": "query",
+            "required": false,
+            "description": "The `next_after` of the previous page (a record id). An id that names no record yields an empty page.",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data",
+                    "meta"
+                  ],
+                  "additionalProperties": false,
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/RefusedCompletionListResponse"
+                    },
+                    "meta": {
+                      "$ref": "#/components/schemas/ResponseMeta"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        },
+        "x-fixora-error-codes": [
+          "API_ACTOR_NOT_REGISTERED",
+          "API_REQUEST_TIMEOUT",
+          "AUTH_AUTHORIZER_UNAVAILABLE",
+          "AUTH_CREDENTIAL_EXPIRED",
+          "AUTH_CREDENTIAL_INVALID",
+          "AUTH_FORBIDDEN",
+          "AUTH_MULTI_FACTOR_REQUIRED",
+          "AUTH_PROVIDER_UNAVAILABLE",
+          "AUTH_REQUIRED",
+          "AUTH_SESSION_TOO_OLD",
+          "DATABASE_COMMIT_UNKNOWN",
+          "DATABASE_SERIALIZATION_FAILURE",
+          "DATABASE_STATEMENT_FAILED",
+          "DATABASE_UNAVAILABLE",
+          "INTERNAL_UNEXPECTED",
+          "SERVICE_REQUEST_INVALID"
+        ]
+      }
+    },
+    "/api/v1/manage/customer-concerns": {
+      "get": {
+        "operationId": "listOpenCustomerConcerns",
+        "summary": "List the open homeowner statements of a problem (staff)",
+        "description": "FIX-HO-014 Part 3 (G-HO-014-1 option A; the OD-W5-02 person path): every statement of a problem recorded by a request's creator (recordCustomerConcern) whose work order a person has not closed yet (it is still COMPLETED or CUSTOMER_REVIEW), oldest first. Per row the concern, work order and request ids, the work order's current state, the version the homeowner read, the statement (the homeowner's own text, the case fact the person acts on) and when it was recorded; never the homeowner's user id. A statement is not a complaint. One keyset page; every page read is audited (the page size, never the text). Permission work-order.staff-read.",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "after",
+            "in": "query",
+            "required": false,
+            "description": "The `next_after` of the previous page (a concern id). An id that names no concern yields an empty page.",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data",
+                    "meta"
+                  ],
+                  "additionalProperties": false,
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/OpenCustomerConcernListResponse"
                     },
                     "meta": {
                       "$ref": "#/components/schemas/ResponseMeta"
@@ -34637,6 +36451,325 @@
           }
         }
       },
+      "CreateEligibilityBlockRequest": {
+        "description": "The technician or contractor to block and the staff member's own reason (1 to 1,000 characters, no control character), which is audited and never returned. The reason code is always MANUAL_STAFF_BLOCK.",
+        "type": "object",
+        "required": [
+          "subject_type",
+          "subject_id",
+          "reason"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "subject_type": {
+            "type": "string",
+            "enum": [
+              "technician",
+              "contractor"
+            ]
+          },
+          "subject_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "reason": {
+            "type": "string"
+          }
+        }
+      },
+      "EligibilityBlockListResponse": {
+        "description": "The blocks of one subject, newest first, at most 50.",
+        "type": "object",
+        "required": [
+          "blocks"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "blocks": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/EligibilityBlockResponse"
+            }
+          }
+        }
+      },
+      "OverrideHistoryEntry": {
+        "description": "One recorded override: the override fields, the acting staff member, the sign-in time the command checked and the closed before and after summaries; never the reason text.",
+        "type": "object",
+        "required": [
+          "manual_override_id",
+          "kind",
+          "subject",
+          "eligibility_block_id",
+          "clear_reason_code",
+          "policy_name",
+          "policy_version",
+          "created_at",
+          "actor_id",
+          "signed_in_at",
+          "before",
+          "after"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "manual_override_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "ELIGIBILITY_BLOCK_CLEAR",
+              "TECHNICIAN_REINSTATEMENT"
+            ]
+          },
+          "subject": {
+            "$ref": "#/components/schemas/EligibilityBlockSubject"
+          },
+          "eligibility_block_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "clear_reason_code": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "enum": [
+              "CREDENTIAL_RENEWED",
+              "ISSUED_IN_ERROR",
+              "MANUAL_STAFF_CLEAR",
+              null
+            ]
+          },
+          "policy_name": {
+            "type": "string"
+          },
+          "policy_version": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "actor_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "signed_in_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "before": {
+            "type": "object",
+            "description": "A closed summary of the state before the override."
+          },
+          "after": {
+            "type": "object",
+            "description": "A closed summary of the state after the override."
+          }
+        }
+      },
+      "OverrideHistoryResponse": {
+        "description": "The overrides of one subject, newest first, at most 50.",
+        "type": "object",
+        "required": [
+          "overrides"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "overrides": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/OverrideHistoryEntry"
+            }
+          }
+        }
+      },
+      "PolicyVersionSummaryResponse": {
+        "description": "One version of a policy without its values.",
+        "type": "object",
+        "required": [
+          "policy_version_id",
+          "policy_version",
+          "state",
+          "version",
+          "scope",
+          "effective_from",
+          "effective_to",
+          "state_changed_at",
+          "activated_at",
+          "retired_at"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "policy_version_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "policy_version": {
+            "type": "string",
+            "pattern": "^v[1-9][0-9]*$"
+          },
+          "state": {
+            "type": "string",
+            "enum": [
+              "DRAFT",
+              "VALIDATED",
+              "APPROVED",
+              "ACTIVE",
+              "RETIRED"
+            ]
+          },
+          "version": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "scope": {
+            "$ref": "#/components/schemas/PolicyScopeResponse"
+          },
+          "effective_from": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "effective_to": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "state_changed_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "activated_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "retired_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          }
+        }
+      },
+      "PolicyVersionListResponse": {
+        "description": "Every version of one policy, by version number.",
+        "type": "object",
+        "required": [
+          "policy_name",
+          "versions"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "policy_name": {
+            "type": "string"
+          },
+          "versions": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PolicyVersionSummaryResponse"
+            }
+          }
+        }
+      },
+      "PreviewPolicyRequest": {
+        "description": "What to evaluate: a subject reference, a subject path (each level optional, every ancestor of the deepest level present; ADR-0010 PE-3) and a context matching the policy context schema.",
+        "type": "object",
+        "required": [
+          "subject_type",
+          "subject_id",
+          "scope",
+          "context"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "subject_type": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9_-]*$",
+            "maxLength": 64
+          },
+          "subject_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 256
+          },
+          "scope": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "country": {
+                "type": "string"
+              },
+              "state": {
+                "type": "string"
+              },
+              "market": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "service_region": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "trade": {
+                "type": "string"
+              }
+            }
+          },
+          "context": {
+            "description": "Plain JSON matching the context schema of the policy."
+          }
+        }
+      },
+      "PolicyPreviewResponse": {
+        "description": "The evaluation of the version in force; nothing was recorded.",
+        "type": "object",
+        "required": [
+          "policy_name",
+          "policy_version",
+          "outcome",
+          "reason_codes"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "policy_name": {
+            "type": "string"
+          },
+          "policy_version": {
+            "type": "string"
+          },
+          "outcome": {
+            "type": "string",
+            "enum": [
+              "allow",
+              "deny",
+              "review"
+            ]
+          },
+          "reason_codes": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        }
+      },
       "RetentionHoldResponse": {
         "description": "A retention hold as a command returns it: no subject, reason or actor.",
         "type": "object",
@@ -34803,7 +36936,7 @@
         }
       },
       "ClaimResponse": {
-        "description": "A claim (FIX-RISK-009): references to the work order, its service request and an optional incident, the status, the outcome code and the v<n> label of the trust-risk.claim-outcomes version that listed it (both null before the decision) and instants. No free text, operation or actor.",
+        "description": "A claim (FIX-RISK-009): references to the work order, its service request and an optional incident, the status, the outcome code and the v<n> label of the trust-risk.claim-outcomes version that listed it (both null before the decision, and on a claim withdrawn as opened in error, which is CLOSED with neither) and instants. No free text, operation or actor.",
         "type": "object",
         "required": [
           "claim_id",
@@ -37371,11 +39504,12 @@
         }
       },
       "TradeResponse": {
-        "description": "A trade with its skills in code order (FIX-SUP-006); ids and opaque codes only.",
+        "description": "A trade with its skills in code order (FIX-SUP-006); ids and opaque codes only. FIX-SUP-007 adds retired_at (null while active), so staff see retired codes as history.",
         "type": "object",
         "required": [
           "id",
           "trade_code",
+          "retired_at",
           "skills"
         ],
         "additionalProperties": false,
@@ -37387,13 +39521,21 @@
           "trade_code": {
             "type": "string"
           },
+          "retired_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
           "skills": {
             "type": "array",
             "items": {
               "type": "object",
               "required": [
                 "id",
-                "skill_code"
+                "skill_code",
+                "retired_at"
               ],
               "additionalProperties": false,
               "properties": {
@@ -37403,6 +39545,13 @@
                 },
                 "skill_code": {
                   "type": "string"
+                },
+                "retired_at": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "format": "date-time"
                 }
               }
             }
@@ -37410,13 +39559,14 @@
         }
       },
       "SkillResponse": {
-        "description": "A skill with the trade it belongs to (FIX-SUP-006).",
+        "description": "A skill with the trade it belongs to (FIX-SUP-006). retired_at is the skill's own flag (FIX-SUP-007); a skill of a retired trade is not offered either.",
         "type": "object",
         "required": [
           "id",
           "trade_id",
           "trade_code",
-          "skill_code"
+          "skill_code",
+          "retired_at"
         ],
         "additionalProperties": false,
         "properties": {
@@ -37433,6 +39583,283 @@
           },
           "skill_code": {
             "type": "string"
+          },
+          "retired_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          }
+        }
+      },
+      "RetireReferenceRequest": {
+        "description": "The reason staff retire a trade or a skill (FIX-SUP-007), an opaque upper-case code; no list is defined.",
+        "type": "object",
+        "required": [
+          "reason_code"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "reason_code": {
+            "type": "string",
+            "pattern": "^[A-Z][A-Z0-9_]{0,63}$"
+          }
+        }
+      },
+      "CredentialEvidenceReadResponse": {
+        "description": "The restricted view of a credential under review, the licence or policy detail the company typed (OD-SUP-007-01) and, per confirmed document, its metadata and a short-lived signed read link (FIX-SUP-007). No object key, bucket or checksum.",
+        "type": "object",
+        "required": [
+          "credential",
+          "typed_detail",
+          "evidence"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "credential": {
+            "$ref": "#/components/schemas/SupplyCredentialResponse"
+          },
+          "typed_detail": {
+            "description": "RESTRICTED. The licence or policy detail the company typed, shown to the reviewer beside the document (OD-SUP-007-01, founder round 31, option A). In this read only: never in another read, an audit row, a log line or an event. A field the credential kind does not carry is null (OTHER: every field). Shown beside a document only: while the credential has no confirmed document, every field is null (lead ruling of 2026-11-29, fail closed).",
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "license_number",
+              "issuing_authority",
+              "jurisdiction",
+              "carrier_name",
+              "policy_number"
+            ],
+            "properties": {
+              "license_number": {
+                "description": "LICENSE only.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "issuing_authority": {
+                "description": "LICENSE only.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "jurisdiction": {
+                "description": "LICENSE only. ISO 3166-2.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "carrier_name": {
+                "description": "INSURANCE only.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "policy_number": {
+                "description": "INSURANCE only.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            }
+          },
+          "evidence": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "evidence_id",
+                "content_type",
+                "size_bytes",
+                "uploaded_at",
+                "read_url",
+                "expires_at"
+              ],
+              "properties": {
+                "evidence_id": {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                "content_type": {
+                  "type": "string"
+                },
+                "size_bytes": {
+                  "type": "integer"
+                },
+                "uploaded_at": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "format": "date-time"
+                },
+                "read_url": {
+                  "type": "string"
+                },
+                "expires_at": {
+                  "type": "string",
+                  "format": "date-time"
+                }
+              }
+            }
+          }
+        }
+      },
+      "TechnicianActivationReviewResponse": {
+        "description": "One page of the technician activation review queue (FIX-SUP-007): identifiers, statuses, server timestamps and counts. It decides nothing.",
+        "type": "object",
+        "required": [
+          "items",
+          "next_after"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "technician_id",
+                "contractor_id",
+                "status",
+                "status_changed_at",
+                "version",
+                "service_profile_approved",
+                "background_check_recorded",
+                "credentials",
+                "contractor_credentials_under_review"
+              ],
+              "properties": {
+                "technician_id": {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                "contractor_id": {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                "status": {
+                  "type": "string",
+                  "enum": [
+                    "IDENTITY_PENDING",
+                    "DOCUMENTS_PENDING",
+                    "PAYMENT_PENDING",
+                    "TRAINING_PENDING",
+                    "SANDBOX_TEST",
+                    "REVIEW",
+                    "APPROVED"
+                  ]
+                },
+                "status_changed_at": {
+                  "type": "string",
+                  "format": "date-time"
+                },
+                "version": {
+                  "type": "integer"
+                },
+                "service_profile_approved": {
+                  "type": "boolean"
+                },
+                "background_check_recorded": {
+                  "type": "boolean"
+                },
+                "credentials": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [
+                      "id",
+                      "contractor_id",
+                      "technician_id",
+                      "kind",
+                      "credential_code",
+                      "status",
+                      "expires_at",
+                      "decision_reason_code",
+                      "version",
+                      "evidence_count"
+                    ],
+                    "properties": {
+                      "id": {
+                        "type": "string",
+                        "format": "uuid"
+                      },
+                      "contractor_id": {
+                        "type": "string",
+                        "format": "uuid"
+                      },
+                      "technician_id": {
+                        "type": [
+                          "string",
+                          "null"
+                        ],
+                        "format": "uuid"
+                      },
+                      "kind": {
+                        "type": "string",
+                        "enum": [
+                          "LICENSE",
+                          "INSURANCE",
+                          "OTHER"
+                        ]
+                      },
+                      "credential_code": {
+                        "type": "string"
+                      },
+                      "status": {
+                        "type": "string",
+                        "enum": [
+                          "SUBMITTED",
+                          "VERIFYING",
+                          "VERIFIED",
+                          "REJECTED",
+                          "EXPIRING",
+                          "EXPIRED"
+                        ]
+                      },
+                      "expires_at": {
+                        "type": [
+                          "string",
+                          "null"
+                        ],
+                        "format": "date-time"
+                      },
+                      "decision_reason_code": {
+                        "type": [
+                          "string",
+                          "null"
+                        ]
+                      },
+                      "version": {
+                        "type": "integer"
+                      },
+                      "evidence_count": {
+                        "type": "integer"
+                      }
+                    }
+                  }
+                },
+                "contractor_credentials_under_review": {
+                  "type": "integer"
+                }
+              }
+            }
+          },
+          "next_after": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
           }
         }
       },
@@ -37453,11 +39880,12 @@
         }
       },
       "ServiceZoneOptionsResponse": {
-        "description": "What a contractor can choose a service area from: the service regions with their current ZIP coverage, and the trades held as data (empty until the founder loads the list).",
+        "description": "What a contractor can choose a service area from: the service regions with their current ZIP coverage, and the trades held as data (empty until the founder loads the list). FIX-SUP-007: trades lists active trades only; held_retired_trades names the retired trades this company's zones still hold, so a zone can be read, and is never a choice.",
         "type": "object",
         "required": [
           "regions",
-          "trades"
+          "trades",
+          "held_retired_trades"
         ],
         "additionalProperties": false,
         "properties": {
@@ -37498,6 +39926,26 @@
             }
           },
           "trades": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "id",
+                "trade_code"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                "trade_code": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "held_retired_trades": {
             "type": "array",
             "items": {
               "type": "object",
@@ -39562,6 +42010,26 @@
           }
         }
       },
+      "CustomerConcernRequest": {
+        "description": "FIX-HO-014 Part 3: the homeowner's statement of a problem with completed work, at the version they read: their own text, 1 to 4000 characters with something other than white space and no control character other than tab, line feed and carriage return.",
+        "type": "object",
+        "required": [
+          "expected_version",
+          "statement"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "expected_version": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "statement": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 4000
+          }
+        }
+      },
       "TechnicianFindingRequest": {
         "description": "The technician's own finding (invariant 1): text, when it was observed, and the finding it corrects, if any.",
         "type": "object",
@@ -40479,6 +42947,64 @@
           }
         }
       },
+      "TechnicianPropertyEquipmentResponse": {
+        "description": "FIX-SVC-008 D-11 (G-SVC-008-1 decided 2026-11-29, founder round 31: option A): the equipment items of an assigned request property in recording order: every id and category key, and the systems categories. For an unknown or stopped case every category_key is null and systems is empty. Nothing else: no model, serial, fact, provenance or actor.",
+        "type": "object",
+        "required": [
+          "request_id",
+          "equipment",
+          "systems"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "request_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "equipment": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "equipment_id",
+                "category_key"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "equipment_id": {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                "category_key": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "minLength": 1,
+                  "maxLength": 64
+                }
+              }
+            }
+          },
+          "systems": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "category_key"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "category_key": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 64
+                }
+              }
+            }
+          }
+        }
+      },
       "InstalledPartRequest": {
         "description": "A part installed (invariants 3 and 6); a task is optional; no price (OD-W5-04).",
         "type": "object",
@@ -40539,6 +43065,14 @@
             "maxLength": 200
           },
           "supersedes_installed_part_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "equipment_id": {
+            "description": "FIX-SVC-008 D-1, D-2: the home equipment item the part was fitted to, one of the work order's property (listTechnicianPropertyEquipment); absent or null for none. Any other id is SERVICE_REQUEST_INVALID naming equipment_id.",
             "type": [
               "string",
               "null"
@@ -40765,6 +43299,291 @@
           },
           "next_after": {
             "description": "The scope change id to pass as after for the next page; null on the last page.",
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          }
+        }
+      },
+      "NeedsPersonRecordListResponse": {
+        "description": "The consumer refusals a person must resolve, oldest first (FIX-SVC-007; OD-W5-02 option B). Ids, closed codes and instants per row; no personal data.",
+        "type": "object",
+        "required": [
+          "records",
+          "next_after"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "records": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "record_id",
+                "kind",
+                "error_code",
+                "service_request_id",
+                "work_order_id",
+                "work_order_state",
+                "source_event_id",
+                "recorded_at"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "record_id": {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                "kind": {
+                  "description": "CREATION_NEEDS_PERSON: the work order of an assignment could not be created. VISIT_NOT_REACHED: an arrival the live appointment no longer shows.",
+                  "type": "string",
+                  "enum": [
+                    "CREATION_NEEDS_PERSON",
+                    "VISIT_NOT_REACHED"
+                  ]
+                },
+                "error_code": {
+                  "description": "The stable code: SERVICE_OPEN_WORK_ORDER_EXISTS or SERVICE_ASSIGNMENT_NOT_FOUND for a creation, VISIT_NOT_REACHED for an arrival.",
+                  "type": "string"
+                },
+                "service_request_id": {
+                  "description": "The request of the assignment the record is about. The assignment itself is never answered (no Service Execution answer names one).",
+                  "type": "string",
+                  "format": "uuid"
+                },
+                "work_order_id": {
+                  "description": "The work order the record is about; null for a creation record.",
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "format": "uuid"
+                },
+                "work_order_state": {
+                  "description": "The current state of that work order; null when the record names none.",
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "enum": [
+                    "CREATED",
+                    "ACCEPTED",
+                    "TECH_REVIEW",
+                    "SCOPE_CONFIRMED",
+                    "SCHEDULED",
+                    "EN_ROUTE",
+                    "ARRIVED",
+                    "IN_PROGRESS",
+                    "COMPLETED",
+                    "CUSTOMER_REVIEW",
+                    "CLOSED",
+                    "SCOPE_CHANGE_PENDING",
+                    "CUSTOMER_APPROVED",
+                    "CUSTOMER_REJECTED",
+                    "CANCELLED",
+                    null
+                  ]
+                },
+                "source_event_id": {
+                  "description": "The consumed canonical event.",
+                  "type": "string",
+                  "format": "uuid"
+                },
+                "recorded_at": {
+                  "type": "string",
+                  "format": "date-time"
+                }
+              }
+            }
+          },
+          "next_after": {
+            "description": "The record id to pass as after for the next page; null on the last page.",
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          }
+        }
+      },
+      "OpenCustomerConcernListResponse": {
+        "description": "The homeowners' statements of a problem on work orders not yet closed by a person, oldest first (FIX-HO-014 Part 3). Ids, the open state, the version read, the statement and an instant per row; never the homeowner's user id.",
+        "type": "object",
+        "required": [
+          "concerns",
+          "next_after"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "concerns": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "concern_id",
+                "work_order_id",
+                "service_request_id",
+                "work_order_state",
+                "work_order_version_read",
+                "statement",
+                "reported_at"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "concern_id": {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                "work_order_id": {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                "service_request_id": {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                "work_order_state": {
+                  "description": "The current state of the work order: one of the two open ones.",
+                  "type": "string",
+                  "enum": [
+                    "COMPLETED",
+                    "CUSTOMER_REVIEW"
+                  ]
+                },
+                "work_order_version_read": {
+                  "description": "The work order's version the homeowner read when recording the statement.",
+                  "type": "integer",
+                  "minimum": 1
+                },
+                "statement": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 4000
+                },
+                "reported_at": {
+                  "type": "string",
+                  "format": "date-time"
+                }
+              }
+            }
+          },
+          "next_after": {
+            "description": "The concern id to pass as `after` for the next page; null on the last page.",
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          }
+        }
+      },
+      "RefusedCompletionListResponse": {
+        "description": "The completion attempts refused because the completion conditions are not configured, oldest first (FIX-SVC-007; OD-W5-02 option B). Ids, closed codes, instants and a version per row; no personal data.",
+        "type": "object",
+        "required": [
+          "refused_completions",
+          "next_after"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "refused_completions": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "record_id",
+                "work_order_id",
+                "service_request_id",
+                "work_order_version",
+                "work_order_state",
+                "refusal_code",
+                "basis",
+                "policy_decision_id",
+                "attempted_at",
+                "recorded_at"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "record_id": {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                "work_order_id": {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                "service_request_id": {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                "work_order_version": {
+                  "description": "The version the refused attempt read.",
+                  "type": "integer",
+                  "minimum": 1
+                },
+                "work_order_state": {
+                  "description": "The current state of the work order; null if it cannot be found.",
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "enum": [
+                    "CREATED",
+                    "ACCEPTED",
+                    "TECH_REVIEW",
+                    "SCOPE_CONFIRMED",
+                    "SCHEDULED",
+                    "EN_ROUTE",
+                    "ARRIVED",
+                    "IN_PROGRESS",
+                    "COMPLETED",
+                    "CUSTOMER_REVIEW",
+                    "CLOSED",
+                    "SCOPE_CHANGE_PENDING",
+                    "CUSTOMER_APPROVED",
+                    "CUSTOMER_REJECTED",
+                    "CANCELLED",
+                    null
+                  ]
+                },
+                "refusal_code": {
+                  "description": "The code the technician was answered: SERVICE_COMPLETION_CONDITIONS_UNCONFIGURED.",
+                  "type": "string"
+                },
+                "basis": {
+                  "description": "POLICY_NOT_COMPOSED: no completion policy is composed. NO_ACTIVE_VERSION: no completion policy version is active (POLICY_UNRESOLVED). POLICY_OUTCOME_NOT_DECIDED: the policy answered neither allow nor deny. DENY_WITHOUT_SHORTFALL: a deny naming no evidence shortfall. CONDITIONS_INVALID: the decided values are not usable conditions.",
+                  "type": "string",
+                  "enum": [
+                    "POLICY_NOT_COMPOSED",
+                    "NO_ACTIVE_VERSION",
+                    "POLICY_OUTCOME_NOT_DECIDED",
+                    "DENY_WITHOUT_SHORTFALL",
+                    "CONDITIONS_INVALID"
+                  ]
+                },
+                "policy_decision_id": {
+                  "description": "The Trust & Risk decision of the completion evidence policy when one was recorded; null otherwise (no policy, no active version).",
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "format": "uuid"
+                },
+                "attempted_at": {
+                  "type": "string",
+                  "format": "date-time"
+                },
+                "recorded_at": {
+                  "type": "string",
+                  "format": "date-time"
+                }
+              }
+            }
+          },
+          "next_after": {
+            "description": "The record id to pass as after for the next page; null on the last page.",
             "type": [
               "string",
               "null"
@@ -41274,12 +44093,21 @@
           "manufacturer",
           "model_number",
           "serial_number",
+          "equipment_id",
           "quantity",
           "installed_at",
           "supersedes_installed_part_id"
         ],
         "additionalProperties": false,
         "properties": {
+          "equipment_id": {
+            "description": "FIX-SVC-008 D-1: the home equipment item the part was fitted to, or null.",
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
           "id": {
             "type": "string",
             "format": "uuid"
@@ -41494,6 +44322,39 @@
           },
           "rejection_path": {
             "$ref": "#/components/schemas/RejectionPathChoiceResponse"
+          },
+          "customer_concern": {
+            "$ref": "#/components/schemas/CustomerConcernResponse"
+          }
+        }
+      },
+      "CustomerConcernResponse": {
+        "description": "FIX-HO-014 Part 3: the homeowner's statement of a problem as recorded, answered to its author.",
+        "type": "object",
+        "required": [
+          "id",
+          "work_order_id",
+          "statement",
+          "reported_at"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "work_order_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "statement": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 4000
+          },
+          "reported_at": {
+            "type": "string",
+            "format": "date-time"
           }
         }
       },
@@ -41974,17 +44835,30 @@
         }
       },
       "ServiceOutcomeViewResponse": {
-        "description": "The outcome nothing supersedes, or null while none is recorded.",
+        "description": "The outcome nothing supersedes, or null while none is recorded; the work order's version (the expected_version a sign-off or a statement of a problem sends back), whether the caller may sign off now (FIX-HO-014 Part 2: the request's creator only, by the command's own steps; false for every other viewer and wherever no sign-off statement is served, OD-W7-13) and whether the caller may report a problem now (FIX-HO-014 hand-off H-8: RecordCustomerConcern's own steps, the request's creator only, independent of the technician, in COMPLETED and CUSTOMER_REVIEW; false for every other viewer).",
         "type": "object",
         "required": [
           "work_order_id",
-          "outcome"
+          "outcome",
+          "work_order_version",
+          "can_sign_off",
+          "can_report_problem"
         ],
         "additionalProperties": false,
         "properties": {
           "work_order_id": {
             "type": "string",
             "format": "uuid"
+          },
+          "work_order_version": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "can_sign_off": {
+            "type": "boolean"
+          },
+          "can_report_problem": {
+            "type": "boolean"
           },
           "outcome": {
             "type": [

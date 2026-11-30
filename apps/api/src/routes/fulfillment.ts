@@ -1095,6 +1095,50 @@ export function fulfillmentRoutes(options: FulfillmentRoutesOptions): RouteDefin
         });
       },
     }),
+    // FIX-SVC-008 D-11: the equipment items a part may name it was fitted to, under the brief's
+    // access rule exactly (FIX-TECH-006): the live assignment, an ACTIVE assignee, the brief
+    // permission, proved again at read time. G-SVC-008-1 decided 2026-11-29 (founder round 31,
+    // option A): every item's id and category key, the systems' categories; nothing else
+    route({
+      method: 'GET',
+      path: '/technician/service-requests/:requestId/equipment',
+      operationId: 'listTechnicianPropertyEquipment',
+      permission: TECHNICIAN_DIAGNOSTIC_BRIEF_READ,
+      technician: 'assigned',
+      errors: [
+        REQUEST_INVALID,
+        error('FULFILLMENT_ACTOR_NOT_PERMITTED'),
+        error('FULFILLMENT_PORT_UNAVAILABLE'),
+        // the brief read can answer that its result is not ready; the media store is never read here
+        ...technicianBrief.errors.filter(
+          (definition) => definition.code !== 'DIAGNOSIS_STORAGE_UNAVAILABLE',
+        ),
+      ],
+      handle: async (request) => {
+        const userId = actingUser(request).userId;
+        const requestId = pathId(request, 'requestId', 'request_id');
+        await proveActiveAssignee(userId, requestId);
+        const facts = await lookups.requestFacts(requestId);
+        if (facts === undefined) throw new AppError(error('FULFILLMENT_ACTOR_NOT_PERMITTED'));
+        // review MINOR-A: an unknown or stopped case shows no property context, as the brief: the
+        // ids only (the record check needs them), no category and no system
+        const brief = await technicianBrief.brief(facts.diagnosticCaseId);
+        const context = brief !== undefined && brief.state !== 'STOPPED';
+        const list = await technicianBrief.equipment(facts.propertyId);
+        if (list === undefined) throw new AppError(error('FULFILLMENT_ACTOR_NOT_PERMITTED'));
+        // no property id, address, household, requester, model, serial or fact is ever part of it
+        return ok({
+          request_id: requestId,
+          equipment: list.equipment.map((item) => ({
+            equipment_id: item.equipment_id,
+            category_key: context ? item.category_key : null,
+          })),
+          systems: context
+            ? list.systems.map((system) => ({ category_key: system.category_key }))
+            : [],
+        });
+      },
+    }),
     route({
       method: 'POST',
       path: '/technician/service-requests/:requestId/appointment',

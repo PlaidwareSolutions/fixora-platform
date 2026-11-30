@@ -57,14 +57,113 @@ describe('FIX-HO-011 source scans', () => {
       );
   });
 
-  it('calls no evidence, outcome or sign-off operation (D-6, OD-W5-10); FIX-HO-012: the decision only from its one module, the approval status only from the loader', () => {
+  it('FIX-HO-014 D-6 (W7-C10; FIX-TECH-021 H-5): no file reads any price field a Service Execution read returns, nor the money wire, nor a payment read', () => {
+    // the scope version's `price` ({ total, lines }), the approval status's three money fields, the
+    // money wire ({ amount_minor, currency }) and every payment operation
+    const fields =
+      /\bprice\b|base_price|proposed_price|price_change|amount_minor|\bcurrency\b|'total'|'lines'|'amount'|\.total\b|\.lines\b|\.amount\b|getPaymentStatus|payment-status|Payment/;
+    for (const f of files) expect(fields.test(code(f)), f).toBe(false);
+  });
+
+  it('FIX-HO-014 review NIT-1: no price field is reached by destructuring, a computed key or optional chaining', () => {
+    const key =
+      '(price|base_price|proposed_price|price_change|amount_minor|currency|total|lines|amount)';
+    const destructured = new RegExp(`\\{[^{}]*\\b${key}\\b[^{}]*\\}\\s*=`);
+    const computed = new RegExp(`\\[\\s*['"\`]${key}['"\`]\\s*\\]`);
+    const chained = new RegExp(`\\?\\.\\s*${key}\\b`);
+    const parameter = new RegExp(`\\(\\s*\\{[^{}]*\\b${key}\\b[^{}]*\\}\\s*[:)]`);
+    for (const f of files) {
+      const t = code(f);
+      expect(destructured.test(t), `${f}: destructured`).toBe(false);
+      expect(parameter.test(t), `${f}: destructured parameter`).toBe(false);
+      expect(computed.test(t), `${f}: computed key`).toBe(false);
+      expect(chained.test(t), `${f}: optional chain`).toBe(false);
+    }
+  });
+
+  it('FIX-HO-014 D-4: the completion page reads no scope, approval or evidence route; the completed-work reads only from the loader; the record only through the completion allowlist', () => {
     const all = [...files, resolve(SRC, 'components/tracking/tracking-screens.tsx')];
     for (const f of all) {
       const t = code(f);
+      if (!f.endsWith('lib/service-work/load.ts'))
+        expect(
+          /getTechnicianFindingsAsHomeowner|getInstalledPartsAsHomeowner|getServiceOutcome/.test(t),
+          f,
+        ).toBe(false);
+    }
+    const page = [
+      'components/service-work/completion-screen.tsx',
+      'components/service-work/completion-view.tsx',
+      'lib/service-work/completion.ts',
+    ].map((name) => code(resolve(SRC, name)));
+    for (const t of page)
       expect(
-        /getCompletionEvidence|getServiceOutcome|customer-signoff|recordCustomerSignoff/.test(t),
-        f,
+        /getCurrentScope|getScopeHistory|getCustomerApprovalStatus|getCompletionEvidence|outcome_code|submitCommand/.test(
+          t,
+        ),
       ).toBe(false);
+    const completion = code(resolve(SRC, 'lib/service-work/completion.ts'));
+    for (const field of ["'description'", "'quantity'", "'summary'", "'source_type'"])
+      expect(completion).toContain(field);
+  });
+
+  it('FIX-HO-014 H-6, H-8: the completion page sends only from its one command module, through the command book; the view and the allowlist send nothing', () => {
+    for (const name of [
+      'components/service-work/completion-screen.tsx',
+      'components/service-work/completion-view.tsx',
+      'components/service-work/completion-controls.tsx',
+      'lib/service-work/completion.ts',
+      'app/service/[requestId]/complete/page.tsx',
+    ]) {
+      const t = code(resolve(SRC, name));
+      expect(
+        /method:\s*'POST'|idempotencyKey|recordCustomerSignoff|recordCustomerConcern|\/signoff|\/concerns|api\.call/i.test(
+          t,
+        ),
+        name,
+      ).toBe(false);
+    }
+    const actions = code(resolve(SRC, 'lib/service-work/completion-actions.ts'));
+    expect(actions).toContain("'recordCustomerSignoffAsHomeowner'");
+    expect(actions).toContain("'recordCustomerConcern'");
+    expect(actions).toContain('expected_version: action.version');
+    expect(actions).toMatch(/if \(!deps\.online\(\)\) return \{ kind: 'offline' \}/);
+    const screen = code(resolve(SRC, 'components/service-work/completion-screen.tsx'));
+    expect(screen).toContain('useCommandBook(retry)');
+    expect(screen).toContain('attemptAction(');
+    // H-6, H-8: each control is offered from the server statements only, never from a state word
+    expect(screen).toContain(
+      'view?.actions.canSignOff === true && signoffWordingShown(settings.appEnv)',
+    );
+    expect(screen).toContain('view?.actions.canReport === true');
+    expect(screen).not.toMatch(/outcome [!=]==|data-outcome/);
+    const completion = code(resolve(SRC, 'lib/service-work/completion.ts'));
+    for (const field of ["'work_order_version'", "'can_sign_off'", "'can_report_problem'"])
+      expect(completion).toContain(field);
+  });
+
+  it('FIX-HO-014 H-8: the text of a statement is never logged, reported or stored (no reporter, no console, no storage in the command module or the controls)', () => {
+    for (const name of [
+      'lib/service-work/completion-actions.ts',
+      'components/service-work/completion-controls.tsx',
+      'components/service-work/completion-screen.tsx',
+    ]) {
+      const t = code(resolve(SRC, name));
+      expect(
+        /reporter|useReporter|report\(|console\.|analytics|localStorage|sessionStorage/.test(t),
+        name,
+      ).toBe(false);
+    }
+  });
+
+  it('calls no evidence or sign-off operation (D-6, OD-W5-10; the outcome since FIX-HO-014 only from the loader); FIX-HO-012: the decision only from its one module, the approval status only from the loader', () => {
+    const all = [...files, resolve(SRC, 'components/tracking/tracking-screens.tsx')];
+    for (const f of all) {
+      const t = code(f);
+      expect(/getCompletionEvidence|customer-signoff/.test(t), f).toBe(false);
+      // FIX-HO-014 H-6, H-8: the homeowner's sign-off and statement only from their one module
+      if (!f.endsWith('lib/service-work/completion-actions.ts'))
+        expect(/recordCustomerSignoff|recordCustomerConcern/.test(t), f).toBe(false);
       if (!f.endsWith('lib/service-work/decision.ts'))
         expect(/approveScopeChange|rejectScopeChange/.test(t), f).toBe(false);
       if (!f.endsWith('lib/service-work/load.ts'))

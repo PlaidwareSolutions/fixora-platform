@@ -10,6 +10,7 @@ import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 import type { ServiceApplication, WorkOrderViewer } from '../../contracts/application.js';
 import { useTestDatabase } from '../../infrastructure/repositories/service.test-support.js';
 import {
+  CONDITIONS,
   OUTCOME_CODES,
   type Party,
   type World,
@@ -71,7 +72,7 @@ const PEOPLE: readonly Kind[] = ['colleague', 'otherTech', 'otherUser', 'staff']
 interface Row {
   readonly command: keyof ServiceApplication['commands'];
   readonly stage: Stage | 'ASSIGNMENT';
-  readonly input: (s: Staged) => Record<string, unknown>;
+  readonly input: (s: Staged) => Record<string, unknown> | Promise<Record<string, unknown>>;
   /** The kinds the command admits and what each admitted call answers ('OK' or a stable code). */
   readonly allow: Readonly<Partial<Record<Kind, string>>>;
   /** The answer of every other kind; `SERVICE_ACTOR_NOT_PERMITTED` unless named. */
@@ -96,7 +97,7 @@ const SUPPLY_STATUSES = [
   'INACTIVE',
 ] as const;
 
-describe('FIX-SVC-005: the command-level authorization matrix (19 commands, 10 queries + 1, 9 actor kinds)', () => {
+describe('FIX-SVC-005: the command-level authorization matrix (21 commands, 10 queries + 1, 9 actor kinds)', () => {
   const handle = useTestDatabase(testing, { beforeAll, afterAll });
   const db = handle.db;
   const inTx = inTxOf(db);
@@ -115,7 +116,12 @@ describe('FIX-SVC-005: the command-level authorization matrix (19 commands, 10 q
     world.outcomeCodes = null;
     app = composeFor(db(), world);
   };
-  const { stage } = stagesOf({ app: () => app, world: () => world, inTx, staffUserId: STAFF });
+  const { stage, tech } = stagesOf({
+    app: () => app,
+    world: () => world,
+    inTx,
+    staffUserId: STAFF,
+  });
 
   /** An ARRIVED assignment with a colleague (same company, own row) and another company's technician. */
   function party(): Party {
@@ -273,6 +279,30 @@ describe('FIX-SVC-005: the command-level authorization matrix (19 commands, 10 q
       },
     },
     {
+      // FIX-HO-014 Part 2 (OD-W5-05): only the request's creator signs off their own completed work
+      command: 'recordCustomerSignoffAsHomeowner',
+      stage: 'COMPLETED',
+      // the command requires the version the homeowner read (review MINOR 2026-11-29)
+      input: async (s) => ({
+        expectedVersion: (
+          await app.queries.getWorkOrder({ kind: 'STAFF', userId: STAFF }, s.workOrderId)
+        ).version,
+      }),
+      allow: { creator: 'OK' },
+    },
+    {
+      // FIX-HO-014 Part 3 (OD-W5-05): only the request's creator reports a problem with their completed work
+      command: 'recordCustomerConcern',
+      stage: 'COMPLETED',
+      input: async (s) => ({
+        statement: 'The drain still leaks under the sink.',
+        expectedVersion: (
+          await app.queries.getWorkOrder({ kind: 'STAFF', userId: STAFF }, s.workOrderId)
+        ).version,
+      }),
+      allow: { creator: 'OK' },
+    },
+    {
       command: 'recordServiceOutcome',
       stage: 'COMPLETED',
       input: () => ({ outcomeCode: 'TEST_RESOLVED' }),
@@ -326,6 +356,11 @@ describe('FIX-SVC-005: the command-level authorization matrix (19 commands, 10 q
     'listUnconfirmedRejectionPaths',
     // OD-SVC-003-02
     'listWorkOrdersWithEndedAssignment',
+    // FIX-SVC-007 (the staff lists; who may read them is the route's, held by the API matrix)
+    'listNeedsPersonRecords',
+    'listRefusedCompletions',
+    // FIX-HO-014 Part 3 (the staff list of open statements; who may read it is the route's)
+    'listOpenCustomerConcerns',
   ] as const;
 
   test('the inventory: every command and every query of the application has a row, and every row names one (D-3)', () => {
@@ -357,13 +392,14 @@ describe('FIX-SVC-005: the command-level authorization matrix (19 commands, 10 q
       );
     }
     try {
+      const extra = await row.input(s);
       return await codeOf(
         inTx((tx) =>
           command(tx as never, {
             actor: actorOf(kind, s.party),
             operationId: op(),
             workOrderId: s.workOrderId,
-            ...row.input(s),
+            ...extra,
           }),
         ),
       );
@@ -661,6 +697,204 @@ describe('FIX-SVC-005: the command-level authorization matrix (19 commands, 10 q
       ).toEqual([false, false]);
       world.failFulfillment = false;
       world.failTechnicians = false;
+    });
+  });
+
+  describe('FIX-HO-014 D-2 (OD-W7-09 placeholder C): only the request creator reads the completed work as text', () => {
+    /** A work order of `p` in progress with one finding and one part, then completed. */
+    async function completedWithRecord(p: Party) {
+      const s = await stage(p, 'IN_PROGRESS');
+      const id = s.workOrderId;
+      const commands = app.commands;
+      const finding = await inTx((tx) =>
+        commands.recordTechnicianFinding(
+          tx,
+          tech(p, id, { description: 'The trap was cracked.', observedAt: new Date() }),
+        ),
+      );
+      const part = await inTx((tx) =>
+        commands.recordInstalledPart(
+          tx,
+          tech(p, id, { description: 'P-trap', quantity: 1, installedAt: new Date() }),
+        ),
+      );
+      // review MINOR-1: a corrected finding and part, each replaced by a later row
+      const oldFinding = await inTx((tx) =>
+        commands.recordTechnicianFinding(
+          tx,
+          tech(p, id, { description: 'The trap looked loose.', observedAt: new Date() }),
+        ),
+      );
+      const fixedFinding = await inTx((tx) =>
+        commands.recordTechnicianFinding(
+          tx,
+          tech(p, id, {
+            description: 'The trap was split along the seam.',
+            observedAt: new Date(),
+            supersedesFindingId: (oldFinding.data.finding as { id: string }).id,
+          }),
+        ),
+      );
+      const oldPart = await inTx((tx) =>
+        commands.recordInstalledPart(
+          tx,
+          tech(p, id, { description: 'Washer', quantity: 3, installedAt: new Date() }),
+        ),
+      );
+      const fixedPart = await inTx((tx) =>
+        commands.recordInstalledPart(
+          tx,
+          tech(p, id, {
+            description: 'Washer, 1.5 inch',
+            quantity: 2,
+            installedAt: new Date(),
+            supersedesInstalledPartId: (oldPart.data.installed_part as { id: string }).id,
+          }),
+        ),
+      );
+      const before = { kind: 'HOMEOWNER', userId: p.homeownerUserId } as WorkOrderViewer;
+      const early = [
+        await codeOf(app.queries.getTechnicianFindings(before, id)),
+        await codeOf(app.queries.getInstalledParts(before, id)),
+      ];
+      const asked = await inTx((tx) =>
+        commands.requestCompletionEvidenceUpload(
+          tx,
+          tech(p, id, { evidenceKind: 'AFTER', contentType: 'image/jpeg', sizeBytes: 10 }),
+        ),
+      );
+      const evidenceId = (asked.data.evidence as { id: string }).id;
+      world.store.put(`work-orders/${id}/after/${evidenceId}`, {
+        contentType: 'image/jpeg',
+        sizeBytes: 10,
+      });
+      await inTx((tx) => commands.attachCompletionEvidence(tx, tech(p, id, { evidenceId })));
+      world.policyValues = CONDITIONS;
+      try {
+        await inTx((tx) => commands.completeWork(tx, tech(p, id)));
+      } finally {
+        world.policyValues = null;
+      }
+      return {
+        id,
+        early,
+        finding: (finding.data.finding as { id: string }).id,
+        part: (part.data.installed_part as { id: string }).id,
+        fixedFinding: (fixedFinding.data.finding as { id: string }).id,
+        fixedPart: (fixedPart.data.installed_part as { id: string }).id,
+      };
+    }
+
+    test('the creator reads the findings, parts and outcome of completed work, with no write statement; before completion the findings and parts are refused', async () => {
+      fresh();
+      const p = party();
+      const done = await completedWithRecord(p);
+      // before completion: the non-participant answer, even for the creator
+      expect(done.early).toEqual([T, T]);
+      const creator: WorkOrderViewer = { kind: 'HOMEOWNER', userId: p.homeownerUserId };
+      const findings = await app.queries.getTechnicianFindings(creator, done.id);
+      // review MINOR-1: the server lists only the current rows to the household
+      expect(findings.findings.map((f) => [f.id, f.description, f.source_type])).toEqual([
+        [done.finding, 'The trap was cracked.', 'TECHNICIAN_CONFIRMED'],
+        [done.fixedFinding, 'The trap was split along the seam.', 'TECHNICIAN_CONFIRMED'],
+      ]);
+      expect(findings).toMatchObject({
+        can_record_finding: false,
+        correctable_finding_ids: [],
+        can_accept_work_order: false,
+      });
+      const parts = await app.queries.getInstalledParts(creator, done.id);
+      expect(parts.parts.map((x) => [x.id, x.description, x.quantity])).toEqual([
+        [done.part, 'P-trap', 1],
+        [done.fixedPart, 'Washer, 1.5 inch', 2],
+      ]);
+      expect(parts).toMatchObject({ can_record_part: false, correctable_part_ids: [] });
+      expect((await app.queries.getServiceOutcome(creator, done.id)).outcome).toBe(null);
+      // the technician's own reads are unchanged
+      const assignee: WorkOrderViewer = { kind: 'TECHNICIAN', userId: p.technicianUserId };
+      // the technician still reads every row, superseded ones included (invariant 6)
+      expect((await app.queries.getTechnicianFindings(assignee, done.id)).findings).toHaveLength(3);
+      expect((await app.queries.getInstalledParts(assignee, done.id)).parts).toHaveLength(3);
+    });
+
+    test('every other household viewer (a member or co-owner who did not book, a later owner, another household) is refused alike for all three reads', async () => {
+      fresh();
+      const p = party();
+      const done = await completedWithRecord(p);
+      const other: WorkOrderViewer = { kind: 'HOMEOWNER', userId: OTHER_USER };
+      for (const read of [
+        app.queries.getTechnicianFindings,
+        app.queries.getInstalledParts,
+        app.queries.getServiceOutcome,
+      ]) {
+        expect(await codeOf(read(other, done.id))).toBe(T);
+        // an unknown work order answers the same
+        expect(await codeOf(read(other, randomUUID()))).toBe(T);
+      }
+    });
+
+    test('the creator keeps reading in CUSTOMER_REVIEW and CLOSED; staff and the outcome after the person path', async () => {
+      fresh();
+      world.outcomeCodes = OUTCOME_CODES;
+      const p = party();
+      const done = await completedWithRecord(p);
+      const creator: WorkOrderViewer = { kind: 'HOMEOWNER', userId: p.homeownerUserId };
+      await inTx((tx) =>
+        app.commands.recordCustomerSignoff(tx, {
+          actor: user(STAFF),
+          operationId: op(),
+          workOrderId: done.id,
+          ...instruction(),
+        }),
+      );
+      expect((await app.queries.getWorkOrder(creator, done.id)).state).toBe('CUSTOMER_REVIEW');
+      expect((await app.queries.getInstalledParts(creator, done.id)).parts).toHaveLength(2);
+      await inTx((tx) =>
+        app.commands.recordServiceOutcome(tx, {
+          actor: user(STAFF),
+          operationId: op(),
+          workOrderId: done.id,
+          outcomeCode: 'TEST_RESOLVED',
+          summary: 'The trap was replaced.',
+        }),
+      );
+      await inTx((tx) =>
+        app.commands.closeWorkOrder(tx, {
+          actor: user(STAFF),
+          operationId: op(),
+          workOrderId: done.id,
+        }),
+      );
+      expect((await app.queries.getWorkOrder(creator, done.id)).state).toBe('CLOSED');
+      expect((await app.queries.getTechnicianFindings(creator, done.id)).findings).toHaveLength(2);
+      expect((await app.queries.getServiceOutcome(creator, done.id)).outcome).toMatchObject({
+        summary: 'The trap was replaced.',
+      });
+      const other: WorkOrderViewer = { kind: 'HOMEOWNER', userId: OTHER_USER };
+      expect(await codeOf(app.queries.getServiceOutcome(other, done.id))).toBe(T);
+      const staff: WorkOrderViewer = { kind: 'STAFF', userId: STAFF };
+      expect((await app.queries.getServiceOutcome(staff, done.id)).outcome).not.toBe(null);
+    });
+
+    test('S6: a failed Fulfillment read is the retryable port error for the household, never a pass; a staff viewer, who needs no creator fact, still reads', async () => {
+      fresh();
+      const p = party();
+      const done = await completedWithRecord(p);
+      const creator: WorkOrderViewer = { kind: 'HOMEOWNER', userId: p.homeownerUserId };
+      world.failFulfillment = true;
+      try {
+        for (const read of [
+          app.queries.getTechnicianFindings,
+          app.queries.getInstalledParts,
+          app.queries.getServiceOutcome,
+        ]) {
+          expect(await codeOf(read(creator, done.id))).toBe('SERVICE_PORT_UNAVAILABLE');
+          // review NIT-2: the creator step is the household's only; staff are not asked about it
+          expect(await codeOf(read({ kind: 'STAFF', userId: STAFF }, done.id))).toBe('OK');
+        }
+      } finally {
+        world.failFulfillment = false;
+      }
     });
   });
 

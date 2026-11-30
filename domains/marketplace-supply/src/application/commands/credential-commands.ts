@@ -64,6 +64,7 @@ import {
   readReasonCode,
   requestInvalid,
   staleVersion,
+  refuseNewlyChosenRetired,
 } from './runtime.js';
 
 /**
@@ -151,6 +152,13 @@ async function createCredential(
       if (!known.has(next.license.tradeId)) {
         throw new AppError(SUPPLY_REFERENCE_UNKNOWN, { details: { fields: ['trade_id'] } });
       }
+      // FIX-SUP-007: a new credential is a new record, so a retired trade is never its trade
+      await refuseNewlyChosenRetired(runtime, tx, {
+        kind: 'trade',
+        ids: [next.license.tradeId],
+        kept: [],
+        field: 'trade_id',
+      });
     }
     const created = await runtime.credentials.createCredential(tx, next);
     await runtime.audit(tx, {

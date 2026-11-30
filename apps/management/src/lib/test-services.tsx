@@ -3,10 +3,10 @@ import { createSessionController } from '@fixora/auth-client';
 import type { ReactNode } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 
-import { createDraftStore } from './drafts';
-import { AppContext, type AppServices } from './app-context';
-import { createNoticeStore } from './notices';
-import { type ClientReport, createReporter } from './reporting';
+import { createDraftStore } from '@fixora/staff-shell';
+import { AppContext, type AppServices, PROFILE } from './app-context';
+import { createNoticeStore } from '@fixora/staff-shell';
+import { type ClientReport, createReporter } from '@fixora/staff-shell';
 import type { ClientSettings } from './settings';
 
 /**
@@ -22,6 +22,9 @@ export function scriptedProvider(overrides: Partial<SignInProvider> = {}): SignI
     contentSecurityOrigins: { connect: [], frame: [], script: [] },
     restore: () => Promise.resolve('signed_in'),
     signIn: () => Promise.resolve({ kind: 'signed_in' }),
+    // the deployed adapters always name the person (FIX-AUTH-CLIENT-RENEWAL-SUBJECT); an unknown
+    // subject makes the session controller fail closed, so a test of that case overrides it
+    subject: () => 'test-subject',
     credential: () => Promise.resolve('c'),
     signOut: () => Promise.resolve(),
     ...overrides,
@@ -32,6 +35,7 @@ export const CONFIGURED: ClientSettings = Object.freeze({
   appEnv: 'development',
   configured: true,
   apiBaseUrl: 'http://127.0.0.1:1',
+  sameOriginApi: false,
   authProvider: 'fixture',
   client: Object.freeze({ app: 'management-web', version: 't', buildId: 't' }),
 });
@@ -44,6 +48,7 @@ export function testServices(
   const session = createSessionController({ provider });
   const services: AppServices = {
     settings,
+    profile: PROFILE,
     provider,
     session,
     api: undefined,

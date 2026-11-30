@@ -13,6 +13,10 @@
       "types": "./dist/vitest.d.ts",
       "default": "./dist/vitest.js"
     },
+    "./staff-session-stubs": {
+      "types": "./dist/staff-session-stubs.d.ts",
+      "default": "./dist/staff-session-stubs.js"
+    },
     "./integration": {
       "types": "./dist/integration.d.ts",
       "default": "./dist/integration.js"
@@ -20,6 +24,10 @@
     "./integration-worker": {
       "types": "./dist/integration-worker.d.ts",
       "default": "./dist/integration-worker.js"
+    },
+    "./pins": {
+      "types": "./dist/pins.d.ts",
+      "default": "./dist/pins.js"
     }
   },
   "files": [

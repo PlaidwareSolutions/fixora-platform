@@ -20,14 +20,24 @@ export interface ReviewData {
   readonly case_version: number;
 }
 
+/** FIX-SVC-008 Part B: an existing property of the principal, and the equipment item the case names. */
+export interface CaseOn {
+  readonly propertyId: string;
+  readonly equipmentId: string;
+}
+
 export async function sentCase(
   principal: TestPrincipal,
   policy: 'unresolved' | 'allow' | 'deny' = 'unresolved',
+  on?: CaseOn,
 ): Promise<string> {
   await scriptSafety(policy);
-  const householdId = await createHouseholdFor(principal);
-  const propertyId = await createPropertyFor(principal, householdId);
-  const made = await api<CaseData>(principal, 'POST', '/diagnostics', { property_id: propertyId });
+  const propertyId =
+    on?.propertyId ?? (await createPropertyFor(principal, await createHouseholdFor(principal)));
+  const made = await api<CaseData>(principal, 'POST', '/diagnostics', {
+    property_id: propertyId,
+    ...(on === undefined ? {} : { equipment_id: on.equipmentId }),
+  });
   const caseId = made.body.data?.diagnostic_case_id;
   if (made.status !== 201 || caseId === undefined) throw new Error('create case failed');
   const read = await api<CaseData>(principal, 'GET', `/diagnostics/${caseId}`);
@@ -105,8 +115,9 @@ export async function concludedCase(
   principal: TestPrincipal,
   reviewer: TestPrincipal,
   tradeCode?: string,
+  on?: CaseOn,
 ): Promise<string> {
-  const caseId = await sentCase(principal, 'unresolved');
+  const caseId = await sentCase(principal, 'unresolved', on);
   await advanceCase(caseId, 'processing');
   const media = await fetch(`${CONTROL_ORIGIN}/diagnosis/processed-media`, {
     method: 'POST',

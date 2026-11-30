@@ -201,6 +201,8 @@ const ROLE_MATRIX: Readonly<Record<string, readonly string[]>> = Object.freeze({
     'risk.claim.progress',
     'risk.claim.decide',
     'risk.claim.read',
+    // FIX-RISK-014 (0085): the staff policy preview, platform_admin only
+    'policy.preview',
     // FIX-DIAG-002 (0024): the three reviewer keys
     'diagnostic.review.read',
     'diagnostic.review.complete',
@@ -270,6 +272,8 @@ const ROLE_MATRIX: Readonly<Record<string, readonly string[]>> = Object.freeze({
     'technician.skills.revise',
     // review m2: the staff fallback write of a technician's availability (OD-W4-11 A)
     'technician.availability.override',
+    // FIX-SUP-007 (0091): the reviewer's reads, platform_admin only until FIX-ID-009 seeds ops_agent
+    'credential.review.read',
   ],
 });
 
@@ -301,6 +305,10 @@ const HOUSEHOLD_MATRIX: Readonly<Record<string, readonly string[]>> = Object.fre
     // FIX-SVC-002 (0056): an owner reads work orders and decides scope changes (the creator only)
     'work-order.read',
     'scope-change.decide',
+    // FIX-HO-014 Part 2 (0096): an owner signs off completed work (the creator only)
+    'work-order.signoff',
+    // FIX-HO-014 Part 3 (0097): an owner reports a problem with completed work (the creator only)
+    'work-order.concern.record',
   ],
   // OD-ID-005-01; OD-HOME-002-01 keeps create, activate and archive denied
   member: [

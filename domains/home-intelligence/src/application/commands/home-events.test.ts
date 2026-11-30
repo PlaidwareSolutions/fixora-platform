@@ -2,8 +2,10 @@ import { describe, expect, test } from 'vitest';
 
 import type { PropertyAggregate } from '../../domain/aggregates/property.js';
 import {
+  confirmFact,
   disputeFact,
   identifyEquipment,
+  recordFact,
   supersedeFact,
 } from '../../domain/state-machines/fact-operations.js';
 import type { OperationResult } from '../../domain/state-machines/operation-support.js';
@@ -33,6 +35,7 @@ import {
   equipmentAddedEvent,
   equipmentIdentifiedEvent,
   propertyCreatedEvent,
+  propertyFactConfirmedEvent,
   propertyFactDisputedEvent,
   propertyFactSupersededEvent,
   propertySystemAddedEvent,
@@ -380,5 +383,101 @@ describe('PROPERTY_FACT_DISPUTED and PROPERTY_FACT_SUPERSEDED (D2)', () => {
     );
     expect(() => propertyFactSupersededEvent(disputed)).toThrow(TypeError);
     expect(() => propertySystemAddedEvent(disputed, { systemId: ids.systemId })).toThrow(TypeError);
+  });
+});
+
+// FIX-SVC-008 D-13: a confirmed fact, with the current fact it superseded
+describe('PROPERTY_FACT_CONFIRMED', () => {
+  const technician = userActor();
+  const assertion = {
+    sourceType: 'TECHNICIAN_CONFIRMED' as const,
+    sourceReference: `work_order:${newId()}`,
+    observedAt: T1,
+  };
+
+  test('a confirmation that supersedes a reported serial names both facts, never the value', () => {
+    const { aggregate, ids } = fixture();
+    const successorId = newId();
+    const source = applied(
+      aggregate,
+      confirmFact(
+        aggregate,
+        {
+          factId: ids.serialFactId,
+          successorId,
+          sourceType: 'TECHNICIAN_CONFIRMED',
+          observedAt: T1,
+          sourceReference: assertion.sourceReference,
+          value: 'SN-CONFIRMED-NEEDLE',
+        },
+        technician,
+      ),
+    );
+    const event = propertyFactConfirmedEvent(source);
+    expect(event.event_type).toBe('fixora.home_intelligence.property_fact_confirmed');
+    expect(event.actor_type).toBe('user');
+    expect(event.actor_id).toBe(technician.id);
+    expect(event.payload).toEqual({
+      property_id: ids.propertyId,
+      property_version: 4,
+      fact_id: successorId,
+      fact_status: 'TECHNICIAN_CONFIRMED',
+      source_type: 'TECHNICIAN_CONFIRMED',
+      subject: { type: 'equipment', id: ids.equipmentId },
+      attribute: 'identifier.serial',
+      superseded_fact_id: ids.serialFactId,
+      previous_status: 'REPORTED',
+    });
+    expect(JSON.stringify(event)).not.toContain('NEEDLE');
+    expect(JSON.stringify(event)).not.toContain(MARKERS.serial);
+  });
+
+  test('a first confirmed fact supersedes nothing', () => {
+    const { aggregate, ids } = fixture();
+    const factId = newId();
+    const source = applied(
+      aggregate,
+      recordFact(
+        aggregate,
+        {
+          factId,
+          subject: { type: 'equipment', equipmentId: ids.equipmentId },
+          attribute: 'manufacturer',
+          value: 'Acme',
+          assertion,
+        },
+        technician,
+      ),
+    );
+    expect(propertyFactConfirmedEvent(source).payload).toMatchObject({
+      fact_id: factId,
+      attribute: 'manufacturer',
+      superseded_fact_id: null,
+      previous_status: null,
+    });
+  });
+
+  test('a fact that is not confirmed, or another operation, is refused', () => {
+    const { aggregate, ids } = fixture();
+    const reported = applied(
+      aggregate,
+      recordFact(
+        aggregate,
+        {
+          factId: newId(),
+          subject: { type: 'equipment', equipmentId: ids.equipmentId },
+          attribute: 'manufacturer',
+          value: 'Acme',
+          assertion: { sourceType: 'USER_PROVIDED', observedAt: T1 },
+        },
+        technician,
+      ),
+    );
+    expect(() => propertyFactConfirmedEvent(reported)).toThrow(TypeError);
+    const disputed = applied(
+      aggregate,
+      disputeFact(aggregate, { factId: ids.roofFactId, disputedAt: T1, reasonCode: null }, user),
+    );
+    expect(() => propertyFactConfirmedEvent(disputed)).toThrow(TypeError);
   });
 });

@@ -55,6 +55,11 @@ export async function seedOffers(
     readonly withRegion?: boolean;
     /** FIX-CON-009: the technicians join this existing company instead of a new one. */
     readonly contractorId?: string;
+    /**
+     * FIX-SVC-008 Part B (rulings 5 and 6): the request names this existing case, which must be a
+     * case of `propertyId` (the control server refuses any other); absent keeps a random id.
+     */
+    readonly diagnosticCaseId?: string;
   } = {},
 ): Promise<SeededRequest> {
   const created =
@@ -83,6 +88,9 @@ export async function seedOffers(
     ...(options.requester === undefined ? {} : { requester_token: options.requester.token }),
     ...(options.propertyId === undefined ? {} : { property_id: options.propertyId }),
     ...(options.withRegion === true ? { with_region: true } : {}),
+    ...(options.diagnosticCaseId === undefined
+      ? {}
+      : { diagnostic_case_id: options.diagnosticCaseId }),
   });
   const world = (await response.json()) as {
     request_id: string;
@@ -162,6 +170,8 @@ export async function seedVisit(
     readonly withRegion?: boolean;
     /** FIX-CON-009: the visit's technician joins this existing company instead of a new one. */
     readonly contractorId?: string;
+    /** FIX-SVC-008 Part B: the request names this existing case of `propertyId`. */
+    readonly diagnosticCaseId?: string;
   } = {},
 ): Promise<SeededVisit> {
   const world = await seedOffers(1, options);

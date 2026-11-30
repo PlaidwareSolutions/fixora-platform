@@ -1,6 +1,6 @@
 import type { Database, Transaction } from '@fixora/platform-database';
 import type { JobRunContext } from '@fixora/platform-scheduler';
-import { describe, expect, test } from 'vitest';
+import { beforeAll, describe, expect, test } from 'vitest';
 
 import type {
   PolicyWindowReadRepository,
@@ -95,6 +95,13 @@ function job(
 }
 
 describe('FIX-RISK-004 D8: the policy effective-date job (unit)', () => {
+  // The repository's event contracts are read and compiled once, on the first outbox built: done
+  // here, under the hook limit, so no test pays for it (train 2026-12-01: the first test timed out
+  // at the 5-second test limit under load, nearly all of it this one-time load)
+  beforeAll(() => {
+    repositoryOutbox();
+  });
+
   test('is a scheduled job named policy-effective-date-activation with the configured interval and bound', () => {
     const scheduled = job(failingDatabase().database, fakeReads([]).reads);
     expect(scheduled.name).toBe(POLICY_EFFECTIVE_DATE_JOB_NAME);

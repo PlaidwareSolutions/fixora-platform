@@ -23,6 +23,7 @@ import type {
   PropertyResponse,
   PropertyTwinResponse,
   ProvenanceHistoryResponse,
+  TechnicianEquipmentListResponse,
   TechnicianPropertyContextResponse,
 } from './dto.js';
 import {
@@ -192,6 +193,32 @@ export async function getTechnicianPropertyContext(
             status: fact.status,
           }),
         ),
+    ),
+  });
+}
+
+/**
+ * `ListEquipmentForTechnician` (FIX-SVC-008 D-11; specification section 8 by amendment): the
+ * property's equipment items for the technician who names the item a part was fitted to and for
+ * the route that checks that name (D-2). Every item's id and category key, and the systems'
+ * category keys; no model, serial, fact, provenance or actor (G-SVC-008-1 decided 2026-11-29,
+ * founder round 31: option A). The route has proved the assignment; an unknown or archived
+ * property answers `HOME_PROPERTY_NOT_FOUND`, as `GetPropertyContextForTechnician` does.
+ */
+export async function listEquipmentForTechnician(
+  runtime: QueryRuntime,
+  propertyId: string,
+): Promise<TechnicianEquipmentListResponse> {
+  const { aggregate } = await loaded(runtime, propertyId);
+  if (aggregate.property.status === 'ARCHIVED') throw new AppError(HOME_PROPERTY_NOT_FOUND);
+  return Object.freeze({
+    equipment: Object.freeze(
+      aggregate.equipment.map((item) =>
+        Object.freeze({ equipment_id: item.id, category_key: item.categoryKey }),
+      ),
+    ),
+    systems: Object.freeze(
+      aggregate.systems.map((system) => Object.freeze({ category_key: system.categoryKey })),
     ),
   });
 }

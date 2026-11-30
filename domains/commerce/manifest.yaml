@@ -97,6 +97,9 @@ consumes:
   - CLAIM_OPENED
   - CLAIM_CLOSED
   - ELIGIBILITY_BLOCK_CREATED
+  # G-COM-DEL-1 (reporting half, 2026-11-29): the held report of the ADR-0017 account-deletion run
+  # (docs/04-domains/07-commerce.md amendment of 2026-11-29)
+  - ACCOUNT_ERASURE_REQUESTED
 # Section 11, verbatim. Targets are not resolved to package names here: no package-level dependency
 # between domains exists in FIX-REPO-004 (see domains/README.md).
 sync_dependencies:

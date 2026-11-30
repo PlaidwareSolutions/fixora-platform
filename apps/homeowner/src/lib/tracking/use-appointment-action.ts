@@ -36,6 +36,10 @@ export const cancelSignature = (appointmentId: string, reason: string): string =
 export function useAppointmentAction(appointmentId: string) {
   const { api, session, reporter } = useServices();
   const book = useRef(createIntentBook());
+  // G-CMD-RETRY-PERSON-1: the commands of this mounted screen go out for the person it was mounted
+  // for (a person change remounts it under `Protected`); a multi-step action or a kept intent never
+  // goes out for someone else, and after a sign-out this mount sends nothing more
+  const [owner] = useState(() => session.bind());
   const guard = useRef(createGuard());
   const [state, setState] = useState<ActionState>({ phase: 'idle' });
 
@@ -49,7 +53,7 @@ export function useAppointmentAction(appointmentId: string) {
         setState({ phase: 'sending' });
         const known = book.current.intentFor(step, signature);
         const outcome = await submitCommand({
-          session,
+          session: owner,
           ...(known === undefined ? {} : { intent: known }),
           send,
         });
@@ -67,7 +71,7 @@ export function useAppointmentAction(appointmentId: string) {
         setState({ phase: 'failed', outcome });
         return undefined;
       }),
-    [session, reporter],
+    [owner, reporter],
   );
 
   const reschedule = useCallback(

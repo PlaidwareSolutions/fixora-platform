@@ -159,6 +159,8 @@ export interface InstalledPartDto {
   readonly manufacturer: string | null;
   readonly model_number: string | null;
   readonly serial_number: string | null;
+  /** FIX-SVC-008 D-1: the Home equipment item the part was fitted to, or `null`. */
+  readonly equipment_id: string | null;
   readonly quantity: number;
   readonly installed_at: string;
   readonly supersedes_installed_part_id: string | null;
@@ -191,6 +193,7 @@ export const toInstalledPartDto = (value: InstalledPart): InstalledPartDto =>
     manufacturer: value.manufacturer,
     model_number: value.modelNumber,
     serial_number: value.serialNumber,
+    equipment_id: value.equipmentId,
     quantity: value.quantity,
     installed_at: value.installedAt.toISOString(),
     supersedes_installed_part_id: value.supersedesInstalledPartId,
@@ -341,10 +344,19 @@ export interface CompletionRequirementDto {
   readonly verified_count: number;
 }
 
-/** `GetServiceOutcome`: the outcome nothing supersedes, or null while none is recorded. */
+/**
+ * `GetServiceOutcome`: the outcome nothing supersedes, or null while none is recorded. FIX-HO-014
+ * Part 2: the work order's version (the `expected_version` a sign-off sends back) and whether the
+ * caller may sign off now (the household's creator only; false for every other viewer). FIX-HO-014
+ * hand-off H-8: whether the caller may report a problem now (`RecordCustomerConcern`'s own steps;
+ * the household's creator only, in `COMPLETED` and `CUSTOMER_REVIEW`; false for every other viewer).
+ */
 export interface ServiceOutcomeViewDto {
   readonly work_order_id: string;
   readonly outcome: ServiceOutcomeDto | null;
+  readonly work_order_version: number;
+  readonly can_sign_off: boolean;
+  readonly can_report_problem: boolean;
 }
 
 /**

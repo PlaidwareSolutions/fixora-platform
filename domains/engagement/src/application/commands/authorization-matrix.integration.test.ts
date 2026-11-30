@@ -289,6 +289,34 @@ describe('FIX-ENG-005: the Engagement command-level authorization matrix', () =>
           app().deliverInApp({ actor: a, operationId: newId(), notificationId: f.id }),
         ),
     },
+    // FIX-ENG-006 plan D-5: the email send (an in-app fixture: the first send, no hand-off)
+    {
+      key: 'deliverEmail',
+      stage: 'QUEUED',
+      allow: SYSTEMS,
+      allowed: 'changed',
+      denied: systemDenied,
+      run: (a, f) =>
+        inContext(() =>
+          app().deliverEmail({ actor: a, operationId: newId(), notificationId: f.id }),
+        ),
+    },
+    // FIX-ENG-006 plan D-8: the delivery webhook's record (an event that changes nothing)
+    {
+      key: 'processEmailDeliveryWebhook',
+      stage: 'NONE',
+      allow: SYSTEMS,
+      allowed: JSON.stringify('IGNORED'),
+      denied: systemDenied,
+      run: (a) =>
+        uow((tx) =>
+          app().processEmailDeliveryWebhook(tx, {
+            actor: a,
+            providerMessageId: null,
+            kind: 'OTHER',
+          }),
+        ),
+    },
     {
       key: 'retryDelivery.decideFailed',
       stage: 'FAILED',
@@ -393,16 +421,28 @@ describe('FIX-ENG-005: the Engagement command-level authorization matrix', () =>
   test('the inventory: one row per command, query and application function, and nothing else', () => {
     const a = app();
     expect(Object.keys(a).sort()).toEqual(
-      ['commands', 'deliverInApp', 'queries', 'retryDelivery', 'runtime', 'transitionSink'].sort(),
+      [
+        'commands',
+        'deliverEmail',
+        'deliverInApp',
+        'processEmailDeliveryWebhook',
+        'queries',
+        'retryDelivery',
+        'runtime',
+        'transitionSink',
+      ].sort(),
     );
     const keys = [
       ...Object.keys(a.commands).map((k) => `commands.${k}`),
       ...Object.keys(a.queries).map((k) => `queries.${k}`),
       'deliverInApp',
+      'deliverEmail',
+      'processEmailDeliveryWebhook',
       ...Object.keys(a.retryDelivery).map((k) => `retryDelivery.${k}`),
     ].sort();
     expect(ROWS.map((r) => r.key).sort()).toEqual(keys);
-    expect(keys).toHaveLength(16);
+    // FIX-ENG-006: + deliverEmail, processEmailDeliveryWebhook
+    expect(keys).toHaveLength(18);
   });
 
   async function fixture(row: Row): Promise<Fixture> {

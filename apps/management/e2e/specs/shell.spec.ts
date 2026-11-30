@@ -12,8 +12,8 @@ import {
 } from '../fixtures';
 
 /**
- * The Management shell in a real browser (FIX-MGMT-001 AC-1a, AC-2, D5 to D9): provider and API
- * stubbed with `route()`. Each test starts a fresh browser context, so no session carries over.
+ * The Management shell in a real browser (FIX-MGMT-001 AC-1a, AC-2, D5 to D9): the provider's backend
+ * API and the API are the shared stubs the app's server calls (FIX-SEC-005 Part 2, `fixtures.ts`). Each test starts a fresh browser context, so no session carries over.
  */
 
 const HOME = { name: 'Management', exact: true } as const;

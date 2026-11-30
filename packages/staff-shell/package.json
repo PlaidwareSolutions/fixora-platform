@@ -1,0 +1,42 @@
+{
+  "name": "@fixora/staff-shell",
+  "version": "0.0.0",
+  "private": true,
+  "description": "The shared client shell of the two staff web applications, operations-web and management-web (FIX-SEC-005 Part 2b; OD-W8-28 A): the access gate and its screens, the second-factor screens, the sign-in form, the draft store, the notices, the redacting reporter, the session-limit and person guards, the security headers and the client services. Browser-safe; names no vendor; each app passes its profile and its sign-in provider.",
+  "type": "module",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    },
+    "./security-headers": {
+      "types": "./dist/security-headers.d.ts",
+      "default": "./dist/security-headers.js"
+    }
+  },
+  "files": [
+    "dist"
+  ],
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "lint": "eslint .",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@fixora/api-client": "workspace:*",
+    "@fixora/auth-client": "workspace:*",
+    "react": "catalog:"
+  },
+  "devDependencies": {
+    "@fixora/eslint-config": "workspace:*",
+    "@fixora/test-utils": "workspace:*",
+    "@fixora/tsconfig": "workspace:*",
+    "@types/react": "catalog:",
+    "@types/react-dom": "catalog:",
+    "eslint": "catalog:",
+    "react-dom": "catalog:",
+    "typescript": "catalog:",
+    "vitest": "catalog:"
+  }
+}

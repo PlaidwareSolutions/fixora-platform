@@ -410,6 +410,7 @@ export function createWorkOrderRepository(): WorkOrderRepository {
         manufacturer: input.manufacturer ?? null,
         modelNumber: input.modelNumber ?? null,
         serialNumber: input.serialNumber ?? null,
+        equipmentId: input.equipmentId ?? null,
         supersedes: input.supersedesInstalledPartId ?? null,
       };
       assertThat(isUuid(workOrderId), operation, 'workOrderId', 'a lowercase uuid');
@@ -423,6 +424,7 @@ export function createWorkOrderRepository(): WorkOrderRepository {
       ] as const) {
         assertThat(textOrNull(value, MAX_IDENTIFIER_LENGTH), operation, field, 'text or null');
       }
+      assertThat(uuidOrNull(fields.equipmentId), operation, 'equipmentId', 'a uuid or null');
       assertThat(isPositiveInteger(input.quantity), operation, 'quantity', 'a positive integer');
       assertThat(
         isUuid(input.installedByTechnicianId),
@@ -443,8 +445,9 @@ export function createWorkOrderRepository(): WorkOrderRepository {
         operation,
         `INSERT INTO service.installed_parts
            (work_order_id, work_task_id, description, manufacturer, model_number, serial_number,
-            quantity, installed_by_technician_id, installed_at, supersedes_installed_part_id)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10) RETURNING ${INSTALLED_PART_COLUMNS}`,
+            quantity, installed_by_technician_id, installed_at, supersedes_installed_part_id,
+            equipment_id)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11) RETURNING ${INSTALLED_PART_COLUMNS}`,
         [
           workOrderId,
           fields.workTaskId,
@@ -456,6 +459,7 @@ export function createWorkOrderRepository(): WorkOrderRepository {
           input.installedByTechnicianId,
           input.installedAt,
           fields.supersedes,
+          fields.equipmentId,
         ],
       );
       return Object.freeze({ installedPart: toInstalledPart(row), workOrderVersion });

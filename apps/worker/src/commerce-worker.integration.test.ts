@@ -74,29 +74,41 @@ describe('FIX-COM-004 Part 1: the Commerce consumers and the sweep in fixora-wor
   async function claimEvent(
     which: 'claim_opened' | 'claim_closed',
     claim: { claimId: string; workOrderId: string; serviceRequestId: string },
+    closedAs?: 'DECIDED' | 'WITHDRAWN_IN_ERROR',
   ) {
+    const version = closedAs === undefined ? 1 : 2;
     const payload =
-      which === 'claim_opened'
+      closedAs !== undefined
         ? {
             claim_id: claim.claimId,
             work_order_id: claim.workOrderId,
             service_request_id: claim.serviceRequestId,
-            incident_id: null,
-            status: 'OPEN',
-          }
-        : {
-            claim_id: claim.claimId,
-            work_order_id: claim.workOrderId,
-            service_request_id: claim.serviceRequestId,
-            outcome_code: 'TEST_OUTCOME_A',
-            policy_version_id: randomUUID(),
+            outcome_code: closedAs === 'DECIDED' ? 'TEST_OUTCOME_A' : null,
+            policy_version_id: closedAs === 'DECIDED' ? randomUUID() : null,
+            closed_reason: closedAs,
             status: 'CLOSED',
-          };
+          }
+        : which === 'claim_opened'
+          ? {
+              claim_id: claim.claimId,
+              work_order_id: claim.workOrderId,
+              service_request_id: claim.serviceRequestId,
+              incident_id: null,
+              status: 'OPEN',
+            }
+          : {
+              claim_id: claim.claimId,
+              work_order_id: claim.workOrderId,
+              service_request_id: claim.serviceRequestId,
+              outcome_code: 'TEST_OUTCOME_A',
+              policy_version_id: randomUUID(),
+              status: 'CLOSED',
+            };
     const envelope = await runWithContext({ correlation_id: randomUUID() }, () =>
       db().transaction((tx) =>
         outbox.append(tx, {
           event_type: `fixora.trust_risk.${which}`,
-          event_version: 1,
+          event_version: version,
           producer: 'trust-risk',
           aggregate_type: 'Claim',
           aggregate_id: claim.claimId,
@@ -153,6 +165,8 @@ describe('FIX-COM-004 Part 1: the Commerce consumers and the sweep in fixora-wor
       'fixora.trust_risk.claim_opened': ['commerce.claim-opened'],
       'fixora.trust_risk.claim_closed': ['commerce.claim-closed'],
       'fixora.trust_risk.eligibility_block_created': ['commerce.eligibility-block-created'],
+      // G-COM-DEL-1 (reporting half)
+      'fixora.customer_identity.account_erasure_requested': ['commerce.erasure-held-report'],
     });
   });
 
@@ -188,6 +202,103 @@ describe('FIX-COM-004 Part 1: the Commerce consumers and the sweep in fixora-wor
       'payout.claim-hold.place',
       'payout.claim-hold.release',
     ]);
+  });
+
+  /*
+   * FIX-RISK-009 withdrawal plan, Part A (founder round 31, OD-RISK-009-05 option A): CLAIM_CLOSED
+   * version 2, appended through the real outbox (validated against the registered schema) and run
+   * through the router, releases the hold through the same path for DECIDED and WITHDRAWN_IN_ERROR,
+   * also when it arrives before the placement; version 1 is still applied.
+   */
+  const placedAndReleased = (workOrderId: string) =>
+    ta().rows<{ placed: boolean; released: boolean }>(
+      'SELECT placed_event_id IS NOT NULL AS placed, released_event_id IS NOT NULL AS released FROM commerce.payout_claim_holds WHERE work_order_id = $1',
+      [workOrderId],
+    );
+  const auditsOf = async (claimId: string) =>
+    (
+      await ta().rows<{ action: string }>(
+        "SELECT action FROM platform.audit_events WHERE resource_type = 'claim' AND resource_id = $1 ORDER BY occurred_at",
+        [claimId],
+      )
+    ).map((a) => a.action);
+
+  test.each(['DECIDED', 'WITHDRAWN_IN_ERROR'] as const)(
+    'withdrawal Part A: a version 2 %s close releases the placed hold once, however often delivered',
+    async (reason) => {
+      const claim = {
+        claimId: randomUUID(),
+        workOrderId: randomUUID(),
+        serviceRequestId: randomUUID(),
+      };
+      const r = router();
+      await r.process((await claimEvent('claim_opened', claim))());
+      const close = await claimEvent('claim_closed', claim, reason);
+      await r.process(close());
+      await r.process(close(2));
+      expect(await placedAndReleased(claim.workOrderId)).toEqual([
+        { placed: true, released: true },
+      ]);
+      expect(await auditsOf(claim.claimId)).toEqual([
+        'payout.claim-hold.place',
+        'payout.claim-hold.release',
+      ]);
+    },
+  );
+
+  test.each(['DECIDED', 'WITHDRAWN_IN_ERROR'] as const)(
+    'withdrawal Part A: a version 2 %s close delivered before the placement leaves nothing held',
+    async (reason) => {
+      const claim = {
+        claimId: randomUUID(),
+        workOrderId: randomUUID(),
+        serviceRequestId: randomUUID(),
+      };
+      const r = router();
+      const open = await claimEvent('claim_opened', claim);
+      const close = await claimEvent('claim_closed', claim, reason);
+      await r.process(close());
+      expect(await placedAndReleased(claim.workOrderId)).toEqual([
+        { placed: false, released: true },
+      ]);
+      await r.process(open());
+      await r.process(open(2));
+      expect(await placedAndReleased(claim.workOrderId)).toEqual([
+        { placed: true, released: true },
+      ]);
+      expect(await holds(claim.workOrderId)).toEqual([
+        { claim_id: claim.claimId, released_at: expect.any(Date) as unknown },
+      ]);
+    },
+  );
+
+  test('withdrawal Part A: a version 2 withdrawal and the placement delivered at once, either order, leave nothing held', async () => {
+    for (let round = 0; round < 4; round += 1) {
+      const claim = {
+        claimId: randomUUID(),
+        workOrderId: randomUUID(),
+        serviceRequestId: randomUUID(),
+      };
+      const open = await claimEvent('claim_opened', claim);
+      const close = await claimEvent('claim_closed', claim, 'WITHDRAWN_IN_ERROR');
+      const jobs = round % 2 === 0 ? [open(), close()] : [close(), open()];
+      await Promise.all(jobs.map((job) => router().process(job)));
+      expect(await placedAndReleased(claim.workOrderId), String(round)).toEqual([
+        { placed: true, released: true },
+      ]);
+    }
+  });
+
+  test('withdrawal Part A: a version 1 close (published before the producer moves) is still applied', async () => {
+    const claim = {
+      claimId: randomUUID(),
+      workOrderId: randomUUID(),
+      serviceRequestId: randomUUID(),
+    };
+    const r = router();
+    await r.process((await claimEvent('claim_opened', claim))());
+    await r.process((await claimEvent('claim_closed', claim))());
+    expect(await placedAndReleased(claim.workOrderId)).toEqual([{ placed: true, released: true }]);
   });
 
   test('the sweep job runs record-only: with nothing stranded it examines nothing', async () => {

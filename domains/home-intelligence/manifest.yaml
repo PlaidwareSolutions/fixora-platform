@@ -90,6 +90,8 @@ operations:
     # Amendment 2026-11-27 (FIX-HOME-009 D-13): the homeowner's warranty entries and maintenance records
     - ListWarranties
     - ListMaintenanceRecords
+    # Amendment 2026-11-28 (FIX-SVC-008 D-11): the equipment an assigned technician may name
+    - ListEquipmentForTechnician
   # Section 16
   jobs:
     - MaintenanceDueScan

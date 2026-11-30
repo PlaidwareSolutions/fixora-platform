@@ -1,6 +1,6 @@
 # FIX-ECO-006 - Integrations: partner port, scripted fake partner, inbound webhook ingress and signed outbound transport
 
-**Status:** READY
+**Status:** DONE
 **Wave:** 10 - Ecosystem
 **Sequence:** 03 of 8 (approved, founder round 24 (2026-11-27); see `docs/execution/wave-10/execution-sequence.md`). Merges before FIX-ECO-002 is planned for build. OD-W10-03 was answered A (a scripted partner only), so Part 2 (a real partner's adapter) is dropped from this row: a real partner's adapter becomes a later new row when a partner exists, and FIX-ECO-006 is DONE after Part 1. Dependants (FIX-ECO-002, 004, 005, FIX-VS-012) depend on this row. May run beside FIX-ECO-003.
 **Priority:** P0
@@ -118,6 +118,13 @@ Set by the plan, following the FIX-COM-006, FIX-PLAT-008 and FIX-API-005 records
 - [ ] A pre-send refusal ends the delivery `FAILED_FINAL` from `PENDING`; a delivery refused because the integration is disabled leaves no receipt marker (tested).
 - [ ] A timeout and a lost answer are reported as ambiguous, never as delivered (tested).
 - [ ] No secret appears in any log or error produced by the tests.
+
+## Hand-off from FIX-ECO-001 (2026-11-28)
+
+Carried from the FIX-ECO-001 review (`docs/implementation/FIX-ECO-001-plan.md`, sections 6 and 7). They add to the criteria above; nothing above is changed, and the dependencies and scope of this requirement are unchanged.
+
+- [ ] The destination guard and every server-side request forgery rule of this requirement apply to `ecosystem.webhook_endpoints.url`, at registration and at send. FIX-ECO-001 holds only a storage rule (https, a host with no user information, optional `:443`, no query or fragment, at most 2048 characters); it checks no address range, DNS answer or redirect.
+- [ ] Credential rotation overlap (two valid secrets at once) uses the FIX-ECO-001 references: several unretired references of one purpose may exist, each naming its own `INTEGRATION_SECRET_*` variable; the overlap length is this requirement's named setting.
 
 ## Tests
 

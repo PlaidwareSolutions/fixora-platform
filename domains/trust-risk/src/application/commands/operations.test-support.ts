@@ -28,6 +28,7 @@ import { createCreateManualOverride } from './create-manual-override.js';
 import { createCreatePolicyVersion } from './create-policy-version.js';
 import {
   createCloseClaim,
+  createWithdrawClaim,
   createDecideClaim,
   createOpenClaim,
   createRecordClaimEvidence,
@@ -59,6 +60,7 @@ import { createGetRetentionHolds } from '../queries/get-retention-holds.js';
 import { createListPolicies } from '../queries/list-policies.js';
 import { createListPolicyVersions } from '../queries/list-policy-versions.js';
 import { createListRiskQueue } from '../queries/list-risk-queue.js';
+import { createPreviewPolicy } from '../queries/preview-policy.js';
 
 /**
  * Support of the FIX-RISK-002 command and query tests (unit and integration): every administrator
@@ -192,6 +194,8 @@ export function operations(observability: Observed, options: OperationOptions) {
     getDecision: createGetPolicyDecision(base),
     listPolicies: createListPolicies({ ...base, declared: options.declared }),
     listVersions: createListPolicyVersions(base),
+    // FIX-RISK-014 D-9: the preview now declares the permission of its staff route
+    preview: createPreviewPolicy({ ...base, declared: options.declared }),
     getHolds: createGetRetentionHolds(base),
     // FIX-RISK-006: the finding command (over the repository's real outbox) and the risk queue
     recordFinding: createRecordRiskFinding({
@@ -263,6 +267,7 @@ export function operations(observability: Observed, options: OperationOptions) {
       outbox: options.outbox ?? repositoryOutbox(),
     }),
     closeClaim: createCloseClaim({ ...base, outbox: options.outbox ?? repositoryOutbox() }),
+    withdrawClaim: createWithdrawClaim({ ...base, outbox: options.outbox ?? repositoryOutbox() }),
     getClaim: createGetClaim(base),
     listClaims: createListClaims(base),
   };

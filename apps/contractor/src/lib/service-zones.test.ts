@@ -21,6 +21,7 @@ const options: ServiceZoneOptionsResponse = {
     { id: CLOSED, display_name: 'Closed fixture', status: 'CLOSED', postal_codes: ['55503'] },
   ],
   trades: [{ id: TRADE, trade_code: 'FIXTURE_TRADE' }],
+  held_retired_trades: [],
 };
 const zone = (overrides: Partial<Zone> = {}): Zone => ({
   trade_id: null,
