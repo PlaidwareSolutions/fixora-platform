@@ -161,6 +161,30 @@ test('AC-08: an expired credential mid-flow is renewed in place, the screen stay
   await expect(page.getByTestId('household-role')).toHaveText('owner');
 });
 
+test('FIX-AUTH-CLIENT-RENEWAL-SUBJECT: a DIFFERENT person signing in over the expired panel starts the screen afresh (the mount changes)', async ({
+  page,
+}) => {
+  const first = await mintPrincipal('homeowner');
+  await signInThroughScreen(page, first.token);
+  await expect(page).toHaveURL(/\/onboarding\/terms$/);
+  await page.getByRole('button', { name: 'Accept and continue' }).click();
+  await expect(page).toHaveURL(/\/onboarding\/household$/);
+  const mounted = await page.locator('[data-mount-id]').getAttribute('data-mount-id');
+  await expirePrincipal(first);
+  await page.getByRole('button', { name: 'Create my household' }).click();
+  const panel = page.getByRole('region', { name: 'Your session has ended' });
+  await expect(panel).toBeVisible();
+
+  // another person, minted afresh (another uuid): the controller names them differently
+  const second = await mintPrincipal('homeowner');
+  await panel.getByLabel('Test sign-in token (development only)').fill(second.token);
+  await panel.getByRole('button', { name: 'Sign in' }).click();
+  await expect(panel).toHaveCount(0);
+  await expect
+    .poll(() => page.locator('[data-mount-id]').first().getAttribute('data-mount-id'))
+    .not.toBe(mounted);
+});
+
 test('AC-12: sign-out ends the session, clears the tab, and back navigation shows nothing protected', async ({
   page,
 }) => {

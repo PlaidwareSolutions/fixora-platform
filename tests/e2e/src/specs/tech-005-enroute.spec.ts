@@ -2,6 +2,7 @@ import type { BrowserContext, Page, Request, Route } from '@playwright/test';
 
 import {
   API_ORIGIN,
+  FIXTURE_SESSION_KEY,
   TECHNICIAN_WEB_ORIGIN,
   checkMockedAnswer,
   expect,
@@ -468,6 +469,45 @@ test.describe('FIX-TECH-OWNER-BIND review: the person is read again right before
     // the dropped retry is not an expiry: the renewed session stays signed in, no sign-in prompt
     await expect(page.locator('[data-state="session_expired"]')).toHaveCount(0);
     await expect(page.locator('[data-state="unconfirmed"]')).toHaveCount(0);
+    expect(await storedIntents(page)).toEqual([]);
+  });
+
+  test('FIX-AUTH-CLIENT-RENEWAL-SUBJECT: the send answers 401 and the renewal holds ANOTHER provider person (the server still names A): ONE POST, the screen starts afresh, no sign-in prompt', async ({
+    page,
+    signInAs,
+  }) => {
+    await signInAs('homeowner');
+    const posts = recordPosts(page);
+    await mock(page, {
+      // the server keeps naming A, so the owner gate alone would let the retry through
+      memberships: membershipsOf(() => PERSON_A),
+      one: (route) => answer(route, 200, { data: read('CONFIRMED', ALLOW_EN_ROUTE) }),
+      enRoute: async (route) => {
+        // the session expired; the tab now holds another person's fixture token (another uuid),
+        // which the renewal reads: the session controller must not resend A's request
+        await page.evaluate(
+          ([key, value]) => {
+            sessionStorage.setItem(key, value);
+          },
+          [FIXTURE_SESSION_KEY, 'fixture-46666666-4444-4444-8444-444444444444'] as const,
+        );
+        return answer(route, 401, error('AUTH_CREDENTIAL_EXPIRED'));
+      },
+    });
+    await page.goto(`/schedule/${APPT}`);
+    await expect(page.getByTestId('en-route')).toBeVisible();
+    const mounted = await page.locator('[data-mount-id]').first().getAttribute('data-mount-id');
+    await page.getByTestId('en-route').click();
+    await expect
+      .poll(() => page.locator('[data-mount-id]').first().getAttribute('data-mount-id'))
+      .not.toBe(mounted);
+    await expect(page.getByTestId('en-route')).toBeVisible();
+    await page.waitForTimeout(1_500);
+    expect(posts).toHaveLength(1);
+    await expect(page.locator('[data-state="en_route"]')).toHaveCount(0);
+    await expect(page.locator('[data-state="session_expired"]')).toHaveCount(0);
+    await expect(page.locator('[data-state="unconfirmed"]')).toHaveCount(0);
+    // the sign-out cleanups ran: nothing of A's tap is kept on the device
     expect(await storedIntents(page)).toEqual([]);
   });
 
