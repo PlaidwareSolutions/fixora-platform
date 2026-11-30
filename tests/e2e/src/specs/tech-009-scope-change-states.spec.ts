@@ -2,6 +2,7 @@ import type { Page, Request, Route } from '@playwright/test';
 
 import {
   API_ORIGIN,
+  FIXTURE_SESSION_KEY,
   TECHNICIAN_WEB_ORIGIN,
   checkMockedAnswer,
   expect,
@@ -707,5 +708,58 @@ test.describe('G-OWNER-BIND-2 second review MAJ-1: a renewal inside the owner re
     expect(posts).toEqual([]);
     await expect(page.locator('main')).not.toContainText(WORDS);
     expect((await stored(page)) ?? '').toContain(WORDS);
+  });
+});
+
+/** FIX-TECH-OWNER-BIND-3: another person's fixture token (another uuid), put in the tab before a renewal. */
+const PERSON_B_TOKEN = 'fixture-46666666-4444-4444-8444-444444444444';
+const mountId = (page: Page): Promise<string | null> =>
+  page.locator('[data-mount-id]').first().getAttribute('data-mount-id');
+
+test.describe('FIX-TECH-OWNER-BIND-3: the screen’s own load after a renewal', () => {
+  test('the load is renewed to ANOTHER provider person whose read then fails: the screen starts afresh, nothing of the first person shown or kept, nothing sent', async ({
+    page,
+    signInAs,
+  }) => {
+    await signInAs('homeowner');
+    const posts = changePosts(page);
+    let phase: 'a' | 'expire' | 'b' = 'a';
+    await mock(page, {
+      memberships: async (route) => {
+        if (phase === 'expire') {
+          // the session expired at the load's self read; the tab now holds another person, whom
+          // the renewal finds; that person's reads then fail
+          phase = 'b';
+          await page.evaluate(
+            ([key, value]) => {
+              sessionStorage.setItem(key, value);
+            },
+            [FIXTURE_SESSION_KEY, PERSON_B_TOKEN] as const,
+          );
+          return answer(route, 401, error('AUTH_CREDENTIAL_EXPIRED'));
+        }
+        return membershipsOf(() => (phase === 'b' ? null : PERSON_A))(route);
+      },
+      request: (route) => route.abort('connectionreset'),
+    });
+    await openAndWrite(page);
+    await requestTap(page);
+    await expect(page.getByTestId('change-result')).toContainText('may or may not');
+    await expect(page.locator('main')).toContainText(WORDS);
+    expect((await stored(page)) ?? '').toContain(WORDS);
+    // the lost send's own attempts (the command runner retries a lost answer); nothing after them
+    const sent = posts.length;
+    const mounted = await mountId(page);
+    phase = 'expire';
+    await page.getByTestId('change-refresh').click();
+    await expect(page.getByTestId('support-reference').first()).toBeVisible();
+    await expect.poll(() => mountId(page)).not.toBe(mounted);
+    await page.waitForTimeout(1_000);
+    expect(phase).toBe('b');
+    expect(posts).toHaveLength(sent);
+    await expect(page.locator('main')).not.toContainText(WORDS);
+    await expect(page.locator('[data-state="session_expired"]')).toHaveCount(0);
+    // the sign-out cleanups ran on the person change: the first person's stored send is gone
+    expect((await stored(page)) ?? '').not.toContain(WORDS);
   });
 });
