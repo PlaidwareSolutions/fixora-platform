@@ -18,7 +18,7 @@ import {
 import { ShellContext, useShell } from '../../lib/shell-context';
 import { shortRef, when } from '../review/labels';
 import { NotForRealData } from '../review/not-for-real-data';
-import { type DispatchContext, DispatchDecision } from './dispatch-forms';
+import { type AnsweredRequest, type DispatchContext, DispatchDecision } from './dispatch-forms';
 import { DispatchNotice } from './dispatch-notice';
 import { requestStateLabel } from './labels';
 
@@ -41,25 +41,40 @@ export function DispatchWorkbenchBody({
   data,
   context,
   notice,
+  answered,
 }: {
   readonly data: DispatchWorkbenchData;
   readonly context: DispatchContext;
   readonly notice: DispatchRefusal | undefined;
+  /** The request as the server answered the last command on this screen (D-3), if any. */
+  readonly answered?: AnsweredRequest | undefined;
 }) {
   const { entry, candidates, workOrders } = data;
-  // no command without the server's listing of the request: its state and version are the list's
-  const offers = entry === undefined ? [] : dispatchOffer(entry.state);
+  // the state and version are the server's: the list's entry, else its answer to this screen's last
+  // command; with neither, no command is offered
+  const current: AnsweredRequest | undefined = entry ?? answered;
+  const offers = current === undefined ? [] : dispatchOffer(current.state);
   return (
     <>
       <section aria-labelledby="request-title" data-section="request">
         <h2 id="request-title">The request</h2>
-        {entry === undefined ? (
+        {entry === undefined && answered !== undefined ? (
+          <p data-testid="from-answer">
+            This request is not in the open dispatch exceptions now. As the server answered your
+            last action on this screen, it is{' '}
+            <strong data-testid="request-state">{requestStateLabel(answered.state)}</strong>,
+            version <span data-testid="request-version">{answered.version}</span>. The server
+            decides each action against its current state.
+          </p>
+        ) : null}
+        {entry === undefined && answered === undefined ? (
           <p data-testid="not-listed">
             This request is not in the open dispatch exceptions now (it may have been placed, or the
             list holds only the first 50). No action is offered here; the staff script stays the
             path for a request the list does not show.
           </p>
-        ) : (
+        ) : null}
+        {entry === undefined ? null : (
           <dl>
             <dt>State</dt>
             <dd data-testid="request-state">{requestStateLabel(entry.state)}</dd>
@@ -86,14 +101,14 @@ export function DispatchWorkbenchBody({
         {offers.length === 0 ? (
           <p data-testid="no-action">No dispatch action is open for this request now.</p>
         ) : null}
-        {entry === undefined
+        {current === undefined
           ? null
           : offers.map((action) => (
               <DispatchDecision
-                key={`${action}:${String(entry.version)}:${entry.state}`}
+                key={`${action}:${String(current.version)}:${current.state}`}
                 context={context}
                 action={action}
-                version={entry.version}
+                version={current.version}
                 candidates={candidates}
               />
             ))}
@@ -167,6 +182,7 @@ export function DispatchWorkbench({ requestId }: { readonly requestId: string })
   const [blocked, setBlocked] = useState<DispatchRefusal | undefined>(undefined);
   const [notice, setNotice] = useState<DispatchRefusal | undefined>(undefined);
   const [done, setDone] = useState<string | undefined>(undefined);
+  const [answered, setAnswered] = useState<AnsweredRequest | undefined>(undefined);
   const scope = dispatchScope(requestId);
 
   useEffect(() => {
@@ -197,11 +213,16 @@ export function DispatchWorkbench({ requestId }: { readonly requestId: string })
           deps,
           scope,
           requestId,
-          onDone: (message) => {
+          onDone: (message, request) => {
             setDone(message);
+            setAnswered(request);
             refresh();
           },
-          onRefetch: refresh,
+          onRefetch: () => {
+            // the server said the request is not as shown: its last answer is no longer evidence
+            setAnswered(undefined);
+            refresh();
+          },
           onBlock: setBlocked,
           onNotice: (refusal) => {
             if (refusal !== undefined) setDone(undefined);
@@ -251,7 +272,12 @@ export function DispatchWorkbench({ requestId }: { readonly requestId: string })
       ) : null}
       {valid && state.phase === 'ready' && context !== undefined ? (
         <ShellContext.Provider value={{ ...shell, staleLists: actionsOff, readingAgain: busy }}>
-          <DispatchWorkbenchBody data={state.data} context={context} notice={notice} />
+          <DispatchWorkbenchBody
+            data={state.data}
+            context={context}
+            notice={notice}
+            answered={answered}
+          />
         </ShellContext.Provider>
       ) : null}
     </>

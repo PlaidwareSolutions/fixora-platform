@@ -39,13 +39,24 @@ export const DISPATCH_REPORTS: ActionReportNames = Object.freeze({
   route: '/ops/dispatch',
 });
 
+/**
+ * The request as the server's answer to a command on this screen states it (every dispatch command
+ * returns the request's state and version). Used only while the open exceptions do not list the
+ * request (a `MATCHING` request is never listed, F1), and dropped on any refusal that re-reads
+ * (D-3).
+ */
+export interface AnsweredRequest {
+  readonly state: string;
+  readonly version: number;
+}
+
 export interface DispatchContext {
   readonly deps: DispatchDeps;
   /** The draft scope of this workbench (`dispatchScope`). */
   readonly scope: string;
   readonly requestId: string;
-  /** A command answered: read everything again and show the message. */
-  readonly onDone: (message: string) => void;
+  /** A command answered: keep the request it returned, read everything again and show the message. */
+  readonly onDone: (message: string, request: AnsweredRequest) => void;
   /** Read everything again (the server's answer says the request is not as shown). */
   readonly onRefetch: () => void;
   /** A refusal that replaces the screen (the second factor). */
@@ -75,7 +86,7 @@ export function useDispatchRefusalHandler(
   };
 }
 
-function Decision<T>({
+function Decision<T extends { readonly request: AnsweredRequest }>({
   context,
   id,
   reportAs,
@@ -110,7 +121,10 @@ function Decision<T>({
         context.onNotice(undefined);
         void action.run(reportAs, send, {
           onOk: (data, replayed) => {
-            context.onDone(`${done(data)}${applied(replayed)}`);
+            context.onDone(`${done(data)}${applied(replayed)}`, {
+              state: data.request.state,
+              version: data.request.version,
+            });
           },
           onRefusal,
         });

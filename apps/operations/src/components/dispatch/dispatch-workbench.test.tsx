@@ -32,6 +32,7 @@ function body(
     stale?: boolean;
     reading?: boolean;
     notice?: DispatchRefusal;
+    answered?: { state: string; version: number };
   } = {},
 ): string {
   const { services } = testServices(scriptedProvider(), CONFIGURED);
@@ -58,6 +59,7 @@ function body(
           onNotice: noop,
         }}
         notice={options.notice}
+        answered={options.answered}
       />
     </ShellContext.Provider>,
   );
@@ -102,6 +104,28 @@ describe('the actions offered per request state (D-4; AC-1)', () => {
     for (const action of ACTIONS) expect(has(markup, action), action).toBe(false);
     expect(markup).toContain('data-testid="not-listed"');
     expect(markup).not.toContain('data-testid="request-state"');
+  });
+});
+
+describe('the server’s answer to this screen’s last command (D-3)', () => {
+  it('stands in for the list only while the list does not hold the request: a MATCHING request (never listed) offers generate and escalate', () => {
+    const markup = body(dispatchWorkbench({ entry: undefined }), {
+      answered: { state: 'MATCHING', version: 6 },
+    });
+    expect(markup).toContain('data-testid="from-answer"');
+    expect(markup).not.toContain('data-testid="not-listed"');
+    expect(has(markup, 'generate-candidates')).toBe(true);
+    expect(has(markup, 'escalate')).toBe(true);
+    expect(has(markup, 'start-matching')).toBe(false);
+  });
+
+  it('the list’s entry wins over an answer', () => {
+    const markup = body(dispatchWorkbench({ entry: exception({ state: 'MANUAL_DISPATCH' }) }), {
+      answered: { state: 'MATCHING', version: 6 },
+    });
+    expect(markup).not.toContain('data-testid="from-answer"');
+    expect(has(markup, 'assign')).toBe(true);
+    expect(has(markup, 'generate-candidates')).toBe(false);
   });
 });
 
