@@ -155,6 +155,19 @@ Each rule was broken once by a scripted one-edit mutation of the named file on a
 | A3 | `platform_admin` not linked to `ops-case.close` (migration `0100`) | `apps/api` `authorization-matrix.integration` |
 | A4 | The close route on the resolve key | `apps/api` `routes/operations.test` |
 
+**HIGH review fix round (2026-11-30): 6 of 6 caught**, each a failed assertion, on the committed fix-round head (domain integration suites through the slot script):
+
+| # | Rule broken | Suite that failed |
+| --- | --- | --- |
+| R1a | The bootstrap composes `['OTHER']` instead of `ESCALATION_REASONS` | `apps/api` `operations-composition.test` |
+| R1b | The harness default is `['OTHER']` | `apps/api` `operations-composition.test` |
+| R1c | `ESCALATION_REASONS` not empty | `catalogue.test` |
+| R2 | `GetOpsCase` audited only when the case has notes | `case-commands.integration` ("fresh case") |
+| R3 | `current_assignment` omitted when there is none | `case-commands.integration` ("fresh case") |
+| R4 | The subject lock taken at session level (`pg_advisory_lock`) | `case-commands.integration` ("released when the create commits") |
+
+The api route suite's fresh-case test covers R2 and R3 over HTTP too (every answer is checked against the contract's response schema by the harness); it was not re-broken there, because the api reads the domain's build.
+
 ## 9. Validation (real numbers)
 
 On the branch head, local PostgreSQL 16 (`fixora_test_ops002`), Redis database 15. Only filtered runs (the lane rule); CI is the full gate.
