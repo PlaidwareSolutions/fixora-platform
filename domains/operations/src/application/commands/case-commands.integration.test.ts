@@ -203,6 +203,53 @@ describe('FIX-OPS-002 Part 1: case commands and queries', () => {
     expect(cases).toHaveLength(1);
   });
 
+  test('D-5: CreateOpsCase waits on the subject lock, so a create racing an open one sees it and is refused', async () => {
+    const subjectId = newId();
+    let release: () => void = () => undefined;
+    const held = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    let lockTaken: () => void = () => undefined;
+    const taken = new Promise<void>((resolve) => {
+      lockTaken = resolve;
+    });
+    // transaction A takes the subject's lock, then opens a case under it and commits
+    const first = run(async (tx) => {
+      await opsCaseRepository.lockCaseSubject(tx, 'DISPATCH', 'SERVICE_REQUEST', subjectId);
+      lockTaken();
+      await held;
+      const queue = await opsQueueRepository.findQueueByKey(tx, 'DISPATCH');
+      return opsCaseRepository.createCase(tx, {
+        caseKind: 'DISPATCH',
+        subjectType: 'SERVICE_REQUEST',
+        subjectId,
+        opsQueueId: queue?.id ?? null,
+        openedAt: clockAt,
+      });
+    });
+    await taken;
+    // transaction B: the command must block on the lock until A commits
+    let settled = false;
+    const second = run((tx) =>
+      app.commands.createOpsCase(tx, {
+        actor: user(),
+        caseId: newId(),
+        caseKind: 'DISPATCH',
+        subjectType: 'SERVICE_REQUEST',
+        subjectId,
+      }),
+    ).finally(() => {
+      settled = true;
+    });
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    expect(settled).toBe(false);
+    release();
+    const opened = await first;
+    const refused = await appRejection(second);
+    expect(refused.code).toBe('OPERATIONS_CASE_DUPLICATE');
+    expect(refused.details).toEqual({ case_id: opened.id });
+  });
+
   test('AssignOpsCase: OPEN -> ASSIGNED under the expected version, a take, a reassignment, and the same assignee refused', async () => {
     const created = await openCase();
     const lead = user();
