@@ -471,6 +471,11 @@ describe('the failure-artifact step (owner decision, founder round 32, 2026-11-3
   const e2eStep =
     "      - run: pnpm test:e2e\n        if: steps.scope.outputs.docs_only != 'true'\n        env:\n          DATABASE_URL: postgres://fixora@localhost:5432/fixora_test\n";
   const without = workflow.replace(step, '');
+  /** Whether a finding with `code` names `phrase`, so each rule is shown to fire on its own. */
+  const names = (text, code, phrase) =>
+    checkWorkflow(text).some(
+      (finding) => finding.code === code && finding.message.includes(phrase),
+    );
   /** The workflow with the step's text changed by `edit`. */
   const changed = (edit) => workflow.replace(step, edit(step));
 
@@ -493,18 +498,18 @@ describe('the failure-artifact step (owner decision, founder round 32, 2026-11-3
       `      - run: pnpm db:validate\n        if: steps.scope.outputs.docs_only != 'true'\n${step}`,
     );
     assert.ok(inStatic.includes(step));
-    assert.ok(codes(inStatic).includes('CI_ARTIFACT_STEP_MISPLACED'));
+    assert.ok(names(inStatic, 'CI_ARTIFACT_STEP_MISPLACED', 'belongs only to the browser job'));
     assert.ok(codes(inStatic).includes('CI_FOREIGN_ACTION'));
     const gateStep = `      - run: ${GATE_COMMAND}\n`;
     const inGate = without.replace(gateStep, step + gateStep);
-    assert.ok(codes(inGate).includes('CI_ARTIFACT_STEP_MISPLACED'));
+    assert.ok(names(inGate, 'CI_ARTIFACT_STEP_MISPLACED', 'belongs only to the browser job'));
     assert.ok(codes(inGate).includes('CI_GATE_WEAKENED'));
   });
 
   test('a second upload step', () => {
     const twice = workflow.replace(step, step + step);
     assert.equal(twice.split(ARTIFACT_STEP.action).length, 3);
-    assert.ok(codes(twice).includes('CI_ARTIFACT_STEP_MISPLACED'));
+    assert.ok(names(twice, 'CI_ARTIFACT_STEP_MISPLACED', 'appears at most once'));
   });
 
   test('the step placed before the browser suites, or not directly after them', () => {
@@ -616,11 +621,17 @@ describe('the failure-artifact step (owner decision, founder round 32, 2026-11-3
       text.replace('            tests/e2e/test-results\n', '            ${{ secrets.TOKEN }}\n'),
     );
     assert.ok(codes(secret).includes('CI_READS_SECRET'));
+    // the expression rule itself, beyond the exact values each input must have
+    assert.ok(names(secret, 'CI_ARTIFACT_STEP_INVALID', 'no ${{ }} expression'));
+    const inName = changed((text) =>
+      text.replace('name: e2e-test-results', 'name: e2e-${{ github.run_id }}'),
+    );
+    assert.ok(names(inName, 'CI_ARTIFACT_STEP_INVALID', 'no ${{ }} expression'));
   });
 
   test('continue-on-error on the step, or another step key', () => {
     const tolerated = changed((text) => text + '        continue-on-error: true\n');
-    assert.ok(codes(tolerated).includes('CI_ARTIFACT_STEP_INVALID'));
+    assert.ok(names(tolerated, 'CI_ARTIFACT_STEP_INVALID', 'does not continue on error'));
     assert.ok(codes(tolerated).includes('CI_CONTINUE_ON_ERROR'));
     const capped = changed((text) => text + '        timeout-minutes: 1\n');
     assert.ok(codes(capped).includes('CI_ARTIFACT_STEP_INVALID'));
