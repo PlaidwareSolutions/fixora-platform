@@ -15,6 +15,8 @@ every later Operations screen sits inside. Record: `docs/implementation/FIX-OPSW
 Record: `docs/implementation/FIX-OPSW-005-plan.md`. **FIX-OPSW-007** Part 1 adds the credential review queue
 and workbench (`/ops/credentials`, `/ops/credentials/{technicianId}`). Record:
 `docs/implementation/FIX-OPSW-007-plan.md`.
+**FIX-OPSW-006** Part 1 adds the dispatch exception list and workbench (`/ops/dispatch`,
+`/ops/dispatch/{requestId}`). Record: `docs/implementation/FIX-OPSW-006-plan.md`.
 
 > **Rule R-1: this application must not go live and no staff member may use real data in it until
 > FIX-SEC-005 is complete (it took over FIX-SEC-004 Part 4, W8-C3), the live proof (AC-14) is recorded
@@ -140,6 +142,34 @@ shows the sign-in form in place (the FIX-MGMT-001 D10 precedent); what was typed
 is sent again after the sign-in. The link to an operations case is Part 2 (FIX-OPS-002) and is shown as not
 available (`src/lib/credentials/case-link.ts`). Rule R-1 applies: on stubs only.
 
+## The dispatch exception list and workbench (FIX-OPSW-006 Part 1)
+
+`/ops/dispatch` lists the open dispatch exceptions as the server returns them
+(`listOpenDispatchExceptions`: at most 50, oldest state change first, no paging; no age band is
+invented). `/ops/dispatch/{requestId}` reads that list, the request's candidates (`getMatchCandidates`)
+and its work orders (`listWorkOrdersForServiceRequestAsStaff`), all or nothing. Nine Fulfillment and
+Service Execution operations are called, only from `src/lib/dispatch/dispatch-api.ts`, with the review
+screens' mechanics (one `Idempotency-Key` per submission, renewal once, the person-bound retry).
+
+What is offered is `dispatchOffer(state)` in `src/lib/dispatch/offer.ts`, a presentation copy of
+Fulfillment's state rules that `offer.test.ts` holds to the domain's sources: `CREATED` start matching;
+`MATCHING` generate candidates and escalate; `OFFERING` offer and escalate; `MANUAL_DISPATCH` assign (a
+candidate or a technician by identifier; eligibility is checked again by the server, never waived);
+`ASSIGNED` and `SCHEDULED` the takeover. The state and version are the list's; while the list does not
+hold the request (a `MATCHING` request is never listed) the request the server returned to this screen's
+last command stands in, and is dropped on any refusal that re-reads. A request in neither has no action
+(G-OPSW-006-2). Every action states its effect before "Confirm"; every refusal has its own text
+(`src/lib/dispatch/refusals.ts`), `VERSION_CONFLICT` re-reads and nothing is resent automatically.
+Reason codes are typed (no list is approved, G-OPSW-006-1).
+
+The takeover (`takeOverServiceRequest`) is a staff power action and cannot be undone: on
+`AUTH_RECENT_SIGN_IN_REQUIRED` the app raises the "sign in again to confirm it is you" notice and the gate
+shows the sign-in form in place, as for the credential screens' block clear; the typed code is kept and
+the same request is sent again after the sign-in. A visit under way is refused by the server and the
+screen says no operation resolves it today (OD-FUL-008-01). The link to an operations case is Part 2
+(FIX-OPS-002) and is shown as not available (`src/lib/dispatch/case-link.ts`). Rule R-1 applies: on
+stubs only.
+
 ## Configuration
 
 Runtime keys as for every web client (`.env.example`). The keys below are optional because no Railway
@@ -219,9 +249,9 @@ Everything below is owned by later requirements and must not be added ahead of t
 
 - Every other queue, the case workspace, search and the other journeys of the specification (later
   requirements); the AI review queue and workbench are FIX-OPSW-005, the credential review queue and
-  workbench FIX-OPSW-007.
-- A step-up screen of its own for power actions (FIX-OPSW-007's block clear uses the shared notice and the
-  gate's sign-in form) and a recovery-code screen for a lost authenticator (the runbook's support path
+  workbench FIX-OPSW-007, the dispatch exception list and workbench FIX-OPSW-006.
+- A step-up screen of its own for power actions (FIX-OPSW-007's block clear and FIX-OPSW-006's
+  takeover use the shared notice and the gate's sign-in form) and a recovery-code screen for a lost authenticator (the runbook's support path
   stands in).
 - Staff provisioning, search, notifications, analytics beyond the reporter.
 - Design tokens and UI components (`@fixora/design-system`, `@fixora/ui`, client requirements).
@@ -260,6 +290,8 @@ Root `pnpm test:e2e` builds and runs it with the shared harness's suites. The re
 real-shaped stub of the Diagnosis routes (`e2e/review-stub.ts`) that checks the bearer, the `Idempotency-Key`
 and the closed set of body fields, run with axe (WCAG 2.2 AA rules) on every data screen. The credential
 journeys (`e2e/specs/credentials.spec.ts`) use `e2e/credential-stub.ts`, a stateful stub of the Supply and
-Trust & Risk staff routes held to the same checks plus the query. The stubs prove this
+Trust & Risk staff routes held to the same checks plus the query. The dispatch journeys (`e2e/specs/dispatch.spec.ts`) use
+`e2e/dispatch-stub.ts`, a stateful stub of the Fulfillment and Service Execution staff routes held to the
+same checks. The stubs prove this
 app, not the provider or the API; `apps/api/src/ops-review-chain.integration.test.ts` drives the same chain
 against the real pipeline and the real `Authorizer`. Observability: reports go to the browser console in development and nowhere when deployed.
