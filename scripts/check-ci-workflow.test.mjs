@@ -515,12 +515,14 @@ describe('the failure-artifact step (owner decision, founder round 32, 2026-11-3
   test('the step placed before the browser suites, or not directly after them', () => {
     const before = without.replace(e2eStep, step + e2eStep);
     assert.ok(before.includes(step + e2eStep));
-    assert.ok(codes(before).includes('CI_ARTIFACT_STEP_MISPLACED'));
+    assert.ok(names(before, 'CI_ARTIFACT_STEP_MISPLACED', 'is the step right after pnpm test:e2e'));
     const afterInstall = without.replace(
       "      - run: pnpm e2e:install\n        if: steps.scope.outputs.docs_only != 'true'\n",
       `      - run: pnpm e2e:install\n        if: steps.scope.outputs.docs_only != 'true'\n${step}`,
     );
-    assert.ok(codes(afterInstall).includes('CI_ARTIFACT_STEP_MISPLACED'));
+    assert.ok(
+      names(afterInstall, 'CI_ARTIFACT_STEP_MISPLACED', 'is the step right after pnpm test:e2e'),
+    );
   });
 
   test('a different condition, or none', () => {
@@ -532,16 +534,19 @@ describe('the failure-artifact step (owner decision, founder round 32, 2026-11-3
       "if: failure() || steps.scope.outputs.docs_only != 'true'",
     ]) {
       const weakened = changed((text) => text.replace(ARTIFACT_STEP.condition, condition));
-      assert.ok(codes(weakened).includes('CI_ARTIFACT_STEP_INVALID'), condition);
+      assert.ok(names(weakened, 'CI_ARTIFACT_STEP_INVALID', 'its condition is exactly'), condition);
+      // a step that is not exact gets no exemption: its action and condition stay refused
+      assert.ok(codes(weakened).includes('CI_FOREIGN_ACTION'), condition);
+      assert.ok(codes(weakened).includes('CI_CONDITION_NOT_ALLOWED'), condition);
     }
     const none = changed((text) => text.replace(`        ${ARTIFACT_STEP.condition}\n`, ''));
-    assert.ok(codes(none).includes('CI_ARTIFACT_STEP_INVALID'));
+    assert.ok(names(none, 'CI_ARTIFACT_STEP_INVALID', 'its keys are exactly uses, if and with'));
     // the artifact condition on any other step is still refused
     const onCache = workflow.replace(
       '      - uses: actions/cache@v4\n        with:\n          path: ~/.cache/ms-playwright\n',
       `      - uses: actions/cache@v4\n        ${ARTIFACT_STEP.condition}\n        with:\n          path: ~/.cache/ms-playwright\n`,
     );
-    assert.ok(codes(onCache).includes('CI_CONDITION_NOT_ALLOWED'));
+    assert.ok(names(onCache, 'CI_CONDITION_NOT_ALLOWED', 'only the code-only steps'));
   });
 
   test('retention above 7 days, not a whole number, or absent', () => {
@@ -549,10 +554,17 @@ describe('the failure-artifact step (owner decision, founder round 32, 2026-11-3
       const weakened = changed((text) =>
         text.replace('retention-days: 7\n', `retention-days: ${days}\n`),
       );
-      assert.ok(codes(weakened).includes('CI_ARTIFACT_STEP_INVALID'), days);
+      assert.ok(
+        names(
+          weakened,
+          'CI_ARTIFACT_STEP_INVALID',
+          'retention-days is a whole number of at most 7',
+        ),
+        days,
+      );
     }
     const absent = changed((text) => text.replace('          retention-days: 7\n', ''));
-    assert.ok(codes(absent).includes('CI_ARTIFACT_STEP_INVALID'));
+    assert.ok(names(absent, 'CI_ARTIFACT_STEP_INVALID', 'its inputs are exactly'));
     assert.deepEqual(
       codes(changed((text) => text.replace('retention-days: 7\n', 'retention-days: 1\n'))),
       [],
@@ -560,14 +572,23 @@ describe('the failure-artifact step (owner decision, founder round 32, 2026-11-3
   });
 
   test('if-no-files-found other than ignore, another name, or another input', () => {
-    for (const edit of [
-      (text) => text.replace('if-no-files-found: ignore', 'if-no-files-found: error'),
-      (text) => text.replace('          if-no-files-found: ignore\n', ''),
-      (text) => text.replace('name: e2e-test-results', 'name: anything'),
-      (text) => text + '          include-hidden-files: true\n',
-      (text) => text + '          overwrite: true\n',
+    for (const [edit, phrase] of [
+      [
+        (text) => text.replace('if-no-files-found: ignore', 'if-no-files-found: error'),
+        'if-no-files-found: ignore',
+      ],
+      [
+        (text) => text.replace('          if-no-files-found: ignore\n', ''),
+        'its inputs are exactly',
+      ],
+      [
+        (text) => text.replace('name: e2e-test-results', 'name: anything'),
+        'name: e2e-test-results',
+      ],
+      [(text) => text + '          include-hidden-files: true\n', 'its inputs are exactly'],
+      [(text) => text + '          overwrite: true\n', 'its inputs are exactly'],
     ]) {
-      assert.ok(codes(changed(edit)).includes('CI_ARTIFACT_STEP_INVALID'), edit.toString());
+      assert.ok(names(changed(edit), 'CI_ARTIFACT_STEP_INVALID', phrase), edit.toString());
     }
   });
 
@@ -589,14 +610,20 @@ describe('the failure-artifact step (owner decision, founder round 32, 2026-11-3
       const listed = changed((text) =>
         text.replace('            tests/e2e/test-results\n', `            ${path}\n`),
       );
-      assert.ok(codes(listed).includes('CI_ARTIFACT_STEP_INVALID'), path);
+      assert.ok(
+        names(listed, 'CI_ARTIFACT_STEP_INVALID', 'path lists only test-results directories'),
+        path,
+      );
       const inline = changed((text) =>
         text.replace(
           '          path: |\n            tests/e2e/test-results\n            apps/operations/test-results\n            apps/management/test-results\n',
           `          path: ${path}\n`,
         ),
       );
-      assert.ok(codes(inline).includes('CI_ARTIFACT_STEP_INVALID'), path);
+      assert.ok(
+        names(inline, 'CI_ARTIFACT_STEP_INVALID', 'path lists only test-results directories'),
+        path,
+      );
     }
     const noPath = changed((text) =>
       text.replace(
@@ -604,7 +631,15 @@ describe('the failure-artifact step (owner decision, founder round 32, 2026-11-3
         '',
       ),
     );
-    assert.ok(codes(noPath).includes('CI_ARTIFACT_STEP_INVALID'));
+    assert.ok(names(noPath, 'CI_ARTIFACT_STEP_INVALID', 'its inputs are exactly'));
+    // inside the path block a "#" line is a path entry, not a comment
+    const hashEntry = changed((text) =>
+      text.replace(
+        '            tests/e2e/test-results\n',
+        '            # tests/e2e/test-results\n',
+      ),
+    );
+    assert.ok(names(hashEntry, 'CI_ARTIFACT_STEP_INVALID', 'path lists only test-results'));
   });
 
   test('a secrets, env or other expression anywhere in the step, or an env block', () => {
@@ -613,10 +648,17 @@ describe('the failure-artifact step (owner decision, founder round 32, 2026-11-3
         text.replace('            tests/e2e/test-results\n', '            ${{ secrets.TOKEN }}\n'),
       (text) => text.replace('name: e2e-test-results', 'name: e2e-${{ env.SUFFIX }}'),
       (text) => text.replace('name: e2e-test-results', 'name: e2e-${{ github.run_id }}'),
-      (text) => text + '        env:\n          SUFFIX: one\n',
+      (text) => text + '          # ${{ github.token }}\n',
     ]) {
-      assert.ok(codes(changed(edit)).includes('CI_ARTIFACT_STEP_INVALID'), edit.toString());
+      assert.ok(
+        names(changed(edit), 'CI_ARTIFACT_STEP_INVALID', 'no ${{ }} expression'),
+        edit.toString(),
+      );
     }
+    const envBlock = changed((text) => text + '        env:\n          SUFFIX: one\n');
+    assert.ok(
+      names(envBlock, 'CI_ARTIFACT_STEP_INVALID', 'its keys are exactly uses, if and with'),
+    );
     const secret = changed((text) =>
       text.replace('            tests/e2e/test-results\n', '            ${{ secrets.TOKEN }}\n'),
     );
@@ -634,14 +676,141 @@ describe('the failure-artifact step (owner decision, founder round 32, 2026-11-3
     assert.ok(names(tolerated, 'CI_ARTIFACT_STEP_INVALID', 'does not continue on error'));
     assert.ok(codes(tolerated).includes('CI_CONTINUE_ON_ERROR'));
     const capped = changed((text) => text + '        timeout-minutes: 1\n');
-    assert.ok(codes(capped).includes('CI_ARTIFACT_STEP_INVALID'));
+    assert.ok(names(capped, 'CI_ARTIFACT_STEP_INVALID', 'its keys are exactly uses, if and with'));
   });
 
   test('another version or another upload action is still foreign', () => {
     for (const action of ['actions/upload-artifact@v3', 'actions/upload-artifact@main']) {
       const other = changed((text) => text.replace(ARTIFACT_STEP.action, action));
-      assert.ok(codes(other).includes('CI_FOREIGN_ACTION'), action);
-      assert.ok(codes(other).includes('CI_ARTIFACT_STEP_INVALID'), action);
+      assert.ok(names(other, 'CI_FOREIGN_ACTION', action), action);
+      assert.ok(names(other, 'CI_ARTIFACT_STEP_INVALID', 'its first line is'), action);
     }
+  });
+
+  // review fix round B1 and M1: YAML the line reader could misread must fail closed
+  describe('forms the line reader could misread', () => {
+    /** A step YAML accepts but the contract must not: always, the whole checkout, 90 days. */
+    const loose = [
+      '      - uses: actions/upload-artifact@v4\n',
+      '        if: always()\n',
+      '        with:\n',
+      '          name: anything\n',
+      '          path: .\n',
+      '          retention-days: 90\n',
+    ].join('');
+    const unreadable = (text, phrase) => names(text, 'CI_STEPS_UNREADABLE', phrase);
+
+    test('B1 (1): a comment at column 0 or under six spaces inside steps, then a loose step', () => {
+      for (const comment of ['# note\n', '  # note\n', '    # note\n']) {
+        const hidden = without.replace(e2eStep, e2eStep + comment + loose);
+        assert.ok(hidden.includes(comment + loose), JSON.stringify(comment));
+        assert.ok(unreadable(hidden, 'follows a comment that closed the steps'), comment);
+        assert.ok(names(hidden, 'CI_ARTIFACT_STEP_MISPLACED', 'found 1 lines, 0 steps'), comment);
+        assert.ok(codes(hidden).includes('CI_FOREIGN_ACTION'), comment);
+      }
+      // the same after the real step
+      const afterReal = workflow.replace(step, step + '# note\n' + loose);
+      assert.ok(unreadable(afterReal, 'follows a comment that closed the steps'));
+      assert.ok(names(afterReal, 'CI_ARTIFACT_STEP_MISPLACED', 'found 2 lines, 1 steps'));
+    });
+
+    test('B1 (2): a bare dash with the mapping below it, after the real step', () => {
+      const bare = [
+        '      -\n',
+        '        uses: actions/cache@v4\n',
+        '        if: always()\n',
+        '        with:\n',
+        '          path: .\n',
+        '          key: x\n',
+      ].join('');
+      const after = workflow.replace(step, step + bare);
+      assert.ok(unreadable(after, '"-" is not a step of the form'));
+      // its if: is not the validated line, so it is refused, not attributed to the artifact step
+      assert.ok(names(after, 'CI_CONDITION_NOT_ALLOWED', 'found "if: always()"'));
+      const bareArtifact = without.replace(
+        e2eStep,
+        e2eStep + '      -\n' + loose.replace('      - uses:', '        uses:'),
+      );
+      assert.ok(unreadable(bareArtifact, '"-" is not a step of the form'));
+      assert.ok(names(bareArtifact, 'CI_ARTIFACT_STEP_MISPLACED', 'found 1 lines, 0 steps'));
+    });
+
+    test('B1 (3): the browser steps indented four or eight spaces', () => {
+      const start = workflow.indexOf('    steps:\n', workflow.indexOf('\n  browser:\n'));
+      const end = workflow.indexOf('\n  checks:\n');
+      const section = workflow.slice(start, end);
+      for (const shift of [-2, 2]) {
+        const moved = section
+          .split('\n')
+          .map((line) => (/^ {6}/.test(line) ? (shift < 0 ? line.slice(2) : `  ${line}`) : line))
+          .join('\n');
+        const shifted = workflow.slice(0, start) + moved + workflow.slice(end);
+        assert.ok(codes(shifted).includes('CI_STEPS_UNREADABLE'), String(shift));
+      }
+      // one loose step at four or at eight spaces after the real steps
+      const four = workflow.replace(step, step + loose.replace(/^ {2}/gm, ''));
+      assert.ok(unreadable(four, "after steps: (steps is the job's last key)"));
+      assert.ok(names(four, 'CI_ARTIFACT_STEP_MISPLACED', 'found 2 lines, 1 steps'));
+      const eight = without.replace(
+        e2eStep,
+        e2eStep + '      # note\n' + loose.replace(/^/gm, '  '),
+      );
+      assert.ok(unreadable(eight, 'belongs to no step'));
+      assert.ok(names(eight, 'CI_ARTIFACT_STEP_MISPLACED', 'found 1 lines, 0 steps'));
+      // with no comment between, the lines join the e2e step, which then fails as an upload step
+      const joined = without.replace(e2eStep, e2eStep + loose.replace(/^/gm, '  '));
+      assert.ok(names(joined, 'CI_ARTIFACT_STEP_INVALID', 'its first line is'));
+      assert.ok(codes(joined).includes('CI_FOREIGN_ACTION'));
+    });
+
+    test('M1: a comment at six spaces in the middle of the step, then more inputs', () => {
+      for (const extra of [
+        '          include-hidden-files: true\n',
+        '          overwrite: true\n',
+        '          compression-level: 0\n',
+        '        env:\n          A: b\n',
+        '        id: upload\n',
+        '        timeout-minutes: 1\n',
+      ]) {
+        const split = changed((text) => text + '      # note\n' + extra);
+        assert.ok(unreadable(split, 'belongs to no step'), extra);
+      }
+    });
+
+    test('CRLF line endings', () => {
+      const crlf = workflow.replace(/\n/g, '\r\n');
+      assert.ok(unreadable(crlf, 'LF line endings only'));
+      assert.ok(names(crlf, 'CI_ARTIFACT_STEP_INVALID', 'its first line is'));
+    });
+
+    test('a quoted uses, a trailing comment, or a flow-style step', () => {
+      for (const first of [
+        '      - uses: "actions/upload-artifact@v4"\n',
+        "      - uses: 'actions/upload-artifact@v4'\n",
+        '      - uses: actions/upload-artifact@v4 # pinned\n',
+      ]) {
+        const quoted = changed((text) => text.replace(text.split('\n')[0] + '\n', first));
+        assert.ok(names(quoted, 'CI_ARTIFACT_STEP_INVALID', 'its first line is'), first);
+        assert.ok(codes(quoted).includes('CI_FOREIGN_ACTION'), first);
+      }
+      for (const flow of [
+        '      - { uses: actions/upload-artifact@v4 }\n',
+        "      - { uses: actions/upload-artifact@v4, if: always(), with: { path: '.' } }\n",
+      ]) {
+        const inline = workflow.replace(step, flow);
+        assert.ok(unreadable(inline, 'is not a step of the form'), flow);
+        assert.ok(names(inline, 'CI_ARTIFACT_STEP_MISPLACED', 'found 1 lines, 0 steps'), flow);
+      }
+    });
+
+    test('an upload-artifact line anywhere outside the validated step', () => {
+      const commented = workflow.replace(step, step + '          # actions/upload-artifact@v4\n');
+      assert.ok(names(commented, 'CI_ARTIFACT_STEP_MISPLACED', 'found 2 lines, 1 steps'));
+      const inName = without.replace(
+        '    name: browser\n',
+        '    name: browser\n    # uses: actions/upload-artifact@v4\n',
+      );
+      assert.ok(names(inName, 'CI_ARTIFACT_STEP_MISPLACED', 'found 1 lines, 0 steps'));
+    });
   });
 });

@@ -22,7 +22,13 @@
  *   - (owner decision, founder round 32, 2026-11-30) the one action outside the setup list is
  *     `actions/upload-artifact@v4`, at most once, only in `browser`, only as the step right after
  *     `pnpm test:e2e`, only on that step's failure, keeping only `test-results` directories of the
- *     repository for at most 7 days, with no expression, environment or tolerated failure.
+ *     repository for at most 7 days, with no expression, environment or tolerated failure; every
+ *     line of the file that names `upload-artifact` lies inside that one validated step, and the
+ *     action and its condition are exempt only when it validates (the condition by its line number);
+ *   - the reader is line-based, so the file uses LF line endings and each job's `steps:` (its last key)
+ *     holds only `- key: value` steps at six spaces, their lines at eight or more, and comments;
+ *     anything else there (a bare `-`, a flow-style step, another indent, a comment that would end the
+ *     section early) is a finding rather than a line the checks silently skip.
  *
  * A finding is a shape the gate must not have; the check never passes a workflow it cannot read.
  *
@@ -213,62 +219,101 @@ export const SKIPPABLE_COMMANDS = Object.freeze([
 
 /**
  * Each step-level `if:` line with the `run:` command, or the `uses:` action, of the step it belongs
- * to (`undefined` when the step's first line is neither).
+ * to (`undefined` when the step's first line is neither), and its line number in `text`.
  */
 export function conditions(text) {
   const lines = text.split('\n');
   const found = [];
   let command;
   let uses;
-  for (const raw of lines) {
+  lines.forEach((raw, line) => {
     const run = /^\s*-\s*run:\s*(.+?)\s*$/.exec(raw);
     const action = /^\s*-\s*uses:\s*(.+?)\s*$/.exec(raw);
     if (run || action || /^\s*-\s/.test(raw)) {
       command = run?.[1]; // a new step
       uses = action?.[1];
     }
-    if (/^ {4}if:/.test(raw)) continue; // a job-level condition, checked per job
+    if (/^ {4}if:/.test(raw)) return; // a job-level condition, checked per job
     const condition = /^\s*(?:-\s*)?(if:.*?)\s*$/.exec(raw);
-    if (condition) found.push({ condition: condition[1], command, uses });
-  }
+    if (condition) found.push({ condition: condition[1], command, uses, line });
+  });
   return found;
 }
 
+/** A step's first line: six spaces, a dash, one space and a plain block-mapping key. */
+const STEP_START = /^ {6}- [A-Za-z0-9_-]+:(?:\s|$)/;
+
 /**
- * The steps of a job, in order: each from its six-space `- ` line to the next line indented six
- * spaces or less (a comment between steps ends the step before it), with the step's `run:` command
- * or `uses:` action.
+ * The steps of a job and the lines the step reader cannot account for. `steps:` is the job's last
+ * key. Each step runs from its six-space `- key:` line over the lines indented eight spaces or more;
+ * a comment at six spaces ends the step before it. Every other line inside the section is a problem,
+ * so YAML the line reader would misread (a bare `-`, a flow-style step, steps at another indent, a
+ * key or a comment that would end the section while step lines follow, or a step's line after a
+ * comment that ended it) fails closed. Comments at less than six spaces may only close the job.
+ * Each step keeps its lines with their line numbers in `jobText`.
  */
-export function stepBlocks(jobText) {
+export function stepsLayout(jobText) {
+  const lines = jobText.split('\n');
   const steps = [];
-  let inSteps = false;
+  const problems = [];
+  const at = lines.findIndex((line) => /^ {4}steps:\s*$/.test(line));
+  if (at === -1) return { steps, problems };
   let current;
-  for (const line of jobText.split('\n')) {
-    if (/^ {4}steps:\s*$/.test(line)) {
-      inSteps = true;
-      continue;
-    }
-    if (!inSteps || line.trim() === '') continue;
+  let closed = false;
+  for (let i = at + 1; i < lines.length; i += 1) {
+    const line = lines[i];
+    if (line.trim() === '') continue;
     const indent = /^( *)/.exec(line)[1].length;
-    if (indent < 6) {
-      inSteps = false;
+    const comment = line.trimStart().startsWith('#');
+    if (closed) {
+      if (!comment) problems.push(`"${line.trim()}" follows a comment that closed the steps`);
+    } else if (indent < 6) {
       current = undefined;
-    } else if (/^ {6}-\s/.test(line)) {
-      current = [line];
-      steps.push(current);
-    } else if (indent === 6) current = undefined;
-    else current?.push(line);
+      if (comment) closed = true;
+      else problems.push(`"${line.trim()}" after steps: (steps is the job's last key)`);
+    } else if (indent === 6) {
+      current = undefined;
+      if (comment) continue;
+      if (STEP_START.test(line)) {
+        current = { lines: [line], at: [i] };
+        steps.push(current);
+      } else {
+        problems.push(`"${line.trim()}" is not a step of the form "- key: value" at six spaces`);
+      }
+    } else if (indent >= 8 && current !== undefined) {
+      current.lines.push(line);
+      current.at.push(i);
+    } else if (!comment) {
+      problems.push(`"${line.trim()}" belongs to no step`);
+    }
   }
-  return steps.map((lines) => {
-    const key = (name) =>
-      lines
-        .map((line) => new RegExp(`^\\s*(?:-\\s*)?${name}:\\s*(.+?)\\s*$`).exec(line))
-        .find(Boolean)?.[1];
-    return { lines, text: lines.join('\n'), run: key('run'), uses: key('uses') };
-  });
+  return {
+    steps: steps.map(({ lines: own, at: numbers }) => {
+      const key = (name) =>
+        own
+          .map((line) => new RegExp(`^\\s*(?:-\\s*)?${name}:\\s*(.+?)\\s*$`).exec(line))
+          .find(Boolean)?.[1];
+      return {
+        lines: own,
+        at: numbers,
+        text: own.join('\n'),
+        run: key('run'),
+        uses: key('uses'),
+      };
+    }),
+    problems,
+  };
 }
 
-/** Content findings for the failure-artifact step (`ARTIFACT_STEP`); empty when it is exact. */
+/** The steps of a job, in order (`stepsLayout`), each with its `run:` command or `uses:` action. */
+export function stepBlocks(jobText) {
+  return stepsLayout(jobText).steps;
+}
+
+/**
+ * Content findings for the failure-artifact step (`ARTIFACT_STEP`), empty when it is exact, and the
+ * line number (in its job's text) of its one `if:` line.
+ */
 export function artifactStepProblems(step) {
   const problems = [];
   if (step.lines[0] !== `      - uses: ${ARTIFACT_STEP.action}`) {
@@ -283,28 +328,35 @@ export function artifactStepProblems(step) {
   const paths = [];
   let stepKey;
   let input;
-  for (const line of step.lines.slice(1)) {
-    if (/^\s*#/.test(line)) continue;
+  let ifLine;
+  step.lines.slice(1).forEach((line, n) => {
     const indent = /^( *)/.exec(line)[1].length;
+    // inside the path block a "#" line is a path, not a comment
+    if (indent >= 12 && input === 'path' && inputs.get('path') === '|') {
+      paths.push(line.trim());
+      return;
+    }
+    if (/^\s*#/.test(line)) return;
     const pair = /^\s*([A-Za-z0-9_-]+):\s*(.*?)\s*$/.exec(line);
     if (indent === 8 && pair) {
       stepKey = pair[1];
       input = undefined;
       keys.push(pair[1]);
-      if (pair[1] === 'if' && `if: ${pair[2]}` !== ARTIFACT_STEP.condition) {
-        problems.push(`its condition is exactly "${ARTIFACT_STEP.condition}"`);
+      if (pair[1] === 'if') {
+        ifLine = step.at[n + 1];
+        if (`if: ${pair[2]}` !== ARTIFACT_STEP.condition) {
+          problems.push(`its condition is exactly "${ARTIFACT_STEP.condition}"`);
+        }
       }
     } else if (indent === 10 && stepKey === 'with' && pair) {
       input = pair[1];
       if (inputs.has(input)) problems.push(`with: ${input} appears once`);
       inputs.set(input, pair[2]);
       if (input === 'path' && pair[2] !== '|') paths.push(pair[2]);
-    } else if (indent >= 12 && input === 'path' && inputs.get('path') === '|') {
-      paths.push(line.trim());
     } else {
       problems.push(`unexpected line "${line.trim()}"`);
     }
-  }
+  });
   if (keys.length !== 2 || !keys.includes('if') || !keys.includes('with')) {
     problems.push(`its keys are exactly uses, if and with (found: ${keys.join(', ') || 'none'})`);
   }
@@ -340,20 +392,28 @@ export function artifactStepProblems(step) {
       );
     }
   }
-  return problems;
+  return { problems, ifLine };
 }
 
 /**
  * Findings for the failure-artifact step across the workflow: none in any job but `browser`, at most
- * one there, right after the browser suites, and in exactly its shape.
+ * one there, right after the browser suites, in exactly its shape, and every line of the file that
+ * names `upload-artifact` inside that one validated step. Returns the allowance the browser job's
+ * checks use, `{ ifLine }` (the line number of the step's `if:` in the browser job's text), only
+ * when all of that holds; otherwise `undefined`, and the action and its condition stay refused.
  */
-function checkArtifactSteps(jobs, fail) {
+function checkArtifactSteps(text, jobs, fail) {
   const isArtifact = (step) => step.uses !== undefined && /upload-artifact/.test(step.uses);
+  const mentions = text.split('\n').filter((line) => /upload-artifact/.test(line)).length;
+  let validated = 0;
+  let allowance;
+  let clean = true;
   for (const job of jobs) {
     const steps = stepBlocks(job.text);
     const found = steps.flatMap((step, at) => (isArtifact(step) ? [{ step, at }] : []));
     if (found.length === 0) continue;
     if (job.id !== ARTIFACT_STEP.job) {
+      clean = false;
       fail(
         'CI_ARTIFACT_STEP_MISPLACED',
         `${job.id}: ${ARTIFACT_STEP.action} belongs only to the ${ARTIFACT_STEP.job} job`,
@@ -361,21 +421,35 @@ function checkArtifactSteps(jobs, fail) {
       continue;
     }
     if (found.length > 1) {
+      clean = false;
       fail('CI_ARTIFACT_STEP_MISPLACED', `${job.id}: ${ARTIFACT_STEP.action} appears at most once`);
     }
     const suites = steps.findIndex((step) => step.run === ARTIFACT_STEP.after);
     for (const { step, at } of found) {
       if (suites === -1 || at !== suites + 1) {
+        clean = false;
         fail(
           'CI_ARTIFACT_STEP_MISPLACED',
           `${job.id}: ${ARTIFACT_STEP.action} is the step right after ${ARTIFACT_STEP.after}`,
         );
       }
-      for (const problem of artifactStepProblems(step)) {
+      const { problems, ifLine } = artifactStepProblems(step);
+      for (const problem of problems) {
         fail('CI_ARTIFACT_STEP_INVALID', `${job.id}: the ${ARTIFACT_STEP.action} step: ${problem}`);
       }
+      validated += 1;
+      if (problems.length > 0) clean = false;
+      else allowance = { ifLine };
     }
   }
+  if (mentions !== validated) {
+    fail(
+      'CI_ARTIFACT_STEP_MISPLACED',
+      `every line naming upload-artifact is the uses: line of the one validated ${ARTIFACT_STEP.job} step (found ${String(mentions)} lines, ${String(validated)} steps)`,
+    );
+    clean = false;
+  }
+  return clean && validated === 1 ? allowance : undefined;
 }
 
 /** `run:` lines of the text, in file order, trimmed. */
@@ -398,7 +472,9 @@ export function jobBlocks(text) {
   const jobs = [];
   let current;
   for (const line of lines.slice(at + 1)) {
-    if (/^\S/.test(line)) break; // the next top-level key
+    // the next top-level key; a comment at column 0 stays with the job it is in, so the step reader
+    // sees it (and refuses it inside steps)
+    if (/^[^\s#]/.test(line)) break;
     const id = /^ {2}([A-Za-z0-9_-]+):\s*$/.exec(line);
     if (id) {
       current = { id: id[1], lines: [] };
@@ -440,7 +516,7 @@ export function jobNeeds(jobText) {
 }
 
 /** Findings for one work job: its commands in order, preparation, conditions, services. */
-function checkWorkJob(id, jobText, spec, fail) {
+function checkWorkJob(id, jobText, spec, fail, artifact) {
   const commands = runCommands(jobText);
   const prepareAt = commands.indexOf(PREPARE_COMMAND);
   if (prepareAt !== 1 || commands.lastIndexOf(PREPARE_COMMAND) !== prepareAt) {
@@ -463,9 +539,9 @@ function checkWorkJob(id, jobText, spec, fail) {
     );
   }
   const jobConditions = conditions(jobText);
-  for (const { condition, command, uses } of jobConditions) {
-    // the failure-artifact step's own condition is checked with the step (checkArtifactSteps)
-    if (id === ARTIFACT_STEP.job && uses === ARTIFACT_STEP.action) continue;
+  for (const { condition, command, line } of jobConditions) {
+    // the one validated failure-artifact step's own if: line, by line number (checkArtifactSteps)
+    if (id === ARTIFACT_STEP.job && artifact !== undefined && line === artifact.ifLine) continue;
     if (command === MEDIA_TOOLS_COMMAND) {
       if (condition !== MEDIA_TOOLS_CONDITION) {
         fail(
@@ -506,7 +582,7 @@ function checkWorkJob(id, jobText, spec, fail) {
   const foreign = actions.filter(
     (action) =>
       !ALLOWED_ACTIONS.includes(action) &&
-      !(id === ARTIFACT_STEP.job && action === ARTIFACT_STEP.action),
+      !(id === ARTIFACT_STEP.job && artifact !== undefined && action === ARTIFACT_STEP.action),
   );
   if (foreign.length > 0) {
     fail(
@@ -581,7 +657,12 @@ export function checkWorkflow(text) {
     );
   }
 
+  // the step reader below is line-based: a carriage return would hide what a line ends with
+  if (text.includes('\r')) {
+    fail('CI_STEPS_UNREADABLE', 'the workflow uses LF line endings only');
+  }
   const jobs = jobBlocks(text);
+  const artifact = checkArtifactSteps(text, jobs, fail);
   const ids = jobs.map((job) => job.id);
   const expectedIds = [...Object.keys(WORK_JOBS), GATE_JOB];
   if (ids.length !== expectedIds.length || expectedIds.some((id) => !ids.includes(id))) {
@@ -595,9 +676,11 @@ export function checkWorkflow(text) {
       fail('CI_TIMEOUT_MISSING', `${job.id}: the job must declare timeout-minutes`);
     }
     const spec = WORK_JOBS[job.id];
-    if (spec !== undefined) checkWorkJob(job.id, job.text, spec, fail);
+    for (const problem of stepsLayout(job.text).problems) {
+      fail('CI_STEPS_UNREADABLE', `${job.id}: ${problem}`);
+    }
+    if (spec !== undefined) checkWorkJob(job.id, job.text, spec, fail, artifact);
   }
-  checkArtifactSteps(jobs, fail);
 
   const gate = jobs.find((job) => job.id === GATE_JOB);
   if (gate !== undefined) {
