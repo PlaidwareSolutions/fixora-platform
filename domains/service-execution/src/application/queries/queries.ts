@@ -41,6 +41,7 @@ import {
   type ScopeChangeOptions,
   type ScopeCommandOptions,
   type ScopeDecisionOptions,
+  customerConcernOptions,
   customerSignoffOptions,
   evidenceWriteOptions,
   findingWriteOptions,
@@ -474,7 +475,9 @@ const NOT_NOW_FOR_OTHERS = Object.freeze({
  * `withSignoffRight` (no state rule: an outcome is written only once the work is completed).
  * FIX-HO-014 Part 2: for a household viewer, and only while this composition serves a sign-off
  * statement (OD-W7-13), the sign-off command's own pure steps are run in this transaction
- * (`customerSignoffOptions`); the actor steps are asked after it closed.
+ * (`customerSignoffOptions`); the actor steps are asked after it closed. FIX-HO-014 hand-off H-8:
+ * for a household viewer, `RecordCustomerConcern`'s own state rule is run the same way
+ * (`customerConcernOptions`); its actor steps are the same two, asked after the transaction.
  */
 export async function getServiceOutcome(
   runtime: ServiceRuntime,
@@ -500,13 +503,19 @@ export async function getServiceOutcome(
       signerUserId: viewer.userId,
       at: runtime.clock(),
     }).canSignOff;
-  return Object.freeze({ dto, viewer, workOrder, signoffNow });
+  // H-8: the concern command's state rule; no statement gate (OD-W7-13 governs the sign-off wording)
+  const concernNow = viewer.kind === 'HOMEOWNER' && customerConcernOptions(workOrder).canReport;
+  return Object.freeze({ dto, viewer, workOrder, signoffNow, concernNow });
 }
 
-/** The outcome as read inside its transaction, before the creator and sign-off steps. */
-export interface SignoffRead extends CreatorRead<Omit<ServiceOutcomeViewDto, 'can_sign_off'>> {
+/** The outcome as read inside its transaction, before the creator, sign-off and concern steps. */
+export interface SignoffRead extends CreatorRead<
+  Omit<ServiceOutcomeViewDto, 'can_sign_off' | 'can_report_problem'>
+> {
   /** What the sign-off command's pure steps accept now (household viewer, statement served). */
   readonly signoffNow: boolean;
+  /** What the concern command's state rule accepts now (household viewer). */
+  readonly concernNow: boolean;
 }
 
 /**
@@ -516,25 +525,32 @@ export interface SignoffRead extends CreatorRead<Omit<ServiceOutcomeViewDto, 'ca
  * remaining actor step through the port: independent of the work order's technician
  * (OD-SVC-005-01, fail closed). A non-participant answer is false; a failed port read propagates as
  * the retryable port error, never a pass (S6). The recent sign-in is the route's check and is not
- * stated here. Technician and staff viewers read false.
+ * stated here. Technician and staff viewers read false. FIX-HO-014 hand-off H-8:
+ * `can_report_problem` is stated the same way from `RecordCustomerConcern`'s steps (the creator
+ * step above, the state rule in the transaction, the same independence check), with no statement
+ * gate; one independence read serves both statements.
  */
 export async function withSignoffRight(
   runtime: ServiceRuntime,
   read: SignoffRead,
 ): Promise<ServiceOutcomeViewDto> {
   const dto = await forRequestCreator(runtime, read);
-  let allowed = false;
-  if (read.viewer.kind === 'HOMEOWNER' && read.signoffNow) {
+  let independent = false;
+  if (read.viewer.kind === 'HOMEOWNER' && (read.signoffNow || read.concernNow)) {
     try {
       await requireIndependentOf(runtime, read.viewer.userId, read.workOrder);
-      allowed = true;
+      independent = true;
     } catch (failure) {
       if (!(isAppError(failure) && failure.code === SERVICE_ACTOR_NOT_PERMITTED.code)) {
         throw failure;
       }
     }
   }
-  return Object.freeze({ ...dto, can_sign_off: allowed });
+  return Object.freeze({
+    ...dto,
+    can_sign_off: independent && read.signoffNow,
+    can_report_problem: independent && read.concernNow,
+  });
 }
 
 /**

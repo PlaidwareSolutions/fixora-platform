@@ -347,13 +347,16 @@ export interface CompletionRequirementDto {
 /**
  * `GetServiceOutcome`: the outcome nothing supersedes, or null while none is recorded. FIX-HO-014
  * Part 2: the work order's version (the `expected_version` a sign-off sends back) and whether the
- * caller may sign off now (the household's creator only; false for every other viewer).
+ * caller may sign off now (the household's creator only; false for every other viewer). FIX-HO-014
+ * hand-off H-8: whether the caller may report a problem now (`RecordCustomerConcern`'s own steps;
+ * the household's creator only, in `COMPLETED` and `CUSTOMER_REVIEW`; false for every other viewer).
  */
 export interface ServiceOutcomeViewDto {
   readonly work_order_id: string;
   readonly outcome: ServiceOutcomeDto | null;
   readonly work_order_version: number;
   readonly can_sign_off: boolean;
+  readonly can_report_problem: boolean;
 }
 
 /**
