@@ -677,6 +677,20 @@ export const RETENTION_CLASSES: RetentionRegistry = Object.freeze([
     'INTERNAL',
     'Each examination of an unknown provider call by the provider sweep and what it found: ids, codes and instants only (append only).',
   ),
+  // FIX-COM-002 Part 3 (plan P3-D4, P3-D7, P3-D15; migration 0117): a payee's provider reference and a
+  // person's payout release requests, financial records
+  commerceRecord(
+    'commerce-payee-provider-reference',
+    'commerce.payee_provider_references',
+    'CONFIDENTIAL',
+    "The payment provider's opaque reference of a payee company, the provider account a payout is sent to; no bank or account field (append only).",
+  ),
+  commerceRecord(
+    'commerce-payout-release-intent',
+    'commerce.payout_release_intents',
+    'CONFIDENTIAL',
+    'What a person asked the payment provider to pay out, recorded before the call under its operation id, with the rule version it used, who asked, and its resolution (no row deleted).',
+  ),
   Object.freeze({
     id: 'commerce-aggregate-operation',
     owner: COMMERCE_OWNER,

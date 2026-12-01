@@ -59,6 +59,17 @@ export const PAYMENT_STAFF_READ = declare({
     'Read any payment with its fee split, provider calls and reconciliation items (staff).',
 });
 
+// FIX-COM-002 Part 3 (plan P3-D10; migration `0118`): staff keys held by `platform_admin`
+export const PAYOUT_EVALUATE = declare({
+  key: 'payout.evaluate',
+  description:
+    "Evaluate a payout's eligibility and hold an eligible payout for release (staff; OD-W6-07 A).",
+});
+export const PAYOUT_RELEASE = declare({
+  key: 'payout.release',
+  description: 'Release one eligible payout to the payee (staff; OD-W6-07 A: a person releases).',
+});
+
 export const COMMERCE_PERMISSIONS: readonly CommercePermission[] = Object.freeze([
   PAYMENT_READ,
   PAYMENT_CREATE,
@@ -67,4 +78,6 @@ export const COMMERCE_PERMISSIONS: readonly CommercePermission[] = Object.freeze
   PAYMENT_REFUND,
   PAYMENT_RECONCILE,
   PAYMENT_STAFF_READ,
+  PAYOUT_EVALUATE,
+  PAYOUT_RELEASE,
 ]);

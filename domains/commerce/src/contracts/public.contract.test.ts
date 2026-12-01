@@ -33,8 +33,8 @@ describe('FIX-COM-001 public contract surface (AC-5, AC-6)', () => {
   });
 
   // FIX-COM-004 Part 1 (plan D-4): the eight registered identities, the producer and the
-  // consumed types; payload types are type-only
-  test('the events entry exports the Part 1 identities and nothing else', async () => {
+  // consumed types; payload types are type-only. FIX-COM-002 Part 3 (P3-D9): the four payout events
+  test('the events entry exports the registered identities and nothing else', async () => {
     const events = await import('./events.js');
     expect(Object.keys(events).sort()).toEqual([
       'COMMERCE_CONSUMED_EVENT_TYPES',
@@ -45,6 +45,10 @@ describe('FIX-COM-001 public contract surface (AC-5, AC-6)', () => {
       'PAYMENT_CAPTURED',
       'PAYMENT_CAPTURE_FAILED',
       'PAYMENT_CREATED',
+      'PAYOUT_ELIGIBLE',
+      'PAYOUT_FAILED',
+      'PAYOUT_HELD',
+      'PAYOUT_RELEASED',
       'RECONCILIATION_EXCEPTION_CREATED',
       'REFUND_COMPLETED',
       'REFUND_REQUESTED',
@@ -57,6 +61,10 @@ describe('FIX-COM-001 public contract surface (AC-5, AC-6)', () => {
       'fixora.commerce.payment_capture_failed',
       'fixora.commerce.refund_requested',
       'fixora.commerce.refund_completed',
+      'fixora.commerce.payout_eligible',
+      'fixora.commerce.payout_held',
+      'fixora.commerce.payout_released',
+      'fixora.commerce.payout_failed',
       'fixora.commerce.reconciliation_exception_created',
     ]);
   });

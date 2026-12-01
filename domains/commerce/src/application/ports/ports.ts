@@ -59,6 +59,18 @@ export interface OrganizationMembershipPort {
 }
 
 /**
+ * FIX-COM-002 Part 3 (plan P3-D3; G-COM-004-2): Trust & Risk's `GetEligibilityBlockState` on the
+ * payee contractor company, read as the payout's risk hold. `CLEAR` is no hold, `BLOCKED` a hold;
+ * `UNKNOWN` (any failure, an unreadable state) is unknown and never eligible. The read runs in a
+ * transaction of its own on the decision pool and never joins Commerce's (ADR-0011 T2, P1).
+ */
+export type PayeeBlockState = 'CLEAR' | 'BLOCKED' | 'UNKNOWN';
+
+export interface PayoutRiskPort {
+  payeeBlockState(payeeOrganizationId: string): Promise<PayeeBlockState>;
+}
+
+/**
  * Trust & Risk's `EvaluatePolicy` (S3) and `GetPolicyVersion` (the decided values of the version a
  * decision named; allowlisted by the composition), the FIX-SVC-002 review M4 adapter shape. A
  * rejection with `POLICY_UNRESOLVED` and the basis `NO_ACTIVE_VERSION` means no active version.

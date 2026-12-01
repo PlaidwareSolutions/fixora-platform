@@ -12,7 +12,7 @@ import { assertTransaction, write } from './sql.js';
  * per kind, subject and reason (`attention_items_open_key`), append only. `raiseAttentionItem` inserts with
  * `ON CONFLICT DO NOTHING`, so a job that finds the same thing on every run raises it once and its
  * transaction stays usable. The conflict target is left unnamed on purpose: the statement then
- * matches the open key whether it is the full index of 0117 or the partial index FIX-ECO-005
+ * matches the open key whether it is the full index of 0119 or the partial index FIX-ECO-005
  * makes of it, so this code keeps working across that migration (review of FIX-ECO-005). Closed kinds and reason codes, ids only: no address, no partner wording,
  * no person. The staff list and the resolution are FIX-ECO-005's (plan D-15).
  */
