@@ -35,18 +35,24 @@ red one). The run takes the first step that applies:
 2. **Eject** the head entry, removing the label and commenting why, when it is a draft, targets
    another branch, comes from a fork, its CI failed on its current head, or no CI run started on its
    head within 30 minutes of its last update; then look at the next entry.
-2a. **Resolve** a head entry that conflicts with `main` (amended 2026-12-01, after #575 was ejected
-   twice for the progress report alone) when the only conflicted file is
-   `docs/progress/COFOUNDER_DEVELOPMENT_PROGRESS.md` (`scripts/merge-queue-resolve.mjs`): fetch the
-   branch and `main` and check both are the commits the run read; check the branch out by id in a
-   separate worktree; merge `main` in; run `main`'s own `node scripts/reconcile.mjs --sync --root
-   <worktree>` (which resolves only conflicts made of computed lines and ledger rows one side made
-   DONE, refuses anything else, then recomputes and verifies the report, as a lane does by hand);
-   check no markers remain; commit the merge and push it with a plain (never forced) push. That
-   push starts CI on the branch, and step 4 merges it only once that run passes. A conflict in any
-   other file, or a report that reconcile refuses, ejects as before; a fetch or push that lost a
-   race waits for the next run. Nothing from the pull request runs: the worktree is data to main's
-   script, git runs no hook, and no merge driver or filter is configured.
+   **Resolve instead of eject** (amended 2026-12-01, after #575 was ejected twice for the progress
+   report alone; `scripts/merge-queue-resolve.mjs`): when the head entry conflicts with `main` and
+   the only conflicted file is `docs/progress/COFOUNDER_DEVELOPMENT_PROGRESS.md`, the queue fetches
+   the branch and `main` and checks both are the commits the run read, checks the branch out by id
+   in a separate worktree, merges `main` in, runs `main`'s own `node scripts/reconcile.mjs --sync
+   --root <worktree>` (which resolves only conflicts made of computed lines and ledger rows one side
+   made DONE, refuses anything else, then recomputes and verifies the report, as a lane does by
+   hand), checks no markers remain, commits the merge and pushes it with a plain (never forced)
+   push. If the merge is clean there (GitHub's view was stale) it pushes that merge, the same update
+   step 3 makes. The push starts CI on the branch, and step 4 merges only once that run passes. It
+   ejects on a conflict in any other file, a report reconcile refuses, a branch holding symbolic
+   links, a deleted branch or a push refused for a reason other than the branch moving; it waits
+   for the next run when the branch or `main` moved, or the runner failed (fetch, worktree, commit).
+   Nothing from the pull request runs: the worktree is data to `main`'s script, git runs no hook
+   and ignores system config (no git-lfs filter), reconcile runs without the token, and the token
+   reaches git only for the push, through the environment. The branch's `.gitattributes` still
+   applies (git's built-in merge drivers included); CI checks whatever results before the merge.
+   Text quoted from reconcile or git in an eject comment is set in code, without `@` or backticks.
 3. **Update** a head entry behind `main` (`PUT pulls/{n}/update-branch`, pinned to the head it read):
    `main` is merged into the branch, which starts CI on exactly the tree that would land. A refusal
    waits when it is transient (5xx, rate limit) or the head moved; any other refusal (for example a
@@ -86,7 +92,7 @@ Checked by hand on 2026-12-01: a copy of `0107_*.sql` as a second `0107` makes
 0. Because the queue updates each entry with the `main` that already holds the earlier merge, the
 later of two clashing branches carries both files, its run fails, and it is ejected to renumber. The
 system-actor registry version lives in one file, so two branches bumping it conflict and the later
-one is ejected as `dirty` (that file is not the progress report, so step 2a does not resolve it).
+one is ejected as `dirty` (that file is not the progress report, so the queue does not resolve it).
 
 Checked by hand on 2026-12-01: the resolver run against the two open pull requests then conflicting
 with `main` (#570 and #580) merged `main`, `reconcile --sync` resolved the report (`report updated

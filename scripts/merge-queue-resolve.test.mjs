@@ -1,12 +1,19 @@
 /** Report-only conflicts: resolved with main's reconcile and pushed; anything else is left alone. */
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { describe, test } from 'node:test';
 
-import { REPORT_PATH, authEnv, resolveReportConflict } from './merge-queue-resolve.mjs';
+import {
+  REPORT_PATH,
+  authEnv,
+  quoted,
+  reconcileEnv,
+  resolveReportConflict,
+  sh,
+} from './merge-queue-resolve.mjs';
 
 const OURS = '<'.repeat(7);
 const SEP = '='.repeat(7);
@@ -17,7 +24,8 @@ const FAKE_RECONCILE = `
 import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 const root = process.argv[process.argv.indexOf('--root') + 1];
-if (process.env.FAKE_RECONCILE_FAIL) { console.error('conflict at line 2 is not only in computed lines'); process.exit(1); }
+if (process.env.MERGE_QUEUE_TOKEN !== undefined) { console.error('token leaked'); process.exit(3); }
+if (process.argv.includes('--fail')) { console.error('conflict at line 2 is not only in computed lines @someone'); process.exit(1); }
 const path = join(root, ${JSON.stringify(REPORT_PATH)});
 const out = []; let skip = false;
 for (const line of readFileSync(path, 'utf8').split('\\n')) {
@@ -29,7 +37,7 @@ for (const line of readFileSync(path, 'utf8').split('\\n')) {
 writeFileSync(path, out.join('\\n').replace('As of: x', 'As of: synced'));
 `;
 
-function setup({ otherConflict = false } = {}) {
+function setup({ otherConflict = false, reportConflict = true, symlink = false } = {}) {
   const top = mkdtempSync(join(tmpdir(), 'mq-resolve-'));
   const g = (cwd, ...args) =>
     execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t', ...args], {
@@ -51,9 +59,12 @@ function setup({ otherConflict = false } = {}) {
   g(work, 'commit', '-qm', 'base');
   g(work, 'push', '-q', 'origin', 'HEAD:main');
   g(work, 'checkout', '-qb', 'feat/x');
-  write(REPORT_PATH, 'title\nAs of: x\nend\n');
+  if (reportConflict) write(REPORT_PATH, 'title\nAs of: x\nend\n');
+  else write('b.txt', 'b\n');
   if (otherConflict) write('a.txt', 'branch\n');
-  g(work, 'commit', '-qam', 'branch');
+  if (symlink) symlinkSync('/etc/hostname', join(work, 'link.md'));
+  g(work, 'add', '.');
+  g(work, 'commit', '-qm', 'branch');
   g(work, 'push', '-q', 'origin', 'feat/x');
   const headSha = g(work, 'rev-parse', 'HEAD');
   g(work, 'checkout', '-q', 'main');
@@ -68,7 +79,8 @@ function setup({ otherConflict = false } = {}) {
   const reconcile = join(top, 'fake-reconcile.mjs');
   writeFileSync(reconcile, FAKE_RECONCILE);
   const branchHead = () => g(origin, 'rev-parse', 'refs/heads/feat/x');
-  return { top, origin, repo, headSha, mainSha, reconcile, branchHead, g };
+  const worktrees = () => g(repo, 'worktree', 'list').split('\n').length;
+  return { top, origin, repo, work, headSha, mainSha, reconcile, branchHead, worktrees, g };
 }
 
 const call = (s, over = {}) =>
@@ -81,6 +93,7 @@ const call = (s, over = {}) =>
     reconcile: s.reconcile,
     pushUrl: s.origin,
     workdir: () => mkdtempSync(join(s.top, 'wt-')),
+    env: { ...process.env, MERGE_QUEUE_TOKEN: 'secret' },
     ...over,
   });
 
@@ -94,7 +107,54 @@ describe('resolveReportConflict', () => {
       `${head} ${s.headSha} ${s.mainSha}`,
     );
     assert.equal(s.g(s.origin, 'show', `${head}:${REPORT_PATH}`), 'title\nAs of: synced\nend');
-    assert.equal(s.g(s.repo, 'worktree', 'list').split('\n').length, 1);
+    assert.equal(s.worktrees(), 1);
+  });
+
+  test('a merge that is clean here (GitHub was stale) is pushed as a plain update', () => {
+    const s = setup({ reportConflict: false });
+    assert.deepEqual(call(s), { resolved: true });
+    const head = s.branchHead();
+    assert.equal(
+      s.g(s.origin, 'rev-list', '--parents', '-n', '1', head),
+      `${head} ${s.headSha} ${s.mainSha}`,
+    );
+  });
+
+  test('a branch that moves between fetch and push is retried and never overwritten', () => {
+    const s = setup();
+    const racing = (command, args, options) => {
+      if (command === 'git' && args.includes('push')) {
+        s.g(s.work, 'checkout', '-q', 'feat/x');
+        writeFileSync(join(s.work, 'c.txt'), 'c\n');
+        s.g(s.work, 'add', '.');
+        s.g(s.work, 'commit', '-qm', 'lane pushed');
+        s.g(s.work, 'push', '-q', 'origin', 'feat/x');
+      }
+      return sh(command, args, options);
+    };
+    const out = call(s, { run: racing });
+    assert.equal(out.retry, true);
+    assert.equal(s.branchHead(), s.g(s.work, 'rev-parse', 'feat/x'));
+    assert.equal(s.worktrees(), 1);
+  });
+
+  test('a branch holding a symbolic link is refused and nothing is pushed', () => {
+    const s = setup({ symlink: true });
+    const out = call(s);
+    assert.equal(out.resolved, false);
+    assert.equal(out.retry, undefined);
+    assert.match(out.reason, /symbolic links/);
+    assert.equal(s.branchHead(), s.headSha);
+    assert.equal(s.worktrees(), 1);
+  });
+
+  test('a deleted branch is refused, not retried forever', () => {
+    const s = setup();
+    s.g(s.work, 'push', '-q', 'origin', '--delete', 'feat/x');
+    const out = call(s);
+    assert.equal(out.resolved, false);
+    assert.equal(out.retry, undefined);
+    assert.match(out.reason, /no longer exists/);
   });
 
   test('a conflict in another file too is refused and nothing is pushed', () => {
@@ -104,19 +164,19 @@ describe('resolveReportConflict', () => {
     assert.equal(out.retry, undefined);
     assert.match(out.reason, /not only in the progress report \(.*a\.txt/);
     assert.equal(s.branchHead(), s.headSha);
+    assert.equal(s.worktrees(), 1);
   });
 
-  test('reconcile refusing is refused with its message and nothing is pushed', () => {
+  test('reconcile refusing is refused with its message, quoted, and nothing is pushed', () => {
     const s = setup();
-    process.env.FAKE_RECONCILE_FAIL = '1';
-    try {
-      const out = call(s);
-      assert.equal(out.resolved, false);
-      assert.match(out.reason, /reconcile could not resolve.*not only in computed lines/);
-    } finally {
-      delete process.env.FAKE_RECONCILE_FAIL;
-    }
+    const failing = join(s.top, 'failing.mjs');
+    writeFileSync(failing, FAKE_RECONCILE.replace("process.argv.includes('--fail')", 'true'));
+    const out = call(s, { reconcile: failing });
+    assert.equal(out.resolved, false);
+    assert.match(out.reason, /reconcile could not resolve.*`conflict at line 2 .*someone`/);
+    assert.doesNotMatch(out.reason, /@/);
     assert.equal(s.branchHead(), s.headSha);
+    assert.equal(s.worktrees(), 1);
   });
 
   test('a branch or main that moved since the read is retried, not resolved', () => {
@@ -140,6 +200,16 @@ describe('resolveReportConflict', () => {
       false,
     );
     assert.equal(call(s, { run: never, mainSha: 'main' }).resolved, false);
+  });
+
+  test('reconcile gets no token, and quoted text cannot mention or break out of code', () => {
+    const env = reconcileEnv({ PATH: '/bin', MERGE_QUEUE_TOKEN: 's', GITHUB_TOKEN: 'g' });
+    assert.deepEqual(Object.keys(env).sort(), [
+      'GIT_CONFIG_NOSYSTEM',
+      'GIT_TERMINAL_PROMPT',
+      'PATH',
+    ]);
+    assert.equal(quoted('hi @all `x`\nsecond'), '`hi all x`');
   });
 
   test('the token reaches git only through the environment', () => {
