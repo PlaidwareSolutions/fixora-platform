@@ -66,3 +66,49 @@ No ADR: no technology, deployable, vendor or boundary change; the read is Commer
 | G-CON-010-2 | New lead item: the export is reported by the client only; a server audit of the report read is not built (D-12) |
 | OD-W6-20 | Note: contractor half built by FIX-CON-010 (amount paid out and status, CSV); share and fee breakdown not shown |
 | G-COM-002-6 | Note: until a payout is created, `/payouts` shows "No payout recorded yet" |
+
+## 5. Implementation record (2026-12-01, branch `local/con010`, not pushed)
+
+**Status:** IN PROGRESS (section 0): built and tested against seeded payouts and mocked answers; DONE only when FIX-COM-002, 004 and 005 are DONE and a pull request confirms the read against a created payout.
+
+### 5.1 Built
+
+| Area | What |
+| --- | --- |
+| Identity | `0125_identity-contractor-payout-report-permission.sql`: `contractor.payout-report.read` (organization), granted to `contractor_admin` only; pins updated |
+| Commerce | `PayoutRepository.listPayoutsOfPayee` (payee filter in SQL; only the amount paid out selected), `queries.getContractorPayouts`, `CONTRACTOR_PAYOUT_REPORT_READ`, `PAYOUT_REPORT_LIMIT = 100`; spec amendment appended; 5 integration tests |
+| API | `GET /api/v1/contractors/{contractorId}/payouts` (`listContractorPayouts`; the company confirmed through Supply, the `companyOfPath` of FIX-TECH-013); OpenAPI entry (`ContractorPayoutsResponse`, `additionalProperties: false`, amount `PositiveMoney`) and generated client; route pins, Commerce matrix row (16 routes), authorization matrix pin; 3 route unit tests, 3 integration tests. The path is the API specification's own, so no API specification amendment |
+| Contractor app | `/payouts` (`PayoutsScreen`, `PayoutsFrame`, `PayoutsBody`), `lib/payouts.ts` (`readPayouts`, `amountText`, `PAYOUT_STATUS_WORDS`, `payoutsDisplay`, `csvCell`, `payoutsCsv`, `watchConnectivity`), `NAV` row, route, funnel names, README; source scan (no payout command, one Commerce read) |
+| Browser | `con-010-payouts-states.spec.ts` (mocked, contract-checked) and `con-010-payouts.spec.ts` (unmocked); both in the `chromium` project, so `scripts/ci-suites.mjs` needs no change. `con-001` (navigation) and `con-012` (baseline: axe, overflow, 44 px targets, refused state) gain the new entry and screen |
+
+### 5.2 Deltas from the plan
+
+- Amounts are formatted by `lib/payouts.ts` `amountText` (text slicing of the integer, USD only) rather than `@fixora/money`: adding the workspace dependency to the contractor app needs a lockfile change that could not be resolved offline here. The rule is the same (exact decimal text, no float arithmetic, an unsupported currency is refused) and it is pinned by unit tests.
+- The table scrolls inside a focusable region on a narrow screen (the 360 px and 320 px checks).
+
+### 5.3 Checks
+
+| Check | Result |
+| --- | --- |
+| `db:validate` | OK, 125 migrations (0001..0125) |
+| Commerce unit / contract / integration | 565 / 5 / 298 passed |
+| Customer & Identity unit; seeds integration (pins) | 217; 6 passed |
+| `apps/api` unit / contract | 1515 / 7 passed |
+| `apps/api` integration: `contractor-payouts`, `commerce-matrix`, `authorization-matrix` | 30 passed |
+| `apps/contractor` unit; typecheck; lint | 276 passed (22 new); clean |
+| `tests/architecture` | 287 passed |
+| `platform/api-contract` tests; `contracts:validate` | 76 passed, 1 failed (pre-existing, below); OK, 350 operations, generated artefacts current |
+| Browser, `chromium`: `con-010`, `con-001`, `con-012` | 60 passed (local Chromium) |
+| Prettier on every changed file | clean |
+
+The one `platform/api-contract` failure is not this branch's: its baseline comparison reads `origin/main`, which has `/api/v1/manage/roles` and `StaffRoleListResponse` from another lane that the lane branch does not have yet, so it reports them "removed". This branch adds operations only.
+
+### 5.4 Broken by hand (each restored after)
+
+| Guard broken | Caught by |
+| --- | --- |
+| Payee filter removed from `PAYOUTS_OF_PAYEE_SQL` (another company's payouts) | Commerce `contractor-payouts.integration.test.ts`: "another company's payouts are never listed" |
+| Migration 0125 also grants `technician` (a role without the amount right) | `apps/api` `contractor-payouts.integration.test.ts`: "refused alike: a technician of the company ..." |
+| `csvCell` formula guard emptied (CSV injection) | `lib/payouts.test.ts`: "guards every cell a spreadsheet would run as a formula" |
+| `payoutsDisplay` shows a failed re-read's last report as current (stale display) | `lib/payouts.test.ts`: "a failed re-read after a good answer keeps the report, marked stale" |
+| A "Request payout" button added to the screen (payout action) | `source-scan.test.ts` and `components/payouts.test.tsx` (2 tests) |

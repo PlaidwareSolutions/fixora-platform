@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 
-import { basisPoints } from '@fixora/money';
+import { type MoneyWire, basisPoints, toWire } from '@fixora/money';
 import type { Transaction } from '@fixora/platform-database';
 import * as testing from '@fixora/platform-database/testing';
 import { runWithContext } from '@fixora/platform-observability';
@@ -43,7 +43,8 @@ const PATH: Record<PayoutState, readonly PayoutState[]> = {
 interface Seeded {
   readonly payoutId: string;
   readonly workOrderId: string;
-  readonly amountMinor: number;
+  /** The amount paid out, as the wire carries it. */
+  readonly paidOut: MoneyWire;
 }
 
 describe('FIX-CON-010: GetContractorPayouts', () => {
@@ -111,7 +112,7 @@ describe('FIX-CON-010: GetContractorPayouts', () => {
           }),
         );
       }
-      return { payoutId: payout.id, workOrderId, amountMinor: Number(payout.amount.amountMinor) };
+      return { payoutId: payout.id, workOrderId, paidOut: toWire(payout.amount) };
     });
   }
 
@@ -133,8 +134,9 @@ describe('FIX-CON-010: GetContractorPayouts', () => {
     const last = answer.payouts.at(-1);
     expect(last?.work_order_id).toBe(first?.workOrderId);
     // the amount paid out is the share less the processing fee, as recorded (a test value)
-    expect(last?.amount).toEqual({ amount_minor: first?.amountMinor, currency: 'USD' });
-    expect(first?.amountMinor).toBeGreaterThan(0);
+    expect(last?.amount).toEqual(first?.paidOut);
+    expect(first?.paidOut.currency).toBe('USD');
+    expect(first?.paidOut.amount_minor).toBeGreaterThan(0);
   });
 
   test('D-6: exactly the named fields at every level; no share, fee, payment, provider or reference', async () => {
