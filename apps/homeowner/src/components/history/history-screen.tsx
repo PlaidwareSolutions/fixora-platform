@@ -7,12 +7,15 @@ import { Suspense, useEffect, useState } from 'react';
 
 import { useServices } from '../../lib/app-context';
 import { type HistoryView, loadServiceHistory } from '../../lib/history/load';
+import { keptServiceHistory } from '../../lib/offline/kept-reads';
+import { useKeptRead, useRetainKept } from '../../lib/offline/use-kept-read';
 import { HISTORY_WORDS } from '../../lib/history/words';
 import { statesEmpty } from '../../lib/history/read';
 import { useRevalidatingLoad } from '../../lib/property-dashboard/use-revalidating-load';
 import { chooseView, pickerItems } from '../../lib/property-dashboard/views';
 import { ROUTES } from '../../lib/routes';
 import { PropertyPicker } from '../property/property-views';
+import { KeptReadPanel } from '../offline/kept-read-view';
 import { Protected } from '../protected';
 import { StateView } from '../state-view';
 import { HistoryList, HistoryStale, HistoryUnreadable } from './history-view';
@@ -53,11 +56,24 @@ function HistoryScreen({ propertyId }: { readonly propertyId: string }) {
     `history:${propertyId}:${String(pages)}`,
   );
   useViewedReport(state.phase === 'success' ? state.data : undefined);
+  // FIX-HO-019 D-6: the history text kept on this device, while the server has not answered or cannot be reached
+  const kept = useKeptRead('history', propertyId, state, (view: HistoryView, at: number) =>
+    view.kind === 'list' ? keptServiceHistory(propertyId, view, at) : undefined,
+  );
   const back = (
     <p>
       <Link href={ROUTES.propertyFor(propertyId)}>{HISTORY_WORDS.backToHome}</Link>
     </p>
   );
+  if (kept !== undefined) {
+    return (
+      <>
+        <KeptReadPanel page={kept.page} mode={kept.mode} onRetry={retry} />
+        {kept.mode === 'checking' ? <StateView state="loading" /> : null}
+        {back}
+      </>
+    );
+  }
   if (state.phase === 'loading' || state.phase === 'pending') return <StateView state="loading" />;
   if (state.phase === 'error') {
     return (
@@ -95,6 +111,7 @@ function ChooseHome() {
     (correlationId) => api.call('listProperties', { correlationId }),
     'history-homes',
   );
+  useRetainKept(state);
   if (state.phase === 'loading' || state.phase === 'pending') return <StateView state="loading" />;
   if (state.phase === 'error') {
     return (

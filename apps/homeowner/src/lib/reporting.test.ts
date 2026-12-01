@@ -70,7 +70,7 @@ describe('the market field and the property funnel (K1)', () => {
     expect(new Set(FUNNEL_EVENTS).size).toBe(FUNNEL_EVENTS.length);
     // 14 until FIX-HO-004, which adds three diagnostic intake events ; FIX-HO-005 adds seven capture and upload events;
     // FIX-HO-018 adds five install and update events; FIX-HO-015 one service-history event
-    expect(FUNNEL_EVENTS).toHaveLength(45);
+    expect(FUNNEL_EVENTS).toHaveLength(48);
   });
 
   it('pins the three first-task events of the install offer to the event list (FIX-HO-018, review m8)', async () => {
