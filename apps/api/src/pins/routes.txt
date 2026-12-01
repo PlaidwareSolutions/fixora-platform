@@ -107,6 +107,7 @@ getDiagnosticEvidence
 getEffectiveConsent
 getEligibilityBlocks
 getEquipment
+getFraudSignals
 getHealthLive
 getHealthReady
 getHousehold

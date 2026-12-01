@@ -490,6 +490,21 @@ describe('the real retention registry (FD-14 statement 8)', () => {
         'risk.claim_transitions',
         'CONFIDENTIAL',
       ],
+      // FIX-RISK-011 D-10: the payment facts and fraud signals, deferred to OD-W6-14
+      [
+        'risk-payment-fact',
+        'deferred',
+        '@fixora/domain-trust-risk',
+        'risk.payment_facts',
+        'CONFIDENTIAL',
+      ],
+      [
+        'risk-fraud-signal',
+        'deferred',
+        '@fixora/domain-trust-risk',
+        'risk.fraud_signals',
+        'RESTRICTED',
+      ],
       // FIX-COM-006 D-12: the provider-call record of ADR-0019, deferred to OD-W6-14
       [
         'payment-provider-call',
@@ -1071,6 +1086,9 @@ describe('the real retention registry (FD-14 statement 8)', () => {
       ...['risk-claim', 'risk-claim-evidence', 'risk-claim-transition'].map(
         (id): [string, unknown] => [id, expect.stringContaining('OD-W6-14') as unknown],
       ),
+      // FIX-RISK-011 D-10: the payment facts and fraud signals wait for OD-W6-14
+      ['risk-payment-fact', expect.stringContaining('OD-W6-14')],
+      ['risk-fraud-signal', expect.stringContaining('OD-W6-14')],
       // FIX-COM-006 D-12: the provider-call record waits for OD-W6-14 with the records it backs
       ['payment-provider-call', expect.stringContaining('OD-W6-14')],
       ['payment-provider-call-amount', expect.stringContaining('OD-W6-14')],
@@ -1196,7 +1214,9 @@ describe('the real retention registry (FD-14 statement 8)', () => {
                                 ? /OD-RISK-007-01[\s\S]*never purged automatically/
                                 : entry.id.startsWith('risk-complaint')
                                   ? /OD-RISK-008-03[\s\S]*never purged automatically/
-                                  : entry.id.startsWith('risk-claim')
+                                  : entry.id.startsWith('risk-claim') ||
+                                      entry.id === 'risk-payment-fact' ||
+                                      entry.id === 'risk-fraud-signal'
                                     ? /OD-W6-14[\s\S]*never purged automatically/
                                     : /redelivery horizon/,
       );
@@ -1224,6 +1244,9 @@ describe('the real retention registry (FD-14 statement 8)', () => {
       'risk.claims',
       'risk.claim_evidence',
       'risk.claim_transitions',
+      // FIX-RISK-011 D-10
+      'risk.payment_facts',
+      'risk.fraud_signals',
     ]);
     for (const table of ['risk.complaints', 'risk.complaint_transitions']) {
       expect(

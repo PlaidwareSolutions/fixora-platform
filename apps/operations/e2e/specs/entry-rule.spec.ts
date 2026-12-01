@@ -125,7 +125,8 @@ test('a holder of both keys sees and opens both surfaces', async ({ page }) => {
   await expect(page.getByRole('heading', { name: 'Credential review', exact: true })).toBeVisible();
   await expect(page.getByRole('heading', { name: PAGE_REFUSED })).toHaveCount(0);
   // a holder of the diagnosis key is admitted through the diagnosis queue, as before
-  expect(sent(stubs, /technician-activation-reviews$/).length).toBe(1);
+  // the queue read is sent after the heading renders: wait for it rather than race it
+  await expect.poll(() => sent(stubs, /technician-activation-reviews$/).length).toBe(1);
 });
 
 test('a staff account with neither key is refused at the gate, and no staff read is sent', async ({

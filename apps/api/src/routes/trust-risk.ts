@@ -29,6 +29,7 @@ import {
   ELIGIBILITY_BLOCK_READ,
   ELIGIBILITY_BLOCK_SUBJECT_UNKNOWN,
   ELIGIBILITY_BLOCK_TRANSITION_INVALID,
+  FRAUD_SIGNAL_READ,
   INCIDENT_NOT_FOUND,
   INCIDENT_OCCURRED_AT_INVALID,
   INCIDENT_OPEN,
@@ -1290,6 +1291,22 @@ export function trustRiskRoutes(options: TrustRiskRoutesOptions): RouteDefinitio
         ok(
           await queries.listComplaints({
             workOrderId: requests.complaintQuery(request.query),
+            actor: actingUser(request),
+          }),
+        ),
+    }),
+    route({
+      method: 'GET',
+      path: '/fraud-signals',
+      operationId: 'getFraudSignals',
+      permission: FRAUD_SIGNAL_READ,
+      errors: [RISK_REQUEST_INVALID],
+      // FIX-RISK-011 D-9: the fraud signals of one work order; the read is audited with a count.
+      // Record only (OD-W6-22 option A): no route changes or acts on a signal.
+      handle: async (request) =>
+        ok(
+          await queries.getFraudSignals({
+            workOrderId: requests.fraudSignalQuery(request.query),
             actor: actingUser(request),
           }),
         ),

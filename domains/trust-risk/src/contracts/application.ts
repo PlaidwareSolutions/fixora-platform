@@ -53,6 +53,8 @@ import type {
   CreateEligibilityBlockResult,
 } from '../application/commands/create-eligibility-block.js';
 import { createCredentialExpiredConsumer } from '../application/commands/credential-expired-consumer.js';
+import { createFraudSignalConsumers } from '../application/commands/fraud-signal-consumers.js';
+import { createRiskSignalEvaluation } from '../application/commands/risk-signal-evaluation.js';
 import { createCreatePolicyVersion } from '../application/commands/create-policy-version.js';
 import {
   type OpenIncidentInput,
@@ -91,6 +93,7 @@ import {
   ELIGIBILITY_BLOCK_CLEAR,
   ELIGIBILITY_BLOCK_CREATE,
   ELIGIBILITY_BLOCK_READ,
+  FRAUD_SIGNAL_READ,
   INCIDENT_OPEN,
   INCIDENT_READ,
   MANUAL_OVERRIDE_CREATE,
@@ -125,6 +128,7 @@ import {
   readPolicyVersionsPath,
   readPreviewPolicy,
   readComplaintQuery,
+  readFraudSignalQuery,
   readComplaintStep,
   readClaimEvidence,
   readClaimQuery,
@@ -147,6 +151,7 @@ import { createSafetyEscalatedConsumer } from '../application/commands/safety-es
 import { createValidatePolicyVersion } from '../application/commands/validate-policy-version.js';
 import { createGetEligibilityBlockSubject } from '../application/queries/get-eligibility-block-subject.js';
 import { createGetEligibilityBlocks } from '../application/queries/get-eligibility-blocks.js';
+import { createGetFraudSignals } from '../application/queries/get-fraud-signals.js';
 import { createGetClaim } from '../application/queries/get-claim.js';
 import { createGetIncident } from '../application/queries/get-incident.js';
 import { createListClaims } from '../application/queries/list-claims.js';
@@ -178,6 +183,7 @@ import {
   eligibilityBlockCreatedResponse,
   policyPreviewResponse,
   policyVersionListResponse,
+  type FraudSignalListResponse,
   type IncidentListResponse,
   type IncidentResponse,
   type OverrideHistoryResponse,
@@ -193,6 +199,7 @@ import {
   complaintListResponse,
   complaintResponse,
   eligibilityBlocksResponse,
+  fraudSignalListResponse,
   incidentListResponse,
   incidentResponse,
   openIncidentResponse,
@@ -275,6 +282,7 @@ export {
   ELIGIBILITY_BLOCK_CLEAR,
   ELIGIBILITY_BLOCK_CREATE,
   ELIGIBILITY_BLOCK_READ,
+  FRAUD_SIGNAL_READ,
   INCIDENT_OPEN,
   INCIDENT_READ,
   MANUAL_OVERRIDE_CREATE,
@@ -517,6 +525,12 @@ export interface IncidentQuery {
   readonly actor: TrustRiskUserActor;
 }
 
+export interface WorkOrderFraudSignalsQuery {
+  readonly workOrderId: string;
+  /** The staff member whose read is audited. */
+  readonly actor: TrustRiskUserActor;
+}
+
 export interface WorkOrderIncidentsQuery {
   readonly workOrderId: string;
   /** The staff member whose read is audited. */
@@ -556,6 +570,11 @@ export interface TrustRiskQueries {
   /** `ListClaims` (FIX-RISK-009 D-9); the read is audited in its own transaction, with a count. */
   readonly listClaims: (query: ClaimListQuery) => Promise<ClaimListResponse>;
   /**
+   * `GetFraudSignals` (FIX-RISK-011 D-9): the signals of one work order, newest first, bounded; audited
+   * in its own transaction with a count. Record only: nothing follows a signal (OD-W6-22).
+   */
+  readonly getFraudSignals: (query: WorkOrderFraudSignalsQuery) => Promise<FraudSignalListResponse>;
+  /**
    * `ListPolicyVersions` (FIX-RISK-014 D-7): a catalogue read in its own transaction, unaudited; a
    * name neither declared nor registered is `POLICY_NOT_DECLARED`.
    */
@@ -594,6 +613,8 @@ export const TRUST_RISK_REQUESTS = Object.freeze({
   openComplaint: readOpenComplaint,
   complaintStep: readComplaintStep,
   complaintQuery: readComplaintQuery,
+  // FIX-RISK-011 D-9
+  fraudSignalQuery: readFraudSignalQuery,
   openClaim: readOpenClaim,
   claimEvidence: readClaimEvidence,
   claimStep: readClaimStep,
@@ -700,6 +721,7 @@ export function createTrustRiskApplication(
   const getOverrideHistory = createGetOverrideHistory(shared);
   const getEligibilityBlockSubject = createGetEligibilityBlockSubject(shared);
   const listRiskQueue = createListRiskQueue(shared);
+  const getFraudSignals = createGetFraudSignals(shared);
   const place = createPlaceRetentionHold(shared);
   const release = createReleaseRetentionHold(shared);
   const listPolicies = createListPolicies(policy);
@@ -894,6 +916,19 @@ export function createTrustRiskApplication(
         });
         return claimListResponse(result);
       }),
+    // FIX-RISK-011 D-9 (section 18): the staff read of one work order's fraud signals is audited in
+    // the read's own transaction, with the work order reference and the size of the answer only
+    getFraudSignals: (query) =>
+      database.transaction(async (tx) => {
+        const result = await getFraudSignals.handle(tx, { workOrderId: query.workOrderId });
+        await audit(tx, {
+          actor: { type: 'user', id: query.actor.id },
+          action: FRAUD_SIGNAL_READ.key,
+          resource: { type: 'work_order', id: query.workOrderId.toLowerCase() },
+          after: { count: result.signals.length, truncated: result.truncated },
+        });
+        return fraudSignalListResponse(result);
+      }),
     // FIX-RISK-014 D-7: a catalogue read, unaudited like listPolicies and getPolicyVersion; a name
     // neither declared in code nor registered is POLICY_NOT_DECLARED (a declared policy with no
     // version yet has no definition row, so it answers an empty list)
@@ -972,6 +1007,8 @@ export const TRUST_RISK_OPERATION_PERMISSIONS = Object.freeze({
   withdrawClaim: CLAIM_PROGRESS,
   getClaim: CLAIM_READ,
   listClaims: CLAIM_READ,
+  // FIX-RISK-011 D-9
+  getFraudSignals: FRAUD_SIGNAL_READ,
   // FIX-RISK-014 D-7, D-9
   listPolicyVersions: POLICY_VERSION_READ,
   previewPolicy: POLICY_PREVIEW,
@@ -992,7 +1029,11 @@ export interface TrustRiskWorkerOptions {
 
 /** What `fixora-worker` runs for Trust & Risk (FIX-RISK-006 D-7, FIX-RISK-010 D-8). */
 export interface TrustRiskWorker {
-  /** `trust-risk.safety-escalated` and `trust-risk.credential-expired`. */
+  /**
+   * `trust-risk.safety-escalated`, `trust-risk.credential-expired` and the three Commerce payment
+   * consumers of FIX-RISK-011 (`trust-risk.payment-authorization-failed`,
+   * `trust-risk.payment-capture-failed`, `trust-risk.payment-captured`).
+   */
   readonly consumers: readonly EventConsumer[];
 }
 
@@ -1022,10 +1063,19 @@ export function createTrustRiskWorker(options: TrustRiskWorkerOptions): TrustRis
     ...(options.systemActors === undefined ? {} : { systemActors: options.systemActors }),
     ...(options.audit === undefined ? {} : { audit: options.audit }),
   });
+  // FIX-RISK-011 D-3, D-6: RiskSignalEvaluation, run by the three payment consumers
+  const evaluation = createRiskSignalEvaluation({
+    logger: options.logger,
+    telemetry: options.telemetry,
+    ...(options.clock === undefined ? {} : { clock: options.clock }),
+    ...(options.systemActors === undefined ? {} : { systemActors: options.systemActors }),
+    ...(options.audit === undefined ? {} : { audit: options.audit }),
+  });
   return Object.freeze({
     consumers: Object.freeze([
       createSafetyEscalatedConsumer(record, options.systemActors?.registry),
       createCredentialExpiredConsumer(createBlock, options.systemActors?.registry),
+      ...createFraudSignalConsumers(evaluation),
     ]),
   });
 }
