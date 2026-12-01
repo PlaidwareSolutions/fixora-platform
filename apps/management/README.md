@@ -156,6 +156,19 @@ administrator's approval (`approveRoleChange`, OD-W8-04 B). Every command but a 
 action with a reason. No name or address is shown except in the answer of a reveal, which is kept
 nowhere. Record: `docs/implementation/FIX-MGMT-012-plan.md`.
 
+## The audit history (FIX-MGMT-013)
+
+`/manage/audit` (gate and navigation: `audit-event.read`, `platform_admin` only) lists the
+administrative changes the server recorded (`listAuditEvents`), newest first and a page at a time,
+filtered by area (a resource type: accounts, role assignments, staff role changes, markets, trades,
+skills, policy versions, audit reveals), by the account that acted and by a time window. Each entry
+shows its action, time, actor and record, links to where the record is managed, and says whether a
+reason and before and after summaries were recorded. Their text is shown only on a per-entry reveal
+(`revealAuditEvent`, `audit-event.reveal`, added by this requirement; founder round 31,
+OD-PLAT-009-01 A): a power action with a reason, recorded by the server without the text, and shown
+once and kept nowhere. Every read and every reveal writes its own audit row. Record:
+`docs/implementation/FIX-MGMT-013-plan.md`.
+
 ## Pages hold no data
 
 Every component file under `src/app/` except the root layout is a client component, not async, with

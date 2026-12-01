@@ -167,3 +167,14 @@ dd {
   border-top: 1px solid var(--line);
   margin-top: 1.5rem;
 }
+
+/* FIX-MGMT-013: a revealed audit summary keeps its layout and wraps inside the page */
+pre.summary {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  margin: 0;
+}
+
+.audit-entries > li {
+  margin-block-end: 1.5rem;
+}
