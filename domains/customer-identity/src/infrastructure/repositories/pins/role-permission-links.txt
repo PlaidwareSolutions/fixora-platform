@@ -214,6 +214,7 @@ technician technician.location.update
 technician technician.self.availability.read
 technician technician.self.availability.set
 technician technician.self.credentials.read
+technician technician.self.earnings.read
 technician technician.self.profile.create
 technician technician.self.profile.submit
 technician technician.self.read
