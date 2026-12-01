@@ -162,6 +162,7 @@ getWaitlistDemand
 getWorkOrder
 getWorkOrderAsStaff
 getWorkOrderAsTechnician
+getWorkOrderReview
 grantConsent
 grantPropertyAccess
 identifyEquipment
@@ -293,6 +294,7 @@ startWork
 submitClaimForReview
 submitContractorCredential
 submitDiagnosticCase
+submitReview
 submitTechnicianCredential
 submitTechnicianProfile
 supersedePropertyFact

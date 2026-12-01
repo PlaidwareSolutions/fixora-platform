@@ -2,6 +2,7 @@ import type { Transaction } from '@fixora/platform-database';
 
 import type {
   DeliveryChannel,
+  FeedbackAnswers,
   NotificationState,
   OperationAggregate,
   ReviewState,
@@ -308,6 +309,8 @@ export interface Review {
   readonly state: ReviewState;
   readonly stateChangedAt: Date;
   readonly submittedAt: Date | null;
+  /** FIX-HO-014 P4-2: the five answers, all `null` until the submission writes them once. */
+  readonly answers: FeedbackAnswers;
   readonly version: number;
   readonly createdAt: Date;
   readonly updatedAt: Date;
@@ -330,6 +333,8 @@ export interface ReviewChange {
   readonly id: string;
   readonly state: ReviewState;
   readonly submittedAt: Date | null;
+  /** FIX-HO-014 P4-2: written with the submission, once. */
+  readonly answers: FeedbackAnswers;
   readonly version: number;
 }
 

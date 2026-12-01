@@ -25,15 +25,15 @@ written except through an operation. A delivery answer not yet received leaves t
 terminal unmappable answer (`UNKNOWN`) is never delivered or failed and is flagged for a person;
 every notice needs granted consent and an enabled preference read live from Customer & Identity
 (no notice is essential yet); email is refused while no quiet-hours configuration exists
-(OD-W7-10); every final failure is flagged for a person; `submitReview` refuses until the founder
-names the feedback questions (OD-ENG-001-01). No migration. Contact addresses are Customer & Identity's (FIX-ID-008): Engagement stores recipients
+(OD-W7-10); every final failure is flagged for a person; `submitReview` refused until the founder
+named the feedback questions (OD-ENG-001-01; FIX-HO-014 Part 4 built it). No migration. Contact addresses are Customer & Identity's (FIX-ID-008): Engagement stores recipients
 by user reference only.
 
 **FIX-ENG-002: the application layer** (implementation record
 `docs/implementation/FIX-ENG-002-plan.md`), in `src/application/` and the composition-root entry
 `./application`: the commands `CreateNotification`, `QueueNotification`, `SendMessage` (the first
 send), `RecordDeliveryStatus`, `CreateTemplateVersion`, `CreateSuppression`, `RequestReview`,
-`SubmitReview` (refused until OD-ENG-001-01) and `MarkNotificationRead` (amendment), the queries
+`SubmitReview` (live since FIX-HO-014 Part 4) and `MarkNotificationRead` (amendment), the queries
 `GetNotifications`, `GetUnreadNotificationCount` (amendment), `GetDeliveryStatus` and `GetReview`,
 and `deliverInApp` (the in-app channel: the send, then its `DELIVERED` answer after the commit).
 The Wave 7 catalogue (`domain/value-objects/catalogue.ts`, OD-W7-18 option A) holds six homeowner
@@ -50,7 +50,7 @@ transition records go to the pending sink until FIX-ENG-004.
 `docs/implementation/FIX-ENG-004-plan.md`). The outbox writer (`application/commands/outbox-sink.ts`)
 replaces the pending sink: `NOTIFICATION_CREATED`, `_SENT` (with the consent basis, never a claimed
 consent), `_DELIVERED`, `_FAILED`, `SUPPRESSION_CREATED` and `REVIEW_REQUESTED` are written in the
-transaction of their state change, naming no person. Twelve consumers (`consumers.ts`, `erasure.ts`,
+transaction of their state change, naming no person. Twelve consumers, thirteen since FIX-HO-014 Part 4 (`consumers.ts`, `erasure.ts`,
 `privacy-export-section.ts`): the six notice events of the catalogue (one in-app notice per event for
 the record's own person, only when that person can read in-app notices), the preference projection,
 the Engagement section of the privacy export, and the ADR-0017 erasure participant that follows the
@@ -58,7 +58,7 @@ account's intent. Two jobs (`jobs.ts`): `SendNotification` (the first in-app sen
 is marked once and never retried; a stale `SENT` is recorded for a person) and `RetryDelivery` (the
 retry rule under engineering configuration bound in `fixora-worker`). The erasure pass is exposed,
 not scheduled. Not built, each with its reason in `deferred.ts`: `ProcessProviderDeliveryWebhook`,
-`RequestReview`, `ConversationRetention`, and the consumers of events with no producer or no notice.
+`RequestReview` (built by FIX-HO-014 Part 4), `ConversationRetention`, and the consumers of events with no producer or no notice.
 One migration (`engagement-events-and-erasure`): the withheld mark, `erasure_intents`, and delete
 guards that admit only the erasure path. The idempotency-key retention class is active (30 days).
 
@@ -70,17 +70,29 @@ ones) and, for the recipient's own notices and review requests, participation, r
 else with the one non-participant answer (`AUTH_FORBIDDEN` over HTTP, byte for byte alike for an
 unknown id). Proved by the HTTP matrix (6 routes x 12 actor kinds, `apps/api`
 `engagement-matrix.integration.test.ts`) and the command-level matrix (16 operations x 9 actor
-shapes, `authorization-matrix.integration.test.ts`), both with two-way inventories. **Audit:** 21
+shapes, `authorization-matrix.integration.test.ts`), both with two-way inventories. **Audit:** 22
 actions, held equal to a source scan (`audit.integration.test.ts`); every summary holds ids, states,
 versions, closed codes, counts, flags and instants only; no row or log line carries template
 wording, a provider reference or a person other than the actor of their own action. A retry
 decision's row names the engineering retry settings and version it used (F-1). **Failures:** every
 consent and preference failure sends nothing; a `FAILED_FINAL` notice is moved or resent by nothing
-(OD-W7-19 placeholder); every one of the twelve consumers is idempotent under a duplicate, a
+(OD-W7-19 placeholder); every one of the twelve consumers (thirteen since FIX-HO-014 Part 4) is idempotent under a duplicate, a
 concurrent pair and a marker-less redelivery (the export section is keyed since F-2), refuses a
 poison payload before writing, and an exhausted delivery is recorded in `platform.job_failures`
 (`failures.integration.test.ts`, the worker's `engagement-delivery.integration.test.ts`). Gaps
 G-ENG-005-1 to -3 are in the Wave 7 register.
+
+**FIX-HO-014 Part 4: feedback after sign-off** (implementation record
+`docs/implementation/FIX-HO-014-plan.md`, section 12; founder round 34 item 5, OD-ENG-001-01;
+OD-ENG-003-02 option C). The consumer `engagement.customer-signed-off` of `CUSTOMER_SIGNED_OFF` runs
+`RequestReview` once per work order for the request's creator (never the signer). `SubmitReview`
+records the founder's five fixed-choice questions (`FEEDBACK_QUESTIONS` in
+`domain/value-objects/vocabulary.ts`), each optional, no star score, no free text, once:
+`SUBMITTED` is terminal and nothing moderates it. `GetReviewForWorkOrder` answers only the person
+asked. `REVIEW_SUBMITTED` is registered and carries no answer; no audit row or log line carries one.
+Two homeowner routes (`GET /work-orders/{workOrderId}/review`, `POST /reviews/{reviewId}/submit`).
+Migration `engagement-review-answers` adds the five answer columns, each held to its codes and
+written once with the submission. No staff read of the answers yet (hand-off H-10).
 
 **Not built, by decision (founder round 19, 2026-11-23).** `Conversation` and `Message` (OD-W7-11
 is open; its placeholder is no conversation table, command or route); `Referral` (OD-W7-06:
@@ -91,17 +103,17 @@ push. Email stays switched off until counsel answers and a provider is chosen.
 
 ## The schema
 
-| Table                    | Aggregate                         | Shape                                                                                                                                                                             | Class        |
-| ------------------------ | --------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------ |
-| `message_templates`      | MessageTemplate (root, `version`) | one per opaque key and channel; identity fixed                                                                                                                                    | INTERNAL     |
-| `template_versions`      | MessageTemplate                   | append only, numbered per template under its version; channel held equal to the template's; Fixora wording (invariant 4)                                                          | INTERNAL     |
-| `notifications`          | Notification (root, `version`)    | recipient by user reference; the seven states of section 5; names a template version of its own channel; one per event, recipient, type and channel                               | CONFIDENTIAL |
-| `delivery_attempts`      | Notification                      | numbered per notification under its version; provider reference and outcome written once; the provider reference is metadata, never a key (invariant 5)                           | CONFIDENTIAL |
-| `preference_projections` | (projection)                      | Customer & Identity preferences by user, channel and topic; only a strictly later change is applied (invariant 1)                                                                 | CONFIDENTIAL |
-| `suppressions`           | Suppression                       | append only, by user and channel, opaque reason; no lift operation yet (interim, fail-closed, OD-ENG-001-03); never an address                                                    | CONFIDENTIAL |
-| `reviews`                | Review (root, `version`)          | private feedback request per job (`reviews_work_order_key`, OD-W7-06); `REQUESTED`, `SUBMITTED`; no score, no publication; no answer column and no submission yet (OD-ENG-001-01) | CONFIDENTIAL |
-| `aggregate_operations`   | (idempotency key)                 | `(aggregate_type, aggregate_id, operation_id)`; the one table without a delete guard, expired after 30 days (FIX-ENG-004)                                                         | INTERNAL     |
-| `erasure_intents`        | ErasureIntent (root, `version`)   | the ADR-0017 tombstone of a user's account erasure, following the account's intent; final once `DELETED` (FIX-ENG-004)                                                            | CONFIDENTIAL |
+| Table                    | Aggregate                         | Shape                                                                                                                                                                                                                             | Class        |
+| ------------------------ | --------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------ |
+| `message_templates`      | MessageTemplate (root, `version`) | one per opaque key and channel; identity fixed                                                                                                                                                                                    | INTERNAL     |
+| `template_versions`      | MessageTemplate                   | append only, numbered per template under its version; channel held equal to the template's; Fixora wording (invariant 4)                                                                                                          | INTERNAL     |
+| `notifications`          | Notification (root, `version`)    | recipient by user reference; the seven states of section 5; names a template version of its own channel; one per event, recipient, type and channel                                                                               | CONFIDENTIAL |
+| `delivery_attempts`      | Notification                      | numbered per notification under its version; provider reference and outcome written once; the provider reference is metadata, never a key (invariant 5)                                                                           | CONFIDENTIAL |
+| `preference_projections` | (projection)                      | Customer & Identity preferences by user, channel and topic; only a strictly later change is applied (invariant 1)                                                                                                                 | CONFIDENTIAL |
+| `suppressions`           | Suppression                       | append only, by user and channel, opaque reason; no lift operation yet (interim, fail-closed, OD-ENG-001-03); never an address                                                                                                    | CONFIDENTIAL |
+| `reviews`                | Review (root, `version`)          | private feedback request per job (`reviews_work_order_key`, OD-W7-06); `REQUESTED`, `SUBMITTED`; no score, no publication; five optional fixed-choice answers written once with the submission (OD-ENG-001-01, FIX-HO-014 Part 4) | CONFIDENTIAL |
+| `aggregate_operations`   | (idempotency key)                 | `(aggregate_type, aggregate_id, operation_id)`; the one table without a delete guard, expired after 30 days (FIX-ENG-004)                                                                                                         | INTERNAL     |
+| `erasure_intents`        | ErasureIntent (root, `version`)   | the ADR-0017 tombstone of a user's account erasure, following the account's intent; final once `DELETED` (FIX-ENG-004)                                                                                                            | CONFIDENTIAL |
 
 User, work-order, related-record and event ids are bare references with no foreign key into
 another schema. Every child write is taken under its root's version (compared and bumped), so it

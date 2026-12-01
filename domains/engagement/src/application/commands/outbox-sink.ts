@@ -22,6 +22,7 @@ import {
   notificationDeliveredEvent,
   notificationSentEvent,
   reviewRequestedEvent,
+  reviewSubmittedEvent,
   suppressionCreatedEvent,
 } from './engagement-events.js';
 
@@ -35,9 +36,9 @@ import {
  *
  * The map from `(aggregate, operation)` to an event is the one table below. A record the table calls
  * `NO_EVENT` publishes nothing (specification section 9 names no event for it, and none is invented);
- * a record the table marks `UNDECIDED` is refused (`Review:submitReview` cannot succeed while
- * OD-ENG-001-01 is open, and the requirement that decides the form chooses its event); a record the
- * table does not list is a `TypeError`, so a new operation cannot ship without deciding its event.
+ * a record the table does not list is a `TypeError`, so a new operation cannot ship without deciding
+ * its event. (`Review:submitReview` was marked undecided until FIX-HO-014 Part 4 decided it with the
+ * founder's form, P4-4; the marker went with it.)
  *
  * A flag for a person (an unmappable terminal answer, FIX-ENG-003 D-5) publishes no event: none is
  * catalogued. It is one audit row `engagement.notification.needs-person` with the attempt id and the
@@ -51,7 +52,6 @@ export interface SinkReaders {
 }
 
 export const NO_EVENT = 'NO_EVENT';
-export const UNDECIDED = 'UNDECIDED';
 
 /** Every transition record the operations and commands produce, and the event it announces. */
 export const EVENT_OF_RECORD: Readonly<Record<string, string>> = Object.freeze({
@@ -68,8 +68,8 @@ export const EVENT_OF_RECORD: Readonly<Record<string, string>> = Object.freeze({
   'Notification:abandonRetry': 'NOTIFICATION_FAILED',
   'Suppression:createSuppression': 'SUPPRESSION_CREATED',
   'Review:requestReview': 'REVIEW_REQUESTED',
-  // OD-ENG-001-01: no submission can exist; its event is decided with the form
-  'Review:submitReview': UNDECIDED,
+  // FIX-HO-014 P4-4: decided with the founder's form (OD-ENG-001-01, round 34); no answer travels
+  'Review:submitReview': 'REVIEW_SUBMITTED',
 });
 
 /** The audit action of a flag for a person (D-5). */
@@ -90,18 +90,17 @@ async function eventOf(
     throw new TypeError(`the transition ${key} has no entry in the event table (FIX-ENG-004 D-2)`);
   }
   if (announced === NO_EVENT) return undefined;
-  if (announced === UNDECIDED) {
-    throw new TypeError(`the transition ${key} has no decided event (OD-ENG-001-01)`);
-  }
   if (announced === 'SUPPRESSION_CREATED') {
     const suppression = await readers.suppressions.loadSuppression(tx, record.aggregateId);
     if (suppression === undefined) throw missing(record, 'suppression');
     return suppressionCreatedEvent(context, suppression);
   }
-  if (announced === 'REVIEW_REQUESTED') {
+  if (announced === 'REVIEW_REQUESTED' || announced === 'REVIEW_SUBMITTED') {
     const review = await readers.reviews.loadReview(tx, record.aggregateId);
     if (review === undefined) throw missing(record, 'review');
-    return reviewRequestedEvent(context, review);
+    return announced === 'REVIEW_REQUESTED'
+      ? reviewRequestedEvent(context, review)
+      : reviewSubmittedEvent(context, review);
   }
   const notification = await readers.notifications.loadNotification(tx, record.aggregateId);
   if (notification === undefined) throw missing(record, 'notification');

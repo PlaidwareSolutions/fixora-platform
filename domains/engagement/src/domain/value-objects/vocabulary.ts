@@ -37,6 +37,47 @@ export type ReviewState = (typeof REVIEW_STATES)[number];
 export const REVIEW_STATES_NOT_APPLICABLE = Object.freeze(['MODERATED', 'PUBLISHED'] as const);
 
 /**
+ * FIX-HO-014 Part 4 (plan section 12.1): the private feedback form of founder round 34, item 5
+ * (OD-ENG-001-01): five questions, fixed choice only, every answer optional, no star score, no free
+ * text. Each key is held equal to its column (`answer_<key>`) and each list to its named CHECK of
+ * migration `0109` by the schema suite. The codes are identifiers of the founder's answers (Yes,
+ * No, Partly, Maybe, Too early to tell); the wording lives with the form.
+ */
+export const FEEDBACK_QUESTIONS = Object.freeze({
+  arrived_in_window: Object.freeze(['YES', 'NO'] as const),
+  work_explained: Object.freeze(['YES', 'PARTLY', 'NO'] as const),
+  problem_fixed: Object.freeze(['YES', 'PARTLY', 'NO', 'TOO_EARLY_TO_TELL'] as const),
+  area_left_clean: Object.freeze(['YES', 'NO'] as const),
+  would_book_again: Object.freeze(['YES', 'MAYBE', 'NO'] as const),
+});
+export type FeedbackQuestion = keyof typeof FEEDBACK_QUESTIONS;
+/** The questions in the founder's order. */
+export const FEEDBACK_QUESTION_KEYS: readonly FeedbackQuestion[] = Object.freeze([
+  'arrived_in_window',
+  'work_explained',
+  'problem_fixed',
+  'area_left_clean',
+  'would_book_again',
+] as const);
+/** One answer per question; `null` is "not answered" (every answer is optional). */
+export type FeedbackAnswers = {
+  readonly [K in FeedbackQuestion]: (typeof FEEDBACK_QUESTIONS)[K][number] | null;
+};
+
+/** Whether `value` is one of the codes of `question`. */
+export const isFeedbackAnswer = (question: FeedbackQuestion, value: unknown): boolean =>
+  typeof value === 'string' && (FEEDBACK_QUESTIONS[question] as readonly string[]).includes(value);
+
+/** No question answered (every review before its submission). */
+export const NO_FEEDBACK_ANSWERS: FeedbackAnswers = Object.freeze({
+  arrived_in_window: null,
+  work_explained: null,
+  problem_fixed: null,
+  area_left_clean: null,
+  would_book_again: null,
+});
+
+/**
  * Decision D-9, OD-W7-03 option B (founder round 19): in-app plus email. No text message and no
  * phone push in Wave 7, so no value for them. Email stays switched off until counsel answers and a
  * provider is chosen: that is composition (FIX-ENG-006), not a value here.

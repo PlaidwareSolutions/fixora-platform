@@ -303,6 +303,8 @@ describe('fixora-worker bootstrap against real services', () => {
         'engagement.work-completed',
         'engagement.privacy-export-ready',
         'engagement.preference-changed',
+        // FIX-HO-014 Part 4 (P4-1): RequestReview on the sign-off
+        'engagement.customer-signed-off',
         'engagement.deletion-due',
         'engagement.erasure-requested',
         'engagement.deletion-cleared',

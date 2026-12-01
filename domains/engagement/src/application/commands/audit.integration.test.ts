@@ -36,7 +36,7 @@ import { ENGAGEMENT_ACTOR_IDS, RETRIER, SENDER, noticeAt } from './proving.test-
  * FIX-ENG-005 plan D-9 (specification section 15: "audit payloads summarize change without copying
  * unnecessary sensitive content"; section 18): one lifecycle on real PostgreSQL that writes every
  * audit action the domain's sources name (the inventory is two-way: a source scan of `src/` finds
- * exactly these 21), then the forbidden-content scan of every row and every log line: no template
+ * exactly these 22), then the forbidden-content scan of every row and every log line: no template
  * wording, no provider reference, no recipient or suppressed person's id outside the actor field of
  * the person's own action, no free text in any summary.
  */
@@ -54,6 +54,7 @@ const AUDIT_ACTIONS = Object.freeze([
   'engagement.message-template.version-created',
   'engagement.suppression.created',
   'engagement.review.requested',
+  'engagement.review.submitted',
   'engagement.consumer.needs-person',
   'engagement.erasure.requested',
   'engagement.erasure.linked',
@@ -85,7 +86,7 @@ describe('FIX-ENG-005: the Engagement audit inventory and the forbidden-content 
   const uow = <T>(work: (tx: Transaction) => Promise<T>) => inContext(() => inTx(work));
   const app = () => world().app;
 
-  test('the inventory: the audit actions the sources write are exactly the 21 this suite proves', () => {
+  test('the inventory: the audit actions the sources write are exactly the 22 this suite proves', () => {
     const found = new Set<string>();
     for (const file of sources(SRC)) {
       for (const literal of literalsOf(readFileSync(file, 'utf8'))) {
@@ -188,7 +189,7 @@ describe('FIX-ENG-005: the Engagement audit inventory and the forbidden-content 
     await noticeAt(world(), inTx, 'SENT', person());
     world().now = new Date(world().now.getTime() + SETTINGS.retry.staleSentAfterMs + 60_000);
     await runJob(world().worker.sendNotificationJob);
-    // suppression.created, review.requested
+    // suppression.created, review.requested, review.submitted (the answers never in a row)
     const suppressed = person();
     await uow((tx) =>
       app().commands.createSuppression(tx, {
@@ -199,11 +200,21 @@ describe('FIX-ENG-005: the Engagement audit inventory and the forbidden-content 
         reasonCode: 'COMPLAINT',
       }),
     );
-    await uow((tx) =>
+    const reviewer = person();
+    const requestedReview = await uow((tx) =>
       app().commands.requestReview(tx, {
         actor: SENDER,
         workOrderId: newId(),
-        requestedOfUserId: person(),
+        requestedOfUserId: reviewer,
+      }),
+    );
+    await uow((tx) =>
+      app().commands.submitReview(tx, {
+        actor: { type: 'user', userId: reviewer },
+        operationId: newId(),
+        reviewId: requestedReview.aggregateId,
+        expectedVersion: requestedReview.data.version,
+        answers: { work_explained: 'PARTLY', problem_fixed: 'TOO_EARLY_TO_TELL' },
       }),
     );
     // consumer.needs-person: an event about a record nobody owns
@@ -291,7 +302,16 @@ describe('FIX-ENG-005: the Engagement audit inventory and the forbidden-content 
     }
     expect([...new Set(rows.map((r) => r.action))].sort()).toEqual([...AUDIT_ACTIONS].sort());
 
-    const forbidden = [SUBJECT_NEEDLE, BODY_NEEDLE, 'NEEDLE', NEEDLE_PROVIDER, ...people];
+    // the feedback answers (FIX-HO-014 P4-3) never reach a row or a log line
+    const forbidden = [
+      SUBJECT_NEEDLE,
+      BODY_NEEDLE,
+      'NEEDLE',
+      NEEDLE_PROVIDER,
+      'PARTLY',
+      'TOO_EARLY_TO_TELL',
+      ...people,
+    ];
     const problems: string[] = [];
     for (const row of rows) {
       const summary = JSON.stringify([
@@ -305,7 +325,9 @@ describe('FIX-ENG-005: the Engagement audit inventory and the forbidden-content 
         if (summary.includes(needle)) problems.push(`${row.action} carries ${needle.slice(0, 12)}`);
       }
       // the actor is a registered Engagement actor, the staff member, or the person acting on their own notice
-      const ownAction = row.action === 'engagement.notification.read' && row.actor_id === reader;
+      const ownAction =
+        (row.action === 'engagement.notification.read' && row.actor_id === reader) ||
+        (row.action === 'engagement.review.submitted' && row.actor_id === reviewer);
       if (
         !ENGAGEMENT_ACTOR_IDS.includes(row.actor_id) &&
         row.actor_id !== STAFF.userId &&

@@ -277,6 +277,10 @@ async function install(page: Page, over: Partial<Stub> = {}): Promise<Stub> {
       });
     },
   );
+  // FIX-HO-014 Part 4: no feedback request for this person (its states are ho-014-feedback.spec.ts)
+  await page.route(`${API_ORIGIN}/api/v1/work-orders/${WO}/review`, (route) =>
+    answer(route, 403, failure(403, 'AUTH_FORBIDDEN')),
+  );
   // D-6: a priced scope exists; the completion page must never read it
   await page.route(`${API_ORIGIN}/api/v1/work-orders/${WO}/scope`, (route) =>
     answer(route, 200, {
