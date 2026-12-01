@@ -305,6 +305,26 @@ Carried from earlier registers and relevant here (references only, section 3): O
 - **Options.** (A) Only states derivable from registered events (registered, property created, first diagnosis, first service request, first completed job), recomputed by `LifecycleRecalculation`, never a score. (B) The full addendum list.
 - **Engineering recommendation.** A. **Placeholder:** no lifecycle state is recorded.
 
+### (d) Engineering gaps raised by the plans (lead items)
+
+### G-GROW-001-1 The drafter and the approver of a campaign (lead item; raised by the FIX-GROW-001 plan, section 5)
+
+- **Question.** OD-W9-06 asks for a second person (a staff member other than the drafter approves each send). No entity or state of the Growth specification names the approval step or records who drafted and who approved (outline section 9: "the approval step OD-W9-06 adds between `VALIDATED` and `SCHEDULED`, if any").
+- **Blocks.** FIX-GROW-002 (the approval command). Not FIX-GROW-001.
+- **Placeholder (fails closed).** No drafter or approver column exists in `growth`; FIX-GROW-002 adds them, or an approval record, by expand migration with the approval design. Until then no campaign can be approved (no permission is seeded, the OD-W9-06 placeholder).
+
+### G-GROW-001-2 Which Engagement message a campaign version uses (lead item; raised by the FIX-GROW-001 plan, section 5)
+
+- **Question.** "Growth decides WHO/WHY/WHEN; Engagement decides HOW": a campaign version must name the Engagement message it asks for, but the promotional template class is FIX-ENG-007's and does not exist yet.
+- **Blocks.** FIX-GROW-002 and FIX-ENG-007 (the send request). Not FIX-GROW-001.
+- **Placeholder (fails closed).** No template, channel or content column exists in `growth` (invariant 1; OD-W9-20 A). The reference is recorded later as an opaque template key on the version, by expand migration, once the promotional class exists.
+
+### G-GROW-001-3 No `CampaignRun` state machine (lead item; raised by the FIX-GROW-001 plan, section 5)
+
+- **Question.** The specification gives `Campaign` and `Recipient` machines but none for `CampaignRun`. Is a run's progress the campaign's state, or does a run need its own machine?
+- **Blocks.** FIX-GROW-003 (the run rules). Not FIX-GROW-001.
+- **Placeholder (fails closed).** A run stores only `scheduled_for`, `started_at` and `ended_at`, each written once; no run state is stored. FIX-GROW-003 reads the campaign's state (`RUNNING`, `PAUSED`, `COMPLETED`), and OD-W9-24's "a failed run stops (`PAUSED`)" as the campaign's state, or proposes a run machine by amendment.
+
 ## 3. Carried from earlier registers (references only; each stays open where it is)
 
 - OD-W7-05 (maintenance source) and FD-13 (option A decided, no computed state): no maintenance-due or warranty-expiring trigger exists (outline G-8).
