@@ -1,6 +1,6 @@
 # FIX-TECH-017 - Reconnect/conflict Sync Center
 
-**Status:** IN PROGRESS (Part 1: every operation the app can hold today; criterion 1 waits on FIX-TECH-016 Parts 3 and 4 for photos, notes and checklist progress)
+**Status:** DONE
 **Wave:** 5 - Service Execution / Scope Change
 **Sequence:** 18 of 23 (approved 2026-11-16; see `docs/execution/wave-5/execution-sequence.md`).
 **Priority:** P1
@@ -67,6 +67,8 @@ None (client only; local cache and drafts follow the Client Experience Standard 
 ## Idempotency, Concurrency, Audit, Observability, Security, Ops Fallback
 
 Offline behaviour, realtime behaviour (polling or SSE through FIX-API-006), accessibility, feature flags and ops fallback are set by the plan against the Client Experience Standard. Server-confirmed state is authoritative; a local action is pending until confirmed.
+
+**Closed 2026-12-01 (reconciliation after train 3; founder round 32, `docs/01-business/founder-decisions/founder-round-32.md`):** DONE with the deferrals named above: no pending upload exists because nothing of a photo is kept on the device (OD-TECH-016-01, asked again with counsel before the paid pilot), and notes and completion-checklist progress are not queued offline (the lead rulings on G-TECH-016-1 and G-TECH-016-2, which stay registered and are asked again with OD-TECH-016-01 and G-TECH-012-2), so the Sync Center has no row for them. The lines above that say the requirement stays IN PROGRESS describe it before that decision.
 
 ## Acceptance Criteria
 

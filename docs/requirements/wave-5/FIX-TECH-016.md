@@ -1,6 +1,6 @@
 # FIX-TECH-016 - Offline mutation queue
 
-**Status:** IN PROGRESS
+**Status:** DONE
 **Wave:** 5 - Service Execution / Scope Change
 **Sequence:** 17 of 23 (approved 2026-11-16; see `docs/execution/wave-5/execution-sequence.md`).
 **Priority:** P1
@@ -102,6 +102,8 @@ Set by `docs/implementation/FIX-TECH-016-plan.md` (sections 7 and 9). This requi
 Three of AC-1's four kinds are deferrals for the alpha with a named revisit point, not met criteria. **The requirement stays IN PROGRESS;** whether those deferrals let the row close for the alpha is the lead's call at reconciliation.
 
 **Hand-off from FIX-TECH-017 (2026-11-29):** the Sync Center (`/sync`, `apps/technician/src/components/sync-center.tsx`, `lib/sync-center.ts`) lists the queue through `OfflineQueue.list` and the replayer's answer log (`Replayer.answers`), and draws no row for a type that is not queued. When Part 3 or Part 4 adds an allowlisted type, it also adds that type's rows (its words, its last try, its review in `reviewOf`) and its page of the specification amendment; until then nothing of a photo, a note or checklist progress appears there.
+
+**Closed 2026-12-01 (reconciliation after train 3; founder round 32, `docs/01-business/founder-decisions/founder-round-32.md`):** DONE with the deferrals named above: nothing of a photo is kept on the device (OD-TECH-016-01, asked again with counsel before the paid pilot), and notes and completion-checklist progress are not queued offline (the lead rulings on G-TECH-016-1 and G-TECH-016-2, which stay registered and are asked again with OD-TECH-016-01 and G-TECH-012-2). The lines above that say the requirement stays IN PROGRESS describe it before that decision.
 
 ## Acceptance Criteria
 

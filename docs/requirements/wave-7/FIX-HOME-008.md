@@ -1,6 +1,6 @@
 # FIX-HOME-008 - Home Intelligence: completed-work learning consumers, service history and installed-part projections
 
-**Status:** IN PROGRESS
+**Status:** DONE
 **Wave:** 7 - Completion / Digital Twin Learning / Engagement
 **Sequence:** 09 of 19 (approved 2026-11-23; see `docs/execution/wave-7/execution-sequence.md`). Added by correction W7-C5 in founder round 19.
 **Priority:** P0

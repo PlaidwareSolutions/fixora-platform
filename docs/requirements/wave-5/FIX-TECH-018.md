@@ -1,6 +1,6 @@
 # FIX-TECH-018 - Location/ETA permission behavior
 
-**Status:** IN PROGRESS (Part 1: the no-location, no-ETA behaviour pinned; the rest waits on OD-W4-05 and OD-W4-06)
+**Status:** DONE
 **Wave:** 5 - Service Execution / Scope Change
 **Sequence:** 20 of 23 (approved 2026-11-16; see `docs/execution/wave-5/execution-sequence.md`). Inherits the Wave 4 location and ETA decisions (OD-W4-05, OD-W4-06), decided option A for the alpha in founder round 31 (2026-11-29) and to be decided again before the invited beta.
 **Priority:** P1
@@ -85,6 +85,8 @@ Set by `docs/implementation/FIX-TECH-018-plan.md` (section 0.1, lead ruling of 2
 - **"Where allowed, location stops on arrival":** not applicable under OD-W4-05 option A (founder round 31) for the alpha: location is never allowed, so nothing is sent and nothing has to stop; revisit when OD-W4-05 is decided again before the invited beta.
 
 The third criterion is a deferral for the alpha with a named revisit point, not a met criterion. **The requirement stays IN PROGRESS.**
+
+**Closed 2026-12-01 (reconciliation after train 3; founder round 32, `docs/01-business/founder-decisions/founder-round-32.md`):** DONE with the deferrals named above: no location is captured and no ETA is shown (OD-W4-05 and OD-W4-06, decided again before the invited beta). The lines above that say the requirement stays IN PROGRESS describe it before that decision.
 
 ## Acceptance Criteria
 
