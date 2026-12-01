@@ -103,7 +103,7 @@ All under `domains/intelligence/src`.
 | OD-W9-11 A (adopted) | No live experiment | Applied: `startExperiment` always refuses `INTELLIGENCE_EXPERIMENT_GATED` (D-5); the schema CHECK stays |
 | OD-W9-16 A (adopted) | Forecasts not built | Applied (D-6) |
 | G-INT-001-2 (lead item, carried) | Where the variant list and split are stored | Input to `assignmentFor`; absent is `INTELLIGENCE_EXPERIMENT_VARIANTS_UNDECIDED`; no default (D-9). Status line added to the register |
-| **G-INT-003-1 (new, lead item)** | How an experiment ends other than by pause: resume, completion from `RUNNING`, closing a draft | The chain as drawn (D-4) |
+| **G-INT-003-1 (new, lead item)** | How an experiment ends other than by pause: resume, completion from `RUNNING`, closing a draft; and for projections, no way out of `PENDING` except `completeBuild` (review m-3) | The chains as drawn (D-3, D-4) |
 | Amendment (D-3, **for the lead to ratify**) | The proposed reading of section 5 (`CURRENT -> STALE`) | Applied as drafted; a different ruling changes the table and the amendment together (the machine tests hold them equal) |
 
 Registered in `docs/execution/wave-9/founder-decisions-needed.md` section 2 (d). Nothing is invented: no threshold, target, band, split or reason vocabulary.
@@ -111,7 +111,7 @@ Registered in `docs/execution/wave-9/founder-decisions-needed.md` section 2 (d).
 ## 7. Hand-offs
 
 - **FIX-INT-002:** queries that return a projection's content call `servedAsCurrent` and show a non-current projection as such (D-7); commands load, call these operations, save the minted change under the version and state read, and audit the transition record; `AssignSubject` (once G-INT-001-2 and an approved experiment exist) calls `assignmentFor` with the stored list and saves through the idempotent `assignSubject`.
-- **FIX-INT-004:** consumers call `derivedFact` and `metricValueFor` before the repository and `stageRecordFor` before `recordStage`; the staleness conditions call `markStale`; the rebuild job calls `startRebuild`, **clears the facts and metric values in the transaction of the move or before completing** (the replacement is complete only then: `completeRebuild` checks the watermark, not the derived rows), re-applies up to the source head and calls `completeRebuild` with the head read in the completing transaction.
+- **FIX-INT-004:** consumers call `derivedFact` and `metricValueFor` before the repository and `stageRecordFor` before `recordStage`; the staleness conditions call `markStale`; the rebuild job calls `startRebuild`, **clears the facts and metric values in the transaction of the move or before completing** (the replacement is complete only then: `completeRebuild` checks the watermark, not the derived rows), re-applies up to the source head and calls `completeRebuild` with the head read in the completing transaction. **The watermark moves only in source order and only after every event up to it is applied** (the consumer advances it per applied event, never ahead of a gap), since D-8's completeness check reads the watermark alone; and **the old derived rows must be cleared before `completeRebuild`** (review m-2).
 - **G-INT-001-2 (whoever answers it):** the variant list is fixed per experiment version (a changed list or split is a new experiment version), or a subject's variant could change within one version.
 - **The lead:** ratify the amendment (D-3) and answer G-INT-003-1.
 
@@ -119,7 +119,7 @@ Registered in `docs/execution/wave-9/founder-decisions-needed.md` section 2 (d).
 
 Each rule broken once by a scripted one-edit mutation (`int3-break.py` in the builder scratchpad: the file is copied to the scratch directory, edited, the named test file run with the vitest JSON reporter, and restored from the copy). A case counts only when the JSON report shows a failed test **in the named file**; a suite failing in setup counts as no catch. The PostgreSQL cases run in a scratch copy of the worktree whose two provisional migrations are renumbered there only (see section 9). Before and after the run the hash of the working-tree diff was identical (the tree was restored).
 
-**32 of 32 caught.** Working-tree diff and status hashed before and after the run: identical (`0d4dbe42...` and `4970ab80...`).
+**33 of 33 caught** (B33 added at the review round). Working-tree diff and status hashed before and after the run: identical (`0d4dbe42...` and `4970ab80...`).
 
 | # | Rule | Mutation | Test that failed |
 | --- | --- | --- | --- |
@@ -155,6 +155,7 @@ Each rule broken once by a scripted one-edit mutation (`int3-break.py` in the bu
 | B30 | D-2: repositories never mint | `mintChange` imported by the projection repository | `sources.test.ts` |
 | B31 | D-12: no number in a rule | a minimum group size constant planted in a rule | `sources.test.ts` |
 | B32 | The plan table equals the code | a plan row's target changed | `plan-table.test.ts` |
+| B33 | m-1: the head event id is compared, not only its instant | the event id comparison made always true | `projection-operations.test.ts` |
 
 Not broken by hand: the parser's own plant tests and the error-list test (each asserts a fixed list); the scanners' plant tests.
 
@@ -183,3 +184,15 @@ Run on 2026-12-01 in the builder worktree, Node 24.21.0, PostgreSQL 16 (database
 
 Note on `node --test scripts/*.test.mjs`: 304 tests, 301 passed, 2 failed (and 1 parent suite): both are the progress-report reconciliation (`PROGRESS_*_MISMATCH`, `PROGRESS_LEDGER_EVIDENCE_MISSING`). The merged FIX-INT-001 branch carries FIX-GROW-001 as DONE and FIX-INT-001 as IN PROGRESS while `main`'s progress report (kept at the merge) does not list them, and this requirement is IN PROGRESS. A builder does not edit `docs/progress/**`; the lead's `node scripts/reconcile.mjs --sync` in the pull request clears it.
 
+## 10. Review record (tier STANDARD)
+
+Independent review on 2026-12-01: approved, no blocker, no major, four minors, all applied in one review-round commit (no migration, route, event or job; `main` not merged; nothing renumbered):
+
+| Finding | Ruling | Applied |
+| --- | --- | --- |
+| m-1 No case for a watermark at the head's instant but on another event | Add the case, break by hand | `projection-operations.test.ts` (invariant 6 block); B33 |
+| m-2 The completeness check relies on watermark order and on the old rows being cleared, unstated | State both in the amendment and the FIX-INT-004 hand-off | `12-intelligence.md` amendment (completion bullet); section 7 |
+| m-3 G-INT-003-1 silent on `PENDING` | Add "no way out of `PENDING` except `completeBuild`" | Register G-INT-003-1; section 6 |
+| m-4 The (from, to) test compared `isLegalMove` with the same table it reads (tautological) | Replace with an independent check | `machines.test.ts`: every pair is legal exactly when the parsed, amended specification draws it |
+
+Gates after the round: intelligence unit 17 files, 172 tests passed (m-1 is a new assertion in an existing test); integration (scratch copy, migrations renumbered there only) 6 files, 49 tests passed; `pnpm format:check` pass; planning docs OK; B33 caught (1 of 1).
