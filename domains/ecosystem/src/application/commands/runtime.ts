@@ -10,6 +10,7 @@ import {
 import { type Counter, type Logger, defineCounter } from '@fixora/platform-observability';
 
 import type {
+  AttentionItemRepository,
   CatalogReferenceRepository,
   CredentialReference,
   EntitlementRepository,
@@ -71,8 +72,12 @@ export interface EcosystemRuntime {
   readonly checkpoints: SyncCheckpointRepository;
   readonly deliveries: WebhookDeliveryRepository;
   readonly operations: OperationRepository;
+  /** FIX-ECO-004 plan D-14: the items needing a person (OD-W10-14 A). */
+  readonly attention: AttentionItemRepository;
   /** The partner adapter composed for an adapter label, or `undefined` (plan D-17). */
   readonly adapter: (adapterKey: string) => PartnerPort | undefined;
+  /** The labels of the adapters composed in this deployable (none on `main`; plan D-11). */
+  readonly adapterKeys: readonly string[];
   /** The environment credential variables are resolved from, by name only (plan D-9). */
   readonly secrets: SecretEnvironment;
   /** The resolver of the destination guard at registration (plan D-10). */

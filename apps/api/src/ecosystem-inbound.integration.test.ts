@@ -10,7 +10,12 @@ import {
   type DatabaseTestAdmin,
   createDatabaseTestAdmin,
 } from '@fixora/platform-database/testing';
-import { SYSTEM_ACTORS, systemActorId } from '@fixora/platform-events';
+import {
+  SYSTEM_ACTORS,
+  findRepositoryRoot,
+  loadEventContracts,
+  systemActorId,
+} from '@fixora/platform-events';
 import { createKeyring } from '@fixora/platform-integrations';
 import {
   type ScriptedPartner,
@@ -18,6 +23,7 @@ import {
   createScriptedPartner,
 } from '@fixora/platform-integrations/scripted';
 import { createLogger, createMemorySink, runWithContext } from '@fixora/platform-observability';
+import { createOutbox } from '@fixora/platform-outbox';
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 
 import { UNSELECTED_PROVIDER } from './http/authentication.js';
@@ -41,6 +47,12 @@ function testDatabaseUrl(): string {
   const outcome = databaseSection.fields.DATABASE_URL.spec.parse(raw);
   if (!outcome.ok) throw new Error(`DATABASE_URL ${outcome.reason}`);
   return outcome.value;
+}
+
+function repositoryRoot(): string {
+  const root = findRepositoryRoot(process.cwd());
+  if (root === undefined) throw new Error('no repository root');
+  return root;
 }
 
 const PARTNER = 'eco002-acme';
@@ -99,6 +111,8 @@ describe('FIX-ECO-002: RecordInboundWebhook behind the partner ingress', () => {
     app = composeEcosystemApplication({
       database,
       logger,
+      // FIX-ECO-004: the events go through a real outbox over the repository's contracts
+      outbox: createOutbox({ contracts: loadEventContracts({ repositoryRoot: repositoryRoot() }) }),
       adapters: [scripted],
       secrets: { [VARIABLE]: INBOUND_SECRET },
     });

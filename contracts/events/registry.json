@@ -1979,7 +1979,11 @@
       "owner": "ecosystem",
       "version": 1,
       "classification": "business_fact",
-      "status": "pending"
+      "status": "registered",
+      "payload_schema": "ecosystem/partner_created.v1.schema.json",
+      "examples": "ecosystem/partner_created.v1.examples.json",
+      "pii_classification": "INTERNAL",
+      "retention_class": "delivered-outbox-event"
     },
     {
       "constant": "INTEGRATION_CONFIGURED",
@@ -1987,7 +1991,11 @@
       "owner": "ecosystem",
       "version": 1,
       "classification": "business_fact",
-      "status": "pending"
+      "status": "registered",
+      "payload_schema": "ecosystem/integration_configured.v1.schema.json",
+      "examples": "ecosystem/integration_configured.v1.examples.json",
+      "pii_classification": "INTERNAL",
+      "retention_class": "delivered-outbox-event"
     },
     {
       "constant": "INTEGRATION_ACTIVATED",
@@ -1995,7 +2003,11 @@
       "owner": "ecosystem",
       "version": 1,
       "classification": "business_fact",
-      "status": "pending"
+      "status": "registered",
+      "payload_schema": "ecosystem/integration_activated.v1.schema.json",
+      "examples": "ecosystem/integration_activated.v1.examples.json",
+      "pii_classification": "INTERNAL",
+      "retention_class": "delivered-outbox-event"
     },
     {
       "constant": "INTEGRATION_DEGRADED",
@@ -2003,7 +2015,11 @@
       "owner": "ecosystem",
       "version": 1,
       "classification": "business_fact",
-      "status": "pending"
+      "status": "registered",
+      "payload_schema": "ecosystem/integration_degraded.v1.schema.json",
+      "examples": "ecosystem/integration_degraded.v1.examples.json",
+      "pii_classification": "INTERNAL",
+      "retention_class": "delivered-outbox-event"
     },
     {
       "constant": "INTEGRATION_DISABLED",
@@ -2011,7 +2027,11 @@
       "owner": "ecosystem",
       "version": 1,
       "classification": "business_fact",
-      "status": "pending"
+      "status": "registered",
+      "payload_schema": "ecosystem/integration_disabled.v1.schema.json",
+      "examples": "ecosystem/integration_disabled.v1.examples.json",
+      "pii_classification": "INTERNAL",
+      "retention_class": "delivered-outbox-event"
     },
     {
       "constant": "EXTERNAL_IDENTIFIER_MAPPED",
@@ -2019,7 +2039,11 @@
       "owner": "ecosystem",
       "version": 1,
       "classification": "business_fact",
-      "status": "pending"
+      "status": "registered",
+      "payload_schema": "ecosystem/external_identifier_mapped.v1.schema.json",
+      "examples": "ecosystem/external_identifier_mapped.v1.examples.json",
+      "pii_classification": "INTERNAL",
+      "retention_class": "delivered-outbox-event"
     },
     {
       "constant": "WEBHOOK_DELIVERY_FAILED",
@@ -2027,7 +2051,11 @@
       "owner": "ecosystem",
       "version": 1,
       "classification": "business_fact",
-      "status": "pending"
+      "status": "registered",
+      "payload_schema": "ecosystem/webhook_delivery_failed.v1.schema.json",
+      "examples": "ecosystem/webhook_delivery_failed.v1.examples.json",
+      "pii_classification": "INTERNAL",
+      "retention_class": "delivered-outbox-event"
     },
     {
       "constant": "EXTERNAL_CATALOG_SYNCED",
@@ -2035,7 +2063,11 @@
       "owner": "ecosystem",
       "version": 1,
       "classification": "business_fact",
-      "status": "pending"
+      "status": "registered",
+      "payload_schema": "ecosystem/external_catalog_synced.v1.schema.json",
+      "examples": "ecosystem/external_catalog_synced.v1.examples.json",
+      "pii_classification": "INTERNAL",
+      "retention_class": "delivered-outbox-event"
     }
   ]
 }

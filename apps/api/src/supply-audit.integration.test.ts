@@ -28,7 +28,10 @@ import { type Company, FIXTURE_CODE, SupplyWorld } from './test-support/supply-w
  * technician compliance policy.
  */
 
-const REASON = 'FIXTURE_REASON';
+// founder round 34 item 4: a code of each command's approved list
+const TECHNICIAN_REJECT_REASON = 'REQUIREMENTS_NOT_MET';
+const SUSPEND_REASON = 'CREDENTIAL_EXPIRED';
+const CREDENTIAL_REJECT_REASON = 'DOCUMENT_UNREADABLE';
 const OVERRIDE_REASON = 'Confirmed with the carrier by telephone';
 
 interface AuditRow extends Record<string, unknown> {
@@ -242,7 +245,7 @@ describe('FIX-SUP-005 invariant 4 end to end: every decision class is attributab
     const decided = await decide(
       'confirmPaymentReadiness',
       `/manage/technicians/${technician.id}/payment-readiness/confirm`,
-      { expected_version: technician.version, reason_code: 'MANUAL_CONFIRMATION_FIXTURE' },
+      { expected_version: technician.version, reason_code: 'PAYEE_DETAILS_VERIFIED' },
       technician.id,
       'technician.payment-readiness.confirm',
       'technician.payment-readiness-confirm',
@@ -263,7 +266,7 @@ describe('FIX-SUP-005 invariant 4 end to end: every decision class is attributab
     );
     expect(record).toMatchObject({
       confirmed_by_user_id: world.reviewer.userId,
-      reason_code: 'MANUAL_CONFIRMATION_FIXTURE',
+      reason_code: 'PAYEE_DETAILS_VERIFIED',
     });
     expect(record?.confirmed_at).toBeInstanceOf(Date);
   });
@@ -306,13 +309,13 @@ describe('FIX-SUP-005 invariant 4 end to end: every decision class is attributab
     const decided = await decide(
       'rejectTechnician',
       `/manage/technicians/${technician.id}/reject`,
-      { expected_version: technician.version, reason_code: REASON },
+      { expected_version: technician.version, reason_code: TECHNICIAN_REJECT_REASON },
       technician.id,
       'technician.reject',
       'technician.reject',
       undefined,
     );
-    expect(decided.audit.reason).toBe(REASON);
+    expect(decided.audit.reason).toBe(TECHNICIAN_REJECT_REASON);
     expect(transition(decided)).toMatchObject({ from: 'REVIEW', to: 'REJECTED' });
   });
 
@@ -346,13 +349,13 @@ describe('FIX-SUP-005 invariant 4 end to end: every decision class is attributab
     const decided = await decide(
       'suspendTechnician',
       `/manage/technicians/${technician.id}/suspend`,
-      { expected_version: technician.version, reason_code: REASON },
+      { expected_version: technician.version, reason_code: SUSPEND_REASON },
       technician.id,
       'technician.suspend',
       'technician.suspend',
       'technician_suspended',
     );
-    expect(decided.audit.reason).toBe(REASON);
+    expect(decided.audit.reason).toBe(SUSPEND_REASON);
     expect(transition(decided)).toMatchObject({ from: 'APPROVED', to: 'SUSPENDED' });
     expect(decided.event?.payload_json).toMatchObject({ technician_id: technician.id });
   });
@@ -382,13 +385,13 @@ describe('FIX-SUP-005 invariant 4 end to end: every decision class is attributab
     const decided = await decide(
       'rejectCredential',
       `/manage/credentials/${credential.id}/reject`,
-      { expected_version: credential.version, reason_code: REASON },
+      { expected_version: credential.version, reason_code: CREDENTIAL_REJECT_REASON },
       credential.id,
       'credential.reject',
       'credential.reject',
       'credential_rejected',
     );
-    expect(decided.audit.reason).toBe(REASON);
+    expect(decided.audit.reason).toBe(CREDENTIAL_REJECT_REASON);
     expect(transition(decided)).toMatchObject({ from: 'VERIFYING', to: 'REJECTED' });
     const [row] = await world.sql<{ decided_by_user_id: string; decision_reason_code: string }>(
       'SELECT decided_by_user_id, decision_reason_code FROM supply.credentials WHERE id = $1',
@@ -396,7 +399,7 @@ describe('FIX-SUP-005 invariant 4 end to end: every decision class is attributab
     );
     expect(row).toEqual({
       decided_by_user_id: world.reviewer.userId,
-      decision_reason_code: REASON,
+      decision_reason_code: CREDENTIAL_REJECT_REASON,
     });
   });
 

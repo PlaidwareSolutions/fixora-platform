@@ -24,12 +24,21 @@ const sql = readFileSync(`${migrations}${file ?? 'missing'}`, 'utf8');
 const added = readdirSync(migrations).find((name) =>
   name.endsWith('_ecosystem-application-columns.sql'),
 );
-const addedSql = readFileSync(`${migrations}${added ?? 'missing'}`, 'utf8').replace(/--.*$/gm, '');
+/** FIX-ECO-004 (D-7, D-9, D-14): the expand migration of the delivery columns and the attention items. */
+const deliveries = readdirSync(migrations).find((name) =>
+  name.endsWith('_ecosystem-deliveries-and-attention.sql'),
+);
+const addedSql = [added, deliveries]
+  .map((name) => readFileSync(`${migrations}${name ?? 'missing'}`, 'utf8').replace(/--.*$/gm, ''))
+  .join('\n');
+const deliveriesSql = readFileSync(`${migrations}${deliveries ?? 'missing'}`, 'utf8');
 
 /** Every `CREATE TABLE ecosystem.<t> ( ... );` body, comments removed. */
-const bodies = [...sql.matchAll(/^CREATE TABLE (ecosystem\.[a-z_]+) \(\n([\s\S]*?)\n\);/gm)].map(
-  (m) => ({ table: m[1] ?? '', body: (m[2] ?? '').replace(/--.*$/gm, '') }),
-);
+const bodies = [
+  ...`${sql}\n${deliveriesSql}`.matchAll(
+    /^CREATE TABLE (ecosystem\.[a-z_]+) \(\n([\s\S]*?)\n\);/gm,
+  ),
+].map((m) => ({ table: m[1] ?? '', body: (m[2] ?? '').replace(/--.*$/gm, '') }));
 /** The first word and type of each column line (constraint lines start with CONSTRAINT or PRIMARY). */
 const columns = bodies.flatMap(({ table, body }) =>
   [...body.matchAll(/^ {2}([a-z_]+) ([a-z ]+?)(?: NOT NULL| PRIMARY| DEFAULT| CONSTRAINT|,|$)/gm)]
@@ -48,12 +57,13 @@ const addedColumns = [
 );
 
 describe('FIX-ECO-001 AC-3 (static): no column is named or typed to hold a secret', () => {
-  test('the scan reads every column of the eleven tables', () => {
-    expect(bodies).toHaveLength(11);
+  test('the scan reads every column of the twelve tables', () => {
+    expect(bodies).toHaveLength(12);
     expect(columns.length).toBeGreaterThanOrEqual(70);
     expect(columns.some((c) => c.name === 'variable_name' && c.type === 'text')).toBe(true);
     expect(columns.some((c) => c.name === 'url' && c.type === 'text')).toBe(true);
-    expect(addedColumns).toHaveLength(3);
+    // FIX-ECO-002 added three columns, FIX-ECO-004 five
+    expect(addedColumns).toHaveLength(8);
   });
 
   test('the migration declares exactly the pinned columns and types, and nothing else (review D1)', () => {

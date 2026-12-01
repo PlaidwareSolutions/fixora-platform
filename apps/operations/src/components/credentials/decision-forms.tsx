@@ -3,11 +3,7 @@
 import type { ReactNode } from 'react';
 
 import { useServices } from '../../lib/app-context';
-import {
-  CODE_PATTERN,
-  PROVIDER_KEY_PATTERN,
-  providerReferenceValid,
-} from '../../lib/credentials/bodies';
+import { PROVIDER_KEY_PATTERN, providerReferenceValid } from '../../lib/credentials/bodies';
 import {
   type CredentialDeps,
   type CredentialResult,
@@ -26,6 +22,14 @@ import type { CredentialAction, TechnicianAction } from '../../lib/credentials/o
 import type { CredentialRefusal } from '../../lib/credentials/refusals';
 import { type ActionReportNames, useAction } from '../../lib/review/use-action';
 import { useDraft } from '../../lib/review/use-draft';
+import {
+  CREDENTIAL_REJECTION_REASONS,
+  PAYMENT_READINESS_REASONS,
+  TECHNICIAN_REJECTION_REASONS,
+  TECHNICIAN_SUSPENSION_REASONS,
+  isListed,
+} from '../../lib/reason-codes';
+import { ReasonSelect } from '../reason-select';
 import { ActionPanel } from '../review/action-panel';
 import { STEP_LABEL } from './labels';
 
@@ -123,37 +127,6 @@ function Decision<T>({
   );
 }
 
-function ReasonCodeField({
-  id,
-  value,
-  onChange,
-}: {
-  readonly id: string;
-  readonly value: string;
-  readonly onChange: (value: string) => void;
-}) {
-  return (
-    <>
-      <label htmlFor={id}>Reason code (capital letters, digits, underscore)</label>
-      <input
-        id={id}
-        value={value}
-        autoComplete="off"
-        spellCheck={false}
-        aria-invalid={value !== '' && !CODE_PATTERN.test(value)}
-        aria-describedby={`${id}-hint`}
-        onChange={(event) => {
-          onChange(event.target.value);
-        }}
-      />
-      <p id={`${id}-hint`} className="hint">
-        No list of reason codes is approved yet (G-OPSW-007-1): type the code your lead gave you. It
-        is recorded with the decision; never type a name, a licence or a policy number here.
-      </p>
-    </>
-  );
-}
-
 // credentials ----------------------------------------------------------------------------------------
 
 export function CredentialDecision({
@@ -204,12 +177,17 @@ export function CredentialDecision({
       id={`reject-credential-${credentialId}`}
       reportAs="reject_credential"
       title={`Reject ${label}`}
-      statement="This records the credential as rejected with the reason code you typed. A rejected credential is final: the company must submit a new one."
-      valid={CODE_PATTERN.test(reason)}
+      statement="This records the credential as rejected with the reason you chose. A rejected credential is final: the company must submit a new one."
+      valid={isListed(CREDENTIAL_REJECTION_REASONS, reason)}
       send={() => rejectCredential(deps, scope, credentialId, version, reason)}
       done={() => `${label} is rejected.`}
     >
-      <ReasonCodeField id={`reject-reason-${credentialId}`} value={reason} onChange={setReason} />
+      <ReasonSelect
+        id={`reject-reason-${credentialId}`}
+        value={reason}
+        options={CREDENTIAL_REJECTION_REASONS}
+        onChange={setReason}
+      />
     </Decision>
   );
 }
@@ -262,12 +240,17 @@ export function TechnicianDecision({
           id="payment-readiness"
           reportAs="payment_readiness"
           title="Confirm payment readiness"
-          statement="This records that the technician is ready to be paid, with the reason code you typed, and moves the technician to training. It moves no money."
-          valid={CODE_PATTERN.test(reason)}
+          statement="This records that the technician is ready to be paid, with the reason you chose, and moves the technician to training. It moves no money."
+          valid={isListed(PAYMENT_READINESS_REASONS, reason)}
           send={() => confirmPaymentReadiness(deps, scope, technicianId, version, reason)}
           done={(data) => `Payment readiness is confirmed (status ${data.status}).`}
         >
-          <ReasonCodeField id="payment-readiness-reason" value={reason} onChange={setReason} />
+          <ReasonSelect
+            id="payment-readiness-reason"
+            value={reason}
+            options={PAYMENT_READINESS_REASONS}
+            onChange={setReason}
+          />
         </Decision>
       );
     case 'approve':
@@ -289,12 +272,17 @@ export function TechnicianDecision({
           id="reject-technician"
           reportAs="reject_technician"
           title="Reject the technician"
-          statement="This rejects the technician with the reason code you typed. A rejection is final: the technician cannot be approved afterwards."
-          valid={CODE_PATTERN.test(reason)}
+          statement="This rejects the technician with the reason you chose. A rejection is final: the technician cannot be approved afterwards."
+          valid={isListed(TECHNICIAN_REJECTION_REASONS, reason)}
           send={() => rejectTechnician(deps, scope, technicianId, version, reason)}
           done={(data) => `The technician is rejected (status ${data.status}).`}
         >
-          <ReasonCodeField id="reject-technician-reason" value={reason} onChange={setReason} />
+          <ReasonSelect
+            id="reject-technician-reason"
+            value={reason}
+            options={TECHNICIAN_REJECTION_REASONS}
+            onChange={setReason}
+          />
         </Decision>
       );
     case 'activate':
@@ -316,12 +304,17 @@ export function TechnicianDecision({
           id="suspend"
           reportAs="suspend"
           title="Suspend the technician"
-          statement="This suspends the technician with the reason code you typed; a suspended technician is no longer active. No operation on this screen reinstates a technician."
-          valid={CODE_PATTERN.test(reason)}
+          statement="This suspends the technician with the reason you chose; a suspended technician is no longer active. No operation on this screen reinstates a technician."
+          valid={isListed(TECHNICIAN_SUSPENSION_REASONS, reason)}
           send={() => suspendTechnician(deps, scope, technicianId, version, reason)}
           done={(data) => `The technician is suspended (status ${data.status}).`}
         >
-          <ReasonCodeField id="suspend-reason" value={reason} onChange={setReason} />
+          <ReasonSelect
+            id="suspend-reason"
+            value={reason}
+            options={TECHNICIAN_SUSPENSION_REASONS}
+            onChange={setReason}
+          />
         </Decision>
       );
   }

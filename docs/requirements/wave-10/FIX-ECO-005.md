@@ -78,6 +78,14 @@ The interim fallback (OD-W10-14): a staff list of items needing a person, resolv
 - [ ] A core command runs to completion while the scripted partner is down (tested).
 - [ ] Each failure needing a person appears in the fallback list.
 
+## Hand-off from FIX-ECO-004 (2026-12-01)
+
+Carried from FIX-ECO-004 (`docs/implementation/FIX-ECO-004-plan.md`, decisions D-14 and D-15, and its review round 1). They add to the criteria above; the dependencies and the rest of the scope of this requirement are unchanged.
+
+- [ ] The staff list of the items needing a person (`ecosystem.attention_items`, OD-W10-14 A: closed kinds and reason codes, ids only) and a governed, audited resolution command, with their staff routes. This amends "API Contracts: None new" above: the list and the resolution are new contracts of this requirement.
+- [ ] Resolution is added by an expand migration (the resolution columns) and, in the same migration, `attention_items_open_key` (unique on kind, subject and reason) becomes a partial unique index `WHERE resolved_at IS NULL`, so a resolved item can be raised again. The append-only guard is relaxed for the resolution write only.
+- [ ] The battery over the delivery attempt and the six integration-lane jobs (FIX-ECO-004 plan section 6).
+
 ## Tests
 
 Set by the plan. Each key rule is broken by hand once and the named test must fail.

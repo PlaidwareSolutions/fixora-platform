@@ -6,6 +6,7 @@ import {
 } from '@fixora/platform-adapters';
 import type { PartnerPort } from '@fixora/platform-integrations';
 import { createLogger, createMemorySink } from '@fixora/platform-observability';
+import type { Outbox } from '@fixora/platform-outbox';
 import { describe, expect, test } from 'vitest';
 
 import {
@@ -28,6 +29,10 @@ import {
   toReferenceDto,
 } from '../queries/dto.js';
 import { createInboundWebhookRecorder } from './inbound-webhook.js';
+
+const NO_OUTBOX = Object.freeze({
+  append: () => Promise.reject(new Error('this suite appends no event')),
+}) as unknown as Outbox;
 import { adapterOf, fetchCatalogPage, probeConnection } from './partner-calls.js';
 import { type EcosystemRuntime, isResolvable } from './runtime.js';
 
@@ -260,13 +265,19 @@ describe('the errors, permissions and composition defaults', () => {
     expect(ECOSYSTEM_PERMISSIONS.map((p) => p.resourceType)).toEqual(Array(7).fill(null));
   });
 
-  test('D-12: the composition uses the pending seam unless given another; the event map names only section 9 events', () => {
+  test('FIX-ECO-004 D-1: the composition writes through the outbox and refuses to compose without one; the event map names only section 9 events', () => {
     const logger = createLogger({
       identity: { service_name: 'fixora-api', service_version: 'test', environment: 'development' },
       sink: createMemorySink(),
     });
-    expect(composeEcosystemApplication({ logger }).transitionSinkKind).toBe('PENDING');
-    expect(PENDING_TRANSITION_SINK.kind).toBe('PENDING');
+    expect(composeEcosystemApplication({ logger, outbox: NO_OUTBOX }).transitionSinkKind).toBe(
+      'OUTBOX',
+    );
+    expect(() => composeEcosystemApplication({ logger })).toThrow(/needs the outbox/);
+    expect(
+      composeEcosystemApplication({ logger, transitions: PENDING_TRANSITION_SINK })
+        .transitionSinkKind,
+    ).toBe('PENDING');
     expect(new Set(Object.values(EVENT_OF_RECORD))).toEqual(
       new Set([
         'NO_EVENT',
@@ -276,11 +287,12 @@ describe('the errors, permissions and composition defaults', () => {
         'INTEGRATION_DEGRADED',
         'INTEGRATION_DISABLED',
         'EXTERNAL_IDENTIFIER_MAPPED',
+        'WEBHOOK_DELIVERY_FAILED',
         'EXTERNAL_CATALOG_SYNCED',
       ]),
     );
     expect(() =>
-      composeEcosystemApplication({ logger }).inboundRecorder({
+      composeEcosystemApplication({ logger, outbox: NO_OUTBOX }).inboundRecorder({
         partnerKey: 'Not A Label',
         adapterKey: 'scripted-partner',
       }),
@@ -293,7 +305,7 @@ describe('the errors, permissions and composition defaults', () => {
       sink: createMemorySink(),
     });
     await expect(
-      composeEcosystemApplication({ logger }).queries.listPartners({ limit: 1 }),
+      composeEcosystemApplication({ logger, outbox: NO_OUTBOX }).queries.listPartners({ limit: 1 }),
     ).rejects.toThrow('composition database');
   });
 });

@@ -135,7 +135,7 @@ describe('FIX-SUP-005 a contractor cannot decide its own eligibility, by any rou
       prepare: atStatus(
         'REVIEW',
         (id) => `/manage/technicians/${id}/reject`,
-        (version) => ({ expected_version: version, reason_code: 'FIXTURE_REASON' }),
+        (version) => ({ expected_version: version, reason_code: 'REQUIREMENTS_NOT_MET' }),
       ),
     },
     {
@@ -144,7 +144,7 @@ describe('FIX-SUP-005 a contractor cannot decide its own eligibility, by any rou
       prepare: atStatus(
         'PAYMENT_PENDING',
         (id) => `/manage/technicians/${id}/payment-readiness/confirm`,
-        (version) => ({ expected_version: version, reason_code: 'MANUAL_CONFIRMATION_FIXTURE' }),
+        (version) => ({ expected_version: version, reason_code: 'PAYEE_DETAILS_VERIFIED' }),
       ),
     },
     {
@@ -170,7 +170,7 @@ describe('FIX-SUP-005 a contractor cannot decide its own eligibility, by any rou
       refusals: [SELF, SELF, SELF, UNKNOWN_SCOPE],
       prepare: credentialOf(
         (id) => `/manage/credentials/${id}/reject`,
-        (version) => ({ expected_version: version, reason_code: 'FIXTURE_REASON' }),
+        (version) => ({ expected_version: version, reason_code: 'DOCUMENT_UNREADABLE' }),
       ),
     },
     {
@@ -284,7 +284,7 @@ describe('FIX-SUP-005 a contractor cannot decide its own eligibility, by any rou
       p1,
       'suspendTechnician',
       `/manage/technicians/${approved.id}/suspend`,
-      { expected_version: approved.version, reason_code: 'FIXTURE_REASON' },
+      { expected_version: approved.version, reason_code: 'CREDENTIAL_EXPIRED' },
     );
     expect([suspended.status, suspended.data.status]).toEqual([200, 'SUSPENDED']);
   });
