@@ -9,6 +9,15 @@ import { ADMIN_ME, MARKET_ID, type Recorded, fixtureMarkets } from './geography-
  * (`POLICY_SCOPE_INVALID` `unknown-node`), unknown versions and decisions, and idempotency (a replay of
  * the same key and body). It checks the bearer, the `Idempotency-Key` of every POST and the closed
  * body fields; anything else is a violation a test asserts is empty. Rule R-1: stubs only.
+ *
+ * FIX-MGMT-005 D-9 adds the lifecycle routes (validate, approve, activate, retire) with the domain's
+ * rules as the routes answer them: the PE-12 transitions (`POLICY_VERSION_TRANSITION_INVALID`), the
+ * expected version (`VERSION_CONFLICT`), the reason bounds (`RISK_TRANSITION_REASON_REQUIRED`), the
+ * power-action rule (`AUTH_RECENT_SIGN_IN_REQUIRED` while `recentSignIn` is false), the PE-19
+ * separation (`POLICY_APPROVAL_SEPARATION_REQUIRED` when `actor` approves a version it created,
+ * outside Development), a back-dated activation (`POLICY_EFFECTIVE_WINDOW_INVALID`) and the closing
+ * of the predecessor at the same scope; and `previewPolicy`, which records nothing. `actor` stands for
+ * the signed-in staff member: a test switches it to act as a second person.
  */
 
 const NIL = '00000000-0000-4000-8000-000000000000';
@@ -34,6 +43,18 @@ export const POLICY_ADMIN_ME = me([
 ]);
 /** May read policies, may not author or read decisions. */
 export const POLICY_READER_ME = me(['policy-version.read']);
+/** Every lifecycle permission and the preview, as `platform_admin` holds them. */
+export const POLICY_LIFECYCLE_ME = me([
+  'policy-version.read',
+  'policy-version.create',
+  'policy-version.validate',
+  'policy-version.approve',
+  'policy-version.activate',
+  'policy-version.retire',
+  'policy-decision.read',
+  'policy.preview',
+  'geography.read',
+]);
 
 interface StubVersion {
   policy_version_id: string;
@@ -49,6 +70,7 @@ interface StubVersion {
   values: Record<string, unknown>;
   created_at: string;
   approved_at: string | null;
+  created_by?: string;
 }
 interface StubPolicy {
   name: string;
@@ -148,6 +170,19 @@ function summaryOf(v: StubVersion) {
 }
 
 const CREATE_FIELDS = ['scope', 'values', 'effective_from', 'effective_to'];
+const LIFECYCLE_FIELDS: Readonly<Record<string, readonly string[]>> = {
+  validate: ['expected_version'],
+  approve: ['expected_version', 'reason'],
+  activate: ['expected_version', 'reason', 'effective_from', 'effective_to'],
+  retire: ['expected_version', 'reason'],
+};
+const FROM: Readonly<Record<string, StubVersion['state'] | 'NOT_ACTIVE'>> = {
+  validate: 'DRAFT',
+  approve: 'VALIDATED',
+  activate: 'APPROVED',
+};
+const PREVIEW_FIELDS = ['subject_type', 'subject_id', 'scope', 'context'];
+const POWER = ['approve', 'activate', 'retire'];
 let next = 100;
 
 export class PoliciesStub {
@@ -155,6 +190,12 @@ export class PoliciesStub {
   readonly requests: Recorded[] = [];
   readonly violations: string[] = [];
   failNext: ApiAnswer | undefined;
+  /** The signed-in staff member, as the server would know them (FIX-MGMT-005). */
+  actor = 'admin-a';
+  /** The deployment the stub answers as: the author's own approval is refused outside development. */
+  environment: 'development' | 'staging' = 'staging';
+  /** False: every power action is refused without a recent sign-in. */
+  recentSignIn = true;
   private readonly stored = new Map<string, { fingerprint: string; answer: ApiAnswer }>();
 
   requestsTo(pattern: RegExp): Recorded[] {
@@ -210,7 +251,24 @@ export class PoliciesStub {
         .flatMap((p) => p.versions.map((v) => ({ p, v })))
         .find(({ v }) => v.policy_version_id === version[1]);
       if (found === undefined) return err(404, 'POLICY_VERSION_NOT_FOUND');
-      return ok({ ...found.v, policy_name: found.p.name });
+      // the contract never carries an actor: the stub's own bookkeeping stays out
+      const detail: Record<string, unknown> = { ...found.v, policy_name: found.p.name };
+      delete detail.created_by;
+      return ok(detail);
+    }
+    const step =
+      /^\/api\/v1\/manage\/policy-versions\/([0-9a-f-]{36})\/(validate|approve|activate|retire)$/.exec(
+        path,
+      );
+    if (method === 'POST' && step !== null) {
+      return this.keyed(`${step[2] ?? ''} ${step[1] ?? ''}`, key, request.body, () =>
+        this.step(step[2] ?? '', step[1] ?? '', (request.body ?? {}) as Record<string, unknown>),
+      );
+    }
+    const preview = /^\/api\/v1\/manage\/policies\/([^/]+)\/preview$/.exec(path);
+    if (method === 'POST' && preview !== null) {
+      if (key !== undefined) this.violations.push(`POST preview: an Idempotency-Key was sent`);
+      return this.preview(decodeURIComponent(preview[1] ?? ''), request.body);
     }
     const decision = /^\/api\/v1\/manage\/policy-decisions\/([0-9a-f-]{36})$/.exec(path);
     if (method === 'GET' && decision !== null) {
@@ -233,15 +291,146 @@ export class PoliciesStub {
     const body = (raw ?? {}) as Record<string, unknown>;
     const extra = Object.keys(body).filter((f) => !CREATE_FIELDS.includes(f));
     if (extra.length > 0) this.violations.push(`POST ${name}: fields ${extra.join(',')}`);
-    const fingerprint = `${name} ${JSON.stringify(body)}`;
+    return this.keyed(name, key, body, () => this.apply(name, policy, body));
+  }
+
+  private keyed(
+    what: string,
+    key: string | undefined,
+    raw: unknown,
+    apply: () => ApiAnswer,
+  ): ApiAnswer {
+    if (key === undefined || key === '') {
+      this.violations.push(`POST ${what}: no Idempotency-Key`);
+      return err(400, 'IDEMPOTENCY_KEY_REQUIRED');
+    }
+    const fingerprint = `${what} ${JSON.stringify(raw ?? {})}`;
     const stored = this.stored.get(key);
     if (stored !== undefined) {
       if (stored.fingerprint !== fingerprint) return err(409, 'IDEMPOTENCY_KEY_REUSED');
       return stored.answer;
     }
-    const answer = this.apply(name, policy, body);
-    if (answer.status < 500) this.stored.set(key, { fingerprint, answer });
+    const answer = apply();
+    // a refusal for a fresh sign-in is not stored: the same key is confirmed again after it
+    if (answer.status < 500 && answer.status !== 401) this.stored.set(key, { fingerprint, answer });
     return answer;
+  }
+
+  private step(operation: string, id: string, body: Record<string, unknown>): ApiAnswer {
+    const extra = Object.keys(body).filter((f) => !(LIFECYCLE_FIELDS[operation] ?? []).includes(f));
+    if (extra.length > 0) this.violations.push(`POST ${operation}: fields ${extra.join(',')}`);
+    if (this.failNext !== undefined) {
+      const answer = this.failNext;
+      this.failNext = undefined;
+      return answer;
+    }
+    if (POWER.includes(operation) && !this.recentSignIn) {
+      return err(401, 'AUTH_RECENT_SIGN_IN_REQUIRED');
+    }
+    const found = this.policies
+      .flatMap((p) => p.versions.map((v) => ({ p, v })))
+      .find(({ v }) => v.policy_version_id === id);
+    if (found === undefined) return err(404, 'POLICY_VERSION_NOT_FOUND');
+    const { p, v } = found;
+    if (typeof body.expected_version !== 'number') return err(400, 'EXPECTED_VERSION_REQUIRED');
+    if (operation !== 'validate') {
+      const reason = body.reason;
+      if (typeof reason !== 'string' || reason === '') {
+        return err(400, 'RISK_TRANSITION_REASON_REQUIRED', { reason: 'missing' });
+      }
+      if (reason.length > 1000) {
+        return err(400, 'RISK_TRANSITION_REASON_REQUIRED', { reason: 'too-long' });
+      }
+    }
+    const effective = operation === 'retire' && v.state !== 'ACTIVE' ? 'abandon' : operation;
+    const from = FROM[operation];
+    if (
+      (from !== undefined && v.state !== from) ||
+      (operation === 'retire' && v.state === 'RETIRED')
+    ) {
+      return err(409, 'POLICY_VERSION_TRANSITION_INVALID', { from: v.state, operation: effective });
+    }
+    if (body.expected_version !== v.version) return err(409, 'VERSION_CONFLICT');
+    const now = new Date().toISOString();
+    if (
+      operation === 'approve' &&
+      v.created_by === this.actor &&
+      this.environment !== 'development'
+    ) {
+      return err(409, 'POLICY_APPROVAL_SEPARATION_REQUIRED', {
+        reason: 'self-approval-environment',
+      });
+    }
+    if (operation === 'activate') {
+      if (v.effective_from !== null && Date.parse(v.effective_from) < Date.now()) {
+        return err(422, 'POLICY_EFFECTIVE_WINDOW_INVALID', { reason: 'back-dated' });
+      }
+      const start = v.effective_from ?? now;
+      for (const other of p.versions) {
+        if (
+          other !== v &&
+          other.state === 'ACTIVE' &&
+          JSON.stringify(other.scope) === JSON.stringify(v.scope) &&
+          other.effective_to === null
+        ) {
+          other.effective_to = start;
+          other.version += 1;
+        }
+      }
+      v.effective_from = start;
+      v.activated_at = now;
+    }
+    v.state =
+      operation === 'validate'
+        ? 'VALIDATED'
+        : operation === 'approve'
+          ? 'APPROVED'
+          : operation === 'activate'
+            ? 'ACTIVE'
+            : 'RETIRED';
+    if (operation === 'approve') v.approved_at = now;
+    if (operation === 'retire') v.retired_at = now;
+    v.state_changed_at = now;
+    v.version += 1;
+    const answer = {
+      policy_version_id: v.policy_version_id,
+      policy_name: p.name,
+      policy_version: v.policy_version,
+      state: v.state,
+      version: v.version,
+      effective_from: v.effective_from,
+      effective_to: v.effective_to,
+    };
+    return ok(
+      operation === 'retire'
+        ? { ...answer, operation: effective === 'abandon' ? 'abandon' : 'retire' }
+        : answer,
+    );
+  }
+
+  private preview(name: string, raw: unknown): ApiAnswer {
+    const body = (raw ?? {}) as Record<string, unknown>;
+    const extra = Object.keys(body).filter((f) => !PREVIEW_FIELDS.includes(f));
+    if (extra.length > 0) this.violations.push(`POST preview: fields ${extra.join(',')}`);
+    if (this.failNext !== undefined) {
+      const answer = this.failNext;
+      this.failNext = undefined;
+      return answer;
+    }
+    const policy = this.policy(name);
+    if (!policy?.declared) return err(404, 'POLICY_NOT_DECLARED');
+    const context = body.context;
+    if (typeof context !== 'object' || context === null || Array.isArray(context)) {
+      return err(422, 'POLICY_CONTEXT_INVALID', { violation: 'not-object' });
+    }
+    const active = policy.versions.find((v) => v.state === 'ACTIVE');
+    if (active === undefined) return err(403, 'POLICY_UNRESOLVED', { basis: 'NO_ACTIVE_VERSION' });
+    return ok({
+      policy_name: name,
+      policy_version: active.policy_version,
+      outcome: 'allow',
+      reason_codes: ['VETO_WINDOW_PUBLISHED'],
+    });
   }
 
   private apply(
@@ -291,6 +480,7 @@ export class PoliciesStub {
       values: body.values as Record<string, unknown>,
       created_at: new Date().toISOString(),
       approved_at: null,
+      created_by: this.actor,
     };
     policy.versions.push(created);
     const answer = {
