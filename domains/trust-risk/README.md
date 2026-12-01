@@ -504,6 +504,32 @@ investigate, propose-resolution, resolve, close}` (version-checked), `GET
   `risk.claim.progress`, `risk.claim.decide`, `risk.claim.read`, `platform_admin` only
   (`0079_identity-claim-permissions.sql`).
 
+### Fraud signals (FIX-RISK-011)
+
+Record only (OD-W6-22 option A): a signal is a governed record a person can read, and **nothing follows
+it** (invariant 6). Plan: `docs/implementation/FIX-RISK-011-plan.md`.
+
+- **What is recorded.** Migration `0105_risk-fraud-signals.sql` (provisional number):
+  `risk.payment_facts`, one row per consumed Commerce event (`AUTHORIZATION_FAILED`, `CAPTURE_DECLINED`,
+  `CAPTURED`; the work order, the payment, the source event id, unique, and its instant), and
+  `risk.fraud_signals`, one row per signal (`AUTHORIZATION_FAILED`, `CAPTURE_DECLINED`,
+  `CAPTURED_AFTER_AUTHORIZATION_FAILURE`; unique by kind and source event; a composite foreign key to the
+  fact it is derived from). Identifiers, closed codes and instants only: no amount, threshold, count or
+  free text. Both tables refuse UPDATE, DELETE and TRUNCATE.
+- **Consumers** (`fraud-signal-consumers.ts`): `trust-risk.payment-authorization-failed`,
+  `trust-risk.payment-capture-failed` and `trust-risk.payment-captured`, each under `consumeOnce` as the
+  system actor `trust-risk.fraud-signals` (registry 35), reading `work_order_id`, `payment_id` and the
+  envelope's id and instant only; a malformed value is a `TypeError` before any write.
+- **RiskSignalEvaluation** (`risk-signal-evaluation.ts`): run inside each consumer's transaction under a
+  per-work-order advisory lock; records the fact, then each signal `signalsFor` makes due (order
+  independent), with one audit row `risk.fraud-signal.record` per new signal. Not a scheduled job. No
+  event, no other command, no other domain (`fraud-signal-consequence.architecture.test.ts`).
+- **Staff read.** `GET /api/v1/manage/fraud-signals?work_order_id=` (`getFraudSignals`, permission
+  `risk.fraud-signal.read`, platform_admin only, migration `0106`): newest first, at most 50, audited
+  `risk.fraud-signal.read` with the count.
+- **Not built.** Any threshold ("repeated N times", OD-RISK-011-01) or consequence (OD-W6-22 option B).
+  Retention classes `risk-payment-fact` and `risk-fraud-signal` are deferred (OD-W6-14).
+
 ### Manual overrides (FIX-RISK-012)
 
 - **The record** `risk.manual_overrides` (migration `0036`): kind, subject and contractor concerned, the block

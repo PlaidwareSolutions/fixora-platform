@@ -131,6 +131,13 @@ export const SAFETY_ESCALATED_ACTOR_KEY = 'trust-risk.safety-escalated';
  */
 export const CREDENTIAL_EXPIRED_ACTOR_KEY = 'trust-risk.credential-expired';
 
+/**
+ * The registry key of the three Commerce payment consumers' system actor (FIX-RISK-011 D-7; ADR-0012
+ * R4), appended to `contracts/schemas/system-actors.json`. It records the payment facts and the fraud
+ * signals RiskSignalEvaluation derives from them, and nothing else.
+ */
+export const FRAUD_SIGNALS_ACTOR_KEY = 'trust-risk.fraud-signals';
+
 /** The dependencies every command and query takes. */
 export interface CommandDeps {
   readonly logger: Logger;
@@ -164,6 +171,8 @@ export interface CommandLogContext {
   /** A manual override's id and closed kind (FIX-RISK-012). */
   override_id?: string;
   override_kind?: string;
+  /** A recorded payment fact's closed kind (FIX-RISK-011); never a work order or payment id. */
+  fact_kind?: string;
   outcome?: string;
 }
 

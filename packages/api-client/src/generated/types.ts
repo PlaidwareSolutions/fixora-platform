@@ -1420,6 +1420,19 @@ export type ComplaintListResponse = {
   readonly truncated: boolean;
 };
 
+/** The fraud signals of one work order, newest first (FIX-RISK-011). Identifiers, a closed kind and an instant only. */
+export type FraudSignalListResponse = {
+  readonly signals: ReadonlyArray<{
+    readonly fraud_signal_id: string;
+    readonly kind: "AUTHORIZATION_FAILED" | "CAPTURE_DECLINED" | "CAPTURED_AFTER_AUTHORIZATION_FAILURE";
+    readonly work_order_id: string;
+    readonly payment_id: string;
+    readonly source_event_id: string;
+    readonly detected_at: string;
+  }>;
+  readonly truncated: boolean;
+};
+
 /** The risk findings waiting for a person, oldest first (FIX-RISK-006). No case content: a subject reference, closed values and times. */
 export type RiskQueueResponse = {
   readonly findings: ReadonlyArray<{
@@ -3922,6 +3935,12 @@ export interface OperationTypes {
     readonly query: { readonly after?: string; };
     readonly body: undefined;
     readonly data: EndedAssignmentWorkOrderListResponse;
+  };
+  readonly getFraudSignals: {
+    readonly params: undefined;
+    readonly query: { readonly work_order_id: string; };
+    readonly body: undefined;
+    readonly data: FraudSignalListResponse;
   };
   readonly listIncidents: {
     readonly params: undefined;
