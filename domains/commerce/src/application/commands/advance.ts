@@ -9,6 +9,7 @@ import {
   type PaymentCallResult,
   type PaymentProviderFact,
   callPaymentProvider,
+  isPaymentCallInLease,
   readPaymentCall,
   resolvePaymentCall,
 } from '@fixora/platform-payments';
@@ -821,15 +822,28 @@ async function prepare(
     : { kind: 'CALL', request, provider: payment.provider, workOrderId: payment.workOrderId };
 }
 
-/** What the call record says, as an orchestrator outcome (PC-8), when the request cannot be rebuilt. */
+/**
+ * What the call record says, as an orchestrator outcome (PC-8), when the request cannot be rebuilt.
+ * FIX-COM-004 Part 3 (P3-D7; G-COM-004-4): a call still in flight within its lease is `IN_PROGRESS`
+ * (the advance waits), not an unknown outcome for a person.
+ */
 async function recordedOutcome(
   runtime: CommerceRuntime,
   operationId: string,
 ): Promise<CallOutcome | undefined> {
-  const result = await requireDatabase(runtime).transaction((tx) =>
-    readPaymentCall(tx, operationId),
-  );
+  const result = await requireDatabase(runtime).transaction(async (tx) => {
+    const recorded = await readPaymentCall(tx, operationId);
+    if (
+      recorded?.status === 'UNKNOWN' &&
+      recorded.code === null &&
+      (await isPaymentCallInLease(tx, operationId))
+    ) {
+      return 'IN_LEASE' as const;
+    }
+    return recorded;
+  });
   if (result === undefined) return undefined;
+  if (result === 'IN_LEASE') return Object.freeze({ kind: 'IN_PROGRESS' });
   if (result.status === 'UNKNOWN') return Object.freeze({ kind: 'RECONCILE', result });
   return Object.freeze({ kind: 'RESULT', result, replayed: true, conflict: false });
 }
