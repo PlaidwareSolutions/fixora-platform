@@ -1,7 +1,7 @@
 # FIX-COM-006 - Payments: provider port, scripted fake and webhook ingress
 
 **Status:** IN PROGRESS
-**Progress:** Part 1 on branch `req/FIX-COM-006-provider-port`, built to ADR-0019 (drafted for OD-W6-24; accepted by the owner on 2026-11-25 with PC-5a option B, a person confirms); plan `docs/implementation/FIX-COM-006-plan.md`.
+**Progress:** Part 1 merged on 2026-11-26 (#424), built to ADR-0019 (accepted by the owner on 2026-11-25 with PC-5a option B, a person confirms). Part 2 (the Stripe Connect adapter; OD-W6-17 decided by the owner on 2026-12-01) is planned, not started: it waits for the owner to accept ADR-0021 (Proposed) and to create a Stripe test-mode account. Plan `docs/implementation/FIX-COM-006-plan.md` (Part 1, and the Part 2 section).
 **Wave:** 6 - Commerce
 **Sequence:** 03 of 15 (approved 2026-11-23; see `docs/execution/wave-6/execution-sequence.md`). Added by correction W6-C3 (founder round 18). Two parts: Part 1 (port, fake, webhook route) before FIX-COM-002 is planned for build; Part 2 (the chosen provider's adapter) after OD-W6-17 and before FIX-VS-007 Part 2. May run beside FIX-COM-003; the early-start approval does not cover it.
 **Priority:** P0
