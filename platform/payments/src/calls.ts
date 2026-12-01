@@ -124,6 +124,8 @@ export interface PaymentCallOptions {
 /** A statement `beforeSend` may run: a plain SELECT (a row lock included), never `SELECT ... INTO`. */
 const READ_ONLY_SQL = /^\s*SELECT\b/i;
 const SELECT_INTO_SQL = /\bINTO\b/i;
+// One statement only: with no parameters the driver runs every statement in the string
+const SECOND_STATEMENT_SQL = /;\s*\S/;
 
 /**
  * ADR-0019 PC-4 amendment (2026-12-01): the handle `beforeSend` receives. It runs only a plain
@@ -141,7 +143,12 @@ function readOnlyHandle(tx: Transaction): {
       if (sealed) {
         return Promise.reject(new TypeError('beforeSend: the claim handle is sealed'));
       }
-      if (typeof sql !== 'string' || !READ_ONLY_SQL.test(sql) || SELECT_INTO_SQL.test(sql)) {
+      if (
+        typeof sql !== 'string' ||
+        !READ_ONLY_SQL.test(sql) ||
+        SELECT_INTO_SQL.test(sql) ||
+        SECOND_STATEMENT_SQL.test(sql)
+      ) {
         return Promise.reject(
           new TypeError('beforeSend: only a SELECT may run in the claim; it writes nothing'),
         );

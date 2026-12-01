@@ -335,6 +335,8 @@ describe('FIX-COM-006 provider-call record against a real PostgreSQL', () => {
       "UPDATE platform.p37_probe_intent SET resolved = true WHERE operation_id = '00000000-0000-0000-0000-000000000000'",
       'WITH gone AS (DELETE FROM platform.p37_probe_intent RETURNING 1) SELECT * FROM gone',
       'SELECT 1 INTO platform.p37_copy',
+      'SELECT 1; DELETE FROM platform.p37_probe_intent',
+      'SELECT 1; UPDATE platform.p37_probe_intent SET operation_id = operation_id',
     ]) {
       const call = capture(USD(100n));
       const refused = callPaymentProvider(db(), fake.providers, call, CONTEXT, {
