@@ -75,20 +75,22 @@ Kind: `funnel` (a step of a journey) or `error` (a failure the app observed). Op
 | `booking_offer_viewed` | funnel | `state` | the booking offer was shown | the windows, the trade, the request id |
 | `booking_request_sent` | funnel | `state` | Fixora created the service request | the request id, the window or the trade |
 | `booking_outcome_viewed` | funnel | `state` | the request's outcome was shown | the request id or the appointment id or time |
+| `appointment_rescheduled` | funnel | `correlationId` | Fixora recorded a reschedule | the appointment or request id, the old or new window; only the id of the command Fixora answered |
+| `appointment_cancelled` | funnel | `correlationId` | Fixora recorded a cancellation | the appointment or request id, the window, any reason; only the id of the command Fixora answered |
 | `scope_change_viewed` | funnel | - | the scope-change page showed a change waiting | the change, scope version, work-order or request id; the scope words; any price |
 | `scope_change_approved` | funnel | `correlationId` | Fixora recorded the approval of a change | the change or work-order id, the scope words, any price; only the id of the command Fixora answered |
 | `scope_change_rejected` | funnel | `correlationId` | Fixora recorded that a change was declined | the change or work-order id, the scope words, any price; only the id of the command Fixora answered |
 | `service_signed_off` | funnel | `correlationId` | Fixora recorded the homeowner's sign-off | the statement, the work-order id or version; only the id of the command Fixora answered |
 | `review_submitted` | funnel | `correlationId` | Fixora recorded the feedback answers | any answer to the five questions, the review id or version; only the id of the command Fixora answered |
 | `service_history_viewed` | funnel | `state` | the service history loaded | any property, request or work-order id, trade, date or text (only `entries` or `empty`) |
-| `pwa_install_prompt_shown` | funnel | `code` | the install offer was shown | a version string, the build id or any person detail (closed codes only) |
-| `pwa_install_prompt_accepted` | funnel | - | the person accepted the browser install prompt | a version string, the build id or any person detail (closed codes only) |
-| `pwa_install_prompt_dismissed` | funnel | `code` | the install offer or prompt was dismissed | a version string, the build id or any person detail (closed codes only) |
-| `pwa_install_prompt_failed` | error | `code` | the browser install prompt failed | a version string, the build id or any person detail (closed codes only) |
-| `pwa_update_available` | funnel | - | a new build is ready | a version string, the build id or any person detail (closed codes only) |
-| `pwa_update_applied` | funnel | `code` | the person applied a new build | a version string, the build id or any person detail (closed codes only) |
-| `pwa_registration_failed` | error | `code` | the service worker did not register | a version string, the build id or any person detail (closed codes only) |
-| `pwa_update_failed` | error | `code` | an update check or takeover failed | a version string, the build id or any person detail (closed codes only) |
+| `pwa_install_prompt_shown` | funnel | `code` | the install offer was shown | a build id, a version beyond the stamped `version`, or any person detail (closed codes only) |
+| `pwa_install_prompt_accepted` | funnel | - | the person accepted the browser install prompt | a build id, a version beyond the stamped `version`, or any person detail (closed codes only) |
+| `pwa_install_prompt_dismissed` | funnel | `code` | the install offer or prompt was dismissed | a build id, a version beyond the stamped `version`, or any person detail (closed codes only) |
+| `pwa_install_prompt_failed` | error | `code` | the browser install prompt failed | a build id, a version beyond the stamped `version`, or any person detail (closed codes only) |
+| `pwa_update_available` | funnel | - | a new build is ready | a build id, a version beyond the stamped `version`, or any person detail (closed codes only) |
+| `pwa_update_applied` | funnel | `code` | the person applied a new build | a build id, a version beyond the stamped `version`, or any person detail (closed codes only) |
+| `pwa_registration_failed` | error | `code` | the service worker did not register | a build id, a version beyond the stamped `version`, or any person detail (closed codes only) |
+| `pwa_update_failed` | error | `code` | an update check or takeover failed | a build id, a version beyond the stamped `version`, or any person detail (closed codes only) |
 | `local_state_rejected` | error | `code` | device state of another build was rejected | the stored value (closed codes only) |
 | `network_offline` | funnel | - | the browser reported the device offline | any id, address or time |
 | `network_online` | funnel | - | the browser reported the device online | any id, address or time |

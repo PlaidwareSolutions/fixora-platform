@@ -155,8 +155,9 @@ describe('the property funnel (K1; FIX-HO-020: no market id)', () => {
     const { FUNNEL_EVENTS } = await import('./reporting');
     expect(new Set(FUNNEL_EVENTS).size).toBe(FUNNEL_EVENTS.length);
     // 48 until FIX-HO-020, which adds the five service events (scope change viewed, approved,
-    // rejected; signed off; review submitted) and `feature_flag_exposed`
-    expect(FUNNEL_EVENTS).toHaveLength(54);
+    // rejected; signed off; review submitted) and `feature_flag_exposed`, and catalogues FIX-HO-010's
+    // `appointment_rescheduled` and `appointment_cancelled` (review M1)
+    expect(FUNNEL_EVENTS).toHaveLength(56);
   });
 
   it('pins the three first-task events of the install offer to the event list (FIX-HO-018, review m8)', async () => {

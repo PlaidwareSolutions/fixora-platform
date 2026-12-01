@@ -35,7 +35,7 @@ function reportedNames(text: string): string[] {
   };
   // { kind: 'funnel', name: 'x' } and { kind, name: cond ? 'x' : 'y' }
   for (const m of text.matchAll(
-    /kind:\s*'(?:funnel|error)',\s*name:\s*(?:'([a-z_]+)'|[^,'\n]*\?\s*'([a-z_]+)'\s*:\s*'([a-z_]+)')/g,
+    /kind:\s*'(?:funnel|error)',\s*name:\s*(?:'([a-z_]+)'|[^,\n]*?\?\s*'([a-z_]+)'\s*:\s*'([a-z_]+)')/g,
   ))
     add(m, 1, 2, 3);
   // report('funnel', 'x', code), report('x', ...) (the onboarding and network helpers)

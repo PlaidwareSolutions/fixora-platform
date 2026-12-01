@@ -187,7 +187,9 @@ button.secondary {
 /* FIX-HO-020 (accessibility baseline, plan D-2 A3; precedent FIX-TECH-019): touch targets of at least
    44 x 44 CSS px at phone width for the stand-alone links (the header navigation, a link alone in its
    paragraph, list item or table cell), the disclosure summaries and the selects; buttons and inputs already have
-   it above. A link inside a sentence keeps its line (WCAG 2.5.8 inline exception). */
+   it above. `:only-child` ignores text nodes, so a link that ends a sentence as its paragraph's only element
+   (the sign-in page's "Create an account" link, the records page's no-homes link) also gets the box and does
+   not wrap across lines; that is cosmetic and kept (plan G-HO-020-6). */
 header.shell a,
 p > a:only-child,
 li > a:only-child,

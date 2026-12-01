@@ -85,6 +85,9 @@ export const TELEMETRY_EVENTS = Object.freeze({
   booking_offer_viewed: funnel('the booking offer was shown', 'state'),
   booking_request_sent: funnel('Fixora created the service request', 'state'),
   booking_outcome_viewed: funnel("the request's outcome was shown", 'state'),
+  // FIX-HO-010: reschedule and cancel on the tracking page (the id of the command Fixora answered)
+  appointment_rescheduled: funnel('Fixora recorded a reschedule', 'correlationId'),
+  appointment_cancelled: funnel('Fixora recorded a cancellation', 'correlationId'),
   // FIX-HO-012 (emitted by FIX-HO-020): scope change (spec `scope_change_viewed/approved/rejected`)
   scope_change_viewed: funnel('the scope-change page showed a change waiting'),
   scope_change_approved: funnel('Fixora recorded the approval of a change', 'correlationId'),
