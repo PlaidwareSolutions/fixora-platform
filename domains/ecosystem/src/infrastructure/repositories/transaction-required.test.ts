@@ -28,8 +28,9 @@ describe('FIX-ECO-001: every repository method refuses a call outside a transact
     ]);
     // FIX-ECO-002 adds seven: two list pages, the test record, endpoint retirement, the entitlement
     // list and the retention pair; FIX-ECO-004 adds eight: the attention pair, the operating list,
-    // the duplicate mappings, the identifier load, the checkpoint list, the attempt and the due list
-    expect(entries).toHaveLength(45);
+    // the duplicate mappings, the identifier load, the checkpoint list, the attempt and the due list;
+    // FIX-ECO-005 adds one: the attention item's resolution
+    expect(entries).toHaveLength(46);
   });
 
   test.each(entries)('$name', async ({ call }) => {

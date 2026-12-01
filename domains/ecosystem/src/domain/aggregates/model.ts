@@ -538,7 +538,14 @@ export interface AttentionItem {
   readonly reasonCode: string;
   readonly raisedAt: Date;
   readonly createdAt: Date;
+  /** FIX-ECO-005 plan D-3: the resolution, written once by staff; all three or none. */
+  readonly resolvedAt: Date | null;
+  readonly resolvedBy: string | null;
+  readonly resolutionCode: string | null;
 }
+
+/** FIX-ECO-005 plan D-8: which items a list reads. */
+export type AttentionItemState = 'OPEN' | 'RESOLVED';
 
 export interface NewAttentionItem {
   readonly kind: AttentionKind;
@@ -558,10 +565,33 @@ export interface AttentionItemRepository {
     tx: Transaction,
     input: NewAttentionItem,
   ): Promise<{ readonly item: AttentionItem; readonly raised: boolean }>;
+  /**
+   * FIX-ECO-005 plan D-8: the items in one state, keyset paged by `(created_at, id)`; `undefined`
+   * when `after` names no item (an unknown cursor).
+   */
   listAttentionItems(
     tx: Transaction,
-    query: { readonly limit: number },
-  ): Promise<readonly AttentionItem[]>;
+    query: {
+      readonly limit: number;
+      readonly after?: string;
+      readonly state: AttentionItemState;
+    },
+  ): Promise<readonly AttentionItem[] | undefined>;
+  /**
+   * FIX-ECO-005 plan D-3, D-7: writes the resolution once, by compare-and-set on an open item.
+   * `NOT_FOUND` when no item has the id, `RESOLVED` when it was resolved already (nothing written).
+   */
+  resolveAttentionItem(
+    tx: Transaction,
+    input: {
+      readonly id: string;
+      readonly resolvedBy: string;
+      readonly resolutionCode: string;
+    },
+  ): Promise<
+    | { readonly outcome: 'resolved'; readonly item: AttentionItem }
+    | { readonly outcome: 'NOT_FOUND' | 'RESOLVED' }
+  >;
 }
 
 /** FIX-ECO-004 plan D-16: a Fixora subject mapped by more than one external id of one source. */

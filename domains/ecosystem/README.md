@@ -63,16 +63,18 @@ The partner body is the partner webhook contract version 1 (`contracts/schemas/p
 
 No partner adapter is composed in the worker on `main`, so a delivery or probe there is deferred. Plan: `docs/implementation/FIX-ECO-004-plan.md`.
 
+**FIX-ECO-005 (authorization, policy, audit and failure tests).** Two staff routes complete the OD-W10-14 fallback: `GET /api/v1/manage/integrations/attention-items` (`ListAttentionItems`, key `ecosystem.attention-item.read`) and `POST .../attention-items/{id}/resolve` (`ResolveAttentionItem`, key `ecosystem.attention-item.resolve`, a power action). A resolution is written once, audited, and moves nothing else. Migration `ecosystem-attention-resolution` adds the three resolution columns, a guard that admits only that write, and makes the open key partial. Migration `identity-ecosystem-attention-permissions` seeds the two keys for `platform_admin`. The evidence is the authorization matrix (`apps/api/src/ecosystem-matrix.integration.test.ts`), the entitlement, secret and failure batteries, and the OD-W10-11 policy-version test. Plan: `docs/implementation/FIX-ECO-005-plan.md`.
+
 ## Aggregates
 
-| Aggregate                                                    | Tables                                                              | Concurrency                                    |
-| ------------------------------------------------------------ | ------------------------------------------------------------------- | ---------------------------------------------- |
-| Partner                                                      | `partners`, `partner_organizations`                                 | append only; no version                        |
-| Integration                                                  | `integrations`, `webhook_endpoints`, `integration_credential_refs`  | `version`; every child write bumps it          |
-| PartnerEntitlement                                           | `partner_entitlements`                                              | `version`                                      |
-| WebhookDelivery                                              | `webhook_deliveries`                                                | `version`; one delivery per event per endpoint |
-| AttentionItem (FIX-ECO-004)                                  | `attention_items`                                                   | append only; one per kind, subject and reason  |
-| ExternalIdentifier, ExternalCatalogReference, SyncCheckpoint | `external_identifiers`, `external_catalog_refs`, `sync_checkpoints` | the sync time only moves forward               |
+| Aggregate                                                    | Tables                                                              | Concurrency                                                            |
+| ------------------------------------------------------------ | ------------------------------------------------------------------- | ---------------------------------------------------------------------- |
+| Partner                                                      | `partners`, `partner_organizations`                                 | append only; no version                                                |
+| Integration                                                  | `integrations`, `webhook_endpoints`, `integration_credential_refs`  | `version`; every child write bumps it                                  |
+| PartnerEntitlement                                           | `partner_entitlements`                                              | `version`                                                              |
+| WebhookDelivery                                              | `webhook_deliveries`                                                | `version`; one delivery per event per endpoint                         |
+| AttentionItem (FIX-ECO-004, FIX-ECO-005)                     | `attention_items`                                                   | one open per kind, subject and reason; resolved once (compare-and-set) |
+| ExternalIdentifier, ExternalCatalogReference, SyncCheckpoint | `external_identifiers`, `external_catalog_refs`, `sync_checkpoints` | the sync time only moves forward                                       |
 
 ## Rules the schema holds
 
