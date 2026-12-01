@@ -106,7 +106,7 @@ Run on `claude/project-thread-0pipx8` against PostgreSQL 16 and Redis 7.
 
 ## 10. Part 2 addendum: Part 2a, the local two-browser journey (built 2026-12-01)
 
-**Scope:** the FIX-VS-004 Part 2a precedent (founder round 20, D-1 and D-12; FIX-VS-004 plan section 9): the journey of section 8 in the real homeowner and technician screens on the local stack, **no mocked server**, before the Staging run. Built together with FIX-VS-006 Part 2a as one spec on `req/FIX-VS-006-part1` (`5030683d7`). Proof work only: no route, contract, migration, permission, event, policy definition or product behaviour changes. **Status stays `IN PROGRESS`**: Part 2b (Staging) follows.
+**Scope:** the FIX-VS-004 Part 2a precedent (founder round 20, D-1 and D-12; FIX-VS-004 plan section 9): the journey of section 8 in the real homeowner and technician screens on the local stack, **no mocked server**, before the Staging run. Built together with FIX-VS-006 Part 2a as one spec on `req/FIX-VS-005-006-part2a`, on top of `6a4a3aced`. Proof work only: no route, contract, migration, permission, event, policy definition or product behaviour changes. **Status stays `IN PROGRESS`**: Part 2b (Staging) follows.
 
 ### 10.1 Understanding (facts read on `5030683d7`)
 
@@ -154,9 +154,10 @@ Files: the spec `tests/e2e/src/specs/vs-005-006-service-execution.spec.ts`; test
 Evidence on the branch (own database `fixora_vs006`, own ports; the web apps and `apps/api/dist/e2e` rebuilt; Chromium at `/opt/pw-browsers/chromium` through a scratch config, because the container lacks the pinned Playwright's own build; CI installs it):
 
 - The journey alone, `--project=chromium`, `--trace off`: the first two runs failed on two assertions of the spec itself (the rejection-path record answers 201, not 200; the findings screen's refusal state has no `findings-absent` test id); fixed in the spec. Then six consecutive runs, each 7 passed in about 26 s (27 s wall).
-- With `vs-001`, `vs-003` and `vs-004` in one `chromium` run (the CI order): 26 passed (51 s).
+- With `vs-001`, `vs-003` and `vs-004` in one `chromium` run (the local order; CI shards `chromium` in parts, so there the specs may run on different parts): 26 passed (51 s).
 - The hops of one run: `technician_en_route`, `technician_arrived` (Fulfillment); `work_order_accepted`, `technician_finding_recorded` (throttled), `technician_finding_recorded` (offline replay), `scope_confirmed`, `work_started`, `scope_change_requested`, `scope_change_approved` (homeowner), `work_task_completed` (route), `scope_change_requested`, `scope_change_rejected` (homeowner), the path record and the engineer's confirm (no event), `part_installed`, `completion_evidence_attached`, `work_completed`; the engineer's `createWorkOrder` on the existing work order left no event.
 - `eslint` and `tsc` on `tests/e2e` and on `apps/api` (`tsconfig.json` and `tsconfig.e2e.json`), `prettier --check` on every touched file, the no-mock scan (21 passed), `tests/architecture` (36 passed): all green.
+- Review fix round (independent review approved with minors): each double-tap count now waits until the network is idle, so a late duplicate POST would be caught; the no-customer-words check runs on every refused screen; the price pattern is `125.50` and `145.50`, not bare numbers. Then three more runs, each 7 passed in about 30 s.
 - Not run: the whole `chromium` and `technician` projects, CI (its first run of this spec), anything on Staging.
 
 ### 10.6 Part 2b checklist: what only Staging can prove (for the owner session)

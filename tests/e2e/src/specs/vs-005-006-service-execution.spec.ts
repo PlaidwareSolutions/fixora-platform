@@ -99,6 +99,17 @@ function lastPost(seen: readonly Seen[], pattern: RegExp, status: number): Seen 
 const posts = (seen: readonly Seen[], pattern: RegExp): Seen[] =>
   seen.filter((s) => s.method === 'POST' && pattern.test(s.path));
 
+/**
+ * Exactly ONE matching POST, counted only after the page's network has gone quiet, so a late
+ * duplicate from a double tap is caught rather than missed by an early count.
+ */
+async function onlyOne(page: Page, seen: readonly Seen[], pattern: RegExp): Promise<void> {
+  await expect.poll(() => posts(seen, pattern).length, { timeout: 5_000 }).toBeGreaterThan(0);
+  await page.waitForLoadState('networkidle');
+  await page.waitForTimeout(500);
+  expect(posts(seen, pattern)).toHaveLength(1);
+}
+
 /** The evidence table of the journey (stdout at the end): one row per hop. */
 const evidence: { hop: string; actor: string; correlation: string; events: string[] }[] = [];
 
@@ -359,7 +370,7 @@ test.describe
       'Job accepted and your review started. Fixora confirmed it.',
       SLOW,
     );
-    expect(posts(tech.seen, /\/accept$/)).toHaveLength(1);
+    await onlyOne(page, tech.seen, /\/accept$/);
     const accepted = lastPost(tech.seen, /\/work-orders\/[^/]+\/accept$/, 200);
     expect((await hop('accept work order', 'technician', accepted.correlation)).events).toContain(
       'work_order_accepted',
@@ -372,7 +383,7 @@ test.describe
       'Finding saved. Fixora confirmed it.',
       SLOW,
     );
-    expect(posts(tech.seen, /\/findings$/)).toHaveLength(1);
+    await onlyOne(page, tech.seen, /\/findings$/);
     const saved = lastPost(tech.seen, /\/findings$/, 200);
     expect((await hop('finding (throttled)', 'technician', saved.correlation)).events).toEqual([
       'technician_finding_recorded',
@@ -414,7 +425,7 @@ test.describe
       SLOW,
     );
     await expect(next.getByTestId('sync-waiting')).toHaveCount(0);
-    expect(posts(tech.seen, /\/findings$/)).toHaveLength(1);
+    await onlyOne(next, tech.seen, /\/findings$/);
     const replayed = lastPost(tech.seen, /\/findings$/, 200);
     expect(
       (await hop('finding (offline replay)', 'technician', replayed.correlation)).events,
@@ -469,7 +480,9 @@ test.describe
     await home.page.goto(`${WEB_ORIGIN}/service/${requestId}/scope`);
     await expect(home.page.getByTestId('scope-current-number')).toHaveText('Version 1');
     await expect(home.page.getByTestId('scope-current-text')).toHaveText(firstScope);
-    await expect(home.page.locator('main')).not.toContainText(/price|amount|\$|USD|125/i);
+    await expect(home.page.locator('main')).not.toContainText(
+      /price|amount|\$|USD|125\.50|145\.50/i,
+    );
 
     await page.getByTestId('start-work').click();
     await expect(page.getByTestId('scope-result')).toContainText(
@@ -728,7 +741,7 @@ test.describe
     await expect(page.getByTestId('completion-result')).toContainText(
       'Work completed. Fixora confirmed it.',
     );
-    expect(posts(tech.seen, /\/complete$/)).toHaveLength(1);
+    await onlyOne(page, tech.seen, /\/complete$/);
     const completed = lastPost(tech.seen, /\/complete$/, 200);
     const done = await hop('complete', 'technician', completed.correlation);
     expect(done.events).toContain('work_completed');
@@ -742,7 +755,9 @@ test.describe
     await expect(home.page.getByTestId('completion-separate')).toContainText(
       'separate from the preliminary result of your diagnosis',
     );
-    await expect(home.page.locator('main')).not.toContainText(/price|amount|\$|USD|125|145/i);
+    await expect(home.page.locator('main')).not.toContainText(
+      /price|amount|\$|USD|125\.50|145\.50/i,
+    );
   });
 
   test("7. VS-005 (OD-W5-11 A): after completion the assignment ends (the worker consumer) and the Technician no longer sees the customer's data on any job screen", async () => {
@@ -755,24 +770,31 @@ test.describe
       ]);
     }
     const { page } = tech;
+    // none of the customer's words on any job screen (checked on each page, not only the last)
+    const noCustomerWords = async () => {
+      for (const words of [...findingWords, firstScope, partWords]) {
+        await expect(page.locator('body')).not.toContainText(words);
+      }
+    };
     await page.goto(techUrl('scope'));
     await expect(
       page.locator('[data-testid="scope-absent"], [data-testid="scope-refused"]'),
     ).toBeVisible();
+    await noCustomerWords();
     await page.goto(techUrl('findings'));
     await expect(
       page.getByRole('heading', { name: 'The findings of this job are not available to you' }),
     ).toBeVisible();
     await expect(page.getByTestId('finding-form')).toHaveCount(0);
+    await noCustomerWords();
     await page.goto(techUrl('complete'));
     await expect(
       page.locator('[data-testid="completion-absent"], [data-testid="completion-refused"]'),
     ).toBeVisible();
+    await noCustomerWords();
     await page.goto(techUrl('brief'));
     await expect(page.locator('[data-state="brief_unavailable"]')).toBeVisible();
-    for (const words of [...findingWords, firstScope, partWords]) {
-      await expect(page.locator('body')).not.toContainText(words);
-    }
+    await noCustomerWords();
     await page.goto(`${TECHNICIAN_WEB_ORIGIN}/jobs`);
     await expect(page.getByTestId('jobs-note')).toBeVisible();
     await expect(page.locator(`[href="/jobs/${requestId}/brief"]`)).toHaveCount(0);
