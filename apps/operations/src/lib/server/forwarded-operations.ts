@@ -58,6 +58,11 @@ export const FORWARDED_OPERATION_IDS = Object.freeze([
   'resolveOpsCase',
   'closeOpsCase',
   'listUsers',
+  // FIX-OPSW-011: the case's manual actions (Operations staff routes; the server calls the owning command)
+  'getOpsCaseManualActions',
+  'proposeOpsManualAction',
+  'authorizeOpsManualAction',
+  'executeOpsManualAction',
 ] as const satisfies readonly OperationId[]);
 
 /** Method and contract path of each forwarded operation, from the generated operation table. */

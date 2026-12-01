@@ -1,4 +1,6 @@
 import type {
+  OpsManualActionCommandResponse,
+  OpsManualActionHistoryResponse,
   OpsCaseCommandResponse,
   OpsCaseViewResponse,
   StaffUserPageResponse,
@@ -7,6 +9,7 @@ import type {
 
 import { type DispatchDeps, keyed, readCall, submitCommand } from '../dispatch/dispatch-api';
 import type { ActionResult } from '../review/use-action';
+import type { KindEntry, ManualActionKind } from './manual-actions';
 import { type CaseRefusal, caseRefusalOf } from './refusals';
 
 /**
@@ -154,6 +157,91 @@ export function closeCase(
     `${caseScope(caseId)}:close`,
     body,
     (intent) => deps.api.call('closeOpsCase', { params: { caseId }, body, ...keyed(intent) }),
+    caseRefusalOf,
+  );
+}
+
+/** The case's manual actions, oldest first (GetManualActionHistory; FIX-OPSW-011 D-1). */
+export const readManualActions = (
+  deps: CaseDeps,
+  caseId: string,
+): Promise<CaseResult<OpsManualActionHistoryResponse>> =>
+  readCall(
+    deps,
+    (correlationId) =>
+      deps.api.call('getOpsCaseManualActions', { params: { caseId }, correlationId }),
+    caseRefusalOf,
+  );
+
+/**
+ * ProposeManualAction (D-2): one kind on the case's own subject, a reason from the owning list, at
+ * the case version read. The owning command is never called by the client; the server calls it at
+ * execution.
+ */
+export function proposeAction(
+  deps: CaseDeps,
+  caseId: string,
+  proposal: {
+    readonly kind: ManualActionKind;
+    readonly targetType: KindEntry['targetType'];
+    readonly targetId: string;
+    readonly reasonCode: string;
+  },
+  version: number,
+): Promise<CaseResult<OpsManualActionCommandResponse>> {
+  const body = {
+    action_kind: proposal.kind,
+    target_type: proposal.targetType,
+    target_id: proposal.targetId,
+    reason_code: proposal.reasonCode,
+    expected_version: version,
+  };
+  return submitCommand(
+    deps,
+    `${caseScope(caseId)}:propose`,
+    body,
+    (intent) =>
+      deps.api.call('proposeOpsManualAction', { params: { caseId }, body, ...keyed(intent) }),
+    caseRefusalOf,
+  );
+}
+
+/** AuthorizeManualAction (D-3) at the action's version read. */
+export function authorizeAction(
+  deps: CaseDeps,
+  caseId: string,
+  actionId: string,
+  version: number,
+): Promise<CaseResult<OpsManualActionCommandResponse>> {
+  const body = { expected_version: version };
+  return submitCommand(
+    deps,
+    `${caseScope(caseId)}:authorize:${actionId}`,
+    body,
+    (intent) =>
+      deps.api.call('authorizeOpsManualAction', {
+        params: { actionId },
+        body,
+        ...keyed(intent),
+      }),
+    caseRefusalOf,
+  );
+}
+
+/** ExecuteManualAction (D-3, D-4): accepted as EXECUTING; the result is read from the history. */
+export function executeAction(
+  deps: CaseDeps,
+  caseId: string,
+  actionId: string,
+  version: number,
+): Promise<CaseResult<OpsManualActionCommandResponse>> {
+  const body = { expected_version: version };
+  return submitCommand(
+    deps,
+    `${caseScope(caseId)}:execute:${actionId}`,
+    body,
+    (intent) =>
+      deps.api.call('executeOpsManualAction', { params: { actionId }, body, ...keyed(intent) }),
     caseRefusalOf,
   );
 }

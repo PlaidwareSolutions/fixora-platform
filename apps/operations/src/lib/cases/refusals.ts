@@ -1,5 +1,6 @@
 import type { ApiFailure } from '@fixora/api-client';
 
+import { RECENT_SIGN_IN_CODE } from '../access';
 import { REFUSAL_COPY, type RefusalCopy, type RefusalId, refusalOf } from '../review/refusals';
 
 /**
@@ -18,9 +19,20 @@ export type CaseRefusalId =
   | 'move_not_allowed'
   | 'not_taken'
   | 'reason_unknown'
-  | 'write_rejected';
+  | 'write_rejected'
+  // the manual actions (FIX-OPSW-011 D-5)
+  | 'second_person'
+  | 'fresh_sign_in'
+  | 'recent_sign_in'
+  | 'action_changed'
+  | 'action_not_found'
+  | 'target_not_allowed'
+  | 'kind_unknown'
+  | 'case_not_open'
+  | 'reason_required'
+  | 'money_unnamed';
 
-export type CaseRefusalEffect = 'keep' | 'refetch' | 'second_factor' | 'retry';
+export type CaseRefusalEffect = 'keep' | 'refetch' | 'second_factor' | 'step_up' | 'retry';
 
 export interface CaseRefusal {
   readonly id: CaseRefusalId | RefusalId;
@@ -39,6 +51,16 @@ const BY_CODE: Readonly<Record<string, { id: CaseRefusalId; effect: CaseRefusalE
     OPERATIONS_ESCALATION_REASON_UNKNOWN: { id: 'reason_unknown', effect: 'keep' },
     OPERATIONS_REQUEST_INVALID: { id: 'write_rejected', effect: 'keep' },
     OPERATIONS_WRITE_REJECTED: { id: 'write_rejected', effect: 'keep' },
+    OPERATIONS_SECOND_PERSON_REQUIRED: { id: 'second_person', effect: 'keep' },
+    OPERATIONS_FRESH_SIGN_IN_REQUIRED: { id: 'fresh_sign_in', effect: 'step_up' },
+    [RECENT_SIGN_IN_CODE]: { id: 'recent_sign_in', effect: 'step_up' },
+    OPERATIONS_MANUAL_ACTION_MOVE_NOT_ALLOWED: { id: 'action_changed', effect: 'refetch' },
+    OPERATIONS_MANUAL_ACTION_NOT_FOUND: { id: 'action_not_found', effect: 'refetch' },
+    OPERATIONS_MANUAL_ACTION_TARGET_NOT_ALLOWED: { id: 'target_not_allowed', effect: 'keep' },
+    OPERATIONS_MANUAL_ACTION_KIND_UNKNOWN: { id: 'kind_unknown', effect: 'keep' },
+    OPERATIONS_MANUAL_ACTION_CASE_NOT_OPEN: { id: 'case_not_open', effect: 'refetch' },
+    OPERATIONS_MANUAL_ACTION_REASON_REQUIRED: { id: 'reason_required', effect: 'keep' },
+    OPERATIONS_MONEY_AMOUNT_UNNAMED: { id: 'money_unnamed', effect: 'keep' },
   });
 
 export function caseRefusalOf(failure: ApiFailure): CaseRefusal {
@@ -74,6 +96,46 @@ const CASE_COPY: Readonly<Record<CaseRefusalId, RefusalCopy>> = Object.freeze({
   write_rejected: {
     title: 'The server did not accept what was sent',
     body: 'Nothing was changed and what you typed is kept. Read the case again and retry, or ask your lead.',
+  },
+  second_person: {
+    title: 'A second person must authorize this',
+    body: 'The person who proposed an action of this kind cannot authorize it. Ask another staff member.',
+  },
+  fresh_sign_in: {
+    title: 'Sign in again to authorize this',
+    body: 'This kind needs a recent sign-in. Sign in again, then authorize it.',
+  },
+  recent_sign_in: {
+    title: 'Sign in again to execute this',
+    body: 'Executing a manual action needs a sign-in from the last 15 minutes. Sign in again, then confirm it again.',
+  },
+  action_changed: {
+    title: 'The manual action has moved on',
+    body: 'Someone else changed it first. The case was read again; check its state before you act.',
+  },
+  action_not_found: {
+    title: 'That manual action was not found',
+    body: 'The case was read again.',
+  },
+  target_not_allowed: {
+    title: 'This kind cannot act on the record the case is about',
+    body: 'Nothing was proposed. Choose another kind, or ask your lead.',
+  },
+  kind_unknown: {
+    title: 'This kind of manual action is not available',
+    body: 'Nothing was proposed. The server does not offer this kind here.',
+  },
+  case_not_open: {
+    title: 'The case is no longer open',
+    body: 'A manual action serves an open case only. The case was read again.',
+  },
+  reason_required: {
+    title: 'A reason is required',
+    body: 'Nothing was proposed. Choose a reason from the list.',
+  },
+  money_unnamed: {
+    title: 'No money action can be authorized yet',
+    body: 'The amount above which a second person is needed is not named, so the server refuses every money action.',
   },
 });
 

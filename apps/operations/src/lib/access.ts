@@ -123,3 +123,12 @@ export const OPS_CASE_NOTE_PERMISSION = 'ops-case.note.add';
 export const OPS_CASE_RESOLVE_PERMISSION = 'ops-case.resolve';
 export const OPS_CASE_CLOSE_PERMISSION = 'ops-case.close';
 export const STAFF_USER_READ_PERMISSION = 'user.read';
+
+/**
+ * The manual-action keys (FIX-OPSW-011 D-2, D-3) and each kind's owning key, which the execute route
+ * also checks (FIX-OPS-002 Part 2 D-26). Presentation only; `seed.contract.test.ts` and
+ * `manual-actions.test.ts` tie them to the seed and the API's own table.
+ */
+export const OPS_ACTION_PROPOSE_PERMISSION = 'ops-manual-action.propose';
+export const OPS_ACTION_AUTHORIZE_PERMISSION = 'ops-manual-action.authorize';
+export const OPS_ACTION_EXECUTE_PERMISSION = 'ops-manual-action.execute';

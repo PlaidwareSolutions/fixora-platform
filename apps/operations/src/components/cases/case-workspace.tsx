@@ -2,19 +2,26 @@
 
 import type { OpsCaseViewResponse } from '@fixora/api-client';
 import Link from 'next/link';
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 
 import { useServices } from '../../lib/app-context';
 import type { StaffMember } from '../../lib/cases/case-api';
 import { type CaseOffer, NO_OFFER, caseOffer } from '../../lib/cases/offer';
 import type { CaseRefusal } from '../../lib/cases/refusals';
-import { type CaseRead, useCase, useCaseDeps, useStaff } from '../../lib/cases/use-case-data';
+import {
+  type CaseRead,
+  useCase,
+  useCaseDeps,
+  useManualActions,
+  useStaff,
+} from '../../lib/cases/use-case-data';
 import { OPS_ESCALATION_REASONS } from '../../lib/reason-codes';
 import { caseStateLabel } from '../../lib/queues/filters';
 import { ShellContext, useShell } from '../../lib/shell-context';
 import { shortRef, when } from '../review/labels';
 import { NotForRealData } from '../review/not-for-real-data';
 import { CaseNotice } from './case-notice';
+import { ManualActionsSection } from './manual-actions';
 import {
   AssignForm,
   type CaseContext,
@@ -185,10 +192,18 @@ export function CaseActions({
 }
 
 export function CaseWorkspace({ caseId }: { readonly caseId: string }) {
-  const { state, refresh, busy, offline } = useCase(caseId);
+  const { state, refresh: refreshCase, busy: caseBusy, offline } = useCase(caseId);
+  // FIX-OPSW-011 D-1: the case's manual actions, read with the case and again with it
+  const actions = useManualActions(caseId);
+  const busy = caseBusy || actions.busy;
+  const refreshActions = actions.refresh;
+  const refresh = useCallback(() => {
+    refreshCase();
+    refreshActions();
+  }, [refreshCase, refreshActions]);
   const deps = useCaseDeps();
   const shell = useShell();
-  const { reporter } = useServices();
+  const { reporter, session, notices } = useServices();
   const [notice, setNotice] = useState<CaseRefusal | undefined>(undefined);
   const [done, setDone] = useState<string | undefined>(undefined);
 
@@ -218,10 +233,21 @@ export function CaseWorkspace({ caseId }: { readonly caseId: string }) {
             setDone(undefined);
             setNotice(refusal);
             if (refusal.effect === 'refetch') refresh();
+            else if (refusal.effect === 'step_up') {
+              // FIX-OPSW-011 D-5 (the dispatch takeover's way, FIX-MGMT-001 D10): the gate shows the
+              // sign-in form in place; the draft store keeps what was picked, and the same step is
+              // confirmed again after
+              notices.raise('recent_sign_in_required');
+              session.markExpired();
+            }
           },
         };
   // actions wait for a failed re-read, a lost connection and a read in flight (D-4, A-43)
-  const actionsOff = (state.phase === 'ready' && state.stale !== undefined) || offline || busy;
+  const actionsOff =
+    (state.phase === 'ready' && state.stale !== undefined) ||
+    (actions.state.phase === 'ready' && actions.state.stale !== undefined) ||
+    offline ||
+    busy;
 
   return (
     <>
@@ -277,6 +303,13 @@ export function CaseWorkspace({ caseId }: { readonly caseId: string }) {
               context={context}
               staff={staff}
               currentAssignee={view.current_assignment?.assignee_user_id}
+            />
+            <ManualActionsSection
+              key={`actions:${String(view.case.version)}`}
+              view={view}
+              actions={actions}
+              context={context}
+              permissions={shell.permissions ?? []}
             />
           </ShellContext.Provider>
         </>

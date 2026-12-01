@@ -75,6 +75,19 @@ export const OPS_ESCALATION_REASONS: readonly ReasonOption[] = Object.freeze([
   option('NEEDS_ADMINISTRATOR', 'Needs an administrator'),
 ]);
 
+/**
+ * The staff close of a work order whose assignment ended (FIX-OPSW-011 D-2): Service Execution's
+ * `SERVICE_CLOSE_REASONS_PROVISIONAL` (OD-SVC-003-03 D, founder round 25), checked by the owning
+ * command.
+ */
+export const WORK_ORDER_CLOSE_REASONS: readonly ReasonOption[] = Object.freeze([
+  option('HOMEOWNER_CANCELLED_MID_VISIT', 'Homeowner cancelled mid-visit'),
+  option('TECHNICIAN_COULD_NOT_CONTINUE', 'Technician could not continue'),
+  option('DUPLICATE_WORK_ORDER', 'Duplicate work order'),
+  option('OPENED_IN_ERROR', 'Opened in error'),
+  option('OTHER', 'Other'),
+]);
+
 /** Whether `value` is one of `options`: a submission is enabled only then. */
 export const isListed = (options: readonly ReasonOption[], value: string): boolean =>
   options.some((o) => o.code === value);

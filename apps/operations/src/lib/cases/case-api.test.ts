@@ -7,6 +7,10 @@ import {
   type CaseDeps,
   addNote,
   assignCase,
+  authorizeAction,
+  executeAction,
+  proposeAction,
+  readManualActions,
   closeCase,
   escalateCase,
   readCase,
@@ -227,4 +231,93 @@ describe('the commands (D-2): body, version, key', () => {
       expect(`${copy.title} ${copy.body}`).not.toContain('SERVER PROSE');
     },
   );
+});
+
+describe('the manual actions (FIX-OPSW-011 D-1 to D-3): the client only asks the server', () => {
+  const ACTION = '00000a01-0000-4000-8000-000000000000';
+  const view = {
+    id: ACTION,
+    action_kind: 'DISPATCH_TAKEOVER',
+    target_type: 'SERVICE_REQUEST',
+    target_id: '00000301-0000-4000-8000-000000000000',
+    reason_code: 'CUSTOMER_REQUEST',
+    state: 'PROPOSED',
+    proposed_by_user_id: ME,
+    proposed_at: '2026-12-01T09:00:00.000Z',
+    authorized_by_user_id: null,
+    authorized_at: null,
+    execution_started_at: null,
+    outcome_code: null,
+    finished_at: null,
+    version: 1,
+  };
+  const commandAnswer = ok({ manual_action: view, case: summary('ASSIGNED', 4) });
+
+  it('reads the history, proposes on the case, authorizes and executes the action by its version', async () => {
+    const { deps, seen } = await setup([
+      ok({ case_id: CASE_ID, manual_actions: [] }),
+      commandAnswer,
+      commandAnswer,
+      json(202, { data: { manual_action: view, case: summary('ASSIGNED', 4) }, meta: META }),
+    ]);
+    expect((await readManualActions(deps, CASE_ID)).ok).toBe(true);
+    await proposeAction(
+      deps,
+      CASE_ID,
+      {
+        kind: 'DISPATCH_TAKEOVER',
+        targetType: 'SERVICE_REQUEST',
+        targetId: '00000301-0000-4000-8000-000000000000',
+        reasonCode: 'CUSTOMER_REQUEST',
+      },
+      3,
+    );
+    await authorizeAction(deps, CASE_ID, ACTION, 1);
+    const executed = await executeAction(deps, CASE_ID, ACTION, 2);
+    expect(executed.ok).toBe(true);
+    expect(seen.map((s) => [s.method, s.url.replace(BASE, '')])).toEqual([
+      ['GET', `/ops/cases/${CASE_ID}/manual-actions`],
+      ['POST', `/ops/cases/${CASE_ID}/manual-actions`],
+      ['POST', `/ops/manual-actions/${ACTION}/authorization`],
+      ['POST', `/ops/manual-actions/${ACTION}/execution`],
+    ]);
+    expect(seen.map((s) => s.body)).toEqual([
+      undefined,
+      {
+        action_kind: 'DISPATCH_TAKEOVER',
+        target_type: 'SERVICE_REQUEST',
+        target_id: '00000301-0000-4000-8000-000000000000',
+        reason_code: 'CUSTOMER_REQUEST',
+        expected_version: 3,
+      },
+      { expected_version: 1 },
+      { expected_version: 2 },
+    ]);
+    expect(new Set(seen.slice(1).map((s) => s.headers['idempotency-key'])).size).toBe(3);
+  });
+
+  it.each([
+    [403, 'OPERATIONS_SECOND_PERSON_REQUIRED', 'second_person', 'keep'],
+    [403, 'OPERATIONS_FRESH_SIGN_IN_REQUIRED', 'fresh_sign_in', 'step_up'],
+    [409, 'OPERATIONS_MANUAL_ACTION_MOVE_NOT_ALLOWED', 'action_changed', 'refetch'],
+    [404, 'OPERATIONS_MANUAL_ACTION_NOT_FOUND', 'action_not_found', 'refetch'],
+    [422, 'OPERATIONS_MANUAL_ACTION_TARGET_NOT_ALLOWED', 'target_not_allowed', 'keep'],
+    [422, 'OPERATIONS_MANUAL_ACTION_KIND_UNKNOWN', 'kind_unknown', 'keep'],
+    [409, 'OPERATIONS_MANUAL_ACTION_CASE_NOT_OPEN', 'case_not_open', 'refetch'],
+    [422, 'OPERATIONS_MANUAL_ACTION_REASON_REQUIRED', 'reason_required', 'keep'],
+    [403, 'OPERATIONS_MONEY_AMOUNT_UNNAMED', 'money_unnamed', 'keep'],
+  ] as const)('%s %s is %s (%s), in its own words', async (status, code, id, effect) => {
+    const { deps } = await setup([problem(status, code)]);
+    const result = await authorizeAction(deps, CASE_ID, ACTION, 1);
+    if (result.ok) throw new Error('expected a refusal');
+    expect([result.refusal.id, result.refusal.effect]).toEqual([id, effect]);
+    expect(caseCopy(result.refusal.id).body).not.toContain('SERVER PROSE');
+  });
+
+  it('a stale sign-in on execute asks for a fresh one (power action, OD-W8-24 A)', async () => {
+    const { deps } = await setup([problem(403, 'AUTH_RECENT_SIGN_IN_REQUIRED')]);
+    const result = await executeAction(deps, CASE_ID, ACTION, 2);
+    if (result.ok) throw new Error('expected a refusal');
+    expect(result.refusal.effect).toBe('step_up');
+  });
 });

@@ -148,10 +148,14 @@ describe('source scans', () => {
     const cases = [
       'addOpsCaseNote',
       'assignOpsCase',
+      'authorizeOpsManualAction',
       'closeOpsCase',
       'escalateOpsCase',
+      'executeOpsManualAction',
       'getOpsCase',
+      'getOpsCaseManualActions',
       'listUsers',
+      'proposeOpsManualAction',
       'resolveOpsCase',
     ].map((operation) => `lib/cases/case-api.ts:${operation}`);
     const dispatch = [
@@ -249,14 +253,20 @@ describe('source scans', () => {
     // FIX-OPSW-010 D-2 (G-OPS-002-3 A): the assignee picker's read filter, the one exception. It
     // decides which users the picker lists, never what anyone may do; `seed.contract.test.ts` ties it
     // to the roles the seed grants the case keys.
-    expect(hits(roleName)).toEqual(['lib/cases/case-api.ts']);
-    const text = SOURCES.find(({ path }) => path === 'lib/cases/case-api.ts')?.text ?? '';
-    const lines = text
-      .replace(/\/\*[\s\S]*?\*\//g, '')
-      .split('\n')
-      .filter((line) => roleName.test(line));
-    expect(lines).toEqual([
+    // FIX-OPSW-011: Service Execution's close reason `HOMEOWNER_CANCELLED_MID_VISIT` is a reason
+    // code, not a role; its one line is the other allowed match.
+    expect(hits(roleName).sort()).toEqual(['lib/cases/case-api.ts', 'lib/reason-codes.ts']);
+    const linesOf = (path: string): string[] =>
+      (SOURCES.find((source) => source.path === path)?.text ?? '')
+        .replace(/\/\*[\s\S]*?\*\//g, '')
+        .split('\n')
+        .filter((line) => roleName.test(line))
+        .map((line) => line.trim());
+    expect(linesOf('lib/cases/case-api.ts')).toEqual([
       "export const PICKER_ROLE_KEYS = Object.freeze(['ops_agent', 'platform_admin'] as const);",
+    ]);
+    expect(linesOf('lib/reason-codes.ts')).toEqual([
+      "option('HOMEOWNER_CANCELLED_MID_VISIT', 'Homeowner cancelled mid-visit'),",
     ]);
   });
 
