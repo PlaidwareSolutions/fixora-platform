@@ -1,0 +1,108 @@
+# FIX-VS-010 - Implementation Plan (Transactional engagement/notifications, Part 1)
+
+**Requirement:** `docs/requirements/wave-7/FIX-VS-010.md` (Wave 7, sequence 18 of 19, P0; owner `engagement`). **Review tier: STANDARD** (operating model section 13.3; reasoning in section 1).
+**Branch:** `req/FIX-VS-010` from `origin/main` `815f005d` (the #561 merge, which carries G-ENG-005-3, the failed-notification gauges).
+**Delivery in two parts (as FIX-VS-001, FIX-VS-003 and FIX-VS-004):** Part 1, the server-side proof in CI (this plan, built here). Part 2, the browser and Staging run with a forced failure (not built here; section 8 is its checklist). **The requirement stays `IN PROGRESS` after Part 1 merges**; this branch changes no `Status` line and not the progress report.
+**Decision rule:** the owner removed the plan-approval gate and asked for recommended options as defaults (2026-12-01). No founder, legal or commercial value is set or invented. Every policy VERSION in the proof is a test fixture authored through Trust & Risk's own commands (the FIX-VS-004 and FIX-FUL-009 shapes); quiet hours (OD-W7-10), counsel's consent answers (OD-W7-12) and the email provider (OD-W7-15) stay open with their fail-closed placeholders, and email stays switched off.
+
+## 1. Tier
+
+STANDARD, not HIGH and not LIGHT. Part 1 adds one integration suite and this plan: no route, command, consumer, job, migration, permission, event, policy definition or production behaviour changes, so section 13.3's HIGH triggers (authorization, audit, money, migrations, providers) are proved here but not changed. It is not LIGHT because it is the Wave 7 exit proof of a P0 row whose acceptance criteria are the suite itself, so one independent review pass is required (blockers and majors fixed), and each rule the suite claims to hold is broken by hand once (section 6), as FIX-VS-004 did.
+
+## 2. Understanding (facts read on `origin/main` `815f005d`)
+
+- Every dependency is DONE: FIX-ENG-001 to 006, FIX-HO-017, FIX-SVC-004, FIX-FUL-004, FIX-DIAG-004, FIX-ID-008.
+- **Catalogue (OD-W7-18 option A, lead-adopted):** six homeowner in-app notices, `DIAGNOSTIC_RESULT_READY` (Diagnosis), `TECHNICIAN_ASSIGNED` and `APPOINTMENT_SCHEDULED` (Fulfillment), `SCOPE_CHANGE_REQUESTED` and `WORK_COMPLETED` (Service Execution), all under topic `service_updates`; `PRIVACY_EXPORT_READY` (Customer & Identity) under `account_notices`. One FIX-ENG-004 consumer per notice in `fixora-worker`; the recipient is read from the owning domain on the decision pool.
+- **Channels (OD-W7-03 B):** in-app is the only channel switched on (`SWITCHED_ON_CHANNELS = ['in_app']`, FIX-HO-017 Part 2); email is built (FIX-ENG-006) and stays off (no provider, OD-W7-15; counsel, OD-W7-12; quiet hours, OD-W7-10). **The channel proved is in-app.**
+- **Consent (OD-ENG-002-01, lead-adopted):** for a transactional topic on in-app, Customer & Identity answers `NOT_REQUIRED` (no consent record is required or claimed) only for an `ACTIVE` account holding `notification.read`; otherwise `NOT_GRANTED` or `UNDECIDED`, which Engagement reads as refused. The preference defaults to off (`NOT_SET`, OD-W7-12 placeholder). So "consent withdrawn" for an in-app transactional notice means the person's own preference switched off, or the account losing the basis (no longer able to read notices); a marketing consent has no transactional effect and nothing marketing is sent.
+- **Recheck:** the consumer creates a notice only for a person who can read in-app notices now (consent half); `SendNotification` rechecks consent and preference before the move into `SENT` (invariant 2). A withheld first send is marked once and never retried (OD-ENG-003-01 placeholder C).
+- **Failure:** the in-app channel records its own answer and does not fail in practice, so a forced failure needs a channel stand-in (the FIX-ENG-005 precedent): the send through Engagement's own `sendMessage`, then `recordDeliveryStatus` with a failing answer. `RetryDelivery` decides `FAILED_PERMANENT` as `FAILED_FINAL` (escalated, `NOTIFICATION_FAILED` with `final: true, escalate: true`, audit `engagement.notification.failed-final`); an `UNKNOWN` answer never becomes success and is flagged for a person (`NEEDS_PERSON`, audit `engagement.notification.needs-person`).
+- **A person:** since FIX-OPS-004 Part A1 the `fixora-worker` Operations case intake opens a `NOTIFICATION_FAILURE` case for every `NOTIFICATION_FAILED` with `escalate: true`, and an `ops_agent` (OD-W8-03 B) can list, read, assign, note, resolve and close it through the FIX-OPS-002 routes. G-ENG-005-3 samples `engagement.notification.failed_final` and `.needs_person` (cumulative counts: the rise is the signal).
+- **The real worker:** `apps/api/src/test-support/worker-process.ts` runs the built `fixora-worker` (dispatcher, BullMQ publisher, consumer runner with every consumer, scheduler) over the suite's PostgreSQL and Redis. Its scheduler runs every job once at start, then every minute, so a restart is how a suite asks for a run now (FIX-FUL-009 `kick`).
+
+No route, migration, contract, event, permission, system actor or ADR is needed.
+
+## 3. "Set by the plan" decisions
+
+| ID | Section | Decision | Alternatives rejected |
+| --- | --- | --- | --- |
+| D-1 | Where Part 1 lives | One suite `apps/api/src/vs-010-notifications.integration.test.ts` over `startIdentityApi` (real pipeline, real Customer & Identity `Authorizer`, real Engagement inbox and preference routes, real Fulfillment with the real policy adapter and candidate pool, real Service Execution with the real completion policy, real Operations routes) and a real `fixora-worker` child process over real PostgreSQL and Redis. Runs under `pnpm test:integration`; no new package or CI job | A worker-package suite (no producing routes, no inbox, no Operations routes); a new `tests/*` package |
+| D-2 | Producers | Each notice comes from its producer's own command on its own route, by its own actor: the reviewer concludes a held case (`DIAGNOSTIC_RESULT_READY`); the technician accepts the offer the worker's automatic matching made (`TECHNICIAN_ASSIGNED`) and schedules the visit (`APPOINTMENT_SCHEDULED`); the work order the worker's Service Execution consumer created is accepted, scoped and started, and the technician requests a priced change (`SCOPE_CHANGE_REQUESTED`), which the homeowner approves; the technician completes it under an active completion-evidence version (`WORK_COMPLETED`). **One stand-in:** `PRIVACY_EXPORT_READY` is appended to the real outbox in Customer & Identity's registered shape, as its assembly actor, over a seeded export request, because the real assembly needs the R2 export storage the CI worker does not compose (the FIX-ENG-004 worker suite does the same; FIX-ID-006 Part C proves the assembly's publication) | Appending every event by hand (proves the consumers, not the slice) |
+| D-3 | Real versus fake | Real: everything in D-1 and the worker's dispatcher, BullMQ, consumer runner, Engagement consumers, `SendNotification` and `RetryDelivery` (both run by the worker's scheduler), Service Execution consumer, Operations case intake. Fake (the harness's, as FIX-VS-004 and FIX-FUL-009): Supply's service-area and evidence-store ports and step gate, the diagnosis safety check, the in-memory work-order evidence store. **The channel failure is a stand-in** (D-7) | |
+| D-4 | Policy versions | Fixture versions authored, validated, approved and activated through Trust & Risk's commands by two actors: technician compliance (one opaque code), scheduling, booking blocks, matching, eligibility freshness (the FIX-FUL-009 values), and `service.completion-evidence` with one AFTER object (the FIX-SVC-002 review M4 test value; OD-W5-08 supplies no list) | A default version |
+| D-5 | Time | The worker keeps the wall clock; nothing time-based is proved (OD-W7-10 open: no reminder, no digest, no quiet hours). `RetryDelivery`'s backoff is not waited out: a permanent failure is decided at once, and the transient retry is FIX-ENG-005's proof | Waiting out the one-minute backoff in the worker |
+| D-6 | Exactly once | (a) every event gives one notice (source-event key) whose `NOTIFICATION_CREATED` names the event as its cause; (b) **redelivery through the real pipeline:** the worker stopped, its queue keys removed, the `WORK_COMPLETED` row made due again, the worker started: the dispatcher republishes, the consumer answers `duplicate`; (c) **marker lost:** the same, with Engagement's processed marker for that event also deleted: the consumer runs again and creates nothing (the source-event key); one notice, one `NOTIFICATION_CREATED`, one `NOTIFICATION_SENT` | One delivery only |
+| D-7 | Forced failure | A notice made by a real `DIAGNOSTIC_RESULT_READY` (a further case concluded by the reviewer) is sent through Engagement's own `sendMessage` and the stand-in channel answers `FAILED_PERMANENT` through `recordDeliveryStatus`; the real worker's `RetryDelivery` ends it `FAILED_FINAL`. A second notice answers `UNKNOWN` and stays `SENT`, flagged. Asserted: the business fact (the case row, its outbox rows) unchanged; the notice never reaches the inbox; `NOTIFICATION_FAILED` final and escalated; the audit row; the G-ENG-005-3 gauges read before and after through `createEngagementWorkflowHealthSampler`, the sampler `fixora-worker` runs, over the same tables (in the suite's process: the child worker exports its telemetry to its debug log, which runs at `info`), each count risen by one on `IN_APP` and none on `EMAIL` (never asserted as a level); a detector control then changes one case row and the fingerprint tells it apart; the `NOTIFICATION_FAILURE` case opened by the real worker; an `ops_agent` takes it, notes, resolves and closes it through the routes, each step audited with actor and time (**the recorded manual resolution** of the acceptance criteria); the homeowner and the technician are refused on the case routes; nothing is resent | Forcing a failure inside the in-app channel (a production change) |
+| D-8 | Refusal | (a) **Preference recheck at delivery:** the homeowner switches `service_updates` off after the producer's commit and before the send: the notice is created, withheld once (`engagement.notification.withheld`), never sent, never listed; switching on again does not resend it (OD-ENG-003-01 placeholder C); the next notice is delivered. (b) **Consent half:** a second person's `PRIVACY_EXPORT_READY` notice is created while they can read notices; they lose the homeowner role before the send: withheld; their next one is not created at all (`RECIPIENT_CANNOT_READ`). (c) Nothing is sent on `EMAIL` and nothing marketing exists | |
+| D-9 | Authorization | Each actor acts through its own session. Cross-actor reads: another homeowner's inbox never lists the notices; their mark-read of one is refused exactly like an unknown id (`AUTH_FORBIDDEN`, byte-identical error); the technician's inbox lists none; anonymous answers 401; the Operations routes refuse the homeowner and the technician | Re-proving the FIX-ENG-002 matrix |
+| D-10 | Evidence | Every step is recorded by `step()`: number, scenario, step, actor, operation, HTTP status, outcome, time and the server's correlation id. The last test prints the table for the completion record and writes JSON to `VS010_EVIDENCE_FILE` when set. Synthetic data only (the Wave 1 fixture address, fixture ZIPs, opaque codes) | A hand-written note |
+| D-11 | Status | `IN PROGRESS` until Part 2; the progress report is the coordinator's | |
+
+## 4. Acceptance criteria to tests
+
+| Criterion | Test (suite D-1) | Part |
+| --- | --- | --- |
+| CI run of every catalogue notice passes | 1 (all six notices: producer, recipient, one notice, delivered, consent basis `NOT_REQUIRED`, inbox order, cross-actor) | 1 |
+| ... including consent withdrawal | 3a (preference off at delivery), 3b (the consent basis lost at delivery; no notice at creation) | 1 |
+| ... and duplicate delivery | 2 (redelivery through the real dispatcher and BullMQ; marker lost) | 1 |
+| Forced delivery failure leaves the business record unchanged and ends in a recorded manual resolution | 4 (permanent failure, `UNKNOWN` answer, gauges, Operations case resolved by a person) | 1 in CI; **again on Staging in Part 2** |
+| Staging run passes in the browsers the plan names | not here (section 8) | 2 |
+| Completion record lists the channels proved, the consumers handed on and any notice not covered | section 7 now; the completion record at Part 2 | 1 and 2 |
+
+## 5. Open decisions (nothing invented)
+
+| ID | State here |
+| --- | --- |
+| OD-W7-03 | Decided B; email off. Only in-app is proved |
+| OD-W7-10 | Open: no time-based send is proved or claimed |
+| OD-W7-12, OD-ENG-002-01 | In-app basis `NOT_REQUIRED` as built; counsel's answer may add a consent record |
+| OD-W7-18 | Option A as built (six notices); technician notices deferred |
+| OD-W7-19 | Option A; since FIX-OPS-004 Part A1 the person works the Operations case. G-ENG-005-1 (no command records a resolution ON the notice) stays open: the case resolution is the record, the notice stays `FAILED_FINAL`, the gauges stay cumulative |
+| OD-ENG-002-02 | Not enforced (topics can be switched off while a job is open) |
+| OD-ENG-003-01 | Placeholder C: a withheld notice is never retried (proved in 3a) |
+
+## 6. Hand-breaks (run once each, then restored)
+
+Each: a production rule changed, the package rebuilt (the worker runs the built packages), the suite run, the rule restored and rebuilt. Suite: 6 tests.
+
+| Break | Rule changed | Tests red | Reading |
+| --- | --- | --- | --- |
+| B1 | Engagement delivery rule: the preference check never refuses (`delivery-rules.ts`) | 3a (`expected 'DELIVERED' to be 'QUEUED'`) | a notice switched off after the producer's commit is sent: caught. Test 4 also went red in that run on the Operations audit order (two rows of one transaction, one instant): a flaw in the suite, fixed (the two intake rows are compared as a set) |
+| B6 | Engagement delivery rule: the consent check never refuses | 3b (`expected [] to have a length of 1`: no withheld row, the notice was sent) | a person without the in-app basis is told: caught |
+| B2 | Engagement consumer: a replay past the platform marker makes a second notice instead of answering the existing one (`consumers.ts`) | 2 (`expected 'applied' to be 'skipped'`) | the marker-lost redelivery tells the homeowner twice: caught by test 2 only |
+| B3 | Operations intake: a `NOTIFICATION_FAILED` with `escalate: true` opens no case (`case-signals.ts`) | 4 (`timed out waiting for the Operations case`) | the final failure no longer reaches a person: caught |
+
+A first, cruder B2 (the consumer keyed every notice by a fresh id) turned all six tests red, so it showed nothing about test 2 alone; it was replaced by the B2 above. Invariant 3 (the failure never touches the business record) is structural (the consumer and jobs run in the worker after the producer's commit and write only `engagement` rows); it has an in-suite detector control instead of a hand-break (test 4, last step).
+
+## 7. Covered and not covered (for the completion record)
+
+- **Channels proved:** in-app. Email: built and off (FIX-ENG-006 proves it refuses without a switch-on record).
+- **Consumers handed on:** payment notices (Wave 6, `PAYMENT_CAPTURED`/`PAYOUT_FAILED` are `pending` with no producer, W7-C10); campaign sends (FIX-VS-011, Wave 9, `CAMPAIGN_SEND_REQUESTED` `pending`).
+- **Notices:** all six catalogue notices are covered in CI; `PRIVACY_EXPORT_READY` from a producer stand-in (D-2). Technician notices are outside the catalogue (OD-W7-18 option A).
+
+## 8. Part 2 checklist (not built here)
+
+**Proposed Part 2a, the local browser run in CI (as FIX-VS-004 Part 2a; not built here).** No browser spec is built in Part 1: the requirement's browsers are Part 2's, and the E2E composition (`apps/api/src/test-support/e2e-server.ts`) runs no Engagement consumer and no send job today (FIX-HO-017's live inbox spec delivers through a control route, not from a producer). Part 2a needs test-support only, no product change: the Engagement consumers composed as `fixora-worker` composes them (contact facts and recipients on the decision pool) behind a control switch, as the Fulfillment consumers are (`POST /fulfillment/consumers`), and a control route that runs `SendNotification` once. Its spec: the homeowner switches service notices on in the preferences screen, a reviewer concludes a case (or a technician accepts an offer in the technician app), the dispatcher hands the event to the consumer, the send runs, and the homeowner sees the notice in the inbox; then switches the topic off in the screen and the next notice does not appear.
+
+1. Staging identities (a homeowner, a technician, an `ops_agent` with the second factor), the Staging technician of FIX-VS-003 Part 2b and the policy versions of FIX-VS-004 Part 2.
+2. The homeowner switches `service_updates` on in the preferences screen (FIX-HO-017), a technician acts on Staging (accepts and schedules, or completes a job), and the notice appears in the homeowner's inbox in the browsers the run sheet names (the FIX-VS-004 Part 2 set: desktop Chrome and a phone-width Chrome). Recorded with actor, time and outcome.
+3. A preference switched off in the screen stops the next notice.
+4. The forced failure on Staging: the audited script of OD-W7-19 option A (a named engineer) answers one notice's attempt `FAILED_PERMANENT` through Engagement's commands (the stand-in of D-7, since in-app does not fail); the Staging worker ends it `FAILED_FINAL`; the `engagement.notification.failed_final` gauge rises in the Staging metrics; the `ops_agent` resolves the `NOTIFICATION_FAILURE` case in the Operations app; the business record is unchanged.
+5. With email still off, no external address is used; if the owner switches email on first (OD-W7-12, OD-W7-15), the run uses test addresses and the provider's test mode only.
+6. Cleanup of the synthetic records; nothing real retained.
+
+**Owner and lead inputs Part 2 needs:** Staging identities and the ops agent; whether OD-W7-12/OD-W7-15 switch email on before the run (otherwise in-app only); the browsers (the plan proposes the FIX-VS-004 set).
+
+## 9. Evidence
+
+Run on `req/FIX-VS-010` against PostgreSQL 16 and Redis 7 (a Redis of the suite's own: the shared container Redis refused writes, `MISCONF` on its snapshot directory, an environment fault unrelated to the repository).
+
+- `apps/api/src/vs-010-notifications.integration.test.ts`: 6 tests, 6 passed, about 45 seconds (the real worker restarted twelve times).
+- The evidence table (`VS010_EVIDENCE_FILE`): 79 recorded steps, each with actor, operation, status, outcome, time and correlation id. Summary: 10 setup steps (six templates by the platform admin; both people switch their topics on through the real route); the journey's 16 calls by the reviewer, the homeowner and the technician (14 of them producing commands), every one 2xx; six notices delivered to the homeowner, each with `NOTIFICATION_CREATED` caused by its producer's event and `NOTIFICATION_SENT` with consent basis `NOT_REQUIRED`; three cross-actor refusals `403 AUTH_FORBIDDEN`, byte-identical to an unknown id, and anonymous `401`; redelivery `duplicate`, marker lost `skipped`; three withheld sends (two preference, one consent basis) and one notice never created; one `FAILED_FINAL` (`FAILURE_PERMANENT`, escalated) and one `UNKNOWN` answer flagged, gauges `failed_final{IN_APP}` and `needs_person{IN_APP}` each up by one; the `NOTIFICATION_FAILURE` case listed, read, assigned, noted, resolved and closed by the `ops_agent`, the homeowner and the technician refused `403`.
+- `@fixora/api` lint, typecheck and unit tests: green (66 files, 1410 tests). `tests/architecture`: 39 files, 287 tests. `node --test "scripts/**/*.test.mjs"`: 1562 of 1564 pass, the one failure the known Railway spend report-write permission test.
+- No production file changed.
+
+### Observations (no product gap; recorded for the completion record)
+
+- An `UNKNOWN` answer (provider ambiguity) is flagged by an audit row and the `needs_person` gauge only: no event is catalogued for it, so no Operations case opens (FIX-ENG-004 D-5, as designed; OD-W7-19 option A's metric leg covers it). The final failure is the one that opens a case.
+- The person's resolution is recorded on the Operations case, not on the notice: the notice stays `FAILED_FINAL` and the gauges stay cumulative (G-ENG-005-1, open; its follow-up under G-ENG-005-3).
