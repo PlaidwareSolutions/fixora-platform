@@ -32,7 +32,7 @@ Use it after the cause is fixed (the database is back, the worker that reads the
 
    Keep the `redelivery_id`. If no answer came, repeat with the same `--idempotency-key` from the audit file: the API replays the first answer.
 
-3. Within about 15 seconds the worker's `event-redelivery` job runs it. Read the outcome:
+3. Within about 15 seconds (longer when the consumer job timeout is long: the job runs every max(15 s, twice that timeout + 5 s)) the worker's `event-redelivery` job runs it. Read the outcome:
 
    ```sh
    node scripts/staff/staff-call.mjs call getEventRedelivery --environment <env> \
@@ -45,7 +45,7 @@ Use it after the cause is fixed (the database is back, the worker that reads the
 | --- | --- | --- |
 | 404 `EVENT_REDELIVERY_EVENT_NOT_FOUND` | No outbox row has this id (a delivered row is deleted 30 days after delivery) | Check the id. If the row is gone, see "Past the window" |
 | 409 `EVENT_REDELIVERY_NOT_PUBLISHED` | The dispatcher has not published the row yet; it owns it | Wait, or for a parked row use the dispatcher's retry, not this command |
-| 409 `EVENT_REDELIVERY_EXPIRED` | Published at or before 30 days less one hour ago | See "Past the window" |
+| 409 `EVENT_REDELIVERY_EXPIRED` | Recorded (or published, if earlier) at or before 30 days less one hour ago. The age counts from when the event was recorded: the consumer's marker may date from a delivery before the row was marked published | See "Past the window" |
 | 409 `EVENT_REDELIVERY_PENDING` | A request for this event and consumer is still `REQUESTED` | Read that request's outcome first |
 | 400 `EVENT_REDELIVERY_REQUEST_INVALID` | The body is not exactly `event_id`, `consumer`, `reason`, each well formed | Fix the field named in `details.fields` |
 | 401 `AUTH_RECENT_SIGN_IN_REQUIRED` | Your sign-in is older than 15 minutes | Sign in again |
@@ -57,19 +57,19 @@ Use it after the cause is fixed (the database is back, the worker that reads the
 | `REQUESTED` | Not run yet | Read again in a few seconds; if it stays, check that `fixora-worker` is running |
 | `DELIVERED` | The consumer applied the event now; its failure record is resolved | None |
 | `ALREADY_APPLIED` | The consumer had already applied it (`consumeOnce` found its marker); nothing was applied again; its record is resolved | None |
-| `FAILED` + code | The consumer failed again with that code; its failure record is open again (attempt 1) | Fix the cause, then ask again. The worker never retries a request on its own |
+| `FAILED` + code | The consumer failed again with that code (`EVENT_CONSUMER_TIMEOUT` when it ran longer than the consumer job timeout); its failure record is open again (attempt 1) | Fix the cause, then ask again. The worker never retries a request on its own. An open consumer record also means the redispatch sweep no longer counts that consumer as owed the event, so nothing else will deliver it: asking again is the only way |
 | `REFUSED` `EVENT_REDELIVERY_CONSUMER_UNKNOWN` | The running worker has no consumer of that name for the event's type | Check the name; nothing was delivered |
-| `REFUSED` `EVENT_CONTRACT_VIOLATION` | The running worker's consumer does not read the event's version; its record stays open | Deploy a worker that reads the version, then ask again |
+| `REFUSED` `EVENT_CONTRACT_VIOLATION` | The stored event fails its contract, the stored row could not be read, or the running worker's consumer does not read the event's version (its record stays open, unless the consumer already applied the event: then the request reads `ALREADY_APPLIED`) | For a version: deploy a worker that reads it, then ask again. For a contract failure or an unreadable row: escalate to engineering |
 | `REFUSED` `EVENT_REDELIVERY_EXPIRED` | The event aged past the window before the worker ran it | See "Past the window" |
 | `REFUSED` `EVENT_REDELIVERY_EVENT_NOT_FOUND` | The outbox row was gone when the worker ran it | See "Past the window" |
 
-When every consumer that reads the event's version has applied it, the worker also resolves an open `event-redispatch` expiry record of that event.
+When every consumer that reads the event's version has applied it, the worker also resolves an open `event-redispatch` expiry record of that event. "Every consumer" means the consumers **this worker deployment registers**: some readers are composed only when configured (for example the privacy-export consumers), so on a deployment without them the record can resolve although such a reader never applied the event, and on one with them it stays open until each has. Check the worker's start-up line (`routes`) before relying on the resolution.
 
 If the worker stopped between the delivery and writing the outcome, the next run delivers again and the request reads `ALREADY_APPLIED`: the effect happened once; only the label is imprecise.
 
 ## Past the window (the remaining gap)
 
-An event published at or before the 30-day consumer marker window less one hour ago cannot be redelivered safely by this command: the consumer's marker may have expired, so an earlier application could no longer be recognised and the effect could happen twice. The delivered outbox row is itself deleted 30 days after delivery. Record the event id, the consumer and what is missing, and ask engineering and the owner of the consumer's domain: a person decides, case by case, how the missed effect is made good. No supported command does it.
+An event recorded (or published, if earlier) at or before the 30-day consumer marker window less one hour ago cannot be redelivered safely by this command: the consumer's marker may have expired, so an earlier application could no longer be recognised and the effect could happen twice. The delivered outbox row is itself deleted 30 days after delivery. Record the event id, the consumer and what is missing, and ask engineering and the owner of the consumer's domain: a person decides, case by case, how the missed effect is made good. No supported command does it.
 
 ## Record
 
