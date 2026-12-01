@@ -7,10 +7,7 @@ import type { JobRunContext, JobRunResult, ScheduledJob } from '@fixora/platform
 import type { Campaign, CampaignRun } from '../../domain/aggregates/model.js';
 import { GROWTH_CAMPAIGN_NOT_RUNNING } from '../../domain/errors/growth-application-errors.js';
 import { GROWTH_SEND_NOT_PERMITTED } from '../../domain/errors/growth-rule-errors.js';
-import {
-  type RunFailureCode,
-  pauseCampaignOnRunFailure,
-} from '../commands/campaign-commands.js';
+import { type RunFailureCode, pauseCampaignOnRunFailure } from '../commands/campaign-commands.js';
 import {
   evaluateRecipientCommand,
   requestCampaignSendCommand,
@@ -215,7 +212,10 @@ async function step(
     if (isAppError(error)) {
       if (error.code === GROWTH_CAMPAIGN_NOT_RUNNING.code) return 'stop';
       const reason = (error.details as { reason?: unknown } | undefined)?.reason;
-      if (error.code === GROWTH_SEND_NOT_PERMITTED.code && reason === 'CONSENT_FRESHNESS_UNDECIDED') {
+      if (
+        error.code === GROWTH_SEND_NOT_PERMITTED.code &&
+        reason === 'CONSENT_FRESHNESS_UNDECIDED'
+      ) {
         return 'held';
       }
       tally.codes.add(error.code);
@@ -357,11 +357,7 @@ async function eachRunningCampaign(
   tally: Tally,
 ): Promise<boolean> {
   const campaigns = await deps.database.transaction((tx) =>
-    deps.runtime.repositories.campaigns.listCampaignsInState(
-      tx,
-      'RUNNING',
-      deps.settings.pageSize,
-    ),
+    deps.runtime.repositories.campaigns.listCampaignsInState(tx, 'RUNNING', deps.settings.pageSize),
   );
   for (const campaign of campaigns) {
     if (stopped(context)) return true;

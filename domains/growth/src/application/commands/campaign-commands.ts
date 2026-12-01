@@ -552,11 +552,17 @@ export const RUN_FAILED_ACTION = 'growth.campaign.run_failed';
 export function pauseCampaignOnRunFailure(
   runtime: GrowthRuntime,
   tx: Transaction,
-  input: { readonly actor: SystemActor; readonly campaignId: string; readonly code: RunFailureCode },
+  input: {
+    readonly actor: SystemActor;
+    readonly campaignId: string;
+    readonly code: RunFailureCode;
+  },
 ): Promise<CampaignCommandResult> {
   const name = 'PauseCampaign';
   return observed(runtime, name, { type: 'Campaign', id: input.campaignId }, async () => {
-    if (input.actor.type !== 'system' || !isUuid(input.actor.actorId)) {
+    // a caller outside the type system (a job's own wiring) is refused as well
+    const actor: { readonly type: unknown; readonly actorId: unknown } = input.actor;
+    if (actor.type !== 'system' || !isUuid(actor.actorId)) {
       throw new TypeError(`${name}: the run-failure pause is a registered system actor's`);
     }
     if (!(RUN_FAILURE_CODES as readonly string[]).includes(input.code)) {

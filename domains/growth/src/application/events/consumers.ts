@@ -324,10 +324,7 @@ async function decided(
   if (payload.source_domain !== ACCOUNT_SOURCE_DOMAIN) return { skip: true };
   const accountIntentId = uuidOf(payload, 'intent_id', name);
   const generation = generationOf(payload.generation, name);
-  const intent = await runtime.repositories.erasures.findIntentByAccountIntent(
-    tx,
-    accountIntentId,
-  );
+  const intent = await runtime.repositories.erasures.findIntentByAccountIntent(tx, accountIntentId);
   // not yet linked (the request is still on its way) or a generation not yet seen: retried
   if (intent === undefined || generation > intent.generation) {
     throw new AppError(GROWTH_ERASURE_OUT_OF_ORDER);

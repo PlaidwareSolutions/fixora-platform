@@ -18,7 +18,8 @@ const migrations = fileURLToPath(
 );
 // the foundation and FIX-GROW-004's erasure tombstones (`0129`)
 const files = readdirSync(migrations).filter(
-  (name) => name.endsWith('_growth-foundation.sql') || name.endsWith('_growth-events-and-erasure.sql'),
+  (name) =>
+    name.endsWith('_growth-foundation.sql') || name.endsWith('_growth-events-and-erasure.sql'),
 );
 const sql = files.map((name) => readFileSync(`${migrations}${name}`, 'utf8')).join('\n');
 const tables = [...sql.matchAll(/^CREATE TABLE (growth\.[a-z_]+) \(/gm)].map((m) => m[1] ?? '');

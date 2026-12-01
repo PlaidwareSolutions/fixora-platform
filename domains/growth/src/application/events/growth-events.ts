@@ -134,7 +134,7 @@ function envelope(
 }
 
 const need = <T>(identity: GrowthEventIdentity, value: T | undefined | null, what: string): T =>
-  value === undefined || value === null ? refuse(identity, `the ${what} is not given`) : value;
+  value ?? refuse(identity, `the ${what} is not given`);
 
 const campaignAggregate = (c: Campaign) => ({ type: GROWTH_EVENT_AGGREGATES.campaign, id: c.id });
 const recipientAggregate = (r: CampaignRecipient) => ({

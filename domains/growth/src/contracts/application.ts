@@ -47,10 +47,7 @@ import {
   type SegmentCommandResult,
   createSegmentCommand,
 } from '../application/commands/segment-commands.js';
-import {
-  createContactConsumers,
-  createErasureConsumers,
-} from '../application/events/consumers.js';
+import { createContactConsumers, createErasureConsumers } from '../application/events/consumers.js';
 import {
   type ErasurePassResult,
   runErasureHardDeletePass,

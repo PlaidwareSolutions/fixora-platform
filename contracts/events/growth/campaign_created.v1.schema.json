@@ -5,11 +5,7 @@
   "description": "A staff member created a draft campaign of the one decided type (CreateCampaign; OD-W9-04 (i)). No display name travels. Registered by FIX-GROW-004 Part A (plan section 3). Identifiers, closed codes and instants only: never a contact address, a consent or preference snapshot, a channel, a template, wording, a locale, quiet hours, a frequency figure, a segment value or a display name (Growth specification invariant 1 and section 18; Canonical Event Catalog section 20).",
   "type": "object",
   "additionalProperties": false,
-  "required": [
-    "campaign_id",
-    "campaign_type",
-    "created_at"
-  ],
+  "required": ["campaign_id", "campaign_type", "created_at"],
   "properties": {
     "campaign_id": {
       "type": "string",
@@ -17,9 +13,7 @@
     },
     "campaign_type": {
       "type": "string",
-      "enum": [
-        "SEASONAL_MAINTENANCE_REMINDER"
-      ]
+      "enum": ["SEASONAL_MAINTENANCE_REMINDER"]
     },
     "created_at": {
       "type": "string",

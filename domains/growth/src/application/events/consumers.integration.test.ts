@@ -89,7 +89,7 @@ describe('FIX-GROW-004: the contact consumers', () => {
       w.app.commands.evaluateRecipient(tx, { actor: job, recipientId, operationId: randomUUID() }),
     );
 
-  test('AC-3: a marketing withdrawal suppresses the person\'s CANDIDATE and ELIGIBLE recipients in every campaign, each with its event and audit row', async () => {
+  test("AC-3: a marketing withdrawal suppresses the person's CANDIDATE and ELIGIBLE recipients in every campaign, each with its event and audit row", async () => {
     const person = randomUUID();
     const first = await running(w.app, inTx, people);
     const second = await running(w.app, inTx, people);
@@ -148,9 +148,9 @@ describe('FIX-GROW-004: the contact consumers', () => {
       await deliver(handle.db(), consentConsumer(), consentEvent(person, 'media_capture')),
     ).toEqual(SKIPPED);
     expect(await state(id)).toBe('CANDIDATE');
-    expect(
-      await deliver(handle.db(), consentConsumer(), consentEvent(randomUUID())),
-    ).toEqual(SKIPPED);
+    expect(await deliver(handle.db(), consentConsumer(), consentEvent(randomUUID()))).toEqual(
+      SKIPPED,
+    );
 
     // a send already requested is Engagement's to recheck (invariant 2): no arrow, no write
     w.scripted.frequency = PERMIT;

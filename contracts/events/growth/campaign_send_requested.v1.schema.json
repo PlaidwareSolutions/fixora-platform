@@ -32,17 +32,12 @@
       "format": "uuid"
     },
     "property_id": {
-      "type": [
-        "string",
-        "null"
-      ],
+      "type": ["string", "null"],
       "format": "uuid"
     },
     "campaign_type": {
       "type": "string",
-      "enum": [
-        "SEASONAL_MAINTENANCE_REMINDER"
-      ]
+      "enum": ["SEASONAL_MAINTENANCE_REMINDER"]
     },
     "requested_at": {
       "type": "string",

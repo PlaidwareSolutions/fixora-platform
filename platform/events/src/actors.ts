@@ -939,7 +939,7 @@ export const SYSTEM_ACTORS: SystemActorRegistry = Object.freeze({
       owner: 'FIX-GROW-004',
       since: 40,
       description:
-        'The Growth consumer of CONSENT_WITHDRAWN (FIX-GROW-004 D-5, amendment A-2): on a withdrawn marketing consent, suppresses the person\'s pending campaign recipients (CANDIDATE or ELIGIBLE) with CONSENT_NOT_GRANTED and publishes CAMPAIGN_RECIPIENT_SUPPRESSED for each; any other consent type is acknowledged with no write.',
+        "The Growth consumer of CONSENT_WITHDRAWN (FIX-GROW-004 D-5, amendment A-2): on a withdrawn marketing consent, suppresses the person's pending campaign recipients (CANDIDATE or ELIGIBLE) with CONSENT_NOT_GRANTED and publishes CAMPAIGN_RECIPIENT_SUPPRESSED for each; any other consent type is acknowledged with no write.",
     }),
     Object.freeze({
       key: 'growth.preference-changed',
@@ -948,7 +948,7 @@ export const SYSTEM_ACTORS: SystemActorRegistry = Object.freeze({
       owner: 'FIX-GROW-004',
       since: 40,
       description:
-        'The Growth consumer of COMMUNICATION_PREFERENCE_CHANGED (FIX-GROW-004 D-5, amendment A-2): on the marketing topic switched off on any channel, suppresses the person\'s pending campaign recipients with PREFERENCE_OPTED_OUT; anything else is acknowledged with no write.',
+        "The Growth consumer of COMMUNICATION_PREFERENCE_CHANGED (FIX-GROW-004 D-5, amendment A-2): on the marketing topic switched off on any channel, suppresses the person's pending campaign recipients with PREFERENCE_OPTED_OUT; anything else is acknowledged with no write.",
     }),
     Object.freeze({
       key: 'growth.deletion-due',
@@ -957,7 +957,7 @@ export const SYSTEM_ACTORS: SystemActorRegistry = Object.freeze({
       owner: 'FIX-GROW-004',
       since: 40,
       description:
-        'The Growth consumer of USER_DELETION_DUE (FIX-GROW-004 D-5, D-7; ADR-0017 phase 1): records the Growth erasure intent of the user and suppresses the user\'s pending campaign recipients with ERASURE_REQUESTED; deletes nothing.',
+        "The Growth consumer of USER_DELETION_DUE (FIX-GROW-004 D-5, D-7; ADR-0017 phase 1): records the Growth erasure intent of the user and suppresses the user's pending campaign recipients with ERASURE_REQUESTED; deletes nothing.",
     }),
     Object.freeze({
       key: 'growth.erasure-requested',
@@ -966,7 +966,7 @@ export const SYSTEM_ACTORS: SystemActorRegistry = Object.freeze({
       owner: 'FIX-GROW-004',
       since: 40,
       description:
-        'The Growth consumer of ACCOUNT_ERASURE_REQUESTED (FIX-GROW-004 D-7, ADR-0017 phase 1): links the Growth erasure intent to the account\'s intent and generation, re-opening a vetoed one on a higher generation; deletes nothing.',
+        "The Growth consumer of ACCOUNT_ERASURE_REQUESTED (FIX-GROW-004 D-7, ADR-0017 phase 1): links the Growth erasure intent to the account's intent and generation, re-opening a vetoed one on a higher generation; deletes nothing.",
     }),
     Object.freeze({
       key: 'growth.deletion-cleared',
@@ -975,7 +975,7 @@ export const SYSTEM_ACTORS: SystemActorRegistry = Object.freeze({
       owner: 'FIX-GROW-004',
       since: 40,
       description:
-        'The Growth consumer of TRUST_RISK_DELETION_CLEARED (FIX-GROW-004 D-7, ADR-0017 phase 2): stores Trust & Risk\'s clearance of the account\'s intent and its window end on the Growth erasure intent; deletes nothing.',
+        "The Growth consumer of TRUST_RISK_DELETION_CLEARED (FIX-GROW-004 D-7, ADR-0017 phase 2): stores Trust & Risk's clearance of the account's intent and its window end on the Growth erasure intent; deletes nothing.",
     }),
     Object.freeze({
       key: 'growth.deletion-vetoed',
@@ -984,7 +984,7 @@ export const SYSTEM_ACTORS: SystemActorRegistry = Object.freeze({
       owner: 'FIX-GROW-004',
       since: 40,
       description:
-        'The Growth consumer of TRUST_RISK_DELETION_VETOED (FIX-GROW-004 D-7, ADR-0017 phase 2): stores Trust & Risk\'s veto of the account\'s intent on the Growth erasure intent; deletes nothing.',
+        "The Growth consumer of TRUST_RISK_DELETION_VETOED (FIX-GROW-004 D-7, ADR-0017 phase 2): stores Trust & Risk's veto of the account's intent on the Growth erasure intent; deletes nothing.",
     }),
     Object.freeze({
       key: 'growth.evaluate-campaign-audience',
@@ -993,7 +993,7 @@ export const SYSTEM_ACTORS: SystemActorRegistry = Object.freeze({
       owner: 'FIX-GROW-004',
       since: 40,
       description:
-        'The Growth EvaluateCampaignAudience job of fixora-worker (FIX-GROW-004 D-9, D-10): creates the candidates of each running campaign\'s run from the audience source and runs EvaluateRecipient on each candidate, evaluating the promotional frequency policy through Trust & Risk EvaluatePolicy; pauses a run that fails (OD-W9-24 A).',
+        "The Growth EvaluateCampaignAudience job of fixora-worker (FIX-GROW-004 D-9, D-10): creates the candidates of each running campaign's run from the audience source and runs EvaluateRecipient on each candidate, evaluating the promotional frequency policy through Trust & Risk EvaluatePolicy; pauses a run that fails (OD-W9-24 A).",
     }),
     Object.freeze({
       key: 'growth.process-campaign-recipients',
@@ -1011,7 +1011,7 @@ export const SYSTEM_ACTORS: SystemActorRegistry = Object.freeze({
       owner: 'FIX-GROW-004',
       since: 40,
       description:
-        'The Growth erasure pass (FIX-GROW-004 D-7, D-8, ADR-0017 phase 3): for a cleared intent past its window, deletes the user\'s campaign recipients, their attributions and the user\'s lifecycle state and marks the intent DELETED; staff references, audit and outbox rows are kept. Exposed, not scheduled.',
+        "The Growth erasure pass (FIX-GROW-004 D-7, D-8, ADR-0017 phase 3): for a cleared intent past its window, deletes the user's campaign recipients, their attributions and the user's lifecycle state and marks the intent DELETED; staff references, audit and outbox rows are kept. Exposed, not scheduled.",
     }),
   ]),
 });

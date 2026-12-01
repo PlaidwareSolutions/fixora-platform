@@ -20,9 +20,7 @@
     },
     "campaign_type": {
       "type": "string",
-      "enum": [
-        "SEASONAL_MAINTENANCE_REMINDER"
-      ]
+      "enum": ["SEASONAL_MAINTENANCE_REMINDER"]
     },
     "campaign_version_id": {
       "type": "string",

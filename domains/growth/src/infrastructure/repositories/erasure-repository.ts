@@ -88,8 +88,7 @@ const RECENTLY_ERASED_SQL = `SELECT ${COLUMNS} FROM growth.erasure_intents
 const DELETE_ATTRIBUTIONS_SQL = `DELETE FROM growth.attributions a
   USING growth.campaign_recipients r
   WHERE r.id = a.campaign_recipient_id AND r.recipient_user_id = $1`;
-const DELETE_RECIPIENTS_SQL =
-  'DELETE FROM growth.campaign_recipients WHERE recipient_user_id = $1';
+const DELETE_RECIPIENTS_SQL = 'DELETE FROM growth.campaign_recipients WHERE recipient_user_id = $1';
 const DELETE_LIFECYCLE_SQL = 'DELETE FROM growth.lifecycle_states WHERE user_id = $1';
 
 const assertLimit = (limit: unknown, operation: string): void => {
