@@ -48,7 +48,10 @@ import {
  * `engagement` schema is created empty. Since FIX-ECO-001 (D-25) it proves the same for the
  * ecosystem foundation: a Wave 7 homeowner warranty and an Engagement template written below the
  * `ecosystem-foundation` file read back unchanged after it, and the `ecosystem` schema is created
- * empty. Fails closed without the variable; nothing is skipped.
+ * empty. Since FIX-GROW-001 (D-25) it proves the same for the growth foundation: a Wave 8
+ * Operations case and an Ecosystem partner written below the `growth-foundation` file read back
+ * unchanged after it, and the `growth` schema is created empty. Fails closed without the variable;
+ * nothing is skipped.
  */
 const SCHEMAS = APPROVED_SCHEMAS.map((schema) => schema.name);
 const UNSET =
@@ -812,6 +815,91 @@ describe('FIX-DEP-007 migration gate against a real PostgreSQL', () => {
            FROM information_schema.tables WHERE table_schema = 'ecosystem'`,
         ),
       ).toEqual([{ tables: '11', rows: '0' }]);
+      await db().awaitMigrations({ waitMs: 0 });
+    } finally {
+      await rm(scratch, { recursive: true, force: true });
+    }
+  });
+
+  test('FIX-GROW-001 D-25: a Wave 8 Operations case and an Ecosystem partner stored before the growth foundation survive it, with nothing pending and no drift', async () => {
+    const internals = handleInternals(db());
+    if (internals === undefined) throw new Error('the handle has no internals');
+    const bundled = await readMigrationDirectory(defaultMigrationsDirectory());
+    const foundation = bundled.files.findIndex((file) =>
+      file.fileName.endsWith('_growth-foundation.sql'),
+    );
+    expect(foundation).toBeGreaterThan(0);
+    const before = bundled.files.slice(0, foundation);
+    const scratch = await mkdtemp(join(tmpdir(), 'fixora-migrations-before-growth-'));
+    const bare = createDatabaseTestAdmin(db(), {
+      tables: BUNDLED_MIGRATION_TABLES,
+      functions: BUNDLED_MIGRATION_FUNCTIONS,
+    });
+    try {
+      for (const file of before) await copyFile(file.path, join(scratch, file.fileName));
+      await ta().tearDown();
+      await bare.setUp();
+      const run = (mode: 'apply' | 'plan', directory?: string) =>
+        runMigrations({ driver: internals.driver, log: internals.log, mode, directory });
+      const first = await run('apply', scratch);
+      expect(first.applied.map((row) => row.version)).toEqual(before.map((file) => file.version));
+      expect(await ta().rows("SELECT to_regclass('growth.campaigns') IS NULL AS absent")).toEqual([
+        { absent: true },
+      ]);
+
+      // the latest merged data, written by raw SQL: an Operations case (Wave 8, FIX-OPS-001) and an
+      // Ecosystem partner (FIX-ECO-001)
+      const ids = { opsCase: randomUUID(), partner: randomUUID() };
+      const statements: readonly (readonly [string, readonly (string | null)[]])[] = [
+        [
+          `INSERT INTO operations.ops_cases (id, case_kind, subject_type, subject_id, opened_at)
+           VALUES ($1, 'UPGRADE_PROBE', 'WORK_ORDER', $2, now())`,
+          [ids.opsCase, randomUUID()],
+        ],
+        [
+          `INSERT INTO ecosystem.partners (id, partner_key, display_name)
+           VALUES ($1, 'upgrade-probe', 'Upgrade probe partner')`,
+          [ids.partner],
+        ],
+      ];
+      for (const [sql, params] of statements) await ta().rows(sql, params);
+      const snapshot = async () => ({
+        ops_cases: await ta().rows(
+          'SELECT to_jsonb(t) AS row FROM operations.ops_cases t WHERE id = $1',
+          [ids.opsCase],
+        ),
+        partners: await ta().rows(
+          'SELECT to_jsonb(t) AS row FROM ecosystem.partners t WHERE id = $1',
+          [ids.partner],
+        ),
+      });
+      const stored = await snapshot();
+
+      const upgrade = await run('apply');
+      expect(upgrade.applied.map((row) => row.version)).toEqual(
+        bundled.files.slice(foundation).map((file) => file.version),
+      );
+      const plan = await run('plan');
+      expect(plan.ledger_version).toBe(newest);
+      expect(plan.pending).toEqual([]);
+      expect(plan.applied).toEqual([]);
+      expect(await snapshot()).toEqual(stored);
+      // the growth schema is created empty: no campaign, audience or person row is seeded or
+      // backfilled from another domain
+      expect(
+        await ta().rows<{ tables: string; rows: string }>(
+          `SELECT count(*)::text AS tables,
+                  ((SELECT count(*) FROM growth.audience_definitions)
+                   + (SELECT count(*) FROM growth.segments)
+                   + (SELECT count(*) FROM growth.campaigns)
+                   + (SELECT count(*) FROM growth.campaign_versions)
+                   + (SELECT count(*) FROM growth.campaign_runs)
+                   + (SELECT count(*) FROM growth.campaign_recipients)
+                   + (SELECT count(*) FROM growth.attributions)
+                   + (SELECT count(*) FROM growth.lifecycle_states))::text AS rows
+           FROM information_schema.tables WHERE table_schema = 'growth'`,
+        ),
+      ).toEqual([{ tables: '12', rows: '0' }]);
       await db().awaitMigrations({ waitMs: 0 });
     } finally {
       await rm(scratch, { recursive: true, force: true });

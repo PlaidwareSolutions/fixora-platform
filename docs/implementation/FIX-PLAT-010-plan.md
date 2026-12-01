@@ -84,7 +84,7 @@ Built on `worktree-agent-a5126ca0bd2e83d77` from `2fc62d22`, not pushed. Every d
 ### What changed
 
 - **`platform/feature-flags`**: `catalog.ts` (new); `state.ts` exports `MAX_FLAG_RULES` and `readFlagRules`; `store.ts` entry and `store/` (`errors.ts`, `repository.ts`, `commands.ts`, `reads.ts`, `postgres-source.ts`, unit and integration tests); `package.json` exports `./store`, new dependencies, `test:integration`; integration vitest config; README.
-- **Migrations**: `0106_platform-feature-flags.sql` (owner `platform`), `0107_identity-feature-flag-permissions.sql` (owner `customer-identity`); `platform/database/src/testing.ts` bundled tables and functions.
+- **Migrations**: `0109_platform-feature-flags.sql` (owner `platform`), `0110_identity-feature-flag-permissions.sql` (owner `customer-identity`); `platform/database/src/testing.ts` bundled tables and functions.
 - **`apps/api`**: `routes/feature-flags.ts`, `composition/feature-flags.ts`, `flag-definitions.ts` (new); `ApiDomains.featureFlags`; bootstrap builds the catalog first and composes the source on the decision pool; test harnesses; `feature-flags.integration.test.ts` (new); contract catalog, matrix and pins.
 - **`apps/worker`**: `flag-definitions.ts` (new); bootstrap builds the catalog and composes the source after the migration gate.
 - **Contract**: four operations and six schemas in `contracts/api/openapi.yaml`; generated artefacts and `@fixora/api-client` regenerated.
@@ -192,5 +192,7 @@ Also found while re-running the gates: the secret scanner refused the store suit
 
 Inherited minor, recorded and not changed: the grant query share-locks the role assignment rows (`FOR SHARE OF ra`) but not the `identity.users` row, so a suspension or erasure of the proposer's account that commits while an approval is in flight is not serialised against it (the approval reads the account as it was). This is the staff role change's own query (FIX-ID-009 review m-2, m-A) reused unchanged, so the two checks behave alike; tightening it (adding `u` to the lock) belongs to both, in a Customer & Identity change.
 
-Migrations: per the lead, no further merge of `main` and no rename on this branch; they stay `0106`/`0107` here and the lead renumbers them at merge (`0106` is now taken by FIX-GROW-001, so they become `0107`/`0108`).
+Migrations: per the lead, no further merge of `main` and no rename on this branch; they stay `0106`/`0107` here and the lead renumbers them at merge.
+
+**At merge (2026-12-01).** `main` had taken `0106`/`0107` (FIX-RISK-011) and `0108` (FIX-GROW-001), so the lead renamed the two files to `0109_platform-feature-flags.sql` and `0110_identity-feature-flag-permissions.sql` (file name, header line and the references in the store suite and README; no SQL changed) and regenerated the contract artefacts after merging `origin/main`.
 

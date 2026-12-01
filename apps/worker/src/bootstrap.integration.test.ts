@@ -331,6 +331,10 @@ describe('fixora-worker bootstrap against real services', () => {
         'commerce.eligibility-block-created',
         // G-COM-DEL-1 (reporting half): the Commerce held report of the ADR-0017 run
         'commerce.erasure-held-report',
+        // FIX-RISK-011 D-6: the three Trust & Risk payment consumers (record only, OD-W6-22)
+        'trust-risk.payment-authorization-failed',
+        'trust-risk.payment-capture-failed',
+        'trust-risk.payment-captured',
       ]) as string[],
     });
     // FIX-ENG-004 review M-4: the Engagement erasure pass is never scheduled by the build (the
@@ -466,6 +470,9 @@ describe('fixora-worker bootstrap against real services', () => {
         'risk-claim',
         'risk-claim-evidence',
         'risk-claim-transition',
+        // FIX-RISK-011 D-10: the payment facts and fraud signals, deferred (OD-W6-14)
+        'risk-payment-fact',
+        'risk-fraud-signal',
         // FIX-COM-006 D-12: the provider-call record of ADR-0019, deferred (OD-W6-14)
         'payment-provider-call',
         'payment-provider-call-amount',
@@ -506,6 +513,19 @@ describe('fixora-worker bootstrap against real services', () => {
         'operations-sla',
         'operations-runbook-reference',
         'operations-case-signal',
+        // FIX-GROW-001 D-17: every growth table, deferred (OD-W9-21; the key class until FIX-GROW-002)
+        'growth-audience-definition',
+        'growth-segment',
+        'growth-campaign',
+        'growth-campaign-version',
+        'growth-campaign-trigger',
+        'growth-eligibility-rule',
+        'growth-suppression-rule',
+        'growth-campaign-run',
+        'growth-campaign-recipient',
+        'growth-attribution',
+        'growth-lifecycle-state',
+        'growth-aggregate-operation',
         // G-SUP-DEL-1 (found 2026-11-29): every other supply table, deferred (OD-W3-09, OD-SUP-RET-01)
         'supply-trade',
         'supply-skill',

@@ -33,13 +33,18 @@ import type {
   CommerceOutbox,
   CommerceOutboxEventInput,
 } from '../../contracts/application.js';
-import { useTestDatabase } from '../../infrastructure/repositories/commerce.test-support.js';
+import {
+  appRejection,
+  useTestDatabase,
+} from '../../infrastructure/repositories/commerce.test-support.js';
 import { intentRepository } from '../../infrastructure/repositories/intent-repository.js';
 import { COMMERCE_SYSTEM_ACTORS } from './actors.js';
 import { answerOnResolvedIntent } from './advance.js';
+import { reconcilePaymentCommand } from './reconcile.js';
 import {
   type Job,
   type World,
+  OTHER_STAFF,
   STAFF,
   TEST_FEE_BPS,
   approveChange,
@@ -915,4 +920,302 @@ describe('FIX-COM-004 Part 2: the provider webhook recorder (ProcessProviderWebh
       ]);
     });
   }
+  // FIX-COM-002 Part 2 (plan P2-D2, P2-D3; G-COM-004-8) -------------------------------------------
+
+  /** A capture whose answer was lost, settled by its webhook and waiting for a person (PC-5a B). */
+  async function lostAnswerSettledByWebhook(job: Job) {
+    const paymentId = await authorized(job);
+    const asked = await captureAsked(paymentId);
+    const operationId = followUpOf(asked).operationId;
+    fake.scripts.capture.script(scriptedFailure(PROVIDER_OUTCOME_UNKNOWN, 'capture'));
+    await app.providerCalls.advance(followUpOf(asked));
+    const eventId = `evt_lost_${randomUUID().slice(0, 8)}`;
+    const { delivery } = await deliver(eventId, {
+      subject: 'CAPTURE',
+      outcome: 'CONFIRMED',
+      providerReference: 'ch_1',
+      amount: job.price,
+      operationId,
+    });
+    expect(await settleCallFromWebhook(db(), delivery)).toBe('SETTLED');
+    const [item] = await itemsOf(paymentId);
+    if (item === undefined) throw new Error('setup: no item');
+    return { paymentId, operationId, eventId, item };
+  }
+
+  const confirm = async (actor: string, paymentId: string, operationId: string) => {
+    const payment = await app.queries.getPaymentAsStaff(paymentId);
+    return inTx((tx) =>
+      app.commands.reconcilePayment(tx, {
+        actor: person(actor),
+        paymentId,
+        operationId,
+        action: 'CONFIRM',
+        reason: 'the provider dashboard shows the charge',
+        expectedVersion: payment.version,
+      }),
+    );
+  };
+
+  const resolve = (actor: string, paymentId: string, itemId: string, expectedVersion = 1) =>
+    inTx((tx) =>
+      app.commands.resolveReconciliationItem(tx, {
+        actor: person(actor),
+        paymentId,
+        reconciliationItemId: itemId,
+        reason: 'checked on the provider side; nothing more to do',
+        expectedVersion,
+      }),
+    );
+
+  test('Part 2: a staff CONFIRM applies a webhook-settled lost answer with the recorded event as its source', async () => {
+    const job = seedJob(world);
+    const { paymentId, operationId, eventId, item } = await lostAnswerSettledByWebhook(job);
+    const result = await confirm(STAFF, paymentId, operationId);
+    expect(result).toMatchObject({ outcome: 'changed', data: { result: 'APPLIED' } });
+    expect(await stateOf(paymentId)).toBe('CAPTURED');
+    expect(await intentOf(operationId)).toMatchObject({ resolution: 'APPLIED' });
+    // the person who confirmed closes the item it settles
+    const [closed] = await rows<{ status: string; resolved_by_user_id: string | null }>(
+      'SELECT status, resolved_by_user_id FROM commerce.reconciliation_items WHERE id = $1',
+      [item.id],
+    );
+    expect(closed).toEqual({ status: 'RESOLVED', resolved_by_user_id: STAFF });
+    const event = await eventOf(eventId);
+    const audit = (await readAuditEvents(db(), { actorId: STAFF })).filter(
+      (row) => row.resource_id === paymentId && row.action === 'payment.reconcile.confirm',
+    );
+    expect(audit).toHaveLength(1);
+    expect(audit[0]?.after_summary).toMatchObject({
+      confirmed_by_user_id: STAFF,
+      provider_event_id: event?.id,
+      result: 'APPLIED',
+    });
+    expect(ofType('payment_captured')).toHaveLength(1);
+  });
+
+  test('Part 2: the payer and a member of the payee company may not confirm a webhook-settled fact', async () => {
+    const job = seedJob(world);
+    const { paymentId, operationId } = await lostAnswerSettledByWebhook(job);
+    expect((await appRejection(confirm(job.payerUserId, paymentId, operationId))).code).toBe(
+      'COMMERCE_ACTOR_NOT_PERMITTED',
+    );
+    world.memberships.set(OTHER_STAFF, [job.payeeOrganizationId]);
+    expect((await appRejection(confirm(OTHER_STAFF, paymentId, operationId))).code).toBe(
+      'COMMERCE_ACTOR_NOT_PERMITTED',
+    );
+    expect(await stateOf(paymentId)).toBe('CAPTURE_PENDING');
+  });
+
+  test('Part 2: a webhook fact with no Commerce record of its event is never confirmed', async () => {
+    const job = seedJob(world);
+    const { paymentId, operationId, eventId } = await lostAnswerSettledByWebhook(job);
+    // a runtime whose record of provider events has no row for it (a defect or a lost write)
+    const runtime = runtimeFor(db(), world, fake.providers);
+    const recorded = await eventOf(eventId);
+    if (recorded === undefined) throw new Error('setup: no event');
+    const payment = await app.queries.getPaymentAsStaff(paymentId);
+    // review MINOR-3: and a record that names another payment is not this payment's
+    for (const found of [
+      undefined,
+      { id: recorded.id, providerEventId: eventId, paymentId: randomUUID() },
+    ]) {
+      const blind = Object.freeze({
+        ...runtime,
+        memberships: { organizationsOf: () => Promise.resolve([]) },
+        providerEvents: {
+          ...runtime.providerEvents,
+          loadProviderEvent: () => Promise.resolve(found),
+        },
+      }) as unknown as typeof runtime;
+      const error = await appRejection(
+        inTx((tx) =>
+          reconcilePaymentCommand(blind, tx, {
+            actor: person(STAFF),
+            paymentId,
+            operationId,
+            action: 'CONFIRM',
+            reason: 'the provider dashboard shows the charge',
+            expectedVersion: payment.version,
+          }),
+        ),
+      );
+      expect(error.code).toBe('COMMERCE_RECONCILIATION_NOT_APPLICABLE');
+      expect(error.details).toMatchObject({ reason: 'EVENT_NOT_RECORDED' });
+    }
+    expect(await stateOf(paymentId)).toBe('CAPTURE_PENDING');
+  });
+
+  test('Part 2: ResolveReconciliationItem closes an item a webhook settled; nothing else moves', async () => {
+    const job = seedJob(world);
+    const { paymentId, operationId } = await pendingCapture(job);
+    await app.jobs.reconcilePayments({ now: new Date(world.now.getTime() + 60 * 60 * 1000) });
+    const [unknown] = await itemsOf(paymentId);
+    if (unknown === undefined) throw new Error('setup: no item');
+    // while the call is open, the item is settled through ReconcilePayment, not closed by hand
+    const open = await appRejection(resolve(STAFF, paymentId, unknown.id));
+    expect(open.code).toBe('COMMERCE_RECONCILIATION_NOT_APPLICABLE');
+    expect(open.details).toMatchObject({ reason: 'INTENT_OPEN' });
+    await deliver(`evt_settle_${randomUUID().slice(0, 8)}`, {
+      subject: 'CAPTURE',
+      outcome: 'CONFIRMED',
+      providerReference: 'ch_1',
+      amount: job.price,
+      operationId,
+    });
+    expect(await stateOf(paymentId)).toBe('CAPTURED');
+    const paymentBefore = await app.queries.getPaymentAsStaff(paymentId);
+    const before = appended.length;
+    // a stale version is a conflict; the payer and the payee company are refused
+    expect((await appRejection(resolve(STAFF, paymentId, unknown.id, 2))).code).toBe(
+      'VERSION_CONFLICT',
+    );
+    expect((await appRejection(resolve(job.payerUserId, paymentId, unknown.id))).code).toBe(
+      'COMMERCE_ACTOR_NOT_PERMITTED',
+    );
+    world.memberships.set(OTHER_STAFF, [job.payeeOrganizationId]);
+    expect((await appRejection(resolve(OTHER_STAFF, paymentId, unknown.id))).code).toBe(
+      'COMMERCE_ACTOR_NOT_PERMITTED',
+    );
+    const result = await resolve(STAFF, paymentId, unknown.id);
+    expect(result).toMatchObject({
+      outcome: 'changed',
+      data: {
+        reconciliation_item: {
+          id: unknown.id,
+          kind: 'PROVIDER_OUTCOME_UNKNOWN',
+          status: 'RESOLVED',
+          resolved_by_user_id: STAFF,
+          version: 2,
+        },
+      },
+    });
+    expect(await itemsOf(paymentId)).toEqual([
+      expect.objectContaining({ id: unknown.id, status: 'RESOLVED' }),
+    ]);
+    // no money, state or event moves
+    const paymentAfter = await app.queries.getPaymentAsStaff(paymentId);
+    expect({ state: paymentAfter.state, version: paymentAfter.version }).toEqual({
+      state: paymentBefore.state,
+      version: paymentBefore.version,
+    });
+    expect(appended.length).toBe(before);
+    const audit = (await readAuditEvents(db(), { actorId: STAFF })).filter(
+      (row) =>
+        row.resource_id === paymentId && row.action === 'payment.reconciliation-item.resolve',
+    );
+    expect(audit).toHaveLength(1);
+    expect(audit[0]?.reason).toBe('checked on the provider side; nothing more to do');
+    expect(audit[0]?.after_summary).toMatchObject({
+      reconciliation_item_id: unknown.id,
+      reconciliation_kind: 'PROVIDER_OUTCOME_UNKNOWN',
+      operation_id: operationId,
+    });
+    // once only
+    const again = await appRejection(resolve(STAFF, paymentId, unknown.id, 2));
+    expect(again.code).toBe('COMMERCE_RECONCILIATION_NOT_APPLICABLE');
+    expect(again.details).toMatchObject({ reason: 'RESOLVED' });
+  });
+
+  test('Part 2: ResolveReconciliationItem closes an unlinked conflict item; another payment cannot name it', async () => {
+    const job = seedJob(world);
+    const reference = `pi_${randomUUID().slice(0, 8)}`;
+    const paymentId = await authorized(job, app, reference);
+    await deliver(`evt_conflict_${randomUUID().slice(0, 8)}`, {
+      subject: 'AUTHORIZATION',
+      outcome: 'DECLINED',
+      providerReference: reference,
+    });
+    const [conflict] = await itemsOf(paymentId);
+    if (conflict === undefined) throw new Error('setup: no item');
+    const other = await authorized(seedJob(world), app, `pi_${randomUUID().slice(0, 8)}`);
+    expect((await appRejection(resolve(STAFF, other, conflict.id))).code).toBe(
+      'COMMERCE_RECONCILIATION_ITEM_NOT_FOUND',
+    );
+    expect((await appRejection(resolve(STAFF, paymentId, randomUUID()))).code).toBe(
+      'COMMERCE_RECONCILIATION_ITEM_NOT_FOUND',
+    );
+    const result = await resolve(STAFF, paymentId, conflict.id);
+    expect(result.data.reconciliation_item).toMatchObject({
+      kind: 'PROVIDER_ANSWER_CONFLICT',
+      status: 'RESOLVED',
+    });
+    expect(await stateOf(paymentId)).toBe('AUTHORIZED');
+  });
+  test('Part 2 review MAJOR-1: a fact about a call whose item a person resolved opens an item of its own', async () => {
+    const job = seedJob(world);
+    const { paymentId, operationId } = await pendingCapture(job);
+    await deliver(`evt_decl_${randomUUID().slice(0, 8)}`, {
+      subject: 'CAPTURE',
+      outcome: 'DECLINED',
+      providerReference: 'ch_1',
+      operationId,
+    });
+    expect(await intentOf(operationId)).toMatchObject({ resolution: 'RECONCILIATION' });
+    const [declined] = await itemsOf(paymentId);
+    if (declined === undefined) throw new Error('setup: no item');
+    await resolve(STAFF, paymentId, declined.id);
+    const lateId = `evt_late_${randomUUID().slice(0, 8)}`;
+    const { outcome } = await deliver(lateId, {
+      subject: 'CAPTURE',
+      outcome: 'CONFIRMED',
+      providerReference: 'ch_1',
+      amount: job.price,
+      operationId,
+    });
+    const event = await eventOf(lateId);
+    expect(outcome).toMatchObject({ disposition: 'RECONCILIATION' });
+    // both items carry the same detection instant (the test clock), so their order is not fixed
+    const items = await itemsOf(paymentId);
+    expect(items).toHaveLength(2);
+    expect(items).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ id: declined.id, status: 'RESOLVED' }),
+        expect.objectContaining({
+          kind: 'PROVIDER_ANSWER_CONFLICT',
+          provider_event_id: event?.id,
+          status: 'OPEN',
+        }),
+      ]),
+    );
+    // nothing is applied: the capture stays with a person
+    expect(await stateOf(paymentId)).toBe('CAPTURE_PENDING');
+    // re-review MINOR: the same decline again under a new event id disagrees with nothing
+    const again = await deliver(`evt_decl_again_${randomUUID().slice(0, 8)}`, {
+      subject: 'CAPTURE',
+      outcome: 'DECLINED',
+      providerReference: 'ch_1',
+      operationId,
+    });
+    expect(again.outcome).toMatchObject({ disposition: 'KEPT', reconciliationItemId: declined.id });
+    expect(await itemsOf(paymentId)).toHaveLength(2);
+  });
+
+  test('Part 2 review MINOR-1: resolving an unlinked item names its operation in the audit', async () => {
+    const job = seedJob(world);
+    const reference = `pi_${randomUUID().slice(0, 8)}`;
+    const paymentId = await authorized(job, app, reference);
+    const [intent] = await rows<{ operation_id: string }>(
+      'SELECT operation_id FROM commerce.provider_call_intents WHERE payment_id = $1',
+      [paymentId],
+    );
+    await deliver(`evt_conflict_${randomUUID().slice(0, 8)}`, {
+      subject: 'AUTHORIZATION',
+      outcome: 'DECLINED',
+      providerReference: reference,
+    });
+    const [conflict] = await itemsOf(paymentId);
+    if (conflict === undefined || intent === undefined) throw new Error('setup');
+    await resolve(STAFF, paymentId, conflict.id);
+    const audit = (await readAuditEvents(db(), { actorId: STAFF })).filter(
+      (row) =>
+        row.resource_id === paymentId && row.action === 'payment.reconciliation-item.resolve',
+    );
+    expect(audit[0]?.after_summary).toMatchObject({
+      operation_id: intent.operation_id,
+      provider_event_id: conflict.provider_event_id,
+      item_version_before: 1,
+      item_version_after: 2,
+    });
+  });
 });

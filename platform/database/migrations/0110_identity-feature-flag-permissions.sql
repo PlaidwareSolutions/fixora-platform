@@ -1,4 +1,4 @@
--- 0107_identity-feature-flag-permissions.sql (FIX-PLAT-010)
+-- 0110_identity-feature-flag-permissions.sql (FIX-PLAT-010)
 -- owner: customer-identity
 --
 -- The three permissions of the feature flag routes (plan docs/implementation/FIX-PLAT-010-plan.md

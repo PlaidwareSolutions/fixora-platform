@@ -32,7 +32,7 @@ const REQUEST = {
 } as never;
 
 describe('the Trust & Risk permissions (D3)', () => {
-  test('are twenty-seven declared keys owned by trust-risk, in the <resource>.<action> grammar', () => {
+  test('are twenty-eight declared keys owned by trust-risk, in the <resource>.<action> grammar', () => {
     expect(PERMISSION_TABLE.map((row) => row.key)).toEqual([
       'policy-version.create',
       'policy-version.validate',
@@ -61,6 +61,7 @@ describe('the Trust & Risk permissions (D3)', () => {
       'risk.claim.progress',
       'risk.claim.decide',
       'risk.claim.read',
+      'risk.fraud-signal.read',
     ]);
     for (const row of PERMISSION_TABLE) {
       expect(isPermissionDefinition(row.permission)).toBe(true);
@@ -69,7 +70,7 @@ describe('the Trust & Risk permissions (D3)', () => {
       expect(row.holder).toBe(INTENDED_HOLDER);
       expect(row.holder).toBe('platform_admin');
     }
-    // two segments for the Wave 1 keys; risk.finding.* and risk.eligibility-block.* have three
+    // two segments for the Wave 1 keys; the risk.* keys have three
     expect(
       PERMISSION_TABLE.map((row) => row.key).filter((key) => key.split('.').length === 3),
     ).toEqual([
@@ -89,9 +90,10 @@ describe('the Trust & Risk permissions (D3)', () => {
       'risk.claim.progress',
       'risk.claim.decide',
       'risk.claim.read',
+      'risk.fraud-signal.read',
     ]);
     expect(TRUST_RISK_PERMISSIONS).toEqual(PERMISSION_TABLE.map((row) => row.permission));
-    expect(new Set(TRUST_RISK_PERMISSIONS.map((permission) => permission.key)).size).toBe(27);
+    expect(new Set(TRUST_RISK_PERMISSIONS.map((permission) => permission.key)).size).toBe(28);
   });
 
   test('name resource types in the identity.permissions grammar, or none (R17)', () => {
@@ -123,6 +125,7 @@ describe('the Trust & Risk permissions (D3)', () => {
       'risk.claim.progress',
       'risk.claim.decide',
       'risk.claim.read',
+      'risk.fraud-signal.read',
     ]);
   });
 

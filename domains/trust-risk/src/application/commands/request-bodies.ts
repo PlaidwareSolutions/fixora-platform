@@ -444,6 +444,14 @@ export function readComplaintQuery(query: URLSearchParams): string {
   return readId(ids[0], 'work_order_id');
 }
 
+/** The query of `GET /manage/fraud-signals` (FIX-RISK-011 D-9): exactly one `work_order_id`. */
+export function readFraudSignalQuery(query: URLSearchParams): string {
+  if ([...query.keys()].some((key) => key !== 'work_order_id')) throw requestInvalid(['query']);
+  const ids = query.getAll('work_order_id');
+  if (ids.length !== 1) throw requestInvalid(['work_order_id']);
+  return readId(ids[0], 'work_order_id');
+}
+
 /** The body of `POST /manage/claims` (FIX-RISK-009 D-15): a work order, an optional incident. */
 export interface OpenClaimRequest {
   readonly workOrderId: string;

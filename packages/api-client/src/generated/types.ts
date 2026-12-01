@@ -1478,6 +1478,19 @@ export type ComplaintListResponse = {
   readonly truncated: boolean;
 };
 
+/** The fraud signals of one work order, newest first (FIX-RISK-011). Identifiers, a closed kind and an instant only. */
+export type FraudSignalListResponse = {
+  readonly signals: ReadonlyArray<{
+    readonly fraud_signal_id: string;
+    readonly kind: "AUTHORIZATION_FAILED" | "CAPTURE_DECLINED" | "CAPTURED_AFTER_AUTHORIZATION_FAILURE";
+    readonly work_order_id: string;
+    readonly payment_id: string;
+    readonly source_event_id: string;
+    readonly detected_at: string;
+  }>;
+  readonly truncated: boolean;
+};
+
 /** The risk findings waiting for a person, oldest first (FIX-RISK-006). No case content: a subject reference, closed values and times. */
 export type RiskQueueResponse = {
   readonly findings: ReadonlyArray<{
@@ -2618,6 +2631,25 @@ export type ReconcilePaymentRequest = {
   readonly operation_id: string;
   readonly action: "READ" | "CONFIRM";
   readonly reason: string;
+};
+
+/** A staff resolution of one reconciliation item (FIX-COM-002 Part 2, P2-D3): the item version and a reason recorded in the audit. */
+export type ResolveReconciliationItemRequest = {
+  readonly expected_version: number;
+  readonly reason: string;
+};
+
+/** The payment as it is (unchanged by a resolution) and the resolved item. */
+export type ResolveReconciliationItemResponse = {
+  readonly payment: PaymentResponse;
+  readonly reconciliation_item: {
+    readonly id: string;
+    readonly kind: string;
+    readonly status: "RESOLVED";
+    readonly resolved_by_user_id: string;
+    readonly resolved_at: string;
+    readonly version: number;
+  };
 };
 
 /** A hold the provider confirmed for the approved price of a scope version (FIX-COM-001 D-7); a raised hold is the next number. */
@@ -3986,6 +4018,12 @@ export interface OperationTypes {
     readonly body: DecideFeatureFlagRolloutRequest;
     readonly data: FeatureFlagRolloutResponse;
   };
+  readonly getFraudSignals: {
+    readonly params: undefined;
+    readonly query: { readonly work_order_id: string; };
+    readonly body: undefined;
+    readonly data: FraudSignalListResponse;
+  };
   readonly listIncidents: {
     readonly params: undefined;
     readonly query: { readonly work_order_id: string; };
@@ -4147,6 +4185,12 @@ export interface OperationTypes {
     readonly query: undefined;
     readonly body: ReconcilePaymentRequest;
     readonly data: PaymentCommandResponse;
+  };
+  readonly resolveReconciliationItem: {
+    readonly params: { readonly paymentId: string; readonly reconciliationItemId: string; };
+    readonly query: undefined;
+    readonly body: ResolveReconciliationItemRequest;
+    readonly data: ResolveReconciliationItemResponse;
   };
   readonly refundPayment: {
     readonly params: { readonly paymentId: string; };

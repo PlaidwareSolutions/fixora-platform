@@ -214,6 +214,36 @@ const operationsRecord = (
     blockedBy: OPERATIONS_RECORD_BLOCKER,
   });
 
+const GROWTH_OWNER = '@fixora/domain-growth';
+const GROWTH_RECORD_BLOCKER =
+  'OD-W9-21 periods (counsel in the OD-W9-22 marketing-and-analytics annex; FD-14 follow-up F-4)';
+
+/** The OD-W9-21 placeholder, as the Wave 9 register states it, closing every growth reason. */
+const OD_W9_21_PLACEHOLDER =
+  'Until then (OD-W9-21 placeholder): Deferred retention class: nothing is deleted by a job; erasure removes person-linked rows and keeps only de-identified counts. The schema refuses DELETE and TRUNCATE until the FIX-GROW-004 erasure participant relaxes the guards it needs (ADR-0017). Activated, with a window, by one reviewed registry change.';
+
+/**
+ * One Growth table under the OD-W9-21 deferral (FIX-GROW-001 decision D-17; founder round 27).
+ * Each class states its own reason.
+ */
+const growthRecord = (
+  id: string,
+  table: string,
+  classification: DataClassification,
+  description: string,
+  reason: string,
+): DeferredRetentionClass =>
+  Object.freeze({
+    id,
+    owner: GROWTH_OWNER,
+    table,
+    classification,
+    description,
+    status: 'deferred',
+    reason: `${reason} ${OD_W9_21_PLACEHOLDER}`,
+    blockedBy: GROWTH_RECORD_BLOCKER,
+  });
+
 const FULFILLMENT_OWNER = '@fixora/domain-marketplace-fulfillment';
 const FULFILLMENT_RECORD_BLOCKER =
   'OD-FUL-RET-01 period (founder with counsel; FD-14, OD-W5-11, G-FUL-DEL-1)';
@@ -797,6 +827,37 @@ export const RETENTION_CLASSES: RetentionRegistry = Object.freeze([
       blockedBy: 'OD-W6-14 periods (counsel with a CPA; FD-14 follow-up F-3)',
     }),
   ),
+  // FIX-RISK-011 (plan D-10): the Commerce payment facts Trust & Risk consumed and the fraud signals
+  // derived from them are kept, deferred, until counsel and a CPA name a period for payment records
+  // (OD-W6-14)
+  ...(
+    [
+      [
+        'risk-payment-fact',
+        'risk.payment_facts',
+        'CONFIDENTIAL',
+        'The Commerce payment facts Trust & Risk consumed (an authorization failure, a declined capture, a capture): a closed kind, work order and payment references, the source event and its instant, the recording system actor; no amount, provider reference or payer.',
+      ],
+      [
+        'risk-fraud-signal',
+        'risk.fraud_signals',
+        'RESTRICTED',
+        'Fraud signals derived from those facts (OD-W6-22 option A, record only): a closed kind, work order and payment references, the source event, the detection instant and the recording system actor; no number, threshold, free text or card data.',
+      ],
+    ] as const
+  ).map(([id, table, classification, description]) =>
+    Object.freeze({
+      id,
+      owner: '@fixora/domain-trust-risk',
+      table,
+      classification,
+      description,
+      status: 'deferred' as const,
+      reason:
+        'How long payment records are kept is OD-W6-14 (counsel with a CPA; FD-14 follow-up F-3; Trust & Risk invariant 5: risk evidence is preserved according to retention and legal policy). Until then every row is kept, never purged automatically, nothing is deleted by a retention job and the schema refuses DELETE. Account erasure removes nothing here: a row holds references, closed codes, instants and a system actor id, and no personal content (FD-14 statements 2 and 3). Activated, with a window and an ADR-0017 deletion path, by one reviewed registry change.',
+      blockedBy: 'OD-W6-14 periods (counsel with a CPA; FD-14 follow-up F-3)',
+    }),
+  ),
   // FIX-COM-006 (plan D-12; ADR-0019 PC-10): the provider-call record is a financial record, deferred
   // like the Commerce records it backs until OD-W6-14 names a period
   ...(
@@ -1083,6 +1144,97 @@ export const RETENTION_CLASSES: RetentionRegistry = Object.freeze([
     'The failure signals of other domains a case received: event id, event type, whether it opened or linked the case, and when (append only).',
     'Kept with the case it belongs to until OD-W8-12 (founder with counsel) names a period.',
   ),
+  // FIX-GROW-001 (plan D-17): every table of the growth schema, deferred (OD-W9-21, founder round 27)
+  growthRecord(
+    'growth-audience-definition',
+    'growth.audience_definitions',
+    'INTERNAL',
+    'Named audiences: a display name; their segments are separate (append only).',
+    'An audience holds no person, but a campaign version names it, so it is kept as long as such a version.',
+  ),
+  growthRecord(
+    'growth-segment',
+    'growth.segments',
+    'INTERNAL',
+    'Criteria of an audience: an allowlisted attribute (OD-W9-07) and the reference it is matched against (append only).',
+    'A segment holds no person, but an audience names it, so it is kept as long as its audience.',
+  ),
+  growthRecord(
+    'growth-campaign',
+    'growth.campaigns',
+    'INTERNAL',
+    'Staff-built campaigns: the type (the seasonal maintenance reminder only), a display name and the state; no amount, no content.',
+    'A campaign holds no person; it is kept as long as a run or recipient names it.',
+  ),
+  growthRecord(
+    'growth-campaign-version',
+    'growth.campaign_versions',
+    'INTERNAL',
+    'Numbered versions of a campaign and the audience each is for; immutable once a run references them (invariant 4).',
+    'A version holds no person; it is kept as long as a run names it, so a past run stays reproducible.',
+  ),
+  growthRecord(
+    'growth-campaign-trigger',
+    'growth.campaign_triggers',
+    'INTERNAL',
+    'What starts a run of a campaign version (staff scheduling only; append only).',
+    'A trigger holds no person; it is kept with its version.',
+  ),
+  growthRecord(
+    'growth-eligibility-rule',
+    'growth.eligibility_rules',
+    'INTERNAL',
+    'Eligibility rules of a campaign version, by code (append only).',
+    'A rule holds no person; it is kept with its version.',
+  ),
+  growthRecord(
+    'growth-suppression-rule',
+    'growth.suppression_rules',
+    'INTERNAL',
+    'Suppression rules of a campaign version, by code (append only).',
+    'A rule holds no person; it is kept with its version.',
+  ),
+  growthRecord(
+    'growth-campaign-run',
+    'growth.campaign_runs',
+    'INTERNAL',
+    'Runs of a campaign version: the date staff picked, the start and the end.',
+    'A run holds no person; it is kept as long as a recipient names it.',
+  ),
+  growthRecord(
+    'growth-campaign-recipient',
+    'growth.campaign_recipients',
+    'CONFIDENTIAL',
+    'People a campaign run considered, by Customer & Identity user id and Home Intelligence property id, with their state, the refusal reason (suppression evidence) and the instant of the live consent read; no contact address or consent record.',
+    'Suppression evidence must outlive a send for consent proof (OD-W9-21), so counsel names the period in the marketing-and-analytics annex (OD-W9-22). Person-linked: erasure is the FIX-GROW-004 ADR-0017 participant, which relaxes the delete guard by expand migration.',
+  ),
+  growthRecord(
+    'growth-attribution',
+    'growth.attributions',
+    'CONFIDENTIAL',
+    'Derived facts linking a campaign recipient to a later canonical event, by reference (append only; invariant 5).',
+    'How long attribution facts are kept is asked in the OD-W9-22 annex (OD-W9-21). Person-linked through the recipient: erasure is the FIX-GROW-004 ADR-0017 participant.',
+  ),
+  growthRecord(
+    'growth-lifecycle-state',
+    'growth.lifecycle_states',
+    'CONFIDENTIAL',
+    'Where one person stands in the lifecycle (OD-W9-26 A: states derivable from registered events, never a score), by Customer & Identity user id.',
+    'How long lifecycle states are kept is asked in the OD-W9-22 annex (OD-W9-21). Person-linked: erasure is the FIX-GROW-004 ADR-0017 participant.',
+  ),
+  Object.freeze({
+    id: 'growth-aggregate-operation',
+    owner: GROWTH_OWNER,
+    table: 'growth.aggregate_operations',
+    classification: 'INTERNAL',
+    description:
+      'Stored idempotency keys of the Growth commands (growth.aggregate_operations: aggregate, operation id, command name).',
+    status: 'deferred',
+    reason:
+      'FD-14 statement 8 decides the window (a domain operation key is a stored idempotency key: 30 days after recorded_at, as FIX-SUP-004 D-12 and FIX-FUL-004 D-16 read it), but the class stays dark because no expiry operation exists yet: it is activated with { days: 30 }, its operation exported by the domain and bound in apps/worker/src/retention.ts, by one reviewed registry change.',
+    blockedBy:
+      'FIX-GROW-002 (the expiry operation and its worker binding; FIX-GROW-001 plan section 6)',
+  }),
   // G-SUP-DEL-1 (found 2026-11-29): every other table of the supply schema, deferred (OD-W3-09
   // for the documents, OD-SUP-RET-01 for the rest); the key class above is active (FIX-SUP-004 D-12)
   supplyRecord(

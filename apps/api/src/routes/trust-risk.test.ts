@@ -305,6 +305,8 @@ describe('Trust & Risk route declarations (AC-07, D2, D5, D14)', () => {
     ],
     ['GET', '/api/v1/manage/complaints/:complaintId', 'getComplaint', 'risk.complaint.read'],
     ['GET', '/api/v1/manage/complaints', 'listComplaints', 'risk.complaint.read'],
+    // FIX-RISK-011 D-9
+    ['GET', '/api/v1/manage/fraud-signals', 'getFraudSignals', 'risk.fraud-signal.read'],
     // FIX-RISK-009 D-15
     ['POST', '/api/v1/manage/claims', 'openClaim', 'risk.claim.open'],
     [
@@ -354,7 +356,7 @@ describe('Trust & Risk route declarations (AC-07, D2, D5, D14)', () => {
     ['POST', '/api/v1/manage/policies/:policyName/preview', 'previewPolicy', 'policy.preview'],
   ];
 
-  test('the thirty-eight routes, each authenticated with access declaring its Trust & Risk permission', () => {
+  test('the thirty-nine routes, each authenticated with access declaring its Trust & Risk permission', () => {
     const list = routes({ log: [], inputs: [] });
     expect(
       list.map((route) => [

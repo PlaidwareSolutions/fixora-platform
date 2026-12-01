@@ -58,6 +58,12 @@ export const GEOGRAPHY_READ_PERMISSION = 'geography.read';
 /** The geography commands' key: the change forms are shown only when the server's list holds it. */
 export const GEOGRAPHY_MANAGE_PERMISSION = 'geography.manage';
 
+/**
+ * The trades screen's key (FIX-MGMT-003 D-1): `trade.manage` (the list and the four commands),
+ * granted to `platform_admin` only (migration 0058).
+ */
+export const TRADE_MANAGE_PERMISSION = 'trade.manage';
+
 export const NAVIGATION: readonly NavEntry[] = Object.freeze([
   Object.freeze({
     label: 'Management home',
@@ -68,6 +74,11 @@ export const NAVIGATION: readonly NavEntry[] = Object.freeze([
     label: 'Markets',
     path: '/manage/markets',
     permission: GEOGRAPHY_READ_PERMISSION,
+  }),
+  Object.freeze({
+    label: 'Trades and skills',
+    path: '/manage/trades',
+    permission: TRADE_MANAGE_PERMISSION,
   }),
 ]);
 

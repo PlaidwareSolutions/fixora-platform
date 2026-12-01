@@ -19,7 +19,7 @@ import { createPostgresFlagSource } from './postgres-source.js';
 import { createFlagReads } from './reads.js';
 
 /**
- * FIX-PLAT-010 over a real PostgreSQL (plan section 3): migration `0106` (with `0002` for the audit
+ * FIX-PLAT-010 over a real PostgreSQL (plan section 3): migration `0109` (with `0002` for the audit
  * rows), the governed write path, the staff list and the cached PostgreSQL source, against the
  * dedicated test database named by `DATABASE_URL` under the shared marker guard. Each named rule of
  * the plan has its test here: the second person (command and CHECK), the expected version, one
@@ -178,7 +178,7 @@ describe('FIX-PLAT-010 the flag store over PostgreSQL', () => {
     admin = createDatabaseTestAdmin(database, {
       migrations: [
         migrationSql('0002_audit-events.sql'),
-        migrationSql('0106_platform-feature-flags.sql'),
+        migrationSql('0109_platform-feature-flags.sql'),
       ],
       tables: ['platform.audit_events', 'platform.feature_flags', 'platform.feature_flag_rollouts'],
       functions: [

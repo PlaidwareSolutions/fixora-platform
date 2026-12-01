@@ -117,6 +117,7 @@ risk.eligibility-block.create
 risk.eligibility-block.read
 risk.finding.read
 risk.finding.record
+risk.fraud-signal.read
 risk.incident.open
 risk.incident.read
 risk.manual-override.create

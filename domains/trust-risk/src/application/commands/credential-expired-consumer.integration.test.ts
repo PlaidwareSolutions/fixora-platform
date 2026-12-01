@@ -187,6 +187,10 @@ describe('FIX-RISK-010 the trust-risk.credential-expired consumer against a real
     expect(all.map((c) => c.name)).toEqual([
       'trust-risk.safety-escalated',
       'trust-risk.credential-expired',
+      // FIX-RISK-011: the three Commerce payment consumers follow
+      'trust-risk.payment-authorization-failed',
+      'trust-risk.payment-capture-failed',
+      'trust-risk.payment-captured',
     ]);
   });
 

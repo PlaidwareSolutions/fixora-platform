@@ -168,6 +168,10 @@ describe('FIX-RISK-006 the SAFETY_ESCALATED consumer through the worker router',
       'fixora.diagnosis_ai.safety_escalated': [CONSUMER],
       // FIX-RISK-010 D-8: the second Trust & Risk consumer, one block per expired credential
       'fixora.marketplace_supply.credential_expired': ['trust-risk.credential-expired'],
+      // FIX-RISK-011 D-6: the three payment consumers, record only (OD-W6-22)
+      'fixora.commerce.payment_authorization_failed': ['trust-risk.payment-authorization-failed'],
+      'fixora.commerce.payment_capture_failed': ['trust-risk.payment-capture-failed'],
+      'fixora.commerce.payment_captured': ['trust-risk.payment-captured'],
     });
   });
 

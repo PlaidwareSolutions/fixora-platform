@@ -143,6 +143,7 @@ platform_admin risk.eligibility-block.create
 platform_admin risk.eligibility-block.read
 platform_admin risk.finding.read
 platform_admin risk.finding.record
+platform_admin risk.fraud-signal.read
 platform_admin risk.incident.open
 platform_admin risk.incident.read
 platform_admin risk.manual-override.create

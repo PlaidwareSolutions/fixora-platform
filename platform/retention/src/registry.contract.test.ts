@@ -490,6 +490,21 @@ describe('the real retention registry (FD-14 statement 8)', () => {
         'risk.claim_transitions',
         'CONFIDENTIAL',
       ],
+      // FIX-RISK-011 D-10: the payment facts and fraud signals, deferred to OD-W6-14
+      [
+        'risk-payment-fact',
+        'deferred',
+        '@fixora/domain-trust-risk',
+        'risk.payment_facts',
+        'CONFIDENTIAL',
+      ],
+      [
+        'risk-fraud-signal',
+        'deferred',
+        '@fixora/domain-trust-risk',
+        'risk.fraud_signals',
+        'RESTRICTED',
+      ],
       // FIX-COM-006 D-12: the provider-call record of ADR-0019, deferred to OD-W6-14
       [
         'payment-provider-call',
@@ -715,6 +730,79 @@ describe('the real retention registry (FD-14 statement 8)', () => {
         'deferred',
         '@fixora/domain-operations',
         'operations.ops_case_signals',
+        'INTERNAL',
+      ],
+      // FIX-GROW-001 D-17: every growth table, deferred (OD-W9-21; the key class until FIX-GROW-002)
+      [
+        'growth-audience-definition',
+        'deferred',
+        '@fixora/domain-growth',
+        'growth.audience_definitions',
+        'INTERNAL',
+      ],
+      ['growth-segment', 'deferred', '@fixora/domain-growth', 'growth.segments', 'INTERNAL'],
+      ['growth-campaign', 'deferred', '@fixora/domain-growth', 'growth.campaigns', 'INTERNAL'],
+      [
+        'growth-campaign-version',
+        'deferred',
+        '@fixora/domain-growth',
+        'growth.campaign_versions',
+        'INTERNAL',
+      ],
+      [
+        'growth-campaign-trigger',
+        'deferred',
+        '@fixora/domain-growth',
+        'growth.campaign_triggers',
+        'INTERNAL',
+      ],
+      [
+        'growth-eligibility-rule',
+        'deferred',
+        '@fixora/domain-growth',
+        'growth.eligibility_rules',
+        'INTERNAL',
+      ],
+      [
+        'growth-suppression-rule',
+        'deferred',
+        '@fixora/domain-growth',
+        'growth.suppression_rules',
+        'INTERNAL',
+      ],
+      [
+        'growth-campaign-run',
+        'deferred',
+        '@fixora/domain-growth',
+        'growth.campaign_runs',
+        'INTERNAL',
+      ],
+      [
+        'growth-campaign-recipient',
+        'deferred',
+        '@fixora/domain-growth',
+        'growth.campaign_recipients',
+        'CONFIDENTIAL',
+      ],
+      [
+        'growth-attribution',
+        'deferred',
+        '@fixora/domain-growth',
+        'growth.attributions',
+        'CONFIDENTIAL',
+      ],
+      [
+        'growth-lifecycle-state',
+        'deferred',
+        '@fixora/domain-growth',
+        'growth.lifecycle_states',
+        'CONFIDENTIAL',
+      ],
+      [
+        'growth-aggregate-operation',
+        'deferred',
+        '@fixora/domain-growth',
+        'growth.aggregate_operations',
         'INTERNAL',
       ], // G-SUP-DEL-1 (found 2026-11-29): every other supply table, deferred (OD-W3-09, OD-SUP-RET-01)
       [
@@ -1071,6 +1159,9 @@ describe('the real retention registry (FD-14 statement 8)', () => {
       ...['risk-claim', 'risk-claim-evidence', 'risk-claim-transition'].map(
         (id): [string, unknown] => [id, expect.stringContaining('OD-W6-14') as unknown],
       ),
+      // FIX-RISK-011 D-10: the payment facts and fraud signals wait for OD-W6-14
+      ['risk-payment-fact', expect.stringContaining('OD-W6-14')],
+      ['risk-fraud-signal', expect.stringContaining('OD-W6-14')],
       // FIX-COM-006 D-12: the provider-call record waits for OD-W6-14 with the records it backs
       ['payment-provider-call', expect.stringContaining('OD-W6-14')],
       ['payment-provider-call-amount', expect.stringContaining('OD-W6-14')],
@@ -1119,6 +1210,21 @@ describe('the real retention registry (FD-14 statement 8)', () => {
         'operations-runbook-reference',
         'operations-case-signal',
       ].map((id): [string, unknown] => [id, expect.stringContaining('OD-W8-12') as unknown]), // G-SUP-DEL-1: the documents wait for OD-W3-09, every other supply record for OD-SUP-RET-01
+      // FIX-GROW-001 D-17: every growth record waits for OD-W9-21; the key for FIX-GROW-002
+      ...[
+        'growth-audience-definition',
+        'growth-segment',
+        'growth-campaign',
+        'growth-campaign-version',
+        'growth-campaign-trigger',
+        'growth-eligibility-rule',
+        'growth-suppression-rule',
+        'growth-campaign-run',
+        'growth-campaign-recipient',
+        'growth-attribution',
+        'growth-lifecycle-state',
+      ].map((id): [string, unknown] => [id, expect.stringContaining('OD-W9-21') as unknown]),
+      ['growth-aggregate-operation', expect.stringContaining('FIX-GROW-002')],
       ...[
         'supply-trade',
         'supply-skill',
@@ -1171,34 +1277,40 @@ describe('the real retention registry (FD-14 statement 8)', () => {
         entry.id === 'diagnosis-raw-media'
           ? /FD-14 statement 5/
           : entry.id === 'commerce-aggregate-operation' ||
-              entry.id === 'ecosystem-aggregate-operation'
+              entry.id === 'ecosystem-aggregate-operation' ||
+              entry.id === 'growth-aggregate-operation'
             ? /FD-14 statement 8/
-            : entry.id.startsWith('fulfillment-')
-              ? /OD-FUL-RET-01[\s\S]*never purged automatically/
-              : entry.id.startsWith('ecosystem-')
-                ? /OD-W10-07[\s\S]*never purged by a job, deleted only through the ADR-0017 erasure path/
-                : entry.id.startsWith('service-')
-                  ? /OD-W5-11/
-                  : entry.id.startsWith('commerce-') || entry.id.startsWith('payment-provider-call')
-                    ? /OD-W6-14/
-                    : entry.id.startsWith('home-')
-                      ? /FD-14 statement 2[\s\S]*nothing is purged by a job/
-                      : entry.id.startsWith('supply-')
-                        ? /OD-W3-09[\s\S]*never purged by a retention job/
-                        : entry.id.startsWith('operations-')
-                          ? /OD-W8-12[\s\S]*never purged automatically/
-                          : entry.id.startsWith('engagement-') ||
-                              entry.id === 'identity-contact-address'
-                            ? /OD-W7-14[\s\S]*never purged automatically/
-                            : entry.id === 'identity-role-change-request'
-                              ? /G-ID-RET-1[\s\S]*never purged automatically/
-                              : entry.id === 'risk-incident'
-                                ? /OD-RISK-007-01[\s\S]*never purged automatically/
-                                : entry.id.startsWith('risk-complaint')
-                                  ? /OD-RISK-008-03[\s\S]*never purged automatically/
-                                  : entry.id.startsWith('risk-claim')
-                                    ? /OD-W6-14[\s\S]*never purged automatically/
-                                    : /redelivery horizon/,
+            : entry.id.startsWith('growth-')
+              ? /OD-W9-21[\s\S]*nothing is deleted by a job/
+              : entry.id.startsWith('fulfillment-')
+                ? /OD-FUL-RET-01[\s\S]*never purged automatically/
+                : entry.id.startsWith('ecosystem-')
+                  ? /OD-W10-07[\s\S]*never purged by a job, deleted only through the ADR-0017 erasure path/
+                  : entry.id.startsWith('service-')
+                    ? /OD-W5-11/
+                    : entry.id.startsWith('commerce-') ||
+                        entry.id.startsWith('payment-provider-call')
+                      ? /OD-W6-14/
+                      : entry.id.startsWith('home-')
+                        ? /FD-14 statement 2[\s\S]*nothing is purged by a job/
+                        : entry.id.startsWith('supply-')
+                          ? /OD-W3-09[\s\S]*never purged by a retention job/
+                          : entry.id.startsWith('operations-')
+                            ? /OD-W8-12[\s\S]*never purged automatically/
+                            : entry.id.startsWith('engagement-') ||
+                                entry.id === 'identity-contact-address'
+                              ? /OD-W7-14[\s\S]*never purged automatically/
+                              : entry.id === 'identity-role-change-request'
+                                ? /G-ID-RET-1[\s\S]*never purged automatically/
+                                : entry.id === 'risk-incident'
+                                  ? /OD-RISK-007-01[\s\S]*never purged automatically/
+                                  : entry.id.startsWith('risk-complaint')
+                                    ? /OD-RISK-008-03[\s\S]*never purged automatically/
+                                    : entry.id.startsWith('risk-claim') ||
+                                        entry.id === 'risk-payment-fact' ||
+                                        entry.id === 'risk-fraud-signal'
+                                      ? /OD-W6-14[\s\S]*never purged automatically/
+                                      : /redelivery horizon/,
       );
       expect(entry, entry.id).not.toHaveProperty('window');
       expect(entry, entry.id).not.toHaveProperty('operation');
@@ -1230,6 +1342,9 @@ describe('the real retention registry (FD-14 statement 8)', () => {
       'risk.claims',
       'risk.claim_evidence',
       'risk.claim_transitions',
+      // FIX-RISK-011 D-10
+      'risk.payment_facts',
+      'risk.fraud_signals',
     ]);
     for (const table of ['risk.complaints', 'risk.complaint_transitions']) {
       expect(

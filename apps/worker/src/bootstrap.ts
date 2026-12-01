@@ -505,7 +505,9 @@ export async function startWorker(options: WorkerBootstrapOptions): Promise<void
             ? {}
             : { fixtureDeletionRule: options.customerIdentity.fixtureDeletionRule }),
         });
-        // FIX-RISK-006 D-7: the Trust & Risk consumer of SAFETY_ESCALATED
+        // FIX-RISK-006 D-7: the Trust & Risk consumer of SAFETY_ESCALATED; FIX-RISK-010 D-8: of
+        // CREDENTIAL_EXPIRED; FIX-RISK-011 D-6: the three Commerce payment consumers that record
+        // payment facts and fraud signals (record only, OD-W6-22 option A; no outbox append)
         const trustRisk = createTrustRiskWorker({ logger, telemetry, outbox });
         // FIX-SUP-004 D-7 to D-9: the Supply consumers, the two expiration scans and the eligibility
         // recalculation; the block feed and the requirement set are Trust & Risk's readers on the decision
