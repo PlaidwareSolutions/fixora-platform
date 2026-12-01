@@ -1,0 +1,268 @@
+import { type Locator, type Page, expect } from '@playwright/test';
+
+import { MARKET_ID } from '../geography-stub';
+import { axe, expectConsoleErrors, signInWithEmailCode, stub, test } from '../fixtures';
+import {
+  DECISION_ID,
+  FLAGS,
+  LEGACY,
+  POLICY_ADMIN_ME,
+  POLICY_READER_ME,
+  PoliciesStub,
+  V1_ID,
+  VETO,
+} from '../policies-stub';
+
+/**
+ * The policy screens in a real browser (FIX-MGMT-004 D-10): sign in, the policies, a policy's
+ * versions and values, a draft version created for each declared policy from a form generated from
+ * its parameters, the server's refusals shown field by field, no edit of a historical version, the
+ * decision lookup, offline and the gates. The API is a stateful, real-shaped stub; each test asserts
+ * what the server received. Rule R-1: stubs only.
+ */
+
+const REFUSED_STATUS = /Failed to load resource/;
+const ID = 'create-version';
+
+async function enter(page: Page, ps: PoliciesStub, path: string, me = POLICY_ADMIN_ME) {
+  const stubs = await stub(page, me);
+  stubs.handler = ps.handler;
+  await page.goto(path);
+  await signInWithEmailCode(page);
+}
+
+const at = (name: string): string => `/manage/policies/${encodeURIComponent(name)}`;
+const panel = (page: Page): Locator => page.locator(`[data-action="${ID}"]`);
+const posts = (ps: PoliciesStub) => ps.requests.filter((r) => r.method === 'POST');
+
+async function review(page: Page): Promise<Locator> {
+  await panel(page).getByRole('button', { name: 'Review and confirm' }).click();
+  const statement = page.getByTestId(`${ID}-statement`);
+  await expect(statement).toBeVisible();
+  return statement;
+}
+
+async function confirm(page: Page): Promise<void> {
+  await panel(page)
+    .getByRole('button', { name: /^Confirm: / })
+    .click();
+}
+
+async function ready(page: Page, name: string): Promise<void> {
+  await expect(page.getByRole('heading', { level: 1, name: `Policy ${name}` })).toBeVisible();
+  await expect(page.getByRole('heading', { level: 2, name: 'Versions' })).toBeVisible();
+}
+
+test.describe('the policy screens (FIX-MGMT-004)', () => {
+  test('lists the policies with owners and versions in force, and links each; axe', async ({
+    page,
+  }) => {
+    const ps = new PoliciesStub();
+    await enter(page, ps, '/manage/policies');
+    await expect(page.getByRole('heading', { level: 1, name: 'Policies' })).toBeVisible();
+    const veto = page.locator(`[data-policy="${VETO}"]`);
+    await expect(veto).toContainText('v1');
+    await expect(veto).toContainText('Can be authored');
+    await expect(page.locator(`[data-policy="${LEGACY}"]`)).toContainText('history only');
+    await expect(page.getByRole('link', { name: 'Policies' })).toBeVisible();
+    await axe(page);
+    await veto.getByRole('link', { name: VETO }).click();
+    await ready(page, VETO);
+    expect(ps.violations).toEqual([]);
+  });
+
+  test("a policy's versions with state, scope and window; values on request; nothing editable (AC-2); axe", async ({
+    page,
+  }) => {
+    const ps = new PoliciesStub();
+    await enter(page, ps, at(VETO));
+    await ready(page, VETO);
+    const row = page.locator('[data-version="v1"]');
+    await expect(row.getByTestId('version-state')).toHaveText('Active');
+    await expect(row).toContainText('Global (everywhere)');
+    await expect(row).toContainText('2026-11-20 10:00 UTC to no end');
+    await row.getByRole('button', { name: 'Show the values of v1' }).click();
+    await expect(page.getByTestId(`values-${V1_ID}`)).toContainText('vetoWindowHours');
+    await expect(page.getByTestId(`values-${V1_ID}`)).toContainText('24');
+    // no control edits a version: the only inputs belong to the new-draft form
+    await expect(page.locator('[data-version] input, [data-version] textarea')).toHaveCount(0);
+    await expect(page.getByRole('button', { name: /edit|change|update/i })).toHaveCount(0);
+    await expect(page.getByTestId('history-only')).toBeVisible();
+    await axe(page);
+  });
+
+  test('creates a draft of an integer policy, the statement showing every value, scope and window (AC-1)', async ({
+    page,
+  }) => {
+    const ps = new PoliciesStub();
+    await enter(page, ps, at(VETO));
+    await ready(page, VETO);
+    await page.getByLabel('Value of vetoWindowHours').fill('2.5');
+    await expect(page.getByText('Enter a whole number.')).toBeVisible();
+    await expect(panel(page).getByRole('button', { name: 'Review and confirm' })).toBeDisabled();
+    await page.getByLabel('Value of vetoWindowHours').fill('48');
+    await page.getByLabel('Where this version applies').selectOption('market');
+    await page.getByLabel('Market', { exact: true }).selectOption(MARKET_ID);
+    const statement = await review(page);
+    await expect(statement.getByTestId(`${ID}-value-text-vetoWindowHours`)).toHaveText('48');
+    await expect(statement.getByTestId(`${ID}-scope-text`)).toHaveText('market Fixture market');
+    await expect(statement).toContainText('draft');
+    expect(posts(ps)).toEqual([]);
+    await confirm(page);
+    await expect(page.getByTestId('outcome')).toContainText('Draft v2 was created');
+    await expect(page.locator('[data-version="v2"]').getByTestId('version-state')).toHaveText(
+      'Draft',
+    );
+    await expect(page.getByLabel('Value of vetoWindowHours')).toHaveValue('');
+    expect(posts(ps).map((r) => [r.path, r.body])).toEqual([
+      [
+        `/api/v1/manage/policies/${VETO}/versions`,
+        { scope: { market: MARKET_ID }, values: { vetoWindowHours: 48 } },
+      ],
+    ]);
+    expect(ps.violations).toEqual([]);
+  });
+
+  test('every parameter kind and a governed placeholder, with a window, for another declared policy (AC-1)', async ({
+    page,
+  }) => {
+    const ps = new PoliciesStub();
+    await enter(page, ps, at(FLAGS));
+    await ready(page, FLAGS);
+    await page.getByLabel('Value of codes, one item per line').fill('A1\nB2');
+    await page.getByRole('radiogroup', { name: 'Value of enabled' }).getByLabel('Yes').check();
+    await page.getByLabel('Value of label').fill('Fixture label');
+    await page.locator('[data-parameter="ratio"]').getByLabel('Not decided yet').check();
+    await page.getByLabel('Decision that ratio waits for').fill('OD-W8-99');
+    await page.getByLabel('Where this version applies').selectOption('state');
+    await page.getByLabel('Country code').fill('US');
+    await page.getByLabel('State code (ISO 3166-2)').fill('US-TX');
+    await page.getByLabel('From').fill('2027-01-01T09:00');
+    await page.getByLabel('Until').fill('2027-02-01T09:00');
+    const statement = await review(page);
+    await expect(statement.getByTestId(`${ID}-value-text-ratio`)).toHaveText(
+      'not decided yet (waits for OD-W8-99)',
+    );
+    await expect(statement.getByTestId(`${ID}-value-text-enabled`)).toHaveText('yes');
+    await confirm(page);
+    await expect(page.getByTestId('outcome')).toContainText('Draft v1 was created');
+    const [sent] = posts(ps);
+    expect(sent?.body).toMatchObject({
+      scope: { country: 'US', state: 'US-TX' },
+      values: {
+        codes: ['A1', 'B2'],
+        enabled: true,
+        label: 'Fixture label',
+        ratio: { kind: 'unresolved', decision: 'OD-W8-99' },
+      },
+    });
+    const body = sent?.body as { effective_from: string; effective_to: string };
+    expect(Date.parse(body.effective_to) - Date.parse(body.effective_from)).toBe(31 * 86_400_000);
+    expect(ps.violations).toEqual([]);
+  });
+
+  test("the server's refusals are shown at the field they name; what was typed is kept (AC-1)", async ({
+    page,
+  }) => {
+    expectConsoleErrors(REFUSED_STATUS);
+    const ps = new PoliciesStub();
+    await enter(page, ps, at(VETO));
+    await ready(page, VETO);
+    await page.getByLabel('Value of vetoWindowHours').fill('48');
+    await page.getByLabel('From').fill('2027-01-01T09:00');
+    ps.failNext = {
+      status: 400,
+      body: {
+        error: {
+          code: 'RISK_REQUEST_INVALID',
+          message: 'SERVER PROSE',
+          retryable: false,
+          details: { fields: ['effective_from'] },
+        },
+      },
+    };
+    await review(page);
+    await confirm(page);
+    await expect(page.locator('[data-refusal="request_invalid"]')).toBeVisible();
+    await expect(page.getByText('The server did not accept this start.')).toBeVisible();
+    await expect(page.getByText('SERVER PROSE')).toHaveCount(0);
+    await expect(page.getByLabel('Value of vetoWindowHours')).toHaveValue('48');
+
+    // a scope node that does not exist: the reason is shown at the scope
+    await page.getByLabel('From').fill('');
+    await page.getByLabel('Where this version applies').selectOption('service_region');
+    ps.failNext = {
+      status: 400,
+      body: {
+        error: {
+          code: 'POLICY_SCOPE_INVALID',
+          message: 'SERVER PROSE',
+          retryable: false,
+          details: { reason: 'unknown-node' },
+        },
+      },
+    };
+    await page.getByLabel('Service region').selectOption({ index: 1 });
+    await review(page);
+    await confirm(page);
+    await expect(page.getByText('No market or region with that identifier exists.')).toBeVisible();
+    expect(ps.policy(VETO)?.versions).toHaveLength(1);
+  });
+
+  test('a policy the service does not declare offers no form', async ({ page }) => {
+    const ps = new PoliciesStub();
+    await enter(page, ps, at(LEGACY));
+    await ready(page, LEGACY);
+    await expect(page.locator('[data-version="v1"]').getByTestId('version-state')).toHaveText(
+      'Retired',
+    );
+    await expect(page.getByTestId('not-authorable')).toBeVisible();
+    await expect(panel(page)).toHaveCount(0);
+  });
+
+  test('a reader without policy-version.create sees the versions and no form; no decision lookup', async ({
+    page,
+  }) => {
+    const ps = new PoliciesStub();
+    await enter(page, ps, at(VETO), POLICY_READER_ME);
+    await ready(page, VETO);
+    await expect(panel(page)).toHaveCount(0);
+    await page.goto('/manage/policies');
+    await expect(page.getByRole('heading', { level: 1, name: 'Policies' })).toBeVisible();
+    await expect(page.getByTestId('decision-lookup')).toHaveCount(0);
+    expect(ps.requestsTo(/markets|policy-decisions/)).toEqual([]);
+  });
+
+  test('looks up a recorded decision by its identifier; an unknown one is refused', async ({
+    page,
+  }) => {
+    expectConsoleErrors(REFUSED_STATUS);
+    const ps = new PoliciesStub();
+    await enter(page, ps, '/manage/policies');
+    await page.getByLabel('Decision identifier').fill(DECISION_ID);
+    await page.getByRole('button', { name: 'Show the decision' }).click();
+    await expect(page.getByTestId('decision-outcome')).toHaveText('Allow');
+    await expect(page.getByTestId('decision')).toContainText('VETO_WINDOW_PUBLISHED');
+    await page.getByLabel('Decision identifier').fill('70000000-0000-4000-8000-000000000999');
+    await page.getByRole('button', { name: 'Show the decision' }).click();
+    await expect(page.locator('[data-refusal="decision_not_found"]')).toBeVisible();
+    expect(posts(ps)).toEqual([]);
+  });
+
+  test('offline: no form is offered; back online the versions are read again', async ({
+    page,
+    context,
+  }) => {
+    const ps = new PoliciesStub();
+    await enter(page, ps, at(VETO));
+    await ready(page, VETO);
+    await expect(panel(page)).toBeVisible();
+    await context.setOffline(true);
+    await expect(page.getByTestId('offline')).toBeVisible();
+    await expect(panel(page)).toHaveCount(0);
+    const reads = ps.requestsTo(/versions$/).length;
+    await context.setOffline(false);
+    await expect(panel(page)).toBeVisible();
+    await expect.poll(() => ps.requestsTo(/versions$/).length).toBeGreaterThan(reads);
+  });
+});
