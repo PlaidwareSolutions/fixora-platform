@@ -297,6 +297,8 @@ const HOMEOWNER_RECENT_ROUTES: readonly string[] = [
   // FIX-COM-002 (OD-W6-18 option A, ADR-0014 decision 2): the payer's authorization and its raise
   'authorizePayment',
   'adjustAuthorization',
+  // G-COM-002-1 (plan D-6): the payer's card entry, which serves the authorization
+  'preparePaymentEntry',
 ];
 
 /** The pipeline's clock, so session ages are exact. */

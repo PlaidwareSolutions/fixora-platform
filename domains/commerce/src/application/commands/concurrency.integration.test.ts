@@ -84,7 +84,7 @@ describe('FIX-COM-002 Part 1: concurrent commands', () => {
   test('two authorizations of one payment at one version: one asks, the other is a version conflict with no intent', async () => {
     for (let round = 0; round < ROUNDS; round += 1) {
       const job = seedJob(world);
-      await inTx((tx) => seedProfile(tx, job.payerUserId, fake.providers.provider));
+      await inTx((tx) => seedProfile(tx, job, fake.providers.provider));
       const created = await inTx((tx) =>
         app.commands.createPayment(tx, {
           actor: person(job.payerUserId),
@@ -120,7 +120,7 @@ describe('FIX-COM-002 Part 1: concurrent commands', () => {
   test('two advances of one intent at once: the provider is called once and the hold written once', async () => {
     for (let round = 0; round < ROUNDS; round += 1) {
       const job = seedJob(world);
-      await inTx((tx) => seedProfile(tx, job.payerUserId, fake.providers.provider));
+      await inTx((tx) => seedProfile(tx, job, fake.providers.provider));
       const created = await inTx((tx) =>
         app.commands.createPayment(tx, {
           actor: person(job.payerUserId),

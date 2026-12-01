@@ -254,6 +254,7 @@ openServiceRegion
 overrideEligibilityBlock
 overrideTechnicianAvailability
 placeRetentionHold
+preparePaymentEntry
 previewPolicy
 proposeComplaintResolution
 proposeFeatureFlagRollout

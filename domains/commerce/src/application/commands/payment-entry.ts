@@ -1,0 +1,380 @@
+import { NEVER_CANCELLED, type ProviderCallContext } from '@fixora/platform-adapters';
+import type { Database, Transaction } from '@fixora/platform-database';
+import { AppError, isAppError } from '@fixora/platform-errors';
+import { getContext } from '@fixora/platform-observability';
+import {
+  type CallOutcome,
+  type PaymentEntry,
+  type RegisteredPaymentProviders,
+  callPaymentProvider,
+} from '@fixora/platform-payments';
+
+import type {
+  CustomerReferenceIntent,
+  CustomerReferenceIntentRepository,
+  Payment,
+  PayeeReferenceRepository,
+} from '../../domain/aggregates/model.js';
+import {
+  COMMERCE_PARTIES_UNAVAILABLE,
+  COMMERCE_PAYMENT_ENTRY_HELD,
+  COMMERCE_PAYMENT_ENTRY_UNAVAILABLE,
+  COMMERCE_PAYMENT_METHOD_NOT_READY,
+} from '../../domain/errors/commerce-application-errors.js';
+import { COMMERCE_WRITE_CONFLICT } from '../../domain/errors/commerce-errors.js';
+import { requireState } from '../../domain/state-machines/common.js';
+import {
+  type CommerceRuntime,
+  type UserActor,
+  approvedPriceOf,
+  auditPayment,
+  loadPayment,
+  notParticipant,
+  observed,
+  readId,
+  requireDatabase,
+  requireProviders,
+  userActor,
+} from './runtime.js';
+
+/**
+ * `PreparePaymentEntry` (G-COM-002-1; `docs/implementation/G-COM-002-1-plan.md`, D-1 to D-10): the
+ * payer of a `CREATED` payment asks for the provider's card entry. The payer's customer reference
+ * is reused, or created once on the payee's provider account (ADR-0021 SC-2 option A, direct
+ * charges; SC-3 item 1), and a fresh payment entry is made for it. Nothing here runs in a caller's
+ * transaction: the command opens short transactions of its own (each writes `commerce` and the
+ * `platform` audit only, ADR-0011 T1), and each provider call runs through `callPaymentProvider`
+ * outside any transaction (ADR-0019 PC-4), after its ask is committed. The answer carries what card
+ * entry needs and nothing else: never the customer reference, the entry reference or any key.
+ */
+
+/** What the entry command needs beyond the payment runtime. */
+export interface PaymentEntryRuntime extends CommerceRuntime {
+  readonly customerReferences: CustomerReferenceIntentRepository;
+  readonly payeeReferences: PayeeReferenceRepository;
+}
+
+export interface PreparePaymentEntryInput {
+  readonly actor: unknown;
+  readonly paymentId: unknown;
+  /** The request's deadline: a call not yet sent when it passes is not sent (ADR-0019 PC-3). */
+  readonly cancellation?: ProviderCallContext['cancellation'];
+}
+
+/**
+ * The card entry as the client receives it (plan D-5): one shape for both kinds, the fields of the
+ * other kind null (the contract's response check has no `oneOf`).
+ */
+export interface PaymentEntryView {
+  readonly kind: PaymentEntry['kind'];
+  /** Hosted fields: the provider's short-lived client handle; never a secret key. Else null. */
+  readonly handle: string | null;
+  /** Hosted fields: the provider account the entry belongs to (direct charges), or null. */
+  readonly provider_account: string | null;
+  /** Hosted page: the provider's https address. Else null. */
+  readonly url: string | null;
+  readonly valid_until: string;
+}
+
+export interface PaymentEntryDto {
+  readonly payment_id: string;
+  readonly provider: string;
+  readonly entry: PaymentEntryView;
+}
+
+const unavailable = (): AppError => new AppError(COMMERCE_PAYMENT_ENTRY_UNAVAILABLE);
+const held = (): AppError => new AppError(COMMERCE_PAYMENT_ENTRY_HELD);
+
+/** The only state card entry serves: the payment waits for its authorization (plan D-7). */
+const ENTRY_STATES: readonly string[] = Object.freeze(['CREATED']);
+
+function contextOf(
+  operationId: string,
+  cancellation: ProviderCallContext['cancellation'] | undefined,
+): ProviderCallContext {
+  return Object.freeze({
+    correlationId: getContext()?.correlation_id ?? operationId,
+    cancellation: cancellation ?? NEVER_CANCELLED,
+  });
+}
+
+/** Logs a provider outcome by code only: never a reference, a handle, an address or an id. */
+function warn(runtime: CommerceRuntime, message: string, code: string): void {
+  try {
+    runtime.logger.warn(message, { operation: 'PreparePaymentEntry', outcome: code });
+  } catch {
+    // telemetry never fails the work
+  }
+}
+
+/** The payment, checked for this payer, provider and state (plan D-7), in a read-only transaction. */
+async function checkedPayment(
+  runtime: PaymentEntryRuntime,
+  database: Database,
+  providers: RegisteredPaymentProviders,
+  actor: UserActor,
+  paymentId: string,
+): Promise<Payment> {
+  const payment = await database.transaction((tx) => loadPayment(runtime, tx, paymentId));
+  // the actor first: a caller who is not the payer learns nothing more than an unknown id gives
+  if (payment.payerUserId !== actor.userId) throw notParticipant();
+  if (payment.provider !== providers.provider) {
+    throw new AppError(COMMERCE_PAYMENT_METHOD_NOT_READY);
+  }
+  requireState(payment.state, ENTRY_STATES, 'preparePaymentEntry');
+  return payment;
+}
+
+type Asked =
+  | { readonly kind: 'RECORDED'; readonly customerReference: string }
+  | {
+      readonly kind: 'ASK';
+      readonly intent: CustomerReferenceIntent;
+      readonly payeeReference: string;
+    };
+
+/**
+ * The payer's recorded customer reference for this payee, or the open ask to create it (recorded
+ * now if none is open), committed before any call (ADR-0019 PC-4; plan D-3). A payee with no
+ * recorded provider reference cannot be paid at this provider: refused before anything is written.
+ */
+async function recordedOrAsked(
+  runtime: PaymentEntryRuntime,
+  tx: Transaction,
+  actor: UserActor,
+  payment: Payment,
+): Promise<Asked> {
+  const profile = await runtime.profiles.loadProfileReference(
+    tx,
+    payment.payerUserId,
+    payment.provider,
+    payment.payeeOrganizationId,
+  );
+  if (profile !== undefined) {
+    return { kind: 'RECORDED', customerReference: profile.providerCustomerReference };
+  }
+  let intent = await runtime.customerReferences.loadOpenIntent(
+    tx,
+    payment.payerUserId,
+    payment.provider,
+    payment.payeeOrganizationId,
+  );
+  if (intent === undefined) {
+    const payee = await runtime.payeeReferences.loadPayeeReference(
+      tx,
+      payment.payeeOrganizationId,
+      payment.provider,
+    );
+    if (payee === undefined) throw new AppError(COMMERCE_PARTIES_UNAVAILABLE);
+    intent = await runtime.customerReferences.recordIntent(tx, {
+      operationId: runtime.newId(),
+      payerUserId: payment.payerUserId,
+      provider: payment.provider,
+      payeeOrganizationId: payment.payeeOrganizationId,
+      payeeProviderReferenceId: payee.id,
+      paymentId: payment.id,
+      askedAt: runtime.clock(),
+    });
+    await auditPayment(runtime, tx, {
+      actor,
+      action: 'payment.customer-reference.ask',
+      before: payment,
+      after: payment,
+      extra: { operation_id: intent.operationId },
+    });
+  }
+  // the request is rebuilt from the ask's fixed row, so a re-claim is the identical request (PC-3)
+  const payee = await runtime.payeeReferences.loadPayeeReferenceById(
+    tx,
+    intent.payeeProviderReferenceId,
+  );
+  if (payee === undefined) throw new Error('PreparePaymentEntry: the ask names no payee reference');
+  return { kind: 'ASK', intent, payeeReference: payee.providerPayeeReference };
+}
+
+/** Writes the answered reference once, under the ask's lock, and resolves the ask (plan D-3, D-8). */
+async function recordReference(
+  runtime: PaymentEntryRuntime,
+  tx: Transaction,
+  actor: UserActor,
+  payment: Payment,
+  operationId: string,
+  customerReference: string,
+): Promise<string> {
+  const intent = await runtime.customerReferences.lockIntent(tx, operationId);
+  if (intent === undefined) throw new Error('PreparePaymentEntry: the ask is not recorded');
+  if (intent.resolution === null) {
+    await runtime.profiles.recordProfileReference(tx, {
+      payerUserId: intent.payerUserId,
+      provider: intent.provider,
+      payeeOrganizationId: intent.payeeOrganizationId,
+      providerCustomerReference: customerReference,
+    });
+    await runtime.customerReferences.resolveIntent(tx, operationId, 'RECORDED', runtime.clock());
+    await auditPayment(runtime, tx, {
+      actor,
+      action: 'payment.customer-reference.record',
+      before: payment,
+      after: payment,
+      extra: { operation_id: operationId },
+    });
+    return customerReference;
+  }
+  // a concurrent request recorded it first under the same ask: the record holds the same reference
+  const profile = await runtime.profiles.loadProfileReference(
+    tx,
+    intent.payerUserId,
+    intent.provider,
+    intent.payeeOrganizationId,
+  );
+  if (intent.resolution !== 'RECORDED' || profile === undefined) {
+    throw new Error('PreparePaymentEntry: a succeeded ask is resolved without its reference');
+  }
+  return profile.providerCustomerReference;
+}
+
+/**
+ * The payer's customer reference at the provider for the payment's payee (plan D-3): reused when
+ * recorded; otherwise the open ask is sent (or re-claimed) through the provider-call record and its
+ * answer recorded. An unavailable call leaves the ask open for the next request's next attempt; a
+ * rejected one closes it; an unclear one, or one in flight past its lease, holds the payer until a
+ * person acts (PC-5: nothing is sent again).
+ */
+async function customerReferenceOf(
+  runtime: PaymentEntryRuntime,
+  database: Database,
+  providers: RegisteredPaymentProviders,
+  actor: UserActor,
+  payment: Payment,
+  cancellation: ProviderCallContext['cancellation'] | undefined,
+): Promise<string> {
+  let asked: Asked;
+  try {
+    asked = await database.transaction((tx) => recordedOrAsked(runtime, tx, actor, payment));
+  } catch (error) {
+    // two first requests raced to record the open ask; the loser takes the winner's ask
+    if (!isAppError(error) || error.code !== COMMERCE_WRITE_CONFLICT.code) throw error;
+    asked = await database.transaction((tx) => recordedOrAsked(runtime, tx, actor, payment));
+  }
+  if (asked.kind === 'RECORDED') return asked.customerReference;
+  const { operationId } = asked.intent;
+  const outcome: CallOutcome = await callPaymentProvider(
+    database,
+    providers,
+    {
+      operation: 'createCustomerReference',
+      input: { operationId, customerId: payment.payerUserId, payeeReference: asked.payeeReference },
+    },
+    contextOf(operationId, cancellation),
+  );
+  switch (outcome.kind) {
+    case 'MISMATCH':
+      throw new Error('PreparePaymentEntry: the ask was claimed with another request');
+    case 'IN_PROGRESS':
+      throw unavailable();
+    case 'RECONCILE':
+      warn(runtime, 'commerce: a customer-reference call waits for a person', 'RECONCILE');
+      throw held();
+    case 'RESULT':
+      break;
+  }
+  const { result } = outcome;
+  if (result.status === 'SUCCEEDED' && !outcome.conflict) {
+    return database.transaction((tx) =>
+      recordReference(runtime, tx, actor, payment, operationId, result.providerReference),
+    );
+  }
+  if (result.status === 'NOT_APPLIED') {
+    if (!result.retryable) {
+      // the provider refused and did not act: the ask closes and a later request asks anew
+      await database.transaction(async (tx) => {
+        const intent = await runtime.customerReferences.lockIntent(tx, operationId);
+        if (intent?.resolution === null) {
+          await runtime.customerReferences.resolveIntent(
+            tx,
+            operationId,
+            'NOT_APPLIED',
+            runtime.clock(),
+          );
+        }
+      });
+    }
+    warn(runtime, 'commerce: a customer-reference call was not taken', result.code);
+    throw unavailable();
+  }
+  warn(runtime, 'commerce: a customer-reference call is unclear', result.status);
+  throw held();
+}
+
+function viewOf(entry: PaymentEntry): PaymentEntryView {
+  if (entry.kind === 'PROVIDER_HOSTED_FIELDS') {
+    return Object.freeze({
+      kind: entry.kind,
+      handle: entry.clientToken,
+      provider_account: entry.accountReference,
+      url: null,
+      valid_until: entry.expiresAt.toISOString(),
+    });
+  }
+  return Object.freeze({
+    kind: entry.kind,
+    handle: null,
+    provider_account: null,
+    url: entry.url,
+    valid_until: entry.expiresAt.toISOString(),
+  });
+}
+
+/** `PreparePaymentEntry`: the payer's card entry for one payment (plan D-1). */
+export async function preparePaymentEntryCommand(
+  runtime: PaymentEntryRuntime,
+  input: PreparePaymentEntryInput,
+): Promise<PaymentEntryDto> {
+  const name = 'PreparePaymentEntry';
+  const actor = userActor(input.actor, name);
+  const paymentId = readId(input.paymentId, 'payment_id');
+  return observed(runtime, name, paymentId, async () => {
+    const providers = requireProviders(runtime);
+    const database = requireDatabase(runtime);
+    const payment = await checkedPayment(runtime, database, providers, actor, paymentId);
+    // FIX-SVC-006 hand-off: no customer for a work order that can no longer be charged
+    await approvedPriceOf(runtime, payment.workOrderId, payment.currency);
+    const customerReference = await customerReferenceOf(
+      runtime,
+      database,
+      providers,
+      actor,
+      payment,
+      input.cancellation,
+    );
+    // PC-1, PC-8: one new entry per request; its handle is never stored, so never replayed
+    const operationId = runtime.newId();
+    const outcome = await callPaymentProvider(
+      database,
+      providers,
+      {
+        operation: 'createPaymentEntry',
+        input: { operationId, customerReference, currency: payment.currency },
+      },
+      contextOf(operationId, input.cancellation),
+    );
+    if (
+      outcome.kind === 'RESULT' &&
+      outcome.result.status === 'SUCCEEDED' &&
+      outcome.result.operation === 'createPaymentEntry' &&
+      outcome.result.answer !== null
+    ) {
+      return Object.freeze({
+        payment_id: payment.id,
+        provider: providers.provider,
+        entry: viewOf(outcome.result.answer as PaymentEntry),
+      });
+    }
+    warn(
+      runtime,
+      'commerce: a payment entry was not made',
+      outcome.kind === 'RESULT' ? outcome.result.status : outcome.kind,
+    );
+    throw unavailable();
+  });
+}

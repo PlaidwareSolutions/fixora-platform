@@ -42,6 +42,8 @@ const OPERATIONS = [
   'getPayoutAsStaff',
   // FIX-TECH-013 (plan D-3): the technician's own earnings
   'getMyEarnings',
+  // G-COM-002-1 (plan D-11): the payer's card entry
+  'preparePaymentEntry',
 ];
 
 function operation(id: string): Schema {
@@ -97,7 +99,7 @@ const CARD_DATA =
   /card|pan$|cvc|cvv|security_code|expir|account_number|routing|iban|bank|token|secret|password|ssn|tax_id/i;
 
 describe('FIX-COM-002: no Commerce route accepts or returns card data', () => {
-  test('the routes are exactly the fifteen published operations', () => {
+  test('the routes are exactly the sixteen published operations', () => {
     expect(
       commerceRoutes(stubCommerceRoutes())
         .map((r) => r.operationId)
@@ -392,5 +394,105 @@ describe('FIX-TECH-013: the earnings route (plan D-2 to D-4)', () => {
         /amount|minor|currency|fee|share|payment|payee|reference|payout_id/i.test(name),
       ),
     ).toEqual([]);
+  });
+});
+
+describe('G-COM-002-1 (plan D-2, D-5, D-6, D-11): the payer card entry route', () => {
+  const prepared: unknown[] = [];
+  const application = {
+    commands: {},
+    queries: {},
+    providerCalls: {},
+    paymentEntry: {
+      prepare: (input: unknown) => {
+        prepared.push(input);
+        return Promise.resolve({
+          payment_id: PAYMENT_ID,
+          provider: 'scripted',
+          entry: {
+            kind: 'PROVIDER_HOSTED_FIELDS',
+            handle: 'seti_1_secret_test',
+            provider_account: 'acct_1',
+            url: null,
+            valid_until: '2026-12-01T10:00:00.000Z',
+          },
+        });
+      },
+    },
+    transitionSink: { record: () => Promise.resolve() },
+  } as unknown as Parameters<typeof commerceRoutes>[0] extends infer O
+    ? O extends { application: infer A }
+      ? A
+      : never
+    : never;
+  const PAYMENT_ID = '00000000-0000-4000-8000-0000000000e1';
+  const USER = '00000000-0000-4000-8000-0000000000e2';
+  const route = (() => {
+    const found = commerceRoutes({ application }).find(
+      (r) => r.operationId === 'preparePaymentEntry',
+    );
+    if (found === undefined) throw new Error('no preparePaymentEntry');
+    return found;
+  })();
+  const signal = new AbortController().signal;
+  const request = (body: unknown) =>
+    ({
+      params: { paymentId: PAYMENT_ID },
+      body,
+      actor: { kind: 'user', id: USER },
+      signal,
+    }) as never;
+
+  test('a POST with no request transaction and no idempotency record, on payment.authorize with a recent sign-in, the payer resource', () => {
+    expect(route).toMatchObject({
+      method: 'POST',
+      path: '/api/v1/payments/:paymentId/payment-entry',
+      idempotency: 'none',
+      concurrency: 'none',
+      serializationRetries: 0,
+      body: 'json',
+    });
+    expect(route.afterReplay).toBeUndefined();
+    expect(route.access?.permission.key).toBe('payment.authorize');
+    expect(route.access?.recentAuthentication).toBe(true);
+    expect(route.access?.requiredFactors).toBeUndefined();
+  });
+
+  test('the command takes the authenticated payer, the path id and the request deadline; the body is closed', async () => {
+    const answered = await route.handle(request({}));
+    expect(answered).toMatchObject({ status: 201 });
+    expect(prepared).toEqual([
+      { actor: { type: 'user', userId: USER }, paymentId: PAYMENT_ID, cancellation: signal },
+    ]);
+    await expect(route.handle(request({ payment_method: 'x' }))).rejects.toMatchObject({
+      code: 'COMMERCE_REQUEST_INVALID',
+      details: { fields: ['payment_method'] },
+    });
+    expect(prepared).toHaveLength(1);
+  });
+
+  test('the published answer is exactly the entry: no customer reference, entry reference or key', () => {
+    const op = operation('preparePaymentEntry');
+    expect(op.parameters as { name: string }[]).not.toContainEqual(
+      expect.objectContaining({ name: 'Idempotency-Key' }),
+    );
+    const data = responseSchemas(op).map(
+      (schema) => (resolve(schema).properties as { data: Schema }).data,
+    );
+    const names = data.flatMap((schema) => propertyNames(schema));
+    expect([...new Set(names)].sort()).toEqual(
+      [
+        'entry',
+        'handle',
+        'kind',
+        'payment_id',
+        'provider',
+        'provider_account',
+        'url',
+        'valid_until',
+      ].sort(),
+    );
+    const entry = names.filter((n) => /reference|customer|secret|key$/i.test(n));
+    expect(entry).toEqual([]);
   });
 });

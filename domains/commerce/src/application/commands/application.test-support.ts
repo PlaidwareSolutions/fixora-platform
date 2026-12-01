@@ -31,6 +31,7 @@ import type { TransitionRecord } from '../../domain/state-machines/common.js';
 import { intentRepository } from '../../infrastructure/repositories/intent-repository.js';
 import { operationRepository } from '../../infrastructure/repositories/operation-repository.js';
 import { paymentRepository } from '../../infrastructure/repositories/payment-repository.js';
+import { payeeReferenceRepository } from '../../infrastructure/repositories/payout-release-repository.js';
 import {
   customerPaymentProfileRepository,
   providerEventRepository,
@@ -256,16 +257,35 @@ export function approveChange(world: World, job: Job, price: Money): string {
   return scopeVersionId;
 }
 
-/** The payer's customer reference at the provider (G-COM-002-1: no command creates one yet). */
+/**
+ * The payer's customer reference at the provider on the payee's account (G-COM-002-1; ADR-0021
+ * SC-2 option A), recorded directly, for the suites that start at authorization.
+ */
 export function seedProfile(
   tx: Transaction,
-  payerUserId: string,
+  job: { readonly payerUserId: string; readonly payeeOrganizationId: string },
   provider: string,
+  reference = `cus_${job.payerUserId.slice(0, 8)}`,
 ): Promise<unknown> {
   return customerPaymentProfileRepository.recordProfileReference(tx, {
-    payerUserId,
+    payerUserId: job.payerUserId,
     provider,
-    providerCustomerReference: `cus_${payerUserId.slice(0, 8)}`,
+    payeeOrganizationId: job.payeeOrganizationId,
+    providerCustomerReference: reference,
+  });
+}
+
+/** The payee's account at the provider (P3-D4, G-COM-002-7: recorded directly by tests). */
+export function seedPayeeReference(
+  tx: Transaction,
+  job: { readonly payeeOrganizationId: string },
+  provider: string,
+): Promise<unknown> {
+  return payeeReferenceRepository.recordPayeeReference(tx, {
+    payeeOrganizationId: job.payeeOrganizationId,
+    provider,
+    providerPayeeReference: `acct_${job.payeeOrganizationId.slice(0, 12)}`,
+    recordedAt: new Date('2026-11-27T09:00:00.000Z'),
   });
 }
 

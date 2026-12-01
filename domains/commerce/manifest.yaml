@@ -51,6 +51,7 @@ operations:
     - ReconcilePayment
     - CreateMembership
     - CancelMembership
+    - PreparePaymentEntry
   # Section 8
   queries:
     - GetPayment

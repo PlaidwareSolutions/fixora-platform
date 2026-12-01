@@ -37,6 +37,14 @@ import {
   refundPaymentCommand,
 } from '../application/commands/payment-commands.js';
 import {
+  type PaymentEntryDto,
+  type PaymentEntryRuntime,
+  type PaymentEntryView,
+  type PreparePaymentEntryInput,
+  preparePaymentEntryCommand,
+} from '../application/commands/payment-entry.js';
+import { customerReferenceIntentRepository } from '../infrastructure/repositories/customer-reference-repository.js';
+import {
   type PayoutAdvanceOptions,
   advancePayoutRelease,
 } from '../application/commands/payout-advance.js';
@@ -214,6 +222,8 @@ export const COMMERCE_DECIDED_VALUE_POLICIES: readonly string[] = Object.freeze(
   'commerce.payout-release',
 ]);
 export { PENDING_TRANSITION_SINK, RECONCILE_ACTIONS, RECONCILIATION_KINDS };
+// G-COM-002-1: the payer's card entry
+export type { PaymentEntryDto, PaymentEntryView, PreparePaymentEntryInput };
 // FIX-COM-004 Part 1: the event table, the system actors, the consumers and the sweep's settings
 export {
   BY_FACT,
@@ -360,6 +370,14 @@ export interface CommerceApplication {
     ) => Promise<PayoutCommandResult>;
   };
   /**
+   * G-COM-002-1 (plan D-1, D-2): `PreparePaymentEntry`, the payer's card entry. It takes no
+   * transaction: it opens its own and calls the provider outside any (ADR-0019 PC-4), so a route
+   * runs it with no request transaction.
+   */
+  readonly paymentEntry: {
+    readonly prepare: (input: PreparePaymentEntryInput) => Promise<PaymentEntryDto>;
+  };
+  /**
    * FIX-COM-002 Part 3 (P3-D7): the follow-up of a release, run once its transaction committed,
    * outside any transaction. Idempotent and re-runnable; a replayed key passes `noResend`.
    */
@@ -500,7 +518,15 @@ export function composeCommerceApplication(deps: CommerceApplicationDeps): Comme
     releaseIntents: payoutReleaseIntentRepository,
     riskHolds: deps.riskHolds,
   });
+  const entryRuntime: PaymentEntryRuntime = Object.freeze({
+    ...runtime,
+    customerReferences: customerReferenceIntentRepository,
+    payeeReferences: payeeReferenceRepository,
+  });
   return Object.freeze({
+    paymentEntry: Object.freeze({
+      prepare: (input: PreparePaymentEntryInput) => preparePaymentEntryCommand(entryRuntime, input),
+    }),
     commands: Object.freeze({
       createPayment: (tx, input) => createPaymentCommand(runtime, tx, input),
       authorizePayment: (tx, input) => authorizePaymentCommand(runtime, tx, input),

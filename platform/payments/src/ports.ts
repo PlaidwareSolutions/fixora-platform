@@ -39,6 +39,12 @@ export interface CreateCustomerReferenceInput {
   readonly operationId: string;
   /** Fixora's id of the paying user (OD-W6-18 option A: the request's creator). No name or address. */
   readonly customerId: string;
+  /**
+   * ADR-0021 SC-3 item 1 (direct charges, SC-2 option A): the payee's account at the provider, on
+   * which the customer is created. The payee's recorded `payeeReference` (FD-11: the contractor
+   * company), never a client value.
+   */
+  readonly payeeReference: ProviderReference;
 }
 
 export interface CustomerReferenceAnswer {
@@ -72,6 +78,13 @@ export type PaymentEntry =
       readonly entryReference: ProviderReference;
       /** An opaque, short-lived token the provider's fields are initialised with; never a secret key. */
       readonly clientToken: string;
+      /**
+       * G-COM-002-1 (ADR-0021 SC-2 option A): the provider account the entry belongs to, which the
+       * provider's browser library must be opened with (direct charges: the payee's connected
+       * account); `null` when the entry belongs to the platform's own account. A public identifier,
+       * never a secret.
+       */
+      readonly accountReference: ProviderReference | null;
       readonly expiresAt: Date;
     };
 
