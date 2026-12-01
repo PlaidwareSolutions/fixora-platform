@@ -170,6 +170,8 @@ node scripts/staff/staff-call.mjs call listRoleChangeRequests --environment stag
 
 Any change the review asks for goes through `proposeRoleChange` and a second administrator's `approveRoleChange`. The review needs no contact details; do not use `revealUserContactDetails` for it.
 
+**Redelivering an event to one consumer (G-PLAT-EVT-REDELIVER-1).** `requestEventRedelivery` (body `{"event_id": "...", "consumer": "...", "reason": "..."}`, a power action, `platform_admin` only) and `getEventRedelivery` (`redeliveryId`) are staff routes under `/api/v1/manage/`, so the script may call them; the steps, refusals and outcomes are in `docs/runbooks/event-redelivery.md`. The reason is hashed unsalted in the local record like every body: write no personal data in it.
+
 **Revealing contact details (founder round 33, OD-ID-009-02 point 2).** This script cannot call `revealUserContactDetails` (nor `findUsersByEmail`): both are POSTs that take no idempotency key, so the script refuses them, and their bodies (a reason, an email address) would land in the local record as an unsalted hash (G-ID-009-2). As built the reveal has no caller: no Operations or Management screen calls it. Its first caller must send a reason and handle `AUTH_RECENT_SIGN_IN_REQUIRED` (a power action: a sign-in within 15 minutes). G-ID-009-2 must be fixed (write `body_sha256` as `null` for these two operations, or use a keyed HMAC) before this script is ever opened to them.
 
 **Case review (OD-W2-05).** The steps of [Diagnosis review](diagnosis-review.md): `listHeldCases`, `routeHeldCaseToReview`, `listHumanReviewQueue`, `getDiagnosticEvidence`, `startHumanReview`, `closeWithSafetyGuidance`, `concludeHeldCaseWithResult`.

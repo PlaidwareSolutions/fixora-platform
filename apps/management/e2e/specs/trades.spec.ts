@@ -230,6 +230,8 @@ test.describe('the trades screen (FIX-MGMT-003)', () => {
     page,
     context,
   }) => {
+    // the browser's own report of a request it could not send while offline
+    expectConsoleErrors(/ERR_INTERNET_DISCONNECTED/);
     const ts = new TradesStub();
     await enter(page, ts);
     await ready(page);

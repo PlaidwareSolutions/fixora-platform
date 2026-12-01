@@ -25,6 +25,11 @@ export const FORWARDED_OPERATION_IDS = Object.freeze([
   'createSkill',
   'retireTrade',
   'retireSkill',
+  // FIX-MGMT-004: the policy screens (policies-api.ts); listPolicies is above
+  'listPolicyVersions',
+  'getPolicyVersion',
+  'createPolicyVersion',
+  'getPolicyDecision',
 ] as const satisfies readonly OperationId[]);
 
 /** Method and contract path of each forwarded operation, from the generated operation table. */

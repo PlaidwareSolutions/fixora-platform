@@ -1,4 +1,4 @@
-import { readFileSync } from 'node:fs';
+import { readFileSync, readdirSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -21,6 +21,7 @@ describe('the package contract', () => {
       'MAX_FLAG_KEY_LENGTH',
       'RESOLUTION_REASONS',
       'TARGET_ATTRIBUTES',
+      'createFlagCatalog',
       'defineFlag',
       'isFlagDefinition',
       'resolveFlag',
@@ -37,25 +38,37 @@ describe('the package contract', () => {
     expect(entry.TARGET_ATTRIBUTES).toEqual(['environment', 'market', 'trade', 'cohort']);
   });
 
-  test('depends on no authorisation, policy, database or configuration package: release control is independent of authority', () => {
+  test('depends on no authorisation, policy or configuration package; only the ./store entry reaches the database (FIX-PLAT-010): release control is independent of authority', () => {
     const manifest = readJson('package.json');
     expect(isRecord(manifest.exports) ? Object.keys(manifest.exports) : []).toEqual([
       '.',
+      './store',
       './testing',
     ]);
     const dependencies = isRecord(manifest.dependencies) ? manifest.dependencies : {};
-    expect(Object.keys(dependencies)).toEqual(['@fixora/shared-types']);
+    expect(Object.keys(dependencies)).toEqual([
+      '@fixora/platform-audit',
+      '@fixora/platform-database',
+      '@fixora/platform-errors',
+      '@fixora/shared-types',
+    ]);
     const all = {
       ...dependencies,
       ...(isRecord(manifest.devDependencies) ? manifest.devDependencies : {}),
     };
-    for (const name of [
-      '@fixora/platform-auth',
-      '@fixora/platform-policy',
-      '@fixora/platform-database',
-      '@fixora/platform-config',
-    ]) {
+    for (const name of ['@fixora/platform-auth', '@fixora/platform-policy']) {
       expect(all).not.toHaveProperty(name);
+    }
+    expect(dependencies).not.toHaveProperty('@fixora/platform-config');
+    // the root and testing entries stay data-free: no file outside src/store* imports a platform package
+    const sources = readdirSync(resolve(packageRoot, 'src')).filter(
+      (file) => file.endsWith('.ts') && !file.endsWith('.test.ts') && !file.startsWith('store'),
+    );
+    expect(sources.length).toBeGreaterThan(0);
+    for (const file of sources) {
+      expect(readFileSync(resolve(packageRoot, 'src', file), 'utf8'), file).not.toMatch(
+        /from '@fixora\/platform-/,
+      );
     }
   });
 

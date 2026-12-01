@@ -15,6 +15,7 @@ import {
   NEEDLE_PROVIDER,
   useTestDatabase,
 } from '../../infrastructure/repositories/engagement.test-support.js';
+import { ENGAGEMENT_WORKFLOW_HEALTH_INSTRUMENTS } from '../queries/workflow-health.js';
 import { NOTICE_CONSUMERS } from './consumers.js';
 import {
   SETTINGS,
@@ -88,10 +89,14 @@ describe('FIX-ENG-005: the Engagement audit inventory and the forbidden-content 
 
   test('the inventory: the audit actions the sources write are exactly the 22 this suite proves', () => {
     const found = new Set<string>();
+    // G-ENG-005-3: the workflow health gauges share the dotted shape; they are metrics, not actions
+    const metrics = new Set(ENGAGEMENT_WORKFLOW_HEALTH_INSTRUMENTS.map(({ name }) => name));
     for (const file of sources(SRC)) {
       for (const literal of literalsOf(readFileSync(file, 'utf8'))) {
         // an action has two dots (`engagement.<resource>.<verb>`); actor keys and file names have one
-        if (/^engagement\.[a-z_-]+\.[a-z_-]+$/.test(literal)) found.add(literal);
+        if (/^engagement\.[a-z_-]+\.[a-z_-]+$/.test(literal) && !metrics.has(literal)) {
+          found.add(literal);
+        }
       }
     }
     expect([...found].sort()).toEqual([...AUDIT_ACTIONS].sort());

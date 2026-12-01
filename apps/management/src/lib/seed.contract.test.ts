@@ -226,3 +226,71 @@ describe('the trades screen: permission and operations (FIX-MGMT-003 D-1, D-2)',
     expect(description).toContain('Permission trade.manage');
   });
 });
+
+describe('the policy screens: permissions and operations (FIX-MGMT-004 D-1, D-3)', () => {
+  const contract = readFileSync(join(ROOT, 'contracts', 'api', 'openapi.yaml'), 'utf8');
+
+  it.each([
+    ['policy-version.create', 'NULL'],
+    ['policy-decision.read', "'policy_decision'"],
+  ])(
+    '%s is declared, granted to platform_admin only, in no household cell',
+    (key, resourceType) => {
+      const permission = `'${key}'`;
+      const declared = statements(allSql, 'identity.permissions').filter((s) =>
+        s.includes(permission),
+      );
+      expect(declared).toHaveLength(1);
+      expect(declared[0]).toContain(`(${permission}, ${resourceType}, false)`);
+      const grants = statements(allSql, 'identity.role_permissions').filter((s) =>
+        s.includes(permission),
+      );
+      expect(grants.length).toBeGreaterThan(0);
+      for (const grant of grants) {
+        expect(
+          [...grant.matchAll(/r\.key\s*(?:=|IN)\s*\(?\s*'([a-z_]+)'/g)].map((m) => m[1]),
+        ).toEqual(['platform_admin']);
+      }
+      for (const cell of statements(allSql, 'identity.household_role_permissions')) {
+        expect(cell).not.toContain(permission);
+      }
+    },
+  );
+
+  it.each([
+    [
+      'listPolicyVersions',
+      'get',
+      '/api/v1/manage/policies/{policyName}/versions:',
+      'policy-version.read',
+    ],
+    [
+      'getPolicyVersion',
+      'get',
+      '/api/v1/manage/policy-versions/{versionId}:',
+      'policy-version.read',
+    ],
+    [
+      'createPolicyVersion',
+      'post',
+      '/api/v1/manage/policies/{policyName}/versions:',
+      'policy-version.create',
+    ],
+    [
+      'getPolicyDecision',
+      'get',
+      '/api/v1/manage/policy-decisions/{decisionId}:',
+      'policy-decision.read',
+    ],
+  ])('%s is a %s of %s needing %s', (id, method, path, permission) => {
+    const at = contract.indexOf(`    ${method}:\n      operationId: ${id}\n`);
+    expect(at, id).toBeGreaterThan(-1);
+    const head = contract.lastIndexOf('\n  /api/', at);
+    expect(contract.slice(head + 1, contract.indexOf('\n', head + 1))).toBe(`  ${path}`);
+    const description = contract.slice(
+      at,
+      contract.indexOf('\n', contract.indexOf('description:', at)),
+    );
+    expect(description).toContain(`Permission ${permission}`);
+  });
+});

@@ -12,6 +12,7 @@ addEquipment
 addOpsCaseNote
 addPropertySystem
 adjustAuthorization
+approveFeatureFlagRollout
 approvePolicyVersion
 approveRoleChange
 approveScopeChange
@@ -70,6 +71,7 @@ createTrade
 createWorkOrder
 deactivateTechnician
 decideClaim
+declineFeatureFlagRollout
 declineJobOffer
 declineRoleChange
 disputePropertyFact
@@ -107,6 +109,7 @@ getDiagnosticEvidence
 getEffectiveConsent
 getEligibilityBlocks
 getEquipment
+getEventRedelivery
 getFraudSignals
 getHealthLive
 getHealthReady
@@ -181,6 +184,7 @@ listContractorCredentials
 listDiagnosticCases
 listEndedAssignmentWorkOrders
 listEquipment
+listFeatureFlags
 listHeldCases
 listHouseholdMembers
 listHumanReviewQueue
@@ -232,6 +236,7 @@ overrideTechnicianAvailability
 placeRetentionHold
 previewPolicy
 proposeComplaintResolution
+proposeFeatureFlagRollout
 proposeOpsManualAction
 proposeRoleChange
 reconcilePayment
@@ -262,6 +267,7 @@ requestAccountDeletion
 requestCompletionEvidenceUpload
 requestCredentialEvidenceUpload
 requestDataExport
+requestEventRedelivery
 requestMediaUpload
 requestScopeChange
 requestScopeChangeV2

@@ -80,6 +80,7 @@ export interface PolicyListResponse {
     readonly declared: boolean;
     readonly registered: boolean;
     readonly active_versions: readonly string[];
+    readonly parameters: Readonly<Record<string, string>> | null;
   }[];
 }
 
@@ -212,6 +213,7 @@ export function policyListResponse(result: ListPoliciesResult): PolicyListRespon
           declared: policy.declared,
           registered: policy.registered,
           active_versions: policy.activeVersions,
+          parameters: policy.parameters,
         }),
       ),
     ),

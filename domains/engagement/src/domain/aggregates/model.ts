@@ -297,6 +297,23 @@ export interface NotificationRepository {
     before: Date,
     limit: number,
   ): Promise<readonly { readonly notification: Notification; readonly attempt: DeliveryAttempt }[]>;
+  /**
+   * G-ENG-005-3 D-3: the notices waiting for a person, by channel, in one statement: `FAILED_FINAL`
+   * (oldest by its state change) and `NEEDS_PERSON` (a `SENT` notice whose latest attempt holds an
+   * answer that can never be mapped; oldest by that answer). A channel with none has no row.
+   */
+  readNotificationHealth(tx: Transaction): Promise<readonly NotificationHealthRow[]>;
+}
+
+/** G-ENG-005-3: a backlog in which a notice waits for a person (OD-W7-19, OD-ENG-003-01). */
+export type NotificationHealthBacklog = 'FAILED_FINAL' | 'NEEDS_PERSON';
+
+export interface NotificationHealthRow {
+  readonly backlog: NotificationHealthBacklog;
+  readonly channel: DeliveryChannel;
+  readonly count: number;
+  /** The oldest notice's instant of entering the backlog. */
+  readonly oldestAt: Date;
 }
 
 // review aggregate (decision D-11) -------------------------------------------------------------

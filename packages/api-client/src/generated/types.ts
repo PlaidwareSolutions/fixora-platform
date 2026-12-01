@@ -27,6 +27,83 @@ export type AuditEventListResponse = {
   readonly next_after: string | null;
 };
 
+/** One rollout rule (FIX-PLAT-007 D-3; FIX-PLAT-010): the first rule whose every named attribute equals the request context wins; enabled false turns the flag off for the target; enabled true turns it on, for every subject or, with percentage, for the subjects whose stable bucket is below it. A rule naming another attribute or field is refused. */
+export type FeatureFlagRule = {
+  readonly target: {
+    readonly environment?: string;
+    readonly market?: string;
+    readonly trade?: string;
+    readonly cohort?: string;
+  };
+  readonly enabled: boolean;
+  readonly percentage?: number;
+};
+
+/** A proposed change or rollback of a feature flag state (FIX-PLAT-010 D-6). */
+export type FeatureFlagRolloutResponse = {
+  readonly feature_flag_rollout_id: string;
+  readonly flag_key: string;
+  readonly kind: "change" | "rollback";
+  readonly expected_version: number;
+  readonly rules: readonly FeatureFlagRule[];
+  readonly restores_version: number | null;
+  readonly status: "PROPOSED" | "APPROVED" | "DECLINED";
+  readonly proposed_by: string;
+  readonly proposed_at: string;
+  readonly decided_by: string | null;
+  readonly decided_at: string | null;
+  readonly applied_version: number | null;
+  readonly version: number;
+};
+
+/** A flag declared in code with its current state (FIX-PLAT-010 D-11). */
+export type FeatureFlagResponse = {
+  readonly flag_key: string;
+  readonly owner: string;
+  readonly description: string;
+  readonly version: number;
+  readonly rules: readonly FeatureFlagRule[];
+  readonly updated_at: string | null;
+  readonly open_rollouts: readonly FeatureFlagRolloutResponse[];
+};
+
+/** The declared feature flags, in key order (FIX-PLAT-010 D-11). */
+export type FeatureFlagListResponse = {
+  readonly feature_flags: readonly FeatureFlagResponse[];
+};
+
+/** A proposed change (kind change, with the full rule list) or rollback (kind rollback) of a flag state, against the version read, with a reason (FIX-PLAT-010 D-6, D-7). */
+export type ProposeFeatureFlagRolloutRequest = {
+  readonly kind: "change" | "rollback";
+  readonly expected_version?: number;
+  readonly rules?: readonly FeatureFlagRule[];
+  readonly reason: string;
+};
+
+/** The reason of an approval or a decline (FIX-PLAT-010 D-6). */
+export type DecideFeatureFlagRolloutRequest = {
+  readonly reason: string;
+};
+
+/** The event, the consumer and the reason of a redelivery request (G-PLAT-EVT-REDELIVER-1). The reason is kept in the audit row only. */
+export type RequestEventRedeliveryRequest = {
+  readonly event_id: string;
+  readonly consumer: string;
+  readonly reason: string;
+};
+
+/** One redelivery request and its outcome (G-PLAT-EVT-REDELIVER-1): identifiers, codes and times only. */
+export type EventRedeliveryResponse = {
+  readonly redelivery_id: string;
+  readonly event_id: string;
+  readonly consumer: string;
+  readonly requested_by_user_id: string;
+  readonly requested_at: string;
+  readonly status: "REQUESTED" | "DELIVERED" | "ALREADY_APPLIED" | "FAILED" | "REFUSED";
+  readonly outcome_code: string | null;
+  readonly completed_at: string | null;
+};
+
 /** One page of persistent job and delivery failures, newest last failure first (FIX-PLAT-009). Identifiers, codes, counts and times only. */
 export type JobFailureListResponse = {
   readonly job_failures: ReadonlyArray<{
@@ -1171,6 +1248,7 @@ export type PolicyListResponse = {
     readonly declared: boolean;
     readonly registered: boolean;
     readonly active_versions: readonly string[];
+    readonly parameters: Readonly<Record<string, unknown>> | null;
   }>;
 };
 
@@ -4018,6 +4096,42 @@ export interface OperationTypes {
     readonly query: { readonly after?: string; };
     readonly body: undefined;
     readonly data: EndedAssignmentWorkOrderListResponse;
+  };
+  readonly requestEventRedelivery: {
+    readonly params: undefined;
+    readonly query: undefined;
+    readonly body: RequestEventRedeliveryRequest;
+    readonly data: EventRedeliveryResponse;
+  };
+  readonly getEventRedelivery: {
+    readonly params: { readonly redeliveryId: string; };
+    readonly query: undefined;
+    readonly body: undefined;
+    readonly data: EventRedeliveryResponse;
+  };
+  readonly listFeatureFlags: {
+    readonly params: undefined;
+    readonly query: undefined;
+    readonly body: undefined;
+    readonly data: FeatureFlagListResponse;
+  };
+  readonly proposeFeatureFlagRollout: {
+    readonly params: { readonly flagKey: string; };
+    readonly query: undefined;
+    readonly body: ProposeFeatureFlagRolloutRequest;
+    readonly data: FeatureFlagRolloutResponse;
+  };
+  readonly approveFeatureFlagRollout: {
+    readonly params: { readonly flagKey: string; readonly rolloutId: string; };
+    readonly query: undefined;
+    readonly body: DecideFeatureFlagRolloutRequest;
+    readonly data: FeatureFlagRolloutResponse;
+  };
+  readonly declineFeatureFlagRollout: {
+    readonly params: { readonly flagKey: string; readonly rolloutId: string; };
+    readonly query: undefined;
+    readonly body: DecideFeatureFlagRolloutRequest;
+    readonly data: FeatureFlagRolloutResponse;
   };
   readonly getFraudSignals: {
     readonly params: undefined;
