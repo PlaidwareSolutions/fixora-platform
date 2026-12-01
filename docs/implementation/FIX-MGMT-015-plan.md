@@ -20,7 +20,7 @@ The requirement's preconditions are not all met: FIX-SEC-005 (a dependency) is I
 | F3  | The forwarder forwards only the operations the app calls                                                                                   | `src/lib/server/forwarded-operations.ts`; `source-scan.test.ts`; session-transport "an operation this app does not call is not forwarded" |
 | F4  | No storage entry, no script-readable cookie, no secret in a URL or the console; revealed text and typed reasons stay out of storage        | `e2e/specs/storage.spec.ts` AC-3; `audit.spec.ts` and `access.spec.ts` (the reveals)                                                      |
 | F5  | Nothing renders before the server admits the person; every page has its own permission gate                                                | `shell.spec.ts` AC-2, AC-1a; `require-permission.tsx`                                                                                     |
-| F6  | The audit list did not report a failed read, unlike every other screen                                                                     | `audit-screen.tsx` `AuditList` (before this change)                                                                                       |
+| F6 | The audit list and the access list did not report a failed read, unlike every other screen | `audit-screen.tsx` `AuditList`, `access-screen.tsx` `UserList` (before this change) |
 | F7  | No analytics catalogue existed; report names are spread over screens and the staff shell                                                   | source                                                                                                                                    |
 
 ## 2. Decisions
@@ -29,7 +29,7 @@ The requirement's preconditions are not all met: FIX-SEC-005 (a dependency) is I
 | --- | ----------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | -------------------------------------------------- |
 | D-1 | Split                                     | Part 1 in the repository now; Part 2 (Staging, screen reader, after FIX-SEC-005) later (section 0)                                                                                                                                                                                                                                               | Waiting for FIX-SEC-005 to build anything          |
 | D-2 | Evidence                                  | One matrix (section 3) naming, for each section 22 item and each primary-flow check, the test or file that proves it, or Part 2                                                                                                                                                                                                                  | A prose claim                                      |
-| D-3 | Accessibility, every screen and state     | `e2e/specs/baseline.spec.ts`: home, markets, trades, a policy, access, an account and the audit history, each ready, offline, its own read failing and (where a key gates it) refused, each with axe (WCAG 2.2 AA tags). The policies list's ready state is in `policies.spec.ts` (its read is also the admission read, so it cannot fail alone) | Axe on the ready state only                        |
+| D-3 | Accessibility, every screen and state | `e2e/specs/baseline.spec.ts`: home, the policies list, markets, trades, a policy, access, an account and the audit history, each ready and offline; each keyed screen also with its own read failing (an alert whose support reference equals the error report's correlation id, reported under its catalogue name) and refused; the audit history also while reading and empty; every state with axe (WCAG 2.2 AA tags) | Axe on the ready state only |
 | D-4 | CSRF on every mutation                    | A test over every state-changing operation the app forwards: from another origin, with no origin, and marked cross-site, each is 403 and nothing reaches the API; the same request from the app's origin is forwarded (the control)                                                                                                              | The session routes only (as before)                |
 | D-5 | Analytics documented (section 15, item 8) | A catalogue in the README (name, kind, route, when, state; the actions), held to the source by `report-catalog.test.ts`. Accountability is the server's audit row per change, joined to an error report by its correlation id; the client reports carry no actor by design. The audit list now reports a failed read (`audit_load_failed`, F6)   | A vendor event schema (no vendor chosen, OD-W8-26) |
 
@@ -67,10 +67,18 @@ The requirement's preconditions are not all met: FIX-SEC-005 (a dependency) is I
 
 - `apps/management/e2e/specs/baseline.spec.ts` (new, 7 tests): every screen and state with axe (D-3).
 - `apps/management/e2e/specs/session-transport.spec.ts`: every forwarded mutation refused from another origin, with none and cross-site, with the same-origin control (D-4).
-- `apps/management/README.md` "Analytics catalogue" and `src/lib/report-catalog.test.ts` (D-5); `audit-screen.tsx` reports `audit_load_failed` (F6).
-- Results: management unit 347/347; browser 87/87.
+- `apps/management/README.md` "Analytics catalogue" and `src/lib/report-catalog.test.ts` (D-5); `audit-screen.tsx` reports `audit_load_failed` and `access-screen.tsx` reports `access_read` on a failed list read (F6).
+- Results: management unit 348/348; browser 89/89 (baseline 9/9).
 - Broken by hand: a catalogue row removed (`audit_load_failed`): `report-catalog.test.ts` fails. The CSRF test's control proves its refusals are the origin check (the same request from the app's origin is forwarded).
 
 ## 7. Review
 
-Filled in at delivery.
+HIGH tier, with `/security-review` of the same diff.
+
+| Finding | Fix |
+| --- | --- |
+| The baseline did not cover the policies list, loading or empty states | Added: the policies list ready and offline; the audit history while reading and empty |
+| A failing read was checked for the alert only, not for its report | Each failing read now asserts its catalogue report and that the support reference equals the report's correlation id |
+| The access list did not report a failed read | `access_read` reported (F6) |
+| The catalogue test missed the second-factor reports and could pass with a stale row | Second-factor rows added; a reverse check holds every row to the source |
+| `/security-review` | No findings |
