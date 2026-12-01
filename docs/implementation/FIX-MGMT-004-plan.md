@@ -1,7 +1,7 @@
 # FIX-MGMT-004 - Plan and Implementation Record (Policy version management)
 
 **Requirement:** `docs/requirements/wave-8/FIX-MGMT-004.md` (Wave 8, sequence 09 of 30, P0; owner platform; client Management; dependencies FIX-MGMT-001, FIX-RISK-005, FIX-RISK-014, all DONE).
-**Branch:** `claude/project-thread-rlnlux` (batch 1, lane 2: Management).
+**Branch:** `claude/project-thread-rlnlux` (batch 1, lane 2: Management). Pull request #554.
 **Review tier:** STANDARD (operating model section 13.3: screens over existing routes), with the one server change below read at HIGH depth by the same reviewer: it is an additive, read-only field on a staff read, with no authorization, audit, money or personal-data change.
 **Decision rule:** every decision is the recommended option (owner's standing rule of 2026-11-30 and 2026-12-01). No founder, legal or commercial value is set.
 **Binding:** rule R-1 (stubs only); OD-W8-21 A (forms generated from each declared policy's own value schema, no free JSON; the preview is FIX-MGMT-005's); OD-W8-22 A (no rollback command; FIX-MGMT-014); OD-W8-26 A (closed report names, axe, Chromium only); OD-W8-20 A (no polling).
