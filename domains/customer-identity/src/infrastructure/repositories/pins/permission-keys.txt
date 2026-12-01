@@ -9,6 +9,10 @@ appointment.reschedule
 audit-event.read
 audit-event.reveal
 background-check.record
+campaign.approve
+campaign.draft
+campaign.read
+campaign.run
 communication-preference.read
 communication-preference.update
 consent.grant

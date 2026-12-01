@@ -59,6 +59,7 @@ import {
   type ManualActionPorts,
   composeOperationsApplication,
 } from '@fixora/domain-operations/application';
+import { composeGrowthApplication } from '@fixora/domain-growth/application';
 import type { ServiceApplication } from '@fixora/domain-service-execution/application';
 import {
   createServiceExecutionFacade,
@@ -84,6 +85,7 @@ import {
 } from './composition/feature-flags.js';
 import { createEventRedeliveries } from './composition/event-redeliveries.js';
 import { createPlatformRecordReads } from './composition/platform-records.js';
+import { composeGrowthPorts } from './composition/growth.js';
 import {
   COMMERCE_DECIDED_VALUE_POLICIES,
   COMMERCE_POLICY_DEFINITIONS,
@@ -700,6 +702,26 @@ export async function startApi(options: ApiBootstrapOptions): Promise<void> {
               // founder round 34 item 4: the takeover's reason is checked at propose against the
               // list Fulfillment enforces, so no approved action fails on its reason
               manualActionReasons: MANUAL_ACTION_REASONS,
+            }),
+          },
+          // FIX-GROW-002 (plan D-10 to D-12; ADR-0011 S2, S3, P1): the Growth staff routes on the
+          // request pool; the recipient reads go through the four ports on the decision pool. No
+          // consent freshness bound (G-GROW-003-1) and no attribution rule (OD-W9-10) are composed:
+          // no send is requested and no conversion is claimed
+          growth: {
+            application: composeGrowthApplication({
+              database,
+              logger,
+              telemetry,
+              ports: composeGrowthPorts({
+                contactFacts: identityFacade,
+                propertyRegion: {
+                  getProperty: (propertyId) => homeOnDecisionPool.queries.getProperty(propertyId),
+                  listServiceRegions: () => homeGeography.listServiceRegions(),
+                },
+                policy: trustRiskFacade,
+                staffGrants: customerIdentity.application.staffGrants,
+              }),
             }),
           },
           // FIX-CON-009 (plan D-2; ADR-0011 S2, P1): the job report, three owner reads on the

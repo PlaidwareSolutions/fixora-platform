@@ -1,4 +1,4 @@
--- 0126_identity-audit-event-reveal-permission.sql (FIX-MGMT-013)
+-- 0128_identity-audit-event-reveal-permission.sql (FIX-MGMT-013)
 -- owner: customer-identity
 --
 -- The permission of the per-row reveal of an audit row's reason and summaries (founder round 31,

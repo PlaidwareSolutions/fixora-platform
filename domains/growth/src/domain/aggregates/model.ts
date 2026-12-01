@@ -36,6 +36,8 @@ export interface AudienceDefinition {
 export interface NewAudienceDefinition {
   readonly id?: string;
   readonly displayName: string;
+  /** FIX-GROW-002 D-4: the staff drafter (OD-W9-06); the commands always pass it. */
+  readonly createdByUserId?: string;
 }
 
 export interface Segment {
@@ -51,6 +53,8 @@ export interface NewSegment {
   readonly id?: string;
   readonly attribute: SegmentAttribute;
   readonly attributeValue: string | null;
+  /** FIX-GROW-002 D-4: the staff drafter (OD-W9-06); the commands always pass it. */
+  readonly createdByUserId?: string;
 }
 
 export interface AudienceRepository {
@@ -86,6 +90,28 @@ export interface NewCampaign {
   readonly id?: string;
   readonly campaignType: CampaignType;
   readonly displayName: string;
+  /** FIX-GROW-002 D-4: the staff drafter (OD-W9-06); the commands always pass it. */
+  readonly createdByUserId?: string;
+}
+
+/**
+ * Who drafted the campaign, which version was validated by whom and which approved by whom
+ * (FIX-GROW-002 D-4, D-5; G-GROW-001-1, G-GROW-003-3). Each decision is written once.
+ */
+export interface CampaignDecisions {
+  readonly createdByUserId: string | null;
+  readonly validatedVersionId: string | null;
+  readonly validatedByUserId: string | null;
+  readonly validatedAt: Date | null;
+  readonly approvedVersionId: string | null;
+  readonly approvedByUserId: string | null;
+  readonly approvedAt: Date | null;
+}
+
+/** Every person who wrote a part of a version; `complete` is false when any part has no drafter. */
+export interface VersionDrafters {
+  readonly userIds: readonly string[];
+  readonly complete: boolean;
 }
 
 /**
@@ -111,6 +137,8 @@ export interface CampaignVersion {
 export interface NewCampaignVersion {
   readonly id?: string;
   readonly audienceDefinitionId: string | null;
+  /** FIX-GROW-002 D-4: the staff drafter (OD-W9-06); the commands always pass it. */
+  readonly createdByUserId?: string;
 }
 
 export interface CampaignTrigger {
@@ -144,6 +172,11 @@ export interface CampaignChildWrite<T> {
 export interface CampaignRepository {
   createCampaign(tx: Transaction, input: NewCampaign): Promise<Campaign>;
   loadCampaign(tx: Transaction, id: string): Promise<Campaign | undefined>;
+  /**
+   * FIX-GROW-002 review m-3: the campaign read under a `FOR SHARE` row lock held to the end of the
+   * caller's transaction, so a pause or completion (which updates the row) waits for it.
+   */
+  lockCampaignForShare(tx: Transaction, id: string): Promise<Campaign | undefined>;
   saveCampaignState(tx: Transaction, change: CampaignStateChange): Promise<Campaign>;
   /** The next version number of the campaign, taken under its compare-and-set. */
   createVersion(
@@ -188,6 +221,40 @@ export interface CampaignRepository {
     tx: Transaction,
     campaignVersionId: string,
   ): Promise<CampaignVersionContents | undefined>;
+  /** FIX-GROW-002 D-5: the drafter and the two recorded decisions of the campaign. */
+  loadCampaignDecisions(
+    tx: Transaction,
+    campaignId: string,
+  ): Promise<CampaignDecisions | undefined>;
+  /**
+   * FIX-GROW-002 D-5: records the validated version and the validator at the campaign's current
+   * version (no bump: the state save of the same command bumped it); written once, else
+   * `GROWTH_WRITE_CONFLICT`.
+   */
+  recordValidation(
+    tx: Transaction,
+    input: {
+      readonly campaignId: string;
+      readonly version: number;
+      readonly campaignVersionId: string;
+      readonly validatedByUserId: string;
+    },
+  ): Promise<CampaignDecisions>;
+  /** FIX-GROW-002 D-5: the approved version and the approver, as `recordValidation`. */
+  recordApproval(
+    tx: Transaction,
+    input: {
+      readonly campaignId: string;
+      readonly version: number;
+      readonly campaignVersionId: string;
+      readonly approvedByUserId: string;
+    },
+  ): Promise<CampaignDecisions>;
+  /**
+   * FIX-GROW-002 D-4: the drafters of a version: the campaign's, the version's, its audience
+   * definition's and each of its segments'.
+   */
+  listVersionDrafters(tx: Transaction, campaignVersionId: string): Promise<VersionDrafters>;
 }
 
 // campaign run aggregate (decision D-10) -------------------------------------------------------
@@ -294,6 +361,11 @@ export interface RecipientRepository {
   ): Promise<readonly CampaignRecipient[]>;
   /** `GROWTH_WRITE_CONFLICT` when the recipient is no longer in `expectedState`. */
   saveRecipientState(tx: Transaction, change: RecipientStateChange): Promise<CampaignRecipient>;
+  /** FIX-GROW-002 `GetCampaignRun`: how many recipients of the run hold each state. */
+  countRecipientsByState(
+    tx: Transaction,
+    campaignRunId: string,
+  ): Promise<Readonly<Partial<Record<RecipientState, number>>>>;
 }
 
 // attribution (decision D-12) ------------------------------------------------------------------
