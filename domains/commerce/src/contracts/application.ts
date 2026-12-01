@@ -37,6 +37,23 @@ import {
   refundPaymentCommand,
 } from '../application/commands/payment-commands.js';
 import {
+  type PayoutAdvanceOptions,
+  advancePayoutRelease,
+} from '../application/commands/payout-advance.js';
+import {
+  type PayoutCommandData,
+  type PayoutCommandInput,
+  type PayoutCommandResult,
+  type PayoutDto,
+  type PayoutFollowUp,
+  type PayoutRuntime,
+  type ReleasePayoutInput,
+  type StaffPayoutDto,
+  evaluatePayoutEligibilityCommand,
+  getPayoutAsStaff,
+  releasePayoutCommand,
+} from '../application/commands/payout-commands.js';
+import {
   RECONCILE_ACTIONS,
   type ReconcilePaymentInput,
   type ResolveReconciliationItemData,
@@ -105,6 +122,7 @@ import {
   type OrganizationMembershipPort,
   PENDING_TRANSITION_SINK,
   type PaymentPartiesPort,
+  type PayoutRiskPort,
   type TransitionSink,
 } from '../application/ports/ports.js';
 import type {
@@ -125,6 +143,11 @@ import { intentRepository } from '../infrastructure/repositories/intent-reposito
 import { operationRepository } from '../infrastructure/repositories/operation-repository.js';
 import { paymentRepository } from '../infrastructure/repositories/payment-repository.js';
 import {
+  payeeReferenceRepository,
+  payoutReleaseIntentRepository,
+} from '../infrastructure/repositories/payout-release-repository.js';
+import { payoutRepository } from '../infrastructure/repositories/payout-repository.js';
+import {
   customerPaymentProfileRepository,
   providerEventRepository,
   reconciliationRepository,
@@ -139,6 +162,8 @@ export {
   PAYMENT_RECONCILE,
   PAYMENT_REFUND,
   PAYMENT_STAFF_READ,
+  PAYOUT_EVALUATE,
+  PAYOUT_RELEASE,
   type CommercePermission,
 } from '../application/commands/permissions.js';
 export {
@@ -163,6 +188,11 @@ export {
   platformFeePolicy,
 } from '../policies/platform-fee.js';
 export {
+  PAYOUT_RELEASE_POLICY_NAME,
+  contextSchema as payoutReleaseContextSchema,
+  payoutReleasePolicy,
+} from '../policies/payout-release.js';
+export {
   REFUND_POLICY_NAME,
   contextSchema as refundContextSchema,
   refundPolicy,
@@ -171,6 +201,8 @@ export {
 /** The policies whose decided values Commerce may read through Trust & Risk (the composition's allowlist). */
 export const COMMERCE_DECIDED_VALUE_POLICIES: readonly string[] = Object.freeze([
   'commerce.platform-fee',
+  // FIX-COM-002 Part 3 (P3-D2): the release rule's version values (OD-W6-07)
+  'commerce.payout-release',
 ]);
 export { PENDING_TRANSITION_SINK, RECONCILE_ACTIONS, RECONCILIATION_KINDS };
 // FIX-COM-004 Part 1: the event table, the system actors, the consumers and the sweep's settings
@@ -216,6 +248,8 @@ export type {
   OrganizationMembershipPort,
   PaymentParties,
   PaymentPartiesPort,
+  PayeeBlockState,
+  PayoutRiskPort,
   TransitionContext,
   TransitionSink,
 } from '../application/ports/ports.js';
@@ -230,7 +264,15 @@ export type {
   PaymentDto,
   PaymentStatusDto,
   PaymentViewer,
+  PayoutAdvanceOptions,
+  PayoutCommandData,
+  PayoutCommandInput,
+  PayoutCommandResult,
+  PayoutDto,
+  PayoutFollowUp,
   ReconcilePaymentInput,
+  ReleasePayoutInput,
+  StaffPayoutDto,
   RefundDto,
   ResolveReconciliationItemData,
   ResolveReconciliationItemInput,
@@ -257,6 +299,11 @@ export interface CommerceApplicationDeps {
   /** Trust & Risk's policy evaluation. Absent: capture and refund are not configured. */
   readonly policy?: CommercePolicyPort;
   /**
+   * FIX-COM-002 Part 3 (P3-D3): Trust & Risk's eligibility-block read of the payee, on the decision
+   * pool. Absent: every payout's risk hold is unknown, so nothing is eligible.
+   */
+  readonly riskHolds?: PayoutRiskPort;
+  /**
    * The transactional outbox every change appends its canonical events through (FIX-COM-004 D-13):
    * the `Outbox` of `@fixora/platform-outbox`. Required unless a test passes its own `transitions`.
    */
@@ -282,6 +329,26 @@ export interface CommerceApplication {
       tx: Transaction,
       input: ResolveReconciliationItemInput,
     ) => Promise<CommandResult<ResolveReconciliationItemData>>;
+    /** FIX-COM-002 Part 3 (P3-D5): a staff member evaluates one payout (OD-W6-07 A). */
+    readonly evaluatePayoutEligibility: (
+      tx: Transaction,
+      input: PayoutCommandInput,
+    ) => Promise<PayoutCommandResult>;
+    /** FIX-COM-002 Part 3 (P3-D6): a person releases one eligible payout; never automatic. */
+    readonly releasePayout: (
+      tx: Transaction,
+      input: ReleasePayoutInput,
+    ) => Promise<PayoutCommandResult>;
+  };
+  /**
+   * FIX-COM-002 Part 3 (P3-D7): the follow-up of a release, run once its transaction committed,
+   * outside any transaction. Idempotent and re-runnable; a replayed key passes `noResend`.
+   */
+  readonly payoutCalls: {
+    readonly advance: (
+      followUp: PayoutFollowUp,
+      options?: { readonly noResend?: boolean },
+    ) => Promise<AdvanceOutcome>;
   };
   /**
    * The follow-up of a command that asked the provider (plan D-2, D-4): run it once the command's
@@ -300,6 +367,8 @@ export interface CommerceApplication {
       paymentId: string,
     ) => Promise<PaymentDto>;
     readonly getPaymentAsStaff: (paymentId: string) => Promise<StaffPaymentDto>;
+    /** FIX-COM-002 Part 3 (P3-D11): one payout with its release requests (staff). */
+    readonly getPayoutAsStaff: (payoutId: string) => Promise<StaffPayoutDto>;
     readonly getPaymentStatus: (
       viewer: { readonly kind: 'payer'; readonly userId: string },
       workOrderId: string,
@@ -396,6 +465,14 @@ export function composeCommerceApplication(deps: CommerceApplicationDeps): Comme
     );
   }
   const runtime = createRuntime(deps, sink);
+  const payoutRuntime: PayoutRuntime = Object.freeze({
+    ...runtime,
+    payoutRecords: payoutRepository,
+    consumedFacts: consumedFactRepository,
+    payeeReferences: payeeReferenceRepository,
+    releaseIntents: payoutReleaseIntentRepository,
+    riskHolds: deps.riskHolds,
+  });
   return Object.freeze({
     commands: Object.freeze({
       createPayment: (tx, input) => createPaymentCommand(runtime, tx, input),
@@ -406,7 +483,18 @@ export function composeCommerceApplication(deps: CommerceApplicationDeps): Comme
       reconcilePayment: (tx, input) => reconcilePaymentCommand(runtime, tx, input),
       resolveReconciliationItem: (tx, input) =>
         resolveReconciliationItemCommand(runtime, tx, input),
+      evaluatePayoutEligibility: (tx, input) =>
+        evaluatePayoutEligibilityCommand(payoutRuntime, tx, input),
+      releasePayout: (tx, input) => releasePayoutCommand(payoutRuntime, tx, input),
     } satisfies CommerceApplication['commands']),
+    payoutCalls: Object.freeze({
+      advance: (followUp: PayoutFollowUp, options: { readonly noResend?: boolean } = {}) =>
+        advancePayoutRelease(payoutRuntime, followUp.operationId, {
+          ...(options.noResend === true ? { noResend: true } : {}),
+          // P3-D13: what the after-commit step writes is the system actor's
+          actor: PROVIDER_ANSWER_ACTOR,
+        }),
+    }),
     providerCalls: Object.freeze({
       advance: (
         followUp: FollowUp,
@@ -433,6 +521,7 @@ export function composeCommerceApplication(deps: CommerceApplicationDeps): Comme
       getPayment: (viewer: { readonly kind: 'payer'; readonly userId: string }, id: string) =>
         getPayment(runtime, viewer, id),
       getPaymentAsStaff: (id: string) => getPaymentAsStaff(runtime, id),
+      getPayoutAsStaff: (id: string) => getPayoutAsStaff(payoutRuntime, id),
       getPaymentStatus: (viewer: { readonly kind: 'payer'; readonly userId: string }, id: string) =>
         getPaymentStatus(runtime, viewer, id),
       getRefund: (viewer: PaymentViewer, paymentId: string, refundId: string) =>
@@ -474,6 +563,10 @@ function sinkOf(deps: CommerceApplicationDeps): TransitionSink {
   }
   return createOutboxTransitionSink({
     outbox: deps.outbox,
-    readers: { payments: paymentRepository, reconciliation: reconciliationRepository },
+    readers: {
+      payments: paymentRepository,
+      reconciliation: reconciliationRepository,
+      payoutRecords: payoutRepository,
+    },
   });
 }

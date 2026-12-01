@@ -32,6 +32,8 @@ const PROVIDER_CALLS = /\b(callPaymentProvider|resolvePaymentCall|settleFromReco
 const PROVIDER_CALLERS: ReadonlySet<string> = new Set([
   'commands/advance.ts',
   'commands/provider-sweep.ts',
+  // FIX-COM-002 Part 3 (P3-D7): the payout release's advance, run after the person's ask committed
+  'commands/payout-advance.ts',
 ]);
 
 /** The index ranges inside the parentheses of every `.transaction(` call. */
@@ -144,7 +146,8 @@ describe('FIX-COM-002: the application layer reaches the provider only outside a
     const sends = sources.flatMap(({ name, text }) =>
       [...text.matchAll(/\bcallPaymentProvider\s*\(/g)].map(() => name),
     );
-    expect(sends).toEqual(['commands/advance.ts']);
+    // FIX-COM-002 Part 3 (P3-D7): the payout release's advance is the second send site, held below
+    expect(sends).toEqual(['commands/advance.ts', 'commands/payout-advance.ts']);
     const advance = sources.find((s) => s.name === 'commands/advance.ts');
     if (advance === undefined) throw new Error('scan missed advance.ts');
     expect(advance.text).toMatch(
@@ -196,6 +199,65 @@ describe('FIX-COM-004 Part 3: the provider sweep never sends a call', () => {
     );
     expect(sweep.text).toMatch(
       /outsideAnyTransaction\('resolvePaymentCall'\);\s*try \{\s*const resolved = await resolvePaymentCall\(/,
+    );
+  });
+});
+
+describe('FIX-COM-002 Part 3 (P3-D7, P3-D8): a payout is released only by a person, and asked only once recorded', () => {
+  const find = (name: string) => {
+    const found = sources.find((s) => s.name === name);
+    if (found === undefined) throw new Error(`scan missed ${name}`);
+    return found;
+  };
+
+  test('only the person-initiated ReleasePayout names requestPayoutRelease; no job, sweep or consumer does', () => {
+    const naming = sources
+      .filter(({ text }) => /\brequestPayoutRelease\s*\(/.test(text))
+      .map(({ name }) => name)
+      .sort();
+    expect(naming).toEqual(['commands/payout-commands.ts']);
+    const command = find('commands/payout-commands.ts');
+    // the ask carries a person: the user actor of the route, never a system actor
+    expect(command.text).toMatch(
+      /requestPayoutRelease\(payout, \{\s*facts,\s*rule,\s*now: runtime\.clock\(\),\s*actor: personOf\(actor\),\s*\}\)/,
+    );
+    expect(command.text).toMatch(/const actor = userActor\(input\.actor, name\);/);
+    // the advance names only the provider's answers, never the ask
+    for (const name of [
+      'commands/payout-advance.ts',
+      'commands/sweep.ts',
+      'commands/provider-sweep.ts',
+    ]) {
+      expect(find(name).text, name).not.toMatch(/requestPayoutRelease|releasePayoutCommand/);
+    }
+  });
+
+  test('the release records its intent in the ask transaction and names no provider call', () => {
+    const command = find('commands/payout-commands.ts');
+    expect(command.text).not.toMatch(/callPaymentProvider|resolvePaymentCall/);
+    const ask = command.text.slice(
+      command.text.indexOf('export async function releasePayoutCommand('),
+    );
+    // the ask runs in the route's request transaction and opens none of its own
+    expect(ask).not.toMatch(/\.transaction\s*\(/);
+    expect(ask.indexOf('recordReleaseIntent(')).toBeGreaterThan(0);
+    expect(ask).toMatch(/followUp: Object\.freeze\(\{ operationId: intent\.operationId \}\)/);
+  });
+
+  test('the payout send rebuilds its request from a recorded, unresolved intent, and a replay never re-sends', () => {
+    const advance = find('commands/payout-advance.ts');
+    expect([...advance.text.matchAll(/\bcallPaymentProvider\s*\(/g)]).toHaveLength(1);
+    expect(advance.text).toMatch(
+      /const prepared = await database\.transaction\(\(tx\) => prepare\(runtime, tx, operationId\)\);\s*if \(prepared\.kind === 'RESOLVED'\) return/,
+    );
+    const prepare = advance.text.slice(
+      advance.text.indexOf('async function prepare('),
+      advance.text.indexOf('export async function advancePayoutRelease('),
+    );
+    expect(prepare).toMatch(/loadReleaseIntent\(tx, operationId\)/);
+    expect(prepare).toMatch(/if \(intent\.resolution !== null\) return/);
+    expect(advance.text).toMatch(
+      /if \(recorded\?\.status === 'NOT_APPLIED'\) \{[^}]*outcome = Object\.freeze\(\{ kind: 'RESULT', result: recorded, replayed: true/,
     );
   });
 });

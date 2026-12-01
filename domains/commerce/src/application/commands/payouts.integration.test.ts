@@ -1,0 +1,630 @@
+import { randomUUID } from 'node:crypto';
+
+import { basisPoints } from '@fixora/money';
+import { PROVIDER_OUTCOME_UNKNOWN, PROVIDER_UNAVAILABLE } from '@fixora/platform-adapters';
+import * as testing from '@fixora/platform-database/testing';
+import type { Transaction } from '@fixora/platform-database';
+import { readAuditEvents } from '@fixora/platform-audit/testing';
+import { runWithContext } from '@fixora/platform-observability';
+import { readPaymentCall } from '@fixora/platform-payments';
+import {
+  type ScriptedPaymentProvider,
+  createScriptedPaymentProvider,
+  scriptedFailure,
+  succeed,
+} from '@fixora/platform-payments/testing';
+import { afterAll, beforeAll, beforeEach, describe, expect, test } from 'vitest';
+
+import type {
+  CommerceApplication,
+  CommerceOutboxEventInput,
+  PayoutCommandResult,
+  PayoutFollowUp,
+} from '../../contracts/application.js';
+import type { Payout } from '../../domain/aggregates/model.js';
+import { testChange } from '../../domain/state-machines/minted.test-support.js';
+import {
+  appRejection,
+  createCapturedPayment,
+  useTestDatabase,
+} from '../../infrastructure/repositories/commerce.test-support.js';
+import { consumedFactRepository } from '../../infrastructure/repositories/consumed-fact-repository.js';
+import { paymentRepository } from '../../infrastructure/repositories/payment-repository.js';
+import {
+  payeeReferenceRepository,
+  payoutReleaseIntentRepository,
+} from '../../infrastructure/repositories/payout-release-repository.js';
+import { payoutRepository } from '../../infrastructure/repositories/payout-repository.js';
+import {
+  OTHER_STAFF,
+  STAFF,
+  TEST_FEE_BPS,
+  type World,
+  composeFor,
+  newWorld,
+  person,
+  usd,
+} from './application.test-support.js';
+
+/**
+ * FIX-COM-002 Part 3 on a real PostgreSQL with the scripted provider (plan P3-3; OD-W6-07 option A,
+ * founder round 34): a payout is eligible once the work is complete with no open claim, no open
+ * dispute, no risk hold and an active payee; a person evaluates it and a person releases it, and
+ * nothing releases on its own. The release records its intent before any call (ADR-0019 PC-4) and
+ * the call runs after the commit. Payouts are seeded through the repositories, because no command
+ * creates one yet (G-COM-002-6). Every amount, rate and rule value is a test value: the rule version
+ * below is a test version of `commerce.payout-release`, never a founder value.
+ */
+const RULE_POLICY = 'commerce.payout-release';
+const TEST_RULE = { requireCustomerSignoff: false, reviewPeriodSeconds: 0 };
+const PROVIDER_TIME = new Date('2026-11-27T09:59:58.000Z');
+const released = (status: 'SUCCEEDED' | 'DECLINED', minor: bigint) =>
+  succeed({
+    status,
+    providerReference: `po_${randomUUID().slice(0, 8)}`,
+    amount: usd(minor),
+    occurredAt: PROVIDER_TIME,
+  });
+
+interface Seeded {
+  readonly payout: Payout;
+  readonly workOrderId: string;
+  readonly payeeOrganizationId: string;
+}
+
+describe('FIX-COM-002 Part 3: payout evaluation and person-initiated release', () => {
+  const handle = useTestDatabase(testing, { beforeAll, afterAll });
+  const db = handle.db;
+  const inTx = <T>(work: (tx: Transaction) => Promise<T>): Promise<T> =>
+    runWithContext({ correlation_id: randomUUID(), request_id: randomUUID() }, () =>
+      handle.inTx(work),
+    );
+  let world: World;
+  let fake: ScriptedPaymentProvider;
+  let app: CommerceApplication;
+
+  beforeEach(() => {
+    world = newWorld();
+    fake = createScriptedPaymentProvider();
+    app = composeFor(db(), world, fake.providers);
+  });
+
+  const rows = async <R>(sql: string, params: readonly unknown[] = []): Promise<R[]> =>
+    inTx(async (tx: Transaction) => (await tx.query(sql, params as never)).rows as R[]);
+
+  /** A captured payment with its fee split, its processing fee and a NOT_ELIGIBLE payout. */
+  async function seedPayout(): Promise<Seeded> {
+    return inTx(async (tx) => {
+      const { payment, authorization, capture } = await createCapturedPayment(tx, usd(10_000n));
+      const { split, rootVersion } = await paymentRepository.recordFeeSplit(
+        tx,
+        payment.id,
+        payment.version,
+        {
+          paymentCaptureId: capture.id,
+          paymentAuthorizationId: authorization.id,
+          scopeVersionId: authorization.scopeVersionId,
+          basis: authorization.amount,
+          rate: basisPoints(TEST_FEE_BPS),
+          policyName: 'commerce.platform-fee',
+          policyVersion: 1,
+          computedAt: world.now,
+        },
+      );
+      const { processingFee } = await paymentRepository.recordProcessingFee(
+        tx,
+        payment.id,
+        rootVersion,
+        { paymentCaptureId: capture.id, amount: usd(300n), recordedAt: world.now },
+      );
+      // the payment walks its legal path to CAPTURED (the repositories record children only)
+      let current = await paymentRepository.loadPayment(tx, payment.id);
+      for (const state of [
+        'AUTHORIZATION_PENDING',
+        'AUTHORIZED',
+        'CAPTURE_PENDING',
+        'CAPTURED',
+      ] as const) {
+        if (current === undefined) throw new Error('no payment');
+        current = await paymentRepository.savePayment(
+          tx,
+          testChange({ id: current.id, version: current.version, from: current.state, state }),
+        );
+      }
+      const payout = await payoutRepository.createPayout(tx, {
+        payeeAmountId: split.payeeAmount.id,
+        processingFeeId: processingFee.id,
+        paymentId: payment.id,
+        paymentCaptureId: capture.id,
+        payeeOrganizationId: payment.payeeOrganizationId,
+        payeeShare: split.payeeAmount.amount,
+        processingFee: processingFee.amount,
+        provider: fake.providers.provider,
+      });
+      return {
+        payout,
+        workOrderId: payment.workOrderId,
+        payeeOrganizationId: payment.payeeOrganizationId,
+      };
+    });
+  }
+
+  const completeWork = (seeded: Seeded) =>
+    inTx((tx) =>
+      consumedFactRepository.recordServiceFact(tx, {
+        kind: 'WORK_COMPLETED',
+        subjectId: randomUUID(),
+        workOrderId: seeded.workOrderId,
+        eventId: randomUUID(),
+        occurredAt: new Date(world.now.getTime() - 3_600_000),
+      }),
+    );
+  const recordPayee = (seeded: Seeded) =>
+    inTx((tx) =>
+      payeeReferenceRepository.recordPayeeReference(tx, {
+        payeeOrganizationId: seeded.payeeOrganizationId,
+        provider: fake.providers.provider,
+        providerPayeeReference: `acct_${seeded.payeeOrganizationId.slice(0, 8)}`,
+        recordedAt: world.now,
+      }),
+    );
+  const openClaim = (seeded: Seeded) =>
+    inTx((tx) =>
+      consumedFactRepository.placeClaimHold(tx, {
+        claimId: randomUUID(),
+        workOrderId: seeded.workOrderId,
+        serviceRequestId: randomUUID(),
+        eventId: randomUUID(),
+        at: world.now,
+      }),
+    );
+  const openDispute = (seeded: Seeded) =>
+    inTx(async (tx) => {
+      const payment = await paymentRepository.loadPayment(tx, seeded.payout.paymentId);
+      if (payment === undefined) throw new Error('no payment');
+      return paymentRepository.openDispute(tx, payment.id, payment.version, {
+        amount: usd(1_000n),
+        providerReference: `dp_${randomUUID().slice(0, 8)}`,
+        openedAt: world.now,
+      });
+    });
+
+  /** Every condition of option A holds, under the test rule version. */
+  async function favourable(seeded?: Seeded): Promise<Seeded> {
+    const s = seeded ?? (await seedPayout());
+    world.policies.set(RULE_POLICY, { version: 1, values: TEST_RULE });
+    world.risk.set(s.payeeOrganizationId, 'CLEAR');
+    await completeWork(s);
+    await recordPayee(s);
+    return s;
+  }
+
+  const payoutNow = async (id: string): Promise<Payout> => {
+    const found = await inTx((tx) => payoutRepository.loadPayout(tx, id));
+    if (found === undefined) throw new Error('no payout');
+    return found;
+  };
+  const evaluate = async (id: string, actor = STAFF): Promise<PayoutCommandResult> => {
+    const current = await payoutNow(id);
+    return inTx((tx) =>
+      app.commands.evaluatePayoutEligibility(tx, {
+        actor: person(actor),
+        payoutId: id,
+        expectedVersion: current.version,
+      }),
+    );
+  };
+  const release = async (
+    id: string,
+    actor = OTHER_STAFF,
+    application: CommerceApplication = app,
+  ): Promise<PayoutCommandResult> => {
+    const current = await payoutNow(id);
+    return inTx((tx) =>
+      application.commands.releasePayout(tx, {
+        actor: person(actor),
+        payoutId: id,
+        expectedVersion: current.version,
+        reason: 'test release',
+      }),
+    );
+  };
+  const followUpOf = (result: PayoutCommandResult): PayoutFollowUp => {
+    if (result.followUp === undefined) throw new Error('the release named no follow-up');
+    return result.followUp;
+  };
+  const held = async (): Promise<Seeded> => {
+    const s = await favourable();
+    await evaluate(s.payout.id);
+    expect((await payoutNow(s.payout.id)).state).toBe('HOLD');
+    return s;
+  };
+  const intents = (payoutId: string) =>
+    inTx((tx) => payoutReleaseIntentRepository.listReleaseIntents(tx, payoutId));
+
+  describe('EvaluatePayoutEligibility (P3-D5)', () => {
+    test('every condition holds: NOT_ELIGIBLE -> ELIGIBLE -> HOLD, each move handed over, one audit row', async () => {
+      const s = await favourable();
+      const result = await evaluate(s.payout.id);
+      expect(result.outcome).toBe('changed');
+      expect(result.data.eligibility).toEqual({
+        eligible: true,
+        reasons: [],
+        rule: { policy_name: RULE_POLICY, policy_version: 1 },
+      });
+      expect(result.data.payout).toMatchObject({ state: 'HOLD', version: 3 });
+      expect(world.recorded.flatMap((r) => r.records.map((x) => x.operation))).toEqual([
+        'markPayoutEligible',
+        'placePayoutHold',
+      ]);
+      expect(world.recorded.every((r) => r.actor.type === 'user' && r.actor.id === STAFF)).toBe(
+        true,
+      );
+      const audit = (await readAuditEvents(db(), { actorId: STAFF })).filter(
+        (row) => row.resource_id === s.payout.id,
+      );
+      expect(audit.map((r) => r.action)).toEqual(['payout.eligibility.evaluate']);
+      // nothing is released and no provider is asked
+      expect(fake.scripts.createPayout.callCount).toBe(0);
+      expect(await intents(s.payout.id)).toEqual([]);
+    });
+
+    test('no active commerce.payout-release version: nothing is eligible (fail closed), nothing moves', async () => {
+      const s = await favourable();
+      world.policies.delete(RULE_POLICY);
+      const result = await evaluate(s.payout.id);
+      expect(result.outcome).toBe('unchanged');
+      expect(result.data.eligibility).toEqual({
+        eligible: false,
+        reasons: ['RELEASE_RULE_UNCONFIGURED'],
+        rule: null,
+      });
+      expect((await payoutNow(s.payout.id)).state).toBe('NOT_ELIGIBLE');
+      expect(world.recorded).toEqual([]);
+    });
+
+    // OD-W6-07 option A, condition by condition: each alone keeps the payout NOT_ELIGIBLE
+    test.each([
+      ['the work is not known complete', 'WORK_COMPLETION_UNKNOWN'],
+      ['a claim is open', 'CLAIM_OPEN'],
+      ['a dispute is recorded', 'DISPUTE_RECORDED'],
+      ['the payee has a risk hold', 'RISK_HOLD_ACTIVE'],
+      ['the risk hold cannot be read', 'RISK_HOLD_UNKNOWN'],
+      ['the payee is not active', 'PAYEE_NOT_ACTIVE'],
+    ] as const)('%s: not eligible (%s), nothing moves', async (_name, reason) => {
+      const s = await seedPayout();
+      world.policies.set(RULE_POLICY, { version: 1, values: TEST_RULE });
+      world.risk.set(s.payeeOrganizationId, 'CLEAR');
+      if (reason !== 'WORK_COMPLETION_UNKNOWN') await completeWork(s);
+      if (reason !== 'PAYEE_NOT_ACTIVE') await recordPayee(s);
+      if (reason === 'CLAIM_OPEN') await openClaim(s);
+      if (reason === 'DISPUTE_RECORDED') await openDispute(s);
+      if (reason === 'RISK_HOLD_ACTIVE') world.risk.set(s.payeeOrganizationId, 'BLOCKED');
+      if (reason === 'RISK_HOLD_UNKNOWN') world.risk.set(s.payeeOrganizationId, 'UNKNOWN');
+      const result = await evaluate(s.payout.id);
+      expect(result.outcome).toBe('unchanged');
+      expect(result.data.eligibility?.reasons).toContain(reason);
+      expect(result.data.eligibility?.eligible).toBe(false);
+      expect((await payoutNow(s.payout.id)).state).toBe('NOT_ELIGIBLE');
+      expect(world.recorded).toEqual([]);
+    });
+
+    test('no risk port composed: the risk hold is unknown, never clear', async () => {
+      const s = await favourable();
+      const bare = composeFor(db(), world, fake.providers, { noRiskPort: true });
+      const current = await payoutNow(s.payout.id);
+      const result = await inTx((tx) =>
+        bare.commands.evaluatePayoutEligibility(tx, {
+          actor: person(STAFF),
+          payoutId: s.payout.id,
+          expectedVersion: current.version,
+        }),
+      );
+      expect(result.data.eligibility?.reasons).toEqual(['RISK_HOLD_UNKNOWN']);
+    });
+
+    test('a payout already held is not evaluated again; a stale version is refused', async () => {
+      const s = await held();
+      const error = await appRejection(evaluate(s.payout.id));
+      expect(error.code).toBe('COMMERCE_INVALID_STATE_TRANSITION');
+      const fresh = await favourable();
+      const stale = await appRejection(
+        inTx((tx) =>
+          app.commands.evaluatePayoutEligibility(tx, {
+            actor: person(STAFF),
+            payoutId: fresh.payout.id,
+            expectedVersion: 9,
+          }),
+        ),
+      );
+      expect(stale.code).toBe('VERSION_CONFLICT');
+    });
+
+    test('an unknown payout is COMMERCE_PAYOUT_NOT_FOUND', async () => {
+      const error = await appRejection(
+        inTx((tx) =>
+          app.commands.evaluatePayoutEligibility(tx, {
+            actor: person(STAFF),
+            payoutId: randomUUID(),
+            expectedVersion: 1,
+          }),
+        ),
+      );
+      expect(error.code).toBe('COMMERCE_PAYOUT_NOT_FOUND');
+    });
+  });
+
+  describe('ReleasePayout (P3-D6, P3-D7)', () => {
+    test('a person releases a held payout: the intent is recorded before any call, the call runs only in the advance', async () => {
+      const s = await held();
+      const asked = await release(s.payout.id);
+      const followUp = followUpOf(asked);
+      expect(asked.data.payout).toMatchObject({ state: 'RELEASE_PENDING' });
+      expect(asked.data.request).toEqual({ operation_id: followUp.operationId, status: 'WAITING' });
+      // record before send: the intent is committed and the provider has not been asked
+      expect(fake.scripts.createPayout.callCount).toBe(0);
+      expect(await intents(s.payout.id)).toEqual([
+        expect.objectContaining({
+          operationId: followUp.operationId,
+          payoutId: s.payout.id,
+          amount: usd(8_700n),
+          askedByUserId: OTHER_STAFF,
+          resolution: null,
+        }),
+      ]);
+      // requestPayoutRelease announces nothing
+      expect(world.recorded.at(-1)?.records.map((r) => r.operation)).toEqual([
+        'requestPayoutRelease',
+      ]);
+      expect(world.recorded.at(-1)?.actor).toEqual({ type: 'user', id: OTHER_STAFF });
+      const audit = (await readAuditEvents(db(), { actorId: OTHER_STAFF })).filter(
+        (row) => row.resource_id === s.payout.id,
+      );
+      expect(audit.map((r) => r.action)).toEqual(['payout.release']);
+
+      fake.scripts.createPayout.script(released('SUCCEEDED', 8_700n));
+      const outcome = await app.payoutCalls.advance(followUp);
+      expect(outcome.kind).toBe('APPLIED');
+      expect(fake.scripts.createPayout.callCount).toBe(1);
+      // the call record is keyed by the intent's operation id (PC-1) and carries the payout amount
+      const recorded = await inTx((tx) => readPaymentCall(tx, followUp.operationId));
+      expect(recorded).toMatchObject({
+        status: 'SUCCEEDED',
+        operation: 'createPayout',
+        fact: { subject: 'PAYOUT_RELEASE', amount: usd(8_700n) },
+      });
+      expect((await payoutNow(s.payout.id)).state).toBe('RELEASED');
+      expect(await intents(s.payout.id)).toEqual([
+        expect.objectContaining({ resolution: 'APPLIED' }),
+      ]);
+      expect(world.recorded.at(-1)?.records.map((r) => r.operation)).toEqual([
+        'confirmPayoutRelease',
+      ]);
+      // idempotent: a second advance answers the resolution and sends nothing
+      expect(await app.payoutCalls.advance(followUp)).toEqual({
+        kind: 'RESOLVED',
+        resolution: 'APPLIED',
+      });
+      expect(fake.scripts.createPayout.callCount).toBe(1);
+      const staff = await app.queries.getPayoutAsStaff(s.payout.id);
+      expect(staff.state).toBe('RELEASED');
+      expect(staff.release_requests).toEqual([
+        expect.objectContaining({ operation_id: followUp.operationId, resolution: 'APPLIED' }),
+      ]);
+    });
+
+    test('a declined release fails the payout; nothing retries it', async () => {
+      const s = await held();
+      const followUp = followUpOf(await release(s.payout.id));
+      fake.scripts.createPayout.script(released('DECLINED', 8_700n));
+      expect((await app.payoutCalls.advance(followUp)).kind).toBe('APPLIED');
+      expect((await payoutNow(s.payout.id)).state).toBe('FAILED');
+      expect(world.recorded.at(-1)?.records.map((r) => r.operation)).toEqual(['failPayoutRelease']);
+      expect(fake.scripts.createPayout.callCount).toBe(1);
+    });
+
+    test('a call the provider did not take opens one item naming the payout; a replay never re-sends it', async () => {
+      const s = await held();
+      const followUp = followUpOf(await release(s.payout.id));
+      fake.scripts.createPayout.script(scriptedFailure(PROVIDER_UNAVAILABLE, 'createPayout'));
+      const outcome = await app.payoutCalls.advance(followUp);
+      expect(outcome).toMatchObject({
+        kind: 'RECONCILIATION',
+        reconciliationKind: 'PROVIDER_NOT_APPLIED',
+        resolved: true,
+      });
+      const items = await rows<{ payout_id: string; payment_id: string }>(
+        'SELECT payout_id, payment_id FROM commerce.reconciliation_items WHERE payout_id = $1',
+        [s.payout.id],
+      );
+      expect(items).toEqual([{ payout_id: s.payout.id, payment_id: s.payout.paymentId }]);
+      expect((await payoutNow(s.payout.id)).state).toBe('RELEASE_PENDING');
+      expect(await app.payoutCalls.advance(followUp, { noResend: true })).toEqual({
+        kind: 'RESOLVED',
+        resolution: 'RECONCILIATION',
+      });
+      expect(fake.scripts.createPayout.callCount).toBe(1);
+    });
+
+    test('an unknown outcome opens one item and leaves the intent open for a person', async () => {
+      const s = await held();
+      const followUp = followUpOf(await release(s.payout.id));
+      fake.scripts.createPayout.script(scriptedFailure(PROVIDER_OUTCOME_UNKNOWN, 'createPayout'));
+      const outcome = await app.payoutCalls.advance(followUp);
+      expect(outcome).toMatchObject({
+        kind: 'RECONCILIATION',
+        reconciliationKind: 'PROVIDER_OUTCOME_UNKNOWN',
+        resolved: false,
+      });
+      expect(await intents(s.payout.id)).toEqual([
+        expect.objectContaining({
+          resolution: null,
+          reconciliationItemId: expect.any(String) as unknown,
+        }),
+      ]);
+      expect((await payoutNow(s.payout.id)).state).toBe('RELEASE_PENDING');
+    });
+
+    test('the release re-evaluates: a claim opened after the hold refuses it, and nothing is written', async () => {
+      const s = await held();
+      await openClaim(s);
+      const before = await payoutNow(s.payout.id);
+      const error = await appRejection(release(s.payout.id));
+      expect(error.code).toBe('COMMERCE_PAYOUT_NOT_ELIGIBLE');
+      expect(await payoutNow(s.payout.id)).toEqual(before);
+      expect(await intents(s.payout.id)).toEqual([]);
+      expect(fake.scripts.createPayout.callCount).toBe(0);
+    });
+
+    test('a risk hold placed after the hold refuses the release', async () => {
+      const s = await held();
+      world.risk.set(s.payeeOrganizationId, 'BLOCKED');
+      expect((await appRejection(release(s.payout.id))).code).toBe('COMMERCE_PAYOUT_NOT_ELIGIBLE');
+      expect(await intents(s.payout.id)).toEqual([]);
+    });
+
+    test('a payout never evaluated is not released (no path skips the hold)', async () => {
+      const s = await favourable();
+      const error = await appRejection(release(s.payout.id));
+      expect(error.code).toBe('COMMERCE_INVALID_STATE_TRANSITION');
+      expect(await intents(s.payout.id)).toEqual([]);
+    });
+
+    test('no payout provider composed: refused before anything is written', async () => {
+      const s = await held();
+      const bare = composeFor(db(), world, undefined);
+      const before = await payoutNow(s.payout.id);
+      const error = await appRejection(release(s.payout.id, OTHER_STAFF, bare));
+      expect(error.code).toBe('COMMERCE_PROVIDER_NOT_CONFIGURED');
+      expect(await payoutNow(s.payout.id)).toEqual(before);
+      expect(await intents(s.payout.id)).toEqual([]);
+    });
+
+    test('a member of the payee company cannot release its own payout (OD-COM-002-03 placeholder)', async () => {
+      const s = await held();
+      const member = randomUUID();
+      world.memberships.set(member, [s.payeeOrganizationId]);
+      const error = await appRejection(release(s.payout.id, member));
+      expect(error.code).toBe('COMMERCE_ACTOR_NOT_PERMITTED');
+      expect(await intents(s.payout.id)).toEqual([]);
+    });
+
+    test('a system actor is refused: only a person asks', async () => {
+      const s = await held();
+      const current = await payoutNow(s.payout.id);
+      await expect(
+        inTx((tx) =>
+          app.commands.releasePayout(tx, {
+            actor: { type: 'system', id: 'commerce.provider-answer' },
+            payoutId: s.payout.id,
+            expectedVersion: current.version,
+            reason: 'automatic',
+          }),
+        ),
+      ).rejects.toThrow();
+      expect(await intents(s.payout.id)).toEqual([]);
+    });
+
+    test('a reason is required', async () => {
+      const s = await held();
+      const current = await payoutNow(s.payout.id);
+      const error = await appRejection(
+        inTx((tx) =>
+          app.commands.releasePayout(tx, {
+            actor: person(OTHER_STAFF),
+            payoutId: s.payout.id,
+            expectedVersion: current.version,
+            reason: ' ',
+          }),
+        ),
+      );
+      expect(error.code).toBe('COMMERCE_REQUEST_INVALID');
+    });
+
+    test('the intents table refuses a change of the ask and a delete', async () => {
+      const s = await held();
+      const followUp = followUpOf(await release(s.payout.id));
+      const constraint = async (sql: string): Promise<unknown> => {
+        try {
+          await rows(sql, [followUp.operationId]);
+          return undefined;
+        } catch (error) {
+          return (error as { cause?: { constraint?: string } }).cause?.constraint ?? error;
+        }
+      };
+      expect(
+        await constraint(
+          'UPDATE commerce.payout_release_intents SET amount_minor = 1 WHERE operation_id = $1',
+        ),
+      ).toBe('payout_release_intents_ask_fixed');
+      expect(
+        await constraint('DELETE FROM commerce.payout_release_intents WHERE operation_id = $1'),
+      ).toBeDefined();
+      expect(await intents(s.payout.id)).toHaveLength(1);
+    });
+  });
+
+  describe('the payout events through the outbox writer (P3-D9)', () => {
+    test('evaluate and a confirmed release append ELIGIBLE, HELD and RELEASED in their own transactions; the ask appends nothing', async () => {
+      const appended: CommerceOutboxEventInput[] = [];
+      const withOutbox = composeFor(db(), world, fake.providers, {
+        outbox: {
+          async append(tx, input) {
+            await tx.query('SELECT 1');
+            appended.push(input);
+            return input;
+          },
+        },
+      });
+      const s = await favourable();
+      const current = await payoutNow(s.payout.id);
+      await inTx((tx) =>
+        withOutbox.commands.evaluatePayoutEligibility(tx, {
+          actor: person(STAFF),
+          payoutId: s.payout.id,
+          expectedVersion: current.version,
+        }),
+      );
+      expect(appended.map((e) => e.event_type)).toEqual([
+        'fixora.commerce.payout_eligible',
+        'fixora.commerce.payout_held',
+      ]);
+      const asked = await release(s.payout.id, OTHER_STAFF, withOutbox);
+      expect(appended).toHaveLength(2);
+      fake.scripts.createPayout.script(released('SUCCEEDED', 8_700n));
+      await withOutbox.payoutCalls.advance(followUpOf(asked));
+      expect(appended.map((e) => e.event_type)).toEqual([
+        'fixora.commerce.payout_eligible',
+        'fixora.commerce.payout_held',
+        'fixora.commerce.payout_released',
+      ]);
+      const [eligible, , releasedEvent] = appended;
+      expect(eligible).toMatchObject({
+        aggregate_type: 'Payout',
+        aggregate_id: s.payout.id,
+        actor_type: 'user',
+        actor_id: STAFF,
+        payload: {
+          payout_id: s.payout.id,
+          payment_id: s.payout.paymentId,
+          payee_organization_id: s.payeeOrganizationId,
+          amount: { amount_minor: 8700, currency: 'USD' },
+          payout_state: 'ELIGIBLE',
+        },
+      });
+      // exactly the schema's five fields (additionalProperties: false)
+      expect(Object.keys(releasedEvent?.payload ?? {}).sort()).toEqual([
+        'amount',
+        'payee_organization_id',
+        'payment_id',
+        'payout_id',
+        'payout_state',
+      ]);
+      // the provider's answer is applied under the system actor (P3-D13)
+      expect(releasedEvent).toMatchObject({
+        actor_type: 'system',
+        payload: { payout_state: 'RELEASED' },
+      });
+    });
+  });
+});
