@@ -664,7 +664,7 @@ export const RETENTION_CLASSES: RetentionRegistry = Object.freeze([
     'INTERNAL',
     'The provider-call operation a reconciliation item opened for an already resolved intent is about: ids only (append only).',
   ),
-  // FIX-COM-004 Part 3 (plan P3-D8; migration 0111): the provider sweep's records
+  // FIX-COM-004 Part 3 (plan P3-D8; migration 0113): the provider sweep's records
   commerceRecord(
     'commerce-provider-event-fact-sweep',
     'commerce.provider_event_fact_sweeps',

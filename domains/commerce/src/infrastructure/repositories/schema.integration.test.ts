@@ -104,7 +104,7 @@ describe('FIX-COM-001 AC-1 to AC-4, AC-6: the commerce schema', () => {
         'provider_event_facts',
         'provider_event_fact_amounts',
         'reconciliation_item_operations',
-        // FIX-COM-004 Part 3 (migration 0111): the provider sweep's records
+        // FIX-COM-004 Part 3 (migration 0113): the provider sweep's records
         'provider_event_fact_sweeps',
         'provider_call_read_attempts',
       ].sort(),
@@ -163,7 +163,7 @@ describe('FIX-COM-001 AC-1 to AC-4, AC-6: the commerce schema', () => {
         // FIX-COM-002: the fee policy version and rate a capture took (migration 0071)
         'provider_call_intents.split_policy_version',
         'provider_call_intents.split_rate_bps',
-        // FIX-COM-004 Part 3 (migration 0111): an examination's number, never an amount
+        // FIX-COM-004 Part 3 (migration 0113): an examination's number, never an amount
         'provider_call_read_attempts.attempt',
         'reconciliation_items.version',
       ].sort(),
@@ -348,7 +348,7 @@ describe('FIX-COM-001 AC-1 to AC-4, AC-6: the commerce schema', () => {
        FROM pg_class c WHERE c.relnamespace = 'commerce'::regnamespace AND c.relkind = 'r'`,
     );
     // FIX-COM-004 Part 1: the two records of consumed facts (migration 0082); Part 2 two more (0092)
-    // FIX-COM-004 Part 3: the provider sweep's two records (0111), ids, codes and instants only
+    // FIX-COM-004 Part 3: the provider sweep's two records (0113), ids, codes and instants only
     expect(comments).toHaveLength(22);
     for (const row of comments) {
       expect(row.comment, row.name).toMatch(
@@ -615,7 +615,7 @@ describe('FIX-COM-001 AC-1 to AC-4, AC-6: the commerce schema', () => {
         'echoed_operation_id',
         'ask_kind',
         'ask_operation_id',
-        // FIX-COM-004 Part 3 (migration 0111, P3-D3): whether the provider echoed it
+        // FIX-COM-004 Part 3 (migration 0113, P3-D3): whether the provider echoed it
         'ask_operation_echoed',
         'needs_confirmation',
         'disposition',

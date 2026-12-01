@@ -169,7 +169,7 @@ describe('FIX-COM-001: the record repositories', () => {
       ).toBe('provider_event_facts_ask_operation_echoed_check');
     });
 
-    describe('the provider sweep records (FIX-COM-004 Part 3, P3-D8; migration 0111)', () => {
+    describe('the provider sweep records (FIX-COM-004 Part 3, P3-D8; migration 0113)', () => {
       const keptFact = async (): Promise<string> => {
         const event = await inTx((tx) =>
           events.recordProviderEvent(tx, {
@@ -338,7 +338,7 @@ describe('FIX-COM-001: the record repositories', () => {
     });
   });
 
-  describe('the examinations of unknown calls (FIX-COM-004 Part 3, P3-D6; migration 0111)', () => {
+  describe('the examinations of unknown calls (FIX-COM-004 Part 3, P3-D6; migration 0113)', () => {
     test('numbered from one per operation, append only, a closed outcome', async () => {
       const operationId = newId();
       const record = (outcome: 'UNRESOLVED' | 'READ_FAILED' | 'RESOLVED') =>

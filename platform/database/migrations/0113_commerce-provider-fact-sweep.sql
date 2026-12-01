@@ -1,4 +1,4 @@
--- 0111_commerce-provider-fact-sweep.sql (FIX-COM-004 Part 3; a provisional number: the next free one on main, renumbered by the merge queue if another lane takes it first)
+-- 0113_commerce-provider-fact-sweep.sql (FIX-COM-004 Part 3; renumbered at merge from the provisional 0111, taken on main by 0111_platform-feature-flags.sql)
 -- owner: commerce
 --
 -- Part 3 of the Commerce events and consumers: the provider-calling half of ReconcilePayments

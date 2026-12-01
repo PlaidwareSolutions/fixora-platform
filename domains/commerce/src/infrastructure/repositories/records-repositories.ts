@@ -374,7 +374,7 @@ function assertEventFact(input: ProviderEventFact, operation: string): void {
   assertThat(isDate(input.recordedAt), operation, 'recordedAt', 'a valid Date');
 }
 
-// provider fact sweep (FIX-COM-004 Part 3, plan P3-D4, P3-D8; migration 0111) ------------------
+// provider fact sweep (FIX-COM-004 Part 3, plan P3-D4, P3-D8; migration 0113) ------------------
 
 const SWEEP_COLUMNS = `provider_event_id, restored_ask_kind, restored_operation_id,
   needs_confirmation, settlement, outcome, awaiting_code, reconciliation_item_id, swept_at`;

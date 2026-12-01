@@ -527,7 +527,7 @@ export interface ProviderEventFact {
         readonly kind: 'RECORDED';
         readonly operationId: string;
         /**
-         * FIX-COM-004 Part 3 (plan P3-D3; migration 0111): whether the provider echoed this
+         * FIX-COM-004 Part 3 (plan P3-D3; migration 0113): whether the provider echoed this
          * operation id in the webhook. `null` on a row written before the column (none in any
          * environment); the recorder always writes it.
          */
@@ -542,7 +542,7 @@ export interface ProviderEventFact {
 }
 
 /**
- * FIX-COM-004 Part 3 (plan P3-D4, P3-D5, P3-D8; migration 0111): what the provider sweep concluded
+ * FIX-COM-004 Part 3 (plan P3-D4, P3-D5, P3-D8; migration 0113): what the provider sweep concluded
  * about one kept fact, written once. `restored` is `null` when nothing could be rebuilt (no receipt,
  * or the sweep failed on the fact).
  */
@@ -688,7 +688,7 @@ export type IntentProviderOperation = 'authorize' | 'adjustAuthorization' | 'cap
 export type IntentResolution = 'APPLIED' | 'RECONCILIATION';
 
 /**
- * FIX-COM-004 Part 3 (P3-D6; migration 0111): what one examination of an unknown call found.
+ * FIX-COM-004 Part 3 (P3-D6; migration 0113): what one examination of an unknown call found.
  * `UNRESOLVED` and `READ_FAILED` count toward the attempt limit; the others conclude it.
  */
 export const READ_ATTEMPT_OUTCOMES = Object.freeze([

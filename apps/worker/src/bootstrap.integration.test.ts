@@ -473,7 +473,7 @@ describe('fixora-worker bootstrap against real services', () => {
         'commerce-provider-event-fact',
         'commerce-provider-event-fact-amount',
         'commerce-reconciliation-item-operation',
-        // FIX-COM-004 Part 3 (migration 0111)
+        // FIX-COM-004 Part 3 (migration 0113)
         'commerce-provider-event-fact-sweep',
         'commerce-provider-call-read-attempt',
         'commerce-aggregate-operation',
