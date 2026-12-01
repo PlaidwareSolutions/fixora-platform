@@ -164,7 +164,9 @@ export function payoutsDisplay(input: {
   readonly online: boolean;
   readonly contractorId: string;
 }): PayoutsDisplay {
-  const { latest, lastGood, online, contractorId } = input;
+  const { latest, online, contractorId } = input;
+  // review m3: a report kept for another company is never shown
+  const lastGood = input.lastGood?.contractorId === contractorId ? input.lastGood : undefined;
   if (latest.phase === 'error') {
     if (isPayoutsRefusal(latest.state)) return { kind: 'refused' };
     if (lastGood !== undefined) {
@@ -184,10 +186,29 @@ export function payoutsDisplay(input: {
   return { kind: 'current', report };
 }
 
+/**
+ * The report kept after a read (review m3, m4): a readable answer replaces it; an unreadable answer
+ * or a refusal clears it (nothing out of contract or no longer permitted stays on screen, even as
+ * stale); any other failure, or a read in flight, keeps it. A report of another company is dropped.
+ */
+export function nextLastGood(
+  previous: PayoutReport | undefined,
+  latest: PayoutsRead,
+  contractorId: string,
+): PayoutReport | undefined {
+  const kept = previous?.contractorId === contractorId ? previous : undefined;
+  if (latest.phase === 'success') return readPayouts(latest.data, contractorId);
+  if (latest.phase === 'error' && isPayoutsRefusal(latest.state)) return undefined;
+  return kept;
+}
+
 // CSV (D-7) ---------------------------------------------------------------------------------------
 
-/** A cell a spreadsheet could read as a formula starts with one of these (CSV injection). */
-const FORMULA_START = /^[=+\-@\t\r]/;
+/**
+ * A cell a spreadsheet could read as a formula starts with one of these, possibly after leading
+ * whitespace or quote characters some spreadsheets skip (CSV injection; review option 6).
+ */
+const FORMULA_START = /^[\s"']*[=+\-@\t\r]/;
 
 /**
  * One CSV cell: a value a spreadsheet would run as a formula is prefixed with `'` so it stays text,

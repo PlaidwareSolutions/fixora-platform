@@ -1,4 +1,4 @@
--- 0125_identity-contractor-payout-report-permission.sql (FIX-CON-010)
+-- 0126_identity-contractor-payout-report-permission.sql (FIX-CON-010)
 -- owner: customer-identity
 --
 -- The permission Commerce declares for the contractor company's own payout report,

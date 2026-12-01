@@ -13,11 +13,10 @@ import {
   type PayoutsDisplay,
   type PayoutsRead,
   type StaleReason,
-  isPayoutsRefusal,
   payoutsCsv,
   payoutsDisplay,
   payoutsFileName,
-  readPayouts,
+  nextLastGood,
   watchConnectivity,
 } from '../lib/payouts';
 import { ROUTES } from '../lib/routes';
@@ -233,13 +232,14 @@ function PayoutsPanel({ contractorId }: { readonly contractorId: string }) {
       .then((answer) => {
         if (!live) return;
         if (answer.ok) {
-          const report = readPayouts(answer.data, contractorId);
+          const read: PayoutsRead = { phase: 'success', data: answer.data };
+          const report = nextLastGood(undefined, read, contractorId);
           if (report === undefined) {
             reporter.report({ kind: 'error', name: 'payouts_unreadable', route: ROUTES.payouts });
-          } else {
-            setLastGood(report);
           }
-          setStored({ attempt, read: { phase: 'success', data: answer.data } });
+          // review m4: an unreadable answer clears the kept report, so it is never shown again
+          setLastGood(report);
+          setStored({ attempt, read });
           return;
         }
         const state = classifyFailure(answer.failure);
@@ -251,7 +251,7 @@ function PayoutsPanel({ contractorId }: { readonly contractorId: string }) {
           correlationId,
         });
         // a refusal ends what the person may see: no earlier report is kept after it
-        if (isPayoutsRefusal(state)) setLastGood(undefined);
+        setLastGood((previous) => nextLastGood(previous, { phase: 'error', state }, contractorId));
         setStored({
           attempt,
           read: { phase: 'error', state, reference: answer.failure.correlationId },
@@ -328,7 +328,8 @@ export function PayoutsFrame({
   return (
     <>
       <h1>Payouts</h1>
-      <PayoutsPanel contractorId={view.organizationId} />
+      {/* review m3: a new company mounts a new panel, so nothing of another company's report is kept */}
+      <PayoutsPanel key={view.organizationId} contractorId={view.organizationId} />
     </>
   );
 }

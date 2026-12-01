@@ -9,7 +9,7 @@ import { type Company, type Person, SupplyWorld } from './test-support/supply-wo
 
 /**
  * FIX-CON-010 (plan D-2 to D-6; section 3) over the real HTTP pipeline, the real PostgreSQL with the
- * migrated seeds (migration 0125) and the real Customer & Identity `Authorizer`. The company's
+ * migrated seeds (migration 0126) and the real Customer & Identity `Authorizer`. The company's
  * administrator reads the company's payouts; a technician of the company, another company's
  * administrator, an unknown company, a person with no role and staff are refused alike. No payout
  * exists over HTTP (G-COM-002-6), so the list is empty; amounts and every state of seeded payouts,

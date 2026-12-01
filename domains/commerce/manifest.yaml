@@ -61,6 +61,8 @@ operations:
     - GetReconciliationStatus
     - GetMembership
     - GetEntitlements
+    # Amendment 2026-12-01 (FIX-CON-010)
+    - GetContractorPayouts
   # Section 16
   jobs:
     - ProcessProviderWebhook

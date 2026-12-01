@@ -8,6 +8,7 @@ import {
   type PayoutReport,
   amountText,
   csvCell,
+  nextLastGood,
   payoutsCsv,
   payoutsDisplay,
   payoutsFileName,
@@ -185,6 +186,43 @@ describe('payoutsDisplay: stale is shown as stale, never as current (D-9)', () =
   });
 });
 
+describe('the kept report (review m3, m4)', () => {
+  it('an unreadable answer clears the kept report, so a later failure shows no earlier report', () => {
+    const cleared = nextLastGood(
+      good(),
+      { phase: 'success', data: body({ payouts: [payout({ status: 'SETTLED' })] }) },
+      ORG,
+    );
+    expect(cleared).toBeUndefined();
+    expect(
+      payoutsDisplay({
+        latest: { phase: 'error', state: 'unavailable' },
+        lastGood: cleared,
+        online: true,
+        contractorId: ORG,
+      }).kind,
+    ).toBe('failed');
+  });
+
+  it('a readable answer replaces it; a failure keeps it; a refusal clears it', () => {
+    expect(nextLastGood(undefined, { phase: 'success', data: body() }, ORG)).toEqual(good());
+    expect(nextLastGood(good(), { phase: 'error', state: 'unavailable' }, ORG)).toEqual(good());
+    expect(nextLastGood(good(), { phase: 'error', state: 'forbidden' }, ORG)).toBeUndefined();
+  });
+
+  it("another company's kept report is never kept or shown", () => {
+    expect(nextLastGood(good(), { phase: 'loading' }, P2)).toBeUndefined();
+    expect(
+      payoutsDisplay({
+        latest: { phase: 'error', state: 'unavailable' },
+        lastGood: good(),
+        online: true,
+        contractorId: P2,
+      }).kind,
+    ).toBe('failed');
+  });
+});
+
 describe('the CSV export (D-7)', () => {
   it('guards every cell a spreadsheet would run as a formula, and quotes every cell', () => {
     expect(csvCell('=HYPERLINK("http://x")')).toBe('"\'=HYPERLINK(""http://x"")"');
@@ -193,6 +231,12 @@ describe('the CSV export (D-7)', () => {
     expect(csvCell('@SUM(A1)')).toBe('"\'@SUM(A1)"');
     expect(csvCell('\t=1')).toBe('"\'\t=1"');
     expect(csvCell('\r=1')).toBe('"\'\r=1"');
+    // review option 6: a formula after leading whitespace or quote characters is guarded too
+    expect(csvCell(' =1+1')).toBe('"\' =1+1"');
+    expect(csvCell('"=1+1')).toBe('"\'""=1+1"');
+    expect(csvCell("'+1")).toBe('"\'\'+1"');
+    expect(csvCell('\n-1')).toBe('"\'\n-1"');
+    expect(csvCell('a=1')).toBe('"a=1"');
     expect(csvCell('82.00')).toBe('"82.00"');
     expect(csvCell('a "b", c')).toBe('"a ""b"", c"');
   });
