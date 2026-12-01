@@ -179,3 +179,7 @@ Checks after the second pass: operations unit 394 of 394; `turbo run typecheck l
 ### 9.6 Review tier
 
 HIGH, as the requirement states: staff authority over who serves a homeowner's request and an irreversible staff power action. No server rule changed; nothing outside `apps/operations` changed except documents.
+
+## 10. Changes at stacking (train 4, 2026-12-01)
+
+Merged onto `main` after train 3 and FIX-ID-009 (`docs/implementation/train-4.md`). Founder round 32 had added a page gate per Operations surface and an entry rule of two review keys after this branch was built, so: the two dispatch pages mount only inside `DispatchExceptionsOnly` (`dispatch.exception.read`); the shell entry is not widened to the dispatch key (`ops_agent` and `platform_admin` hold `credential.review.read`); the AI review entry keeps `diagnostic.review.read`; the home links the dispatch exceptions only for a holder of the dispatch key. The seed test admits the four dispatch keys 0102 grants to `ops_agent` (OD-W8-03 B). The register section of this plan moved from 8 to 11.

@@ -273,7 +273,12 @@ describe('navigationFor (AC-07; founder round 32: each surface by its own key)',
       '/ops/dispatch',
     ]);
     // another dispatch key, or an entry key alone, does not show it
-    for (const key of ['dispatch.assign', 'dispatch.match', 'dispatch.escalate', 'work-order.staff-read']) {
+    for (const key of [
+      'dispatch.assign',
+      'dispatch.match',
+      'dispatch.escalate',
+      'work-order.staff-read',
+    ]) {
       expect(paths([CREDENTIAL_REVIEW_PERMISSION, key]), key).toEqual(['/ops', '/ops/credentials']);
     }
   });
