@@ -1,6 +1,6 @@
 # FIX-GROW-001 - Growth & Demand Orchestration: schema, aggregate and repository foundation
 
-**Status:** READY
+**Status:** IN PROGRESS
 **Wave:** 9 - Growth + Intelligence
 **Sequence:** 01 of 16 (approved, founder round 27 (2026-11-28); see `docs/execution/wave-9/execution-sequence.md`). Goes first and alone: it sets the `growth` layout.
 **Priority:** P0
