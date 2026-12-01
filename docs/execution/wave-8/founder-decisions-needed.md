@@ -743,3 +743,11 @@ Raised by `docs/implementation/FIX-OPS-004-plan.md` (2026-11-30). No founder, le
 - **What would close it.** A Home Intelligence row adds an optional (or required) closed reason to the commands and their audit rows; FIX-MGMT-014 (one confirmation pattern) is the natural place to decide it for every Management command.
 - **Placeholder (as built).** The screen states what the change does and asks for confirmation; it asks for no reason, because one that is not recorded would mislead.
 
+
+## 14. Raised at planning: FIX-MGMT-003 (trade and skill configuration)
+
+### G-MGMT-003-1 Creating a trade or skill records no reason, and no retirement reason list exists (lead; raised by `docs/implementation/FIX-MGMT-003-plan.md`, D-7; specification section 17)
+
+- **Gap.** `createTrade` and `createSkill` accept no reason; each is audited with the actor. `retireTrade` and `retireSkill` take a `reason_code` that the server checks only against the code pattern (`^[A-Z][A-Z0-9_]{0,63}$`): no closed list of retirement reasons is approved.
+- **What would close it.** A closed reason list for retirement (and, if wanted, a reason on create) decided with FIX-MGMT-014 (one confirmation pattern for every Management command), then a Marketplace Supply row enforcing it.
+- **Placeholder (as built).** Create states the exact code and asks for confirmation, with no reason. Retire asks for a typed reason code, checked against the pattern on the screen and again by the server, and shown back in the confirmation; no list is offered.

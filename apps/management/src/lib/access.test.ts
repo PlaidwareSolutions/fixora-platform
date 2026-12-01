@@ -4,6 +4,7 @@ import { describe, expect, it } from 'vitest';
 
 import {
   GEOGRAPHY_READ_PERMISSION,
+  TRADE_MANAGE_PERMISSION,
   MULTI_FACTOR_CODE,
   NAVIGATION,
   MANAGEMENT_ENTRY_PERMISSION,
@@ -209,14 +210,18 @@ describe('navigationFor (AC-07)', () => {
       navigationFor([MANAGEMENT_ENTRY_PERMISSION, GEOGRAPHY_READ_PERMISSION]).map((e) => e.path),
     ).toEqual(['/manage', '/manage/markets']);
     expect(navigationFor(['geography.manage']).map((e) => e.path)).toEqual([]);
+    expect(
+      navigationFor([MANAGEMENT_ENTRY_PERMISSION, TRADE_MANAGE_PERMISSION]).map((e) => e.path),
+    ).toEqual(['/manage', '/manage/trades']);
     expect(navigationFor(['account.read'])).toEqual([]);
     expect(navigationFor([])).toEqual([]);
   });
 
-  it('has the home and one entry per built screen (FIX-MGMT-001 D7; FIX-MGMT-002 D-1)', () => {
+  it('has the home and one entry per built screen (FIX-MGMT-001 D7; FIX-MGMT-002 D-1; FIX-MGMT-003 D-1)', () => {
     expect(NAVIGATION.map((e) => [e.path, e.permission])).toEqual([
       ['/manage', MANAGEMENT_ENTRY_PERMISSION],
       ['/manage/markets', 'geography.read'],
+      ['/manage/trades', 'trade.manage'],
     ]);
   });
 
