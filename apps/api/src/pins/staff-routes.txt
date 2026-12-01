@@ -1,6 +1,7 @@
 activatePolicyVersion
 activateTechnician
 addOpsCaseNote
+approveFeatureFlagRollout
 approvePolicyVersion
 approveRoleChange
 approveTechnician
@@ -31,6 +32,7 @@ createSuppression
 createTrade
 createWorkOrder
 decideClaim
+declineFeatureFlagRollout
 declineRoleChange
 escalateManualDispatch
 escalateOpsCase
@@ -43,6 +45,7 @@ getComplaint
 getCredentialEvidence
 getDiagnosticEvidence
 getEligibilityBlocks
+getEventRedelivery
 getFraudSignals
 getIncident
 getMatchCandidates
@@ -64,6 +67,7 @@ listAuditEvents
 listClaims
 listComplaints
 listEndedAssignmentWorkOrders
+listFeatureFlags
 listHeldCases
 listHumanReviewQueue
 listIncidents
@@ -96,6 +100,7 @@ overrideTechnicianAvailability
 placeRetentionHold
 previewPolicy
 proposeComplaintResolution
+proposeFeatureFlagRollout
 proposeOpsManualAction
 proposeRoleChange
 reconcilePayment
@@ -109,6 +114,7 @@ rejectTechnician
 releaseRetentionHold
 renameCommunity
 renameServiceRegion
+requestEventRedelivery
 resolveComplaint
 resolveOpsCase
 resolveReconciliationItem

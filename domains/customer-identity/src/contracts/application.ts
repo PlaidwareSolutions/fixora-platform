@@ -10,7 +10,7 @@
  * their arguments and read on their own transaction. Authorisation happens before, at the route's
  * `access` declaration (ADR-0011 S5); nothing here holds an `Authorizer`.
  */
-import type { AuthIdentity } from '@fixora/platform-auth';
+import type { AuthIdentity, PermissionDefinition } from '@fixora/platform-auth';
 import type { Database, Transaction } from '@fixora/platform-database';
 import type { Logger, Telemetry } from '@fixora/platform-observability';
 import type { EventConsumer } from '@fixora/platform-idempotency';
@@ -278,6 +278,7 @@ export type {
   StaffUserLookupDto,
   StaffUserPageDto,
 } from '../application/queries/staff-reads.js';
+import { lockActiveStaffGrant } from '../application/queries/staff-grants.js';
 export { STAFF_PAGE_LIMIT } from '../application/queries/staff-reads.js';
 export type {
   AssignRoleCommandInput,
@@ -680,10 +681,27 @@ export interface CustomerIdentityResources {
   ) => ReturnType<typeof findOrganizationOfInvitationSecret>;
 }
 
+/**
+ * Staff-grant checks other modules' governed commands run in their own transaction (FIX-PLAT-010
+ * D-16): the composition root binds them to a port such as the flag store's `FlagStaffGrants`.
+ */
+export interface CustomerIdentityStaffGrants {
+  /**
+   * Whether the user holds the declared permission through an active platform staff role now (an
+   * `ACTIVE`, not erased account), share-locking those grants in `tx`; names no role.
+   */
+  readonly lockActiveStaffGrant: (
+    tx: Transaction,
+    userId: string,
+    permission: PermissionDefinition,
+  ) => Promise<boolean>;
+}
+
 export interface CustomerIdentityApplication {
   readonly commands: CustomerIdentityCommands;
   readonly queries: CustomerIdentityQueries;
   readonly resources: CustomerIdentityResources;
+  readonly staffGrants: CustomerIdentityStaffGrants;
 }
 
 export function createCustomerIdentityApplication(
@@ -776,6 +794,7 @@ export function createCustomerIdentityApplication(
     commands: Object.freeze(commands),
     queries: Object.freeze(queries),
     resources: Object.freeze(resources),
+    staffGrants: Object.freeze({ lockActiveStaffGrant }),
   });
 }
 
