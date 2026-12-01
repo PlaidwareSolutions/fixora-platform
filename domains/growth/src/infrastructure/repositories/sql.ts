@@ -38,6 +38,11 @@ export const IMMUTABLE_VERSION_CONSTRAINTS: ReadonlySet<string> = new Set([
   'campaign_triggers_run_started',
   'eligibility_rules_run_started',
   'suppression_rules_run_started',
+  // FIX-GROW-002 D-6 (G-GROW-003-3): a validated version is frozen as well
+  'campaign_versions_validated',
+  'campaign_triggers_validated',
+  'eligibility_rules_validated',
+  'suppression_rules_validated',
 ]);
 
 /**
@@ -69,6 +74,8 @@ export const CONFLICT_CONSTRAINTS: ReadonlySet<string> = new Set([
   'attributions_event_key',
   'lifecycle_states_pkey',
   'lifecycle_states_user_key',
+  // FIX-GROW-002 D-5: a validation or an approval already recorded
+  'campaigns_decision_fixed',
 ]);
 
 /** The constraint PostgreSQL named, read from the cause chain. */
