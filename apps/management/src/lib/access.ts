@@ -90,6 +90,13 @@ export const ECOSYSTEM_INTEGRATION_STATE_PERMISSION = 'ecosystem.integration.sta
 export const ECOSYSTEM_ATTENTION_READ_PERMISSION = 'ecosystem.attention-item.read';
 export const ECOSYSTEM_ATTENTION_RESOLVE_PERMISSION = 'ecosystem.attention-item.resolve';
 
+/**
+ * The access screens' key (FIX-MGMT-012 D-1): `user.read` (`listUsers`, `getUser`), held by
+ * `platform_admin` (and by `ops_agent`, who is not admitted to this shell). Each command and the other
+ * reads check their own keys (`src/lib/users/rules.ts`); each route authorises again.
+ */
+export const USER_READ_PERMISSION = 'user.read';
+
 export const NAVIGATION: readonly NavEntry[] = Object.freeze([
   Object.freeze({
     label: 'Management home',
@@ -115,6 +122,11 @@ export const NAVIGATION: readonly NavEntry[] = Object.freeze([
     label: 'Partners and integrations',
     path: '/manage/partners',
     permission: ECOSYSTEM_PARTNER_READ_PERMISSION,
+  }),
+  Object.freeze({
+    label: 'Accounts and access',
+    path: '/manage/access',
+    permission: USER_READ_PERMISSION,
   }),
 ]);
 

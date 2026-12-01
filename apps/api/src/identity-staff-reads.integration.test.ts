@@ -68,7 +68,7 @@ describe('FIX-ID-009 staff administration reads and staff role changes through t
   const snapshot = async () => rowCounts(a().admin);
   const auditCount = async () => (await snapshot()).audit;
 
-  /** The nine new operations, each as one call for `principal`. */
+  /** The nine FIX-ID-009 operations and the FIX-MGMT-012 role catalog, each as one call for `principal`. */
   const calls = (requestId: string, userId: string) =>
     [
       ['listUsers', 'GET', '/api/v1/manage/users', undefined],
@@ -100,6 +100,7 @@ describe('FIX-ID-009 staff administration reads and staff role changes through t
         `/api/v1/manage/role-change-requests/${requestId}/decline`,
         { reason: 'r' },
       ],
+      ['listRoles', 'GET', '/api/v1/manage/roles', undefined],
     ] as const;
   const IDEMPOTENT = new Set(['proposeRoleChange', 'approveRoleChange', 'declineRoleChange']);
   /** Founder round 33 (OD-ID-009-01 option C): what an operations agent may call. */
@@ -351,6 +352,51 @@ describe('FIX-ID-009 staff administration reads and staff role changes through t
         JSON.stringify(await a().admin.rows('SELECT * FROM platform.idempotency_records')),
       ).not.toContain(reason);
     }
+  });
+
+  test('FIX-MGMT-012 D-2: an administrator reads the role catalog (key, kind, scope type) and one audit row naming the count only', async () => {
+    const before = await auditCount();
+    const listed = await a().call({
+      operationId: 'listRoles',
+      method: 'GET',
+      path: '/api/v1/manage/roles',
+      principal: adminA.principal,
+      key: null,
+    });
+    expect(listed.status).toBe(200);
+    const roles = listed.data.roles as {
+      role_key: string;
+      role_kind: string;
+      scope_type: string;
+    }[];
+    expect(roles).toContainEqual({
+      role_key: 'platform_admin',
+      role_kind: 'staff',
+      scope_type: 'platform',
+    });
+    expect(roles).toContainEqual({
+      role_key: 'ops_agent',
+      role_kind: 'staff',
+      scope_type: 'platform',
+    });
+    expect(roles.map((role) => role.role_key)).toEqual(
+      [...roles.map((role) => role.role_key)].sort(),
+    );
+    for (const role of roles)
+      expect(Object.keys(role).sort()).toEqual(['role_key', 'role_kind', 'scope_type']);
+    expect(await auditCount()).toBe(before + 1);
+    const [entry] = await a().admin.rows<{
+      action: string;
+      actor_id: string;
+      after_summary: unknown;
+    }>(
+      'SELECT action, actor_id, after_summary FROM platform.audit_events ORDER BY occurred_at DESC, audit_id DESC LIMIT 1',
+    );
+    expect(entry).toEqual({
+      action: 'identity.role.list',
+      actor_id: adminA.userId,
+      after_summary: { count: roles.length },
+    });
   });
 
   test('D-15 (OD-W8-04 B): account closure is one person, with a reason and a sign-in within 15 minutes', async () => {

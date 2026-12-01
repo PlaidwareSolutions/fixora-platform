@@ -80,7 +80,7 @@ describe('source scans', () => {
     expect(loose).toEqual([]);
   });
 
-  it('calls exactly the operations of the shell and the built screens, only from lib/ (FIX-MGMT-001 section 3.3; FIX-MGMT-002 D-2; FIX-MGMT-003 D-2; FIX-MGMT-004 D-3; FIX-MGMT-005 D-2)', () => {
+  it('calls exactly the operations of the shell and the built screens, only from lib/ (FIX-MGMT-001 section 3.3; FIX-MGMT-002 D-2; FIX-MGMT-003 D-2; FIX-MGMT-004 D-3; FIX-MGMT-005 D-2; FIX-MGMT-012 D-2)', () => {
     const calls = SOURCES.flatMap(({ path, text }) =>
       [...text.matchAll(/\.call\(\s*'([A-Za-z][A-Za-z0-9]*)'/g)].map(
         (m) => `${path}:${m[1] ?? ''}`,
@@ -139,6 +139,22 @@ describe('source scans', () => {
         'lib/ecosystem/ecosystem-api.ts:retireWebhookEndpoint',
         'lib/ecosystem/ecosystem-api.ts:rotateIntegrationCredential',
         'lib/ecosystem/ecosystem-api.ts:resolveAttentionItem',
+        // FIX-MGMT-012: the access screens
+        'lib/users/users-api.ts:listRoles',
+        'lib/users/users-api.ts:listUsers',
+        'lib/users/users-api.ts:findUsersByEmail',
+        'lib/users/users-api.ts:getUser',
+        'lib/users/users-api.ts:listRoleAssignments',
+        'lib/users/users-api.ts:listRoleChangeRequests',
+        'lib/users/users-api.ts:revealUserContactDetails',
+        'lib/users/users-api.ts:assignRole',
+        'lib/users/users-api.ts:revokeRole',
+        'lib/users/users-api.ts:proposeRoleChange',
+        'lib/users/users-api.ts:approveRoleChange',
+        'lib/users/users-api.ts:declineRoleChange',
+        'lib/users/users-api.ts:suspendUser',
+        'lib/users/users-api.ts:reinstateUser',
+        'lib/users/users-api.ts:closeUserAccount',
       ].sort(),
     );
   });

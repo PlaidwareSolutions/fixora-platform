@@ -10,8 +10,11 @@ import { ECOSYSTEM_CODES, ecosystemCopy, ecosystemRefusalOf } from './refusals';
 const ROOT = join(import.meta.dirname, '..', '..', '..', '..', '..');
 const contract = readFileSync(join(ROOT, 'contracts', 'api', 'openapi.yaml'), 'utf8');
 
-/** The Ecosystem operations this screen calls (the forwarded list from listPartners on). */
-const ROUTES = FORWARDED_OPERATION_IDS.slice(FORWARDED_OPERATION_IDS.indexOf('listPartners'));
+/** The Ecosystem operations this screen calls (the forwarded list from listPartners to resolveAttentionItem). */
+const ROUTES = FORWARDED_OPERATION_IDS.slice(
+  FORWARDED_OPERATION_IDS.indexOf('listPartners'),
+  FORWARDED_OPERATION_IDS.indexOf('resolveAttentionItem') + 1,
+);
 const READS = new Set([
   'listPartners',
   'listIntegrations',

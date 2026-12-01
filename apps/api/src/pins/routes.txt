@@ -232,6 +232,7 @@ listRefusedCompletions
 listRiskQueue
 listRoleAssignments
 listRoleChangeRequests
+listRoles
 listServiceHistory
 listTechnicianActivationReview
 listTechnicianCredentials
