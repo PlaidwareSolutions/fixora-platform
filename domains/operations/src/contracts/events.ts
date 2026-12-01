@@ -2,13 +2,97 @@
  * @fixora/domain-operations - domain event contract (`contracts/events.ts`).
  *
  * The "./events" entry point of the exports map. The canonical events this domain publishes are
- * declared in `manifest.yaml` and registered (pending) in the canonical event registry; their
- * schemas and TypeScript types arrive with FIX-OPS-004. FIX-OPS-001 publishes nothing.
+ * declared in `manifest.yaml`. Since FIX-OPS-004 Part A1 (plan D-8) the five case events are
+ * registered (`contracts/events/operations/*.v1.schema.json`) and written through the outbox in the
+ * transaction of their state change; `MANUAL_ACTION_PROPOSED`, `MANUAL_ACTION_EXECUTED`,
+ * `MANUAL_ACTION_FAILED` and `SLA_AT_RISK` stay pending (G-OPS-004-2).
  *
- * Consumed: since G-OPS-001-1 (reporting half, founder round 31) the held report of the ADR-0017
- * account-deletion run consumes `ACCOUNT_ERASURE_REQUESTED`; the section 10 consumers arrive with
- * FIX-OPS-004.
+ * Consumed: the held report of the ADR-0017 account-deletion run consumes `ACCOUNT_ERASURE_REQUESTED`
+ * (G-OPS-001-1, reporting half); the case intake consumes the failure signals of plan D-2.
+ *
+ * Types and constants only: no runtime dependency, no `Transaction`.
  */
 export const CONSUMED_EVENT_TYPES = Object.freeze({
   ACCOUNT_ERASURE_REQUESTED: 'fixora.customer_identity.account_erasure_requested',
+  MANUAL_DISPATCH_REQUIRED: 'fixora.marketplace_fulfillment.manual_dispatch_required',
+  CREDENTIAL_REJECTED: 'fixora.marketplace_supply.credential_rejected',
+  CREDENTIAL_EXPIRED: 'fixora.marketplace_supply.credential_expired',
+  NOTIFICATION_FAILED: 'fixora.engagement.notification_failed',
+  SAFETY_ESCALATED: 'fixora.diagnosis_ai.safety_escalated',
 } as const);
+
+/** The identity of a registered event: its catalog constant, type and payload version. */
+export interface OperationsEventIdentity {
+  readonly constant: string;
+  readonly eventType: string;
+  readonly version: number;
+}
+
+const identity = <C extends string, T extends string>(constant: C, eventType: T) =>
+  Object.freeze({ constant, eventType, version: 1 as const });
+
+export const OPS_CASE_CREATED = identity('OPS_CASE_CREATED', 'fixora.operations.ops_case_created');
+export const OPS_CASE_ASSIGNED = identity(
+  'OPS_CASE_ASSIGNED',
+  'fixora.operations.ops_case_assigned',
+);
+export const OPS_CASE_ESCALATED = identity(
+  'OPS_CASE_ESCALATED',
+  'fixora.operations.ops_case_escalated',
+);
+export const OPS_CASE_RESOLVED = identity(
+  'OPS_CASE_RESOLVED',
+  'fixora.operations.ops_case_resolved',
+);
+export const OPS_CASE_CLOSED = identity('OPS_CASE_CLOSED', 'fixora.operations.ops_case_closed');
+
+/** The registered Operations events, in catalog order. */
+export const OPERATIONS_PUBLISHED_EVENTS: readonly OperationsEventIdentity[] = Object.freeze([
+  OPS_CASE_CREATED,
+  OPS_CASE_ASSIGNED,
+  OPS_CASE_ESCALATED,
+  OPS_CASE_RESOLVED,
+  OPS_CASE_CLOSED,
+]);
+
+/** The state a case is in after each event (a type, never a value: the case's saved state is sent). */
+export type OpsCaseCreatedState = 'OPEN';
+export type OpsCaseAssignedState =
+  'ASSIGNED' | 'IN_PROGRESS' | 'WAITING_EXTERNAL' | 'WAITING_CUSTOMER' | 'ESCALATED';
+export type OpsCaseEscalatedState = 'ESCALATED';
+export type OpsCaseResolvedState = 'RESOLVED';
+export type OpsCaseClosedState = 'CLOSED';
+
+interface CaseEventBase {
+  readonly case_id: string;
+  readonly case_kind: string;
+  readonly ops_queue_id: string | null;
+  readonly case_version: number;
+}
+
+export interface OpsCaseCreatedPayload extends CaseEventBase {
+  readonly subject_type: string;
+  readonly subject_id: string;
+  readonly state: OpsCaseCreatedState;
+}
+
+export interface OpsCaseAssignedPayload extends CaseEventBase {
+  readonly assignment_id: string;
+  readonly assignee_user_id: string;
+  readonly previous_assignment_id: string | null;
+  readonly state: OpsCaseAssignedState;
+}
+
+export interface OpsCaseEscalatedPayload extends CaseEventBase {
+  readonly escalation_id: string;
+  readonly reason_code: string;
+  readonly state: OpsCaseEscalatedState;
+}
+
+export interface OpsCaseResolvedPayload extends CaseEventBase {
+  readonly state: OpsCaseResolvedState;
+}
+
+export interface OpsCaseClosedPayload extends CaseEventBase {
+  readonly state: OpsCaseClosedState;
+}

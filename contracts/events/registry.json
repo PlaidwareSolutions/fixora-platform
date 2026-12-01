@@ -1811,7 +1811,11 @@
       "owner": "operations",
       "version": 1,
       "classification": "business_fact",
-      "status": "pending"
+      "status": "registered",
+      "payload_schema": "operations/ops_case_created.v1.schema.json",
+      "examples": "operations/ops_case_created.v1.examples.json",
+      "pii_classification": "CONFIDENTIAL",
+      "retention_class": "delivered-outbox-event"
     },
     {
       "constant": "OPS_CASE_ASSIGNED",
@@ -1819,7 +1823,11 @@
       "owner": "operations",
       "version": 1,
       "classification": "business_fact",
-      "status": "pending"
+      "status": "registered",
+      "payload_schema": "operations/ops_case_assigned.v1.schema.json",
+      "examples": "operations/ops_case_assigned.v1.examples.json",
+      "pii_classification": "CONFIDENTIAL",
+      "retention_class": "delivered-outbox-event"
     },
     {
       "constant": "OPS_CASE_ESCALATED",
@@ -1827,7 +1835,11 @@
       "owner": "operations",
       "version": 1,
       "classification": "business_fact",
-      "status": "pending"
+      "status": "registered",
+      "payload_schema": "operations/ops_case_escalated.v1.schema.json",
+      "examples": "operations/ops_case_escalated.v1.examples.json",
+      "pii_classification": "CONFIDENTIAL",
+      "retention_class": "delivered-outbox-event"
     },
     {
       "constant": "OPS_CASE_RESOLVED",
@@ -1835,7 +1847,11 @@
       "owner": "operations",
       "version": 1,
       "classification": "business_fact",
-      "status": "pending"
+      "status": "registered",
+      "payload_schema": "operations/ops_case_resolved.v1.schema.json",
+      "examples": "operations/ops_case_resolved.v1.examples.json",
+      "pii_classification": "CONFIDENTIAL",
+      "retention_class": "delivered-outbox-event"
     },
     {
       "constant": "OPS_CASE_CLOSED",
@@ -1843,7 +1859,11 @@
       "owner": "operations",
       "version": 1,
       "classification": "business_fact",
-      "status": "pending"
+      "status": "registered",
+      "payload_schema": "operations/ops_case_closed.v1.schema.json",
+      "examples": "operations/ops_case_closed.v1.examples.json",
+      "pii_classification": "CONFIDENTIAL",
+      "retention_class": "delivered-outbox-event"
     },
     {
       "constant": "MANUAL_ACTION_PROPOSED",

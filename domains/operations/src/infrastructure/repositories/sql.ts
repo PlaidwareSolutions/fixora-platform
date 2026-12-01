@@ -39,6 +39,10 @@ export const CONFLICT_CONSTRAINTS: ReadonlySet<string> = new Set([
   'ops_queues_pkey',
   'ops_queues_queue_key_key',
   'ops_cases_pkey',
+  // FIX-OPS-004 D-6, D-7: a second working case of a kind about a subject; a signal recorded twice
+  'ops_cases_working_subject_kind_key',
+  'ops_case_signals_pkey',
+  'ops_case_signals_case_event_key',
   'ops_assignments_pkey',
   'ops_assignments_ended_fixed',
   'ops_escalations_pkey',

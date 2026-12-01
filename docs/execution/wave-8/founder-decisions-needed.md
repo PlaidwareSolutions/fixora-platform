@@ -695,3 +695,40 @@ Raised by `docs/implementation/FIX-OPS-003-plan.md` (2026-11-30). No founder, le
 - **Gap.** No staff route states who is assigned to a request, its open offer or whether a visit is under way, so the screen cannot say before a takeover whom it affects or that it will be refused.
 - **Placeholder.** The takeover's statement says it is refused while a visit is under way; the server's `VISIT_UNDER_WAY` refusal is shown with the runbook's instruction (OD-FUL-008-01 is the founder item for that case).
 
+## 12. Raised at planning: FIX-OPS-004 (Operations canonical events and consumers, Part A1)
+
+Raised by `docs/implementation/FIX-OPS-004-plan.md` (2026-11-30). No founder, legal or commercial value is registered or named.
+
+### G-OPS-004-1 When a repeat signal links and when a new case opens (lead; product mechanics; raised by the FIX-OPS-004 plan, D-5; the FIX-OPS-001 hand-off)
+
+- **Gap.** OD-W8-14 A says one case per subject and kind; the FIX-OPS-002 note left linking and reopening to FIX-OPS-004.
+- **Options.** (A) A signal links to the working case of the kind about the subject (any state but `RESOLVED` and `CLOSED`); once that case is `RESOLVED` or `CLOSED` a new case opens; nothing is reopened; a partial unique key holds at most one working case. (B) Reopen a `RESOLVED` case (`RESOLVED -> OPEN`: a new arrow into the initial state, an event the catalog lacks, and the last holder's assignment to settle). (C) Link to a resolved case without a move.
+- **Engineering recommendation.** A.
+- **Order.** The decision reads the cases as they are when the signal is handled, never the signal's `occurred_at` (delivery order is not guaranteed): a signal older than a case's resolution, delivered after it, opens a new case; a redelivered signal already recorded is skipped.
+- **As built: A, adopted under the owner's standing rule of 2026-11-30; the owner may reopen.** `CreateOpsCase` follows the same rule.
+
+### G-OPS-004-2 Four Operations events stay pending; no event for a link (lead; raised by the FIX-OPS-004 plan, D-8)
+
+- **Gap.** `MANUAL_ACTION_PROPOSED`, `MANUAL_ACTION_EXECUTED` and `MANUAL_ACTION_FAILED` have no command that publishes them (FIX-OPS-002 Part 2, G-OPS-002-1); `SLA_AT_RISK` has nothing to publish while no SLA target exists (OD-W8-05 B). A signal linked to a case publishes nothing: the catalog has no event for it.
+- **What would close it.** FIX-OPS-002 Part 2 registers the three manual-action events with the commands that write them; the row that records the FD-15 values registers `SLA_AT_RISK`. An event for a link needs the catalog (not proposed).
+- **Placeholder (as built).** The four stay `pending` in `contracts/events/registry.json`; the link is recorded on the case (`operations.ops_case_signals`) and audited.
+
+### G-OPS-004-3 A suspended technician's open work reaches no case (lead; raised by the FIX-OPS-004 plan, D-4; FIX-SUP-004 H-4)
+
+- **Gap.** OD-W8-14 A names `TECHNICIAN_SUSPENDED` "with open work". The event carries no open-work fact and Operations reads no other schema; Fulfillment records the flagged assigned request as a decision row (`FlagAssignedTechnicianUnavailable`) and publishes no event.
+- **Options.** (A) Fulfillment publishes a catalog event for an assigned request whose technician became unavailable (for example `MANUAL_DISPATCH_REQUIRED`, which the intake already turns into a `DISPATCH` case), in a Fulfillment row. (B) Operations opens a case for every suspension, open work or not.
+- **Engineering recommendation.** A (the owner's needs-person rule: a record becomes a case when its owner publishes an event).
+- **Placeholder (fails closed to today's behaviour).** `TECHNICIAN_SUSPENDED` is not consumed by Operations; the Fulfillment decision row stays the record.
+
+### G-OPS-004-4 `HUMAN_REVIEW_REQUESTED` opens no case (lead; ratification; raised by the FIX-OPS-004 plan, D-3)
+
+- **Gap.** OD-W8-14 A reads "the seven events of section 10", which include `HUMAN_REVIEW_REQUESTED`; OD-W8-15 A keeps the AI review queue Diagnosis's (`ListHumanReviewQueue`), shown as one tile, and the requirement names OD-W8-15 as the decision.
+- **Options.** (A) No case: the review is already a person's work in Diagnosis's queue. (B) A case per review (two queues for one piece of work).
+- **Engineering recommendation.** A (the OD-W8-15 recommendation).
+- **As built: A (no case). Open but ruled: lead ruling, session A, 2026-11-30, reading OD-W8-15 A as the specific rule for AI review (it governs its own subject over the general OD-W8-14 A); adopted under the owner's standing rule of 2026-11-30 and reported to the owner the same day; the owner may reopen, at the cost of one expand migration, one case kind and queue, and one system-actor entry.** Two decided answers meet here: OD-W8-14 A (every "a person must act" failure opens a case) and OD-W8-15 A (the AI review queue stays Diagnosis's, one tile); a second queue for the same review would let the two drift.
+
+### G-OPS-004-5 FIX-OPS-004 Part A2: the timeline and the job schedule (lead; raised by the FIX-OPS-004 plan, D-1)
+
+- **Gap.** Part A1 does not build `TimelineProjection` or `GetUnifiedTimeline` (OD-W8-18 C: a projection table fed by consumers of the registered events each domain publishes, a query and a staff route), and does not schedule `SLAMonitor` or `StaleCaseReminder` in `fixora-worker`.
+- **What would close it.** Part A2 of FIX-OPS-004 (a second pull request); FIX-OPSW-004 waits for it.
+- **Placeholder.** The case shows its own history and the signals it received; no timeline exists; the SLA runs exist and are not scheduled.

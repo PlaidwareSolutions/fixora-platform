@@ -1,0 +1,49 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:fixora:events:operations:ops_case_escalated:v1",
+  "title": "fixora.operations.ops_case_escalated payload, version 1",
+  "description": "A staff member escalated an Operations case (EscalateOpsCase; the reading of the section 5 branch in the dated amendment of 2026-11-30). reason_code is a member of the owner's closed list of escalation reasons (OD-OPS-002-01; no list exists yet, so no escalation is recorded until it is named). Registered by FIX-OPS-004 Part A1 (plan D-8). Appended by Operations in the transaction of the state change it announces; a refused or rolled-back command appends none. Identifiers, closed codes, a state and the case version only: never note text, a subject's own detail or contact data.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "case_id",
+    "case_kind",
+    "ops_queue_id",
+    "escalation_id",
+    "reason_code",
+    "state",
+    "case_version"
+  ],
+  "properties": {
+    "case_id": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "case_kind": {
+      "type": "string",
+      "maxLength": 64,
+      "pattern": "^[A-Z][A-Z0-9_]{0,63}$"
+    },
+    "ops_queue_id": {
+      "type": ["string", "null"],
+      "format": "uuid"
+    },
+    "escalation_id": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "reason_code": {
+      "type": "string",
+      "maxLength": 64,
+      "pattern": "^[A-Z][A-Z0-9_]{0,63}$"
+    },
+    "state": {
+      "type": "string",
+      "enum": ["ESCALATED"]
+    },
+    "case_version": {
+      "type": "integer",
+      "minimum": 1
+    }
+  }
+}

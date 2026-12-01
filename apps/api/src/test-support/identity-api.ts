@@ -1168,6 +1168,8 @@ export async function startIdentityApi(
             database: faults,
             logger,
             escalationReasons: options.operationsEscalationReasons ?? ESCALATION_REASONS,
+            // FIX-OPS-004 D-12: the case events through the harness's outbox
+            outbox,
           }),
         },
         // FIX-CON-009: the job report over the harness's database, as the bootstrap composes it

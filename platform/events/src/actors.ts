@@ -53,7 +53,7 @@ export interface SystemActorRegistry {
  * `version`; no entry is ever removed or changed.
  */
 export const SYSTEM_ACTORS: SystemActorRegistry = Object.freeze({
-  version: 33,
+  version: 34,
   entries: Object.freeze([
     Object.freeze({
       key: 'anonymous',
@@ -757,6 +757,53 @@ export const SYSTEM_ACTORS: SystemActorRegistry = Object.freeze({
       since: 33,
       description:
         'The Ecosystem held report of the ADR-0017 account-deletion run (G-ECO-DEL-1, reporting half): the consumer of ACCOUNT_ERASURE_REQUESTED v1 that writes, once per account intent and generation, one account-erasure.held audit row naming every ecosystem table as held under its retention class; it reads and writes no ecosystem row and erases nothing.',
+    }),
+    // FIX-OPS-004 Part A1 (plan D-10): version 34, the five Operations case intake consumers (the
+    // lead confirms the number with session A before merge)
+    Object.freeze({
+      key: 'operations.manual-dispatch-required',
+      actor_id: '55516068-116c-4b6b-a4ec-e2bdf4039abe',
+      kind: 'consumer',
+      owner: 'operations',
+      since: 34,
+      description:
+        "The Operations case intake of MANUAL_DISPATCH_REQUIRED v1 (Marketplace Fulfillment) (FIX-OPS-004 Part A1, plan D-2, D-10; OD-W8-14 A): opens a DISPATCH case about the service request in its kind's queue, or links the signal to the working case of that kind about that subject; the actor of the case, its signal record, its audit row and its OPS_CASE_CREATED. It assigns no person and reads no other schema.",
+    }),
+    Object.freeze({
+      key: 'operations.credential-rejected',
+      actor_id: '207abf1d-e75e-4bf4-94fc-40db8664b729',
+      kind: 'consumer',
+      owner: 'operations',
+      since: 34,
+      description:
+        "The Operations case intake of CREDENTIAL_REJECTED v1 (Marketplace Supply) (FIX-OPS-004 Part A1, plan D-2, D-10; OD-W8-14 A): opens a CREDENTIAL case about the technician, or the contractor when the credential names no technician in its kind's queue, or links the signal to the working case of that kind about that subject; the actor of the case, its signal record, its audit row and its OPS_CASE_CREATED. It assigns no person and reads no other schema.",
+    }),
+    Object.freeze({
+      key: 'operations.credential-expired',
+      actor_id: '61094d58-118e-4c70-95f9-5bb4c5c3460d',
+      kind: 'consumer',
+      owner: 'operations',
+      since: 34,
+      description:
+        "The Operations case intake of CREDENTIAL_EXPIRED v1 (Marketplace Supply) (FIX-OPS-004 Part A1, plan D-2, D-10; OD-W8-14 A): opens a CREDENTIAL case about the technician, or the contractor when the credential names no technician in its kind's queue, or links the signal to the working case of that kind about that subject; the actor of the case, its signal record, its audit row and its OPS_CASE_CREATED. It assigns no person and reads no other schema.",
+    }),
+    Object.freeze({
+      key: 'operations.notification-failed',
+      actor_id: '3c5204f1-1509-45b3-8585-3d9e486fcbb5',
+      kind: 'consumer',
+      owner: 'operations',
+      since: 34,
+      description:
+        "The Operations case intake of NOTIFICATION_FAILED v1 (Engagement) when it is escalated (FIX-OPS-004 Part A1, plan D-2, D-10; OD-W8-14 A): opens a NOTIFICATION_FAILURE case about the notification in its kind's queue, or links the signal to the working case of that kind about that subject; the actor of the case, its signal record, its audit row and its OPS_CASE_CREATED. It assigns no person and reads no other schema.",
+    }),
+    Object.freeze({
+      key: 'operations.safety-escalated',
+      actor_id: 'e44724bd-c4a6-40de-b7d5-44a0be49b22b',
+      kind: 'consumer',
+      owner: 'operations',
+      since: 34,
+      description:
+        "The Operations case intake of SAFETY_ESCALATED v1 (Diagnosis & AI) (FIX-OPS-004 Part A1, plan D-2, D-10; OD-W8-14 A): opens a SAFETY case about the diagnostic case in its kind's queue, or links the signal to the working case of that kind about that subject; the actor of the case, its signal record, its audit row and its OPS_CASE_CREATED. It assigns no person and reads no other schema.",
     }),
   ]),
 });

@@ -178,6 +178,7 @@ export function stubOperationsRoutes(): ApiDomains['operations'] {
       logger,
       database: NO_DATABASE,
       escalationReasons: ESCALATION_REASONS,
+      outbox: NO_OUTBOX,
     }),
   });
 }

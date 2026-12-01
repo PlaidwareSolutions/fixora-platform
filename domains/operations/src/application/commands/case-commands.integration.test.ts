@@ -1,7 +1,10 @@
 import { readAuditEvents } from '@fixora/platform-audit/testing';
 import * as testing from '@fixora/platform-database/testing';
 import type { Transaction } from '@fixora/platform-database';
+import { findRepositoryRoot, loadEventContracts } from '@fixora/platform-events';
 import { createLogger, createMemorySink, runWithContext } from '@fixora/platform-observability';
+import { createOutbox } from '@fixora/platform-outbox';
+import { readOutboxEvents } from '@fixora/platform-outbox/testing';
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 
 import {
@@ -40,13 +43,18 @@ describe('FIX-OPS-002 Part 1: case commands and queries', () => {
   let clockAt = new Date('2026-11-30T10:00:00.000Z');
   beforeAll(() => {
     const clock = () => clockAt;
+    const repositoryRoot = findRepositoryRoot(process.cwd());
+    if (repositoryRoot === undefined) throw new Error('no repository root');
+    const outbox = createOutbox({ contracts: loadEventContracts({ repositoryRoot }) });
     app = composeOperationsApplication({
+      outbox,
       database: db(),
       logger,
       escalationReasons: [TEST_REASON],
       clock,
     });
     undecided = composeOperationsApplication({
+      outbox,
       database: db(),
       logger,
       escalationReasons: [],
@@ -153,7 +161,7 @@ describe('FIX-OPS-002 Part 1: case commands and queries', () => {
     expect(await auditsOf(actor.userId)).toHaveLength(0);
   });
 
-  test('one case per subject and kind while it is not CLOSED (OD-W8-14 A, D-5); another kind is its own case', async () => {
+  test('one working case per subject and kind (OD-W8-14 A; FIX-OPS-004 D-5: any state but RESOLVED and CLOSED); another kind is its own case', async () => {
     const subjectId = newId();
     const first = await openCase(user(), subjectId, 'SERVICE_RECOVERY');
     const actor = user();
@@ -656,5 +664,289 @@ describe('FIX-OPS-002 Part 1: case commands and queries', () => {
       expect.objectContaining({ id: action.id, state: 'PROPOSED', authorized_by_user_id: null }),
     ]);
     expect(Object.keys(history.manual_actions[0] ?? {})).not.toContain('execution_operation_id');
+  });
+
+  // FIX-OPS-004 Part A1 (plan D-8, D-16): each command writes its one case event in its own
+  // transaction; a refusal writes none; a transaction rolled back after the append keeps none ------
+
+  const eventsOf = async (caseId: string) =>
+    (await readOutboxEvents(db(), { aggregateId: caseId })).map((e) => ({
+      type: e.event_type,
+      actor: [e.actor_type, e.actor_id],
+      causation: e.causation_id,
+      payload: e.payload_json,
+    }));
+  const ROLLBACK = new Error('rolled back after the command');
+  /** Runs `work` in one transaction and then throws, so the transaction rolls back. */
+  const rolledBack = (work: (tx: Transaction) => Promise<unknown>) =>
+    ctx(() =>
+      db().transaction(async (tx) => {
+        await work(tx);
+        throw ROLLBACK;
+      }),
+    ).catch((error: unknown) => error);
+  /** A case ASSIGNED to a fresh staff member, at version 3. */
+  async function takenCase(actor = user()) {
+    const created = await openCase(actor);
+    await run((tx) =>
+      app.commands.assignOpsCase(tx, {
+        actor,
+        caseId: created.id,
+        expectedVersion: 1,
+        assignmentId: newId(),
+        assigneeUserId: actor.userId,
+      }),
+    );
+    return created;
+  }
+
+  test('FIX-OPS-004 D-8: CreateOpsCase writes exactly one OPS_CASE_CREATED; a duplicate and a rolled-back create write none', async () => {
+    const actor = user();
+    const created = await openCase(actor, newId(), 'SAFETY');
+    expect(await eventsOf(created.id)).toEqual([
+      {
+        type: 'fixora.operations.ops_case_created',
+        actor: ['user', actor.userId],
+        causation: null,
+        payload: {
+          case_id: created.id,
+          case_kind: 'SAFETY',
+          subject_type: 'WORK_ORDER',
+          subject_id: created.subject_id,
+          ops_queue_id: created.ops_queue_id,
+          state: 'OPEN',
+          case_version: 1,
+        },
+      },
+    ]);
+    const duplicateId = newId();
+    await appRejection(
+      run((tx) =>
+        app.commands.createOpsCase(tx, {
+          actor,
+          caseId: duplicateId,
+          caseKind: 'SAFETY',
+          subjectType: 'WORK_ORDER',
+          subjectId: created.subject_id,
+        }),
+      ),
+    );
+    expect(await eventsOf(duplicateId)).toEqual([]);
+    const lostId = newId();
+    expect(
+      await rolledBack((tx) =>
+        app.commands.createOpsCase(tx, {
+          actor,
+          caseId: lostId,
+          caseKind: 'SAFETY',
+          subjectType: 'WORK_ORDER',
+          subjectId: newId(),
+        }),
+      ),
+    ).toBe(ROLLBACK);
+    expect(await eventsOf(lostId)).toEqual([]);
+    expect(await run((tx) => opsCaseRepository.loadCase(tx, lostId))).toBeUndefined();
+  });
+
+  test('FIX-OPS-004 D-8: AssignOpsCase writes exactly one OPS_CASE_ASSIGNED; a refusal and a rollback write none', async () => {
+    const actor = user();
+    const created = await openCase(actor);
+    const assignmentId = newId();
+    await run((tx) =>
+      app.commands.assignOpsCase(tx, {
+        actor,
+        caseId: created.id,
+        expectedVersion: 1,
+        assignmentId,
+        assigneeUserId: actor.userId,
+      }),
+    );
+    const assigned = (await eventsOf(created.id)).filter(
+      (e) => e.type === 'fixora.operations.ops_case_assigned',
+    );
+    expect(assigned).toEqual([
+      {
+        type: 'fixora.operations.ops_case_assigned',
+        actor: ['user', actor.userId],
+        causation: null,
+        payload: {
+          case_id: created.id,
+          case_kind: 'DISPATCH',
+          ops_queue_id: created.ops_queue_id,
+          assignment_id: assignmentId,
+          assignee_user_id: actor.userId,
+          previous_assignment_id: null,
+          state: 'ASSIGNED',
+          case_version: 3,
+        },
+      },
+    ]);
+    // the same assignee again is refused: no event
+    await appRejection(
+      run((tx) =>
+        app.commands.assignOpsCase(tx, {
+          actor,
+          caseId: created.id,
+          expectedVersion: 3,
+          assignmentId: newId(),
+          assigneeUserId: actor.userId,
+        }),
+      ),
+    );
+    expect(
+      await rolledBack((tx) =>
+        app.commands.assignOpsCase(tx, {
+          actor,
+          caseId: created.id,
+          expectedVersion: 3,
+          assignmentId: newId(),
+          assigneeUserId: newId(),
+        }),
+      ),
+    ).toBe(ROLLBACK);
+    expect((await eventsOf(created.id)).map((e) => e.type)).toEqual([
+      'fixora.operations.ops_case_created',
+      'fixora.operations.ops_case_assigned',
+    ]);
+  });
+
+  test('FIX-OPS-004 D-8: EscalateOpsCase writes exactly one OPS_CASE_ESCALATED; a refusal and a rollback write none', async () => {
+    const actor = user();
+    const created = await takenCase(actor);
+    // refused: no reason list composed (OD-OPS-002-01)
+    await appRejection(
+      run((tx) =>
+        undecided.commands.escalateOpsCase(tx, {
+          actor,
+          caseId: created.id,
+          expectedVersion: 3,
+          escalationId: newId(),
+          reasonCode: TEST_REASON,
+        }),
+      ),
+    );
+    expect(
+      await rolledBack((tx) =>
+        app.commands.escalateOpsCase(tx, {
+          actor,
+          caseId: created.id,
+          expectedVersion: 3,
+          escalationId: newId(),
+          reasonCode: TEST_REASON,
+        }),
+      ),
+    ).toBe(ROLLBACK);
+    expect((await eventsOf(created.id)).map((e) => e.type)).not.toContain(
+      'fixora.operations.ops_case_escalated',
+    );
+    const escalationId = newId();
+    await run((tx) =>
+      app.commands.escalateOpsCase(tx, {
+        actor,
+        caseId: created.id,
+        expectedVersion: 3,
+        escalationId,
+        reasonCode: TEST_REASON,
+      }),
+    );
+    expect(
+      (await eventsOf(created.id)).filter((e) => e.type === 'fixora.operations.ops_case_escalated'),
+    ).toEqual([
+      {
+        type: 'fixora.operations.ops_case_escalated',
+        actor: ['user', actor.userId],
+        causation: null,
+        payload: {
+          case_id: created.id,
+          case_kind: 'DISPATCH',
+          ops_queue_id: created.ops_queue_id,
+          escalation_id: escalationId,
+          reason_code: TEST_REASON,
+          state: 'ESCALATED',
+          // the escalation record bumps the version, then the move does
+          case_version: 5,
+        },
+      },
+    ]);
+  });
+
+  test('FIX-OPS-004 D-8: ResolveOpsCase and CloseOpsCase each write exactly one event; a refusal and a rollback write none', async () => {
+    const actor = user();
+    const created = await takenCase(actor);
+    // refused: closing a case that is not RESOLVED
+    await appRejection(
+      run((tx) => app.commands.closeOpsCase(tx, { actor, caseId: created.id, expectedVersion: 3 })),
+    );
+    expect(
+      await rolledBack((tx) =>
+        app.commands.resolveOpsCase(tx, { actor, caseId: created.id, expectedVersion: 3 }),
+      ),
+    ).toBe(ROLLBACK);
+    await run((tx) =>
+      app.commands.resolveOpsCase(tx, { actor, caseId: created.id, expectedVersion: 3 }),
+    );
+    // refused: resolving it again
+    await appRejection(
+      run((tx) =>
+        app.commands.resolveOpsCase(tx, { actor, caseId: created.id, expectedVersion: 4 }),
+      ),
+    );
+    expect(
+      await rolledBack((tx) =>
+        app.commands.closeOpsCase(tx, { actor, caseId: created.id, expectedVersion: 4 }),
+      ),
+    ).toBe(ROLLBACK);
+    await run((tx) =>
+      app.commands.closeOpsCase(tx, { actor, caseId: created.id, expectedVersion: 4 }),
+    );
+    const base = {
+      case_id: created.id,
+      case_kind: 'DISPATCH',
+      ops_queue_id: created.ops_queue_id,
+    };
+    expect(
+      (await eventsOf(created.id)).filter((e) =>
+        ['fixora.operations.ops_case_resolved', 'fixora.operations.ops_case_closed'].includes(
+          e.type,
+        ),
+      ),
+    ).toEqual([
+      {
+        type: 'fixora.operations.ops_case_resolved',
+        actor: ['user', actor.userId],
+        causation: null,
+        payload: { ...base, state: 'RESOLVED', case_version: 4 },
+      },
+      {
+        type: 'fixora.operations.ops_case_closed',
+        actor: ['user', actor.userId],
+        causation: null,
+        payload: { ...base, state: 'CLOSED', case_version: 5 },
+      },
+    ]);
+  });
+
+  test('FIX-OPS-004 D-5: a staff create succeeds once the first case is RESOLVED (it need not be CLOSED)', async () => {
+    const actor = user();
+    const created = await takenCase(actor);
+    await run((tx) =>
+      app.commands.resolveOpsCase(tx, { actor, caseId: created.id, expectedVersion: 3 }),
+    );
+    const next = await openCase(actor, created.subject_id);
+    expect(next.id).not.toBe(created.id);
+    expect(next.state).toBe('OPEN');
+    // and the new working case blocks a third
+    const third = await appRejection(
+      run((tx) =>
+        app.commands.createOpsCase(tx, {
+          actor,
+          caseId: newId(),
+          caseKind: 'DISPATCH',
+          subjectType: 'SERVICE_REQUEST',
+          subjectId: created.subject_id,
+        }),
+      ),
+    );
+    expect(third.details).toEqual({ case_id: next.id });
   });
 });

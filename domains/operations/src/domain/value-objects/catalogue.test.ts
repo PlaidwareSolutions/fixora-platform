@@ -47,6 +47,8 @@ describe('FIX-OPS-002 D-3: the case-kind catalogue', () => {
     expect(SUBJECT_TYPES).toEqual([
       'CLAIM',
       'COMPLAINT',
+      // FIX-OPS-004 D-13: a credential that names no technician is the contractor's
+      'CONTRACTOR',
       'DIAGNOSTIC_CASE',
       'NOTIFICATION',
       'SERVICE_REQUEST',
