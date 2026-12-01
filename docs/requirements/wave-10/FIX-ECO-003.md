@@ -1,6 +1,6 @@
 # FIX-ECO-003 - Ecosystem Platform: state-machine and invariant enforcement
 
-**Status:** IN PROGRESS
+**Status:** DONE
 **Wave:** 10 - Ecosystem
 **Sequence:** 02 of 8 (approved, founder round 24 (2026-11-27); see `docs/execution/wave-10/execution-sequence.md`). May run beside FIX-ECO-006.
 **Priority:** P0
