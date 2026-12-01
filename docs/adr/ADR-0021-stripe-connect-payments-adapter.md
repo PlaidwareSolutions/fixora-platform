@@ -1,0 +1,236 @@
+# ADR-0021: Payments and payouts through Stripe Connect, behind the existing payments port
+
+**Status:** Proposed
+**Date:** 2026-12-01
+**Deciders:** Owner (acceptance, and the choices in the box below). Engineering drafted the options and recommends the decisions below. Drafted by FIX-COM-006 Part 2 to record the owner's choice of provider (OD-W6-17).
+
+Rules are cited as SC-1, SC-2 and so on, so they do not collide with the rule numbers of ADR-0010, ADR-0011, ADR-0012, ADR-0018 or ADR-0019 (PC-n).
+
+> **Question for the owner: what accepting this record accepts.**
+>
+> 1. **The charge model (SC-2).** Recommended: **direct charges with an application fee**. The contractor company's Stripe account is the business on the homeowner's charge. Stripe takes its card fee from that account, and Fixora's 15% is the application fee. Disputes and refunds come out of the contractor's Stripe balance first. Alternative: destination charges, where Fixora's platform account carries the charge, Stripe's fee, refunds and disputes, and recovers them from the contractor. **Whether either model makes the contractor the merchant of record is a vendor and counsel confirmation, not an engineering conclusion** (OD-W6-02, FD-11).
+> 2. **Port changes (SC-3).** The Part 1 port needs six changes to express a Connect charge: the payee on the customer reference, the platform fee on the capture, the card fee in the capture's answer, an explicit choice to return or keep the platform fee on a refund, the dispute stage in the normalised webhook, and the payee's account on a status read by operation id (SC-7). These are reviewed changes to the port package. They are not new business rules.
+> 3. **The receipt-marker window (SC-9).** Recommended: **30 days**, with Stripe's 30-day command-line resend not used (the Dashboard's 15-day resend is enough).
+> 4. **Test mode only (SC-10).** No live key in any environment until Wave 11, the vendor confirmations and counsel.
+>
+> Nothing in this record moves money. Accepting it lets FIX-COM-006 Part 2 build the adapter in test mode.
+
+## Words used in this record
+
+- **Connected account:** the Stripe account of one contractor company (the payee, FD-11), created and onboarded through Fixora's platform account.
+- **Platform account:** Fixora's own Stripe account.
+- **Application fee:** the amount Stripe moves from a connected account's charge to the platform account, set by the platform on the charge.
+- **PaymentIntent:** Stripe's object for one payment; with manual capture it holds the card until it is captured or cancelled.
+- **Snapshot event:** a Stripe webhook event whose `data.object` carries the whole object as it stood at the event (as opposed to a "thin" event carrying only an id).
+- **Idempotency key:** the `Idempotency-Key` header Stripe uses to recognise a repeated request.
+
+## Context
+
+- **The owner chose Stripe Connect on 2026-12-01** (OD-W6-17; `docs/01-business/founder-decisions/owner-decision-2026-12-01-payment-provider-and-platform-fee.md`). The choice was made from the evidence table `payment-provider-evidence-2026-12.md`, which records Stripe Connect as Met on 13 of the 14 criteria. Criterion 9 is "Unclear, needs vendor confirmation" (US data storage, and deletion during the term under the DPA). Under criterion 2, incremental authorization is offered "to users on IC+ pricing", so it is a vendor confirmation too.
+- **The binding decisions:**
+  - FD-11 / OD-W6-02 option B: the contractor company is the seller and the payee; the provider splits the payment and Fixora takes a platform fee; who carries chargeback and refund losses is not decided.
+  - OD-W6-03: the card is held at on-site scope confirmation, the hold is raised on approved extra work, and a named staff member captures in the alpha.
+  - OD-W6-05: 15% of the job, deducted from the contractor's share; the contractor absorbs the card fee.
+  - OD-W6-07 A: a person releases each eligible payout.
+  - OD-W6-09: test money only.
+  - OD-W6-13 placeholder: every dispute reaches a person; no evidence leaves Fixora automatically.
+  - OD-W6-18 A: the payment method is used for this job only.
+  - OD-W6-21 A: a person starts the provider's hosted onboarding for each test payee.
+  - OD-W6-25 A: every mismatch reaches a person.
+- **The port exists.** `@fixora/platform-payments` (FIX-COM-006 Part 1) declares `PaymentGateway` and `MarketplacePayoutProvider`, the provider-call record of ADR-0019, the scripted fake, provider facts, and the route `/webhooks/payments/<provider>`. The route is not composed in any deployable.
+- **Lead items this record answers or shapes:**
+  - G-COM-002-6: the capture's card fee is needed to create a payout.
+  - G-COM-002-7: no command records a payee's provider reference.
+  - G-COM-002-8: a payout fact after release reaches a person only.
+  - G-COM-004-7: a dispute webhook cannot tell an opening from a resolution.
+  - G-COM-004-10: three reads, one hour apart, to be checked against the provider's rate limits.
+- **Every Stripe behaviour cited below comes from the evidence table** (pages read on 2026-12-01). A behaviour marked "(verify)" is engineering's reading of the vendor documentation and is proved in the sandbox smoke run of Part 2 before anything relies on it.
+
+## Decision drivers
+
+1. FD-11 holds: the contractor company is the seller and the payee, and Fixora's take is a platform fee.
+2. OD-W6-05 holds exactly: Fixora takes 15%, and the contractor's share bears the card fee, with no estimate of Stripe's fee anywhere in Fixora.
+3. ADR-0019 holds unchanged: one operation id per intended effect, nothing re-sent blind, every fact matched to its ask, and every unclear outcome reaches a person.
+4. Only the adapter package imports the Stripe SDK (Constitution section 14); no Stripe type crosses the port.
+5. Test mode only, with live keys refused in Development and Staging.
+6. The provider stays replaceable by composing a different adapter.
+
+## Decision
+
+### SC-1 One adapter package behind the existing ports
+
+- A new package, `platform/payments-stripe` (`@fixora/platform-payments-stripe`), implements `PaymentGateway`, `MarketplacePayoutProvider` and a `WebhookVerifier`. It follows the house pattern of `platform/auth-stytch`.
+- It is the only module in the repository that imports the `stripe` server SDK, at an exact pinned version. `ARCH_PAYMENTS_PORT_VENDOR_NEUTRAL` keeps `platform/payments` free of it. The vendor-SDK rules are extended so that no other package names it.
+- The SDK runs with the following settings:
+  - an explicit, pinned `apiVersion`, which is also the version of the webhook endpoint;
+  - **automatic network retries off** (`maxNetworkRetries: 0`), so every send is one attempt that ADR-0019 records (PC-3, PC-5);
+  - a request timeout below ADR-0019's 120-second lease. The value is an engineering constant set by the plan, and a test holds it below the lease (PC-6).
+- Business code never sees a Stripe type. It sees the port's Fixora-shaped inputs and answers, `Money` (ADR-0018), and opaque references.
+
+### SC-2 The charge model: direct charges with an application fee (recommended)
+
+| Option | What it means | For | Against |
+| --- | --- | --- | --- |
+| **A. Direct charges (recommended)** | The PaymentIntent is created on the contractor's connected account (the `Stripe-Account` header), with `capture_method=manual` and `application_fee_amount` set at capture to Fixora's fee | The connected account is the business of the charge, which matches FD-11. Stripe's card fee is taken from the connected account by Stripe itself, so OD-W6-05 ("the contractor absorbs the card fee") holds without Fixora estimating a fee. The application fee is exactly the policy's 15%. Every event about the charge, refund, dispute and payout arrives on one Connect webhook endpoint with one signing secret. OD-W6-18 A (the method is used for this job only) removes the usual cost of direct charges, a customer per connected account | Every call names the connected account, so the adapter must carry it: SC-3 puts it in composite references. Refunds and disputes are debited from the contractor's balance first. Where Stripe makes the platform liable for negative connected-account balances (the account configuration), Fixora carries what the contractor cannot cover. Stripe's guides lean to destination charges for platform-managed accounts |
+| B. Destination charges with `on_behalf_of` | The PaymentIntent is created on the platform account with `transfer_data.destination` set to the connected account, `on_behalf_of` set to make it the business of record, and `application_fee_amount` | The evidence table quotes Stripe naming "a business services marketplace ... that matches contractors with homeowners" as a destination-charge example. All objects live on the platform account, so reads and search need no account. One customer serves every contractor | Stripe's card fee is charged to the platform. Passing it to the contractor (OD-W6-05) needs the fee before capture, which is known only after it, so Fixora would either estimate it (an invented value) or claw it back by a second transfer reversal per job. Refunds and disputes are debited from the platform first and recovered by transfer reversal (a loss-allocation choice OD-W6-02 left open). Payment and payout events arrive on two endpoints with two signing secrets |
+| C. Separate charges and transfers | The platform charges the homeowner, then transfers the contractor's share at release | Funds stay with the platform until a person releases them (OD-W6-07 A) | It uses no application fee. The platform is the business of the charge unless `on_behalf_of` is set. One payout to the bank batches many transfers, so `PAYOUT_PAID` cannot join one release. It has the card-fee problem of B |
+
+**Recommendation: A.** It is the only option where both FD-11 and OD-W6-05 hold without Fixora computing or estimating Stripe's fee. B is the fallback if Stripe or counsel says direct charges do not fit a platform-onboarded contractor account. B's adapter differs only inside the package, except that it needs a second webhook secret and an answer to the card-fee question.
+
+**For vendor and counsel confirmation before live money (not engineering conclusions):**
+- whether, under A, the contractor company is the merchant of record on the homeowner's card statement;
+- who carries a negative connected-account balance under the account configuration Fixora chooses (Stripe or the platform);
+- whether incremental authorization is available on the connected account's pricing (it is the merchant of the charge under A).
+
+**Payouts under A.** Each connected account is configured with a manual payout schedule controlled by the platform (verify: the configuration Stripe allows for platform-onboarded accounts). The funds of a captured charge, less Stripe's fee and Fixora's application fee, wait in the contractor's Stripe balance. `createPayout` is a payout from that balance to the contractor's bank account, made when a person releases it (OD-W6-07 A). One payout is one release, so `PAYOUT_PAID` joins it by its reference, as ADR-0019 PC-7 allows for payouts. The payout amount is Commerce's: the payee share less the capture's card fee (G-COM-002-6), which equals what the charge left in the balance.
+
+### SC-3 Port changes (reviewed changes to `@fixora/platform-payments`)
+
+Every option needs the payee before the authorization, and the port of Part 1 has none. Under A the following changes are needed. Each is vendor-neutral.
+
+1. **The payee on the customer reference.** `createCustomerReference` gains `payeeReference`: the customer is created on that connected account.
+2. **Composite references.** The adapter returns references that name the account, for example `acct_…/pi_…`. They are opaque to Fixora (`ProviderReference`, 1 to 255 visible ASCII characters), so `authorize`, `capture`, `refund` and the status reads need no new field. A webhook names the same composite (`event.account` plus the object id), so criterion 12 and PC-9 hold.
+3. **The platform fee on the capture.** `CaptureInput` gains `platformFee: Money`, computed by Commerce from the active `commerce.platform-fee` version. The adapter sends it as `application_fee_amount` and never computes it.
+4. **The card fee in the capture's answer.** The capture answer gains `processingFee: Money | null`, Stripe's fee from the charge's balance transaction (`fee_details` of type `stripe_fee`, verify). A missing fee is `null` and is read later. A missing fee never makes the capture unclear: the capture's amount still decides that (G-COM-002-6).
+5. **Refunds state the platform fee.** `RefundInput` gains `platformFee: 'RETURN' | 'KEEP'` (Stripe's `refund_application_fee`). It has **no default**: whether Fixora returns its fee on a refund is a commercial rule (OD-W6-06), so the adapter refuses a refund that does not state it, and Commerce takes it from its refund policy.
+6. **The normalised webhook payload** gains, for `subject: DISPUTE`, a `stage` (`OPENED`, `UPDATED`, `FUNDS_WITHDRAWN`, `FUNDS_REINSTATED`, `CLOSED_WON`, `CLOSED_LOST`, `CLOSED_OTHER`) and the disputed charge's reference. This is G-COM-004-7's remedy.
+
+The scripted fake and its port suite change with the port, so the fake and the adapter keep passing one suite (FIX-COM-006 acceptance).
+
+### SC-4 Idempotency keys from operation ids (ADR-0019 PC-1, PC-3, PC-5, PC-8)
+
+- **The key.** Every mutating call sends `Idempotency-Key: fixora.v1.<operation>.<operationId>`, where `<operation>` is the port method and `<operationId>` is the lower-case UUID of the call record. The key is at most 60 characters (Stripe allows 255). The operation name lets the webhook verifier tell an authorization from a raise on the same PaymentIntent (SC-6) without a database read.
+- **Metadata.** Every object the adapter creates also carries `metadata.fixora_operation_id`, so a status read can find it by Fixora's id (SC-7).
+- **Stripe's 24-hour retention is enough for ADR-0019 as accepted.** Fixora never re-sends a call whose outcome is unclear. A replay is answered from Fixora's own record (PC-8). A next attempt is allowed only after `PROVIDER_UNAVAILABLE`, which means the request provably did not act, so Stripe's memory of the key adds nothing that safety depends on.
+- **Stripe's 24-hour retention is not enough to "start again" (PC-5).** A PaymentIntent whose answer was lost may still hold the card after its key is pruned (card-not-present holds are valid for 7 days, evidence criterion 2). Under this record a person may start a new operation only after a bound read (SC-7) finds the old object and shows it can no longer act (cancelled, or failed). If the read finds nothing, the person waits until the 30-day event list shows no event about Fixora's id, or Stripe confirms in writing. Key expiry alone is never the condition. This narrows PC-5's first condition for this provider (criterion 14), as PC-5 allows. It does not change ADR-0019.
+- A key reused with different parameters is an error from Stripe (`idempotency_error`). Fixora's fingerprint check (PC-3) refuses that case before any send, so if Stripe ever answers it, the adapter treats it as `PROVIDER_OUTCOME_UNKNOWN` (SC-8).
+
+### SC-5 Webhook verification
+
+- **One endpoint.** Under A there is one Connect webhook endpoint per environment, at `/webhooks/payments/stripe`, using **snapshot events** only (`data.object` is the full object; criterion 12). The endpoint subscribes only to the event types SC-6 maps.
+- **The verifier** is Fixora code in the adapter package, not the SDK's helper, so the Constitution's rule "verified with `signaturesEqual`" holds:
+  1. It parses `Stripe-Signature` (`t=<timestamp>`, one or more `v1=<hex>`). It ignores any other scheme, and a header without `v1` is refused.
+  2. It computes HMAC-SHA256 over `<t>.<raw body>` with `PAYMENT_WEBHOOK_SECRET` (`hmacSha256` of `@fixora/platform-webhooks`).
+  3. It accepts if any `v1` equals the result under `signaturesEqual`. Several `v1` values occur while a secret is being rolled.
+  4. It refuses a timestamp more than **300 seconds** from Fixora's clock, in either direction. 300 seconds is the tolerance Stripe's libraries default to, and it is an engineering constant.
+  5. Any failure is `WEBHOOK_SIGNATURE_INVALID`.
+- **After the signature is checked:**
+  - An event with `livemode: true` is refused as `WEBHOOK_PAYLOAD_INVALID` in every environment until live keys are allowed (SC-10).
+  - The provider event id is `event.id` (deduplicated by `receiveOnce`).
+  - The provider's time is `event.created`.
+- **Echo.** The operation id comes from `event.request.idempotency_key` when its prefix is `fixora.v1.`. For an event that no API request caused (a dispute, a payout paid, an automatic cancellation), or a request made on the Dashboard, the field is absent or null. Such a webhook carries no operation id and is joined by reference only where PC-7 allows it, or else held.
+
+### SC-6 Event mapping into the port's facts
+
+The verifier normalises a snapshot event into the payload of `readPaymentWebhook` (`subject`, `outcome`, `provider_reference`, `amount`, `occurred_at`, `operation_id`, plus SC-3's dispute fields). Event names follow the pinned API version (verify each in the sandbox run).
+
+| Stripe event | Subject | Outcome and amount |
+| --- | --- | --- |
+| `payment_intent.amount_capturable_updated` with key operation `authorize`, or with no key | `AUTHORIZATION` | `CONFIRMED`, `amount_capturable` |
+| `payment_intent.amount_capturable_updated` with key operation `adjustAuthorization` | `AUTHORIZATION_ADJUSTMENT` | `CONFIRMED`, the new `amount_capturable` (the total, as the port defines) |
+| `payment_intent.payment_failed` | `AUTHORIZATION` | `DECLINED` |
+| `payment_intent.succeeded` (after a capture) | `CAPTURE` | `CONFIRMED`, `amount_received` |
+| the refund events of the pinned version (`refund.created`, `refund.updated`, `refund.failed`, or `charge.refund.updated`) | `REFUND` | `CONFIRMED` when `succeeded`; `DECLINED` when `failed` or `canceled`; pending otherwise; `amount` |
+| `charge.dispute.created`, `.updated`, `.funds_withdrawn`, `.funds_reinstated`, `.closed` | `DISPUTE` | the SC-3 stage, `amount`, the disputed charge's reference |
+| `payout.paid`, `payout.failed`, `payout.canceled` | `PAYOUT_PAID` | `CONFIRMED` / `DECLINED`, `amount`, joined by the payout's reference |
+| `payout.created` | `PAYOUT_RELEASE` | `CONFIRMED`, `amount`, with the echoed key |
+
+**Not mapped yet:**
+- `payment_intent.canceled`, a hold released or expired. There is no subject for it: a hold that lapses (7 days, card-not-present) is a fact Commerce has no rule for. The Part 2 plan raises it as a lead item.
+- `account.updated`, payee status. It is read by `getPayeeStatus` (SC-7), not consumed as a fact (G-COM-002-7).
+
+The endpoint is not subscribed to unmapped types. If one arrives anyway, it is answered `WEBHOOK_PAYLOAD_INVALID` and is visible in the logs by type, never by content.
+
+### SC-7 Reads, payees and payouts
+
+- **`getPaymentStatus` and `getPayoutStatus`.**
+  - With a reference: the object is read on the connected account the composite names.
+  - With an operation id only: PaymentIntents and charges are found with Stripe Search on `metadata['fixora_operation_id']`; refunds and payouts with a list call on the account, filtered by metadata.
+  - Search is eventually consistent, so `found: false` is never proof of absence, as ADR-0019 PC-5 already requires.
+  - A read by operation id needs the connected account. Commerce has it (the payee of the payment) and passes it through `StatusQuery`. This is the one further port addition, and the plan decides its shape.
+- **`onboardPayee`** creates a connected account for a contractor company, with metadata of Fixora's organization id only, and returns a Stripe-hosted onboarding link (an Account Link, `account_onboarding`). That is OD-W6-21 option A: a person opens it. The link is short-lived and CONFIDENTIAL, so the call record never stores it (PC-8). Stripe collects identity, business and bank details; Fixora stores the account reference only (OD-W6-11).
+- **`getPayeeStatus`** maps the account to:
+  - `ACTIVE` when charges and payouts are enabled and nothing is currently due;
+  - `RESTRICTED` when Stripe gives a disabled reason;
+  - `PENDING` otherwise.
+  The status is read at payout evaluation (G-COM-002-7's remedy).
+- **`createPayout`** is a payout on the connected account (SC-2), with the key of SC-4.
+  - Insufficient available balance answers `DECLINED`, not a failure. The funds may still be pending with Stripe.
+  - The answer is `PENDING` with the payout's reference. `payout.paid` or `payout.failed` then settles it.
+  - G-COM-002-8 stays a precondition: nothing composes the payout provider until Commerce applies a later payout fact.
+- **Rate limits (G-COM-002-5, G-COM-004-10).** A `429` is `PROVIDER_UNAVAILABLE` (SC-8). The sweep's three reads an hour apart are far below Stripe's published rate limits (verify the figure in the sandbox run and record it in the plan).
+
+### SC-8 Failure mapping to the port's outcome kinds
+
+| What Stripe answers | Port result | Why |
+| --- | --- | --- |
+| A card declined on `authorize` or `adjustAuthorization` (`card_error`, HTTP 402) | Answer `DECLINED` (not a failure) | The provider answered: no hold |
+| `requires_action` on `authorize` (the bank wants the homeowner) | Answer `DECLINED`, with the reason kept for a person | The homeowner is not present when Fixora authorizes. The payment entry (SC-3) runs the bank's check with the homeowner first, so this is rare. The Part 2 plan confirms it with FIX-HO-013 |
+| `429` rate limited | `PROVIDER_UNAVAILABLE` | Stripe did not process it |
+| The connection failed before the request was written (DNS, connection refused) | `PROVIDER_UNAVAILABLE` | Provably not sent (PC-3's strict reading) |
+| `400` or `404` invalid request, `401` authentication, `403` permission | `PROVIDER_REJECTED` | Stripe refused the request and did not act |
+| `409` (a concurrent request with the same key), `idempotency_error` | `PROVIDER_OUTCOME_UNKNOWN` | An earlier request under the key may have acted |
+| `500` or any other `5xx`, a timeout, a connection dropped after sending, any unexpected throw | `PROVIDER_OUTCOME_UNKNOWN` | It may have acted (PC-4) |
+| An answer whose shape the adapter cannot map (no amount on a success, an unknown status) | `PROVIDER_INVALID_RESPONSE` | Unclear by rule (Part 1 D-4) |
+
+No mapping reads a free-text message. Error messages and Stripe request ids are not logged with personal data. Only the failure code and Stripe's error type appear in a log.
+
+### SC-9 Retention of the webhook receipt marker
+
+- Stripe retries automatically for up to three days in live mode. Manual resends reach back 15 days from the Dashboard and 30 days from the command line, and events can be listed for 30 days (evidence criterion 5).
+- FD-14 keeps a marker 30 days only if the provider's redelivery horizon is shorter. A 30-day command-line resend is not shorter. Recommended: **activate `webhook-receipt-marker` at 30 days**, with an operating rule that the command-line resend is not used and Dashboard resends are limited to their 15 days. Commerce's own record of a provider event, unique per provider event id, is the second guard.
+- The activation is a reviewed registry change in Part 2 that cites the evidence table as its source (FIX-COM-006 acceptance).
+
+### SC-10 Secrets, configuration and test mode only
+
+- **The configuration section is `payments`.** Its fields:
+  - `PAYMENT_PROVIDER`: `unselected` or `stripe`, default `unselected`, under which nothing is composed;
+  - `PAYMENT_PROVIDER_SECRET`, `.secret()`: a Stripe restricted key with only the permissions the adapter uses (verify the list);
+  - `PAYMENT_WEBHOOK_SECRET`, `.secret()`: the endpoint's signing secret;
+  - the publishable key for FIX-HO-013's entry, which is not a secret.
+
+  Every value is a sealed environment variable the owner creates per environment (Initial Deployment Specification sections 29 and 32). None is ever in the repository, a manifest, a log or an error.
+- **Live keys are refused.** In Development and Staging the section refuses to load a key with a live prefix (`sk_live_`, `rk_live_`, `pk_live_`), and the adapter refuses a live-mode event (SC-5). OD-W6-09 extends the refusal to every environment until Wave 11: no environment holds a live key until the owner, counsel and the vendor confirmations allow it.
+- **Each environment has its own test-mode account or sandbox,** with its own keys and webhook secret (evidence criterion 8).
+
+### SC-11 Disputes (OD-W6-13)
+
+- Disputes are provider-driven. Every dispute event is verified, recorded and kept for a person, with its stage and disputed charge (SC-3, SC-6).
+- The adapter has **no method that submits, updates or closes a dispute**. Neither the port nor the adapter can send evidence. A source scan in Part 2 holds that the adapter calls no dispute-writing endpoint.
+- Who responds to a dispute, and whether any evidence may be sent, stays with counsel (OD-W6-13).
+
+## Consequences
+
+- FIX-COM-006 Part 2 builds SC-1 to SC-11 in test mode: the adapter package, the port changes of SC-3 with the fake and the shared port suite, the verifier, the configuration section, the receipt-marker activation, and the webhook operation in `contracts/api/openapi.yaml`.
+- The webhook address stays off until the conditions below hold.
+  - FIX-COM-004's reconciliation sweep is DONE (FIX-COM-006 final check m5).
+  - G-COM-002-8 holds the payout side.
+  - The owner's test keys exist in that environment.
+- Commerce changes (separate rows, not this record):
+  - the platform fee passed on capture;
+  - the refund's fee choice;
+  - the payee's account passed to reads;
+  - the dispute stage consumed (G-COM-004-7);
+  - the card fee recorded for the payout (G-COM-002-6).
+- If Stripe or counsel rules out A, the adapter moves to B by a change to this record. The port is unchanged by that move, except for a second webhook secret.
+
+## What this record does not decide
+
+| Question | Where it is decided |
+| --- | --- |
+| Merchant of record, loss allocation, recovery after payout | OD-W6-02 with counsel and a CPA; vendor confirmation |
+| US data storage, deletion during the term, incremental authorization | Vendor confirmations, before live money |
+| Whether a refund returns Fixora's fee | OD-W6-06 |
+| Minimum ticket, variation by trade or market | OD-W6-05 remainder |
+| Dispute response and evidence | OD-W6-13 (counsel) |
+| Retention of payment records | OD-W6-14 |
+| A hold that lapses before capture | Lead item raised by the Part 2 plan |
+
+## Verification (in Part 2)
+
+- Recorded-fixture contract tests of every mapping in SC-4 to SC-8, run without network: request shapes, the idempotency key, the account header, every answer and error mapping, and every mapped event.
+- The verifier is tested with a good signature, a bad signature, two `v1` values, a stale or future timestamp, a missing header, and a live-mode event.
+- The adapter and the fake pass one port suite.
+- Configuration tests show a live key refused in Development and Staging.
+- A source scan shows the SDK imported only by the adapter, and no dispute-writing call.
+- A sandbox smoke run against Stripe test mode is gated on credentials that are absent by default. It skips with a stated reason, and it never passes silently.
