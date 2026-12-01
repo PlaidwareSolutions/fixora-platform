@@ -33947,6 +33947,1497 @@
           "VERSION_CONFLICT"
         ]
       }
+    },
+    "/api/v1/manage/growth/campaigns": {
+      "post": {
+        "operationId": "createCampaign",
+        "summary": "Create a campaign draft (staff)",
+        "description": "CreateCampaign (Growth specification section 7; FIX-GROW-002 D-2, D-4): a DRAFT campaign of the one decided type, SEASONAL_MAINTENANCE_REMINDER (OD-W9-04, founder round 27); any other type is refused 422 GROWTH_CAMPAIGN_TYPE_UNDECIDED. The caller is recorded as its drafter (OD-W9-06) and the reason is kept in the audit history. Permission campaign.draft (platform_admin only, OD-W9-06). A staff route: two sign-in factors and the staff session age; not a power action.",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "description": "The client key of this mutation (FIX-API-003): a retry with the same key and body within 30 days (FD-14 statement 8) replays the stored result; another body is refused 409; after 30 days the key is forgotten and a retry is a new request.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateCampaignRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Created.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data",
+                    "meta"
+                  ],
+                  "additionalProperties": false,
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/GrowthCampaignResponse"
+                    },
+                    "meta": {
+                      "$ref": "#/components/schemas/ResponseMeta"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "422": {
+            "$ref": "#/components/responses/UnprocessableEntity"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        },
+        "x-fixora-error-codes": [
+          "API_ACTOR_NOT_REGISTERED",
+          "API_BODY_INVALID_JSON",
+          "API_BODY_TOO_LARGE",
+          "API_REQUEST_TIMEOUT",
+          "API_UNSUPPORTED_MEDIA_TYPE",
+          "AUTH_AUTHORIZER_UNAVAILABLE",
+          "AUTH_CREDENTIAL_EXPIRED",
+          "AUTH_CREDENTIAL_INVALID",
+          "AUTH_FORBIDDEN",
+          "AUTH_MULTI_FACTOR_REQUIRED",
+          "AUTH_PROVIDER_UNAVAILABLE",
+          "AUTH_REQUIRED",
+          "AUTH_SESSION_TOO_OLD",
+          "DATABASE_COMMIT_UNKNOWN",
+          "DATABASE_SERIALIZATION_FAILURE",
+          "DATABASE_STATEMENT_FAILED",
+          "DATABASE_UNAVAILABLE",
+          "GROWTH_CAMPAIGN_TYPE_UNDECIDED",
+          "GROWTH_REQUEST_INVALID",
+          "GROWTH_WRITE_CONFLICT",
+          "GROWTH_WRITE_REJECTED",
+          "IDEMPOTENCY_KEY_INVALID",
+          "IDEMPOTENCY_KEY_REQUIRED",
+          "IDEMPOTENCY_KEY_REUSED",
+          "IDEMPOTENCY_REQUEST_IN_PROGRESS",
+          "INTERNAL_UNEXPECTED"
+        ]
+      }
+    },
+    "/api/v1/manage/growth/campaigns/{campaignId}": {
+      "get": {
+        "operationId": "getCampaign",
+        "summary": "Read a campaign (staff)",
+        "description": "GetCampaign (Growth specification section 8; FIX-GROW-002 D-16): the campaign, its versions, its runs, its drafter and the recorded validation and approval (staff users by reference). Permission campaign.read. A staff route: two sign-in factors and the staff session age; not a power action.",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "campaignId",
+            "in": "path",
+            "required": true,
+            "description": "The campaign id.",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data",
+                    "meta"
+                  ],
+                  "additionalProperties": false,
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/GrowthCampaignResponse"
+                    },
+                    "meta": {
+                      "$ref": "#/components/schemas/ResponseMeta"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        },
+        "x-fixora-error-codes": [
+          "API_ACTOR_NOT_REGISTERED",
+          "API_REQUEST_TIMEOUT",
+          "AUTH_AUTHORIZER_UNAVAILABLE",
+          "AUTH_CREDENTIAL_EXPIRED",
+          "AUTH_CREDENTIAL_INVALID",
+          "AUTH_FORBIDDEN",
+          "AUTH_MULTI_FACTOR_REQUIRED",
+          "AUTH_PROVIDER_UNAVAILABLE",
+          "AUTH_REQUIRED",
+          "AUTH_SESSION_TOO_OLD",
+          "DATABASE_COMMIT_UNKNOWN",
+          "DATABASE_SERIALIZATION_FAILURE",
+          "DATABASE_STATEMENT_FAILED",
+          "DATABASE_UNAVAILABLE",
+          "GROWTH_CAMPAIGN_NOT_FOUND",
+          "GROWTH_REQUEST_INVALID",
+          "INTERNAL_UNEXPECTED"
+        ]
+      }
+    },
+    "/api/v1/manage/growth/campaigns/{campaignId}/versions": {
+      "post": {
+        "operationId": "createCampaignVersion",
+        "summary": "Create a campaign version (staff)",
+        "description": "CreateCampaignVersion (Growth specification section 7; FIX-GROW-002 D-6): a new version of a DRAFT campaign naming an audience definition, with its one STAFF_SCHEDULED trigger (staff pick the date of each run, OD-W9-04); a campaign that is no longer a draft is refused 409 GROWTH_CAMPAIGN_NOT_DRAFT. No eligibility or suppression rule is accepted (no rule vocabulary is decided). Carries expected_version (FIX-API-004). Permission campaign.draft. A staff route: two sign-in factors and the staff session age; not a power action.",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "campaignId",
+            "in": "path",
+            "required": true,
+            "description": "The campaign id.",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "description": "The client key of this mutation (FIX-API-003): a retry with the same key and body within 30 days (FD-14 statement 8) replays the stored result; another body is refused 409; after 30 days the key is forgotten and a retry is a new request.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateCampaignVersionRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Created.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data",
+                    "meta"
+                  ],
+                  "additionalProperties": false,
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/GrowthCampaignResponse"
+                    },
+                    "meta": {
+                      "$ref": "#/components/schemas/ResponseMeta"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        },
+        "x-fixora-error-codes": [
+          "API_ACTOR_NOT_REGISTERED",
+          "API_BODY_INVALID_JSON",
+          "API_BODY_TOO_LARGE",
+          "API_REQUEST_TIMEOUT",
+          "API_UNSUPPORTED_MEDIA_TYPE",
+          "AUTH_AUTHORIZER_UNAVAILABLE",
+          "AUTH_CREDENTIAL_EXPIRED",
+          "AUTH_CREDENTIAL_INVALID",
+          "AUTH_FORBIDDEN",
+          "AUTH_MULTI_FACTOR_REQUIRED",
+          "AUTH_PROVIDER_UNAVAILABLE",
+          "AUTH_REQUIRED",
+          "AUTH_SESSION_TOO_OLD",
+          "DATABASE_COMMIT_UNKNOWN",
+          "DATABASE_SERIALIZATION_FAILURE",
+          "DATABASE_STATEMENT_FAILED",
+          "DATABASE_UNAVAILABLE",
+          "EXPECTED_VERSION_INVALID",
+          "EXPECTED_VERSION_REQUIRED",
+          "GROWTH_AUDIENCE_DEFINITION_NOT_FOUND",
+          "GROWTH_CAMPAIGN_NOT_DRAFT",
+          "GROWTH_CAMPAIGN_NOT_FOUND",
+          "GROWTH_CAMPAIGN_VERSION_IMMUTABLE",
+          "GROWTH_REQUEST_INVALID",
+          "GROWTH_WRITE_CONFLICT",
+          "GROWTH_WRITE_REJECTED",
+          "IDEMPOTENCY_KEY_INVALID",
+          "IDEMPOTENCY_KEY_REQUIRED",
+          "IDEMPOTENCY_KEY_REUSED",
+          "IDEMPOTENCY_REQUEST_IN_PROGRESS",
+          "INTERNAL_UNEXPECTED",
+          "VERSION_CONFLICT"
+        ]
+      }
+    },
+    "/api/v1/manage/growth/campaigns/{campaignId}/validation": {
+      "post": {
+        "operationId": "validateCampaign",
+        "summary": "Validate a campaign version (staff)",
+        "description": "ValidateCampaign (Growth specification section 7; FIX-GROW-002 D-5): DRAFT to VALIDATED for one version, checked against OD-W9-04, OD-W9-07 and invariant 6. The validator thereby proposes the version for approval (OD-W9-06), and the version is frozen from now on (G-GROW-003-3). Permission campaign.draft. A staff route: two sign-in factors and the staff session age; not a power action.",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "campaignId",
+            "in": "path",
+            "required": true,
+            "description": "The campaign id.",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "description": "The client key of this mutation (FIX-API-003): a retry with the same key and body within 30 days (FD-14 statement 8) replays the stored result; another body is refused 409; after 30 days the key is forgotten and a retry is a new request.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ValidateCampaignRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data",
+                    "meta"
+                  ],
+                  "additionalProperties": false,
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/GrowthCampaignResponse"
+                    },
+                    "meta": {
+                      "$ref": "#/components/schemas/ResponseMeta"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "422": {
+            "$ref": "#/components/responses/UnprocessableEntity"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        },
+        "x-fixora-error-codes": [
+          "API_ACTOR_NOT_REGISTERED",
+          "API_BODY_INVALID_JSON",
+          "API_BODY_TOO_LARGE",
+          "API_REQUEST_TIMEOUT",
+          "API_UNSUPPORTED_MEDIA_TYPE",
+          "AUTH_AUTHORIZER_UNAVAILABLE",
+          "AUTH_CREDENTIAL_EXPIRED",
+          "AUTH_CREDENTIAL_INVALID",
+          "AUTH_FORBIDDEN",
+          "AUTH_MULTI_FACTOR_REQUIRED",
+          "AUTH_PROVIDER_UNAVAILABLE",
+          "AUTH_REQUIRED",
+          "AUTH_SESSION_TOO_OLD",
+          "DATABASE_COMMIT_UNKNOWN",
+          "DATABASE_SERIALIZATION_FAILURE",
+          "DATABASE_STATEMENT_FAILED",
+          "DATABASE_UNAVAILABLE",
+          "EXPECTED_VERSION_INVALID",
+          "EXPECTED_VERSION_REQUIRED",
+          "GROWTH_CAMPAIGN_NOT_FOUND",
+          "GROWTH_CAMPAIGN_TYPE_UNDECIDED",
+          "GROWTH_CAMPAIGN_VERSION_NOT_FOUND",
+          "GROWTH_CAPACITY_CAMPAIGN_NOT_PERMITTED",
+          "GROWTH_INVALID_STATE_TRANSITION",
+          "GROWTH_PRECONDITION_NOT_MET",
+          "GROWTH_REQUEST_INVALID",
+          "GROWTH_SEGMENT_ATTRIBUTE_GATED",
+          "GROWTH_SEGMENT_ATTRIBUTE_NOT_ALLOWED",
+          "GROWTH_WRITE_CONFLICT",
+          "GROWTH_WRITE_REJECTED",
+          "IDEMPOTENCY_KEY_INVALID",
+          "IDEMPOTENCY_KEY_REQUIRED",
+          "IDEMPOTENCY_KEY_REUSED",
+          "IDEMPOTENCY_REQUEST_IN_PROGRESS",
+          "INTERNAL_UNEXPECTED",
+          "VERSION_CONFLICT"
+        ]
+      }
+    },
+    "/api/v1/manage/growth/campaigns/{campaignId}/schedule": {
+      "post": {
+        "operationId": "scheduleCampaign",
+        "summary": "Approve and schedule a campaign (staff)",
+        "description": "ScheduleCampaign, the approval (Growth specification section 7; FIX-GROW-002 D-7, D-8; OD-W9-06, founder round 27): VALIDATED to SCHEDULED for the validated version, by a second staff member who drafted no part of it and did not validate it (422 GROWTH_APPROVER_IS_DRAFTER); a part with no recorded drafter is refused 409 GROWTH_DRAFTER_UNKNOWN. In the same transaction the approver's campaign.approve and the proposer's campaign.draft are re-read (409 GROWTH_APPROVER_INELIGIBLE, GROWTH_PROPOSER_INELIGIBLE). The run is created with the date the staff member picks. No real person receives a promotional send while OD-W9-03 is open: no send is requested without a decided consent freshness bound (G-GROW-003-1). Permission campaign.approve. A staff route: two sign-in factors and the staff session age; a staff power action: a sign-in within the last 15 minutes (ADR-0014).",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "campaignId",
+            "in": "path",
+            "required": true,
+            "description": "The campaign id.",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "description": "The client key of this mutation (FIX-API-003): a retry with the same key and body within 30 days (FD-14 statement 8) replays the stored result; another body is refused 409; after 30 days the key is forgotten and a retry is a new request.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ScheduleCampaignRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data",
+                    "meta"
+                  ],
+                  "additionalProperties": false,
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/GrowthCampaignResponse"
+                    },
+                    "meta": {
+                      "$ref": "#/components/schemas/ResponseMeta"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "422": {
+            "$ref": "#/components/responses/UnprocessableEntity"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        },
+        "x-fixora-error-codes": [
+          "API_ACTOR_NOT_REGISTERED",
+          "API_BODY_INVALID_JSON",
+          "API_BODY_TOO_LARGE",
+          "API_REQUEST_TIMEOUT",
+          "API_UNSUPPORTED_MEDIA_TYPE",
+          "AUTH_AUTHORIZER_UNAVAILABLE",
+          "AUTH_CREDENTIAL_EXPIRED",
+          "AUTH_CREDENTIAL_INVALID",
+          "AUTH_FORBIDDEN",
+          "AUTH_MULTI_FACTOR_REQUIRED",
+          "AUTH_PROVIDER_UNAVAILABLE",
+          "AUTH_RECENT_SIGN_IN_REQUIRED",
+          "AUTH_REQUIRED",
+          "AUTH_SESSION_TOO_OLD",
+          "DATABASE_COMMIT_UNKNOWN",
+          "DATABASE_SERIALIZATION_FAILURE",
+          "DATABASE_STATEMENT_FAILED",
+          "DATABASE_UNAVAILABLE",
+          "EXPECTED_VERSION_INVALID",
+          "EXPECTED_VERSION_REQUIRED",
+          "GROWTH_APPROVER_INELIGIBLE",
+          "GROWTH_APPROVER_IS_DRAFTER",
+          "GROWTH_CAMPAIGN_NOT_FOUND",
+          "GROWTH_CAMPAIGN_TYPE_UNDECIDED",
+          "GROWTH_CAMPAIGN_VERSION_IMMUTABLE",
+          "GROWTH_CAMPAIGN_VERSION_NOT_FOUND",
+          "GROWTH_CAPACITY_CAMPAIGN_NOT_PERMITTED",
+          "GROWTH_DRAFTER_UNKNOWN",
+          "GROWTH_INVALID_STATE_TRANSITION",
+          "GROWTH_PRECONDITION_NOT_MET",
+          "GROWTH_PROPOSER_INELIGIBLE",
+          "GROWTH_REQUEST_INVALID",
+          "GROWTH_SEGMENT_ATTRIBUTE_GATED",
+          "GROWTH_SEGMENT_ATTRIBUTE_NOT_ALLOWED",
+          "GROWTH_WRITE_CONFLICT",
+          "GROWTH_WRITE_REJECTED",
+          "IDEMPOTENCY_KEY_INVALID",
+          "IDEMPOTENCY_KEY_REQUIRED",
+          "IDEMPOTENCY_KEY_REUSED",
+          "IDEMPOTENCY_REQUEST_IN_PROGRESS",
+          "INTERNAL_UNEXPECTED",
+          "VERSION_CONFLICT"
+        ]
+      }
+    },
+    "/api/v1/manage/growth/campaigns/{campaignId}/run": {
+      "post": {
+        "operationId": "startCampaignRun",
+        "summary": "Start a campaign's run (staff)",
+        "description": "StartCampaignRun (Growth specification section 7; FIX-GROW-002 D-3): SCHEDULED to RUNNING for the run of the approved version; the run's start is recorded. Permission campaign.run. A staff route: two sign-in factors and the staff session age; a staff power action: a sign-in within the last 15 minutes (ADR-0014).",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "campaignId",
+            "in": "path",
+            "required": true,
+            "description": "The campaign id.",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "description": "The client key of this mutation (FIX-API-003): a retry with the same key and body within 30 days (FD-14 statement 8) replays the stored result; another body is refused 409; after 30 days the key is forgotten and a retry is a new request.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CampaignCommandRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data",
+                    "meta"
+                  ],
+                  "additionalProperties": false,
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/GrowthCampaignResponse"
+                    },
+                    "meta": {
+                      "$ref": "#/components/schemas/ResponseMeta"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        },
+        "x-fixora-error-codes": [
+          "API_ACTOR_NOT_REGISTERED",
+          "API_BODY_INVALID_JSON",
+          "API_BODY_TOO_LARGE",
+          "API_REQUEST_TIMEOUT",
+          "API_UNSUPPORTED_MEDIA_TYPE",
+          "AUTH_AUTHORIZER_UNAVAILABLE",
+          "AUTH_CREDENTIAL_EXPIRED",
+          "AUTH_CREDENTIAL_INVALID",
+          "AUTH_FORBIDDEN",
+          "AUTH_MULTI_FACTOR_REQUIRED",
+          "AUTH_PROVIDER_UNAVAILABLE",
+          "AUTH_RECENT_SIGN_IN_REQUIRED",
+          "AUTH_REQUIRED",
+          "AUTH_SESSION_TOO_OLD",
+          "DATABASE_COMMIT_UNKNOWN",
+          "DATABASE_SERIALIZATION_FAILURE",
+          "DATABASE_STATEMENT_FAILED",
+          "DATABASE_UNAVAILABLE",
+          "EXPECTED_VERSION_INVALID",
+          "EXPECTED_VERSION_REQUIRED",
+          "GROWTH_CAMPAIGN_NOT_FOUND",
+          "GROWTH_INVALID_STATE_TRANSITION",
+          "GROWTH_PRECONDITION_NOT_MET",
+          "GROWTH_REQUEST_INVALID",
+          "GROWTH_WRITE_CONFLICT",
+          "GROWTH_WRITE_REJECTED",
+          "IDEMPOTENCY_KEY_INVALID",
+          "IDEMPOTENCY_KEY_REQUIRED",
+          "IDEMPOTENCY_KEY_REUSED",
+          "IDEMPOTENCY_REQUEST_IN_PROGRESS",
+          "INTERNAL_UNEXPECTED",
+          "VERSION_CONFLICT"
+        ]
+      }
+    },
+    "/api/v1/manage/growth/campaigns/{campaignId}/pause": {
+      "post": {
+        "operationId": "pauseCampaign",
+        "summary": "Pause a campaign (staff)",
+        "description": "PauseCampaign (Growth specification section 7; FIX-GROW-003 review M-2): RUNNING to PAUSED, final (G-GROW-003-2); no send request commits after it. Permission campaign.run. A staff route: two sign-in factors and the staff session age; not a power action.",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "campaignId",
+            "in": "path",
+            "required": true,
+            "description": "The campaign id.",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "description": "The client key of this mutation (FIX-API-003): a retry with the same key and body within 30 days (FD-14 statement 8) replays the stored result; another body is refused 409; after 30 days the key is forgotten and a retry is a new request.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CampaignCommandRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data",
+                    "meta"
+                  ],
+                  "additionalProperties": false,
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/GrowthCampaignResponse"
+                    },
+                    "meta": {
+                      "$ref": "#/components/schemas/ResponseMeta"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        },
+        "x-fixora-error-codes": [
+          "API_ACTOR_NOT_REGISTERED",
+          "API_BODY_INVALID_JSON",
+          "API_BODY_TOO_LARGE",
+          "API_REQUEST_TIMEOUT",
+          "API_UNSUPPORTED_MEDIA_TYPE",
+          "AUTH_AUTHORIZER_UNAVAILABLE",
+          "AUTH_CREDENTIAL_EXPIRED",
+          "AUTH_CREDENTIAL_INVALID",
+          "AUTH_FORBIDDEN",
+          "AUTH_MULTI_FACTOR_REQUIRED",
+          "AUTH_PROVIDER_UNAVAILABLE",
+          "AUTH_REQUIRED",
+          "AUTH_SESSION_TOO_OLD",
+          "DATABASE_COMMIT_UNKNOWN",
+          "DATABASE_SERIALIZATION_FAILURE",
+          "DATABASE_STATEMENT_FAILED",
+          "DATABASE_UNAVAILABLE",
+          "EXPECTED_VERSION_INVALID",
+          "EXPECTED_VERSION_REQUIRED",
+          "GROWTH_CAMPAIGN_NOT_FOUND",
+          "GROWTH_INVALID_STATE_TRANSITION",
+          "GROWTH_PRECONDITION_NOT_MET",
+          "GROWTH_REQUEST_INVALID",
+          "GROWTH_WRITE_CONFLICT",
+          "GROWTH_WRITE_REJECTED",
+          "IDEMPOTENCY_KEY_INVALID",
+          "IDEMPOTENCY_KEY_REQUIRED",
+          "IDEMPOTENCY_KEY_REUSED",
+          "IDEMPOTENCY_REQUEST_IN_PROGRESS",
+          "INTERNAL_UNEXPECTED",
+          "VERSION_CONFLICT"
+        ]
+      }
+    },
+    "/api/v1/manage/growth/campaigns/{campaignId}/completion": {
+      "post": {
+        "operationId": "completeCampaign",
+        "summary": "Complete a campaign (staff)",
+        "description": "CompleteCampaign (FIX-GROW-003 D-3; FIX-GROW-002): RUNNING or PAUSED to COMPLETED; the open run's end is recorded. Permission campaign.run. A staff route: two sign-in factors and the staff session age; not a power action.",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "campaignId",
+            "in": "path",
+            "required": true,
+            "description": "The campaign id.",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "description": "The client key of this mutation (FIX-API-003): a retry with the same key and body within 30 days (FD-14 statement 8) replays the stored result; another body is refused 409; after 30 days the key is forgotten and a retry is a new request.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CampaignCommandRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data",
+                    "meta"
+                  ],
+                  "additionalProperties": false,
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/GrowthCampaignResponse"
+                    },
+                    "meta": {
+                      "$ref": "#/components/schemas/ResponseMeta"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        },
+        "x-fixora-error-codes": [
+          "API_ACTOR_NOT_REGISTERED",
+          "API_BODY_INVALID_JSON",
+          "API_BODY_TOO_LARGE",
+          "API_REQUEST_TIMEOUT",
+          "API_UNSUPPORTED_MEDIA_TYPE",
+          "AUTH_AUTHORIZER_UNAVAILABLE",
+          "AUTH_CREDENTIAL_EXPIRED",
+          "AUTH_CREDENTIAL_INVALID",
+          "AUTH_FORBIDDEN",
+          "AUTH_MULTI_FACTOR_REQUIRED",
+          "AUTH_PROVIDER_UNAVAILABLE",
+          "AUTH_REQUIRED",
+          "AUTH_SESSION_TOO_OLD",
+          "DATABASE_COMMIT_UNKNOWN",
+          "DATABASE_SERIALIZATION_FAILURE",
+          "DATABASE_STATEMENT_FAILED",
+          "DATABASE_UNAVAILABLE",
+          "EXPECTED_VERSION_INVALID",
+          "EXPECTED_VERSION_REQUIRED",
+          "GROWTH_CAMPAIGN_NOT_FOUND",
+          "GROWTH_INVALID_STATE_TRANSITION",
+          "GROWTH_PRECONDITION_NOT_MET",
+          "GROWTH_REQUEST_INVALID",
+          "GROWTH_WRITE_CONFLICT",
+          "GROWTH_WRITE_REJECTED",
+          "IDEMPOTENCY_KEY_INVALID",
+          "IDEMPOTENCY_KEY_REQUIRED",
+          "IDEMPOTENCY_KEY_REUSED",
+          "IDEMPOTENCY_REQUEST_IN_PROGRESS",
+          "INTERNAL_UNEXPECTED",
+          "VERSION_CONFLICT"
+        ]
+      }
+    },
+    "/api/v1/manage/growth/campaign-runs/{campaignRunId}": {
+      "get": {
+        "operationId": "getCampaignRun",
+        "summary": "Read a campaign run (staff)",
+        "description": "GetCampaignRun (Growth specification section 8): the run and how many of its recipients hold each state. Permission campaign.read. A staff route: two sign-in factors and the staff session age; not a power action.",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "campaignRunId",
+            "in": "path",
+            "required": true,
+            "description": "The campaign run id.",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data",
+                    "meta"
+                  ],
+                  "additionalProperties": false,
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/GrowthCampaignRunStatusResponse"
+                    },
+                    "meta": {
+                      "$ref": "#/components/schemas/ResponseMeta"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        },
+        "x-fixora-error-codes": [
+          "API_ACTOR_NOT_REGISTERED",
+          "API_REQUEST_TIMEOUT",
+          "AUTH_AUTHORIZER_UNAVAILABLE",
+          "AUTH_CREDENTIAL_EXPIRED",
+          "AUTH_CREDENTIAL_INVALID",
+          "AUTH_FORBIDDEN",
+          "AUTH_MULTI_FACTOR_REQUIRED",
+          "AUTH_PROVIDER_UNAVAILABLE",
+          "AUTH_REQUIRED",
+          "AUTH_SESSION_TOO_OLD",
+          "DATABASE_COMMIT_UNKNOWN",
+          "DATABASE_SERIALIZATION_FAILURE",
+          "DATABASE_STATEMENT_FAILED",
+          "DATABASE_UNAVAILABLE",
+          "GROWTH_CAMPAIGN_RUN_NOT_FOUND",
+          "GROWTH_REQUEST_INVALID",
+          "INTERNAL_UNEXPECTED"
+        ]
+      }
+    },
+    "/api/v1/manage/growth/campaign-recipients/{campaignRecipientId}": {
+      "get": {
+        "operationId": "getCampaignRecipientStatus",
+        "summary": "Read a campaign recipient's status (staff)",
+        "description": "GetRecipientStatus (Growth specification section 8): the state, the reason code and when consent was last checked live; never the person, the property or a contact detail. Permission campaign.read. A staff route: two sign-in factors and the staff session age; not a power action.",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "campaignRecipientId",
+            "in": "path",
+            "required": true,
+            "description": "The campaign recipient id.",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data",
+                    "meta"
+                  ],
+                  "additionalProperties": false,
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/GrowthRecipientStatusResponse"
+                    },
+                    "meta": {
+                      "$ref": "#/components/schemas/ResponseMeta"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        },
+        "x-fixora-error-codes": [
+          "API_ACTOR_NOT_REGISTERED",
+          "API_REQUEST_TIMEOUT",
+          "AUTH_AUTHORIZER_UNAVAILABLE",
+          "AUTH_CREDENTIAL_EXPIRED",
+          "AUTH_CREDENTIAL_INVALID",
+          "AUTH_FORBIDDEN",
+          "AUTH_MULTI_FACTOR_REQUIRED",
+          "AUTH_PROVIDER_UNAVAILABLE",
+          "AUTH_REQUIRED",
+          "AUTH_SESSION_TOO_OLD",
+          "DATABASE_COMMIT_UNKNOWN",
+          "DATABASE_SERIALIZATION_FAILURE",
+          "DATABASE_STATEMENT_FAILED",
+          "DATABASE_UNAVAILABLE",
+          "GROWTH_CAMPAIGN_RECIPIENT_NOT_FOUND",
+          "GROWTH_REQUEST_INVALID",
+          "INTERNAL_UNEXPECTED"
+        ]
+      }
+    },
+    "/api/v1/manage/growth/campaign-recipients/{campaignRecipientId}/attributions": {
+      "get": {
+        "operationId": "getCampaignAttributions",
+        "summary": "Read a campaign recipient's attributions (staff)",
+        "description": "GetAttribution (Growth specification section 8; OD-W9-10 deferred): the observed events linked to the recipient, as facts only; no conversion is claimed while no attribution rule is decided. Permission campaign.read. A staff route: two sign-in factors and the staff session age; not a power action.",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "campaignRecipientId",
+            "in": "path",
+            "required": true,
+            "description": "The campaign recipient id.",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data",
+                    "meta"
+                  ],
+                  "additionalProperties": false,
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/GrowthAttributionListResponse"
+                    },
+                    "meta": {
+                      "$ref": "#/components/schemas/ResponseMeta"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        },
+        "x-fixora-error-codes": [
+          "API_ACTOR_NOT_REGISTERED",
+          "API_REQUEST_TIMEOUT",
+          "AUTH_AUTHORIZER_UNAVAILABLE",
+          "AUTH_CREDENTIAL_EXPIRED",
+          "AUTH_CREDENTIAL_INVALID",
+          "AUTH_FORBIDDEN",
+          "AUTH_MULTI_FACTOR_REQUIRED",
+          "AUTH_PROVIDER_UNAVAILABLE",
+          "AUTH_REQUIRED",
+          "AUTH_SESSION_TOO_OLD",
+          "DATABASE_COMMIT_UNKNOWN",
+          "DATABASE_SERIALIZATION_FAILURE",
+          "DATABASE_STATEMENT_FAILED",
+          "DATABASE_UNAVAILABLE",
+          "GROWTH_CAMPAIGN_RECIPIENT_NOT_FOUND",
+          "GROWTH_REQUEST_INVALID",
+          "INTERNAL_UNEXPECTED"
+        ]
+      }
+    },
+    "/api/v1/manage/growth/segments": {
+      "post": {
+        "operationId": "createSegment",
+        "summary": "Create an audience segment (staff)",
+        "description": "CreateSegment (Growth specification section 7; FIX-GROW-002 D-7; OD-W9-07, founder round 27): one criterion of the closed allowlist, added to an existing audience definition or to a new one created in the same request (exactly one of audience_definition_id and audience_display_name). Equipment type and past service are refused 422 GROWTH_SEGMENT_ATTRIBUTE_GATED until counsel answers (OD-W9-22); anything else off the list is refused 422 GROWTH_SEGMENT_ATTRIBUTE_NOT_ALLOWED. Permission campaign.draft. A staff route: two sign-in factors and the staff session age; not a power action.",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "description": "The client key of this mutation (FIX-API-003): a retry with the same key and body within 30 days (FD-14 statement 8) replays the stored result; another body is refused 409; after 30 days the key is forgotten and a retry is a new request.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateSegmentRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Created.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data",
+                    "meta"
+                  ],
+                  "additionalProperties": false,
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/GrowthSegmentResponse"
+                    },
+                    "meta": {
+                      "$ref": "#/components/schemas/ResponseMeta"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "422": {
+            "$ref": "#/components/responses/UnprocessableEntity"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        },
+        "x-fixora-error-codes": [
+          "API_ACTOR_NOT_REGISTERED",
+          "API_BODY_INVALID_JSON",
+          "API_BODY_TOO_LARGE",
+          "API_REQUEST_TIMEOUT",
+          "API_UNSUPPORTED_MEDIA_TYPE",
+          "AUTH_AUTHORIZER_UNAVAILABLE",
+          "AUTH_CREDENTIAL_EXPIRED",
+          "AUTH_CREDENTIAL_INVALID",
+          "AUTH_FORBIDDEN",
+          "AUTH_MULTI_FACTOR_REQUIRED",
+          "AUTH_PROVIDER_UNAVAILABLE",
+          "AUTH_REQUIRED",
+          "AUTH_SESSION_TOO_OLD",
+          "DATABASE_COMMIT_UNKNOWN",
+          "DATABASE_SERIALIZATION_FAILURE",
+          "DATABASE_STATEMENT_FAILED",
+          "DATABASE_UNAVAILABLE",
+          "GROWTH_AUDIENCE_DEFINITION_NOT_FOUND",
+          "GROWTH_REQUEST_INVALID",
+          "GROWTH_SEGMENT_ATTRIBUTE_GATED",
+          "GROWTH_SEGMENT_ATTRIBUTE_NOT_ALLOWED",
+          "GROWTH_WRITE_CONFLICT",
+          "GROWTH_WRITE_REJECTED",
+          "IDEMPOTENCY_KEY_INVALID",
+          "IDEMPOTENCY_KEY_REQUIRED",
+          "IDEMPOTENCY_KEY_REUSED",
+          "IDEMPOTENCY_REQUEST_IN_PROGRESS",
+          "INTERNAL_UNEXPECTED"
+        ]
+      }
+    },
+    "/api/v1/manage/growth/segments/{segmentId}": {
+      "get": {
+        "operationId": "getSegment",
+        "summary": "Read an audience segment (staff)",
+        "description": "GetSegment (Growth specification section 8): the segment, its attribute and the reference it is matched against. Permission campaign.read. A staff route: two sign-in factors and the staff session age; not a power action.",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "segmentId",
+            "in": "path",
+            "required": true,
+            "description": "The segment id.",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data",
+                    "meta"
+                  ],
+                  "additionalProperties": false,
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/GrowthSegmentResponse"
+                    },
+                    "meta": {
+                      "$ref": "#/components/schemas/ResponseMeta"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        },
+        "x-fixora-error-codes": [
+          "API_ACTOR_NOT_REGISTERED",
+          "API_REQUEST_TIMEOUT",
+          "AUTH_AUTHORIZER_UNAVAILABLE",
+          "AUTH_CREDENTIAL_EXPIRED",
+          "AUTH_CREDENTIAL_INVALID",
+          "AUTH_FORBIDDEN",
+          "AUTH_MULTI_FACTOR_REQUIRED",
+          "AUTH_PROVIDER_UNAVAILABLE",
+          "AUTH_REQUIRED",
+          "AUTH_SESSION_TOO_OLD",
+          "DATABASE_COMMIT_UNKNOWN",
+          "DATABASE_SERIALIZATION_FAILURE",
+          "DATABASE_STATEMENT_FAILED",
+          "DATABASE_UNAVAILABLE",
+          "GROWTH_REQUEST_INVALID",
+          "GROWTH_SEGMENT_NOT_FOUND",
+          "INTERNAL_UNEXPECTED"
+        ]
+      }
+    },
+    "/api/v1/manage/growth/lifecycle-states/{userId}": {
+      "get": {
+        "operationId": "getLifecycleState",
+        "summary": "Read a person's lifecycle state (staff)",
+        "description": "GetLifecycleState (Growth specification section 8; OD-W9-26 A): the state derived from registered events, never a score. No derivation rule is decided yet, so no state is recorded and the read answers 404. Permission campaign.read. A staff route: two sign-in factors and the staff session age; not a power action.",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "userId",
+            "in": "path",
+            "required": true,
+            "description": "The user id (Customer & Identity), by reference.",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data",
+                    "meta"
+                  ],
+                  "additionalProperties": false,
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/GrowthLifecycleStateResponse"
+                    },
+                    "meta": {
+                      "$ref": "#/components/schemas/ResponseMeta"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        },
+        "x-fixora-error-codes": [
+          "API_ACTOR_NOT_REGISTERED",
+          "API_REQUEST_TIMEOUT",
+          "AUTH_AUTHORIZER_UNAVAILABLE",
+          "AUTH_CREDENTIAL_EXPIRED",
+          "AUTH_CREDENTIAL_INVALID",
+          "AUTH_FORBIDDEN",
+          "AUTH_MULTI_FACTOR_REQUIRED",
+          "AUTH_PROVIDER_UNAVAILABLE",
+          "AUTH_REQUIRED",
+          "AUTH_SESSION_TOO_OLD",
+          "DATABASE_COMMIT_UNKNOWN",
+          "DATABASE_SERIALIZATION_FAILURE",
+          "DATABASE_STATEMENT_FAILED",
+          "DATABASE_UNAVAILABLE",
+          "GROWTH_LIFECYCLE_STATE_NOT_FOUND",
+          "GROWTH_REQUEST_INVALID",
+          "INTERNAL_UNEXPECTED"
+        ]
+      }
     }
   },
   "components": {
@@ -49441,6 +50932,580 @@
           },
           "case": {
             "$ref": "#/components/schemas/OpsCaseSummary"
+          }
+        }
+      },
+      "CreateCampaignRequest": {
+        "description": "A new campaign draft: the type (only SEASONAL_MAINTENANCE_REMINDER is decided, OD-W9-04), a display name and the reason kept in the audit history.",
+        "type": "object",
+        "required": [
+          "campaign_type",
+          "display_name",
+          "reason"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "campaign_type": {
+            "type": "string",
+            "pattern": "^[A-Z][A-Z0-9_]{0,63}$"
+          },
+          "display_name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200
+          },
+          "reason": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 1000
+          }
+        }
+      },
+      "CreateCampaignVersionRequest": {
+        "description": "A new version of a draft campaign at the version the client read (FIX-API-004), naming its audience definition.",
+        "type": "object",
+        "required": [
+          "audience_definition_id",
+          "expected_version",
+          "reason"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "audience_definition_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "expected_version": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "reason": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 1000
+          }
+        }
+      },
+      "ValidateCampaignRequest": {
+        "description": "Validate one version of the campaign at the version the client read (FIX-API-004).",
+        "type": "object",
+        "required": [
+          "campaign_version_id",
+          "expected_version",
+          "reason"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "campaign_version_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "expected_version": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "reason": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 1000
+          }
+        }
+      },
+      "ScheduleCampaignRequest": {
+        "description": "Approve the validated version and schedule its run for the instant the staff member picks (RFC 3339), at the version the client read.",
+        "type": "object",
+        "required": [
+          "campaign_version_id",
+          "scheduled_for",
+          "expected_version",
+          "reason"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "campaign_version_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "scheduled_for": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "expected_version": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "reason": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 1000
+          }
+        }
+      },
+      "CampaignCommandRequest": {
+        "description": "A staff command on a campaign at the version the client read (FIX-API-004), with its reason.",
+        "type": "object",
+        "required": [
+          "expected_version",
+          "reason"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "expected_version": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "reason": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 1000
+          }
+        }
+      },
+      "CreateSegmentRequest": {
+        "description": "One criterion of the closed allowlist (OD-W9-07): an existing audience definition, or the display name of a new one (exactly one). The value is a code or a uuid reference; MARKETING_CONSENT takes none.",
+        "type": "object",
+        "required": [
+          "attribute",
+          "reason"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "audience_definition_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "audience_display_name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200
+          },
+          "attribute": {
+            "type": "string",
+            "pattern": "^[A-Z][A-Z0-9_]{0,63}$"
+          },
+          "attribute_value": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64
+          },
+          "reason": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 1000
+          }
+        }
+      },
+      "GrowthCampaignVersionResponse": {
+        "description": "A version of a campaign.",
+        "type": "object",
+        "required": [
+          "id",
+          "version_number",
+          "audience_definition_id",
+          "trigger_type",
+          "created_at"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "version_number": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "audience_definition_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "trigger_type": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "GrowthCampaignRunResponse": {
+        "description": "A run of a campaign version.",
+        "type": "object",
+        "required": [
+          "id",
+          "campaign_id",
+          "campaign_version_id",
+          "scheduled_for",
+          "started_at",
+          "ended_at",
+          "version"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "campaign_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "campaign_version_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "scheduled_for": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "started_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "ended_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "version": {
+            "type": "integer",
+            "minimum": 1
+          }
+        }
+      },
+      "GrowthCampaignResponse": {
+        "description": "A campaign with its versions, runs and recorded decisions; staff users by reference (OD-W9-06).",
+        "type": "object",
+        "required": [
+          "id",
+          "campaign_type",
+          "display_name",
+          "state",
+          "state_changed_at",
+          "version",
+          "created_at",
+          "updated_at",
+          "created_by_user_id",
+          "validated_version_id",
+          "validated_by_user_id",
+          "validated_at",
+          "approved_version_id",
+          "approved_by_user_id",
+          "approved_at",
+          "versions",
+          "runs"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "campaign_type": {
+            "type": "string"
+          },
+          "display_name": {
+            "type": "string"
+          },
+          "state": {
+            "type": "string"
+          },
+          "state_changed_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "version": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "updated_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "created_by_user_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "validated_version_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "validated_by_user_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "validated_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "approved_version_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "approved_by_user_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "approved_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "versions": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/GrowthCampaignVersionResponse"
+            }
+          },
+          "runs": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/GrowthCampaignRunResponse"
+            }
+          }
+        }
+      },
+      "GrowthCampaignRunStatusResponse": {
+        "description": "A campaign run and its recipient counts by state.",
+        "type": "object",
+        "required": [
+          "id",
+          "campaign_id",
+          "campaign_version_id",
+          "scheduled_for",
+          "started_at",
+          "ended_at",
+          "version",
+          "recipient_counts"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "campaign_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "campaign_version_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "scheduled_for": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "started_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "ended_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "version": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "recipient_counts": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "description": "How many recipients hold each recipient state (every state, 0 when none)."
+          }
+        }
+      },
+      "GrowthRecipientStatusResponse": {
+        "description": "A recipient's status: never the person, the property or a contact detail.",
+        "type": "object",
+        "required": [
+          "id",
+          "campaign_run_id",
+          "state",
+          "state_changed_at",
+          "reason_code",
+          "consent_checked_at"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "campaign_run_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "state": {
+            "type": "string"
+          },
+          "state_changed_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "reason_code": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "consent_checked_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          }
+        }
+      },
+      "GrowthAttributionResponse": {
+        "description": "An observed event linked to a recipient, as a fact (OD-W9-10).",
+        "type": "object",
+        "required": [
+          "id",
+          "source_event_id",
+          "source_event_type",
+          "occurred_at"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "source_event_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "source_event_type": {
+            "type": "string"
+          },
+          "occurred_at": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "GrowthAttributionListResponse": {
+        "description": "A recipient's linked events.",
+        "type": "object",
+        "required": [
+          "campaign_recipient_id",
+          "attributions"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "campaign_recipient_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "attributions": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/GrowthAttributionResponse"
+            }
+          }
+        }
+      },
+      "GrowthSegmentResponse": {
+        "description": "A segment of an audience definition.",
+        "type": "object",
+        "required": [
+          "id",
+          "audience_definition_id",
+          "attribute",
+          "attribute_value",
+          "created_at"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "audience_definition_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "attribute": {
+            "type": "string"
+          },
+          "attribute_value": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "GrowthLifecycleStateResponse": {
+        "description": "A person's lifecycle state (OD-W9-26 A).",
+        "type": "object",
+        "required": [
+          "user_id",
+          "state",
+          "state_changed_at"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "user_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "state": {
+            "type": "string"
+          },
+          "state_changed_at": {
+            "type": "string",
+            "format": "date-time"
           }
         }
       }

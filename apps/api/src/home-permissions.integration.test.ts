@@ -6,6 +6,7 @@ import { SERVICE_PERMISSIONS } from '@fixora/domain-service-execution/applicatio
 import { ENGAGEMENT_PERMISSIONS } from '@fixora/domain-engagement/application';
 import { COMMERCE_PERMISSIONS } from '@fixora/domain-commerce/application';
 import { OPERATIONS_PERMISSIONS } from '@fixora/domain-operations/application';
+import { GROWTH_PERMISSIONS } from '@fixora/domain-growth/application';
 import { TRUST_RISK_PERMISSIONS } from '@fixora/domain-trust-risk/application';
 import {
   HOME_GEOGRAPHY_PERMISSIONS,
@@ -97,6 +98,8 @@ describe('FIX-HOME-002 permission rows (AC-13)', () => {
         ...OPERATIONS_PERMISSIONS.map((declared) => declared.permission.key),
         // FIX-PLAT-010: the three feature-flag rollout keys
         ...FEATURE_FLAG_PERMISSIONS.map((declared) => declared.permission.key),
+        // FIX-GROW-002: the four campaign keys
+        ...GROWTH_PERMISSIONS.map((declared) => declared.permission.key),
       ].sort(byCodePoint),
     );
   });

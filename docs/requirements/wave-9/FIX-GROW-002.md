@@ -1,6 +1,6 @@
 # FIX-GROW-002 - Growth & Demand Orchestration: command/query application layer
 
-**Status:** READY
+**Status:** IN PROGRESS
 **Wave:** 9 - Growth + Intelligence
 **Sequence:** 03 of 16 (approved, founder round 27 (2026-11-28); see `docs/execution/wave-9/execution-sequence.md`).
 **Priority:** P0

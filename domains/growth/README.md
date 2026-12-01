@@ -26,6 +26,18 @@ The rules take every policy value (frequency decision, consent-read freshness bo
 rule, economics rules) as an input and fail closed without it. The plan is
 `docs/implementation/FIX-GROW-003-plan.md`.
 
+**FIX-GROW-002 (commands and queries).** `src/application/` holds the staff campaign and segment
+commands, the system recipient commands, the six queries and the ports (Customer & Identity
+contact facts and staff grants, Home Intelligence property region, Trust & Risk frequency
+policy). `@fixora/domain-growth/application` is the composition-root entry; `apps/api` composes
+the port adapters and serves fourteen staff routes under `/api/v1/manage/growth`. Migration
+`0115_growth-campaign-approval.sql` records who drafted, validated and approved, and freezes a
+version from validation; `0116_identity-growth-campaign-permissions.sql` seeds the four
+`campaign.*` permissions to `platform_admin` only. A second staff member approves each campaign
+(OD-W9-06). Every unknown fact suppresses the recipient; with no frequency policy, every
+recipient is suppressed, and with no consent-read freshness bound no send is requested. The plan
+is `docs/implementation/FIX-GROW-002-plan.md`.
+
 ## Aggregates
 
 | Aggregate          | Tables                                                                                          | Concurrency                                      |
@@ -59,15 +71,17 @@ rule, economics rules) as an input and fail closed without it. The plan is
 - **Nothing is deleted (OD-W9-21).** Every entity table refuses DELETE and TRUNCATE and is a
   deferred retention class. The erasure participant is FIX-GROW-004's, and erasure is not
   activated for real users before it (`docs/runbooks/account-erasure.md`). The idempotency-key
-  class is activated by FIX-GROW-002 with its expiry operation.
+  class is activated by FIX-GROW-004 with its expiry operation (FIX-GROW-002 D-13).
 
 ## Boundary
 
 - The public surface is the exports map only. `@fixora/domain-growth` resolves to
-  `src/contracts/public.ts` (the closed vocabularies), and `@fixora/domain-growth/events` resolves
-  to `src/contracts/events.ts` (empty until FIX-GROW-004). The `domain/`, `application/` and
+  `src/contracts/public.ts` (the closed vocabularies), `@fixora/domain-growth/events` resolves
+  to `src/contracts/events.ts` (empty until FIX-GROW-004), and `@fixora/domain-growth/application`
+  to `src/contracts/application.ts` (the composition root only). The `domain/`, `application/` and
   `infrastructure/` layers are internal and cannot be imported by another package.
-- No dependency on another domain package. The repositories name only `growth.*` tables and take
+- No dependency on another domain package; other domains are reached through the ports of
+  `src/application/ports/`, composed in `apps/api`. The repositories name only `growth.*` tables and take
   the caller's `Transaction`. `boundary.test.ts` scans the SQL text and imports.
 - Other domains never write the `growth` schema, and this domain never writes theirs.
 
@@ -81,4 +95,4 @@ rule, economics rules) as an input and fail closed without it. The plan is
   - the static column scan and the boundary scan
   - retention and transaction checks
 - `pnpm test:integration` runs the schema, campaign, audience, run and recipient, attribution and
-  lifecycle, and state-save suites. Set `DATABASE_URL` to the dedicated test database first.
+  lifecycle, and state-save suites, and the campaign and recipient command suites. Set `DATABASE_URL` to the dedicated test database first.

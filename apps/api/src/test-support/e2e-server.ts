@@ -43,6 +43,7 @@ import {
   ESCALATION_REASONS,
   composeOperationsApplication,
 } from '@fixora/domain-operations/application';
+import { composeGrowthApplication } from '@fixora/domain-growth/application';
 import {
   composeEngagementApplication,
   createEngagementContactFactsAdapter,
@@ -87,6 +88,7 @@ import {
   createMediaConsentAdapter,
   createTradeCatalogAdapter,
 } from '../composition/diagnosis.js';
+import { composeGrowthPorts } from '../composition/growth.js';
 import { createBookingAreaReader } from '../composition/booking-area.js';
 import { readBookingCase } from '../composition/diagnosis-booking.js';
 import { composeServiceHistoryText } from '../composition/service-history.js';
@@ -931,6 +933,22 @@ export async function startE2eApi(): Promise<{ close(): Promise<void> }> {
                 database,
                 fulfillment,
                 serviceExecution: serviceExecutionApplication,
+              }),
+            }),
+          },
+          // FIX-GROW-002: the Growth routes, as the bootstrap (ports on the decision pool)
+          growth: {
+            application: composeGrowthApplication({
+              database,
+              logger,
+              ports: composeGrowthPorts({
+                contactFacts: identityFacade,
+                propertyRegion: {
+                  getProperty: (propertyId) => homeOnDecisionPool.queries.getProperty(propertyId),
+                  listServiceRegions: () => homeGeography.listServiceRegions(),
+                },
+                policy: trustRiskFacade,
+                staffGrants: application.staffGrants,
               }),
             }),
           },

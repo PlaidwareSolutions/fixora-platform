@@ -29,6 +29,7 @@ import {
   ESCALATION_REASONS,
   composeOperationsApplication,
 } from '@fixora/domain-operations/application';
+import { composeGrowthApplication } from '@fixora/domain-growth/application';
 import { createDeclaredPolicies } from '@fixora/domain-trust-risk';
 import { createTrustRiskApplication } from '@fixora/domain-trust-risk/application';
 import type { Database } from '@fixora/platform-database';
@@ -184,6 +185,27 @@ export function stubOperationsRoutes(): ApiDomains['operations'] {
   });
 }
 
+/** FIX-GROW-002: the Growth routes over a refusing database and ports that answer nothing. */
+export function stubGrowthRoutes(): ApiDomains['growth'] {
+  const logger = createLogger({
+    identity: { service_name: 'fixora-api', service_version: 'test', environment: 'development' },
+    sink: createMemorySink(),
+  });
+  const refuse = () => Promise.reject(new Error('the route-table stub reads no fact'));
+  return Object.freeze({
+    application: composeGrowthApplication({
+      logger,
+      database: NO_DATABASE,
+      ports: {
+        contact: { readMarketingContact: refuse },
+        region: { readPropertyRegion: refuse },
+        frequency: { evaluateFrequency: refuse },
+        staffGrants: { lockApproverGrant: refuse, proposerStillEligible: refuse },
+      },
+    }),
+  });
+}
+
 export function stubApiDomains(): ApiDomains {
   const logger = createLogger({
     identity: {
@@ -211,6 +233,7 @@ export function stubApiDomains(): ApiDomains {
     }),
     commerce: stubCommerceRoutes(),
     operations: stubOperationsRoutes(),
+    growth: stubGrowthRoutes(),
     // FIX-PLAT-010: the route-table stub reads and writes no flag
     featureFlags: Object.freeze({
       listFeatureFlags: () => Promise.reject(new Error('the route-table stub reads no flag')),

@@ -17,16 +17,20 @@ closeServiceRegion
 closeUserAccount
 closeWithSafetyGuidance
 closeWorkOrderAfterAssignmentEnded
+completeCampaign
 completeHumanReview
 concludeHeldCaseWithResult
 confirmOnboardingStep
 confirmPaymentReadiness
 confirmRejectionPath
+createCampaign
+createCampaignVersion
 createContractor
 createEligibilityBlock
 createMessageTemplateVersion
 createOpsCase
 createPolicyVersion
+createSegment
 createSkill
 createSuppression
 createTrade
@@ -40,6 +44,10 @@ executeOpsManualAction
 findUsersByEmail
 generateMatchCandidates
 getAITrace
+getCampaign
+getCampaignAttributions
+getCampaignRecipientStatus
+getCampaignRun
 getClaim
 getComplaint
 getCredentialEvidence
@@ -48,6 +56,7 @@ getEligibilityBlocks
 getEventRedelivery
 getFraudSignals
 getIncident
+getLifecycleState
 getMatchCandidates
 getNotificationDeliveryStatus
 getOpsCase
@@ -59,6 +68,7 @@ getPolicyDecision
 getPolicyVersion
 getRejectionPath
 getRetentionHolds
+getSegment
 getUser
 getWaitlistDemand
 getWorkOrderAsStaff
@@ -97,6 +107,7 @@ openIncident
 openServiceRegion
 overrideEligibilityBlock
 overrideTechnicianAvailability
+pauseCampaign
 placeRetentionHold
 previewPolicy
 proposeComplaintResolution
@@ -125,6 +136,8 @@ revealUserContactDetails
 reviseTechnicianSkills
 revokeRole
 routeHeldCaseToReview
+scheduleCampaign
+startCampaignRun
 startClaimRemediation
 startComplaintInvestigation
 startCredentialVerification
@@ -137,6 +150,7 @@ takeOverServiceRequest
 triageComplaint
 updateMarket
 updateServiceRegionCoverage
+validateCampaign
 validatePolicyVersion
 verifyCredential
 withdrawClaim

@@ -338,6 +338,9 @@ importers:
       '@fixora/domain-engagement':
         specifier: workspace:*
         version: link:../../domains/engagement
+      '@fixora/domain-growth':
+        specifier: workspace:*
+        version: link:../../domains/growth
       '@fixora/domain-home-intelligence':
         specifier: workspace:*
         version: link:../../domains/home-intelligence
@@ -398,6 +401,9 @@ importers:
       '@fixora/platform-payments':
         specifier: workspace:*
         version: link:../../platform/payments
+      '@fixora/platform-policy':
+        specifier: workspace:*
+        version: link:../../platform/policy
       '@fixora/platform-realtime':
         specifier: workspace:*
         version: link:../../platform/realtime
@@ -426,9 +432,6 @@ importers:
       '@fixora/platform-api-contract':
         specifier: workspace:*
         version: link:../../platform/api-contract
-      '@fixora/platform-policy':
-        specifier: workspace:*
-        version: link:../../platform/policy
       '@fixora/platform-queues':
         specifier: workspace:*
         version: link:../../platform/queues
@@ -1148,12 +1151,24 @@ importers:
 
   domains/growth:
     dependencies:
+      '@fixora/platform-audit':
+        specifier: workspace:*
+        version: link:../../platform/audit
+      '@fixora/platform-auth':
+        specifier: workspace:*
+        version: link:../../platform/auth
       '@fixora/platform-database':
         specifier: workspace:*
         version: link:../../platform/database
       '@fixora/platform-errors':
         specifier: workspace:*
         version: link:../../platform/errors
+      '@fixora/platform-events':
+        specifier: workspace:*
+        version: link:../../platform/events
+      '@fixora/platform-observability':
+        specifier: workspace:*
+        version: link:../../platform/observability
       '@fixora/shared-types':
         specifier: workspace:*
         version: link:../../packages/shared-types
@@ -1164,9 +1179,6 @@ importers:
       '@fixora/platform-config':
         specifier: workspace:*
         version: link:../../platform/config
-      '@fixora/platform-observability':
-        specifier: workspace:*
-        version: link:../../platform/observability
       '@fixora/platform-retention':
         specifier: workspace:*
         version: link:../../platform/retention

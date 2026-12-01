@@ -313,6 +313,7 @@ Carried from earlier registers and relevant here (references only, section 3): O
 - **Blocks.** FIX-GROW-002 (the approval command). Not FIX-GROW-001.
 - **Placeholder (fails closed).** No drafter or approver column exists in `growth`; FIX-GROW-002 adds them, or an approval record, by expand migration with the approval design. Until then no campaign can be approved (no permission is seeded, the OD-W9-06 placeholder).
 - **FIX-GROW-003 (2026-12-01).** The approval step is `ScheduleCampaign` itself (`VALIDATED -> SCHEDULED`, no new state): the pure rule takes the version's drafters and the approver as inputs and refuses an approver who drafted (`GROWTH_APPROVER_IS_DRAFTER`), and the run must run the approved version (`docs/implementation/FIX-GROW-003-plan.md` D-4). No column was needed for the rule; recording drafter and approver stays FIX-GROW-002's.
+- **FIX-GROW-002 (2026-12-01): recorded.** The expand migration `0115_growth-campaign-approval.sql` (number provisional) adds `created_by_user_id` to campaigns, versions, audience definitions and segments, and the validator and the approver to `growth.campaigns`, each written once; the commands always write them. `ScheduleCampaign` refuses an approver who drafted any part of the version or validated it (`GROWTH_APPROVER_IS_DRAFTER`), and a version with a part whose drafter is unknown (`GROWTH_DRAFTER_UNKNOWN`); the schema checks the approver is not the validator again (`docs/implementation/FIX-GROW-002-plan.md` D-4, D-5). The four permissions are seeded to `platform_admin` only (D-9).
 
 ### G-GROW-001-2 Which Engagement message a campaign version uses (lead item; raised by the FIX-GROW-001 plan, section 5)
 
@@ -345,6 +346,24 @@ Carried from earlier registers and relevant here (references only, section 3): O
 - **Question.** The approval must be tied to the content validated: `approveCampaign` refuses a version of another campaign (`VERSION_NOT_OF_CAMPAIGN`) or any version but the validated one (`VERSION_NOT_VALIDATED`), and `startCampaignRun` refuses a run of another campaign (`RUN_NOT_OF_CAMPAIGN`) or of any version but the approved one (`RUN_VERSION_NOT_APPROVED`). The rules take the validated and the approved version ids as inputs, but `growth.campaigns` has no column that remembers them, and a version stays editable between validation and the first run.
 - **Blocks.** FIX-GROW-002 `ValidateCampaign`, `ScheduleCampaign`, `StartCampaignRun`. Not FIX-GROW-003.
 - **Placeholder (fails closed).** FIX-GROW-002 records the validated version id at validation and the approved version id (with the approver, G-GROW-001-1) at approval, by expand migration with its commands, and freezes the content from validation: either a version guard that refuses edits once validated, or the run created at approval so the FIX-GROW-001 `*_run_started` guards freeze it then. Until recorded, no campaign can be validated or scheduled through a command (no permission is seeded, OD-W9-06).
+- **FIX-GROW-002 (2026-12-01): recorded, the first option.** `ValidateCampaign` records the validated version, the validator and the instant; `ScheduleCampaign` records the approved version and the approver and creates the run of that version. A validated version is frozen from validation by the `*_validated` guards (no trigger, eligibility or suppression rule, no version row update), and the run then freezes it again (`docs/implementation/FIX-GROW-002-plan.md` D-5, D-6).
+
+### G-GROW-002-1 The channel a campaign's consent and preference are read on (lead item; raised by the FIX-GROW-002 plan, section 5)
+
+- **Question.** Customer & Identity answers consent and preference per channel and topic (`GetContactFacts`, FD-14 statement 1). Which channel does a campaign read? A campaign version names no channel or message (invariant 1; G-GROW-001-2).
+- **Blocks.** A recipient whose audience has no communication preference segment. Not FIX-GROW-002's other rules.
+- **Placeholder (fails closed).** The channels are the audience's `COMMUNICATION_PREFERENCE` segment values (`IN_APP` reads `in_app`, topic `marketing`); every one must be consented the same and `ENABLED` (`NOT_SET` is off, OD-W7-12). An audience with no such segment has no readable preference, so its recipients are `SUPPRESSED` (`CONSENT_UNKNOWN`). Resolved with G-GROW-001-2, when a version names its Engagement message and so its channel.
+
+### G-GROW-002-2 Two new staff power actions (lead item; raised by the FIX-GROW-002 plan, section 5)
+
+- **Question.** The requirement names scheduling and starting a run high-impact (ADR-0014). The route table's power actions are pinned and each new one is reported to the owner (OD-W8-24 A, lead-adopted).
+- **Decision taken (lead-adopted rule, owner told).** `scheduleCampaign` and `startCampaignRun` require a sign-in within 15 minutes and two factors, as `approveRoleChange` and `executeManualAction` do; pause and complete do not (they stop sending). Pinned in `apps/api/src/staff-routes.test.ts`. Recorded here for the owner's report.
+
+### G-GROW-002-3 The promotional frequency policy and the system actor that evaluates it (lead item; raised by the FIX-GROW-002 plan, section 5)
+
+- **Question.** OD-W9-05 is deferred: no Trust & Risk definition `growth.promotional-frequency` is declared, and the Growth job actor that will evaluate it (FIX-GROW-004) is not in Trust & Risk's `EVALUATE_SYSTEM_ACTOR_KEYS`.
+- **Blocks.** Any `ELIGIBLE` recipient. Not FIX-GROW-002.
+- **Placeholder (fails closed).** The adapter reads `POLICY_NOT_DECLARED` and `POLICY_UNRESOLVED` (`NO_ACTIVE_VERSION`) as undecided: every recipient is `SUPPRESSED` (`FREQUENCY_POLICY_UNDECIDED`). A `review` answer, an actor Trust & Risk refuses or any fault is unknown and suppresses too (`FREQUENCY_DECISION_UNKNOWN`). FIX-GROW-004 declares the definition (no values) and registers its actor key; the founder's values arrive as an active version.
 
 ## 3. Carried from earlier registers (references only; each stays open where it is)
 

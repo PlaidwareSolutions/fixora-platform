@@ -114,6 +114,11 @@ const POWER_ACTIONS = [
   'revealUserContactDetails',
   'reviseTechnicianSkills',
   'revokeRole',
+  // FIX-GROW-002 D-9 (OD-W8-24 A, lead-adopted; the founder is told, lead item G-GROW-002-2):
+  // approving a campaign and starting its run each let a promotional send to real people begin
+  // (OD-W9-06: a second staff member approves each send), so each needs a recent sign-in
+  'scheduleCampaign',
+  'startCampaignRun',
   'suspendUser',
   // FIX-FUL-008 D-4: the staff takeover ends a technician's assignment; the requirement asks for a
   // recent sign-in, and the founder sees the list grown by one (OD-FUL-008-02)
