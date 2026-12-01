@@ -29,7 +29,7 @@ export const REPORT_PATH = 'docs/progress/COFOUNDER_DEVELOPMENT_PROGRESS.md';
 const HERE = resolve(fileURLToPath(new URL('.', import.meta.url)));
 /** `main`'s reconcile script: the copy in this checkout, never the pull request's. */
 export const RECONCILE = join(HERE, 'reconcile.mjs');
-const IDENTITY = [
+export const IDENTITY = [
   '-c',
   'user.name=merge-queue',
   '-c',
@@ -73,7 +73,7 @@ export const quoted = (text) =>
  * Settings for every git call on the branch's tree: no system config (so no git-lfs filter runs on
  * its files) and symbolic links checked out as plain files holding the link text.
  */
-const SAFE_GIT = ['-c', 'core.symlinks=false', '-c', 'core.hooksPath=/dev/null'];
+export const SAFE_GIT = ['-c', 'core.symlinks=false', '-c', 'core.hooksPath=/dev/null'];
 
 /** The environment reconcile runs in: only what Node needs, and never the token. */
 export function reconcileEnv(base = process.env) {
@@ -85,7 +85,7 @@ export function reconcileEnv(base = process.env) {
 }
 
 /** A push refused only because the branch moved since it was read (the queue retries those). */
-const RACE = /non-fast-forward|fetch first|stale info|\[rejected\]/;
+export const RACE = /non-fast-forward|fetch first|stale info|\[rejected\]/;
 
 /**
  * Tries to resolve a report-only conflict of `entry` (`{ headRef, headSha }`) with `mainSha`.

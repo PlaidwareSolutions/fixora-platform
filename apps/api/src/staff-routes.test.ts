@@ -148,6 +148,11 @@ const POWER_ACTIONS = [
   'revokeRole',
   // FIX-ECO-002 D-3
   'rotateIntegrationCredential',
+  // FIX-GROW-002 D-9 (OD-W8-24 A, lead-adopted; the founder is told, lead item G-GROW-002-2):
+  // approving a campaign and starting its run each let a promotional send to real people begin
+  // (OD-W9-06: a second staff member approves each send), so each needs a recent sign-in
+  'scheduleCampaign',
+  'startCampaignRun',
   'suspendUser',
   // FIX-ECO-002 D-3
   'syncExternalCatalog',

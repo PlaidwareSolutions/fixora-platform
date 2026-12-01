@@ -955,8 +955,13 @@ describe('FIX-DEP-007 migration gate against a real PostgreSQL', () => {
       ];
       for (const [sql, params] of statements) await ta().rows(sql, params);
       const snapshot = async () => ({
+        // the nullable decision columns FIX-GROW-002 adds after the foundation (expand only) are
+        // left out: the stored row must survive, the new columns read NULL on it
         campaigns: await ta().rows(
-          'SELECT to_jsonb(t) AS row FROM growth.campaigns t WHERE id = $1',
+          `SELECT to_jsonb(t) - ARRAY['created_by_user_id', 'validated_version_id',
+                    'validated_by_user_id', 'validated_at', 'approved_version_id',
+                    'approved_by_user_id', 'approved_at'] AS row
+           FROM growth.campaigns t WHERE id = $1`,
           [ids.campaign],
         ),
         ops_cases: await ta().rows(
