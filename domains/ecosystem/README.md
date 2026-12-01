@@ -31,6 +31,22 @@ nothing and accepts no inbound event; a delivery is created and attempted only u
 entitlement. `saveIntegrationState` and `saveDeliveryState` accept only a change an operation
 minted. No migration, route, event or job (`docs/implementation/FIX-ECO-003-plan.md`).
 
+**FIX-ECO-002 (commands and queries).** `src/application/` holds the staff commands (create a
+partner, grant and revoke an entitlement, map an external identifier, create, configure, test,
+activate, degrade, recover and disable an integration, register and retire a webhook endpoint,
+rotate a credential reference, sync one catalogue page), the queries and the inbound recorder
+`RecordInboundWebhook`, composed by `composeEcosystemApplication` on the `./application` entry and
+served by `fixora-api` under `/api/v1/manage/partners` and `/api/v1/manage/integrations`. Every
+command checks its actor, version and operation id (`ecosystem.aggregate_operations`), moves state
+only through the FIX-ECO-003 operations, and writes its rows, its audit row and its transition
+records in one transaction. The connection test goes through the FIX-ECO-006 partner port before
+any write and is stored as `PASSED`, `REFUSED` or `AMBIGUOUS`; only a stored pass activates.
+Transition records go to a pending seam until FIX-ECO-004 writes the outbox. No partner adapter is
+composed in `fixora-api` on `main`. Migrations `identity-ecosystem-permissions` (seven
+`platform_admin` keys) and `ecosystem-application-columns` (the last test, endpoint retirement); the
+`ecosystem-aggregate-operation` retention class is active (30 days). Plan:
+`docs/implementation/FIX-ECO-002-plan.md`.
+
 ## Aggregates
 
 | Aggregate                                                    | Tables                                                              | Concurrency                                    |
@@ -66,13 +82,15 @@ minted. No migration, route, event or job (`docs/implementation/FIX-ECO-003-plan
 - The public surface is the exports map only: `@fixora/domain-ecosystem` resolves to
   `src/contracts/public.ts` (the closed vocabularies) and `@fixora/domain-ecosystem/events` to
   `src/contracts/events.ts` (the consumed event type only; published events arrive with
-  FIX-ECO-004); `@fixora/domain-ecosystem/application` (the worker composition, importable only from
-  `apps/`). The `domain/`, `application/` and
+  FIX-ECO-004); `@fixora/domain-ecosystem/application` (the worker composition and, since
+  FIX-ECO-002, the staff application, importable only from `apps/`). The `domain/`, `application/` and
   `infrastructure/` layers are internal and cannot be imported by another package.
 - No dependency on another domain package. The repositories name only `ecosystem.*` tables and
   take the caller's `Transaction`; `boundary.test.ts` scans the SQL text and imports. The audit,
-  events, idempotency and retention packages are allowed in `src/application/` and
-  `src/contracts/application.ts` only.
+  events, idempotency and retention packages, and since FIX-ECO-002 the adapters, auth,
+  integrations and observability packages, are allowed in `src/application/` and
+  `src/contracts/application.ts` only. A partner is called only through the FIX-ECO-006
+  `PartnerPort`.
 - Other domains never write the `ecosystem` schema, and this domain never writes theirs.
 
 ## Tests

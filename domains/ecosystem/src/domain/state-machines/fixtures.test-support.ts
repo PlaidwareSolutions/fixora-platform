@@ -24,6 +24,8 @@ export function integration(state: IntegrationState, version = 3): Integration {
     state,
     stateChangedAt: at,
     version,
+    lastTestOutcome: null,
+    lastTestedAt: null,
     createdAt: at,
     updatedAt: at,
   });
