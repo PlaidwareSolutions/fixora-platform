@@ -20,6 +20,11 @@ const migrations = fileURLToPath(
 );
 const file = readdirSync(migrations).find((name) => name.endsWith('_ecosystem-foundation.sql'));
 const sql = readFileSync(`${migrations}${file ?? 'missing'}`, 'utf8');
+/** FIX-ECO-002 (D-5, D-14): the expand migration that adds columns to two of the tables. */
+const added = readdirSync(migrations).find((name) =>
+  name.endsWith('_ecosystem-application-columns.sql'),
+);
+const addedSql = readFileSync(`${migrations}${added ?? 'missing'}`, 'utf8').replace(/--.*$/gm, '');
 
 /** Every `CREATE TABLE ecosystem.<t> ( ... );` body, comments removed. */
 const bodies = [...sql.matchAll(/^CREATE TABLE (ecosystem\.[a-z_]+) \(\n([\s\S]*?)\n\);/gm)].map(
@@ -31,6 +36,16 @@ const columns = bodies.flatMap(({ table, body }) =>
     .filter((m) => m[1] !== undefined)
     .map((m) => ({ table, name: m[1] ?? '', type: (m[2] ?? '').trim() })),
 );
+/** Every `ALTER TABLE ecosystem.<t> ... ADD COLUMN <name> <type>` of the expand migration. */
+const addedColumns = [
+  ...addedSql.matchAll(/^ALTER TABLE (ecosystem\.[a-z_]+)\n([\s\S]*?);/gm),
+].flatMap((m) =>
+  [
+    ...(m[2] ?? '').matchAll(
+      /ADD COLUMN ([a-z_]+) ([a-z ]+?)(?: NOT NULL| DEFAULT| CONSTRAINT|,|$)/gm,
+    ),
+  ].map((c) => ({ table: m[1] ?? '', name: c[1] ?? '', type: (c[2] ?? '').trim() })),
+);
 
 describe('FIX-ECO-001 AC-3 (static): no column is named or typed to hold a secret', () => {
   test('the scan reads every column of the eleven tables', () => {
@@ -38,20 +53,25 @@ describe('FIX-ECO-001 AC-3 (static): no column is named or typed to hold a secre
     expect(columns.length).toBeGreaterThanOrEqual(70);
     expect(columns.some((c) => c.name === 'variable_name' && c.type === 'text')).toBe(true);
     expect(columns.some((c) => c.name === 'url' && c.type === 'text')).toBe(true);
+    expect(addedColumns).toHaveLength(3);
   });
 
   test('the migration declares exactly the pinned columns and types, and nothing else (review D1)', () => {
     expect(
-      columnLines(columns.map((c) => [c.table.replace('ecosystem.', ''), c.name, c.type] as const)),
+      columnLines(
+        [...columns, ...addedColumns].map(
+          (c) => [c.table.replace('ecosystem.', ''), c.name, c.type] as const,
+        ),
+      ),
     ).toEqual(EXPECTED_COLUMN_LINES);
   });
 
   test('no column name says secret, password, token, credential, key material or signature', () => {
-    expect(columns.filter((c) => SECRET_NAME.test(c.name))).toEqual([]);
+    expect([...columns, ...addedColumns].filter((c) => SECRET_NAME.test(c.name))).toEqual([]);
   });
 
   test('no column is bytea, json or jsonb', () => {
-    expect(columns.filter((c) => BLOB_TYPE.test(c.type))).toEqual([]);
+    expect([...columns, ...addedColumns].filter((c) => BLOB_TYPE.test(c.type))).toEqual([]);
   });
 
   test('the scan sees what it must: probes are reported', () => {

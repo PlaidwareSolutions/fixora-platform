@@ -5,6 +5,7 @@ import type {
   EntitlementKey,
   ExternalSubjectType,
   IntegrationState,
+  IntegrationTestOutcome,
   OperationAggregate,
   WebhookDeliveryState,
 } from '../value-objects/vocabulary.js';
@@ -23,6 +24,13 @@ import type {
  * job (OD-W10-04 A); the only ids of other domains are the staff users on an entitlement and the
  * canonical event a delivery carries, both opaque lower-case uuids.
  */
+
+/** A keyset page request of the FIX-ECO-002 list queries (a limit from 1 to 100). */
+export interface ListPage {
+  readonly limit: number;
+  /** The id of the last record of the previous page. */
+  readonly after?: string;
+}
 
 // partner aggregate: the root and its organizations, both append only (decisions D-2, D-4, D-5) -
 
@@ -56,6 +64,11 @@ export interface PartnerRepository {
   createPartner(tx: Transaction, input: NewPartner): Promise<Partner>;
   loadPartner(tx: Transaction, id: string): Promise<Partner | undefined>;
   findPartnerByKey(tx: Transaction, partnerKey: string): Promise<Partner | undefined>;
+  /**
+   * FIX-ECO-002: a keyset page ordered by creation, oldest first; `undefined` when `after` names no
+   * partner (the caller's unknown cursor).
+   */
+  listPartners(tx: Transaction, page: ListPage): Promise<readonly Partner[] | undefined>;
   /** `ECOSYSTEM_PARTNER_NOT_FOUND` for an unknown partner, before any write. */
   addOrganization(
     tx: Transaction,
@@ -74,6 +87,9 @@ export interface Integration {
   readonly state: IntegrationState;
   readonly stateChangedAt: Date;
   readonly version: number;
+  /** FIX-ECO-002 D-5: the classified answer of the last connection test, or `null` before one. */
+  readonly lastTestOutcome: IntegrationTestOutcome | null;
+  readonly lastTestedAt: Date | null;
   readonly createdAt: Date;
   readonly updatedAt: Date;
 }
@@ -96,6 +112,8 @@ export interface WebhookEndpoint {
   readonly id: string;
   readonly integrationId: string;
   readonly url: string;
+  /** FIX-ECO-002 D-14: written once by `RetireWebhookEndpoint`. */
+  readonly retiredAt: Date | null;
   readonly createdAt: Date;
 }
 
@@ -164,6 +182,30 @@ export interface IntegrationRepository {
     tx: Transaction,
     integrationId: string,
   ): Promise<readonly CredentialReference[]>;
+  /** FIX-ECO-002: a keyset page, optionally of one partner; `undefined` for an unknown cursor. */
+  listIntegrations(
+    tx: Transaction,
+    page: ListPage & { readonly partnerId?: string },
+  ): Promise<readonly Integration[] | undefined>;
+  /** FIX-ECO-002 D-5: stores the last test's outcome under the version the command read. */
+  recordIntegrationTest(
+    tx: Transaction,
+    integrationId: string,
+    expectedVersion: number,
+    test: { readonly outcome: IntegrationTestOutcome; readonly testedAt: Date },
+  ): Promise<Integration>;
+  /**
+   * FIX-ECO-002 D-14: writes the endpoint's retirement once under the integration version; an
+   * endpoint of another integration is `INTEGRATION_WEBHOOK_ENDPOINT_NOT_FOUND` before the version
+   * is touched.
+   */
+  retireWebhookEndpoint(
+    tx: Transaction,
+    integrationId: string,
+    expectedVersion: number,
+    endpointId: string,
+    retiredAt: Date,
+  ): Promise<IntegrationChildWrite<WebhookEndpoint>>;
 }
 
 // partner entitlement aggregate (decision D-10) -------------------------------------------------
@@ -212,6 +254,8 @@ export interface EntitlementRepository {
     tx: Transaction,
     revocation: EntitlementRevocation,
   ): Promise<PartnerEntitlement>;
+  /** FIX-ECO-002 `GetPartnerEntitlements`: every entitlement of a partner, current and revoked. */
+  listEntitlements(tx: Transaction, partnerId: string): Promise<readonly PartnerEntitlement[]>;
 }
 
 // webhook delivery aggregate (decision D-9) -----------------------------------------------------
@@ -400,4 +444,8 @@ export interface OperationRepository {
     aggregate: OperationAggregateRef,
     operationId: string,
   ): Promise<string | undefined>;
+  /** FIX-ECO-002 D-16: deletes up to `limit` keys recorded at or before `cutoff`; returns how many. */
+  expireOperations(tx: Transaction, cutoff: Date, limit: number): Promise<number>;
+  /** FIX-ECO-002 D-16: the oldest key recorded at or before `cutoff`, or `null`. */
+  oldestOverdueOperation(tx: Transaction, cutoff: Date): Promise<Date | null>;
 }

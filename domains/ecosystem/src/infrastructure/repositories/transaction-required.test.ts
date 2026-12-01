@@ -25,7 +25,9 @@ describe('FIX-ECO-001: every repository method refuses a call outside a transact
       'syncCheckpointRepository',
       'webhookDeliveryRepository',
     ]);
-    expect(entries).toHaveLength(30);
+    // FIX-ECO-002 adds seven: two list pages, the test record, endpoint retirement, the entitlement
+    // list and the retention pair
+    expect(entries).toHaveLength(37);
   });
 
   test.each(entries)('$name', async ({ call }) => {

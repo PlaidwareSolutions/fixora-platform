@@ -35,20 +35,22 @@ describe('FIX-ECO-001 D-17: one deferred retention class per ecosystem table', (
     expect(ecosystem.map((entry) => entry.table).sort()).toEqual([...tables].sort());
   });
 
-  test('every ecosystem class is deferred, owned by this package and blocked by its decision', () => {
+  test('every ecosystem record class is deferred, owned by this package and blocked by its decision; the operation keys expire (FIX-ECO-002 D-16)', () => {
     for (const entry of ecosystem) {
-      expect(entry.status, entry.id).toBe('deferred');
+      expect(entry.status, entry.id).toBe(
+        entry.table === 'ecosystem.aggregate_operations' ? 'active' : 'deferred',
+      );
       expect(entry.owner, entry.id).toBe('@fixora/domain-ecosystem');
       expect(entry.id, entry.id).toMatch(/^ecosystem-/);
-      if (entry.status !== 'deferred') continue;
-      expect(entry.blockedBy, entry.id).toMatch(
-        entry.table === 'ecosystem.aggregate_operations' ? /FIX-ECO-002/ : /OD-W10-07/,
-      );
-      if (entry.table !== 'ecosystem.aggregate_operations') {
-        expect(entry.reason, entry.id).toContain(
-          'never purged by a job, deleted only through the ADR-0017 erasure path',
-        );
+      if (entry.status !== 'deferred') {
+        expect(entry.window, entry.id).toEqual({ days: 30 });
+        expect(entry.operation, entry.id).toBe('ECOSYSTEM_AGGREGATE_OPERATION_RETENTION');
+        continue;
       }
+      expect(entry.blockedBy, entry.id).toMatch(/OD-W10-07/);
+      expect(entry.reason, entry.id).toContain(
+        'never purged by a job, deleted only through the ADR-0017 erasure path',
+      );
     }
   });
 

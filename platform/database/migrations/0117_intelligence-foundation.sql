@@ -1,4 +1,4 @@
--- 0115_intelligence-foundation.sql (FIX-INT-001)
+-- 0117_intelligence-foundation.sql (FIX-INT-001)
 -- owner: intelligence
 --
 -- The Intelligence Platform records Wave 9 uses and the idempotency key, in the intelligence schema

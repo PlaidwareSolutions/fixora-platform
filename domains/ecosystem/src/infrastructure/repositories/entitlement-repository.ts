@@ -127,6 +127,17 @@ export function createEntitlementRepository(): EntitlementRepository {
       return row === undefined ? undefined : toEntitlement(row);
     },
 
+    async listEntitlements(tx: Transaction, partnerId) {
+      assertTransaction(tx, 'listEntitlements');
+      assertThat(isUuid(partnerId), 'listEntitlements', 'partnerId', 'a lowercase uuid');
+      const { rows } = await tx.query<EntitlementRow>(
+        `SELECT ${COLUMNS} FROM ecosystem.partner_entitlements
+         WHERE partner_id = $1 ORDER BY granted_at, id`,
+        [partnerId],
+      );
+      return Object.freeze(rows.map(toEntitlement));
+    },
+
     async revokeEntitlement(tx: Transaction, revocation) {
       const operation = 'revokeEntitlement';
       assertTransaction(tx, operation);
