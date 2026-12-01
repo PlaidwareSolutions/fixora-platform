@@ -56,7 +56,7 @@ async function completedWorkOf(
   contractorId: string,
 ): Promise<readonly TechnicianCompletedWork[]> {
   if (runtime.technicianWork === undefined) throw portUnavailable();
-  let work;
+  let work: readonly TechnicianCompletedWork[] | null;
   try {
     work = await runtime.technicianWork.completedWorkOf(
       userId,
@@ -69,7 +69,7 @@ async function completedWorkOf(
   // no ACTIVE technician row of the caller in this company: the one non-participant answer
   if (work === null) throw notParticipant();
   if (!Array.isArray(work)) throw portUnavailable();
-  return work;
+  return work as readonly TechnicianCompletedWork[];
 }
 
 export async function getTechnicianEarnings(

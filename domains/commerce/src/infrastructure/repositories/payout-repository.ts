@@ -286,7 +286,7 @@ export function createPayoutRepository(): PayoutRepository {
       return Object.freeze(
         rows.map((row) => {
           if (!isPayoutState(row.state)) {
-            throw new TypeError(`${operation}: unknown payout state ${String(row.state)}`);
+            throw new TypeError(`${operation}: unknown payout state ${row.state}`);
           }
           return Object.freeze({
             workOrderId: row.work_order_id,
