@@ -122,11 +122,14 @@ export type CallOutcome =
 const CLAIMS = new WeakSet<object>();
 const DISPATCHED = new WeakSet<object>();
 
+/** A transaction handle: it runs statements and is not a `Database` (FIX-COM-004 Part 3 review m-8). */
 function isTransaction(value: unknown): value is Transaction {
-  return isRecord(value) && typeof value.query === 'function';
+  return (
+    isRecord(value) && typeof value.query === 'function' && typeof value.transaction !== 'function'
+  );
 }
 
-function assertTransaction(tx: unknown, where: string): asserts tx is Transaction {
+export function assertTransaction(tx: unknown, where: string): asserts tx is Transaction {
   if (!isTransaction(tx)) throw new TypeError(`${where}: tx must be a Transaction`);
 }
 
@@ -597,6 +600,10 @@ export async function resolvePaymentCall(
   assertRegistered(providers, 'resolvePaymentCall');
   if (typeof operationId !== 'string' || !UUID.test(operationId)) {
     throw new TypeError('resolvePaymentCall: operationId must be a lower-case uuid');
+  }
+  // FIX-COM-004 Part 3 review m-1: a bound read is a provider call (PC-4, ADR-0011 T1)
+  if (isInsideTransaction()) {
+    throw new TypeError("resolvePaymentCall: must not run inside a caller's transaction");
   }
   const row = await database.transaction(async (tx) => {
     const found = (await tx.query<CallRow>(READ_CALL_SQL, [operationId])).rows[0];

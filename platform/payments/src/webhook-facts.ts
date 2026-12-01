@@ -1,5 +1,5 @@
 import { type Money, fromWire, isMoney } from '@fixora/money';
-import type { Database, Transaction } from '@fixora/platform-database';
+import { type Database, type Transaction, isInsideTransaction } from '@fixora/platform-database';
 import { AppError } from '@fixora/platform-errors';
 import {
   type VerifiedWebhook,
@@ -12,6 +12,7 @@ import {
 import { isRecord } from '@fixora/shared-types';
 
 import { isProviderReference } from './answers.js';
+import { assertTransaction } from './calls.js';
 import {
   FACT_OUTCOMES,
   type PaymentFactOutcome,
@@ -245,6 +246,11 @@ export async function settleFromRecordedEvent(
   if (!isPaymentProviderFact(fact)) {
     throw new TypeError('settleFromRecordedEvent: fact must be one this package minted');
   }
+  // FIX-COM-004 Part 3 review m-1: the settlement commits in this package's own transaction
+  // (ADR-0011 T1, ADR-0019 PC-4), never inside a caller's
+  if (isInsideTransaction()) {
+    throw new TypeError("settleFromRecordedEvent: must not run inside a caller's transaction");
+  }
   const origin = fact.origin;
   if (
     origin.kind !== 'PROVIDER_EVENT' ||
@@ -381,9 +387,7 @@ export async function restoreRecordedWebhookFact(
   tx: Transaction,
   record: RecordedWebhookFact,
 ): Promise<PaymentProviderFact | null> {
-  if (!isRecord(tx) || typeof tx.query !== 'function') {
-    throw new TypeError("restoreRecordedWebhookFact: tx must be the caller's Transaction");
-  }
+  assertTransaction(tx, 'restoreRecordedWebhookFact');
   const kept = checkRecorded(record);
   const source = webhookSource('payments', kept.provider);
   const receipt = await tx.query<{ found: number }>(READ_WEBHOOK_RECEIPT_SQL, [

@@ -18,6 +18,7 @@ import {
   callPaymentProvider,
   claimPaymentCall,
   isPaymentCallInLease,
+  resolvePaymentCall,
 } from './calls.js';
 import { isPaymentProviderFact } from './facts.js';
 import type { PaymentFactSubject } from './ports.js';
@@ -287,5 +288,34 @@ describe('FIX-COM-004 Part 3: restoreRecordedWebhookFact and the lease-aware rea
     await expect(db().transaction((tx) => isPaymentCallInLease(tx, 'nope'))).rejects.toThrow(
       TypeError,
     );
+  });
+
+  test('review m-1, m-8: the restore takes a transaction only; the settlement and the bound read refuse a caller transaction', async () => {
+    const record = recorded('evt_p3_guard', { subject: 'REFUND', providerReference: 're_g' });
+    await expect(restoreRecordedWebhookFact(db() as never, record)).rejects.toThrow(TypeError);
+    const fake = createScriptedPaymentProvider();
+    fake.scripts.capture.script(scriptedFailure(PROVIDER_OUTCOME_UNKNOWN, 'capture'));
+    const call = capture(500n);
+    await run(fake, call);
+    await receipt('evt_p3_guard_lost');
+    const fact = await restore(
+      recorded('evt_p3_guard_lost', {
+        subject: 'CAPTURE',
+        providerReference: 'ch_guard',
+        echoedOperationId: call.input.operationId,
+      }),
+    );
+    if (fact === null) throw new Error('no fact');
+    await expect(db().transaction(() => settleFromRecordedEvent(db(), fact))).rejects.toThrow(
+      /must not run inside/,
+    );
+    await expect(
+      db().transaction(() =>
+        resolvePaymentCall(db(), fake.providers, call.input.operationId, CONTEXT),
+      ),
+    ).rejects.toThrow(/must not run inside/);
+    expect(fake.scripts.getPaymentStatus.callCount).toBe(0);
+    // outside a transaction both run
+    expect(await settleFromRecordedEvent(db(), fact)).toBe('SETTLED');
   });
 });
