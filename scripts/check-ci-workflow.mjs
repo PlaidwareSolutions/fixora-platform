@@ -6,17 +6,24 @@
  * This script reads the file as text (no YAML dependency; the workflow is written in the flat
  * style these checks expect) and reports a finding for every departure from the contract:
  *
- *   - it runs on `pull_request` and on `push` to `main`;
+ *   - it runs on `pull_request` (opened, synchronize, reopened and ready_for_review, so marking a
+ *     draft ready runs the gate) and on `push` to `main`;
  *   - the token is read-only (`permissions: contents: read`, no `write`);
  *   - dependencies are installed from the lockfile (`pnpm install --frozen-lockfile`);
  *   - exactly the jobs `static`, `integration`, `browser` (the work jobs, in parallel) and `checks`
  *     (the required status), each with a timeout;
+ *   - (CI speed, 2026-12) each work job carries exactly the draft condition as its job-level `if:`,
+ *     so a draft pull request runs no work job and `checks` is red until it is marked ready; the
+ *     integration and browser jobs are matrices of fixed parts with `fail-fast: false`, each part
+ *     handed to `scripts/ci-suites.mjs` through `CI_SUITE_PART: ${{ matrix.part }}`;
  *   - each work job runs its root commands in the order the Initial Deployment Specification
  *     (section 34) lists them, and nothing else with `pnpm`; its services are exactly the ones its
- *     suites need; it carries no job-level `if:` and needs no other job;
+ *     suites need; it needs no other job;
  *   - `checks` needs every work job, runs `if: always()` and fails unless each concluded `success`,
  *     so it can never be green or skipped while a work job is red, cancelled or skipped;
- *   - no step or job may `continue-on-error`; one run per ref (concurrency, cancel-in-progress);
+ *   - no step or job may `continue-on-error`; a pull request has one run per ref (a newer push
+ *     cancels the older run), and every push to main runs to the end in its own group (a cancelled
+ *     main run skipped its deploy);
  *   - the integration step receives `DATABASE_URL`, `REDIS_URL` and the Redis isolation variable, and
  *     the file carries no credential; the checkout does not persist credentials;
  *   - (owner decision, founder round 32, 2026-11-30) the one action outside the setup list is
@@ -42,14 +49,26 @@ import { fileURLToPath } from 'node:url';
 export const WORKFLOW_PATH = '.github/workflows/ci.yml';
 
 /**
- * The integration step: the turbo suites, several packages at a time, then the restore drill
- * rehearsal. Since 2026-11 (CI run time) each package's suites run in their own database and, with
+ * The integration step: one part of the suites (`scripts/ci-suites.mjs`: every package but the API
+ * four at a time then the restore drill rehearsal, or half of the API's files). Since 2026-11 (CI run
+ * time) each package's suites run in their own database and, with
  * `FIXORA_INTEGRATION_REDIS_ISOLATION=1`, their own logical Redis database
  * (`@fixora/test-utils/integration`), so packages no longer share the schemas they drop; files still
  * run one at a time within a package.
  */
 export const INTEGRATION_CONCURRENCY = 4;
-export const INTEGRATION_COMMAND = `pnpm test:integration --concurrency=${String(INTEGRATION_CONCURRENCY)} && pnpm test:integration:recovery`;
+export const INTEGRATION_COMMAND = 'pnpm ci:integration';
+/** The browser step: one part of the browser suites (`scripts/ci-suites.mjs`). */
+export const E2E_COMMAND = 'pnpm ci:e2e';
+
+/** The job-level condition of every work job: a draft pull request runs none (CI speed, 2026-12). */
+export const DRAFT_CONDITION = 'github.event.pull_request.draft != true';
+
+/** The pull request activity types that run the gate: the defaults, and a draft marked ready. */
+export const PULL_REQUEST_TYPES = '[opened, synchronize, reopened, ready_for_review]';
+
+/** The step variable that hands a part to the suites script, read from the job's matrix. */
+export const PART_ENV_LINE = /^\s*CI_SUITE_PART:\s*\$\{\{\s*matrix\.part\s*\}\}\s*$/;
 
 /** The variable that gives each Redis-using package its own logical database; required by the step. */
 export const REDIS_ISOLATION_LINE = /^\s*FIXORA_INTEGRATION_REDIS_ISOLATION:\s*'1'\s*$/;
@@ -107,9 +126,10 @@ export const ALLOWED_ACTIONS = Object.freeze([
 export const ARTIFACT_STEP = Object.freeze({
   action: 'actions/upload-artifact@v4',
   job: 'browser',
-  after: 'pnpm test:e2e',
+  after: E2E_COMMAND,
   condition: "if: failure() && steps.scope.outputs.docs_only != 'true'",
-  name: 'e2e-test-results',
+  /** One artifact per browser part; the part number is the step's one expression. */
+  name: 'e2e-test-results-${{ matrix.part }}',
   maxRetentionDays: 7,
   /** The `with:` inputs, exactly. */
   inputs: Object.freeze(['name', 'path', 'if-no-files-found', 'retention-days']),
@@ -160,11 +180,13 @@ export const WORK_JOBS = Object.freeze({
     commands: Object.freeze([INSTALL_COMMAND, INTEGRATION_COMMAND]),
     services: Object.freeze(['postgres', 'redis']),
     media: true,
+    parts: '[rest, api-1, api-2]',
   }),
   browser: Object.freeze({
-    commands: Object.freeze([INSTALL_COMMAND, 'pnpm e2e:install', 'pnpm test:e2e']),
+    commands: Object.freeze([INSTALL_COMMAND, 'pnpm e2e:install', E2E_COMMAND]),
     services: Object.freeze(['postgres']),
     media: false,
+    parts: '[1, 2, 3, 4]',
   }),
 });
 
@@ -215,7 +237,7 @@ export const SKIPPABLE_COMMANDS = Object.freeze([
   'pnpm db:validate',
   INTEGRATION_COMMAND,
   'pnpm e2e:install',
-  'pnpm test:e2e',
+  E2E_COMMAND,
 ]);
 
 /**
@@ -391,8 +413,12 @@ export function artifactStepProblems(step) {
   if (step.lines[0] !== `      - uses: ${ARTIFACT_STEP.action}`) {
     problems.push(`its first line is "- uses: ${ARTIFACT_STEP.action}"`);
   }
-  if (/\$\{\{/.test(step.text)) {
-    problems.push('it carries no ${{ }} expression (no env, secret or context value)');
+  // the name's part number is the one expression allowed: a fixed matrix value, never an env,
+  // secret or context value
+  if (/\$\{\{/.test(step.text.replace(`name: ${ARTIFACT_STEP.name}`, ''))) {
+    problems.push(
+      'it carries no ${{ }} expression but the part number in its name (no env, secret or context value)',
+    );
   }
   if (/continue-on-error/.test(step.text)) problems.push('it does not continue on error');
   const keys = [];
@@ -582,6 +608,35 @@ export function jobServices(jobText) {
   return names;
 }
 
+/**
+ * A job's matrix parts: the value of `part:` when its `strategy:` block is exactly `fail-fast: false`
+ * and `matrix:` with one `part:` list (so no part can be dropped by another failing, and no other
+ * dimension or include/exclude multiplies or changes the parts); `undefined` without a strategy,
+ * and `'invalid'` for any other strategy.
+ */
+export function matrixParts(jobText) {
+  const lines = jobText.split('\n');
+  const at = lines.findIndex((line) => /^ {4}strategy:/.test(line));
+  if (at === -1) return undefined;
+  const block = [];
+  for (const line of lines.slice(at + 1)) {
+    if (line.trim() === '' || /^\s*#/.test(line)) continue;
+    if (/^ {0,4}\S/.test(line)) break;
+    block.push(line);
+  }
+  const part = /^ {8}part:\s*(\[[^\]]*\])\s*$/.exec(block[2] ?? '');
+  if (
+    lines[at] !== '    strategy:' ||
+    block.length !== 3 ||
+    block[0] !== '      fail-fast: false' ||
+    block[1] !== '      matrix:' ||
+    part === null
+  ) {
+    return 'invalid';
+  }
+  return part[1];
+}
+
 /** The jobs a job needs, from `needs: [a, b]`, or `[]`. */
 export function jobNeeds(jobText) {
   const value = jobKey(jobText, 'needs');
@@ -669,11 +724,29 @@ function checkWorkJob(id, jobText, spec, fail, artifact) {
   if (setup.some((action, i) => actions[i] !== action)) {
     fail('CI_FOREIGN_ACTION', `${id}: a work job starts with ${setup.join(', ')}, in that order`);
   }
-  if (jobKey(jobText, 'if') !== undefined || jobNeeds(jobText).length > 0) {
+  if (jobKey(jobText, 'if') !== DRAFT_CONDITION || jobNeeds(jobText).length > 0) {
     fail(
       'CI_JOB_NOT_ALWAYS_RUN',
-      `${id}: a work job carries no job-level if: and needs no other job`,
+      `${id}: a work job's only job-level if: is exactly "${DRAFT_CONDITION}" and it needs no other job`,
     );
+  }
+  const strategy = matrixParts(jobText);
+  if (spec.parts === undefined ? strategy !== undefined : strategy !== spec.parts) {
+    fail(
+      'CI_MATRIX_CHANGED',
+      spec.parts === undefined
+        ? `${id}: a single job, no strategy:`
+        : `${id}: strategy is exactly fail-fast: false and matrix part: ${spec.parts} (found: ${strategy ?? 'none'})`,
+    );
+  }
+  if (spec.parts !== undefined) {
+    const suite = spec.commands[spec.commands.length - 1];
+    if (!(stepEnvLines(jobText, suite) ?? []).some((line) => PART_ENV_LINE.test(line))) {
+      fail(
+        'CI_MATRIX_CHANGED',
+        `${id}: the ${suite} step receives CI_SUITE_PART: \${{ matrix.part }} in its own env block`,
+      );
+    }
   }
   const services = jobServices(jobText);
   if (
@@ -712,6 +785,13 @@ export function checkWorkflow(text) {
   if (!/^on:\s*$/m.test(text) || !/^\s{2}pull_request:\s*$/m.test(text)) {
     fail('CI_TRIGGER_PULL_REQUEST_MISSING', 'the workflow must run on pull_request');
   }
+  const prTypes = /^ {2}pull_request:\s*\n {4}types:\s*(.*?)\s*\n(?! {4,}\S)/m.exec(text);
+  if (prTypes === null || prTypes[1] !== PULL_REQUEST_TYPES) {
+    fail(
+      'CI_TRIGGER_PULL_REQUEST_MISSING',
+      `pull_request carries exactly types: ${PULL_REQUEST_TYPES} (a draft marked ready runs the gate)`,
+    );
+  }
   if (!/^\s{2}push:\s*\n\s{4}branches:\s*\n\s{6}-\s*main\s*$/m.test(text)) {
     fail('CI_TRIGGER_PUSH_MAIN_MISSING', 'the workflow must run on push to main');
   }
@@ -733,13 +813,14 @@ export function checkWorkflow(text) {
     fail('CI_CONTINUE_ON_ERROR', 'no step and no job may continue on error');
   }
   if (
-    !/^concurrency:\s*\n\s{2}group:\s*ci-\$\{\{\s*github\.ref\s*\}\}\s*\n\s{2}cancel-in-progress:\s*true\s*$/m.test(
+    !/^concurrency:\n {2}group: ci-\$\{\{ github\.event_name == 'pull_request' && github\.ref \|\| github\.sha \}\}\n {2}cancel-in-progress: \$\{\{ github\.event_name == 'pull_request' \}\}\n(?! )/m.test(
       text,
-    )
+    ) ||
+    (text.match(/^\s*(?:concurrency|cancel-in-progress):/gm) ?? []).length !== 2
   ) {
     fail(
       'CI_CONCURRENCY_CHANGED',
-      'one run per ref: concurrency group ci-${{ github.ref }} with cancel-in-progress',
+      "one run per pull request ref, cancelled by a newer one, and one group per main commit, never cancelled: group ci-${{ github.event_name == 'pull_request' && github.ref || github.sha }} with cancel-in-progress ${{ github.event_name == 'pull_request' }}, and no other concurrency",
     );
   }
 
@@ -829,7 +910,7 @@ export function checkWorkflow(text) {
   if (!integrationEnv.some((line) => REDIS_ISOLATION_LINE.test(line))) {
     fail(
       'CI_REDIS_ISOLATION_MISSING',
-      `the integration step runs ${String(INTEGRATION_CONCURRENCY)} packages at a time and must set FIXORA_INTEGRATION_REDIS_ISOLATION: '1' in its own env block so each Redis-using package has its own logical database`,
+      `the integration step runs up to ${String(INTEGRATION_CONCURRENCY)} packages at a time and must set FIXORA_INTEGRATION_REDIS_ISOLATION: '1' in its own env block so each Redis-using package has its own logical database`,
     );
   }
   if (!/^\s*REDIS_URL:\s*redis:\/\/[^\s@]+$/m.test(text)) {

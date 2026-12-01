@@ -7,13 +7,16 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 import {
+  AFFECTED_APPS,
   CACHE_MAX_IDLE_MS,
   changedPaths,
   isDocumentationOnly,
   isDocumentationPath,
   isMediaPath,
   pruneCache,
+  isAffectedScopePath,
   pushedPaths,
+  suiteScope,
 } from './ci-prepare.mjs';
 
 describe('the CI scope', () => {
@@ -123,5 +126,55 @@ describe('the media tools scope (FIX-DIAG-009)', () => {
       }),
       undefined,
     );
+  });
+});
+
+describe('the suite scope (CI speed, 2026-12)', () => {
+  test('documentation only is docs; nothing, or an unreadable diff, is full', () => {
+    assert.equal(suiteScope(['docs/a.md', 'apps/api/README.md']), 'docs');
+    assert.equal(suiteScope(undefined), 'full');
+    assert.equal(suiteScope([]), 'full');
+  });
+
+  test('domain packages and the five web apps, with documentation, are affected', () => {
+    assert.equal(
+      suiteScope([
+        'domains/commerce/src/domain/order.ts',
+        'domains/operations/vitest.integration.config.ts',
+        'apps/homeowner/src/app/page.tsx',
+        'apps/operations/e2e/specs/a.spec.ts',
+        'docs/implementation/x-plan.md',
+      ]),
+      'affected',
+    );
+    for (const app of AFFECTED_APPS)
+      assert.equal(isAffectedScopePath(`apps/${app}/src/x.ts`), true);
+  });
+
+  test('shared code, migrations, the API, workers, tests, scripts, the gate and root files are full', () => {
+    for (const path of [
+      'apps/api/src/main.ts',
+      'apps/worker/src/main.ts',
+      'apps/ai-worker/src/main.ts',
+      'platform/database/migrations/0104_x.sql',
+      'platform/outbox/src/index.ts',
+      'packages/ui/src/button.tsx',
+      'contracts/api/openapi.yaml',
+      'tests/e2e/src/harness/servers.ts',
+      'tests/architecture/src/a.test.ts',
+      'scripts/ci-suites.mjs',
+      '.github/workflows/ci.yml',
+      'pnpm-lock.yaml',
+      'package.json',
+      'turbo.json',
+      'domains/commerce/package.json',
+      'apps/homeowner/package.json',
+      'domains/README.md.ts',
+      'domains/x',
+      'apps/unknown/src/a.ts',
+    ]) {
+      assert.equal(isAffectedScopePath(path), false, path);
+      assert.equal(suiteScope(['domains/commerce/src/a.ts', path]), 'full', path);
+    }
   });
 });

@@ -20,6 +20,8 @@
     "bundles:check": "node scripts/check-browser-bundles.mjs && node scripts/check-homeowner-geography.mjs",
     "ci:prepare": "node scripts/ci-prepare.mjs",
     "ci:media-tools": "node scripts/ci-media-tools.mjs",
+    "ci:integration": "node scripts/ci-suites.mjs integration",
+    "ci:e2e": "node scripts/ci-suites.mjs e2e",
     "progress-site:build": "node scripts/progress-site/build.mjs",
     "progress-site:test": "node --test \"scripts/progress-site/**/*.test.mjs\"",
     "progress-site:dry-run": "wrangler deploy --dry-run --config scripts/progress-site/wrangler.jsonc",

@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * CI preparation (owner decision of 2026-11-01 on CI cycle time). Two jobs:
+ * CI preparation (owner decision of 2026-11-01 on CI cycle time). Its jobs:
  *
  * 1. The scope: whether a pull request changes documentation only (owner decision of 2026-11-01 on CI
  * cycle time). A documentation-only pull request still runs the install, `pnpm lint` (the workspace
@@ -16,13 +16,22 @@
  *    still in use is simply written again by its next run). A removed entry costs one re-run of its task, never a wrong
  *    result: Turborepo replays an entry only for identical inputs.
  *
- * 3. The media tools (FIX-DIAG-009, security review M3 and m-F, lead ruling): whether the change
+ * 3. The suite scope (CI speed, 2026-12): `scope` is `docs` (documentation only, as above), `affected`
+ *    (a pull request whose every changed path is documentation, a domain package under `domains/`
+ *    or one of the five web apps) or `full` (anything else: the API, the workers, `platform/`,
+ *    `packages/`, `contracts/`, `tests/`, `scripts/`, `.github/`, the lockfile and every other root
+ *    file, so migrations, shared code and the gate itself always run everything; a push to main; an
+ *    unreadable diff). Under `affected` the integration suites run only for the changed packages and
+ *    the packages that depend on them (`scripts/ci-suites.mjs`); the browser suites always run in
+ *    full (docs/implementation/ci-run-time-2026-11.md section 7: the specs cross apps).
+ *
+ * 4. The media tools (FIX-DIAG-009, security review M3 and m-F, lead ruling): whether the change
  *    touches the AI worker or a package its real-binary suites depend on, so the next step installs FFmpeg and the real-binary
  *    suites run. A pull request is judged by its diff against the base; a push to main by its own
  *    commit (`HEAD^1..HEAD`, the merged pull request). A diff that cannot be read installs nothing:
  *    the stub-binary suites still prove every control that does not need FFmpeg.
  *
- *   node scripts/ci-prepare.mjs      writes docs_only and media_tools to $GITHUB_OUTPUT (or prints them)
+ *   node scripts/ci-prepare.mjs      writes docs_only, media_tools and scope to $GITHUB_OUTPUT (or prints them)
  */
 import { execFileSync } from 'node:child_process';
 import { appendFileSync, readdirSync, rmSync, statSync } from 'node:fs';
@@ -39,6 +48,42 @@ export function isDocumentationPath(path) {
 /** True only for a non-empty change set made entirely of documentation paths. */
 export function isDocumentationOnly(paths) {
   return Array.isArray(paths) && paths.length > 0 && paths.every(isDocumentationPath);
+}
+
+/**
+ * The web apps whose own changes leave the scope `affected`. The API and the two workers are not
+ * here: every API integration suite spawns the worker build, and the API reaches every domain.
+ */
+export const AFFECTED_APPS = Object.freeze([
+  'homeowner',
+  'technician',
+  'contractor',
+  'operations',
+  'management',
+]);
+
+/**
+ * A path that may leave the scope `affected`: documentation, a file inside one domain package, or a
+ * file inside one of the five web apps. A domain's or app's own `package.json` is excluded: a
+ * dependency change moves the lockfile too, and the graph it changes is the one `affected` reads.
+ */
+export function isAffectedScopePath(path) {
+  if (isDocumentationPath(path)) return true;
+  if (typeof path !== 'string') return false;
+  const domain = /^domains\/[a-z0-9-]+\/(.+)$/.exec(path);
+  if (domain) return domain[1] !== 'package.json';
+  const app = /^apps\/([a-z0-9-]+)\/(.+)$/.exec(path);
+  return app !== null && AFFECTED_APPS.includes(app[1]) && app[2] !== 'package.json';
+}
+
+/**
+ * The suite scope of a change set: `docs`, `affected` or `full`. `undefined` (not a pull request, or
+ * an unreadable diff) and an empty change set are `full`: the scope fails toward the full gate.
+ */
+export function suiteScope(paths) {
+  if (!Array.isArray(paths) || paths.length === 0) return 'full';
+  if (isDocumentationOnly(paths)) return 'docs';
+  return paths.every(isAffectedScopePath) ? 'affected' : 'full';
 }
 
 /** The paths a pull request changes against its base, or `undefined` when they cannot be read. */
@@ -118,15 +163,17 @@ export function main(env = process.env) {
   const pruned = pruneCache(resolve('.turbo/cache'));
   const paths = changedPaths(env);
   const docsOnly = paths !== undefined && isDocumentationOnly(paths);
+  const scope = suiteScope(paths);
   const media = paths ?? pushedPaths(env);
   const mediaTools = media !== undefined && media.some(isMediaPath);
   const line = `docs_only=${String(docsOnly)}`;
   const mediaLine = `media_tools=${String(mediaTools)}`;
+  const scopeLine = `scope=${scope}`;
   if (typeof env.GITHUB_OUTPUT === 'string' && env.GITHUB_OUTPUT !== '') {
-    appendFileSync(env.GITHUB_OUTPUT, `${line}\n${mediaLine}\n`);
+    appendFileSync(env.GITHUB_OUTPUT, `${line}\n${mediaLine}\n${scopeLine}\n`);
   }
   console.log(
-    `ci-prepare ${line} ${mediaLine} (${paths === undefined ? 'full gate: not a pull request or the diff is unreadable' : `${String(paths.length)} changed paths`}); ${String(pruned)} cache entries older than a week removed`,
+    `ci-prepare ${line} ${mediaLine} ${scopeLine} (${paths === undefined ? 'full gate: not a pull request or the diff is unreadable' : `${String(paths.length)} changed paths`}); ${String(pruned)} cache entries older than a week removed`,
   );
   return 0;
 }
