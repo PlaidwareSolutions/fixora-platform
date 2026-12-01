@@ -248,4 +248,58 @@ describe('FIX-HO-011 source scans', () => {
   it('reports nothing (no id or word of the scope leaves the device)', () => {
     for (const f of files) expect(code(f).includes('reporter.report'), f).toBe(false);
   });
+
+  it('FIX-HO-020 D-6: the only telemetry here is the service funnel: a literal event name and, on every server-confirmed event, the answered command correlation id', () => {
+    const allowed = new Set([
+      'scope_change_viewed',
+      'scope_change_approved',
+      'scope_change_rejected',
+      'service_signed_off',
+      'review_submitted',
+    ]);
+    const users: string[] = [];
+    let calls = 0;
+    for (const f of files) {
+      const t = code(f);
+      expect(/useReporter|reporter\b|\breport\(/.test(t), f).toBe(false);
+      if (t.includes('useServiceFunnel()')) users.push(f.replace(/^.*\/src\//, ''));
+      for (const m of t.matchAll(/\bfunnel\(([\s\S]*?)\);/g)) {
+        calls += 1;
+        // the answer compared to choose the name (`chosen === 'approve' ? ...`) is not reported
+        const args = (m[1] ?? '')
+          .replace(/\b\w+\s*===\s*'[a-z]+'/g, 'CHOICE')
+          .trim()
+          .replace(/,$/, '');
+        // every string in the call is one of the five names; no other value is quoted or built
+        for (const s of args.matchAll(/'([^']*)'/g)) {
+          expect(allowed.has(s[1] ?? ''), `${f}: ${s[1] ?? ''}`).toBe(true);
+        }
+        expect(/`|\+|\.\.\./.test(args), `${f}: ${args}`).toBe(false);
+        // the second argument, when present, is the correlation id of the command the server answered
+        const second = args
+          .replace(/^[^,]*\?[^,]*:[^,]*/, 'NAME')
+          .split(',')
+          .slice(1)
+          .join(',')
+          .trim();
+        // a server-confirmed event always carries it (AC-2); only the view has none
+        const viewOnly = args.includes("'scope_change_viewed'");
+        expect(second === '', `${f}: funnel(${args}) correlation id`).toBe(viewOnly);
+        if (second !== '') {
+          expect(
+            /^(outcome\.intent\.correlationId|result\.correlationId|answer\.correlationId)$/.test(
+              second,
+            ),
+            `${f}: ${second}`,
+          ).toBe(true);
+        }
+      }
+    }
+    expect(users.sort()).toEqual([
+      'components/service-work/completion-screen.tsx',
+      'components/service-work/feedback-section.tsx',
+      'components/service-work/scope-change-screen.tsx',
+    ]);
+    expect(calls).toBe(4);
+  });
 });

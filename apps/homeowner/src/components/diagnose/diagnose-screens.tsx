@@ -260,6 +260,7 @@ function IntakeScreen({ caseId }: { readonly caseId: string }) {
             loadedCase.retry();
             loadedQuestions.retry();
           }}
+          pageHeading="Answer a few questions"
         />
       );
     }
@@ -380,7 +381,8 @@ function IntakeScreen({ caseId }: { readonly caseId: string }) {
 
 function IntakeEntry() {
   const caseId = useSearchParams().get('case');
-  if (caseId === null || !isUuid(caseId)) return <StateView state="not_found" />;
+  if (caseId === null || !isUuid(caseId))
+    return <StateView state="not_found" pageHeading="Answer a few questions" />;
   return <IntakeScreen caseId={caseId} />;
 }
 
