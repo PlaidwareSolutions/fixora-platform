@@ -1,4 +1,4 @@
--- 0106_identity-fraud-signal-permission.sql (FIX-RISK-011)
+-- 0107_identity-fraud-signal-permission.sql (FIX-RISK-011)
 -- owner: customer-identity
 --
 -- The permission Trust & Risk declares for the staff read of fraud signals (FIX-RISK-011 decision

@@ -11,7 +11,7 @@ import {
 
 /**
  * FIX-RISK-011 decision D-9 over the real pipeline, PostgreSQL and the real Customer & Identity
- * `Authorizer` with the migrated seed (0106): acceptance "Reads are staff-only and audited with a
+ * `Authorizer` with the migrated seed (0107): acceptance "Reads are staff-only and audited with a
  * count". `GET /api/v1/manage/fraud-signals?work_order_id=` answers a platform administrator 200 with
  * the work order's signals and writes one audit row `risk.fraud-signal.read` with the count; anonymous
  * is 401 and a person without the key (a homeowner) is 403 with no audit row; a malformed query is

@@ -569,7 +569,7 @@ describe('FIX-RISK-001 AC-01, AC-02, AC-11: the risk schema against a real Postg
     // and the twelve of the claim tables (0078, FIX-RISK-009: the claim's insert and update guards, no
     // delete, no truncate; an insert guard, no update, no delete, no truncate on evidence and on
     // transitions, the two insert guards from the review round, MINOR-1)
-    // and the six of 0105 (FIX-RISK-011): no update, no delete, no truncate on payment_facts and on
+    // and the six of 0106 (FIX-RISK-011): no update, no delete, no truncate on payment_facts and on
     // fraud_signals (the existing risk functions; no new one)
     expect(triggers.length).toBe(61);
     for (const trigger of triggers) {

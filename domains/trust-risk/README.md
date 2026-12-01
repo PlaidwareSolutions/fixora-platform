@@ -509,7 +509,7 @@ investigate, propose-resolution, resolve, close}` (version-checked), `GET
 Record only (OD-W6-22 option A): a signal is a governed record a person can read, and **nothing follows
 it** (invariant 6). Plan: `docs/implementation/FIX-RISK-011-plan.md`.
 
-- **What is recorded.** Migration `0105_risk-fraud-signals.sql` (provisional number):
+- **What is recorded.** Migration `0106_risk-fraud-signals.sql` (provisional number):
   `risk.payment_facts`, one row per consumed Commerce event (`AUTHORIZATION_FAILED`, `CAPTURE_DECLINED`,
   `CAPTURED`; the work order, the payment, the source event id, unique, and its instant), and
   `risk.fraud_signals`, one row per signal (`AUTHORIZATION_FAILED`, `CAPTURE_DECLINED`,
@@ -525,7 +525,7 @@ it** (invariant 6). Plan: `docs/implementation/FIX-RISK-011-plan.md`.
   independent), with one audit row `risk.fraud-signal.record` per new signal. Not a scheduled job. No
   event, no other command, no other domain (`fraud-signal-consequence.architecture.test.ts`).
 - **Staff read.** `GET /api/v1/manage/fraud-signals?work_order_id=` (`getFraudSignals`, permission
-  `risk.fraud-signal.read`, platform_admin only, migration `0106`): newest first, at most 50, audited
+  `risk.fraud-signal.read`, platform_admin only, migration `0107`): newest first, at most 50, audited
   `risk.fraud-signal.read` with the count.
 - **Not built.** Any threshold ("repeated N times", OD-RISK-011-01) or consequence (OD-W6-22 option B).
   Retention classes `risk-payment-fact` and `risk-fraud-signal` are deferred (OD-W6-14).

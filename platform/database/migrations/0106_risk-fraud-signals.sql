@@ -1,4 +1,4 @@
--- 0105_risk-fraud-signals.sql (FIX-RISK-011)
+-- 0106_risk-fraud-signals.sql (FIX-RISK-011)
 -- owner: trust-risk
 --
 -- The FraudSignal record of the risk schema and the Commerce payment facts it is derived from (Trust
