@@ -29,8 +29,9 @@ keeps its id and goes back to queued; marking a draft ready starts a newer run t
 red one). The run takes the first step that applies:
 
 1. **`main` red** (the newest CI run on `main`'s current commit did not succeed, including a
-   cancelled one): pause. The fix or revert is merged by hand (section 13.2: a red `main` stops
-   merges until fixed or reverted).
+   cancelled one), or no CI run on it 30 minutes after it was committed: pause. The fix or revert
+   is merged by hand (section 13.2: a red `main` stops merges until fixed or reverted); for a
+   flake or a cancelled or missing run, re-run (or dispatch) `main`'s CI instead.
 2. **Eject** the head entry, removing the label and commenting why, when it is a draft, targets
    another branch, comes from a fork, conflicts with `main`, its CI failed on its current head, or no
    CI run started on its head within 30 minutes of its last update; then look at the next entry.
@@ -53,11 +54,11 @@ run loses nothing.
 
 Properties:
 
-- With "Require branches to be up to date before merging" on (section 5 item 3), GitHub itself
-  refuses a merge whose head does not contain the current `main`, so a hand merge landing between
-  the queue's read and its merge cannot let an untested combination through; the queue treats that
-  refusal as "update and retry". Without it, the queue's own re-read of `main` narrows the window
-  to the moment between that read and the merge call.
+- With "Require branches to be up to date before merging" on (section 5 item 3, required), GitHub
+  itself refuses a merge whose head does not contain the current `main`, so a hand merge landing
+  between the queue's read and its merge cannot let an untested combination through. After any
+  refused update or merge the queue re-reads the head, `main` and the distance between them, and
+  retries rather than ejects when any of them changed, whatever GitHub's wording.
 - The tree that lands passed the pull request's CI, which keeps the affected scope of
   `scripts/ci-prepare.mjs`; the push to `main` after each merge still runs everything, the next merge
   waits for that run, and Railway still deploys only a green `main` commit.
@@ -97,7 +98,7 @@ with it the deploy).
      or changes a file under `.github/workflows/`, including merging `main` into a branch.
 2. The repository, **Settings**, **Secrets and variables**, **Actions**, **New repository secret**:
    name `MERGE_QUEUE_TOKEN`, value the token.
-3. Recommended: **Settings**, **Branches**, edit the `main` rule, under **Require status checks to
+3. Required: **Settings**, **Branches**, edit the `main` rule, under **Require status checks to
    pass** tick **Require branches to be up to date before merging**. The rest of branch protection
    stays as it is (`checks` required, conversation resolution required, admins included). A hand
    merge (a fix or revert) then also needs its branch up to date with `main`.

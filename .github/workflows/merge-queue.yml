@@ -43,13 +43,13 @@ jobs:
     if: github.event_name != 'pull_request_target' || github.event.label.name == 'queue'
     timeout-minutes: 5
     steps:
-      - uses: actions/checkout@v4
+      # This job holds a write token, so the one action it uses is pinned to a commit (v4.2.2), and
+      # the script runs on the runner's own Node (it needs only built-ins and fetch), so no setup
+      # action runs before the step that receives the token.
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           ref: main
           persist-credentials: false
-      - uses: actions/setup-node@v4
-        with:
-          node-version-file: .nvmrc
       - run: node scripts/merge-queue.mjs
         env:
           MERGE_QUEUE_TOKEN: ${{ secrets.MERGE_QUEUE_TOKEN }}

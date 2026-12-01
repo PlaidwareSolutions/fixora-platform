@@ -103,8 +103,12 @@ export function decide(state) {
   if (head.mergeableState === 'unknown' || head.mergeableState === null || head.behindBy === null) {
     return step('wait', 'GitHub is still computing mergeability', { retry: true });
   }
-  if (head.behindBy > 0 || head.mergeableState === 'behind') {
+  if (head.behindBy > 0) {
     return step('update', `it is ${String(head.behindBy)} commit(s) behind main`);
+  }
+  // `behind` with nothing to merge in is GitHub's stale view; the compare is authoritative
+  if (head.mergeableState === 'behind') {
+    return step('wait', 'GitHub still reports it behind main', { retry: true });
   }
   if (head.ci === 'failure') {
     return step(
@@ -120,6 +124,13 @@ export function decide(state) {
     return step('wait', 'its CI run has not started');
   }
   if (head.ci !== 'success') return step('wait', 'its CI run is in progress');
+  if (state.main === 'none' && Number(state.now) - Date.parse(state.mainAt) > NO_CI_TIMEOUT_MS) {
+    return {
+      type: 'paused',
+      reason:
+        "main's newest commit has had no CI run for 30 minutes; start one (re-run or dispatch) and the queue resumes",
+    };
+  }
   if (state.main !== 'success') {
     return step('wait', "main's own CI run on its newest commit has not passed yet");
   }
@@ -183,7 +194,9 @@ export async function readState(client, now = Date.now()) {
   const { get } = client;
   const pulls = await allPages(get, `pulls?state=open&base=${BASE_BRANCH}`);
   const queued = pulls.filter((pull) => (pull.labels ?? []).some((l) => l.name === QUEUE_LABEL));
-  const mainSha = (await get(`branches/${BASE_BRANCH}`)).commit.sha;
+  const mainBranch = await get(`branches/${BASE_BRANCH}`);
+  const mainSha = mainBranch.commit.sha;
+  const mainAt = mainBranch.commit.commit?.committer?.date ?? null;
   const main = queued.length === 0 ? 'none' : await commitCi(get, mainSha, 'push');
   const entries = [];
   for (const listed of queued) {
@@ -205,7 +218,7 @@ export async function readState(client, now = Date.now()) {
       ci: await commitCi(get, pull.head.sha, 'pull_request'),
     });
   }
-  return { main, mainSha, now, entries };
+  return { main, mainSha, mainAt, now, entries };
 }
 
 const FOOTER = '\n\n---\n_Posted by the merge queue workflow (`scripts/merge-queue.mjs`)._';
@@ -226,6 +239,20 @@ export function isMovedRefusal(res) {
     res.status === 405 &&
     /base branch was modified|not up to date|behind/i.test(String(res.body?.message ?? ''))
   );
+}
+
+/**
+ * Whether the entry's head, `main`, or how far the head is behind `main` changed since the state the
+ * refused action was decided on: such a refusal is a lost race, retried on the next run.
+ */
+async function somethingMoved(client, state, action) {
+  const pull = await client.get(`pulls/${String(action.number)}`);
+  if (pull.head.sha !== action.headSha) return true;
+  const mainNow = (await client.get(`branches/${BASE_BRANCH}`)).commit.sha;
+  if (mainNow !== state.mainSha) return true;
+  const judged = state.entries.find((e) => e.number === action.number)?.behindBy;
+  const compare = await client.get(`compare/${mainNow}...${action.headSha}?per_page=1`);
+  return compare.behind_by !== judged;
 }
 
 /** Removes the label and comments why; false when the label could not be removed. */
@@ -276,10 +303,9 @@ export async function advance(
         if (res.status >= 300) log.push(`update-branch: ${message(res)}; retry on the next run`);
         return log;
       }
-      // a moved head lost a race with a push; anything else would fail the same way every run
-      const pull = await client.get(`pulls/${String(action.number)}`);
-      if (pull.head.sha !== action.headSha) {
-        log.push(`update-branch: ${message(res)}; the head moved, retry on the next run`);
+      // a moved head or main lost a race; anything else would fail the same way every run
+      if (await somethingMoved(client, state, action)) {
+        log.push(`update-branch: ${message(res)}; the head or main moved, retry on the next run`);
         return log;
       }
       if (
@@ -309,7 +335,11 @@ export async function advance(
         await client.request('DELETE', `issues/${String(action.number)}/labels/${QUEUE_LABEL}`);
         return log;
       }
-      if (isMovedRefusal(res) || isTransient(res)) {
+      if (
+        isMovedRefusal(res) ||
+        isTransient(res) ||
+        (await somethingMoved(client, state, action))
+      ) {
         log.push(`merge: ${message(res)}; retry on the next run`);
         return log;
       }
@@ -321,7 +351,7 @@ export async function advance(
     }
     return log;
   }
-  log.push(`stopped after ${String(MAX_STEPS)} steps`);
+  log.push(`stopped after ${String(MAX_STEPS + MERGEABILITY_RETRIES)} steps`);
   return log;
 }
 

@@ -111,11 +111,27 @@ describe('decide', () => {
     for (const ci of ['success', 'failure', 'pending', 'none']) {
       assert.equal(decide(state([ready({ behindBy: 2, ci })])).type, 'update', ci);
     }
-    assert.equal(decide(state([ready({ mergeableState: 'behind' })])).type, 'update');
+    // GitHub's `behind` with nothing to merge in (compare says 0) is stale: re-read, never update
+    const stale = decide(state([ready({ mergeableState: 'behind' })]));
+    assert.deepEqual([stale.type, stale.retry], ['wait', true]);
+    assert.equal(decide(state([ready({ mergeableState: 'behind', behindBy: 1 })])).type, 'update');
   });
 
   test('a green run on a head behind main never merges', () => {
     assert.notEqual(decide(state([ready({ behindBy: 1 })])).type, 'merge');
+  });
+
+  test('main with no CI run on its newest commit for 30 minutes pauses; before that, merges wait', () => {
+    const at = (ms) => new Date(NOW - ms).toISOString();
+    assert.equal(decide(state([ready()], { main: 'none', mainAt: at(60_000) })).type, 'wait');
+    assert.equal(
+      decide(state([ready()], { main: 'none', mainAt: at(NO_CI_TIMEOUT_MS + 1000) })).type,
+      'paused',
+    );
+    assert.equal(
+      decide(state([ready()], { main: 'pending', mainAt: at(NO_CI_TIMEOUT_MS + 1000) })).type,
+      'wait',
+    );
   });
 
   test('running CI, or unknown mergeability (retryable), waits', () => {
@@ -265,7 +281,10 @@ describe('advance', () => {
           message: 'refusing to allow a token to update a workflow',
         },
       },
-      { 'pulls/10': { head: { sha: HEAD } } },
+      {
+        'pulls/10': { head: { sha: HEAD } },
+        [`compare/${MAIN}...${HEAD}?per_page=1`]: { behind_by: 1 },
+      },
     );
     await advance(stuck, { read: reader([ready({ behindBy: 1 })]), sleep: noSleep });
     assert.deepEqual(writes(stuck), [
@@ -274,6 +293,19 @@ describe('advance', () => {
       'POST issues/10/comments',
     ]);
     assert.match(stuck.calls.at(-1)[2].body, /workflow/);
+
+    // same head, but main moved or the distance to main changed: a lost race, retried
+    for (const gets of [
+      { 'branches/main': { commit: { sha: 'n'.repeat(40) } } },
+      { [`compare/${MAIN}...${HEAD}?per_page=1`]: { behind_by: 2 } },
+    ]) {
+      const raced = fakeClient(
+        { 'PUT pulls/10/update-branch': 422 },
+        { 'pulls/10': { head: { sha: HEAD } }, ...gets },
+      );
+      await advance(raced, { read: reader([ready({ behindBy: 1 })]), sleep: noSleep });
+      assert.deepEqual(writes(raced), ['PUT pulls/10/update-branch'], JSON.stringify(gets));
+    }
   });
 
   test('a merge refused because something moved, or transiently, keeps the entry', async () => {
@@ -284,10 +316,33 @@ describe('advance', () => {
     }
   });
 
+  test('a refusal of unknown wording after main moved under it is retried, not ejected', async () => {
+    let mainReads = 0;
+    const client = fakeClient(
+      { 'PUT pulls/10/merge': { status: 405, message: 'Some new wording' } },
+      { 'pulls/10': { head: { sha: HEAD } } },
+    );
+    const get = client.get;
+    client.get = async (path) => {
+      if (path === 'branches/main') {
+        mainReads += 1;
+        client.calls.push(['GET', path]);
+        return { commit: { sha: mainReads === 1 ? MAIN : 'n'.repeat(40) } };
+      }
+      return get(path);
+    };
+    await advance(client, { read: reader([ready()]), sleep: noSleep });
+    assert.deepEqual(writes(client), ['PUT pulls/10/merge']);
+  });
+
   test('any other merge refusal ejects with GitHub’s message', async () => {
-    const client = fakeClient({
-      'PUT pulls/10/merge': { status: 405, message: 'All comments must be resolved' },
-    });
+    const client = fakeClient(
+      { 'PUT pulls/10/merge': { status: 405, message: 'All comments must be resolved' } },
+      {
+        'pulls/10': { head: { sha: HEAD } },
+        [`compare/${MAIN}...${HEAD}?per_page=1`]: { behind_by: 0 },
+      },
+    );
     await advance(client, { read: reader([ready()]), sleep: noSleep });
     assert.deepEqual(writes(client), [
       'PUT pulls/10/merge',
