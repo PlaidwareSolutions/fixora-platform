@@ -157,6 +157,11 @@ const ROLE_MATRIX: Readonly<Record<string, readonly string[]>> = Object.freeze({
     'ops-case.note.add',
     'ops-case.resolve',
     'ops-case.close',
+    // founder round 34 (G-OPS-002-5 option B): the three manual-action keys; the execute still
+    // needs the kind's owning key and a recent sign-in
+    'ops-manual-action.propose',
+    'ops-manual-action.authorize',
+    'ops-manual-action.execute',
   ],
   platform_admin: [
     // FIX-ID-002 privileged keys (0019)
@@ -317,8 +322,8 @@ const ROLE_MATRIX: Readonly<Record<string, readonly string[]>> = Object.freeze({
     'ops-case.note.add',
     'ops-case.resolve',
     'ops-case.close',
-    // FIX-OPS-002 Part 2 (identity-operations-manual-action-permissions): the manual-action keys,
-    // platform_admin only (G-OPS-002-5)
+    // FIX-OPS-002 Part 2 (identity-operations-manual-action-permissions): the manual-action keys
+    // (ops_agent also holds them since founder round 34, G-OPS-002-5 option B)
     'ops-manual-action.propose',
     'ops-manual-action.authorize',
     'ops-manual-action.execute',
