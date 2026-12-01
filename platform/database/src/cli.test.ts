@@ -216,7 +216,7 @@ describe('the command line (S-10, S-11, S-16)', () => {
       const other = io({
         env: {
           ...PRODUCTION,
-          DATABASE_MIGRATION_URL: `postgresql://fixora:other@db-alias.internal:5432/fixora?sslmode=require`,
+          DATABASE_MIGRATION_URL: `postgresql://fixora:${NOT_A_REAL_PASSWORD}-2@db-alias.internal:5432/fixora?sslmode=require`,
         },
         directory: await scratch(VALID),
       });
