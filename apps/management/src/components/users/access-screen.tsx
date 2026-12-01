@@ -14,7 +14,6 @@ import { holds } from '../../lib/access';
 import { useServices } from '../../lib/app-context';
 import type { CommandDeps } from '../../lib/commands/command-api';
 import { useCommandDeps } from '../../lib/commands/use-command-deps';
-import { useDraft } from '../../lib/commands/use-draft';
 import { useReadWhenActionsReturn, useScreenRead } from '../../lib/commands/use-screen-read';
 import { STATUS_TEXT, type UserRefusal, userCopy } from '../../lib/users/refusals';
 import {
@@ -25,7 +24,6 @@ import {
   shortId,
 } from '../../lib/users/rules';
 import {
-  USERS_SCOPE,
   type UserFilter,
   type UsersResult,
   findUsers,
@@ -49,6 +47,8 @@ import { DecisionForm, type UserFormContext, UserOutcomeView } from './forms';
 interface AccessData {
   readonly roles: StaffRoleListResponse | undefined;
   readonly proposals: readonly RoleChangeRequestResponse[] | undefined;
+  /** More waiting changes exist than the first page (G-MGMT-012-1). */
+  readonly proposalsCut: boolean;
 }
 
 const REPORT = Object.freeze({ name: 'access_read', route: '/manage/access' });
@@ -60,7 +60,7 @@ function useAccess(canReadRoles: boolean) {
         return {
           ok: true as const,
           replayed: false,
-          data: { roles: undefined, proposals: undefined },
+          data: { roles: undefined, proposals: undefined, proposalsCut: false },
         };
       }
       const [roles, proposals] = await Promise.all([readRoles(deps), readProposals(deps)]);
@@ -69,7 +69,11 @@ function useAccess(canReadRoles: boolean) {
       return {
         ok: true as const,
         replayed: false,
-        data: { roles: roles.data, proposals: proposals.data.role_change_requests },
+        data: {
+          roles: roles.data,
+          proposals: proposals.data.role_change_requests,
+          proposalsCut: proposals.data.next_after !== null,
+        },
       };
     },
     [canReadRoles],
@@ -195,7 +199,8 @@ function UserList({
 
 function FindByEmail() {
   const deps = useCommandDeps();
-  const [email, setEmail] = useDraft(`${USERS_SCOPE}:find:email`);
+  // kept in this component only, never in the draft store: an address is not kept after the lookup
+  const [email, setEmail] = useState('');
   const [answer, setAnswer] = useState<
     | { readonly ok: true; readonly users: readonly StaffUserResponse[] }
     | { readonly ok: false; readonly refusal: UserRefusal }
@@ -209,6 +214,7 @@ function FindByEmail() {
     setBusy(true);
     void findUsers(deps, email).then((result) => {
       setBusy(false);
+      setEmail('');
       setAnswer(
         result.ok ? { ok: true, users: result.data.users } : { ok: false, refusal: result.refusal },
       );
@@ -251,11 +257,13 @@ function FindByEmail() {
 }
 
 function Proposals({
+  cut,
   proposals,
   context,
   canDecide,
   me,
 }: {
+  readonly cut: boolean;
   readonly proposals: readonly RoleChangeRequestResponse[];
   readonly context: UserFormContext | undefined;
   readonly canDecide: boolean;
@@ -269,6 +277,12 @@ function Proposals({
         it. The proposer may not approve; the person who would receive a role may not approve it;
         the person a proposal is about may not decline one they did not make.
       </p>
+      {cut ? (
+        <p className="notice" data-testid="proposals-cut">
+          More changes are waiting than are shown: the oldest are listed first. Decide these to see
+          the rest.
+        </p>
+      ) : null}
       {proposals.length === 0 ? (
         <p>None is waiting.</p>
       ) : (
@@ -442,6 +456,7 @@ export function AccessScreen() {
           ) : null}
           {state.phase === 'ready' && state.data.proposals !== undefined ? (
             <Proposals
+              cut={state.data.proposalsCut}
               proposals={state.data.proposals}
               context={context}
               canDecide={holds(shell.permissions, ROLE_CHANGE_DECIDE_PERMISSION)}

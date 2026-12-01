@@ -61,6 +61,13 @@ describe('the access reads (FIX-MGMT-012 D-2)', () => {
     expect(seen[3]?.url).not.toContain('Example');
   });
 
+  it('a reveal refused for a fresh sign-in goes to the step-up and is never renewed and resent', async () => {
+    const { deps, seen } = await setup([problem(401, 'AUTH_RECENT_SIGN_IN_REQUIRED')]);
+    const result = await revealContacts(deps, USER, 'Case follow-up');
+    expect(result).toMatchObject({ ok: false, refusal: { effect: 'step_up' } });
+    expect(seen).toHaveLength(1);
+  });
+
   it('the reveal is a POST with the reason and no key', async () => {
     const { deps, seen } = await setup([ok({ user_id: USER, contact_addresses: [] })]);
     await revealContacts(deps, USER, 'Case follow-up');

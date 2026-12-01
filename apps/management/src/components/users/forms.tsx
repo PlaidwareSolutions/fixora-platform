@@ -202,7 +202,7 @@ const ACCOUNT_STEP: Readonly<
   close: {
     verb: 'Close',
     effect:
-      'The account is closed for good: it cannot be reopened. Nothing is deleted. Its roles and organization memberships end now; its household memberships end, and a household it owned passes to another member as the household rules require (if none can take it over, the server refuses and nothing changes).',
+      'The account is closed for good: it cannot be reopened, and from its next request it can do nothing. Nothing is erased now, but closing opens a request to delete the person\u2019s data. Its organization roles and memberships end; its household memberships end, and a household it owned passes to another member, or is left with no member if none remains. Its platform and market role assignments stay on record, give no access while the account is closed, and can still be taken away here.',
     done: 'The account was closed',
   },
 });

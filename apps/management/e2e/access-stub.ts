@@ -349,9 +349,17 @@ export class AccessStub {
         const scope = body.scope as { type?: unknown } | undefined;
         if (scope?.type !== role.scope_type) return err(422, 'IDENTITY_ROLE_SCOPE_NOT_ALLOWED');
         if (role.role_kind === 'staff') return err(409, 'IDENTITY_SECOND_PERSON_REQUIRED');
-        const made =
-          this.active(u.id).find((a) => a.role_key === role.role_key) ??
-          this.assign(u.id, role.role_key);
+        if (u.status === 'CLOSED') {
+          return err(422, 'IDENTITY_ACCOUNT_RESTRICTED', {
+            operation: 'AssignRole',
+            account_status: u.status,
+          });
+        }
+        // the server refuses a role already held (FIX-ID-003, already in that state)
+        if (this.active(u.id).some((a) => a.role_key === role.role_key)) {
+          return err(409, 'IDENTITY_TRANSITION_NOT_ALLOWED');
+        }
+        const made = this.assign(u.id, role.role_key);
         return ok(
           {
             role_assignment_id: made.id,
@@ -364,7 +372,8 @@ export class AccessStub {
       }
       case 'revoke': {
         const a = this.assignments.find((x) => x.id === route.id);
-        if (a === undefined) return err(404, 'IDENTITY_USER_NOT_FOUND');
+        if (a === undefined || a.revoked_at !== null)
+          return err(409, 'IDENTITY_TRANSITION_NOT_ALLOWED');
         if (kindOf(a.role_key) === 'staff') return err(409, 'IDENTITY_SECOND_PERSON_REQUIRED');
         a.revoked_at ??= now;
         return ok({ role_assignment_id: a.id, state: 'revoked' });
@@ -427,6 +436,12 @@ export class AccessStub {
           if (r.proposed_by === this.actor || (r.kind === 'assign' && r.user_id === this.actor)) {
             return err(409, 'IDENTITY_SECOND_PERSON_REQUIRED');
           }
+          if (r.kind === 'assign' && this.user(r.user_id)?.status === 'CLOSED') {
+            return err(422, 'IDENTITY_ACCOUNT_RESTRICTED', {
+              operation: 'AssignRole',
+              account_status: 'CLOSED',
+            });
+          }
           if (r.kind === 'assign') {
             r.role_assignment_id = this.assign(r.user_id, r.role_key).id;
           } else {
@@ -467,7 +482,7 @@ export class AccessStub {
           route.kind === 'suspend' ? 'SUSPENDED' : route.kind === 'reinstate' ? 'ACTIVE' : 'CLOSED';
         u.version += 1;
         if (route.kind === 'close') {
-          for (const a of this.active(u.id)) a.revoked_at = now;
+          // closure ends organization-scope roles only; this catalog's platform roles stay on record
           return ok({
             user_id: u.id,
             account_status: u.status,

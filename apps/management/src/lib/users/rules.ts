@@ -50,8 +50,8 @@ export function accountStepsFor(status: string, erased: boolean): readonly Accou
 /** The reason every one of these commands takes: not blank, at most 500 characters, one line. */
 export const MAX_REASON_LENGTH = 500;
 
-// eslint-disable-next-line no-control-regex -- the server's own rule: no control character
-const CONTROL = /[\u0000-\u001f\u007f]/;
+/** The server's own rule (`account.ts`): no character of the Unicode control category. */
+const CONTROL = /\p{Cc}/u;
 
 export function reasonProblem(reason: string): string | undefined {
   if (reason.trim() === '') return 'Give a reason.';

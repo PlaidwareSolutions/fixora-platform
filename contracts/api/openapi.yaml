@@ -4396,14 +4396,10 @@ paths:
                     $ref: '#/components/schemas/StaffRoleListResponse'
                   meta:
                     $ref: '#/components/schemas/ResponseMeta'
-        '400':
-          $ref: '#/components/responses/BadRequest'
         '401':
           $ref: '#/components/responses/Unauthorized'
         '403':
           $ref: '#/components/responses/Forbidden'
-        '404':
-          $ref: '#/components/responses/NotFound'
         '500':
           $ref: '#/components/responses/InternalError'
         '503':
@@ -4423,9 +4419,7 @@ paths:
         - DATABASE_SERIALIZATION_FAILURE
         - DATABASE_STATEMENT_FAILED
         - DATABASE_UNAVAILABLE
-        - IDENTITY_REQUEST_INVALID
         - IDENTITY_STATE_INVALID
-        - IDENTITY_USER_NOT_FOUND
         - INTERNAL_UNEXPECTED
   /api/v1/manage/role-change-requests:
     get:
@@ -28354,10 +28348,12 @@ components:
                 type: string
               role_kind:
                 type: string
-                description: 'customer, partner or staff. A staff role is changed through proposeRoleChange and approveRoleChange.'
+                enum: [customer, partner, staff]
+                description: 'A staff role is changed through proposeRoleChange and approveRoleChange.'
               scope_type:
                 type: string
-                description: 'platform, market or organization: the scope it is assigned at.'
+                enum: [platform, market, organization]
+                description: 'The scope it is assigned at.'
     RoleChangeRequestPageResponse:
       description: 'One keyset page of role change requests.'
       type: object

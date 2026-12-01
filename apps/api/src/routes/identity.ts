@@ -128,6 +128,9 @@ const STAFF_READ_ERRORS: readonly ErrorDefinition[] = Object.freeze([
   STATE_INVALID,
 ]);
 
+/** The role catalog read (FIX-MGMT-012 D-2): no input and no user, so only a bad catalog row. */
+const ROLE_CATALOG_ERRORS: readonly ErrorDefinition[] = Object.freeze([STATE_INVALID]);
+
 /** What every command of an account can answer: its body, the FIX-ID-003 guards and its writes. */
 const COMMAND_ERRORS: readonly ErrorDefinition[] = Object.freeze([
   REQUEST_INVALID,
@@ -893,7 +896,7 @@ export function identityRoutes(application: CustomerIdentityApplication): RouteD
       path: '/manage/roles',
       operationId: 'listRoles',
       access: staffAccess(access(ROLE_ASSIGNMENT_READ)),
-      errors: STAFF_READ_ERRORS,
+      errors: ROLE_CATALOG_ERRORS,
       handle: async (request) => ok(await queries.listRoles({ actor: actingUser(request) })),
     }),
     route({

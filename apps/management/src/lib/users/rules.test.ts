@@ -47,6 +47,8 @@ describe('the reason (the server rule: not blank, at most 500, one line)', () =>
     expect(reasonProblem('x'.repeat(501))).toBe('At most 500 characters.');
     expect(reasonProblem('x'.repeat(500))).toBeUndefined();
     expect(reasonProblem('two\nlines')).toBe('One line, with no control characters.');
+    // C1 controls too, as the server's \p{Cc}
+    expect(reasonProblem('next\u0085line')).toBe('One line, with no control characters.');
     expect(reasonProblem('Asked by the person')).toBeUndefined();
   });
 });

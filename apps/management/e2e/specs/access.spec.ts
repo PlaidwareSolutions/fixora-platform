@@ -247,10 +247,16 @@ test.describe('the access screens (FIX-MGMT-012)', () => {
 
     const close = await review(page, `close-${PERSON}`, 'Asked by the person');
     await expect(close).toContainText('closed for good');
+    await expect(close).toContainText('opens a request to delete');
+    await expect(close).toContainText('platform and market role assignments stay on record');
     await confirm(page, `close-${PERSON}`);
     await expect(page.getByTestId('outcome')).toContainText('The account was closed');
     await expect(page.getByTestId('account-status')).toHaveText('closed');
-    await expect(page.getByTestId('changes')).toHaveCount(0);
+    // a platform role stays on record after closure and can still be taken away; nothing is given
+    await expect(page.locator('[data-assignment="homeowner"]')).toBeVisible();
+    const kept = as.active(PERSON).find((a) => a.role_key === 'homeowner');
+    await expect(panel(page, `revoke-${kept?.id ?? ''}`)).toBeVisible();
+    await expect(panel(page, `assign-${PERSON}`)).toHaveCount(0);
     expect(commands(as).map((r) => [r.path, r.body])).toEqual([
       [`/api/v1/manage/users/${PERSON}/suspend`, { expected_version: 2, reason: 'Abuse report' }],
       [`/api/v1/manage/users/${PERSON}/reinstate`, { expected_version: 3, reason: 'Resolved' }],
@@ -286,6 +292,23 @@ test.describe('the access screens (FIX-MGMT-012)', () => {
     expect(second?.body).toEqual({ expected_version: 4, reason: 'Appeal upheld' });
     expect(second?.key).toBe(first?.key);
     expect(as.user(SUSPENDED)?.status).toBe('ACTIVE');
+
+    // the reveal, a power action read: refused once, sent once, then again after the sign-in
+    as.recentSignIn = false;
+    await review(page, `reveal-${SUSPENDED}`, 'Appeal contact');
+    await confirm(page, `reveal-${SUSPENDED}`);
+    await expect(page.getByLabel('Work email')).toBeVisible();
+    expect(as.requestsTo(/contact-details\/reveal/)).toHaveLength(1);
+    as.recentSignIn = true;
+    await signInWithEmailCode(page);
+    await openAccount(page, SUSPENDED);
+    await expect(page.locator(`#reveal-${SUSPENDED}-reason`)).toHaveValue('Appeal contact');
+    await panel(page, `reveal-${SUSPENDED}`)
+      .getByRole('button', { name: 'Review and confirm' })
+      .click();
+    await confirm(page, `reveal-${SUSPENDED}`);
+    await expect(page.getByTestId('outcome')).toContainText('Contact addresses');
+    expect(as.requestsTo(/contact-details\/reveal/)).toHaveLength(2);
     expect(as.violations).toEqual([]);
   });
 

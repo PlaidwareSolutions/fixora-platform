@@ -26,7 +26,7 @@
 | D-1 | Where | `/manage/access` (find by exact email, list by status and role, page by page; the staff role changes waiting for a second person, with approve and decline) and `/manage/access/{userId}` (status, roles held, pending proposals, role history, the commands, the reveal). Gate and navigation entry: `user.read`. Each command shown only to the holder of its key, only while actions are allowed, switched off while stale or reading | One screen for everything |
 | D-2 | Calls; the role catalog | `src/lib/users/users-api.ts` over the shared command layer: reads with no key, every command one key per submission (the same key on a step-up resend). AC-3 ("only roles the server lists") needs the catalog, which no route served: **`listRoles`** added (Customer & Identity, `role-assignment.read`, audited `identity.role.list` naming the count; key, kind and scope type only). Additive, no migration, an existing key held by `platform_admin` only | Hard-coding role keys (ADR-0012 R10 forbids it); deriving the list from assignments seen (incomplete) |
 | D-3 | Roles offered | `offerableRoles`: catalog roles only; platform scope, or market scope when markets can be named (none is seeded yet); never an organization role (given with a membership, R8); a staff role only at platform scope; never a platform role already held; only on a path whose key is held. A staff role's kind sends it through a proposal (`role-change.propose`), any other kind directly (`role.assign`, `role.revoke`). The kind is the server's data, never a role name | Offering every role and letting the server refuse |
-| D-4 | Account state | Steps by the account machine (`accountStepsFor`) and by key; each states what changes (closure: final, nothing deleted, roles and memberships end, the household rule) at the version read; a version conflict reads again | |
+| D-4 | Account state | Steps by the account machine (`accountStepsFor`) and by key; each states what changes at the version read; a version conflict reads again. Closure (as `runCloseAccount` does): final; nothing erased, but a deletion request (origin CLOSURE) opens; organization roles and memberships and household memberships end, a household passes to another member or is left with none; platform and market assignments stay on record, give no access, and can still be taken away from the closed account's page (nothing can be given to it) | |
 | D-5 | Two-person changes | The proposal says nothing changes until another administrator approves. On the list, `decisionsFor` hides approve from the proposer and from the subject of an assignment, and decline from a subject who did not propose; the server decides again and its refusal is shown | Showing both decisions to everyone |
 | D-6 | Reveal | A power action with a reason; the addresses are shown once in the answer and kept nowhere (not in the draft store, the read, a report or a log) | |
 | D-7 | Refusals | `src/lib/users/refusals.ts`: all sixteen identity codes the fifteen routes declare (held to the contract by a test); only closed `details` read (field names; the account status of a transition or restriction refusal); a moved account, request or catalog reads again | |
@@ -44,7 +44,7 @@
 
 ## 4. Open decisions and gaps
 
-- **G-MGMT-012-1** (lead): the waiting role changes are the first page of `listRoleChangeRequests` (50). A second page is not read; at Day-1 staff numbers this is not reached. Closing it: a "show more" as the account list has.
+- **G-MGMT-012-1** (lead): the waiting role changes are the first page of `listRoleChangeRequests` (50), on both pages, and an account's role history is the first page of `listRoleAssignments`. A further page is not read; each screen says so when the server reports more. Day-1 staff numbers do not reach it. Closing it: a "show more" as the account list has.
 - Deviation from the requirement's "Data Changes: None (client only)": the additive `listRoles` read (D-2), the minimum for AC-3. Recorded here; no permission or migration.
 - Carried: rule R-1; G-MGMT-001-3 (one browser). The two-person rule, the subject rules and the last-decider rule are proven server-side by FIX-ID-009 (`identity-staff-reads.integration.test.ts`); the browser's second person is the stub's actor, switched with a fresh sign-in.
 
@@ -54,7 +54,7 @@ Server: `domains/customer-identity/src/application/queries/staff-reads.ts` (`lis
 
 Client: `src/lib/users/rules.ts`, `users-api.ts`, `refusals.ts`; `src/components/users/forms.tsx` (the ten confirmed commands), `access-screen.tsx`, `user-screen.tsx`; the two pages; `src/lib/access.ts` (`USER_READ_PERMISSION`, the navigation entry), `require-permission.tsx` (`UsersOnly`), the home link; `forwarded-operations.ts` (fifteen operations); the source scan.
 
-Local evidence: `apps/management` typecheck and lint clean, unit 320/320, `next build`, browser 71/71 (`access.spec.ts` 8/8); `apps/api` route, staff-route and contract tests 836/836; contract validate and generate current; architecture 36/36. The integration tests run in CI.
+Local evidence: `apps/management` typecheck and lint clean, unit 321/321, `next build`, browser 71/71 (`access.spec.ts` 8/8); `apps/api` route, staff-route and contract tests 836/836; contract validate and generate current; architecture 36/36. The integration tests run in CI.
 
 **Break by hand (each run, then reverted):**
 
@@ -67,4 +67,19 @@ Local evidence: `apps/management` typecheck and lint clean, unit 320/320, `next 
 
 ## 6. Review
 
-Pending: independent HIGH review and `/security-review`.
+`/security-review` (separate reader, read only): no finding; checked the route's permission and audit, the backend-for-frontend's matcher against every new template, path encoding, rendering, and that no address reaches a URL, a report, a log or browser storage.
+
+Independent HIGH review (separate reviewer, read only): CHANGES REQUIRED on one major. Findings and what was done:
+
+| # | Severity | Finding | Done |
+| --- | --- | --- | --- |
+| M1 | major | The closure statement said every role ends and that the server refuses a household with no successor; closure ends organization roles only, leaves such a household empty, and opens a deletion request. The stub revoked every role, so the browser test agreed with the false text | Fixed: the statement follows `runCloseAccount`; the stub ends organization roles only; the browser test asserts the wording and that a platform role stays and can still be taken away; revocation is offered on a closed account, giving is not |
+| m1 | minor | The reveal, a POST read, was renewed and resent once on a stale sign-in | Fixed: `readWith` takes the renewal rule; the reveal uses the command's (`isExpiredForCommand`); unit test; the browser step-up test now covers the reveal too |
+| m2 | minor | The looked-up address stayed in the draft store | Fixed: component state only, cleared after the lookup |
+| m3 | minor | The reason check missed C1 controls the server's `\p{Cc}` refuses | Fixed: the same pattern; unit case U+0085 |
+| m4 | minor | First pages only, while the history's caption claimed completeness | Fixed: each screen says when the server reports more; G-MGMT-012-1 widened; caption softened |
+| m5 | minor | "No role can be given" gave a reason that can be untrue | Fixed: neutral wording |
+| m6 | minor | The stub accepted a repeated assignment, a closed subject, and answered an unknown revocation with the wrong code | Fixed: refuses as the server does |
+| m7 | minor | `listRoles` declared `IDENTITY_USER_NOT_FOUND`, `IDENTITY_REQUEST_INVALID`, 400 and 404, which it cannot answer; kind and scope type were free strings | Fixed: its own error list (`IDENTITY_STATE_INVALID`); the contract's enums |
+| m8 | minor | Manifest and domain specification not updated | Fixed: `manifest.yaml` and a dated amendment to `docs/04-domains/01-customer-identity.md` |
+| m9 | minor | A malformed path escape crashed the account page | Fixed: decoded safely and checked as an identifier; otherwise nothing is read |

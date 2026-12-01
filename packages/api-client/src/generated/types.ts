@@ -608,8 +608,8 @@ export type RoleChangeRequestResponse = {
 export type StaffRoleListResponse = {
   readonly roles: ReadonlyArray<{
     readonly role_key: string;
-    readonly role_kind: string;
-    readonly scope_type: string;
+    readonly role_kind: "customer" | "partner" | "staff";
+    readonly scope_type: "platform" | "market" | "organization";
   }>;
 };
 

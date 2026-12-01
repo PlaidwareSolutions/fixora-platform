@@ -56,6 +56,8 @@ interface UserData {
   readonly roles: StaffRoleListResponse | undefined;
   readonly history: StaffRoleAssignmentPageResponse | undefined;
   readonly proposals: readonly RoleChangeRequestResponse[] | undefined;
+  /** The waiting changes were read one page only and more exist (G-MGMT-012-1). */
+  readonly proposalsCut: boolean;
 }
 
 const REPORT = Object.freeze({ name: 'account_read', route: '/manage/access/[user]' });
@@ -83,6 +85,7 @@ function useUser(userId: string, canReadRoles: boolean) {
           proposals: proposals?.data.role_change_requests.filter(
             (request) => request.user_id === userId,
           ),
+          proposalsCut: proposals !== undefined && proposals.data.next_after !== null,
         },
       };
     },
@@ -279,9 +282,15 @@ export function UserScreen({ userId }: { readonly userId: string }) {
             </section>
           )}
 
-          {context === undefined || !open ? null : (
+          {context === undefined || user.erased ? null : (
             <section aria-labelledby="change-heading" data-testid="changes">
               <h2 id="change-heading">Change this account</h2>
+              {data?.proposalsCut === true ? (
+                <p className="notice" data-testid="proposals-cut">
+                  More staff role changes are waiting than this page reads: one for this account may
+                  not be listed above, and proposing it again is refused.
+                </p>
+              ) : null}
               {user.role_assignments
                 .filter((assignment) =>
                   holds(permissions, changePermission(assignment.role_kind, 'revoke')),
@@ -294,10 +303,9 @@ export function UserScreen({ userId }: { readonly userId: string }) {
                     markets={names}
                   />
                 ))}
-              {data?.roles === undefined ? null : offerable.length === 0 ? (
+              {data?.roles === undefined || !open ? null : offerable.length === 0 ? (
                 <p data-testid="no-offerable-role">
-                  No role from the catalog can be given here: the account holds every platform role
-                  your access lets you give.
+                  No role from the catalog can be given here with your access.
                 </p>
               ) : (
                 <AssignForm
@@ -307,7 +315,7 @@ export function UserScreen({ userId }: { readonly userId: string }) {
                   markets={markets ?? []}
                 />
               )}
-              {data?.roles?.roles.some((role) => role.scope_type === 'organization') ? (
+              {open && data?.roles?.roles.some((role) => role.scope_type === 'organization') ? (
                 <p className="notice">
                   Organization roles are not given here: they come with a membership of the
                   organization.
@@ -338,7 +346,10 @@ export function UserScreen({ userId }: { readonly userId: string }) {
             <section aria-labelledby="history-heading">
               <h2 id="history-heading">Role history</h2>
               <table data-testid="history">
-                <caption>Every role assignment of this account, ended ones included</caption>
+                <caption>
+                  Role assignments of this account, ended ones included
+                  {data.history.next_after === null ? '' : ' (the first page only)'}
+                </caption>
                 <thead>
                   <tr>
                     <th scope="col">Role</th>

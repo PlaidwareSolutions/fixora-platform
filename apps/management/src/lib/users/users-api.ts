@@ -17,6 +17,7 @@ import type {
 import {
   type CommandDeps,
   type CommandResult,
+  isExpiredForCommand,
   keyed,
   readWith,
   submit,
@@ -103,12 +104,17 @@ export const revealContacts = (
   userId: string,
   reason: string,
 ): Promise<UsersResult<RevealedContactDetailsResponse>> =>
-  readWith(deps, userRefusalOf, (correlationId) =>
-    deps.api.call('revealUserContactDetails', {
-      params: { userId },
-      body: { reason },
-      correlationId,
-    }),
+  readWith(
+    deps,
+    userRefusalOf,
+    (correlationId) =>
+      deps.api.call('revealUserContactDetails', {
+        params: { userId },
+        body: { reason },
+        correlationId,
+      }),
+    // a power action: a refusal for a fresh sign-in goes to the step-up, never to a renewal and a resend
+    isExpiredForCommand,
   );
 
 export function assignRole(
