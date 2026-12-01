@@ -239,6 +239,21 @@ paths:
             schema:
               $ref: '#/components/schemas/ReconcilePaymentRequest'
       responses:
+        '200':
+          description: 'CONFIRM: the confirmed fact is applied in this request; `result` names what the rules did with it.'
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - data
+                  - meta
+                additionalProperties: false
+                properties:
+                  data:
+                    $ref: '#/components/schemas/PaymentCommandResponse'
+                  meta:
+                    $ref: '#/components/schemas/ResponseMeta'
         '202':
           description: 'Accepted: the request is recorded; the provider call follows the commit (read the outcome with getPayment).'
           content:
@@ -25902,6 +25917,159 @@ paths:
         - INTEGRATION_IDEMPOTENCY_MISMATCH
         - INTEGRATION_REQUEST_INVALID
         - INTERNAL_UNEXPECTED
+  /api/v1/manage/integrations/attention-items:
+    get:
+      operationId: listAttentionItems
+      summary: 'List the integration items needing a person (staff)'
+      description: 'ListAttentionItems (FIX-ECO-005 plan section 4; OD-W10-14 A; amendment 2026-12-01): the attention items in one state (OPEN by default), keyset paged. Ids, closed kinds and codes, instants only. Permission ecosystem.attention-item.read. Staff only (two factors, the staff session age).'
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: state
+          in: query
+          required: false
+          description: 'OPEN (the default) or RESOLVED.'
+          schema: { type: string, enum: [OPEN, RESOLVED] }
+        - name: limit
+          in: query
+          required: false
+          description: 'Page size, 1 to 50; 50 when absent.'
+          schema: { type: integer, minimum: 1, maximum: 50 }
+        - name: after
+          in: query
+          required: false
+          description: "The previous page's next_after; an unknown id is refused 400."
+          schema: { type: string, format: uuid }
+      responses:
+        '200':
+          description: 'OK.'
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - data
+                  - meta
+                additionalProperties: false
+                properties:
+                  data:
+                    $ref: '#/components/schemas/AttentionItemPageResponse'
+                  meta:
+                    $ref: '#/components/schemas/ResponseMeta'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+      x-fixora-error-codes:
+        - API_ACTOR_NOT_REGISTERED
+        - API_REQUEST_TIMEOUT
+        - AUTH_AUTHORIZER_UNAVAILABLE
+        - AUTH_CREDENTIAL_EXPIRED
+        - AUTH_CREDENTIAL_INVALID
+        - AUTH_FORBIDDEN
+        - AUTH_MULTI_FACTOR_REQUIRED
+        - AUTH_PROVIDER_UNAVAILABLE
+        - AUTH_REQUIRED
+        - AUTH_SESSION_TOO_OLD
+        - DATABASE_COMMIT_UNKNOWN
+        - DATABASE_SERIALIZATION_FAILURE
+        - DATABASE_STATEMENT_FAILED
+        - DATABASE_UNAVAILABLE
+        - INTEGRATION_REQUEST_INVALID
+        - INTERNAL_UNEXPECTED
+  /api/v1/manage/integrations/attention-items/{attentionItemId}/resolve:
+    post:
+      operationId: resolveAttentionItem
+      summary: 'Resolve an integration item needing a person (staff)'
+      description: 'ResolveAttentionItem (FIX-ECO-005 plan section 4; OD-W10-14 A; amendment 2026-12-01): records once that a person resolved the item, with an opaque upper-case resolution code, and writes one audit row. It moves no delivery, integration or entitlement and writes no event. A second resolution is refused 409. Permission ecosystem.attention-item.resolve. A staff power action (two factors and a sign-in within 15 minutes; OD-W10-13 A).'
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: attentionItemId
+          in: path
+          required: true
+          description: 'The attention item id.'
+          schema:
+            type: string
+            format: uuid
+        - name: Idempotency-Key
+          in: header
+          required: true
+          description: 'The client key of this mutation (FIX-API-003): a retry with the same key and body within 30 days (FD-14 statement 8) replays the stored result; another body is refused 409; after 30 days the key is forgotten and a retry is a new request.'
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ResolveAttentionItemRequest'
+      responses:
+        '200':
+          description: 'OK: the item is resolved.'
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - data
+                  - meta
+                additionalProperties: false
+                properties:
+                  data:
+                    $ref: '#/components/schemas/AttentionItemResponse'
+                  meta:
+                    $ref: '#/components/schemas/ResponseMeta'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+      x-fixora-error-codes:
+        - API_ACTOR_NOT_REGISTERED
+        - API_BODY_INVALID_JSON
+        - API_BODY_TOO_LARGE
+        - API_REQUEST_TIMEOUT
+        - API_UNSUPPORTED_MEDIA_TYPE
+        - AUTH_AUTHORIZER_UNAVAILABLE
+        - AUTH_CREDENTIAL_EXPIRED
+        - AUTH_CREDENTIAL_INVALID
+        - AUTH_FORBIDDEN
+        - AUTH_MULTI_FACTOR_REQUIRED
+        - AUTH_PROVIDER_UNAVAILABLE
+        - AUTH_RECENT_SIGN_IN_REQUIRED
+        - AUTH_REQUIRED
+        - AUTH_SESSION_TOO_OLD
+        - DATABASE_COMMIT_UNKNOWN
+        - DATABASE_SERIALIZATION_FAILURE
+        - DATABASE_STATEMENT_FAILED
+        - DATABASE_UNAVAILABLE
+        - ECOSYSTEM_ATTENTION_ITEM_NOT_FOUND
+        - ECOSYSTEM_ATTENTION_ITEM_RESOLVED
+        - ECOSYSTEM_WRITE_CONFLICT
+        - ECOSYSTEM_WRITE_REJECTED
+        - IDEMPOTENCY_KEY_INVALID
+        - IDEMPOTENCY_KEY_REQUIRED
+        - IDEMPOTENCY_KEY_REUSED
+        - IDEMPOTENCY_REQUEST_IN_PROGRESS
+        - INTEGRATION_IDEMPOTENCY_MISMATCH
+        - INTEGRATION_REQUEST_INVALID
+        - INTERNAL_UNEXPECTED
   /api/v1/manage/integrations/{integrationId}:
     get:
       operationId: getIntegrationStatus
@@ -37048,6 +37216,68 @@ components:
         recorded: { type: integer, minimum: 0 }
         unchanged: { type: integer, minimum: 0 }
         more: { type: boolean }
+    AttentionItemResponse:
+      description: 'An integration item needing a person (OD-W10-14 A): ids, closed kinds and codes, instants only; the resolving staff member is not returned.'
+      type: object
+      required:
+        [
+          id,
+          kind,
+          partner_id,
+          integration_id,
+          subject_id,
+          reason_code,
+          raised_at,
+          state,
+          resolved_at,
+          resolution_code,
+        ]
+      additionalProperties: false
+      properties:
+        id: { type: string, format: uuid }
+        kind:
+          {
+            type: string,
+            enum:
+              [
+                DELIVERY_FAILED_FINAL,
+                PARTNER_HEALTH_CHECK_FAILED,
+                INTEGRATION_SYNC_FAILED,
+                CATALOG_SYNC_FAILED,
+                IDENTIFIER_RECONCILIATION_DIFFERENCE,
+              ],
+          }
+        partner_id: { type: string, format: uuid }
+        integration_id: { type: [string, 'null'], format: uuid }
+        subject_id:
+          {
+            type: string,
+            format: uuid,
+            description: 'The delivery, integration or external identifier the item is about (by kind).',
+          }
+        reason_code: { type: string, pattern: '^[A-Z][A-Z0-9_]{0,63}$' }
+        raised_at: { type: string, format: date-time }
+        state: { type: string, enum: [OPEN, RESOLVED] }
+        resolved_at: { type: [string, 'null'], format: date-time }
+        resolution_code: { type: [string, 'null'], pattern: '^[A-Z][A-Z0-9_]{0,63}$' }
+    AttentionItemPageResponse:
+      description: 'A page of attention items; next_after is the id to pass as after for the next page, or null.'
+      type: object
+      required: [items, next_after]
+      additionalProperties: false
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/AttentionItemResponse'
+        next_after: { type: [string, 'null'], format: uuid }
+    ResolveAttentionItemRequest:
+      description: 'An opaque upper-case resolution code (no closed list is chosen; FIX-ECO-005 plan D-5).'
+      type: object
+      required: [resolution_code]
+      additionalProperties: false
+      properties:
+        resolution_code: { type: string, pattern: '^[A-Z][A-Z0-9_]{0,63}$' }
     WebhookDeliveryResponse:
       description: "A webhook delivery's state and version (no payload)."
       type: object
