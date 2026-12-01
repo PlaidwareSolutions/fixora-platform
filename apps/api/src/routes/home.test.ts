@@ -118,6 +118,8 @@ const TABLE: readonly Row[] = [
     true,
     false,
   ],
+  // FIX-HO-015 (plan D-2, D-3): the history read, property.read through the D5 check
+  ['GET', `${P}/:propertyId/service-history`, 'listServiceHistory', 'property.read', false, false],
   // FIX-HOME-006 (the plan's section 1.2.1)
   ['GET', '/api/v1/serviceability', 'checkServiceability', 'serviceability.check', false, false],
   ['POST', '/api/v1/waitlist-entries', 'joinWaitlist', 'waitlist.join', true, false],
@@ -422,5 +424,58 @@ describe('FIX-HOME-005 a Home route without a permission', () => {
       (permission) => permission.permission.key,
     );
     for (const key of declared) expect(used.has(key), key).toBe(true);
+  });
+});
+
+/**
+ * FIX-HO-015 (plan D-3, D-7, D-8; amendment A-1 (1)): the history handler passes the principal's
+ * own user id to `ListServiceHistory`, then composes the page through the bootstrap's
+ * `serviceHistoryText` with the same id; it declares the composition's owner code.
+ */
+describe('FIX-HO-015 the service-history route', () => {
+  const USER = '0b6f1f0e-2a5c-4d3e-9f8a-7c6b5a4d3e2f';
+  const AFTER = '5e4d3c2b-1a09-4f8e-8d7c-6b5a49382716';
+
+  test('reads the page for the acting user and composes it for the same user', async () => {
+    const stub = stubApiDomains().homeIntelligence;
+    const calls: unknown[] = [];
+    const page = { property_id: PROPERTY, entries: [], next_after: null };
+    const routes = homeRoutes({
+      ...stub,
+      application: {
+        ...stub.application,
+        queries: {
+          ...stub.application.queries,
+          listServiceHistory: (propertyId, userId, after) => {
+            calls.push(['list', propertyId, userId, after]);
+            return Promise.resolve(page);
+          },
+        },
+      },
+      serviceHistoryText: {
+        errors: stub.serviceHistoryText.errors,
+        compose: (composed, userId) => {
+          calls.push(['compose', composed, userId]);
+          return Promise.resolve({ ...composed, entries: [] });
+        },
+      },
+    });
+    const route = routes.find((candidate) => candidate.operationId === 'listServiceHistory');
+    if (route === undefined) throw new Error('no listServiceHistory route');
+    const answer = await route.handle({
+      params: { propertyId: PROPERTY },
+      query: new URLSearchParams({ after: AFTER }),
+      actor: { kind: 'user', id: USER },
+    } as unknown as ApiRequest);
+    expect(calls).toEqual([
+      ['list', PROPERTY, USER, AFTER],
+      ['compose', page, USER],
+    ]);
+    expect(answer).toEqual({ status: 200, data: page });
+    expect(route.errors.map((error) => error.code)).toEqual([
+      'HOME_REQUEST_INVALID',
+      'HOME_PROPERTY_NOT_FOUND',
+      'SERVICE_PORT_UNAVAILABLE',
+    ]);
   });
 });

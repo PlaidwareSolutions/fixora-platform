@@ -203,6 +203,14 @@ describe('FIX-HOME-002 route access through the API', () => {
       kind: 'read',
       permission: 'property.read',
     },
+    // FIX-HO-015 (plan D-2): the service-history read, property.read in the pipeline
+    {
+      operationId: 'listServiceHistory',
+      method: 'GET',
+      path: (id) => `/api/v1/properties/${id}/service-history`,
+      kind: 'read',
+      permission: 'property.read',
+    },
     {
       operationId: 'recordMaintenanceCompletion',
       method: 'POST',
@@ -290,8 +298,8 @@ describe('FIX-HOME-002 route access through the API', () => {
       .map((operation) => operation.operationId)
       .sort();
     expect(ROUTES.map((route) => route.operationId).sort()).toEqual(published);
-    // FIX-HOME-009 adds six
-    expect(published).toHaveLength(21);
+    // FIX-HOME-009 adds six, FIX-HO-015 one
+    expect(published).toHaveLength(22);
   });
 
   test('AC-05: anonymous answers 401 AUTH_REQUIRED on every route, and nothing is written', async () => {

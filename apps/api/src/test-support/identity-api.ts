@@ -99,6 +99,7 @@ import {
   createStepGateAdapter,
 } from '../composition/supply.js';
 import { composeTechnicianBrief } from '../composition/technician-brief.js';
+import { composeServiceHistoryText } from '../composition/service-history.js';
 import { composeWorkOrderEquipment } from '../composition/work-order-equipment.js';
 import {
   createDiagnosisBookingReader,
@@ -1281,7 +1282,16 @@ export async function startIdentityApi(
         diagnosis: { ...diagnosis, telemetry: riskTelemetry },
         customerIdentity: application,
         organization: { application, organizations },
-        homeIntelligence: { application: home, propertyAccess: composition.propertyAccess },
+        homeIntelligence: {
+          application: home,
+          propertyAccess: composition.propertyAccess,
+          // FIX-HO-015: the production composition over the harness's Fulfillment and Service
+          // Execution applications, as the bootstrap
+          serviceHistoryText: composeServiceHistoryText({
+            requests: serviceFulfillment.queries,
+            workOrders: serviceExecution.application.queries,
+          }),
+        },
         trustRisk: {
           application: risk,
           geography: lookup,

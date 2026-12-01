@@ -105,6 +105,8 @@ Carried from earlier waves and relevant here (references only, section 3): OD-W2
 
 ### OD-W6-07 Review window, payout eligibility and payout release (FD-10; founder)
 
+**Decided 2026-12-01 (founder, round 34): option A for the alpha** (`docs/01-business/founder-decisions/founder-round-34.md`). Eligible once complete with no open claim, no open dispute, no risk hold and an active payee; a person releases each payout; nothing releases automatically. Option B, with the founder's window and schedule, is decided before the paid pilot; no number is named.
+
 - **Question.** How long after completion may a homeowner raise a problem before the payee is paid? What makes a payout eligible (completion, sign-off, no open claim or dispute, no risk hold, an active payee), and is release automatic once eligible or a person's action? How often are payouts made?
 - **Why.** Invariant 5; Day-4 section 24.4 ("Commercial timing and thresholds remain founder decisions"). The owner exhibit in the business plan proposes a 24-hour review; it is a proposal in the register, not a decision, and is not adopted here.
 - **Blocks.** `EvaluatePayoutEligibility`, `ReleasePayout`, the `EvaluatePayouts` and `ReleaseEligiblePayouts` jobs (values only); live payouts.
@@ -211,6 +213,8 @@ These go to counsel as one package, like the counsel brief of 2026-11 (`docs/01-
 ### (c) Vendor selection
 
 ### OD-W6-17 Payment and payout provider: criteria and process (founder; new data processor and possible spend; precedent OD-W2-01 and ADR-0016)
+
+**Criteria 12 to 14 adopted 2026-12-01 (founder, round 34)** (`docs/01-business/founder-decisions/founder-round-34.md`); engineering prepares the evidence table now (public pages, sources and dates, no ranking, no account, no spend). The pick stays open.
 
 **Process decided 2026-11-23 (founder, round 18).** The provider is chosen from an evidence table against the criteria above; no provider is chosen. The placeholder stands until the founder picks and the ADR is accepted.
 
@@ -562,6 +566,8 @@ Service Execution specification section 10 lists `CLAIM_OPENED` as consumed, and
 The requirement names media ids as claim evidence. Work media live in `service.completion_evidence` (Service Execution) and `diagnosis.media_assets` (Diagnosis); neither public facade answers whether a media id exists, so a reference could not be checked. FIX-RISK-009 records work order and incident references only (`risk.claim_evidence.kind` CHECK: `WORK_ORDER`, `INCIDENT`). **Remedy:** a later requirement adds a facade read on the media owner (whether an id exists and belongs to the claim's work order) and a `MEDIA` kind with its own migration. Owner: the lead.
 
 ### OD-RISK-011-01 Signals that need a number: repeated authorization failures and the like (founder; raised by the FIX-RISK-011 plan, D-2; links OD-W6-22)
+
+**Decided 2026-12-01 (founder, round 34): option C** (`docs/01-business/founder-decisions/founder-round-34.md`). Decided with OD-W6-22 option B; the placeholder stands until a signal has a consequence.
 
 - **Question.** OD-W6-22's question names "repeated authorization failures" as an example signal. Should a signal be recorded when a work order (or a payer, or a payment method) has had more than N authorization failures, or N declined captures, within a window, and what are N and the window?
 - **Why.** Any such signal is a threshold, which Trust & Risk section 14 says must be a governed policy value, never a constant, and which no decision names. FIX-RISK-011 records one signal per failure fact and one derived signal per capture after a failure; a person reading the signals of a work order sees the count, but no signal says "repeated".

@@ -75,6 +75,9 @@ export const FUNNEL_EVENTS = Object.freeze([
   'pwa_install_prompt_dismissed',
   'pwa_update_available',
   'pwa_update_applied',
+  // FIX-HO-015 (service history): a name and a closed state only (`entries` or `empty`), never a
+  // property, request or work-order id, a trade, a date or any text
+  'service_history_viewed',
 ] as const);
 
 export interface ClientReport {

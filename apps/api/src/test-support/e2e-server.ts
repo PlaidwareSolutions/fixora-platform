@@ -89,6 +89,7 @@ import {
 } from '../composition/diagnosis.js';
 import { createBookingAreaReader } from '../composition/booking-area.js';
 import { readBookingCase } from '../composition/diagnosis-booking.js';
+import { composeServiceHistoryText } from '../composition/service-history.js';
 import { composeCustomerIdentity } from '../composition/customer-identity.js';
 import {
   FULFILLMENT_DECIDED_VALUE_POLICIES,
@@ -862,6 +863,7 @@ export async function startE2eApi(): Promise<{ close(): Promise<void> }> {
   });
   const webOrigin = process.env.E2E_WEB_ORIGIN ?? 'http://127.0.0.1:3101';
   // FIX-OPS-002 Part 2: hoisted so the Operations manual-action ports reach the same application
+  // (FIX-HO-015: also the service history's text reads)
   const serviceExecutionApplication = composeServiceApplication({
     database,
     // FIX-SVC-007 D-5: refused completions recorded on the decision pool, as the bootstrap
@@ -972,7 +974,16 @@ export async function startE2eApi(): Promise<{ close(): Promise<void> }> {
             application,
             organizations: composeOrganizationConfirmation({ decisionDatabase }),
           },
-          homeIntelligence: { application: home, propertyAccess: composition.propertyAccess },
+          homeIntelligence: {
+            application: home,
+            propertyAccess: composition.propertyAccess,
+            // FIX-HO-015: as the bootstrap, over Fulfillment's request read and Service Execution's
+            // household reads
+            serviceHistoryText: composeServiceHistoryText({
+              requests: fulfillment.queries,
+              workOrders: serviceExecutionApplication.queries,
+            }),
+          },
           diagnosis,
           trustRisk: {
             application: trustRisk,
