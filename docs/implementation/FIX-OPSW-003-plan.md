@@ -37,3 +37,24 @@
 - API integration (real PostgreSQL and the real Authorizer): an admin finds a case, a user and a work order by identifier; an `ops_agent` (no payment key) never sees a payment; email refused without the key and answered with it; an address, a name and an empty text refused; the text in no audit row; the matrix row.
 - Client: unit (refusal texts, result links, no storage), e2e on a stub (search, refusals, the text never in the URL), the source scan (no search text in a report).
 - Hand breaks: 1. a kind looked up without its key; 2. an email accepted without `user.find-by-email`; 3. free text accepted; 4. the text written to the audit row; 5. the text put in the URL; 6. a refused search reported with its text.
+
+## 5. Implementation record (2026-12-01)
+
+### 5.1 What was built
+
+- **Operations.** `application/queries/search.ts`: `readSearchText` (body `{ query }`, 1 to 254 characters trimmed), `classifySearchKey` (uuid in any case to a lowercase identifier, exact email, else `OPERATIONS_SEARCH_KEY_REFUSED` `unsupported`), `lookUp` (null from `byEmail` is `email_not_permitted`), `recordSearch` (one audit row `operations.search.performed`: `key_kind`, `result_count` and a count per kind; never the text). The facade's `searchOperationalEntities(viewer, body, service)` checks the key first, runs the lookups outside any Operations transaction, then writes the audit row. New error `OPERATIONS_SEARCH_KEY_REFUSED` (400). Exports `SEARCH_HIT_KINDS`, `SEARCH_TEXT_MAX` and the port types.
+- **API.** `POST /api/v1/manage/ops/search` (`searchOperationalEntities`, `ops-case.read`, staff rules, no idempotency key). `routes/index.ts` `operationalSearch(domains)` builds the port per request: `OPS_CASE` by `getOpsCaseSlaStatus` (`ops-case.read`), `CUSTOMER` by Identity `getUser` (`user.read`), `WORK_ORDER` by Service Execution `getWorkOrder` as staff (`work-order.staff-read`), `PAYMENT` by Commerce `getPaymentAsStaff` (`payment.staff-read`, absent where Commerce is not composed); each asked only after the authorizer allows its key, each owner's not-found skipped. Email by Identity `findUsersByEmail` only with `user.find-by-email`. OpenAPI path and schemas; generated client; route pins.
+- **Client.** `/ops/search` (`CasesOnly`), the navigation entry for `ops-case.read`, `lib/search/search-api.ts` (`runSearch`, `searchRefusalOf`, `resultLink`), `components/search/operational-search.tsx`; three refusal ids with their own text; reports `search_performed` (`<key>:ok`) and `search_refused` (`search:<refused|failed>`); the forwarder gains the operation.
+
+### 5.2 Tests
+
+- Domain unit 388 (search 13; the audit inventory lists the new action); api unit 1,501; api integration: the route test (identifier in any case, customer, email with and without the key, refused text, malformed bodies, the audit rows, no text in logs or audit) and the D-4 key test, the matrix row (16 routes); Operations app unit 570 and six browser tests (`e2e/specs/search.spec.ts`).
+
+### 5.3 Hand breaks (all caught, then restored)
+
+1. a kind looked up without its key: the D-4 route test fails. 2. an email accepted without `user.find-by-email`: the D-2 to D-6 route test fails. 3. free text accepted: the classifier test fails. 4. the text written to the audit row: the audit-row test fails. 5. the text put in the URL: the AC-2 browser test fails. 6. a refusal reported with its text: the AC-2 browser test fails.
+
+### 5.4 Notes
+
+- `dispatch.spec.ts` "offline: actions are switched off" failed once in a full local browser run and passed three runs alone; it is not touched by this change.
+- Gaps G-OPSW-003-1 to 3 are registered in `docs/execution/wave-8/founder-decisions-needed.md` section 21.

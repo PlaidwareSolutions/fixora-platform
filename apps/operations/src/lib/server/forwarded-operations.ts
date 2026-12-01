@@ -69,6 +69,8 @@ export const FORWARDED_OPERATION_IDS = Object.freeze([
   'listUnconfirmedRejectionPaths',
   'listEndedAssignmentWorkOrders',
   'listJobFailures',
+  // FIX-OPSW-003: the operational search (Operations staff route; the text in the POST body only)
+  'searchOperationalEntities',
 ] as const satisfies readonly OperationId[]);
 
 /** Method and contract path of each forwarded operation, from the generated operation table. */

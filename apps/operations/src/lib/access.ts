@@ -115,6 +115,12 @@ export const NAVIGATION: readonly NavEntry[] = Object.freeze([
     path: '/ops/exceptions',
     permission: SERVICE_EXCEPTION_PERMISSIONS,
   }),
+  // FIX-OPSW-003 D-7: the search route's key (`searchOperationalEntities`, ops-case.read)
+  Object.freeze({
+    label: 'Search',
+    path: '/ops/search',
+    permission: 'ops-case.read',
+  }),
 ]);
 
 /** The entries the server's permission list shows. Presentation only. */

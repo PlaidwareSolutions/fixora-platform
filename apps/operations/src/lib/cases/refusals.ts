@@ -30,7 +30,11 @@ export type CaseRefusalId =
   | 'kind_unknown'
   | 'case_not_open'
   | 'reason_required'
-  | 'money_unnamed';
+  | 'money_unnamed'
+  // the operational search (FIX-OPSW-003 D-2, D-7)
+  | 'search_key_unsupported'
+  | 'search_email_not_permitted'
+  | 'search_invalid';
 
 export type CaseRefusalEffect = 'keep' | 'refetch' | 'second_factor' | 'step_up' | 'retry';
 
@@ -136,6 +140,18 @@ const CASE_COPY: Readonly<Record<CaseRefusalId, RefusalCopy>> = Object.freeze({
   money_unnamed: {
     title: 'No money action can be authorized yet',
     body: 'The amount above which a second person is needed is not named, so the server refuses every money action.',
+  },
+  search_key_unsupported: {
+    title: 'Search by this is not allowed',
+    body: 'Search takes a record identifier, or an exact email address if you hold the email search permission. Names, street addresses, phone numbers and parts of an identifier are refused. Nothing was searched.',
+  },
+  search_email_not_permitted: {
+    title: 'You cannot search by email address',
+    body: 'Searching by email needs the email search permission, which your role does not hold. Search by the record identifier instead. Nothing was searched.',
+  },
+  search_invalid: {
+    title: 'The search was not sent as expected',
+    body: 'Type an identifier or an email address of at most 254 characters and search again. Nothing was searched.',
   },
 });
 
