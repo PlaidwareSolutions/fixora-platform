@@ -115,7 +115,7 @@ The one `platform/api-contract` failure is not this branch's: its baseline compa
 
 ### 5.5 Review round 1 (HIGH review: changes requested; security sound)
 
-- Merged the lane branch (FIX-TECH-013 now holds `0125`) and `origin/main`; this migration is renumbered **`0128_identity-contractor-payout-report-permission.sql`**. After `origin/main` took `0126` and `0127` (Growth), it is renumbered again to **`0128_identity-contractor-payout-report-permission.sql`**.
+- Merged the lane branch (FIX-TECH-013 now holds `0125`) and `origin/main`; this migration was renumbered **`0126_identity-contractor-payout-report-permission.sql`**. After `origin/main` took `0126` and `0127` (Growth), it is renumbered again to **`0128_identity-contractor-payout-report-permission.sql`**.
 - Blocker 1: the Commerce amendment bullet now reads `- **Section 8, Query contract.** \`GetContractorPayouts\` ...`, and `domains/commerce/manifest.yaml` lists `GetContractorPayouts` under `queries:` (after the specification's list, as the amendment reader appends it).
 - Blocker 2: the redundant `String()` in `listPayoutsOfPayee` removed; eslint clean in Commerce, Customer & Identity, `apps/api` and `apps/contractor`.
 - Minor 3: `PayoutsPanel` is keyed by the organization, and `payoutsDisplay` and `nextLastGood` ignore a kept report of another company.
