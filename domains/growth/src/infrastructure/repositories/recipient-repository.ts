@@ -235,6 +235,20 @@ export function createRecipientRepository(): RecipientRepository {
         exists.rows.length === 0 ? GROWTH_CAMPAIGN_RECIPIENT_NOT_FOUND : GROWTH_WRITE_CONFLICT,
       );
     },
+
+    async countRecipientsByState(tx: Transaction, campaignRunId) {
+      const operation = 'countRecipientsByState';
+      assertTransaction(tx, operation);
+      assertThat(isUuid(campaignRunId), operation, 'campaignRunId', 'a lowercase uuid');
+      const { rows } = await tx.query<QueryRow & { readonly state: string; readonly n: number }>(
+        `SELECT state, count(*)::integer AS n FROM growth.campaign_recipients
+         WHERE campaign_run_id = $1 GROUP BY state`,
+        [campaignRunId],
+      );
+      const counts: Partial<Record<RecipientState, number>> = {};
+      for (const row of rows) if (isRecipientState(row.state)) counts[row.state] = row.n;
+      return Object.freeze(counts);
+    },
   });
 }
 
