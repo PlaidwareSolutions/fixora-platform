@@ -407,3 +407,36 @@ No ADR: the `payments` queue and the sweep on it are ADR-0019 PC-11's; no techno
 | G-COM-004-6 | Built (P3-D4, P3-D5), with G-COM-004-9 for the facts that have no payment |
 | **G-COM-004-9 (new; lead)** | A fact with no payment (a dispute, a call Commerce never asked, a held fact that never joined, a fact with no receipt) is recorded `AWAITING_PERSON` with no reconciliation item and no event, because `RECONCILIATION_EXCEPTION_CREATED` v1 requires a payment. It is counted by reason in each run's warning and listed by `listFactsAwaitingPerson`. **Remedy:** a v2 of the event with an optional payment, or a workbench read of the list (FIX-OPSW-008); before any provider is composed |
 | **G-COM-004-10 (new; lead)** | An unknown call read three times without settling is left to a person's `ReconcilePayment READ` (the engineering limit, P3-D9); its item stays open. Before a provider is chosen, the limit and spacing are checked against the provider's rate limits (OD-W6-17) |
+
+## P3-5. Implementation record (Part 3)
+
+**Built** on `local/com004-p3` in four commits after the plan: the restore and the lease-aware read in `@fixora/platform-payments`; the provider sweep, its records and migration `0111`, the actor (registry version 36) and two deferred retention classes; the `payments` queue in `fixora-worker`; and these documents.
+
+**Deltas from the plan (each within its decision):**
+
+| Decision | Delta | Why |
+| --- | --- | --- |
+| P3-D5, P3-D8 | The reason column is `awaiting_code`, not `reason` | The Commerce schema suite forbids a column named like free text (`reason`, `note`); the value is a closed code. The domain record keeps the field `reason` |
+| P3-D4, P3-D5 | A `HELD` fact with no platform receipt is handed to a person (`NO_RECEIPT`) at the first run that sees it, not after the margin | A held fact is a candidate in every run; without its receipt it can never be restored, so waiting changes nothing |
+| P3-D4 | A fact that joined only after the settlement step looked at it is left for the next run (`joined_late`, nothing written) | The settlement must run for the operation the fact joins before Commerce records anything (crash order) |
+| P3-D10 | The registry description is shorter than first drafted | The registry schema caps a description at 500 characters |
+| P3-D11 | The `payments` queue producer and runner use the bootstrap's test-only `consumerQueuePrefix` as their prefix too | One test prefix for every queue the worker opens |
+
+**Pins changed:** Commerce `system-actors.test.ts` (the new job actor), `retention.test.ts` (5 files, 22 tables), `transaction-required.test.ts` (59 methods), `erasure-held-report.test.ts` (two tables), `schema.integration.test.ts` (tables, the integer `attempt`, 22 comments, exact columns); `platform/retention` registry contract; `platform/database` `BUNDLED_MIGRATION_TABLES`; `apps/worker` `bootstrap.integration.test.ts` (two deferred classes, the trigger `commerce-reconcile-provider-facts`) and `commerce-held-report.integration.test.ts` (22 Commerce tables). `pnpm contracts:generate` (in `platform/api-contract`) reports every artefact current; the system-actor history test passes.
+
+**Tests added:** `platform/payments/src/restore.integration.test.ts` (7: the receipt, another source's receipt, origin, the re-match, a capture without the echo, the recomputed person flag and re-settlement, refused records, `isPaymentCallInLease`); `platform/payments/src/sources.test.ts` (the one caller of the restore; the receipt SQL held equal to `@fixora/platform-idempotency`'s); `domains/commerce/src/application/commands/provider-sweep.integration.test.ts` (10: applied under the sweep actor and a second run changes nothing, already applied, still held then `STILL_HELD`, oldest first, dispute and no receipt, re-settlement `SETTLED`, kept with the person's item, a bound read that needs a person and is then confirmed, read failures spaced and limited, no provider composed); `sweep.integration.test.ts` (G-COM-004-4: a call in flight within its lease waits, no item); `records-repository.integration.test.ts` (the echo flag and its check, the sweep records, the examinations); `sources.test.ts` of Commerce (no send; every advance record-only; the guards precede the calls); `apps/worker/src/commerce-worker.integration.test.ts` (the trigger's slot id, a failing queue, the runner, and through Redis two triggers in one slot give one job and one sweep).
+
+**Break by hand** (each change made, the named test failed, the change reverted):
+
+| Guard broken | Failing test |
+| --- | --- |
+| The lease check in the advance's `recordedOutcome` disabled | `sweep.integration.test.ts`: a call still in flight within its lease is waiting, never an item |
+| The restore's receipt check removed | `restore.integration.test.ts`: condition 1 |
+| The restore's person flag fixed at `false` (copied, not recomputed) | `restore.integration.test.ts`: condition 2, needsConfirmation is recomputed |
+| A second call site of `restoreRecordedWebhookFact` in the sweep | payments `sources.test.ts`: condition 4, one production caller |
+| The `outsideAnyTransaction` guard before `resolvePaymentCall` removed | Commerce `sources.test.ts`: the guards precede the calls |
+| The sweep's advance made not record-only | Commerce `sources.test.ts`: every advance is record-only under its own actor |
+| The held-fact margin ignored | `provider-sweep.integration.test.ts`: a fact still held waits within the margin |
+| The re-settlement skipped | `provider-sweep.integration.test.ts`: four cases (already applied, re-settlement, kept with item, bound read) |
+
+**What remains of FIX-COM-004** (P3-D13): the payout jobs, the payout and dispute events, the G-COM-004-3 remedy and the aggregate-operation expiry. The requirement stays IN PROGRESS.
