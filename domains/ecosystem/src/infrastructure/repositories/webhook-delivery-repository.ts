@@ -16,6 +16,7 @@ import {
   isEntitlementKey,
   isWebhookDeliveryState,
 } from '../../domain/value-objects/vocabulary.js';
+import { isMintedChange } from '../../domain/state-machines/changes.js';
 import { assertTransaction, saveVersioned, write } from './sql.js';
 
 /**
@@ -25,8 +26,9 @@ import { assertTransaction, saveVersioned, write } from './sql.js';
  * duplicate consumer delivery never aborts its transaction (the FIX-ENG-001 review m2 lesson). The
  * schema holds the chain by composite keys: the endpoint belongs to the integration, the integration
  * to the partner, and the entitlement to the same partner for the same event type. That the
- * entitlement is current when the delivery is created is FIX-ECO-003 and FIX-ECO-004's rule. No
- * payload is stored (OD-W10-04 A; the contract is FIX-ECO-004's).
+ * entitlement is current when the delivery is created is FIX-ECO-003's rule (`assertDeliveryCreatable`)
+ * and FIX-ECO-004's call. A state is saved only from a change a FIX-ECO-003 operation minted (its
+ * decision D-2). No payload is stored (OD-W10-04 A; the contract is FIX-ECO-004's).
  */
 
 const COLUMNS = `id, partner_id, integration_id, webhook_endpoint_id, partner_entitlement_id,
@@ -137,6 +139,12 @@ export function createWebhookDeliveryRepository(): WebhookDeliveryRepository {
       const operation = 'saveDeliveryState';
       assertTransaction(tx, operation);
       assertThat(isRecord(change), operation, 'change', 'an object');
+      assertThat(
+        isMintedChange(change),
+        operation,
+        'change',
+        'a change a state-machine operation returned',
+      );
       assertThat(isUuid(change.id), operation, 'id', 'a lowercase uuid');
       assertThat(isWebhookDeliveryState(change.state), operation, 'state', 'a delivery state');
       assertThat(isVersionNumber(change.version), operation, 'version', 'a positive integer');

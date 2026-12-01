@@ -29,6 +29,7 @@ import {
   isCredentialPurpose,
   isIntegrationState,
 } from '../../domain/value-objects/vocabulary.js';
+import { isMintedChange } from '../../domain/state-machines/changes.js';
 import { assertTransaction, bumpIntegration, insertOne, saveVersioned, write } from './sql.js';
 
 /**
@@ -37,8 +38,9 @@ import { assertTransaction, bumpIntegration, insertOne, saveVersioned, write } f
  * credential reference) compares and bumps the integration version in the same transaction, so it
  * is written only under the version the command read. A credential reference holds the NAME of a
  * Railway variable, never a secret (invariant 5; OD-W10-06 A): a name outside the
- * `INTEGRATION_SECRET_` format is refused before any statement and by the schema. Which state moves
- * are legal is FIX-ECO-003's.
+ * `INTEGRATION_SECRET_` format is refused before any statement and by the schema. A state is saved
+ * only from a change a FIX-ECO-003 operation minted (its decision D-2): a hand-built change is a
+ * `TypeError` before any statement.
  */
 
 const INTEGRATION_COLUMNS =
@@ -151,6 +153,12 @@ export function createIntegrationRepository(): IntegrationRepository {
       const operation = 'saveIntegrationState';
       assertTransaction(tx, operation);
       assertThat(isRecord(change), operation, 'change', 'an object');
+      assertThat(
+        isMintedChange(change),
+        operation,
+        'change',
+        'a change a state-machine operation returned',
+      );
       assertThat(isUuid(change.id), operation, 'id', 'a lowercase uuid');
       assertThat(isIntegrationState(change.state), operation, 'state', 'an integration state');
       assertThat(isVersionNumber(change.version), operation, 'version', 'a positive integer');

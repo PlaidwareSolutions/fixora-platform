@@ -12,6 +12,7 @@ import {
   refusal,
   useTestDatabase,
 } from './ecosystem.test-support.js';
+import { testChange } from '../../domain/state-machines/minted.test-support.js';
 import { webhookDeliveryRepository as deliveries } from './webhook-delivery-repository.js';
 
 /**
@@ -277,18 +278,21 @@ describe('FIX-ECO-001: entitlements and webhook deliveries', () => {
       }),
     );
     const sent = await inTx((tx) =>
-      deliveries.saveDeliveryState(tx, { id: delivery.id, state: 'SENT', version: 1 }),
+      deliveries.saveDeliveryState(tx, testChange({ id: delivery.id, state: 'SENT', version: 1 })),
     );
     expect(sent).toMatchObject({ state: 'SENT', version: 2 });
     expect(
       (
         await appRejection(
           inTx((tx) =>
-            deliveries.saveDeliveryState(tx, {
-              id: delivery.id,
-              state: 'ACKNOWLEDGED',
-              version: 1,
-            }),
+            deliveries.saveDeliveryState(
+              tx,
+              testChange({
+                id: delivery.id,
+                state: 'ACKNOWLEDGED',
+                version: 1,
+              }),
+            ),
           ),
         )
       ).code,
@@ -297,7 +301,10 @@ describe('FIX-ECO-001: entitlements and webhook deliveries', () => {
       (
         await appRejection(
           inTx((tx) =>
-            deliveries.saveDeliveryState(tx, { id: newId(), state: 'SENT', version: 1 }),
+            deliveries.saveDeliveryState(
+              tx,
+              testChange({ id: newId(), state: 'SENT', version: 1 }),
+            ),
           ),
         )
       ).code,

@@ -48,13 +48,32 @@ export function accessFromResult(result: ApiResult<unknown>): AccessState {
   return sharedAccessFromResult(result, MANAGEMENT_ENTRY_PERMISSION);
 }
 
+/**
+ * The markets screen's key (FIX-MGMT-002 D-1): `geography.read` (`listMarkets`), granted to
+ * `platform_admin` only (migration 0018). Its page gate and its navigation entry follow the server's
+ * list; every command is authorised again by its route (`geography.manage`).
+ */
+export const GEOGRAPHY_READ_PERMISSION = 'geography.read';
+
+/** The geography commands' key: the change forms are shown only when the server's list holds it. */
+export const GEOGRAPHY_MANAGE_PERMISSION = 'geography.manage';
+
 export const NAVIGATION: readonly NavEntry[] = Object.freeze([
   Object.freeze({
     label: 'Management home',
     path: '/manage',
     permission: MANAGEMENT_ENTRY_PERMISSION,
   }),
+  Object.freeze({
+    label: 'Markets',
+    path: '/manage/markets',
+    permission: GEOGRAPHY_READ_PERMISSION,
+  }),
 ]);
+
+/** Whether the server's list holds `permission`. Presentation only (ADR-0012 R19). */
+export const holds = (permissions: readonly string[] | undefined, permission: string): boolean =>
+  (permissions ?? []).includes(permission);
 
 /** The entries the server's permission list shows. Presentation only. */
 export function navigationFor(permissions: readonly string[]): readonly NavEntry[] {
