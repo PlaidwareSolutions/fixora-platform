@@ -155,12 +155,17 @@ describe('decide', () => {
     );
   });
 
-  test('draft, another base, a fork, a conflict or failed CI eject', () => {
+  test('a conflict goes to the resolver first, whatever its CI says', () => {
+    for (const ci of ['success', 'failure', 'pending']) {
+      assert.equal(decide(state([ready({ mergeableState: 'dirty', ci })])).type, 'resolve', ci);
+    }
+  });
+
+  test('draft, another base, a fork or failed CI eject', () => {
     for (const over of [
       { draft: true },
       { baseRef: 'release' },
       { sameRepo: false },
-      { mergeableState: 'dirty' },
       { ci: 'failure' },
     ]) {
       const action = decide(state([ready(over)]));
@@ -352,6 +357,52 @@ describe('advance', () => {
     assert.match(client.calls.at(-1)[2].body, /405: All comments must be resolved/);
   });
 
+  test('a resolved report conflict pushes and stops; a retryable one waits; any other ejects with why', async () => {
+    const dirty = [ready({ mergeableState: 'dirty', headRef: 'feat/x' })];
+    const seen = [];
+    const resolvedClient = fakeClient();
+    await advance(resolvedClient, {
+      read: reader(dirty),
+      sleep: noSleep,
+      resolveConflict: (args) => {
+        seen.push(args);
+        return { resolved: true };
+      },
+    });
+    assert.deepEqual(writes(resolvedClient), []);
+    assert.deepEqual(seen, [{ entry: dirty[0], mainSha: MAIN }]);
+
+    const retry = fakeClient();
+    await advance(retry, {
+      read: reader(dirty),
+      sleep: noSleep,
+      resolveConflict: () => ({ resolved: false, retry: true, reason: 'moved' }),
+    });
+    assert.deepEqual(writes(retry), []);
+
+    const refused = fakeClient();
+    await advance(refused, {
+      read: reader(dirty),
+      sleep: noSleep,
+      resolveConflict: () => ({
+        resolved: false,
+        reason: 'the conflict is not only in the progress report (a.ts)',
+      }),
+    });
+    assert.deepEqual(writes(refused), ['DELETE issues/10/labels/queue', 'POST issues/10/comments']);
+    assert.match(
+      refused.calls.at(-1)[2].body,
+      /conflicts with main and the conflict is not only in the progress report \(a\.ts\)/,
+    );
+
+    const unconfigured = fakeClient();
+    await advance(unconfigured, { read: reader(dirty), sleep: noSleep });
+    assert.deepEqual(writes(unconfigured), [
+      'DELETE issues/10/labels/queue',
+      'POST issues/10/comments',
+    ]);
+  });
+
   test('a label that cannot be removed stops the run without commenting', async () => {
     const client = fakeClient({ 'DELETE issues/10/labels/queue': 403 });
     const log = await advance(client, { read: reader([ready({ ci: 'failure' })]), sleep: noSleep });
@@ -407,7 +458,7 @@ describe('readState', () => {
       updated_at: '2026-12-01T11:00:00Z',
       mergeable_state: 'clean',
       base: { ref: 'main', repo: { full_name: 'o/r' } },
-      head: { sha: HEAD, repo: { full_name: 'o/r' } },
+      head: { sha: HEAD, ref: 'feat/x', repo: { full_name: 'o/r' } },
     },
     'issues/7/events?per_page=100&page=1': [
       { event: 'labeled', label: { name: 'queue' }, created_at: '2026-12-01T09:00:00Z' },
@@ -444,6 +495,7 @@ describe('readState', () => {
         mergeableState: 'clean',
         behindBy: 0,
         headSha: HEAD,
+        headRef: 'feat/x',
         ci: 'success',
       },
     ]);
