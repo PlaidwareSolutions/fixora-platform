@@ -1154,6 +1154,7 @@ export async function startIdentityApi(
   const ecosystemApplication = composeEcosystemApplication({
     database: faults,
     logger,
+    outbox,
     ...options.ecosystem,
   });
   // FIX-COM-002: Commerce as the bootstrap composes it, with the suite's provider when it gives one

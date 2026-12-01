@@ -330,6 +330,31 @@ export function createIntegrationRepository(): IntegrationRepository {
       return Object.freeze(rows.map(toIntegration));
     },
 
+    async listOperatingIntegrations(tx: Transaction, query) {
+      const operation = 'listOperatingIntegrations';
+      assertTransaction(tx, operation);
+      assertThat(isRecord(query), operation, 'query', 'an object');
+      assertThat(
+        typeof query.limit === 'number' && Number.isSafeInteger(query.limit) && query.limit >= 1,
+        operation,
+        'limit',
+        'a positive integer',
+      );
+      assertThat(
+        query.partnerId === undefined || isUuid(query.partnerId),
+        operation,
+        'partnerId',
+        'a lowercase uuid when present',
+      );
+      const { rows } = await tx.query<IntegrationRow>(
+        `SELECT ${INTEGRATION_COLUMNS} FROM ecosystem.integrations
+         WHERE state IN ('ACTIVE', 'DEGRADED') AND ($2::uuid IS NULL OR partner_id = $2)
+         ORDER BY created_at, id LIMIT $1`,
+        [query.limit, query.partnerId ?? null],
+      );
+      return Object.freeze(rows.map(toIntegration));
+    },
+
     async recordIntegrationTest(tx: Transaction, integrationId, expectedVersion, test) {
       const operation = 'recordIntegrationTest';
       assertTransaction(tx, operation);

@@ -7,6 +7,7 @@ import { ECOSYSTEM_WEBHOOK_DELIVERY_NOT_FOUND } from '../../domain/errors/ecosys
 import {
   assertThat,
   isRecord,
+  isDate,
   isUuid,
   isVersionNumber,
 } from '../../domain/value-objects/checks.js';
@@ -32,7 +33,8 @@ import { assertTransaction, saveVersioned, write } from './sql.js';
  */
 
 const COLUMNS = `id, partner_id, integration_id, webhook_endpoint_id, partner_entitlement_id,
-  event_type, source_event_id, state, state_changed_at, version, created_at, updated_at`;
+  event_type, source_event_id, state, state_changed_at, version, attempts_made, last_attempted_at,
+  next_attempt_at, subject_integration_id, source_occurred_at, created_at, updated_at`;
 
 interface DeliveryRow extends QueryRow {
   readonly id: string;
@@ -45,6 +47,11 @@ interface DeliveryRow extends QueryRow {
   readonly state: WebhookDeliveryState;
   readonly state_changed_at: Date;
   readonly version: number;
+  readonly attempts_made: number;
+  readonly last_attempted_at: Date | null;
+  readonly next_attempt_at: Date | null;
+  readonly subject_integration_id: string | null;
+  readonly source_occurred_at: Date | null;
   readonly created_at: Date;
   readonly updated_at: Date;
 }
@@ -61,15 +68,25 @@ const toDelivery = (row: DeliveryRow): WebhookDelivery =>
     state: row.state,
     stateChangedAt: row.state_changed_at,
     version: row.version,
+    attemptsMade: row.attempts_made,
+    lastAttemptedAt: row.last_attempted_at,
+    nextAttemptAt: row.next_attempt_at,
+    subjectIntegrationId: row.subject_integration_id,
+    sourceOccurredAt: row.source_occurred_at,
     createdAt: row.created_at,
     updatedAt: row.updated_at,
   });
 
 const SELECT_SQL = `SELECT ${COLUMNS} FROM ecosystem.webhook_deliveries WHERE id = $1`;
+// FIX-ECO-004: the retry time moves with the state in the same statement (set only into RETRYING)
 const SAVE_SQL = `UPDATE ecosystem.webhook_deliveries SET
   state_changed_at = CASE WHEN state IS DISTINCT FROM $2 THEN now() ELSE state_changed_at END,
-  state = $2, updated_at = now(), version = version + 1
+  state = $2, next_attempt_at = $4, updated_at = now(), version = version + 1
   WHERE id = $1 AND version = $3 RETURNING version`;
+const ATTEMPT_SQL = `UPDATE ecosystem.webhook_deliveries SET
+  attempts_made = attempts_made + 1, last_attempted_at = $3, updated_at = now(),
+  version = version + 1
+  WHERE id = $1 AND version = $2 RETURNING version`;
 const SELECT_VERSION_SQL = 'SELECT version FROM ecosystem.webhook_deliveries WHERE id = $1';
 
 export function createWebhookDeliveryRepository(): WebhookDeliveryRepository {
@@ -95,13 +112,20 @@ export function createWebhookDeliveryRepository(): WebhookDeliveryRepository {
         'eventType',
         'an Ecosystem event type',
       );
+      assertThat(
+        isUuid(input.subjectIntegrationId),
+        operation,
+        'subjectIntegrationId',
+        'a lowercase uuid',
+      );
+      assertThat(isDate(input.sourceOccurredAt), operation, 'sourceOccurredAt', 'a valid Date');
       const inserted = (
         await write<DeliveryRow>(
           tx,
           `INSERT INTO ecosystem.webhook_deliveries
              (id, partner_id, integration_id, webhook_endpoint_id, partner_entitlement_id,
-              event_type, source_event_id)
-           VALUES ($1, $2, $3, $4, $5, $6, $7)
+              event_type, source_event_id, subject_integration_id, source_occurred_at)
+           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
            ON CONFLICT ON CONSTRAINT webhook_deliveries_event_key DO NOTHING
            RETURNING ${COLUMNS}`,
           [
@@ -112,6 +136,8 @@ export function createWebhookDeliveryRepository(): WebhookDeliveryRepository {
             input.partnerEntitlementId,
             input.eventType,
             input.sourceEventId,
+            input.subjectIntegrationId,
+            input.sourceOccurredAt,
           ],
         )
       ).rows[0];
@@ -135,7 +161,7 @@ export function createWebhookDeliveryRepository(): WebhookDeliveryRepository {
       return row === undefined ? undefined : toDelivery(row);
     },
 
-    async saveDeliveryState(tx: Transaction, change) {
+    async saveDeliveryState(tx: Transaction, change, schedule) {
       const operation = 'saveDeliveryState';
       assertTransaction(tx, operation);
       assertThat(isRecord(change), operation, 'change', 'an object');
@@ -148,16 +174,76 @@ export function createWebhookDeliveryRepository(): WebhookDeliveryRepository {
       assertThat(isUuid(change.id), operation, 'id', 'a lowercase uuid');
       assertThat(isWebhookDeliveryState(change.state), operation, 'state', 'a delivery state');
       assertThat(isVersionNumber(change.version), operation, 'version', 'a positive integer');
+      // a retry is scheduled exactly when the move is into RETRYING
+      assertThat(
+        change.state === 'RETRYING'
+          ? isRecord(schedule) && isDate(schedule.nextAttemptAt)
+          : schedule === undefined,
+        operation,
+        'schedule',
+        'the next attempt time exactly for a move into RETRYING',
+      );
       await saveVersioned(tx, {
         id: change.id,
         updateSql: SAVE_SQL,
-        updateParams: [change.id, change.state, change.version],
+        updateParams: [change.id, change.state, change.version, schedule?.nextAttemptAt ?? null],
         currentVersionSql: SELECT_VERSION_SQL,
         notFound: ECOSYSTEM_WEBHOOK_DELIVERY_NOT_FOUND,
       });
       const row = (await tx.query<DeliveryRow>(SELECT_SQL, [change.id])).rows[0];
       if (row === undefined) throw new Error(`${operation}: the saved row cannot be read`);
       return toDelivery(row);
+    },
+
+    async recordDeliveryAttempt(tx: Transaction, deliveryId, expectedVersion, attemptedAt) {
+      const operation = 'recordDeliveryAttempt';
+      assertTransaction(tx, operation);
+      assertThat(isUuid(deliveryId), operation, 'deliveryId', 'a lowercase uuid');
+      assertThat(isVersionNumber(expectedVersion), operation, 'expectedVersion', 'a version');
+      assertThat(isDate(attemptedAt), operation, 'attemptedAt', 'a valid Date');
+      await saveVersioned(tx, {
+        id: deliveryId,
+        updateSql: ATTEMPT_SQL,
+        updateParams: [deliveryId, expectedVersion, attemptedAt],
+        currentVersionSql: SELECT_VERSION_SQL,
+        notFound: ECOSYSTEM_WEBHOOK_DELIVERY_NOT_FOUND,
+      });
+      const row = (await tx.query<DeliveryRow>(SELECT_SQL, [deliveryId])).rows[0];
+      if (row === undefined) throw new Error(`${operation}: the saved row cannot be read`);
+      return toDelivery(row);
+    },
+
+    async listDueDeliveries(tx: Transaction, query) {
+      const operation = 'listDueDeliveries';
+      assertTransaction(tx, operation);
+      assertThat(isRecord(query), operation, 'query', 'an object');
+      assertThat(
+        query.state === 'PENDING' || query.state === 'RETRYING',
+        operation,
+        'state',
+        'PENDING or RETRYING',
+      );
+      assertThat(isDate(query.now), operation, 'now', 'a valid Date');
+      assertThat(
+        typeof query.limit === 'number' && Number.isSafeInteger(query.limit) && query.limit >= 1,
+        operation,
+        'limit',
+        'a positive integer',
+      );
+      const { rows } =
+        query.state === 'PENDING'
+          ? await tx.query<DeliveryRow>(
+              `SELECT ${COLUMNS} FROM ecosystem.webhook_deliveries
+               WHERE state = $2 ORDER BY created_at, id LIMIT $1`,
+              [query.limit, query.state],
+            )
+          : await tx.query<DeliveryRow>(
+              `SELECT ${COLUMNS} FROM ecosystem.webhook_deliveries
+               WHERE state = $3 AND next_attempt_at <= $2
+               ORDER BY next_attempt_at, id LIMIT $1`,
+              [query.limit, query.now, query.state],
+            );
+      return Object.freeze(rows.map(toDelivery));
     },
   });
 }

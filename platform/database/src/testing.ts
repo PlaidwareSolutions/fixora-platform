@@ -84,6 +84,7 @@ export const BUNDLED_MIGRATION_TABLES: readonly string[] = Object.freeze([
   'diagnosis.safety_findings',
   'diagnosis.transcripts',
   'ecosystem.aggregate_operations',
+  'ecosystem.attention_items',
   'ecosystem.external_catalog_refs',
   'ecosystem.external_identifiers',
   'ecosystem.integration_credential_refs',

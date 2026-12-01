@@ -209,3 +209,16 @@ export type {
   ReviewRequestedPayloadV1,
   SuppressionCreatedPayloadV1,
 } from './engagement.js';
+
+// FIX-ECO-004 (plan section 3): the eight registered Ecosystem payloads
+export type {
+  ExposableEventKeyV1,
+  ExternalCatalogSyncedPayloadV1,
+  ExternalIdentifierMappedPayloadV1,
+  IntegrationActivatedPayloadV1,
+  IntegrationConfiguredPayloadV1,
+  IntegrationDegradedPayloadV1,
+  IntegrationDisabledPayloadV1,
+  PartnerCreatedPayloadV1,
+  WebhookDeliveryFailedPayloadV1,
+} from './ecosystem.js';

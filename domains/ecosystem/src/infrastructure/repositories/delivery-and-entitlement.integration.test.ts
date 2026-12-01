@@ -187,6 +187,8 @@ describe('FIX-ECO-001: entitlements and webhook deliveries', () => {
       partnerEntitlementId: context.entitlement.id,
       eventType: 'INTEGRATION_DEGRADED' as const,
       sourceEventId,
+      subjectIntegrationId: context.integration.id,
+      sourceOccurredAt: new Date(),
     };
     const result = await inTx(async (tx) => {
       const first = await deliveries.createDeliveryForEvent(tx, input);
@@ -232,6 +234,8 @@ describe('FIX-ECO-001: entitlements and webhook deliveries', () => {
       webhookEndpointId: a.endpoint.id,
       partnerEntitlementId: a.entitlement.id,
       eventType: 'INTEGRATION_DEGRADED' as const,
+      subjectIntegrationId: a.integration.id,
+      sourceOccurredAt: new Date(),
     };
     for (const [change, constraint] of [
       [{ partnerEntitlementId: b.entitlement.id }, 'webhook_deliveries_entitlement_fkey'],
@@ -275,6 +279,8 @@ describe('FIX-ECO-001: entitlements and webhook deliveries', () => {
         partnerEntitlementId: c.entitlement.id,
         eventType: 'INTEGRATION_DEGRADED',
         sourceEventId: newId(),
+        subjectIntegrationId: c.integration.id,
+        sourceOccurredAt: new Date(),
       }),
     );
     const sent = await inTx((tx) =>

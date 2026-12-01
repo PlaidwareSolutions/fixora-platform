@@ -1,0 +1,37 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:fixora:events:ecosystem:external_identifier_mapped:v1",
+  "title": "fixora.ecosystem.external_identifier_mapped payload, version 1",
+  "description": "A partner system's id was mapped to the partner or one of its organizations (MapExternalIdentifier). The external id itself is partner metadata and is not carried. Registered by FIX-ECO-004 (plan section 3). Identifiers, closed codes and instants only: never a secret, a credential variable name, an endpoint address, an external id, a display name, a staff reason code, or a user, household, property or work-order identifier (Ecosystem specification sections 9 and 18; Canonical Event Catalog section 23; OD-W10-04 A).",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "external_identifier_id",
+    "partner_id",
+    "subject_type",
+    "partner_organization_id",
+    "mapped_at"
+  ],
+  "properties": {
+    "external_identifier_id": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "partner_id": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "subject_type": {
+      "type": "string",
+      "enum": ["PARTNER", "PARTNER_ORGANIZATION"]
+    },
+    "partner_organization_id": {
+      "type": ["string", "null"],
+      "format": "uuid"
+    },
+    "mapped_at": {
+      "type": "string",
+      "format": "date-time"
+    }
+  }
+}

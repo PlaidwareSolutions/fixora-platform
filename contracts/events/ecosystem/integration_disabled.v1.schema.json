@@ -1,0 +1,27 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:fixora:events:ecosystem:integration_disabled:v1",
+  "title": "fixora.ecosystem.integration_disabled payload, version 1",
+  "description": "A staff member disabled an ACTIVE or DEGRADED integration (DisableIntegration); it delivers nothing and accepts no inbound event. Registered by FIX-ECO-004 (plan section 3). Identifiers, closed codes and instants only: never a secret, a credential variable name, an endpoint address, an external id, a display name, a staff reason code, or a user, household, property or work-order identifier (Ecosystem specification sections 9 and 18; Canonical Event Catalog section 23; OD-W10-04 A).",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["integration_id", "partner_id", "previous_state", "disabled_at"],
+  "properties": {
+    "integration_id": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "partner_id": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "previous_state": {
+      "type": "string",
+      "enum": ["ACTIVE", "DEGRADED"]
+    },
+    "disabled_at": {
+      "type": "string",
+      "format": "date-time"
+    }
+  }
+}

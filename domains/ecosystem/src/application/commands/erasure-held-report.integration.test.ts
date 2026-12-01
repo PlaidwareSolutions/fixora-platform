@@ -11,11 +11,13 @@ import {
   validateEvent,
 } from '@fixora/platform-events';
 import { type EventConsumer, consumeOnce } from '@fixora/platform-idempotency';
-import { runWithContext } from '@fixora/platform-observability';
+import { createLogger, createMemorySink, runWithContext } from '@fixora/platform-observability';
+import type { Outbox } from '@fixora/platform-outbox';
 import { RETENTION_CLASSES } from '@fixora/platform-retention';
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 
 import { createEcosystemWorker } from '../../contracts/application.js';
+import { attentionItemRepository } from '../../infrastructure/repositories/attention-item-repository.js';
 import { catalogReferenceRepository } from '../../infrastructure/repositories/catalog-reference-repository.js';
 import {
   at,
@@ -54,6 +56,7 @@ const ECOSYSTEM_TABLES = [
   'external_identifiers',
   'external_catalog_refs',
   'sync_checkpoints',
+  'attention_items',
   'aggregate_operations',
 ] as const;
 
@@ -98,9 +101,19 @@ const request = (intentId: string, userId: string, generation = 1) =>
     requested_at: '2026-11-29T12:00:00.000Z',
   });
 
+/** FIX-ECO-004: the worker's other ports, unused by the held report (it opens nothing itself). */
+const WORKER_PORTS = {
+  database: { transaction: () => Promise.reject(new Error('the held report opens nothing')) },
+  outbox: { append: () => Promise.reject(new Error('the held report appends nothing')) } as unknown as Outbox,
+  logger: createLogger({
+    identity: { service_name: 'fixora-worker', service_version: 'test', environment: 'development' },
+    sink: createMemorySink(),
+  }),
+};
+
 describe('G-ECO-DEL-1: the Ecosystem held report against PostgreSQL', () => {
   const { db, inTx } = useTestDatabase(testing, { beforeAll, afterAll });
-  const [consumer] = createEcosystemWorker().consumers;
+  const [consumer] = createEcosystemWorker(WORKER_PORTS).consumers;
 
   /** One delivery as the router runs it: the event's correlation, one transaction, the marker. */
   const deliver = (event: EventEnvelope, target: EventConsumer | undefined = consumer) => {
@@ -183,13 +196,15 @@ describe('G-ECO-DEL-1: the Ecosystem held report against PostgreSQL', () => {
         revokeReasonCode: 'SCRIPTED_TEST_DONE',
         revokedAt: later(1),
       });
-      await webhookDeliveryRepository.createDeliveryForEvent(tx, {
+      const { delivery } = await webhookDeliveryRepository.createDeliveryForEvent(tx, {
         partnerId: partner.id,
         integrationId: integration.id,
         webhookEndpointId: endpoint.id,
         partnerEntitlementId: granted.id,
         eventType: 'INTEGRATION_DEGRADED',
         sourceEventId: newId(),
+        subjectIntegrationId: integration.id,
+        sourceOccurredAt: at,
       });
       await externalIdentifierRepository.mapExternalIdentifier(tx, {
         partnerId: partner.id,
@@ -212,6 +227,15 @@ describe('G-ECO-DEL-1: the Ecosystem held report against PostgreSQL', () => {
         syncKey: 'catalog',
         cursorPosition: null,
         syncedAt: at,
+      });
+      // FIX-ECO-004 D-14: an item needing a person
+      await attentionItemRepository.raiseAttentionItem(tx, {
+        kind: 'DELIVERY_FAILED_FINAL',
+        partnerId: partner.id,
+        integrationId: integration.id,
+        subjectId: delivery.id,
+        reasonCode: 'PARTNER_REJECTED',
+        raisedAt: at,
       });
       await operationRepository.recordOperation(
         tx,
@@ -307,7 +331,7 @@ describe('G-ECO-DEL-1: the Ecosystem held report against PostgreSQL', () => {
       version: SYSTEM_ACTORS.version,
       entries: [...SYSTEM_ACTORS.entries.filter((e) => e.key !== ACTOR.key), injected],
     };
-    const [withRegistry] = createEcosystemWorker({ systemActors: registry }).consumers;
+    const [withRegistry] = createEcosystemWorker({ ...WORKER_PORTS, systemActors: registry }).consumers;
     const userId = newId();
     expect(await deliver(request(newId(), userId), withRegistry)).toEqual({
       outcome: 'applied',
@@ -327,7 +351,7 @@ describe('G-ECO-DEL-1: the Ecosystem held report against PostgreSQL', () => {
     // the guard that fires is named: <table>_append_only for the append-only tables, <table>_no_delete
     // otherwise (webhook_endpoints since FIX-ECO-002 D-14 made retirement writable); aggregate_operations
     // has no DELETE guard (its retention class expires it), so it is not probed
-    const APPEND_ONLY = new Set(['partners', 'partner_organizations']);
+    const APPEND_ONLY = new Set(['partners', 'partner_organizations', 'attention_items']);
     for (const table of ECOSYSTEM_TABLES.filter((t) => t !== 'aggregate_operations')) {
       const refused = await refusal(inTx((tx) => tx.query(`DELETE FROM ecosystem.${table}`)));
       expect(refused.constraint, table).toBe(

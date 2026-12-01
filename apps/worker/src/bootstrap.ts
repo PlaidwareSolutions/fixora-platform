@@ -30,6 +30,7 @@ import {
 } from '@fixora/domain-engagement/application';
 import {
   ECOSYSTEM_AGGREGATE_OPERATION_RETENTION,
+  ECOSYSTEM_JOB_SETTINGS,
   createEcosystemWorker,
 } from '@fixora/domain-ecosystem/application';
 import {
@@ -628,6 +629,18 @@ export async function startWorker(options: WorkerBootstrapOptions): Promise<void
                 storage: privacyExport.runtime.storage,
                 storageTimeoutMs: privacyExport.runtime.storageTimeoutMs,
               };
+        // FIX-ECO-004 (plan D-13, D-18; OD-W10-16 A): the Ecosystem consumers (the held report and the
+        // three delivery consumers, which only create deliveries) and the integration lane's six jobs,
+        // over the worker's outbox. No partner adapter is composed on main (OD-W10-03 A): a delivery
+        // or probe is deferred, never attempted. Signing secrets are read by name only, and only the
+        // INTEGRATION_SECRET_* variables are resolvable
+        const ecosystem = createEcosystemWorker({
+          database,
+          outbox,
+          logger,
+          telemetry,
+          secrets: options.source,
+        });
         const eventConsumers = [
           ...customerIdentity.consumers,
           ...(exportSection === undefined
@@ -651,8 +664,9 @@ export async function startWorker(options: WorkerBootstrapOptions): Promise<void
           // signal; each opens or links one case per subject and kind
           ...createOperationsCaseIntake({ outbox, logger, telemetry }).consumers,
           // G-ECO-DEL-1 (reporting half): the Ecosystem held report of the ADR-0017 run, one audit
-          // row per account intent and generation; it erases nothing
-          ...createEcosystemWorker().consumers,
+          // row per account intent and generation; it erases nothing. FIX-ECO-004 section 5: the
+          // delivery consumers of the three integration-health events
+          ...ecosystem.consumers,
           // FIX-HOME-008 D-15: the completed-work learning projections (home rows only, no port)
           ...createServiceHistoryConsumers(),
           // FIX-COM-004 D-8: the seven Commerce consumers of specification section 10
@@ -749,6 +763,14 @@ export async function startWorker(options: WorkerBootstrapOptions): Promise<void
           telemetry,
           jobs: scheduledJobs,
         });
+        // FIX-ECO-004 D-13 (OD-W10-16 A): the integration lane, a scheduler of its own that runs only
+        // the Ecosystem jobs, so a slow or failing partner never delays a core job or a consumer
+        const integrationLane = createScheduler({
+          database,
+          logger,
+          telemetry,
+          jobs: ecosystem.integrationJobs,
+        });
         logger.info('fixora-worker started: outbox dispatcher running', {
           poll_interval_ms: settings.pollIntervalMs,
           batch_size: settings.batchSize,
@@ -810,6 +832,11 @@ export async function startWorker(options: WorkerBootstrapOptions): Promise<void
             redelivery_interval_ms: redeliverySettings.intervalMs,
             redelivery_run_bound_ms: redeliverySettings.runBoundMs,
           });
+          logger.info('fixora-worker integration lane running', {
+            jobs: ecosystem.integrationJobs.map((job) => job.name),
+            integrations_in_parallel: ECOSYSTEM_JOB_SETTINGS.integrationsInParallel,
+            per_integration_concurrency: ECOSYSTEM_JOB_SETTINGS.perIntegrationConcurrency,
+          });
           // FIX-DATA-007 D8: side by side; neither loop's failure stops the other, and both must
           // end (the scheduler after releasing its lease) before any handle closes
           await runSideBySide(
@@ -819,6 +846,8 @@ export async function startWorker(options: WorkerBootstrapOptions): Promise<void
                 run: () => dispatcher.run(options.signal, settings.pollIntervalMs),
               },
               { name: 'scheduler', run: () => scheduler.run(options.signal) },
+              // FIX-ECO-004 D-13: the Ecosystem integration lane beside the core scheduler
+              { name: 'integration-lane', run: () => integrationLane.run(options.signal) },
               // FIX-ID-004 D8: Redis loss pauses it (BullMQ reconnects); readiness reports Redis
               { name: 'consumer-runner', run: () => consumerRunner.run(options.signal) },
             ],

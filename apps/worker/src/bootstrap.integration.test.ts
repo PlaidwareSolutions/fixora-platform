@@ -528,6 +528,7 @@ describe('fixora-worker bootstrap against real services', () => {
         'ecosystem-external-identifier',
         'ecosystem-external-catalog-ref',
         'ecosystem-sync-checkpoint',
+        'ecosystem-attention-item', // FIX-ECO-004 D-14
         // FIX-OPS-001 D-13: every operations table, deferred (OD-W8-12)
         'operations-queue',
         'operations-case',

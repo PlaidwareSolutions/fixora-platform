@@ -1059,9 +1059,15 @@ importers:
       '@fixora/platform-observability':
         specifier: workspace:*
         version: link:../../platform/observability
+      '@fixora/platform-outbox':
+        specifier: workspace:*
+        version: link:../../platform/outbox
       '@fixora/platform-retention':
         specifier: workspace:*
         version: link:../../platform/retention
+      '@fixora/platform-scheduler':
+        specifier: workspace:*
+        version: link:../../platform/scheduler
       '@fixora/shared-types':
         specifier: workspace:*
         version: link:../../packages/shared-types
