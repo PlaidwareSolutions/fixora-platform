@@ -798,3 +798,11 @@ Raised by `docs/implementation/FIX-OPS-002-plan.md` (Part 2, 2026-12-01). No fou
 - **Gap.** `createPolicyVersion` accepts no reason; the version is audited with its author. The later transitions (approve, activate, retire) take a reason; creating a draft does not.
 - **What would close it.** A reason on create, decided with G-MGMT-002-1 and G-MGMT-003-1 in FIX-MGMT-014 (one confirmation pattern), then a Trust & Risk row.
 - **Placeholder (as built).** The screen states exactly what the draft holds and that it decides nothing until validated, approved by a second person and activated; it asks for no reason.
+
+## 17. Raised at planning: FIX-OPSW-002 (queue dashboard)
+
+### G-OPSW-002-1 A queue page shows at most 100 cases, with no cursor (lead; raised by `docs/implementation/FIX-OPSW-002-plan.md`, D-4)
+
+- **Gap.** `listOpsQueueCases` answers at most 100 cases for the filters, with `has_more`, and no cursor. A queue holding more than 100 open cases for a filter cannot be paged through on the screen.
+- **What would close it.** A keyset cursor on `listOpsQueueCases` (`opened_at, id`, both orders), an additive Operations change, once a queue first exceeds 100 open cases.
+- **Placeholder (as built).** The page asks for 100 and says "Showing the first N cases. Narrow the filters to see others." when the server reports more; the server-side filters (state, assignee, order) are the way to narrow. No count is invented: the home's per-queue count is the server's own.

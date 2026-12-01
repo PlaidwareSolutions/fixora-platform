@@ -690,18 +690,39 @@ describe('FIX-OPS-002 Part 1: case commands and queries', () => {
         }),
       );
     }
+    // a case the agent took and another person then took over: its ended assignment is not "mine"
+    const moved = await openCase(agent, newId(), kind);
+    await run((tx) =>
+      app.commands.assignOpsCase(tx, {
+        actor: agent,
+        caseId: moved.id,
+        expectedVersion: 1,
+        assignmentId: newId(),
+        assigneeUserId: agent.userId,
+      }),
+    );
+    await run((tx) =>
+      app.commands.assignOpsCase(tx, {
+        actor: other,
+        caseId: moved.id,
+        expectedVersion: 3,
+        assignmentId: newId(),
+        assigneeUserId: other.userId,
+      }),
+    );
     const ids = (page: OpsQueueCasePage) => page.cases.map((c) => c.id);
 
     const meOnly = await reads.listOpsQueueCases(queueId, 100, { assignee: 'me' }, agent);
     expect(ids(meOnly)).toEqual([mine.id]);
     const otherOnly = await reads.listOpsQueueCases(queueId, 100, { assignee: 'me' }, other);
-    expect(ids(otherOnly)).toEqual([theirs.id]);
+    expect(ids(otherOnly)).toEqual([theirs.id, moved.id]);
     const unassigned = ids(
       await reads.listOpsQueueCases(queueId, 100, { assignee: 'unassigned' }, agent),
     );
     expect(unassigned).toContain(nobody.id);
     expect(unassigned).not.toContain(mine.id);
     expect(unassigned).not.toContain(theirs.id);
+    expect(unassigned).not.toContain(moved.id);
 
     const assigned = await reads.listOpsQueueCases(queueId, 100, { state: 'ASSIGNED' }, agent);
     expect(assigned.cases.every((c) => c.state === 'ASSIGNED')).toBe(true);
@@ -725,7 +746,7 @@ describe('FIX-OPS-002 Part 1: case commands and queries', () => {
     const counted = (q: { readonly queues: readonly OpsQueueView[] }) =>
       q.queues.find((x) => x.id === queueId);
     expect(counted(await reads.listOpsQueues(agent))?.my_case_count).toBe(1);
-    expect(counted(await reads.listOpsQueues(other))?.my_case_count).toBe(1);
+    expect(counted(await reads.listOpsQueues(other))?.my_case_count).toBe(2);
     expect(counted(await reads.listOpsQueues(user()))?.my_case_count).toBe(0);
     expect(
       (await reads.listOpsQueues(agent)).queues.every((q) => q.my_case_count <= q.open_case_count),

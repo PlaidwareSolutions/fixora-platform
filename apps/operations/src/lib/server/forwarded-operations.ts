@@ -47,6 +47,10 @@ export const FORWARDED_OPERATION_IDS = Object.freeze([
   'escalateManualDispatch',
   'assignTechnician',
   'takeOverServiceRequest',
+  // FIX-OPSW-002: the Operations queues and the take (Operations staff routes)
+  'listOpsQueues',
+  'listOpsQueueCases',
+  'assignOpsCase',
 ] as const satisfies readonly OperationId[]);
 
 /** Method and contract path of each forwarded operation, from the generated operation table. */
