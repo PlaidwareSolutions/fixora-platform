@@ -53,7 +53,7 @@ export interface SystemActorRegistry {
  * `version`; no entry is ever removed or changed.
  */
 export const SYSTEM_ACTORS: SystemActorRegistry = Object.freeze({
-  version: 35,
+  version: 36,
   entries: Object.freeze([
     Object.freeze({
       key: 'anonymous',
@@ -815,6 +815,17 @@ export const SYSTEM_ACTORS: SystemActorRegistry = Object.freeze({
       since: 35,
       description:
         'The Trust & Risk consumers of the Commerce payment events PAYMENT_AUTHORIZATION_FAILED, PAYMENT_CAPTURE_FAILED and PAYMENT_CAPTURED v1 (FIX-RISK-011 D-6, D-7; Trust & Risk specification sections 10 and 16; OD-W6-22 option A): records each event as a payment fact and runs RiskSignalEvaluation, recording the closed fraud signals it derives and their audit rows; publishes no event, and no hold, block, refusal or call to another domain follows a signal (invariant 6).',
+    }),
+    // FIX-ECO-002 (plan D-11): version 36, the Ecosystem inbound webhook recorder (the lead confirms
+    // the number at merge)
+    Object.freeze({
+      key: 'ecosystem.inbound-webhook',
+      actor_id: '4dc07935-a5e9-4431-a8a8-cdd3f1b3ee96',
+      kind: 'webhook',
+      owner: 'FIX-ECO-002',
+      since: 36,
+      description:
+        "The Ecosystem recorder of verified partner webhooks, RecordInboundWebhook (FIX-ECO-002 plan D-11; OD-W10-10 A): in the receipt's transaction, applies a verified inbound event to ecosystem state only (an external identifier's source version or a catalogue reference) and writes its ecosystem.inbound-webhook.recorded audit row; stores no payload, publishes no event and calls no other domain.",
     }),
   ]),
 });

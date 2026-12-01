@@ -47,6 +47,7 @@ import {
   composeEngagementApplication,
   createEngagementContactFactsAdapter,
 } from '../composition/engagement.js';
+import { composeEcosystemApplication } from '@fixora/domain-ecosystem/application';
 import { createSupplyApplication } from '@fixora/domain-marketplace-supply/application';
 import {
   PROPERTY_CREATED_CONSUMER,
@@ -899,6 +900,10 @@ export async function startE2eApi(): Promise<{ close(): Promise<void> }> {
           },
           // FIX-ENG-002: the Engagement routes over the real application, as the bootstrap
           engagement: { application: engagementApplication },
+          // FIX-ECO-002: the Ecosystem staff routes, as the bootstrap (no partner adapter)
+          ecosystem: {
+            application: composeEcosystemApplication({ database, logger }),
+          },
           // FIX-PLAT-009: the staff reads of platform records, on the request pool, as the bootstrap
           platformRecords: { reads: createPlatformRecordReads({ database }) },
           // FIX-OPS-002 Part 1: the Operations routes, as the bootstrap (no escalation reason)

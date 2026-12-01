@@ -151,4 +151,63 @@ Nothing is invented.
 
 ## 11. Completion record
 
-To be filled at the end of the build: files changed, pins moved, validation with real numbers, the break-by-hand record.
+Recorded at the end of the build, 2026-12-01, on branch `claude/project-thread-y6omkn`.
+
+### 11.1 Files changed
+
+- **Ecosystem domain.** `src/application/commands/` (runtime, partner and integration commands, partner calls, the inbound recorder, permissions, errors), `src/application/queries/` (queries and DTOs), `src/contracts/application.ts` (27 exports), repository writes for the test answer, endpoint retirement and the paged lists, `manifest.yaml` (seven commands, two queries), `README.md`.
+- **Migrations (placeholders, D-15).** `platform/database/migrations/0110_identity-ecosystem-permissions.sql` (seven keys linked to `platform_admin`) and `0111_ecosystem-application-columns.sql` (`last_test_outcome`, `last_tested_at`, `retired_at`, the endpoint guard). The lead renumbers both to the next free numbers right before merging.
+- **Platform.** `platform/retention/src/registry.ts` (`ecosystem-aggregate-operation` active, 30 days, D-16); `platform/events/src/actors.ts` and `contracts/schemas/system-actors.json` (the `ecosystem.inbound-webhook` system actor); `platform/database/src/testing.ts`.
+- **Worker.** `apps/worker/src/bootstrap.ts` binds `ECOSYSTEM_AGGREGATE_OPERATION_RETENTION`.
+- **API.** `apps/api/src/composition/ecosystem.ts`, `apps/api/src/routes/ecosystem.ts` (23 staff routes), `routes/index.ts`, `bootstrap.ts`, the three test harnesses.
+- **Contracts.** 23 operations and their schemas in `contracts/api/openapi.yaml`; regenerated `contracts/generated/api/*` and `packages/api-client/src/generated/*`.
+- **Docs.** The FIX-ECO-002 amendments to `docs/04-domains/13-ecosystem.md` and `docs/05-platform/api-contract-specification.md`.
+
+### 11.2 Pins moved
+
+`apps/api/src/pins/routes.txt` and `staff-routes.txt` (regenerated); `POWER_ACTIONS` in `staff-routes.test.ts` (15 ecosystem mutations); customer-identity `pins/permission-keys.txt` and `pins/role-permission-links.txt`; the ecosystem public-contract, boundary-scan, transaction-required, secret-scan, secret-columns, erasure-held and retention pins; the retention registry, window and expiry-job pins; the worker bindings, deferred-retention and bootstrap pins (10 retention batches); the authorization-matrix and home-permissions declared-key sets.
+
+### 11.3 Validation
+
+Run with `DATABASE_URL=postgres://fixora:fixora@localhost:5432/fixora_test` (the local server needs the password) and the Redis variables from the brief. Steps that read the migration set ran with the placeholders temporarily renamed to `0108` and `0109`, then restored.
+
+| Check | Result |
+| --- | --- |
+| `pnpm format:check` | pass |
+| `pnpm lint` (with workspace:validate and secrets:scan over 5117 files) | exit 0 |
+| `pnpm typecheck` | 99 of 99 packages |
+| `pnpm test` (turbo) | every package passes except `platform-database` (4 tests), which fails only on the 0110/0111 numbering gap; with the temporary rename, 407 of 407 |
+| `domains/ecosystem` unit | 294 pass |
+| `apps/api` unit | 852 pass |
+| `test:architecture` | 36 pass |
+| `pnpm contracts:validate` | OK, 334 operations |
+| `pnpm db:validate` (renamed) | OK, 109 migrations (0001..0109) |
+| ecosystem `test:integration` | 8 files, 71 tests pass (22 new in `application.integration.test.ts`) |
+| `apps/api` `test:integration` | 104 files: 944 pass, 1 todo, 1 fail (see below); the new `ecosystem-routes` (6) and `ecosystem-inbound` (3) suites pass |
+| `apps/worker`, `platform/retention`, `domains/customer-identity` `test:integration` | 94, 11 and 348 pass |
+| workspace script tests | 1531 pass, 2 fail (see below) |
+
+Known failures, none caused by this change:
+
+- **`vertical-slice.integration.test.ts` AC-12.** The test treats the database password as a forbidden value. The local password `fixora` is a substring of the service name `fixora-api` in every log line. With a URL that has no password (the CI form), the needle is not added.
+- **`progress-metrics` (`MERGED_COMMIT_WITHOUT_DONE_STATUS FIX-ECO-002`).** The branch has FIX-ECO-002 commits while the status is READY. Under the brief, the lead sets the status.
+- **railway-spend "a report that cannot be written is a refusal".** This is environmental: the container runs as root, so file permissions do not refuse the write.
+
+### 11.4 Break-by-hand record
+
+Each rule was broken by hand, the named test failed, and the code was restored. The test passed again after the restore.
+
+| Rule | Break | Failing test |
+| --- | --- | --- |
+| D-6: ambiguity is never a pass | the probe's catch branch returns `PASSED` | `application.test.ts`: "the outcome is unknown", "the partner is unavailable", "any other throw" |
+| D-9: a reference DTO never carries the variable name | `toReferenceDto` adds `variable_name` | `application.test.ts`: "the status DTO shows references by purpose, never the variable name" |
+| D-3: every mutation needs a recent sign-in | `powerAction: false` on the ecosystem routes | `staff-routes.test.ts`: "exactly the founder power actions declare a recent sign-in" |
+| D-7: one operation id for another command is refused | the `INTEGRATION_IDEMPOTENCY_MISMATCH` check disabled | `application.integration.test.ts`: AC-2 |
+| D-12: the transition seam is in the transaction | `handOver` swallows the sink's error | `application.integration.test.ts`: "a failing transition seam rolls the whole command back" |
+| D-11: a disabled integration refuses inbound retryably | `accepting` always answers true (with a rebuilt dist) | `ecosystem-inbound.integration.test.ts`: "a disabled integration refuses the delivery retryably" (409, not 503) |
+
+### 11.5 Open
+
+- The lead renumbers `0110` and `0111` before merging (D-15).
+- The status, the ledger row and the progress report are left to the lead.
+- The open decisions in section 9 stand as recorded.

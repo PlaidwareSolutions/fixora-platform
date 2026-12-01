@@ -12,6 +12,7 @@ import { apiRootRoute } from './api-root.js';
 import { type HealthRoutesOptions, healthRoutes } from './health.js';
 import { type PropertyAccessLookup, homeRoutes } from './home.js';
 import { type DiagnosisRoutesOptions, diagnosisRoutes } from './diagnosis.js';
+import { type EcosystemRoutesOptions, ecosystemRoutes } from './ecosystem.js';
 import { type EngagementRoutesOptions, engagementRoutes } from './engagement.js';
 import { identityRoutes } from './identity.js';
 import { type FulfillmentRoutesOptions, fulfillmentRoutes } from './fulfillment.js';
@@ -97,6 +98,11 @@ export interface ApiDomains {
   readonly platformRecords: PlatformRecordRoutesOptions;
   /** FIX-OPS-002 Part 1: the Operations case and queue routes under `/api/v1/manage/ops`. */
   readonly operations: OperationsRoutesOptions;
+  /**
+   * FIX-ECO-002: the Ecosystem staff routes under `/api/v1/manage/partners` and
+   * `/api/v1/manage/integrations` (no partner adapter composed on `main`, plan D-17).
+   */
+  readonly ecosystem: EcosystemRoutesOptions;
 }
 
 /**
@@ -140,5 +146,6 @@ export function apiRoutes(
     ...commerceRoutes(domains.commerce),
     ...platformRecordRoutes(domains.platformRecords),
     ...operationsRoutes(domains.operations, MANUAL_ACTION_OWNING_PERMISSIONS),
+    ...ecosystemRoutes(domains.ecosystem),
   ];
 }

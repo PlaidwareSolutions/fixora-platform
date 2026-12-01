@@ -265,6 +265,7 @@ export const BUNDLED_MIGRATION_FUNCTIONS: readonly string[] = Object.freeze([
   'ecosystem.reject_delete()',
   'ecosystem.sync_checkpoints_guard()',
   'ecosystem.webhook_deliveries_guard()',
+  'ecosystem.webhook_endpoints_guard()',
   'engagement.delivery_attempts_guard()',
   'engagement.erasure_intents_guard()',
   'engagement.erasure_intents_insert_guard()',

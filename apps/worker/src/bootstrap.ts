@@ -25,7 +25,10 @@ import {
   createServiceWorker,
 } from '@fixora/domain-service-execution/application';
 import { ENGAGEMENT_AGGREGATE_OPERATION_RETENTION } from '@fixora/domain-engagement/application';
-import { createEcosystemWorker } from '@fixora/domain-ecosystem/application';
+import {
+  ECOSYSTEM_AGGREGATE_OPERATION_RETENTION,
+  createEcosystemWorker,
+} from '@fixora/domain-ecosystem/application';
 import {
   createOperationsCaseIntake,
   createOperationsWorker,
@@ -164,7 +167,7 @@ import {
  * composition module may reach two domains' application entries, the operation keys of Marketplace
  * Supply (FIX-SUP-004 D-12), Marketplace Fulfillment (FIX-FUL-004 D-16; FD-14 statement 8, 30 days)
  * and Service Execution (FIX-SVC-004 D-12; the same 30 days), Engagement (FIX-ENG-004 D-13; the same
- * 30 days) and Customer & Identity's finished
+ * 30 days), Ecosystem (FIX-ECO-002 D-16; the same 30 days) and Customer & Identity's finished
  * privacy exports (FIX-ID-006 Part C; founder round 15, 7 days).
  * Exactly one per active class of `RETENTION_CLASSES` (`bindings.test.ts`).
  */
@@ -175,6 +178,8 @@ export const RETENTION_BINDINGS: RetentionBindings = Object.freeze({
   'service-aggregate-operation': SERVICE_AGGREGATE_OPERATION_RETENTION,
   // FIX-ENG-004 D-13: the Engagement operation keys, 30 days (FD-14 statement 8)
   'engagement-aggregate-operation': ENGAGEMENT_AGGREGATE_OPERATION_RETENTION,
+  // FIX-ECO-002 D-16: the Ecosystem operation keys, 30 days (FD-14 statement 8)
+  'ecosystem-aggregate-operation': ECOSYSTEM_AGGREGATE_OPERATION_RETENTION,
   // FIX-ID-006 Part C: READY exports past 7 days become EXPIRED; the cleanup job deletes their objects
   'identity-privacy-export': PRIVACY_EXPORT_RETENTION,
 });

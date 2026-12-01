@@ -5,6 +5,7 @@ acceptJobOffer
 acceptOrganizationInvitation
 acceptTerms
 acceptWorkOrder
+activateIntegration
 activatePolicyVersion
 activateProperty
 activateTechnician
@@ -43,6 +44,7 @@ closeWorkOrderAfterAssignmentEnded
 completeHumanReview
 completeWork
 concludeHeldCaseWithResult
+configureIntegration
 confirmCredentialEvidenceUpload
 confirmMediaUpload
 confirmOnboardingStep
@@ -57,8 +59,10 @@ createContractor
 createDiagnosticCase
 createEligibilityBlock
 createHousehold
+createIntegration
 createMessageTemplateVersion
 createOpsCase
+createPartner
 createPayment
 createPolicyVersion
 createProperty
@@ -72,6 +76,8 @@ deactivateTechnician
 decideClaim
 declineJobOffer
 declineRoleChange
+degradeIntegration
+disableIntegration
 disputePropertyFact
 escalateManualDispatch
 escalateOpsCase
@@ -86,6 +92,7 @@ getAppointment
 getAssignment
 getBookingOffer
 getCaptureRequirements
+getCatalogReference
 getClaim
 getCommunicationPreferences
 getComplaint
@@ -115,6 +122,7 @@ getIncident
 getInstalledPartsAsHomeowner
 getInstalledPartsAsTechnician
 getIntakeQuestions
+getIntegrationStatus
 getJobOffer
 getMatchCandidates
 getMyAvailability
@@ -126,6 +134,8 @@ getOpsCaseManualActions
 getOpsCaseSlaStatus
 getOrganizationMemberships
 getOverrideHistory
+getPartner
+getPartnerEntitlements
 getPayment
 getPaymentAsStaff
 getPaymentStatus
@@ -159,10 +169,12 @@ getTechnicianSkills
 getUnreadNotificationCount
 getUser
 getWaitlistDemand
+getWebhookDelivery
 getWorkOrder
 getWorkOrderAsStaff
 getWorkOrderAsTechnician
 grantConsent
+grantPartnerEntitlement
 grantPropertyAccess
 identifyEquipment
 inviteHouseholdMember
@@ -184,6 +196,7 @@ listHeldCases
 listHouseholdMembers
 listHumanReviewQueue
 listIncidents
+listIntegrations
 listJobFailures
 listMaintenanceRecords
 listMarkets
@@ -199,6 +212,7 @@ listOpenDispatchExceptions
 listOpsQueueCases
 listOpsQueues
 listOrganizationMembers
+listPartners
 listPendingScopeChanges
 listPolicies
 listPolicyVersions
@@ -217,6 +231,7 @@ listUsers
 listWarranties
 listWorkOrdersForServiceRequest
 listWorkOrdersForServiceRequestAsStaff
+mapExternalIdentifier
 markNotificationRead
 markTechnicianArrived
 markTechnicianEnRoute
@@ -246,8 +261,10 @@ recordRejectionPathChoice
 recordTechnicianFinding
 recordWarranty
 recordWorkTask
+recoverIntegration
 refundPayment
 registerUser
+registerWebhookEndpoint
 reinstateUser
 rejectCredential
 rejectScopeChange
@@ -266,16 +283,20 @@ requestScopeChangeV2
 rescheduleAppointmentAsHomeowner
 rescheduleAppointmentAsTechnician
 resolveComplaint
+resolveExternalIdentifier
 resolveOpsCase
 resolveReconciliationItem
 retirePolicyVersion
 retireSkill
 retireTrade
+retireWebhookEndpoint
 revealUserContactDetails
 reviseTechnicianSkills
 revokeOrganizationInvitation
+revokePartnerEntitlement
 revokePropertyAccess
 revokeRole
+rotateIntegrationCredential
 routeHeldCaseToReview
 scheduleAppointment
 setContactAddress
@@ -297,7 +318,9 @@ submitTechnicianProfile
 supersedePropertyFact
 suspendTechnician
 suspendUser
+syncExternalCatalog
 takeOverServiceRequest
+testIntegration
 triageComplaint
 updateCommunicationPreference
 updateContractorProfile

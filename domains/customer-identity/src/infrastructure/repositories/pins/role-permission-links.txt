@@ -82,6 +82,13 @@ platform_admin dispatch.assign
 platform_admin dispatch.escalate
 platform_admin dispatch.exception.read
 platform_admin dispatch.match
+platform_admin ecosystem.entitlement.change
+platform_admin ecosystem.external-identifier.map
+platform_admin ecosystem.integration.configure
+platform_admin ecosystem.integration.read
+platform_admin ecosystem.integration.state.change
+platform_admin ecosystem.partner.create
+platform_admin ecosystem.partner.read
 platform_admin equipment.write
 platform_admin fact.dispute
 platform_admin geography.manage

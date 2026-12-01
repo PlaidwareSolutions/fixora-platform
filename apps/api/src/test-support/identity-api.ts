@@ -147,6 +147,11 @@ import {
 } from '@fixora/domain-service-execution/application';
 import type { EngagementApplication } from '@fixora/domain-engagement/application';
 import {
+  type EcosystemApplication,
+  type EcosystemApplicationDeps,
+  composeEcosystemApplication,
+} from '@fixora/domain-ecosystem/application';
+import {
   ESCALATION_REASONS,
   type ManualActionPorts,
   composeOperationsApplication,
@@ -401,6 +406,8 @@ export interface IdentityApi {
     readonly application: EngagementApplication;
     readonly contactFacts: { readonly reads: number; fail(error: Error | undefined): void };
   };
+  /** FIX-ECO-002: the Ecosystem application the staff routes run (the suite's ports, if any). */
+  readonly ecosystem: { readonly application: EcosystemApplication };
   /**
    * FIX-CON-009: the job report's three owner reads, as the bootstrap composes them; `fail` makes
    * one of them reject while set (`undefined`: the real read), for the no-partial-report rule.
@@ -574,6 +581,17 @@ export interface StartIdentityApiOptions {
    * payment route is composed.
    */
   readonly commerce?: { readonly providers?: RegisteredPaymentProviders };
+  /**
+   * FIX-ECO-002: what an Ecosystem suite injects into the real application (the scripted partner
+   * adapter, a secret environment, a destination resolver, a short partner deadline, a sink).
+   * Absent, each fails closed as in `fixora-api` on `main`: no adapter, no secret, no resolver.
+   */
+  readonly ecosystem?: Partial<
+    Pick<
+      EcosystemApplicationDeps,
+      'adapters' | 'secrets' | 'resolveDestination' | 'transitions' | 'partnerCallTimeoutMs'
+    >
+  >;
 }
 
 /** FIX-SEC-004: the same person signed in another way (`StartIdentityApiOptions.sessions`). */
@@ -1125,6 +1143,12 @@ export async function startIdentityApi(
       },
     },
   };
+  // FIX-ECO-002: the Ecosystem staff application over the harness's database, the suite's ports
+  const ecosystemApplication = composeEcosystemApplication({
+    database: faults,
+    logger,
+    ...options.ecosystem,
+  });
   // FIX-COM-002: Commerce as the bootstrap composes it, with the suite's provider when it gives one
   const serviceFacade = createServiceExecutionFacade({ database: decision });
   const commerce =
@@ -1166,6 +1190,7 @@ export async function startIdentityApi(
         serviceExecution,
         ...(commerce === undefined ? {} : { commerce }),
         engagement: { application: engagementApplication },
+        ecosystem: { application: ecosystemApplication },
         // FIX-PLAT-009: the staff reads of platform records over the fault harness, as the bootstrap
         platformRecords: { reads: createPlatformRecordReads({ database: faults }) },
         // FIX-OPS-002 Part 1: the Operations routes over the harness's database; the escalation
@@ -1328,6 +1353,7 @@ export async function startIdentityApi(
     risk,
     diagnosis,
     engagement,
+    ecosystem: { application: ecosystemApplication },
     jobReport: {
       fail(source: 'supply' | 'fulfillment' | 'service', error: Error | undefined) {
         jobReportFailure[source] = error;
