@@ -46,9 +46,18 @@ export const SUBJECT_TYPES: readonly string[] = Object.freeze(
 
 /**
  * The closed list of escalation reason codes (FIX-OPS-002 plan D-13). The owner's list
- * (OD-OPS-002-01, not decided): EMPTY, so every escalation is refused. Every composition on main
- * passes this constant, never a literal list; `catalogue.test.ts` pins it empty and
- * `apps/api/src/operations-composition.test.ts` pins that the bootstrap and the harnesses use it.
- * Naming the list is a change here, with the owner's decision recorded.
+ * (OD-OPS-002-01) was adopted provisionally by founder round 34 item 4
+ * (`docs/01-business/founder-decisions/founder-round-34.md`); the owner may edit it later, as a
+ * change here with the decision recorded. Every composition on main passes this constant, never a
+ * literal list; `catalogue.test.ts` pins the list and `apps/api/src/operations-composition.test.ts`
+ * pins that the bootstrap and the harnesses use it.
  */
-export const ESCALATION_REASONS: readonly string[] = Object.freeze([]);
+export const ESCALATION_REASONS: readonly string[] = Object.freeze([
+  'SAFETY_CONCERN',
+  'CUSTOMER_COMPLAINT',
+  'PAYMENT_ISSUE',
+  'TECHNICAL_FAULT',
+  'POLICY_QUESTION',
+  'DEADLINE_AT_RISK',
+  'NEEDS_ADMINISTRATOR',
+]);
