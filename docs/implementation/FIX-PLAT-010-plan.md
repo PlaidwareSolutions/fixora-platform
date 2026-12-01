@@ -183,3 +183,14 @@ Independent review of commit `db117396`: no BLOCKER or MAJOR; six MINOR items, a
 
 Also found while re-running the gates: the secret scanner refused the store suite's unreachable-database URL (`user:password@` form), which the first round missed because the file was not yet tracked; the URL now carries no password. After the fixes the branch merged `origin/main` twice. The second merge (to `a5a81d0e`) conflicted in `bootstrap.ts`, `routes/index.ts` and the two route pins: the code kept both sides; the pins (now 313 routes and 138 staff routes) and the generated contract artefacts were regenerated, not hand-merged. That merge brought `main`'s own `0105` (FIX-OPS-002), so this branch's migrations moved to `0106`/`0107` (section 6, Migration numbering) rather than staying at `0105`/`0106` as the review asked: a duplicate version fails `db:validate`.
 
+### Re-review (tier HIGH): no BLOCKER or MAJOR; two test gaps closed
+
+| # | Finding | Resolution |
+| --- | --- | --- |
+| 1 | The composed `FlagStaffGrants` port was not unit-tested: a swap of the two permissions would pass every suite whose users hold both keys | `composeFlagStaffGrants` extracted in `apps/api/src/composition/feature-flags.ts`; `composition/feature-flags.test.ts` spies on `lockActiveStaffGrant` and asserts the approver check asks for `feature-flag.decide` and the proposer check for `feature-flag.propose`, in the caller's transaction. Broken by hand R1 (the two keys swapped) |
+| 2 | `application.staffGrants.lockActiveStaffGrant` had no Customer & Identity test | `domains/customer-identity/src/application/queries/staff-grants.integration.test.ts` (5 tests, real PostgreSQL, bundled migrations): an ACTIVE `platform_admin` holds both flag keys and not an unknown one; a revoked assignment, a SUSPENDED account and a PENDING_VERIFICATION account are false; a customer role (`homeowner`) is false even for a key it holds; a malformed id or an undeclared permission is a `TypeError`. Broken by hand R2 (the `staff` kind filter removed), R3 (the `ACTIVE` status filter removed), R4 (the `revoked_at IS NULL` filter removed) |
+
+Inherited minor, recorded and not changed: the grant query share-locks the role assignment rows (`FOR SHARE OF ra`) but not the `identity.users` row, so a suspension or erasure of the proposer's account that commits while an approval is in flight is not serialised against it (the approval reads the account as it was). This is the staff role change's own query (FIX-ID-009 review m-2, m-A) reused unchanged, so the two checks behave alike; tightening it (adding `u` to the lock) belongs to both, in a Customer & Identity change.
+
+Migrations: per the lead, no further merge of `main` and no rename on this branch; they stay `0106`/`0107` here and the lead renumbers them at merge (`0106` is now taken by FIX-GROW-001, so they become `0107`/`0108`).
+

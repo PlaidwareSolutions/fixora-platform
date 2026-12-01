@@ -5,6 +5,7 @@ import {
   createFlagCatalog,
 } from '@fixora/platform-feature-flags';
 import {
+  type FlagStaffGrants,
   createFlagCommands,
   createFlagReads,
   createPostgresFlagSource,
@@ -53,23 +54,30 @@ export interface StaffGrantChecks {
   ) => Promise<boolean>;
 }
 
+/**
+ * The flag store's `FlagStaffGrants` port over Customer & Identity's check: the approver's grant of
+ * `feature-flag.decide`, the proposer's of `feature-flag.propose` (D-16).
+ */
+export function composeFlagStaffGrants(staffGrants: StaffGrantChecks): FlagStaffGrants {
+  return Object.freeze({
+    lockApproverGrant: (tx: Transaction, userId: string) =>
+      staffGrants.lockActiveStaffGrant(tx, userId, FEATURE_FLAG_DECIDE),
+    proposerStillEligible: (tx: Transaction, userId: string) =>
+      staffGrants.lockActiveStaffGrant(tx, userId, FEATURE_FLAG_PROPOSE),
+  });
+}
+
 export function composeFeatureFlagRoutes(options: {
   readonly database: Database;
   readonly catalog: FlagCatalog;
   readonly staffGrants: StaffGrantChecks;
 }): FeatureFlagRoutesOptions {
-  const { staffGrants } = options;
   const reads = createFlagReads({ database: options.database, catalog: options.catalog });
   return Object.freeze({
     listFeatureFlags: () => reads.listFeatureFlags(),
     commands: createFlagCommands({
       catalog: options.catalog,
-      staffGrants: Object.freeze({
-        lockApproverGrant: (tx: Transaction, userId: string) =>
-          staffGrants.lockActiveStaffGrant(tx, userId, FEATURE_FLAG_DECIDE),
-        proposerStillEligible: (tx: Transaction, userId: string) =>
-          staffGrants.lockActiveStaffGrant(tx, userId, FEATURE_FLAG_PROPOSE),
-      }),
+      staffGrants: composeFlagStaffGrants(options.staffGrants),
     }),
   });
 }
