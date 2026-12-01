@@ -398,6 +398,23 @@ export interface PayoutRepository {
     input: NewPayoutAdjustment,
   ): Promise<UnderVersion<'adjustment', PayoutAdjustment>>;
   listAdjustments(tx: Transaction, payoutId: string): Promise<readonly PayoutAdjustment[]>;
+  /**
+   * FIX-TECH-013 (plan D-7): the status of every payout to `payeeOrganizationId` whose payment is of
+   * one of the work orders, oldest first per work order (ties by id). No amount column is read.
+   */
+  listPayoutStatusesForWorkOrders(
+    tx: Transaction,
+    workOrderIds: readonly string[],
+    payeeOrganizationId: string,
+  ): Promise<readonly PayoutStatusOfWorkOrder[]>;
+}
+
+/** FIX-TECH-013: a payout's state against its payment's work order; ids, state and time only. */
+export interface PayoutStatusOfWorkOrder {
+  readonly workOrderId: string;
+  readonly payoutId: string;
+  readonly state: PayoutState;
+  readonly stateChangedAt: Date;
 }
 
 // reconciliation item ---------------------------------------------------------------------------

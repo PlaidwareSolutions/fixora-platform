@@ -155,6 +155,8 @@ describe('source scans', () => {
         'lib/users/users-api.ts:suspendUser',
         'lib/users/users-api.ts:reinstateUser',
         'lib/users/users-api.ts:closeUserAccount',
+        'lib/audit/audit-api.ts:listAuditEvents',
+        'lib/audit/audit-api.ts:revealAuditEvent',
       ].sort(),
     );
   });

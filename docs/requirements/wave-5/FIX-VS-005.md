@@ -1,6 +1,6 @@
 # FIX-VS-005 - Service execution end-to-end Vertical Slice
 
-**Status:** READY
+**Status:** IN PROGRESS
 **Wave:** 5 - Service Execution / Scope Change
 **Sequence:** 22 of 23 (approved 2026-11-16; see `docs/execution/wave-5/execution-sequence.md`). Two parts, as FIX-VS-001, 003 and 004 were: a server-side part, then a browser and Staging part. Waits for FIX-VS-004 Part 2 (an arrived technician on Staging).
 **Priority:** P0

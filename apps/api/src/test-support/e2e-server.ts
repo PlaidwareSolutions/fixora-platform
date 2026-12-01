@@ -34,6 +34,7 @@ import {
 import { createMarketplaceSupplyFacade } from '@fixora/domain-marketplace-supply';
 import { createFulfillmentWorker } from '@fixora/domain-marketplace-fulfillment/application';
 import {
+  createServiceExecutionCompletedWork,
   createServiceExecutionFacade,
   createServiceExecutionWorkOrderCounts,
 } from '@fixora/domain-service-execution';
@@ -43,6 +44,7 @@ import {
   ESCALATION_REASONS,
   composeOperationsApplication,
 } from '@fixora/domain-operations/application';
+import { composeGrowthApplication } from '@fixora/domain-growth/application';
 import {
   composeEngagementApplication,
   createEngagementContactFactsAdapter,
@@ -88,6 +90,7 @@ import {
   createMediaConsentAdapter,
   createTradeCatalogAdapter,
 } from '../composition/diagnosis.js';
+import { composeGrowthPorts } from '../composition/growth.js';
 import { createBookingAreaReader } from '../composition/booking-area.js';
 import { readBookingCase } from '../composition/diagnosis-booking.js';
 import { composeServiceHistoryText } from '../composition/service-history.js';
@@ -103,6 +106,15 @@ import {
 import { composeHomeIntelligence } from '../composition/home-intelligence.js';
 import { composeOrganizationConfirmation } from '../composition/organization.js';
 import { composeContractorJobReport } from '../composition/contractor-job-report.js';
+import {
+  composeCommerceApplication,
+  createApprovedScopeAdapter,
+  createCommercePolicyAdapter,
+  createOrganizationMembershipAdapter,
+  createPaymentPartiesAdapter,
+  createPayoutRiskAdapter,
+  createTechnicianWorkAdapter,
+} from '../composition/commerce.js';
 import { composeFeatureFlagRoutes, composeFlagCatalog } from '../composition/feature-flags.js';
 import { createEventRedeliveries } from '../composition/event-redeliveries.js';
 import { createPlatformRecordReads } from '../composition/platform-records.js';
@@ -938,6 +950,52 @@ export async function startE2eApi(): Promise<{ close(): Promise<void> }> {
                 serviceExecution: serviceExecutionApplication,
               }),
             }),
+          },
+          // FIX-GROW-002: the Growth routes, as the bootstrap (ports on the decision pool)
+          growth: {
+            application: composeGrowthApplication({
+              database,
+              logger,
+              ports: composeGrowthPorts({
+                contactFacts: identityFacade,
+                propertyRegion: {
+                  getProperty: (propertyId) => homeOnDecisionPool.queries.getProperty(propertyId),
+                  listServiceRegions: () => homeGeography.listServiceRegions(),
+                },
+                policy: trustRiskFacade,
+                staffGrants: application.staffGrants,
+              }),
+            }),
+          },
+          // FIX-TECH-013: the Commerce routes as the bootstrap composes them: Commerce itself on the
+          // request pool, its ports on the decision pool. No payment provider is composed (OD-W6-17) and no Commerce policy version is
+          // declared here, so every payment command fails closed exactly as in the bootstrap; the
+          // technician's earnings read (getMyEarnings) is the route the browser journey exercises
+          commerce: {
+            application: composeCommerceApplication({
+              database,
+              logger,
+              telemetry: NOOP_TELEMETRY,
+              outbox,
+              approvedScope: createApprovedScopeAdapter(
+                createServiceExecutionFacade({ database: decisionDatabase }),
+              ),
+              parties: createPaymentPartiesAdapter({
+                requestFacts: (id) => decisionFulfillmentLookups.requestFacts(id),
+                technicianOfRequest: (id) => decisionFulfillmentLookups.technicianOfRequest(id),
+                supply: fulfillmentSupply,
+              }),
+              memberships: createOrganizationMembershipAdapter(identityFacade),
+              policy: createCommercePolicyAdapter(trustRiskFacade),
+              riskHolds: createPayoutRiskAdapter(
+                createEligibilityBlockStateReader({ database: decisionDatabase, logger }),
+              ),
+              technicianWork: createTechnicianWorkAdapter({
+                supply: fulfillmentSupply,
+                completedWork: createServiceExecutionCompletedWork({ database: decisionDatabase }),
+              }),
+            }),
+            contractorExists: (contractorId) => fulfillmentSupply.contractorExists(contractorId),
           },
           // FIX-CON-009: the job report, three owner reads on the decision pool, as the bootstrap
           contractorJobReport: {

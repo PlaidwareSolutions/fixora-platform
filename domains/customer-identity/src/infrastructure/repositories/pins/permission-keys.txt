@@ -7,7 +7,12 @@ account.register
 appointment.cancel
 appointment.reschedule
 audit-event.read
+audit-event.reveal
 background-check.record
+campaign.approve
+campaign.draft
+campaign.read
+campaign.run
 communication-preference.read
 communication-preference.update
 consent.grant
@@ -168,6 +173,7 @@ technician.reject
 technician.self.availability.read
 technician.self.availability.set
 technician.self.credentials.read
+technician.self.earnings.read
 technician.self.profile.create
 technician.self.profile.submit
 technician.self.read

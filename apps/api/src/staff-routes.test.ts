@@ -141,6 +141,10 @@ const POWER_ACTIONS = [
   'retireTrade',
   // FIX-ECO-002 D-3
   'retireWebhookEndpoint',
+  // FIX-MGMT-013 D-5 (OD-MGMT-013-01, lead-adopted at the recommended option): revealing an audit
+  // row's reason and summaries follows the contact reveal's rule below (a reason and a sign-in within
+  // 15 minutes); the founder is told
+  'revealAuditEvent',
   // founder round 33 (OD-ID-009-02 point 2): revealing a person's contact details needs a reason and a
   // sign-in within 15 minutes, for every holder of user.contact.reveal
   'revealUserContactDetails',
@@ -152,9 +156,14 @@ const POWER_ACTIONS = [
   'revokeRole',
   // FIX-ECO-002 D-3
   'rotateIntegrationCredential',
+  // FIX-GROW-002 D-9 (OD-W8-24 A, lead-adopted; the founder is told, lead item G-GROW-002-2):
+  // approving a campaign and starting its run each let a promotional send to real people begin
+  // (OD-W9-06: a second staff member approves each send), so each needs a recent sign-in
+  'scheduleCampaign',
   // FIX-MGMT-009 Part 2 (as FIX-ECO-002 D-3): a test delivery to a partner is an Ecosystem staff
   // mutation
   'sendTestDelivery',
+  'startCampaignRun',
   'suspendUser',
   // FIX-ECO-002 D-3
   'syncExternalCatalog',
@@ -178,6 +187,8 @@ const TECHNICIAN_SELF_ROUTES = [
   'getMyAvailability',
   // FIX-TECH-014: the technician's own credential status (technician.self.credentials.read)
   'getMyCredentialStatus',
+  // FIX-TECH-013: the technician's own earnings (technician.self.earnings.read)
+  'getMyEarnings',
   'getMyTechnician',
   'listClaimableTechnicians',
   'setMyAvailability',
