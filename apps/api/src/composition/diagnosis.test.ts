@@ -67,6 +67,12 @@ describe('the Diagnosis composition release gate', () => {
     );
   });
 
+  test('FIX-DIAG-011 D-6: the AI rollout record is the one of the environment the API serves', () => {
+    for (const environment of ['development', 'staging', 'production'] as const) {
+      expect(diagnosisApplicationOptions(deps(environment)).environment).toBe(environment);
+    }
+  });
+
   test('production refuses the placeholder governance; staging and development accept it', () => {
     expect(() => composeDiagnosis(deps('production'))).toThrow(/not for release/);
     expect(() => composeDiagnosis(deps('staging'))).not.toThrow();

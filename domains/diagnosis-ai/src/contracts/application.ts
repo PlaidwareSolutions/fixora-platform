@@ -76,6 +76,39 @@ import {
   concludeHeldCaseWithResult,
 } from '../application/commands/reviewer-result-commands.js';
 import { createMediaUploadedConsumer } from '../application/commands/media-consumer.js';
+import {
+  type DecideAiRolloutInput,
+  type ProposeAiRolloutInput,
+  type RegisterVersionInput,
+  type RegisteredVersionResponse,
+  approveAiRollout,
+  declineAiRollout,
+  proposeAiRollout,
+  registerModelVersion,
+  registerPromptVersion,
+  registerRuleVersion,
+} from '../application/commands/ai-rollout-commands.js';
+import type {
+  AiRolloutResponse,
+  ModelVersionResponse,
+  PromptVersionResponse,
+  RuleVersionResponse,
+} from '../application/queries/ai-rollout-dto.js';
+import {
+  type ActiveAiRollout,
+  type ActiveAiRolloutInput,
+  type AiRolloutListResponse,
+  type AiVersionListResponse,
+  type ListAiRolloutsInput,
+  getActiveAiRollout,
+  listAiRollouts,
+  listAiVersions,
+} from '../application/queries/ai-rollout-queries.js';
+import {
+  AI_ROLLOUT_ENVIRONMENTS,
+  type AiRolloutEnvironment,
+} from '../domain/value-objects/ai-rollout.js';
+import { aiRolloutRepository } from '../infrastructure/repositories/ai-rollout-repository.js';
 import { createTransitionService } from '../application/commands/transition-service.js';
 import {
   type EstimateInput,
@@ -173,15 +206,23 @@ import { analysisRepository } from '../infrastructure/repositories/analysis-repo
 import { applicationRepository } from '../infrastructure/repositories/application-repository.js';
 import { resultRepository } from '../infrastructure/repositories/result-repository.js';
 import { humanReviewRepository } from '../infrastructure/repositories/review-repository.js';
-import { versionRecordRepository } from '../infrastructure/repositories/version-repository.js';
+import {
+  versionRecordRepository,
+  versionRegistrations,
+} from '../infrastructure/repositories/version-repository.js';
 
 export {
+  DIAGNOSIS_AI_ROLLOUT_ERRORS,
   DIAGNOSIS_APPLICATION_ERRORS,
   DIAGNOSIS_ERRORS,
   DIAGNOSIS_SAFETY_ERRORS,
   DIAGNOSIS_TRANSITION_ERRORS,
 } from '../domain/errors/diagnosis-errors.js';
 export {
+  AI_ROLLOUT_DECIDE,
+  AI_ROLLOUT_PROPOSE,
+  AI_ROLLOUT_READ,
+  AI_VERSION_REGISTER,
   DIAGNOSIS_PERMISSIONS,
   DIAGNOSTIC_CREATE,
   DIAGNOSTIC_EVIDENCE_READ,
@@ -341,6 +382,26 @@ export type {
 export { stepOperationId } from '../domain/value-objects/operation-ids.js';
 export type { AnalysisFailureReason } from '../domain/state-machines/analysis-input.js';
 export type { SafetyHold } from '../domain/state-machines/safety-operations.js';
+// FIX-DIAG-011: the AI version registration and rollout record
+export {
+  AI_ROLLOUT_ENVIRONMENTS,
+  type AiRolloutEnvironment,
+} from '../domain/value-objects/ai-rollout.js';
+export type {
+  ActiveAiRollout,
+  ActiveAiRolloutInput,
+  AiRolloutListResponse,
+  AiRolloutResponse,
+  AiVersionListResponse,
+  DecideAiRolloutInput,
+  ListAiRolloutsInput,
+  ModelVersionResponse,
+  PromptVersionResponse,
+  ProposeAiRolloutInput,
+  RegisterVersionInput,
+  RegisteredVersionResponse,
+  RuleVersionResponse,
+};
 export type {
   CheckSafetyInput,
   CloseInput,
@@ -394,6 +455,11 @@ export interface DiagnosisApplicationOptions {
    * decision's consequence, not a redesign.
    */
   readonly technicianMediaReleased?: boolean;
+  /**
+   * FIX-DIAG-011 (plan D-6): the environment this process serves (`APP_ENV`). The AI rollout
+   * commands and reads act on this environment's record only; absent, they refuse to run.
+   */
+  readonly environment?: AiRolloutEnvironment;
   /** Test-only: an audit writer wrapping `recordAuditEvent`. */
   readonly audit?: (tx: Transaction, input: AuditEventInput) => Promise<unknown>;
   /** Test-only. */
@@ -432,6 +498,22 @@ export interface DiagnosisCommands {
   readonly recordMediaDerivatives: Command<RecordMediaDerivativesInput, MediaDerivativesResponse>;
   readonly recordTranscript: Command<RecordTranscriptInput, TranscriptRecordedResponse>;
   readonly completeMediaProcessing: Command<CompleteMediaProcessingInput, MediaAdmissionResponse>;
+  /** FIX-DIAG-011: version registration and the AI rollout record (platform_admin; OD-W9-17). */
+  readonly registerModelVersion: Command<
+    RegisterVersionInput,
+    RegisteredVersionResponse<ModelVersionResponse>
+  >;
+  readonly registerPromptVersion: Command<
+    RegisterVersionInput,
+    RegisteredVersionResponse<PromptVersionResponse>
+  >;
+  readonly registerRuleVersion: Command<
+    RegisterVersionInput,
+    RegisteredVersionResponse<RuleVersionResponse>
+  >;
+  readonly proposeAiRollout: Command<ProposeAiRolloutInput, AiRolloutResponse>;
+  readonly approveAiRollout: Command<DecideAiRolloutInput, AiRolloutResponse>;
+  readonly declineAiRollout: Command<DecideAiRolloutInput, AiRolloutResponse>;
 }
 
 export interface DiagnosisApplication {
@@ -464,6 +546,11 @@ export interface DiagnosisApplication {
     readonly getTechnicianBriefMedia: (
       input: Parameters<typeof getTechnicianBriefMedia>[2],
     ) => ReturnType<typeof getTechnicianBriefMedia>;
+    /** FIX-DIAG-011: the staff reads of the rollout record and versions (this environment). */
+    readonly listAiRollouts: (input?: ListAiRolloutsInput) => Promise<AiRolloutListResponse>;
+    readonly listAiVersions: () => Promise<AiVersionListResponse>;
+    /** FIX-DIAG-011: what the AI worker runs as (the AI worker only); `null` when none is active. */
+    readonly getActiveAiRollout: (input: ActiveAiRolloutInput) => Promise<ActiveAiRollout | null>;
   };
   /** The event consumers of this domain, for the composition's consumer runner (FIX-DIAG-006). */
   readonly consumers: readonly EventConsumer[];
@@ -492,6 +579,12 @@ export function createDiagnosisApplication(
   }
   if (options.tradeCatalog !== undefined && !isTradeCatalogPort(options.tradeCatalog)) {
     throw new TypeError(`${owner}: tradeCatalog must be a TradeCatalogPort`);
+  }
+  if (
+    options.environment !== undefined &&
+    !(AI_ROLLOUT_ENVIRONMENTS as readonly string[]).includes(options.environment)
+  ) {
+    throw new TypeError(`${owner}: environment must be development, staging or production`);
   }
   const governance = options.governance ?? placeholderGovernance();
   assertMediaLimits(governance.mediaLimits, owner);
@@ -527,6 +620,9 @@ export function createDiagnosisApplication(
     reviews: humanReviewRepository,
     results: resultRepository,
     versions: versionRecordRepository,
+    registrations: versionRegistrations,
+    rollouts: aiRolloutRepository,
+    environment: options.environment,
     app: applicationRepository,
     consent: options.consent,
     safety: options.safety,
@@ -590,6 +686,12 @@ export function createDiagnosisApplication(
     recordMediaDerivatives: bind(recordMediaDerivatives),
     recordTranscript: bind(recordTranscript),
     completeMediaProcessing: bind(completeMediaProcessing),
+    registerModelVersion: bind(registerModelVersion),
+    registerPromptVersion: bind(registerPromptVersion),
+    registerRuleVersion: bind(registerRuleVersion),
+    proposeAiRollout: bind(proposeAiRollout),
+    approveAiRollout: bind(approveAiRollout),
+    declineAiRollout: bind(declineAiRollout),
   };
   return Object.freeze({
     commands: Object.freeze(commands),
@@ -614,6 +716,10 @@ export function createDiagnosisApplication(
       getTechnicianDiagnosticBrief: (caseId: string) => getTechnicianDiagnosticBrief(deps, caseId),
       getTechnicianBriefMedia: (input: Parameters<typeof getTechnicianBriefMedia>[2]) =>
         getTechnicianBriefMedia(deps, options.objectStore, input),
+      listAiRollouts: (input?: ListAiRolloutsInput) => listAiRollouts(runtime, database, input),
+      listAiVersions: () => listAiVersions(runtime, database),
+      getActiveAiRollout: (input: ActiveAiRolloutInput) =>
+        getActiveAiRollout(runtime, database, input),
     }),
     consumers: Object.freeze([createMediaUploadedConsumer(runtime)]),
     permissions: DIAGNOSIS_PERMISSIONS,

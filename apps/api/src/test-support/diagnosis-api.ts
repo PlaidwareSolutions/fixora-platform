@@ -4,6 +4,7 @@
  * limits. Test-only: excluded from the build and never composed by a bootstrap.
  */
 import {
+  type AiRolloutEnvironment,
   type DiagnosisApplication,
   type MediaConsentPort,
   type MediaLimits,
@@ -45,6 +46,8 @@ export function diagnosisRoutesForTests(input: {
    * absent, a fake that holds no trade, so a reviewer's trade is refused as unknown.
    */
   readonly tradeCatalog?: TradeCatalogPort;
+  /** FIX-DIAG-011 D-6: the environment whose AI rollout record the routes serve; development when absent. */
+  readonly environment?: AiRolloutEnvironment;
 }): DiagnosisRoutesOptions & {
   /** The governed settings the application reads each time; a test sets `maxWaitSeconds` (FIX-HO-006). */
   readonly settings: { maxEvidenceReturns: number | null; maxWaitSeconds: number | null };
@@ -81,6 +84,7 @@ export function diagnosisRoutesForTests(input: {
     safety,
     tradeCatalog: input.tradeCatalog ?? createStaticTradeCatalog(),
     objectStore: store,
+    environment: input.environment ?? 'development',
   });
   return {
     application,

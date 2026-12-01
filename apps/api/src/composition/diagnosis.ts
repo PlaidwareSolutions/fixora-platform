@@ -153,6 +153,8 @@ export function diagnosisApplicationOptions(
       mediaLimits: deps.mediaLimits ?? null,
     }),
     release: deps.environment === 'production',
+    // FIX-DIAG-011 D-6: the AI rollout record of this environment
+    environment: deps.environment,
     ...(deps.objectStore === undefined ? {} : { objectStore: deps.objectStore }),
   });
 }

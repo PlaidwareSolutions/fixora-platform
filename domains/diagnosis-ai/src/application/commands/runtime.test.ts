@@ -10,15 +10,16 @@ import {
   placeholderGovernance,
 } from '../../domain/state-machines/settings.js';
 
-const MIGRATION = readFileSync(
-  fileURLToPath(
-    new URL(
-      '../../../../../platform/database/migrations/0024_identity-diagnosis-permissions.sql',
-      import.meta.url,
-    ),
-  ),
-  'utf8',
-);
+const migration = (file: string): string =>
+  readFileSync(
+    fileURLToPath(new URL(`../../../../../platform/database/migrations/${file}`, import.meta.url)),
+    'utf8',
+  );
+// 0024 seeds the case and review permissions; 0106 the four AI version and rollout permissions
+// (FIX-DIAG-011 D-13, platform_admin only)
+const MIGRATION =
+  migration('0024_identity-diagnosis-permissions.sql') +
+  migration('0106_identity-ai-rollout-permissions.sql');
 
 describe('the permission table (AC-13 pattern)', () => {
   test('every declaration equals its identity.permissions row, key and resource type', () => {
@@ -28,7 +29,7 @@ describe('the permission table (AC-13 pattern)', () => {
         `('${declared.permission.key}', ${type}, false)`,
       );
     }
-    expect(DIAGNOSIS_PERMISSIONS).toHaveLength(7);
+    expect(DIAGNOSIS_PERMISSIONS).toHaveLength(11);
   });
 });
 

@@ -4,6 +4,10 @@ account.deletion.read
 account.deletion.request
 account.read
 account.register
+ai-rollout.decide
+ai-rollout.propose
+ai-rollout.read
+ai-version.register
 appointment.cancel
 appointment.reschedule
 audit-event.read

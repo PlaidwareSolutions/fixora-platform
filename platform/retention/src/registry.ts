@@ -1003,6 +1003,19 @@ export const RETENTION_CLASSES: RetentionRegistry = Object.freeze([
       'No period is named for the record of who proposed and who approved a staff role change; the Customer & Identity per-table retention pass (G-ID-RET-1) has not yet established whether an existing decision covers it. Until then every row is kept, never purged automatically, nothing is deleted by a retention job and the schema refuses DELETE and TRUNCATE. Account erasure removes nothing here: a request holds no personal content beyond internal user ids, which erasure keeps anonymous like every audit row (FD-14 statements 2 and 3). Activated, with a window and an ADR-0017 deletion path, by one reviewed registry change.',
     blockedBy: 'G-ID-RET-1 (the Customer & Identity per-table retention pass; FD-14 follow-up F-4)',
   }),
+  // FIX-DIAG-011 (plan D-18): the AI rollout record, deferred (G-DIAG-RET-1)
+  Object.freeze({
+    id: 'diagnosis-ai-rollout',
+    owner: '@fixora/domain-diagnosis-ai',
+    table: 'diagnosis.ai_rollouts',
+    classification: 'INTERNAL',
+    description:
+      'The AI rollout record (OD-W9-17): the model, prompt and rule versions the diagnosis analysis runs as per environment, the proposer and the approver by internal id, an opaque evidence reference, the status and instants; no free text.',
+    status: 'deferred',
+    reason:
+      'No period is named for the record of which AI versions ran where and who approved them; the Diagnosis & AI per-table retention pass (G-DIAG-RET-1) has not yet established whether an existing decision covers it. Until then every row is kept, never purged automatically, nothing is deleted by a retention job and the schema refuses DELETE and TRUNCATE. Account erasure removes nothing here: a row holds no personal content beyond internal user ids, which erasure keeps anonymous like every audit row (FD-14 statements 2 and 3). Activated, with a window and an ADR-0017 deletion path, by one reviewed registry change.',
+    blockedBy: 'G-DIAG-RET-1 (the Diagnosis & AI per-table retention pass; FD-14 follow-up F-4)',
+  }),
   // FIX-ECO-001 (plan D-17): every table of the ecosystem schema, deferred (OD-W10-07 B)
   ...(
     [

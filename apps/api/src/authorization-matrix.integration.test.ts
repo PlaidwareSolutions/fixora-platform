@@ -232,6 +232,12 @@ const ROLE_MATRIX: Readonly<Record<string, readonly string[]>> = Object.freeze({
     'diagnostic.review.read',
     'diagnostic.review.complete',
     'diagnostic.evidence.read',
+    // FIX-DIAG-011 (identity-ai-rollout-permissions): the AI version and rollout keys, platform_admin
+    // only (OD-W9-17; ops_agent holds none, OD-W9-06 A)
+    'ai-version.register',
+    'ai-rollout.read',
+    'ai-rollout.propose',
+    'ai-rollout.decide',
     // FIX-FUL-002 (0043): the three dispatch keys, platform_admin only
     'dispatch.match',
     'dispatch.escalate',

@@ -1825,6 +1825,145 @@ export type HumanReviewResponse = {
   readonly requested_at: string;
 };
 
+/** A model version of the provider ADR-0016 names, with the reason. */
+export type RegisterModelVersionRequest = {
+  readonly provider_key: string;
+  readonly model_key: string;
+  readonly version_label: string;
+  readonly reason: string;
+};
+
+/** A prompt version by key, number and content checksum, with the reason. */
+export type RegisterPromptVersionRequest = {
+  readonly prompt_key: string;
+  readonly version_number: number;
+  readonly content_checksum: string;
+  readonly reason: string;
+};
+
+/** A rule version by key, number and content checksum, with the reason. */
+export type RegisterRuleVersionRequest = {
+  readonly rule_key: string;
+  readonly version_number: number;
+  readonly content_checksum: string;
+  readonly reason: string;
+};
+
+/** A registered model version. */
+export type ModelVersionResponse = {
+  readonly model_version_id: string;
+  readonly provider_key: string;
+  readonly model_key: string;
+  readonly version_label: string;
+  readonly created_at: string;
+};
+
+/** A registered prompt version: its key, number and checksum, never its content. */
+export type PromptVersionResponse = {
+  readonly prompt_version_id: string;
+  readonly prompt_key: string;
+  readonly version_number: number;
+  readonly content_checksum: string;
+  readonly created_at: string;
+};
+
+/** A registered rule version: its key, number and checksum, never its content. */
+export type RuleVersionResponse = {
+  readonly rule_version_id: string;
+  readonly rule_key: string;
+  readonly version_number: number;
+  readonly content_checksum: string;
+  readonly created_at: string;
+};
+
+/** The registered model version, and whether this request created it. */
+export type ModelVersionRegistrationResponse = {
+  readonly created: boolean;
+  readonly version: ModelVersionResponse;
+};
+
+/** The registered prompt version, and whether this request created it. */
+export type PromptVersionRegistrationResponse = {
+  readonly created: boolean;
+  readonly version: PromptVersionResponse;
+};
+
+/** The registered rule version, and whether this request created it. */
+export type RuleVersionRegistrationResponse = {
+  readonly created: boolean;
+  readonly version: RuleVersionResponse;
+};
+
+/** The newest registered versions of each kind. */
+export type AiVersionListResponse = {
+  readonly models: readonly ModelVersionResponse[];
+  readonly prompts: readonly PromptVersionResponse[];
+  readonly rules: readonly RuleVersionResponse[];
+};
+
+/** A rollout (kind rollout: the three version ids and the evidence reference) or a rollback (kind rollback: the earlier superseded rollout to return to), against the active rollout the proposer read (null when none is active). */
+export type ProposeAiRolloutRequest = {
+  readonly kind: "rollout" | "rollback";
+  readonly model_version_id?: string;
+  readonly prompt_version_id?: string;
+  readonly rule_version_id?: string;
+  readonly evidence_reference?: string;
+  readonly rollback_to_rollout_id?: string;
+  readonly expected_active_rollout_id: string | null;
+  readonly reason: string;
+};
+
+/** A decision on a proposed rollout at the version read (FIX-API-004), with the reason. */
+export type AiRolloutDecisionRequest = {
+  readonly expected_version: number;
+  readonly reason: string;
+};
+
+/** A rollout record: the version set an environment runs as, who proposed and who decided it. A rollback is its own record. */
+export type AiRolloutResponse = {
+  readonly ai_rollout_id: string;
+  readonly environment: "development" | "staging" | "production";
+  readonly kind: "ROLLOUT" | "ROLLBACK";
+  readonly status: "PROPOSED" | "ACTIVE" | "SUPERSEDED" | "DECLINED";
+  readonly model_version_id: string;
+  readonly prompt_version_id: string;
+  readonly rule_version_id: string;
+  readonly base_rollout_id: string | null;
+  readonly rollback_of_rollout_id: string | null;
+  readonly evidence_reference: string;
+  readonly proposed_by: string;
+  readonly proposed_at: string;
+  readonly decided_by: string | null;
+  readonly decided_at: string | null;
+  readonly superseded_at: string | null;
+  readonly version: number;
+};
+
+/** The active rollout of this environment (null when none) and a page of its rollout history, newest first. */
+export type AiRolloutListResponse = {
+  readonly environment: "development" | "staging" | "production";
+  readonly active: {
+    readonly ai_rollout_id: string;
+    readonly environment: "development" | "staging" | "production";
+    readonly kind: "ROLLOUT" | "ROLLBACK";
+    readonly status: "PROPOSED" | "ACTIVE" | "SUPERSEDED" | "DECLINED";
+    readonly model_version_id: string;
+    readonly prompt_version_id: string;
+    readonly rule_version_id: string;
+    readonly base_rollout_id: string | null;
+    readonly rollback_of_rollout_id: string | null;
+    readonly evidence_reference: string;
+    readonly proposed_by: string;
+    readonly proposed_at: string;
+    readonly decided_by: string | null;
+    readonly decided_at: string | null;
+    readonly superseded_at: string | null;
+    readonly version: number;
+  } | null;
+  readonly rollouts: readonly AiRolloutResponse[];
+  readonly next_after: string | null;
+};
+
 /** The open human reviews, oldest first. */
 export type HumanReviewQueueResponse = {
   readonly reviews: readonly HumanReviewQueueEntry[];
@@ -3830,6 +3969,54 @@ export interface OperationTypes {
     readonly query: undefined;
     readonly body: InviteHouseholdMemberRequest;
     readonly data: HouseholdInvitationResponse;
+  };
+  readonly listAiRollouts: {
+    readonly params: undefined;
+    readonly query: { readonly limit?: number; readonly after?: string; };
+    readonly body: undefined;
+    readonly data: AiRolloutListResponse;
+  };
+  readonly proposeAiRollout: {
+    readonly params: undefined;
+    readonly query: undefined;
+    readonly body: ProposeAiRolloutRequest;
+    readonly data: AiRolloutResponse;
+  };
+  readonly approveAiRollout: {
+    readonly params: { readonly rolloutId: string; };
+    readonly query: undefined;
+    readonly body: AiRolloutDecisionRequest;
+    readonly data: AiRolloutResponse;
+  };
+  readonly declineAiRollout: {
+    readonly params: { readonly rolloutId: string; };
+    readonly query: undefined;
+    readonly body: AiRolloutDecisionRequest;
+    readonly data: AiRolloutResponse;
+  };
+  readonly listAiVersions: {
+    readonly params: undefined;
+    readonly query: undefined;
+    readonly body: undefined;
+    readonly data: AiVersionListResponse;
+  };
+  readonly registerModelVersion: {
+    readonly params: undefined;
+    readonly query: undefined;
+    readonly body: RegisterModelVersionRequest;
+    readonly data: ModelVersionRegistrationResponse;
+  };
+  readonly registerPromptVersion: {
+    readonly params: undefined;
+    readonly query: undefined;
+    readonly body: RegisterPromptVersionRequest;
+    readonly data: PromptVersionRegistrationResponse;
+  };
+  readonly registerRuleVersion: {
+    readonly params: undefined;
+    readonly query: undefined;
+    readonly body: RegisterRuleVersionRequest;
+    readonly data: RuleVersionRegistrationResponse;
   };
   readonly listAuditEvents: {
     readonly params: undefined;
