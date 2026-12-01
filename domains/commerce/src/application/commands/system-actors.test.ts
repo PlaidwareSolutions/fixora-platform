@@ -27,6 +27,8 @@ describe('FIX-COM-004 D-5: the Commerce system actors', () => {
       'commerce.provider-webhook': 'automation',
       // G-COM-DEL-1 (reporting half): owned by the domain, as service-execution.erasure-held-report
       'commerce.erasure-held-report': 'consumer',
+      // FIX-COM-004 Part 3 (P3-D10): the provider-calling sweep on the payments queue
+      'commerce.reconcile-provider-facts': 'job',
     };
     const owners: Record<string, string> = { 'commerce.erasure-held-report': 'commerce' };
     expect(Object.keys(COMMERCE_SYSTEM_ACTORS).sort()).toEqual(Object.keys(kinds).sort());

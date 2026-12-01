@@ -26,7 +26,13 @@ const sources = readdirSync(root, { recursive: true, encoding: 'utf8' })
   .filter((name) => name.endsWith('.ts') && !/\.(test|test-support)\.ts$/.test(name))
   .map((name) => ({ name, text: stripComments(readFileSync(`${root}${name}`, 'utf8')) }));
 
-const PROVIDER_CALLS = /\b(callPaymentProvider|resolvePaymentCall)\s*\(/g;
+// FIX-COM-004 Part 3: the provider sweep's bound read and its re-settlement of a recorded event
+// (the payments package's own transaction) are held to the same rule
+const PROVIDER_CALLS = /\b(callPaymentProvider|resolvePaymentCall|settleFromRecordedEvent)\s*\(/g;
+const PROVIDER_CALLERS: ReadonlySet<string> = new Set([
+  'commands/advance.ts',
+  'commands/provider-sweep.ts',
+]);
 
 /** The index ranges inside the parentheses of every `.transaction(` call. */
 function transactionRanges(text: string): [number, number][] {
@@ -69,10 +75,10 @@ describe('FIX-COM-002: the application layer reaches the provider only outside a
     );
   });
 
-  test('only the advance names the provider orchestrator, and never inside a .transaction( callback', () => {
+  test('only the advance and the provider sweep name the provider orchestrator, and never inside a .transaction( callback', () => {
     for (const { name, text } of sources) {
       const named = [...text.matchAll(PROVIDER_CALLS)].length > 0;
-      expect(named, name).toBe(name === 'commands/advance.ts');
+      expect(named, name).toBe(PROVIDER_CALLERS.has(name));
       expect(callsInsideTransactions(text), name).toEqual([]);
     }
   });
@@ -164,6 +170,32 @@ describe('FIX-COM-002: the application layer reaches the provider only outside a
     );
     expect(recorder.text).not.toMatch(
       /approvedScopeOf|runtime\.(approvedScope|parties|memberships|policy)/,
+    );
+  });
+});
+
+describe('FIX-COM-004 Part 3: the provider sweep never sends a call', () => {
+  const sweep = sources.find((s) => s.name === 'commands/provider-sweep.ts');
+
+  test('it names no send, and every advance it runs is record-only under its own actor', () => {
+    if (sweep === undefined) throw new Error('provider-sweep.ts not found');
+    expect(sweep.text).not.toMatch(/\bcallPaymentProvider\b/);
+    const advances = [...sweep.text.matchAll(/advancePaymentIntent\(([^)]*)\)/g)];
+    expect(advances.length).toBeGreaterThan(0);
+    for (const advance of advances) {
+      expect(advance[1]).toMatch(/\{\s*recordOnly: true, actor: RUN\.actor\s*\}/);
+      // never a person's READ, which may send a call the provider did not take
+      expect(advance[1]).not.toMatch(/\bread\b/);
+    }
+  });
+
+  test('the provider calls and the re-settlement are guarded against a surrounding transaction', () => {
+    if (sweep === undefined) throw new Error('provider-sweep.ts not found');
+    expect(sweep.text).toMatch(
+      /outsideAnyTransaction\('settleFromRecordedEvent'\);\s*settlement = await settleFromRecordedEvent\(/,
+    );
+    expect(sweep.text).toMatch(
+      /outsideAnyTransaction\('resolvePaymentCall'\);\s*try \{\s*const resolved = await resolvePaymentCall\(/,
     );
   });
 });

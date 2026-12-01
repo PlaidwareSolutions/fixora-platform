@@ -49,6 +49,7 @@ import {
   PROVIDER_ANSWER_ACTOR,
   PROVIDER_WEBHOOK_ACTOR,
   RECONCILE_PAYMENTS_ACTOR,
+  RECONCILE_PROVIDER_FACTS_ACTOR,
 } from '../application/commands/actors.js';
 import {
   type ProviderWebhookOutcome,
@@ -75,6 +76,12 @@ import {
   PART_2,
   createOutboxTransitionSink,
 } from '../application/commands/outbox-sink.js';
+import {
+  type ProviderSweepRun,
+  type ProviderSweepSummary,
+  RECONCILE_PROVIDER_FACTS_SETTINGS,
+  reconcileProviderFactsSweep,
+} from '../application/commands/provider-sweep.js';
 import {
   RECONCILE_PAYMENTS_SETTINGS,
   type SweepRun,
@@ -179,6 +186,8 @@ export {
   PROVIDER_WEBHOOK_ACTOR,
   RECONCILE_PAYMENTS_ACTOR,
   RECONCILE_PAYMENTS_SETTINGS,
+  RECONCILE_PROVIDER_FACTS_ACTOR,
+  RECONCILE_PROVIDER_FACTS_SETTINGS,
   // re-review N-4: the work-order states Commerce knows, held equal to Service Execution's in apps/api
   WORK_ORDER_STATES_KNOWN,
   WORK_ORDER_STATES_REFUSING_CHARGE,
@@ -187,6 +196,8 @@ export type {
   CommerceConsumedEvent,
   CommerceConsumerEffect,
   CommerceEventConsumer,
+  ProviderSweepRun,
+  ProviderSweepSummary,
   ProviderWebhookOutcome,
   SweepRun,
   SweepSummary,
@@ -318,6 +329,13 @@ export interface CommerceApplication {
   readonly jobs: {
     /** `ReconcilePayments`, part 1 (D-7): record-only; never calls a provider. */
     readonly reconcilePayments: (run?: SweepRun) => Promise<SweepSummary>;
+    /**
+     * FIX-COM-004 Part 3 (P3-D1 to P3-D12): `ReconcilePayments`, the provider-calling half, which
+     * `fixora-worker` runs on the `payments` queue (ADR-0019 PC-11). Restores and settles kept
+     * webhook facts, re-joins held ones, hands the rest to a person, and reads unknown calls when a
+     * provider is composed (none is, OD-W6-17). Never sends a call.
+     */
+    readonly reconcileProviderFacts: (run?: ProviderSweepRun) => Promise<ProviderSweepSummary>;
   };
   /**
    * FIX-COM-004 Part 2 (P2-D4, P2-D8): `ProcessProviderWebhook`, the `PaymentWebhookRecorder` the
@@ -432,6 +450,7 @@ export function composeCommerceApplication(deps: CommerceApplicationDeps): Comme
       }),
     jobs: Object.freeze({
       reconcilePayments: (run?: SweepRun) => reconcilePaymentsSweep(runtime, run),
+      reconcileProviderFacts: (run?: ProviderSweepRun) => reconcileProviderFactsSweep(runtime, run),
     }),
     providerWebhooks: Object.freeze({
       record: (transaction: Transaction, delivery: PaymentWebhookFact) =>
