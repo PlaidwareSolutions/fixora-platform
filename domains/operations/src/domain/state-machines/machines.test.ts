@@ -530,7 +530,7 @@ describe('property: random walks never leave the tables', () => {
         state = next;
       }
     }
-  });
+  }, 30_000);
 
   test('ManualAction: 400 walks with random people and answers; SUCCEEDED only on an exact APPLIED answer', () => {
     const random = generator(4);
@@ -587,5 +587,5 @@ describe('property: random walks never leave the tables', () => {
       }
     }
     expect(succeeded).toBeGreaterThan(0);
-  });
+  }, 30_000);
 });

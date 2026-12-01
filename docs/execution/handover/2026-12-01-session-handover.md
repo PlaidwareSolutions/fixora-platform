@@ -2,6 +2,17 @@
 
 Written for: the Claude session (in any Claude tool) that continues this project, and the owner. It replaces nothing in the authority chain of `CLAUDE.md`; it says where the work stands, what to do first, and what a newcomer would get wrong. The repository is public: this file holds no secrets, no personal names and no machine paths.
 
+## Update after the pause (2026-12-01, later the same day)
+
+At the owner's instruction the lead session merged the two pull requests that were waiting. Where the sections below disagree with this update, this update is current.
+
+- **#506 (FIX-ID-009) is merged** (merge commit `1f8d6da6`) and reconciled (#535): **175 of 255 DONE**, Wave 8 at 8 of 34, 8 IN PROGRESS (FIX-ID-009 is no longer one of them). Migrations 0001 to 0103 are on `main`; every service in Development and Staging was rebuilt from that commit after its CI passed. First actions 3 and 5 of section 3 are done.
+- **#520 is merged** (merge commit `0a077470`): the pull request that completes a requirement now sets it DONE in its own diff (`node scripts/reconcile.mjs --sync --pr N`), and no reconciliation pull request follows. The "Reconciliation" paragraph of section 7 describes the earlier way and applies only to work merged before this. On `main`, `node scripts/progress-metrics.mjs --check` now fails on a real disagreement; `node scripts/reconcile.mjs --sync` repairs it.
+- **Train 4 is unblocked:** FIX-OPS-004 Part A1 (migration 0104) can follow now that 0102 and 0103 are on `main`.
+- **Still open:** G-ID-009-3 must be closed before any real operations-agent account exists; G-TECH-015-FLAKE-1 is undiagnosed. A second slow-runner timeout was seen in CI on the Operations property tests (`domains/operations/src/domain/state-machines/machines.test.ts`, 5 s limit); they now have a 30 s limit.
+- **Added to the repository at the owner's instruction:** the co-founder user testing guide (`docs/testing/`) and the four packages prepared for outside counsel as sent (`docs/01-business/counsel-packages/`). They hold questions prepared by engineering, not counsel's answers; none is recorded yet.
+- Section 9, an account of how the development was executed, was added for the next tool to improve on.
+
 ## 1. How to start
 
 1. Read `CLAUDE.md`, then `docs/00-governance/claude-led-engineering-operating-model.md`, then the progress report `docs/progress/COFOUNDER_DEVELOPMENT_PROGRESS.md` (its "Now" section and the ledger are current as of the commit named in its header).
@@ -101,7 +112,7 @@ The owner's rule of 2026-11-30: where engineering has a recommended option, adop
 - **Lanes.** One builder per lane in its own git worktree, plan first (`docs/implementation/<ID>-plan.md`), then build, then an independent reviewer on a pushed ref. Review tier HIGH for anything that changes authorization, audit, money, what is sent to the server or kept on a device, staff reads of personal data, or a CI or deployment control; fix rounds until no blocker or major remains; every new rule is broken by hand once to prove a named test fails.
 - **Merge trains.** Reviewed branches are merged onto one train branch, the whole battery is run on the combined head (cross-lane failures only show there), and the train is one pull request and one CI run. Record: `docs/implementation/train-N.md`. The battery: `pnpm lint`, `format:check`, `typecheck`, `test:architecture`, `test`, `build`, `bundles:check`, `contracts:validate`, `test:contract`, `events:validate`, `db:validate`, `node --test scripts/*.test.mjs`, `node scripts/engineering-control/check-planning-docs.mjs`, `pnpm test:integration` then `pnpm test:integration:recovery`, `pnpm test:e2e`. Integration and browser suites each need their own empty PostgreSQL database and a Redis database of their own.
 - **After a train merges.** Let `main`'s CI finish on the merge commit before merging anything else: the hosting platform deploys only when the check suite of that commit succeeds, and a cancelled or failed run means every service's deployment is skipped, silently for the smoke (`scripts/railway/smoke.mjs` judges only the newest commit). Confirm a successful deployment at or after the train commit for the API and the worker in both environments (`railway deployment list --service <name> --json`); if skipped, deploy `main` with `railway redeploy --from-source --service <name> -y`, API first (its pre-deploy step runs the migrations), then the worker, the AI worker and the five web apps; Development before Staging. If the manifest gained a variable, `scripts/railway/apply.mjs plan` then `apply` per environment. Then smoke, then reconcile.
-- **Reconciliation** (until #520 merges): only after the merge, on a `docs/reconcile-*` branch: requirement Status lines, the progress report through `node scripts/reconcile.mjs --manifest <file>`, then a second commit that syncs the computed claims as of the branch head (compute with main = HEAD, keep `main_sha` at the real `main` commit); without the second commit the progress-site build test fails in CI. A requirement is DONE only when every part is on `main` and its acceptance criteria are met; a merged part is recorded as a part. Check the requirement file, not the train's description.
+- **Reconciliation** (the way used until #520 merged on 2026-12-01; see the update at the top): only after the merge, on a `docs/reconcile-*` branch: requirement Status lines, the progress report through `node scripts/reconcile.mjs --manifest <file>`, then a second commit that syncs the computed claims as of the branch head (compute with main = HEAD, keep `main_sha` at the real `main` commit); without the second commit the progress-site build test fails in CI. A requirement is DONE only when every part is on `main` and its acceptance criteria are met; a merged part is recorded as a part. Check the requirement file, not the train's description.
 - **Numbers that must not collide.** Migrations are numbered without gaps (`db:validate` refuses a gap); the system-actor registry (`contracts/schemas/system-actors.json`, `platform/events/src/actors.ts`) has one version per addition. Current use is in section 4. Generated contract files and the count pins (one name per line) are regenerated (`pnpm contracts:generate`, `FIXORA_UPDATE_PINS=1`), never merged by hand.
 - **Public repository.** Everything committed, every pull request text and every CI log and artifact is world-readable. No secrets, sealed values, personal data or privileged advice. Sealed deployment values are set by the owner and never appear in a session; staff session tokens are never handled by a session (the owner runs `scripts/staff/staff-call.mjs`).
 - **Boundaries that held throughout.** No Production lane without the owner's explicit go-ahead. No hand writes to a deployed database. Never flip a deployed service to a development mode or add a localhost origin to a deployed API. Never amend or force-push a pushed branch. Governance, ADR, spend, sequence and catalog pull requests carry the `needs-owner` label and only the owner merges them.
@@ -120,3 +131,67 @@ The owner's rule of 2026-11-30: where engineering has a recommended option, adop
 - **The progress-site renderer refuses angle brackets** in the report, and the progress site itself sits behind access control: never fetch it from a session; build it locally (`pnpm progress-site:build`).
 - **Operations app pages may not import `lib/`**; gating lives in components. Its lint does not cover `e2e/`.
 - **Never claim from a train's description.** Train 2's said FIX-TECH-019 would complete; its Part 2 was not built. Read the requirement file.
+
+## 9. How the development was executed (an account to improve on)
+
+Section 7 gives the rules. This section describes the way of working as it was actually run until the pause, with what held up and what cost time, so that the next tool can change it on purpose. Nothing here is a governance rule; where it differs from the Operating Manual, the manual wins until the owner approves a change.
+
+### 9.1 The shape
+
+- **One owner, who does not write code.** The owner decides product, legal, commercial and spending questions, merges governance pull requests, seals deployment secrets, and sits at the keyboard for Staging runs that need a staff session. Everything else is done by Claude sessions.
+- **Lead sessions and their subagents.** A lead session plans, briefs, reviews results, stacks branches, runs the gates, merges and reconciles. It does not build inside its own context: each requirement is given to a builder subagent in its own git worktree, and each review to a separate reviewer subagent that sees the pushed code and the requirement, not the builder's reasoning.
+- **Four leads at the peak** (from 2026-11-27): Waves 5 and 6 with all reconciliation; Wave 7; Waves 8 to 11 planning and the Operations work; the technician app. The split followed code ownership so that lanes rarely touched the same files. Sessions could not see each other's context; the owner carried messages between them by pasting.
+
+### 9.2 The life of one requirement
+
+1. **Row.** A requirement file under `docs/requirements/wave-N/` with acceptance criteria, listed in the wave's execution sequence and in the catalog.
+2. **Plan.** `docs/implementation/<ID>-plan.md`: sources read, decisions taken with the option not taken, what is out of scope, the tests, every open question registered with an id. The owner removed the plan-approval gate on 2026-10-31; the lead adopts the plan unless it contains a reserved decision.
+3. **Build** in a worktree, by a builder that may not push, install or use the network.
+4. **Review** by an independent reviewer, tier chosen by risk; fix rounds until no blocker or major finding is left. Each new rule is broken by hand once to show that a named test fails.
+5. **Gate.** The full local battery on the branch (section 7).
+6. **Train.** Reviewed branches are stacked on one train branch, the battery is run again on the combined head, one pull request, one CI run on the exact head.
+7. **Deploy and smoke.** The hosting platform deploys `main` after its CI passes; the smoke script checks Development, then Staging.
+8. **Reconcile.** Status lines and the progress report are updated after the merge; a requirement is DONE only on `main`.
+
+### 9.3 How decisions were taken
+
+- Questions for the owner were gathered per wave and asked in rounds of up to four, each with options, the trade-off and a recommendation. Answers are recorded in a numbered founder-round file before anything is built on them.
+- Since 2026-11-30 the owner's standing rule is to adopt the recommended option and report. It does not cover values only the owner or a professional can name; those stay as fail-closed placeholders with a registered id.
+- Open questions and engineering gaps live in one register per wave. A gap has an id, an owner and a condition for when it must be closed.
+
+### 9.4 What made the parallel work safe
+
+- One worktree per lane; nobody edits another lane's checkout.
+- Reserved numbers handed out by one lead: migration numbers and system-actor registry versions.
+- Two integration-test slots on the one machine, each run with its own database and Redis database.
+- One reconciler and one editor of the progress report.
+- Generated files and count pins are regenerated at stacking, never merged by hand.
+
+### 9.5 What held up well
+
+- Independent review found real faults in most HIGH-tier lanes; the second review round still found some.
+- The combined-head battery caught failures that no single lane showed.
+- Fail-closed placeholders let building continue while about two dozen owner and counsel answers were outstanding, without inventing any value.
+- The plan and register files made it possible for a session to resume after losing its context.
+
+### 9.6 What cost time or went wrong
+
+- **The owner as message carrier.** Coordination between sessions depended on the owner pasting status notes. It was slow and it loaded the person whose time was scarcest.
+- **Reconciliation by hand.** The progress report is one very long file whose table cells are edited by exact text match; cells keep growing with "Earlier text". The reconciliation of FIX-ID-009 alone needed three corrections before the site build passed (a doubled cell, an extra cell, a count in a second table). #520 moves the DONE mark into the completing pull request, which removes one step, not the file's fragility.
+- **Requirements split into parts.** Many rows merged as "Part 1" and stayed IN PROGRESS. Once, a row was announced complete from a train description when a part was unbuilt. The requirement file is the only reliable source.
+- **Deployment depends on an unbroken CI run of `main`.** A quick second merge cancels the first run and the deployment is skipped without any alarm; the smoke does not notice. A deployment was skipped three times this way (two cancelled runs, one failed run).
+- **A flaky browser test is still undiagnosed** (G-TECH-015-FLAKE-1) and has turned `main` red twice.
+- **State outside the repository.** Helper scripts, hand-over briefs and the lead's memory were on one machine. About 224 worktrees and many test databases were never cleaned up.
+- **Stacking friction.** Register sections were renumbered and count pins regenerated at every stack; a lane whose migration number came after an unmerged one could only be tested under a temporary number.
+- **Owner questions piled up.** Lanes registered questions faster than rounds were held; five built features wait on lists only the owner can name.
+- **The local battery is long and the machine is one.** With two integration slots, gates queued behind each other, and nothing else could run during a train gate.
+- **Context loss.** Long sessions were summarized several times; details survived only where they had been written into a plan, a register or a record.
+
+### 9.7 Questions for whoever improves this
+
+1. Can one tool replace the four sessions and the pasted messages, with lanes as its own subagents and a shared task list?
+2. Should the progress report be generated from the requirement files, the ledger data and the merge history, with only short narrative written by hand?
+3. Should a requirement be sized so that it merges whole, with later work as a new row, so that IN PROGRESS means "being built now"?
+4. Can the deployment be tied to a check that cannot be cancelled by the next merge, or can the smoke fail when a service is behind `main`?
+5. Should owner questions be asked when a lane registers them, in small batches, so that built work does not wait?
+6. Which of the machine-local helpers belong in the repository as scripts with tests?
