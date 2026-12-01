@@ -87,8 +87,28 @@ the origin check, the store, the `/session` routes, the forwarder) composed by
 provider adapter, the process-wide holder). This app adds only `src/app/session/[[...action]]/route.ts`,
 `src/app/api/v1/[...path]/route.ts`, its cookie `__Host-fixora-mgmt` and its forwarded operations
 (`src/lib/server/forwarded-operations.ts`: `getCurrentUserContext`, `listPolicies`,
-`confirmRecentSignIn`, held equal to the calls by the source scan). The browser holds only the HttpOnly
+`confirmRecentSignIn` and each screen's operations, held equal to the calls by the source scan). The browser holds only the HttpOnly
 cookie, talks only to its own origin (`connect-src 'self'`) and loads no vendor SDK.
+
+## The markets screen (FIX-MGMT-002)
+
+`/manage/markets` lists the markets, their service regions with their ZIP coverage and their
+communities (`listMarkets`), and runs the governed geography commands: rename a market or set its
+time zone (`updateMarket`), rename a region (`renameServiceRegion`), open or close it
+(`openServiceRegion`, `closeServiceRegion`), replace its ZIP list (`updateServiceRegionCoverage`, the
+added and removed ZIPs shown before "Confirm" and the server's answer after), apply the current list
+again (the repair for homes created before their ZIP was covered) and rename a community
+(`renameCommunity`). The page mounts only for a holder of `geography.read` (the page gate,
+`src/components/require-permission.tsx`); every command is authorised by its route
+(`geography.manage`). No create or activate control (OD-W8-09) and no waitlist count (OD-W8-11:
+`getWaitlistDemand` is neither called nor forwarded). Record: `docs/implementation/FIX-MGMT-002-plan.md`.
+
+**The command layer** (`src/lib/commands/`) is what every Management screen uses: the generated client,
+renewal once (never on `AUTH_RECENT_SIGN_IN_REQUIRED`), one `Idempotency-Key` per submission from the
+draft store (reused on a retry of the same body, new when the body changes), refusals by code with a
+closed id, plain text and an effect (deny by default), and a confirmation step (`ActionPanel`) that
+states the change before anything is sent. Mutation controls are not rendered while the shell says
+actions are not allowed, and are off while a screen's data is stale or being read again.
 
 ## Pages hold no data
 
@@ -98,7 +118,7 @@ script-readable cookie, a URL, a log or a report, and no vendor SDK is loaded (F
 
 ## What is deliberately not here
 
-- Every Management screen (FIX-MGMT-002 onward), each with its own navigation entry and permission.
+- Every later Management screen (FIX-MGMT-003 onward), each with its own navigation entry and permission.
 - Edge access and the live proof (FIX-SEC-005 Part 3); hostnames (OD-W8-13).
 - Analytics beyond the redacting reporter (specification section 15 names no event for the shell).
 - Design tokens and UI components (`@fixora/design-system`, `@fixora/ui`, client requirements).

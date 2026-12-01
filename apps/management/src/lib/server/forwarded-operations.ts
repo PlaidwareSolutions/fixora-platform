@@ -11,6 +11,14 @@ export const FORWARDED_OPERATION_IDS = Object.freeze([
   'getCurrentUserContext',
   'listPolicies',
   'confirmRecentSignIn',
+  // FIX-MGMT-002: the markets screen (geography-api.ts)
+  'listMarkets',
+  'updateMarket',
+  'renameServiceRegion',
+  'updateServiceRegionCoverage',
+  'openServiceRegion',
+  'closeServiceRegion',
+  'renameCommunity',
 ] as const satisfies readonly OperationId[]);
 
 /** Method and contract path of each forwarded operation, from the generated operation table. */

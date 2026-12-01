@@ -104,7 +104,14 @@ export function ShellView({
         {/* data-actions states what every screen is told (D9), so a browser test can read it */}
         <div data-actions={allowed ? 'on' : 'off'}>
           <ShellContext.Provider
-            value={{ userId, degraded, offline, actionsAllowed: allowed, retryAccess: onRetry }}
+            value={{
+              userId,
+              permissions,
+              degraded,
+              offline,
+              actionsAllowed: allowed,
+              retryAccess: onRetry,
+            }}
           >
             {children}
           </ShellContext.Provider>
