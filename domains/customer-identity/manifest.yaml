@@ -101,6 +101,7 @@ operations:
     - RevealUserContactDetails
     - ListRoleAssignments
     - ListRoleChangeRequests
+    - ListRoles
   # Section 16
   jobs:
     - ExpireHouseholdInvitations
