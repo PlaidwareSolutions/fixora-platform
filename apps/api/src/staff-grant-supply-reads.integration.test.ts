@@ -155,10 +155,13 @@ describe('G-ID-009-3: a staff-kind grant needs a staff session on the non-staff 
     }
   });
 
-  test.each(['ops_agent', 'platform_admin'] as const)(
-    '%s: every one of the six reads is refused on a one-factor session and on a session older than eight hours, and answers 200 on a staff session',
-    async (role) => {
-      const person = role === 'ops_agent' ? agent : world.reviewer;
+  test.each([
+    { role: 'ops_agent', who: 'agent' },
+    { role: 'platform_admin', who: 'reviewer' },
+  ] as const)(
+    '$role: every one of the six reads is refused on a one-factor session and on a session older than eight hours, and answers 200 on a staff session',
+    async ({ role, who }) => {
+      const person = who === 'agent' ? agent : world.reviewer;
       for (const [operationId, suffix] of SIX_READS) {
         for (const [technician, company] of [
           [technicianA, companyA],
@@ -244,9 +247,12 @@ describe('G-ID-009-3: a staff-kind grant needs a staff session on the non-staff 
    * gets on a staff session names a staff grant. A future route outside `/manage` on any of these keys
    * is therefore covered without a change here.
    */
-  test.each(['ops_agent', 'platform_admin'] as const)(
-    '%s alone: on every key the role holds, a weak session is never allowed; a staff session is allowed only through a staff grant',
-    async (role) => {
+  test.each([
+    { role: 'ops_agent', minKeys: 21, minAllows: 15 },
+    { role: 'platform_admin', minKeys: 40, minAllows: 30 },
+  ] as const)(
+    '$role alone: on every key the role holds, a weak session is never allowed; a staff session is allowed only through a staff grant',
+    async ({ role, minKeys, minAllows }) => {
       // registration assigns the homeowner role (OD-ID-002-03); revoked here, so every grant this
       // person holds is the staff role under test (a key the person also holds as a homeowner is
       // allowed through the homeowner grant by design, H-S1, and is not a staff decision)
@@ -265,7 +271,7 @@ describe('G-ID-009-3: a staff-kind grant needs a staff session on the non-staff 
         "SELECT p.key, p.resource_type FROM identity.permissions p JOIN identity.role_permissions rp ON rp.permission_id = p.id JOIN identity.roles r ON r.id = rp.role_id WHERE r.key = $1 AND r.kind = 'staff' ORDER BY p.key",
         [role],
       );
-      expect(keys.length).toBeGreaterThan(role === 'ops_agent' ? 21 : 40);
+      expect(keys.length).toBeGreaterThan(minKeys);
       const pipelineAuthorizer = enforceStaffGrantStrength(a().authorizer, {
         now: () => new Date(),
       });
@@ -309,7 +315,7 @@ describe('G-ID-009-3: a staff-kind grant needs a staff session on the non-staff 
           expect(strong.allowedBy?.roleKind, `${role} ${key}`).toBe('staff');
         }
       }
-      expect(strongAllows).toBeGreaterThan(role === 'ops_agent' ? 15 : 30);
+      expect(strongAllows).toBeGreaterThan(minAllows);
     },
   );
 });
