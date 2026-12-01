@@ -857,38 +857,13 @@ export async function startE2eApi(): Promise<{ close(): Promise<void> }> {
     logger,
     outbox,
   });
-  // FIX-SVC-002: the Service Execution application of the routes (FIX-HO-015: also the history's
-  // text reads); FIX-TECH-010: with the loopback store and E2E evidence limits
-  const serviceApplication = composeServiceApplication({
-    database,
-    // FIX-SVC-007 D-5: refused completions recorded on the decision pool, as the bootstrap
-    refusalDatabase: decisionDatabase,
-    logger,
-    outbox, // FIX-SVC-004 D-4, as the bootstrap
-    // as the bootstrap: the lookups of a Fulfillment instance on the decision pool (P1)
-    fulfillment: createServiceFulfillmentAdapter(
-      composeFulfillmentApplication({ database: decisionDatabase, logger, outbox }).lookups,
-    ),
-    technicians: createServiceTechnicianAdapter(fulfillmentSupply),
-    // test data, not the decided limits (OD-SVC-001-01 is configuration of a deployed API)
-    objectStore: storage.store,
-    evidenceLimits: {
-      allowedContentTypes: ['image/jpeg', 'image/png'],
-      maxSizeBytes: 100_000,
-    },
-    // FIX-TECH-012: the production completion policy adapter over the real Trust & Risk
-    // facade, as the bootstrap; no version is active until a spec activates a FIXTURE one
-    policy: createServicePolicyAdapter(trustRiskFacade),
-    // FIX-HO-014 H-6: as the bootstrap, the interim sign-off statement version this
-    // environment serves (development: served; production would read null, OD-W7-13)
-    signoffStatementVersion: interimSignoffStatementVersion(IDENTITY.environment),
-  });
   const authorizer = createE2eAuthorizer({
     real: composition.authorizer,
     profileOf: (subject) => provider.profileOf(subject),
   });
   const webOrigin = process.env.E2E_WEB_ORIGIN ?? 'http://127.0.0.1:3101';
   // FIX-OPS-002 Part 2: hoisted so the Operations manual-action ports reach the same application
+  // (FIX-HO-015: also the service history's text reads)
   const serviceExecutionApplication = composeServiceApplication({
     database,
     // FIX-SVC-007 D-5: refused completions recorded on the decision pool, as the bootstrap
@@ -960,11 +935,7 @@ export async function startE2eApi(): Promise<{ close(): Promise<void> }> {
           // FIX-SVC-002: the Service Execution routes over the real application (FIX-TECH-010: with the
           // loopback store and E2E evidence limits)
           serviceExecution: {
-<<<<<<< HEAD
-            application: serviceApplication,
-=======
             application: serviceExecutionApplication,
->>>>>>> origin/main
             requestProperty: async (serviceRequestId) =>
               (await fulfillment.lookups.requestFacts(serviceRequestId))?.propertyId,
             contractorOfTechnician: async (technicianId) =>
@@ -1010,7 +981,7 @@ export async function startE2eApi(): Promise<{ close(): Promise<void> }> {
             // household reads
             serviceHistoryText: composeServiceHistoryText({
               requests: fulfillment.queries,
-              workOrders: serviceApplication.queries,
+              workOrders: serviceExecutionApplication.queries,
             }),
           },
           diagnosis,

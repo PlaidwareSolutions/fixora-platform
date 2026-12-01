@@ -1,13 +1,9 @@
 import type { CustomerIdentityApplication } from '@fixora/domain-customer-identity/application';
-<<<<<<< HEAD
-=======
 import { DISPATCH_ASSIGN } from '@fixora/domain-marketplace-fulfillment/application';
 import {
   WORK_ORDER_ENDED_ASSIGNMENT_CLOSE,
   WORK_ORDER_REJECTION_PATH_CONFIRM,
 } from '@fixora/domain-service-execution/application';
-import type { HomeIntelligenceApplication } from '@fixora/domain-home-intelligence/application';
->>>>>>> origin/main
 import type { ServiceIdentity } from '@fixora/platform-observability';
 
 import type { RouteDefinition } from '../http/router.js';
