@@ -368,9 +368,8 @@ describe('proposeAction (invariants 2 and 3)', () => {
     );
   });
 
-  test('on main no kind is declared, so every proposal is refused (G-OPS-002-1)', async () => {
+  test('on main a kind outside the declared list is refused (FIX-OPS-002 Part 2 D-21)', async () => {
     const { MANUAL_ACTION_KINDS } = await import('./invariants.js');
-    expect(MANUAL_ACTION_KINDS).toEqual([]);
     expect(code(() => proposeAction(base, MANUAL_ACTION_KINDS))).toBe(
       'OPERATIONS_MANUAL_ACTION_KIND_UNKNOWN',
     );

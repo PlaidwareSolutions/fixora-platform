@@ -61,6 +61,26 @@ export const OPS_CASE_CLOSE = declare({
   description: 'Close a resolved Operations case (staff; CloseOpsCase).',
 });
 
+// FIX-OPS-002 Part 2 (plan D-25): the manual-action keys, `platform_admin` only (seeded by
+// `identity-operations-manual-action-permissions`; G-OPS-002-5 for `ops_agent`). Holding one of
+// these never grants the owning domain's own key: the execute route also authorises the kind's
+// owning permission (D-26).
+export const OPS_MANUAL_ACTION_PROPOSE = declare({
+  key: 'ops-manual-action.propose',
+  description:
+    'Propose a manual action on an Operations case: one declared owning-domain staff command with a reason (staff; ProposeManualAction).',
+});
+export const OPS_MANUAL_ACTION_AUTHORIZE = declare({
+  key: 'ops-manual-action.authorize',
+  description:
+    'Authorize a proposed manual action under its separation-of-duties rule (staff; AuthorizeManualAction).',
+});
+export const OPS_MANUAL_ACTION_EXECUTE = declare({
+  key: 'ops-manual-action.execute',
+  description:
+    'Execute an authorized manual action: call its owning-domain command once (staff power action; ExecuteManualAction).',
+});
+
 export const OPERATIONS_PERMISSIONS: readonly OperationsPermission[] = Object.freeze([
   OPS_QUEUE_READ,
   OPS_CASE_READ,
@@ -70,4 +90,7 @@ export const OPERATIONS_PERMISSIONS: readonly OperationsPermission[] = Object.fr
   OPS_CASE_NOTE_ADD,
   OPS_CASE_RESOLVE,
   OPS_CASE_CLOSE,
+  OPS_MANUAL_ACTION_PROPOSE,
+  OPS_MANUAL_ACTION_AUTHORIZE,
+  OPS_MANUAL_ACTION_EXECUTE,
 ]);

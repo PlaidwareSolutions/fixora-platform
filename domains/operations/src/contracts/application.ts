@@ -36,6 +36,29 @@ import {
   resolveOpsCaseCommand,
 } from '../application/commands/case-commands.js';
 import { createCaseIntakeConsumers } from '../application/commands/case-intake.js';
+import {
+  type AuthorizeManualActionInput,
+  type ExecuteManualActionInput,
+  type ExecuteManualActionResult,
+  type ExecutionCompletion,
+  type ManualActionCommandData,
+  type ManualActionCommandResult,
+  type ProposeManualActionInput,
+  authorizeManualActionCommand,
+  completeManualActionExecution,
+  executeManualActionCommand,
+  proposeManualActionCommand,
+} from '../application/commands/manual-action-commands.js';
+import type {
+  ManualActionCall,
+  ManualActionPort,
+  ManualActionPorts,
+} from '../application/ports/manual-action-ports.js';
+import {
+  MANUAL_ACTION_KINDS,
+  type ManualActionKindDeclaration,
+  validateKindDeclarations,
+} from '../domain/state-machines/invariants.js';
 import { createOperationsConsumers } from '../application/commands/erasure-held-report.js';
 import {
   type SlaRunResult,
@@ -154,8 +177,11 @@ export function createOperationsCaseIntake(deps: OperationsCaseIntakeDeps): Oper
     cases: opsCaseRepository,
     queues: opsQueueRepository,
     actions: manualActionRepository,
-    // the intake escalates nothing
+    // the intake escalates nothing and proposes no manual action
     escalationReasons: Object.freeze([]),
+    manualActionKinds: Object.freeze([]),
+    manualActionPorts: Object.freeze({}),
+    manualActionPortTimeoutMs: MANUAL_ACTION_PORT_TIMEOUT_MS,
     logger: deps.logger.child({ domain: 'operations' }),
     counter: telemetry.counter(OPERATIONS_COMMANDS_COUNTER),
     outbox,
@@ -192,6 +218,9 @@ export {
   OPS_CASE_NOTE_ADD,
   OPS_CASE_READ,
   OPS_CASE_RESOLVE,
+  OPS_MANUAL_ACTION_AUTHORIZE,
+  OPS_MANUAL_ACTION_EXECUTE,
+  OPS_MANUAL_ACTION_PROPOSE,
   OPS_QUEUE_READ,
 } from '../application/commands/permissions.js';
 export type { OperationsPermission } from '../application/commands/permissions.js';
@@ -214,6 +243,21 @@ export type {
   OpsQueueCasePage,
   OpsQueueView,
 } from '../domain/aggregates/dto.js';
+// FIX-OPS-002 Part 2: the manual-action kinds, ports and commands
+export { MANUAL_ACTION_KINDS };
+export type {
+  AuthorizeManualActionInput,
+  ExecuteManualActionInput,
+  ExecuteManualActionResult,
+  ExecutionCompletion,
+  ManualActionCall,
+  ManualActionCommandData,
+  ManualActionCommandResult,
+  ManualActionKindDeclaration,
+  ManualActionPort,
+  ManualActionPorts,
+  ProposeManualActionInput,
+};
 export type {
   AddInternalNoteInput,
   AssignOpsCaseInput,
@@ -239,7 +283,20 @@ export interface OperationsApplicationDeps {
   readonly clock?: () => Date;
   /** A test registry; it also reaches the audit writer. */
   readonly systemActors?: SystemActorRegistry;
+  /**
+   * FIX-OPS-002 Part 2 (plan D-22, D-23): one port per declared kind, implemented by the composition
+   * root over the owning domain's application. A declared kind without a port here is refused at
+   * every step; a port for an undeclared kind is a composition error. None by default.
+   */
+  readonly manualActionPorts?: ManualActionPorts;
+  /** The declared kinds; `MANUAL_ACTION_KINDS` unless a suite composes its own. */
+  readonly manualActionKinds?: readonly ManualActionKindDeclaration[];
+  /** How long an execution waits for its port (D-24); a technical setting, 10 s by default. */
+  readonly manualActionPortTimeoutMs?: number;
 }
+
+/** D-24: the wait for a port before its answer is unresolved; a technical setting (ADR-0011 P3). */
+export const MANUAL_ACTION_PORT_TIMEOUT_MS = 10_000;
 
 type Command<I> = (tx: Transaction, input: I) => Promise<CaseCommandResult>;
 
@@ -251,7 +308,26 @@ export interface OperationsApplication {
     readonly addInternalNote: Command<AddInternalNoteInput>;
     readonly resolveOpsCase: Command<ResolveOpsCaseInput>;
     readonly closeOpsCase: Command<CloseOpsCaseInput>;
+    /** FIX-OPS-002 Part 2 (plan D-19 to D-24). */
+    readonly proposeManualAction: (
+      tx: Transaction,
+      input: ProposeManualActionInput,
+    ) => Promise<ManualActionCommandResult>;
+    readonly authorizeManualAction: (
+      tx: Transaction,
+      input: AuthorizeManualActionInput,
+    ) => Promise<ManualActionCommandResult>;
+    /** The claim only: saved `EXECUTING`, answering the call to make after the commit. */
+    readonly executeManualAction: (
+      tx: Transaction,
+      input: ExecuteManualActionInput,
+    ) => Promise<ExecuteManualActionResult>;
   };
+  /**
+   * Makes a claimed call once, outside any transaction, and records its answer in a transaction of
+   * its own on the composition database. Never throws.
+   */
+  readonly completeManualActionExecution: (call: ManualActionCall) => Promise<ExecutionCompletion>;
   /** Each query runs in its own transaction on the composition database. */
   readonly queries: {
     readonly listOpsQueues: () => Promise<{ readonly queues: readonly OpsQueueView[] }>;
@@ -276,6 +352,16 @@ export function composeOperationsApplication(
     );
   }
   const outbox = requireOutbox(deps.outbox, 'composeOperationsApplication');
+  const ported = composeManualActionKinds(
+    deps.manualActionKinds ?? MANUAL_ACTION_KINDS,
+    deps.manualActionPorts ?? {},
+  );
+  const timeoutMs = deps.manualActionPortTimeoutMs ?? MANUAL_ACTION_PORT_TIMEOUT_MS;
+  if (!Number.isSafeInteger(timeoutMs) || timeoutMs < 1) {
+    throw new TypeError(
+      'composeOperationsApplication: manualActionPortTimeoutMs must be a positive integer',
+    );
+  }
   const telemetry = deps.telemetry ?? NOOP_TELEMETRY;
   const audit = auditWriter(deps.systemActors);
   const runtime: OperationsRuntime = Object.freeze({
@@ -283,6 +369,9 @@ export function composeOperationsApplication(
     queues: opsQueueRepository,
     actions: manualActionRepository,
     escalationReasons: Object.freeze([...deps.escalationReasons]),
+    manualActionKinds: ported.kinds,
+    manualActionPorts: ported.ports,
+    manualActionPortTimeoutMs: timeoutMs,
     logger: deps.logger.child({ domain: 'operations' }),
     counter: telemetry.counter(OPERATIONS_COMMANDS_COUNTER),
     outbox,
@@ -310,7 +399,19 @@ export function composeOperationsApplication(
         resolveOpsCaseCommand(runtime, tx, input),
       closeOpsCase: (tx: Transaction, input: CloseOpsCaseInput) =>
         closeOpsCaseCommand(runtime, tx, input),
+      proposeManualAction: (tx: Transaction, input: ProposeManualActionInput) =>
+        proposeManualActionCommand(runtime, tx, input),
+      authorizeManualAction: (tx: Transaction, input: AuthorizeManualActionInput) =>
+        authorizeManualActionCommand(runtime, tx, input),
+      executeManualAction: (tx: Transaction, input: ExecuteManualActionInput) =>
+        executeManualActionCommand(runtime, tx, input),
     }),
+    completeManualActionExecution: (call: ManualActionCall) => {
+      if (deps.database === undefined) {
+        return Promise.resolve('AWAITING_RECONCILIATION' as const);
+      }
+      return completeManualActionExecution(runtime, deps.database, call);
+    },
     queries: Object.freeze({
       listOpsQueues: () => read((tx) => listOpsQueues(runtime, tx)),
       listOpsQueueCases: (queueId: string, limit?: number) =>
@@ -325,4 +426,33 @@ export function composeOperationsApplication(
         read((tx) => getManualActionHistory(runtime, tx, caseId)),
     }),
   });
+}
+
+/**
+ * D-22: the usable kinds are the declared kinds whose port the composition passed (invariant 2: a
+ * kind calls exactly its own port, and a kind with no port cannot be proposed). A port for a kind
+ * that is not declared is a composition error.
+ */
+function composeManualActionKinds(
+  declared: readonly ManualActionKindDeclaration[],
+  ports: unknown,
+): { kinds: readonly ManualActionKindDeclaration[]; ports: ManualActionPorts } {
+  validateKindDeclarations(declared);
+  if (typeof ports !== 'object' || ports === null || Array.isArray(ports)) {
+    throw new TypeError('composeOperationsApplication: manualActionPorts must be an object');
+  }
+  const entries = Object.entries(ports as Record<string, unknown>);
+  for (const [kind, port] of entries) {
+    if (typeof port !== 'function') {
+      throw new TypeError(`composeOperationsApplication: the port of ${kind} is not a function`);
+    }
+    if (!declared.some((k) => k.kind === kind)) {
+      throw new TypeError(`composeOperationsApplication: ${kind} has a port but is not declared`);
+    }
+  }
+  const composed = Object.freeze(Object.fromEntries(entries)) as ManualActionPorts;
+  return {
+    kinds: Object.freeze(declared.filter((k) => Object.hasOwn(composed, k.kind))),
+    ports: composed,
+  };
 }

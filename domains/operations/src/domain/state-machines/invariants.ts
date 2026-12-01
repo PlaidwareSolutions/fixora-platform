@@ -79,11 +79,41 @@ export interface ManualActionKindDeclaration {
 }
 
 /**
- * The declared kinds on `main`: **none**. FIX-OPS-002 Part 2 adds each kind with its port
- * (G-OPS-002-1); until then every proposal is refused. Compositions pass this constant; tests
- * compose their own list.
+ * The declared kinds (FIX-OPS-002 Part 2, plan D-21; OD-W8-17 A): each names one existing staff
+ * command of its owning domain that takes nothing but the record, the person and the reason, so the
+ * proposal fixes everything the call sends. The kinds OD-W8-17 A lists that need more input (the
+ * dispatch assign names a technician, the credential decisions a decision body, the eligibility
+ * override its scope) wait for a recorded-input column (G-OPS-002-4); the stranded-review hand-over
+ * waits for Diagnosis to build its command. A kind is usable only where the composition also
+ * passes its port (D-22).
  */
-export const MANUAL_ACTION_KINDS: readonly ManualActionKindDeclaration[] = Object.freeze([]);
+export const MANUAL_ACTION_KINDS: readonly ManualActionKindDeclaration[] = Object.freeze([
+  // FIX-FUL-008: the staff takeover of an assigned or scheduled request back to MANUAL_DISPATCH
+  Object.freeze({
+    kind: 'DISPATCH_TAKEOVER',
+    owningDomain: 'marketplace-fulfillment',
+    operation: 'takeOverServiceRequest',
+    targetType: 'SERVICE_REQUEST',
+    duty: 'STANDARD',
+  }),
+  // OD-W5-06 A: a person confirms the path the technician recorded after a rejection
+  Object.freeze({
+    kind: 'REJECTION_PATH_CONFIRM',
+    owningDomain: 'service-execution',
+    operation: 'confirmRejectionPath',
+    targetType: 'WORK_ORDER',
+    duty: 'STANDARD',
+  }),
+  // OD-SVC-003-02: the staff close of a work order stranded after its assignment ended; the
+  // proposal's reason is the close reason, checked against Service Execution's own list
+  Object.freeze({
+    kind: 'WORK_ORDER_STAFF_CLOSE',
+    owningDomain: 'service-execution',
+    operation: 'closeWorkOrderAfterAssignmentEnded',
+    targetType: 'WORK_ORDER',
+    duty: 'STANDARD',
+  }),
+]);
 
 const OPERATION_NAME = /^[a-z][A-Za-z0-9]{1,63}$/;
 
