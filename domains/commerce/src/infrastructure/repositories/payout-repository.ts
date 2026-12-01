@@ -108,6 +108,19 @@ const SAVE_SQL = `UPDATE commerce.payouts SET
   WHERE id = $1 AND version = $4 AND state = $5 RETURNING version`;
 const VERSION_SQL = 'SELECT version FROM commerce.payouts WHERE id = $1';
 
+/** FIX-TECH-013 (plan D-7): the payee filter keeps a payout to another company off the list. */
+const PAYOUT_STATUSES_SQL = `SELECT p.id AS payout_id, m.work_order_id, p.state, p.state_changed_at
+  FROM commerce.payouts p JOIN commerce.payments m ON m.id = p.payment_id
+  WHERE m.work_order_id = ANY($1::uuid[]) AND p.payee_organization_id = $2
+  ORDER BY m.work_order_id, p.created_at, p.id`;
+
+interface PayoutStatusRow extends QueryRow {
+  readonly payout_id: string;
+  readonly work_order_id: string;
+  readonly state: string;
+  readonly state_changed_at: Date;
+}
+
 const isOptionalReference = optional(isProviderReference);
 
 export function createPayoutRepository(): PayoutRepository {
@@ -250,6 +263,39 @@ export function createPayoutRepository(): PayoutRepository {
         [randomUUID(), payoutId, input.amount.amountMinor, input.amount.currency, input.recordedAt],
       );
       return Object.freeze({ adjustment: toAdjustment(row), rootVersion });
+    },
+
+    async listPayoutStatusesForWorkOrders(tx: Transaction, workOrderIds, payeeOrganizationId) {
+      const operation = 'listPayoutStatusesForWorkOrders';
+      assertTransaction(tx, operation);
+      assertThat(
+        Array.isArray(workOrderIds) && Array.from(workOrderIds as unknown[]).every(isUuid),
+        operation,
+        'workOrderIds',
+        'a list of lowercase uuids',
+      );
+      assertThat(isUuid(payeeOrganizationId), operation, 'payeeOrganizationId', 'a lowercase uuid');
+      if (workOrderIds.length === 0) return Object.freeze([]);
+      // FIX-TECH-013 D-2: ids, state and time only; no amount, fee, share or reference is selected
+      const rows = (
+        await tx.query<PayoutStatusRow>(PAYOUT_STATUSES_SQL, [
+          [...new Set(workOrderIds)],
+          payeeOrganizationId,
+        ])
+      ).rows;
+      return Object.freeze(
+        rows.map((row) => {
+          if (!isPayoutState(row.state)) {
+            throw new TypeError(`${operation}: unknown payout state ${row.state}`);
+          }
+          return Object.freeze({
+            workOrderId: row.work_order_id,
+            payoutId: row.payout_id,
+            state: row.state,
+            stateChangedAt: row.state_changed_at,
+          });
+        }),
+      );
     },
 
     async listAdjustments(tx: Transaction, payoutId) {

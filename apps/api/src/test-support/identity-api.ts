@@ -145,7 +145,10 @@ import {
   createTechnicianIdentityAdapter,
 } from '../composition/fulfillment.js';
 import { createMarketplaceSupplyFacade } from '@fixora/domain-marketplace-supply';
-import { createServiceExecutionFacade } from '@fixora/domain-service-execution';
+import {
+  createServiceExecutionCompletedWork,
+  createServiceExecutionFacade,
+} from '@fixora/domain-service-execution';
 import {
   type ServiceApplicationDeps,
   composeServiceApplication,
@@ -171,6 +174,7 @@ import {
   createCommercePolicyAdapter,
   createOrganizationMembershipAdapter,
   createPaymentPartiesAdapter,
+  createTechnicianWorkAdapter,
 } from '../composition/commerce.js';
 import { supplyRoutesForTests } from './supply-api.js';
 
@@ -1202,7 +1206,13 @@ export async function startIdentityApi(
                 decidedValuesPolicies: COMMERCE_DECIDED_VALUE_POLICIES,
               }),
             ),
+            // FIX-TECH-013: the technician's own completed work, as the bootstrap composes it
+            technicianWork: createTechnicianWorkAdapter({
+              supply: createMarketplaceSupplyFacade({ database: decision }),
+              completedWork: createServiceExecutionCompletedWork({ database: decision }),
+            }),
           }),
+          contractorExists: (contractorId: string) => serviceSupply.contractorExists(contractorId),
         };
   // FIX-OPS-005 D-9: each composed port, replaceable per kind and counted
   const portOverrides = new Map<string, ManualActionPort>();
