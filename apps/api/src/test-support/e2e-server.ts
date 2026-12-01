@@ -34,6 +34,7 @@ import {
 import { createMarketplaceSupplyFacade } from '@fixora/domain-marketplace-supply';
 import { createFulfillmentWorker } from '@fixora/domain-marketplace-fulfillment/application';
 import {
+  createServiceExecutionCompletedWork,
   createServiceExecutionFacade,
   createServiceExecutionWorkOrderCounts,
 } from '@fixora/domain-service-execution';
@@ -103,6 +104,15 @@ import {
 import { composeHomeIntelligence } from '../composition/home-intelligence.js';
 import { composeOrganizationConfirmation } from '../composition/organization.js';
 import { composeContractorJobReport } from '../composition/contractor-job-report.js';
+import {
+  composeCommerceApplication,
+  createApprovedScopeAdapter,
+  createCommercePolicyAdapter,
+  createOrganizationMembershipAdapter,
+  createPaymentPartiesAdapter,
+  createPayoutRiskAdapter,
+  createTechnicianWorkAdapter,
+} from '../composition/commerce.js';
 import { composeFeatureFlagRoutes, composeFlagCatalog } from '../composition/feature-flags.js';
 import { createEventRedeliveries } from '../composition/event-redeliveries.js';
 import { createPlatformRecordReads } from '../composition/platform-records.js';
@@ -938,6 +948,36 @@ export async function startE2eApi(): Promise<{ close(): Promise<void> }> {
                 serviceExecution: serviceExecutionApplication,
               }),
             }),
+          },
+          // FIX-TECH-013: the Commerce routes over the bootstrap's ports, every read on the decision
+          // pool. No payment provider is composed (OD-W6-17) and no Commerce policy version is
+          // declared here, so every payment command fails closed exactly as in the bootstrap; the
+          // technician's earnings read (getMyEarnings) is the route the browser journey exercises
+          commerce: {
+            application: composeCommerceApplication({
+              database,
+              logger,
+              telemetry: NOOP_TELEMETRY,
+              outbox,
+              approvedScope: createApprovedScopeAdapter(
+                createServiceExecutionFacade({ database: decisionDatabase }),
+              ),
+              parties: createPaymentPartiesAdapter({
+                requestFacts: (id) => decisionFulfillmentLookups.requestFacts(id),
+                technicianOfRequest: (id) => decisionFulfillmentLookups.technicianOfRequest(id),
+                supply: fulfillmentSupply,
+              }),
+              memberships: createOrganizationMembershipAdapter(identityFacade),
+              policy: createCommercePolicyAdapter(trustRiskFacade),
+              riskHolds: createPayoutRiskAdapter(
+                createEligibilityBlockStateReader({ database: decisionDatabase, logger }),
+              ),
+              technicianWork: createTechnicianWorkAdapter({
+                supply: fulfillmentSupply,
+                completedWork: createServiceExecutionCompletedWork({ database: decisionDatabase }),
+              }),
+            }),
+            contractorExists: (contractorId) => fulfillmentSupply.contractorExists(contractorId),
           },
           // FIX-CON-009: the job report, three owner reads on the decision pool, as the bootstrap
           contractorJobReport: {
