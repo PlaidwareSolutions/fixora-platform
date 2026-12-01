@@ -59,7 +59,7 @@ Both land in one pull request (one requirement, one completion), Part 1 first in
 | Filter and sort server-side | domain and API integration tests for each `state`, `assignee` and `order` value, and the 400 refusals |
 | Take | component test (confirmation, body, idempotency key reuse on retry, refusal texts, off while offline); API integration (take by an agent, `my_case_count` moves) |
 
-## 5. Open decisions and gaps (registered in `docs/execution/wave-8/founder-decisions-needed.md`, section 17)
+## 5. Open decisions and gaps (registered in `docs/execution/wave-8/founder-decisions-needed.md`, section 18)
 
 - **G-OPSW-002-1 (lead).** A queue page shows at most 100 cases, with no cursor. Placeholder: "showing the first N" and a filter to narrow. Recommendation: a keyset cursor when a queue first exceeds 100 open cases.
 - OD-W8-05 stays open (no target), and OD-W8-15 A is applied.

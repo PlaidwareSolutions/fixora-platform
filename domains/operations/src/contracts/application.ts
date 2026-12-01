@@ -183,6 +183,7 @@ export function createOperationsCaseIntake(deps: OperationsCaseIntakeDeps): Oper
     // the intake escalates nothing and proposes no manual action
     escalationReasons: Object.freeze([]),
     manualActionKinds: Object.freeze([]),
+    manualActionReasons: Object.freeze({}),
     manualActionPorts: Object.freeze({}),
     manualActionPortTimeoutMs: MANUAL_ACTION_PORT_TIMEOUT_MS,
     logger: deps.logger.child({ domain: 'operations' }),
@@ -298,8 +299,35 @@ export interface OperationsApplicationDeps {
   readonly manualActionPorts?: ManualActionPorts;
   /** The declared kinds; `MANUAL_ACTION_KINDS` unless a suite composes its own. */
   readonly manualActionKinds?: readonly ManualActionKindDeclaration[];
+  /**
+   * Founder round 34 item 4: the reason codes each kind's owning command accepts (the composition
+   * reads them from the owning domain). A listed kind refuses any other code at propose. None by
+   * default.
+   */
+  readonly manualActionReasons?: Readonly<Record<string, readonly string[]>>;
   /** How long an execution waits for its port (D-24); a technical setting, 10 s by default. */
   readonly manualActionPortTimeoutMs?: number;
+}
+
+/** The composed reason lists by kind, checked and frozen (founder round 34 item 4). */
+function reasonsByKind(
+  value: Readonly<Record<string, readonly string[]>> | undefined,
+): Readonly<Record<string, readonly string[]>> {
+  if (value === undefined) return Object.freeze({});
+  const out: Record<string, readonly string[]> = {};
+  for (const [kind, codes] of Object.entries(value) as [string, unknown][]) {
+    if (
+      !Array.isArray(codes) ||
+      codes.length === 0 ||
+      !codes.every((c: unknown) => typeof c === 'string' && /^[A-Z][A-Z0-9_]{0,63}$/.test(c))
+    ) {
+      throw new TypeError(
+        `composeOperationsApplication: manualActionReasons.${kind} must be a non-empty list of upper-case codes`,
+      );
+    }
+    out[kind] = Object.freeze([...(codes as readonly string[])]);
+  }
+  return Object.freeze(out);
 }
 
 /** D-24: the wait for a port before its answer is unresolved; a technical setting (ADR-0011 P3). */
@@ -387,6 +415,7 @@ export function composeOperationsApplication(
     actions: manualActionRepository,
     escalationReasons: Object.freeze([...deps.escalationReasons]),
     manualActionKinds: ported.kinds,
+    manualActionReasons: reasonsByKind(deps.manualActionReasons),
     manualActionPorts: ported.ports,
     manualActionPortTimeoutMs: timeoutMs,
     logger: deps.logger.child({ domain: 'operations' }),

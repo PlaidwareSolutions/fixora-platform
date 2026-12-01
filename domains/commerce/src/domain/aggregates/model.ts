@@ -875,3 +875,95 @@ export interface ConsumedFactRepository {
   recordServiceFact(tx: Transaction, input: ServiceFact): Promise<'RECORDED' | 'ALREADY'>;
   serviceFactsOf(tx: Transaction, workOrderId: string): Promise<readonly ServiceFact[]>;
 }
+
+// FIX-COM-002 Part 3 (plan P3-D4, P3-D7): the payee's provider reference and the release intent ---
+
+/**
+ * The provider's identifier of a payee contractor company (FD-11), recorded once the person who ran
+ * the provider's hosted onboarding saw the account active (OD-W6-21 option A). The payee is active
+ * for payout eligibility exactly when its row exists (P3-D4); no command writes it yet (G-COM-002-7).
+ */
+export interface PayeeProviderReference {
+  readonly id: string;
+  readonly payeeOrganizationId: string;
+  readonly provider: string;
+  readonly providerPayeeReference: string;
+  readonly recordedAt: Date;
+  readonly createdAt: Date;
+}
+
+export interface NewPayeeProviderReference {
+  readonly id?: string;
+  readonly payeeOrganizationId: string;
+  readonly provider: string;
+  readonly providerPayeeReference: string;
+  readonly recordedAt: Date;
+}
+
+export interface PayeeReferenceRepository {
+  /** A second reference of the payee at the provider is `COMMERCE_WRITE_CONFLICT`. */
+  recordPayeeReference(
+    tx: Transaction,
+    input: NewPayeeProviderReference,
+  ): Promise<PayeeProviderReference>;
+  loadPayeeReference(
+    tx: Transaction,
+    payeeOrganizationId: string,
+    provider: string,
+  ): Promise<PayeeProviderReference | undefined>;
+  loadPayeeReferenceById(tx: Transaction, id: string): Promise<PayeeProviderReference | undefined>;
+}
+
+/**
+ * What a person's `ReleasePayout` asked the payout provider for (P3-D7; ADR-0019 PC-1, PC-4),
+ * recorded before the call under the operation id the provider receives. What was asked is fixed;
+ * the resolution and the reconciliation item are each written once.
+ */
+export interface PayoutReleaseIntent {
+  readonly operationId: string;
+  readonly payoutId: string;
+  readonly amount: Money;
+  readonly payeeOrganizationId: string;
+  readonly provider: string;
+  readonly payeeProviderReferenceId: string;
+  readonly rule: { readonly policyName: string; readonly policyVersion: number };
+  readonly askedByUserId: string;
+  readonly askedAt: Date;
+  readonly resolution: IntentResolution | null;
+  readonly resolvedAt: Date | null;
+  readonly reconciliationItemId: string | null;
+  readonly createdAt: Date;
+  readonly updatedAt: Date;
+}
+
+export interface NewPayoutReleaseIntent {
+  readonly operationId: string;
+  readonly payoutId: string;
+  readonly amount: Money;
+  readonly payeeOrganizationId: string;
+  readonly provider: string;
+  readonly payeeProviderReferenceId: string;
+  readonly rule: { readonly policyName: string; readonly policyVersion: number };
+  readonly askedByUserId: string;
+  readonly askedAt: Date;
+}
+
+export interface PayoutReleaseIntentRepository {
+  recordReleaseIntent(tx: Transaction, input: NewPayoutReleaseIntent): Promise<PayoutReleaseIntent>;
+  loadReleaseIntent(tx: Transaction, operationId: string): Promise<PayoutReleaseIntent | undefined>;
+  /** `SELECT ... FOR UPDATE`: every apply runs under the intent's lock. */
+  lockReleaseIntent(tx: Transaction, operationId: string): Promise<PayoutReleaseIntent | undefined>;
+  listReleaseIntents(tx: Transaction, payoutId: string): Promise<readonly PayoutReleaseIntent[]>;
+  /** Links the open item once; `linked` is false when one was linked already (it is kept). */
+  linkReleaseItem(
+    tx: Transaction,
+    operationId: string,
+    reconciliationItemId: string,
+  ): Promise<{ readonly linked: boolean; readonly intent: PayoutReleaseIntent }>;
+  /** Resolves an open intent once; `resolved` is false when it was resolved already. */
+  resolveReleaseIntent(
+    tx: Transaction,
+    operationId: string,
+    input: { readonly resolution: IntentResolution; readonly resolvedAt: Date },
+  ): Promise<{ readonly resolved: boolean; readonly intent: PayoutReleaseIntent }>;
+}

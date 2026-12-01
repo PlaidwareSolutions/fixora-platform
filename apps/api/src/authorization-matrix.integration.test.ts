@@ -12,6 +12,7 @@ import { SUPPLY_PERMISSIONS } from '@fixora/domain-marketplace-supply/applicatio
 import { SERVICE_PERMISSIONS } from '@fixora/domain-service-execution/application';
 import { ENGAGEMENT_PERMISSIONS } from '@fixora/domain-engagement/application';
 import { COMMERCE_PERMISSIONS } from '@fixora/domain-commerce/application';
+import { ECOSYSTEM_PERMISSIONS } from '@fixora/domain-ecosystem/application';
 import { OPERATIONS_PERMISSIONS } from '@fixora/domain-operations/application';
 import { PERMISSION_TABLE as TRUST_RISK_PERMISSIONS } from '@fixora/domain-trust-risk/application';
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
@@ -69,6 +70,10 @@ const ROLE_MATRIX: Readonly<Record<string, readonly string[]>> = Object.freeze({
     'payment.read',
     'payment.create',
     'payment.authorize',
+    // FIX-HO-014 Part 4 (identity-review-permissions): one's own private feedback request; the
+    // command narrows it to the person asked (the request's creator)
+    'review.read',
+    'review.submit',
   ],
   // FIX-ID-007 (0030): the partner administrator holds the four organization keys; `technician`
   // holds none until the requirements that own the technician routes declare them (R16)
@@ -272,6 +277,9 @@ const ROLE_MATRIX: Readonly<Record<string, readonly string[]>> = Object.freeze({
     'payment.refund',
     'payment.reconcile',
     'payment.staff-read',
+    // FIX-COM-002 Part 3 (0118): payout evaluation and release (OD-W6-07 A), platform_admin only
+    'payout.evaluate',
+    'payout.release',
     // FIX-ID-007 (0030): R17 (b) on the four organization keys
     'organization-invitation.create',
     'organization-invitation.revoke',
@@ -327,6 +335,15 @@ const ROLE_MATRIX: Readonly<Record<string, readonly string[]>> = Object.freeze({
     'ops-manual-action.propose',
     'ops-manual-action.authorize',
     'ops-manual-action.execute',
+    // FIX-ECO-002 (the identity-ecosystem-permissions migration): the Ecosystem staff keys,
+    // platform_admin only
+    'ecosystem.partner.create',
+    'ecosystem.partner.read',
+    'ecosystem.integration.read',
+    'ecosystem.integration.configure',
+    'ecosystem.integration.state.change',
+    'ecosystem.entitlement.change',
+    'ecosystem.external-identifier.map',
   ],
 });
 
@@ -405,6 +422,8 @@ const DECLARED = new Map<string, string | null>(
     ...FEATURE_FLAG_PERMISSIONS,
     ...EVENT_REDELIVERY_PERMISSIONS,
     ...OPERATIONS_PERMISSIONS,
+    // FIX-ECO-002: the seven Ecosystem keys
+    ...ECOSYSTEM_PERMISSIONS,
   ].map((declared) => [declared.permission.key, declared.resourceType]),
 );
 

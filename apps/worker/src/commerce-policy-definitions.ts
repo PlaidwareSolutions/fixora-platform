@@ -1,4 +1,6 @@
 import {
+  payoutReleaseContextSchema,
+  payoutReleasePolicy,
   platformFeeContextSchema,
   platformFeePolicy,
   refundContextSchema,
@@ -16,4 +18,5 @@ import type { DeclaredPolicyEntry } from '@fixora/domain-trust-risk';
 export const COMMERCE_POLICY_DEFINITIONS: readonly DeclaredPolicyEntry[] = Object.freeze([
   { definition: platformFeePolicy, contextSchema: platformFeeContextSchema },
   { definition: refundPolicy, contextSchema: refundContextSchema },
+  { definition: payoutReleasePolicy, contextSchema: payoutReleaseContextSchema },
 ]);

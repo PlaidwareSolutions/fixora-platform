@@ -40,6 +40,13 @@ dispatch.assign
 dispatch.escalate
 dispatch.exception.read
 dispatch.match
+ecosystem.entitlement.change
+ecosystem.external-identifier.map
+ecosystem.integration.configure
+ecosystem.integration.read
+ecosystem.integration.state.change
+ecosystem.partner.create
+ecosystem.partner.read
 equipment.write
 event.redeliver
 fact.dispute
@@ -85,6 +92,8 @@ payment.read
 payment.reconcile
 payment.refund
 payment.staff-read
+payout.evaluate
+payout.release
 permission.list
 policy-decision.read
 policy-version.activate
@@ -106,6 +115,8 @@ property.update
 retention-hold.place
 retention-hold.read
 retention-hold.release
+review.read
+review.submit
 risk.claim.decide
 risk.claim.open
 risk.claim.progress

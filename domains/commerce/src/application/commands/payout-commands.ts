@@ -1,0 +1,456 @@
+import { toWire } from '@fixora/money';
+import type { Transaction } from '@fixora/platform-database';
+import { AppError, isAppError } from '@fixora/platform-errors';
+import { isNoActiveVersion } from '@fixora/platform-policy';
+
+import type {
+  ConsumedFactRepository,
+  PayeeReferenceRepository,
+  Payout,
+  PayoutReleaseIntent,
+  PayoutReleaseIntentRepository,
+  PayoutRepository,
+} from '../../domain/aggregates/model.js';
+import { COMMERCE_PAYOUT_NOT_FOUND } from '../../domain/errors/commerce-errors.js';
+import {
+  type EligibilityResult,
+  type PayoutEligibilityFacts,
+  type PayoutReleaseRule,
+  evaluatePayoutEligibility,
+  markPayoutEligible,
+  placePayoutHold,
+  requestPayoutRelease,
+  usableReleaseRule,
+} from '../../domain/state-machines/payout-operations.js';
+import { PAYOUT_RELEASE_POLICY_NAME } from '../../policies/payout-release.js';
+import { moveTarget } from '../../domain/state-machines/common.js';
+import { PAYOUT_MACHINE } from '../../domain/state-machines/transitions.js';
+import type { PayoutRiskPort } from '../ports/ports.js';
+import { reasonText } from './payment-commands.js';
+import {
+  type CommandResult,
+  type CommerceRuntime,
+  type UserActor,
+  handOver,
+  notParticipant,
+  observed,
+  organizationsOf,
+  personActor,
+  personOf,
+  portUnavailable,
+  readId,
+  requireExpectedVersion,
+  requireProviders,
+  userActor,
+} from './runtime.js';
+
+/**
+ * FIX-COM-002 Part 3 (plan P3-D2 to P3-D7; OD-W6-07 option A, founder round 34): the evaluation of a
+ * payout's eligibility and a person's release. Both run in the route's request transaction, read
+ * every other domain's fact through a port before their first write (the payee's eligibility blocks,
+ * on the decision pool), read Commerce's own facts in the transaction, and never call a provider:
+ * the release records its intent and names it as the follow-up the route runs after the commit
+ * (ADR-0019 PC-4; T1). **Nothing here releases on its own**: `releasePayoutCommand` is the only
+ * caller of `requestPayoutRelease`, and it takes an authenticated person (P3-D8).
+ */
+
+/** What the payout commands need beyond the payment runtime. */
+export interface PayoutRuntime extends CommerceRuntime {
+  readonly payoutRecords: PayoutRepository;
+  readonly consumedFacts: ConsumedFactRepository;
+  readonly payeeReferences: PayeeReferenceRepository;
+  readonly releaseIntents: PayoutReleaseIntentRepository;
+  /** Trust & Risk's eligibility-block read; absent: the risk hold is unknown (never eligible). */
+  readonly riskHolds: PayoutRiskPort | undefined;
+}
+
+// the staff view ---------------------------------------------------------------------------------
+
+export interface PayoutDto {
+  readonly id: string;
+  readonly payment_id: string;
+  readonly payment_capture_id: string;
+  readonly payee_organization_id: string;
+  readonly payee_share: ReturnType<typeof toWire>;
+  readonly processing_fee: ReturnType<typeof toWire>;
+  readonly amount: ReturnType<typeof toWire>;
+  readonly state: string;
+  readonly version: number;
+  readonly state_changed_at: string;
+  readonly created_at: string;
+}
+
+export interface PayoutReleaseRequestDto {
+  readonly operation_id: string;
+  readonly asked_at: string;
+  readonly resolution: string | null;
+  readonly resolved_at: string | null;
+  readonly reconciliation_item_id: string | null;
+}
+
+export interface StaffPayoutDto extends PayoutDto {
+  readonly release_requests: readonly PayoutReleaseRequestDto[];
+}
+
+/** Ids, amounts, states and Fixora times: never a provider or payee reference. */
+export function toPayoutDto(payout: Payout): PayoutDto {
+  return Object.freeze({
+    id: payout.id,
+    payment_id: payout.paymentId,
+    payment_capture_id: payout.paymentCaptureId,
+    payee_organization_id: payout.payeeOrganizationId,
+    payee_share: toWire(payout.payeeShare),
+    processing_fee: toWire(payout.processingFee),
+    amount: toWire(payout.amount),
+    state: payout.state,
+    version: payout.version,
+    state_changed_at: payout.stateChangedAt.toISOString(),
+    created_at: payout.createdAt.toISOString(),
+  });
+}
+
+export function toReleaseRequestDto(intent: PayoutReleaseIntent): PayoutReleaseRequestDto {
+  return Object.freeze({
+    operation_id: intent.operationId,
+    asked_at: intent.askedAt.toISOString(),
+    resolution: intent.resolution,
+    resolved_at: intent.resolvedAt === null ? null : intent.resolvedAt.toISOString(),
+    reconciliation_item_id: intent.reconciliationItemId,
+  });
+}
+
+export async function getPayoutAsStaff(
+  runtime: PayoutRuntime,
+  payoutId: string,
+): Promise<StaffPayoutDto> {
+  const id = readId(payoutId, 'payout_id');
+  if (runtime.database === undefined) throw portUnavailable();
+  return runtime.database.transaction(async (tx) => {
+    const payout = await runtime.payoutRecords.loadPayout(tx, id);
+    if (payout === undefined) throw new AppError(COMMERCE_PAYOUT_NOT_FOUND);
+    const intents = await runtime.releaseIntents.listReleaseIntents(tx, id);
+    return Object.freeze({
+      ...toPayoutDto(payout),
+      release_requests: Object.freeze(intents.map(toReleaseRequestDto)),
+    });
+  });
+}
+
+// the rule and the facts -------------------------------------------------------------------------
+
+/**
+ * P3-D2: the active `commerce.payout-release` version as the rule FIX-COM-003 takes, or `null`: no
+ * active version, a `deny`, a `review`, an answer about another policy or unusable values are "not
+ * configured", never a default. Any other failure is the retryable port error, never a pass (S6).
+ */
+export async function releaseRuleOf(
+  runtime: PayoutRuntime,
+  payout: Payout,
+  actor: UserActor,
+): Promise<PayoutReleaseRule | null> {
+  if (runtime.policy === undefined) return null;
+  let decision;
+  try {
+    decision = await runtime.policy.evaluate({
+      policyName: PAYOUT_RELEASE_POLICY_NAME,
+      subject: { type: 'payout', id: payout.id },
+      scope: { geography: {} },
+      context: { payout_id: payout.id },
+      operationId: runtime.newId(),
+      actor: { type: 'user', id: actor.userId },
+    });
+  } catch (error) {
+    if (isAppError(error) && error.code === 'POLICY_UNRESOLVED' && isNoActiveVersion(error)) {
+      return null;
+    }
+    throw portUnavailable();
+  }
+  if (decision.policyName !== PAYOUT_RELEASE_POLICY_NAME) throw portUnavailable();
+  if (decision.outcome !== 'allow') return null;
+  const version = /^v([1-9][0-9]*)$/.exec(decision.policyVersion)?.[1];
+  if (version === undefined) throw portUnavailable();
+  let values;
+  try {
+    values = await runtime.policy.valuesOf(decision);
+  } catch {
+    throw portUnavailable();
+  }
+  return usableReleaseRule({
+    policyName: PAYOUT_RELEASE_POLICY_NAME,
+    policyVersion: Number(version),
+    requireCustomerSignoff: values.requireCustomerSignoff,
+    reviewPeriodSeconds: values.reviewPeriodSeconds,
+  });
+}
+
+/**
+ * P3-D3: the risk hold, read through Trust & Risk's block state of the payee (G-COM-004-2): `CLEAR`
+ * is no hold, `BLOCKED` a hold; `UNKNOWN`, a failure or no port is unknown (never eligible).
+ */
+async function riskHoldOf(runtime: PayoutRuntime, payout: Payout): Promise<boolean | null> {
+  if (runtime.riskHolds === undefined) return null;
+  let state: unknown;
+  try {
+    state = await runtime.riskHolds.payeeBlockState(payout.payeeOrganizationId);
+  } catch {
+    return null;
+  }
+  if (state === 'CLEAR') return false;
+  if (state === 'BLOCKED') return true;
+  return null;
+}
+
+/**
+ * P3-D3: the inputs of invariant 5 as OD-W6-07 option A names them, read fresh. Commerce's own
+ * records are read in `tx`; the risk hold through its port (its own transaction on the decision
+ * pool). A missing completion or sign-off fact is unknown, never "not completed" (G-COM-004-3).
+ */
+export async function eligibilityFactsOf(
+  runtime: PayoutRuntime,
+  tx: Transaction,
+  payout: Payout,
+): Promise<PayoutEligibilityFacts> {
+  // the other domain's fact first, before anything is written (as every command reads its ports)
+  const riskHold = await riskHoldOf(runtime, payout);
+  const payment = await runtime.payments.loadPayment(tx, payout.paymentId);
+  if (payment === undefined) throw new Error('payout: the payout names no payment');
+  const refunds = await runtime.payments.listRefunds(tx, payment.id);
+  const disputes = await runtime.payments.listDisputes(tx, payment.id);
+  const serviceFacts = await runtime.consumedFacts.serviceFactsOf(tx, payment.workOrderId);
+  const completed = serviceFacts.find((f) => f.kind === 'WORK_COMPLETED');
+  const signedOff = serviceFacts.find((f) => f.kind === 'CUSTOMER_SIGNED_OFF');
+  const claims = await runtime.consumedFacts.openClaimHoldsOf(tx, payment.workOrderId);
+  const reference = await runtime.payeeReferences.loadPayeeReference(
+    tx,
+    payout.payeeOrganizationId,
+    payout.provider,
+  );
+  return Object.freeze({
+    paymentRecords: Object.freeze({ payment, refunds, disputes }),
+    workCompletion: completed === undefined ? null : { completedAt: completed.occurredAt },
+    customerSignoff: signedOff === undefined ? null : { signedOffAt: signedOff.occurredAt },
+    claimOpen: claims.length > 0,
+    riskHold,
+    // P3-D4: the payee is active exactly when its provider reference is recorded
+    payeeActive: reference !== undefined,
+  });
+}
+
+async function loadPayoutForStaff(
+  runtime: PayoutRuntime,
+  tx: Transaction,
+  id: string,
+): Promise<Payout> {
+  const payout = await runtime.payoutRecords.loadPayout(tx, id);
+  if (payout === undefined) throw new AppError(COMMERCE_PAYOUT_NOT_FOUND);
+  return payout;
+}
+
+const eligibilityDto = (result: EligibilityResult) =>
+  Object.freeze({
+    eligible: result.eligible,
+    reasons: [...result.reasons],
+    rule:
+      result.rule === null
+        ? null
+        : { policy_name: result.rule.policyName, policy_version: result.rule.policyVersion },
+  });
+
+async function auditPayout(
+  runtime: PayoutRuntime,
+  tx: Transaction,
+  input: {
+    readonly actor: UserActor;
+    readonly action: string;
+    readonly before: Payout;
+    readonly after: Payout;
+    readonly extra: Readonly<Record<string, string | number | boolean | null>>;
+    readonly reason?: string;
+  },
+): Promise<void> {
+  await runtime.audit(tx, {
+    actor: { type: 'user', id: input.actor.userId },
+    action: input.action,
+    resource: { type: 'payout', id: input.before.id },
+    ...(input.reason === undefined ? {} : { reason: input.reason }),
+    before: { state: input.before.state, version: input.before.version },
+    after: { state: input.after.state, version: input.after.version, ...input.extra },
+  });
+}
+
+// EvaluatePayoutEligibility ----------------------------------------------------------------------
+
+export interface PayoutCommandInput {
+  readonly actor: unknown;
+  readonly payoutId: unknown;
+  readonly expectedVersion?: unknown;
+}
+
+export interface PayoutCommandData {
+  readonly payout: PayoutDto;
+  readonly eligibility?: ReturnType<typeof eligibilityDto>;
+  /** The provider call the release asked for. */
+  readonly request?: { readonly operation_id: string; readonly status: 'WAITING' };
+}
+
+/** The follow-up of a release: the intent the route advances after the commit. */
+export interface PayoutFollowUp {
+  readonly operationId: string;
+}
+
+export interface PayoutCommandResult {
+  readonly outcome: CommandResult<unknown>['outcome'];
+  readonly aggregateId: string;
+  readonly data: PayoutCommandData;
+  readonly followUp?: PayoutFollowUp;
+}
+
+/**
+ * `EvaluatePayoutEligibility` (P3-D5; FIX-COM-003 D-11, D-12): a staff member evaluates one payout
+ * still `NOT_ELIGIBLE`. Eligible: `ELIGIBLE` then `HOLD` in this transaction, each move handed to the
+ * outbox writer as it is saved (`PAYOUT_ELIGIBLE`, `PAYOUT_HELD`). Not eligible: nothing moves and the
+ * reasons are answered. One audit row either way.
+ */
+export async function evaluatePayoutEligibilityCommand(
+  runtime: PayoutRuntime,
+  tx: Transaction,
+  input: PayoutCommandInput,
+): Promise<PayoutCommandResult> {
+  const name = 'EvaluatePayoutEligibility';
+  const actor = userActor(input.actor, name);
+  const payoutId = readId(input.payoutId, 'payout_id');
+  return observed(runtime, name, payoutId, async () => {
+    const payout = await loadPayoutForStaff(runtime, tx, payoutId);
+    requireExpectedVersion(payout.version, input.expectedVersion);
+    // only a payout not yet evaluated is evaluated; the release re-evaluates a held one itself
+    moveTarget(PAYOUT_MACHINE, payout.state, 'markPayoutEligible');
+    const rule = await releaseRuleOf(runtime, payout, actor);
+    const facts = await eligibilityFactsOf(runtime, tx, payout);
+    const now = runtime.clock();
+    const evaluated = evaluatePayoutEligibility(payout, facts, rule, now);
+    let after = payout;
+    if (evaluated.eligible) {
+      const marked = markPayoutEligible(payout, { facts, rule, now });
+      const eligible = await runtime.payoutRecords.savePayout(tx, marked.change);
+      await handOver(runtime, tx, name, marked.transitions, personActor(actor));
+      const held = placePayoutHold(eligible);
+      after = await runtime.payoutRecords.savePayout(tx, held.change);
+      await handOver(runtime, tx, name, held.transitions, personActor(actor));
+    }
+    await auditPayout(runtime, tx, {
+      actor,
+      action: 'payout.eligibility.evaluate',
+      before: payout,
+      after,
+      extra: {
+        eligible: evaluated.eligible,
+        reasons: evaluated.reasons.join(','),
+        rule_policy_name: evaluated.rule?.policyName ?? null,
+        rule_policy_version: evaluated.rule?.policyVersion ?? null,
+      },
+    });
+    return Object.freeze({
+      outcome: evaluated.eligible ? ('changed' as const) : ('unchanged' as const),
+      aggregateId: payoutId,
+      data: Object.freeze({ payout: toPayoutDto(after), eligibility: eligibilityDto(evaluated) }),
+    });
+  });
+}
+
+// ReleasePayout ----------------------------------------------------------------------------------
+
+export interface ReleasePayoutInput extends PayoutCommandInput {
+  /** A reason text, recorded in the audit only (as a refund's, OD-COM-002-02). */
+  readonly reason: unknown;
+}
+
+/**
+ * `ReleasePayout`, the ask (P3-D6; OD-W6-07 option A: a person releases each eligible payout). No
+ * provider composed refuses before any write; a member of the payee company is refused (the
+ * OD-COM-002-03 placeholder, as a confirmation's, ADR-0019 PC-5a); the rule and the facts are read
+ * again and the rule refuses anything not eligible (`COMMERCE_PAYOUT_NOT_ELIGIBLE`). `HOLD ->
+ * RELEASE_PENDING`, the intent recorded with a fresh operation id BEFORE any call (PC-4), audited.
+ */
+export async function releasePayoutCommand(
+  runtime: PayoutRuntime,
+  tx: Transaction,
+  input: ReleasePayoutInput,
+): Promise<PayoutCommandResult> {
+  const name = 'ReleasePayout';
+  const actor = userActor(input.actor, name);
+  const payoutId = readId(input.payoutId, 'payout_id');
+  return observed(runtime, name, payoutId, async () => {
+    const reason = reasonText(input.reason);
+    const providers = requireProviders(runtime);
+    const payout = await loadPayoutForStaff(runtime, tx, payoutId);
+    requireExpectedVersion(payout.version, input.expectedVersion);
+    if ((await organizationsOf(runtime, actor.userId)).includes(payout.payeeOrganizationId)) {
+      throw notParticipant();
+    }
+    if (payout.provider !== providers.provider) {
+      throw new TypeError('ReleasePayout: the composed provider is not the payout provider');
+    }
+    const rule = await releaseRuleOf(runtime, payout, actor);
+    const facts = await eligibilityFactsOf(runtime, tx, payout);
+    const asked = requestPayoutRelease(payout, {
+      facts,
+      rule,
+      now: runtime.clock(),
+      actor: personOf(actor),
+    });
+    // eligible means the rule is configured and the payee reference recorded (P3-D4)
+    const usedRule = asked.eligibility.rule;
+    const reference = await runtime.payeeReferences.loadPayeeReference(
+      tx,
+      payout.payeeOrganizationId,
+      payout.provider,
+    );
+    if (usedRule === null || reference === undefined) {
+      throw new Error('ReleasePayout: an eligible payout without its rule or payee reference');
+    }
+    const saved = await runtime.payoutRecords.savePayout(tx, asked.change);
+    const operationId = runtime.newId();
+    const { recorded } = await runtime.operations.recordOperation(
+      tx,
+      { type: 'Payout', id: payoutId },
+      operationId,
+      name,
+    );
+    // a fresh id is never a replay; a collision is a defect
+    if (!recorded) throw new Error('ReleasePayout: a fresh operation id was already recorded');
+    const intent = await runtime.releaseIntents.recordReleaseIntent(tx, {
+      operationId,
+      payoutId,
+      amount: payout.amount,
+      payeeOrganizationId: payout.payeeOrganizationId,
+      provider: payout.provider,
+      payeeProviderReferenceId: reference.id,
+      rule: usedRule,
+      askedByUserId: actor.userId,
+      askedAt: runtime.clock(),
+    });
+    await handOver(runtime, tx, name, asked.transitions, personActor(actor));
+    await auditPayout(runtime, tx, {
+      actor,
+      action: 'payout.release',
+      before: payout,
+      after: saved,
+      reason,
+      extra: {
+        operation_id: intent.operationId,
+        rule_policy_name: usedRule.policyName,
+        rule_policy_version: usedRule.policyVersion,
+      },
+    });
+    return Object.freeze({
+      outcome: 'changed' as const,
+      aggregateId: payoutId,
+      data: Object.freeze({
+        payout: toPayoutDto(saved),
+        eligibility: eligibilityDto(asked.eligibility),
+        request: Object.freeze({ operation_id: intent.operationId, status: 'WAITING' as const }),
+      }),
+      followUp: Object.freeze({ operationId: intent.operationId }),
+    });
+  });
+}

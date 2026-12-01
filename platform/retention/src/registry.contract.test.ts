@@ -392,6 +392,20 @@ describe('the real retention registry (FD-14 statement 8)', () => {
         'INTERNAL',
       ],
       [
+        'commerce-payee-provider-reference',
+        'deferred',
+        '@fixora/domain-commerce',
+        'commerce.payee_provider_references',
+        'CONFIDENTIAL',
+      ],
+      [
+        'commerce-payout-release-intent',
+        'deferred',
+        '@fixora/domain-commerce',
+        'commerce.payout_release_intents',
+        'CONFIDENTIAL',
+      ],
+      [
         'commerce-aggregate-operation',
         'deferred',
         '@fixora/domain-commerce',
@@ -688,9 +702,10 @@ describe('the real retention registry (FD-14 statement 8)', () => {
         'ecosystem.sync_checkpoints',
         'INTERNAL',
       ],
+      // FIX-ECO-002 D-16: activated with its expiry operation
       [
         'ecosystem-aggregate-operation',
-        'deferred',
+        'active',
         '@fixora/domain-ecosystem',
         'ecosystem.aggregate_operations',
         'INTERNAL',
@@ -1096,6 +1111,13 @@ describe('the real retention registry (FD-14 statement 8)', () => {
         'FD-14 statement 8',
         'ENGAGEMENT_AGGREGATE_OPERATION_RETENTION',
       ],
+      // FIX-ECO-002 D-16 (FIX-ECO-001 section 7): activated with its expiry operation
+      [
+        'ecosystem-aggregate-operation',
+        { days: 30 },
+        'FD-14 statement 8',
+        'ECOSYSTEM_AGGREGATE_OPERATION_RETENTION',
+      ],
     ]);
     expect(exportDecision).not.toBe('');
     for (const entry of active) {
@@ -1158,6 +1180,8 @@ describe('the real retention registry (FD-14 statement 8)', () => {
         'commerce-reconciliation-item-operation',
         'commerce-provider-event-fact-sweep',
         'commerce-provider-call-read-attempt',
+        'commerce-payee-provider-reference',
+        'commerce-payout-release-intent',
       ].map((id): [string, unknown] => [id, expect.stringContaining('OD-W6-14') as unknown]),
       ['commerce-aggregate-operation', expect.stringContaining('FIX-COM-004')],
       // FIX-ENG-001 D-13: the engagement records wait for OD-W7-14's period (the key class is active since FIX-ENG-004)
@@ -1210,7 +1234,7 @@ describe('the real retention registry (FD-14 statement 8)', () => {
       ['identity-contact-address', expect.stringContaining('OD-W7-14')],
       // FIX-ID-009: the staff role-change proposals wait for the Customer & Identity pass
       ['identity-role-change-request', expect.stringContaining('G-ID-RET-1')],
-      // FIX-ECO-001 D-17: every ecosystem record waits for OD-W10-07; the key for FIX-ECO-002
+      // FIX-ECO-001 D-17: every ecosystem record waits for OD-W10-07 (the key is active since FIX-ECO-002)
       ...[
         'ecosystem-partner',
         'ecosystem-partner-organization',
@@ -1223,7 +1247,6 @@ describe('the real retention registry (FD-14 statement 8)', () => {
         'ecosystem-external-catalog-ref',
         'ecosystem-sync-checkpoint',
       ].map((id): [string, unknown] => [id, expect.stringContaining('OD-W10-07') as unknown]),
-      ['ecosystem-aggregate-operation', expect.stringContaining('FIX-ECO-002')],
       // FIX-OPS-001 D-13: every operations table waits for OD-W8-12's period
       ...[
         'operations-queue',
@@ -1302,9 +1325,7 @@ describe('the real retention registry (FD-14 statement 8)', () => {
       expect(entry.reason, entry.id).toMatch(
         entry.id === 'diagnosis-raw-media'
           ? /FD-14 statement 5/
-          : entry.id === 'commerce-aggregate-operation' ||
-              entry.id === 'ecosystem-aggregate-operation' ||
-              entry.id === 'growth-aggregate-operation'
+          : entry.id === 'commerce-aggregate-operation' || entry.id === 'growth-aggregate-operation'
             ? /FD-14 statement 8/
             : entry.id.startsWith('growth-')
               ? /OD-W9-21[\s\S]*nothing is deleted by a job/

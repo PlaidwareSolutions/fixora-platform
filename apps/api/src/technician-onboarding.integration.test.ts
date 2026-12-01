@@ -425,7 +425,7 @@ describe('FIX-VS-003 technician onboarding, end to end (part 1, server side)', (
       staff,
       'confirmPaymentReadiness',
       `/manage/technicians/${technicianId}/payment-readiness/confirm`,
-      { reason_code: 'MANUAL_CONFIRMATION_FIXTURE' },
+      { reason_code: 'PAYEE_DETAILS_VERIFIED' },
     );
     await step(
       staff,

@@ -37,6 +37,8 @@ homeowner payment.read
 homeowner permission.list
 homeowner property-access.list
 homeowner property.list
+homeowner review.read
+homeowner review.submit
 homeowner serviceability.check
 homeowner terms.accept
 homeowner waitlist.join
@@ -85,6 +87,13 @@ platform_admin dispatch.assign
 platform_admin dispatch.escalate
 platform_admin dispatch.exception.read
 platform_admin dispatch.match
+platform_admin ecosystem.entitlement.change
+platform_admin ecosystem.external-identifier.map
+platform_admin ecosystem.integration.configure
+platform_admin ecosystem.integration.read
+platform_admin ecosystem.integration.state.change
+platform_admin ecosystem.partner.create
+platform_admin ecosystem.partner.read
 platform_admin equipment.write
 platform_admin event.redeliver
 platform_admin fact.dispute
@@ -116,6 +125,8 @@ platform_admin payment.capture
 platform_admin payment.reconcile
 platform_admin payment.refund
 platform_admin payment.staff-read
+platform_admin payout.evaluate
+platform_admin payout.release
 platform_admin policy-decision.read
 platform_admin policy-version.activate
 platform_admin policy-version.approve

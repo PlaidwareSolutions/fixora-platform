@@ -536,6 +536,8 @@ Registered by `docs/implementation/FIX-PLAT-009-plan.md` (section 4). Neither ch
 
 **Decided 2026-12-01 (owner, round 34): option A with provisional lists the owner may edit** (`docs/01-business/founder-decisions/founder-round-34.md`, item 4).
 
+**Carried out 2026-12-01** by the round 34 reason-list pull request: Supply (`CREDENTIAL_REJECTION_REASONS`, `PAYMENT_READINESS_REASONS`, `TECHNICIAN_REJECTION_REASONS`, `TECHNICIAN_SUSPENSION_REASONS`) refuses any other code with `SUPPLY_REQUEST_INVALID`; deactivation, skill revision and retiring a trade or skill keep the pattern check only (no list was named). The credential screens offer the lists, tied to the server's by a contract test.
+
 - **Question.** Rejecting a credential, confirming payment readiness, rejecting a technician and suspending one each take a `reason_code`. Supply accepts any opaque upper-case code (`readReasonCode`); no list is defined anywhere. Which codes may staff use for each decision?
 - **Why.** A free code is recorded with every decision and audited; without a list two reviewers can record the same cause under different codes, and a mistyped code cannot be corrected.
 - **Blocks.** Nothing at build. Consistent reporting on decisions before invited technicians.
@@ -689,6 +691,8 @@ Raised by `docs/implementation/FIX-OPS-003-plan.md` (2026-11-30). No founder, le
 
 **Decided 2026-12-01 (owner, round 34): option A with provisional lists the owner may edit** (`docs/01-business/founder-decisions/founder-round-34.md`, item 4).
 
+**Carried out 2026-12-01** by the round 34 reason-list pull request: Fulfillment (`STAFF_DISPATCH_ESCALATION_REASONS` for a person's `escalateManualDispatch`, `STAFF_TAKEOVER_REASONS` for `takeOverServiceRequest`) refuses any other code with `FULFILLMENT_REQUEST_INVALID`; the matching job's own escalation codes are system codes and keep the pattern check. The dispatch screens offer the lists (`apps/operations/src/lib/reason-codes.ts`), tied to the server's by a contract test.
+
 - **Question.** `escalateManualDispatch` and `takeOverServiceRequest` each take a `reason_code`. Fulfillment accepts any opaque upper-case code (`isCode`, `^[A-Z][A-Z0-9_]{0,63}$`); no list is defined anywhere (the runbook names one example for the takeover). Which codes may staff use for each?
 - **Why.** The code is recorded with the decision and audited; without a list two dispatchers can record the same cause under different codes.
 - **Blocks.** Nothing at build. Consistent reporting on dispatch decisions before invited users.
@@ -799,7 +803,15 @@ Raised by `docs/implementation/FIX-OPS-002-plan.md` (Part 2, 2026-12-01). No fou
 - **What would close it.** A reason on create, decided with G-MGMT-002-1 and G-MGMT-003-1 in FIX-MGMT-014 (one confirmation pattern), then a Trust & Risk row.
 - **Placeholder (as built).** The screen states exactly what the draft holds and that it decides nothing until validated, approved by a second person and activated; it asks for no reason.
 
-## 17. Raised at planning: FIX-OPSW-002 (queue dashboard)
+## 17. Raised at planning: FIX-MGMT-005 (policy validate, approve, activate, retire)
+
+### G-MGMT-005-1 The simulation's context is typed as JSON (lead; raised by `docs/implementation/FIX-MGMT-005-plan.md`, D-7; OD-W8-21)
+
+- **Gap.** `previewPolicy` needs a context matching the policy's context schema, and no route serves that schema (`listPolicies` carries the parameter kinds only). The simulation therefore takes the context as a JSON object, which the server checks against the schema (`POLICY_CONTEXT_INVALID` names the violation); nothing is recorded.
+- **What would close it.** An additive context-schema field on `listPolicies` (Trust & Risk) and context fields generated from it, as FIX-MGMT-004 did for values.
+- **Placeholder (as built).** The JSON object, checked locally for shape and by the server for content.
+
+## 18. Raised at planning: FIX-OPSW-002 (queue dashboard)
 
 ### G-OPSW-002-1 A queue page shows at most 100 cases, with no cursor (lead; raised by `docs/implementation/FIX-OPSW-002-plan.md`, D-4)
 

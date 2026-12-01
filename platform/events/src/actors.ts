@@ -53,7 +53,7 @@ export interface SystemActorRegistry {
  * `version`; no entry is ever removed or changed.
  */
 export const SYSTEM_ACTORS: SystemActorRegistry = Object.freeze({
-  version: 36,
+  version: 38,
   entries: Object.freeze([
     Object.freeze({
       key: 'anonymous',
@@ -826,6 +826,27 @@ export const SYSTEM_ACTORS: SystemActorRegistry = Object.freeze({
       since: 36,
       description:
         'The provider-calling half of the Commerce ReconcilePayments sweep on the payments queue of fixora-worker (FIX-COM-004 Part 3; ADR-0019 PC-5, PC-7 as amended 2026-12-01, PC-11): restores kept payment webhook facts, settles a lost answer again, re-joins held facts, hands the rest to a person, and reads an unknown call; never sends one. The actor of the audit rows, Commerce events and reconciliation items it writes.',
+    }),
+    // FIX-ECO-002 (plan D-11): version 37, the Ecosystem inbound webhook recorder
+    Object.freeze({
+      key: 'ecosystem.inbound-webhook',
+      actor_id: '4dc07935-a5e9-4431-a8a8-cdd3f1b3ee96',
+      kind: 'webhook',
+      owner: 'FIX-ECO-002',
+      since: 37,
+      description:
+        "The Ecosystem recorder of verified partner webhooks, RecordInboundWebhook (FIX-ECO-002 plan D-11; OD-W10-10 A): in the receipt's transaction, applies a verified inbound event to ecosystem state only (an external identifier's source version or a catalogue reference) and writes its ecosystem.inbound-webhook.recorded audit row; stores no payload, publishes no event and calls no other domain.",
+    }),
+    // FIX-HO-014 Part 4 (plan P4-1): version 38, the feedback request after sign-off (the lead
+    // confirms the number at merge)
+    Object.freeze({
+      key: 'engagement.customer-signed-off',
+      actor_id: '69f0913a-8de7-4f13-afdf-5e22d6068cc8',
+      kind: 'consumer',
+      owner: 'FIX-HO-014',
+      since: 38,
+      description:
+        "The Engagement consumer of CUSTOMER_SIGNED_OFF v1 (FIX-HO-014 Part 4, plan P4-1; OD-W7-06 option A, one request after sign-off): runs RequestReview once per work order for the work order's request creator, read through Service Execution and Marketplace Fulfillment on the decision pool; writes only the engagement review row, its audit row and its REVIEW_REQUESTED outbox event.",
     }),
   ]),
 });

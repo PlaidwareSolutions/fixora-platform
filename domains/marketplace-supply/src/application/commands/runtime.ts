@@ -581,10 +581,21 @@ export function expectedVersionOf(body: Readonly<Record<string, unknown>>): numb
   return value;
 }
 
-/** A caller-supplied, pattern-checked reason code (upper-case token), the shape of every stored decision reason. */
-export function readReasonCode(body: Readonly<Record<string, unknown>>): string {
+/**
+ * A caller-supplied reason code (upper-case token), the shape of every stored decision reason. With
+ * `allowed`, the code must also be one of that approved list (founder round 34 item 4, G-OPSW-007-1
+ * option A); a code outside it is refused exactly as a malformed one.
+ */
+export function readReasonCode(
+  body: Readonly<Record<string, unknown>>,
+  allowed?: readonly string[],
+): string {
   const value = body.reason_code;
-  if (typeof value !== 'string' || !/^[A-Z][A-Z0-9_]{0,63}$/.test(value)) {
+  if (
+    typeof value !== 'string' ||
+    !/^[A-Z][A-Z0-9_]{0,63}$/.test(value) ||
+    (allowed !== undefined && !allowed.includes(value))
+  ) {
     throw requestInvalid(['reason_code']);
   }
   return value;
