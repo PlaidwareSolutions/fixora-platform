@@ -245,6 +245,8 @@ describe('the retention registry (FIX-DATA-007 D2)', () => {
       'service-aggregate-operation',
       // FIX-ENG-004 D-13
       'engagement-aggregate-operation',
+      // FIX-ECO-002 D-16
+      'ecosystem-aggregate-operation',
     ]);
     expect(activeRetentionClasses(registryOf(DEFERRED))).toEqual([]);
   });

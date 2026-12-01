@@ -106,6 +106,7 @@ import {
   composeEngagementApplication,
   createEngagementContactFactsAdapter,
 } from './composition/engagement.js';
+import { composeEcosystem } from './composition/ecosystem.js';
 import { composeEmailWebhook, emailProviderSection } from './composition/email-webhook.js';
 import {
   composeDiagnosis,
@@ -571,6 +572,11 @@ export async function startApi(options: ApiBootstrapOptions): Promise<void> {
       outbox,
       contactFacts: createEngagementContactFactsAdapter(identityFacade),
     });
+    // FIX-ECO-002 (plan D-9, D-10, D-17): the Ecosystem staff application on the request pool. No
+    // partner adapter is composed (OD-W10-03 A); the credential variables are read by name only from
+    // the process environment's INTEGRATION_SECRET_* variables; the destination guard resolves
+    // through the operating system's resolver. Events wait on FIX-ECO-004 (the pending sink, D-12)
+    const ecosystem = composeEcosystem({ database, logger, telemetry, source: options.source });
     // FIX-ENG-006 D-4, D-8: the email delivery webhook, only when the channel is switched on
     const emailWebhook = composeEmailWebhook(config.emailProvider, engagement);
     const router = createRouter(
@@ -629,6 +635,7 @@ export async function startApi(options: ApiBootstrapOptions): Promise<void> {
             telemetry,
           },
           engagement: { application: engagement },
+          ecosystem: { application: ecosystem },
           ...(emailWebhook === undefined ? {} : { emailWebhook }),
           // FIX-COM-002: the Commerce payment routes (no provider composed, OD-W6-17)
           commerce: { application: commerce },
