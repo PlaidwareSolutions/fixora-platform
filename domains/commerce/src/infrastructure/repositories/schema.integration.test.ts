@@ -112,7 +112,7 @@ describe('FIX-COM-001 AC-1 to AC-4, AC-6: the commerce schema', () => {
         // FIX-COM-002 Part 3 (migration 0117): the payee references and the release intents
         'payee_provider_references',
         'payout_release_intents',
-        // G-COM-002-1 (migration 0129): the asks of a payer's customer reference
+        // G-COM-002-1 (migration 0130): the asks of a payer's customer reference
         'customer_reference_intents',
       ].sort(),
     );
@@ -361,7 +361,7 @@ describe('FIX-COM-001 AC-1 to AC-4, AC-6: the commerce schema', () => {
     // FIX-COM-004 Part 1: the two records of consumed facts (migration 0082); Part 2 two more (0092)
     // FIX-COM-004 Part 3: the provider sweep's two records (0113), ids, codes and instants only
     // FIX-COM-002 Part 3: the payee references and the release intents (0117), both CONFIDENTIAL
-    // G-COM-002-1: the customer-reference asks (0129), CONFIDENTIAL
+    // G-COM-002-1: the customer-reference asks (0130), CONFIDENTIAL
     expect(comments).toHaveLength(25);
     for (const row of comments) {
       expect(row.comment, row.name).toMatch(
@@ -399,7 +399,7 @@ describe('FIX-COM-001 AC-1 to AC-4, AC-6: the commerce schema', () => {
         'reconciliation_items.resolved_by_user_id',
         'customer_payment_profile_references.payer_user_id',
         'customer_payment_profile_references.provider_customer_reference',
-        // G-COM-002-1 (0129)
+        // G-COM-002-1 (0130)
         'customer_payment_profile_references.payee_organization_id',
         'customer_reference_intents.payer_user_id',
         'customer_reference_intents.payee_organization_id',
@@ -576,12 +576,12 @@ describe('FIX-COM-001 AC-1 to AC-4, AC-6: the commerce schema', () => {
         'id',
         'payer_user_id',
         'provider',
-        // G-COM-002-1 (0129; ADR-0021 SC-2 option A): the payee whose account holds the customer
+        // G-COM-002-1 (0130; ADR-0021 SC-2 option A): the payee whose account holds the customer
         'payee_organization_id',
         'provider_customer_reference',
         'created_at',
       ],
-      // G-COM-002-1 (0129): what a payer's card entry asked the provider for; no reference
+      // G-COM-002-1 (0130): what a payer's card entry asked the provider for; no reference
       customer_reference_intents: [
         'operation_id',
         'payer_user_id',
