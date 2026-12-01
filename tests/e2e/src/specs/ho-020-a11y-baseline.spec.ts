@@ -399,6 +399,15 @@ const SCREENS: readonly Screen[] = [
     marker: 'main [role="alert"][data-state]',
     announces: true,
   },
+  {
+    // FIX-HO-013 D-15: the payment page; its other states are audited by ho-013-payment-states
+    page: '/service/[requestId]/payment',
+    state: 'refused: no such request',
+    persona: 'owner',
+    path: () => `/service/${STRANGER}/payment`,
+    marker: 'main [role="alert"][data-state]',
+    announces: true,
+  },
 ];
 
 const STRANGER = '0d0d0d0d-0000-4000-8000-00000000abcd';
