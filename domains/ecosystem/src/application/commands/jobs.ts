@@ -16,9 +16,13 @@ import { type EcosystemRuntime, type SystemActor, isResolvable } from './runtime
  * The six Ecosystem jobs of specification section 16 (FIX-ECO-004 plan section 6, D-10 to D-16), each
  * a `ScheduledJob` of the integration lane (D-13; OD-W10-16 A): a scheduler of its own inside
  * `fixora-worker`, so a slow or failing partner never delays a core job or an event consumer. Inside a
- * run, work is grouped by integration: at most `integrationsInParallel` integrations at once and one
- * unit of work at a time for each (`perIntegrationConcurrency` 1), every partner call under the
- * FIX-ECO-006 deadline, and the run stops between units at its bound or the stop signal.
+ * run, work is grouped by integration and taken round robin (`runPerIntegration`): every
+ * integration's first unit before any integration's second, at most `integrationsInParallel`
+ * integrations at once and one unit at a time for each (`perIntegrationConcurrency` 1), every partner
+ * call under the FIX-ECO-006 deadline. A delivery the partner did not take (a timeout, an ambiguous
+ * or a retryable answer) ends its integration's turn for the rest of the run, so hanging partners
+ * cannot hold every lane until the bound before a healthy integration starts. The run stops between
+ * units at its bound or the stop signal.
  *
  * - `DeliverWebhook`: the first attempt of every `PENDING` delivery (`delivery-runner.ts`).
  * - `WebhookDeliveryRetry`: every `RETRYING` delivery whose retry is due.
@@ -134,16 +138,25 @@ function warn(runtime: EcosystemRuntime, job: string, subjectId: string, error: 
   }
 }
 
+/** What a unit of work tells the lane: go on with its integration, or leave it for this run. */
+export type UnitVerdict = 'continue' | 'stop-integration';
+
 /**
- * Runs `work` for every item, grouped by integration: groups in parallel up to `parallel`, the items
- * of one group one after another. Returns whether the run stopped early.
+ * Runs `work` for every item, grouped by integration, fairly (OD-W10-16 A): round robin, one unit of
+ * a group, then the group goes to the back of the queue, so every integration's first unit runs
+ * before any integration's second; at most `parallel` groups at once and never two units of one
+ * group at once (one call in flight per integration). A unit answering `stop-integration` (a partner
+ * that did not take the delivery: a timeout, an ambiguous or a failed answer) ends its group for the
+ * rest of the run, so several hanging partners cannot hold every lane until the bound before a
+ * healthy integration starts. Returns whether the run stopped early at its bound or signal.
  */
 export async function runPerIntegration<T>(
   items: readonly T[],
   integrationOf: (item: T) => string,
   parallel: number,
   context: JobRunContext,
-  work: (item: T) => Promise<void>,
+  // any other answer (none, or 'continue') keeps the integration's turn
+  work: (item: T) => Promise<unknown>,
 ): Promise<boolean> {
   const groups = new Map<string, T[]>();
   for (const item of items) {
@@ -156,13 +169,14 @@ export async function runPerIntegration<T>(
   let interrupted = false;
   const lane = async (): Promise<void> => {
     for (let group = queue.shift(); group !== undefined; group = queue.shift()) {
-      for (const item of group) {
-        if (stopped(context)) {
-          interrupted = true;
-          return;
-        }
-        await work(item);
+      if (stopped(context)) {
+        interrupted = true;
+        return;
       }
+      const item = group.shift();
+      if (item === undefined) continue;
+      const verdict = await work(item);
+      if (verdict !== 'stop-integration' && group.length > 0) queue.push(group);
     }
   };
   const lanes = Math.max(1, Math.min(parallel, queue.length));
@@ -238,7 +252,7 @@ function deliveryJob(deps: EcosystemJobDeps, key: 'DELIVER_WEBHOOK' | 'WEBHOOK_D
         (d) => d.integrationId,
         parallelOf(deps),
         context,
-        async (d) => {
+        async (d): Promise<UnitVerdict> => {
           bump(counts, 'scanned');
           try {
             const outcome = await attemptDelivery(runtime, deps.database, d.id, {
@@ -247,9 +261,13 @@ function deliveryJob(deps: EcosystemJobDeps, key: 'DELIVER_WEBHOOK' | 'WEBHOOK_D
               settings: delivery,
             });
             bump(counts, outcome.toLowerCase());
+            // the partner did not take it (a timeout, an ambiguous or a retryable answer): leave
+            // this integration for the rest of the run, its other rows wait for the next one
+            return outcome === 'RETRYING' ? 'stop-integration' : 'continue';
           } catch (error) {
             bump(counts, 'failed');
             warn(runtime, job.name, d.id, error);
+            return 'stop-integration';
           }
         },
       );

@@ -542,7 +542,19 @@ describe('FIX-ECO-004: events, deliveries and jobs against PostgreSQL', () => {
    * Ends what a test left PENDING without a partner call: the revocation makes the next
    * DeliverWebhook refuse it before sending (NOT_DELIVERABLE), so later tests see only their own.
    */
-  async function settle(w: {
+  async function settle(
+    ...worlds: readonly {
+      readonly partnerId: string;
+      readonly entitlements: Record<string, string>;
+    }[]
+  ) {
+    // every world revoked before the run, so none of them is sent by it
+    for (const w of worlds) await revokeAll(w);
+    const calls = partner.calls.deliver;
+    await runJob(ECOSYSTEM_JOBS.DELIVER_WEBHOOK.name);
+    expect(partner.calls.deliver).toBe(calls);
+  }
+  async function revokeAll(w: {
     readonly partnerId: string;
     readonly entitlements: Record<string, string>;
   }) {
@@ -558,9 +570,6 @@ describe('FIX-ECO-004: events, deliveries and jobs against PostgreSQL', () => {
         }),
       );
     }
-    const calls = partner.calls.deliver;
-    await runJob(ECOSYSTEM_JOBS.DELIVER_WEBHOOK.name);
-    expect(partner.calls.deliver).toBe(calls);
   }
 
   test('AC-2: an entitled health event creates one PENDING delivery per endpoint; the same event again creates none', async () => {
@@ -1007,8 +1016,7 @@ describe('FIX-ECO-004: events, deliveries and jobs against PostgreSQL', () => {
       clock = start;
     }
     // tidy: the revocations end every row of the three before sending at their next attempt
-    await settle(down);
-    await settle(other);
+    await settle(down, other);
   });
 
   test('OD-W10-16 A: rows of an integration whose adapter is not composed are never read (D-11)', async () => {
@@ -1049,5 +1057,83 @@ describe('FIX-ECO-004: events, deliveries and jobs against PostgreSQL', () => {
       'CREDENTIAL_UNRESOLVED',
       'SIGNING_REFERENCE_MISSING',
     ]);
+  });
+
+  test("OD-W10-16 A: rank before age: with perIntegration 2 each integration's first row comes before any second", async () => {
+    const x = await pending();
+    await backlog(x, 2);
+    const y = await pending();
+    await backlog(y, 1);
+    const rowsOf = async (integrationId: string) =>
+      (
+        await rows<{ id: string }>(
+          `SELECT id FROM ecosystem.webhook_deliveries WHERE integration_id = $1
+           ORDER BY created_at, id`,
+          [integrationId],
+        )
+      ).map((row) => row.id);
+    const [x0, x1] = await rowsOf(x.integrationId);
+    const [y0, y1] = await rowsOf(y.integrationId);
+    const mine = new Set([...(await rowsOf(x.integrationId)), ...(await rowsOf(y.integrationId))]);
+    const read = await inTx((t) =>
+      webhookDeliveryRepository.listDueDeliveries(t, {
+        state: 'PENDING',
+        now: clock,
+        limit: 100_000,
+        perIntegration: 2,
+        adapterKeys: ['scripted-partner'],
+      }),
+    );
+    // x's third row is past its perIntegration; y's first comes before x's second although younger
+    expect(read.map((d) => d.id).filter((id) => mine.has(id))).toEqual([x0, y0, x1, y1]);
+    await settle(x, y);
+  });
+
+  test('OD-W10-16 A: several hanging partners do not hold every lane before a healthy integration starts (review round 2)', async () => {
+    const hanging = [await pending(), await pending(), await pending()];
+    for (const h of hanging) await backlog(h, 1); // two due rows each
+    const healthy = await pending();
+    const down = new Set(hanging.map((h) => h.integrationId));
+    let calls = 0;
+    const adapter = {
+      ...partner,
+      adapterKey: partner.adapterKey,
+      inboundVerifier: partner.inboundVerifier,
+      testConnection: partner.testConnection.bind(partner),
+      fetchCatalogPage: partner.fetchCatalogPage.bind(partner),
+      deliver: (request: Parameters<ScriptedPartner['deliver']>[0]) => {
+        calls += 1;
+        const body = JSON.parse(new TextDecoder().decode(request.body)) as {
+          data: { integration_id: string };
+        };
+        // a hanging partner: the lane's deadline cut the call (AMBIGUOUS)
+        return Promise.resolve(
+          down.has(body.data.integration_id)
+            ? ({ kind: 'AMBIGUOUS', reason: 'TIMEOUT' } as const)
+            : ({ kind: 'ACKNOWLEDGED', status: 200 } as const),
+        );
+      },
+    };
+    const lane = laneWith(adapter, 1000, 10);
+    const job = lane.integrationJobs.find((j) => j.name === ECOSYSTEM_JOBS.DELIVER_WEBHOOK.name);
+    if (job === undefined) throw new Error('no job');
+    // the run's bound is reached after four partner calls: room for one call per integration only
+    await run(() =>
+      job.run(
+        Object.freeze({
+          signal: new AbortController().signal,
+          correlationId: randomUUID(),
+          runBoundMs: 60_000,
+          boundReached: () => calls >= 4,
+        }),
+      ),
+    );
+    expect(await stateOf(healthy.deliveryId)).toBe('ACKNOWLEDGED');
+    for (const h of hanging) {
+      // one attempt each, then the integration waited for the next run
+      expect(await stateOf(h.deliveryId)).toBe('RETRYING');
+    }
+    expect(calls).toBe(4);
+    await settle(...hanging, healthy);
   });
 });

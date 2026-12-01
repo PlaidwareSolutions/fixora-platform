@@ -347,8 +347,7 @@ export function createIntegrationRepository(): IntegrationRepository {
         'a lowercase uuid when present',
       );
       assertThat(
-        query.after === undefined ||
-          (isRecord(query.after) && isDate(query.after.createdAt) && isUuid(query.after.id)),
+        query.after === undefined || (isRecord(query.after) && isUuid(query.after.id)),
         operation,
         'after',
         'an integration of a previous page when present',
@@ -356,14 +355,12 @@ export function createIntegrationRepository(): IntegrationRepository {
       const { rows } = await tx.query<IntegrationRow>(
         `SELECT ${INTEGRATION_COLUMNS} FROM ecosystem.integrations
          WHERE state IN ('ACTIVE', 'DEGRADED') AND ($2::uuid IS NULL OR partner_id = $2)
-           AND ($3::timestamptz IS NULL OR (created_at, id) > ($3, $4::uuid))
+           AND ($3::uuid IS NULL OR (created_at, id) > (
+             -- the cursor row as stored: created_at keeps microseconds a JS Date would drop
+             SELECT cursor.created_at, cursor.id FROM ecosystem.integrations cursor
+             WHERE cursor.id = $3))
          ORDER BY created_at, id LIMIT $1`,
-        [
-          query.limit,
-          query.partnerId ?? null,
-          query.after?.createdAt ?? null,
-          query.after?.id ?? null,
-        ],
+        [query.limit, query.partnerId ?? null, query.after?.id ?? null],
       );
       return Object.freeze(rows.map(toIntegration));
     },

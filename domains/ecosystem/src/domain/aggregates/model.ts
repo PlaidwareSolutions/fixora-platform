@@ -190,14 +190,16 @@ export interface IntegrationRepository {
   ): Promise<readonly Integration[] | undefined>;
   /**
    * FIX-ECO-004: every operating (`ACTIVE`, `DEGRADED`) integration, optionally of one partner,
-   * oldest first, at most `limit`, after the `after` integration of a previous page when given.
+   * oldest first, at most `limit`, after the `after` integration of a previous page when given (by
+   * its stored `(created_at, id)`, never a value that went through a JS `Date`, which drops the
+   * microseconds and would read a row twice).
    */
   listOperatingIntegrations(
     tx: Transaction,
     query: {
       readonly partnerId?: string;
       readonly limit: number;
-      readonly after?: { readonly createdAt: Date; readonly id: string };
+      readonly after?: { readonly id: string };
     },
   ): Promise<readonly Integration[]>;
   /** FIX-ECO-002 D-5: stores the last test's outcome under the version the command read. */

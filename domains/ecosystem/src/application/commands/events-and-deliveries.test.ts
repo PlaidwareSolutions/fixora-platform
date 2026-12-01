@@ -311,6 +311,33 @@ describe('the integration lane groups work by integration (plan D-13)', () => {
     expect(finished).toEqual(['fast', 'fast', 'slow']);
   });
 
+  test("round robin: every integration's first unit before any second; a stopped integration waits for the next run (review round 2)", async () => {
+    const order: string[] = [];
+    await runPerIntegration(
+      ['hang-a', 'hang-a', 'hang-b', 'hang-b', 'ok', 'ok'].map((id) => ({ id })),
+      (item) => item.id,
+      1,
+      runContext(),
+      (item) => {
+        order.push(item.id);
+        return Promise.resolve(item.id.startsWith('hang') ? 'stop-integration' : 'continue');
+      },
+    );
+    expect(order).toEqual(['hang-a', 'hang-b', 'ok', 'ok']);
+  });
+
+  test('round robin without any stop: a, b, c, a, b, a', async () => {
+    const order: string[] = [];
+    await runPerIntegration(
+      ['a', 'a', 'a', 'b', 'b', 'c'].map((id) => ({ id })),
+      (item) => item.id,
+      1,
+      runContext(),
+      (item) => Promise.resolve(void order.push(item.id)),
+    );
+    expect(order).toEqual(['a', 'b', 'c', 'a', 'b', 'a']);
+  });
+
   test('the run stops between units at its bound and says so', async () => {
     const seen: number[] = [];
     const interrupted = await runPerIntegration(
@@ -399,7 +426,7 @@ describe("the delivery consumer reads every page of the partner's integrations (
         loadIntegration: () => Promise.resolve(all[0]),
         listOperatingIntegrations: (
           _tx: unknown,
-          query: { limit: number; after?: { createdAt: Date; id: string } },
+          query: { limit: number; after?: { id: string } },
         ) => {
           pages.push(query.after?.id ?? null);
           const start =

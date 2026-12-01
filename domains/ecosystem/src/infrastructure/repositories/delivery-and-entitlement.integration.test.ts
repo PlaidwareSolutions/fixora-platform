@@ -1,7 +1,9 @@
 import * as testing from '@fixora/platform-database/testing';
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 
+import { createDeliveriesForEvent } from '../../application/commands/delivery-consumers.js';
 import { entitlementRepository as entitlements } from './entitlement-repository.js';
+import { integrationRepository } from './integration-repository.js';
 import {
   appRejection,
   at,
@@ -372,5 +374,82 @@ describe('FIX-ECO-001: entitlements and webhook deliveries', () => {
     expect(blocked).toMatchObject({ cause: { cause: { sqlstate: '55P03' } } });
     // once the reader has committed, the same revocation goes through
     await expect(revoke()).resolves.toMatchObject({ version: 2 });
+  });
+
+  test('FIX-ECO-004 review round 2: more than a page of integrations created in one transaction is paged to the end, each read once', async () => {
+    const partner = await inTx((tx) => createPartner(tx));
+    const total = 205; // two full pages of 100 and a last one, all with one created_at (one now())
+    const ids = await inTx(async (tx) => {
+      const created: string[] = [];
+      for (let i = 0; i < total; i += 1) {
+        const integration = await integrationRepository.createIntegration(tx, {
+          partnerId: partner.id,
+          adapterKey: 'scripted-partner',
+        });
+        created.push(integration.id);
+      }
+      await tx.query(`UPDATE ecosystem.integrations SET state = $2 WHERE partner_id = $1`, [
+        partner.id,
+        'ACTIVE',
+      ]);
+      return created;
+    });
+    const [{ n }] = (
+      await inTx((tx) =>
+        tx.query<{ n: string }>(
+          `SELECT count(DISTINCT created_at)::text AS n FROM ecosystem.integrations
+           WHERE partner_id = $1`,
+          [partner.id],
+        ),
+      )
+    ).rows as [{ n: string }];
+    expect(n).toBe('1');
+    const granted = await inTx((tx) =>
+      entitlements.grantEntitlement(tx, {
+        partnerId: partner.id,
+        entitlementKey: 'INTEGRATION_DEGRADED',
+        grantedByUserId: newId(),
+        grantReasonCode: 'SCRIPTED_TEST',
+        grantedAt: at,
+      }),
+    );
+    expect(granted.revokedAt).toBeNull();
+    const read: string[] = [];
+    let pages = 0;
+    const result = await inTx((tx) =>
+      createDeliveriesForEvent(
+        {
+          entitlements,
+          integrations: {
+            loadIntegration: integrationRepository.loadIntegration.bind(integrationRepository),
+            listWebhookEndpoints:
+              integrationRepository.listWebhookEndpoints.bind(integrationRepository),
+            listOperatingIntegrations: async (t, query) => {
+              pages += 1;
+              if (pages > 10) throw new Error('the paging does not end');
+              const page = await integrationRepository.listOperatingIntegrations(t, query);
+              read.push(...page.map((integration) => integration.id));
+              return page;
+            },
+          },
+          deliveries,
+          logger: { info: () => undefined } as never,
+          counter: { add: () => undefined },
+        },
+        tx,
+        'INTEGRATION_DEGRADED',
+        {
+          event_id: newId(),
+          event_type: 'fixora.ecosystem.integration_degraded',
+          occurred_at: at.toISOString(),
+          payload: { partner_id: partner.id, integration_id: ids[0] },
+        } as never,
+      ),
+    );
+    expect(result).toEqual({ effect: 'skipped', created: 0 }); // no endpoint registered
+    expect(pages).toBe(3);
+    expect(read).toHaveLength(total);
+    expect(new Set(read).size).toBe(total);
+    expect([...read].sort()).toEqual([...ids].sort());
   });
 });

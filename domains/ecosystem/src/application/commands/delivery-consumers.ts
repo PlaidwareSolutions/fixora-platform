@@ -117,7 +117,7 @@ export async function createDeliveriesForEvent(
     const page = await runtime.integrations.listOperatingIntegrations(tx, {
       partnerId: fact.partnerId,
       limit: PARTNER_INTEGRATIONS_LIMIT,
-      ...(last === undefined ? {} : { after: { createdAt: last.createdAt, id: last.id } }),
+      ...(last === undefined ? {} : { after: { id: last.id } }),
     });
     integrations.push(...page);
     if (page.length < PARTNER_INTEGRATIONS_LIMIT) break;
