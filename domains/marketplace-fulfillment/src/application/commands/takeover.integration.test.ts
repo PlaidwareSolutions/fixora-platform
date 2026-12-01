@@ -85,7 +85,7 @@ describe('FIX-FUL-008 GAP-2: the staff takeover', () => {
         requestId,
         expectedVersion:
           'expectedVersion' in overrides ? overrides.expectedVersion : await versionOf(requestId),
-        reasonCode: overrides.reasonCode ?? 'ASSIGNEE_SUSPENDED',
+        reasonCode: overrides.reasonCode ?? 'ASSIGNED_TECHNICIAN_SUSPENDED',
       }),
     );
 
@@ -137,7 +137,10 @@ describe('FIX-FUL-008 GAP-2: the staff takeover', () => {
       [visit.requestId],
     );
     expect(decisions).toEqual([
-      { decision_code: 'MANUAL_DISPATCH', reason_codes: '{STAFF_TAKEOVER,ASSIGNEE_SUSPENDED}' },
+      {
+        decision_code: 'MANUAL_DISPATCH',
+        reason_codes: '{STAFF_TAKEOVER,ASSIGNED_TECHNICIAN_SUSPENDED}',
+      },
     ]);
     expect(
       await sql(
@@ -153,7 +156,7 @@ describe('FIX-FUL-008 GAP-2: the staff takeover', () => {
     expect(audit).toHaveLength(1);
     expect(audit[0]).toMatchObject({
       actor_type: 'user',
-      reason: 'ASSIGNEE_SUSPENDED',
+      reason: 'ASSIGNED_TECHNICIAN_SUSPENDED',
       before_summary: {
         state: 'SCHEDULED',
         version: before.version,
@@ -327,6 +330,10 @@ describe('FIX-FUL-008 GAP-2: the staff takeover', () => {
     expect((await appRejection(takeOver(visit.requestId, { reasonCode: 'free text' }))).code).toBe(
       'FULFILLMENT_REQUEST_INVALID',
     );
+    // founder round 34 item 4 (G-OPSW-006-1 A): a well-formed code outside the approved list
+    expect((await appRejection(takeOver(visit.requestId, { reasonCode: 'OTHER' }))).code).toBe(
+      'FULFILLMENT_REQUEST_INVALID',
+    );
     for (const expectedVersion of [0, 1.5, '3', null]) {
       expect(
         (await appRejection(takeOver(visit.requestId, { expectedVersion }))).code,
@@ -375,7 +382,7 @@ describe('FIX-FUL-008 GAP-2: the staff takeover', () => {
           operationId,
           requestId: visit.requestId,
           expectedVersion: version,
-          reasonCode: 'ASSIGNEE_SUSPENDED',
+          reasonCode: 'ASSIGNED_TECHNICIAN_SUSPENDED',
         }),
       );
     const first = await run();

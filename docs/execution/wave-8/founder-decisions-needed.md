@@ -536,6 +536,8 @@ Registered by `docs/implementation/FIX-PLAT-009-plan.md` (section 4). Neither ch
 
 **Decided 2026-12-01 (owner, round 34): option A with provisional lists the owner may edit** (`docs/01-business/founder-decisions/founder-round-34.md`, item 4).
 
+**Carried out 2026-12-01** by the round 34 reason-list pull request: Supply (`CREDENTIAL_REJECTION_REASONS`, `PAYMENT_READINESS_REASONS`, `TECHNICIAN_REJECTION_REASONS`, `TECHNICIAN_SUSPENSION_REASONS`) refuses any other code with `SUPPLY_REQUEST_INVALID`; deactivation, skill revision and retiring a trade or skill keep the pattern check only (no list was named). The credential screens offer the lists, tied to the server's by a contract test.
+
 - **Question.** Rejecting a credential, confirming payment readiness, rejecting a technician and suspending one each take a `reason_code`. Supply accepts any opaque upper-case code (`readReasonCode`); no list is defined anywhere. Which codes may staff use for each decision?
 - **Why.** A free code is recorded with every decision and audited; without a list two reviewers can record the same cause under different codes, and a mistyped code cannot be corrected.
 - **Blocks.** Nothing at build. Consistent reporting on decisions before invited technicians.
@@ -688,6 +690,8 @@ Raised by `docs/implementation/FIX-OPS-003-plan.md` (2026-11-30). No founder, le
 ### G-OPSW-006-1 No list of escalation and takeover reason codes (owner list, lead mechanics; raised by `docs/implementation/FIX-OPSW-006-plan.md`, D-6; links G-OPSW-007-1)
 
 **Decided 2026-12-01 (owner, round 34): option A with provisional lists the owner may edit** (`docs/01-business/founder-decisions/founder-round-34.md`, item 4).
+
+**Carried out 2026-12-01** by the round 34 reason-list pull request: Fulfillment (`STAFF_DISPATCH_ESCALATION_REASONS` for a person's `escalateManualDispatch`, `STAFF_TAKEOVER_REASONS` for `takeOverServiceRequest`) refuses any other code with `FULFILLMENT_REQUEST_INVALID`; the matching job's own escalation codes are system codes and keep the pattern check. The dispatch screens offer the lists (`apps/operations/src/lib/reason-codes.ts`), tied to the server's by a contract test.
 
 - **Question.** `escalateManualDispatch` and `takeOverServiceRequest` each take a `reason_code`. Fulfillment accepts any opaque upper-case code (`isCode`, `^[A-Z][A-Z0-9_]{0,63}$`); no list is defined anywhere (the runbook names one example for the takeover). Which codes may staff use for each?
 - **Why.** The code is recorded with the decision and audited; without a list two dispatchers can record the same cause under different codes.

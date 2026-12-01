@@ -480,7 +480,7 @@ describe('FIX-FUL-005 the Fulfillment authorization matrix (33 routes x 13 actor
       method: 'POST',
       seed: { state: 'OFFERING', offer: 'OFFERED' },
       path: (s) => `/manage/service-requests/${s.requestId}/escalate`,
-      body: () => ({ reason_code: 'STAFF_ESCALATION' }),
+      body: () => ({ reason_code: 'TECHNICIAN_UNRESPONSIVE' }),
       allow: { who: ['staff'], status: 200 },
     },
     {
@@ -502,7 +502,7 @@ describe('FIX-FUL-005 the Fulfillment authorization matrix (33 routes x 13 actor
       method: 'POST',
       seed: { state: 'SCHEDULED', assignment: true, appointment: 'CONFIRMED' },
       path: (s) => `/manage/service-requests/${s.requestId}/take-over`,
-      body: () => ({ expected_version: 1, reason_code: 'MATRIX_TAKEOVER' }),
+      body: () => ({ expected_version: 1, reason_code: 'ASSIGNED_TECHNICIAN_SUSPENDED' }),
       allow: { who: ['staff'], status: 200 },
     },
     // ---- technician, organization-typed (the contractor of the resource's technician row) ----------
@@ -932,7 +932,7 @@ describe('FIX-FUL-005 the Fulfillment authorization matrix (33 routes x 13 actor
       path: `/api/v1/manage/service-requests/${seeded.requestId}/take-over`,
       principal: stale,
       key: randomUUID(),
-      body: { expected_version: 1, reason_code: 'MATRIX_TAKEOVER' },
+      body: { expected_version: 1, reason_code: 'ASSIGNED_TECHNICIAN_SUSPENDED' },
     });
     expect([got.status, got.code]).toEqual([401, 'AUTH_RECENT_SIGN_IN_REQUIRED']);
     expect(await fingerprint(seeded)).toBe(before);
@@ -950,7 +950,7 @@ describe('FIX-FUL-005 the Fulfillment authorization matrix (33 routes x 13 actor
       path: `/api/v1/manage/service-requests/${seeded.requestId}/take-over`,
       principal: staff.principal,
       key: randomUUID(),
-      body: { expected_version: 7, reason_code: 'MATRIX_TAKEOVER' },
+      body: { expected_version: 7, reason_code: 'ASSIGNED_TECHNICIAN_SUSPENDED' },
     });
     expect([conflict.status, conflict.code]).toEqual([409, 'VERSION_CONFLICT']);
     expect(await fingerprint(seeded)).toBe(before);
@@ -968,13 +968,13 @@ describe('FIX-FUL-005 the Fulfillment authorization matrix (33 routes x 13 actor
         key,
         body,
       });
-    const first = await send({ reason_code: 'STAFF_ESCALATION' });
+    const first = await send({ reason_code: 'TECHNICIAN_UNRESPONSIVE' });
     expect(first.status).toBe(200);
-    const replay = await send({ reason_code: 'STAFF_ESCALATION' });
+    const replay = await send({ reason_code: 'TECHNICIAN_UNRESPONSIVE' });
     expect(replay.status).toBe(200);
     expect(replay.headers.get('idempotency-replayed')).toBe('true');
     expect(replay.data).toEqual(first.data);
-    const reused = await send({ reason_code: 'ANOTHER_REASON' });
+    const reused = await send({ reason_code: 'SAFETY_CONCERN' });
     expect([reused.status, reused.code]).toEqual([409, 'IDEMPOTENCY_KEY_REUSED']);
     expect(
       (await auditRowsOf(seeded.requestId)).filter((r) => r.action === 'service_request.escalate'),

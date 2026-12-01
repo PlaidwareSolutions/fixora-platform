@@ -18823,7 +18823,7 @@
       "post": {
         "operationId": "rejectCredential",
         "summary": "Reject a credential",
-        "description": "RejectCredential (staff): invariant 4 and a reason code. Permission credential.reject, a staff route.",
+        "description": "RejectCredential (staff): invariant 4 and a reason code. Permission credential.reject, a staff route. The reason_code is one of the approved list (founder round 34 item 4): DOCUMENT_UNREADABLE, DOCUMENT_EXPIRED, NAME_MISMATCH, WRONG_DOCUMENT_TYPE, NOT_VERIFIABLE_WITH_ISSUER; any other code is refused 400 SUPPLY_REQUEST_INVALID.",
         "security": [
           {
             "bearerAuth": []
@@ -20553,7 +20553,7 @@
       "post": {
         "operationId": "confirmPaymentReadiness",
         "summary": "Record the manual payment-readiness confirmation",
-        "description": "ConfirmPaymentReadiness (staff): until Commerce exists, a person with authority records the confirmation (actor, reason code, time) that satisfies PAYMENT_PENDING (founder round 8, W3-C5). Permission technician.payment-readiness.confirm, a staff route.",
+        "description": "ConfirmPaymentReadiness (staff): until Commerce exists, a person with authority records the confirmation (actor, reason code, time) that satisfies PAYMENT_PENDING (founder round 8, W3-C5). Permission technician.payment-readiness.confirm, a staff route. The reason_code is PAYEE_DETAILS_VERIFIED, the only approved code (founder round 34 item 4); any other code is refused 400 SUPPLY_REQUEST_INVALID.",
         "security": [
           {
             "bearerAuth": []
@@ -20677,7 +20677,7 @@
       "post": {
         "operationId": "rejectTechnician",
         "summary": "Reject a technician in review",
-        "description": "RejectTechnician (staff): invariant 4 and a reason code. Permission technician.reject, a staff route.",
+        "description": "RejectTechnician (staff): invariant 4 and a reason code. Permission technician.reject, a staff route. The reason_code is one of the approved list (founder round 34 item 4): REQUIREMENTS_NOT_MET, BACKGROUND_CHECK_NOT_CLEARED, APPLICATION_INCOMPLETE, OUTSIDE_LAUNCH_AREA; any other code is refused 400 SUPPLY_REQUEST_INVALID.",
         "security": [
           {
             "bearerAuth": []
@@ -20945,7 +20945,7 @@
       "post": {
         "operationId": "suspendTechnician",
         "summary": "Suspend a technician",
-        "description": "SuspendTechnician (staff): manual, with a reason code (OD-W3-13: no threshold suspends anyone). A suspension ends only in termination until OD-SUP-003-02. Permission technician.suspend, a staff route.",
+        "description": "SuspendTechnician (staff): manual, with a reason code (OD-W3-13: no threshold suspends anyone). A suspension ends only in termination until OD-SUP-003-02. Permission technician.suspend, a staff route. The reason_code is one of the approved list (founder round 34 item 4): CREDENTIAL_EXPIRED, INSURANCE_LAPSED, SAFETY_INCIDENT_UNDER_REVIEW, COMPLAINT_UNDER_REVIEW, CONTRACTOR_REQUEST; any other code is refused 400 SUPPLY_REQUEST_INVALID.",
         "security": [
           {
             "bearerAuth": []
@@ -22890,7 +22890,7 @@
       "post": {
         "operationId": "escalateManualDispatch",
         "summary": "Escalate to manual dispatch",
-        "description": "EscalateManualDispatch: MATCHING or OFFERING to MANUAL_DISPATCH; open offers are withdrawn. Permission dispatch.escalate.",
+        "description": "EscalateManualDispatch: MATCHING or OFFERING to MANUAL_DISPATCH; open offers are withdrawn. Permission dispatch.escalate. A person's reason_code is one of the approved list (founder round 34 item 4): NO_ELIGIBLE_TECHNICIAN, TECHNICIAN_UNRESPONSIVE, CUSTOMER_SCHEDULING_CONFLICT, OUTSIDE_SERVICE_AREA, SAFETY_CONCERN; any other code is refused 400 FULFILLMENT_REQUEST_INVALID.",
         "security": [
           {
             "bearerAuth": []
@@ -26023,7 +26023,7 @@
       "post": {
         "operationId": "takeOverServiceRequest",
         "summary": "Take over an assigned or scheduled request (staff)",
-        "description": "TakeOverServiceRequest (FIX-FUL-008; founder round 17, GAP-2): staff move an ASSIGNED or SCHEDULED request back to MANUAL_DISPATCH under the version they read. In one transaction the open offers are withdrawn, the live assignment ends with the end reason STAFF_TAKEOVER, every UNSCHEDULED, SCHEDULED or CONFIRMED visit is cancelled, and the actor and the closed reason code are audited; MANUAL_DISPATCH_REQUIRED names the ended assignment. A visit already EN_ROUTE or ARRIVED refuses with 409 FULFILLMENT_PRECONDITION_NOT_MET (VISIT_UNDER_WAY) and writes nothing; a stale expected_version is 409 VERSION_CONFLICT. assignTechnician then assigns another technician under the same eligibility check. Permission dispatch.assign; a staff power action (a sign-in within 15 minutes).",
+        "description": "TakeOverServiceRequest (FIX-FUL-008; founder round 17, GAP-2): staff move an ASSIGNED or SCHEDULED request back to MANUAL_DISPATCH under the version they read. In one transaction the open offers are withdrawn, the live assignment ends with the end reason STAFF_TAKEOVER, every UNSCHEDULED, SCHEDULED or CONFIRMED visit is cancelled, and the actor and the closed reason code are audited; MANUAL_DISPATCH_REQUIRED names the ended assignment. A visit already EN_ROUTE or ARRIVED refuses with 409 FULFILLMENT_PRECONDITION_NOT_MET (VISIT_UNDER_WAY) and writes nothing; a stale expected_version is 409 VERSION_CONFLICT. assignTechnician then assigns another technician under the same eligibility check. Permission dispatch.assign; a staff power action (a sign-in within 15 minutes). The reason_code is one of the approved list (founder round 34 item 4): ASSIGNED_TECHNICIAN_SUSPENDED, TECHNICIAN_UNAVAILABLE, TECHNICIAN_DECLINED_LATE, CUSTOMER_REQUEST, SCHEDULE_AT_RISK, SAFETY_CONCERN; any other code is refused 400 FULFILLMENT_REQUEST_INVALID.",
         "security": [
           {
             "bearerAuth": []
