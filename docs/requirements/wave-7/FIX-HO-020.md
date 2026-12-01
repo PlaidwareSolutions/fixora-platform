@@ -1,6 +1,6 @@
 # FIX-HO-020 - Accessibility and analytics baseline
 
-**Status:** READY
+**Status:** IN PROGRESS
 **Wave:** 7 - Completion / Digital Twin Learning / Engagement
 **Sequence:** 19 of 19 (approved 2026-11-23; see `docs/execution/wave-7/execution-sequence.md`).
 **Priority:** P1

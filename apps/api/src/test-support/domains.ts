@@ -192,7 +192,11 @@ export function stubEcosystemRoutes(): ApiDomains['ecosystem'] {
     sink: createMemorySink(),
   });
   return Object.freeze({
-    application: composeEcosystemApplication({ logger, database: NO_DATABASE }),
+    application: composeEcosystemApplication({
+      logger,
+      database: NO_DATABASE,
+      outbox: NO_OUTBOX,
+    }),
   });
 }
 

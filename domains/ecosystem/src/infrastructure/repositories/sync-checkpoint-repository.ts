@@ -87,6 +87,17 @@ export function createSyncCheckpointRepository(): SyncCheckpointRepository {
       const row = (await tx.query<CheckpointRow>(FIND_SQL, [integrationId, syncKey])).rows[0];
       return row === undefined ? undefined : toCheckpoint(row);
     },
+
+    async listCheckpoints(tx: Transaction, integrationId) {
+      assertTransaction(tx, 'listCheckpoints');
+      assertThat(isUuid(integrationId), 'listCheckpoints', 'integrationId', 'a lowercase uuid');
+      const { rows } = await tx.query<CheckpointRow>(
+        `SELECT ${COLUMNS} FROM ecosystem.sync_checkpoints
+         WHERE integration_id = $1 ORDER BY sync_key`,
+        [integrationId],
+      );
+      return Object.freeze(rows.map(toCheckpoint));
+    },
   });
 }
 

@@ -3602,13 +3602,14 @@ export type OpsCaseViewResponse = {
   }>;
 };
 
-/** Every Operations queue with its count of cases that are not CLOSED and the opened_at of the oldest (age only, OD-W8-05 B). */
+/** Every Operations queue with its count of cases that are not CLOSED and the opened_at of the oldest (age only, OD-W8-05 B), and the caller's own count (FIX-OPSW-002 D-2). */
 export type OpsQueueListResponse = {
   readonly queues: ReadonlyArray<{
     readonly id: string;
     readonly queue_key: string;
     readonly open_case_count: number;
     readonly oldest_opened_at: string | null;
+    readonly my_case_count: number;
   }>;
 };
 
@@ -3884,6 +3885,31 @@ export type CatalogSyncResponse = {
   readonly recorded: number;
   readonly unchanged: number;
   readonly more: boolean;
+};
+
+/** An integration item needing a person (OD-W10-14 A): ids, closed kinds and codes, instants only; the resolving staff member is not returned. */
+export type AttentionItemResponse = {
+  readonly id: string;
+  readonly kind: "DELIVERY_FAILED_FINAL" | "PARTNER_HEALTH_CHECK_FAILED" | "INTEGRATION_SYNC_FAILED" | "CATALOG_SYNC_FAILED" | "IDENTIFIER_RECONCILIATION_DIFFERENCE";
+  readonly partner_id: string;
+  readonly integration_id: string | null;
+  readonly subject_id: string;
+  readonly reason_code: string;
+  readonly raised_at: string;
+  readonly state: "OPEN" | "RESOLVED";
+  readonly resolved_at: string | null;
+  readonly resolution_code: string | null;
+};
+
+/** A page of attention items; next_after is the id to pass as after for the next page, or null. */
+export type AttentionItemPageResponse = {
+  readonly items: readonly AttentionItemResponse[];
+  readonly next_after: string | null;
+};
+
+/** An opaque upper-case resolution code (no closed list is chosen; FIX-ECO-005 plan D-5). */
+export type ResolveAttentionItemRequest = {
+  readonly resolution_code: string;
 };
 
 /** A webhook delivery's state and version (no payload). */
@@ -4458,6 +4484,18 @@ export interface OperationTypes {
     readonly body: CreateIntegrationRequest;
     readonly data: IntegrationStatusResponse;
   };
+  readonly listAttentionItems: {
+    readonly params: undefined;
+    readonly query: { readonly state?: "OPEN" | "RESOLVED"; readonly limit?: number; readonly after?: string; };
+    readonly body: undefined;
+    readonly data: AttentionItemPageResponse;
+  };
+  readonly resolveAttentionItem: {
+    readonly params: { readonly attentionItemId: string; };
+    readonly query: undefined;
+    readonly body: ResolveAttentionItemRequest;
+    readonly data: AttentionItemResponse;
+  };
   readonly getIntegrationStatus: {
     readonly params: { readonly integrationId: string; };
     readonly query: undefined;
@@ -4652,7 +4690,7 @@ export interface OperationTypes {
   };
   readonly listOpsQueueCases: {
     readonly params: { readonly queueId: string; };
-    readonly query: { readonly limit?: number; };
+    readonly query: { readonly limit?: number; readonly state?: "OPEN" | "ASSIGNED" | "IN_PROGRESS" | "WAITING_EXTERNAL" | "WAITING_CUSTOMER" | "RESOLVED" | "ESCALATED"; readonly assignee?: "me" | "unassigned"; readonly order?: "oldest" | "newest"; };
     readonly body: undefined;
     readonly data: OpsQueueCasePageResponse;
   };

@@ -810,3 +810,11 @@ Raised by `docs/implementation/FIX-OPS-002-plan.md` (Part 2, 2026-12-01). No fou
 - **Gap.** `previewPolicy` needs a context matching the policy's context schema, and no route serves that schema (`listPolicies` carries the parameter kinds only). The simulation therefore takes the context as a JSON object, which the server checks against the schema (`POLICY_CONTEXT_INVALID` names the violation); nothing is recorded.
 - **What would close it.** An additive context-schema field on `listPolicies` (Trust & Risk) and context fields generated from it, as FIX-MGMT-004 did for values.
 - **Placeholder (as built).** The JSON object, checked locally for shape and by the server for content.
+
+## 18. Raised at planning: FIX-OPSW-002 (queue dashboard)
+
+### G-OPSW-002-1 A queue page shows at most 100 cases, with no cursor (lead; raised by `docs/implementation/FIX-OPSW-002-plan.md`, D-4)
+
+- **Gap.** `listOpsQueueCases` answers at most 100 cases for the filters, with `has_more`, and no cursor. A queue holding more than 100 open cases for a filter cannot be paged through on the screen.
+- **What would close it.** A keyset cursor on `listOpsQueueCases` (`opened_at, id`, both orders), an additive Operations change, once a queue first exceeds 100 open cases.
+- **Placeholder (as built).** The page asks for 100 and says "Showing the first N cases. Narrow the filters to see others." when the server reports more; the server-side filters (state, assignee, order) are the way to narrow. No count is invented: the home's per-queue count is the server's own.

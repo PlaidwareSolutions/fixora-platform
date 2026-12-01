@@ -10,7 +10,11 @@ import * as testing from '@fixora/platform-database/testing';
 import type { Transaction } from '@fixora/platform-database';
 import { readAuditEvents } from '@fixora/platform-audit/testing';
 import { runWithContext } from '@fixora/platform-observability';
-import { callPaymentProvider, readPaymentCall } from '@fixora/platform-payments';
+import {
+  callPaymentProvider,
+  readPaymentCall,
+  registerPaymentProviders,
+} from '@fixora/platform-payments';
 import {
   type ScriptedPaymentProvider,
   createScriptedPaymentProvider,
@@ -26,6 +30,7 @@ import type {
   PayoutFollowUp,
 } from '../../contracts/application.js';
 import type { Payout } from '../../domain/aggregates/model.js';
+import type { PayeeBlockState } from '../ports/ports.js';
 import { testChange } from '../../domain/state-machines/minted.test-support.js';
 import {
   appRejection,
@@ -557,6 +562,120 @@ describe('FIX-COM-002 Part 3: payout evaluation and person-initiated release', (
         expect(fake.scripts.createPayout.callCount).toBe(0);
       },
     );
+
+    // FIX-COM-002 P3-7: two advances of one release overlap (the after-commit step and a replay)
+    describe('two overlapping advances: a sent payout is never closed as not sent (P3-7)', () => {
+      const deferred = <T = void>() => {
+        let resolve: (value: T) => void = () => undefined;
+        const promise = new Promise<T>((r) => {
+          resolve = r;
+        });
+        return { promise, resolve };
+      };
+      /** The same scripted provider, its `createPayout` paused once entered until `gate` opens. */
+      const paused = (entered: () => void, gate: Promise<void>) =>
+        registerPaymentProviders({
+          gateway: fake.gateway,
+          payouts: {
+            ...fake.payouts,
+            createPayout: async (input, context) => {
+              entered();
+              await gate;
+              return fake.payouts.createPayout(input, context);
+            },
+          },
+        });
+      /**
+       * The payee's risk state as the port answers it: the first read runs `first`; every later
+       * read answers `later`.
+       */
+      function riskReads(
+        s: Seeded,
+        first: () => Promise<PayeeBlockState>,
+        later: PayeeBlockState,
+      ): void {
+        let reads = 0;
+        const get = world.risk.get.bind(world.risk);
+        world.risk.get = ((id: string) => {
+          if (id !== s.payeeOrganizationId) return get(id);
+          reads += 1;
+          return reads === 1 ? first() : later;
+        }) as never;
+      }
+
+      test('A claims and sends while B finds a risk hold: B leaves the intent open and A applies its answer', async () => {
+        const s = await held();
+        const followUp = followUpOf(await release(s.payout.id));
+        fake.scripts.createPayout.script(released('SUCCEEDED', 8_700n));
+        const bChecking = deferred();
+        const aSending = deferred();
+        const gate = deferred();
+        const sender = composeFor(db(), world, paused(aSending.resolve, gate.promise));
+        // B reads first; while it reads, A finds the payout eligible, claims and sends; then B finds
+        // a risk hold, with A's call in flight
+        riskReads(
+          s,
+          async () => {
+            bChecking.resolve();
+            await aSending.promise;
+            return 'BLOCKED';
+          },
+          'CLEAR',
+        );
+        const a = (async () => {
+          await bChecking.promise;
+          return sender.payoutCalls.advance(followUp);
+        })();
+        const b = await app.payoutCalls.advance(followUp, { noResend: true });
+        expect(b).toEqual({ kind: 'WAITING', reason: 'IN_PROGRESS' });
+        expect(await intents(s.payout.id)).toEqual([
+          expect.objectContaining({ resolution: null, reconciliationItemId: null }),
+        ]);
+        gate.resolve();
+        expect((await a).kind).toBe('APPLIED');
+        expect(fake.scripts.createPayout.callCount).toBe(1);
+        expect(await intents(s.payout.id)).toEqual([
+          expect.objectContaining({ resolution: 'APPLIED', reconciliationItemId: null }),
+        ]);
+        expect(
+          await rows('SELECT id FROM commerce.reconciliation_items WHERE payout_id = $1', [
+            s.payout.id,
+          ]),
+        ).toEqual([]);
+        expect((await payoutNow(s.payout.id)).state).toBe('RELEASED');
+      });
+
+      test('B closes the intent while A is about to send: the claim sees it closed and nothing is sent', async () => {
+        const s = await held();
+        const followUp = followUpOf(await release(s.payout.id));
+        fake.scripts.createPayout.script(released('SUCCEEDED', 8_700n));
+        const aChecking = deferred();
+        const b = (async () => {
+          await aChecking.promise;
+          return app.payoutCalls.advance(followUp, { noResend: true });
+        })();
+        // A reads first and finds the payout eligible, but only answers once B has closed the intent
+        riskReads(
+          s,
+          async () => {
+            aChecking.resolve();
+            await b;
+            return 'CLEAR';
+          },
+          'BLOCKED',
+        );
+        const a = await app.payoutCalls.advance(followUp);
+        expect(await b).toMatchObject({
+          kind: 'RECONCILIATION',
+          reconciliationKind: 'PROVIDER_CALL_NOT_SENT',
+          resolved: true,
+        });
+        expect(a).toEqual({ kind: 'RESOLVED', resolution: 'RECONCILIATION' });
+        expect(fake.scripts.createPayout.callCount).toBe(0);
+        expect(await inTx((tx) => readPaymentCall(tx, followUp.operationId))).toBeUndefined();
+        expect((await payoutNow(s.payout.id)).state).toBe('RELEASE_PENDING');
+      });
+    });
 
     test('eligibility that cannot be read just before the send: nothing is sent, the item waits with the intent open; once readable and eligible the ask is sent', async () => {
       const s = await held();

@@ -32,6 +32,8 @@ const ECOSYSTEM_TABLES = [
   ['ecosystem.external_identifiers', 'ecosystem-external-identifier', RECORD_BLOCKER],
   ['ecosystem.external_catalog_refs', 'ecosystem-external-catalog-ref', RECORD_BLOCKER],
   ['ecosystem.sync_checkpoints', 'ecosystem-sync-checkpoint', RECORD_BLOCKER],
+  // FIX-ECO-004 D-14
+  ['ecosystem.attention_items', 'ecosystem-attention-item', RECORD_BLOCKER],
 ] as const;
 /** FIX-ECO-002 D-16: the operation keys expire (30 days, FD-14 statement 8); the report says so. */
 const KEYS_EXPIRE = {

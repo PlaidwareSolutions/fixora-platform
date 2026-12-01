@@ -1,0 +1,30 @@
+[
+  {
+    "event_id": "0f6a9a3e-6c2b-4f0e-9b1a-000000008107",
+    "event_type": "fixora.ecosystem.webhook_delivery_failed",
+    "event_version": 1,
+    "aggregate_type": "WebhookDelivery",
+    "aggregate_id": "6d1e2f30-4a5b-4c6d-8e7f-000000000901",
+    "occurred_at": "2026-12-01T20:00:00.000Z",
+    "recorded_at": "2026-12-01T21:00:00.120Z",
+    "actor_type": "system",
+    "actor_id": "b4264a5d-97f3-4d7a-9010-e9b2a7863dd9",
+    "market_id": null,
+    "correlation_id": "7c1d3e5f-2a4b-4c6d-8e0f-000000008107",
+    "causation_id": null,
+    "payload": {
+      "webhook_delivery_id": "6d1e2f30-4a5b-4c6d-8e7f-000000000901",
+      "partner_id": "6d1e2f30-4a5b-4c6d-8e7f-000000000501",
+      "integration_id": "6d1e2f30-4a5b-4c6d-8e7f-000000000601",
+      "event_type": "INTEGRATION_DEGRADED",
+      "final_reason": "RETRY_BUDGET_EXHAUSTED",
+      "attempts_made": 6,
+      "escalate": true,
+      "failed_at": "2026-12-01T20:00:00.000Z"
+    },
+    "metadata": {
+      "producer": "ecosystem",
+      "schema": "fixora.ecosystem.webhook_delivery_failed.v1"
+    }
+  }
+]
