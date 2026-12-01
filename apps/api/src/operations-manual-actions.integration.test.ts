@@ -61,7 +61,12 @@ describe('FIX-OPS-002 Part 2: the manual-action routes', () => {
       ...(key === undefined ? {} : { key }),
     });
 
-  type View = { id: string; state: string; version: number; outcome_code: string | null };
+  interface View {
+    id: string;
+    state: string;
+    version: number;
+    outcome_code: string | null;
+  }
   const actionOf = (data: Record<string, unknown>) => data.manual_action as View;
   const caseOf = (data: Record<string, unknown>) => data.case as { id: string; version: number };
 

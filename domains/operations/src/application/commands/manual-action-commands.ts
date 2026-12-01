@@ -212,6 +212,7 @@ export function proposeManualActionCommand(
         ...stateVersion(action),
         action_kind: action.actionKind,
         target_type: action.targetType,
+        target_id: action.targetId,
         reason_code: action.reasonCode,
         ops_case_id: current.id,
         case_version: savedCase.version,
@@ -337,6 +338,8 @@ export function executeManualActionCommand(
         action_kind: saved.actionKind,
         owning_domain: call.owningDomain,
         owning_operation: call.operation,
+        target_type: call.targetType,
+        target_id: call.targetId,
         execution_operation_id: call.idempotencyKey,
       },
     });
@@ -409,7 +412,39 @@ export async function completeManualActionExecution(
   database: Pick<Database, 'transaction'>,
   call: ManualActionCall,
 ): Promise<ExecutionCompletion> {
-  const answer = await callPort(runtime, call);
+  // the stored action decides what runs, not the caller's object: a call is made only while the
+  // claim it names is still EXECUTING, and with the kind, target and reason the claim recorded
+  let stored: ManualActionCall | undefined;
+  try {
+    stored = await database.transaction(async (tx) => {
+      const action = await runtime.actions.findActionByExecutionOperation(tx, call.idempotencyKey);
+      if (action?.state !== 'EXECUTING') return undefined;
+      const declared = runtime.manualActionKinds.find((k) => k.kind === action.actionKind);
+      if (declared === undefined) return undefined;
+      return Object.freeze({
+        kind: action.actionKind,
+        owningDomain: declared.owningDomain,
+        operation: declared.operation,
+        targetType: action.targetType,
+        targetId: action.targetId,
+        actorUserId: call.actorUserId,
+        reasonCode: action.reasonCode,
+        idempotencyKey: call.idempotencyKey,
+      });
+    });
+  } catch (error) {
+    try {
+      runtime.logger.error('operations manual action awaits reconciliation', {
+        action_kind: call.kind,
+        error_code: isAppError(error) ? error.code : 'INTERNAL',
+      });
+    } catch {
+      // never fails the work
+    }
+    return 'AWAITING_RECONCILIATION';
+  }
+  if (stored === undefined) return 'NOT_EXECUTING';
+  const answer = await callPort(runtime, stored);
   try {
     return await database.transaction(async (tx) => {
       const action = await runtime.actions.findActionByExecutionOperation(tx, call.idempotencyKey);

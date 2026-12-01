@@ -192,8 +192,11 @@ describe('FIX-OPS-002 Part 2: manual-action commands', () => {
       action: 'operations.manual-action.proposed',
       resource_id: action.id,
     });
-    // the audit names the target's record type, never the target's id
-    expect(JSON.stringify(rows[0])).not.toContain(action.target_id);
+    // the audit names the target (the requirement's audit line): its record type and opaque id
+    expect(rows[0]?.after_summary).toMatchObject({
+      target_type: 'SERVICE_REQUEST',
+      target_id: action.target_id,
+    });
     const history = await ctx(() => app.queries.getManualActionHistory(opened.id));
     expect(history.manual_actions.map((a) => a.id)).toEqual([action.id]);
   });
@@ -359,6 +362,13 @@ describe('FIX-OPS-002 Part 2: manual-action commands', () => {
     const stored = await loadAction(action.id);
     expect(stored?.state).toBe('EXECUTING');
     expect(stored?.executionOperationId).toBe(claimed.call.idempotencyKey);
+    const started = (await auditsOf(actor.userId)).find(
+      (r) => r.action === 'operations.manual-action.execution-started',
+    );
+    expect(started?.after_summary).toMatchObject({
+      target_type: 'SERVICE_REQUEST',
+      target_id: action.target_id,
+    });
     expect(claimed.call).toEqual({
       kind: 'TEST_TAKEOVER',
       owningDomain: 'marketplace-fulfillment',
@@ -387,8 +397,18 @@ describe('FIX-OPS-002 Part 2: manual-action commands', () => {
 
     // a second completion of the same call changes nothing and calls nothing
     expect(await ctx(() => app.completeManualActionExecution(claimed.call))).toBe('NOT_EXECUTING');
-    expect(callsFor(action.target_id)).toHaveLength(2);
+    expect(callsFor(action.target_id)).toHaveLength(1);
     expect((await loadAction(action.id))?.version).toBe(done?.version);
+  });
+
+  test('the completion calls with the stored claim, not the object it was handed', async () => {
+    const actor = user();
+    const action = await authorized(actor);
+    const claimed = await claim(actor, action.id, action.version);
+    const forged = { ...claimed.call, targetId: newId(), reasonCode: 'FORGED' };
+    expect(await ctx(() => app.completeManualActionExecution(forged))).toBe('SUCCEEDED');
+    expect(callsFor(forged.targetId)).toEqual([]);
+    expect(callsFor(action.target_id)).toEqual([{ port: 'TEST_TAKEOVER', call: claimed.call }]);
   });
 
   test('a second execution of the same action is refused and never calls the port', async () => {

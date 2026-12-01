@@ -174,6 +174,11 @@ describe('ARCH_DOMAIN_CYCLE', () => {
       'domains/marketplace-fulfillment TechnicianIdentity marketplace-supply',
       'domains/marketplace-fulfillment TechnicianAffiliation marketplace-supply',
       'domains/marketplace-fulfillment RegionTimeZone home-intelligence',
+      // FIX-OPS-002 Part 2: the manual-action ports (ADR-0011 S3 manual-action amendment)
+      'domains/operations DispatchTakeoverRequestRead marketplace-fulfillment',
+      'domains/operations DispatchTakeover marketplace-fulfillment',
+      'domains/operations RejectionPathConfirm service-execution',
+      'domains/operations WorkOrderStaffClose service-execution',
       // FIX-SVC-004 review: Service Execution's ports (FIX-SVC-002's), in manifest order
       'domains/service-execution FulfillmentAssignment marketplace-fulfillment',
       'domains/service-execution FulfillmentRequestParties marketplace-fulfillment',

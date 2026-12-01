@@ -87,6 +87,10 @@ sync_dependencies:
 # per declared manual-action kind, each the one staff command of its owning domain, called only after
 # the action is saved EXECUTING. Implemented in apps/api/src/composition/operations-manual-actions.ts.
 ports:
+  - port: DispatchTakeoverRequestRead
+    provider: marketplace-fulfillment
+    operation: GetServiceRequest
+    kind: query
   - port: DispatchTakeover
     provider: marketplace-fulfillment
     operation: TakeOverServiceRequest
