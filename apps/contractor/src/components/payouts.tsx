@@ -57,37 +57,45 @@ export function PayoutTable({ report }: { readonly report: PayoutReport }) {
     );
   }
   return (
-    <table className="counts" data-testid="payouts-table">
-      <caption>Payouts to your company</caption>
-      <thead>
-        <tr>
-          <th scope="col">Recorded</th>
-          <th scope="col">Work order</th>
-          <th scope="col">Status</th>
-          <th scope="col">Amount</th>
-          <th scope="col">Status changed</th>
-        </tr>
-      </thead>
-      <tbody>
-        {report.rows.map((row) => (
-          <tr key={row.payoutId} data-testid="payout-row" data-status={row.status}>
-            <td>
-              <time dateTime={row.recordedAt}>{row.recordedText}</time>
-            </td>
-            <td>
-              <code>{row.workOrderId}</code>
-            </td>
-            <td data-testid="payout-words">{row.words}</td>
-            <td data-testid="payout-amount">
-              {row.amount} {row.currency}
-            </td>
-            <td>
-              <time dateTime={row.statusChangedAt}>{row.statusChangedText}</time>
-            </td>
+    // a narrow screen scrolls the table, never the page; the region is focusable for keyboard users
+    <div
+      role="region"
+      aria-label="Payouts table"
+      tabIndex={0}
+      style={{ overflowX: 'auto', maxWidth: '100%' }}
+    >
+      <table className="counts" data-testid="payouts-table">
+        <caption>Payouts to your company</caption>
+        <thead>
+          <tr>
+            <th scope="col">Recorded</th>
+            <th scope="col">Work order</th>
+            <th scope="col">Status</th>
+            <th scope="col">Amount</th>
+            <th scope="col">Status changed</th>
           </tr>
-        ))}
-      </tbody>
-    </table>
+        </thead>
+        <tbody>
+          {report.rows.map((row) => (
+            <tr key={row.payoutId} data-testid="payout-row" data-status={row.status}>
+              <td>
+                <time dateTime={row.recordedAt}>{row.recordedText}</time>
+              </td>
+              <td>
+                <code>{row.workOrderId}</code>
+              </td>
+              <td data-testid="payout-words">{row.words}</td>
+              <td data-testid="payout-amount">
+                {row.amount} {row.currency}
+              </td>
+              <td>
+                <time dateTime={row.statusChangedAt}>{row.statusChangedText}</time>
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
   );
 }
 
