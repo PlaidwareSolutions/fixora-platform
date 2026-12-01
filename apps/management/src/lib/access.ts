@@ -82,6 +82,13 @@ export const POLICY_PREVIEW_PERMISSION = 'policy.preview';
  */
 export const USER_READ_PERMISSION = 'user.read';
 
+/**
+ * The audit history's key (FIX-MGMT-013 D-1; FIX-PLAT-009): `audit-event.read` (`listAuditEvents`),
+ * held by `platform_admin` only (OD-W8-08 A). The reveal checks its own key
+ * (`src/lib/audit/rules.ts`); each route authorises again.
+ */
+export const AUDIT_READ_PERMISSION = 'audit-event.read';
+
 export const NAVIGATION: readonly NavEntry[] = Object.freeze([
   Object.freeze({
     label: 'Management home',
@@ -107,6 +114,11 @@ export const NAVIGATION: readonly NavEntry[] = Object.freeze([
     label: 'Accounts and access',
     path: '/manage/access',
     permission: USER_READ_PERMISSION,
+  }),
+  Object.freeze({
+    label: 'Audit history',
+    path: '/manage/audit',
+    permission: AUDIT_READ_PERMISSION,
   }),
 ]);
 
