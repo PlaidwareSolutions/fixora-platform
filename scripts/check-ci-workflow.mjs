@@ -21,9 +21,9 @@
  *     suites need; it needs no other job;
  *   - `checks` needs every work job, runs `if: always()` and fails unless each concluded `success`,
  *     so it can never be green or skipped while a work job is red, cancelled or skipped;
- *   - no step or job may `continue-on-error`; a pull request has one run per ref (a newer push
- *     cancels the older run), and every push to main runs to the end in its own group (a cancelled
- *     main run skipped its deploy);
+ *   - no step or job may `continue-on-error`; one run per ref, and only a pull request's newer push
+ *     cancels the run in progress: a main run always finishes (a cancelled main run skipped its
+ *     deploy), in merge order (one group, so an older commit never deploys after a newer one);
  *   - the integration step receives `DATABASE_URL`, `REDIS_URL` and the Redis isolation variable, and
  *     the file carries no credential; the checkout does not persist credentials;
  *   - (owner decision, founder round 32, 2026-11-30) the one action outside the setup list is
@@ -813,14 +813,14 @@ export function checkWorkflow(text) {
     fail('CI_CONTINUE_ON_ERROR', 'no step and no job may continue on error');
   }
   if (
-    !/^concurrency:\n {2}group: ci-\$\{\{ github\.event_name == 'pull_request' && github\.ref \|\| github\.sha \}\}\n {2}cancel-in-progress: \$\{\{ github\.event_name == 'pull_request' \}\}\n(?! )/m.test(
+    !/^concurrency:\n {2}group: ci-\$\{\{ github\.ref \}\}\n {2}cancel-in-progress: \$\{\{ github\.event_name == 'pull_request' \}\}\n(?! )/m.test(
       text,
     ) ||
     (text.match(/^\s*(?:concurrency|cancel-in-progress):/gm) ?? []).length !== 2
   ) {
     fail(
       'CI_CONCURRENCY_CHANGED',
-      "one run per pull request ref, cancelled by a newer one, and one group per main commit, never cancelled: group ci-${{ github.event_name == 'pull_request' && github.ref || github.sha }} with cancel-in-progress ${{ github.event_name == 'pull_request' }}, and no other concurrency",
+      "one run per ref, in order, and only pull request runs cancelled in progress: group ci-${{ github.ref }} with cancel-in-progress ${{ github.event_name == 'pull_request' }}, and no other concurrency",
     );
   }
 

@@ -86,14 +86,18 @@ export function suiteScope(paths) {
   return paths.every(isAffectedScopePath) ? 'affected' : 'full';
 }
 
-/** The paths a pull request changes against its base, or `undefined` when they cannot be read. */
+/**
+ * The paths a pull request changes against its base, or `undefined` when they cannot be read. With
+ * `--no-renames`, a moved file lists both its old and its new path, so a move out of shared code
+ * into a domain or into `docs/` cannot narrow the scope.
+ */
 export function changedPaths(env = process.env, run = execFileSync) {
   const base = env.GITHUB_BASE_REF;
   if (env.GITHUB_EVENT_NAME !== 'pull_request' || typeof base !== 'string' || base === '') {
     return undefined;
   }
   try {
-    const out = run('git', ['diff', '--name-only', `origin/${base}...HEAD`], {
+    const out = run('git', ['diff', '--name-only', '--no-renames', `origin/${base}...HEAD`], {
       encoding: 'utf8',
       env: { ...env, LC_ALL: 'C' },
     });
@@ -123,7 +127,7 @@ export function isMediaPath(path) {
 export function pushedPaths(env = process.env, run = execFileSync) {
   if (env.GITHUB_EVENT_NAME !== 'push') return undefined;
   try {
-    const out = run('git', ['diff', '--name-only', 'HEAD^1', 'HEAD'], {
+    const out = run('git', ['diff', '--name-only', '--no-renames', 'HEAD^1', 'HEAD'], {
       encoding: 'utf8',
       env: { ...env, LC_ALL: 'C' },
     });

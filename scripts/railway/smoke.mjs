@@ -115,6 +115,11 @@ export const BUDGETS = Object.freeze({
   requestMs: 20 * 1000,
   /** The newest `main` commits read when no `--sha` is given, and when looking for a newer one. */
   commitWindow: 20,
+  /**
+   * Check (10): how long after the newest `main` commit's `checks` run passed a service still behind
+   * it counts as a deploy in progress (ambiguous) rather than a skipped one (CI speed, 2026-12).
+   */
+  currencyGraceMs: 15 * 60 * 1000,
 });
 
 /** The backends whose logs carry the gate and start lines (FIX-DEP-007 D4, FIX-OBS-001). */
@@ -963,7 +968,15 @@ function checkCurrency(report, io, targets, facts, sha, newer) {
           `repos/${targets.repo}/commits/${head}/check-runs?check_name=${CI_CHECK}&per_page=100`,
         ),
       );
-      headCi = run !== undefined && run.status === 'completed' ? String(run.conclusion) : 'pending';
+      if (run === undefined || run.status !== 'completed') headCi = { state: 'pending' };
+      else {
+        const finished = Date.parse(String(run.completed_at));
+        headCi = {
+          state: String(run.conclusion),
+          // the hosting platform starts the deploy only after the run; give its status time to land
+          recent: !Number.isFinite(finished) || io.now() - finished < BUDGETS.currencyGraceMs,
+        };
+      }
     }
     return headCi;
   };
@@ -1000,7 +1013,7 @@ function checkCurrency(report, io, targets, facts, sha, newer) {
       ? `a migration (${change.file})`
       : `${change.file} (watched by ${change.pattern})`;
     const ci = headSettled();
-    if (ci === 'pending') {
+    if (ci.state === 'pending') {
       report.refuse(
         10,
         service.name,
@@ -1008,10 +1021,20 @@ function checkCurrency(report, io, targets, facts, sha, newer) {
       );
       continue;
     }
+    if (ci.state === 'success' && ci.recent) {
+      report.refuse(
+        10,
+        service.name,
+        `serves ${serving}, but ${cause} changed up to main ${head}, whose ${CI_CHECK} run finished less than ${String(BUDGETS.currencyGraceMs / 60_000)} minutes ago; its deploy may still be starting, rerun the smoke`,
+      );
+      continue;
+    }
     report.fail(
       10,
       service.name,
-      `behind main: serves ${serving}, but ${cause} changed up to the newest main commit ${head} (its ${CI_CHECK} run concluded ${ci}); a deploy was skipped, redeploy main`,
+      ci.state === 'success'
+        ? `behind main: serves ${serving}, but ${cause} changed up to the newest main commit ${head}, whose ${CI_CHECK} run passed and no deploy followed; redeploy main`
+        : `behind main: serves ${serving}, but ${cause} changed up to the newest main commit ${head}, whose ${CI_CHECK} run concluded ${ci.state}: main is red, so it was not deployed; fix main`,
     );
   }
 }

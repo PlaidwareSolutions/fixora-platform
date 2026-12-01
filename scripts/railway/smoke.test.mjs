@@ -1476,7 +1476,13 @@ describe('check (10): every service is current with the newest main commit (CI s
   const docsOnlyNewer = combined(
     Object.fromEntries(SERVICES.map((s) => [s, status(s, { description: SKIPPED })])),
   );
-  const behindWorld = ({ files, headCi = { conclusion: 'success', status: 'completed' } }) =>
+  // the world's clock starts at 2026-11-01T22:00:00Z; main's newest run passed an hour earlier
+  const PASSED_LONG_AGO = {
+    conclusion: 'success',
+    status: 'completed',
+    completed_at: '2026-11-01T21:00:00Z',
+  };
+  const behindWorld = ({ files, headCi = PASSED_LONG_AGO }) =>
     world({
       statuses: { [SHA]: combined(), [NEWER]: docsOnlyNewer },
       compare: { [SHA]: { status: 'ahead', commits: [{ sha: NEWER }] } },
@@ -1507,7 +1513,9 @@ describe('check (10): every service is current with the newest main commit (CI s
     assert.equal(await w.run(), 1, w.text());
     assert.match(
       w.text(),
-      new RegExp(`FAIL \\(10\\) homeowner-web: behind main: serves ${SHA}, but apps/homeowner`),
+      new RegExp(
+        `FAIL \\(10\\) homeowner-web: behind main: serves ${SHA}, but apps/homeowner.*redeploy main`,
+      ),
     );
     assert.equal(linesOf(w, 'FAIL', 10).length, 1, 'only the service that watches the file');
   });
@@ -1528,6 +1536,24 @@ describe('check (10): every service is current with the newest main commit (CI s
     });
     assert.equal(await w.run(), 2, w.text());
     assert.match(w.text(), /REFUSED \(10\) homeowner-web: .*has not finished/);
+  });
+
+  test('main passed CI moments ago: its deploy may still be starting, ambiguous (exit 2)', async () => {
+    const w = behindWorld({
+      files: ['apps/homeowner/src/page.tsx'],
+      headCi: { ...PASSED_LONG_AGO, completed_at: '2026-11-01T21:55:00Z' },
+    });
+    assert.equal(await w.run(), 2, w.text());
+    assert.match(w.text(), /REFUSED \(10\) homeowner-web: .*may still be starting/);
+  });
+
+  test('main red at its newest commit says so, rather than asking for a redeploy', async () => {
+    const w = behindWorld({
+      files: ['apps/homeowner/src/page.tsx'],
+      headCi: { ...PASSED_LONG_AGO, conclusion: 'failure' },
+    });
+    assert.equal(await w.run(), 1, w.text());
+    assert.match(w.text(), /FAIL \(10\) homeowner-web: .*concluded failure: main is red/);
   });
 
   test('a serving commit git cannot relate to main is ambiguous (exit 2)', async () => {

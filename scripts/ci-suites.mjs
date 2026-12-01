@@ -115,6 +115,34 @@ export function integrationPlan({ part, scope, affected, integrationPackages }) 
   ];
 }
 
+/**
+ * The affected set widened by the task-level dependencies of `turbo.json`: a package whose
+ * `test:integration` task depends on another package's task (`@fixora/api#test:integration` on
+ * `@fixora/worker#build`: the API suites start the built worker) is affected when that package is,
+ * although no `package.json` names the dependency. Repeated until nothing changes.
+ */
+export function withTaskDependents(affected, turboConfig) {
+  const out = new Set(affected);
+  const tasks = Object.entries(turboConfig?.tasks ?? {});
+  let grown = true;
+  while (grown) {
+    grown = false;
+    for (const [id, task] of tasks) {
+      const own = /^(.+)#test:integration$/.exec(id)?.[1];
+      if (own === undefined || out.has(own)) continue;
+      const reaches = (task.dependsOn ?? []).some((dep) => {
+        const other = /^([^#^]+)#/.exec(dep)?.[1];
+        return other !== undefined && other !== own && out.has(other);
+      });
+      if (reaches) {
+        out.add(own);
+        grown = true;
+      }
+    }
+  }
+  return out;
+}
+
 /** The browser commands of a part. The browser suites always run in full (see the header). */
 export function e2ePlan({ part }) {
   const spec = E2E_PARTS[part];
@@ -261,8 +289,9 @@ export function main(argv, env = process.env, run = defaultRun, root = process.c
       let integrationPackages = [];
       if (scope === 'affected') {
         const base = env.GITHUB_BASE_REF;
-        affected = new Set(
-          workspacePackages(run, `...[origin/${base}...HEAD]`).map((item) => item.name),
+        affected = withTaskDependents(
+          new Set(workspacePackages(run, `...[origin/${base}...HEAD]`).map((item) => item.name)),
+          JSON.parse(readFileSync(join(root, 'turbo.json'), 'utf8')),
         );
         integrationPackages = packagesWithScript(workspacePackages(run), 'test:integration', root);
       }
@@ -310,15 +339,22 @@ export function main(argv, env = process.env, run = defaultRun, root = process.c
     return 0;
   }
   const dependenciesOf = (pkg, name) => taskDependencies(run, pkg, name);
+  // each plan command runs even after an earlier one failed (so a failed shard does not hide the
+  // staff suites' result); within a command, a failed dependency build stops it; the part fails
+  // with the first failing code
+  let failed = 0;
   for (const command of plan) {
     for (const args of expand(command, dependenciesOf)) {
       console.log(`ci-suites run: pnpm ${args.join(' ')}`);
       if (planOnly) continue;
       const result = run('pnpm', args);
-      if (result.status !== 0) return result.status;
+      if (result.status !== 0) {
+        if (failed === 0) failed = result.status;
+        break;
+      }
     }
   }
-  return 0;
+  return failed;
 }
 
 const invokedDirectly =

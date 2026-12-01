@@ -15,7 +15,12 @@ import {
   expand,
   integrationPlan,
   main,
+  withTaskDependents,
 } from './ci-suites.mjs';
+
+import { readFileSync } from 'node:fs';
+
+const turboConfig = JSON.parse(readFileSync(new URL('../turbo.json', import.meta.url), 'utf8'));
 
 const integrationPackages = [API_PACKAGE, '@fixora/domain-commerce', '@fixora/worker'];
 
@@ -77,6 +82,28 @@ describe('the integration parts', () => {
     assert.throws(() => integrationPlan({ part: 'api-3', scope: 'full' }), UsageError);
     assert.throws(() => integrationPlan({ part: undefined, scope: 'full' }), UsageError);
     assert.throws(() => integrationPlan({ part: 'rest', scope: 'affected' }), UsageError);
+  });
+});
+
+describe('the affected set follows turbo.json task dependencies (review M1)', () => {
+  test('a change that reaches only the worker still runs the API suites, which start the worker', () => {
+    // @fixora/domain-ecosystem is a dependency of the worker, not of the API
+    const widened = withTaskDependents(
+      new Set(['@fixora/domain-ecosystem', '@fixora/worker']),
+      turboConfig,
+    );
+    assert.ok(widened.has(API_PACKAGE));
+    assert.equal(
+      integrationPlan({ part: 'api-1', scope: 'affected', affected: widened, integrationPackages })
+        .length,
+      1,
+    );
+  });
+
+  test('nothing the API suites need: the set is unchanged', () => {
+    const web = new Set(['@fixora/homeowner-web']);
+    assert.deepEqual([...withTaskDependents(web, turboConfig)], ['@fixora/homeowner-web']);
+    assert.deepEqual([...withTaskDependents(web, {})], ['@fixora/homeowner-web']);
   });
 });
 
@@ -162,6 +189,22 @@ describe('running a plan', () => {
     assert.deepEqual(calls.slice(-2), [
       'exec turbo run a#build',
       `exec turbo run test:integration --filter=${API_PACKAGE} --only -- --shard=1/2`,
+    ]);
+  });
+
+  test('a failed command does not stop the next command of the part; the part still fails', () => {
+    const calls = [];
+    const run = (cmd, args) => {
+      calls.push(args.join(' '));
+      return { status: args.includes('test:integration') ? 5 : 0, stdout: '' };
+    };
+    assert.equal(
+      main(['integration'], { GITHUB_EVENT_NAME: 'push', CI_SUITE_PART: 'rest' }, run),
+      5,
+    );
+    assert.deepEqual(calls, [
+      `exec turbo run test:integration --concurrency=4 --filter=!${API_PACKAGE}`,
+      'test:integration:recovery',
     ]);
   });
 

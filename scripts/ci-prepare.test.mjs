@@ -118,7 +118,7 @@ describe('the media tools scope (FIX-DIAG-009)', () => {
     assert.deepEqual(pushedPaths({ GITHUB_EVENT_NAME: 'push' }, run), [
       'apps/ai-worker/src/media/x.ts',
     ]);
-    assert.deepEqual(calls, [['git', 'diff', '--name-only', 'HEAD^1', 'HEAD']]);
+    assert.deepEqual(calls, [['git', 'diff', '--name-only', '--no-renames', 'HEAD^1', 'HEAD']]);
     assert.equal(pushedPaths({ GITHUB_EVENT_NAME: 'pull_request' }, run), undefined);
     assert.equal(
       pushedPaths({ GITHUB_EVENT_NAME: 'push' }, () => {
@@ -130,6 +130,20 @@ describe('the media tools scope (FIX-DIAG-009)', () => {
 });
 
 describe('the suite scope (CI speed, 2026-12)', () => {
+  test('a pull request diff lists both paths of a move (--no-renames)', () => {
+    const calls = [];
+    const reading = (cmd, args) => {
+      calls.push(args);
+      return 'platform/x/a.ts\ndomains/c/a.ts\n';
+    };
+    const paths = changedPaths(
+      { GITHUB_EVENT_NAME: 'pull_request', GITHUB_BASE_REF: 'main' },
+      reading,
+    );
+    assert.deepEqual(calls, [['diff', '--name-only', '--no-renames', 'origin/main...HEAD']]);
+    assert.equal(suiteScope(paths), 'full');
+  });
+
   test('documentation only is docs; nothing, or an unreadable diff, is full', () => {
     assert.equal(suiteScope(['docs/a.md', 'apps/api/README.md']), 'docs');
     assert.equal(suiteScope(undefined), 'full');

@@ -23,7 +23,7 @@ superseded runs on every ref). Run 46586539092 (2026-12-01, `main`, warm cache):
 | Integration in three parts: every package but the API (four at a time, then the restore drill), and each half of the API's files | same |
 | Pull requests confined to domain packages, the five web apps and documentation run only the affected packages' integration suites | `scripts/ci-prepare.mjs` (`scope`), `scripts/ci-suites.mjs` |
 | Draft pull requests run no work job; `ready_for_review` runs the gate | `ci.yml` |
-| Only pull request runs cancel a superseded run; each `main` push has its own group and runs to the end | `ci.yml` |
+| Only pull request runs cancel a superseded run in progress; `main` runs always finish, in merge order | `ci.yml` |
 | Smoke check (10): a service behind the newest `main` commit fails | `scripts/railway/smoke.mjs` |
 | The contract holds the new shape | `scripts/check-ci-workflow.mjs` |
 
@@ -43,7 +43,8 @@ order across parts, and with Playwright sharding a dependency project runs in fu
 (`--list` showed all 346 `chromium` tests in each of four shards). Within a part, specs still run on
 one worker in file order, a subset of the old order, so a spec that needs fixtures ABSENT still sees
 them absent. A spec that relied on an earlier file having created state would fail here; none did
-in this pull request's runs.
+in this pull request's runs. Rule from here on: a technician spec must not rely on state that a
+`chromium` spec creates.
 
 Every part first lists the main config's projects and the packages with a `test:e2e` script and
 fails unless they are exactly the ones assigned, so a new project or browser suite cannot be left
@@ -56,8 +57,12 @@ one `domains/<name>/` package or one of the five web apps (never a `package.json
 is `full`: the API, the two workers, `platform/` (migrations included), `packages/`, `contracts/`,
 `tests/`, `scripts/`, `.github/`, the lockfile and other root files; a push to `main`; an unreadable
 diff. Under `affected` the integration parts run the changed packages and their dependents
-(`turbo ls --filter=...[origin/<base>...HEAD]`); the API depends on every domain, so a domain change
-still runs both API halves. The restore drill reads only `platform/database` and `scripts/recovery`,
+(`turbo ls --filter=...[origin/<base>...HEAD]`), widened by the task-level dependencies in
+`turbo.json`: `@fixora/api#test:integration` depends on `@fixora/worker#build` (the API suites start
+the built worker), so any change that affects the worker (for example a change to the Ecosystem
+domain, which the API does not import) still runs both API halves. The diff is read with
+`--no-renames`, so a file moved out of shared code lists its old path too and keeps the scope
+`full`. The restore drill reads only `platform/database` and `scripts/recovery`,
 which are `full` paths, so it runs only in the full scope. The browser suites always run in full:
 the specs cross apps (`ci-run-time-2026-11.md` section 7).
 
@@ -67,9 +72,12 @@ A draft runs no work job, so `checks` is red (not green, not skipped) until the 
 marked ready, which runs everything. A skipped required check would count as passing, so the gate is
 left unchanged on purpose.
 
-Each `main` push now runs in its own concurrency group. Two main runs can overlap; merges stay one at
-a time (the coordinator waits for `main`'s CI and the deploy), and smoke check (10) fails a service
-left behind `main` if a deploy is ever skipped or overtaken.
+`main` runs share one concurrency group with `cancel-in-progress` off, so a running `main` run is
+never cancelled and runs finish in merge order: an older commit can never deploy after a newer one.
+GitHub still drops a `main` run that is waiting while a newer one queues (three merges inside one
+run). The newer commit's build holds the dropped commit's changes; if the newer commit is
+documentation only and deploys nothing, smoke check (10) fails the services left behind `main`, and
+merges stay one at a time in any case (the coordinator waits for `main`'s CI and the deploy).
 
 ### 2.4 Turborepo arguments
 
@@ -88,3 +96,14 @@ Recorded on the pull request from its own runs (full scope, because it changes t
 - **More API halves.** Two halves bring the API under the `rest` part; revisit if `rest` stops being
   the longest integration part.
 - **A smaller static job.** At 3.6 minutes warm it is not the critical path.
+- **Cache size.** Each part keeps its own Turborepo cache lineage (eight in all) in the repository's
+  10 GB Actions cache. Watch for evictions; if they appear, let the parts of one job share a
+  lineage.
+
+## 5. Smoke check (10)
+
+Every service the earlier checks accepted must serve a build that no watched path (and no
+migration) has changed since, up to the newest `main` commit. A service behind `main` fails. It is
+ambiguous (exit 2) while that commit's `checks` run is unfinished or passed less than 15 minutes ago
+(its deploy may still be starting); when `main` is red the failure says so. A newest commit with no
+`checks` run at all stays ambiguous.

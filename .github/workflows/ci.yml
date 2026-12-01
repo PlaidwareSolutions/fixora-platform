@@ -19,8 +19,11 @@
 # to main, and any change to shared code, migrations, the API, the workers, scripts, tests or this
 # file, runs everything. A draft pull request runs no work job (its `checks` is red until it is
 # marked ready, which runs everything). Only pull request runs cancel a superseded run of the same
-# ref: every push to main runs to the end in its own group, because the hosting platform deploys a
-# commit only when its check suite succeeds, and a cancelled main run silently skipped its deploy.
+# ref. Main runs are never cancelled in progress, because the hosting platform deploys a commit only
+# when its check suite succeeds and a cancelled main run silently skipped its deploy; they still
+# share one group, so they finish in merge order and an older commit can never deploy after a newer
+# one (GitHub drops a main run still waiting while a newer one queues; the newer run's build holds
+# its changes, and smoke check (10) fails any service left behind main).
 #
 # Branch protection requires the status named `checks`, and the merge tooling reads the run's
 # conclusion. `checks` runs with `if: always()`, so it is never skipped (a skipped required check
@@ -49,7 +52,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: ci-${{ github.event_name == 'pull_request' && github.ref || github.sha }}
+  group: ci-${{ github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:

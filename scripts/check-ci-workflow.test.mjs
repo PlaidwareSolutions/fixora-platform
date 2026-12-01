@@ -24,6 +24,7 @@ import {
   runCommands,
   stepBlocks,
 } from './check-ci-workflow.mjs';
+import { E2E_PARTS, INTEGRATION_PARTS } from './ci-suites.mjs';
 
 const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const workflow = readFileSync(join(repoRoot, WORKFLOW_PATH), 'utf8');
@@ -257,16 +258,18 @@ describe('the parallel jobs and the gate (owner decision 2026-11-29)', () => {
     }
   });
 
-  test('pull requests cancel superseded runs; main runs are never cancelled (CI speed, 2026-12)', () => {
+  test('pull requests cancel superseded runs; main runs finish, in order (CI speed, 2026-12)', () => {
     const cancel = "  cancel-in-progress: ${{ github.event_name == 'pull_request' }}\n";
-    const group =
-      "  group: ci-${{ github.event_name == 'pull_request' && github.ref || github.sha }}\n";
+    const group = '  group: ci-${{ github.ref }}\n';
     assert.ok(workflow.includes(cancel) && workflow.includes(group));
     for (const weakened of [
       // every run cancelled again, main included (77 of 155 main runs were, each a skipped deploy)
       workflow.replace(cancel, '  cancel-in-progress: true\n'),
-      // one group for main: a queued main run is still cancelled by the next push
-      workflow.replace(group, '  group: ci-${{ github.ref }}\n'),
+      // one group per main commit: main runs overlap and an older commit can deploy after a newer one
+      workflow.replace(
+        group,
+        "  group: ci-${{ github.event_name == 'pull_request' && github.ref || github.sha }}\n",
+      ),
       workflow.replace(cancel, '  cancel-in-progress: false\n'),
       workflow.replace(cancel, ''),
       // a job-level concurrency that cancels anyway
@@ -301,6 +304,11 @@ describe('the parallel jobs and the gate (owner decision 2026-11-29)', () => {
     ]) {
       assert.ok(codes(weakened).includes('CI_TRIGGER_PULL_REQUEST_MISSING'));
     }
+  });
+
+  test('the workflow parts are exactly the parts scripts/ci-suites.mjs plans (review m2)', () => {
+    assert.equal(WORK_JOBS.integration.parts, `[${INTEGRATION_PARTS.join(', ')}]`);
+    assert.equal(WORK_JOBS.browser.parts, `[${Object.keys(E2E_PARTS).join(', ')}]`);
   });
 
   test('the parts of the integration and browser jobs stay fixed and all run (CI speed, 2026-12)', () => {
