@@ -66,6 +66,12 @@ export {
   type ServiceExecutionWorkOrderCounts,
   type WorkOrderStateCounts,
 } from '../application/queries/organization-counts.js';
+// FIX-TECH-013 (plan D-6): the work orders named technician rows completed, for Commerce's earnings read
+export {
+  createServiceExecutionCompletedWork,
+  type CompletedWork,
+  type ServiceExecutionCompletedWork,
+} from '../application/queries/completed-work.js';
 // FIX-SVC-007 (plan D-8): the two staff lists' response DTOs and their closed vocabularies, types only
 export type {
   CompletionRefusalBasis,

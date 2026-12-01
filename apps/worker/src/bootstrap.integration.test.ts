@@ -587,6 +587,16 @@ describe('fixora-worker bootstrap against real services', () => {
         'growth-attribution',
         'growth-lifecycle-state',
         'growth-aggregate-operation',
+        // FIX-INT-001 D-15: every intelligence table, deferred (OD-W9-21; the key class until FIX-INT-002)
+        'intelligence-event-projection',
+        'intelligence-analytics-fact',
+        'intelligence-metric-definition',
+        'intelligence-metric-value',
+        'intelligence-metric-value-source',
+        'intelligence-experiment',
+        'intelligence-experiment-assignment',
+        'intelligence-model-evaluation',
+        'intelligence-aggregate-operation',
         // G-SUP-DEL-1 (found 2026-11-29): every other supply table, deferred (OD-W3-09, OD-SUP-RET-01)
         'supply-trade',
         'supply-skill',

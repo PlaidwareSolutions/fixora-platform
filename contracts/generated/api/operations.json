@@ -6450,6 +6450,35 @@
       ]
     },
     {
+      "operationId": "listRoles",
+      "method": "GET",
+      "path": "/api/v1/manage/roles",
+      "security": [
+        "bearerAuth"
+      ],
+      "idempotent": false,
+      "versioned": false,
+      "stream": false,
+      "errorCodes": [
+        "API_ACTOR_NOT_REGISTERED",
+        "API_REQUEST_TIMEOUT",
+        "AUTH_AUTHORIZER_UNAVAILABLE",
+        "AUTH_CREDENTIAL_EXPIRED",
+        "AUTH_CREDENTIAL_INVALID",
+        "AUTH_FORBIDDEN",
+        "AUTH_MULTI_FACTOR_REQUIRED",
+        "AUTH_PROVIDER_UNAVAILABLE",
+        "AUTH_REQUIRED",
+        "AUTH_SESSION_TOO_OLD",
+        "DATABASE_COMMIT_UNKNOWN",
+        "DATABASE_SERIALIZATION_FAILURE",
+        "DATABASE_STATEMENT_FAILED",
+        "DATABASE_UNAVAILABLE",
+        "IDENTITY_STATE_INVALID",
+        "INTERNAL_UNEXPECTED"
+      ]
+    },
+    {
       "operationId": "renameServiceRegion",
       "method": "POST",
       "path": "/api/v1/manage/service-regions/{serviceRegionId}",
@@ -10968,6 +10997,36 @@
         "FULFILLMENT_ACTOR_NOT_PERMITTED",
         "FULFILLMENT_PORT_UNAVAILABLE",
         "FULFILLMENT_REQUEST_INVALID",
+        "INTERNAL_UNEXPECTED"
+      ]
+    },
+    {
+      "operationId": "getMyEarnings",
+      "method": "GET",
+      "path": "/api/v1/technician/contractors/{contractorId}/earnings",
+      "security": [
+        "bearerAuth"
+      ],
+      "idempotent": false,
+      "versioned": false,
+      "stream": false,
+      "errorCodes": [
+        "API_ACTOR_NOT_REGISTERED",
+        "API_REQUEST_TIMEOUT",
+        "AUTH_AUTHORIZER_UNAVAILABLE",
+        "AUTH_CREDENTIAL_EXPIRED",
+        "AUTH_CREDENTIAL_INVALID",
+        "AUTH_FORBIDDEN",
+        "AUTH_MULTI_FACTOR_REQUIRED",
+        "AUTH_PROVIDER_UNAVAILABLE",
+        "AUTH_REQUIRED",
+        "AUTH_SESSION_TOO_OLD",
+        "COMMERCE_PORT_UNAVAILABLE",
+        "COMMERCE_REQUEST_INVALID",
+        "DATABASE_COMMIT_UNKNOWN",
+        "DATABASE_SERIALIZATION_FAILURE",
+        "DATABASE_STATEMENT_FAILED",
+        "DATABASE_UNAVAILABLE",
         "INTERNAL_UNEXPECTED"
       ]
     },

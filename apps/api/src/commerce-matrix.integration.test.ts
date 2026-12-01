@@ -1,0 +1,877 @@
+import { randomUUID } from 'node:crypto';
+
+import { createDeclaredPolicies } from '@fixora/domain-trust-risk';
+import { money } from '@fixora/money';
+import {
+  type ScriptedPaymentProvider,
+  createScriptedPaymentProvider,
+  fail,
+  succeed,
+} from '@fixora/platform-payments/testing';
+import { afterAll, beforeAll, describe, expect, test } from 'vitest';
+
+import { COMMERCE_POLICY_DEFINITIONS } from './composition/commerce.js';
+import { commerceRoutes } from './routes/commerce.js';
+import { stubCommerceRoutes } from './test-support/domains.js';
+import { createPropertyCall, grantHousehold, homeowner } from './test-support/home-api.js';
+import {
+  type CallResult,
+  type IdentityApi,
+  type Principal,
+  sessionAs,
+  startIdentityApi,
+} from './test-support/identity-api.js';
+import { type Company, type Person, SupplyWorld } from './test-support/supply-world.js';
+
+/**
+ * FIX-COM-005 Part 1 (plan D-1 to D-7, D-11, D-12; section 3): every Commerce route against every
+ * actor kind over the real HTTP pipeline, the real PostgreSQL, the real Customer & Identity
+ * `Authorizer` with the migrated seeds, the real Service Execution, Fulfillment, Supply and Trust &
+ * Risk reads, and the scripted payment provider. One row per route (15; FIX-TECH-013 added the
+ * technician's earnings read). Every actor kind meets every
+ * route: the row names who is ALLOWED and what an allowed call answers; every other kind is DENIED
+ * (401 anonymous, the staff session codes on the staff rows, 401 `AUTH_RECENT_SIGN_IN_REQUIRED` for
+ * a stale sign-in on a recent-sign-in row, otherwise the one non-participant answer) and no denial
+ * writes anything. Within a row every 403 is one answer byte for byte; on the payer rows an unknown
+ * payment or work order answers the same. The Commerce policies are declared with no active version
+ * (as in every environment today), so capture and refund answer the specified refusal after
+ * authorization passed; no payout can exist over HTTP (G-COM-002-6), so the payout rows answer 404
+ * for the staff who may call them. The inventory test holds the rows equal to the route table.
+ * Beyond the cross product: the OD-W6-08 fallback journey as the named person (D-11) and the secret
+ * scan (D-12).
+ */
+type Kind =
+  | 'anonymous'
+  | 'stranger'
+  | 'payer'
+  | 'payerStale'
+  | 'coOwner'
+  | 'member'
+  | 'otherHomeowner'
+  | 'tech'
+  | 'payeeAdmin'
+  | 'otherAdmin'
+  | 'opsAgent'
+  | 'staff'
+  | 'staffOneFactor'
+  | 'staffTooOld'
+  | 'staffStale'
+  | 'staffPayeeMember';
+
+const KINDS: readonly Kind[] = [
+  'anonymous',
+  'stranger',
+  'payer',
+  'payerStale',
+  'coOwner',
+  'member',
+  'otherHomeowner',
+  'tech',
+  'payeeAdmin',
+  'otherAdmin',
+  'opsAgent',
+  'staff',
+  'staffOneFactor',
+  'staffTooOld',
+  'staffStale',
+  'staffPayeeMember',
+];
+const STALE: ReadonlySet<Kind> = new Set(['payerStale', 'staffStale']);
+
+const minutes = (n: number): string => new Date(Date.now() - n * 60_000).toISOString();
+const hours = (n: number): string => new Date(Date.now() - n * 3_600_000).toISOString();
+const SESSIONS = {
+  'one-factor': {
+    authenticatedAt: minutes(1),
+    factors: ['email_code'],
+    emailVerified: false,
+    sessionStartedAt: minutes(1),
+  },
+  'too-old': {
+    authenticatedAt: minutes(1),
+    factors: ['email_code', 'totp'],
+    emailVerified: false,
+    sessionStartedAt: hours(9),
+  },
+  // two factors, a 30-minute session, signed in 20 minutes ago: fine but for a recent-sign-in route
+  'not-recent': {
+    authenticatedAt: minutes(20),
+    factors: ['email_code', 'totp'],
+    emailVerified: false,
+    sessionStartedAt: minutes(30),
+  },
+} as const;
+const usd = (minor: number) => ({ amount_minor: minor, currency: 'USD' });
+const PRICE = {
+  total: usd(12550),
+  lines: [
+    { kind: 'LABOR', amount: usd(8000) },
+    { kind: 'MATERIALS', amount: usd(4550) },
+  ],
+};
+
+type Stage = 'WORK_ORDER' | 'CREATED' | 'AUTHORIZED' | 'UNKNOWN';
+
+interface Seed {
+  readonly workOrderId: string;
+  paymentId: string;
+  version: number;
+  /** The authorization's operation id (the provider call a person reconciles). */
+  operationId: string;
+}
+
+interface Row {
+  readonly operationId: string;
+  readonly permission: string;
+  readonly staff: boolean;
+  readonly method: 'GET' | 'POST';
+  /** A sign-in within 15 minutes (ADR-0014): the payer's money asks and every staff POST. */
+  readonly recent: boolean;
+  readonly stage: Stage;
+  readonly path: (s: Seed) => string;
+  readonly body?: (s: Seed) => unknown;
+  readonly allow: {
+    readonly who: readonly Kind[];
+    readonly status: number;
+    readonly code?: string;
+  };
+}
+
+/** Status, the error block (no request ids) and the headers a caller can read the difference in. */
+const answer = (r: CallResult) =>
+  JSON.stringify([
+    r.status,
+    (r.body as { error?: unknown }).error,
+    r.headers.get('content-type'),
+    r.headers.get('cache-control'),
+    r.headers.get('idempotency-replayed'),
+  ]);
+
+describe('FIX-COM-005 the Commerce authorization matrix (15 routes x 16 actor kinds)', () => {
+  let api: IdentityApi | undefined;
+  const a = (): IdentityApi => {
+    if (api === undefined) throw new Error('api not started');
+    return api;
+  };
+  const fake: ScriptedPaymentProvider = createScriptedPaymentProvider();
+  let world: SupplyWorld;
+  let people: Record<Kind, Person | undefined>;
+  let company: Company;
+  let technicianId = '';
+  let ownerUserId = '';
+  let propertyId = '';
+  let day = 0;
+  const executed = { allow: 0, deny: 0 };
+
+  const sql = <R extends Record<string, unknown>>(
+    text: string,
+    params: readonly (string | null)[] = [],
+  ) => world.sql<R>(text, params);
+
+  beforeAll(async () => {
+    api = await startIdentityApi({
+      sessions: SESSIONS,
+      declared: createDeclaredPolicies(COMMERCE_POLICY_DEFINITIONS),
+      commerce: { providers: fake.providers },
+    });
+    world = new SupplyWorld(a());
+    await world.start();
+    company = await world.company();
+    const other = await world.company();
+    technicianId = randomUUID();
+    await sql(
+      "INSERT INTO supply.technicians (id, contractor_id, user_id, status) VALUES ($1, $2, $3, 'ACTIVE')",
+      [technicianId, company.id, company.tech.userId],
+    );
+    const owner = await homeowner(a());
+    ownerUserId = owner.userId;
+    const coOwner = await world.user();
+    const member = await world.user();
+    for (const [who, role] of [
+      [coOwner, 'owner'],
+      [member, 'member'],
+    ] as const) {
+      await sql(
+        'INSERT INTO identity.household_members (household_id, user_id, household_role) VALUES ($1, $2, $3)',
+        [owner.householdId, who.userId, role],
+      );
+    }
+    const otherHomeowner = await homeowner(a());
+    const property = await createPropertyCall(a(), owner.principal, owner.householdId);
+    propertyId = String(property.data.property_id);
+    await grantHousehold(a(), propertyId, owner.householdId);
+    // the payer's customer reference at the provider (G-COM-002-1: no command creates one yet)
+    await sql(
+      `INSERT INTO commerce.customer_payment_profile_references (payer_user_id, provider, provider_customer_reference)
+       VALUES ($1, $2, 'cus_fixture_matrix')`,
+      [owner.userId, fake.providers.provider],
+    );
+    const opsAgent = await world.user();
+    await sql(
+      "INSERT INTO identity.role_assignments (user_id, role_id, scope_type) SELECT $1, id, 'platform' FROM identity.roles WHERE key = 'ops_agent'",
+      [opsAgent.userId],
+    );
+    // a staff member who also belongs to the payee company (OD-COM-002-03; FIX-COM-006 Maj4)
+    const staffPayeeMember = await world.staffUser();
+    await world.enroll(staffPayeeMember, company.id, 'technician');
+    const staff = world.reviewer;
+    const payer: Person = { principal: owner.principal, userId: owner.userId };
+    people = {
+      anonymous: undefined,
+      stranger: await world.user(),
+      payer,
+      payerStale: { ...payer, principal: sessionAs(payer.principal, 'not-recent') },
+      coOwner,
+      member,
+      otherHomeowner: { principal: otherHomeowner.principal, userId: otherHomeowner.userId },
+      tech: company.tech,
+      payeeAdmin: company.admin,
+      otherAdmin: other.admin,
+      opsAgent,
+      staff,
+      staffOneFactor: { ...staff, principal: sessionAs(staff.principal, 'one-factor') },
+      staffTooOld: { ...staff, principal: sessionAs(staff.principal, 'too-old') },
+      staffStale: { ...staff, principal: sessionAs(staff.principal, 'not-recent') },
+      staffPayeeMember,
+    };
+  }, 180_000);
+  afterAll(async () => {
+    await api?.close();
+  });
+
+  const person = (kind: Kind): Person => {
+    const found = people[kind];
+    if (found === undefined) throw new Error(`no ${kind}`);
+    return found;
+  };
+  const post = (
+    operationId: string,
+    path: string,
+    who: Principal | undefined,
+    body: unknown = {},
+  ) =>
+    a().call({
+      operationId,
+      method: 'POST',
+      path: `/api/v1${path}`,
+      ...(who === undefined ? {} : { principal: who }),
+      key: randomUUID(),
+      body,
+    });
+  const get = (operationId: string, path: string, who: Principal | undefined) =>
+    a().call({
+      operationId,
+      method: 'GET',
+      path: `/api/v1${path}`,
+      ...(who === undefined ? {} : { principal: who }),
+    });
+  const staffView = async (paymentId: string) =>
+    (await get('getPaymentAsStaff', `/manage/payments/${paymentId}`, person('staff').principal))
+      .data as {
+      state: string;
+      version: number;
+      intents: { operation_id: string; resolution: string | null }[];
+      reconciliation_items: { id: string; kind: string; status: string; version: number }[];
+    };
+  async function until<T>(read: () => Promise<T>, done: (value: T) => boolean): Promise<T> {
+    // the provider call runs after the response (request.afterCommit); poll its outcome
+    for (let attempt = 0; attempt < 60; attempt += 1) {
+      const value = await read();
+      if (done(value)) return value;
+      await new Promise((resolve) => setTimeout(resolve, 100));
+    }
+    throw new Error('the after-commit step never finished');
+  }
+
+  /** A request of the payer's property, assigned and on site, with its work order and priced scope. */
+  async function pricedWorkOrder(): Promise<string> {
+    day += 1;
+    const requestId = randomUUID();
+    await sql(
+      `INSERT INTO fulfillment.service_requests
+         (id, requested_at, requester_user_id, property_id, diagnostic_case_id, trade_code, postal_code, state)
+       VALUES ($1, now(), $2, $3, $4, 'PLUMBING', '77406', 'ASSIGNED')`,
+      [requestId, ownerUserId, propertyId, randomUUID()],
+    );
+    const candidateId = randomUUID();
+    await sql(
+      `INSERT INTO fulfillment.match_candidates (id, service_request_id, technician_id, eligibility_result, eligibility_evaluated_at)
+       VALUES ($1, $2, $3, 'ELIGIBLE', now() - interval '1 minute')`,
+      [candidateId, requestId, technicianId],
+    );
+    const assignmentId = randomUUID();
+    await sql(
+      `INSERT INTO fulfillment.assignments (id, match_candidate_id, service_request_id, technician_id, assigned_at)
+       VALUES ($1, $2, $3, $4, now())`,
+      [assignmentId, candidateId, requestId, technicianId],
+    );
+    await sql(
+      `INSERT INTO fulfillment.appointments
+         (id, service_request_id, assignment_id, technician_id, state, window_starts_at, window_ends_at, en_route_at, arrived_at)
+       VALUES ($1, $2, $3, $4, 'ARRIVED', now() + make_interval(days => $5::int), now() + make_interval(days => $5::int, hours => 2), now(), now())`,
+      [randomUUID(), requestId, assignmentId, technicianId, String(day)],
+    );
+    const made = await post('createWorkOrder', '/manage/work-orders', person('staff').principal, {
+      assignment_id: assignmentId,
+    });
+    expect(made.status, JSON.stringify(made.body)).toBe(201);
+    const wo = (made.data as { work_order: { id: string; version: number } }).work_order;
+    const base = `/technician/work-orders/${wo.id}`;
+    const accepted = await post('acceptWorkOrder', `${base}/accept`, company.tech.principal, {
+      expected_version: wo.version,
+    });
+    expect(accepted.status, JSON.stringify(accepted.body)).toBeLessThan(300);
+    const version = (accepted.data as { work_order: { version: number } }).work_order.version;
+    const confirmed = await post('confirmScope', `${base}/scope/confirm`, company.tech.principal, {
+      expected_version: version,
+      work_description: 'Clear the line.',
+      price: PRICE,
+    });
+    expect(confirmed.status, JSON.stringify(confirmed.body)).toBeLessThan(300);
+    return wo.id;
+  }
+
+  async function seed(stage: Stage): Promise<Seed> {
+    const s: Seed = {
+      workOrderId: await pricedWorkOrder(),
+      paymentId: '',
+      version: 0,
+      operationId: '',
+    };
+    if (stage === 'WORK_ORDER') return s;
+    const made = await post(
+      'createPayment',
+      `/work-orders/${s.workOrderId}/payments`,
+      person('payer').principal,
+    );
+    expect(made.status, JSON.stringify(made.body)).toBe(201);
+    const payment = (made.data as { payment: { id: string; version: number } }).payment;
+    s.paymentId = payment.id;
+    s.version = payment.version;
+    if (stage === 'CREATED') return s;
+    fake.scripts.authorize.script(
+      stage === 'AUTHORIZED'
+        ? succeed({
+            status: 'SUCCEEDED',
+            providerReference: `pi_${randomUUID().slice(0, 8)}`,
+            amount: money(12_550n, 'USD'),
+            occurredAt: new Date(),
+          })
+        : // any thrown value that is not a provider failure is an unknown outcome (ADR-0019 PC-5)
+          fail(new Error('the answer was lost')),
+    );
+    const asked = await post(
+      'authorizePayment',
+      `/payments/${s.paymentId}/authorize`,
+      person('payer').principal,
+      { expected_version: s.version, payment_method_reference: 'pm_test_matrix' },
+    );
+    expect(asked.status, JSON.stringify(asked.body)).toBe(202);
+    const settled = await until(
+      () => staffView(s.paymentId),
+      (view) =>
+        stage === 'AUTHORIZED'
+          ? view.state === 'AUTHORIZED'
+          : view.reconciliation_items.length === 1,
+    );
+    s.version = settled.version;
+    s.operationId = settled.intents[0]?.operation_id ?? '';
+    return s;
+  }
+
+  /** Everything a call on this fixture could have written (plan D-4). */
+  async function fingerprint(s: Seed): Promise<string> {
+    const payments = await sql<{ id: string }>(
+      'SELECT id, state, version FROM commerce.payments WHERE work_order_id = $1 ORDER BY id',
+      [s.workOrderId],
+    );
+    const ids = payments.map((p) => p.id);
+    const children: unknown[] = [];
+    for (const table of [
+      'payment_authorizations',
+      'payment_captures',
+      'refunds',
+      'platform_fees',
+      'provider_call_intents',
+      'reconciliation_items',
+    ]) {
+      children.push(
+        await sql(`SELECT * FROM commerce.${table} WHERE payment_id = ANY($1::uuid[]) ORDER BY 1`, [
+          ids as unknown as string,
+        ]),
+      );
+    }
+    const many = (text: string) => sql(text, [ids as unknown as string]);
+    return JSON.stringify({
+      // plan D-4: the scripted provider's call count of every method (no denial may call it)
+      providerCalls: Object.fromEntries(
+        Object.entries(fake.scripts).map(([method, script]) => [method, script.callCount]),
+      ),
+      payments,
+      children,
+      operations: await many(
+        'SELECT aggregate_type, aggregate_id, operation_id FROM commerce.aggregate_operations WHERE aggregate_id::text = ANY($1::text[]) ORDER BY 1, 2, 3',
+      ),
+      audit: await many(
+        'SELECT action, resource_id FROM platform.audit_events WHERE resource_id = ANY($1::text[]) ORDER BY occurred_at, audit_id',
+      ),
+      outbox: await many(
+        'SELECT event_type, aggregate_id FROM platform.outbox_events WHERE aggregate_id::text = ANY($1::text[]) ORDER BY recorded_at, id',
+      ),
+    });
+  }
+
+  const versioned = (s: Seed) => ({ expected_version: s.version });
+  const STAFF_POWER: readonly Kind[] = ['staff', 'staffPayeeMember'];
+  const ROWS: readonly Row[] = [
+    // ---- the payer (the request's creator; OD-W6-18 option A), on the caller's own user --------
+    {
+      operationId: 'createPayment',
+      permission: 'payment.create',
+      staff: false,
+      method: 'POST',
+      recent: false,
+      stage: 'WORK_ORDER',
+      path: (s) => `/work-orders/${s.workOrderId}/payments`,
+      allow: { who: ['payer', 'payerStale'], status: 201 },
+    },
+    {
+      operationId: 'getPaymentStatus',
+      permission: 'payment.read',
+      staff: false,
+      method: 'GET',
+      recent: false,
+      stage: 'CREATED',
+      path: (s) => `/work-orders/${s.workOrderId}/payment-status`,
+      allow: { who: ['payer', 'payerStale'], status: 200 },
+    },
+    {
+      operationId: 'getPayment',
+      permission: 'payment.read',
+      staff: false,
+      method: 'GET',
+      recent: false,
+      stage: 'CREATED',
+      path: (s) => `/payments/${s.paymentId}`,
+      allow: { who: ['payer', 'payerStale'], status: 200 },
+    },
+    {
+      operationId: 'getRefund',
+      permission: 'payment.read',
+      staff: false,
+      method: 'GET',
+      recent: false,
+      stage: 'CREATED',
+      // no refund can exist without a refund policy version (OD-W6-06): the payer's own 404
+      path: (s) => `/payments/${s.paymentId}/refunds/${randomUUID()}`,
+      allow: { who: ['payer', 'payerStale'], status: 404, code: 'COMMERCE_REFUND_NOT_FOUND' },
+    },
+    {
+      operationId: 'authorizePayment',
+      permission: 'payment.authorize',
+      staff: false,
+      method: 'POST',
+      recent: true,
+      stage: 'CREATED',
+      path: (s) => `/payments/${s.paymentId}/authorize`,
+      body: (s) => ({ ...versioned(s), payment_method_reference: 'pm_test_matrix' }),
+      allow: { who: ['payer'], status: 202 },
+    },
+    {
+      operationId: 'adjustAuthorization',
+      permission: 'payment.authorize',
+      staff: false,
+      method: 'POST',
+      recent: true,
+      stage: 'AUTHORIZED',
+      path: (s) => `/payments/${s.paymentId}/adjust-authorization`,
+      body: versioned,
+      // no approved scope change: the hold is not raised (FIX-COM-003 D-7)
+      allow: { who: ['payer'], status: 409, code: 'COMMERCE_PRECONDITION_NOT_MET' },
+    },
+    // ---- staff (the audited fallback; OD-W6-08 option A): two factors, staff session, recent ----
+    {
+      operationId: 'capturePayment',
+      permission: 'payment.capture',
+      staff: true,
+      method: 'POST',
+      recent: true,
+      stage: 'AUTHORIZED',
+      path: (s) => `/manage/payments/${s.paymentId}/capture`,
+      body: versioned,
+      allow: { who: STAFF_POWER, status: 409, code: 'COMMERCE_POLICY_NOT_CONFIGURED' },
+    },
+    {
+      operationId: 'refundPayment',
+      permission: 'payment.refund',
+      staff: true,
+      method: 'POST',
+      recent: true,
+      stage: 'AUTHORIZED',
+      path: (s) => `/manage/payments/${s.paymentId}/refunds`,
+      body: (s) => ({ ...versioned(s), amount: usd(100), reason: 'matrix refund' }),
+      allow: { who: STAFF_POWER, status: 409, code: 'COMMERCE_POLICY_NOT_CONFIGURED' },
+    },
+    {
+      operationId: 'reconcilePayment',
+      permission: 'payment.reconcile',
+      staff: true,
+      method: 'POST',
+      recent: true,
+      stage: 'UNKNOWN',
+      path: (s) => `/manage/payments/${s.paymentId}/reconcile`,
+      body: (s) => ({
+        ...versioned(s),
+        operation_id: s.operationId,
+        action: 'READ',
+        reason: 'the authorization answer was lost',
+      }),
+      // a READ asks the provider's record after the commit; the payee check guards CONFIRM
+      allow: { who: STAFF_POWER, status: 202 },
+    },
+    {
+      operationId: 'resolveReconciliationItem',
+      permission: 'payment.reconcile',
+      staff: true,
+      method: 'POST',
+      recent: true,
+      stage: 'CREATED',
+      path: (s) => `/manage/payments/${s.paymentId}/reconciliation-items/${randomUUID()}/resolve`,
+      body: () => ({ expected_version: 1, reason: 'matrix' }),
+      // never a member of the payee company (FIX-COM-002 Part 2): staffPayeeMember is denied
+      allow: { who: ['staff'], status: 404, code: 'COMMERCE_RECONCILIATION_ITEM_NOT_FOUND' },
+    },
+    {
+      operationId: 'evaluatePayoutEligibility',
+      permission: 'payout.evaluate',
+      staff: true,
+      method: 'POST',
+      recent: true,
+      stage: 'CREATED',
+      path: () => `/manage/payouts/${randomUUID()}/evaluate`,
+      body: () => ({ expected_version: 1 }),
+      allow: { who: STAFF_POWER, status: 404, code: 'COMMERCE_PAYOUT_NOT_FOUND' },
+    },
+    {
+      operationId: 'releasePayout',
+      permission: 'payout.release',
+      staff: true,
+      method: 'POST',
+      recent: true,
+      stage: 'CREATED',
+      path: () => `/manage/payouts/${randomUUID()}/release`,
+      body: () => ({ expected_version: 1, reason: 'matrix' }),
+      allow: { who: STAFF_POWER, status: 404, code: 'COMMERCE_PAYOUT_NOT_FOUND' },
+    },
+    {
+      operationId: 'getPayoutAsStaff',
+      permission: 'payment.staff-read',
+      staff: true,
+      method: 'GET',
+      recent: false,
+      stage: 'CREATED',
+      path: () => `/manage/payouts/${randomUUID()}`,
+      allow: {
+        who: ['staff', 'staffStale', 'staffPayeeMember'],
+        status: 404,
+        code: 'COMMERCE_PAYOUT_NOT_FOUND',
+      },
+    },
+    // ---- the technician (FIX-TECH-013): own completed jobs' payout status in the path's company ----
+    {
+      operationId: 'getMyEarnings',
+      permission: 'technician.self.earnings.read',
+      staff: false,
+      method: 'GET',
+      recent: false,
+      stage: 'WORK_ORDER',
+      path: () => `/technician/contractors/${company.id}/earnings`,
+      // staffPayeeMember holds the technician role in the company but no technician row: refused
+      allow: { who: ['tech'], status: 200 },
+    },
+    {
+      operationId: 'getPaymentAsStaff',
+      permission: 'payment.staff-read',
+      staff: true,
+      method: 'GET',
+      recent: false,
+      stage: 'CREATED',
+      path: (s) => `/manage/payments/${s.paymentId}`,
+      allow: { who: ['staff', 'staffStale', 'staffPayeeMember'], status: 200 },
+    },
+  ];
+
+  const call = (row: Row, s: Seed, kind: Kind) =>
+    a().call({
+      operationId: row.operationId,
+      method: row.method,
+      path: `/api/v1${row.path(s)}`,
+      ...(people[kind] === undefined ? {} : { principal: person(kind).principal }),
+      ...(row.method === 'POST' ? { key: randomUUID(), body: row.body?.(s) ?? {} } : {}),
+    });
+
+  function denial(row: Row, kind: Kind): [number, string] {
+    if (kind === 'anonymous') return [401, 'AUTH_REQUIRED'];
+    if (row.staff && kind === 'staffOneFactor') return [401, 'AUTH_MULTI_FACTOR_REQUIRED'];
+    if (row.staff && kind === 'staffTooOld') return [401, 'AUTH_SESSION_TOO_OLD'];
+    if (row.recent && STALE.has(kind)) return [401, 'AUTH_RECENT_SIGN_IN_REQUIRED'];
+    return [403, 'AUTH_FORBIDDEN'];
+  }
+
+  /** The one non-participant answer: a stranger asking for a payment that does not exist. */
+  let forbiddenReference: string | undefined;
+  const forbiddenAnswer = async (): Promise<string> => {
+    forbiddenReference ??= answer(
+      await get('getPayment', `/payments/${randomUUID()}`, person('stranger').principal),
+    );
+    return forbiddenReference;
+  };
+
+  test('the inventory: the matrix covers exactly the 15 Commerce routes, each with the permission it declares; the staff rows are exactly the /manage ones', () => {
+    const routes = commerceRoutes(stubCommerceRoutes());
+    expect(ROWS).toHaveLength(15);
+    expect(new Map(ROWS.map((r) => [r.operationId, r.permission]))).toEqual(
+      new Map(
+        routes.map((r) => [
+          r.operationId,
+          (r.access as { permission: { key: string } }).permission.key,
+        ]),
+      ),
+    );
+    for (const route of routes) {
+      const row = ROWS.find((r) => r.operationId === route.operationId);
+      expect(route.path.includes('/manage/'), route.operationId).toBe(row?.staff);
+      expect(route.method, route.operationId).toBe(row?.method);
+      expect(
+        (route.access as { recentAuthentication?: boolean }).recentAuthentication === true,
+        route.operationId,
+      ).toBe(row?.recent);
+    }
+  });
+
+  for (const row of ROWS) {
+    test(`${row.operationId} (${row.permission}): ${String(KINDS.length)} actor kinds, allow ${row.allow.who.join('+')}`, async () => {
+      const mismatches: string[] = [];
+      const s = await seed(row.stage);
+      const before = await fingerprint(s);
+      const forbidden = new Set<string>();
+      for (const kind of KINDS) {
+        if (row.allow.who.includes(kind)) continue;
+        const [status, code] = denial(row, kind);
+        const got = await call(row, s, kind);
+        if (got.status !== status || got.code !== code) {
+          mismatches.push(
+            `${kind}: ${String(got.status)} ${String(got.code)} (wanted ${String(status)} ${code})`,
+          );
+        }
+        if (got.status === 403) forbidden.add(answer(got));
+        executed.deny += 1;
+      }
+      expect(await fingerprint(s)).toBe(before);
+      // D-5: every 403 of the row is ONE answer, and on a payer row an unknown id answers it too
+      if (!row.staff && row.stage !== 'WORK_ORDER') {
+        const unknown: Seed = { ...s, workOrderId: randomUUID(), paymentId: randomUUID() };
+        forbidden.add(answer(await call(row, unknown, 'payer')));
+      } else if (!row.staff) {
+        forbidden.add(answer(await call(row, { ...s, workOrderId: randomUUID() }, 'payer')));
+      }
+      if (forbidden.size > 0) {
+        expect([...forbidden]).toEqual([await forbiddenAnswer()]);
+        expect(JSON.parse([...forbidden][0] ?? '[]')).toEqual([
+          403,
+          expect.objectContaining({ code: 'AUTH_FORBIDDEN' }),
+          'application/json; charset=utf-8',
+          'no-store',
+          null,
+        ]);
+      }
+      // then each allowed kind, on a fresh fixture of its own
+      for (const kind of row.allow.who) {
+        const fresh = kind === row.allow.who[0] ? s : await seed(row.stage);
+        if (row.operationId === 'authorizePayment') {
+          fake.scripts.authorize.script(
+            succeed({
+              status: 'SUCCEEDED',
+              providerReference: `pi_${randomUUID().slice(0, 8)}`,
+              amount: money(12_550n, 'USD'),
+              occurredAt: new Date(),
+            }),
+          );
+        }
+        // review finding 4: an allowed caller met by the specified refusal writes nothing either
+        const refusal = row.allow.status >= 400 ? await fingerprint(fresh) : undefined;
+        const got = await call(row, fresh, kind);
+        if (refusal !== undefined)
+          expect(await fingerprint(fresh), `${kind} refused`).toBe(refusal);
+        if (got.status !== row.allow.status || got.code !== row.allow.code) {
+          mismatches.push(
+            `ALLOW ${kind}: ${String(got.status)} ${String(got.code)} (wanted ${String(row.allow.status)} ${String(row.allow.code)})`,
+          );
+        }
+        if (row.operationId === 'authorizePayment') {
+          await until(
+            () => staffView(fresh.paymentId),
+            (view) => view.state === 'AUTHORIZED',
+          );
+        }
+        executed.allow += 1;
+      }
+      expect(mismatches).toEqual([]);
+    }, 60_000);
+  }
+
+  test('the matrix ran every cell: the allow and deny counts cannot shrink without this file changing', () => {
+    const allowed = ROWS.reduce((n, r) => n + r.allow.who.length, 0);
+    expect(executed.allow).toBe(allowed);
+    expect(executed.deny).toBe(ROWS.length * KINDS.length - allowed);
+  });
+
+  // ---- D-11 and D-12: the named person resolves an unknown payment; nothing leaks ------------------
+  test('D-11 over HTTP: an unknown authorization is resolved by the named person through READ and CONFIRM, audited; weak staff sessions and the payee member are refused on the same calls', async () => {
+    const s = await seed('UNKNOWN');
+    const path = `/manage/payments/${s.paymentId}/reconcile`;
+    const body = (action: 'READ' | 'CONFIRM', version: number, reason: string) => ({
+      expected_version: version,
+      operation_id: s.operationId,
+      action,
+      reason,
+    });
+    // the payer is told nothing of the item, and the answer is never a success
+    const payerView = await get(
+      'getPayment',
+      `/payments/${s.paymentId}`,
+      person('payer').principal,
+    );
+    expect((payerView.data as { state: string }).state).toBe('AUTHORIZATION_PENDING');
+    const before = await fingerprint(s);
+    for (const [kind, code] of [
+      ['staffOneFactor', 'AUTH_MULTI_FACTOR_REQUIRED'],
+      ['staffTooOld', 'AUTH_SESSION_TOO_OLD'],
+      ['staffStale', 'AUTH_RECENT_SIGN_IN_REQUIRED'],
+    ] as const) {
+      const refused = await post(
+        'reconcilePayment',
+        path,
+        person(kind).principal,
+        body('READ', s.version, 'x'),
+      );
+      expect([refused.status, refused.code], kind).toEqual([401, code]);
+    }
+    expect(await fingerprint(s)).toBe(before);
+
+    fake.scripts.getPaymentStatus.script(
+      succeed({
+        found: true,
+        subject: 'AUTHORIZATION',
+        status: 'SUCCEEDED',
+        providerReference: 'pi_matrix_read',
+        amount: money(12_550n, 'USD'),
+        occurredAt: new Date(),
+      }),
+    );
+    const reads = fake.scripts.getPaymentStatus.callCount;
+    const read = await post(
+      'reconcilePayment',
+      path,
+      person('staff').principal,
+      body('READ', s.version, 'the authorization answer was lost'),
+    );
+    expect(read.status, JSON.stringify(read.body)).toBe(202);
+    await until(
+      () => Promise.resolve(fake.scripts.getPaymentStatus.callCount),
+      (n) => n === reads + 1,
+    );
+    // review finding 1: wait, bounded, until the call record holds the bound read's settlement
+    await until(
+      () =>
+        sql<{ state: string; settled_by: string | null }>(
+          'SELECT state, settled_by FROM platform.payment_provider_calls WHERE operation_id = $1::uuid',
+          [s.operationId],
+        ),
+      (found) => found[0]?.state === 'SUCCEEDED' && found[0].settled_by !== null,
+    );
+    const pending = await staffView(s.paymentId);
+    // a read-settled fact needs a person (ADR-0019 PC-5a option B): still pending
+    expect(pending.state).toBe('AUTHORIZATION_PENDING');
+    // the staff member who belongs to the payee company may not confirm (non-participant answer)
+    const member = await post(
+      'reconcilePayment',
+      path,
+      person('staffPayeeMember').principal,
+      body('CONFIRM', pending.version, 'x'),
+    );
+    expect([member.status, member.code]).toEqual([403, 'AUTH_FORBIDDEN']);
+    const confirmed = await post(
+      'reconcilePayment',
+      path,
+      person('staff').principal,
+      body('CONFIRM', pending.version, 'the provider record shows the hold'),
+    );
+    expect(confirmed.status, JSON.stringify(confirmed.body)).toBe(200);
+    const now = await staffView(s.paymentId);
+    expect(now.state).toBe('AUTHORIZED');
+    expect(now.reconciliation_items).toEqual([expect.objectContaining({ status: 'RESOLVED' })]);
+    const audit = await sql<{
+      action: string;
+      actor_id: string;
+      reason: string | null;
+      before: { state: string } | null;
+      after: { state: string; confirmed_by_user_id?: string } | null;
+    }>(
+      `SELECT action, actor_id::text AS actor_id, reason, before_summary AS before, after_summary AS after
+         FROM platform.audit_events WHERE resource_id = $1 AND action LIKE 'payment.reconcile.%'
+        ORDER BY occurred_at, audit_id`,
+      [s.paymentId],
+    );
+    const staffId = person('staff').userId;
+    expect(audit).toEqual([
+      expect.objectContaining({
+        action: 'payment.reconcile.read',
+        actor_id: staffId,
+        reason: 'the authorization answer was lost',
+        before: expect.objectContaining({ state: 'AUTHORIZATION_PENDING' }) as unknown,
+      }),
+      expect.objectContaining({
+        action: 'payment.reconcile.confirm',
+        actor_id: staffId,
+        reason: 'the provider record shows the hold',
+        before: expect.objectContaining({ state: 'AUTHORIZATION_PENDING' }) as unknown,
+        after: expect.objectContaining({
+          state: 'AUTHORIZED',
+          confirmed_by_user_id: staffId,
+        }) as unknown,
+      }),
+    ]);
+  }, 60_000);
+
+  test('D-12: no audit row, outbox event or log line holds a payment method, customer or provider reference, or a card-number shape', async () => {
+    // its own fixtures (a held payment and an unknown one), whatever else the file ran first
+    await seed('AUTHORIZED');
+    await seed('UNKNOWN');
+    const payments = await sql<{ id: string }>('SELECT id::text AS id FROM commerce.payments');
+    const ids = payments.map((p) => p.id);
+    expect(ids.length).toBeGreaterThan(0);
+    const audit = await sql(
+      'SELECT action, before_summary, after_summary, reason FROM platform.audit_events WHERE resource_id = ANY($1::text[])',
+      [ids as unknown as string],
+    );
+    const outbox = await sql(
+      'SELECT event_type, payload_json FROM platform.outbox_events WHERE aggregate_id::text = ANY($1::text[])',
+      [ids as unknown as string],
+    );
+    expect(audit.length).toBeGreaterThan(0);
+    expect(outbox.length).toBeGreaterThan(0);
+    const logs = a().sink.records;
+    expect(logs.length).toBeGreaterThan(0);
+    const forbidden =
+      /pm_test_matrix|cus_fixture_matrix|pi_[0-9a-f]{8}|pi_matrix_read|(?<![0-9a-f-])[0-9]{13,19}(?![0-9a-f-])/;
+    for (const [name, value] of [
+      ['audit', audit],
+      ['outbox', outbox],
+      ['logs', logs],
+    ] as const) {
+      const text = JSON.stringify(value);
+      expect(forbidden.exec(text)?.[0], name).toBeUndefined();
+    }
+  });
+});
