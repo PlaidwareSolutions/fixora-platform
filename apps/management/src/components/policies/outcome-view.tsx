@@ -1,6 +1,6 @@
 'use client';
 
-import { type PolicyRefusal, policyCopy } from '../../lib/policies/refusals';
+import { type PolicyRefusal, policyRefusalCopy } from '../../lib/policies/refusals';
 import type { Outcome } from '../common/command';
 import { RefusalNotice } from '../common/refusal-notice';
 
@@ -10,7 +10,7 @@ export function OutcomeView({ outcome }: { readonly outcome: Outcome<PolicyRefus
     return (
       <RefusalNotice
         id={outcome.refusal.id}
-        copy={policyCopy(outcome.refusal.id)}
+        copy={policyRefusalCopy(outcome.refusal)}
         reference={outcome.refusal.reference}
       />
     );
