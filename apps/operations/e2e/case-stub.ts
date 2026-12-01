@@ -278,7 +278,7 @@ export class CaseStub {
     }
     if (action !== null) {
       const answer = this.step(action[1] ?? '', command, record);
-      if (key !== undefined && answer.status < 500) this.stored.set(key, { fingerprint, answer });
+      if (key !== undefined && answer.status < 300) this.stored.set(key, { fingerprint, answer });
       return answer;
     }
     if (m?.[1] !== CASE_ID) return err(404, 'OPERATIONS_CASE_NOT_FOUND');
@@ -293,7 +293,7 @@ export class CaseStub {
       this.version += 1;
     }
     const answer = this.apply(command, record);
-    if (key !== undefined && answer.status < 500) this.stored.set(key, { fingerprint, answer });
+    if (key !== undefined && answer.status < 300) this.stored.set(key, { fingerprint, answer });
     return answer;
   }
 
@@ -308,6 +308,8 @@ export class CaseStub {
         meta: { request_id: NIL, correlation_id: NIL },
       },
     });
+    // the machine's requireCaseOpen (review M-1): no step on a case that is not open
+    if (!WORKING.includes(this.state)) return err(409, 'OPERATIONS_MANUAL_ACTION_CASE_NOT_OPEN');
     if (command === 'authorization') {
       if (found.state !== 'PROPOSED') return err(409, 'OPERATIONS_MANUAL_ACTION_MOVE_NOT_ALLOWED');
       if (this.secondPersonRequired && found.proposed_by_user_id === AGENT_ID) {

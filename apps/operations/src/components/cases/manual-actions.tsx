@@ -45,8 +45,12 @@ const STARTED_REPORTS: ActionReportNames = Object.freeze({
   failed: 'manual_action_rejected',
   route: '/ops/cases',
 });
-const COMPLETED_REPORTS: ActionReportNames = Object.freeze({
-  ok: 'manual_action_completed',
+/**
+ * Review L-1: an accepted execute is not an outcome (the action is EXECUTING until the owning domain
+ * answers), so it is reported as sent, never as `manual_action_completed`.
+ */
+const EXECUTION_REPORTS: ActionReportNames = Object.freeze({
+  ok: 'manual_action_execution_sent',
   failed: 'manual_action_rejected',
   route: '/ops/cases',
 });
@@ -170,12 +174,14 @@ function ActionSteps({
   context,
   action,
   permissions,
+  caseState,
 }: {
   readonly context: CaseContext;
   readonly action: OpsManualActionView;
   readonly permissions: readonly string[];
+  readonly caseState: OpsCaseViewResponse['case']['state'];
 }) {
-  const offer = actionOffer(action, permissions);
+  const offer = actionOffer(action, permissions, caseState);
   const label = kindLabel(action.action_kind);
   const ref = shortRef(action.id);
   return (
@@ -183,7 +189,7 @@ function ActionSteps({
       {offer.authorize ? (
         <Step
           context={context}
-          id={`authorize-${ref}`}
+          id={`authorize-${action.id}`}
           reportAs="authorize"
           reports={STARTED_REPORTS}
           title={`Authorize "${label}" (${ref})`}
@@ -195,9 +201,9 @@ function ActionSteps({
       {offer.execute ? (
         <Step
           context={context}
-          id={`execute-${ref}`}
+          id={`execute-${action.id}`}
           reportAs="execute"
-          reports={COMPLETED_REPORTS}
+          reports={EXECUTION_REPORTS}
           title={`Execute "${label}" (${ref})`}
           statement={`Execute "${label}" on ${action.target_type} ${shortRef(action.target_id)}. ${kindEntry(action.action_kind)?.changes ?? ''} The server calls the owning domain once; its answer is shown when the case is read again. This needs a sign-in from the last 15 minutes.`}
           send={() => executeAction(context.deps, context.caseId, action.id, action.version)}
@@ -221,8 +227,12 @@ export function ManualActionsSection({
   readonly context: CaseContext | undefined;
   readonly permissions: readonly string[];
 }) {
-  const kinds = proposableKinds(view, permissions);
   const { state } = actions;
+  const kinds = proposableKinds(
+    view,
+    permissions,
+    state.phase === 'ready' ? state.data.manual_actions : [],
+  );
   return (
     <section aria-labelledby="manual-actions-title" data-section="manual-actions">
       <h2 id="manual-actions-title">Manual actions</h2>
@@ -266,6 +276,7 @@ export function ManualActionsSection({
                       context={context}
                       action={a}
                       permissions={permissions}
+                      caseState={view.case.state}
                     />
                   )}
                 </li>

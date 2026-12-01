@@ -7,7 +7,7 @@
 
 ## 1. Split
 
-- **Part 1 (this pull request), client only.** Manual actions in the case workspace: history, propose, authorize, execute, the outcome. It meets the three acceptance criteria.
+- **Part 1 (this pull request), client only.** Manual actions in the case workspace: history, propose, authorize, execute, the outcome. It meets acceptance criteria 1 and 2; criterion 3 is met for the refusals the server can give today (see 6.4).
 - **Part 2 (a later pull request), client only.** The service-exception lists the hand-offs name (needs-person records, refused completions, unconfirmed rejection paths, work orders whose assignment ended, job failures) on a read-only Operations page with a prompt to look. Registered as G-OPSW-011-2 so it is not lost; this row is DONE only when Part 2 merges.
 
 ## 2. Facts verified in the code
@@ -25,7 +25,7 @@
 - **D-4 (outcome).** SUCCEEDED, REJECTED (with the owning code), FAILED and EXECUTING ("the answer is not known yet; read again, and do not propose again until it is known") each have their own text. No retry button: the server offers none (F3).
 - **D-5 (refusals).** The duty refusals (`OPERATIONS_SECOND_PERSON_REQUIRED`, `OPERATIONS_FRESH_SIGN_IN_REQUIRED`), the power action's recent sign-in (step up, as the dispatch takeover), version conflict and move refusals (read again), target and kind refusals each have their own text.
 - **D-6 (online-required and confirmation).** As FIX-OPSW-010: offline, stale or reading switch every command off, and a re-read that changes an action's version drops its open confirmation.
-- **D-7 (reports).** `manual_action_started` (propose), `manual_action_completed` (an execute the server accepted), `manual_action_rejected` (any refusal), with the closed `<step>:<ok|refused|failed>` state only.
+- **D-7 (reports).** `manual_action_started` (propose, authorize), `manual_action_execution_sent` (an execute the server accepted: the outcome is not known when it answers, so it is never reported as completed), `manual_action_rejected` (any refusal), with the closed `<step>:<ok|refused|failed>` state only.
 - **D-8 (forwarder).** `getOpsCaseManualActions`, `proposeOpsManualAction`, `authorizeOpsManualAction`, `executeOpsManualAction`.
 
 ## 4. Gaps
@@ -54,7 +54,7 @@
 - The workspace reads the history with the case and again with it; the commands are off while either read is stale or in flight; a `step_up` refusal raises the recent sign-in notice and asks for a sign-in in place, as the dispatch takeover does.
 - `WORK_ORDER_CLOSE_REASONS` mirrors Service Execution's provisional list; the takeover uses the existing `TAKEOVER_REASONS`.
 - Refusals: `second_person`, `fresh_sign_in`, `recent_sign_in`, `action_changed`, `action_not_found`, `target_not_allowed`, `kind_unknown`, `case_not_open`, `reason_required`, `money_unnamed`.
-- Reports: `manual_action_started` (propose, authorize), `manual_action_completed` (an accepted execute), `manual_action_rejected` (any refusal); `manual_actions_load_failed`.
+- Reports: `manual_action_started` (propose, authorize), `manual_action_execution_sent` (an accepted execute), `manual_action_rejected` (any refusal); `manual_actions_load_failed`.
 - The forwarder gains the four operations. The role-name scan allows the close reason code `HOMEOWNER_CANCELLED_MID_VISIT` (a reason, not a role), by its one line.
 
 ### 6.2 Tests
@@ -75,3 +75,15 @@
 | 6 | execute offered again on FAILED | app unit |
 | 7 | a close reason outside the owning list | contract |
 | 8 | the client calls an owning command | source scan |
+
+### 6.4 Reviews
+
+- **Security review:** no findings.
+- **HIGH review:** changes requested, then fixed.
+  - M-1 (fixed): authorize and execute were offered on an action of a case that is no longer working. `actionOffer` now takes the case state and offers neither step unless the case is working; the stub refuses both with `OPERATIONS_MANUAL_ACTION_CASE_NOT_OPEN` the same way. Unit tests for RESOLVED and CLOSED.
+  - M-2 (record corrected): every declared kind's duty is `STANDARD` (F2), so no kind on the server today needs a second person or a fresh sign-in, and no eligibility-override kind exists. The second-person and fresh-sign-in screens are proven against the case stub only; they are wired to the server's stable codes and will apply unchanged when a kind with that duty is declared. The power action's recent sign-in (execute) is real today.
+  - L-1 (fixed): an accepted execute is reported as `manual_action_execution_sent`, not as completed.
+  - L-2 (fixed): a kind is not offered again while an action of that kind is PROPOSED, AUTHORIZED or EXECUTING on the case.
+  - L-3 (fixed): the stub replays only answers below 300 for a repeated key.
+  - L-4 (fixed): the step panels' ids use the full action id.
+- After the fixes: app unit 550, browser 110, build green.

@@ -6,7 +6,7 @@ import {
   OPS_ACTION_PROPOSE_PERMISSION,
 } from '../access';
 import { type ReasonOption, TAKEOVER_REASONS, WORK_ORDER_CLOSE_REASONS } from '../reason-codes';
-import { WORKING_STATES } from './offer';
+import { type CaseState, WORKING_STATES } from './offer';
 
 /**
  * The manual-action kinds the workspace offers (FIX-OPSW-011 D-2, D-3), mirroring the server's
@@ -64,15 +64,25 @@ export const MANUAL_ACTION_KINDS: readonly KindEntry[] = Object.freeze([
 export const kindEntry = (kind: string): KindEntry | undefined =>
   MANUAL_ACTION_KINDS.find((k) => k.kind === kind);
 
-/** The kinds a person may propose on this case: its subject's type, a working case, the key. */
+/** States in which an action has not finished: another of its kind is not offered meanwhile. */
+const PENDING: readonly OpsManualActionView['state'][] = ['PROPOSED', 'AUTHORIZED', 'EXECUTING'];
+
+/**
+ * The kinds a person may propose on this case: its subject's type, a working case, the key, and no
+ * action of the kind still pending on it (review L-2: the screen's own "do not propose it again").
+ */
 export function proposableKinds(
   view: OpsCaseViewResponse,
   permissions: readonly string[],
+  actions: readonly OpsManualActionView[] = [],
 ): readonly KindEntry[] {
   if (!permissions.includes(OPS_ACTION_PROPOSE_PERMISSION)) return [];
   if (!WORKING_STATES.includes(view.case.state)) return [];
   return MANUAL_ACTION_KINDS.filter(
-    (k) => k.targetType === view.case.subject_type && k.reasons !== undefined,
+    (k) =>
+      k.targetType === view.case.subject_type &&
+      k.reasons !== undefined &&
+      !actions.some((a) => a.action_kind === k.kind && PENDING.includes(a.state)),
   );
 }
 
@@ -81,15 +91,22 @@ export interface ActionOffer {
   readonly execute: boolean;
 }
 
-/** Authorize a PROPOSED action; execute an AUTHORIZED one with the owning key too. */
+/**
+ * Authorize a PROPOSED action; execute an AUTHORIZED one with the owning key too; both only while
+ * the case is open (review M-1: the machine's `requireCaseOpen` refuses both on a case that is not).
+ */
 export function actionOffer(
   action: OpsManualActionView,
   permissions: readonly string[],
+  caseState: CaseState,
 ): ActionOffer {
   const owning = kindEntry(action.action_kind)?.owningPermission;
+  const open = WORKING_STATES.includes(caseState);
   return Object.freeze({
-    authorize: action.state === 'PROPOSED' && permissions.includes(OPS_ACTION_AUTHORIZE_PERMISSION),
+    authorize:
+      open && action.state === 'PROPOSED' && permissions.includes(OPS_ACTION_AUTHORIZE_PERMISSION),
     execute:
+      open &&
       action.state === 'AUTHORIZED' &&
       permissions.includes(OPS_ACTION_EXECUTE_PERMISSION) &&
       owning !== undefined &&

@@ -121,7 +121,7 @@ describe('what is offered (D-2, D-3)', () => {
 
   it('authorizes only a PROPOSED action, executes only an AUTHORIZED one with the owning key', () => {
     for (const state of Object.keys(ACTION_STATE_TEXT) as OpsManualActionView['state'][]) {
-      const offer = actionOffer(actionIn(state), all);
+      const offer = actionOffer(actionIn(state), all, 'ASSIGNED');
       expect(offer.authorize, state).toBe(state === 'PROPOSED');
       expect(offer.execute, state).toBe(state === 'AUTHORIZED');
     }
@@ -130,23 +130,44 @@ describe('what is offered (D-2, D-3)', () => {
       actionOffer(
         authorized,
         all.filter((k) => k !== 'dispatch.assign'),
+        'ASSIGNED',
       ).execute,
     ).toBe(false);
     expect(
       actionOffer(
         authorized,
         all.filter((k) => k !== OPS_ACTION_EXECUTE_PERMISSION),
+        'ASSIGNED',
       ).execute,
     ).toBe(false);
-    expect(actionOffer(actionIn('PROPOSED'), all.slice(0, 1)).authorize).toBe(false);
-    expect(actionOffer(actionIn('AUTHORIZED', 'SOMETHING_NEW'), all).execute).toBe(false);
+    expect(actionOffer(actionIn('PROPOSED'), all.slice(0, 1), 'ASSIGNED').authorize).toBe(false);
+    expect(actionOffer(actionIn('AUTHORIZED', 'SOMETHING_NEW'), all, 'ASSIGNED').execute).toBe(
+      false,
+    );
+  });
+
+  it('offers no step once the case is not open (review M-1, requireCaseOpen)', () => {
+    for (const caseState of ['RESOLVED', 'CLOSED'] as const) {
+      expect(actionOffer(actionIn('PROPOSED'), all, caseState).authorize, caseState).toBe(false);
+      expect(actionOffer(actionIn('AUTHORIZED'), all, caseState).execute, caseState).toBe(false);
+    }
+  });
+
+  it('does not offer a kind again while an action of it is pending (review L-2)', () => {
+    const view = viewOf('ASSIGNED', 'SERVICE_REQUEST');
+    for (const state of ['PROPOSED', 'AUTHORIZED', 'EXECUTING'] as const) {
+      expect(proposableKinds(view, all, [actionIn(state)]), state).toEqual([]);
+    }
+    for (const state of ['SUCCEEDED', 'FAILED', 'REJECTED'] as const) {
+      expect(proposableKinds(view, all, [actionIn(state)]).length, state).toBe(1);
+    }
   });
 
   it('an unknown answer is never a success; a failure offers no retry (D-4)', () => {
     expect(ACTION_STATE_TEXT.EXECUTING).not.toMatch(/succe/i);
     expect(ACTION_STATE_TEXT.EXECUTING).toMatch(/not known/);
     for (const state of ['EXECUTING', 'FAILED', 'REJECTED', 'SUCCEEDED'] as const) {
-      const offer = actionOffer(actionIn(state), all);
+      const offer = actionOffer(actionIn(state), all, 'ASSIGNED');
       expect([offer.authorize, offer.execute], state).toEqual([false, false]);
     }
   });
