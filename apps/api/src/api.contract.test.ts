@@ -49,6 +49,7 @@ import {
   createErrorCatalog,
 } from '@fixora/platform-errors';
 import { IDEMPOTENCY_ERRORS, IDEMPOTENCY_KEY_HEADER } from '@fixora/platform-idempotency';
+import { EVENT_REDELIVERY_ERRORS } from '@fixora/platform-outbox';
 import { POLICY_ERRORS } from '@fixora/platform-policy';
 import { SECURITY_ERRORS } from '@fixora/platform-security';
 import { isRecord } from '@fixora/shared-types';
@@ -125,6 +126,8 @@ const CATALOG = createErrorCatalog([
   ...POLICY_ERRORS,
   // FIX-PLAT-009: the staff reads of platform records
   ...PLATFORM_RECORD_ERRORS,
+  // G-PLAT-EVT-REDELIVER-1: the operator's event redelivery (the outbox package owns the codes)
+  ...EVENT_REDELIVERY_ERRORS,
   // FIX-OPS-002 Part 1: the Operations case and queue routes
   ...OPERATIONS_ERRORS,
   ...OPERATIONS_APPLICATION_ERRORS,

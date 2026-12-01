@@ -43,6 +43,7 @@ import {
   createTelemetry,
 } from '@fixora/platform-observability';
 import { findRepositoryRoot, loadEventContracts } from '@fixora/platform-events';
+import { CONSUMER_MARKER_WINDOW } from '@fixora/platform-idempotency';
 import { createOutbox } from '@fixora/platform-outbox';
 
 import { createMarketplaceSupplyFacade } from '@fixora/domain-marketplace-supply';
@@ -71,6 +72,7 @@ import {
 } from './composition/fulfillment.js';
 import { composeOrganizationConfirmation } from './composition/organization.js';
 import { composeContractorJobReport } from './composition/contractor-job-report.js';
+import { createEventRedeliveries } from './composition/event-redeliveries.js';
 import { createPlatformRecordReads } from './composition/platform-records.js';
 import {
   COMMERCE_DECIDED_VALUE_POLICIES,
@@ -598,6 +600,13 @@ export async function startApi(options: ApiBootstrapOptions): Promise<void> {
           // FIX-PLAT-009: the staff reads of audit events and job failures, on the request pool
           // (no cross-domain call, ADR-0011 P1); each read writes its own audit row (OD-W8-08 A)
           platformRecords: { reads: createPlatformRecordReads({ database }) },
+          // G-PLAT-EVT-REDELIVER-1: the operator's event redelivery requests (the worker delivers)
+          eventRedeliveries: {
+            redeliveries: createEventRedeliveries({
+              database,
+              markerWindow: CONSUMER_MARKER_WINDOW,
+            }),
+          },
           // FIX-OPS-002 Part 1 (plan D-13, D-18): the Operations case and queue routes, on the request
           // pool, no cross-domain call (ADR-0011 P1). No escalation reason exists until the owner
           // names the list (OD-OPS-002-01), so every escalation is refused
