@@ -256,7 +256,7 @@ ADR-0011 is amended in this change (the S3 manual-action exception; consumer-sco
 
 ## 15. Open decisions and gaps (Part 2)
 
-G-OPS-002-4 (kinds needing input), G-OPS-002-5 (`ops_agent` and the keys); G-OPS-002-1 closed; G-OPS-003-3 narrowed; G-OPS-004-2 unchanged (register section 13). Owner-only values: none named.
+G-OPS-002-4 (kinds needing input), G-OPS-002-5 (`ops_agent` and the keys); G-OPS-002-1 closed; G-OPS-003-3 narrowed; G-OPS-004-2 unchanged (register section 14). Owner-only values: none named.
 
 ## 16. Review (HIGH, independent reviewer, 2026-12-01)
 
@@ -265,7 +265,7 @@ No blocker. Checked and held: the order of the execute's checks (its own key, th
 | Finding | Resolution |
 | --- | --- |
 | M1: the completion called the port before checking the action was still `EXECUTING`, and trusted the call object | Fixed: the stored claim is read first (D-24); a second completion calls nothing; a forged call object runs the stored target (`manual-action-commands.integration`) |
-| M2: a claim that commits but whose call never runs (deadline or process stop) stays `EXECUTING` with no log | Recorded under G-OPS-003-3 (register section 13): found only by reading actions `EXECUTING` longer than the port timeout; no `afterReplay` (it would allow a second call) |
+| M2: a claim that commits but whose call never runs (deadline or process stop) stays `EXECUTING` with no log | Recorded under G-OPS-003-3 (register section 14): found only by reading actions `EXECUTING` longer than the port timeout; no `afterReplay` (it would allow a second call) |
 | Minor 1: the real adapters were barely tested | `apps/api` `composition/operations-manual-actions.test` (each command once, in its own transaction, with the operation id and the version read; a non-retryable 4xx is `REFUSED`; a retryable 409, a 503 and a non-`AppError` are rethrown) |
 | Minor 2: the takeover's version read was not a declared port | `DispatchTakeoverRequestRead` (`GetServiceRequest`, a query) declared in the manifest |
 | Minor 3: a timed-out call may still hold a connection while the recording transaction opens another | Accepted and recorded: bounded by the port timeout and the pool; the recording transaction is one read and at most one write |

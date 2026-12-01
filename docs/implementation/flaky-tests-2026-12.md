@@ -73,7 +73,7 @@ served by the new worker. A reload that already replaced the page never runs thi
 reported as `pwa_update_failed` / `reload_retried`. Unit tests: two new cases in
 `update-controller.test.ts`. Browser proof: section 4.
 
-**Follow-up (not done here):** the homeowner app's update controller (`apps/homeowner/src/lib/pwa/update-controller.ts`, FIX-HO-018) has the same fallback and so the same fault. Its browser suite has not failed on CI; the port is a small change for the homeowner lane.
+**Follow-up (done 2026-12-01, homeowner lane):** the homeowner app's update controller (`apps/homeowner/src/lib/pwa/update-controller.ts`, FIX-HO-018) had the same fallback and so the same fault. The same retry is ported there (`reload_retried`), with the same two unit cases.
 
 ## 4. Evidence
 

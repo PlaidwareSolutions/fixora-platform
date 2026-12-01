@@ -736,7 +736,15 @@ Raised by `docs/implementation/FIX-OPS-004-plan.md` (2026-11-30). No founder, le
 - **What would close it.** Part A2 of FIX-OPS-004 (a second pull request); FIX-OPSW-004 waits for it.
 - **Placeholder.** The case shows its own history and the signals it received; no timeline exists; the SLA runs exist and are not scheduled.
 
-## 13. Raised at planning: FIX-OPS-002 Part 2 (manual actions and their ports)
+## 13. Raised at planning: FIX-MGMT-002 (market and service-region management)
+
+### G-MGMT-002-1 No geography command records a reason (lead; raised by `docs/implementation/FIX-MGMT-002-plan.md`, D-12; specification section 17)
+
+- **Gap.** The Management specification asks for "change confirmation and reason for destructive/high-impact actions". None of the six geography commands (`UpdateMarket`, `RenameServiceRegion`, `UpdateServiceRegionCoverage`, `OpenServiceRegion`, `CloseServiceRegion`, `RenameCommunity`) accepts a reason; each is audited with before and after summaries and the actor.
+- **What would close it.** A Home Intelligence row adds an optional (or required) closed reason to the commands and their audit rows; FIX-MGMT-014 (one confirmation pattern) is the natural place to decide it for every Management command.
+- **Placeholder (as built).** The screen states what the change does and asks for confirmation; it asks for no reason, because one that is not recorded would mislead.
+
+## 14. Raised at planning: FIX-OPS-002 Part 2 (manual actions and their ports)
 
 Raised by `docs/implementation/FIX-OPS-002-plan.md` (Part 2, 2026-12-01). No founder, legal or commercial value is registered or named. G-OPS-004-2 is unchanged: the three manual-action events stay pending (the requirement publishes no event; FIX-OPS-004 attaches them). G-OPS-003-3 is narrowed: the port contract is built (a repeat of the same operation id is answered without a second effect; only a refusal raised before anything committed is `REJECTED`); the re-ask job and what a person does with an unresolved action remain. Two paths leave an action `EXECUTING` for that person: an unresolved answer (logged at error level and counted `unresolved`), and a claim that committed but whose call never ran (the request deadline fired, or the process stopped, between the commit and the after-commit step). The second is not logged; it is found only by reading actions `EXECUTING` for longer than the port timeout, which the re-ask job or a staff list must do. A replay of the execute answers the stored `202` and never calls again, by design (a second call could change an owning record the action already recorded as refused).
 
