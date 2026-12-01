@@ -877,7 +877,11 @@ export async function startE2eApi(): Promise<{ close(): Promise<void> }> {
           // FIX-PLAT-009: the staff reads of platform records, on the request pool, as the bootstrap
           platformRecords: { reads: createPlatformRecordReads({ database }) },
           // FIX-PLAT-010: the feature flag administration, as the bootstrap (no flag declared)
-          featureFlags: composeFeatureFlagRoutes({ database, catalog: composeFlagCatalog([]) }),
+          featureFlags: composeFeatureFlagRoutes({
+            database,
+            catalog: composeFlagCatalog([]),
+            staffGrants: application.staffGrants,
+          }),
           // FIX-OPS-002 Part 1: the Operations routes, as the bootstrap (no escalation reason)
           operations: {
             application: composeOperationsApplication({

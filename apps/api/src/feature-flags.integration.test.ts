@@ -296,6 +296,30 @@ describe('FIX-PLAT-010 the feature flag routes', () => {
       String(proposed.data.feature_flag_rollout_id),
     );
     expect(withdrawn.data).toMatchObject({ status: 'DECLINED', decided_by: proposerId });
+    // the decline writes its own audit row: the decider, the reason, PROPOSED to DECLINED
+    const declineRows = await a().admin.rows<{
+      action: string;
+      actor_id: string;
+      reason: string;
+      before_summary: unknown;
+      after_summary: Record<string, unknown>;
+    }>(
+      "SELECT action, actor_id, reason, before_summary, after_summary FROM platform.audit_events WHERE resource_type = 'feature_flag_rollout' AND resource_id = $1 AND action = 'platform.feature_flag.decline'",
+      [String(proposed.data.feature_flag_rollout_id)],
+    );
+    expect(declineRows).toEqual([
+      {
+        action: 'platform.feature_flag.decline',
+        actor_id: proposerId,
+        reason: 'checked by a second person',
+        before_summary: { status: 'PROPOSED' },
+        after_summary: expect.objectContaining({
+          kind: 'ROLLBACK',
+          status: 'DECLINED',
+          applied_version: null,
+        }) as unknown,
+      },
+    ]);
     const again = await propose(proposer, {
       kind: 'rollback',
       expected_version: version,
@@ -312,6 +336,31 @@ describe('FIX-PLAT-010 the feature flag routes', () => {
       [FLAG.key, version + 1],
     );
     expect(restored).toEqual(previous);
+  });
+
+  test('D-16: a proposer whose staff role was revoked before the approval is refused FEATURE_FLAG_PROPOSER_INELIGIBLE; nothing is applied and the rollout can be declined', async () => {
+    const leaver = await activeUser(a());
+    await assignRole(leaver.userId, 'platform_admin');
+    const version = await currentVersion();
+    const proposed = await propose(leaver.principal, {
+      kind: 'change',
+      ...(version === 0 ? {} : { expected_version: version }),
+      rules: MARKET_ON,
+      reason: 'before leaving',
+    });
+    expect(proposed.status, JSON.stringify(proposed.body)).toBe(201);
+    const id = String(proposed.data.feature_flag_rollout_id);
+    await a().admin.rows(
+      'UPDATE identity.role_assignments SET revoked_at = now() WHERE user_id = $1 AND revoked_at IS NULL',
+      [leaver.userId],
+    );
+    const before = await counts();
+    const refused = await decide('approve', approver, id);
+    expect([refused.status, refused.code]).toEqual([409, 'FEATURE_FLAG_PROPOSER_INELIGIBLE']);
+    expect(await counts()).toEqual(before);
+    expect(await currentVersion()).toBe(version);
+    const declined = await decide('decline', approver, id, 'proposer left');
+    expect(declined.data).toMatchObject({ status: 'DECLINED', decided_by: approverId });
   });
 
   test('only declared flags; the path grammar and the five targeting dimensions are checked', async () => {

@@ -79,6 +79,29 @@ export const FEATURE_FLAG_TRANSITION_NOT_ALLOWED = defineError({
     'A rollout already decided, or a rollback of a flag with no earlier version to restore.',
 });
 
+export const FEATURE_FLAG_PROPOSER_INELIGIBLE = defineError({
+  code: 'FEATURE_FLAG_PROPOSER_INELIGIBLE',
+  category: 'CONFLICT',
+  status: 409,
+  retryable: false,
+  message:
+    'The person who proposed this flag change can no longer propose one; decline it instead.',
+  owner: OWNER,
+  description:
+    'Checked at approval, as a staff role change does (FIX-ID-009 review m-2): the proposer must still be an ACTIVE account holding the propose permission through a platform staff role. The rollout stays PROPOSED for a decline.',
+});
+
+export const FEATURE_FLAG_APPROVER_INELIGIBLE = defineError({
+  code: 'FEATURE_FLAG_APPROVER_INELIGIBLE',
+  category: 'CONFLICT',
+  status: 409,
+  retryable: false,
+  message: 'Your permission to approve flag changes ended during this request.',
+  owner: OWNER,
+  description:
+    "The approver's own grant of the decide permission is share-locked and re-read in the approval transaction (FIX-ID-009 review m-A), so an approval and a revocation that race serialise; a grant revoked before the lock refuses the approval.",
+});
+
 /** Every error definition of the flag write path. */
 export const FEATURE_FLAG_ERRORS = Object.freeze([
   FEATURE_FLAG_REQUEST_INVALID,
@@ -88,4 +111,6 @@ export const FEATURE_FLAG_ERRORS = Object.freeze([
   FEATURE_FLAG_ROLLOUT_ALREADY_PROPOSED,
   FEATURE_FLAG_SECOND_PERSON_REQUIRED,
   FEATURE_FLAG_TRANSITION_NOT_ALLOWED,
+  FEATURE_FLAG_PROPOSER_INELIGIBLE,
+  FEATURE_FLAG_APPROVER_INELIGIBLE,
 ] as const);

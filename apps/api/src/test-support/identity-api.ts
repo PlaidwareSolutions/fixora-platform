@@ -1169,6 +1169,7 @@ export async function startIdentityApi(
         featureFlags: composeFeatureFlagRoutes({
           database: faults,
           catalog: composeFlagCatalog(options.flagDefinitions ?? []),
+          staffGrants: application.staffGrants,
         }),
         // FIX-OPS-002 Part 1: the Operations routes over the harness's database; the escalation
         // reasons are the suite's (none by default, as the bootstrap: OD-OPS-002-01)

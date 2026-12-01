@@ -22617,7 +22617,7 @@ paths:
     post:
       operationId: approveFeatureFlagRollout
       summary: 'Approve a feature flag rollout (privileged)'
-      description: "ApproveFlagRollout (FIX-PLAT-010 D-6 to D-8; founder round 27, OD-W9-18: a second staff member, different from the proposer, approves each flag change): applies a PROPOSED rollout as the flag's next version (the expected version plus one), in one transaction with its audit row (the reason, the expected and new versions, and a digest of the rules); the rollout becomes APPROVED. The proposer is refused FEATURE_FLAG_SECOND_PERSON_REQUIRED (409); a rollout whose flag moved since it was proposed is VERSION_CONFLICT (409; it stays PROPOSED and can be declined); a decided rollout is 409. No event is published (OD-W9-18 A). A power action: two factors, the staff session and a sign-in within 15 minutes. Permission feature-flag.decide (platform_admin only)."
+      description: "ApproveFlagRollout (FIX-PLAT-010 D-6 to D-8; founder round 27, OD-W9-18: a second staff member, different from the proposer, approves each flag change): applies a PROPOSED rollout as the flag's next version (the expected version plus one), in one transaction with its audit row (the reason, the expected and new versions, and a digest of the rules); the rollout becomes APPROVED. The proposer is refused FEATURE_FLAG_SECOND_PERSON_REQUIRED (409); FEATURE_FLAG_PROPOSER_INELIGIBLE (409) when the proposer is no longer an ACTIVE account holding feature-flag.propose through a staff role (it stays PROPOSED and can be declined); FEATURE_FLAG_APPROVER_INELIGIBLE (409) when the approver's own feature-flag.decide grant ended during the request; a rollout whose flag moved since it was proposed is VERSION_CONFLICT (409; it stays PROPOSED and can be declined); a decided rollout is 409. No event is published (OD-W9-18 A). A power action: two factors, the staff session and a sign-in within 15 minutes. Permission feature-flag.decide (platform_admin only)."
       security:
         - bearerAuth: []
       parameters:
@@ -22699,7 +22699,9 @@ paths:
         - DATABASE_SERIALIZATION_FAILURE
         - DATABASE_STATEMENT_FAILED
         - DATABASE_UNAVAILABLE
+        - FEATURE_FLAG_APPROVER_INELIGIBLE
         - FEATURE_FLAG_NOT_DECLARED
+        - FEATURE_FLAG_PROPOSER_INELIGIBLE
         - FEATURE_FLAG_REASON_REQUIRED
         - FEATURE_FLAG_REQUEST_INVALID
         - FEATURE_FLAG_ROLLOUT_NOT_FOUND

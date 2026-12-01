@@ -56,7 +56,26 @@ const OTHER = defineFlag({
   description: 'A second declared flag.',
 });
 const catalog = createFlagCatalog([NEW_FLOW, OTHER]);
-const commands = createFlagCommands({ catalog });
+/**
+ * The staff-grant port as Customer & Identity answers it (D-16), stubbed: a user is eligible unless
+ * the test removes them; every call is recorded so the suite sees which check ran for whom.
+ */
+const grantCalls: string[] = [];
+const noLongerProposer = new Set<string>();
+const noLongerDecider = new Set<string>();
+const commands = createFlagCommands({
+  catalog,
+  staffGrants: {
+    lockApproverGrant: (_tx, userId) => {
+      grantCalls.push(`decide:${userId}`);
+      return Promise.resolve(!noLongerDecider.has(userId));
+    },
+    proposerStillEligible: (_tx, userId) => {
+      grantCalls.push(`propose:${userId}`);
+      return Promise.resolve(!noLongerProposer.has(userId));
+    },
+  },
+});
 
 const ALICE = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
 const BOB = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
@@ -176,6 +195,9 @@ describe('FIX-PLAT-010 the flag store over PostgreSQL', () => {
 
   beforeEach(async () => {
     // both tables are append-only or decided once even for their owner: a fresh schema per test
+    grantCalls.length = 0;
+    noLongerProposer.clear();
+    noLongerDecider.clear();
     await adm().tearDown();
     await adm().setUp();
   });
@@ -509,6 +531,27 @@ describe('FIX-PLAT-010 the flag store over PostgreSQL', () => {
     await expect(decline(alice, NEW_FLOW.key, id)).resolves.toMatchObject({
       data: { status: 'DECLINED', decided_by: ALICE, applied_version: null },
     });
+    // the decline's own audit row: the decider, the reason, PROPOSED before and DECLINED after
+    const rows = await audits();
+    expect(rows.map((row) => row.action)).toEqual([
+      FLAG_AUDIT_ACTIONS.propose,
+      FLAG_AUDIT_ACTIONS.decline,
+    ]);
+    expect(rows[1]).toMatchObject({
+      actor_id: ALICE,
+      reason: 'not now',
+      resource_type: 'feature_flag_rollout',
+      before_summary: { status: 'PROPOSED' },
+      after_summary: {
+        flag: NEW_FLOW.key,
+        kind: 'CHANGE',
+        status: 'DECLINED',
+        applied_version: null,
+        rule_count: 1,
+        rules_sha256: rulesDigest(MARKET_ON),
+      },
+    });
+    expect(await states()).toEqual([]);
     await expect(approve(bob, NEW_FLOW.key, id)).rejects.toMatchObject({
       code: 'FEATURE_FLAG_TRANSITION_NOT_ALLOWED',
     });
@@ -530,6 +573,33 @@ describe('FIX-PLAT-010 the flag store over PostgreSQL', () => {
         [id],
       ),
     ).toBe('feature_flag_rollouts_identity_fixed');
+  });
+
+  test('eligibility at approval: a proposer who may no longer propose, or an approver whose grant ended, is refused and nothing is applied (D-16)', async () => {
+    const proposed = await propose(alice, NEW_FLOW.key, {
+      kind: 'change',
+      rules: MARKET_ON,
+      reason: 'try',
+    });
+    const id = proposed.data.feature_flag_rollout_id;
+    // the approver's grant is checked (and locked) first, then the proposer's
+    noLongerProposer.add(ALICE);
+    await expect(approve(bob, NEW_FLOW.key, id)).rejects.toMatchObject({
+      code: 'FEATURE_FLAG_PROPOSER_INELIGIBLE',
+    });
+    expect(grantCalls).toEqual([`decide:${BOB}`, `propose:${ALICE}`]);
+    noLongerProposer.clear();
+    noLongerDecider.add(BOB);
+    await expect(approve(bob, NEW_FLOW.key, id)).rejects.toMatchObject({
+      code: 'FEATURE_FLAG_APPROVER_INELIGIBLE',
+    });
+    expect(await states()).toEqual([]);
+    expect((await audits()).map((row) => row.action)).toEqual([FLAG_AUDIT_ACTIONS.propose]);
+    // the rollout stayed PROPOSED: once both are eligible again it can be approved
+    noLongerDecider.clear();
+    await expect(approve(bob, NEW_FLOW.key, id)).resolves.toMatchObject({
+      data: { status: 'APPROVED', applied_version: 1 },
+    });
   });
 
   test('versions are append-only with no gap', async () => {
@@ -598,7 +668,7 @@ describe('FIX-PLAT-010 the flag store over PostgreSQL', () => {
     expect(second).toBe(first);
 
     const unreachable = createDatabase({
-      config: { DATABASE_URL: new SecretValue('postgres://fixora:x@127.0.0.1:1/none') },
+      config: { DATABASE_URL: new SecretValue('postgres://fixora@127.0.0.1:1/none') },
       logger: logger(),
     });
     try {

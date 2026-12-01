@@ -9,7 +9,8 @@ import { flagStore } from './repository.js';
  * The staff list of the declared flags (FIX-PLAT-010 D-11): every flag in the catalog, in key
  * order, with its current version and rules (version 0 and no rules when it has no state, which
  * resolves off) and its open rollout, if any (a list of at most one). A stored state of a key no package declares is never
- * listed. One read-only transaction on the pool it is given; nothing is written.
+ * listed. One transaction on the pool it is given that runs SELECTs only; nothing is written (the
+ * database package offers no READ ONLY mode, so this is held by the statements, not the session).
  */
 
 export interface FeatureFlagDto {

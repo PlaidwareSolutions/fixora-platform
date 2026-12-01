@@ -9,9 +9,14 @@ import {
   createFlagReads,
   createPostgresFlagSource,
 } from '@fixora/platform-feature-flags/store';
-import type { Database } from '@fixora/platform-database';
+import type { Database, Transaction } from '@fixora/platform-database';
+import type { PermissionDefinition } from '@fixora/platform-auth';
 
-import type { FeatureFlagRoutesOptions } from '../routes/feature-flags.js';
+import {
+  FEATURE_FLAG_DECIDE,
+  FEATURE_FLAG_PROPOSE,
+  type FeatureFlagRoutesOptions,
+} from '../routes/feature-flags.js';
 
 /**
  * The feature flag composition of `fixora-api` (FIX-PLAT-010 D-4, D-5, D-12). The catalog is built
@@ -36,13 +41,35 @@ export function composeFlagSource(options: {
   });
 }
 
+/**
+ * The Customer & Identity staff-grant check (`application.staffGrants`, FIX-PLAT-010 D-16), bound
+ * here to the two flag permissions: the flag package reads no identity table (ADR-0012 R11).
+ */
+export interface StaffGrantChecks {
+  readonly lockActiveStaffGrant: (
+    tx: Transaction,
+    userId: string,
+    permission: PermissionDefinition,
+  ) => Promise<boolean>;
+}
+
 export function composeFeatureFlagRoutes(options: {
   readonly database: Database;
   readonly catalog: FlagCatalog;
+  readonly staffGrants: StaffGrantChecks;
 }): FeatureFlagRoutesOptions {
+  const { staffGrants } = options;
   const reads = createFlagReads({ database: options.database, catalog: options.catalog });
   return Object.freeze({
     listFeatureFlags: () => reads.listFeatureFlags(),
-    commands: createFlagCommands({ catalog: options.catalog }),
+    commands: createFlagCommands({
+      catalog: options.catalog,
+      staffGrants: Object.freeze({
+        lockApproverGrant: (tx: Transaction, userId: string) =>
+          staffGrants.lockActiveStaffGrant(tx, userId, FEATURE_FLAG_DECIDE),
+        proposerStillEligible: (tx: Transaction, userId: string) =>
+          staffGrants.lockActiveStaffGrant(tx, userId, FEATURE_FLAG_PROPOSE),
+      }),
+    }),
   });
 }

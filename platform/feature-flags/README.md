@@ -113,6 +113,14 @@ declared flag can hold state, be proposed or be read from the store.
 - **Source** (`createPostgresFlagSource`): reads the current state of a declared flag on the
   decision pool, caches a success for `FLAG_CACHE_TTL_MS` (30 s), never caches a failure (which
   resolves off, `source-unavailable`) and shares one read between concurrent lookups.
+- **Rollback** always restores the rules of the version before the current one, as a new version.
+  Rolling back a rollback re-applies the rules the first rollback replaced; to return to an older
+  version, propose a change with its rules.
+- **Eligibility at approval.** The approver's decide grant is locked and re-read and the proposer
+  must still hold the propose permission, through the `FlagStaffGrants` port that Customer &
+  Identity answers (`FEATURE_FLAG_APPROVER_INELIGIBLE`, `FEATURE_FLAG_PROPOSER_INELIGIBLE`).
+- **Not an instant kill switch.** Turning a flag off needs a proposal, a second person's approval
+  and up to 30 s for every process to see it.
 
 ## Boundaries
 

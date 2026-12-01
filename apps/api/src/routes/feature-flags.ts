@@ -3,7 +3,9 @@ import { type Transaction, VERSION_CONFLICT } from '@fixora/platform-database';
 import { AppError } from '@fixora/platform-errors';
 import { MAX_FLAG_KEY_LENGTH } from '@fixora/platform-feature-flags';
 import {
+  FEATURE_FLAG_APPROVER_INELIGIBLE,
   FEATURE_FLAG_NOT_DECLARED,
+  FEATURE_FLAG_PROPOSER_INELIGIBLE,
   FEATURE_FLAG_REASON_REQUIRED,
   FEATURE_FLAG_REQUEST_INVALID,
   FEATURE_FLAG_ROLLOUT_ALREADY_PROPOSED,
@@ -196,7 +198,13 @@ export function featureFlagRoutes(options: FeatureFlagRoutesOptions): RouteDefin
         { permission: FEATURE_FLAG_DECIDE, resource: onRollout },
         { powerAction: true },
       ),
-      errors: [...DECIDE_ERRORS, FEATURE_FLAG_SECOND_PERSON_REQUIRED, VERSION_CONFLICT],
+      errors: [
+        ...DECIDE_ERRORS,
+        FEATURE_FLAG_SECOND_PERSON_REQUIRED,
+        FEATURE_FLAG_PROPOSER_INELIGIBLE,
+        FEATURE_FLAG_APPROVER_INELIGIBLE,
+        VERSION_CONFLICT,
+      ],
       handle: async (request) =>
         answer(
           await commands.approveFlagRollout(transactionOf(request), {

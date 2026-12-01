@@ -74,9 +74,14 @@ export const COUNT_DECIDERS_SQL =
 export const ACTIVE_ASSIGNMENT_SQL =
   'SELECT revoked_at IS NULL AS active FROM identity.role_assignments WHERE id = $1';
 
-async function lockStaffGrant(tx: Transaction, userId: string, key: string): Promise<number> {
+async function lockStaffGrant(
+  tx: Transaction,
+  userId: string,
+  key: string,
+  operation = 'ApproveRoleChange',
+): Promise<number> {
   const result = await tx.query<{ id: string }>(LOCK_STAFF_GRANT_SQL, [
-    assertUuid(userId, 'ApproveRoleChange', 'userId'),
+    assertUuid(userId, operation, 'userId'),
     key,
   ]);
   return result.rows.length;
@@ -206,6 +211,15 @@ export const roleChangeRepository = Object.freeze({
    */
   async lockApproverGrant(tx: Transaction, approverId: string): Promise<number> {
     return lockStaffGrant(tx, approverId, 'role-change.decide');
+  },
+
+  /**
+   * Whether the user holds the permission through an active platform staff grant now, share-locking
+   * those grants in this transaction (FIX-PLAT-010 D-16: the flag approval's m-2 and m-A checks,
+   * through the composition-root port `staffGrants.lockActiveStaffGrant`).
+   */
+  async lockActiveStaffGrant(tx: Transaction, userId: string, key: string): Promise<boolean> {
+    return (await lockStaffGrant(tx, userId, key, 'LockActiveStaffGrant')) > 0;
   },
 
   /** The ACTIVE holders of `role-change.decide` now, in this transaction (review round m-A). */

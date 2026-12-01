@@ -16,6 +16,8 @@ import {
   FEATURE_FLAG_ROLLOUT_NOT_FOUND,
   FEATURE_FLAG_SECOND_PERSON_REQUIRED,
   FEATURE_FLAG_TRANSITION_NOT_ALLOWED,
+  FEATURE_FLAG_PROPOSER_INELIGIBLE,
+  FEATURE_FLAG_APPROVER_INELIGIBLE,
 } from './errors.js';
 import { type FlagRollout, type StoredFlagState, flagStore } from './repository.js';
 
@@ -27,8 +29,10 @@ import { type FlagRollout, type StoredFlagState, flagStore } from './repository.
  * - `proposeFlagRollout` records the intent (`PROPOSED`) against the version the proposer read
  *   (`expected_version`, absent for a flag with no state): new rules (`change`) or the rules of the
  *   version before the current one (`rollback`). Nothing any process resolves changes.
- * - `approveFlagRollout` refuses the proposer (`FEATURE_FLAG_SECOND_PERSON_REQUIRED`) and a stale
- *   proposal (the flag moved since: `VERSION_CONFLICT`), then marks the rollout `APPROVED` and
+ * - `approveFlagRollout` refuses the proposer (`FEATURE_FLAG_SECOND_PERSON_REQUIRED`), an approver
+ *   whose own decide grant ended (`FEATURE_FLAG_APPROVER_INELIGIBLE`), a proposer who may no longer
+ *   propose (`FEATURE_FLAG_PROPOSER_INELIGIBLE`, as FIX-ID-009 review m-2) and a stale proposal
+ *   (the flag moved since: `VERSION_CONFLICT`), then marks the rollout `APPROVED` and
  *   appends its rules as the flag's next version, in one transaction. A rollback is therefore a new
  *   version too: history is never rewritten.
  * - `declineFlagRollout` closes a proposal without applying it; the proposer may withdraw their own.
@@ -215,6 +219,20 @@ function conflict(current: number): AppError {
   return new AppError(VERSION_CONFLICT, { details: { current_version: current } });
 }
 
+/**
+ * The staff-grant check the approval needs (FIX-PLAT-010 D-16), supplied by the composition root
+ * from Customer & Identity: this package reads no identity table (ADR-0012 R11). Each call runs in
+ * the approval transaction and share-locks the user's active platform staff grants of the
+ * permission (an ACTIVE, not erased account), so a racing revocation of the same grant waits for
+ * the approval or is refused; it answers whether any such grant exists.
+ */
+export interface FlagStaffGrants {
+  /** The approver still holds the decide permission (FIX-ID-009 review m-A). */
+  lockApproverGrant(tx: Transaction, userId: string): Promise<boolean>;
+  /** The proposer still holds the propose permission (FIX-ID-009 review m-2). */
+  proposerStillEligible(tx: Transaction, userId: string): Promise<boolean>;
+}
+
 export interface FlagCommands {
   proposeFlagRollout(tx: Transaction, input: ProposeFlagRolloutInput): Promise<FlagCommandResult>;
   approveFlagRollout(tx: Transaction, input: DecideFlagRolloutInput): Promise<FlagCommandResult>;
@@ -222,8 +240,18 @@ export interface FlagCommands {
 }
 
 /** The three commands over one catalog; each runs in the caller's transaction. */
-export function createFlagCommands(options: { readonly catalog: FlagCatalog }): FlagCommands {
-  const { catalog } = options;
+export function createFlagCommands(options: {
+  readonly catalog: FlagCatalog;
+  readonly staffGrants: FlagStaffGrants;
+}): FlagCommands {
+  const { catalog, staffGrants } = options;
+  if (
+    !isRecord(staffGrants) ||
+    typeof staffGrants.lockApproverGrant !== 'function' ||
+    typeof staffGrants.proposerStillEligible !== 'function'
+  ) {
+    throw new TypeError('createFlagCommands: staffGrants must be a FlagStaffGrants port');
+  }
 
   async function proposeFlagRollout(
     tx: Transaction,
@@ -311,6 +339,16 @@ export function createFlagCommands(options: { readonly catalog: FlagCatalog }): 
     // founder round 27 (OD-W9-18): a second staff member, different from the proposer
     if (actor.userId === rollout.proposedBy) {
       throw new AppError(FEATURE_FLAG_SECOND_PERSON_REQUIRED);
+    }
+    // FIX-ID-009 review m-A: the approver's own grant is share-locked and re-read, so two approvals
+    // that revoke each other's grants, or an approval and a revocation, serialise
+    if (!(await staffGrants.lockApproverGrant(tx, actor.userId))) {
+      throw new AppError(FEATURE_FLAG_APPROVER_INELIGIBLE);
+    }
+    // FIX-ID-009 review m-2: the proposer must still be allowed to propose; otherwise the rollout
+    // stays PROPOSED for a decline (the whole transaction rolls back)
+    if (!(await staffGrants.proposerStillEligible(tx, rollout.proposedBy))) {
+      throw new AppError(FEATURE_FLAG_PROPOSER_INELIGIBLE);
     }
     // the proposal was made against a version; if the flag moved since, it is stale (it stays
     // PROPOSED for a decline: the whole transaction rolls back)

@@ -613,7 +613,11 @@ export async function startApi(options: ApiBootstrapOptions): Promise<void> {
           platformRecords: { reads: createPlatformRecordReads({ database }) },
           // FIX-PLAT-010 (D-12): the feature flag administration over the platform flag store: the list
           // on the request pool in its own transaction, the commands in the request transaction
-          featureFlags: composeFeatureFlagRoutes({ database, catalog: flagCatalog }),
+          featureFlags: composeFeatureFlagRoutes({
+            database,
+            catalog: flagCatalog,
+            staffGrants: customerIdentity.application.staffGrants,
+          }),
           // FIX-OPS-002 Part 1 (plan D-13, D-18): the Operations case and queue routes, on the request
           // pool, no cross-domain call (ADR-0011 P1). No escalation reason exists until the owner
           // names the list (OD-OPS-002-01), so every escalation is refused

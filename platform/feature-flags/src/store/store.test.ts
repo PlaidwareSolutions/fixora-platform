@@ -63,7 +63,13 @@ describe('FIX-PLAT-010 the store, without a database', () => {
   });
 
   test('a malformed request is refused before any statement', async () => {
-    const commands = createFlagCommands({ catalog });
+    const commands = createFlagCommands({
+      catalog,
+      staffGrants: {
+        lockApproverGrant: () => Promise.reject(new Error('no grant check expected')),
+        proposerStillEligible: () => Promise.reject(new Error('no grant check expected')),
+      },
+    });
     const cases: [unknown, string, string][] = [
       [{ kind: 'enable', reason: 'x' }, FLOW.key, 'FEATURE_FLAG_REQUEST_INVALID'],
       [
@@ -109,6 +115,16 @@ describe('FIX-PLAT-010 the store, without a database', () => {
     ).rejects.toThrow(TypeError);
   });
 
+  test('the commands need the staff-grant port (D-16): without it they refuse to compose', () => {
+    for (const staffGrants of [undefined, {}, { lockApproverGrant: () => Promise.resolve(true) }]) {
+      expect(() =>
+        createFlagCommands({ catalog, staffGrants } as unknown as Parameters<
+          typeof createFlagCommands
+        >[0]),
+      ).toThrow(TypeError);
+    }
+  });
+
   test('audit actions follow the audit grammar and the codes are the FIX-PLAT-010 set', () => {
     expect(Object.values(FLAG_AUDIT_ACTIONS)).toEqual([
       'platform.feature_flag.propose',
@@ -123,6 +139,8 @@ describe('FIX-PLAT-010 the store, without a database', () => {
       ['FEATURE_FLAG_ROLLOUT_ALREADY_PROPOSED', 409],
       ['FEATURE_FLAG_SECOND_PERSON_REQUIRED', 409],
       ['FEATURE_FLAG_TRANSITION_NOT_ALLOWED', 409],
+      ['FEATURE_FLAG_PROPOSER_INELIGIBLE', 409],
+      ['FEATURE_FLAG_APPROVER_INELIGIBLE', 409],
     ]);
   });
 

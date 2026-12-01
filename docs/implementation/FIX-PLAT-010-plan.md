@@ -36,14 +36,15 @@ FIX-PLAT-007 built `resolveFlag` over a `FlagSource` port, with no store: every 
 | D-5 | **Only declared flags** | `createFlagCatalog(definitions)`: only `defineFlag` results, no duplicate key, key order. Each bootstrap builds it from its own `flag-definitions.ts` (empty today) before anything opens. Commands refuse an undeclared key (`FEATURE_FLAG_NOT_DECLARED`); the source and the list never read one. A state of a key no package declares is never listed or resolved | Storing any key (states for flags no code reads); a database list of flags (two declarations) |
 | D-6 | **Second person** | `proposeFlagRollout` records a PROPOSED rollout; `approveFlagRollout` by a different user applies it as `base_version + 1`; `declineFlagRollout` closes it (the proposer may withdraw). Each command takes the caller's transaction, serialises per flag with `pg_advisory_xact_lock`, and writes one audit row (`platform.feature_flag.propose`/`.approve`/`.decline`, resource `feature_flag_rollout`, the reason, the expected and applied versions, the rule count and a SHA-256 of the canonical rules) | Self-approval with a delay; approval by any staff role |
 | D-7 | **Expected version and reason** | `expected_version` is the version read, 1 or more; absent only when the flag has no state (F7). A stale one is `VERSION_CONFLICT` with `details.current_version`; it is checked again at approval (a flag that moved after the proposal is refused, the rollout stays PROPOSED for a decline). A reason is required on each step: non-blank, at most 1000 characters, no control characters | `expected_version: 0` for a first version (refused by the contract test's versioned rule); checking only at proposal |
-| D-8 | **Rollback** | A ROLLBACK rollout copies the rules of version `current - 1` and, once approved, is version `current + 1` (OD-W9-18 A, OD-W8-22). With fewer than two versions it is `FEATURE_FLAG_TRANSITION_NOT_ALLOWED` | Deleting the newest version; rollback to an arbitrary version (not asked; can be added) |
+| D-8 | **Rollback** | A ROLLBACK rollout copies the rules of version `current - 1` and, once approved, is version `current + 1` (OD-W9-18 A, OD-W8-22). With fewer than two versions it is `FEATURE_FLAG_TRANSITION_NOT_ALLOWED`. A rollback always restores `current - 1`, whatever that version was: rolling back a rollback therefore re-applies the rules the first rollback replaced (an undo of the undo), and never walks further back. To return to an older version, propose a change with that version's rules | Deleting the newest version; rollback to an arbitrary version (not asked; can be added) |
 | D-9 | **Error codes** | `FEATURE_FLAG_REQUEST_INVALID` 400, `FEATURE_FLAG_REASON_REQUIRED` 422, `FEATURE_FLAG_NOT_DECLARED` 404, `FEATURE_FLAG_ROLLOUT_NOT_FOUND` 404, `FEATURE_FLAG_ROLLOUT_ALREADY_PROPOSED` 409, `FEATURE_FLAG_SECOND_PERSON_REQUIRED` 409, `FEATURE_FLAG_TRANSITION_NOT_ALLOWED` 409, plus `VERSION_CONFLICT`. A unique or guard violation that a race reaches is translated to the same codes | Generic `CONFLICT` codes |
 | D-10 | **Authorization** | Three permissions bound to no resource type: `feature-flag.read`, `feature-flag.propose`, `feature-flag.decide`, declared in `apps/api` (owner `FIX-PLAT-010`), seeded by `0106` and linked to `platform_admin` only (`ops_agent` and every customer role hold none). All four routes declare `staffAccess`; propose and approve are power actions (OD-W8-24 A; registered as OD-PLAT-010-01, founder told); decline is not | One key for all; `ops_agent` reading the list (not decided) |
-| D-11 | **Staff list** | `createFlagReads().listFeatureFlags()`: every declared flag in key order with owner, description, version (0 when none), rules, `updated_at` and `open_rollouts` (at most one; F8). One read-only transaction on the request pool. Not audited: it holds no personal data | An audited read (nothing personal is shown) |
+| D-11 | **Staff list** | `createFlagReads().listFeatureFlags()`: every declared flag in key order with owner, description, version (0 when none), rules, `updated_at` and `open_rollouts` (at most one; F8). One transaction on the request pool that runs SELECTs only (the database package has no READ ONLY mode; nothing is written). Not audited: it holds no personal data | An audited read (nothing personal is shown) |
 | D-12 | **Routes and composition** | `GET /api/v1/manage/feature-flags` (`listFeatureFlags`), `POST .../{flagKey}/rollouts` (`proposeFeatureFlagRollout`, the specification's `{id}`: a flag's identifier is its key), `POST .../{flagKey}/rollouts/{rolloutId}/approve` and `/decline` (named as the role change's). Mutations are idempotent and run in the request transaction. Composed in `apps/api/src/composition/feature-flags.ts`; the bootstrap log line gains `declared_flags` and `flag_source` | `/manage/flags` (the screen path, F-10); a PATCH on the flag (no second person) |
 | D-13 | **Retention** | Neither table is registered with `platform/retention`: they are the flag history, as audit and policy records are; a contract test asserts it | A retention period (none decided; OD-W9-21 covers Wave 9 records) |
 | D-14 | **Migrations** | Two files, `0105` (owner `platform`: the tables, guards, function) and `0106` (owner `customer-identity`: the permissions), as FIX-PLAT-009 did, because R11 forbids a platform migration from writing identity rows. Expand-only, no rows in `0105` | One file (asked "preferably", but it would write identity rows from a platform migration) |
 | D-15 | **No event, no delivery** | No canonical flag event (OD-W9-18 A: the audit row suffices); no client delivery of resolved flags (F-13 stays open) | `FEATURE_FLAG_CHANGED` (option B, not adopted) |
+| D-16 | **Eligibility at approval (review item 1; closes G-PLAT-010-1)** | As the staff role change (FIX-ID-009 review m-2, m-A): in the approval transaction, after the second-person check, the approver's own `feature-flag.decide` grant is share-locked and re-read (`FEATURE_FLAG_APPROVER_INELIGIBLE`, 409, if it ended) and the proposer must still hold `feature-flag.propose` through an active platform staff role on an `ACTIVE`, not erased account (`FEATURE_FLAG_PROPOSER_INELIGIBLE`, 409; the rollout stays PROPOSED for a decline). The flag package declares the port `FlagStaffGrants`; Customer & Identity answers it through its composition-root entry (`application.staffGrants.lockActiveStaffGrant(tx, userId, permission)`, the same locked query as the role change's checks); `apps/api` binds it to the two flag permissions. No cross-domain repository import; the facade is not used because the check runs in the caller's transaction (ADR-0011 T2) | Leaving the gap to FIX-MGMT-006; reading identity tables from the platform package (R11) |
 
 ## 3. Test matrix
 
@@ -68,9 +69,9 @@ FIX-PLAT-007 built `resolveFlag` over a `FlagSource` port, with no store: every 
 Registered in `docs/execution/wave-9/founder-decisions-needed.md`, section 5.
 
 - **OD-PLAT-010-01 (owner; told under OD-W8-24 A):** propose and approve are power actions. Built as A.
-- **G-PLAT-010-1 (engineering):** the approval does not re-check that the proposer still holds `feature-flag.propose` (the role change does, FIX-ID-009 m-2). The platform package may not read identity tables; closing it needs an identity port composed by `apps/api`. No founder decision.
-- **Hand-off to FIX-MGMT-006:** the screen calls the four routes; the list's `open_rollouts` holds the rollout to approve or decline; a 409 `VERSION_CONFLICT` carries `current_version` for a reload.
-- **Hand-off to any flag owner:** declare the flag with `defineFlag` and add it to `apps/api/src/flag-definitions.ts` and/or `apps/worker/src/flag-definitions.ts`; it resolves off until a rollout is approved.
+- **G-PLAT-010-1 (engineering): resolved in review (D-16).** The approval re-checks the proposer's `feature-flag.propose` grant and locks the approver's `feature-flag.decide` grant through a Customer & Identity port.
+- **Hand-off to FIX-MGMT-006:** the screen calls the four routes; the list's `open_rollouts` holds the rollout to approve or decline; a 409 `VERSION_CONFLICT` carries `current_version` for a reload; `FEATURE_FLAG_PROPOSER_INELIGIBLE` means the rollout can only be declined. A rollback always restores the version before the current one (D-8): offered on a flag whose current version is itself a rollback, it re-applies the rules that rollback replaced, so the screen should say which version's rules it will restore (`restores_version`) before the proposer confirms. Turning a flag off is not instant (see the owner note in section 6).
+- **Hand-off to any flag owner:** declare the flag with `defineFlag` and add it to `apps/api/src/flag-definitions.ts` always: the routes use the API's catalog, so a flag absent there cannot be listed, proposed or approved and stays off everywhere. Add it to `apps/worker/src/flag-definitions.ts` too when worker code resolves it. It resolves off until a rollout is approved.
 
 ## 5. Out of scope
 
@@ -87,9 +88,9 @@ Built on `worktree-agent-a5126ca0bd2e83d77` from `2fc62d22`, not pushed. Every d
 - **`apps/api`**: `routes/feature-flags.ts`, `composition/feature-flags.ts`, `flag-definitions.ts` (new); `ApiDomains.featureFlags`; bootstrap builds the catalog first and composes the source on the decision pool; test harnesses; `feature-flags.integration.test.ts` (new); contract catalog, matrix and pins.
 - **`apps/worker`**: `flag-definitions.ts` (new); bootstrap builds the catalog and composes the source after the migration gate.
 - **Contract**: four operations and six schemas in `contracts/api/openapi.yaml`; generated artefacts and `@fixora/api-client` regenerated.
-- **Customer & Identity**: seed test forbids `feature-flag.` for `ops_agent`; repository pins.
+- **Customer & Identity**: seed test forbids `feature-flag.` for `ops_agent`; repository pins. Review round: `application/queries/staff-grants.ts` (`lockActiveStaffGrant`) and `CustomerIdentityApplication.staffGrants` on the composition-root entry, over the role change repository's locked grant query (D-16).
 - **Retention**: contract test asserts the flag tables are unregistered.
-- **Docs**: OD-PLAT-010-01 and G-PLAT-010-1 registered; dated amendment of the API & Contract Specification section 18; the requirement IN PROGRESS. `pnpm-lock.yaml` importer entries edited offline (`pnpm install --frozen-lockfile` passes).
+- **Docs**: OD-PLAT-010-01 and G-PLAT-010-1 registered (G-PLAT-010-1 resolved in review); dated amendment of the API & Contract Specification section 18; the requirement IN PROGRESS. `pnpm-lock.yaml` importer entries edited offline (`pnpm install --frozen-lockfile` passes).
 
 ### Pinned inventories moved
 
@@ -121,34 +122,61 @@ Built on `worktree-agent-a5126ca0bd2e83d77` from `2fc62d22`, not pushed. Every d
 
 After B5 the unmutated API flag, authorization-matrix and seed suites were rerun and pass; `git status` showed only the intended changes.
 
-### Validation (on this branch, local PostgreSQL and Redis)
+Review round (same method; N6 rebuilt Customer & Identity before the run and again after the restore, because `apps/api` loads its built entry):
+
+| # | Mutation | Failed as expected |
+| --- | --- | --- |
+| N1 | approve's proposer-eligibility check removed (`commands.ts`) | store "eligibility at approval" (the approval succeeded) |
+| N2 | approve's approver-grant lock removed | store "eligibility at approval" (the decide-grant check never ran: the recorded calls lack it) |
+| N3 | the composition binds the proposer check to `true` | API "D-16: a proposer whose staff role was revoked" (200 instead of 409) |
+| N4 | approve declares `feature-flag.propose` instead of `feature-flag.decide` | `routes/feature-flags.test.ts` "each route requires exactly its own permission" |
+| N5 | decline audits as `platform.feature_flag.approve` | store "decline" (the decline's audit row) |
+| N6 | Customer & Identity `lockActiveStaffGrant` answers true with no grant (`>= 0`) | API "D-16: a proposer whose staff role was revoked" (200 instead of 409) |
+
+### Validation (on this branch after the review fixes and the merge of `origin/main` at `a5a81d0e`, local PostgreSQL and Redis)
 
 | Gate | Result |
 | --- | --- |
-| `platform/feature-flags` unit / integration | 37 passed (7 files) / 14 passed |
-| `apps/api` unit and contract | 1393 passed (64 files) |
-| `apps/api` integration: `feature-flags`, `authorization-matrix`, `platform-records`, `bootstrap` | 6 passed; 19 passed (3 files) |
+| `platform/feature-flags` unit / integration | 38 passed (7 files) / 15 passed |
+| `apps/api` unit and contract | 1395 passed (65 files) |
+| `apps/api` integration: `feature-flags`, `authorization-matrix`, `platform-records`, `bootstrap` | 26 passed (4 files; `feature-flags` 7) |
+| Customer & Identity unit / `seeds` and `role-change` integration | 217 passed (21 files) / 18 passed (2 files) |
 | `apps/worker` unit / `bootstrap.integration` | 102 passed (15 files) / 7 passed |
-| `platform/database` unit / `migrations-gate.integration` | 407 passed (25 files) / 11 passed |
-| `platform/retention` | 82 passed (9 files) |
-| Customer & Identity `seeds.integration` | 6 passed |
-| `turbo test` for `api-client` and `domain-customer-identity` (with dependencies) | 21 tasks successful |
-| lint and typecheck (feature-flags, api, worker, database, customer-identity, retention, api-client) | 54 tasks successful |
+| lint and typecheck (feature-flags, api, worker, customer-identity, api-client, with dependencies) | 50 tasks successful |
 | `pnpm format:check` | clean |
 | `pnpm run db:validate` | OK, 106 migrations |
-| `pnpm run contracts:validate` | OK |
+| `pnpm run contracts:generate` / `contracts:validate` | regenerated / OK |
 | `pnpm test:architecture` | 36 passed |
 | `pnpm run workspace:validate` | OK (34 rules, 60 packages) |
-| `node --test scripts/*.test.mjs` | 303 passed before the status line changed; after it, 302 passed and 1 failed: `progress-metrics.test.mjs` "the committed report agrees with a fresh computation" (`PROGRESS_STATUS_MISMATCH`: FIX-PLAT-010 is now IN PROGRESS and the report is not synced). The builder may not edit `docs/progress/**`; the lead runs `node scripts/reconcile.mjs --sync` |
-| `check-planning-docs.mjs` | OK (232 files) |
+| `node scripts/scan-secrets.mjs` | OK (after the review fix below) |
+| `node --test scripts/*.test.mjs` | 302 passed, 1 failed: `progress-metrics.test.mjs` "the committed report agrees with a fresh computation" (`PROGRESS_STATUS_MISMATCH`: FIX-PLAT-010 is IN PROGRESS and the report is not synced). The builder may not edit `docs/progress/**`; the lead runs `node scripts/reconcile.mjs --sync` |
+| `check-planning-docs.mjs` | OK (235 files) |
+
+First round (before review, base `2fc62d22`): `platform/database` unit 407 / `migrations-gate.integration` 11, `platform/retention` 82: all passed; not rerun, nothing they cover changed.
 
 Not run: the other `apps/api` and domain integration suites and the e2e suites (targeted runs only, by the builder rule).
 
 ### Known limits
 
 - A change reaches every process within `FLAG_CACHE_TTL_MS` (30 s) of its approval, not at once.
-- G-PLAT-010-1 (section 4).
+- **Note for the owner: a flag is not an instant kill switch.** Turning a flag off is a change like any other: one `platform_admin` proposes it, a second approves it (each signed in within 15 minutes), and each process then picks it up within 30 seconds. With two admins at hand that is minutes, not seconds; with one, it cannot happen. An emergency stop that needs one person or takes effect at once is not built and would need a founder decision (it would relax round 27's second person).
 
 ### Migration numbering
 
 `main` ends at `0104`; `0105` and `0106` are contiguous on this branch and `db:validate` passes. If another lane merges a migration first, the lead renames both files and their header lines at merge.
+
+## 7. Review record (tier HIGH)
+
+Independent review of commit `db117396`: no BLOCKER or MAJOR; six MINOR items, all fixed in follow-up commits on this branch.
+
+| # | Finding | Resolution |
+| --- | --- | --- |
+| 1 | G-PLAT-010-1 left open: the approval did not re-check the proposer's grant (FIX-ID-009 m-2) or lock the approver's (m-A) | D-16: the `FlagStaffGrants` port, answered by Customer & Identity's composition-root entry (`application.staffGrants.lockActiveStaffGrant`, the role change's locked grant query), bound in `apps/api`; two codes `FEATURE_FLAG_PROPOSER_INELIGIBLE` and `FEATURE_FLAG_APPROVER_INELIGIBLE` (409) in the route, contract and spec amendment. Tests: store "eligibility at approval" (stub port), API "D-16" (real port, a revoked proposer), `store.test.ts` (the commands refuse to compose without the port). Broken by hand N1, N2, N3, N6. Register entry marked resolved |
+| 2 | No test pinned each route's required permission | `apps/api/src/routes/feature-flags.test.ts`: list `feature-flag.read`, propose `feature-flag.propose`, approve and decline `feature-flag.decide`, the power-action flag and the staff rules per route. Broken by hand N4 |
+| 3 | The decline's audit row was not asserted | store "decline" asserts actor, reason, resource and both summaries; API "rollback ... decline" asserts the row over the real pipeline. Broken by hand N5 |
+| 4 | Rollback-of-a-rollback semantics undocumented | D-8, README and the FIX-MGMT-006 hand-off: a rollback always restores `current - 1`, so rolling back a rollback re-applies the rules it replaced |
+| 5 | D-11 said "read-only transaction" (it is a plain one); the flag-definitions hand-off said "and/or" | D-11 and the `reads.ts` comment state a plain transaction running SELECTs only (no READ ONLY mode exists); the hand-off requires the API catalog for every governable flag |
+| 6 | A kill switch is not instant | Owner note in section 6 (Known limits) and the README: a second person's approval plus up to 30 s |
+
+Also found while re-running the gates: the secret scanner refused the store suite's unreachable-database URL (`user:password@` form), which the first round missed because the file was not yet tracked; the URL now carries no password. After the fixes the branch merged `origin/main` (no conflict; main changed no migration, contract or pin) and the generated contract artefacts were regenerated, not hand-merged. Migrations stay `0105`/`0106`.
+

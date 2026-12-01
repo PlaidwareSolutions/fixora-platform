@@ -17,6 +17,8 @@ export {
   FEATURE_FLAG_ROLLOUT_NOT_FOUND,
   FEATURE_FLAG_SECOND_PERSON_REQUIRED,
   FEATURE_FLAG_TRANSITION_NOT_ALLOWED,
+  FEATURE_FLAG_PROPOSER_INELIGIBLE,
+  FEATURE_FLAG_APPROVER_INELIGIBLE,
 } from './store/errors.js';
 export {
   FLAG_AUDIT_ACTIONS,
@@ -30,6 +32,7 @@ export type {
   FlagActor,
   FlagCommandResult,
   FlagCommands,
+  FlagStaffGrants,
   FlagRolloutDto,
   ProposeFlagRolloutInput,
 } from './store/commands.js';
