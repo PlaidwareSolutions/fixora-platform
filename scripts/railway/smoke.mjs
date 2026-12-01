@@ -64,7 +64,10 @@
  *      this check must point at /ops (the access gate), as `/` only redirects there;
  *  (9) live configuration: `apply.mjs verify` for the environment, read-only (the same Railway
  *      login and link as the other reads): any finding (a missing required variable is
- *      RAILWAY_DRIFT) fails; names only, no value.
+ *      RAILWAY_DRIFT) fails; names only, no value;
+ * (10) currency: every service accepted above serves a build no watched path (and no migration)
+ *      has changed since, up to the newest `main` commit (git, fail closed); one behind `main`
+ *      fails, unless that newest commit's `checks` run is still going (ambiguous, exit 2).
  * A deployment Railway marked SKIPPED at the commit is accepted only as a proven skip: the running
  * deployment's commit is an ancestor of the commit and no file changed between them matches the
  * service's watch patterns (git, fail closed); checks (4) to (7) then read the running deployment.
@@ -878,13 +881,30 @@ export function createGitRunner(cwd) {
  * or `{ verdict: 'refuse', detail }` (not provable here).
  */
 function proveSkip(git, service, running, sha) {
-  const refuse = (detail) => ({ verdict: 'refuse', detail });
   const commit = running.commit;
   if (typeof commit !== 'string' || !FULL_SHA.test(commit)) {
-    return refuse(
-      `the running deployment ${running.id} records no full commit, so the skip cannot be proven`,
-    );
+    return {
+      verdict: 'refuse',
+      detail: `the running deployment ${running.id} records no full commit, so the skip cannot be proven`,
+    };
   }
+  const change = watchedChange(git, service, commit, sha);
+  if (change.verdict !== 'changed') return change;
+  return {
+    verdict: 'fail',
+    detail: change.migration
+      ? `deployment skipped at ${sha}, but a migration (${change.file}) changed since ${commit} and no watch pattern covers it`
+      : `deployment skipped at ${sha}, but ${change.file} changed since the running commit ${commit} and matches ${change.pattern}: a real deploy was missed`,
+  };
+}
+
+/**
+ * Whether a file the service watches (or a migration) changed from `commit` to `sha`, where `commit`
+ * must be an ancestor of `sha` in the local git. `{ ok: true }`, `{ verdict: 'changed', file,
+ * pattern, migration }`, or `{ verdict: 'refuse', detail }` when it cannot be established.
+ */
+function watchedChange(git, service, commit, sha) {
+  const refuse = (detail) => ({ verdict: 'refuse', detail });
   for (const value of [commit, sha]) {
     if (git(['cat-file', '-e', `${value}^{commit}`]).status !== 0) {
       return refuse(`commit ${value} is not in the local git; run git fetch origin and rerun`);
@@ -912,19 +932,88 @@ function proveSkip(git, service, running, sha) {
   for (const file of files) {
     const hit = compiled.find(({ regex }) => regex.test(file));
     if (hit !== undefined) {
-      return {
-        verdict: 'fail',
-        detail: `deployment skipped at ${sha}, but ${file} changed since the running commit ${commit} and matches ${hit.pattern}: a real deploy was missed`,
-      };
+      return { verdict: 'changed', file, pattern: hit.pattern, migration: false };
     }
     if (file.startsWith(`${MIGRATIONS_DIR}/`)) {
-      return {
-        verdict: 'fail',
-        detail: `deployment skipped at ${sha}, but a migration (${file}) changed since ${commit} and no watch pattern covers it`,
-      };
+      return { verdict: 'changed', file, pattern: undefined, migration: true };
     }
   }
   return { ok: true };
+}
+
+/**
+ * Check (10), currency (CI speed, 2026-12; the hand-over's gap "the smoke does not notice a skipped
+ * deployment of an earlier commit when the newest commit is documentation only"): every service the
+ * earlier checks accepted serves a build that is current with the newest `main` commit, that is, no
+ * file it watches (and no migration) changed between the commit it serves and `main`. A service
+ * behind `main` FAILS: a cancelled or failed CI run, or a skipped deploy, left it on an older build
+ * while a later commit (often documentation only) made the newest status look clean. While the
+ * newest `main` commit's own `checks` run has not finished, its deploy may still come: REFUSED
+ * (exit 2), never a pass. Services the earlier checks failed, refused or found superseded are not
+ * judged again.
+ */
+function checkCurrency(report, io, targets, facts, sha, newer) {
+  const head = newer.at(-1) ?? sha;
+  let headCi;
+  const headSettled = () => {
+    if (headCi === undefined) {
+      const run = latestCheckRun(
+        ghJson(
+          io.gh,
+          `repos/${targets.repo}/commits/${head}/check-runs?check_name=${CI_CHECK}&per_page=100`,
+        ),
+      );
+      headCi = run !== undefined && run.status === 'completed' ? String(run.conclusion) : 'pending';
+    }
+    return headCi;
+  };
+  for (const service of targets.services) {
+    const fact = facts.get(service.name);
+    if (fact === undefined) continue;
+    const serving = fact.deployed ? sha : fact.commit;
+    if (serving === head) {
+      report.pass(10, service.name, `serves the newest main commit ${head}`);
+      continue;
+    }
+    if (typeof serving !== 'string' || !FULL_SHA.test(serving)) {
+      report.refuse(
+        10,
+        service.name,
+        `its running deployment ${fact.deployment} records no full commit, so its currency with main (${head}) cannot be proven`,
+      );
+      continue;
+    }
+    const change = watchedChange(io.git, service, serving, head);
+    if (change.verdict === 'refuse') {
+      report.refuse(10, service.name, `currency with main ${head}: ${change.detail}`);
+      continue;
+    }
+    if (change.verdict !== 'changed') {
+      report.pass(
+        10,
+        service.name,
+        `serves ${serving}; no watched path changed up to the newest main commit ${head}`,
+      );
+      continue;
+    }
+    const cause = change.migration
+      ? `a migration (${change.file})`
+      : `${change.file} (watched by ${change.pattern})`;
+    const ci = headSettled();
+    if (ci === 'pending') {
+      report.refuse(
+        10,
+        service.name,
+        `serves ${serving}, but ${cause} changed up to main ${head}, whose ${CI_CHECK} run has not finished; rerun the smoke once it has deployed`,
+      );
+      continue;
+    }
+    report.fail(
+      10,
+      service.name,
+      `behind main: serves ${serving}, but ${cause} changed up to the newest main commit ${head} (its ${CI_CHECK} run concluded ${ci}); a deploy was skipped, redeploy main`,
+    );
+  }
 }
 
 /** The highest migration version in the repository at `sha` (the build the target expects). */
@@ -1067,7 +1156,7 @@ function checkDeployments(report, io, targets, contexts, superseded, sha) {
       );
       continue;
     }
-    facts.set(service.name, { deployed: false, deployment: active.id });
+    facts.set(service.name, { deployed: false, deployment: active.id, commit: active.commit });
     report.pass(
       1,
       service.name,
@@ -1767,6 +1856,7 @@ export async function main(
     await checkBackends(report, io, targets, facts, sha);
     await checkPages(report, io, targets);
     checkLiveConfiguration(report, io, environment, base);
+    checkCurrency(report, io, targets, facts, sha, newer);
     return finish(report.exitCode());
   } catch (error) {
     if (!(error instanceof Refusal)) throw error;
