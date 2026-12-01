@@ -2857,6 +2857,21 @@ export type PaymentStatusResponse = {
   } | null;
 };
 
+/** The caller's own completed jobs in one company, each with the state of every payout of that job paid to that company (FIX-TECH-013). Status only: no amount, share, fee, currency, payment, payout id, provider or payee reference (OD-W6-20 option A under FD-11). */
+export type TechnicianEarningsResponse = {
+  readonly contractor_id: string;
+  readonly as_of: string;
+  readonly has_more: boolean;
+  readonly jobs: ReadonlyArray<{
+    readonly work_order_id: string;
+    readonly completed_at: string;
+    readonly payouts: ReadonlyArray<{
+      readonly status: "NOT_ELIGIBLE" | "ELIGIBLE" | "HOLD" | "RELEASE_PENDING" | "RELEASED" | "PAID" | "FAILED";
+      readonly status_changed_at: string;
+    }>;
+  }>;
+};
+
 /** A payment as staff see it (FIX-COM-002 D-20): the payer view with the payer and payee ids, the fee split with its policy version, every provider call the payment asked for and its reconciliation items. Never a provider reference, token or card field. */
 export type StaffPaymentResponse = {
   readonly id: string;
@@ -5592,6 +5607,12 @@ export interface OperationTypes {
     readonly query: { readonly limit?: number; readonly after?: string; };
     readonly body: undefined;
     readonly data: TechnicianAssignmentListResponse;
+  };
+  readonly getMyEarnings: {
+    readonly params: { readonly contractorId: string; };
+    readonly query: undefined;
+    readonly body: undefined;
+    readonly data: TechnicianEarningsResponse;
   };
   readonly listMyWorkOrders: {
     readonly params: { readonly contractorId: string; };

@@ -169,6 +169,8 @@ const TECHNICIAN_SELF_ROUTES = [
   'getMyAvailability',
   // FIX-TECH-014: the technician's own credential status (technician.self.credentials.read)
   'getMyCredentialStatus',
+  // FIX-TECH-013: the technician's own earnings (technician.self.earnings.read)
+  'getMyEarnings',
   'getMyTechnician',
   'listClaimableTechnicians',
   'setMyAvailability',
