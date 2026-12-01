@@ -40,7 +40,7 @@ export const REVIEW_STATES_NOT_APPLICABLE = Object.freeze(['MODERATED', 'PUBLISH
  * FIX-HO-014 Part 4 (plan section 12.1): the private feedback form of founder round 34, item 5
  * (OD-ENG-001-01): five questions, fixed choice only, every answer optional, no star score, no free
  * text. Each key is held equal to its column (`answer_<key>`) and each list to its named CHECK of
- * migration `0117` by the schema suite. The codes are identifiers of the founder's answers (Yes,
+ * migration `0119` by the schema suite. The codes are identifiers of the founder's answers (Yes,
  * No, Partly, Maybe, Too early to tell); the wording lives with the form.
  */
 export const FEEDBACK_QUESTIONS = Object.freeze({
