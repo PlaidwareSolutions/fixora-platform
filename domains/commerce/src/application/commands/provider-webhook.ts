@@ -1,10 +1,12 @@
 import type { Transaction } from '@fixora/platform-database';
 import { getContext, runWithContext } from '@fixora/platform-observability';
+import { equals } from '@fixora/money';
 import {
   type PaymentProviderFact,
   type PaymentWebhookFact,
   heldOperationIdOf,
   isPaymentProviderFact,
+  readPaymentCall,
 } from '@fixora/platform-payments';
 import { isRecord } from '@fixora/shared-types';
 
@@ -103,8 +105,44 @@ const settled = (disposition: ProviderEventDisposition, itemId: string | null = 
   Object.freeze({ disposition, itemId });
 
 /**
+ * FIX-COM-004 Part 3 review B-1 (ADR-0019 PC-9): whether the call record already holds the call's
+ * own final answer and the fact says otherwise. A fact joined by reference to a row the provider
+ * answered (`SUCCEEDED` or `DECLINED`) is not news about an open call: when Commerce has not yet
+ * applied that answer (the process stopped between the record and Commerce), applying the fact
+ * would let a webhook overrule the call's answer. Compared: the outcome always; the provider's
+ * reference and amount when both carry one. A row with no final answer (`PENDING`, in flight,
+ * unknown) has nothing to contradict.
+ */
+export async function contradictsRecordedAnswer(
+  tx: Transaction,
+  fact: PaymentProviderFact,
+): Promise<boolean> {
+  if (fact.ask.kind !== 'RECORDED') return false;
+  const recorded = await readPaymentCall(tx, fact.ask.operationId);
+  if (recorded === undefined) return false;
+  if (recorded.status !== 'SUCCEEDED' && recorded.status !== 'DECLINED') return false;
+  const own = recorded.fact;
+  if (fact.outcome !== (recorded.status === 'SUCCEEDED' ? 'CONFIRMED' : 'DECLINED')) return true;
+  if (own === null) return false;
+  if (
+    own.providerReference !== null &&
+    fact.providerReference !== null &&
+    own.providerReference !== fact.providerReference
+  ) {
+    return true;
+  }
+  return (
+    own.amount !== null &&
+    fact.amount !== null &&
+    (own.amount.currency !== fact.amount.currency || !equals(own.amount, fact.amount))
+  );
+}
+
+/**
  * The open intent: an item for a person, or the advance's application of the fact. `run` names the
  * actor: the recorder's, or the provider sweep's for a held fact it re-joined (FIX-COM-004 Part 3).
+ * A fact that contradicts the call's own recorded answer is never applied (review B-1, PC-9): the
+ * intent is handed to a person with a `PROVIDER_ANSWER_CONFLICT` item, and nothing moves.
  */
 export async function onOpenIntent(
   runtime: CommerceRuntime,
@@ -127,6 +165,16 @@ export async function onOpenIntent(
     return settled(
       'RECONCILIATION',
       opened.kind === 'RECONCILIATION' ? opened.reconciliationItemId : null,
+    );
+  }
+  if (await contradictsRecordedAnswer(tx, fact)) {
+    const conflict = await openReconciliation(runtime, tx, intent, 'PROVIDER_ANSWER_CONFLICT', {
+      resolve: true,
+      ...about,
+    });
+    return settled(
+      'RECONCILIATION',
+      conflict.kind === 'RECONCILIATION' ? conflict.reconciliationItemId : null,
     );
   }
   const outcome = await applyEstablished(
