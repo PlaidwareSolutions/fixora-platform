@@ -377,6 +377,9 @@ importers:
       '@fixora/platform-events':
         specifier: workspace:*
         version: link:../../platform/events
+      '@fixora/platform-feature-flags':
+        specifier: workspace:*
+        version: link:../../platform/feature-flags
       '@fixora/platform-idempotency':
         specifier: workspace:*
         version: link:../../platform/idempotency
@@ -761,6 +764,9 @@ importers:
       '@fixora/platform-events':
         specifier: workspace:*
         version: link:../../platform/events
+      '@fixora/platform-feature-flags':
+        specifier: workspace:*
+        version: link:../../platform/feature-flags
       '@fixora/platform-idempotency':
         specifier: workspace:*
         version: link:../../platform/idempotency
@@ -2176,6 +2182,15 @@ importers:
 
   platform/feature-flags:
     dependencies:
+      '@fixora/platform-audit':
+        specifier: workspace:*
+        version: link:../audit
+      '@fixora/platform-database':
+        specifier: workspace:*
+        version: link:../database
+      '@fixora/platform-errors':
+        specifier: workspace:*
+        version: link:../errors
       '@fixora/shared-types':
         specifier: workspace:*
         version: link:../../packages/shared-types
@@ -2183,6 +2198,12 @@ importers:
       '@fixora/eslint-config':
         specifier: workspace:*
         version: link:../../packages/eslint-config
+      '@fixora/platform-config':
+        specifier: workspace:*
+        version: link:../config
+      '@fixora/platform-observability':
+        specifier: workspace:*
+        version: link:../observability
       '@fixora/test-utils':
         specifier: workspace:*
         version: link:../../packages/test-utils
