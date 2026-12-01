@@ -257,6 +257,7 @@ describe('FIX-REPO-004 domain package skeletons and manifests', () => {
       'RevealUserContactDetails',
       'ListRoleAssignments',
       'ListRoleChangeRequests',
+      'ListRoles',
     ]);
     assert.deepEqual(amendedNames(identitySpec, 9), [
       'USER_REINSTATED',

@@ -158,6 +158,20 @@ nothing changes state by itself (OD-W10-11). The screen replaces the audited scr
 after rule R-1 is lifted. The "send a test delivery" action is Part 2. Record:
 `docs/implementation/FIX-MGMT-009-plan.md`.
 
+## The access screens (FIX-MGMT-012)
+
+`/manage/access` (gate and navigation: `user.read`) finds an account by exact email
+(`findUsersByEmail`, the address in the body only), lists accounts by status and role a page at a time
+(`listUsers`), and shows the staff role changes waiting for a second person (`listRoleChangeRequests`)
+with approve and decline. `/manage/access/{userId}` shows one account by identifier, status and roles
+(`getUser`), its role history (`listRoleAssignments`) and, for the holder of each key: give a role, only
+from the roles the server's catalog lists (`listRoles`, added by this requirement), take one away,
+suspend, reinstate, close (at the version read), and the logged reveal of the contact addresses. A
+staff role is never changed by one person: it is proposed (`proposeRoleChange`) and applied by another
+administrator's approval (`approveRoleChange`, OD-W8-04 B). Every command but a decline is a power
+action with a reason. No name or address is shown except in the answer of a reveal, which is kept
+nowhere. Record: `docs/implementation/FIX-MGMT-012-plan.md`.
+
 ## Pages hold no data
 
 Every component file under `src/app/` except the root layout is a client component, not async, with
