@@ -1,0 +1,55 @@
+# Redis unavailable
+
+**Owner:** platform (FIX-PROD-006; handed over by FIX-DATA-006). **Record:**
+`docs/implementation/FIX-PROD-006-plan.md`. **Applies to:** every environment. **Last drilled:**
+never (FIX-PROD-004). **Escalation:** the platform on-call role; person not named (FD-15, OD-W11-09).
+
+Steps marked **[owner]** need the owner's approval before they are run (operating model section 6).
+
+## Symptom
+
+The API keeps answering: it does not use Redis. Background work stops: events are not delivered to
+consumers, emails and other follow-ups wait, diagnosis media processing waits. Nothing is lost that
+was not yet published: every event stays in `platform.outbox_events` in PostgreSQL until Redis is back.
+
+## Detection
+
+| Signal | Where |
+| --- | --- |
+| The worker's `/health/ready` reports `redis:failed`; log `worker not ready` | `fixora-worker` logs |
+| `redis queue connection error` (BullMQ reconnects on its own) | `fixora-worker`, `fixora-ai-worker` logs |
+| `outbox dispatch tick skipped: the queue connection is not available` | `fixora-worker` logs |
+| `outbox.backlog.pending` and `outbox.backlog.oldest_age` grow | worker telemetry (log exporter until a sink exists) |
+| The AI worker has no health check: its logs are the only signal | `fixora-ai-worker` logs |
+| Alert | **none yet** (OD-W11-22: readiness and outbox backlog first) |
+
+## First five minutes
+
+1. Confirm the worker's readiness names `redis` and the API's readiness is still 200.
+2. Open the `redis` service in Railway: running, restarting, out of memory? Check the Railway status
+   page.
+3. Note the UTC start time.
+4. Do not restart the API (it does not use Redis) and do not clear the outbox.
+
+## Steps
+
+1. **Redis restarting or briefly unreachable:** wait. The dispatcher skips its ticks without spending
+   attempts and publishes the held events once the connection is ready; consumers resume.
+2. **Redis lost its data (restarted empty):** the outbox republishes nothing it already published.
+   Jobs that were published but not yet consumed are lost with Redis (gap DATA6-1, no re-dispatch
+   tool). List what may be missing through the job-failures read (`listJobFailures`, the staff script
+   on Development and Staging) and the needs-a-person lists; each repair goes through the owning
+   domain's command. Never insert or edit an outbox or ledger row by hand.
+3. **Redis must be recreated or flushed:** **[owner]** (`postgresql-restore.md`, "Redis: rebuilt,
+   never restored"). Redis is never restored from a backup.
+
+## Verification
+
+- The worker's `/health/ready` reports `redis:ok`; `outbox dispatch` lines resume.
+- `outbox.backlog.pending` falls back and `outbox.backlog.oldest_age` drops.
+- No new rows in `listJobFailures` that were caused by the outage, or each one handled.
+
+## Customers
+
+Follow-ups arrive late; nothing is cancelled by the outage itself. **[owner]** decides whether
+customers are told.
