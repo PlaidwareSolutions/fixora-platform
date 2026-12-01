@@ -1,10 +1,13 @@
 import type { ClientState } from '@fixora/api-client';
+import { createSessionController } from '@fixora/auth-client';
 import { describe, expect, it } from 'vitest';
+
+import { scriptedProvider } from '../test-services';
 
 import type { DataState } from '../property-dashboard/revalidating-load';
 import { property } from '../property-dashboard/fixtures.test-support';
-import { type KeptDeps, loadKept, retainListed, settleKept } from './kept-controller';
-import { type KeptPage, keptPropertySummary } from './kept-reads';
+import { type KeptDeps, keptDeps, loadKept, retainListed, settleKept } from './kept-controller';
+import { type KeptPage, keptPropertySummary, ownerTag } from './kept-reads';
 
 /**
  * FIX-HO-019 review M-1 (T-KC-*): the decisions the screen hook makes, each tested: a read that
@@ -155,5 +158,43 @@ describe("the server's list of the person's homes", () => {
     ).toBe(false);
     expect(await retainListed(deps, { phase: 'loading' })).toBe(false);
     expect(calls).toEqual([`retain ${HOME},b`, 'retain ']);
+  });
+});
+
+describe('the dependencies of a mounted screen (review m-c)', () => {
+  const store = fake().deps.kept;
+
+  it('T-KC-10 current only while the mounted person holds the tab and the session is signed in', async () => {
+    const session = createSessionController({ provider: scriptedProvider() });
+    await session.restore();
+    const deps = keptDeps(store, session, scriptedProvider());
+    expect(deps.current()).toBe(true);
+    session.markExpired();
+    expect(session.getState().status).toBe('session_expired');
+    expect(deps.current()).toBe(false);
+  });
+
+  it('T-KC-11 not current after a sign-out', async () => {
+    const session = createSessionController({ provider: scriptedProvider() });
+    await session.restore();
+    const deps = keptDeps(store, session, scriptedProvider());
+    await session.signOut();
+    expect(deps.current()).toBe(false);
+  });
+
+  it('T-KC-12 the owner is the tag of the provider subject; an unknown or failing subject has none', async () => {
+    const session = createSessionController({ provider: scriptedProvider() });
+    await session.restore();
+    expect(await keptDeps(store, session, { subject: () => 'test-subject' }).owner()).toBe(
+      await ownerTag('test-subject'),
+    );
+    expect(await keptDeps(store, session, { subject: () => undefined }).owner()).toBeUndefined();
+    expect(await keptDeps(store, session, {}).owner()).toBeUndefined();
+    const throwing = {
+      subject: (): string => {
+        throw new Error('no sdk');
+      },
+    };
+    expect(await keptDeps(store, session, throwing).owner()).toBeUndefined();
   });
 });

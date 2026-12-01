@@ -1,5 +1,7 @@
 import type { DataState } from '../property-dashboard/revalidating-load';
-import type { KeptKind, KeptPage, KeptReads } from './kept-reads';
+import type { SessionController, SignInProvider } from '@fixora/auth-client';
+
+import { type KeptKind, type KeptPage, type KeptReads, ownerTag } from './kept-reads';
 import { forgetsKept, freshAnswer } from './kept-state';
 
 /**
@@ -15,6 +17,32 @@ export interface KeptDeps {
   readonly current: () => boolean;
   /** The owner tag of the person signed in now; undefined when unknown (nothing kept or shown). */
   readonly owner: () => Promise<string | undefined>;
+}
+
+/**
+ * The dependencies of one mounted screen (D-15; review m-c): bound to the person signed in when the
+ * screen mounted, and current only while that person still holds the tab AND the session says
+ * `signed_in` (an expired or ended session reads and writes nothing).
+ */
+export function keptDeps(
+  kept: KeptDeps['kept'],
+  session: Pick<SessionController, 'bind' | 'getState'>,
+  provider: Pick<SignInProvider, 'subject'>,
+): KeptDeps {
+  const bound = session.bind();
+  return {
+    kept,
+    current: () => bound.current() && session.getState().status === 'signed_in',
+    owner: () => {
+      let subject: string | undefined;
+      try {
+        subject = provider.subject?.();
+      } catch {
+        subject = undefined;
+      }
+      return ownerTag(subject);
+    },
+  };
 }
 
 /** The kept copy of this home for the person signed in now, or undefined (D-6). */
