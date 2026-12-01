@@ -92,8 +92,8 @@ const OWN_COPY: Readonly<Record<EcosystemRefusalId, RefusalCopy>> = Object.freez
     body: 'For activation, the last connection test must have passed; for a retest, it must not have. Nothing was written. The page was read again.',
   },
   credential_required: {
-    title: 'A credential reference is needed first',
-    body: 'Add a credential reference before configuring or testing. Nothing was written.',
+    title: 'A credential reference is needed',
+    body: 'Configuring or testing needs a credential reference for each purpose, and on an active integration a change may not leave a purpose without one: add the new reference in the same change as retiring the old. Nothing was written.',
   },
   credential_unresolvable: {
     title: 'A credential reference does not resolve',

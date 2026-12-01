@@ -87,7 +87,19 @@ The hand-off makes this screen the only producer of `WEBHOOK_TEST`, created "thr
 - `src/lib/ecosystem/`: `ecosystem-api.ts` (the 19 calls), `refusals.ts`, `codes.ts`, `entitlements.ts`, `use-partners.ts`; tests `ecosystem-api.test.ts`, `refusals.test.ts`, `secret-scan.test.ts`.
 - `src/components/ecosystem/`: `partners-screen.tsx`, `ecosystem-forms.tsx` on the shared `Command` and `ActionPanel` (no change to `src/lib/commands/` or `components/common/`).
 - `src/app/manage/partners/page.tsx`, the `PartnersOnly` gate, the navigation entry and home link, the forwarded operations, eight key-to-seed tests in `seed.contract.test.ts`.
-- `e2e/ecosystem-stub.ts` and `e2e/specs/partners.spec.ts`: 9 browser tests (axe; AC-1 full journey; AC-2 canary; AC-3 step-up with the same key; AC-4 refused destination; a refused move; offline; partner-only reader; the gate).
-- Results: unit 315 of 315 (Management app); browser 72 of 72 (whole Management suite, Chromium).
+- `e2e/ecosystem-stub.ts` and `e2e/specs/partners.spec.ts`: 10 browser tests (axe; AC-1 full journey; AC-2 canary; two endpoints on one host; AC-3 step-up with the same key; AC-4 refused destination, then accepted once the cause is fixed; a refused move; offline; partner-only reader; the gate).
+- Results: unit 346 of 346 (Management app); browser 73 of 73 (whole Management suite, Chromium).
 - Break-by-hand: a refusal code removed (refusals test fails); a typed key added to the entitlement list (enum test fails); an endpoint id sent with an inbound reference (calls test fails); a forwarded operation removed (scan fails); a secret-scan pattern widened to `purpose` (scan fails, so it reads nested schemas); the page gate bound to the shell's entry key (browser gate test fails).
 
+#### Independent review (HIGH) and what changed
+
+No blocker. Fixed in this pull request:
+
+- **M-1.** Two endpoints on one host read the same (the server returns scheme and host only), so a power action could name the wrong one. Every endpoint is now named by origin, registration day and a short id tag (`endpointName`), and every reference by purpose, day and tag (`referenceName`): in the tables, the option lists, the retire titles and the statements. A browser test registers two endpoints on one host and retires the right one; it failed against the old build.
+- **m-1.** The screen now takes the origin of an endpoint address itself, so a full address returned by mistake shows no path. The canary stub returns the full address; the test checks the screen shows no path and that the tab's storage holds no canary, variable name or path.
+- **m-3.** The stub replayed refusals; the server keeps only successes. The stub now stores only answers below 400, and the AC-4 test resends the same request after the cause is fixed and it is accepted.
+- **m-4.** The `INTEGRATION_CREDENTIAL_REQUIRED` copy now also covers a rotation that would leave a purpose without a reference.
+- **m-5.** A partner read that needs the second factor now turns the whole page to the second-factor view.
+- **n-1.** The unused `refreshOwn` parameter is gone.
+
+Recorded, not changed here: m-2 (the secret scan walks YAML by pattern, not by parser; it was shown to read nested schemas by the break-by-hand above), m-6 (browser cases still missing: endpoint retire refused in use, REFUSED or AMBIGUOUS test outcomes and retest, configure from DISABLED, an inbound reference, a version conflict), and n-2 to n-5 (a double read on coming back online, scope captured at mount, the 20-page read limit has no notice, a mismatched idempotency key is kept: the last is shared-layer behaviour).

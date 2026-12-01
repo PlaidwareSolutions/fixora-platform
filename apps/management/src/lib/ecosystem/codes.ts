@@ -67,3 +67,38 @@ export function addressProblem(value: string): string | undefined {
   if (value === '' || isEndpointAddress(value)) return undefined;
   return 'An https address with no user name, password, query (?) or fragment (#).';
 }
+
+/**
+ * The scheme and host of an endpoint address, and nothing more. The server already returns only
+ * that (`https://host/…`); taking the origin again here means a full address returned by mistake
+ * still shows no path, which may carry a token (review m-1, defence in depth).
+ */
+export function endpointOrigin(url: string): string {
+  try {
+    return new URL(url).origin;
+  } catch {
+    return 'an endpoint address';
+  }
+}
+
+/** A short, stable tag for a record, so two records that otherwise read the same differ (review M-1). */
+export const shortTag = (id: string): string => `#${id.replace(/-/g, '').slice(-6)}`;
+
+/**
+ * How an endpoint is named everywhere on the screen: its origin, the day it was registered and a
+ * short tag of its id, so two endpoints on the same host are never confused on a power action.
+ */
+export const endpointName = (endpoint: {
+  readonly id: string;
+  readonly url: string;
+  readonly created_at: string;
+}): string =>
+  `${endpointOrigin(endpoint.url)} (registered ${endpoint.created_at.slice(0, 10)}, ${shortTag(endpoint.id)})`;
+
+/** How a credential reference is named: purpose, day registered and a short tag of its id. */
+export const referenceName = (reference: {
+  readonly id: string;
+  readonly purpose: string;
+  readonly registered_at: string;
+}): string =>
+  `${reference.purpose}, registered ${reference.registered_at.slice(0, 10)} (${shortTag(reference.id)})`;

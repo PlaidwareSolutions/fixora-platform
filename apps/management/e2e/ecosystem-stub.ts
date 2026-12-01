@@ -255,7 +255,9 @@ export class EcosystemStub {
       ...this.summary(i),
       endpoints: i.endpoints.map((e) => ({
         id: e.id,
-        url: redact(e.address),
+        // with the canary set, the full address is returned, as a server mistake would: the screen
+        // must still show only the scheme and host (review m-1)
+        url: this.canary ? e.address : redact(e.address),
         retired_at: e.retired_at,
         created_at: e.created_at,
       })),
@@ -300,7 +302,8 @@ export class EcosystemStub {
       return stored.answer;
     }
     const answer = this.apply(route, body);
-    if (answer.status < 500) this.stored.set(key, { fingerprint, answer });
+    // the server keeps only a success for replay: a refusal rolls back with its record (review m-3)
+    if (answer.status < 400) this.stored.set(key, { fingerprint, answer });
     return answer;
   };
 

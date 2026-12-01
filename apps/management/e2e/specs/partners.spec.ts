@@ -106,12 +106,10 @@ test.describe('the partners screen (FIX-MGMT-009)', () => {
       .getByLabel('Endpoint address for scripted-webhook')
       .fill('https://hooks.example/in/abc');
     await run(page, `register-endpoint-${INTEGRATION_ID}`, 'The endpoint was registered');
-    await expect(page.locator('[data-endpoint]').first()).toContainText('https://hooks.example/…');
+    await expect(page.locator('[data-endpoint]').first()).toContainText('https://hooks.example');
     const rotate = `rotate-${INTEGRATION_ID}`;
     await page.getByLabel('Purpose of the new reference').selectOption('OUTBOUND_SIGNING');
-    await page
-      .getByLabel('Endpoint it signs for')
-      .selectOption({ label: 'https://hooks.example/…' });
+    await page.getByLabel('Endpoint it signs for').selectOption({ index: 1 });
     await page
       .getByLabel('Railway variable name for scripted-webhook')
       .fill('INTEGRATION_SECRET_SCRIPTED_OUT');
@@ -143,9 +141,7 @@ test.describe('the partners screen (FIX-MGMT-009)', () => {
     // rotation: a new reference and the old one retired in one command
     const old = es.integration().references[0]?.id ?? '';
     await page.getByLabel('Purpose of the new reference').selectOption('OUTBOUND_SIGNING');
-    await page
-      .getByLabel('Endpoint it signs for')
-      .selectOption({ label: 'https://hooks.example/…' });
+    await page.getByLabel('Endpoint it signs for').selectOption({ index: 1 });
     await page
       .getByLabel('Railway variable name for scripted-webhook')
       .fill('INTEGRATION_SECRET_SCRIPTED_OUT_V2');
@@ -230,8 +226,66 @@ test.describe('the partners screen (FIX-MGMT-009)', () => {
     expect(logged.some((line) => line.includes('[fixora report]'))).toBe(true);
     expect(logged.filter((line) => line.includes(CANARY))).toEqual([]);
     expect(logged.filter((line) => line.includes('/in/abc'))).toEqual([]);
+    // the stub returned the full address this time: the screen shows the scheme and host only
+    await expect(page.locator('[data-endpoint]').first()).toContainText('https://hooks.example');
+    await expect(page.locator('[data-integration]')).not.toContainText('/in/abc');
+    // a reference is added by variable name: nothing of it or of the canary is kept in the tab
+    await page.getByLabel('Purpose of the new reference').selectOption('OUTBOUND_SIGNING');
+    await page.getByLabel('Endpoint it signs for').selectOption({ index: 1 });
+    await page
+      .getByLabel('Railway variable name for scripted-webhook')
+      .fill('INTEGRATION_SECRET_SCRIPTED_OUT');
+    await run(page, `rotate-${INTEGRATION_ID}`, 'credential references were changed');
+    const kept = await page.evaluate(() =>
+      [window.sessionStorage, window.localStorage]
+        .flatMap((store) =>
+          Array.from({ length: store.length }, (_, i) => {
+            const name = store.key(i) ?? '';
+            return `${name}=${store.getItem(name) ?? ''}`;
+          }),
+        )
+        .join('\n'),
+    );
+    expect(kept).not.toContain(CANARY);
+    expect(kept).not.toContain('INTEGRATION_SECRET_SCRIPTED_OUT');
+    expect(kept).not.toContain('/in/abc');
     // no form field is a password or secret field
     await expect(page.locator('input[type="password"]')).toHaveCount(0);
+  });
+
+  test('two endpoints on one host are told apart wherever one is chosen or retired (review M-1)', async ({
+    page,
+  }) => {
+    const es = new EcosystemStub();
+    await enter(page, es);
+    await ready(page);
+    const address = page.getByLabel('Endpoint address for scripted-webhook');
+    await address.fill('https://hooks.example/in/old');
+    await run(page, `register-endpoint-${INTEGRATION_ID}`, 'The endpoint was registered');
+    await expect(page.locator('[data-endpoint]')).toHaveCount(1);
+    await address.fill('https://hooks.example/in/new');
+    await run(page, `register-endpoint-${INTEGRATION_ID}`, 'The endpoint was registered');
+    await expect(page.locator('[data-endpoint]')).toHaveCount(2);
+    const [first, second] = es.integration().endpoints.map((e) => e.id);
+    await page.getByLabel('Purpose of the new reference').selectOption('OUTBOUND_SIGNING');
+    const options = await page
+      .getByLabel('Endpoint it signs for')
+      .locator('option')
+      .allTextContents();
+    expect(options).toHaveLength(3);
+    expect(new Set(options).size).toBe(3);
+    const titles = await Promise.all(
+      [first, second].map((id) =>
+        panel(page, `retire-endpoint-${id ?? ''}`)
+          .getByRole('heading')
+          .first()
+          .textContent(),
+      ),
+    );
+    expect(titles[0]).not.toEqual(titles[1]);
+    // retiring the second one retires that one only
+    await run(page, `retire-endpoint-${second ?? ''}`, 'The endpoint was retired');
+    expect(es.integration().endpoints.map((e) => e.retired_at === null)).toEqual([true, false]);
   });
 
   test('without a recent sign-in the sign-in opens in place, the reason is kept, and the same request is sent after (AC-3)', async ({
@@ -282,6 +336,12 @@ test.describe('the partners screen (FIX-MGMT-009)', () => {
     await expect(page.getByText('SERVER PROSE')).toHaveCount(0);
     await expect(field).toHaveValue('https://internal.example/hook');
     expect(es.integration().endpoints).toEqual([]);
+    // once the cause is fixed, the same request is accepted: a refusal is not replayed (review m-3)
+    es.refusedHosts = [];
+    await run(page, `register-endpoint-${INTEGRATION_ID}`, 'The endpoint was registered');
+    expect(es.integration().endpoints).toHaveLength(1);
+    const [refused, accepted] = posts(es);
+    expect(accepted?.key).toBe(refused?.key);
     // the client's own check: an address with a query is never sent
     await field.fill('https://hooks.example/in?token=1');
     await expect(
@@ -289,7 +349,7 @@ test.describe('the partners screen (FIX-MGMT-009)', () => {
         name: 'Review and confirm',
       }),
     ).toBeDisabled();
-    expect(posts(es)).toHaveLength(1);
+    expect(posts(es)).toHaveLength(2);
   });
 
   test('a move the server refuses reads the integration again and resends nothing', async ({

@@ -12,6 +12,7 @@ import { useDraft } from '../../lib/commands/use-draft';
 import type { ActionReportNames } from '../../lib/commands/use-action';
 import {
   addressProblem,
+  endpointName,
   isDisplayName,
   isEndpointAddress,
   isLabel,
@@ -19,6 +20,7 @@ import {
   isVariableName,
   labelProblem,
   reasonProblem,
+  referenceName,
   variableProblem,
 } from '../../lib/ecosystem/codes';
 import {
@@ -618,13 +620,13 @@ export function RetireEndpointForm({
       context={context}
       id={id}
       reportAs="retire_endpoint"
-      title={`Retire the endpoint ${endpoint.url}`}
+      title={`Retire the endpoint ${endpointName(endpoint)}`}
       level={4}
       statement={
         <>
           <p>
-            This retires the endpoint {endpoint.url} of {integration.adapter_key}: nothing more is
-            delivered to it. The server refuses while a signing reference still names it.
+            This retires the endpoint {endpointName(endpoint)} of {integration.adapter_key}: nothing
+            more is delivered to it. The server refuses while a signing reference still names it.
           </p>
           <p>{POWER}</p>
         </>
@@ -683,7 +685,7 @@ export function RotateCredentialForm({
             <p>
               This adds a {chosenPurpose} reference
               {chosenPurpose === 'OUTBOUND_SIGNING' && endpoint !== undefined
-                ? ` for ${endpoint.url}`
+                ? ` for ${endpointName(endpoint)}`
                 : ''}{' '}
               to the Railway variable <code data-testid={`${id}-variable`}>{variable}</code>. The
               secret stays in Railway; it is never typed here or shown anywhere.
@@ -691,8 +693,7 @@ export function RotateCredentialForm({
           ) : null}
           {retiring === undefined ? null : (
             <p data-testid={`${id}-retiring`}>
-              This retires the {retiring.purpose} reference registered on{' '}
-              {retiring.registered_at.slice(0, 10)}.
+              This retires the reference {referenceName(retiring)}.
             </p>
           )}
           <p>
@@ -755,7 +756,7 @@ export function RotateCredentialForm({
             <option value="">Choose one</option>
             {endpoints.map((e) => (
               <option key={e.id} value={e.id}>
-                {e.url}
+                {endpointName(e)}
               </option>
             ))}
           </select>
@@ -780,7 +781,7 @@ export function RotateCredentialForm({
         <option value="">None</option>
         {references.map((r) => (
           <option key={r.id} value={r.id}>
-            {r.purpose}, registered {r.registered_at.slice(0, 10)}
+            {referenceName(r)}
           </option>
         ))}
       </select>

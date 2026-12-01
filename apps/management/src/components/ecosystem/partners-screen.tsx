@@ -22,6 +22,7 @@ import {
 import { useServices } from '../../lib/app-context';
 import { useCommandDeps } from '../../lib/commands/use-command-deps';
 import { useReadWhenActionsReturn } from '../../lib/commands/use-screen-read';
+import { endpointName, endpointOrigin, shortTag } from '../../lib/ecosystem/codes';
 import { type EcosystemRefusal, ecosystemCopy } from '../../lib/ecosystem/refusals';
 import { useOverview, usePartnerDetail } from '../../lib/ecosystem/use-partners';
 import { useShell } from '../../lib/shell-context';
@@ -178,6 +179,12 @@ function Entitlements({
   );
 }
 
+function signedFor(integration: IntegrationStatusResponse, endpointId: string | null): string {
+  if (endpointId === null) return '-';
+  const endpoint = integration.endpoints.find((e) => e.id === endpointId);
+  return endpoint === undefined ? 'an endpoint' : endpointName(endpoint);
+}
+
 function IntegrationView({
   context,
   integration,
@@ -221,6 +228,7 @@ function IntegrationView({
         <thead>
           <tr>
             <th scope="col">Address</th>
+            <th scope="col">Tag</th>
             <th scope="col">Registered</th>
             <th scope="col">Retired</th>
           </tr>
@@ -228,12 +236,13 @@ function IntegrationView({
         <tbody>
           {integration.endpoints.length === 0 ? (
             <tr>
-              <td colSpan={3}>No endpoint.</td>
+              <td colSpan={4}>No endpoint.</td>
             </tr>
           ) : (
             integration.endpoints.map((e) => (
               <tr key={e.id} data-endpoint={e.id}>
-                <td>{e.url}</td>
+                <td>{endpointOrigin(e.url)}</td>
+                <td>{shortTag(e.id)}</td>
                 <td>{day(e.created_at)}</td>
                 <td>{e.retired_at === null ? '-' : day(e.retired_at)}</td>
               </tr>
@@ -248,6 +257,7 @@ function IntegrationView({
         <thead>
           <tr>
             <th scope="col">Purpose</th>
+            <th scope="col">Tag</th>
             <th scope="col">Endpoint</th>
             <th scope="col">Registered</th>
             <th scope="col">Retired</th>
@@ -256,18 +266,14 @@ function IntegrationView({
         <tbody>
           {integration.references.length === 0 ? (
             <tr>
-              <td colSpan={4}>No credential reference.</td>
+              <td colSpan={5}>No credential reference.</td>
             </tr>
           ) : (
             integration.references.map((r) => (
               <tr key={r.id} data-reference={r.purpose}>
                 <td>{r.purpose}</td>
-                <td>
-                  {r.webhook_endpoint_id === null
-                    ? '-'
-                    : (integration.endpoints.find((e) => e.id === r.webhook_endpoint_id)?.url ??
-                      'an endpoint')}
-                </td>
+                <td>{shortTag(r.id)}</td>
+                <td>{signedFor(integration, r.webhook_endpoint_id)}</td>
                 <td>{day(r.registered_at)}</td>
                 <td>{r.retired_at === null ? '-' : day(r.retired_at)}</td>
               </tr>
@@ -322,15 +328,15 @@ function PartnerView({
   keys,
   makeContext,
   register,
+  onSecondFactor,
 }: {
   readonly partner: PartnerSummary;
   readonly integrationIds: readonly string[];
   readonly keys: Keys;
-  readonly makeContext: (
-    blocked: 'stale' | 'reading' | undefined,
-    refreshOwn: () => void,
-  ) => FormContext | undefined;
+  readonly makeContext: (blocked: 'stale' | 'reading' | undefined) => FormContext | undefined;
   readonly register: (id: string, refresh: (() => void) | undefined) => void;
+  /** A partner read that needs the second factor turns the whole page to that view (review m-5). */
+  readonly onSecondFactor: (refusal: EcosystemRefusal) => void;
 }) {
   const { state, refresh, reading } = usePartnerDetail(partner.id, integrationIds);
   useEffect(() => {
@@ -340,10 +346,11 @@ function PartnerView({
     };
   }, [partner.id, refresh, register]);
   const stale = state.phase === 'ready' ? state.stale : undefined;
-  const context = makeContext(
-    stale !== undefined ? 'stale' : reading ? 'reading' : undefined,
-    refresh,
-  );
+  const refused = state.phase === 'failed' ? state.refusal : stale;
+  useEffect(() => {
+    if (refused?.effect === 'second_factor') onSecondFactor(refused);
+  }, [refused, onSecondFactor]);
+  const context = makeContext(stale !== undefined ? 'stale' : reading ? 'reading' : undefined);
   return (
     <section
       className="market"
@@ -587,6 +594,7 @@ export function PartnersScreen() {
                 keys={keys}
                 makeContext={makeContext}
                 register={register}
+                onSecondFactor={setBlocked}
               />
             );
           })
