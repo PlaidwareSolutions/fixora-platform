@@ -1,0 +1,44 @@
+import { describe, expect, it } from 'vitest';
+
+import { EMPTY_WINDOW, instantText, windowOf } from './window';
+
+describe('the effective window (FIX-MGMT-004 D-5)', () => {
+  it('is optional and sent as UTC instants', () => {
+    expect(windowOf(EMPTY_WINDOW)).toEqual({ ok: true, from: null, to: null });
+    const local = windowOf({ from: '2027-01-01T09:00', to: '' });
+    expect(local.ok && local.from).toBe(new Date('2027-01-01T09:00').toISOString());
+  });
+
+  it('refuses a start in the past (no back-dating, ADR-0010 PE-16)', () => {
+    const now = Date.parse('2027-01-01T12:00:00.000Z');
+    const past = new Date(now - 60_000);
+    const local = (at: Date) =>
+      `${String(at.getFullYear())}-${String(at.getMonth() + 1).padStart(2, '0')}-${String(at.getDate()).padStart(2, '0')}T${String(at.getHours()).padStart(2, '0')}:${String(at.getMinutes()).padStart(2, '0')}`;
+    expect(windowOf({ from: local(past), to: '' }, now)).toMatchObject({
+      ok: false,
+      field: 'effective_from',
+    });
+    expect(windowOf({ from: local(new Date(now + 60_000)), to: '' }, now).ok).toBe(true);
+  });
+
+  it('an end needs a start and must be after it', () => {
+    expect(windowOf({ from: '', to: '2027-01-01T09:00' })).toMatchObject({
+      ok: false,
+      field: 'effective_to',
+    });
+    expect(windowOf({ from: '2027-01-02T09:00', to: '2027-01-01T09:00' })).toMatchObject({
+      ok: false,
+      field: 'effective_to',
+    });
+    expect(windowOf({ from: '2027-01-01T09:00', to: '2027-01-01T09:00' })).toMatchObject({
+      ok: false,
+      field: 'effective_to',
+    });
+    expect(windowOf({ from: '2027-01-01T09:00', to: '2027-01-01T09:01' }).ok).toBe(true);
+  });
+
+  it('shows an instant in UTC', () => {
+    expect(instantText('2027-01-01T09:00:00.000Z')).toBe('2027-01-01 09:00 UTC');
+    expect(instantText(null, 'no end')).toBe('no end');
+  });
+});

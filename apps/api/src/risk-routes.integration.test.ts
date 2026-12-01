@@ -100,10 +100,16 @@ describe('FIX-RISK-005 authoring routes (AC-13, AC-14)', () => {
       principal: author,
     });
     expect(list.status).toBe(200);
-    const listed = (list.data.policies as { name: string; active_versions: string[] }[]).find(
-      (entry) => entry.name === policy(0),
-    );
+    const listed = (
+      list.data.policies as {
+        name: string;
+        active_versions: string[];
+        parameters: Record<string, string> | null;
+      }[]
+    ).find((entry) => entry.name === policy(0));
     expect(listed?.active_versions).toEqual(['v1']);
+    // FIX-MGMT-004 D-2: the declared parameters' kinds, never a value
+    expect(listed?.parameters).toEqual({ limit: 'integer' });
 
     const retiredBefore = retiredCount();
     const retired = await transition(a(), approver, 'retire', id, {

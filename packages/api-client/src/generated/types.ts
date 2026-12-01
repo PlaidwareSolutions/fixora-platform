@@ -1171,6 +1171,7 @@ export type PolicyListResponse = {
     readonly declared: boolean;
     readonly registered: boolean;
     readonly active_versions: readonly string[];
+    readonly parameters: Readonly<Record<string, unknown>> | null;
   }>;
 };
 

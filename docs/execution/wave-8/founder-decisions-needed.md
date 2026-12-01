@@ -777,3 +777,11 @@ Raised by `docs/implementation/FIX-OPS-002-plan.md` (Part 2, 2026-12-01). No fou
 - **Gap.** `createTrade` and `createSkill` accept no reason; each is audited with the actor. `retireTrade` and `retireSkill` take a `reason_code` that the server checks only against the code pattern (`^[A-Z][A-Z0-9_]{0,63}$`): no closed list of retirement reasons is approved.
 - **What would close it.** A closed reason list for retirement (and, if wanted, a reason on create) decided with FIX-MGMT-014 (one confirmation pattern for every Management command), then a Marketplace Supply row enforcing it.
 - **Placeholder (as built).** Create states the exact code and asks for confirmation, with no reason. Retire asks for a typed reason code, checked against the pattern on the screen and again by the server, and shown back in the confirmation; no list is offered.
+
+## 16. Raised at planning: FIX-MGMT-004 (policy version management)
+
+### G-MGMT-004-1 Creating a policy version records no reason (lead; raised by `docs/implementation/FIX-MGMT-004-plan.md`, D-9; specification section 17)
+
+- **Gap.** `createPolicyVersion` accepts no reason; the version is audited with its author. The later transitions (approve, activate, retire) take a reason; creating a draft does not.
+- **What would close it.** A reason on create, decided with G-MGMT-002-1 and G-MGMT-003-1 in FIX-MGMT-014 (one confirmation pattern), then a Trust & Risk row.
+- **Placeholder (as built).** The screen states exactly what the draft holds and that it decides nothing until validated, approved by a second person and activated; it asks for no reason.

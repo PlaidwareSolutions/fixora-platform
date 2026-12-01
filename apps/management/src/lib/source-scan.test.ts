@@ -80,7 +80,7 @@ describe('source scans', () => {
     expect(loose).toEqual([]);
   });
 
-  it('calls exactly the operations of the shell and the built screens, only from lib/ (FIX-MGMT-001 section 3.3; FIX-MGMT-002 D-2; FIX-MGMT-003 D-2)', () => {
+  it('calls exactly the operations of the shell and the built screens, only from lib/ (FIX-MGMT-001 section 3.3; FIX-MGMT-002 D-2; FIX-MGMT-003 D-2; FIX-MGMT-004 D-3)', () => {
     const calls = SOURCES.flatMap(({ path, text }) =>
       [...text.matchAll(/\.call\(\s*'([A-Za-z]+)'/g)].map((m) => `${path}:${m[1] ?? ''}`),
     ).sort();
@@ -103,6 +103,12 @@ describe('source scans', () => {
         'lib/trades/trades-api.ts:createSkill',
         'lib/trades/trades-api.ts:retireTrade',
         'lib/trades/trades-api.ts:retireSkill',
+        // FIX-MGMT-004: the policy screens
+        'lib/policies/policies-api.ts:listPolicies',
+        'lib/policies/policies-api.ts:listPolicyVersions',
+        'lib/policies/policies-api.ts:getPolicyVersion',
+        'lib/policies/policies-api.ts:getPolicyDecision',
+        'lib/policies/policies-api.ts:createPolicyVersion',
       ].sort(),
     );
   });
