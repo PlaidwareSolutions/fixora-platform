@@ -1100,12 +1100,13 @@ describe('FIX-RISK-009 the claim commands against a real PostgreSQL', () => {
       expect((await appRejection(evidence(withdrawn, { actor }))).code).toBe(
         CLAIM_TRANSITION_INVALID.code,
       );
+      // thunks: each refusal is started only when it is awaited, so none rejects unobserved
       for (const attempt of [
-        step('submitClaimForReview', withdrawn, { actor }),
-        decide(withdrawn, { actor }),
-        withdraw(withdrawn, { actor }),
+        () => step('submitClaimForReview', withdrawn, { actor }),
+        () => decide(withdrawn, { actor }),
+        () => withdraw(withdrawn, { actor }),
       ]) {
-        expect((await appRejection(attempt)).code).toBe(CLAIM_TRANSITION_INVALID.code);
+        expect((await appRejection(attempt())).code).toBe(CLAIM_TRANSITION_INVALID.code);
       }
       await expectUnchanged(withdrawn, actor.id);
       expect(await closedEventsOf(opened.claim_id)).toHaveLength(1);
