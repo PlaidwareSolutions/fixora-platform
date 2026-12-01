@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 
-import type { QueryRow, Transaction } from '@fixora/platform-database';
+import type { QueryParam, QueryRow, Transaction } from '@fixora/platform-database';
 import { AppError } from '@fixora/platform-errors';
 
 import type {
@@ -41,6 +41,9 @@ import { assertTransaction, bumpCase, saveVersioned, writeOne } from './sql.js';
 
 const CASE_COLUMNS = `id, case_kind, subject_type, subject_id, ops_queue_id, state, state_changed_at,
   opened_at, version, created_at, updated_at`;
+const CASE_COLUMNS_OF_C = CASE_COLUMNS.split(/,\s*/u)
+  .map((column) => `c.${column}`)
+  .join(', ');
 const ASSIGNMENT_COLUMNS = `id, ops_case_id, assignee_user_id, assigned_by_user_id, assigned_at,
   ended_at, created_at`;
 const ESCALATION_COLUMNS = `id, ops_case_id, escalated_by_user_id, reason_code, escalated_at,
@@ -170,7 +173,12 @@ interface CountRow extends QueryRow {
   readonly ops_queue_id: string;
   readonly open_case_count: number;
   readonly oldest_opened_at: Date;
+  readonly my_case_count: number;
 }
+
+/** FIX-OPSW-002 D-1, D-2: the current assignment of case `c` (alias `a`), for EXISTS. */
+const HAS_CURRENT_ASSIGNMENT_SQL = `SELECT 1 FROM operations.ops_assignments a
+  WHERE a.ops_case_id = c.id AND a.ended_at IS NULL`;
 
 const SELECT_CASE_SQL = `SELECT ${CASE_COLUMNS} FROM operations.ops_cases WHERE id = $1`;
 const SAVE_CASE_SQL = `UPDATE operations.ops_cases SET
@@ -551,7 +559,7 @@ export function createOpsCaseRepository(): OpsCaseRepository {
       ]);
     },
 
-    async listOpenCasesForQueue(tx: Transaction, queueId, limit) {
+    async listOpenCasesForQueue(tx: Transaction, queueId, limit, filter = {}) {
       const operation = 'listOpenCasesForQueue';
       assertTransaction(tx, operation);
       assertThat(isUuid(queueId), operation, 'queueId', 'a lowercase uuid');
@@ -561,20 +569,54 @@ export function createOpsCaseRepository(): OpsCaseRepository {
         'limit',
         `an integer from 1 to ${String(MAX_PAGE)}`,
       );
+      const params: QueryParam[] = [queueId, limit];
+      const where = [`c.ops_queue_id = $1`, `c.state <> 'CLOSED'`];
+      if (filter.state !== undefined) {
+        assertThat(
+          isOpsCaseState(filter.state) && filter.state !== 'CLOSED',
+          operation,
+          'filter.state',
+          'a case state other than CLOSED',
+        );
+        params.push(filter.state);
+        where.push(`c.state = $${String(params.length)}`);
+      }
+      if (filter.assignee === 'NONE') {
+        where.push(`NOT EXISTS (${HAS_CURRENT_ASSIGNMENT_SQL})`);
+      } else if (filter.assignee !== undefined) {
+        assertThat(
+          isUuid(filter.assignee.userId),
+          operation,
+          'filter.assignee',
+          'a lowercase uuid',
+        );
+        params.push(filter.assignee.userId);
+        where.push(
+          `EXISTS (${HAS_CURRENT_ASSIGNMENT_SQL} AND a.assignee_user_id = $${String(params.length)})`,
+        );
+      }
+      const order =
+        filter.newestFirst === true ? 'c.opened_at DESC, c.id DESC' : 'c.opened_at, c.id';
       const { rows } = await tx.query<CaseRow>(
-        `SELECT ${CASE_COLUMNS} FROM operations.ops_cases
-         WHERE ops_queue_id = $1 AND state <> 'CLOSED' ORDER BY opened_at, id LIMIT $2`,
-        [queueId, limit],
+        `SELECT ${CASE_COLUMNS_OF_C} FROM operations.ops_cases c
+         WHERE ${where.join(' AND ')} ORDER BY ${order} LIMIT $2`,
+        params,
       );
       return Object.freeze(rows.map(toCase));
     },
 
-    async openCaseCountsByQueue(tx: Transaction) {
-      assertTransaction(tx, 'openCaseCountsByQueue');
+    async openCaseCountsByQueue(tx: Transaction, userId) {
+      const operation = 'openCaseCountsByQueue';
+      assertTransaction(tx, operation);
+      if (userId !== undefined) assertThat(isUuid(userId), operation, 'userId', 'a lowercase uuid');
       const { rows } = await tx.query<CountRow>(
-        `SELECT ops_queue_id, count(*)::integer AS open_case_count, min(opened_at) AS oldest_opened_at
-         FROM operations.ops_cases WHERE ops_queue_id IS NOT NULL AND state <> 'CLOSED'
-         GROUP BY ops_queue_id ORDER BY ops_queue_id`,
+        `SELECT c.ops_queue_id, count(*)::integer AS open_case_count,
+                min(c.opened_at) AS oldest_opened_at,
+                (count(*) FILTER (WHERE EXISTS (${HAS_CURRENT_ASSIGNMENT_SQL}
+                  AND a.assignee_user_id = $1::uuid)))::integer AS my_case_count
+         FROM operations.ops_cases c WHERE c.ops_queue_id IS NOT NULL AND c.state <> 'CLOSED'
+         GROUP BY c.ops_queue_id ORDER BY c.ops_queue_id`,
+        [userId ?? null],
       );
       return Object.freeze(
         rows.map((row) =>
@@ -582,6 +624,7 @@ export function createOpsCaseRepository(): OpsCaseRepository {
             opsQueueId: row.ops_queue_id,
             openCaseCount: row.open_case_count,
             oldestOpenedAt: row.oldest_opened_at,
+            myCaseCount: row.my_case_count,
           }),
         ),
       );

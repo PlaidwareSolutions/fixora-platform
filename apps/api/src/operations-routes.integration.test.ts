@@ -408,6 +408,63 @@ describe('FIX-OPS-002 Part 1: the Operations case and queue routes', () => {
     expect(await caseRow(opened.id)).toEqual({ state: 'OPEN', version: 1 });
   });
 
+  test('FIX-OPSW-002 D-1, D-2: assignee=me is the signed-in caller, my_case_count matches the database, and the filters are checked', async () => {
+    const mine = caseOf((await create(opsAgent)).data);
+    const theirs = caseOf((await create(admin)).data);
+    const queueId = mine.ops_queue_id;
+    for (const [who, id, target] of [
+      [opsAgent, opsAgentId, mine],
+      [admin, adminId, theirs],
+    ] as const) {
+      const taken = await call(who, 'assignOpsCase', 'POST', `/cases/${target.id}/assignment`, {
+        assignee_user_id: id,
+        expected_version: 1,
+      });
+      expect(taken.status, JSON.stringify(taken.body)).toBe(200);
+    }
+    const page = (who: Principal, query: string) =>
+      call(who, 'listOpsQueueCases', 'GET', `/queues/${queueId}/cases?${query}`);
+    const ids = (r: { data: Record<string, unknown> }) =>
+      (r.data.cases as { id: string }[]).map((c) => c.id);
+
+    const agentsOwn = await page(opsAgent, 'assignee=me&limit=100');
+    expect(agentsOwn.status, JSON.stringify(agentsOwn.body)).toBe(200);
+    expect(ids(agentsOwn)).toContain(mine.id);
+    expect(ids(agentsOwn)).not.toContain(theirs.id);
+    const adminsOwn = await page(admin, 'assignee=me&state=ASSIGNED&order=newest&limit=100');
+    expect(ids(adminsOwn)).toContain(theirs.id);
+    expect(ids(adminsOwn)).not.toContain(mine.id);
+    const unassigned = await page(opsAgent, 'assignee=unassigned&limit=100');
+    expect(ids(unassigned)).not.toContain(mine.id);
+    expect(ids(unassigned)).not.toContain(theirs.id);
+
+    const counts = await a().admin.rows<{ n: number }>(
+      `SELECT count(*)::integer AS n FROM operations.ops_cases c
+       JOIN operations.ops_assignments a ON a.ops_case_id = c.id AND a.ended_at IS NULL
+       WHERE c.ops_queue_id = $1 AND c.state <> 'CLOSED' AND a.assignee_user_id = $2`,
+      [queueId, opsAgentId],
+    );
+    const listed = await call(opsAgent, 'listOpsQueues', 'GET', '/queues');
+    const queue = (listed.data.queues as { id: string; my_case_count: number }[]).find(
+      (q) => q.id === queueId,
+    );
+    expect(queue?.my_case_count).toBe(counts[0]?.n);
+    expect(ids(await page(opsAgent, 'assignee=me&limit=100'))).toHaveLength(counts[0]?.n ?? -1);
+
+    for (const [query, field] of [
+      [`assignee=${adminId}`, 'assignee'],
+      ['state=CLOSED', 'state'],
+      ['order=random', 'order'],
+      ['assignee=me&assignee=me', 'assignee'],
+      [`assignee_user_id=${adminId}`, 'assignee_user_id'],
+    ] as const) {
+      const refused = await page(opsAgent, query);
+      expect(refused.status, query).toBe(400);
+      expect(refused.code, query).toBe('OPERATIONS_REQUEST_INVALID');
+      expect(JSON.stringify(refused.body), query).toContain(field);
+    }
+  });
+
   test('an idempotent replay returns the stored answer and opens no second case; a duplicate is refused', async () => {
     const subjectId = randomUUID();
     const key = randomUUID();

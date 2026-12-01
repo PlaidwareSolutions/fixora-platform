@@ -32979,7 +32979,7 @@
       "get": {
         "operationId": "listOpsQueues",
         "summary": "List the Operations queues (staff)",
-        "description": "ListOpsQueues (Operations specification section 8; FIX-OPS-002 D-2): every queue, one per case kind (OD-W8-15 A), with its count of cases that are not CLOSED and the opened_at of the oldest of them (OD-W8-05 B: age only, no target). Permission ops-queue.read. A staff route: two sign-in factors and the staff session age; not a power action (OD-W8-24 A).",
+        "description": "ListOpsQueues (Operations specification section 8; FIX-OPS-002 D-2): every queue, one per case kind (OD-W8-15 A), with its count of cases that are not CLOSED and the opened_at of the oldest of them (OD-W8-05 B: age only, no target), and (FIX-OPSW-002 D-2) how many of them hold the signed-in caller's current assignment. Permission ops-queue.read. A staff route: two sign-in factors and the staff session age; not a power action (OD-W8-24 A).",
         "security": [
           {
             "bearerAuth": []
@@ -33049,7 +33049,7 @@
       "get": {
         "operationId": "listOpsQueueCases",
         "summary": "List a queue's open cases (staff)",
-        "description": "ListOpsQueues, one queue's page (FIX-OPS-002 D-2): the queue's cases that are not CLOSED, oldest first, with has_more. No other query parameter is accepted. Permission ops-queue.read. A staff route: two sign-in factors and the staff session age; not a power action (OD-W8-24 A).",
+        "description": "ListOpsQueues, one queue's page (FIX-OPS-002 D-2): the queue's cases that are not CLOSED, oldest first, with has_more. FIX-OPSW-002 D-1: narrowed server-side by state, by assignee (me: the signed-in caller's current assignment, never an id the request names; unassigned: no current assignment) and ordered by order. No other query parameter is accepted; a parameter named twice or another value is refused 400 naming the field. At most 100 cases, with no cursor (G-OPSW-002-1). Permission ops-queue.read. A staff route: two sign-in factors and the staff session age; not a power action (OD-W8-24 A).",
         "security": [
           {
             "bearerAuth": []
@@ -33075,6 +33075,50 @@
               "type": "integer",
               "minimum": 1,
               "maximum": 100
+            }
+          },
+          {
+            "name": "state",
+            "in": "query",
+            "required": false,
+            "description": "FIX-OPSW-002 D-1: only cases in this state. CLOSED is refused 400 (the page never lists closed cases).",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "OPEN",
+                "ASSIGNED",
+                "IN_PROGRESS",
+                "WAITING_EXTERNAL",
+                "WAITING_CUSTOMER",
+                "RESOLVED",
+                "ESCALATED"
+              ]
+            }
+          },
+          {
+            "name": "assignee",
+            "in": "query",
+            "required": false,
+            "description": "FIX-OPSW-002 D-1: me, the cases holding the signed-in caller's current assignment; unassigned, the cases with no current assignment.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "me",
+                "unassigned"
+              ]
+            }
+          },
+          {
+            "name": "order",
+            "in": "query",
+            "required": false,
+            "description": "FIX-OPSW-002 D-1: oldest (the default, opened_at then id) or newest (both descending).",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "oldest",
+                "newest"
+              ]
             }
           }
         ],
@@ -52875,7 +52919,7 @@
         }
       },
       "OpsQueueListResponse": {
-        "description": "Every Operations queue with its count of cases that are not CLOSED and the opened_at of the oldest (age only, OD-W8-05 B).",
+        "description": "Every Operations queue with its count of cases that are not CLOSED and the opened_at of the oldest (age only, OD-W8-05 B), and the caller's own count (FIX-OPSW-002 D-2).",
         "type": "object",
         "required": [
           "queues"
@@ -52890,7 +52934,8 @@
                 "id",
                 "queue_key",
                 "open_case_count",
-                "oldest_opened_at"
+                "oldest_opened_at",
+                "my_case_count"
               ],
               "additionalProperties": false,
               "properties": {
@@ -52911,6 +52956,11 @@
                     "null"
                   ],
                   "format": "date-time"
+                },
+                "my_case_count": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "description": "FIX-OPSW-002 D-2: of the open cases, those holding the signed-in caller's current assignment."
                 }
               }
             }

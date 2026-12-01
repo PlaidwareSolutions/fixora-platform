@@ -15,13 +15,14 @@ import {
   toNoteView,
   toQueueRef,
 } from '../../domain/aggregates/dto.js';
-import type { OpsCase } from '../../domain/aggregates/model.js';
+import type { OpsCase, QueueCaseFilter } from '../../domain/aggregates/model.js';
 import { OPERATIONS_QUEUE_NOT_FOUND } from '../../domain/errors/operations-application-errors.js';
 import {
   OPERATIONS_CASE_NOT_FOUND,
   OPERATIONS_MANUAL_ACTION_NOT_FOUND,
 } from '../../domain/errors/operations-errors.js';
 import { isUuid } from '../../domain/value-objects/checks.js';
+import { OPS_CASE_STATES } from '../../domain/value-objects/vocabulary.js';
 import { type OperationsRuntime, type UserActor, requestInvalid } from '../commands/runtime.js';
 
 /**
@@ -44,14 +45,18 @@ async function caseOf(runtime: OperationsRuntime, tx: Transaction, caseId: unkno
   return found;
 }
 
-/** ListOpsQueues: every queue with its count of cases not CLOSED and the oldest `opened_at`. */
+/**
+ * ListOpsQueues: every queue with its count of cases not CLOSED and the oldest `opened_at`.
+ * FIX-OPSW-002 D-2: and how many of them hold the viewer's current assignment.
+ */
 export async function listOpsQueues(
   runtime: OperationsRuntime,
   tx: Transaction,
+  viewer: UserActor,
 ): Promise<{ readonly queues: readonly OpsQueueView[] }> {
   const queues = await runtime.queues.listQueues(tx);
   const counts = new Map(
-    (await runtime.cases.openCaseCountsByQueue(tx)).map((c) => [c.opsQueueId, c]),
+    (await runtime.cases.openCaseCountsByQueue(tx, viewer.userId)).map((c) => [c.opsQueueId, c]),
   );
   return Object.freeze({
     queues: Object.freeze(
@@ -62,26 +67,62 @@ export async function listOpsQueues(
           queue_key: q.queueKey,
           open_case_count: count?.openCaseCount ?? 0,
           oldest_opened_at: count === undefined ? null : count.oldestOpenedAt.toISOString(),
+          my_case_count: count?.myCaseCount ?? 0,
         });
       }),
     ),
   });
 }
 
-/** ListOpsQueues, one queue's page: its cases not CLOSED, oldest first. */
+/** FIX-OPSW-002 D-1: the values a queue page's filter takes, as the route reads them. */
+export const QUEUE_CASE_STATE_FILTERS: readonly string[] = Object.freeze(
+  OPS_CASE_STATES.filter((state) => state !== 'CLOSED'),
+);
+export const QUEUE_CASE_ASSIGNEE_FILTERS = Object.freeze(['me', 'unassigned'] as const);
+export const QUEUE_CASE_ORDERS = Object.freeze(['oldest', 'newest'] as const);
+
+/** FIX-OPSW-002 D-1: a queue page's options; each is optional. */
+export interface QueueCaseOptions {
+  readonly limit?: number;
+  readonly state?: string;
+  readonly assignee?: string;
+  readonly order?: string;
+}
+
+/**
+ * ListOpsQueues, one queue's page: its cases not CLOSED, oldest first. FIX-OPSW-002 D-1: narrowed
+ * to one state, to the viewer's current assignment (`me`, from the authenticated actor and never
+ * from the request) or to cases with none (`unassigned`), and newest first on `order=newest`.
+ */
 export async function listOpsQueueCases(
   runtime: OperationsRuntime,
   tx: Transaction,
+  viewer: UserActor,
   queueId: unknown,
-  limit: number = QUEUE_PAGE_DEFAULT,
+  options: QueueCaseOptions = {},
 ): Promise<OpsQueueCasePage> {
+  const { limit = QUEUE_PAGE_DEFAULT, state, assignee, order } = options;
   const invalid: string[] = [];
   if (!isUuid(queueId)) invalid.push('queue_id');
   if (!Number.isSafeInteger(limit) || limit < 1 || limit > QUEUE_PAGE_LIMIT) invalid.push('limit');
+  if (state !== undefined && !QUEUE_CASE_STATE_FILTERS.includes(state)) invalid.push('state');
+  if (
+    assignee !== undefined &&
+    !(QUEUE_CASE_ASSIGNEE_FILTERS as readonly string[]).includes(assignee)
+  )
+    invalid.push('assignee');
+  if (order !== undefined && !(QUEUE_CASE_ORDERS as readonly string[]).includes(order))
+    invalid.push('order');
   if (invalid.length > 0) throw requestInvalid(invalid);
   const queue = await runtime.queues.loadQueue(tx, queueId as string);
   if (queue === undefined) throw new AppError(OPERATIONS_QUEUE_NOT_FOUND);
-  const rows = await runtime.cases.listOpenCasesForQueue(tx, queue.id, limit + 1);
+  const filter: QueueCaseFilter = Object.freeze({
+    ...(state === undefined ? {} : { state }),
+    ...(assignee === 'me' ? { assignee: Object.freeze({ userId: viewer.userId }) } : {}),
+    ...(assignee === 'unassigned' ? { assignee: 'NONE' as const } : {}),
+    ...(order === 'newest' ? { newestFirst: true } : {}),
+  });
+  const rows = await runtime.cases.listOpenCasesForQueue(tx, queue.id, limit + 1, filter);
   return Object.freeze({
     queue: toQueueRef(queue),
     cases: Object.freeze(rows.slice(0, limit).map(toCaseSummary)),
