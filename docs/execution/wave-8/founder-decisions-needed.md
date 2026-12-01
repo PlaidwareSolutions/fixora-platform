@@ -840,3 +840,4 @@ Raised by `docs/implementation/FIX-OPS-002-plan.md` (Part 2, 2026-12-01). No fou
 
 - **Gap.** The hand-offs carried into FIX-OPSW-011 ask that the needs-person records, refused completions, unconfirmed rejection paths, work orders whose assignment ended and job failures be shown with a prompt to look. Their staff reads exist (FIX-SVC-007, FIX-PLAT-009, the OD-SVC-003-02 follow-up).
 - **Placeholder.** Part 2 of FIX-OPSW-011, a read-only Operations page, in its own pull request; the requirement is not DONE until it merges.
+- **Closed by FIX-OPSW-011 Part 2 (2026-12-01).** `/ops/exceptions` shows the five lists read only, each with its own key (`work-order.staff-read`, `job-failure.read`), and the Operations home prompts a holder to look (plan section 7).

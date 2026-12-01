@@ -63,6 +63,12 @@ export const FORWARDED_OPERATION_IDS = Object.freeze([
   'proposeOpsManualAction',
   'authorizeOpsManualAction',
   'executeOpsManualAction',
+  // FIX-OPSW-011 Part 2: the service-exception lists (Service Execution and Platform staff reads)
+  'listNeedsPersonRecords',
+  'listRefusedCompletions',
+  'listUnconfirmedRejectionPaths',
+  'listEndedAssignmentWorkOrders',
+  'listJobFailures',
 ] as const satisfies readonly OperationId[]);
 
 /** Method and contract path of each forwarded operation, from the generated operation table. */

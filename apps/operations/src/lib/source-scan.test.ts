@@ -117,7 +117,7 @@ describe('source scans', () => {
     expect(loose).toEqual([]);
   });
 
-  it('calls exactly the operations of the shell, the review screens, (FIX-OPSW-007) the credential review screens, (FIX-OPSW-006) the dispatch screens, (FIX-OPSW-002) the queue screens and (FIX-OPSW-010) the case workspace, only from lib/ (AC-11; the admission check reads the queue, FIX-SEC-004 D7)', () => {
+  it('calls exactly the operations of the shell, the review screens, (FIX-OPSW-007) the credential review screens, (FIX-OPSW-006) the dispatch screens, (FIX-OPSW-002) the queue screens, (FIX-OPSW-010) the case workspace and (FIX-OPSW-011) the service-exception lists, only from lib/ (AC-11; the admission check reads the queue, FIX-SEC-004 D7)', () => {
     const calls = SOURCES.flatMap(({ path, text }) =>
       [...text.matchAll(/\.call\(\s*'([A-Za-z]+)'/g)].map((m) => `${path}:${m[1] ?? ''}`),
     ).sort();
@@ -169,6 +169,14 @@ describe('source scans', () => {
       'startMatching',
       'takeOverServiceRequest',
     ].map((operation) => `lib/dispatch/dispatch-api.ts:${operation}`);
+    // FIX-OPSW-011 Part 2: the service-exception lists, reads only
+    const exceptions = [
+      'listEndedAssignmentWorkOrders',
+      'listJobFailures',
+      'listNeedsPersonRecords',
+      'listRefusedCompletions',
+      'listUnconfirmedRejectionPaths',
+    ].map((operation) => `lib/exceptions/exceptions-api.ts:${operation}`);
     expect(calls).toEqual(
       [
         'lib/load-access.ts:getCurrentUserContext',
@@ -187,6 +195,7 @@ describe('source scans', () => {
         ...dispatch,
         ...queues,
         ...cases,
+        ...exceptions,
       ].sort(),
     );
   });

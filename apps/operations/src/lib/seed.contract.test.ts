@@ -7,6 +7,7 @@ import {
   CREDENTIAL_REVIEW_PERMISSION,
   DIAGNOSIS_REVIEW_PERMISSION,
   DISPATCH_EXCEPTION_PERMISSION,
+  JOB_FAILURE_READ_PERMISSION,
   OPERATIONS_ENTRY_PERMISSIONS,
   OPS_CASE_ASSIGN_PERMISSION,
   OPS_CASE_CLOSE_PERMISSION,
@@ -15,7 +16,9 @@ import {
   OPS_CASE_READ_PERMISSION,
   OPS_CASE_RESOLVE_PERMISSION,
   OPS_QUEUE_PERMISSION,
+  SERVICE_EXCEPTION_PERMISSIONS,
   STAFF_USER_READ_PERMISSION,
+  WORK_ORDER_STAFF_READ_PERMISSION,
 } from './access';
 import { PICKER_ROLE_KEYS } from './cases/case-api';
 
@@ -402,5 +405,74 @@ describe('the case workspace: permissions, picker and operations (FIX-OPSW-010 D
       .map((b) => b.trim().split(':')[0])
       .sort();
     expect(holding).toEqual(['AddOpsCaseNoteRequest', 'OpsCaseViewResponse']);
+  });
+});
+
+describe('the service-exception lists: permissions and operations (FIX-OPSW-011 Part 2, D-9, D-10)', () => {
+  const grantedTo = (key: string): string[] =>
+    [
+      ...new Set(
+        statements(allSql, 'identity.role_permissions').flatMap((s) =>
+          s
+            .split(/\bOR\b/)
+            .filter((clause) => clause.includes(`'${key}'`))
+            .flatMap((clause) => rolesOf(clause)),
+        ),
+      ),
+    ].sort();
+
+  it.each([...SERVICE_EXCEPTION_PERMISSIONS])(
+    '%s is declared once with no resource type, granted to staff-kind roles only, in no household role cell',
+    (key) => {
+      const permission = `'${key}'`;
+      const declared = statements(allSql, 'identity.permissions').filter((s) =>
+        s.includes(permission),
+      );
+      expect(declared).toHaveLength(1);
+      expect(declared[0]).toMatch(new RegExp(`\\(${permission}, NULL, false\\)`));
+      const roles = grantedTo(key);
+      expect(roles.length, key).toBeGreaterThan(0);
+      for (const role of roles) expect(ROLE_KINDS.get(role), `${key} ${role}`).toBe('staff');
+      for (const cell of statements(allSql, 'identity.household_role_permissions')) {
+        expect(cell).not.toContain(permission);
+      }
+    },
+  );
+
+  it('every role that holds a list key also holds a key that admits to the shell', () => {
+    for (const key of SERVICE_EXCEPTION_PERMISSIONS) {
+      for (const role of grantedTo(key)) {
+        const admitted = OPERATIONS_ENTRY_PERMISSIONS.some((entry) =>
+          grantedTo(entry).includes(role),
+        );
+        expect(admitted, `${key} ${role}`).toBe(true);
+      }
+    }
+  });
+
+  it('the five reads exist in the contract as GETs, each stating the key the screen gates it by', () => {
+    const contract = readFileSync(join(ROOT, 'contracts', 'api', 'openapi.yaml'), 'utf8');
+    const base = '/api/v1/manage';
+    const expected: [string, string, string][] = [
+      ['listNeedsPersonRecords', `${base}/needs-person-records:`, WORK_ORDER_STAFF_READ_PERMISSION],
+      ['listRefusedCompletions', `${base}/refused-completions:`, WORK_ORDER_STAFF_READ_PERMISSION],
+      [
+        'listUnconfirmedRejectionPaths',
+        `${base}/unconfirmed-rejection-paths:`,
+        WORK_ORDER_STAFF_READ_PERMISSION,
+      ],
+      [
+        'listEndedAssignmentWorkOrders',
+        `${base}/ended-assignment-work-orders:`,
+        WORK_ORDER_STAFF_READ_PERMISSION,
+      ],
+      ['listJobFailures', `${base}/job-failures:`, JOB_FAILURE_READ_PERMISSION],
+    ];
+    for (const [id, path, key] of expected) {
+      const at = contract.indexOf(`  ${path}\n    get:\n      operationId: ${id}\n`);
+      expect(at, id).toBeGreaterThan(-1);
+      const description = contract.slice(at, at + 2500);
+      expect(/Permission ([a-z][a-z.-]*[a-z])/.exec(description)?.[1], id).toBe(key);
+    }
   });
 });

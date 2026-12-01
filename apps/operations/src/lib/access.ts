@@ -75,6 +75,20 @@ export function accessFromResult(result: ApiResult<unknown>): AccessState {
  */
 export const DISPATCH_EXCEPTION_PERMISSION = 'dispatch.exception.read';
 
+/**
+ * The keys of the service-exception lists (FIX-OPSW-011 Part 2, D-9): Service Execution's staff read
+ * (`work-order.staff-read`: the needs-person records, the refused completions, the unconfirmed
+ * rejection paths, the work orders whose assignment ended) and Platform's job failures
+ * (`job-failure.read`). Either one shows the entry and mounts the page; each list is read only with
+ * its own key. Presentation only; a contract test ties them to the seed.
+ */
+export const WORK_ORDER_STAFF_READ_PERMISSION = 'work-order.staff-read';
+export const JOB_FAILURE_READ_PERMISSION = 'job-failure.read';
+export const SERVICE_EXCEPTION_PERMISSIONS: readonly string[] = Object.freeze([
+  WORK_ORDER_STAFF_READ_PERMISSION,
+  JOB_FAILURE_READ_PERMISSION,
+]);
+
 export const NAVIGATION: readonly NavEntry[] = Object.freeze([
   Object.freeze({
     label: 'Operations home',
@@ -95,6 +109,11 @@ export const NAVIGATION: readonly NavEntry[] = Object.freeze([
     label: 'Dispatch exceptions',
     path: '/ops/dispatch',
     permission: DISPATCH_EXCEPTION_PERMISSION,
+  }),
+  Object.freeze({
+    label: 'Service exceptions',
+    path: '/ops/exceptions',
+    permission: SERVICE_EXCEPTION_PERMISSIONS,
   }),
 ]);
 

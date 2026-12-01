@@ -9,6 +9,7 @@ import {
   DIAGNOSIS_REVIEW_PERMISSION,
   DISPATCH_EXCEPTION_PERMISSION,
   OPERATIONS_ENTRY_PERMISSIONS,
+  SERVICE_EXCEPTION_PERMISSIONS,
   accessFromResult,
   decideContext,
   navigationFor,
@@ -250,18 +251,20 @@ describe('navigationFor (AC-07; founder round 32: each surface by its own key)',
     expect(paths([])).toEqual([]);
   });
 
-  it('has the home, the AI review queue, (FIX-OPSW-007) the credential review queue and (FIX-OPSW-006) the dispatch exceptions: no other queue or case entry', () => {
+  it('has the home, the AI review queue, (FIX-OPSW-007) the credential review queue and (FIX-OPSW-006) the dispatch exceptions and (FIX-OPSW-011) the service exceptions: no other queue or case entry', () => {
     expect(NAVIGATION.map((e) => e.path)).toEqual([
       '/ops',
       '/ops/ai-review',
       '/ops/credentials',
       '/ops/dispatch',
+      '/ops/exceptions',
     ]);
     expect(NAVIGATION.map((e) => e.permission)).toEqual([
       OPERATIONS_ENTRY_PERMISSIONS,
       DIAGNOSIS_REVIEW_PERMISSION,
       CREDENTIAL_REVIEW_PERMISSION,
       DISPATCH_EXCEPTION_PERMISSION,
+      SERVICE_EXCEPTION_PERMISSIONS,
     ]);
   });
 
@@ -277,9 +280,27 @@ describe('navigationFor (AC-07; founder round 32: each surface by its own key)',
       'dispatch.assign',
       'dispatch.match',
       'dispatch.escalate',
-      'work-order.staff-read',
+      'work-order.read',
     ]) {
       expect(paths([CREDENTIAL_REVIEW_PERMISSION, key]), key).toEqual(['/ops', '/ops/credentials']);
+    }
+  });
+
+  it('shows the service exceptions for either of their keys and no other (FIX-OPSW-011 D-9)', () => {
+    expect(SERVICE_EXCEPTION_PERMISSIONS).toEqual(['work-order.staff-read', 'job-failure.read']);
+    for (const key of SERVICE_EXCEPTION_PERMISSIONS) {
+      expect(paths([CREDENTIAL_REVIEW_PERMISSION, key]), key).toEqual([
+        '/ops',
+        '/ops/credentials',
+        '/ops/exceptions',
+      ]);
+    }
+    for (const key of ['work-order.read', 'audit-event.read', 'dispatch.exception.read']) {
+      expect(paths([CREDENTIAL_REVIEW_PERMISSION, key]), key).not.toContain('/ops/exceptions');
+    }
+    // neither key admits to the shell on its own
+    for (const key of SERVICE_EXCEPTION_PERMISSIONS) {
+      expect(OPERATIONS_ENTRY_PERMISSIONS).not.toContain(key);
     }
   });
 

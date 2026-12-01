@@ -7,8 +7,9 @@
 
 ## 1. Split
 
-- **Part 1 (this pull request), client only.** Manual actions in the case workspace: history, propose, authorize, execute, the outcome. It meets acceptance criteria 1 and 2; criterion 3 is met for the refusals the server can give today (see 6.4).
-- **Part 2 (a later pull request), client only.** The service-exception lists the hand-offs name (needs-person records, refused completions, unconfirmed rejection paths, work orders whose assignment ended, job failures) on a read-only Operations page with a prompt to look. Registered as G-OPSW-011-2 so it is not lost; this row is DONE only when Part 2 merges.
+- **Part 1, client only.** Manual actions in the case workspace: history, propose, authorize, execute, the outcome. It meets acceptance criteria 1 and 2; criterion 3 is met for the refusals the server can give today (see 6.4).
+- **Part 2, client only.** The service-exception lists the hand-offs name (needs-person records, refused completions, unconfirmed rejection paths, work orders whose assignment ended, job failures) on a read-only Operations page with a prompt to look (section 7). Registered as G-OPSW-011-2 while it was planned; closed by Part 2.
+- Both parts ship in one pull request, which completes the row (the merge queue takes one pull request at a time, so one is faster than two).
 
 ## 2. Facts verified in the code
 
@@ -87,3 +88,37 @@
   - L-3 (fixed): the stub replays only answers below 300 for a repeated key.
   - L-4 (fixed): the step panels' ids use the full action id.
 - After the fixes: app unit 550, browser 110, build green.
+
+## 7. Part 2: the service-exception lists
+
+### 7.1 Facts verified in the code
+
+- F5: five staff reads already exist, each one keyset page from `after` (`next_after`), each audited by its owner: `listNeedsPersonRecords`, `listRefusedCompletions`, `listUnconfirmedRejectionPaths`, `listEndedAssignmentWorkOrders` (Service Execution, `work-order.staff-read`), and `listJobFailures` (Platform, `job-failure.read`, `status` open or resolved). Each answers ids, closed codes, instants and versions only; no personal data, no work text.
+- F6: the seed grants both keys to staff-kind roles only, and every role that holds either also holds a key that admits to the shell (`seed.contract.test.ts`).
+- F7: no count route exists for these lists, and every page read writes an audit row.
+
+### 7.2 Decisions
+
+- **D-9 (where, who).** `/ops/exceptions`, a navigation entry and a page gate for a holder of either key; each list is read only with its own key, so a person with one key never sends the other's read.
+- **D-10 (reads).** One page at a time from the server's cursor (Next page, First page); the job failures narrowed to `status=open`. Read on open, visibility, back online and Refresh, no timer (OD-W8-20), through the shared `useRead`. A refusal is the case screens' mapping (deny by default, the support reference) and stays on its list.
+- **D-11 (what is shown).** The server's closed values in plain words, a later value shown as sent; codes and ids as sent; whether a rejection path can be confirmed and a work order closed, as the server decided; the close reasons the server states now, or that none is composed. A job failure's case links to the case workspace for a holder of `ops-case.read`. The page decides nothing (no age band, priority or count) and offers no control but Refresh: each record is resolved through its owning command, from a case's manual actions where a kind exists, or through the staff script.
+- **D-12 (prompt to look).** The Operations home links the page for a holder of either key and names the five lists. It reads none of them and states no count (F7: no count route, and each read is audited).
+- **D-13 (reports).** `queue_opened` on `/ops/exceptions`; a failed read `needs_person_load_failed`, `refused_completions_load_failed`, `rejection_paths_load_failed`, `ended_assignments_load_failed` or `job_failures_load_failed`, with the refusal id and reference only.
+- The forwarder gains the five reads. The home's "Case pages are not available yet" placeholder is removed (FIX-OPSW-010 built them).
+
+### 7.3 Tests
+
+- App unit: each read's path, the cursor as `after`, open job failures only, GET with no `Idempotency-Key`, no server prose in a refusal; the gate per key, each list only with its key, no control but Refresh; each table's words, a later closed value shown as sent, the close-reason states, the case link only with `ops-case.read`, the withheld fields named; navigation per key.
+- Contract: both keys declared once with no resource type, held only by staff-kind roles, in no household cell; every holder can enter the shell; the five operations exist as GETs at their paths and each states the key the screen gates it by.
+- Browser (`e2e/specs/exceptions.spec.ts`, a stub that records any write or other route as a violation): the home's prompt to the page and every list with the server's values; paging by the cursor and back; each list only with its key; one list's refusal kept to it and cleared by Refresh; no access without a key; axe. The whole browser suite (115) green.
+
+### 7.4 Hand breaks (each from the working state, then restored)
+
+| # | Break | Failed |
+| --- | --- | --- |
+| 9 | the job failures read with the work-order key | app unit |
+| 10 | the job failures not narrowed to open | app unit |
+| 11 | the cursor not sent | app unit |
+| 12 | a write control on the page | app unit |
+| 13 | a case link without `ops-case.read` | app unit |
+| 14 | a later closed value hidden | app unit |
