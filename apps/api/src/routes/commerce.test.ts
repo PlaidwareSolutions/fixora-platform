@@ -34,6 +34,7 @@ const OPERATIONS = [
   'capturePayment',
   'refundPayment',
   'reconcilePayment',
+  'resolveReconciliationItem',
   'getPaymentAsStaff',
 ];
 
@@ -90,7 +91,7 @@ const CARD_DATA =
   /card|pan$|cvc|cvv|security_code|expir|account_number|routing|iban|bank|token|secret|password|ssn|tax_id/i;
 
 describe('FIX-COM-002: no Commerce route accepts or returns card data', () => {
-  test('the routes are exactly the ten published operations', () => {
+  test('the routes are exactly the eleven published operations', () => {
     expect(
       commerceRoutes(stubCommerceRoutes())
         .map((r) => r.operationId)
