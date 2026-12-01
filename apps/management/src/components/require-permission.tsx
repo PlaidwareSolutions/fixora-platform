@@ -1,0 +1,39 @@
+'use client';
+
+import type { ReactNode } from 'react';
+
+import { StateView } from '@fixora/staff-shell';
+
+import { GEOGRAPHY_READ_PERMISSION, holds } from '../lib/access';
+import { useShell } from '../lib/shell-context';
+
+/** The words of a page the person's list does not allow; they name no screen. */
+export const PAGE_REFUSED = Object.freeze({
+  title: 'You do not have access to this page',
+  body: 'Your account cannot use this page. If you should have access, contact your administrator.',
+});
+
+/**
+ * The page gate (FIX-MGMT-002 D-1; the Operations form of founder round 32): the shell admits a
+ * person with the entry permission, so each screen checks its own key before it mounts. Without it
+ * the refusal state is shown and none of the screen's reads is sent. Presentation only (ADR-0012
+ * R19): every route still authorises its own call.
+ */
+export function RequirePermission({
+  permission,
+  children,
+}: {
+  readonly permission: string;
+  readonly children: ReactNode;
+}) {
+  const { permissions } = useShell();
+  if (!holds(permissions, permission)) {
+    return <StateView state="forbidden" override={PAGE_REFUSED} />;
+  }
+  return <>{children}</>;
+}
+
+/** The markets page's gate: `geography.read`. */
+export function GeographyOnly({ children }: { readonly children: ReactNode }) {
+  return <RequirePermission permission={GEOGRAPHY_READ_PERMISSION}>{children}</RequirePermission>;
+}

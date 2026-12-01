@@ -111,3 +111,69 @@ describe('the three operations (FIX-MGMT-001 section 3.3)', () => {
     }
   });
 });
+
+describe('the markets screen: permissions and operations (FIX-MGMT-002 D-1, D-2)', () => {
+  const contract = readFileSync(join(ROOT, 'contracts', 'api', 'openapi.yaml'), 'utf8');
+
+  it.each(['geography.read', 'geography.manage'])(
+    '%s is declared with no resource type, granted to platform_admin only, in no household cell',
+    (key) => {
+      const permission = `'${key}'`;
+      const declared = statements(allSql, 'identity.permissions').filter((s) =>
+        s.includes(permission),
+      );
+      expect(declared).toHaveLength(1);
+      expect(declared[0]).toMatch(new RegExp(`\\(${permission}, NULL, false\\)`));
+      const grants = statements(allSql, 'identity.role_permissions').filter((s) =>
+        s.includes(permission),
+      );
+      expect(grants.length).toBeGreaterThan(0);
+      for (const grant of grants) {
+        expect(
+          [...grant.matchAll(/r\.key\s*(?:=|IN)\s*\(?\s*'([a-z_]+)'/g)].map((m) => m[1]),
+        ).toEqual(['platform_admin']);
+      }
+      for (const cell of statements(allSql, 'identity.household_role_permissions')) {
+        expect(cell).not.toContain(permission);
+      }
+    },
+  );
+
+  it.each([
+    ['listMarkets', 'get', '/api/v1/manage/markets:', 'geography.read'],
+    ['updateMarket', 'post', '/api/v1/manage/markets/{marketId}:', 'geography.manage'],
+    [
+      'renameServiceRegion',
+      'post',
+      '/api/v1/manage/service-regions/{serviceRegionId}:',
+      'geography.manage',
+    ],
+    [
+      'updateServiceRegionCoverage',
+      'post',
+      '/api/v1/manage/service-regions/{serviceRegionId}/coverage:',
+      'geography.manage',
+    ],
+    [
+      'openServiceRegion',
+      'post',
+      '/api/v1/manage/service-regions/{serviceRegionId}/open:',
+      'geography.manage',
+    ],
+    [
+      'closeServiceRegion',
+      'post',
+      '/api/v1/manage/service-regions/{serviceRegionId}/close:',
+      'geography.manage',
+    ],
+    ['renameCommunity', 'post', '/api/v1/manage/communities/{communityId}:', 'geography.manage'],
+  ])('%s is a %s of %s needing %s', (id, method, path, permission) => {
+    const at = contract.indexOf(`  ${path}\n    ${method}:\n      operationId: ${id}\n`);
+    expect(at, id).toBeGreaterThan(-1);
+    const description = contract.slice(
+      at,
+      contract.indexOf('\n', contract.indexOf('description:', at)),
+    );
+    expect(description).toContain(`Permission ${permission}`);
+  });
+});
