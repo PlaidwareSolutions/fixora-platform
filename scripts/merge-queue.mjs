@@ -207,11 +207,22 @@ function decideBatch(state, entries, batches) {
       reason: 'only one batch runs at a time',
     };
   }
+  if (batch.invalid) return step('drop-batch', 'its body does not record a batch the queue built');
   const changed = batch.members.find(
     (m) => !entries.some((e) => e.number === m.number && e.headSha === m.headSha),
   );
   if (changed) {
     return step('drop-batch', `#${String(changed.number)} left the queue or was pushed to`);
+  }
+  // what protection would check on each member alone still holds while the batch runs
+  const unready = batch.members
+    .map((m) => entries.find((e) => e.number === m.number))
+    .find((e) => e.draft || e.unresolvedThreads !== 0 || e.ci !== 'success');
+  if (unready) {
+    return step(
+      'drop-batch',
+      `#${String(unready.number)} is no longer ready (a draft, an open conversation, or its own CI)`,
+    );
   }
   if (batch.baseSha !== state.mainSha) return step('drop-batch', 'main moved under it');
   if (batch.ci === 'failure') {
@@ -334,7 +345,10 @@ export async function readState(client, now = Date.now()) {
   const batches = [];
   for (const pull of pulls.filter(isBatch).sort((a, b) => a.number - b.number)) {
     const parsed = parseBatchBody(pull.body);
-    if (parsed === null) continue;
+    if (parsed === null) {
+      batches.push({ number: pull.number, headRef: pull.head.ref, invalid: true, members: [] });
+      continue;
+    }
     batches.push({
       number: pull.number,
       headSha: pull.head.sha,
@@ -347,7 +361,7 @@ export async function readState(client, now = Date.now()) {
   }
   // the newest closed batch that failed: its members go one at a time
   const closed = await get(
-    `pulls?state=closed&base=${BASE_BRANCH}&sort=created&direction=desc&per_page=30`,
+    `pulls?state=closed&base=${BASE_BRANCH}&sort=updated&direction=desc&per_page=50`,
   );
   const failedPull = (closed ?? []).find(
     (pull) => isBatch(pull) && String(pull.body ?? '').includes(FAILED_MARKER),
@@ -446,34 +460,42 @@ async function closeBatch(client, batch, failed, reason) {
   return true;
 }
 
+/** How long, after a batch merged, the queue waits for GitHub to mark its members merged. */
+export const SETTLE_TRIES = 6;
+export const SETTLE_PAUSE_MS = 10 * 1000;
+
 /**
- * After a batch merged: each member's head is now in main, so GitHub marks it merged. Removes the
- * label and comments; a member GitHub has not marked merged, whose head main contains, is closed
- * with a note saying where it landed.
+ * After a batch merged: each member's tested head is now in main, and GitHub marks the member merged
+ * in the background. Waits for that (never closes a member), then removes each label and comments.
+ * A member pushed to after the batch was read keeps its newer commits out of main; its comment says
+ * so.
  */
-async function settleMembers(client, action, mergeSha) {
+async function settleMembers(client, action, mergeSha, sleep) {
   const log = [`merged batch #${String(action.number)}`];
   const where = `batch #${String(action.number)}${mergeSha ? ` (merge commit ${String(mergeSha)})` : ''}`;
   for (const m of action.members) {
     const number = String(m.number);
-    await client.request('DELETE', `issues/${number}/labels/${QUEUE_LABEL}`);
-    const pull = await client.get(`pulls/${number}`);
-    if (!pull.merged && pull.state === 'open') {
-      const compare = await client.get(`compare/${BASE_BRANCH}...${m.headSha}?per_page=1`);
-      if (compare.status === 'behind' || compare.status === 'identical') {
-        await client.request('PATCH', `pulls/${number}`, { state: 'closed' });
-        log.push(`#${number}: its head is in main but GitHub did not mark it merged; closed it`);
-      } else {
-        log.push(`#${number}: its head is not in main; left open`);
-        continue;
-      }
+    let pull = await client.get(`pulls/${number}`);
+    for (let t = 1; t < SETTLE_TRIES && !pull.merged && pull.head?.sha === m.headSha; t += 1) {
+      await sleep(SETTLE_PAUSE_MS);
+      pull = await client.get(`pulls/${number}`);
     }
-    await client.request('POST', `issues/${number}/comments`, {
-      body: `Merge queue: merged into main with ${where}, tested together with ${action.members
-        .filter((o) => o.number !== m.number)
-        .map((o) => `#${String(o.number)}`)
-        .join(', ')}.${FOOTER}`,
-    });
+    const others = action.members
+      .filter((o) => o.number !== m.number)
+      .map((o) => `#${String(o.number)}`)
+      .join(', ');
+    let body;
+    if (pull.merged) {
+      body = `Merge queue: merged into main with ${where}, tested together with ${others}.`;
+    } else if (pull.head?.sha !== m.headSha) {
+      body = `Merge queue: its head as tested (\`${m.headSha}\`) landed in main with ${where}, but it was pushed to after that, so the newer commits did not. Add the label again to queue them.`;
+      log.push(`#${number}: pushed to after the batch was read; label removed with a note`);
+    } else {
+      body = `Merge queue: merged into main with ${where}, tested together with ${others}. GitHub has not marked it merged yet; it does so once it sees its head in main.`;
+      log.push(`#${number}: not marked merged yet`);
+    }
+    await client.request('DELETE', `issues/${number}/labels/${QUEUE_LABEL}`);
+    await client.request('POST', `issues/${number}/comments`, { body: `${body}${FOOTER}` });
   }
   return log;
 }
@@ -516,28 +538,33 @@ export async function advance(
       continue;
     }
     if (action.type === 'batch') {
-      const built = makeBatch({ members: action.members, mainSha: state.mainSha });
+      const openPull = async ({ branch, members }) => {
+        const numbers = members.map((m) => `#${String(m.number)}`).join(', ');
+        const res = await client.request('POST', 'pulls', {
+          title: `Merge queue batch: ${numbers}`,
+          head: branch,
+          base: BASE_BRANCH,
+          body: `${batchBody({ members, baseSha: state.mainSha })}${FOOTER}`,
+        });
+        if (res.status >= 300) {
+          log.push(`batch: could not open the pull request (${message(res)})`);
+          return null;
+        }
+        return res.body.number;
+      };
+      const built = await makeBatch({ members: action.members, mainSha: state.mainSha, openPull });
       if (!built.built) {
-        log.push(
-          `batch: ${built.reason}${built.retry ? '; retry on the next run' : '; one at a time'}`,
-        );
-        if (built.retry) return log;
+        log.push(`batch: ${built.reason}; one at a time this run`);
+        if (built.branch) await client.request('DELETE', `git/refs/heads/${built.branch}`);
+        // whatever stopped it, the head entry still advances on its own
         batching = false;
         continue;
       }
-      const numbers = built.members.map((m) => `#${String(m.number)}`).join(', ');
-      const res = await client.request('POST', 'pulls', {
-        title: `Merge queue batch: ${numbers}`,
-        head: built.branch,
-        base: BASE_BRANCH,
-        body: `${batchBody({ members: built.members, baseSha: state.mainSha })}${FOOTER}`,
-      });
-      if (res.status >= 300) {
-        log.push(`batch: could not open the pull request (${message(res)}); retry on the next run`);
-        await client.request('DELETE', `git/refs/heads/${built.branch}`);
-        return log;
-      }
-      log.push(`batch #${String(res.body.number)} opened for ${numbers}; CI runs on it`);
+      log.push(
+        `batch #${String(built.pullNumber)} opened for ${built.members
+          .map((m) => `#${String(m.number)}`)
+          .join(', ')}${built.note ? ` (${built.note})` : ''}; CI runs on it`,
+      );
       return log;
     }
     if (action.type === 'drop-batch' || action.type === 'fail-batch') {
@@ -557,12 +584,9 @@ export async function advance(
       const res = await client.request('PUT', `pulls/${String(action.number)}/merge`, {
         merge_method: 'merge',
         sha: action.headSha,
-        commit_title: `Merge queue batch #${String(action.number)}: ${action.members
-          .map((m) => `#${String(m.number)}`)
-          .join(', ')}`,
       });
       if (res.status === 200) {
-        log.push(...(await settleMembers(client, action, res.body?.sha)));
+        log.push(...(await settleMembers(client, action, res.body?.sha, sleep)));
         await client.request('DELETE', `git/refs/heads/${action.headRef}`);
         return log;
       }
@@ -675,8 +699,8 @@ export async function main(env = process.env) {
   const log = await advance(gitHub({ token, repository }), {
     resolveConflict: ({ entry, mainSha }) =>
       resolveReportConflict({ repo: process.cwd(), repository, token, entry, mainSha }),
-    makeBatch: ({ members, mainSha }) =>
-      buildBatch({ repo: process.cwd(), repository, token, members, mainSha }),
+    makeBatch: ({ members, mainSha, openPull }) =>
+      buildBatch({ repo: process.cwd(), repository, token, members, mainSha, openPull }),
   });
   for (const line of log) console.log(`merge-queue ${line}`);
   if (typeof env.GITHUB_STEP_SUMMARY === 'string' && env.GITHUB_STEP_SUMMARY !== '') {

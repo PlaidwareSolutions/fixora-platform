@@ -21,6 +21,7 @@ import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 if (process.env.MERGE_QUEUE_TOKEN !== undefined) { console.error('token leaked'); process.exit(3); }
 const root = process.argv[process.argv.indexOf('--root') + 1];
+const pr = process.argv.includes('--pr') ? process.argv[process.argv.indexOf('--pr') + 1] : null;
 const path = join(root, ${JSON.stringify(REPORT_PATH)});
 const out = []; let skip = false;
 for (const line of readFileSync(path, 'utf8').split('\\n')) {
@@ -29,7 +30,7 @@ for (const line of readFileSync(path, 'utf8').split('\\n')) {
   if (line.startsWith('${'>'.repeat(7)}')) { skip = false; continue; }
   if (!skip) out.push(line);
 }
-writeFileSync(path, out.join('\\n'));
+writeFileSync(path, out.join('\\n') + (pr ? '\\ncompleted by pull request #' + pr : ''));
 `;
 
 function setup() {
@@ -79,7 +80,7 @@ function setup() {
   return { top, origin, repo, mainSha, heads, member, reconcile, worktrees, g };
 }
 
-const call = (s, numbers, over = {}) =>
+const call = async (s, numbers, over = {}) =>
   buildBatch({
     repo: s.repo,
     repository: 'o/r',
@@ -94,9 +95,9 @@ const call = (s, numbers, over = {}) =>
   });
 
 describe('buildBatch', () => {
-  test('merges each member onto main in order, reconciles the report, and pushes the batch', () => {
+  test('merges each member onto main in order, reconciles the report, and pushes the batch', async () => {
     const s = setup();
-    const out = call(s, [1, 2, 3]);
+    const out = await call(s, [1, 2, 3]);
     assert.equal(out.built, true);
     assert.equal(out.branch, `${BATCH_PREFIX}1-2-3`);
     assert.deepEqual(
@@ -115,46 +116,71 @@ describe('buildBatch', () => {
     assert.equal(s.worktrees(), 1);
   });
 
-  test('a member that conflicts outside the report ends the batch before it', () => {
+  test('a member that conflicts outside the report ends the batch before it', async () => {
     const s = setup();
-    const out = call(s, [1, 3, 4]);
+    const out = await call(s, [1, 3, 4]);
     assert.equal(out.built, true);
     assert.deepEqual(
       out.members.map((m) => m.number),
       [1, 3],
     );
     assert.match(out.stopped, /#4 conflicts/);
-    const alone = call(s, [3, 4]);
+    const alone = await call(s, [3, 4]);
     assert.equal(alone.built, false);
     assert.equal(alone.retry, undefined);
     assert.match(alone.reason, /fewer than two/);
     assert.equal(s.worktrees(), 1);
   });
 
-  test('a member holding a symbolic link ends the batch before it', () => {
+  test('a member holding a symbolic link ends the batch before it', async () => {
     const s = setup();
-    const out = call(s, [1, 5, 2]);
+    const out = await call(s, [1, 5, 2]);
     assert.equal(out.built, false);
     assert.match(out.reason, /#5 holds symbolic links/);
   });
 
-  test('a member or main that moved is retried; bad names are refused before git runs', () => {
+  test('a member or main that moved is retried; bad names are refused before git runs', async () => {
     const s = setup();
-    const moved = call(s, [1, 2], {
+    const moved = await call(s, [1, 2], {
       members: [s.member(1), { ...s.member(2), headSha: 'f'.repeat(40) }],
     });
     assert.equal(moved.retry, true);
-    assert.equal(call(s, [1, 2], { mainSha: 'f'.repeat(40) }).retry, true);
+    assert.equal((await call(s, [1, 2], { mainSha: 'f'.repeat(40) })).retry, true);
     const never = () => {
       throw new Error('git must not run');
     };
-    const bad = call(s, [1, 2], {
+    const bad = await call(s, [1, 2], {
       run: never,
       members: [s.member(1), { ...s.member(2), headRef: '--upload-pack=x' }],
     });
     assert.equal(bad.built, false);
-    assert.equal(call(s, [1], { run: never }).built, false);
+    assert.equal((await call(s, [1], { run: never })).built, false);
   });
+});
+
+test('with a pull request opened, the ledger names it in a commit pushed on top', async () => {
+  const s = setup();
+  const opened = [];
+  const out = await call(s, [1, 2], {
+    openPull: async (args) => {
+      opened.push(args);
+      return 77;
+    },
+  });
+  assert.equal(out.built, true);
+  assert.equal(out.pullNumber, 77);
+  assert.equal(out.note, 'ledger rows name the batch');
+  assert.equal(opened[0].branch, `${BATCH_PREFIX}1-2`);
+  const tip = s.g(s.origin, 'rev-parse', `refs/heads/${out.branch}`);
+  assert.equal(tip, out.headSha);
+  assert.match(s.g(s.origin, 'show', `${tip}:${REPORT_PATH}`), /completed by pull request #77$/);
+  assert.match(
+    s.g(s.origin, 'log', '-1', '--format=%s', tip),
+    /batch #77: name it in the progress ledger/,
+  );
+  const failed = await call(setup(), [1, 2], { openPull: async () => null });
+  assert.equal(failed.built, false);
+  assert.equal(failed.branch, `${BATCH_PREFIX}1-2`);
 });
 
 describe('batch body', () => {

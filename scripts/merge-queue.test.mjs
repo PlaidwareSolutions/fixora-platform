@@ -450,7 +450,7 @@ describe('readState', () => {
       { number: 8, labels: [{ name: 'other' }] },
     ],
     'branches/main': { commit: { sha: MAIN } },
-    'pulls?state=closed&base=main&sort=created&direction=desc&per_page=30': [],
+    'pulls?state=closed&base=main&sort=updated&direction=desc&per_page=50': [],
     [`actions/workflows/ci.yml/runs?head_sha=${MAIN}&event=push&per_page=100`]: {
       workflow_runs: [{ id: 5, status: 'completed', conclusion: 'success' }],
     },
@@ -700,21 +700,28 @@ describe('batches', () => {
   test('advance opens a pull request for a built batch and stops', async () => {
     const client = fakeClient({ 'POST pulls': { status: 201, body: { number: 90 } } });
     const built = [];
-    await advance(client, {
+    const log = await advance(client, {
       read: reader([green(1, A), green(2, B)]),
       sleep: noSleep,
-      makeBatch: (args) => {
+      makeBatch: async (args) => {
         built.push(args);
+        const pullNumber = await args.openPull({
+          branch: 'merge-queue/batch-1-2',
+          members: args.members,
+        });
         return {
           built: true,
           branch: 'merge-queue/batch-1-2',
           headSha: 'e'.repeat(40),
           members: args.members,
+          pullNumber,
+          note: 'ledger rows name the batch',
         };
       },
     });
     assert.equal(built[0].mainSha, MAIN);
     assert.deepEqual(writes(client), ['POST pulls']);
+    assert.match(log.at(-1), /batch #90 opened for #1, #2 \(ledger rows name the batch\)/);
     const body = client.calls.find(([m]) => m === 'POST')[2];
     assert.equal(body.head, 'merge-queue/batch-1-2');
     assert.equal(body.base, 'main');
@@ -722,33 +729,67 @@ describe('batches', () => {
     assert.match(body.body, /merge-queue-batch \{"base":"1{40}","members":\[\{"number":1/);
   });
 
-  test('a batch that cannot be built falls back to one at a time in the same run', async () => {
-    const client = fakeClient();
-    await advance(client, {
-      read: reader([green(1, A), green(2, B)]),
-      sleep: noSleep,
-      makeBatch: () => ({ built: false, reason: 'fewer than two members merge together' }),
-    });
-    assert.deepEqual(writes(client), ['PUT pulls/1/update-branch']);
-    const retry = fakeClient();
-    await advance(retry, {
-      read: reader([green(1, A), green(2, B)]),
-      sleep: noSleep,
-      makeBatch: () => ({ built: false, retry: true, reason: 'fetch failed' }),
-    });
-    assert.deepEqual(writes(retry), []);
+  test('a batch that cannot be built, for any reason, lets the head go alone in the same run', async () => {
+    for (const outcome of [
+      { built: false, reason: 'fewer than two members merge together' },
+      { built: false, retry: true, reason: 'fetch failed' },
+      { built: false, retry: true, branch: 'merge-queue/batch-1-2', reason: 'no pull request' },
+    ]) {
+      const client = fakeClient();
+      await advance(client, {
+        read: reader([green(1, A), green(2, B)]),
+        sleep: noSleep,
+        makeBatch: async () => outcome,
+      });
+      assert.deepEqual(writes(client), [
+        ...(outcome.branch ? ['DELETE git/refs/heads/merge-queue/batch-1-2'] : []),
+        'PUT pulls/1/update-branch',
+      ]);
+    }
   });
 
-  test('a merged batch unlabels and notes each member and deletes its branch', async () => {
+  test("an open batch is dropped when a member stops being ready or its body is not the queue's", () => {
+    const entries = [green(1, A), green(2, B)];
+    for (const over of [{ draft: true }, { unresolvedThreads: 1 }, { ci: 'failure' }]) {
+      const action = decide(state([green(1, A), green(2, B, over)], { batches: [batch()] }));
+      assert.equal(action.type, 'drop-batch', JSON.stringify(over));
+    }
+    const invalid = decide(
+      state(entries, {
+        batches: [{ number: 95, headRef: 'merge-queue/batch-x', invalid: true, members: [] }],
+      }),
+    );
+    assert.deepEqual([invalid.type, invalid.number], ['drop-batch', 95]);
+  });
+
+  test('a batch is not merged when main moved after the read, and a refusal retries or fails it', async () => {
+    const moved = fakeClient({}, { 'branches/main': { commit: { sha: 'n'.repeat(40) } } });
+    await advance(moved, {
+      read: reader([green(1, A), green(2, B)], { batches: [batch({ ci: 'success' })] }),
+      sleep: noSleep,
+    });
+    assert.deepEqual(writes(moved), []);
+    const transient = fakeClient({ 'PUT pulls/90/merge': 503 });
+    await advance(transient, {
+      read: reader([green(1, A), green(2, B)], { batches: [batch({ ci: 'success' })] }),
+      sleep: noSleep,
+    });
+    assert.deepEqual(writes(transient), ['PUT pulls/90/merge']);
+  });
+
+  test('a merged batch waits for GitHub to mark members merged, never closes one, and notes each', async () => {
+    let reads = 0;
     const client = fakeClient(
       { 'PUT pulls/90/merge': { status: 200, body: { sha: 'f'.repeat(40) } } },
       {
-        'pulls/1': { merged: true, state: 'closed' },
-        'pulls/2': { merged: false, state: 'open' },
-        [`compare/main...${B}?per_page=1`]: { status: 'behind' },
+        'pulls/1': { merged: true, state: 'closed', head: { sha: A } },
+        get 'pulls/2'() {
+          reads += 1;
+          return { merged: reads >= 3, state: reads >= 3 ? 'closed' : 'open', head: { sha: B } };
+        },
       },
     );
-    await advance(client, {
+    const log = await advance(client, {
       read: reader([green(1, A), green(2, B)], { batches: [batch({ ci: 'success' })] }),
       sleep: noSleep,
     });
@@ -757,15 +798,38 @@ describe('batches', () => {
       'DELETE issues/1/labels/queue',
       'POST issues/1/comments',
       'DELETE issues/2/labels/queue',
-      'PATCH pulls/2',
       'POST issues/2/comments',
       'DELETE git/refs/heads/merge-queue/batch-1-2',
     ]);
-    assert.deepEqual(client.calls.find(([, p]) => p === 'pulls/90/merge')[2].sha, 'e'.repeat(40));
+    assert.equal(reads, 3);
+    assert.deepEqual(client.calls.find(([, p]) => p === 'pulls/90/merge')[2], {
+      merge_method: 'merge',
+      sha: 'e'.repeat(40),
+    });
     assert.match(
       client.calls.find(([m, p]) => m === 'POST' && p === 'issues/1/comments')[2].body,
       /merged into main with batch #90 \(merge commit f{40}\), tested together with #2/,
     );
+    assert.equal(log[1], 'merged batch #90');
+  });
+
+  test('a member never marked merged, or pushed to meanwhile, is left open with a note', async () => {
+    const client = fakeClient(
+      { 'PUT pulls/90/merge': { status: 200, body: { sha: 'f'.repeat(40) } } },
+      {
+        'pulls/1': { merged: false, state: 'open', head: { sha: A } },
+        'pulls/2': { merged: false, state: 'open', head: { sha: D } },
+      },
+    );
+    await advance(client, {
+      read: reader([green(1, A), green(2, B)], { batches: [batch({ ci: 'success' })] }),
+      sleep: noSleep,
+    });
+    assert.ok(!writes(client).some((w) => w.startsWith('PATCH')));
+    const note = (n) =>
+      client.calls.find(([m, p]) => m === 'POST' && p === `issues/${n}/comments`)[2].body;
+    assert.match(note(1), /has not marked it merged yet/);
+    assert.match(note(2), /pushed to after that, so the newer commits did not/);
   });
 
   test('a failed batch is closed with the failure recorded, then the head goes alone', async () => {
@@ -808,7 +872,7 @@ describe('batches', () => {
     };
     const table = {
       'pulls?state=open&base=main&per_page=100&page=1': [batchPull],
-      'pulls?state=closed&base=main&sort=created&direction=desc&per_page=30': [
+      'pulls?state=closed&base=main&sort=updated&direction=desc&per_page=50': [
         { ...batchPull, number: 80, body: `${body}\n${FAILED_MARKER}` },
       ],
       'branches/main': { commit: { sha: MAIN } },

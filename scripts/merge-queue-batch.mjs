@@ -91,7 +91,7 @@ export function parseBatchBody(body) {
  * a runner fault, or `{ built: false, reason }` when fewer than two members merge cleanly (the queue
  * then goes one at a time).
  */
-export function buildBatch({
+export async function buildBatch({
   repo,
   repository,
   token,
@@ -103,6 +103,7 @@ export function buildBatch({
   read = (path) => readFileSync(path, 'utf8'),
   pushUrl = `https://github.com/${String(repository)}.git`,
   env = process.env,
+  openPull = null,
 }) {
   if (!SHA.test(mainSha) || !Array.isArray(members) || members.length < 2) {
     return { built: false, reason: 'an unexpected batch' };
@@ -209,7 +210,55 @@ export function buildBatch({
         reason: `the push was refused (${quoted(pushed.stderr)})`,
       };
     }
-    return { built: true, branch, headSha, members: included, stopped };
+    if (typeof openPull !== 'function') {
+      return { built: true, branch, headSha, members: included, stopped };
+    }
+    // Operating model section 8: the ledger rows a batch completes name the batch pull request,
+    // so its number is written with `reconcile --sync --pr` once the pull request exists.
+    const pullNumber = await openPull({ branch, members: included });
+    if (!Number.isInteger(pullNumber)) {
+      return {
+        built: false,
+        retry: true,
+        branch,
+        reason: 'the batch pull request could not be opened',
+      };
+    }
+    const named = run('node', [reconcile, '--sync', '--pr', String(pullNumber), '--root', dir], {
+      cwd: dir,
+      env: reconcileEnv(env),
+    });
+    let note = '';
+    if (named.status !== 0) {
+      note = `reconcile --pr failed (${quoted(named.stderr || named.stdout)})`;
+    } else if (git(['status', '--porcelain', '--', REPORT_PATH], dir).stdout.trim() !== '') {
+      const committed =
+        git(['add', '--', REPORT_PATH], dir).status === 0 &&
+        git(
+          [
+            ...IDENTITY,
+            'commit',
+            '--no-verify',
+            '-m',
+            `Merge queue batch #${String(pullNumber)}: name it in the progress ledger`,
+          ],
+          dir,
+        ).status === 0;
+      const again =
+        committed &&
+        git(['push', pushUrl, `+HEAD:refs/heads/${branch}`], dir, authEnv(token, gitEnv)).status ===
+          0;
+      note = again ? 'ledger rows name the batch' : 'the ledger commit could not be pushed';
+    }
+    return {
+      built: true,
+      branch,
+      headSha: git(['rev-parse', 'HEAD'], dir).stdout.trim(),
+      members: included,
+      stopped,
+      pullNumber,
+      note,
+    };
   } finally {
     if (added) {
       git(['merge', '--abort'], dir);
