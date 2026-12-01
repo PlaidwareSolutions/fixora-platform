@@ -30,8 +30,8 @@ describe('FIX-ENG-001: every repository method refuses a call outside a transact
     // expireOperations, oldestOverdueOperation and the eight of the erasure repository (26 -> 40);
     // its review adds markStaleFlagged, isErasureUnderway and listRecentlyErased (40 -> 43)
     // FIX-ENG-006 adds recordProviderReference, findEmailAttemptsByProviderReference and the
-    // spend guard's claim (43 -> 46)
-    expect(entries).toHaveLength(46);
+    // spend guard's claim (43 -> 46); G-ENG-005-3 adds readNotificationHealth (46 -> 47)
+    expect(entries).toHaveLength(47);
   });
 
   test.each(entries)('$name', async ({ call }) => {

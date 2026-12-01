@@ -7,6 +7,7 @@ import type {
   DeliveryAttempt,
   NewNotification,
   Notification,
+  NotificationHealthRow,
   NotificationRepository,
 } from '../../domain/aggregates/model.js';
 import {
@@ -15,6 +16,7 @@ import {
   ENGAGEMENT_WRITE_CONFLICT,
 } from '../../domain/errors/engagement-errors.js';
 import { isMintedChange } from '../../domain/state-machines/changes.js';
+import { classifyOutcome } from '../../domain/state-machines/delivery-rules.js';
 import {
   assertThat,
   isCode,
@@ -25,6 +27,7 @@ import {
   isVersionNumber,
 } from '../../domain/value-objects/checks.js';
 import {
+  DELIVERY_OUTCOMES,
   type DeliveryChannel,
   INBOX_STATE,
   type NotificationState,
@@ -185,6 +188,53 @@ const MARK_WITHHELD_SQL = `UPDATE engagement.notifications SET withheld_at = $3,
 // FIX-ENG-004 D-9, D-10: what the jobs read; a withheld notice is never listed (D-8)
 const IN_STATE_SQL = `SELECT ${NOTIFICATION_COLUMNS} FROM engagement.notifications
   WHERE state = $1 AND withheld_at IS NULL ORDER BY state_changed_at, id LIMIT $2`;
+// G-ENG-005-3 D-3: the notices waiting for a person, by channel, in one statement. A notice needs a
+// person when it is SENT ($2) and its latest attempt holds an answer outside the resolved outcomes
+// ($3, derived from the domain's classifyOutcome); an open attempt (no answer yet) is not counted.
+// The states are bound, never written as literals here (FIX-ENG-003 AC-3, `sources.test.ts`).
+const HEALTH_SQL = `SELECT 'FAILED_FINAL' AS backlog, n.channel, count(*)::integer AS count,
+    min(n.state_changed_at) AS oldest_at
+  FROM engagement.notifications n WHERE n.state = $1 GROUP BY n.channel
+  UNION ALL
+  SELECT 'NEEDS_PERSON' AS backlog, n.channel, count(*)::integer AS count,
+    min(a.outcome_recorded_at) AS oldest_at
+  FROM engagement.notifications n
+  JOIN engagement.delivery_attempts a ON a.notification_id = n.id
+   AND a.attempt_number = (SELECT max(b.attempt_number) FROM engagement.delivery_attempts b
+                            WHERE b.notification_id = n.id)
+  WHERE n.state = $2 AND a.outcome_code IS NOT NULL AND NOT (a.outcome_code = ANY ($3::text[]))
+  GROUP BY n.channel`;
+/** The terminal failure, and the state in which an unmapped answer leaves a notice (FIX-ENG-003 D-5). */
+const HEALTH_FINAL: NotificationState = 'FAILED_FINAL';
+const HEALTH_AWAITING: NotificationState = 'SENT';
+/** The outcomes that resolve an attempt (a delivery or a failure); any other answer needs a person. */
+const RESOLVED_OUTCOMES: readonly string[] = Object.freeze(
+  DELIVERY_OUTCOMES.filter((outcome) => classifyOutcome(outcome) !== 'UNRESOLVED'),
+);
+
+interface HealthRow extends QueryRow {
+  readonly backlog: string;
+  readonly channel: string;
+  readonly count: number;
+  readonly oldest_at: Date;
+}
+
+function toHealthRow(row: HealthRow): NotificationHealthRow {
+  const operation = 'readNotificationHealth';
+  const { backlog, channel, count } = row;
+  const isBacklog = backlog === 'FAILED_FINAL' || backlog === 'NEEDS_PERSON';
+  assertThat(isBacklog, operation, 'backlog', 'FAILED_FINAL or NEEDS_PERSON');
+  assertThat(isDeliveryChannel(channel), operation, 'channel', 'a delivery channel');
+  assertThat(Number.isSafeInteger(count) && count >= 1, operation, 'count', 'a positive count');
+  assertThat(isDate(row.oldest_at), operation, 'oldest_at', 'a valid Date');
+  return Object.freeze({
+    backlog: backlog as NotificationHealthRow['backlog'],
+    channel: channel as DeliveryChannel,
+    count,
+    oldestAt: row.oldest_at,
+  });
+}
+
 const ATTEMPT_COLUMNS_OF_A = ATTEMPT_COLUMNS.split(',')
   .map((column) => `a.${column.trim()}`)
   .join(', ');
@@ -582,6 +632,16 @@ export function createNotificationRepository(): NotificationRepository {
         limit,
       ]);
       return Object.freeze(rows.map(splitJoinedRow));
+    },
+
+    async readNotificationHealth(tx: Transaction) {
+      assertTransaction(tx, 'readNotificationHealth');
+      const { rows } = await tx.query<HealthRow>(HEALTH_SQL, [
+        HEALTH_FINAL,
+        HEALTH_AWAITING,
+        RESOLVED_OUTCOMES,
+      ]);
+      return Object.freeze(rows.map(toHealthRow));
     },
   });
 }

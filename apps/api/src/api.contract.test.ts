@@ -146,8 +146,11 @@ function declaredStatuses(document: unknown, method: string, path: string): stri
 }
 
 describe('the API and its OpenAPI contract', () => {
+  // read once: the contract is large, and each test reads the same file (a per-test read timed out
+  // under a loaded CI runner)
+  const contract = loadApiContract({ repositoryRoot, baseline: false });
+
   test('declare the same operations, with the same authentication', () => {
-    const contract = loadApiContract({ repositoryRoot, baseline: false });
     const declared = ROUTES.map((route) => ({
       operationId: route.operationId,
       method: route.method,
@@ -182,7 +185,6 @@ describe('the API and its OpenAPI contract', () => {
   });
 
   test('each operation publishes exactly the codes its route can answer, each in the composed catalog and answered with a declared status (FIX-ID-002 D13)', () => {
-    const contract = loadApiContract({ repositoryRoot, baseline: false });
     const byId = new Map(
       contract.operations.map((operation) => [operation.operationId, operation]),
     );
@@ -230,7 +232,6 @@ describe('the API and its OpenAPI contract', () => {
   });
 
   test('every Trust & Risk operation declares 401 and 403, and 404 when its request can name a missing resource (FIX-RISK-005 AC; reading R-2)', () => {
-    const contract = loadApiContract({ repositoryRoot, baseline: false });
     const risk = ROUTES.filter((route) => route.access?.permission.owner === 'trust-risk');
     // FIX-RISK-007: +3 (openIncident, getIncident, listIncidents)
     // FIX-RISK-008: +8 (openComplaint, five steps, getComplaint, listComplaints)
