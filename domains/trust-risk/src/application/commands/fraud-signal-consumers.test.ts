@@ -102,7 +102,9 @@ describe('FIX-RISK-011 the Commerce payment consumers', () => {
           occurredAt: new Date('2026-12-01T10:00:00.000Z'),
         },
       ]);
-      expect(JSON.stringify(calls)).not.toMatch(/4200|SENTINEL_STATE|USD/);
+      // the exact `toEqual` above already proves the amount is not read; only markers that cannot
+      // occur in a hex uuid are searched for (a number such as 4200 can, and made this flaky)
+      expect(JSON.stringify(calls)).not.toMatch(/SENTINEL_STATE|USD/);
     },
   );
 
