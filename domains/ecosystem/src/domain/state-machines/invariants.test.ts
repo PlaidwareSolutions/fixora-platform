@@ -30,7 +30,11 @@ import {
   isEntitlementCurrent,
   isOperatingIntegration,
 } from './invariant-rules.js';
-import { resendDelivery, scheduleDeliveryRetry } from './delivery-operations.js';
+import {
+  assertAttemptPermitted,
+  resendDelivery,
+  scheduleDeliveryRetry,
+} from './delivery-operations.js';
 import { stripComments } from './strip-comments.test-support.js';
 
 /**
@@ -125,10 +129,7 @@ describe('invariant 3: deliveries and inbound events are processed once', () => 
   test('every attempt of a delivery carries its own stable id', () => {
     const d = delivery('RETRYING');
     expect(deliveryIdempotencyKey(d)).toBe(d.id);
-    const resent = resendDelivery(d, {
-      integration: { id: d.integrationId, state: 'ACTIVE' },
-      entitlement: entitlement(),
-    });
+    const resent = resendDelivery(d);
     expect(resent.change.id).toBe(d.id);
     expect(resent.transition.aggregateId).toBe(d.id);
   });
@@ -281,7 +282,11 @@ describe('invariant 6: entitlement before delivery (OD-W10-12 A; the FIX-ECO-001
       integration: { id: d.integrationId, state: 'ACTIVE' as const },
       entitlement: revokedEntitlement(),
     };
-    expect(refusal(() => resendDelivery(delivery('RETRYING'), facts)).details).toEqual({
+    expect(
+      refusal(() => {
+        assertAttemptPermitted(delivery('RETRYING'), facts);
+      }).details,
+    ).toEqual({
       reason: 'ENTITLEMENT_NOT_CURRENT',
     });
   });

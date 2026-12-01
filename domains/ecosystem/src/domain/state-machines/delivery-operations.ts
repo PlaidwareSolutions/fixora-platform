@@ -19,12 +19,15 @@ import { DELIVERY_MACHINE, type DeliveryOperation } from './transitions.js';
  * functions of the loaded delivery and explicit inputs, each returning the minted change to save
  * under the version it read and one transition record, or throwing having written nothing.
  *
- * The order of one attempt (decision D-4; FIX-ECO-006 D-8): the command reads the facts and runs
- * `assertDeliverable` (a refusal ends the delivery before anything is sent), the transport makes the
- * attempt with the delivery's own id, and then, in one transaction: a pre-send refusal moves
+ * The order of one attempt (decision D-4; FIX-ECO-006 D-8; review m1): the command reads the facts
+ * and runs `assertAttemptPermitted` BEFORE the call (a refusal ends the delivery before anything is
+ * sent), the transport makes the attempt with the delivery's own id, and then, in one transaction: a
+ * pre-send refusal moves
  * `PENDING -> FAILED_FINAL` (or `RETRYING -> FAILED_FINAL`) and never passes through `SENT`; any
- * other outcome first records the attempt (`dispatchDelivery` or `resendDelivery`, into `SENT`)
- * and then the answer (`deliveryAnswerStep`: `ACKNOWLEDGED`, `RETRYING` or `FAILED_FINAL`). A
+ * other outcome first records the attempt (`dispatchDelivery` or `resendDelivery`, into `SENT`),
+ * which deliverability NEVER refuses: an attempt that was made is recorded even if the entitlement
+ * was revoked or the integration disabled after the call (Constitution section 23), and then the
+ * answer (`deliveryAnswerStep`: `ACKNOWLEDGED`, `RETRYING` or `FAILED_FINAL`). A
  * crash after the attempt and before that commit leaves the delivery where it was; the next attempt
  * carries the same delivery id, which the receiver deduplicates (invariant 3).
  */
@@ -46,19 +49,31 @@ function move(
   });
 }
 
-/** `DeliverWebhook`: the first attempt was made (`PENDING -> SENT`), under the recheck of D-7. */
-export function dispatchDelivery(delivery: WebhookDelivery, facts: DeliveryFacts): DeliveryMove {
+/**
+ * The gate of an attempt (decision D-7; review m1): called BEFORE the transport call, never when
+ * recording one. The delivery must be `PENDING` (a first attempt) or `RETRYING` (a retry), its
+ * integration must operate and its entitlement must be current; otherwise nothing is sent and the
+ * caller ends the delivery with `refuseDeliveryBeforeSend` or `abandonDelivery` (`NOT_DELIVERABLE`).
+ */
+export function assertAttemptPermitted(delivery: WebhookDelivery, facts: DeliveryFacts): void {
+  assertDelivery(delivery, 'assertAttemptPermitted');
+  const operation = delivery.state === 'RETRYING' ? 'resendDelivery' : 'dispatchDelivery';
+  moveTarget(DELIVERY_MACHINE, delivery.state, operation);
+  assertDeliverable(delivery, facts, 'assertAttemptPermitted');
+}
+
+/**
+ * `DeliverWebhook`: the first attempt WAS made (`PENDING -> SENT`). Recording it is never refused
+ * by deliverability: the gate was `assertAttemptPermitted` before the call (review m1).
+ */
+export function dispatchDelivery(delivery: WebhookDelivery): DeliveryMove {
   assertDelivery(delivery, 'dispatchDelivery');
-  moveTarget(DELIVERY_MACHINE, delivery.state, 'dispatchDelivery');
-  assertDeliverable(delivery, facts, 'dispatchDelivery');
   return move(delivery, 'dispatchDelivery');
 }
 
-/** The retry was made (`RETRYING -> SENT`, amendment A-2), under the same recheck. */
-export function resendDelivery(delivery: WebhookDelivery, facts: DeliveryFacts): DeliveryMove {
+/** The retry WAS made (`RETRYING -> SENT`, amendment A-2); recorded as `dispatchDelivery`. */
+export function resendDelivery(delivery: WebhookDelivery): DeliveryMove {
   assertDelivery(delivery, 'resendDelivery');
-  moveTarget(DELIVERY_MACHINE, delivery.state, 'resendDelivery');
-  assertDeliverable(delivery, facts, 'resendDelivery');
   return move(delivery, 'resendDelivery');
 }
 

@@ -11,6 +11,7 @@ import { isMintedChange } from './changes.js';
 import {
   abandonDelivery,
   acknowledgeDelivery,
+  assertAttemptPermitted,
   dispatchDelivery,
   failDelivery,
   refuseDeliveryBeforeSend,
@@ -153,22 +154,56 @@ describe('the answer step (decision D-6)', () => {
 });
 
 describe('attempts and pre-send refusals (decisions D-4, D-7)', () => {
-  test('an attempt is recorded only under the recheck: integration operating, entitlement current', () => {
-    const sent = dispatchDelivery(delivery('PENDING'), deliverableFacts());
-    expect(sent.change.state).toBe('SENT');
-    expect(isMintedChange(sent.change)).toBe(true);
-    expect(resendDelivery(delivery('RETRYING'), deliverableFacts('DEGRADED')).change.state).toBe(
-      'SENT',
-    );
+  test('the pre-call gate: an attempt is permitted only while the integration operates', () => {
+    expect(() => {
+      assertAttemptPermitted(delivery('PENDING'), deliverableFacts());
+    }).not.toThrow();
+    expect(() => {
+      assertAttemptPermitted(delivery('RETRYING'), deliverableFacts('DEGRADED'));
+    }).not.toThrow();
     for (const state of ['DRAFT', 'CONFIGURED', 'TESTING', 'FAILED', 'DISABLED'] as const) {
-      const error = refusal(() => dispatchDelivery(delivery('PENDING'), deliverableFacts(state)));
+      const error = refusal(() => {
+        assertAttemptPermitted(delivery('PENDING'), deliverableFacts(state));
+      });
       expect(error.code).toBe('ECOSYSTEM_DELIVERY_NOT_PERMITTED');
       expect(error.details).toEqual({ reason: 'INTEGRATION_NOT_OPERATING' });
     }
+  });
+
+  test('review m3: the pre-call gate refuses a first attempt and a retry under a revoked entitlement', () => {
     const revoked = { ...deliverableFacts(), entitlement: revokedEntitlement() };
-    expect(refusal(() => resendDelivery(delivery('RETRYING'), revoked)).details).toEqual({
-      reason: 'ENTITLEMENT_NOT_CURRENT',
-    });
+    for (const state of ['PENDING', 'RETRYING'] as const) {
+      const error = refusal(() => {
+        assertAttemptPermitted(delivery(state), revoked);
+      });
+      expect(error.code).toBe('ECOSYSTEM_DELIVERY_NOT_PERMITTED');
+      expect(error.details).toEqual({ reason: 'ENTITLEMENT_NOT_CURRENT' });
+    }
+  });
+
+  test('the gate holds only before an attempt: SENT and terminal deliveries are refused by the table', () => {
+    for (const state of ['SENT', 'ACKNOWLEDGED', 'FAILED_FINAL'] as const) {
+      expect(
+        refusal(() => {
+          assertAttemptPermitted(delivery(state), deliverableFacts());
+        }).code,
+      ).toBe('ECOSYSTEM_INVALID_STATE_TRANSITION');
+    }
+  });
+
+  test('review m1: an attempt that was made is recorded SENT even if revoked or disabled after the call', () => {
+    // the gate passed before the call; the facts changed before the recording transaction
+    assertAttemptPermitted(delivery('PENDING'), deliverableFacts());
+    const sent = dispatchDelivery(delivery('PENDING'));
+    expect(sent.change.state).toBe('SENT');
+    expect(isMintedChange(sent.change)).toBe(true);
+    expect(resendDelivery(delivery('RETRYING')).change.state).toBe('SENT');
+    // and the answer is then recorded as usual: the attempt is never hidden
+    expect(acknowledgeDelivery(delivery('SENT'), ANSWERS.acknowledged).change.state).toBe(
+      'ACKNOWLEDGED',
+    );
+    expect(dispatchDelivery.length).toBe(1);
+    expect(resendDelivery.length).toBe(1);
   });
 
   test('facts of another integration are the caller TypeError', () => {
@@ -176,7 +211,9 @@ describe('attempts and pre-send refusals (decisions D-4, D-7)', () => {
       integration: { id: '00000000-0000-4000-8000-000000000000', state: 'ACTIVE' as const },
       entitlement: entitlement(),
     };
-    expect(() => dispatchDelivery(delivery('PENDING'), foreign)).toThrow(TypeError);
+    expect(() => {
+      assertAttemptPermitted(delivery('PENDING'), foreign);
+    }).toThrow(TypeError);
   });
 
   test('a pre-send refusal ends PENDING or RETRYING in FAILED_FINAL, flagged for a person', () => {

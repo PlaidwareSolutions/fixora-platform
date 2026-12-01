@@ -3,6 +3,7 @@ import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 
 import {
   acknowledgeDelivery,
+  assertAttemptPermitted,
   dispatchDelivery,
 } from '../../domain/state-machines/delivery-operations.js';
 import {
@@ -98,8 +99,9 @@ describe('FIX-ECO-003: states are saved only through the machines', () => {
         ),
       ),
     ).toBeInstanceOf(TypeError);
+    assertAttemptPermitted(delivery, facts);
     const sent = await inTx((tx) =>
-      deliveries.saveDeliveryState(tx, dispatchDelivery(delivery, facts).change),
+      deliveries.saveDeliveryState(tx, dispatchDelivery(delivery).change),
     );
     expect(sent.state).toBe('SENT');
     const acknowledged = await inTx((tx) =>

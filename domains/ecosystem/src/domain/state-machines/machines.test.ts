@@ -22,7 +22,6 @@ import {
   PASSED_TEST,
   RETRY,
   STAFF,
-  deliverableFacts,
   delivery,
   integration,
 } from './fixtures.test-support.js';
@@ -81,11 +80,11 @@ const DELIVERY_RUN: Record<
   DeliveryOperation,
   (state: WebhookDeliveryState) => { change: { state: string }; transition: { to: string } }
 > = {
-  dispatchDelivery: (s) => dispatchDelivery(delivery(s), deliverableFacts()),
+  dispatchDelivery: (s) => dispatchDelivery(delivery(s)),
   acknowledgeDelivery: (s) => acknowledgeDelivery(delivery(s), ANSWERS.acknowledged),
   scheduleDeliveryRetry: (s) => scheduleDeliveryRetry(delivery(s), ANSWERS.timeout, 1, RETRY),
   failDelivery: (s) => failDelivery(delivery(s), ANSWERS.rejected, 1, RETRY),
-  resendDelivery: (s) => resendDelivery(delivery(s), deliverableFacts()),
+  resendDelivery: (s) => resendDelivery(delivery(s)),
   abandonDelivery: (s) => abandonDelivery(delivery(s), 'DESTINATION_REFUSED'),
   refuseDeliveryBeforeSend: (s) => refuseDeliveryBeforeSend(delivery(s), 'SECRET_UNAVAILABLE'),
 };
