@@ -103,6 +103,15 @@ const C = {
   facts: 'home-intelligence.part-installed-equipment-facts',
   outcome: 'home-intelligence.service-outcome-recorded',
 } as const;
+/**
+ * The worker's other consumers of `WORK_COMPLETED` (sorted): each keeps its own processed marker, so
+ * the forced Home failure holds none of them back (plan D-7; review m-4).
+ */
+const OTHER_WORK_COMPLETED_CONSUMERS = [
+  'commerce.work-completed',
+  'engagement.work-completed',
+  'fulfillment.work-completed',
+] as const;
 const WORKER_IDENTITY = {
   service_name: 'fixora-api',
   service_version: 'test',
@@ -1216,13 +1225,22 @@ describe('FIX-VS-008 part 1: completion to Digital Twin learning (server side)',
       'SELECT * FROM home.service_history_outcomes WHERE work_order_id = $1',
       [jobA.workOrderId],
     );
+    const outcomeEvent = await one(T.outcome, 'service_outcome_id', o1);
     expect(projectedOutcome).toMatchObject({
       service_outcome_id: o1,
       outcome_code: OUTCOME_CODES[0],
       actor_type: 'user',
       actor_id: outcomeStaff,
+      source_event_id: outcomeEvent.id,
+      recorded_by: systemActorId(C.outcome),
     });
     expect(projectedOutcome?.recorded_at).toBeInstanceOf(Date);
+    // the outcome is a staff record, not a technician one: its source is the staff actor and the
+    // SERVICE_OUTCOME_RECORDED event, and it carries no TECHNICIAN_CONFIRMED source type (the event
+    // has no `source_type` field and migration 0074 gives the row none; review m-4)
+    expect(Object.keys(projectedOutcome ?? {})).not.toContain('source_type');
+    expect(outcomeEvent.payload_json).not.toHaveProperty('source_type');
+    expect(outcomeEvent).toMatchObject({ actor_type: 'user', actor_id: outcomeStaff });
 
     // --- the technician-confirmed facts (OD-W7-22 A): technician as actor, the work order as the
     // source reference, observed at installation; the earlier facts kept and superseded
@@ -1417,7 +1435,7 @@ describe('FIX-VS-008 part 1: completion to Digital Twin learning (server side)',
     const unknownProperty = await history(stranger, randomUUID());
     const byStranger = await history(stranger);
     const byTechnician = await history(technician);
-    expect(byStranger.status).toBeGreaterThanOrEqual(400);
+    expect(unknownProperty.status).toBe(404);
     expect(answer(byStranger)).toEqual(answer(unknownProperty));
     expect(answer(byTechnician)).toEqual(answer(unknownProperty));
     for (const [what, operationId, path] of [
@@ -1429,13 +1447,6 @@ describe('FIX-VS-008 part 1: completion to Digital Twin learning (server side)',
       ],
       ['the twin', 'getPropertyTwin', `/properties/${propertyId}/twin`],
     ] as const) {
-      const foreignRead = await step(
-        `other household reads ${what}`,
-        stranger,
-        operationId,
-        'GET',
-        path,
-      );
       const unknownRead = await step(
         `other household reads ${what} of an unknown property`,
         stranger,
@@ -1443,9 +1454,12 @@ describe('FIX-VS-008 part 1: completion to Digital Twin learning (server side)',
         'GET',
         path.replace(propertyId, randomUUID()),
       );
-      expect(foreignRead.status, what).toBeGreaterThanOrEqual(400);
-      expect(answer(foreignRead), what).toEqual(answer(unknownRead));
-      expect(JSON.stringify(foreignRead.body)).not.toContain(VALUES.confirmedSerialA);
+      expect(unknownRead.status, what).toBe(404);
+      for (const who of [stranger, technician]) {
+        const foreignRead = await step(`${who.name} reads ${what}`, who, operationId, 'GET', path);
+        expect(answer(foreignRead), `${who.name}: ${what}`).toEqual(answer(unknownRead));
+        expect(JSON.stringify(foreignRead.body)).not.toContain(VALUES.confirmedSerialA);
+      }
     }
     expect((await history({ name: 'anonymous', principal: undefined })).status).toBe(401);
     // the owner's other property shows none of this job
@@ -1461,6 +1475,17 @@ describe('FIX-VS-008 part 1: completion to Digital Twin learning (server side)',
     );
     ok(otherTwin);
     expect(JSON.stringify(otherTwin.body)).not.toContain(VALUES.confirmedSerialA);
+    // invariant 2, the negative: an inference the job did not touch is not confirmed by completion
+    // (job A fitted nothing to the heat pump, so its AI-inferred serial stays the one current fact)
+    expect(
+      (await factsOf(unitB, 'identifier.serial')).map((f) => [
+        f.id,
+        f.source_type,
+        f.asserted,
+        f.status,
+        f.identifier,
+      ]),
+    ).toEqual([[inferredSerialB, 'AI_INFERRED', 'INFERRED', 'INFERRED', VALUES.inferredSerialB]]);
   }, 300_000);
 
   // =================================================================================================
@@ -1557,10 +1582,12 @@ describe('FIX-VS-008 part 1: completion to Digital Twin learning (server side)',
       o1: (await one(T.outcome, 'service_outcome_id', o1)).id,
       o2: (await one(T.outcome, 'service_outcome_id', o2)).id,
     };
-    // the earlier records held back four seconds: the later ones are delivered first
+    // the earlier records held back (far in the future) until the later ones are observed consumed:
+    // the order is forced by observation, not by a timer (review M-2)
+    const heldIds = `{${id.f1},${id.p1},${id.o1}}`;
     const held = await sql(
-      "UPDATE platform.outbox_events SET next_attempt_at = now() + interval '4 seconds' WHERE id = ANY($1::uuid[]) AND published_at IS NULL RETURNING id",
-      [`{${id.f1},${id.p1},${id.o1}}`],
+      "UPDATE platform.outbox_events SET next_attempt_at = now() + interval '1 day' WHERE id = ANY($1::uuid[]) AND published_at IS NULL RETURNING id",
+      [heldIds],
     );
     expect(held).toHaveLength(3);
     note(
@@ -1571,6 +1598,28 @@ describe('FIX-VS-008 part 1: completion to Digital Twin learning (server side)',
     );
     const from = w().lines.length;
     await w().start();
+    for (const [consumer, eventId] of [
+      [C.completed, id.done],
+      [C.finding, id.f2],
+      [C.outcome, id.o2],
+      [C.part, id.p2],
+    ] as const) {
+      await consumed(consumer, eventId, 'applied', from);
+    }
+    // the correction is refused while its predecessor is unseen; released right after its first
+    // failure, inside the retry window (8 attempts, 0.5 to 2 s backoff)
+    await consumed(C.facts, id.p2, 'failed', from);
+    const released = await sql(
+      'UPDATE platform.outbox_events SET next_attempt_at = now() WHERE id = ANY($1::uuid[]) AND published_at IS NULL RETURNING id',
+      [heldIds],
+    );
+    expect(released, 'the held records were still unpublished').toHaveLength(3);
+    note(
+      'job B: the held records released after the later ones were consumed',
+      'fixture',
+      'outbox next_attempt_at',
+      'released',
+    );
     await consumed(C.facts, id.p2, 'applied', from);
     await consumed(C.facts, id.p1, 'applied', from);
     for (const [consumer, eventId] of [
@@ -1633,6 +1682,7 @@ describe('FIX-VS-008 part 1: completion to Digital Twin learning (server side)',
     expect(
       serials.map((s) => [
         s.source_type,
+        s.asserted,
         s.status,
         s.identifier,
         s.supersedes_fact_id === null
@@ -1640,9 +1690,16 @@ describe('FIX-VS-008 part 1: completion to Digital Twin learning (server side)',
           : serials.findIndex((x) => x.id === s.supersedes_fact_id),
       ]),
     ).toEqual([
-      ['AI_INFERRED', 'SUPERSEDED', VALUES.inferredSerialB, null],
-      ['TECHNICIAN_CONFIRMED', 'SUPERSEDED', VALUES.firstSerialB, 0],
-      ['TECHNICIAN_CONFIRMED', 'TECHNICIAN_CONFIRMED', VALUES.correctedSerialB, 1],
+      // row 0: the inference's own provenance is still INFERRED (invariant 2), only its status moved
+      ['AI_INFERRED', 'INFERRED', 'SUPERSEDED', VALUES.inferredSerialB, null],
+      ['TECHNICIAN_CONFIRMED', 'TECHNICIAN_CONFIRMED', 'SUPERSEDED', VALUES.firstSerialB, 0],
+      [
+        'TECHNICIAN_CONFIRMED',
+        'TECHNICIAN_CONFIRMED',
+        'TECHNICIAN_CONFIRMED',
+        VALUES.correctedSerialB,
+        1,
+      ],
     ]);
     expect(serials[0]?.id).toBe(inferredSerialB);
     expect(
@@ -1710,7 +1767,14 @@ describe('FIX-VS-008 part 1: completion to Digital Twin learning (server side)',
         l.event_id === done.id &&
         l.outcome === 'failed',
     );
-    expect(failedAttempts).toHaveLength(8);
+    // the log is the worker's own and may hold a line more than the record; the record is exact
+    expect(failedAttempts.length).toBeGreaterThanOrEqual(8);
+    expect(
+      await sql(
+        'SELECT attempt_count, status, ops_case_id FROM platform.job_failures WHERE job_type = $1 AND job_id = $2',
+        [`event-consumer:${C.completed}`, done.id],
+      ),
+    ).toEqual([{ attempt_count: 8, status: 'open', ops_case_id: null }]);
     note(
       'job C: the projection failed eight times and was recorded',
       'fixora-worker',
@@ -1744,8 +1808,9 @@ describe('FIX-VS-008 part 1: completion to Digital Twin learning (server side)',
       "SELECT operation FROM platform.idempotency_records WHERE idempotency_key = $1 AND operation LIKE 'event-consumer:%' ORDER BY operation",
       [done.id],
     );
-    expect(otherConsumers.map((r) => r.operation)).not.toContain(`event-consumer:${C.completed}`);
-    expect(otherConsumers.length).toBeGreaterThan(0);
+    expect(otherConsumers.map((r) => r.operation)).toEqual(
+      OTHER_WORK_COMPLETED_CONSUMERS.map((name) => `event-consumer:${name}`),
+    );
     // the homeowner still sees the earlier jobs, and the work order as completed
     const meanwhile = await history(owner);
     expect(entriesOf(meanwhile).map((e) => e.work_order_id)).not.toContain(jobC.workOrderId);
@@ -1886,6 +1951,12 @@ describe('FIX-VS-008 part 1: completion to Digital Twin learning (server side)',
       [jobC.workOrderId],
     );
     expect(await workOrderTruth(jobC.workOrderId)).not.toBe(truth);
+    // the control's edit undone, so the row the suite leaves is the one the service wrote
+    await sql(
+      "UPDATE service.work_orders SET updated_at = updated_at - interval '1 second' WHERE id = $1",
+      [jobC.workOrderId],
+    );
+    expect(await workOrderTruth(jobC.workOrderId)).toBe(truth);
   }, 300_000);
 
   // =================================================================================================
