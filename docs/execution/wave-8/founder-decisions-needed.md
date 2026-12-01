@@ -819,7 +819,15 @@ Raised by `docs/implementation/FIX-OPS-002-plan.md` (Part 2, 2026-12-01). No fou
 - **What would close it.** A keyset cursor on `listOpsQueueCases` (`opened_at, id`, both orders), an additive Operations change, once a queue first exceeds 100 open cases.
 - **Placeholder (as built).** The page asks for 100 and says "Showing the first N cases. Narrow the filters to see others." when the server reports more; the server-side filters (state, assignee, order) are the way to narrow. No count is invented: the home's per-queue count is the server's own.
 
-## 19. Raised at planning: FIX-OPSW-010 (case workspace)
+## 19. Raised at planning: FIX-MGMT-012 (access and role administration)
+
+### G-MGMT-012-1 The waiting staff role changes are read one page at a time, first page only (lead; raised by `docs/implementation/FIX-MGMT-012-plan.md`, D-5)
+
+- **Gap.** The accounts page shows the first page of proposed staff role changes (`listRoleChangeRequests`, 50 a page); a further page is not read. Day-1 staff numbers do not reach it.
+- **What would close it.** A "show more" on the waiting changes, as the account list has.
+- **Placeholder (as built).** The first 50 waiting changes, oldest identifier first.
+
+## 20. Raised at planning: FIX-OPSW-010 (case workspace)
 
 ### G-OPSW-010-1 Start, wait and resume cannot be recorded on a case (lead; raised by `docs/implementation/FIX-OPSW-010-plan.md`, D-3)
 
@@ -827,7 +835,7 @@ Raised by `docs/implementation/FIX-OPS-002-plan.md` (Part 2, 2026-12-01). No fou
 - **What would close it.** An additive Operations server row: StartCaseWork, AwaitCase (external or customer) and ResumeCaseWork commands and routes, each with the version and a key, under the existing case keys or new ones the plan of that row decides; the workspace then offers them as it offers the others.
 - **Placeholder (as built).** Not offered. The workspace shows the state the server answered and says, in the states those moves would apply to, that they cannot be recorded yet. A case still resolves from ASSIGNED, IN_PROGRESS, ESCALATED and both WAITING states.
 
-## 20. Raised at planning: FIX-OPSW-011 (authorized manual actions)
+## 21. Raised at planning: FIX-OPSW-011 (authorized manual actions)
 
 ### G-OPSW-011-1 The rejection-path confirm has no closed reason list (owner; raised by `docs/implementation/FIX-OPSW-011-plan.md`, D-2)
 

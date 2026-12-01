@@ -131,6 +131,7 @@ getJobOffer
 getMatchCandidates
 getMyAvailability
 getMyCredentialStatus
+getMyEarnings
 getMyTechnician
 getNotificationDeliveryStatus
 getOpsCase
@@ -229,6 +230,7 @@ listRefusedCompletions
 listRiskQueue
 listRoleAssignments
 listRoleChangeRequests
+listRoles
 listServiceHistory
 listTechnicianActivationReview
 listTechnicianCredentials

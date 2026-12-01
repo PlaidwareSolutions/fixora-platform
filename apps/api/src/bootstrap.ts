@@ -62,6 +62,7 @@ import {
 import type { ServiceApplication } from '@fixora/domain-service-execution/application';
 import {
   createServiceExecutionFacade,
+  createServiceExecutionCompletedWork,
   createServiceExecutionWorkOrderCounts,
 } from '@fixora/domain-service-execution';
 
@@ -92,6 +93,7 @@ import {
   createOrganizationMembershipAdapter,
   createPaymentPartiesAdapter,
   createPayoutRiskAdapter,
+  createTechnicianWorkAdapter,
 } from './composition/commerce.js';
 import {
   PROVISIONAL_CLOSE_REASONS,
@@ -564,6 +566,11 @@ export async function startApi(options: ApiBootstrapOptions): Promise<void> {
       riskHolds: createPayoutRiskAdapter(
         createEligibilityBlockStateReader({ database: decisionDatabase, logger }),
       ),
+      // FIX-TECH-013 (plan D-5, D-6): the technician's own completed work, Supply and Service Execution
+      technicianWork: createTechnicianWorkAdapter({
+        supply: fulfillmentSupply,
+        completedWork: createServiceExecutionCompletedWork({ database: decisionDatabase }),
+      }),
     });
     // FIX-ENG-002 (ADR-0011 S2, P1; plan D-5, D-8, D-14): the Engagement application. Its
     // ContactFacts port reads Customer & Identity's facade on the decision pool, so every send reads
@@ -649,7 +656,11 @@ export async function startApi(options: ApiBootstrapOptions): Promise<void> {
           ecosystem: { application: ecosystem },
           ...(emailWebhook === undefined ? {} : { emailWebhook }),
           // FIX-COM-002: the Commerce payment routes (no provider composed, OD-W6-17)
-          commerce: { application: commerce },
+          commerce: {
+            application: commerce,
+            // FIX-TECH-013 (plan D-3): the company the earnings path names, confirmed through Supply
+            contractorExists: (contractorId) => fulfillmentSupply.contractorExists(contractorId),
+          },
           // FIX-PLAT-009: the staff reads of audit events and job failures, on the request pool
           // (no cross-domain call, ADR-0011 P1); each read writes its own audit row (OD-W8-08 A)
           platformRecords: { reads: createPlatformRecordReads({ database }) },
