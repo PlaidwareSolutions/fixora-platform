@@ -4373,6 +4373,60 @@ paths:
         - IDENTITY_STATE_INVALID
         - IDENTITY_USER_NOT_FOUND
         - INTERNAL_UNEXPECTED
+  /api/v1/manage/roles:
+    get:
+      operationId: listRoles
+      summary: 'List the role catalog (staff)'
+      description: 'ListRoles (FIX-MGMT-012 D-2): every role of the catalog, by key, with its kind (customer, partner or staff) and the scope type it is assigned at, so that a screen offers only the roles the server lists (ADR-0012 R10). The catalog holds no personal data. One audit row (identity.role.list) naming the count. Not idempotent. Staff route: two factors and the staff session. Permission role-assignment.read (platform_admin only).'
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: 'The catalog.'
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - data
+                  - meta
+                additionalProperties: false
+                properties:
+                  data:
+                    $ref: '#/components/schemas/StaffRoleListResponse'
+                  meta:
+                    $ref: '#/components/schemas/ResponseMeta'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+      x-fixora-error-codes:
+        - API_ACTOR_NOT_REGISTERED
+        - API_REQUEST_TIMEOUT
+        - AUTH_AUTHORIZER_UNAVAILABLE
+        - AUTH_CREDENTIAL_EXPIRED
+        - AUTH_CREDENTIAL_INVALID
+        - AUTH_FORBIDDEN
+        - AUTH_MULTI_FACTOR_REQUIRED
+        - AUTH_PROVIDER_UNAVAILABLE
+        - AUTH_REQUIRED
+        - AUTH_SESSION_TOO_OLD
+        - DATABASE_COMMIT_UNKNOWN
+        - DATABASE_SERIALIZATION_FAILURE
+        - DATABASE_STATEMENT_FAILED
+        - DATABASE_UNAVAILABLE
+        - IDENTITY_REQUEST_INVALID
+        - IDENTITY_STATE_INVALID
+        - IDENTITY_USER_NOT_FOUND
+        - INTERNAL_UNEXPECTED
   /api/v1/manage/role-change-requests:
     get:
       operationId: listRoleChangeRequests
@@ -26342,6 +26396,31 @@ components:
         version:
           type: integer
           minimum: 1
+    StaffRoleListResponse:
+      type: object
+      description: 'The role catalog (FIX-MGMT-012 D-2), by key.'
+      required:
+        - roles
+      additionalProperties: false
+      properties:
+        roles:
+          type: array
+          items:
+            type: object
+            required:
+              - role_key
+              - role_kind
+              - scope_type
+            additionalProperties: false
+            properties:
+              role_key:
+                type: string
+              role_kind:
+                type: string
+                description: 'customer, partner or staff. A staff role is changed through proposeRoleChange and approveRoleChange.'
+              scope_type:
+                type: string
+                description: 'platform, market or organization: the scope it is assigned at.'
     RoleChangeRequestPageResponse:
       description: 'One keyset page of role change requests.'
       type: object

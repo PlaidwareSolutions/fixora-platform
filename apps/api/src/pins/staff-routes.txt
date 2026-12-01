@@ -85,6 +85,7 @@ listRefusedCompletions
 listRiskQueue
 listRoleAssignments
 listRoleChangeRequests
+listRoles
 listTechnicianActivationReview
 listTradesWithSkills
 listUnconfirmedRejectionPaths

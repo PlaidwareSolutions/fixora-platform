@@ -887,6 +887,15 @@ export function identityRoutes(application: CustomerIdentityApplication): RouteD
           }),
         ),
     }),
+    // FIX-MGMT-012 D-2: the role catalog, so that a screen offers only the roles the server lists
+    route({
+      method: 'GET',
+      path: '/manage/roles',
+      operationId: 'listRoles',
+      access: staffAccess(access(ROLE_ASSIGNMENT_READ)),
+      errors: STAFF_READ_ERRORS,
+      handle: async (request) => ok(await queries.listRoles({ actor: actingUser(request) })),
+    }),
     route({
       method: 'GET',
       path: '/manage/role-change-requests',
