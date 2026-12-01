@@ -132,6 +132,7 @@ import {
 import {
   type ListRoleAssignmentsInput,
   type ListRoleChangeRequestsInput,
+  type ListRolesInput,
   type ListUsersInput,
   ROLE_ASSIGNMENT_READ,
   USER_CONTACT_REVEAL,
@@ -141,6 +142,7 @@ import {
   getUser,
   listRoleAssignments,
   listRoleChangeRequests,
+  listRoles,
   listUsers,
   revealUserContactDetails,
 } from '../application/queries/staff-reads.js';
@@ -268,12 +270,15 @@ export type {
 export type {
   ListRoleAssignmentsInput,
   ListRoleChangeRequestsInput,
+  ListRolesInput,
   ListUsersInput,
   RevealedContactDetailsDto,
   RoleChangeRequestDto,
   RoleChangeRequestPageDto,
   StaffRoleAssignmentDto,
   StaffRoleAssignmentPageDto,
+  StaffRoleDto,
+  StaffRoleListDto,
   StaffUserDto,
   StaffUserLookupDto,
   StaffUserPageDto,
@@ -656,6 +661,8 @@ export interface CustomerIdentityQueries {
   readonly listRoleChangeRequests: (
     input: ListRoleChangeRequestsInput,
   ) => ReturnType<typeof listRoleChangeRequests>;
+  /** `ListRoles` (FIX-MGMT-012 D-2): the role catalog, audited. */
+  readonly listRoles: (input: ListRolesInput) => ReturnType<typeof listRoles>;
   /** `GetOrganizationMemberships` (specification section 8): the user's own active memberships. */
   readonly getOrganizationMemberships: (
     userId: string,
@@ -783,6 +790,7 @@ export function createCustomerIdentityApplication(
     revealUserContactDetails: (input) => revealUserContactDetails(runtime, database, input),
     listRoleAssignments: (input) => listRoleAssignments(runtime, database, input),
     listRoleChangeRequests: (input) => listRoleChangeRequests(runtime, database, input),
+    listRoles: (input) => listRoles(runtime, database, input),
     getOrganizationMemberships: (userId) => getOrganizationMemberships(database, userId),
     listOrganizationMembers: (organizationId) => listOrganizationMembers(database, organizationId),
   };

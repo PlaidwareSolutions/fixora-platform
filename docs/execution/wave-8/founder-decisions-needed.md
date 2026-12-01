@@ -818,3 +818,11 @@ Raised by `docs/implementation/FIX-OPS-002-plan.md` (Part 2, 2026-12-01). No fou
 - **Gap.** `listOpsQueueCases` answers at most 100 cases for the filters, with `has_more`, and no cursor. A queue holding more than 100 open cases for a filter cannot be paged through on the screen.
 - **What would close it.** A keyset cursor on `listOpsQueueCases` (`opened_at, id`, both orders), an additive Operations change, once a queue first exceeds 100 open cases.
 - **Placeholder (as built).** The page asks for 100 and says "Showing the first N cases. Narrow the filters to see others." when the server reports more; the server-side filters (state, assignee, order) are the way to narrow. No count is invented: the home's per-queue count is the server's own.
+
+## 19. Raised at planning: FIX-MGMT-012 (access and role administration)
+
+### G-MGMT-012-1 The waiting staff role changes are read one page at a time, first page only (lead; raised by `docs/implementation/FIX-MGMT-012-plan.md`, D-5)
+
+- **Gap.** The accounts page shows the first page of proposed staff role changes (`listRoleChangeRequests`, 50 a page); a further page is not read. Day-1 staff numbers do not reach it.
+- **What would close it.** A "show more" on the waiting changes, as the account list has.
+- **Placeholder (as built).** The first 50 waiting changes, oldest identifier first.

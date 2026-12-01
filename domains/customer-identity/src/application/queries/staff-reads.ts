@@ -5,6 +5,7 @@ import { isRecord } from '@fixora/shared-types';
 import { IDENTITY_USER_NOT_FOUND } from '../../domain/errors/identity-errors.js';
 import { isSnakeKey, isUuid } from '../../domain/value-objects/identifiers.js';
 import { contactAddressRepository } from '../../infrastructure/repositories/contact-address-repository.js';
+import { roleCatalogRepository } from '../../infrastructure/repositories/role-catalog-repository.js';
 import {
   type RoleChangeRequest,
   type RoleChangeStatus,
@@ -119,6 +120,17 @@ export interface RoleChangeRequestDto {
 export interface RoleChangeRequestPageDto {
   readonly role_change_requests: readonly RoleChangeRequestDto[];
   readonly next_after: string | null;
+}
+
+/** One role of the catalog as staff see it (FIX-MGMT-012 D-2): its key, kind and scope type. */
+export interface StaffRoleDto {
+  readonly role_key: string;
+  readonly role_kind: string;
+  readonly scope_type: string;
+}
+
+export interface StaffRoleListDto {
+  readonly roles: readonly StaffRoleDto[];
 }
 
 export interface RevealedContactDetailsDto {
@@ -502,6 +514,38 @@ export function listRoleChangeRequests(
         next_after: found.length > limit ? (page[page.length - 1]?.id ?? null) : null,
       }),
       entry: { action: 'identity.role_change.list', after: { count: page.length, status } },
+    };
+  });
+}
+
+export interface ListRolesInput {
+  readonly actor: UserActor;
+}
+
+/**
+ * `ListRoles` (FIX-MGMT-012 D-2): every role of the catalog, by key, with its kind and scope type, so
+ * that a screen offers only the roles the server lists (ADR-0012 R10: roles are data). The catalog
+ * holds no personal data; the read is audited like every staff administration read (D-9), naming the
+ * count only. Permission `role-assignment.read`, enforced by the route.
+ */
+export function listRoles(
+  runtime: CommandRuntime,
+  database: Database,
+  input: ListRolesInput,
+): Promise<StaffRoleListDto> {
+  const record = inputOf(input, 'ListRoles');
+  const actor = assertUserActor(record.actor, 'ListRoles');
+  return audited(runtime, database, actor, async (tx) => {
+    const roles = await roleCatalogRepository.listRoles(tx);
+    return {
+      data: Object.freeze({
+        roles: Object.freeze(
+          roles.map((role) =>
+            Object.freeze({ role_key: role.key, role_kind: role.kind, scope_type: role.scopeType }),
+          ),
+        ),
+      }),
+      entry: { action: 'identity.role.list', after: { count: roles.length } },
     };
   });
 }
