@@ -16,12 +16,14 @@ import {
   readPaymentCall,
   readPaymentWebhook,
   callPaymentProvider,
+  registerPaymentProviders,
   resolvePaymentCall,
 } from '@fixora/platform-payments';
 import {
   type ScriptedPaymentProvider,
   createScriptedPaymentProvider,
   paymentWebhookData,
+  lapseTestPaymentCall,
   recordTestWebhookReceipt,
   scriptedFailure,
   succeed,
@@ -982,5 +984,151 @@ describe('FIX-COM-004 Part 3: the provider sweep (ReconcileProviderFacts)', () =
     // concluded: never examined again
     await sweepLater(20 + 3 * spacing);
     expect(await claimsOf(operationId)).toEqual([1, 2]);
+  });
+
+  /** A confirmation webhook naming the authorization's operation id. */
+  const confirmation = (eventId: string, job: Job, operationId: string) =>
+    deliver(eventId, {
+      subject: 'AUTHORIZATION',
+      outcome: 'CONFIRMED',
+      providerReference: reference('pi'),
+      amount: job.price,
+      operationId,
+    });
+  /** The end state both orders reach: a person, nothing applied, the conflict an item of its own. */
+  async function expectConflictBesideNotApplied(paymentId: string, operationId: string) {
+    expect(await stateOf(paymentId)).toBe('AUTHORIZATION_PENDING');
+    expect(await intentOf(operationId)).toMatchObject({ resolution: 'RECONCILIATION' });
+    expect((await itemsOf(paymentId)).map((item) => `${item.kind}:${item.status}`).sort()).toEqual([
+      'PROVIDER_ANSWER_CONFLICT:OPEN',
+      'PROVIDER_NOT_APPLIED:OPEN',
+    ]);
+    expect(appended.filter((e) => e.event_type === 'fixora.commerce.payment_authorized')).toEqual(
+      [],
+    );
+  }
+
+  test('re-review MINOR-1, MINOR-2: a confirmation against a call answered not applied is a conflict of its own, in either order', async () => {
+    // the answer first (PROVIDER_UNAVAILABLE: the intent stays open with its item), then the webhook
+    const first = seedJob(world);
+    const a = await authorizeAsked(first);
+    fake.scripts.authorize.script(scriptedFailure(PROVIDER_UNAVAILABLE, 'authorize'));
+    expect(await app.providerCalls.advance(followUpOf(a.asked))).toMatchObject({
+      kind: 'RECONCILIATION',
+      reconciliationKind: 'PROVIDER_NOT_APPLIED',
+    });
+    expect(await intentOf(a.operationId)).toMatchObject({ resolution: null });
+    expect(await confirmation(`evt_${randomUUID()}`, first, a.operationId)).toMatchObject({
+      disposition: 'RECONCILIATION',
+    });
+    await expectConflictBesideNotApplied(a.paymentId, a.operationId);
+
+    // the webhook first (held: no call record yet), then the answer, then the sweep
+    const second = seedJob(world);
+    const b = await authorizeAsked(second);
+    expect(await confirmation(`evt_${randomUUID()}`, second, b.operationId)).toMatchObject({
+      disposition: 'HELD',
+    });
+    fake.scripts.authorize.script(scriptedFailure(PROVIDER_UNAVAILABLE, 'authorize'));
+    await app.providerCalls.advance(followUpOf(b.asked));
+    expect((await sweepLater(1)).outcomes).toMatchObject({ fact_reconciliation: 1 });
+    await expectConflictBesideNotApplied(b.paymentId, b.operationId);
+  });
+
+  test('re-review NOTE 1: a call answered by itself between the claim and the read is concluded NOT_OPEN and applied by the advance', async () => {
+    const job = seedJob(world);
+    const { paymentId, operationId } = await authorizeAsked(job);
+    // the call is in flight (the provider has not answered) and its caller stalls past the lease
+    let release: () => void = () => undefined;
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    let reached: () => void = () => undefined;
+    const inFlight = new Promise<void>((resolve) => {
+      reached = resolve;
+    });
+    fake.scripts.authorize.script(answer('SUCCEEDED', reference('pi'), job.price.amountMinor));
+    const slow = registerPaymentProviders({
+      gateway: {
+        ...fake.gateway,
+        provider: fake.gateway.provider,
+        authorize: async (input, context) => {
+          reached();
+          await gate;
+          return fake.gateway.authorize(input, context);
+        },
+      },
+      payouts: fake.payouts,
+    });
+    const sending = callPaymentProvider(
+      db(),
+      slow,
+      {
+        operation: 'authorize',
+        input: {
+          operationId,
+          customerReference: `cus_${job.payerUserId.slice(0, 8)}`,
+          paymentMethodReference: 'pm_test_1',
+          amount: job.price,
+        },
+      },
+      { correlationId: 'test', cancellation: NEVER_CANCELLED },
+    );
+    try {
+      await inFlight;
+      await inTx((tx) => lapseTestPaymentCall(tx, operationId));
+      // Part 1 hands the lapsed call to a person: an unknown item, the intent open
+      await app.jobs.reconcilePayments({ now: new Date(world.now.getTime() + 11 * MINUTE) });
+      expect(await intentOf(operationId)).toMatchObject({
+        resolution: null,
+        reconciliation_item_id: expect.any(String),
+      });
+      // the provider sweep claims the read; before it reads, the call's own answer arrives
+      let armed = false;
+      let fired = false;
+      const real = db();
+      const database: Database = Object.freeze({
+        ...real,
+        transaction: async <T>(work: (tx: Transaction) => Promise<T>): Promise<T> => {
+          if (armed && !fired) {
+            fired = true;
+            release();
+            await sending;
+          }
+          return real.transaction(work);
+        },
+      });
+      const base = runtimeFor(db(), world, fake.providers);
+      const intents = {
+        ...base.intents,
+        claimReadAttempt: async (
+          tx: Transaction,
+          input: Parameters<typeof base.intents.claimReadAttempt>[1],
+        ) => {
+          const claimed = await base.intents.claimReadAttempt(tx, input);
+          if (input.operationId === operationId && claimed !== undefined) armed = true;
+          return claimed;
+        },
+      };
+      const summary = await reconcileProviderFactsSweep(
+        { ...base, database, intents },
+        { now: new Date(world.now.getTime() + 11 * MINUTE) },
+      );
+      expect(fired).toBe(true);
+      expect(summary.outcomes).toMatchObject({ read_not_open: 1 });
+    } finally {
+      release();
+      await sending;
+    }
+    expect(await attemptsOf(operationId)).toEqual([{ attempt: 1, outcome: 'NOT_OPEN' }]);
+    // no read reached the provider: the call was no longer open
+    expect(
+      fake
+        .sentInputs('getPaymentStatus')
+        .filter((input) => (input as { operationId?: string }).operationId === operationId),
+    ).toEqual([]);
+    // the call's own answer needs no person: the record-only advance applies it
+    expect(await stateOf(paymentId)).toBe('AUTHORIZED');
+    expect(await intentOf(operationId)).toMatchObject({ resolution: 'APPLIED' });
   });
 });

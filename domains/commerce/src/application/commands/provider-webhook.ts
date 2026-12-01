@@ -111,7 +111,9 @@ const settled = (disposition: ProviderEventDisposition, itemId: string | null = 
  * applied that answer (the process stopped between the record and Commerce), applying the fact
  * would let a webhook overrule the call's answer. Compared: the outcome always; the provider's
  * reference and amount when both carry one. A row with no final answer (`PENDING`, in flight,
- * unknown) has nothing to contradict.
+ * unknown) has nothing to contradict. Re-review MINOR-1: a call the provider answered it did not
+ * process (`NOT_APPLIED`, retryable or not) contradicts a confirmation; a decline says nothing
+ * against it.
  */
 export async function contradictsRecordedAnswer(
   tx: Transaction,
@@ -120,6 +122,7 @@ export async function contradictsRecordedAnswer(
   if (fact.ask.kind !== 'RECORDED') return false;
   const recorded = await readPaymentCall(tx, fact.ask.operationId);
   if (recorded === undefined) return false;
+  if (recorded.status === 'NOT_APPLIED') return fact.outcome === 'CONFIRMED';
   if (recorded.status !== 'SUCCEEDED' && recorded.status !== 'DECLINED') return false;
   const own = recorded.fact;
   if (fact.outcome !== (recorded.status === 'SUCCEEDED' ? 'CONFIRMED' : 'DECLINED')) return true;
@@ -168,6 +171,20 @@ export async function onOpenIntent(
     );
   }
   if (await contradictsRecordedAnswer(tx, fact)) {
+    if (intent.reconciliationItemId !== null) {
+      // re-review MINOR-2: the intent's item is about another cause (an unknown outcome, a call not
+      // applied) and keeps its kind (G-COM-004-5); the intent is handed to that person (resolved,
+      // no new link) and the conflict gets an item of its own naming the event, as for an intent
+      // already with a person
+      await openReconciliation(runtime, tx, intent, 'PROVIDER_ANSWER_CONFLICT', {
+        resolve: true,
+        ...about,
+      });
+      return settled(
+        'RECONCILIATION',
+        await openUnlinkedItem(runtime, tx, intent, 'PROVIDER_ANSWER_CONFLICT', about),
+      );
+    }
     const conflict = await openReconciliation(runtime, tx, intent, 'PROVIDER_ANSWER_CONFLICT', {
       resolve: true,
       ...about,
