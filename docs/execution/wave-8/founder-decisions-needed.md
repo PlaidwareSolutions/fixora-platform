@@ -742,6 +742,7 @@ Raised by `docs/implementation/FIX-OPS-004-plan.md` (2026-11-30). No founder, le
 - **Gap.** Part A1 does not build `TimelineProjection` or `GetUnifiedTimeline` (OD-W8-18 C: a projection table fed by consumers of the registered events each domain publishes, a query and a staff route), and does not schedule `SLAMonitor` or `StaleCaseReminder` in `fixora-worker`.
 - **What would close it.** Part A2 of FIX-OPS-004 (a second pull request); FIX-OPSW-004 waits for it.
 - **Placeholder.** The case shows its own history and the signals it received; no timeline exists; the SLA runs exist and are not scheduled.
+- **FIX-OPS-005 (2026-12-01).** FIX-OPS-005 proves every Operations route, consumer and job on `main`; the Part A2 consumers and route join that battery in Part A2's own pull request (the matrix inventory fails on a fifteenth route until it has a row), as the requirement says of Part B.
 
 ## 13. Raised at planning: FIX-MGMT-002 (market and service-region management)
 
@@ -761,6 +762,13 @@ Raised by `docs/implementation/FIX-OPS-002-plan.md` (Part 2, 2026-12-01). No fou
 - **Options.** (A) An expand migration adding a recorded-input column (a closed, kind-specific JSON shape validated by the kind's declaration, shown as "what will change" at authorization, FIX-OPS-001 D-8), then one row per kind with its port. (B) Those actions stay on their owning routes and the staff script (no manual action).
 - **Engineering recommendation.** A, in a later Wave 8 row once the manual-action screen (FIX-OPSW-011) shows what will change.
 - **Placeholder (as built, fails closed).** Three kinds exist (the takeover, the rejection-path confirm, the stranded work-order close); every other kind is refused `OPERATIONS_MANUAL_ACTION_KIND_UNKNOWN`. The stranded-review hand-over (OD-OPSW-005-03 (b)) still waits for Diagnosis's command.
+
+### G-OPS-005-1 "Refused and audited": a refusal is logged, not audited (lead; requirement wording; raised by the FIX-OPS-005 plan, D-6)
+
+- **Gap.** FIX-OPS-005 step 2 says each invariant refusal is "refused and audited", and specification section 15 lists "policy-driven blocks". The platform rule since FIX-PLAT-005 (and FIX-ID-005 G13, FIX-SVC-005 D-7) is that an audit row records a change; a refusal changes nothing and writes none.
+- **Options.** (A) As built: a refusal writes no audit row and is recorded in the request log with its stable code (no body text); the battery asserts both. (B) An audit row per refused privileged command (a platform change across every domain, not an Operations one).
+- **Engineering recommendation.** A, the house rule; B would be a platform requirement of its own.
+- **Placeholder (as built).** A. Recorded as a deviation from the requirement's wording for the owner.
 
 ### G-OPS-002-5 Whether `ops_agent` holds the manual-action keys (lead; authority; raised by the FIX-OPS-002 Part 2 plan, D-25)
 
