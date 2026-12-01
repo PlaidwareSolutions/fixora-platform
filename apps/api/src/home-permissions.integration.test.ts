@@ -17,7 +17,11 @@ import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 
 import { type IdentityApi, startIdentityApi } from './test-support/identity-api.js';
 import { FEATURE_FLAG_PERMISSIONS } from './routes/feature-flags.js';
-import { AUDIT_EVENT_READ, JOB_FAILURE_READ } from './routes/platform-records.js';
+import {
+  AUDIT_EVENT_READ,
+  AUDIT_EVENT_REVEAL,
+  JOB_FAILURE_READ,
+} from './routes/platform-records.js';
 import { EVENT_REDELIVER } from './routes/event-redeliveries.js';
 
 /**
@@ -93,6 +97,8 @@ describe('FIX-HOME-002 permission rows (AC-13)', () => {
         // FIX-PLAT-009: the two platform record reads
         AUDIT_EVENT_READ.key,
         JOB_FAILURE_READ.key,
+        // FIX-MGMT-013: the per-row audit reveal
+        AUDIT_EVENT_REVEAL.key,
         // G-PLAT-EVT-REDELIVER-1: the operator's event redelivery
         EVENT_REDELIVER.key,
         // FIX-OPS-002 Part 1: the eight Operations case and queue keys
