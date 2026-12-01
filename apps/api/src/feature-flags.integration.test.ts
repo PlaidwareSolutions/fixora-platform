@@ -149,7 +149,7 @@ describe('FIX-PLAT-010 the feature flag routes', () => {
     const agent = await activeUser(a());
     opsAgent = agent.principal;
     await assignRole(agent.userId, 'ops_agent');
-    // the real Customer & Identity Authorizer over the seeded permissions (migration 0110)
+    // the real Customer & Identity Authorizer over the seeded permissions (migration 0112)
     a().authorizer.useReal();
   });
 

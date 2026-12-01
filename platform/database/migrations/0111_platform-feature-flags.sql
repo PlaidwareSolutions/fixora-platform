@@ -1,4 +1,4 @@
--- 0109_platform-feature-flags.sql (FIX-PLAT-010)
+-- 0111_platform-feature-flags.sql (FIX-PLAT-010)
 -- owner: platform
 --
 -- The feature flag store and its governed write path (plan docs/implementation/FIX-PLAT-010-plan.md

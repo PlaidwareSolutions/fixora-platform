@@ -45,6 +45,7 @@ getComplaint
 getCredentialEvidence
 getDiagnosticEvidence
 getEligibilityBlocks
+getEventRedelivery
 getFraudSignals
 getIncident
 getMatchCandidates
@@ -113,6 +114,7 @@ rejectTechnician
 releaseRetentionHold
 renameCommunity
 renameServiceRegion
+requestEventRedelivery
 resolveComplaint
 resolveOpsCase
 resolveReconciliationItem

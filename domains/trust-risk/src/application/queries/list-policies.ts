@@ -1,4 +1,5 @@
 import type { Transaction } from '@fixora/platform-database';
+import type { ParameterKind, PolicyDefinition } from '@fixora/platform-policy';
 
 import type { DeclaredPolicies } from '../../domain/value-objects/declared-policies.js';
 import { policyDefinitionRepository } from '../../infrastructure/repositories/policy-definition-repository.js';
@@ -17,6 +18,9 @@ import { POLICY_VERSION_READ } from '../commands/permissions.js';
  * `risk.policy_definitions`, by name in byte order (the `COLLATE "C"` order of
  * `PolicyDefinitionRepository.list`), each with its owner, whether it is declared and registered,
  * and the `v<n>` of its `ACTIVE` versions. No value. Permission `policy-version.read` (D3).
+ * FIX-MGMT-004 D-2: a declared policy also carries its parameters' names and kinds from its code
+ * definition (structure, never a value), so an authoring screen can build a form from them (OD-W8-21
+ * A); a registered policy this deployable does not declare has none (`null`) and cannot be authored.
  */
 
 export interface PolicySummaryDto {
@@ -28,6 +32,8 @@ export interface PolicySummaryDto {
   readonly registered: boolean;
   /** The `v<n>` of its `ACTIVE` versions, by number. */
   readonly activeVersions: readonly string[];
+  /** Each declared parameter's kind, by name; `null` when the policy is not declared here. */
+  readonly parameters: Readonly<Record<string, ParameterKind>> | null;
 }
 
 export interface ListPoliciesResult {
@@ -39,6 +45,15 @@ export interface ListPoliciesDeps extends CommandDeps {
 }
 
 const NAME = 'ListPolicies';
+
+function parametersOf(
+  definition: PolicyDefinition | undefined,
+): Readonly<Record<string, ParameterKind>> | null {
+  if (definition === undefined) return null;
+  const entries = Object.entries(definition.parameters);
+  entries.sort(([left], [right]) => byteOrder(left, right));
+  return Object.freeze(Object.fromEntries(entries));
+}
 
 function byteOrder(left: string, right: string): number {
   if (left < right) return -1;
@@ -72,6 +87,7 @@ export function createListPolicies(
               declared: declared.has(definition.name),
               registered: true,
               activeVersions: Object.freeze(active.map((version) => version.label)),
+              parameters: parametersOf(declared.get(definition.name)?.definition),
             }),
           );
         }
@@ -85,6 +101,7 @@ export function createListPolicies(
               declared: true,
               registered: false,
               activeVersions: Object.freeze([]),
+              parameters: parametersOf(definition),
             }),
           );
         }

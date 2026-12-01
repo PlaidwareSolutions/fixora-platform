@@ -4,13 +4,12 @@ import {
   WORK_ORDER_ENDED_ASSIGNMENT_CLOSE,
   WORK_ORDER_REJECTION_PATH_CONFIRM,
 } from '@fixora/domain-service-execution/application';
-import type { HomeIntelligenceApplication } from '@fixora/domain-home-intelligence/application';
 import type { ServiceIdentity } from '@fixora/platform-observability';
 
 import type { RouteDefinition } from '../http/router.js';
 import { apiRootRoute } from './api-root.js';
 import { type HealthRoutesOptions, healthRoutes } from './health.js';
-import { type PropertyAccessLookup, homeRoutes } from './home.js';
+import { type HomeRoutesOptions, homeRoutes } from './home.js';
 import { type DiagnosisRoutesOptions, diagnosisRoutes } from './diagnosis.js';
 import { type EngagementRoutesOptions, engagementRoutes } from './engagement.js';
 import { identityRoutes } from './identity.js';
@@ -37,6 +36,7 @@ import {
 } from './operations.js';
 import { type FeatureFlagRoutesOptions, featureFlagRoutes } from './feature-flags.js';
 import { type PlatformRecordRoutesOptions, platformRecordRoutes } from './platform-records.js';
+import { type EventRedeliveryRoutesOptions, eventRedeliveryRoutes } from './event-redeliveries.js';
 
 /**
  * The domain modules the API composes routes for, each through its composition-root entry
@@ -52,10 +52,8 @@ export interface ApiDomains {
   readonly customerIdentity: CustomerIdentityApplication;
   /** FIX-ID-007: the organization routes, with the Supply confirmation their access declarations call. */
   readonly organization: OrganizationRoutesOptions;
-  readonly homeIntelligence: {
-    readonly application: HomeIntelligenceApplication;
-    readonly propertyAccess: PropertyAccessLookup;
-  };
+  /** FIX-HO-015: with the trade and text of the service history, composed by the bootstrap. */
+  readonly homeIntelligence: HomeRoutesOptions;
   readonly trustRisk: TrustRiskRoutesOptions;
   readonly diagnosis: DiagnosisRoutesOptions;
   /** FIX-SUP-002: the Marketplace Supply routes; their ports and the region lookup are composed by the bootstrap. */
@@ -101,6 +99,11 @@ export interface ApiDomains {
    * person and approved or declined by another), over the platform flag store, not a domain.
    */
   readonly featureFlags: FeatureFlagRoutesOptions;
+  /**
+   * G-PLAT-EVT-REDELIVER-1: the operator's audited re-delivery of one published event to one named
+   * consumer (the request record and its read), over the platform outbox package, not a domain.
+   */
+  readonly eventRedeliveries: EventRedeliveryRoutesOptions;
   /** FIX-OPS-002 Part 1: the Operations case and queue routes under `/api/v1/manage/ops`. */
   readonly operations: OperationsRoutesOptions;
 }
@@ -146,6 +149,7 @@ export function apiRoutes(
     ...commerceRoutes(domains.commerce),
     ...platformRecordRoutes(domains.platformRecords),
     ...featureFlagRoutes(domains.featureFlags),
+    ...eventRedeliveryRoutes(domains.eventRedeliveries),
     ...operationsRoutes(domains.operations, MANUAL_ACTION_OWNING_PERMISSIONS),
   ];
 }

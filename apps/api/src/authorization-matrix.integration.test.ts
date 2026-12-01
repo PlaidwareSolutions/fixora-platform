@@ -19,6 +19,7 @@ import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 import { homeRoutes } from './routes/home.js';
 import { identityRoutes } from './routes/identity.js';
 import { FEATURE_FLAG_PERMISSIONS } from './routes/feature-flags.js';
+import { EVENT_REDELIVERY_PERMISSIONS } from './routes/event-redeliveries.js';
 import { PLATFORM_RECORD_PERMISSIONS } from './routes/platform-records.js';
 import { stubApiDomains } from './test-support/domains.js';
 import { type IdentityApi, startIdentityApi } from './test-support/identity-api.js';
@@ -253,6 +254,9 @@ const ROLE_MATRIX: Readonly<Record<string, readonly string[]>> = Object.freeze({
     'feature-flag.read',
     'feature-flag.propose',
     'feature-flag.decide',
+    // G-PLAT-EVT-REDELIVER-1 (the identity-event-redeliver-permission migration): the operator's
+    // event redelivery, platform_admin only
+    'event.redeliver',
     // FIX-ENG-002 (the identity-engagement-permissions migration): templates, suppressions and the
     // delivery status of a notice, platform_admin only
     'message-template.version.create',
@@ -394,6 +398,7 @@ const DECLARED = new Map<string, string | null>(
     ...COMMERCE_PERMISSIONS,
     ...PLATFORM_RECORD_PERMISSIONS,
     ...FEATURE_FLAG_PERMISSIONS,
+    ...EVENT_REDELIVERY_PERMISSIONS,
     ...OPERATIONS_PERMISSIONS,
   ].map((declared) => [declared.permission.key, declared.resourceType]),
 );

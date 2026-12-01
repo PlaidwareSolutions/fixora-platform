@@ -3084,6 +3084,76 @@
       ]
     },
     {
+      "operationId": "requestEventRedelivery",
+      "method": "POST",
+      "path": "/api/v1/manage/event-redeliveries",
+      "security": [
+        "bearerAuth"
+      ],
+      "idempotent": true,
+      "versioned": false,
+      "stream": false,
+      "errorCodes": [
+        "API_ACTOR_NOT_REGISTERED",
+        "API_BODY_INVALID_JSON",
+        "API_BODY_TOO_LARGE",
+        "API_REQUEST_TIMEOUT",
+        "API_UNSUPPORTED_MEDIA_TYPE",
+        "AUTH_AUTHORIZER_UNAVAILABLE",
+        "AUTH_CREDENTIAL_EXPIRED",
+        "AUTH_CREDENTIAL_INVALID",
+        "AUTH_FORBIDDEN",
+        "AUTH_MULTI_FACTOR_REQUIRED",
+        "AUTH_PROVIDER_UNAVAILABLE",
+        "AUTH_RECENT_SIGN_IN_REQUIRED",
+        "AUTH_REQUIRED",
+        "AUTH_SESSION_TOO_OLD",
+        "DATABASE_COMMIT_UNKNOWN",
+        "DATABASE_SERIALIZATION_FAILURE",
+        "DATABASE_STATEMENT_FAILED",
+        "DATABASE_UNAVAILABLE",
+        "EVENT_REDELIVERY_EVENT_NOT_FOUND",
+        "EVENT_REDELIVERY_EXPIRED",
+        "EVENT_REDELIVERY_NOT_PUBLISHED",
+        "EVENT_REDELIVERY_PENDING",
+        "EVENT_REDELIVERY_REQUEST_INVALID",
+        "IDEMPOTENCY_KEY_INVALID",
+        "IDEMPOTENCY_KEY_REQUIRED",
+        "IDEMPOTENCY_KEY_REUSED",
+        "IDEMPOTENCY_REQUEST_IN_PROGRESS",
+        "INTERNAL_UNEXPECTED"
+      ]
+    },
+    {
+      "operationId": "getEventRedelivery",
+      "method": "GET",
+      "path": "/api/v1/manage/event-redeliveries/{redeliveryId}",
+      "security": [
+        "bearerAuth"
+      ],
+      "idempotent": false,
+      "versioned": false,
+      "stream": false,
+      "errorCodes": [
+        "API_ACTOR_NOT_REGISTERED",
+        "API_REQUEST_TIMEOUT",
+        "AUTH_AUTHORIZER_UNAVAILABLE",
+        "AUTH_CREDENTIAL_EXPIRED",
+        "AUTH_CREDENTIAL_INVALID",
+        "AUTH_FORBIDDEN",
+        "AUTH_MULTI_FACTOR_REQUIRED",
+        "AUTH_PROVIDER_UNAVAILABLE",
+        "AUTH_REQUIRED",
+        "AUTH_SESSION_TOO_OLD",
+        "DATABASE_COMMIT_UNKNOWN",
+        "DATABASE_SERIALIZATION_FAILURE",
+        "DATABASE_STATEMENT_FAILED",
+        "DATABASE_UNAVAILABLE",
+        "EVENT_REDELIVERY_NOT_FOUND",
+        "INTERNAL_UNEXPECTED"
+      ]
+    },
+    {
       "operationId": "listFeatureFlags",
       "method": "GET",
       "path": "/api/v1/manage/feature-flags",
@@ -8914,6 +8984,37 @@
         "IDEMPOTENCY_KEY_REUSED",
         "IDEMPOTENCY_REQUEST_IN_PROGRESS",
         "INTERNAL_UNEXPECTED"
+      ]
+    },
+    {
+      "operationId": "listServiceHistory",
+      "method": "GET",
+      "path": "/api/v1/properties/{propertyId}/service-history",
+      "security": [
+        "bearerAuth"
+      ],
+      "idempotent": false,
+      "versioned": false,
+      "stream": false,
+      "errorCodes": [
+        "API_ACTOR_NOT_REGISTERED",
+        "API_REQUEST_TIMEOUT",
+        "AUTH_AUTHORIZER_UNAVAILABLE",
+        "AUTH_CREDENTIAL_EXPIRED",
+        "AUTH_CREDENTIAL_INVALID",
+        "AUTH_FORBIDDEN",
+        "AUTH_MULTI_FACTOR_REQUIRED",
+        "AUTH_PROVIDER_UNAVAILABLE",
+        "AUTH_REQUIRED",
+        "AUTH_SESSION_TOO_OLD",
+        "DATABASE_COMMIT_UNKNOWN",
+        "DATABASE_SERIALIZATION_FAILURE",
+        "DATABASE_STATEMENT_FAILED",
+        "DATABASE_UNAVAILABLE",
+        "HOME_PROPERTY_NOT_FOUND",
+        "HOME_REQUEST_INVALID",
+        "INTERNAL_UNEXPECTED",
+        "SERVICE_PORT_UNAVAILABLE"
       ]
     },
     {

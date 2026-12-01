@@ -41,6 +41,7 @@ dispatch.escalate
 dispatch.exception.read
 dispatch.match
 equipment.write
+event.redeliver
 fact.dispute
 feature-flag.decide
 feature-flag.propose

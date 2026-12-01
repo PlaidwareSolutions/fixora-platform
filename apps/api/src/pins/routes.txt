@@ -109,6 +109,7 @@ getDiagnosticEvidence
 getEffectiveConsent
 getEligibilityBlocks
 getEquipment
+getEventRedelivery
 getFraudSignals
 getHealthLive
 getHealthReady
@@ -210,6 +211,7 @@ listRefusedCompletions
 listRiskQueue
 listRoleAssignments
 listRoleChangeRequests
+listServiceHistory
 listTechnicianActivationReview
 listTechnicianCredentials
 listTechnicianPropertyEquipment
@@ -264,6 +266,7 @@ requestAccountDeletion
 requestCompletionEvidenceUpload
 requestCredentialEvidenceUpload
 requestDataExport
+requestEventRedelivery
 requestMediaUpload
 requestScopeChange
 requestScopeChangeV2

@@ -246,7 +246,9 @@ Part B, the commands, the queries and the facade:
 - Queries (`application/queries/`, D11): `GetEffectivePolicy` (path check before any read, the
   resolver, `{ effective: null }` when none applies, values whole with placeholders as
   references), `GetPolicyDecision` (`POLICY_DECISION_NOT_FOUND`), `ListPolicies` (declared and
-  registered policies by name in byte order, with their `ACTIVE` labels), `ListPolicyVersions`
+  registered policies by name in byte order, with their `ACTIVE` labels and, since FIX-MGMT-004
+  D-2, each declared policy's parameter kinds by name, `null` when not declared here; structure,
+  never a value), `ListPolicyVersions`
   (every state, by number, no values), `GetRetentionHolds` (`held` and the `ACTIVE` holds without
   reasons or actors; any failure throws; the answer is a snapshot with no check-then-act guarantee
   against a hold placed after it returns, OD-RISK-002-04 and H-15) and `previewPolicy` (the evaluation without persistence;

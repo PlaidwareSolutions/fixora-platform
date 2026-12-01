@@ -226,6 +226,8 @@ test.describe('the markets screen (FIX-MGMT-002)', () => {
     page,
     context,
   }) => {
+    // the browser's own report of a request it could not send while offline
+    expectConsoleErrors(/ERR_INTERNET_DISCONNECTED/);
     const gs = new GeographyStub();
     await enter(page, gs);
     await ready(page);

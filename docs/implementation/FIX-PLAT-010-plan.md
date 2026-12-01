@@ -84,7 +84,7 @@ Built on `worktree-agent-a5126ca0bd2e83d77` from `2fc62d22`, not pushed. Every d
 ### What changed
 
 - **`platform/feature-flags`**: `catalog.ts` (new); `state.ts` exports `MAX_FLAG_RULES` and `readFlagRules`; `store.ts` entry and `store/` (`errors.ts`, `repository.ts`, `commands.ts`, `reads.ts`, `postgres-source.ts`, unit and integration tests); `package.json` exports `./store`, new dependencies, `test:integration`; integration vitest config; README.
-- **Migrations**: `0109_platform-feature-flags.sql` (owner `platform`), `0110_identity-feature-flag-permissions.sql` (owner `customer-identity`); `platform/database/src/testing.ts` bundled tables and functions.
+- **Migrations**: `0111_platform-feature-flags.sql` (owner `platform`), `0112_identity-feature-flag-permissions.sql` (owner `customer-identity`); `platform/database/src/testing.ts` bundled tables and functions.
 - **`apps/api`**: `routes/feature-flags.ts`, `composition/feature-flags.ts`, `flag-definitions.ts` (new); `ApiDomains.featureFlags`; bootstrap builds the catalog first and composes the source on the decision pool; test harnesses; `feature-flags.integration.test.ts` (new); contract catalog, matrix and pins.
 - **`apps/worker`**: `flag-definitions.ts` (new); bootstrap builds the catalog and composes the source after the migration gate.
 - **Contract**: four operations and six schemas in `contracts/api/openapi.yaml`; generated artefacts and `@fixora/api-client` regenerated.
@@ -194,5 +194,5 @@ Inherited minor, recorded and not changed: the grant query share-locks the role 
 
 Migrations: per the lead, no further merge of `main` and no rename on this branch; they stay `0106`/`0107` here and the lead renumbers them at merge.
 
-**At merge (2026-12-01).** `main` had taken `0106`/`0107` (FIX-RISK-011) and `0108` (FIX-GROW-001), so the lead renamed the two files to `0109_platform-feature-flags.sql` and `0110_identity-feature-flag-permissions.sql` (file name, header line and the references in the store suite and README; no SQL changed) and regenerated the contract artefacts after merging `origin/main`.
+**At merge (2026-12-01).** `main` had taken `0106`/`0107` (FIX-RISK-011), `0108` (FIX-GROW-001) and `0109`/`0110` (G-PLAT-EVT-REDELIVER-1, #555), so the lead renamed the two files to `0111_platform-feature-flags.sql` and `0112_identity-feature-flag-permissions.sql` (file name, header line and the references in the store suite and README; no SQL changed) and regenerated the contract artefacts after merging `origin/main`.
 

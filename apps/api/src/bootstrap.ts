@@ -44,6 +44,7 @@ import {
   createTelemetry,
 } from '@fixora/platform-observability';
 import { findRepositoryRoot, loadEventContracts } from '@fixora/platform-events';
+import { CONSUMER_MARKER_WINDOW } from '@fixora/platform-idempotency';
 import { createOutbox } from '@fixora/platform-outbox';
 
 import { createMarketplaceSupplyFacade } from '@fixora/domain-marketplace-supply';
@@ -77,6 +78,7 @@ import {
   composeFlagCatalog,
   composeFlagSource,
 } from './composition/feature-flags.js';
+import { createEventRedeliveries } from './composition/event-redeliveries.js';
 import { createPlatformRecordReads } from './composition/platform-records.js';
 import {
   COMMERCE_DECIDED_VALUE_POLICIES,
@@ -112,6 +114,7 @@ import {
 } from './composition/diagnosis.js';
 import { composeHomeIntelligence } from './composition/home-intelligence.js';
 import { composeTechnicianBrief } from './composition/technician-brief.js';
+import { composeServiceHistoryText } from './composition/service-history.js';
 import { composeWorkOrderEquipment } from './composition/work-order-equipment.js';
 import {
   composeSupply,
@@ -590,6 +593,14 @@ export async function startApi(options: ApiBootstrapOptions): Promise<void> {
           homeIntelligence: {
             application: homeIntelligence,
             propertyAccess: customerIdentity.propertyAccess,
+            // FIX-HO-015 (plan D-4, D-5, D-7; ADR-0011 R1, S4): the trade of each history entry from
+            // Fulfillment's request read and the creator's text from Service Execution's household
+            // reads, by the ids the entry carries; a GET holds no transaction, so both run on their
+            // own short transactions on the request pool (P1)
+            serviceHistoryText: composeServiceHistoryText({
+              requests: fulfillment.queries,
+              workOrders: serviceExecution.queries,
+            }),
           },
           trustRisk: {
             application: trustRisk,
@@ -624,6 +635,13 @@ export async function startApi(options: ApiBootstrapOptions): Promise<void> {
             catalog: flagCatalog,
             staffGrants: customerIdentity.application.staffGrants,
           }),
+          // G-PLAT-EVT-REDELIVER-1: the operator's event redelivery requests (the worker delivers)
+          eventRedeliveries: {
+            redeliveries: createEventRedeliveries({
+              database,
+              markerWindow: CONSUMER_MARKER_WINDOW,
+            }),
+          },
           // FIX-OPS-002 Part 1 (plan D-13, D-18): the Operations case and queue routes, on the request
           // pool, no cross-domain call (ADR-0011 P1). No escalation reason exists until the owner
           // names the list (OD-OPS-002-01), so every escalation is refused

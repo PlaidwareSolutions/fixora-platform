@@ -32,7 +32,7 @@ import {
 
 /**
  * FIX-HOME-005 part A: the authorization matrix (plan decisions D2, D3, D7, D11; section 1.2.1),
- * route-table driven, through the real pipeline and PostgreSQL. Every one of the 33 Home
+ * route-table driven, through the real pipeline and PostgreSQL. Every one of the 34 Home
  * Intelligence routes is called by every actor kind of `test-support/home-actors.ts`, and each cell
  * asserts its status and code, and for every non-2xx cell that nothing was written: no `home` row,
  * audit row, outbox row or idempotency record. The suite runs once per actor provider: provider A
@@ -107,7 +107,7 @@ const v = (context: Context) => ({ expected_version: context.fixture.version });
 const geography = { market: 1, region: 1, community: 1 };
 
 /**
- * The 33 routes (FIX-HOME-009 added six). Property commands run in this order on one fixture, so activation and archiving
+ * The 34 routes (FIX-HOME-009 added six, FIX-HO-015 one). Property commands run in this order on one fixture, so activation and archiving
  * come last; the set is held equal to the contract's Home operations below.
  */
 const ROUTES: readonly MatrixRoute[] = [
@@ -213,6 +213,8 @@ const ROUTES: readonly MatrixRoute[] = [
     [
       ['listWarranties', (context: Context) => `${at(context)}/warranties`],
       ['listMaintenanceRecords', (context: Context) => `${at(context)}/maintenance-records`],
+      // FIX-HO-015 (plan D-3): the history read, property.read through the D5 check
+      ['listServiceHistory', (context: Context) => `${at(context)}/service-history`],
     ] as const
   ).map(([operationId, path]): MatrixRoute => ({
     operationId,
@@ -461,9 +463,12 @@ function expectedCell(route: MatrixRoute, kind: ActorKind): Cell {
   }
 }
 
-/** The cell on an `ARCHIVED` property: every allowed command is refused with 409. */
+/** The cell on an `ARCHIVED` property: every allowed command is refused with 409, the history read 404. */
 function archivedCell(route: MatrixRoute, kind: ActorKind): Cell {
   const fresh = expectedCell(route, kind);
+  // FIX-HO-015: ListServiceHistory reads no archived property (FIX-HOME-008 D-10, specification
+  // section 18): every reader the pipeline admits gets the unknown property's answer
+  if (route.operationId === 'listServiceHistory' && fresh.status < 400) return HIDDEN;
   if ((route.group !== 'command' && route.group !== 'record') || fresh.status >= 400) return fresh;
   return { status: 409, code: 'HOME_PROPERTY_ARCHIVED' };
 }
@@ -618,6 +623,14 @@ describe.each(HOME_ACTOR_PROVIDERS)('FIX-HOME-005 authorization matrix, $name', 
           [],
         ]);
         break;
+      // FIX-HO-015: no completed work on the fixture (and placeholder C: only the caller's own)
+      case 'listServiceHistory':
+        expect([data.property_id, data.entries, data.next_after], label).toEqual([
+          fixture.propertyId,
+          [],
+          null,
+        ]);
+        break;
       default:
         throw new Error(`no body check for ${label}`);
     }
@@ -679,7 +692,7 @@ describe.each(HOME_ACTOR_PROVIDERS)('FIX-HOME-005 authorization matrix, $name', 
     await api?.close();
   });
 
-  test('AC-01: the table is the 33 Home Intelligence routes, the composed ones and the contract operations alike', () => {
+  test('AC-01: the table is the 34 Home Intelligence routes, the composed ones and the contract operations alike', () => {
     const operationIds = ROUTES.map((route) => route.operationId).sort();
     const published = a()
       .contract.operations.filter((operation) =>
@@ -693,8 +706,8 @@ describe.each(HOME_ACTOR_PROVIDERS)('FIX-HOME-005 authorization matrix, $name', 
         .map((route) => route.operationId)
         .sort(),
     ).toEqual(operationIds);
-    // FIX-HOME-009 adds six
-    expect(operationIds).toHaveLength(33);
+    // FIX-HOME-009 adds six; FIX-HO-015 the history read
+    expect(operationIds).toHaveLength(34);
     // each row names the permission its composed route declares
     const declared = new Map(
       homeRoutes(stubApiDomains().homeIntelligence).map((route) => [

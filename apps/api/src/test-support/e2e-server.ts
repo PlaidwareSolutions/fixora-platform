@@ -78,7 +78,7 @@ import {
   runWithContext,
 } from '@fixora/platform-observability';
 import { isAppError } from '@fixora/platform-errors';
-import { consumeOnce } from '@fixora/platform-idempotency';
+import { CONSUMER_MARKER_WINDOW, consumeOnce } from '@fixora/platform-idempotency';
 import { noActiveVersionError } from '@fixora/platform-policy';
 import { createOutbox, createOutboxDispatcher } from '@fixora/platform-outbox';
 
@@ -89,6 +89,7 @@ import {
 } from '../composition/diagnosis.js';
 import { createBookingAreaReader } from '../composition/booking-area.js';
 import { readBookingCase } from '../composition/diagnosis-booking.js';
+import { composeServiceHistoryText } from '../composition/service-history.js';
 import { composeCustomerIdentity } from '../composition/customer-identity.js';
 import {
   FULFILLMENT_DECIDED_VALUE_POLICIES,
@@ -102,6 +103,7 @@ import { composeHomeIntelligence } from '../composition/home-intelligence.js';
 import { composeOrganizationConfirmation } from '../composition/organization.js';
 import { composeContractorJobReport } from '../composition/contractor-job-report.js';
 import { composeFeatureFlagRoutes, composeFlagCatalog } from '../composition/feature-flags.js';
+import { createEventRedeliveries } from '../composition/event-redeliveries.js';
 import { createPlatformRecordReads } from '../composition/platform-records.js';
 import { createIncidentWorkOrderReader } from '../composition/incident-work-order.js';
 import { createBlockSubjectReader } from '../composition/block-subject.js';
@@ -863,6 +865,7 @@ export async function startE2eApi(): Promise<{ close(): Promise<void> }> {
   });
   const webOrigin = process.env.E2E_WEB_ORIGIN ?? 'http://127.0.0.1:3101';
   // FIX-OPS-002 Part 2: hoisted so the Operations manual-action ports reach the same application
+  // (FIX-HO-015: also the service history's text reads)
   const serviceExecutionApplication = composeServiceApplication({
     database,
     // FIX-SVC-007 D-5: refused completions recorded on the decision pool, as the bootstrap
@@ -908,6 +911,13 @@ export async function startE2eApi(): Promise<{ close(): Promise<void> }> {
             catalog: composeFlagCatalog([]),
             staffGrants: application.staffGrants,
           }),
+          // G-PLAT-EVT-REDELIVER-1: the operator's event redelivery requests (the worker delivers)
+          eventRedeliveries: {
+            redeliveries: createEventRedeliveries({
+              database,
+              markerWindow: CONSUMER_MARKER_WINDOW,
+            }),
+          },
           // FIX-OPS-002 Part 1: the Operations routes, as the bootstrap (no escalation reason)
           operations: {
             application: composeOperationsApplication({
@@ -979,7 +989,16 @@ export async function startE2eApi(): Promise<{ close(): Promise<void> }> {
             application,
             organizations: composeOrganizationConfirmation({ decisionDatabase }),
           },
-          homeIntelligence: { application: home, propertyAccess: composition.propertyAccess },
+          homeIntelligence: {
+            application: home,
+            propertyAccess: composition.propertyAccess,
+            // FIX-HO-015: as the bootstrap, over Fulfillment's request read and Service Execution's
+            // household reads
+            serviceHistoryText: composeServiceHistoryText({
+              requests: fulfillment.queries,
+              workOrders: serviceExecutionApplication.queries,
+            }),
+          },
           diagnosis,
           trustRisk: {
             application: trustRisk,
