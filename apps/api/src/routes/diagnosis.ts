@@ -764,6 +764,9 @@ export function diagnosisRoutes(options: DiagnosisRoutesOptions): RouteDefinitio
             ? [
                 error('DIAGNOSIS_AI_VERSION_NOT_FOUND'),
                 error('DIAGNOSIS_AI_ROLLOUT_SECOND_PERSON_REQUIRED'),
+                // review M-1: both grants re-read at approval (FIX-ID-009 m-2, m-A)
+                error('DIAGNOSIS_AI_ROLLOUT_APPROVER_INELIGIBLE'),
+                error('DIAGNOSIS_AI_ROLLOUT_PROPOSER_INELIGIBLE'),
                 error('DIAGNOSIS_AI_ROLLOUT_STALE'),
                 error('DIAGNOSIS_AI_PROVIDER_CHANGE_NOT_A_ROLLOUT'),
                 error('DIAGNOSIS_AI_MODEL_SWITCH_OWNER_APPROVAL_REQUIRED'),

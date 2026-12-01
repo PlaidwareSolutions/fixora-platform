@@ -16547,7 +16547,7 @@
       "post": {
         "operationId": "approveAiRollout",
         "summary": "Approve an AI rollout",
-        "description": "ApproveAiRollout (FIX-DIAG-011, founder round 27): a second staff member, never the proposer, activates the proposal at the version read; the active set it was proposed against is superseded. Permission ai-rollout.decide (platform_admin only); two factors and a sign-in within 15 minutes.",
+        "description": "ApproveAiRollout (FIX-DIAG-011, founder round 27): a second staff member, never the proposer, activates the proposal at the version read; the approver must still hold ai-rollout.decide and the proposer ai-rollout.propose on an active account, or the proposal stays proposed; the active set it was proposed against is superseded. Permission ai-rollout.decide (platform_admin only); two factors and a sign-in within 15 minutes.",
         "security": [
           {
             "bearerAuth": []
@@ -16656,6 +16656,8 @@
           "DIAGNOSIS_AI_PROVIDER_CHANGE_NOT_A_ROLLOUT",
           "DIAGNOSIS_AI_ROLLOUT_DECIDED",
           "DIAGNOSIS_AI_ROLLOUT_NOT_FOUND",
+          "DIAGNOSIS_AI_ROLLOUT_PROPOSER_INELIGIBLE",
+          "DIAGNOSIS_AI_ROLLOUT_APPROVER_INELIGIBLE",
           "DIAGNOSIS_AI_ROLLOUT_NO_CHANGE",
           "DIAGNOSIS_AI_ROLLOUT_SECOND_PERSON_REQUIRED",
           "DIAGNOSIS_AI_ROLLOUT_STALE",
@@ -42924,7 +42926,7 @@
           "evidence_reference": {
             "type": "string",
             "pattern": "^[A-Za-z0-9][A-Za-z0-9._:/#-]{0,199}$",
-            "description": "An opaque reference to the evaluation evidence (OD-DIAG-011-02): recorded, not resolved."
+            "description": "An opaque reference to the evaluation evidence (OD-DIAG-011-02): a document or ticket id only, never free text or personal data; recorded, not resolved."
           },
           "rollback_to_rollout_id": {
             "type": "string",

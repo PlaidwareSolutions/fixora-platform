@@ -678,6 +678,26 @@ export const DIAGNOSIS_AI_ROLLOUT_SECOND_PERSON_REQUIRED = rolloutRefusal(
   409,
   'A different staff member must approve this AI rollout.',
 );
+/**
+ * FIX-DIAG-011 review M-1 (FIX-ID-009 m-A): the approver no longer holds `ai-rollout.decide` through
+ * an active platform staff grant on an ACTIVE account, re-read and share-locked at approval.
+ */
+export const DIAGNOSIS_AI_ROLLOUT_APPROVER_INELIGIBLE = rolloutRefusal(
+  'DIAGNOSIS_AI_ROLLOUT_APPROVER_INELIGIBLE',
+  'POLICY',
+  409,
+  'You can no longer approve AI rollouts.',
+);
+/**
+ * FIX-DIAG-011 review M-1 (FIX-ID-009 m-2): the proposer no longer holds `ai-rollout.propose` on an
+ * ACTIVE account; the proposal stays PROPOSED, for a decline.
+ */
+export const DIAGNOSIS_AI_ROLLOUT_PROPOSER_INELIGIBLE = rolloutRefusal(
+  'DIAGNOSIS_AI_ROLLOUT_PROPOSER_INELIGIBLE',
+  'POLICY',
+  409,
+  'The person who proposed this AI rollout can no longer propose one. Decline it.',
+);
 /** The active versions changed since the rollout was proposed (or since the caller read them). */
 export const DIAGNOSIS_AI_ROLLOUT_STALE = rolloutRefusal(
   'DIAGNOSIS_AI_ROLLOUT_STALE',
@@ -724,6 +744,8 @@ export const DIAGNOSIS_AI_ROLLOUT_ERRORS = Object.freeze([
   DIAGNOSIS_AI_ROLLOUT_ALREADY_PROPOSED,
   DIAGNOSIS_AI_ROLLOUT_DECIDED,
   DIAGNOSIS_AI_ROLLOUT_SECOND_PERSON_REQUIRED,
+  DIAGNOSIS_AI_ROLLOUT_APPROVER_INELIGIBLE,
+  DIAGNOSIS_AI_ROLLOUT_PROPOSER_INELIGIBLE,
   DIAGNOSIS_AI_ROLLOUT_STALE,
   DIAGNOSIS_AI_PROVIDER_CHANGE_NOT_A_ROLLOUT,
   DIAGNOSIS_AI_MODEL_SWITCH_OWNER_APPROVAL_REQUIRED,

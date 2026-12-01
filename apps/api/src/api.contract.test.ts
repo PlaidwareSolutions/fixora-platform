@@ -416,6 +416,8 @@ describe('the Diagnosis negative responses in the contract (FIX-DIAG-005)', () =
       ['proposeAiRollout', '409', 'DIAGNOSIS_AI_ROLLOUT_ALREADY_PROPOSED'],
       ['proposeAiRollout', '422', 'DIAGNOSIS_AI_ROLLBACK_TARGET_INVALID'],
       ['approveAiRollout', '409', 'DIAGNOSIS_AI_ROLLOUT_SECOND_PERSON_REQUIRED'],
+      ['approveAiRollout', '409', 'DIAGNOSIS_AI_ROLLOUT_APPROVER_INELIGIBLE'],
+      ['approveAiRollout', '409', 'DIAGNOSIS_AI_ROLLOUT_PROPOSER_INELIGIBLE'],
       ['approveAiRollout', '409', 'DIAGNOSIS_AI_MODEL_SWITCH_OWNER_APPROVAL_REQUIRED'],
       ['approveAiRollout', '409', 'DIAGNOSIS_AI_ROLLOUT_STALE'],
       ['approveAiRollout', '404', 'DIAGNOSIS_AI_ROLLOUT_NOT_FOUND'],

@@ -66,7 +66,23 @@ describe('FIX-DIAG-011: AI versions and the rollout record', () => {
     if (handle === undefined) throw new Error('database not initialised');
     return handle.database;
   };
-  const make = (environment: AiRolloutEnvironment | undefined): DiagnosisApplication =>
+  // review M-1: the staff-grant port the API binds over Customer & Identity; here, who has lost it
+  const lostGrant = { approvers: new Set<string>(), proposers: new Set<string>() };
+  const grantChecks: string[] = [];
+  const rolloutStaffGrants = {
+    lockApproverGrant: (_tx: Transaction, userId: string) => {
+      grantChecks.push(`decide:${userId}`);
+      return Promise.resolve(!lostGrant.approvers.has(userId));
+    },
+    proposerStillEligible: (_tx: Transaction, userId: string) => {
+      grantChecks.push(`propose:${userId}`);
+      return Promise.resolve(!lostGrant.proposers.has(userId));
+    },
+  };
+  const make = (
+    environment: AiRolloutEnvironment | undefined,
+    grants: typeof rolloutStaffGrants | null = rolloutStaffGrants,
+  ): DiagnosisApplication =>
     createDiagnosisApplication({
       database: db(),
       outbox: testOutbox(),
@@ -81,6 +97,7 @@ describe('FIX-DIAG-011: AI versions and the rollout record', () => {
       objectStore: createMemoryObjectStore(),
       audit: (tx, input) => recordAuditEvent(tx, input),
       ...(environment === undefined ? {} : { environment }),
+      ...(grants === null ? {} : { rolloutStaffGrants: grants }),
     });
   let app!: DiagnosisApplication;
   const inTx = <T>(work: (tx: Transaction) => Promise<T>): Promise<T> =>
@@ -560,6 +577,61 @@ describe('FIX-DIAG-011: AI versions and the rollout record', () => {
       );
       // the restored row itself stays SUPERSEDED: history is never rewritten
       expect(await statusOf(firstId)).toBe('SUPERSEDED');
+    });
+
+    test('review M-1: an approver or a proposer who lost the grant is refused, and the proposal stays PROPOSED', async () => {
+      const proposer = newId();
+      const approver = newId();
+      const set = await registerSet(proposer);
+      const activeId = await seedActive(set);
+      const proposed = await propose(
+        proposer,
+        rolloutBody({ ...set, prompt_version_id: await registerPrompt(proposer) }, activeId),
+      );
+      const id = proposed.data.ai_rollout_id;
+      try {
+        lostGrant.approvers.add(approver);
+        expect((await appRejection(approve(approver, id))).code).toBe(
+          'DIAGNOSIS_AI_ROLLOUT_APPROVER_INELIGIBLE',
+        );
+        lostGrant.approvers.delete(approver);
+        lostGrant.proposers.add(proposer);
+        expect((await appRejection(approve(approver, id))).code).toBe(
+          'DIAGNOSIS_AI_ROLLOUT_PROPOSER_INELIGIBLE',
+        );
+        expect(await statusOf(id)).toBe('PROPOSED');
+        expect(await statusOf(activeId)).toBe('ACTIVE');
+        expect(await actions(approver)).toEqual([]);
+        // the proposal is left for a decline
+        expect((await decline(approver, id)).data.status).toBe('DECLINED');
+      } finally {
+        lostGrant.approvers.clear();
+        lostGrant.proposers.clear();
+      }
+      // the approver's grant is read before the proposer's, each with its own user
+      expect(grantChecks).toContain(`decide:${approver}`);
+      expect(grantChecks).toContain(`propose:${proposer}`);
+    });
+
+    test('review M-1: a composition that binds no staff-grant port cannot approve', async () => {
+      const proposer = newId();
+      const set = await registerSet(proposer);
+      const activeId = await seedActive(set);
+      const proposed = await propose(
+        proposer,
+        rolloutBody({ ...set, prompt_version_id: await registerPrompt(proposer) }, activeId),
+      );
+      const unbound = make('development', null);
+      await expect(
+        inTx((tx) =>
+          unbound.commands.approveAiRollout(tx, {
+            actor: user(newId()),
+            rolloutId: proposed.data.ai_rollout_id,
+            body: { expected_version: 1, reason: REASON },
+          }),
+        ),
+      ).rejects.toThrow(TypeError);
+      expect(await statusOf(proposed.data.ai_rollout_id)).toBe('PROPOSED');
     });
 
     test('a proposal can be declined, by the proposer too, and activates nothing', async () => {

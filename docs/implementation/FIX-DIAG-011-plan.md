@@ -59,6 +59,7 @@ Each stays inside the delegated boundary (lead-adopted, the recommended option);
 | D-17 | The AI worker | `DIAGNOSIS_AI_PROVIDER=none` stays the switch-off. With the real provider, the orchestrator reads the active rollout just before each send (never cached). It sends nothing, records `PROVIDER_ERROR` (a person reviews) and counts `ai_sends_blocked{reason="rollout"}` when no rollout is active, it cannot be read, or it names another provider or model, or a prompt whose checksum is not the SHA-256 of the prompt the adapter sends. The adapter refuses a request without versions. Held and refused cases never reach the read. The rule version is recorded, not compared (the deterministic rules run in Trust & Risk before analysis). `DIAGNOSIS_AI_*_VERSION_ID` are read only by the controlled run (FIX-VS-002) | Keep the variables as a fallback (two authorities); cache the rollout (a decline or rollback would lag) |
 | D-18 | Table guard and retention | Trigger `diagnosis.ai_rollouts_guard()`: no delete or truncate (`ai_rollouts_no_delete`), born `PROPOSED` at version 1 (`ai_rollouts_born_proposed`), fixed identity columns (`ai_rollouts_identity_fixed`), only `PROPOSED` to `ACTIVE`/`DECLINED` and `ACTIVE` to `SUPERSEDED` with version + 1 (`ai_rollouts_transition`), the base still current at activation (`ai_rollouts_stale_base`), no model switch (D-12). Retention class `diagnosis-ai-rollout`, deferred behind G-DIAG-RET-1 (no period invented) | Command-only checks |
 | D-19 | Tests and the first active row | No command can create the first `ACTIVE` row (D-12), so the suites seed one with the triggers off for that statement only (`session_replication_role = replica`, superuser on the dedicated test database), exactly as an owner mechanism would record it | A test-only command (a back door) |
+| D-20 | The grants at approval (review M-1) | `ApproveAiRollout` re-reads, in its transaction, the approver's `ai-rollout.decide` (share-locked, `DIAGNOSIS_AI_ROLLOUT_APPROVER_INELIGIBLE`, 409) and the proposer's `ai-rollout.propose` on an ACTIVE account (`DIAGNOSIS_AI_ROLLOUT_PROPOSER_INELIGIBLE`, 409), after the second-person check; either refusal rolls back, so the proposal stays `PROPOSED` for a decline (FIX-ID-009 m-2, m-A). The check is Customer & Identity's `application.staffGrants.lockActiveStaffGrant` (FIX-PLAT-010 D-16), bound in `apps/api/src/composition/diagnosis.ts` (`composeRolloutStaffGrants`) to Diagnosis's `AiRolloutStaffGrants` port; a composition that binds none cannot approve (a composition error) | Reading identity tables from Diagnosis (ADR-0012 R11); trusting the route's authorisation alone (a revocation between the proposal and the approval goes unseen) |
 
 ## 3. Acceptance criteria to tests
 
@@ -80,13 +81,13 @@ Each stays inside the delegated boundary (lead-adopted, the recommended option);
 
 | ID | What | Placeholder (fail closed) |
 | --- | --- | --- |
-| **OD-DIAG-011-01 (new; owner)** | How the owner's approval of a model version switch is recorded (OD-W9-17): an owner role, a signed record, or the owner acting as a named `platform_admin` | Every model switch is refused, the first rollout of each environment included; no rollout is active, and the real provider sends nothing |
-| **OD-DIAG-011-02 (new; owner, with OD-W9-14)** | What counts as the evaluation evidence and whether the record must resolve it | A required opaque reference, recorded and shown, not resolved |
+| **OD-DIAG-011-01 (new; owner)** | How the owner's approval of a model version switch is recorded (OD-W9-17). Registered in `docs/execution/wave-9/founder-decisions-needed.md` section 6 with the recommended option: a second staff member's approval that must cite an owner decision record reference (an id under `docs/01-business/founder-decisions/`); not built | Every model switch is refused, the first rollout of each environment included: **nothing can become active until this is decided**, and the real provider sends nothing |
+| **OD-DIAG-011-02 (new; owner, with OD-W9-14)** | What counts as the evaluation evidence and whether the record must resolve it | A required opaque reference, recorded and shown, not resolved; it holds **document or ticket ids only** (no free text, no personal data), as the runbook and the contract say |
 | **OD-DIAG-011-03 (new; owner told)** | The power-action list grows by five (`registerModelVersion`, `registerPromptVersion`, `registerRuleVersion`, `proposeAiRollout`, `approveAiRollout`) under OD-W8-24 A | As built |
 | **ADR-0016 note (needs owner)** | The dated note proposed on ADR-0016 (D-16) | Marked PROPOSED; the code fails closed either way |
 | OD-W9-14 | Evaluation records | Not built here (FIX-INT-004) |
 
-Hand-offs: **H-1** FIX-MGMT-007 builds the screen over the eight operations (the `ListAiRollouts` page carries the active row and `next_after`; the approve button needs a second administrator). **H-2** when OD-DIAG-011-01 is decided, the model-switch refusal in `refuseUngovernedChange` and the trigger's `ai_rollouts_model_switch_owner_approval` change together. **H-3** FIX-INT-004 may replace the opaque reference with an evaluation record id (same column, same pattern). **H-4** the lead renumbers `0105`/`0106` at merge if needed and runs `node scripts/reconcile.mjs --sync` (the progress report is not edited on this branch).
+Hand-offs: **H-1 FIX-MGMT-007** builds the screen over the eight operations (the `ListAiRollouts` page carries the active row and `next_after`; the approve button needs a second administrator), and must show plainly: (a) **nothing can become active until OD-DIAG-011-01 is decided** (the first rollout of an environment is a model switch, refused with `DIAGNOSIS_AI_MODEL_SWITCH_OWNER_APPROVAL_REQUIRED`); (b) **a prompt change needs a code deploy and an approval**, and between the two every case fails closed to a person (the worker refuses a rollout whose prompt checksum is not the deployed prompt's; `docs/runbooks/diagnosis-slice.md`, "The AI rollout record"); (c) the **evidence field takes a document or ticket id only**, never free text; (d) an approval can be refused because the approver or the proposer lost the grant (`..._APPROVER_INELIGIBLE`, `..._PROPOSER_INELIGIBLE`), and the proposal is then to be declined. **H-2** when OD-DIAG-011-01 is decided, the model-switch refusal in `refuseUngovernedChange` and the trigger's `ai_rollouts_model_switch_owner_approval` change together. **H-3** FIX-INT-004 may replace the opaque reference with an evaluation record id (same column, same pattern). **H-4** the lead renumbers `0108`/`0109` at merge if needed and runs `node scripts/reconcile.mjs --sync` (the progress report is not edited on this branch).
 
 ## 5. Out of scope
 
@@ -136,3 +137,55 @@ Run in the worktree on 2026-12-01 (database `fixora_test_diag`, Redis db 14):
 - `pnpm run db:validate`, `pnpm test:architecture` (36 of 36), `pnpm workspace:validate`, `node --test scripts/railway/manifest.test.mjs` (288 of 288), `node scripts/engineering-control/check-planning-docs.mjs`, `pnpm format:check`: pass.
 - `contracts:validate`: the document, the generated artefacts and the comparison with the base `c593cd67` pass (314 operations); against the moving `origin/main` it reports the Operations manual-action operations that reached `main` after the base as removed, which the catch-up merge resolves.
 - `node --test scripts/*.test.mjs`: 302 of 303; the one failure is the progress report's `in_progress` list, which now includes FIX-DIAG-011 (the status line this branch sets); the lead runs `reconcile.mjs --sync` (H-4).
+
+## 7. Review record (tier HIGH)
+
+Lead review on 2026-12-01: no blockers, 2 majors, 6 minors. All are addressed on this branch.
+
+- **M-1 (grants at approval; FIX-ID-009 m-2/m-A).** The local branch of the reviewed FIX-PLAT-010 is merged in (`worktree-agent-a5126ca0bd2e83d77`). Its migrations keep 0106/0107, and this requirement's migrations become `0108_diagnosis-ai-rollouts.sql` and `0109_identity-ai-rollout-permissions.sql`; the lead renumbers finally at merge. `approveAiRollout` now calls a Diagnosis-side port, `AiRolloutStaffGrants`, which `apps/api` binds to `customerIdentity.application.staffGrants.lockActiveStaffGrant` (`composeRolloutStaffGrants`). Inside the approval's transaction the port share-locks and re-reads the approver's `ai-rollout.decide` grant, then checks that the proposer still holds `ai-rollout.propose` on an ACTIVE account. If either check fails, the approval is refused with `DIAGNOSIS_AI_ROLLOUT_APPROVER_INELIGIBLE` or `DIAGNOSIS_AI_ROLLOUT_PROPOSER_INELIGIBLE` (409, published), and the proposal stays PROPOSED so it can be declined. A composition that binds no port cannot approve at all (D-20).
+- **M-2 (needs-owner).** The ADR-0016 dated note now states plainly that this pull request already implements the move, and that it fails closed. It also states that the owner merges the PR and that rejecting the note means reverting D-17.
+- **Minor 1.** OD-DIAG-011-01..03 are registered in `docs/execution/wave-9/founder-decisions-needed.md` section 6. For 01 the recommended option is: approve a model switch through a second staff member's approval that cites an owner decision record id (`docs/01-business/founder-decisions/...`). It is registered only, not built.
+- **Minors 2-4.** The H-1 hand-off to FIX-MGMT-007 and `docs/runbooks/diagnosis-slice.md` now record three points:
+  - Nothing can become active until OD-DIAG-011-01 is decided, because the first rollout is a model switch.
+  - A prompt change needs both a code deploy and an approval. Cases fail closed to a person in between (watch `ai_sends_blocked{reason="rollout"}`).
+  - The evidence field holds document or ticket ids only. The OpenAPI description and the domain specification say so too.
+
+### 7.1 Broken by hand (M-1)
+
+| # | Rule broken | Failing test |
+| - | ----------- | ------------ |
+| 1 | The proposer's grant check removed from `approveAiRollout` | `ai-rollout.integration.test.ts` "review M-1: an approver or a proposer who lost the grant is refused ..." and API "review M-1: a proposer whose platform_admin was revoked ..." |
+| 2 | The approver's grant check removed | `ai-rollout.integration.test.ts` "review M-1: an approver or a proposer who lost the grant is refused ..." |
+| 3 | The port binds the proposer to `ai-rollout.decide` | `composition/diagnosis.test.ts` "binds the approver to ai-rollout.decide and the proposer to ai-rollout.propose ..." |
+
+Each file was restored afterwards.
+
+### 7.2 Checks after the review
+
+Run on 2026-12-01 (database `fixora_test_diag`, Redis db 14):
+
+- Lint, typecheck and unit tests: `turbo lint typecheck test` over the eight packages of 6.4 passes 64 of 64 tasks.
+- Diagnosis-ai integration: 19 files, 226 tests pass.
+- Full api integration suite: 103 files, 952 tests pass and 1 is todo, with one failure that comes from the environment:
+  - The failing test is `vertical-slice` AC-12. The local database password is `postgres`, and the worker's start-up line from FIX-PLAT-010 holds `"flag_source":"postgresql"`.
+  - CI's `DATABASE_URL` has no password, so CI does not hit it.
+  - The merge also left `home-permissions` AC-13 without FIX-PLAT-010's three `feature-flag.*` keys; they are added here.
+- Other integration suites, all passing:
+
+  | Suite | Tests |
+  | ----- | ----- |
+  | Customer-identity seeds | 6 of 6 |
+  | `platform/database` migrations gate, migrations and testing | 29 of 29 |
+  | Retention | 11 of 11 |
+  | Worker bootstrap pin | 7 of 7 |
+  | ai-worker | 82 (2 skipped) |
+
+- Root gates, all passing:
+  - `pnpm run db:validate` (109 migrations, 0001..0109);
+  - `pnpm test:architecture` (43 of 43);
+  - `pnpm workspace:validate`;
+  - `events:validate`;
+  - `check-planning-docs`;
+  - `pnpm format:check`;
+  - `contracts:validate` against the merge base `a5a81d0e` (321 operations).
+- `node --test scripts/*.test.mjs scripts/railway/manifest.test.mjs`: 591 of 592 pass. The one failure is the progress report's `in_progress` list (H-4), as before.

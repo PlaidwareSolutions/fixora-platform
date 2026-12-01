@@ -27,6 +27,7 @@ import {
 import type { MediaLimits } from '../../domain/state-machines/settings.js';
 import type {
   AiRolloutRepository,
+  AiRolloutStaffGrants,
   VersionRegistrations,
 } from '../../domain/aggregates/ai-rollout.js';
 import type { AiRolloutEnvironment } from '../../domain/value-objects/ai-rollout.js';
@@ -103,6 +104,11 @@ export interface DiagnosisRuntime {
    * on its record only. Absent, they refuse to run (a composition that does not name it).
    */
   readonly environment: AiRolloutEnvironment | undefined;
+  /**
+   * FIX-DIAG-011 review M-1: the approver's and the proposer's staff grants, re-read at approval.
+   * Absent, an approval refuses to run (a composition that does not bind it).
+   */
+  readonly rolloutStaffGrants: AiRolloutStaffGrants | undefined;
   readonly app: ApplicationRepository;
   readonly consent: MediaConsentPort | undefined;
   readonly safety: SafetyPolicyPort | undefined;

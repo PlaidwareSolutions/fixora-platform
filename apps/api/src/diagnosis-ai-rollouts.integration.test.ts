@@ -413,4 +413,45 @@ describe('FIX-DIAG-011: the AI version and rollout routes', () => {
       ['ai-rollout.approve', approverId, REASON],
     ]);
   });
+
+  test('review M-1: a proposer whose platform_admin was revoked cannot have the proposal approved; it stays for a decline', async () => {
+    const former = await staffWith('platform_admin');
+    const set = await registerSet(former.principal);
+    const activeId = await seedActive(set);
+    const next = await registerSet(former.principal, OTHER_SHA);
+    const proposed = await post(
+      'proposeAiRollout',
+      `${M}/ai-rollouts`,
+      former.principal,
+      rollout({ ...set, prompt_version_id: next.prompt_version_id }, activeId),
+    );
+    expect(proposed.status, JSON.stringify(proposed.body)).toBe(201);
+    const id = String(proposed.data.ai_rollout_id);
+    // the proposer's staff role ends (as an approved revocation would end it)
+    await sql(
+      `UPDATE identity.role_assignments SET revoked_at = now()
+        WHERE user_id = $1 AND revoked_at IS NULL
+          AND role_id = (SELECT id FROM identity.roles WHERE key = 'platform_admin')`,
+      [former.userId],
+    );
+    await refusedWithoutWriting(
+      () =>
+        post('approveAiRollout', `${M}/ai-rollouts/${id}/approve`, approver, {
+          expected_version: 1,
+          reason: REASON,
+        }),
+      409,
+      'DIAGNOSIS_AI_ROLLOUT_PROPOSER_INELIGIBLE',
+    );
+    const [row] = await sql<{ status: string }>(
+      'SELECT status FROM diagnosis.ai_rollouts WHERE id = $1',
+      [id],
+    );
+    expect(row?.status).toBe('PROPOSED');
+    const declined = await post('declineAiRollout', `${M}/ai-rollouts/${id}/decline`, approver, {
+      expected_version: 1,
+      reason: REASON,
+    });
+    expect([declined.status, declined.data.status]).toEqual([200, 'DECLINED']);
+  });
 });

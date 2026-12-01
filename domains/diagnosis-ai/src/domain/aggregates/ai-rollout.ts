@@ -80,6 +80,20 @@ export interface NewAiRollout {
 }
 
 /**
+ * FIX-DIAG-011 review M-1 (plan D-20): the staff-grant checks the approval runs in its own
+ * transaction, bound by the composition root over Customer & Identity's
+ * `application.staffGrants.lockActiveStaffGrant` (as FIX-PLAT-010 D-16 does for flags); this domain
+ * reads no identity table (ADR-0012 R11). Each answers whether the user holds the permission through
+ * an active platform staff grant on an ACTIVE account now, share-locking those grants.
+ */
+export interface AiRolloutStaffGrants {
+  /** The approver's `ai-rollout.decide` (FIX-ID-009 m-A). */
+  readonly lockApproverGrant: (tx: Transaction, userId: string) => Promise<boolean>;
+  /** The proposer's `ai-rollout.propose` (FIX-ID-009 m-2). */
+  readonly proposerStillEligible: (tx: Transaction, userId: string) => Promise<boolean>;
+}
+
+/**
  * The rollout repository (plan D-4 to D-8): writes only `diagnosis.ai_rollouts`, in the caller's
  * transaction. A row is inserted `PROPOSED` and moved only by `decide` (to `ACTIVE` or `DECLINED`)
  * and `supersede` (`ACTIVE` to `SUPERSEDED`), each a compare-and-set on the version.

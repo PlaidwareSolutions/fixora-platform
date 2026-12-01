@@ -108,6 +108,7 @@ import {
   AI_ROLLOUT_ENVIRONMENTS,
   type AiRolloutEnvironment,
 } from '../domain/value-objects/ai-rollout.js';
+import type { AiRolloutStaffGrants } from '../domain/aggregates/ai-rollout.js';
 import { aiRolloutRepository } from '../infrastructure/repositories/ai-rollout-repository.js';
 import { createTransitionService } from '../application/commands/transition-service.js';
 import {
@@ -387,6 +388,7 @@ export {
   AI_ROLLOUT_ENVIRONMENTS,
   type AiRolloutEnvironment,
 } from '../domain/value-objects/ai-rollout.js';
+export type { AiRolloutStaffGrants };
 export type {
   ActiveAiRollout,
   ActiveAiRolloutInput,
@@ -460,6 +462,12 @@ export interface DiagnosisApplicationOptions {
    * commands and reads act on this environment's record only; absent, they refuse to run.
    */
   readonly environment?: AiRolloutEnvironment;
+  /**
+   * FIX-DIAG-011 review M-1: the approver's and the proposer's staff grants, re-read and share-locked
+   * at approval; the API binds it over Customer & Identity's `staffGrants`. Absent, an approval
+   * refuses to run.
+   */
+  readonly rolloutStaffGrants?: AiRolloutStaffGrants;
   /** Test-only: an audit writer wrapping `recordAuditEvent`. */
   readonly audit?: (tx: Transaction, input: AuditEventInput) => Promise<unknown>;
   /** Test-only. */
@@ -586,6 +594,14 @@ export function createDiagnosisApplication(
   ) {
     throw new TypeError(`${owner}: environment must be development, staging or production`);
   }
+  if (
+    options.rolloutStaffGrants !== undefined &&
+    (!isRecord(options.rolloutStaffGrants) ||
+      typeof options.rolloutStaffGrants.lockApproverGrant !== 'function' ||
+      typeof options.rolloutStaffGrants.proposerStillEligible !== 'function')
+  ) {
+    throw new TypeError(`${owner}: rolloutStaffGrants must be an AiRolloutStaffGrants port`);
+  }
   const governance = options.governance ?? placeholderGovernance();
   assertMediaLimits(governance.mediaLimits, owner);
   const intakeQuestions = intakeQuestionsOf(governance);
@@ -623,6 +639,7 @@ export function createDiagnosisApplication(
     registrations: versionRegistrations,
     rollouts: aiRolloutRepository,
     environment: options.environment,
+    rolloutStaffGrants: options.rolloutStaffGrants,
     app: applicationRepository,
     consent: options.consent,
     safety: options.safety,

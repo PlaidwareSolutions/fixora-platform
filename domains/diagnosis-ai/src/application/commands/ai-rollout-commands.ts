@@ -2,7 +2,7 @@ import { type Transaction, VERSION_CONFLICT } from '@fixora/platform-database';
 import { AppError } from '@fixora/platform-errors';
 import { isRecord } from '@fixora/shared-types';
 
-import type { AiRollout } from '../../domain/aggregates/ai-rollout.js';
+import type { AiRollout, AiRolloutStaffGrants } from '../../domain/aggregates/ai-rollout.js';
 import type { ModelVersion, PromptVersion, RuleVersion } from '../../domain/aggregates/model.js';
 import {
   DIAGNOSIS_AI_MODEL_SWITCH_OWNER_APPROVAL_REQUIRED,
@@ -13,6 +13,8 @@ import {
   DIAGNOSIS_AI_ROLLOUT_NOT_FOUND,
   DIAGNOSIS_AI_ROLLOUT_NO_CHANGE,
   DIAGNOSIS_AI_ROLLOUT_SECOND_PERSON_REQUIRED,
+  DIAGNOSIS_AI_ROLLOUT_APPROVER_INELIGIBLE,
+  DIAGNOSIS_AI_ROLLOUT_PROPOSER_INELIGIBLE,
   DIAGNOSIS_AI_ROLLOUT_STALE,
   DIAGNOSIS_AI_VERSION_NOT_FOUND,
   DIAGNOSIS_REASON_REQUIRED,
@@ -60,7 +62,8 @@ import {
  * - `ProposeAiRollout` records the versions one environment should run as (`PROPOSED`), or a
  *   rollback to an earlier, superseded set (a new row, never an edit), against the set the caller
  *   saw active (`expected_active_rollout_id`). Nothing about the analysis changes.
- * - `ApproveAiRollout` refuses the proposer (a second staff member, OD-W9-17), a stale base, a
+ * - `ApproveAiRollout` refuses the proposer (a second staff member, OD-W9-17), an approver or a
+ *   proposer who no longer holds the grant on an ACTIVE account (review M-1), a stale base, a
  *   provider change and a model version switch (the owner's approval has no mechanism yet:
  *   OD-DIAG-011-01, fail closed), then supersedes the active set and activates the proposal.
  * - `DeclineAiRollout` closes a proposal without activating it; the proposer may withdraw their own.
@@ -103,6 +106,16 @@ export function requireEnvironment(
     throw new TypeError(`${operation}: the composition names no environment (FIX-DIAG-011 D-6)`);
   }
   return runtime.environment;
+}
+
+/** The staff-grant port of the approval (review M-1), or a programming error of the composition. */
+function requireStaffGrants(runtime: DiagnosisRuntime, operation: string): AiRolloutStaffGrants {
+  if (runtime.rolloutStaffGrants === undefined) {
+    throw new TypeError(
+      `${operation}: the composition binds no rolloutStaffGrants (FIX-DIAG-011 M-1)`,
+    );
+  }
+  return runtime.rolloutStaffGrants;
 }
 
 function readReasonOf(body: Readonly<Record<string, unknown>>): string {
@@ -482,6 +495,17 @@ export function approveAiRollout(
     // OD-W9-17: a second staff member, different from the proposer
     if (proposal.proposedBy === actor.userId) {
       throw new AppError(DIAGNOSIS_AI_ROLLOUT_SECOND_PERSON_REQUIRED);
+    }
+    // review M-1 (FIX-ID-009 m-A, m-2; plan D-20): the approver's own `ai-rollout.decide` grant is
+    // re-read and share-locked, so an approval and a revocation serialise; the proposer must still
+    // hold `ai-rollout.propose` on an ACTIVE account. Either refusal rolls the transaction back, so
+    // the proposal stays PROPOSED (for a decline)
+    const grants = requireStaffGrants(runtime, operation);
+    if (!(await grants.lockApproverGrant(tx, actor.userId))) {
+      throw new AppError(DIAGNOSIS_AI_ROLLOUT_APPROVER_INELIGIBLE);
+    }
+    if (!(await grants.proposerStillEligible(tx, proposal.proposedBy))) {
+      throw new AppError(DIAGNOSIS_AI_ROLLOUT_PROPOSER_INELIGIBLE);
     }
     const active = await runtime.rollouts.getActive(tx, environment, true);
     if ((active?.id ?? null) !== proposal.baseRolloutId) {

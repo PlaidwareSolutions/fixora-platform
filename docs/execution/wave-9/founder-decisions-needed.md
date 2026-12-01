@@ -384,3 +384,27 @@ Registered by `docs/implementation/FIX-PLAT-010-plan.md` (section 4). Neither ch
 
 - **Resolved 2026-12-01 in the FIX-PLAT-010 review (plan D-16).** At approval, the approver's own `feature-flag.decide` grant is share-locked and re-read, and the proposer must still hold `feature-flag.propose` through an active platform staff role on an `ACTIVE` account, as the staff role change does (FIX-ID-009 review m-2, m-A). Otherwise the approval is refused (`FEATURE_FLAG_APPROVER_INELIGIBLE` or `FEATURE_FLAG_PROPOSER_INELIGIBLE`, 409) and the rollout stays PROPOSED for a decline. Customer & Identity answers the check through its composition-root entry (`application.staffGrants.lockActiveStaffGrant`); the flag package reads no identity table (ADR-0012 R11).
 - **Was.** The flag store did not re-check the proposer, so a rollout proposed by someone whose `platform_admin` role was later removed could still be approved.
+
+## 6. Raised at planning: FIX-DIAG-011 (AI version registration and the AI rollout record)
+
+Registered by `docs/implementation/FIX-DIAG-011-plan.md` (section 4). None changes a decision above; OD-W9-17 stays as decided in founder round 27.
+
+### OD-DIAG-011-01 How the owner's approval of a model version switch is recorded (owner; governance, vendor, spend; ask)
+
+- **Question.** OD-W9-17 says the owner personally approves each model version switch. No owner role or owner-approval record exists. How is that approval recorded in the AI rollout record?
+- **Why it blocks.** The first rollout of an environment sets a model, so it is a model switch too. Until this is decided, **no rollout can become active**, and the real AI provider sends nothing (each case goes to a person).
+- **Options.** (A) **A second staff member's approval that must cite an owner decision record reference** (the id of a record under `docs/01-business/founder-decisions/`, for example a founder-round decision id), stored on the rollout and in the audit row. (B) An owner role in Customer & Identity that only the owner holds, required to approve a model switch. (C) The owner acts as a named `platform_admin` account and is the approver of every model switch.
+- **Engineering recommendation.** A: it uses the record and the second-person rule that already exist, keeps the owner's decision where the owner's decisions are kept, and adds no role. **Not built**: the refusal stays until the owner decides.
+- **Placeholder (fail closed).** Every model switch is refused (`DIAGNOSIS_AI_MODEL_SWITCH_OWNER_APPROVAL_REQUIRED`), in the command and in the table.
+
+### OD-DIAG-011-02 What counts as the evaluation evidence (owner, with OD-W9-14; ask)
+
+- **Question.** OD-W9-17 asks for evaluation evidence to be attached to a rollout. No evaluation record exists (OD-W9-14; FIX-INT-004 later). What is attached, and must it be verified?
+- **Built.** A required `evidence_reference`: an opaque document or ticket id (no spaces, at most 200 characters), stored and shown to the approver, not resolved. It must hold document or ticket ids only, never free text or personal data.
+- **Engineering recommendation.** Keep the reference until FIX-INT-004 gives an evaluation record id, then require that id. **Placeholder:** as built.
+
+### OD-DIAG-011-03 Five new staff power actions (owner; process; told under OD-W8-24 A)
+
+- **Adopted by the lead under OD-W8-24 option A (2026-12-01); the founder is told, as the rule requires.**
+- **What.** Registering a model, prompt or rule version, proposing an AI rollout and approving one need a sign-in within 15 minutes (`registerModelVersion`, `registerPromptVersion`, `registerRuleVersion`, `proposeAiRollout`, `approveAiRollout`); a decline, which changes nothing, does not.
+- **Engineering recommendation.** As built. **Placeholder:** as built (the stricter rule).

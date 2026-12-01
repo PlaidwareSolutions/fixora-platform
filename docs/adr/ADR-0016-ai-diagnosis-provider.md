@@ -21,7 +21,7 @@ The pilot's AI diagnosis provider is **Anthropic**, model **`claude-sonnet-5-5`*
 - The FD-14 consequences table's "Media sent to AI vendors" row now names Anthropic.
 - If the terms cannot be agreed, the recorded runner-up facts (the committed results) support a fresh founder choice without a rerun.
 
-## Dated note 2026-12-01 (PROPOSED by FIX-DIAG-011; awaiting the founder, not in force until accepted)
+## Dated note 2026-12-01 (PROPOSED by FIX-DIAG-011; awaiting the founder; the code already implements it)
 
 FIX-DIAG-011 (`docs/implementation/FIX-DIAG-011-plan.md` D-16) moves the authority over which model, prompt and rule **versions** the analysis runs as from the version ids sealed on the AI worker's environment at activation to the audited AI rollout record of Diagnosis & AI (founder round 27, OD-W9-17). This note records what that changes and what it does not:
 
@@ -29,4 +29,4 @@ FIX-DIAG-011 (`docs/implementation/FIX-DIAG-011-plan.md` D-16) moves the authori
 - **Changed.** The version ids are no longer read from the worker's environment at start-up (the controlled run of FIX-VS-002 still names its own). The worker reads the active rollout before each call and sends nothing without one.
 - **Owner approval.** OD-W9-17 needs the owner's recorded approval of every model version switch; no mechanism records it, so the record refuses every switch, including the first rollout of an environment (OD-DIAG-011-01). Until the founder decides how that approval is recorded, no rollout can be activated and the real provider sends nothing.
 
-The founder accepts this note, asks for an ADR of its own, or rejects it; the code fails closed meanwhile.
+**The pull request that adds this note already implements the move** (D-17): once it merges, the deployed worker no longer reads the version ids from its environment and runs only as the active rollout, failing closed (it sends nothing, and a person reviews the case) until a rollout is active. That pull request is therefore for the owner to merge. **Rejecting this note means reverting D-17** (the worker's rollout read, `apps/ai-worker/src/analysis/real-provider/rollout.ts` and its composition, and the version-id variables restored as start-up requirements); the record and its commands can stay, unused by the worker. The founder accepts this note, asks for an ADR of its own (the code stays as it is meanwhile, failing closed), or rejects it (D-17 reverted).
