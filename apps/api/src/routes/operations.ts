@@ -480,11 +480,17 @@ export function operationsRoutes(options: OperationsRoutesOptions): RouteDefinit
       power: true,
       // D-26: the executor also holds the kind's owning permission, checked before any transaction
       resource: async (request) => {
+        // the route's own key first, so a caller without it learns nothing about the action
+        await authorize(
+          { principal: request.principal, permission: OPS_MANUAL_ACTION_EXECUTE.permission },
+          { authorizer: request.authorizer },
+        );
         const action = await queries.getManualAction(
           pathId(request, 'actionId', 'manual_action_id'),
         );
         const owning = MANUAL_ACTION_OWNING_PERMISSIONS[action.action_kind];
-        if (owning === undefined) throw new AppError(error('OPERATIONS_MANUAL_ACTION_KIND_UNKNOWN'));
+        if (owning === undefined)
+          throw new AppError(error('OPERATIONS_MANUAL_ACTION_KIND_UNKNOWN'));
         await authorize(
           { principal: request.principal, permission: owning },
           { authorizer: request.authorizer },

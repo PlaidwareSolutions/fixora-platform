@@ -73,8 +73,7 @@ const actorOf = (call: ManualActionCall) => ({ type: 'user' as const, userId: ca
 
 export function createManualActionPorts(owners: ManualActionOwners): ManualActionPorts {
   const { database, fulfillment, serviceExecution } = owners;
-  const inTx = <T>(work: (tx: Transaction) => Promise<T>): Promise<T> =>
-    database.transaction(work);
+  const inTx = <T>(work: (tx: Transaction) => Promise<T>): Promise<T> => database.transaction(work);
   return Object.freeze({
     // FIX-FUL-008: the takeover compares the request's version. The proposal recorded the intent
     // on the request, not a version of it, so the version is the one read here just before the

@@ -863,30 +863,29 @@ export async function startE2eApi(): Promise<{ close(): Promise<void> }> {
   const webOrigin = process.env.E2E_WEB_ORIGIN ?? 'http://127.0.0.1:3101';
   // FIX-OPS-002 Part 2: hoisted so the Operations manual-action ports reach the same application
   const serviceExecutionApplication = composeServiceApplication({
-        database,
-        // FIX-SVC-007 D-5: refused completions recorded on the decision pool, as the bootstrap
-        refusalDatabase: decisionDatabase,
-        logger,
-        outbox, // FIX-SVC-004 D-4, as the bootstrap
-        // as the bootstrap: the lookups of a Fulfillment instance on the decision pool (P1)
-        fulfillment: createServiceFulfillmentAdapter(
-          composeFulfillmentApplication({ database: decisionDatabase, logger, outbox })
-            .lookups,
-        ),
-        technicians: createServiceTechnicianAdapter(fulfillmentSupply),
-        // test data, not the decided limits (OD-SVC-001-01 is configuration of a deployed API)
-        objectStore: storage.store,
-        evidenceLimits: {
-          allowedContentTypes: ['image/jpeg', 'image/png'],
-          maxSizeBytes: 100_000,
-        },
-        // FIX-TECH-012: the production completion policy adapter over the real Trust & Risk
-        // facade, as the bootstrap; no version is active until a spec activates a FIXTURE one
-        policy: createServicePolicyAdapter(trustRiskFacade),
-        // FIX-HO-014 H-6: as the bootstrap, the interim sign-off statement version this
-        // environment serves (development: served; production would read null, OD-W7-13)
-        signoffStatementVersion: interimSignoffStatementVersion(IDENTITY.environment),
-      });
+    database,
+    // FIX-SVC-007 D-5: refused completions recorded on the decision pool, as the bootstrap
+    refusalDatabase: decisionDatabase,
+    logger,
+    outbox, // FIX-SVC-004 D-4, as the bootstrap
+    // as the bootstrap: the lookups of a Fulfillment instance on the decision pool (P1)
+    fulfillment: createServiceFulfillmentAdapter(
+      composeFulfillmentApplication({ database: decisionDatabase, logger, outbox }).lookups,
+    ),
+    technicians: createServiceTechnicianAdapter(fulfillmentSupply),
+    // test data, not the decided limits (OD-SVC-001-01 is configuration of a deployed API)
+    objectStore: storage.store,
+    evidenceLimits: {
+      allowedContentTypes: ['image/jpeg', 'image/png'],
+      maxSizeBytes: 100_000,
+    },
+    // FIX-TECH-012: the production completion policy adapter over the real Trust & Risk
+    // facade, as the bootstrap; no version is active until a spec activates a FIXTURE one
+    policy: createServicePolicyAdapter(trustRiskFacade),
+    // FIX-HO-014 H-6: as the bootstrap, the interim sign-off statement version this
+    // environment serves (development: served; production would read null, OD-W7-13)
+    signoffStatementVersion: interimSignoffStatementVersion(IDENTITY.environment),
+  });
   const server = createApiServer({
     router: createRouter(
       apiRoutes(

@@ -63,6 +63,9 @@ ops-case.escalate
 ops-case.note.add
 ops-case.read
 ops-case.resolve
+ops-manual-action.authorize
+ops-manual-action.execute
+ops-manual-action.propose
 ops-queue.read
 organization-invitation.accept
 organization-invitation.create

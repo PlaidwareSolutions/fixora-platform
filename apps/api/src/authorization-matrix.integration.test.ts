@@ -305,6 +305,11 @@ const ROLE_MATRIX: Readonly<Record<string, readonly string[]>> = Object.freeze({
     'ops-case.note.add',
     'ops-case.resolve',
     'ops-case.close',
+    // FIX-OPS-002 Part 2 (identity-operations-manual-action-permissions): the manual-action keys,
+    // platform_admin only (G-OPS-002-5)
+    'ops-manual-action.propose',
+    'ops-manual-action.authorize',
+    'ops-manual-action.execute',
   ],
 });
 

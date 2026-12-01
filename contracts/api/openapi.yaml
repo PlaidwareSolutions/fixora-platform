@@ -23722,7 +23722,7 @@ paths:
     post:
       operationId: authorizeOpsManualAction
       summary: 'Authorize a proposed manual action (staff)'
-      description: 'AuthorizeManualAction (FIX-OPS-002 Part 2 D-27; FIX-OPS-003 D-7): PROPOSED moves to AUTHORIZED under the kind''s separation-of-duties rule (OD-W8-04 B); the sign-in recency the rule reads comes from the session. Permission ops-manual-action.authorize. A staff route; not a power action.'
+      description: "AuthorizeManualAction (FIX-OPS-002 Part 2 D-27; FIX-OPS-003 D-7): PROPOSED moves to AUTHORIZED under the kind's separation-of-duties rule (OD-W8-04 B); the sign-in recency the rule reads comes from the session. Permission ops-manual-action.authorize. A staff route; not a power action."
       security:
         - bearerAuth: []
       parameters:
@@ -23819,7 +23819,7 @@ paths:
     post:
       operationId: executeOpsManualAction
       summary: 'Execute an authorized manual action (staff)'
-      description: 'ExecuteManualAction (FIX-OPS-002 Part 2 D-23 to D-26, D-28): AUTHORIZED moves to EXECUTING and is saved before the one owning-domain command is called; the call runs after the answer, and its result moves the action to SUCCEEDED, REJECTED or FAILED; an unknown result leaves it EXECUTING for a person. Permission ops-manual-action.execute and the kind''s owning permission. A staff power action (a sign-in within 15 minutes, OD-W8-24 A).'
+      description: "ExecuteManualAction (FIX-OPS-002 Part 2 D-23 to D-26, D-28): AUTHORIZED moves to EXECUTING and is saved before the one owning-domain command is called; the call runs after the answer, and its result moves the action to SUCCEEDED, REJECTED or FAILED; an unknown result leaves it EXECUTING for a person. Permission ops-manual-action.execute and the kind's owning permission. A staff power action (a sign-in within 15 minutes, OD-W8-24 A)."
       security:
         - bearerAuth: []
       parameters:
@@ -32858,7 +32858,7 @@ components:
           type: array
           items: { $ref: '#/components/schemas/OpsManualActionView' }
     OpsManualActionView:
-      description: 'A manual action: the declared kind, the record of the owning domain it changes (a reference), the recorded reason, who proposed and authorized it, when it started and finished, and the owning domain''s outcome code (FIX-OPS-002 Part 2).'
+      description: "A manual action: the declared kind, the record of the owning domain it changes (a reference), the recorded reason, who proposed and authorized it, when it started and finished, and the owning domain's outcome code (FIX-OPS-002 Part 2)."
       type: object
       required:
         [
