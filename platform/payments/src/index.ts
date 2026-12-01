@@ -82,6 +82,7 @@ export {
 } from './calls.js';
 export type {
   CallOutcome,
+  PaymentCallOptions,
   PaymentCallRequest,
   PaymentCallResult,
   PaymentCallState,

@@ -22,8 +22,13 @@ import type { CommerceEventActor, CommerceFact } from '../ports/ports.js';
 import { PROVIDER_ANSWER_ACTOR } from './actors.js';
 import {
   type AdvanceOutcome,
+  IN_PROGRESS_ELSEWHERE,
   type ReconciliationKind,
+  answerWithheld,
   asksReconciliation,
+  callRecordedSince,
+  intentStillOpen,
+  isWithheld,
   isWriteConflict,
 } from './advance.js';
 import { type PayoutRuntime, eligibilityFactsOf, releaseRuleOf } from './payout-commands.js';
@@ -232,6 +237,9 @@ async function prepare(
  * that never ran, then a replayed key) sends nothing: the intent is handed to a person and closed
  * (`PROVIDER_CALL_NOT_SENT`). A read that fails sends nothing and leaves the intent open with its
  * item (fail closed). A call already recorded sends nothing here, so its answer is still applied.
+ * The close re-reads the call record under the intent's lock, and the send's claim re-checks the
+ * intent under the same lock, so two overlapping advances never close an intent whose call was sent
+ * (FIX-COM-002 P3-7, `callRecordedSince` and `intentStillOpen` in `advance.ts`).
  */
 async function withholdIfNotEligible(
   runtime: PayoutRuntime,
@@ -269,6 +277,9 @@ async function withholdIfNotEligible(
     if (intent.resolution !== null) {
       return Object.freeze({ kind: 'RESOLVED' as const, resolution: intent.resolution });
     }
+    // FIX-COM-002 P3-7: another advance of this intent claimed a call since the read above; its
+    // answer is applied to the open intent, so nothing is closed or opened here
+    if (await callRecordedSince(tx, operationId)) return IN_PROGRESS_ELSEWHERE;
     const payout = await runtime.payoutRecords.loadPayout(tx, intent.payoutId);
     if (payout === undefined) throw new Error('payout advance: the intent names no payout');
     return openItem(runtime, tx, intent, payout, 'PROVIDER_CALL_NOT_SENT', {
@@ -321,7 +332,18 @@ async function advanceInContext(
     };
     const withheld = await withholdIfNotEligible(runtime, operationId, actor);
     if (withheld !== undefined) return withheld;
-    outcome = await callPaymentProvider(database, providers, prepared.request, context);
+    outcome = await callPaymentProvider(database, providers, prepared.request, context, {
+      beforeSend: intentStillOpen((tx) =>
+        runtime.releaseIntents.lockReleaseIntent(tx, operationId),
+      ),
+    }).catch(answerWithheld);
+    if (isWithheld(outcome)) {
+      // FIX-COM-002 P3-7: closed by another advance before this claim; nothing was sent
+      const closed = await database.transaction((tx) => prepare(runtime, tx, operationId));
+      if (closed.kind !== 'RESOLVED')
+        throw new Error('payout advance: a withheld send, intent open');
+      return Object.freeze(closed);
+    }
   }
   const settled = outcome;
   for (let attempt = 0; attempt < 2; attempt += 1) {

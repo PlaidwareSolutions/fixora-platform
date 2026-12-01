@@ -101,6 +101,19 @@ export type ClaimOutcome =
   /** Unknown, or in flight past its lease: read the provider first, never retry (PC-5). */
   | { readonly kind: 'RECONCILE'; readonly result: PaymentCallResult };
 
+/**
+ * Options of `callPaymentProvider`. `beforeSend` runs inside the claim's transaction, only when the
+ * claim will be dispatched (a new id, or the next attempt of a call the provider did not take), after
+ * the claim's row is written and before it commits. It may read and lock the calling domain's own
+ * row (it writes nothing: ADR-0011 T1 is unchanged) and throws to withhold the send: the claim is
+ * rolled back, nothing is recorded or sent, and the error reaches the caller. Because the claim and
+ * that check commit together, a domain that closes its ask under the same lock either sees the
+ * claim (and leaves the ask open for the call's answer) or makes the check throw (FIX-COM-002 P3-7).
+ */
+export interface PaymentCallOptions {
+  readonly beforeSend?: (tx: Transaction) => Promise<void>;
+}
+
 /** What `callPaymentProvider` returns: the recorded result, or why nothing was sent. */
 export type CallOutcome =
   | {
@@ -526,6 +539,7 @@ export async function callPaymentProvider(
   providers: RegisteredPaymentProviders,
   call: PaymentCallRequest,
   context: ProviderCallContext,
+  options: PaymentCallOptions = {},
 ): Promise<CallOutcome> {
   assertDatabase(database, 'callPaymentProvider');
   assertRegistered(providers, 'callPaymentProvider');
@@ -537,9 +551,17 @@ export async function callPaymentProvider(
   if (isInsideTransaction()) {
     throw new TypeError("callPaymentProvider: must not run inside a caller's transaction");
   }
-  const claimed = await database.transaction((tx) =>
-    claimPaymentCall(tx, { provider: providers.provider, call }),
-  );
+  const beforeSend = options.beforeSend;
+  if (beforeSend !== undefined && typeof beforeSend !== 'function') {
+    throw new TypeError('callPaymentProvider: beforeSend must be a function');
+  }
+  const claimed = await database.transaction(async (tx) => {
+    const outcome = await claimPaymentCall(tx, { provider: providers.provider, call });
+    // advance race (FIX-COM-002 P3-7): the caller's last word before a send, in the claim's own
+    // transaction; a throw rolls the claim back, so nothing is recorded and nothing is sent
+    if (outcome.kind === 'DISPATCH' && beforeSend !== undefined) await beforeSend(tx);
+    return outcome;
+  });
   if (claimed.kind === 'RECORDED') {
     return Object.freeze({
       kind: 'RESULT',

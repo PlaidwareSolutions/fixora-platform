@@ -286,6 +286,40 @@ describe('FIX-COM-006 provider-call record against a real PostgreSQL', () => {
     }
   });
 
+  test('FIX-COM-002 P3-7: beforeSend runs in the claim before it commits; a throw rolls the claim back and nothing is sent', async () => {
+    const fake = createScriptedPaymentProvider();
+    fake.scripts.capture.script(answer('ch_7', 100n), answer('ch_7', 100n));
+    const call = capture(USD(100n));
+    const operationId = call.input.operationId;
+    const refused = new Error('the ask was closed');
+    let sawOwnClaim: boolean | undefined;
+    const withheld = callPaymentProvider(db(), fake.providers, call, CONTEXT, {
+      beforeSend: async (tx) => {
+        // the claim's row is visible to its own transaction, and to nobody else yet
+        sawOwnClaim = (await readPaymentCall(tx, operationId)) !== undefined;
+        expect(await row(operationId)).toBeUndefined();
+        throw refused;
+      },
+    });
+    await expect(withheld).rejects.toBe(refused);
+    expect(sawOwnClaim).toBe(true);
+    expect(await row(operationId)).toBeUndefined();
+    expect(await amounts(operationId)).toEqual([]);
+    expect(fake.scripts.capture.callCount).toBe(0);
+    // a check that passes: claimed, sent once, answered; a replay does not run the check again
+    let checks = 0;
+    const beforeSend = (): Promise<void> => {
+      checks += 1;
+      return Promise.resolve();
+    };
+    const sent = await callPaymentProvider(db(), fake.providers, call, CONTEXT, { beforeSend });
+    expect(sent).toMatchObject({ kind: 'RESULT', replayed: false });
+    const replay = await callPaymentProvider(db(), fake.providers, call, CONTEXT, { beforeSend });
+    expect(replay).toMatchObject({ kind: 'RESULT', replayed: true });
+    expect(checks).toBe(1);
+    expect(fake.scripts.capture.callCount).toBe(1);
+  });
+
   test('after PROVIDER_UNAVAILABLE the same operation id is claimed again as attempt 2 (PC-3)', async () => {
     const fake = createScriptedPaymentProvider();
     fake.scripts.createPayout.script(
