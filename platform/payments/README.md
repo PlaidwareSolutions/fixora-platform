@@ -72,6 +72,18 @@ and the database exist; none in Part 1) turns it into a fact. A malformed payloa
 owning domain can keep it with its record of the webhook (ADR-0019 PC-7; FIX-COM-004 Part 2): a held
 capture or raise can re-join by it only. It is a read and mints nothing.
 
+`restoreRecordedWebhookFact(tx, record)` (FIX-COM-004 Part 3; ADR-0019 PC-7 as amended 2026-12-01)
+rebuilds a fact from the owning domain's record of a verified webhook for its sweep, under four
+conditions: only when the platform receipt of that event exists (`webhook:payments.<provider>`,
+completed; otherwise `null`); with the match run again against the call records now and the person
+flag recomputed from the row it joins, never copied; with the webhook as its origin; and from one
+production caller, the Commerce provider sweep (`src/sources.test.ts`). A record no recorder could
+have written is a `TypeError` before any read. `settleFromRecordedEvent` then runs the settlement
+of a lost answer again from it, idempotently. Both `settleFromRecordedEvent` and `resolvePaymentCall` refuse to run inside a caller's transaction (ADR-0011 T1), as `callPaymentProvider` does. `isPaymentCallInLease(tx, operationId)` is true only
+for a call recorded `IN_FLIGHT` within its lease (G-COM-004-4): the owning domain asks it before
+reading an unknown record as a lost answer. `recordTestWebhookReceipt` (testing entry) writes the
+receipt the API pipeline commits, for suites only.
+
 ## Commands
 
 ```text
