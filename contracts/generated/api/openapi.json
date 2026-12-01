@@ -33408,7 +33408,7 @@
       "post": {
         "operationId": "escalateOpsCase",
         "summary": "Escalate an Operations case (staff)",
-        "description": "EscalateOpsCase (Operations specification section 7; FIX-OPS-002 D-4, D-13): records an escalation with a reason code and moves the case to ESCALATED. The reason is one of the owner's closed list; no list exists yet (OD-OPS-002-01), so every escalation is refused 400 OPERATIONS_ESCALATION_REASON_UNKNOWN and nothing is written. Permission ops-case.escalate. A staff route: two sign-in factors and the staff session age; not a power action (OD-W8-24 A).",
+        "description": "EscalateOpsCase (Operations specification section 7; FIX-OPS-002 D-4, D-13): records an escalation with a reason code and moves the case to ESCALATED. The reason is one of the owner's closed list (OD-OPS-002-01, adopted provisionally by founder round 34: SAFETY_CONCERN, CUSTOMER_COMPLAINT, PAYMENT_ISSUE, TECHNICAL_FAULT, POLICY_QUESTION, DEADLINE_AT_RISK, NEEDS_ADMINISTRATOR); any other code is refused 400 OPERATIONS_ESCALATION_REASON_UNKNOWN and nothing is written. Permission ops-case.escalate. A staff route: two sign-in factors and the staff session age; not a power action (OD-W8-24 A).",
         "security": [
           {
             "bearerAuth": []
@@ -49224,7 +49224,7 @@
         }
       },
       "EscalateOpsCaseRequest": {
-        "description": "Escalate the case at the version the client read, with a reason code of the owner's closed list (none exists yet: OD-OPS-002-01).",
+        "description": "Escalate the case at the version the client read, with a reason code of the owner's closed list (OD-OPS-002-01, founder round 34).",
         "type": "object",
         "required": [
           "reason_code",

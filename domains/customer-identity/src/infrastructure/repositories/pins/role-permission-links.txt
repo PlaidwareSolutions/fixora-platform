@@ -59,6 +59,9 @@ ops_agent ops-case.escalate
 ops_agent ops-case.note.add
 ops_agent ops-case.read
 ops_agent ops-case.resolve
+ops_agent ops-manual-action.authorize
+ops_agent ops-manual-action.execute
+ops_agent ops-manual-action.propose
 ops_agent ops-queue.read
 ops_agent risk.eligibility-block.read
 ops_agent risk.manual-override.read

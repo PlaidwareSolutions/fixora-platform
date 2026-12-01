@@ -60,8 +60,12 @@ const KINDS: readonly Kind[] = [
 ];
 /** The kinds holding the `ops-case.*` and `ops-queue.read` keys with a valid staff session. */
 const CASE_WORKERS: readonly Kind[] = ['agent', 'agentNotRecent', 'admin', 'adminNotRecent'];
-/** The kinds holding the manual-action keys (G-OPS-002-5 placeholder C: `platform_admin` only). */
-const ACTION_HOLDERS: readonly Kind[] = ['admin', 'adminNotRecent'];
+/**
+ * The kinds holding the manual-action keys: `ops_agent` and `platform_admin` (founder round 34,
+ * G-OPS-002-5 option B). The execute also needs the kind's owning key (both hold `dispatch.assign`
+ * for a takeover) and a recent sign-in, so its allow row has no not-recent kind.
+ */
+const ACTION_HOLDERS: readonly Kind[] = ['agent', 'agentNotRecent', 'admin', 'adminNotRecent'];
 const POWER = new Set(['executeOpsManualAction']);
 
 const minutes = (n: number): string => new Date(Date.now() - n * 60_000).toISOString();
@@ -86,7 +90,8 @@ const SESSIONS = {
     sessionStartedAt: minutes(30),
   },
 } as const;
-const REASON = 'MATRIX_REASON';
+/** One of the owner's escalation reasons (founder round 34 item 4), composed by the harness. */
+const REASON = 'NEEDS_ADMINISTRATOR';
 const NEEDLE = 'NEEDLE-ops-matrix-note-5c1a';
 const BASE = '/api/v1/manage/ops';
 /** A short port timeout, so the timeout failure (D-9 d) settles quickly. */
@@ -297,7 +302,6 @@ describe('FIX-OPS-005: the Operations authorization matrix (14 routes x 13 actor
   beforeAll(async () => {
     api = await startIdentityApi({
       sessions: SESSIONS,
-      operationsEscalationReasons: [REASON],
       operationsManualActionPortTimeoutMs: PORT_TIMEOUT_MS,
     });
     world = new SupplyWorld(a());
@@ -496,7 +500,7 @@ describe('FIX-OPS-005: the Operations authorization matrix (14 routes x 13 actor
       path: (f) => `/manual-actions/${f.actionId}/execution`,
       body: (f) => ({ expected_version: f.actionVersion }),
       prepare: () => authorized(),
-      allow: ['admin'],
+      allow: ['agent', 'admin'],
       status: 202,
     },
   ];

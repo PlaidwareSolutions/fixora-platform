@@ -3464,7 +3464,7 @@ export type AssignOpsCaseRequest = {
   readonly expected_version: number;
 };
 
-/** Escalate the case at the version the client read, with a reason code of the owner's closed list (none exists yet: OD-OPS-002-01). */
+/** Escalate the case at the version the client read, with a reason code of the owner's closed list (OD-OPS-002-01, founder round 34). */
 export type EscalateOpsCaseRequest = {
   readonly reason_code: string;
   readonly expected_version: number;
