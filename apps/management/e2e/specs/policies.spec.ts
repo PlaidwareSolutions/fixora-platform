@@ -279,6 +279,8 @@ test.describe('the policy screens (FIX-MGMT-004)', () => {
     page,
     context,
   }) => {
+    // the browser's own report of a request it could not send while offline
+    expectConsoleErrors(/ERR_INTERNET_DISCONNECTED/);
     const ps = new PoliciesStub();
     await enter(page, ps, at(VETO));
     await ready(page, VETO);
