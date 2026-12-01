@@ -125,6 +125,37 @@ const ROLE_MATRIX: Readonly<Record<string, readonly string[]>> = Object.freeze({
     // FIX-TECH-014 (0080): the technician's own credential status
     'technician.self.credentials.read',
   ],
+  // FIX-ID-009 D-2 (founder round 23, OD-W8-03 B): dispatch and credential reviews only; the case
+  // and queue keys join with FIX-OPS-002
+  ops_agent: [
+    'dispatch.assign',
+    'dispatch.escalate',
+    'dispatch.exception.read',
+    'dispatch.match',
+    'credential.read',
+    'credential.verify',
+    'credential.reject',
+    // FIX-SUP-007 hand-off H-1, carried out by the owner's decision (founder round 32)
+    'credential.review.read',
+    // founder round 33 (OD-ID-009-01 option C): reading users and the logged reveal
+    'user.read',
+    'user.contact.reveal',
+    // founder round 33 addition: staff reads only (technicians, their eligibility, blocks, overrides)
+    'technician.read',
+    'technician.eligibility.read',
+    'risk.eligibility-block.read',
+    'risk.manual-override.read',
+    // OD-W8-03 B (cases and queues): FIX-OPS-002's eight keys, linked by FIX-ID-009's 0102 (lead
+    // ruling, session A, 2026-11-30)
+    'ops-queue.read',
+    'ops-case.read',
+    'ops-case.create',
+    'ops-case.assign',
+    'ops-case.escalate',
+    'ops-case.note.add',
+    'ops-case.resolve',
+    'ops-case.close',
+  ],
   platform_admin: [
     // FIX-ID-002 privileged keys (0019)
     'user.suspend',
@@ -132,6 +163,13 @@ const ROLE_MATRIX: Readonly<Record<string, readonly string[]>> = Object.freeze({
     'user.close',
     'role.assign',
     'role.revoke',
+    // FIX-ID-009 (identity-ops-agent-and-staff-reads, identity-role-change-requests)
+    'user.read',
+    'user.find-by-email',
+    'user.contact.reveal',
+    'role-assignment.read',
+    'role-change.propose',
+    'role-change.decide',
     'property-access.grant',
     'property-access.revoke',
     // FIX-HOME-002 (0016)
@@ -255,10 +293,10 @@ const ROLE_MATRIX: Readonly<Record<string, readonly string[]>> = Object.freeze({
     'technician.skills.revise',
     // review m2: the staff fallback write of a technician's availability (OD-W4-11 A)
     'technician.availability.override',
-    // FIX-SUP-007 (0091): the reviewer's reads, platform_admin only until FIX-ID-009 seeds ops_agent
+    // FIX-SUP-007 (0091): the reviewer's reads; ops_agent holds it too since founder round 32
     'credential.review.read',
     // FIX-OPS-002 Part 1 (the identity-operations-permissions migration): the Operations case and
-    // queue keys, platform_admin only until FIX-ID-009 seeds ops_agent (OD-W8-03 B)
+    // queue keys; ops_agent holds them too since FIX-ID-009's 0102 (OD-W8-03 B)
     'ops-queue.read',
     'ops-case.read',
     'ops-case.create',

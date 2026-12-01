@@ -259,7 +259,7 @@ describe('FIX-ID-005 AC-10: audit coverage of every identity command', () => {
     const roleKey = await db().transaction(async (tx) => {
       const key = `fixture_audit_${randomUUID().slice(0, 8)}`;
       await tx.query(
-        "INSERT INTO identity.roles (key, kind, scope_type) VALUES ($1, 'staff', 'platform')",
+        "INSERT INTO identity.roles (key, kind, scope_type) VALUES ($1, 'customer', 'platform')",
         [key],
       );
       return key;

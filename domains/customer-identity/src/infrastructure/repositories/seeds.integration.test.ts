@@ -63,6 +63,8 @@ describe('FIX-ID-001 seeds (read-only): the reference data of 0007', () => {
     expect(await select('SELECT key, kind, scope_type FROM identity.roles ORDER BY key')).toEqual([
       { key: 'contractor_admin', kind: 'partner', scope_type: 'organization' },
       { key: 'homeowner', kind: 'customer', scope_type: 'platform' },
+      // FIX-ID-009 (identity-ops-agent-and-staff-reads): OD-W8-03 B, platform scope until a second market
+      { key: 'ops_agent', kind: 'staff', scope_type: 'platform' },
       { key: 'platform_admin', kind: 'staff', scope_type: 'platform' },
       { key: 'technician', kind: 'partner', scope_type: 'organization' },
     ]);
@@ -70,6 +72,7 @@ describe('FIX-ID-001 seeds (read-only): the reference data of 0007', () => {
     expect(roles.map((role) => [role.key, role.kind, role.scopeType])).toEqual([
       ['contractor_admin', 'partner', 'organization'],
       ['homeowner', 'customer', 'platform'],
+      ['ops_agent', 'staff', 'platform'],
       ['platform_admin', 'staff', 'platform'],
       ['technician', 'partner', 'organization'],
     ]);
@@ -100,6 +103,146 @@ describe('FIX-ID-001 seeds (read-only): the reference data of 0007', () => {
       sortedNames(linkNames),
       pinMessage(pin('role-permission-links'), linkNames, UPDATE_PINS),
     ).toEqual(pinnedNames(pin('role-permission-links'), linkNames));
+  });
+
+  // FIX-ID-009 D-2, D-3 (founder round 23, OD-W8-03 B): cases, queues, dispatch and credential
+  // reviews; no money, policy, role-change or account-closure action. credential.review.read since
+  // founder round 32 (FIX-SUP-007 hand-off H-1); no diagnostic review key. The case and queue keys
+  // join OPS_AGENT_KEYS when FIX-OPS-002 declares them (hand-off H-1). Founder round 33
+  // (OD-ID-009-01 option C): user.read and user.contact.reveal, never the email lookup or the
+  // role-assignment read; and four staff reads (technicians, eligibility, blocks, overrides).
+  test('FIX-ID-009 D-2, D-3: ops_agent is staff at platform scope with exactly the dispatch, credential-review, user and staff-read keys, and no forbidden family', async () => {
+    const OPS_AGENT_KEYS = [
+      'credential.read',
+      'credential.reject',
+      'credential.review.read',
+      'credential.verify',
+      'dispatch.assign',
+      'dispatch.escalate',
+      'dispatch.exception.read',
+      'dispatch.match',
+      'ops-case.assign',
+      'ops-case.close',
+      'ops-case.create',
+      'ops-case.escalate',
+      'ops-case.note.add',
+      'ops-case.read',
+      'ops-case.resolve',
+      'ops-queue.read',
+      'risk.eligibility-block.read',
+      'risk.manual-override.read',
+      'technician.eligibility.read',
+      'technician.read',
+      'user.contact.reveal',
+      'user.read',
+    ];
+    // review m-3: the families ops_agent may hold at all (an allow-list), and the administrator
+    // keys a reviewer named that must never reach it, checked by name as well
+    // OD-W8-03 B: cases and queues (FIX-OPS-002's keys, linked by 0102; lead ruling 2026-11-30)
+    const OPS_AGENT_ALLOWED_FAMILIES = ['dispatch.', 'credential.', 'ops-case.', 'ops-queue.'];
+    // founder round 33 (OD-ID-009-01 C and its addition): the only keys outside those families, by
+    // exact name; every one a read
+    const OPS_AGENT_ALLOWED_KEYS = [
+      'user.read',
+      'user.contact.reveal',
+      'technician.read',
+      'technician.eligibility.read',
+      'risk.eligibility-block.read',
+      'risk.manual-override.read',
+    ];
+    const OPS_AGENT_FORBIDDEN_KEYS = [
+      'organization-member.roles.change',
+      'organization-invitation.create',
+      'property-access.grant',
+      'property-access.revoke',
+      'technician.payment-readiness.confirm',
+      // founder round 33 addition: the reads only, never these neighbours
+      'risk.eligibility-block.create',
+      'risk.eligibility-block.clear',
+      'risk.manual-override.create',
+      'technician.suspend',
+      'technician.activate',
+      'technician.approve',
+      'technician.reject',
+      'technician.skills.set',
+      'scope-change.decide',
+      'message-template.version.create',
+      'geography.manage',
+      'trade.manage',
+      'suppression.create',
+      'work-order.ended-assignment.close',
+      'user.close',
+      'user.find-by-email',
+      'role-assignment.read',
+      'role.assign',
+      'role.revoke',
+      'role-change.propose',
+      'role-change.decide',
+      'payment.capture',
+      'payment.refund',
+      'payment.reconcile',
+      'policy-version.approve',
+      'policy-version.activate',
+    ];
+    const OPS_AGENT_FORBIDDEN_PREFIXES = [
+      'payment.',
+      'policy-version.',
+      'policy-decision.',
+      'role.',
+      'role-change.',
+      'role-assignment.',
+      'user.',
+      'risk.',
+      'retention-hold.',
+      'account.',
+      'organization-member.',
+      'organization-invitation.',
+      'property-access.',
+      'technician.',
+      'scope-change.',
+      'message-template.',
+      'geography.',
+      'trade.',
+      'suppression.',
+      'work-order.',
+    ];
+    const held = (
+      await select<{ key: string }>(
+        'SELECT p.key FROM identity.role_permissions l JOIN identity.roles r ON r.id = l.role_id JOIN identity.permissions p ON p.id = l.permission_id WHERE r.key = \'ops_agent\' ORDER BY p.key COLLATE "C"',
+      )
+    ).map((row) => row.key);
+    expect(held).toEqual(OPS_AGENT_KEYS);
+    for (const key of held) {
+      const named = OPS_AGENT_ALLOWED_KEYS.includes(key);
+      expect(
+        named || OPS_AGENT_ALLOWED_FAMILIES.some((family) => key.startsWith(family)),
+        key,
+      ).toBe(true);
+      expect(OPS_AGENT_FORBIDDEN_KEYS, key).not.toContain(key);
+      expect(
+        !named && OPS_AGENT_FORBIDDEN_PREFIXES.some((prefix) => key.startsWith(prefix)),
+        key,
+      ).toBe(false);
+    }
+    // every named forbidden key exists, so a renamed key cannot slip past the name check
+    const known = new Set(
+      (await select<{ key: string }>('SELECT key FROM identity.permissions')).map((row) => row.key),
+    );
+    const existing = OPS_AGENT_FORBIDDEN_KEYS.filter((key) => known.has(key));
+    expect([...existing].sort()).toEqual([...OPS_AGENT_FORBIDDEN_KEYS].sort());
+    // the staff roles are exactly these two; no management or market role (OD-0012-3, OD-W8-09)
+    expect(
+      await select("SELECT key, scope_type FROM identity.roles WHERE kind = 'staff' ORDER BY key"),
+    ).toEqual([
+      { key: 'ops_agent', scope_type: 'platform' },
+      { key: 'platform_admin', scope_type: 'platform' },
+    ]);
+    // platform_admin keeps every key ops_agent holds
+    expect(
+      await select(
+        "SELECT p.key FROM identity.role_permissions l JOIN identity.roles r ON r.id = l.role_id JOIN identity.permissions p ON p.id = l.permission_id WHERE r.key = 'ops_agent' EXCEPT SELECT p.key FROM identity.role_permissions l JOIN identity.roles r ON r.id = l.role_id JOIN identity.permissions p ON p.id = l.permission_id WHERE r.key = 'platform_admin'",
+      ),
+    ).toEqual([]);
   });
 
   test('AC-06: the household roles are exactly owner and member, and neither is a Role row (R13, R20)', async () => {

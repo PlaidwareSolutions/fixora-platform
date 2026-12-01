@@ -179,7 +179,8 @@ describe('FIX-ID-002 household, role and property access commands against a real
     expect(
       codeOf(
         await assign({
-          role_key: 'platform_admin',
+          // FIX-ID-009: a customer role, so the second-person rule of a staff role does not answer first
+          role_key: 'homeowner',
           scope: { type: 'platform', id: randomUUID() },
           reason: 'r',
         }),
@@ -203,7 +204,8 @@ describe('FIX-ID-002 household, role and property access commands against a real
     await db().transaction(async (tx) => {
       const role = await roleCatalogRepository.addRole(tx, {
         key: roleKey,
-        kind: 'staff',
+        // FIX-ID-009: a customer role (a staff role needs a proposal and a second person)
+        kind: 'customer',
         scopeType: 'platform',
       });
       for (const key of ['household.read', 'consent.read']) {

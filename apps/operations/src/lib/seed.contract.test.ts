@@ -165,7 +165,8 @@ describe('the review screens: permissions and operations (FIX-OPSW-005 M-12, AC-
 describe('the credential review screens: the navigation key (FIX-OPSW-007 D-1)', () => {
   const permission = `'${CREDENTIAL_REVIEW_PERMISSION}'`;
 
-  it('is declared with no resource type and granted to platform_admin only, in no household role cell', () => {
+  // founder round 32 (FIX-SUP-007 hand-off H-1, built by FIX-ID-009's 0102): ops_agent holds it too
+  it('is declared with no resource type and granted to platform_admin and ops_agent only, in no household role cell', () => {
     const declared = statements(allSql, 'identity.permissions').filter((s) =>
       s.includes(permission),
     );
@@ -175,8 +176,15 @@ describe('the credential review screens: the navigation key (FIX-OPSW-007 D-1)',
       s.includes(permission),
     );
     expect(grants.length).toBeGreaterThan(0);
-    expect(grants.every((s) => s.includes("p.key = 'credential.review.read'"))).toBe(true);
-    for (const grant of grants) expect(grant).toContain("r.key = 'platform_admin'");
+    const admin = grants.filter((s) => s.includes("r.key = 'platform_admin'"));
+    expect(admin.length).toBeGreaterThan(0);
+    expect(admin.every((s) => s.includes("p.key = 'credential.review.read'"))).toBe(true);
+    expect(grants.filter((s) => s.includes("r.key = 'ops_agent'"))).toHaveLength(1);
+    for (const grant of grants) {
+      expect(
+        grant.includes("r.key = 'platform_admin'") || grant.includes("r.key = 'ops_agent'"),
+      ).toBe(true);
+    }
     for (const cell of statements(allSql, 'identity.household_role_permissions')) {
       expect(cell).not.toContain(permission);
     }

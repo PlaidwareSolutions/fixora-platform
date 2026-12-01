@@ -384,6 +384,39 @@ describe('FIX-RISK-014 the staff routes for blocks, override history, version li
       expect(audited[0]?.n).toBe('0');
     });
 
+    test('founder round 33 addition: an operations agent reads blocks and override history (audited) and may not create a block or read the policy versions', async () => {
+      const agent = await activeUser(a());
+      await sql(
+        "INSERT INTO identity.role_assignments (user_id, role_id, scope_type) SELECT $1, id, 'platform' FROM identity.roles WHERE key = 'ops_agent' AND kind = 'staff' RETURNING id",
+        [agent.userId],
+      );
+      const { technicianId } = await technicianRow();
+      const blocks = await readBlocks(agent.principal, 'technician', technicianId);
+      expect(blocks.status, JSON.stringify(blocks.body)).toBe(200);
+      expect(blocks.data).toEqual({ blocks: [] });
+      const history = await readHistory(agent.principal, 'technician', technicianId);
+      expect(history.status, JSON.stringify(history.body)).toBe(200);
+      expect(history.data).toEqual({ overrides: [] });
+      const audited = await sql<{ action: string }>(
+        'SELECT action FROM platform.audit_events WHERE resource_id = $1 AND actor_id = $2 ORDER BY action',
+        [technicianId, agent.userId],
+      );
+      expect(audited.map((row) => row.action)).toEqual([
+        'risk.eligibility-block.read',
+        'risk.manual-override.read',
+      ]);
+      // reads only: no block is created and no policy version is read
+      const created = await create(
+        agent.principal,
+        { subject_type: 'technician', subject_id: technicianId, reason: REASON },
+        randomUUID(),
+      );
+      expect([created.status, created.code]).toEqual([403, 'AUTH_FORBIDDEN']);
+      expect(await blockRows(technicianId)).toEqual([]);
+      const versions = await listVersions(agent.principal, policy.name);
+      expect([versions.status, versions.code]).toEqual([403, 'AUTH_FORBIDDEN']);
+    });
+
     test('another subject type is RISK_REQUEST_INVALID on both subject reads', async () => {
       for (const read of [readBlocks, readHistory]) {
         const response = await read(staff.principal, 'property', randomUUID());

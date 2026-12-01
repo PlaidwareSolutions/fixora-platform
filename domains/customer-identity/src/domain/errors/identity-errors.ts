@@ -399,6 +399,71 @@ export const IDENTITY_ERASURE_OUT_OF_ORDER = defineError({
   owner: 'FIX-ID-006',
 });
 
+/**
+ * A staff role change applied by one person (FIX-ID-009 D-10, D-12, D-14; founder round 23,
+ * OD-W8-04 option B): `assignRole` and `revokeRole` of a `staff` role, and an approval by the
+ * proposer or by the user whose role changes. Raised with no details; nothing is written.
+ */
+export const IDENTITY_SECOND_PERSON_REQUIRED = defineError({
+  code: 'IDENTITY_SECOND_PERSON_REQUIRED',
+  category: 'CONFLICT',
+  status: 409,
+  retryable: false,
+  message:
+    'A change of a staff role needs a second person: propose it, and another person approves it.',
+  owner: 'FIX-ID-009',
+  description:
+    'A staff role is changed only by ApproveRoleChange, by a user who neither proposed the change nor is its subject.',
+});
+
+/** No role-change request has the given id (FIX-ID-009 D-12). */
+export const IDENTITY_ROLE_CHANGE_REQUEST_NOT_FOUND = defineError({
+  code: 'IDENTITY_ROLE_CHANGE_REQUEST_NOT_FOUND',
+  category: 'NOT_FOUND',
+  status: 404,
+  retryable: false,
+  message: 'The role change request was not found.',
+  owner: 'FIX-ID-009',
+});
+
+/** The same staff role change is already proposed and not yet decided (FIX-ID-009 D-11). */
+export const IDENTITY_ROLE_CHANGE_ALREADY_PROPOSED = defineError({
+  code: 'IDENTITY_ROLE_CHANGE_ALREADY_PROPOSED',
+  category: 'CONFLICT',
+  status: 409,
+  retryable: false,
+  message: 'This role change is already proposed and waiting for a decision.',
+  owner: 'FIX-ID-009',
+});
+
+/**
+ * The proposer of a staff role change is no longer an ACTIVE account holding
+ * `role-change.propose` (FIX-ID-009 review m-2). Fail closed: the request stays PROPOSED and can be
+ * declined. Raised with no details.
+ */
+export const IDENTITY_ROLE_CHANGE_PROPOSER_INELIGIBLE = defineError({
+  code: 'IDENTITY_ROLE_CHANGE_PROPOSER_INELIGIBLE',
+  category: 'CONFLICT',
+  status: 409,
+  retryable: false,
+  message:
+    'The person who proposed this role change can no longer propose one; decline it instead.',
+  owner: 'FIX-ID-009',
+});
+
+/**
+ * A revocation would leave no ACTIVE holder of `role-change.decide` (FIX-ID-009 review round m-A).
+ * Fail closed: nothing is written and the request stays PROPOSED. Raised with no details.
+ */
+export const IDENTITY_LAST_ROLE_CHANGE_DECIDER = defineError({
+  code: 'IDENTITY_LAST_ROLE_CHANGE_DECIDER',
+  category: 'CONFLICT',
+  status: 409,
+  retryable: false,
+  message: 'This would leave no one who can approve staff role changes.',
+  owner: 'FIX-ID-009',
+});
+
 /** Every error definition of this domain, for a bootstrap's or tool's catalog composition. */
 export const IDENTITY_ERRORS = Object.freeze([
   IDENTITY_ALREADY_MAPPED,
@@ -433,4 +498,9 @@ export const IDENTITY_ERRORS = Object.freeze([
   IDENTITY_DELETION_REQUEST_NOT_CANCELLABLE,
   IDENTITY_EXPORT_UNAVAILABLE,
   IDENTITY_EXPORT_NOT_FOUND,
+  IDENTITY_SECOND_PERSON_REQUIRED,
+  IDENTITY_ROLE_CHANGE_REQUEST_NOT_FOUND,
+  IDENTITY_ROLE_CHANGE_ALREADY_PROPOSED,
+  IDENTITY_ROLE_CHANGE_PROPOSER_INELIGIBLE,
+  IDENTITY_LAST_ROLE_CHANGE_DECIDER,
 ] as const);

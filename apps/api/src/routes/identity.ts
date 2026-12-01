@@ -39,9 +39,15 @@ import {
   PROPERTY_ACCESS_LIST,
   PROPERTY_ACCESS_REVOKE,
   ROLE_ASSIGN,
+  ROLE_ASSIGNMENT_READ,
+  ROLE_CHANGE_DECIDE,
+  ROLE_CHANGE_PROPOSE,
   ROLE_REVOKE,
   TERMS_ACCEPT,
   USER_CLOSE,
+  USER_CONTACT_REVEAL,
+  USER_FIND_BY_EMAIL,
+  USER_READ,
   USER_REINSTATE,
   USER_SUSPEND,
   type UserActor,
@@ -108,6 +114,19 @@ const EXPORT_UNAVAILABLE = identityError('IDENTITY_EXPORT_UNAVAILABLE');
 const EXPORT_NOT_FOUND = identityError('IDENTITY_EXPORT_NOT_FOUND');
 const DELETION_REQUEST_NOT_FOUND = identityError('IDENTITY_DELETION_REQUEST_NOT_FOUND');
 const DELETION_REQUEST_NOT_CANCELLABLE = identityError('IDENTITY_DELETION_REQUEST_NOT_CANCELLABLE');
+// FIX-ID-009 (OD-W8-04 B): a staff role change takes two people
+const SECOND_PERSON_REQUIRED = identityError('IDENTITY_SECOND_PERSON_REQUIRED');
+const ROLE_CHANGE_REQUEST_NOT_FOUND = identityError('IDENTITY_ROLE_CHANGE_REQUEST_NOT_FOUND');
+const ROLE_CHANGE_ALREADY_PROPOSED = identityError('IDENTITY_ROLE_CHANGE_ALREADY_PROPOSED');
+const ROLE_CHANGE_PROPOSER_INELIGIBLE = identityError('IDENTITY_ROLE_CHANGE_PROPOSER_INELIGIBLE');
+const LAST_ROLE_CHANGE_DECIDER = identityError('IDENTITY_LAST_ROLE_CHANGE_DECIDER');
+
+/** The errors of a staff read (FIX-ID-009 D-6 to D-9): a bad filter, or an unknown user. */
+const STAFF_READ_ERRORS: readonly ErrorDefinition[] = Object.freeze([
+  REQUEST_INVALID,
+  USER_NOT_FOUND,
+  STATE_INVALID,
+]);
 
 /** What every command of an account can answer: its body, the FIX-ID-003 guards and its writes. */
 const COMMAND_ERRORS: readonly ErrorDefinition[] = Object.freeze([
@@ -741,6 +760,7 @@ export function identityRoutes(application: CustomerIdentityApplication): RouteD
         ROLE_NOT_FOUND,
         ROLE_SCOPE_NOT_ALLOWED,
         TRANSITION_NOT_ALLOWED,
+        SECOND_PERSON_REQUIRED,
       ],
       handle: async (request) =>
         answer(
@@ -765,12 +785,205 @@ export function identityRoutes(application: CustomerIdentityApplication): RouteD
         // founder round 8 (2026-11-08): revoking a role is a power action (H-S2)
         { powerAction: true },
       ),
-      errors: [...COMMAND_ERRORS, REASON_REQUIRED, TRANSITION_NOT_ALLOWED],
+      errors: [...COMMAND_ERRORS, REASON_REQUIRED, TRANSITION_NOT_ALLOWED, SECOND_PERSON_REQUIRED],
       handle: async (request) =>
         answer(
           await commands.revokeRole(transactionOf(request), {
             actor: actingUser(request),
             assignmentId: pathId(request, 'assignmentId', 'role_assignment_id'),
+            body: request.body,
+          }),
+        ),
+    }),
+    // FIX-ID-009 D-6 to D-9 (OD-W8-06 A): the staff administration reads, each audited in its own
+    // transaction; identifiers, status and assignments only, an address only through the reveal.
+    // None is idempotent: a stored response would keep what it read for 30 days
+    route({
+      method: 'GET',
+      path: '/manage/users',
+      operationId: 'listUsers',
+      access: staffAccess(access(USER_READ)),
+      errors: STAFF_READ_ERRORS,
+      handle: async (request) =>
+        ok(
+          await queries.listUsers({
+            actor: actingUser(request),
+            status: request.query.get('status'),
+            role_key: request.query.get('role_key'),
+            after: request.query.get('after'),
+            limit: request.query.get('limit'),
+          }),
+        ),
+    }),
+    route({
+      method: 'GET',
+      path: '/manage/users/:userId',
+      operationId: 'getUser',
+      access: staffAccess(
+        access(USER_READ, (request) => {
+          pathId(request, 'userId', 'user_id');
+          return undefined;
+        }),
+      ),
+      errors: STAFF_READ_ERRORS,
+      handle: async (request) =>
+        ok(
+          await queries.getUser({
+            actor: actingUser(request),
+            userId: pathId(request, 'userId', 'user_id'),
+          }),
+        ),
+    }),
+    // POST so the address is never in a URL or a request log line
+    route({
+      method: 'POST',
+      path: '/manage/user-lookups/email',
+      operationId: 'findUsersByEmail',
+      body: 'json',
+      access: staffAccess(access(USER_FIND_BY_EMAIL)),
+      errors: STAFF_READ_ERRORS,
+      handle: async (request) =>
+        ok(await queries.findUsersByEmail({ actor: actingUser(request), body: request.body })),
+    }),
+    route({
+      method: 'POST',
+      path: '/manage/users/:userId/contact-details/reveal',
+      operationId: 'revealUserContactDetails',
+      body: 'json',
+      // founder round 33 (OD-ID-009-02 point 2): the reveal is a power action (a sign-in within 15
+      // minutes, the same rule and error as the others) and takes a reason, kept in the audit row only
+      access: staffAccess(
+        access(USER_CONTACT_REVEAL, (request) => {
+          pathId(request, 'userId', 'user_id');
+          return undefined;
+        }),
+        { powerAction: true },
+      ),
+      errors: [...STAFF_READ_ERRORS, REASON_REQUIRED],
+      handle: async (request) =>
+        ok(
+          await queries.revealUserContactDetails({
+            actor: actingUser(request),
+            userId: pathId(request, 'userId', 'user_id'),
+            body: request.body,
+          }),
+        ),
+    }),
+    route({
+      method: 'GET',
+      path: '/manage/role-assignments',
+      operationId: 'listRoleAssignments',
+      access: staffAccess(access(ROLE_ASSIGNMENT_READ)),
+      errors: STAFF_READ_ERRORS,
+      handle: async (request) =>
+        ok(
+          await queries.listRoleAssignments({
+            actor: actingUser(request),
+            user_id: request.query.get('user_id'),
+            role_key: request.query.get('role_key'),
+            include_revoked: request.query.get('include_revoked'),
+            after: request.query.get('after'),
+            limit: request.query.get('limit'),
+          }),
+        ),
+    }),
+    route({
+      method: 'GET',
+      path: '/manage/role-change-requests',
+      operationId: 'listRoleChangeRequests',
+      access: staffAccess(access(ROLE_ASSIGNMENT_READ)),
+      errors: STAFF_READ_ERRORS,
+      handle: async (request) =>
+        ok(
+          await queries.listRoleChangeRequests({
+            actor: actingUser(request),
+            status: request.query.get('status'),
+            after: request.query.get('after'),
+            limit: request.query.get('limit'),
+          }),
+        ),
+    }),
+    // FIX-ID-009 D-10 to D-14 (OD-W8-04 B): a staff role change is proposed by one person and applied
+    // by another; proposing and approving change who holds staff authority, so both are power
+    // actions (OD-W8-24 A; OD-HO-001-04 item 6, assigning roles); a decline changes nothing
+    route({
+      method: 'POST',
+      path: '/manage/role-change-requests',
+      operationId: 'proposeRoleChange',
+      body: 'json',
+      idempotency: 'required',
+      access: staffAccess(access(ROLE_CHANGE_PROPOSE), { powerAction: true }),
+      errors: [
+        ...COMMAND_ERRORS,
+        REASON_REQUIRED,
+        ROLE_NOT_FOUND,
+        TRANSITION_NOT_ALLOWED,
+        ROLE_CHANGE_ALREADY_PROPOSED,
+      ],
+      handle: async (request) =>
+        answer(
+          await commands.proposeRoleChange(transactionOf(request), {
+            actor: actingUser(request),
+            body: request.body,
+          }),
+        ),
+    }),
+    route({
+      method: 'POST',
+      path: '/manage/role-change-requests/:requestId/approve',
+      operationId: 'approveRoleChange',
+      body: 'json',
+      idempotency: 'required',
+      access: staffAccess(
+        access(ROLE_CHANGE_DECIDE, (request) => {
+          pathId(request, 'requestId', 'role_change_request_id');
+          return undefined;
+        }),
+        { powerAction: true },
+      ),
+      errors: [
+        ...COMMAND_ERRORS,
+        REASON_REQUIRED,
+        TRANSITION_NOT_ALLOWED,
+        ROLE_SCOPE_NOT_ALLOWED,
+        SECOND_PERSON_REQUIRED,
+        ROLE_CHANGE_REQUEST_NOT_FOUND,
+        ROLE_CHANGE_PROPOSER_INELIGIBLE,
+        LAST_ROLE_CHANGE_DECIDER,
+      ],
+      handle: async (request) =>
+        answer(
+          await commands.approveRoleChange(transactionOf(request), {
+            actor: actingUser(request),
+            requestId: pathId(request, 'requestId', 'role_change_request_id'),
+            body: request.body,
+          }),
+        ),
+    }),
+    route({
+      method: 'POST',
+      path: '/manage/role-change-requests/:requestId/decline',
+      operationId: 'declineRoleChange',
+      body: 'json',
+      idempotency: 'required',
+      access: staffAccess(
+        access(ROLE_CHANGE_DECIDE, (request) => {
+          pathId(request, 'requestId', 'role_change_request_id');
+          return undefined;
+        }),
+      ),
+      errors: [
+        ...COMMAND_ERRORS,
+        REASON_REQUIRED,
+        TRANSITION_NOT_ALLOWED,
+        ROLE_CHANGE_REQUEST_NOT_FOUND,
+        SECOND_PERSON_REQUIRED,
+      ],
+      handle: async (request) =>
+        answer(
+          await commands.declineRoleChange(transactionOf(request), {
+            actor: actingUser(request),
+            requestId: pathId(request, 'requestId', 'role_change_request_id'),
             body: request.body,
           }),
         ),

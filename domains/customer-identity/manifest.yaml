@@ -68,6 +68,10 @@ operations:
     # amendment of 2026-11-27 (FIX-ID-008)
     - SetContactAddress
     - VerifyContactAddress
+    # amendment of 2026-11-28 (FIX-ID-009)
+    - ProposeRoleChange
+    - ApproveRoleChange
+    - DeclineRoleChange
   # Section 8
   queries:
     - GetCurrentUserContext
@@ -90,6 +94,13 @@ operations:
     # amendment of 2026-11-27 (FIX-ID-008): the own addresses, and the delivery address Engagement reads
     - GetContactAddresses
     - GetDeliveryAddress
+    # amendment of 2026-11-28 (FIX-ID-009): the staff administration reads
+    - ListUsers
+    - GetUser
+    - FindUsersByEmail
+    - RevealUserContactDetails
+    - ListRoleAssignments
+    - ListRoleChangeRequests
   # Section 16
   jobs:
     - ExpireHouseholdInvitations

@@ -15,6 +15,7 @@ import {
   IDENTITY_ORGANIZATION_ALREADY_MEMBER,
   IDENTITY_ORGANIZATION_MEMBERSHIP_REQUIRED,
   IDENTITY_MARKETING_CONSENT_REQUIRED,
+  IDENTITY_ROLE_CHANGE_ALREADY_PROPOSED,
   IDENTITY_ROLE_SCOPE_NOT_ALLOWED,
   IDENTITY_TRANSITION_NOT_ALLOWED,
   IDENTITY_USER_ERASED,
@@ -73,6 +74,10 @@ export const IDENTITY_CONSTRAINT_ERRORS: ReadonlyMap<string, ErrorDefinition> = 
   ['organization_admin_last_check', IDENTITY_ORGANIZATION_ADMIN_REQUIRED],
   // the unique index of an active membership: a second acceptance by the same user (a race)
   ['organization_memberships_organization_id_user_id_key', IDENTITY_ORGANIZATION_ALREADY_MEMBER],
+  // FIX-ID-009 (identity-role-change-requests): a second open proposal of the same change (a race).
+  // role_change_requests_second_person_check is deliberately not mapped: the command refuses first,
+  // so reaching the database rule is a defect and answers IDENTITY_WRITE_REJECTED
+  ['role_change_requests_open_key', IDENTITY_ROLE_CHANGE_ALREADY_PROPOSED],
 ]);
 
 /** The constraint PostgreSQL named, from the FIX-DATA-003 error's cause chain. */

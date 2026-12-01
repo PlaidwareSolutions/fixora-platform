@@ -120,6 +120,30 @@ import {
   assignRole,
   revokeRole,
 } from '../application/commands/roles.js';
+import {
+  type DecideRoleChangeInput,
+  type ProposeRoleChangeInput,
+  ROLE_CHANGE_DECIDE,
+  ROLE_CHANGE_PROPOSE,
+  approveRoleChange,
+  declineRoleChange,
+  proposeRoleChange,
+} from '../application/commands/role-change.js';
+import {
+  type ListRoleAssignmentsInput,
+  type ListRoleChangeRequestsInput,
+  type ListUsersInput,
+  ROLE_ASSIGNMENT_READ,
+  USER_CONTACT_REVEAL,
+  USER_FIND_BY_EMAIL,
+  USER_READ,
+  findUsersByEmail,
+  getUser,
+  listRoleAssignments,
+  listRoleChangeRequests,
+  listUsers,
+  revealUserContactDetails,
+} from '../application/queries/staff-reads.js';
 import { IDENTITY_STORE } from '../application/commands/store.js';
 import { createErasureConsumers } from '../application/commands/erasure-consumers.js';
 import {
@@ -238,6 +262,24 @@ export type {
   UpdateCommunicationPreferenceInput,
 } from '../application/commands/communication-preference.js';
 export type {
+  DecideRoleChangeInput,
+  ProposeRoleChangeInput,
+} from '../application/commands/role-change.js';
+export type {
+  ListRoleAssignmentsInput,
+  ListRoleChangeRequestsInput,
+  ListUsersInput,
+  RevealedContactDetailsDto,
+  RoleChangeRequestDto,
+  RoleChangeRequestPageDto,
+  StaffRoleAssignmentDto,
+  StaffRoleAssignmentPageDto,
+  StaffUserDto,
+  StaffUserLookupDto,
+  StaffUserPageDto,
+} from '../application/queries/staff-reads.js';
+export { STAFF_PAGE_LIMIT } from '../application/queries/staff-reads.js';
+export type {
   AssignRoleCommandInput,
   RevokeRoleCommandInput,
   RevokedRoleAssignmentDto,
@@ -349,9 +391,15 @@ export {
   PROPERTY_ACCESS_LIST,
   PROPERTY_ACCESS_REVOKE,
   ROLE_ASSIGN,
+  ROLE_ASSIGNMENT_READ,
+  ROLE_CHANGE_DECIDE,
+  ROLE_CHANGE_PROPOSE,
   ROLE_REVOKE,
   TERMS_ACCEPT,
   USER_CLOSE,
+  USER_CONTACT_REVEAL,
+  USER_FIND_BY_EMAIL,
+  USER_READ,
   USER_REINSTATE,
   USER_SUSPEND,
   VERIFY_USER_SYSTEM_ACTOR_KEYS,
@@ -395,6 +443,13 @@ export const IDENTITY_PERMISSIONS: readonly IdentityPermission[] = Object.freeze
   USER_CLOSE,
   ROLE_ASSIGN,
   ROLE_REVOKE,
+  // FIX-ID-009 (identity-ops-agent-and-staff-reads, identity-role-change-requests)
+  USER_READ,
+  USER_FIND_BY_EMAIL,
+  USER_CONTACT_REVEAL,
+  ROLE_ASSIGNMENT_READ,
+  ROLE_CHANGE_PROPOSE,
+  ROLE_CHANGE_DECIDE,
   ORGANIZATION_INVITATION_CREATE,
   ORGANIZATION_INVITATION_REVOKE,
   ORGANIZATION_MEMBER_LIST,
@@ -502,6 +557,21 @@ export interface CustomerIdentityCommands {
   >;
   readonly assignRole: Command<AssignRoleCommandInput, Awaited<ReturnType<typeof assignRole>>>;
   readonly revokeRole: Command<RevokeRoleCommandInput, Awaited<ReturnType<typeof revokeRole>>>;
+  /** `ProposeRoleChange` (FIX-ID-009 D-12): a staff role change, waiting for a second person. */
+  readonly proposeRoleChange: Command<
+    ProposeRoleChangeInput,
+    Awaited<ReturnType<typeof proposeRoleChange>>
+  >;
+  /** `ApproveRoleChange` (FIX-ID-009 D-12): applies a proposal; never by its proposer or subject. */
+  readonly approveRoleChange: Command<
+    DecideRoleChangeInput,
+    Awaited<ReturnType<typeof approveRoleChange>>
+  >;
+  /** `DeclineRoleChange` (FIX-ID-009 D-12): closes a proposal without applying it. */
+  readonly declineRoleChange: Command<
+    DecideRoleChangeInput,
+    Awaited<ReturnType<typeof declineRoleChange>>
+  >;
   readonly grantPropertyAccess: Command<
     GrantPropertyAccessCommandInput,
     Awaited<ReturnType<typeof grantPropertyAccess>>
@@ -567,6 +637,24 @@ export interface CustomerIdentityQueries {
   ) => ReturnType<typeof getCommunicationPreferences>;
   /** `GetContactAddresses` (FIX-ID-008): the acting user's own addresses and their state. */
   readonly getContactAddresses: (userId: string) => ReturnType<typeof getContactAddresses>;
+  /**
+   * The staff administration reads (FIX-ID-009 D-6 to D-9): each audited in a transaction of its
+   * own; identifiers, status and assignments only, an address only through the reveal.
+   */
+  readonly listUsers: (input: ListUsersInput) => ReturnType<typeof listUsers>;
+  readonly getUser: (input: Parameters<typeof getUser>[2]) => ReturnType<typeof getUser>;
+  readonly findUsersByEmail: (
+    input: Parameters<typeof findUsersByEmail>[2],
+  ) => ReturnType<typeof findUsersByEmail>;
+  readonly revealUserContactDetails: (
+    input: Parameters<typeof revealUserContactDetails>[2],
+  ) => ReturnType<typeof revealUserContactDetails>;
+  readonly listRoleAssignments: (
+    input: ListRoleAssignmentsInput,
+  ) => ReturnType<typeof listRoleAssignments>;
+  readonly listRoleChangeRequests: (
+    input: ListRoleChangeRequestsInput,
+  ) => ReturnType<typeof listRoleChangeRequests>;
   /** `GetOrganizationMemberships` (specification section 8): the user's own active memberships. */
   readonly getOrganizationMemberships: (
     userId: string,
@@ -641,6 +729,9 @@ export function createCustomerIdentityApplication(
     verifyContactAddress: (tx, input) => verifyContactAddress(runtime, tx, input),
     assignRole: (tx, input) => assignRole(runtime, tx, input),
     revokeRole: (tx, input) => revokeRole(runtime, tx, input),
+    proposeRoleChange: (tx, input) => proposeRoleChange(runtime, tx, input),
+    approveRoleChange: (tx, input) => approveRoleChange(runtime, tx, input),
+    declineRoleChange: (tx, input) => declineRoleChange(runtime, tx, input),
     grantPropertyAccess: (tx, input) => grantPropertyAccess(runtime, tx, input),
     grantPropertyAccessAsSystem: (tx, input) => grantPropertyAccessAsSystem(runtime, tx, input),
     revokePropertyAccess: (tx, input) => revokePropertyAccess(runtime, tx, input),
@@ -668,6 +759,12 @@ export function createCustomerIdentityApplication(
     getAccountDeletionStatus: (userId) => getAccountDeletionStatus(database, userId),
     getCommunicationPreferences: (userId) => getCommunicationPreferences(database, userId),
     getContactAddresses: (userId) => getContactAddresses(database, userId),
+    listUsers: (input) => listUsers(runtime, database, input),
+    getUser: (input) => getUser(runtime, database, input),
+    findUsersByEmail: (input) => findUsersByEmail(runtime, database, input),
+    revealUserContactDetails: (input) => revealUserContactDetails(runtime, database, input),
+    listRoleAssignments: (input) => listRoleAssignments(runtime, database, input),
+    listRoleChangeRequests: (input) => listRoleChangeRequests(runtime, database, input),
     getOrganizationMemberships: (userId) => getOrganizationMemberships(database, userId),
     listOrganizationMembers: (organizationId) => listOrganizationMembers(database, organizationId),
   };

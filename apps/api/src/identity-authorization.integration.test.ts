@@ -202,6 +202,21 @@ describe('FIX-ID-005 authorisation through the API with the real Authorizer', ()
       grantee_type: 'household',
       grantee_id: householdId,
     }),
+    // FIX-ID-009: the staff administration reads and the staff role change
+    listUsers: () => undefined,
+    getUser: () => undefined,
+    findUsersByEmail: () => ({ email: 'probe@example.test' }),
+    revealUserContactDetails: () => ({ reason: 'Probe' }),
+    listRoleAssignments: () => undefined,
+    listRoleChangeRequests: () => undefined,
+    proposeRoleChange: (_h, target) => ({
+      kind: 'assign',
+      user_id: target.userId,
+      role_key: 'ops_agent',
+      reason: 'Probe',
+    }),
+    approveRoleChange: () => ({ reason: 'Probe' }),
+    declineRoleChange: () => ({ reason: 'Probe' }),
   };
 
   test('AC-02, AC-17: a homeowner, a household owner and a member are 403 on every privileged route, with nothing written', async () => {
@@ -212,7 +227,7 @@ describe('FIX-ID-005 authorisation through the API with the real Authorizer', ()
     await addMember(householdId, member);
     const plain = await activeUser(a());
     const privileged = await privilegedRoutes();
-    // the derivation finds the six administrator routes and a new privileged route cannot be skipped
+    // the derivation finds the fifteen administrator routes (six, and FIX-ID-009's nine) and a new privileged route cannot be skipped
     expect(privileged.map((route) => route.operationId).sort()).toEqual(
       Object.keys(PROBE_BODIES).sort(),
     );
@@ -229,7 +244,8 @@ describe('FIX-ID-005 authorisation through the API with the real Authorizer', ()
           method: route.method as 'GET' | 'POST' | 'PUT',
           path,
           principal: caller.principal,
-          body: probe(householdId, target),
+          ...(route.method === 'GET' ? {} : { body: probe(householdId, target) }),
+          ...(route.method !== 'GET' && route.idempotency !== 'required' ? { key: null } : {}),
         });
         expect([route.operationId, ...codeAndStatus(result)]).toEqual([
           route.operationId,

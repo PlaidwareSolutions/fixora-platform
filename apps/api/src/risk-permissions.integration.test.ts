@@ -51,14 +51,19 @@ describe('FIX-RISK-005 permission rows (AC-15)', () => {
     );
   });
 
-  test('platform_admin holds all twenty-seven; no other role holds any', async () => {
+  // founder round 33 (FIX-ID-009 0102): ops_agent also holds the two staff reads of blocks and overrides
+  test('platform_admin holds all twenty-seven; ops_agent holds the two block and override reads; no other role holds any', async () => {
     const links = await a().admin.rows<{ role: string; key: string }>(
       `SELECT r.key AS role, p.key AS key FROM identity.role_permissions l
          JOIN identity.roles r ON r.id = l.role_id JOIN identity.permissions p ON p.id = l.permission_id
        WHERE p.key = ANY($1::text[]) ORDER BY r.key COLLATE "C", p.key COLLATE "C"`,
       [keys()],
     );
-    expect(links).toEqual(keys().map((key) => ({ role: 'platform_admin', key })));
+    expect(links).toEqual([
+      { role: 'ops_agent', key: 'risk.eligibility-block.read' },
+      { role: 'ops_agent', key: 'risk.manual-override.read' },
+      ...keys().map((key) => ({ role: 'platform_admin', key })),
+    ]);
   });
 
   test('every permission a Trust & Risk route authorises has its row', async () => {

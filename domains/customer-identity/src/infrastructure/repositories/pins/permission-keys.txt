@@ -115,6 +115,9 @@ risk.incident.open
 risk.incident.read
 risk.manual-override.create
 risk.manual-override.read
+role-assignment.read
+role-change.decide
+role-change.propose
 role.assign
 role.revoke
 scope-change.decide
@@ -158,6 +161,9 @@ technician.work-order.scope
 terms.accept
 trade.manage
 user.close
+user.contact.reveal
+user.find-by-email
+user.read
 user.reinstate
 user.suspend
 waitlist.join

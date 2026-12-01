@@ -915,6 +915,19 @@ export const RETENTION_CLASSES: RetentionRegistry = Object.freeze([
       'How long a contact address is kept beyond the life of the account is OD-W7-14 (founder with counsel). Removal on account erasure is not a retention period: EraseUserPersonalData deletes it under the ADR-0017 protocol (FIX-ID-008 D-8), the only statement that deletes a row. Until then (OD-W7-14 placeholder) the row is retained under this deferred class, never purged automatically, and nothing is deleted by a retention job. Activated, with a window, by one reviewed registry change.',
     blockedBy: ENGAGEMENT_RECORD_BLOCKER,
   }),
+  // FIX-ID-009 (plan section 6.8): the staff role-change proposals, deferred (G-ID-RET-1)
+  Object.freeze({
+    id: 'identity-role-change-request',
+    owner: '@fixora/domain-customer-identity',
+    table: 'identity.role_change_requests',
+    classification: 'CONFIDENTIAL',
+    description:
+      'Proposed staff role changes and their decision (OD-W8-04 B): the kind, the subject, the role, the assignment, the status, the proposer and the decider by internal id, and instants; no free text.',
+    status: 'deferred',
+    reason:
+      'No period is named for the record of who proposed and who approved a staff role change; the Customer & Identity per-table retention pass (G-ID-RET-1) has not yet established whether an existing decision covers it. Until then every row is kept, never purged automatically, nothing is deleted by a retention job and the schema refuses DELETE and TRUNCATE. Account erasure removes nothing here: a request holds no personal content beyond internal user ids, which erasure keeps anonymous like every audit row (FD-14 statements 2 and 3). Activated, with a window and an ADR-0017 deletion path, by one reviewed registry change.',
+    blockedBy: 'G-ID-RET-1 (the Customer & Identity per-table retention pass; FD-14 follow-up F-4)',
+  }),
   // FIX-ECO-001 (plan D-17): every table of the ecosystem schema, deferred (OD-W10-07 B)
   ...(
     [

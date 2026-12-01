@@ -551,6 +551,68 @@ Registered by `docs/implementation/FIX-PLAT-009-plan.md` (section 4). Neither ch
 - **Gap.** The onboarding legs "Create the company" (`createContractor`) and "Invite its first administrator" (`inviteToOrganization`, a one-time link) are company administration, not credential review, and the staff block creation (`createEligibilityBlock`, FIX-RISK-014) is not in FIX-OPSW-007's flow. None is on the screen.
 - **Placeholder.** The audited staff script stays their path (OD-W8-27 A: the script stays for every leg without a live screen); which requirement builds them is the lead's.
 
+## 8. Raised at planning: FIX-ID-009 (staff administration reads and the Wave 8 staff roles)
+
+### OD-ID-009-01 Whether an operations agent may look a person up (owner; privacy; raised by the FIX-ID-009 plan, 2026-11-28)
+
+**Decided, founder round 33: option C**, with an addition. `ops_agent` holds `user.read` and `user.contact.reveal`, not `user.find-by-email` and not `role-assignment.read`; and four staff reads, nothing that overrides, decides or writes: `technician.read`, `technician.eligibility.read`, `risk.eligibility-block.read`, `risk.manual-override.read`. With founder round 32's `credential.review.read` it holds 14 keys; with FIX-OPS-002's eight case and queue keys (OD-W8-03 B; lead ruling on where the link is seeded, session A, 2026-11-30, adopted under the owner's standing rule of 2026-11-30; the owner may reopen) it holds 22. Built by FIX-ID-009 (`0102`; `docs/implementation/FIX-ID-009-plan.md` section 6.8).
+
+- **Question.** FIX-ID-009 seeds `ops_agent` with the dispatch and credential-review keys (OD-W8-03 option B) and adds staff reads of users (`user.read`), an exact email lookup (`user.find-by-email`, OD-W8-06's named permission) and a logged reveal of contact addresses (`user.contact.reveal`). May an operations agent hold any of them while working a case: (A) none, `platform_admin` only; (B) `user.read` only (identifiers, status and assignments), no email lookup and no reveal; (C) `user.read` and the logged reveal, no email lookup; (D) all three?
+- **Why.** OD-W8-03 lists what `ops_agent` holds (cases, queues, dispatch, credential reviews) and does not name user administration; OD-W8-06 lets staff "holding a named permission" search by exact email and reveal contact details on a logged act, without naming who holds it.
+- **Blocks.** FIX-OPSW-003 (search) and FIX-OPSW-004 (timeline) showing person context to an operations agent; nothing in FIX-ID-009.
+- **Options.** A, B, C or D above.
+- **Engineering recommendation.** None on who sees personal data; engineering's view is B or C, with every read audited as built.
+- **Placeholder (fail closed, as built).** A: the three keys are held by `platform_admin` only.
+- **Answered in part, founder round 32 (FIX-SUP-007 hand-off H-1).** `ops_agent` holds `credential.review.read` (the credential review queue read of `0091`) and not `diagnostic.review.read`: an operations agent sees credential work only. Linked by FIX-ID-009's `0102`. Letting the Operations app admit an `ops_agent` without `diagnostic.review.read` is session C's change. The rest of OD-ID-009-01 was decided in founder round 33 (above).
+
+### OD-ID-009-02 Owner awareness: what one administrator can still do alone, the reveal's limits, and two accounts held by one person (owner; privacy and governance; raised by the FIX-ID-009 review, 2026-11-28)
+
+**Decided, founder round 33.** Point 1: option A, one person (as built) for suspending, reinstating or closing an account that holds a staff role. Point 2: the reveal requires a reason, kept in the audit row only and never in a log line, error, event or metric, and a sign-in within 15 minutes (a power action, the same rule and error as the others), for every holder of `user.contact.reveal`; no rate limit. Point 3: option B, a periodic owner review of the staff accounts (`docs/runbooks/staff-script.md`, "Owner review of staff accounts"); the interval is OD-ID-009-03. Built by FIX-ID-009 (plan section 6.8).
+
+- **Question.** The FIX-ID-009 review found three points the founder's answers do not address. Does the owner want any of them changed?
+  1. **Suspend, reinstate and close of an administrator** are one-person actions (a reason and a sign-in within 15 minutes). Suspending or closing an administrator removes their effective access, and reinstating restores it, without a second person. OD-W8-04 lists only closure (one person) and staff role changes (two people); suspension and reinstatement are not on the list.
+  2. **The reveal** of a person's contact details is logged (one audit row per reveal), but it asks for no reason, needs no sign-in beyond the staff session and has no rate limit. OD-W8-06 asks only that it be logged.
+  3. **Two accounts controlled by one person** defeat the second-person rule; software cannot tell them apart.
+- **Why.** Each is a gap between a decided rule and what a determined administrator could do; none is a defect against a decision.
+- **Blocks.** Nothing in FIX-ID-009; possibly FIX-MGMT-012 (what the access screen offers) and the staff onboarding procedure.
+- **Options.** For 1: (A) keep one person; (B) a second person for suspending, reinstating or closing an account that holds a staff role. For 2: (A) keep as built; (B) add a reason; (C) add a recent sign-in; (D) add a rate limit (a value the owner names). For 3: (A) accept, with the owner's onboarding control of who receives staff accounts; (B) a periodic owner review of staff accounts.
+- **Engineering recommendation.** None: each is a governance or privacy choice.
+- **Placeholder (fail closed, as built).** As built: 1 is one person with a reason and a fresh sign-in; 2 is logged only; 3 is not enforced in software.
+
+### G-ID-009-1 A staff role change needs two administrators (engineering gap; raised by the FIX-ID-009 plan, 2026-11-28)
+
+**Kept as built: owner told, no objection (founder round 33).**
+
+- **What.** Under OD-W8-04 option B a staff role change is applied only by a second person, who is not its proposer (lead ruling of 2026-11-28 on the FIX-ID-009 review, M-1). What each change needs:
+  - **An assignment** needs a proposer and a different approver, and the approver may not be the person who receives the role. Two administrators can give a role to a third person; giving a role to one of two administrators needs a third administrator to approve it (the other one proposes).
+  - **A revocation** needs two people: a proposer and a different approver, and the person losing the role may approve it. With two administrators A and B, A proposes revoking B and B approves; A proposing to revoke A needs B to approve.
+  - **Never the last decider** (review round m-A): a revocation that would leave no `ACTIVE` holder of `role-change.decide` is refused (`IDENTITY_LAST_ROLE_CHANGE_DECIDER`), and two approvals that revoke each other's grants serialise, so the second is refused; the environment always keeps one administrator who can approve.
+  - An environment with one active `platform_admin` (a fresh Development) can therefore apply no staff role change through the API; Staging has two administrators already.
+- **Placeholder (as built).** The owner-approved bootstrap that creates an environment's first administrator (`docs/runbooks/staff-script.md` step 1) is unchanged and is the owner's; no single-person exception exists in any environment (unlike PE-19's Development exception, OD-0010-1, which the founder did not extend to role changes).
+
+### G-ID-009-2 The staff script would keep an unsalted hash of a reveal's reason or a lookup's email address (engineering; owner the lead; raised by the FIX-ID-009 round 33 review, 2026-11-30)
+
+- **Gap.** `scripts/staff/staff-call.mjs` writes, for every call, the SHA-256 of the request body to the operator's local record, unsalted. The bodies of `revealUserContactDetails` (a free-text reason, founder round 33) and `findUsersByEmail` (an email address) could be recovered from such a hash. Today the script refuses both operations (non-idempotent POSTs; its own test names them closed), so nothing is hashed yet; the gap is what opening the script to them would create.
+- **Remedy.** Before the script is ever opened to these two operations, write `body_sha256` as `null` for them, or use a keyed HMAC instead of a plain hash.
+- **Placeholder (as built).** Not fixed in FIX-ID-009; the script stays closed to both (`scripts/staff/staff-call.test.mjs`, adopted under the owner's standing rule of 2026-11-30; the owner may reopen). As built the reveal has no caller: no Operations or Management screen calls it.
+
+### G-ID-009-3 A staff-kind role reaches six non-staff Supply routes without a staff session (engineering, security; owner: lead; resolve before any real operations-agent account is created; raised by the FIX-ID-009 review, 2026-11-30)
+
+- **Gap.** A principal whose access to a route comes from a staff-kind role must hold a staff session (a second factor and the eight-hour limit). Today `ops_agent`, a staff-kind role, reaches six Supply technician routes with a normal session, because those routes are not staff routes: `listTechnicians`, `getTechnician`, `getTechnicianSkills`, `getTechnicianAvailability`, `getTechnicianServiceZones` and `getTechnicianEligibility` (not under `/manage`, not in `apps/api/src/pins/staff-routes.txt`; their keys `technician.read` and `technician.eligibility.read` are also held by `contractor_admin`). `platform_admin` has the same reach today. The responses carry no contact field (checked in the generated contract for `listTechnicians`, `getTechnician` and `getTechnicianEligibility`). `getEligibilityBlocks` and `getOverrideHistory` are staff routes and are unaffected.
+- **Facts.** No `ops_agent` account exists in any environment: no migration inserts any role assignment (`INSERT INTO identity.role_assignments` appears in none of `platform/database/migrations/`), and no file under `scripts/` or `deploy/` names `ops_agent`, so nothing in the repository creates one; that no person has created one by hand in Development or Staging is the lead's statement, not shown from the repository.
+- **Remedy.** Remedy options (not built in FIX-ID-009): staff-route twins of those six reads under `/manage` for the Operations workbench; or a server rule that refuses a grant held through a staff-kind role on a non-staff route unless the caller holds a staff session.
+- **Blocks.** Creating any real `ops_agent` account in any environment.
+- **Placeholder (as built).** Not fixed in FIX-ID-009.
+
+### OD-ID-009-03 How often the owner reviews the staff accounts (owner value; raised by founder round 33, OD-ID-009-02 point 3)
+
+- **Question.** At what interval does the owner read the staff account and role-assignment list (`docs/runbooks/staff-script.md`, "Owner review of staff accounts")?
+- **Why.** Founder round 33 chose a periodic owner review (OD-ID-009-02 point 3, option B) without naming the interval.
+- **Blocks.** Nothing in the build; the review's schedule.
+- **Options.** An interval the owner names.
+- **Engineering recommendation.** None: the interval is the owner's value.
+- **Placeholder (fail closed).** No interval is set; the runbook step says the interval is set by the owner and not yet named and nothing schedules it.
+
 ## 9. Raised at planning: FIX-OPS-002 (Operations command and query layer, Part 1)
 
 Raised by `docs/implementation/FIX-OPS-002-plan.md` (2026-11-30).

@@ -48,6 +48,10 @@ const isStaff = (path: string): boolean => path.startsWith(STAFF_PREFIX);
 const POWER_ACTIONS = [
   'activatePolicyVersion',
   'approvePolicyVersion',
+  // FIX-ID-009 D-12: applying a staff role change is assigning or revoking a role (OD-HO-001-04
+  // item 6, founder round 8), now split across two people (OD-W8-04 B); proposing it is the first
+  // half of the same power action (OD-W8-24 A)
+  'approveRoleChange',
   'assignRole',
   // FIX-COM-002 D-14: founder round 18, OD-W6-08 option A: every money action needs two factors and a
   // sign-in within 15 minutes (the founder's decision, not a lead extension of the list)
@@ -75,6 +79,8 @@ const POWER_ACTIONS = [
   'decideClaim',
   'overrideEligibilityBlock',
   'placeRetentionHold',
+  // FIX-ID-009 D-12 (as approveRoleChange)
+  'proposeRoleChange',
   // FIX-COM-002 D-14 (OD-W6-08 option A, as capturePayment)
   'reconcilePayment',
   // FIX-SVC-002 review M5: a sign-off a person records at the homeowner's instruction (OD-W5-09).
@@ -90,6 +96,9 @@ const POWER_ACTIONS = [
   // changes a governed value (what can be chosen), so it is a power action; the founder is told
   'retireSkill',
   'retireTrade',
+  // founder round 33 (OD-ID-009-02 point 2): revealing a person's contact details needs a reason and a
+  // sign-in within 15 minutes, for every holder of user.contact.reveal
+  'revealUserContactDetails',
   'reviseTechnicianSkills',
   'revokeRole',
   'suspendUser',

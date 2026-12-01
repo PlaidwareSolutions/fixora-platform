@@ -48,6 +48,8 @@ const WAVE_1_TABLES = [
   'permissions',
   'property_access_grants',
   'role_assignments',
+  // FIX-ID-009's identity-role-change-requests migration
+  'role_change_requests',
   'role_permissions',
   'roles',
   'terms_acceptances',
@@ -161,6 +163,8 @@ describe('FIX-ID-001 AC-02: the identity schema against a real PostgreSQL', () =
       'households',
       'organization_invitations',
       'organization_memberships',
+      // FIX-ID-009: a role change request carries a version
+      'role_change_requests',
       'users',
     ]);
     // no personal field on the profile in Wave 1 (D7); no secret column for invitations yet

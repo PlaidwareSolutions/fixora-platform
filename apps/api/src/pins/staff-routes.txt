@@ -2,6 +2,7 @@ activatePolicyVersion
 activateTechnician
 addOpsCaseNote
 approvePolicyVersion
+approveRoleChange
 approveTechnician
 assignOpsCase
 assignRole
@@ -29,8 +30,10 @@ createSuppression
 createTrade
 createWorkOrder
 decideClaim
+declineRoleChange
 escalateManualDispatch
 escalateOpsCase
+findUsersByEmail
 generateMatchCandidates
 getAITrace
 getClaim
@@ -50,6 +53,7 @@ getPolicyDecision
 getPolicyVersion
 getRejectionPath
 getRetentionHolds
+getUser
 getWaitlistDemand
 getWorkOrderAsStaff
 grantPropertyAccess
@@ -72,9 +76,12 @@ listPolicies
 listPolicyVersions
 listRefusedCompletions
 listRiskQueue
+listRoleAssignments
+listRoleChangeRequests
 listTechnicianActivationReview
 listTradesWithSkills
 listUnconfirmedRejectionPaths
+listUsers
 listWorkOrdersForServiceRequestAsStaff
 offerJob
 openClaim
@@ -86,6 +93,7 @@ overrideTechnicianAvailability
 placeRetentionHold
 previewPolicy
 proposeComplaintResolution
+proposeRoleChange
 reconcilePayment
 recordBackgroundCheck
 recordClaimEvidence
@@ -102,6 +110,7 @@ resolveOpsCase
 retirePolicyVersion
 retireSkill
 retireTrade
+revealUserContactDetails
 reviseTechnicianSkills
 revokeRole
 routeHeldCaseToReview

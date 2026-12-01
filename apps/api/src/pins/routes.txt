@@ -13,6 +13,7 @@ addOpsCaseNote
 addPropertySystem
 adjustAuthorization
 approvePolicyVersion
+approveRoleChange
 approveScopeChange
 approveTechnician
 archiveProperty
@@ -69,9 +70,11 @@ createWorkOrder
 deactivateTechnician
 decideClaim
 declineJobOffer
+declineRoleChange
 disputePropertyFact
 escalateManualDispatch
 escalateOpsCase
+findUsersByEmail
 generateMatchCandidates
 getAITrace
 getAccountDeletionStatus
@@ -151,6 +154,7 @@ getTechnicianFindingsAsHomeowner
 getTechnicianServiceZones
 getTechnicianSkills
 getUnreadNotificationCount
+getUser
 getWaitlistDemand
 getWorkOrder
 getWorkOrderAsStaff
@@ -198,12 +202,15 @@ listPolicyVersions
 listProperties
 listRefusedCompletions
 listRiskQueue
+listRoleAssignments
+listRoleChangeRequests
 listTechnicianActivationReview
 listTechnicianCredentials
 listTechnicianPropertyEquipment
 listTechnicians
 listTradesWithSkills
 listUnconfirmedRejectionPaths
+listUsers
 listWarranties
 listWorkOrdersForServiceRequest
 listWorkOrdersForServiceRequestAsStaff
@@ -220,6 +227,7 @@ overrideTechnicianAvailability
 placeRetentionHold
 previewPolicy
 proposeComplaintResolution
+proposeRoleChange
 reconcilePayment
 recordBackgroundCheck
 recordClaimEvidence
@@ -258,6 +266,7 @@ resolveOpsCase
 retirePolicyVersion
 retireSkill
 retireTrade
+revealUserContactDetails
 reviseTechnicianSkills
 revokeOrganizationInvitation
 revokePropertyAccess

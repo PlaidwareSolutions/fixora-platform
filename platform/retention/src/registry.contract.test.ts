@@ -572,6 +572,14 @@ describe('the real retention registry (FD-14 statement 8)', () => {
         'identity.contact_addresses',
         'CONFIDENTIAL',
       ],
+      // FIX-ID-009: the staff role-change proposals, deferred (G-ID-RET-1)
+      [
+        'identity-role-change-request',
+        'deferred',
+        '@fixora/domain-customer-identity',
+        'identity.role_change_requests',
+        'CONFIDENTIAL',
+      ],
       // FIX-ECO-001 D-17: every ecosystem table, deferred (OD-W10-07; the key class until FIX-ECO-002)
       [
         'ecosystem-partner',
@@ -1075,6 +1083,8 @@ describe('the real retention registry (FD-14 statement 8)', () => {
       ]),
       // FIX-ID-008 D-10: the contact address waits for OD-W7-14's period
       ['identity-contact-address', expect.stringContaining('OD-W7-14')],
+      // FIX-ID-009: the staff role-change proposals wait for the Customer & Identity pass
+      ['identity-role-change-request', expect.stringContaining('G-ID-RET-1')],
       // FIX-ECO-001 D-17: every ecosystem record waits for OD-W10-07; the key for FIX-ECO-002
       ...[
         'ecosystem-partner',
@@ -1171,13 +1181,15 @@ describe('the real retention registry (FD-14 statement 8)', () => {
                           : entry.id.startsWith('engagement-') ||
                               entry.id === 'identity-contact-address'
                             ? /OD-W7-14[\s\S]*never purged automatically/
-                            : entry.id === 'risk-incident'
-                              ? /OD-RISK-007-01[\s\S]*never purged automatically/
-                              : entry.id.startsWith('risk-complaint')
-                                ? /OD-RISK-008-03[\s\S]*never purged automatically/
-                                : entry.id.startsWith('risk-claim')
-                                  ? /OD-W6-14[\s\S]*never purged automatically/
-                                  : /redelivery horizon/,
+                            : entry.id === 'identity-role-change-request'
+                              ? /G-ID-RET-1[\s\S]*never purged automatically/
+                              : entry.id === 'risk-incident'
+                                ? /OD-RISK-007-01[\s\S]*never purged automatically/
+                                : entry.id.startsWith('risk-complaint')
+                                  ? /OD-RISK-008-03[\s\S]*never purged automatically/
+                                  : entry.id.startsWith('risk-claim')
+                                    ? /OD-W6-14[\s\S]*never purged automatically/
+                                    : /redelivery horizon/,
       );
       expect(entry, entry.id).not.toHaveProperty('window');
       expect(entry, entry.id).not.toHaveProperty('operation');

@@ -345,10 +345,16 @@ describe('FIX-ID-002 households, property access and roles through the API', () 
       expect([after.identity, after.audit]).toEqual([before.identity, before.audit]);
     });
 
-    test('AC-09: an assigned role grants on the next request and its revocation takes effect on the next request', async () => {
+    test('AC-09: an assigned role grants on the next request and its revocation takes effect on the next request (since FIX-ID-009 a staff role through a proposal and a second person)', async () => {
       const operator = await activeUser(a());
       const first = await activeUser(a());
       const second = await activeUser(a());
+      // FIX-ID-009 (OD-W8-04 B): the second administrator who approves what root proposes
+      const approver = await activeUser(a());
+      await a().admin.rows(
+        "INSERT INTO identity.role_assignments (user_id, role_id, scope_type) SELECT $1, id, 'platform' FROM identity.roles WHERE key = 'platform_admin' RETURNING id",
+        [approver.userId],
+      );
       reading();
       const suspend = (target: Account): Promise<CallResult> =>
         a().call({
@@ -358,37 +364,62 @@ describe('FIX-ID-002 households, property access and roles through the API', () 
           principal: operator.principal,
           body: { expected_version: target.version, reason: 'Operator check' },
         });
+      const propose = (body: unknown): Promise<CallResult> =>
+        a().call({
+          operationId: 'proposeRoleChange',
+          method: 'POST',
+          path: '/api/v1/manage/role-change-requests',
+          principal: r().principal,
+          body,
+        });
+      const approve = (requestId: unknown, reason: string): Promise<CallResult> =>
+        a().call({
+          operationId: 'approveRoleChange',
+          method: 'POST',
+          path: `/api/v1/manage/role-change-requests/${requestId as string}/approve`,
+          principal: approver.principal,
+          body: { reason },
+        });
       const deniedBefore = await suspend(first);
       expect([deniedBefore.status, deniedBefore.code]).toEqual([403, 'AUTH_FORBIDDEN']);
-      const assigned = await assign(r(), operator.userId, {
+      const direct = await assign(r(), operator.userId, {
         role_key: 'platform_admin',
         scope: { type: 'platform' },
         reason: 'New operator',
       });
-      expect(assigned.status).toBe(201);
+      expect([direct.status, direct.code]).toEqual([409, 'IDENTITY_SECOND_PERSON_REQUIRED']);
+      const proposed = await propose({
+        kind: 'assign',
+        user_id: operator.userId,
+        role_key: 'platform_admin',
+        reason: 'New operator',
+      });
+      expect(proposed.status).toBe(201);
+      const assigned = await approve(proposed.data.role_change_request_id, 'Confirmed');
+      expect(assigned.status).toBe(200);
       committedOneDomain();
       expect(await permissionsOf(operator)).toContain('user.suspend');
       expect((await suspend(first)).data.account_status).toBe('SUSPENDED');
-      const revoked = await a().call({
-        operationId: 'revokeRole',
-        method: 'POST',
-        path: `/api/v1/manage/role-assignments/${assigned.data.role_assignment_id as string}/revoke`,
-        principal: r().principal,
-        body: { reason: 'Operator left' },
+      const assignmentId = assigned.data.role_assignment_id as string;
+      const revocation = await propose({
+        kind: 'revoke',
+        role_assignment_id: assignmentId,
+        reason: 'Operator left',
       });
-      expect([revoked.status, revoked.data.state]).toEqual([200, 'revoked']);
+      expect(revocation.status).toBe(201);
+      const revoked = await approve(revocation.data.role_change_request_id, 'Operator left');
+      expect([revoked.status, revoked.data.status]).toEqual([200, 'APPROVED']);
       committedOneDomain();
       const before = await rowCounts(a().admin);
       const deniedAfter = await suspend(second);
       expect([deniedAfter.status, deniedAfter.code]).toEqual([403, 'AUTH_FORBIDDEN']);
       expect(await rowCounts(a().admin)).toEqual(before);
       expect(await permissionsOf(operator)).not.toContain('user.suspend');
-      const assignmentId = assigned.data.role_assignment_id as string;
-      const audit = (await readAuditEvents(a().database, { actorId: r().userId })).filter(
+      const audit = (await readAuditEvents(a().database, { actorId: approver.userId })).filter(
         (row) => row.resource_id === assignmentId,
       );
       expect(audit.map((row) => [row.action, row.reason])).toEqual([
-        ['identity.role_assignment.assign', 'New operator'],
+        ['identity.role_assignment.assign', 'Confirmed'],
         ['identity.role_assignment.revoke', 'Operator left'],
       ]);
     });

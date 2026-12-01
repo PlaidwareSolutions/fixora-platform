@@ -482,6 +482,8 @@ describe('fixora-worker bootstrap against real services', () => {
         'home-maintenance-record',
         // FIX-ID-008 D-10: the contact address, deferred (OD-W7-14)
         'identity-contact-address',
+        // FIX-ID-009: the staff role-change proposals, deferred (G-ID-RET-1)
+        'identity-role-change-request',
         // FIX-ECO-001 D-17: every ecosystem table, deferred (OD-W10-07; the key class until FIX-ECO-002)
         'ecosystem-partner',
         'ecosystem-partner-organization',
