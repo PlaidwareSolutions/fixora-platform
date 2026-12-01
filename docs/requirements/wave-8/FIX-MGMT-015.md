@@ -1,6 +1,6 @@
 # FIX-MGMT-015 - Privileged security baseline
 
-**Status:** READY
+**Status:** IN PROGRESS (Part 1 of 2: the repository evidence, `docs/implementation/FIX-MGMT-015-plan.md`; Part 2, the Staging and screen-reader checks, waits on FIX-SEC-005)
 **Wave:** 8 - Operations Hardening
 **Sequence:** 28 of 30 (approved, founder round 23 (2026-11-27); see `docs/execution/wave-8/execution-sequence.md`). Last in lane C: it audits the screens that exist.
 **Priority:** P1

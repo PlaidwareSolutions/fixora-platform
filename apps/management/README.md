@@ -190,15 +190,18 @@ a closed name, the route pattern, a closed state and, on an error, the correlati
 a name, an email address, a reason or a session value (the reporter drops any other field). No
 vendor is chosen, so the sink sends nothing outside development (OD-W8-26 A). Actor and action
 accountability (specification section 15) is the server's: every change and every reveal writes an
-audit row naming the account that acted, and the correlation id on an error report joins it to the
-server's logs. The source scan (`report-catalog.test.ts`) holds every report name and action name in
+audit row naming the account that acted, and the correlation id on a read or command error report
+joins it to the server's logs (the shell's sign-in and second-factor reports carry none). The source scan (`report-catalog.test.ts`) holds every report name and action name in
 the source to this table.
 
 | Name                           | Kind   | Route                                     | When                                                                 | State                           |
 | ------------------------------ | ------ | ----------------------------------------- | -------------------------------------------------------------------- | ------------------------------- |
 | `access_denied`                | error  | first path segment                        | the gate refused the person (shell)                                  | the refusal                     |
 | `access_check_failed`          | error  | first path segment                        | the gate could not ask the server (shell)                            | the failure                     |
-| `sign_in_failed`               | error  | first path segment                        | a sign-in step was refused (shell)                                   | the failure                     |
+| `sign_in_failed`               | error  | `/`                                       | a sign-in step was refused (shell)                                   | the failure                     |
+| `second_factor_enrolled`       | funnel | `/manage`                                 | an authenticator was set up (shell)                                  |                                 |
+| `second_factor_verified`       | funnel | `/manage`                                 | the second factor was confirmed (shell)                              |                                 |
+| `second_factor_failed`         | error  | `/manage`                                 | a second-factor step was refused (shell)                             | the reason                      |
 | `session_limit_reached`        | error  | first path segment                        | the server ended a staff session for its age (shell)                 |                                 |
 | `markets_opened`               | funnel | `/manage/markets`                         | the markets screen opened                                            |                                 |
 | `markets_load_failed`          | error  | `/manage/markets`                         | its read failed                                                      | the refusal                     |
@@ -212,7 +215,7 @@ the source to this table.
 | `policies_load_failed`         | error  | `/manage/policies`                        | its read failed                                                      | the refusal                     |
 | `policy_opened`                | funnel | `/manage/policies/[policy]`               | a policy opened                                                      |                                 |
 | `policy_versions_load_failed`  | error  | `/manage/policies/[policy]`               | its read failed                                                      | the refusal                     |
-| `policy_decision_load_failed`  | error  | `/manage/policies/[policy]`               | the decision lookup failed                                           | the refusal                     |
+| `policy_decision_load_failed`  | error  | `/manage/policies`                        | the decision lookup (on the policies list) failed                    | the refusal                     |
 | `policy_version_changed`       | funnel | `/manage/policies/[policy]`               | a draft or lifecycle step succeeded                                  | `<action>:ok`                   |
 | `policy_action`                | error  | `/manage/policies/[policy]`               | a draft or step was refused or failed                                | `<action>:refused` or `:failed` |
 | `access_opened`                | funnel | `/manage/access`                          | the access screen opened                                             |                                 |

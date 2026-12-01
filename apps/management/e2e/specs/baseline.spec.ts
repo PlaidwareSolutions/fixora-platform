@@ -43,6 +43,8 @@ interface Screen {
   readonly handler: () => (request: ApiRequestView) => ApiAnswer | undefined;
   /** The screen's own read (never the admission reads). */
   readonly read: RegExp;
+  /** The error report its failing read sends (the README's analytics catalogue). */
+  readonly failedReport: string;
 }
 
 const SCREENS: readonly Screen[] = [
@@ -54,6 +56,7 @@ const SCREENS: readonly Screen[] = [
     refusedMe: NO_GEOGRAPHY_ME,
     handler: () => new GeographyStub().handler,
     read: /^\/api\/v1\/manage\/markets$/,
+    failedReport: 'markets_load_failed',
   },
   {
     name: 'trades',
@@ -63,6 +66,7 @@ const SCREENS: readonly Screen[] = [
     refusedMe: NO_TRADES_ME,
     handler: () => new TradesStub().handler,
     read: /^\/api\/v1\/manage\/trades$/,
+    failedReport: 'trades_load_failed',
   },
   {
     name: 'policy',
@@ -73,6 +77,7 @@ const SCREENS: readonly Screen[] = [
     refusedMe: undefined,
     handler: () => new PoliciesStub().handler,
     read: /^\/api\/v1\/manage\/policies\/[^/]+\/versions$/,
+    failedReport: 'policy_versions_load_failed',
   },
   {
     name: 'access',
@@ -82,6 +87,7 @@ const SCREENS: readonly Screen[] = [
     refusedMe: NO_ACCESS_ME,
     handler: () => new AccessStub().handler,
     read: /^\/api\/v1\/manage\/users$/,
+    failedReport: 'access_read',
   },
   {
     name: 'account',
@@ -91,6 +97,7 @@ const SCREENS: readonly Screen[] = [
     refusedMe: NO_ACCESS_ME,
     handler: () => new AccessStub().handler,
     read: new RegExp(`^/api/v1/manage/users/${PERSON}$`),
+    failedReport: 'account_read',
   },
   {
     name: 'audit',
@@ -100,6 +107,7 @@ const SCREENS: readonly Screen[] = [
     refusedMe: NO_AUDIT_ME,
     handler: () => new AuditStub().handler,
     read: /^\/api\/v1\/manage\/audit$/,
+    failedReport: 'audit_load_failed',
   },
 ];
 
@@ -116,6 +124,34 @@ async function enter(
 }
 
 const h1 = (page: Page, name: string | RegExp) => page.getByRole('heading', { level: 1, name });
+const reading = (page: Page) => page.getByRole('status').filter({ hasText: /^Reading/ });
+
+interface SeenReport {
+  readonly kind?: string;
+  readonly name?: string;
+  readonly correlationId?: string;
+}
+
+/** The reports the development sink writes to the console (`consoleSink`, `@fixora/staff-shell`). */
+function recordReports(page: Page): SeenReport[] {
+  const seen: SeenReport[] = [];
+  page.on('console', (message) => {
+    if (!message.text().startsWith('[fixora report]')) return;
+    const value = message.args()[1];
+    if (value !== undefined) {
+      void value.jsonValue().then((report: SeenReport) => {
+        seen.push(report);
+      });
+    }
+  });
+  return seen;
+}
+
+/** Offline as the shell shows it: the notice, and no action that can be confirmed. */
+async function offline(page: Page): Promise<void> {
+  await expect(page.getByTestId('offline')).toBeVisible();
+  await expect(page.locator('button:enabled', { hasText: 'Review and confirm' })).toHaveCount(0);
+}
 
 test.describe('every Management screen in every state passes axe (FIX-MGMT-015 D-3)', () => {
   test('the home page, ready and offline', async ({ page, context }) => {
@@ -124,9 +160,45 @@ test.describe('every Management screen in every state passes axe (FIX-MGMT-015 D
     await expect(h1(page, 'Management')).toBeVisible();
     await axe(page);
     await context.setOffline(true);
-    await expect(page.getByRole('status').or(page.getByRole('alert')).first()).toBeVisible();
+    await offline(page);
     await axe(page);
     await context.setOffline(false);
+  });
+
+  test('the policies list, ready and offline (its read is also the admission read, so it cannot fail alone)', async ({
+    page,
+    context,
+  }) => {
+    expectConsoleErrors(/ERR_INTERNET_DISCONNECTED/);
+    await enter(page, '/manage/policies', POLICY_ADMIN_ME, new PoliciesStub().handler);
+    await expect(h1(page, 'Policies')).toBeVisible();
+    await expect(page.locator(`[data-policy="${VETO}"]`)).toBeVisible();
+    await axe(page);
+    await context.setOffline(true);
+    await offline(page);
+    await axe(page);
+    await context.setOffline(false);
+  });
+
+  test('the audit history while reading and when nothing matches', async ({ page }) => {
+    const as = new AuditStub();
+    as.rows.splice(0, as.rows.length);
+    const answer = as.handler;
+    let first = true;
+    await enter(page, '/manage/audit', AUDIT_ME, (request) => {
+      if (first && request.method === 'GET' && request.path === '/api/v1/manage/audit') {
+        first = false;
+        const list = answer(request);
+        return list === undefined ? list : { ...list, delayMs: 1500 };
+      }
+      return answer(request);
+    });
+    // loading: the status is shown while the read is in flight
+    await expect(reading(page)).toBeVisible();
+    await axe(page);
+    // empty
+    await expect(page.getByTestId('no-entries')).toHaveText('No entry matches.');
+    await axe(page);
   });
 
   for (const screen of SCREENS) {
@@ -138,26 +210,32 @@ test.describe('every Management screen in every state passes axe (FIX-MGMT-015 D
       // ready
       await enter(page, screen.path, screen.me, screen.handler());
       await expect(h1(page, screen.heading)).toBeVisible();
-      await expect(page.getByRole('status', { name: /Reading/ })).toHaveCount(0);
+      await expect(reading(page)).toHaveCount(0);
       await axe(page);
 
       // offline: actions off, a notice
       await context.setOffline(true);
-      await expect(page.locator('button:enabled', { hasText: 'Review and confirm' })).toHaveCount(
-        0,
-      );
+      await offline(page);
       await axe(page);
       await context.setOffline(false);
 
       // its own read failing: an alert with the support reference (the correlation id)
       const ready = screen.handler();
+      const reports = recordReports(page);
       await enter(page, screen.path, screen.me, (request) =>
         request.method === 'GET' && screen.read.test(request.path) ? failure : ready(request),
       );
       const alert = page.locator('[data-refusal]').first();
       await expect(alert).toBeVisible();
       await expect(alert).toHaveAttribute('role', 'alert');
-      await expect(alert.getByTestId('support-reference')).not.toBeEmpty();
+      const reference = alert.getByTestId('support-reference');
+      await expect(reference).not.toBeEmpty();
+      // the failure is reported under its catalogue name, with the same correlation id
+      await expect
+        .poll(() => reports.filter((r) => r.kind === 'error' && r.name === screen.failedReport))
+        .toHaveLength(1);
+      const [report] = reports.filter((r) => r.name === screen.failedReport);
+      await expect(reference).toHaveText(report?.correlationId ?? 'missing');
       await axe(page);
 
       // refused: an account admitted to the shell without the screen's key

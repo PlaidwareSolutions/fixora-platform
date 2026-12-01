@@ -36,9 +36,12 @@ describe('the analytics catalogue', () => {
     const names = new Set([
       ...found(/\bname: '([a-z][a-z_]*)',/g),
       ...found(/\b(?:ok|failed): '([a-z][a-z_]*)'/g),
-      ...found(/\? '([a-z_]+)' : '([a-z_]+)',\n\s+route:/g),
       ...found(/name: REFUSALS\.has\([^)]*\) \? '([a-z_]+)'/g),
       ...found(/name: REFUSALS\.has\([^)]*\) \? '[a-z_]+' : '([a-z_]+)'/g),
+      // the second-factor screen's positional helper, `report('funnel', name)`, both ternary arms
+      ...found(/report\('(?:funnel|error)', '([a-z_]+)'/g),
+      ...found(/report\(\s*'(?:funnel|error)',\s*[^,]*\? '([a-z_]+)'/g),
+      ...found(/report\(\s*'(?:funnel|error)',\s*[^,]*\? '[a-z_]+' : '([a-z_]+)'/g),
     ]);
     // the sign-in provider's "none" is a provider name, not a report
     names.delete('none');
@@ -48,14 +51,26 @@ describe('the analytics catalogue', () => {
     for (const name of names) expect(rows.has(name), name).toBe(true);
   });
 
+  test('every catalogue row names a report the source sends', () => {
+    for (const name of found2(CATALOGUE, /^\| `([a-z_]+)` +\|/gm)) {
+      expect(SOURCE, name).toContain(`'${name}'`);
+    }
+  });
+
   test('every action name in the source is a catalogue action', () => {
     const actions = new Set([
       ...found(/reportAs="([a-z_]+)"/g),
       ...found(/reportAs: '([a-z_]+)'/g),
-      ...found(/reportAs=\{[a-z]+ \? '([a-z_]+)'/g),
-      ...found(/reportAs=\{[a-z]+ \? '[a-z_]+' : '([a-z_]+)'/g),
+      ...found(/reportAs=\{[A-Za-z]+ \? '([a-z_]+)'/g),
+      ...found(/reportAs=\{[A-Za-z]+ \? '[a-z_]+' : '([a-z_]+)'/g),
+      // the template-literal actions of the access forms (`${step}_user`, `${decision}_role_change`)
+      ...['suspend', 'reinstate', 'close'].map((step) => `${step}_user`),
+      ...['approve', 'decline'].map((decision) => `${decision}_role_change`),
     ]);
-    expect(actions.size).toBeGreaterThan(15);
+    // the templates still exist, so the expansions above are the ones the source sends
+    expect(SOURCE).toContain('reportAs={`${step}_user`}');
+    expect(SOURCE).toContain('reportAs={`${decision}_role_change`}');
+    expect(actions.size).toBeGreaterThan(25);
     for (const action of actions) expect(CATALOGUE, action).toContain(`\`${action}\``);
   });
 });
