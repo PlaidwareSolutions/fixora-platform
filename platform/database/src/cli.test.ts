@@ -82,6 +82,10 @@ describe('the command line (S-10, S-11, S-16)', () => {
       ['validate', 'extra'],
       ['migrate', '--nope'],
       ['validate', '--plan'],
+      ['roles'],
+      ['roles', '--database', 'railway', '--migrator', 'fixora_migrator'],
+      ['roles', '--plan', '--database', 'd', '--migrator', 'm', '--app', 'a'],
+      ['migrate', '--database', 'railway'],
     ]) {
       const t = io();
       expect(await runCli(argv, t.io)).toBe(2);
@@ -184,6 +188,105 @@ describe('the command line (S-10, S-11, S-16)', () => {
     expect(text).not.toContain('not-a-real-password');
     expect(text).not.toContain('db.internal');
     expect(text).not.toContain('CREATE TABLE');
+  });
+
+  describe('FIX-DEP-008 D-2: the migration login', () => {
+    const MIGRATION_URL = `postgres://fixora_migrator:${NOT_A_REAL_PASSWORD}-m@db.internal:5432/fixora`;
+    const PRODUCTION = { ...ENV, APP_ENV: 'production', NODE_ENV: 'production' } as const;
+
+    test('production refuses to migrate without DATABASE_MIGRATION_URL, before any connection', async () => {
+      const t = io({ env: PRODUCTION, directory: await scratch(VALID) });
+      expect(await runCli(['migrate'], t.io)).toBe(1);
+      expect(t.err.join('\n')).toContain('DATABASE_MIGRATION_URL is not set');
+      expect(t.drivers).toEqual([]);
+      expect(await runCli(['migrate', '--plan'], t.io)).toBe(1);
+      expect(t.drivers).toEqual([]);
+    });
+
+    test('production refuses a migration URL equal to the application login, never printing it', async () => {
+      const t = io({
+        env: { ...PRODUCTION, DATABASE_MIGRATION_URL: URL },
+        directory: await scratch(VALID),
+      });
+      expect(await runCli(['migrate'], t.io)).toBe(1);
+      expect(t.err.join('\n')).toContain('names the same login as DATABASE_URL');
+      expect(t.err.join('\n')).not.toContain(NOT_A_REAL_PASSWORD);
+      expect(t.drivers).toEqual([]);
+      // the same login written another way (review finding 4)
+      const other = io({
+        env: {
+          ...PRODUCTION,
+          DATABASE_MIGRATION_URL: `postgresql://fixora:${NOT_A_REAL_PASSWORD}-2@db-alias.internal:5432/fixora?sslmode=require`,
+        },
+        directory: await scratch(VALID),
+      });
+      expect(await runCli(['migrate'], other.io)).toBe(1);
+      expect(other.drivers).toEqual([]);
+    });
+
+    test('production migrates with the migration login and reveals it only to the driver', async () => {
+      const t = io({
+        env: { ...PRODUCTION, DATABASE_MIGRATION_URL: MIGRATION_URL },
+        directory: await scratch(VALID),
+      });
+      expect(await runCli(['migrate'], t.io)).toBe(0);
+      expect(t.drivers.map((d) => d.url)).toEqual([MIGRATION_URL]);
+      expect(JSON.stringify(t.sink.records)).not.toContain(NOT_A_REAL_PASSWORD);
+    });
+
+    test('outside production the migration login is used when set, the one login otherwise', async () => {
+      const set = io({
+        env: { ...ENV, APP_ENV: 'staging', DATABASE_MIGRATION_URL: MIGRATION_URL },
+        directory: await scratch(VALID),
+      });
+      expect(await runCli(['migrate'], set.io)).toBe(0);
+      expect(set.drivers.map((d) => d.url)).toEqual([MIGRATION_URL]);
+      const unset = io({ env: { ...ENV, APP_ENV: 'staging' }, directory: await scratch(VALID) });
+      expect(await runCli(['migrate'], unset.io)).toBe(0);
+      expect(unset.drivers.map((d) => d.url)).toEqual([URL]);
+    });
+
+    test('a malformed migration URL fails closed and names the key, never the value', async () => {
+      const t = io({
+        env: { ...PRODUCTION, DATABASE_MIGRATION_URL: `mysql://m:${NOT_A_REAL_PASSWORD}@x/y` },
+        directory: await scratch(VALID),
+      });
+      expect(await runCli(['migrate'], t.io)).toBe(1);
+      expect(t.err.join('\n')).toContain(
+        'CONFIG_INVALID [migrationDatabase.DATABASE_MIGRATION_URL]',
+      );
+      expect(t.err.join('\n')).not.toContain(NOT_A_REAL_PASSWORD);
+      expect(t.drivers).toEqual([]);
+    });
+
+    test('roles prints the statements, connects to nothing and needs no configuration', async () => {
+      const t = io({ env: {} });
+      const code = await runCli(
+        ['roles', '--database', 'railway', '--migrator', 'fixora_migrator', '--app', 'fixora_app'],
+        t.io,
+      );
+      expect(code).toBe(0);
+      expect(t.drivers).toEqual([]);
+      expect(t.err).toEqual([]);
+      const statements = t.out.filter((line) => !line.startsWith('--'));
+      expect(statements[0]).toMatch(/^DO \$\$ BEGIN IF EXISTS/);
+      expect(statements[1]).toBe(
+        'CREATE ROLE "fixora_migrator" LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS;',
+      );
+      expect(statements.every((line) => line.endsWith(';'))).toBe(true);
+      expect(t.out.join('\n')).not.toMatch(/PASSWORD '/i);
+    });
+
+    test('roles refuses a name that is not a plain identifier, and one role for both logins', async () => {
+      for (const argv of [
+        ['roles', '--database', 'railway', '--migrator', 'Fixora"; DROP', '--app', 'fixora_app'],
+        ['roles', '--database', 'railway', '--migrator', 'fixora', '--app', 'fixora'],
+      ]) {
+        const t = io();
+        expect(await runCli(argv, t.io)).toBe(2);
+        expect(t.out).toEqual([]);
+      }
+    });
   });
 
   test('migrate --plan applies nothing and exits 0', async () => {
