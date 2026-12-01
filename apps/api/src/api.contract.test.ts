@@ -3,6 +3,11 @@ import { fileURLToPath } from 'node:url';
 
 import { IDENTITY_ERRORS } from '@fixora/domain-customer-identity/application';
 import {
+  ECOSYSTEM_ERRORS,
+  ECOSYSTEM_RULE_ERRORS,
+  INTEGRATION_APPLICATION_ERRORS,
+} from '@fixora/domain-ecosystem/application';
+import {
   DIAGNOSIS_APPLICATION_ERRORS,
   DIAGNOSIS_ERRORS,
   DIAGNOSIS_SAFETY_ERRORS,
@@ -145,6 +150,10 @@ const CATALOG = createErrorCatalog([
   ...GROWTH_ERRORS,
   ...GROWTH_APPLICATION_ERRORS,
   ...GROWTH_RULE_ERRORS,
+  // FIX-ECO-002: the Ecosystem staff routes
+  ...ECOSYSTEM_ERRORS,
+  ...ECOSYSTEM_RULE_ERRORS,
+  ...INTEGRATION_APPLICATION_ERRORS,
 ]);
 
 /** The statuses an operation declares, `$ref` responses included. */

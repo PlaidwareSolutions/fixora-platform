@@ -335,6 +335,9 @@ importers:
       '@fixora/domain-diagnosis-ai':
         specifier: workspace:*
         version: link:../../domains/diagnosis-ai
+      '@fixora/domain-ecosystem':
+        specifier: workspace:*
+        version: link:../../domains/ecosystem
       '@fixora/domain-engagement':
         specifier: workspace:*
         version: link:../../domains/engagement
@@ -1032,9 +1035,15 @@ importers:
       '@fixora/event-types':
         specifier: workspace:*
         version: link:../../packages/event-types
+      '@fixora/platform-adapters':
+        specifier: workspace:*
+        version: link:../../platform/adapters
       '@fixora/platform-audit':
         specifier: workspace:*
         version: link:../../platform/audit
+      '@fixora/platform-auth':
+        specifier: workspace:*
+        version: link:../../platform/auth
       '@fixora/platform-database':
         specifier: workspace:*
         version: link:../../platform/database
@@ -1047,6 +1056,12 @@ importers:
       '@fixora/platform-idempotency':
         specifier: workspace:*
         version: link:../../platform/idempotency
+      '@fixora/platform-integrations':
+        specifier: workspace:*
+        version: link:../../platform/integrations
+      '@fixora/platform-observability':
+        specifier: workspace:*
+        version: link:../../platform/observability
       '@fixora/platform-retention':
         specifier: workspace:*
         version: link:../../platform/retention
@@ -1060,9 +1075,6 @@ importers:
       '@fixora/platform-config':
         specifier: workspace:*
         version: link:../../platform/config
-      '@fixora/platform-observability':
-        specifier: workspace:*
-        version: link:../../platform/observability
       '@fixora/test-utils':
         specifier: workspace:*
         version: link:../../packages/test-utils

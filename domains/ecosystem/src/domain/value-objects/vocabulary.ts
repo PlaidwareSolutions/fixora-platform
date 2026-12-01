@@ -58,6 +58,13 @@ export type EntitlementKey = (typeof ENTITLEMENT_KEYS)[number];
 export const EXTERNAL_SUBJECT_TYPES = Object.freeze(['PARTNER', 'PARTNER_ORGANIZATION'] as const);
 export type ExternalSubjectType = (typeof EXTERNAL_SUBJECT_TYPES)[number];
 
+/**
+ * FIX-ECO-002 D-5, D-6: the classified answer of a connection test, held equal to
+ * `integrations_last_test_outcome_check`. `AMBIGUOUS` is never a pass (Constitution section 23).
+ */
+export const INTEGRATION_TEST_OUTCOMES = Object.freeze(['PASSED', 'REFUSED', 'AMBIGUOUS'] as const);
+export type IntegrationTestOutcome = (typeof INTEGRATION_TEST_OUTCOMES)[number];
+
 /** The aggregates an operation id is recorded against (decision D-14). */
 export const OPERATION_AGGREGATES = Object.freeze([
   'Partner',
@@ -81,3 +88,4 @@ export const isCredentialPurpose = member(CREDENTIAL_PURPOSES);
 export const isEntitlementKey = member(ENTITLEMENT_KEYS);
 export const isExternalSubjectType = member(EXTERNAL_SUBJECT_TYPES);
 export const isOperationAggregate = member(OPERATION_AGGREGATES);
+export const isIntegrationTestOutcome = member(INTEGRATION_TEST_OUTCOMES);

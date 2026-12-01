@@ -34,7 +34,7 @@ describe('FIX-ECO-001 public contract surface (AC-5, AC-6)', () => {
     );
   });
 
-  test('no DTO is published ahead of FIX-ECO-002', () => {
+  test('no DTO is published on the public entry: FIX-ECO-002 DTOs stay on the application entry', () => {
     expect(strip('./public.ts')).not.toMatch(/Dto\b|dto\.js/);
   });
 
@@ -47,14 +47,38 @@ describe('FIX-ECO-001 public contract surface (AC-5, AC-6)', () => {
     });
   });
 
-  test('the application entry exports the worker composition and the report names, nothing else', async () => {
+  test('the application entry exports the compositions, permissions, errors and names, nothing else', async () => {
     const application = await import('./application.js');
+    // FIX-ECO-002: the command and query composition, its permissions, error lists, retention
+    // operation, inbound recorder names and the transition sink join the worker composition
     expect(Object.keys(application).sort()).toEqual([
       'ACCOUNT_ERASURE_HELD_ACTION',
       'ACCOUNT_ERASURE_HELD_REPORT',
+      'ECOSYSTEM_AGGREGATE_OPERATION_CLASS_ID',
+      'ECOSYSTEM_AGGREGATE_OPERATION_RETENTION',
+      'ECOSYSTEM_ENTITLEMENT_CHANGE',
+      'ECOSYSTEM_ERRORS',
+      'ECOSYSTEM_EXTERNAL_IDENTIFIER_MAP',
       'ECOSYSTEM_HELD_REPORT_CONSUMER',
       'ECOSYSTEM_HELD_REPORT_INTENT_CLAIM',
+      'ECOSYSTEM_INTEGRATION_CONFIGURE',
+      'ECOSYSTEM_INTEGRATION_READ',
+      'ECOSYSTEM_INTEGRATION_STATE_CHANGE',
+      'ECOSYSTEM_PARTNER_CREATE',
+      'ECOSYSTEM_PARTNER_READ',
+      'ECOSYSTEM_PERMISSIONS',
+      'ECOSYSTEM_RULE_ERRORS',
+      'EVENT_OF_RECORD',
+      'INBOUND_EVENT_TYPES',
+      'INBOUND_RECORDED_ACTION',
+      'INBOUND_WEBHOOK_ACTOR_KEY',
+      'INTEGRATION_APPLICATION_ERRORS',
+      'LIST_LIMIT',
+      'NO_EVENT',
+      'PENDING_TRANSITION_SINK',
+      'composeEcosystemApplication',
+      'createEcosystemAggregateOperationRetention',
       'createEcosystemWorker',
     ]);
-  });
+  }, 30_000); // the first import of the application entry loads its whole graph (slow under a full run)
 });

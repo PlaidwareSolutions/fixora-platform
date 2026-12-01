@@ -5,6 +5,7 @@ import { SUPPLY_PERMISSIONS } from '@fixora/domain-marketplace-supply/applicatio
 import { SERVICE_PERMISSIONS } from '@fixora/domain-service-execution/application';
 import { ENGAGEMENT_PERMISSIONS } from '@fixora/domain-engagement/application';
 import { COMMERCE_PERMISSIONS } from '@fixora/domain-commerce/application';
+import { ECOSYSTEM_PERMISSIONS } from '@fixora/domain-ecosystem/application';
 import { OPERATIONS_PERMISSIONS } from '@fixora/domain-operations/application';
 import { GROWTH_PERMISSIONS } from '@fixora/domain-growth/application';
 import { TRUST_RISK_PERMISSIONS } from '@fixora/domain-trust-risk/application';
@@ -96,6 +97,8 @@ describe('FIX-HOME-002 permission rows (AC-13)', () => {
         EVENT_REDELIVER.key,
         // FIX-OPS-002 Part 1: the eight Operations case and queue keys
         ...OPERATIONS_PERMISSIONS.map((declared) => declared.permission.key),
+        // FIX-ECO-002: the seven Ecosystem keys
+        ...ECOSYSTEM_PERMISSIONS.map((declared) => declared.permission.key),
         // FIX-PLAT-010: the three feature-flag rollout keys
         ...FEATURE_FLAG_PERMISSIONS.map((declared) => declared.permission.key),
         // FIX-GROW-002: the four campaign keys

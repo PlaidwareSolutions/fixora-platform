@@ -1,3 +1,4 @@
+activateIntegration
 activatePolicyVersion
 activateTechnician
 addOpsCaseNote
@@ -20,6 +21,7 @@ closeWorkOrderAfterAssignmentEnded
 completeCampaign
 completeHumanReview
 concludeHeldCaseWithResult
+configureIntegration
 confirmOnboardingStep
 confirmPaymentReadiness
 confirmRejectionPath
@@ -27,8 +29,10 @@ createCampaign
 createCampaignVersion
 createContractor
 createEligibilityBlock
+createIntegration
 createMessageTemplateVersion
 createOpsCase
+createPartner
 createPolicyVersion
 createSegment
 createSkill
@@ -38,6 +42,8 @@ createWorkOrder
 decideClaim
 declineFeatureFlagRollout
 declineRoleChange
+degradeIntegration
+disableIntegration
 escalateManualDispatch
 escalateOpsCase
 executeOpsManualAction
@@ -48,6 +54,7 @@ getCampaign
 getCampaignAttributions
 getCampaignRecipientStatus
 getCampaignRun
+getCatalogReference
 getClaim
 getComplaint
 getCredentialEvidence
@@ -56,6 +63,7 @@ getEligibilityBlocks
 getEventRedelivery
 getFraudSignals
 getIncident
+getIntegrationStatus
 getLifecycleState
 getMatchCandidates
 getNotificationDeliveryStatus
@@ -63,6 +71,8 @@ getOpsCase
 getOpsCaseManualActions
 getOpsCaseSlaStatus
 getOverrideHistory
+getPartner
+getPartnerEntitlements
 getPaymentAsStaff
 getPolicyDecision
 getPolicyVersion
@@ -71,7 +81,9 @@ getRetentionHolds
 getSegment
 getUser
 getWaitlistDemand
+getWebhookDelivery
 getWorkOrderAsStaff
+grantPartnerEntitlement
 grantPropertyAccess
 listAuditEvents
 listClaims
@@ -81,6 +93,7 @@ listFeatureFlags
 listHeldCases
 listHumanReviewQueue
 listIncidents
+listIntegrations
 listJobFailures
 listMarkets
 listNeedsPersonRecords
@@ -88,6 +101,7 @@ listOpenCustomerConcerns
 listOpenDispatchExceptions
 listOpsQueueCases
 listOpsQueues
+listPartners
 listPendingScopeChanges
 listPolicies
 listPolicyVersions
@@ -100,6 +114,7 @@ listTradesWithSkills
 listUnconfirmedRejectionPaths
 listUsers
 listWorkOrdersForServiceRequestAsStaff
+mapExternalIdentifier
 offerJob
 openClaim
 openComplaint
@@ -118,7 +133,9 @@ reconcilePayment
 recordBackgroundCheck
 recordClaimEvidence
 recordCustomerSignoff
+recoverIntegration
 refundPayment
+registerWebhookEndpoint
 reinstateUser
 rejectCredential
 rejectTechnician
@@ -127,14 +144,18 @@ renameCommunity
 renameServiceRegion
 requestEventRedelivery
 resolveComplaint
+resolveExternalIdentifier
 resolveOpsCase
 resolveReconciliationItem
 retirePolicyVersion
 retireSkill
 retireTrade
+retireWebhookEndpoint
 revealUserContactDetails
 reviseTechnicianSkills
+revokePartnerEntitlement
 revokeRole
+rotateIntegrationCredential
 routeHeldCaseToReview
 scheduleCampaign
 startCampaignRun
@@ -146,7 +167,9 @@ startMatching
 submitClaimForReview
 suspendTechnician
 suspendUser
+syncExternalCatalog
 takeOverServiceRequest
+testIntegration
 triageComplaint
 updateMarket
 updateServiceRegionCoverage

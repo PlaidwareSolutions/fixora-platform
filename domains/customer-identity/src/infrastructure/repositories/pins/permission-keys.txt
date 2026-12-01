@@ -44,6 +44,13 @@ dispatch.assign
 dispatch.escalate
 dispatch.exception.read
 dispatch.match
+ecosystem.entitlement.change
+ecosystem.external-identifier.map
+ecosystem.integration.configure
+ecosystem.integration.read
+ecosystem.integration.state.change
+ecosystem.partner.create
+ecosystem.partner.read
 equipment.write
 event.redeliver
 fact.dispute
