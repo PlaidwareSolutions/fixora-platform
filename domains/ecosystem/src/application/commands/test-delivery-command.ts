@@ -62,6 +62,8 @@ export function sendTestDeliveryCommand(
   return observed(runtime, name, { type: 'Integration', id }, async () => {
     if (!isUuid(input.webhookEndpointId)) throw requestInvalid(['webhook_endpoint_id']);
     const endpointId = input.webhookEndpointId;
+    // read without a lock, as the delivery consumers read it: a disable that commits meanwhile is
+    // caught by the lane's gate before the attempt (review N1)
     const integration = await runtime.integrations.loadIntegration(tx, id);
     if (integration === undefined) throw new AppError(ECOSYSTEM_INTEGRATION_NOT_FOUND);
     const endpoint = (await runtime.integrations.listWebhookEndpoints(tx, id)).find(

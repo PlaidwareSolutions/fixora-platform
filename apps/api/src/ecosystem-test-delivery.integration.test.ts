@@ -224,6 +224,13 @@ describe('FIX-MGMT-009 Part 2: the test delivery and the version 2 routes', () =
     );
     expect(audit).toHaveLength(1);
     expect(audit[0]?.actor_id).toBe(world.reviewer.userId);
+    // ids, the closed key and the state only: no address, no variable name
+    expect(audit[0]?.after_summary).toEqual({
+      webhook_delivery_id: first.data.id,
+      webhook_endpoint_id: f.endpointId,
+      event_type: 'WEBHOOK_TEST',
+      state: 'PENDING',
+    });
 
     // a second action is a second delivery with its own source event
     const second = await call('sendTestDelivery', 'POST', path, body);
@@ -289,6 +296,61 @@ describe('FIX-MGMT-009 Part 2: the test delivery and the version 2 routes', () =
           return { integrationId: t.integrationId, endpointId: other.endpointId };
         },
       },
+      {
+        name: 'a retired endpoint',
+        status: 404,
+        code: 'INTEGRATION_WEBHOOK_ENDPOINT_NOT_FOUND',
+        f: async () => {
+          const t = await testable();
+          const base = `/integrations/${t.integrationId}`;
+          const registered = await call(
+            'registerWebhookEndpoint',
+            'POST',
+            `${base}/webhook-endpoints`,
+            {
+              expected_version: t.version,
+              url: 'https://hooks.acme-partner.com/second',
+            },
+          );
+          expect(registered.status).toBe(200);
+          const endpoints = registered.data.endpoints as { id: string }[];
+          const second = endpoints.find((e) => e.id !== t.endpointId)?.id ?? '';
+          const retired = await call(
+            'retireWebhookEndpoint',
+            'POST',
+            `${base}/webhook-endpoints/${second}/retire`,
+            { expected_version: registered.data.version },
+          );
+          expect(retired.status).toBe(200);
+          return { integrationId: t.integrationId, endpointId: second };
+        },
+      },
+      {
+        name: 'a disabled integration',
+        status: 422,
+        code: 'ECOSYSTEM_DELIVERY_NOT_PERMITTED',
+        reason: 'INTEGRATION_NOT_OPERATING',
+        f: async () => {
+          const t = await testable();
+          const disabled = await call(
+            'disableIntegration',
+            'POST',
+            `/integrations/${t.integrationId}/disable`,
+            {
+              expected_version: t.version,
+              reason_code: 'TEST_FINISHED',
+            },
+          );
+          expect(disabled.status).toBe(200);
+          return t;
+        },
+      },
+      {
+        name: 'a body without an endpoint id',
+        status: 400,
+        code: 'INTEGRATION_REQUEST_INVALID',
+        f: async () => ({ ...(await testable()), endpointId: 'not-a-uuid' }),
+      },
     ];
     for (const c of cases) {
       const f = await c.f();
@@ -309,6 +371,25 @@ describe('FIX-MGMT-009 Part 2: the test delivery and the version 2 routes', () =
       }
       expect(await written(f.integrationId), c.name).toBe(before);
     }
+  });
+
+  test('a DEGRADED integration still operates: the test delivery is queued', async () => {
+    const partnerId = await fixtures().newPartner();
+    const i = await fixtures().newIntegration(partnerId, 'DEGRADED', { signed: true });
+    await fixtures().grant(partnerId, 'WEBHOOK_TEST');
+    const got = await call(
+      'sendTestDelivery',
+      'POST',
+      `/integrations/${i.integrationId}/test-deliveries`,
+      {
+        webhook_endpoint_id: i.endpointId,
+      },
+    );
+    expect([got.status, got.data.event_type, got.data.state]).toEqual([
+      201,
+      'WEBHOOK_TEST',
+      'PENDING',
+    ]);
   });
 
   test('the lane sends it like any other delivery: the partner contract version 1 with event_type WEBHOOK_TEST', async () => {
@@ -420,5 +501,19 @@ describe('FIX-MGMT-009 Part 2: the test delivery and the version 2 routes', () =
       { expected_version: 1, reason_code: 'TEST_FINISHED' },
     );
     expect([revokeNew.status, revokeNew.data.current]).toEqual([200, false]);
+    // version 1 answers not found whatever the entitlement's state or version: neither a revoked
+    // one nor a stale version tells it apart from an unknown one (review M1)
+    for (const expected_version of [1, 2, 99]) {
+      const again = await call(
+        'revokePartnerEntitlement',
+        'POST',
+        `/partners/${f.partnerId}/entitlements/${f.entitlementId}/revoke`,
+        { expected_version, reason_code: 'TEST_FINISHED' },
+      );
+      expect([again.status, again.code], String(expected_version)).toEqual([
+        404,
+        'ECOSYSTEM_PARTNER_ENTITLEMENT_NOT_FOUND',
+      ]);
+    }
   });
 });

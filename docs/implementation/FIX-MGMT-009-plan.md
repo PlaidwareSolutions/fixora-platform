@@ -124,5 +124,20 @@ None of these is a Constitution section 31 trigger. No ADR. Specification amendm
 - API: the route and the four successors in `routes/ecosystem.ts`; the route-table test (30 routes), the power-action list and the pins; the authorization matrix grows to 30 rows; `ecosystem-test-delivery.integration.test.ts` proves the delivery's columns, the fresh source event, the audit row, no event and no version, the replay, each refusal writing nothing, the lane sending the partner contract with `WEBHOOK_TEST`, and version 1 never answering the key.
 - Contract: the route, the successors, four V2 schemas, the retired descriptions; the generated client.
 - Management: the screen calls the successors and `sendTestDelivery`; `SendTestDeliveryForm`; the refusal `delivery_not_permitted`; the source scans accept operation ids with digits; the stub serves version 2 only, so a version 1 call is a violation.
-- Results: Ecosystem unit 329 of 329; API unit 1,511 of 1,511; API integration: matrix and battery 666 of 666, test-delivery suite 4 of 4; Management unit 347 of 347; Management browser 75 of 75 (Chromium).
+- Results: Ecosystem unit 329 of 329; API unit 1,513 of 1,513; API integration: matrix and battery 666 of 666, test-delivery suite 5 of 5 (after the review); Management unit 347 of 347; Management browser 75 of 75 (Chromium).
 - Break-by-hand: the not-operating check removed from the command (the refusals case fails); the version 1 key filter emptied in the routes (the retired-in-place case fails); the entitlement gate removed from the screen's test button (both Part 2 browser tests fail). Each restored and green.
+
+### Independent review (HIGH) of Part 2 and what changed
+
+No blocker or major finding. Fixed here:
+
+- **M1, M2.** Version 1 revoke checked the key only after the command ran, so a revoked or stale `WEBHOOK_TEST` entitlement answered 409 instead of 404, and a rolled-back revocation was counted as done. Version 1 now reads the partner's entitlements first and answers `ECOSYSTEM_PARTNER_ENTITLEMENT_NOT_FOUND` before the command runs; the test sends three versions after the revocation and each answers 404.
+- **M3.** Added cases: a retired endpoint, a disabled integration and a body without an endpoint id are refused writing nothing; a `DEGRADED` integration is accepted; the audit row's summary is asserted exactly (ids, key and state only).
+- **N1.** A comment records that the integration is read without a lock, as the consumers read it; the lane's gate catches a disable that commits meanwhile.
+
+Accepted, not changed:
+
+- **M4 (no cap on test sends).** Each confirmed press with a new key queues one delivery. The risk is accepted for now: the action needs the configure key, two factors and a sign-in within 15 minutes, every send is audited, and the lane reads at most ten due rows of an integration per run (OD-W10-16 A), so one integration's backlog cannot starve another. A cap (for example, refusing while a test to the same endpoint is still pending) is a later decision if staff use shows a need.
+- **M3 (a domain unit test of the `FOR SHARE` read).** The read is the consumers' call, written the same way; the integration suite proves the revoked-entitlement refusal.
+- **N2.** `sendTestDelivery` declares `INTEGRATION_IDEMPOTENCY_MISMATCH` through the shared write list; harmless.
+

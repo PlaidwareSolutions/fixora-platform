@@ -277,7 +277,8 @@ export function ecosystemRoutes(options: EcosystemRoutesOptions): RouteDefinitio
           errors: [...WRITE, PARTNER_NOT_FOUND],
           handle: async (request) => {
             const body = readBody(request.body, ['entitlement_key', 'reason_code']);
-            if (!v2 && versionTwoOnly(body.entitlement_key)) throw requestInvalid(['entitlement_key']);
+            if (!v2 && versionTwoOnly(body.entitlement_key))
+              throw requestInvalid(['entitlement_key']);
             return answered(
               await commands.grantPartnerEntitlement(transactionOf(request), {
                 actor: actingUser(request),
@@ -298,16 +299,29 @@ export function ecosystemRoutes(options: EcosystemRoutesOptions): RouteDefinitio
           errors: [...WRITE, VERSION_CONFLICT, PARTNER_NOT_FOUND, ENTITLEMENT_NOT_FOUND],
           handle: async (request) => {
             const body = readBody(request.body, ['expected_version', 'reason_code']);
+            const partnerId = pathId(request, 'partnerId', 'partner_id');
+            const entitlementId = pathId(request, 'entitlementId', 'entitlement_id');
+            if (!v2) {
+              // version 1 answers a version-2 key as unknown before the command runs, whatever the
+              // entitlement's state or version, so no conflict tells it apart and nothing is
+              // counted as revoked (review M1, M2). The key never changes, so a read before the
+              // command's own transaction decides it.
+              const held = await queries.getPartnerEntitlements(partnerId);
+              const found = held.items.find((e) => e.id === entitlementId);
+              if (found !== undefined && versionTwoOnly(found.entitlement_key)) {
+                throw new AppError(ENTITLEMENT_NOT_FOUND);
+              }
+            }
             const result = await commands.revokePartnerEntitlement(transactionOf(request), {
               actor: actingUser(request),
               operationId: crypto.randomUUID(),
-              partnerId: pathId(request, 'partnerId', 'partner_id'),
-              entitlementId: pathId(request, 'entitlementId', 'entitlement_id'),
+              partnerId,
+              entitlementId,
               reasonCode: body.reason_code,
               expectedVersion: request.expectedVersion,
             });
-            // the key never changes, so version 1 refuses a version-2 key; the refusal rolls the
-            // request's transaction back, so nothing was revoked
+            // defence in depth: should a version-2 key reach here, the refusal rolls the request's
+            // transaction back, so nothing is revoked
             if (!v2 && versionTwoOnly(result.data.entitlement_key)) {
               throw new AppError(ENTITLEMENT_NOT_FOUND);
             }
