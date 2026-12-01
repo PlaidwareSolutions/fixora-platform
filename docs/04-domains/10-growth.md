@@ -384,3 +384,13 @@ CANDIDATE -> INELIGIBLE
 ELIGIBLE -> SUPPRESSED
 SEND_REQUESTED -> FAILED
 ```
+
+# Amendment 2026-12-01: FIX-GROW-002 (commands, queries, the approval record)
+
+Recorded under the owner's standing delegation for specification amendments (2026-11-03) when FIX-GROW-002 was planned (`docs/implementation/FIX-GROW-002-plan.md`), for the lead to ratify at review. The text above is unchanged and reads together with this note. It adds no state, no arrow and no event; the lead may overturn it; it is not a founder decision.
+
+- **Section 7.** `CompleteCampaign` is added (`RUNNING` or `PAUSED` to `COMPLETED`, the run's end written in the same transaction), the complete step the FIX-GROW-003 amendment names. `ScheduleCampaign` is the approval and creates the campaign's run with the date staff picked. `CancelCampaign` and `CreateOffer` are not built (no command names cancel; OD-W9-08 A). `UpdateLifecycleState` and `RecordCampaignConversion` are refused with stable codes until OD-W9-26's derivation rule and OD-W9-10's attribution rule exist. `EvaluateRecipient` and `RequestCampaignSend` are system commands with no route.
+- **Section 8.** `GetCapacityOpportunity` is not built (OD-W9-04, outline A-9). `GetAttribution` lists a recipient's facts only.
+- **Section 18 (authorization).** The staff routes need four permissions, `campaign.draft`, `campaign.approve`, `campaign.run` and `campaign.read`, all seeded to `platform_admin` only (OD-W9-06 A); the recipient commands are the system's.
+- **Section 11.** The synchronous reads go through Growth's ports: Customer & Identity `GetContactFacts` (consent and preference per channel, topic `marketing`) and its staff grants, Home Intelligence `GetProperty` and `ListServiceRegions`, Trust & Risk `EvaluatePolicy` (`growth.promotional-frequency`). Every failed or unknown answer suppresses the recipient (section 17).
+- **Invariant 4.** A version is frozen from validation, before any run (lead item G-GROW-003-3).

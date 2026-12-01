@@ -51,9 +51,12 @@ describe('FIX-GROW-001 D-20: the source touches only the growth schema', () => {
     );
     expect(importFindings("import x from 'pg';")).toEqual(['pg']);
     expect(importFindings("import x from '@fixora/domain-customer-identity';")).not.toEqual([]);
-    expect(importFindings("import { recordAuditEvent } from '@fixora/platform-audit';")).toEqual([
-      '@fixora/platform-audit',
+    expect(importFindings("import { enqueue } from '@fixora/platform-outbox';")).toEqual([
+      '@fixora/platform-outbox',
     ]);
+    expect(importFindings("import { recordAuditEvent } from '@fixora/platform-audit';")).toEqual(
+      [],
+    );
     expect(importFindings("import '@fixora/domain-engagement';")).toEqual([
       '@fixora/domain-engagement',
     ]);
