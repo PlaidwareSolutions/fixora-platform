@@ -265,7 +265,7 @@ Code:
 
 # Part 2 - Phase 1 Plan: the Stripe Connect adapter (2026-12-01)
 
-**Status of this part:** planned, **not started**. Building waits for **ADR-0021** (`docs/adr/ADR-0021-stripe-connect-payments-adapter.md`, Status: Proposed) to be Accepted by the owner. Nothing below is built on this branch.
+**Status of this part:** planned, **not started**. **ADR-0021** (`docs/adr/ADR-0021-stripe-connect-payments-adapter.md`) was Accepted by the owner on 2026-12-01 (decision card, 20:36 UTC: direct charges with an application fee). Building still waits for the open preconditions of P2-1 (a test-mode account and its keys as environment secrets); the vendor confirmations and the merchant-of-record and negative-balance questions are open before live money. Nothing below is built on this branch.
 **Branch:** `local/com006p2`, worktree `/home/claude/wt-com006p2`, from the lane branch `claude/project-thread-rd8831` at `e601aef6`. Committed locally; not pushed.
 **Review tier:** HIGH (operating model section 13.3: money and an external provider). Full plan file, independent reviewer, fix rounds, each new rule broken by hand once.
 **Decisions that bind (not reopened):**
@@ -279,7 +279,10 @@ Code:
 | Precondition | State on 2026-12-01 |
 | --- | --- |
 | A provider is chosen from the evidence table (OD-W6-17) | **Met**: Stripe Connect, owner, 2026-12-01 |
-| Its ADR is Accepted | **Not met**: ADR-0021 is Proposed |
+| Its ADR is Accepted | **Met**: ADR-0021 Accepted by the owner on 2026-12-01 (direct charges with an application fee) |
+| Test keys added as environment secrets, never in the repository | **Not met**: owner action P2-O2 |
+| Vendor confirmations (US data storage, in-term deletion under the DPA, incremental authorization) | **Not met**: owner action P2-O4; before live money |
+| Merchant of record and negative connected-account balance liability, with Stripe and counsel | **Not met**: owner action P2-O4; before live money |
 | A test-mode account exists, at the owner's cue | **Not met**: owner action P2-O1 |
 | FIX-COM-004's reconciliation sweep is DONE before the webhook address is switched on (final check m5) | FIX-COM-004 Part 3 built (`ReconcileProviderFacts`); DONE only on merge |
 | G-COM-002-8 (payout facts after release) before any payout provider is composed | Open: the payout half is composed only once Commerce applies later payout facts |
@@ -290,8 +293,8 @@ Code:
 | # | Decision | Rejected alternatives |
 | --- | --- | --- |
 | P2-D1 | **Package.** `platform/payments-stripe` (`@fixora/platform-payments-stripe`), Node.js preset, depends on `@fixora/platform-payments`, `@fixora/platform-adapters`, `@fixora/platform-webhooks`, `@fixora/platform-config`, `@fixora/money`, and `stripe` at an exact version. It follows the house pattern of `platform/auth-stytch` (ADR-0021 SC-1) | The adapter inside `platform/payments` (breaks `ARCH_PAYMENTS_PORT_VENDOR_NEUTRAL`); a hand-written HTTP client with no SDK (more code to review, and the SDK is allowed behind an adapter) |
-| P2-D2 | **Charge model: direct charges with an application fee**, as ADR-0021 SC-2 recommends. **If the owner accepts B instead, this plan changes with it:** a second webhook secret, and the card-fee question answered before capture | Destination charges (Stripe's fee lands on the platform, so OD-W6-05 needs an estimate); separate charges and transfers (no application fee; payouts batch transfers) |
-| P2-D3 | **Port changes (ADR-0021 SC-3).** Made in `@fixora/platform-payments` with the fake and the shared port suite in the same commit: `payeeReference` on the customer reference; `platformFee` on the capture; `processingFee` in the capture's answer; `platformFee: 'RETURN' \| 'KEEP'` on the refund, required, with no default; the dispute stage and disputed charge reference in the normalised payload; the payee's account on a status read by operation id. Commerce's call sites change in the same pull request only as far as compiling needs: they pass the existing fee policy result and refuse a refund until its fee choice is stated. That choice is OD-W6-06's, so a refund fails closed with a stable code | Extra methods on the adapter outside the port (business code would need the adapter); defaulting the refund fee choice (a commercial rule) |
+| P2-D2 | **Charge model: direct charges with an application fee**, ADR-0021 SC-2 option A, **accepted by the owner on 2026-12-01** | Destination charges (Stripe's fee lands on the platform, so OD-W6-05 needs an estimate); separate charges and transfers (no application fee; payouts batch transfers) |
+| P2-D3 | **Port changes (ADR-0021 SC-3).** Made in `@fixora/platform-payments` with the fake and the shared port suite in the same commit: `payeeReference` on the customer reference; `platformFee` on the capture; `processingFee` in the capture's answer; `platformFeeReturned` in the refund's answer (every refund returns the platform fee in proportion, OD-W6-06 in part, decided 2026-12-01; the adapter sets `refund_application_fee`); the dispute stage and disputed charge reference in the normalised payload; the payee's account on a status read by operation id. Commerce's call sites change in the same pull request only as far as compiling needs: they pass the existing fee policy result and record the fee the provider returned on a refund. As first planned, a refund was refused until OD-W6-06 named the fee's treatment; the owner decided it on 2026-12-01 (returned in proportion), so that refusal is withdrawn. The rest of OD-W6-06 stays open | Extra methods on the adapter outside the port (business code would need the adapter); Fixora computing the returned fee itself (Stripe returns it in proportion and reports the amount) |
 | P2-D4 | **Idempotency key** `fixora.v1.<operation>.<operationId>` on every mutating call, and `metadata.fixora_operation_id` on every created object (SC-4). No SDK retries (`maxNetworkRetries: 0`) | The bare operation id as key (the verifier could not tell an authorization from a raise without a database read); SDK retries (attempts invisible to ADR-0019's record) |
 | P2-D5 | **The adapter's request timeout** is an engineering constant below ADR-0019's 120-second lease, with a margin for the time between the claim and the send. A unit test holds `timeout + margin < lease` against the constant exported by `@fixora/platform-payments` (PC-6) | The SDK default (80 s, too close to the lease once the claim is counted) |
 | P2-D6 | **Verifier** in Fixora code with `hmacSha256` and `signaturesEqual` of `@fixora/platform-webhooks` (SC-5), not the SDK's `constructEvent`. Tolerance 300 s. Several `v1` values are accepted. Live-mode events are refused. Only the event types of SC-6 are normalised; anything else is `WEBHOOK_PAYLOAD_INVALID` | The SDK helper (the Constitution names `signaturesEqual`); accepting unmapped types as no-ops (the receipt would swallow them unseen) |
@@ -342,7 +345,7 @@ Code:
    - the tolerance check removed;
    - the subject from the key's operation;
    - the live-prefix refusal;
-   - the refund fee-choice refusal;
+   - the proportional fee return (`refund_application_fee` dropped from a refund);
    - the timeout-below-lease test.
 
    Each is broken once, and the named test must fail.
@@ -361,7 +364,7 @@ Code:
 | --- | --- | --- |
 | P2-O1 | **Create a Stripe test-mode account** (or sandbox) for Fixora's platform, with Connect enabled, at engineering's cue | The sandbox smoke run; any environment composing the provider |
 | P2-O2 | **Add the test keys as environment secrets, never in the repository:** `PAYMENT_PROVIDER_SECRET` (a restricted test key, `rk_test_…`), `PAYMENT_WEBHOOK_SECRET` (the endpoint's `whsec_…`) and the publishable test key, sealed per environment. For the local smoke run, the two `STRIPE_SMOKE_*` variables in the owner's own shell only | Composition in that environment; the smoke run |
-| P2-O3 | **Accept ADR-0021**, including the charge model (A recommended), the port changes and the 30-day marker rule, or choose otherwise | Any adapter code |
+| P2-O3 | ~~Accept ADR-0021~~ **Done 2026-12-01** (decision card: direct charges with an application fee) | - |
 | P2-O4 | **Obtain written vendor confirmations from Stripe:** US data storage; deletion of specific records during the term under the DPA; incremental authorization on the pricing Fixora will have; and, with counsel, whether direct charges make the contractor company the merchant of record, and who carries a negative connected-account balance | Live money (not the test-mode build) |
 | P2-O5 | Enter, approve and activate the `commerce.platform-fee` version (`feeRateBps: 1500`) in each environment where capture is exercised | A capture in that environment |
 
@@ -370,7 +373,7 @@ Code:
 - **Commerce (a separate row or a FIX-COM-002 part):**
   - pass the platform fee on capture;
   - record `processingFee` and create the payout `NOT_ELIGIBLE` (G-COM-002-6);
-  - state the refund's fee choice (OD-W6-06);
+  - record the platform fee returned on a refund (OD-W6-06 in part: returned in proportion);
   - pass the payee's account to reads;
   - consume the dispute stage (G-COM-004-7);
   - add an onboarding command and read the payee status at evaluation (G-COM-002-7).

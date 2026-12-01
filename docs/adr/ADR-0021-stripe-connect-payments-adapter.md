@@ -1,15 +1,17 @@
 # ADR-0021: Payments and payouts through Stripe Connect, behind the existing payments port
 
-**Status:** Proposed
+**Status:** Accepted (2026-12-01, by the owner, by decision card at 20:36 UTC: direct charges with an application fee, SC-2 option A; drafted the same day by engineering for OD-W6-17 inside FIX-COM-006 Part 2)
 **Date:** 2026-12-01
 **Deciders:** Owner (acceptance, and the choices in the box below). Engineering drafted the options and recommends the decisions below. Drafted by FIX-COM-006 Part 2 to record the owner's choice of provider (OD-W6-17).
 
 Rules are cited as SC-1, SC-2 and so on, so they do not collide with the rule numbers of ADR-0010, ADR-0011, ADR-0012, ADR-0018 or ADR-0019 (PC-n).
 
-> **Question for the owner: what accepting this record accepts.**
+> **Decided 2026-12-01 (owner, decision card, 20:36 UTC).** This record is accepted with **SC-2 option A, direct charges with an application fee**. At 20:37 UTC the owner also decided OD-W6-06 in part: on a refund Fixora returns its 15% fee in proportion (SC-3 item 5 as amended below). The merchant-of-record and negative-balance questions, and the vendor confirmations, stay open before live money.
+>
+> **The question as it was put to the owner: what accepting this record accepts.**
 >
 > 1. **The charge model (SC-2).** Recommended: **direct charges with an application fee**. The contractor company's Stripe account is the business on the homeowner's charge. Stripe takes its card fee from that account, and Fixora's 15% is the application fee. Disputes and refunds come out of the contractor's Stripe balance first. Alternative: destination charges, where Fixora's platform account carries the charge, Stripe's fee, refunds and disputes, and recovers them from the contractor. **Whether either model makes the contractor the merchant of record is a vendor and counsel confirmation, not an engineering conclusion** (OD-W6-02, FD-11).
-> 2. **Port changes (SC-3).** The Part 1 port needs six changes to express a Connect charge: the payee on the customer reference, the platform fee on the capture, the card fee in the capture's answer, an explicit choice to return or keep the platform fee on a refund, the dispute stage in the normalised webhook, and the payee's account on a status read by operation id (SC-7). These are reviewed changes to the port package. They are not new business rules.
+> 2. **Port changes (SC-3).** The Part 1 port needs six changes to express a Connect charge: the payee on the customer reference, the platform fee on the capture, the card fee in the capture's answer, the return of the platform fee on a refund, the dispute stage in the normalised webhook, and the payee's account on a status read by operation id (SC-7). These are reviewed changes to the port package. They are not new business rules.
 > 3. **The receipt-marker window (SC-9).** Recommended: **30 days**, with Stripe's 30-day command-line resend not used (the Dashboard's 15-day resend is enough).
 > 4. **Test mode only (SC-10).** No live key in any environment until Wave 11, the vendor confirmations and counsel.
 >
@@ -92,7 +94,7 @@ Every option needs the payee before the authorization, and the port of Part 1 ha
 2. **Composite references.** The adapter returns references that name the account, for example `acct_…/pi_…`. They are opaque to Fixora (`ProviderReference`, 1 to 255 visible ASCII characters), so `authorize`, `capture`, `refund` and the status reads need no new field. A webhook names the same composite (`event.account` plus the object id), so criterion 12 and PC-9 hold.
 3. **The platform fee on the capture.** `CaptureInput` gains `platformFee: Money`, computed by Commerce from the active `commerce.platform-fee` version. The adapter sends it as `application_fee_amount` and never computes it.
 4. **The card fee in the capture's answer.** The capture answer gains `processingFee: Money | null`, Stripe's fee from the charge's balance transaction (`fee_details` of type `stripe_fee`, verify). A missing fee is `null` and is read later. A missing fee never makes the capture unclear: the capture's amount still decides that (G-COM-002-6).
-5. **Refunds state the platform fee.** `RefundInput` gains `platformFee: 'RETURN' | 'KEEP'` (Stripe's `refund_application_fee`). It has **no default**: whether Fixora returns its fee on a refund is a commercial rule (OD-W6-06), so the adapter refuses a refund that does not state it, and Commerce takes it from its refund policy.
+5. **Refunds return the platform fee in proportion (OD-W6-06, decided in part by the owner on 2026-12-01).** A full refund returns all of Fixora's fee; a partial refund returns the same share of it as the share of the charge refunded. The adapter sends every refund with `refund_application_fee` set, which asks Stripe to refund the application fee in proportion to the amount refunded (verify, including Stripe's rounding, in the sandbox run). Fixora computes no returned fee of its own: the refund's answer carries the fee Stripe actually returned (`platformFeeReturned: Money | null`, from the application-fee refund), and Commerce records that amount. As drafted before the decision, `RefundInput` would have carried a required choice with no default and refunds were refused until OD-W6-06 decided it; that refusal is withdrawn.
 6. **The normalised webhook payload** gains, for `subject: DISPUTE`, a `stage` (`OPENED`, `UPDATED`, `FUNDS_WITHDRAWN`, `FUNDS_REINSTATED`, `CLOSED_WON`, `CLOSED_LOST`, `CLOSED_OTHER`) and the disputed charge's reference. This is G-COM-004-7's remedy.
 
 The scripted fake and its port suite change with the port, so the fake and the adapter keep passing one suite (FIX-COM-006 acceptance).
@@ -208,7 +210,7 @@ No mapping reads a free-text message. Error messages and Stripe request ids are 
   - The owner's test keys exist in that environment.
 - Commerce changes (separate rows, not this record):
   - the platform fee passed on capture;
-  - the refund's fee choice;
+  - the platform fee returned on a refund, recorded from the provider's answer (OD-W6-06 in part);
   - the payee's account passed to reads;
   - the dispute stage consumed (G-COM-004-7);
   - the card fee recorded for the payout (G-COM-002-6).
@@ -220,7 +222,7 @@ No mapping reads a free-text message. Error messages and Stripe request ids are 
 | --- | --- |
 | Merchant of record, loss allocation, recovery after payout | OD-W6-02 with counsel and a CPA; vendor confirmation |
 | US data storage, deletion during the term, incremental authorization | Vendor confirmations, before live money |
-| Whether a refund returns Fixora's fee | OD-W6-06 |
+| The rest of the refund and cancellation rules (when a refund is given, who may issue one, cancellation charges, recovery after payout) | OD-W6-06 remainder (the fee's return in proportion is decided) |
 | Minimum ticket, variation by trade or market | OD-W6-05 remainder |
 | Dispute response and evidence | OD-W6-13 (counsel) |
 | Retention of payment records | OD-W6-14 |

@@ -35,7 +35,7 @@
 
 | Item | Owner | When |
 | --- | --- | --- |
-| Accept the provider ADR drafted by FIX-COM-006 Part 2 | Owner | Before the adapter is built |
+| ~~Accept the provider ADR drafted by FIX-COM-006 Part 2~~ Done 2026-12-01 (amendment below) | Owner | - |
 | Create a Stripe test-mode account; add its test keys as environment secrets (never in the repository) | Owner, at engineering's cue | Before the adapter's sandbox run |
 | Written confirmations from Stripe: US data storage, in-term deletion under the DPA, incremental authorization | Owner | Before live money |
 | OD-W6-05 remainder: a minimum ticket | Owner | Before live money |
@@ -46,3 +46,10 @@
 ## Counsel status
 
 Required before live money: the merchant-of-record and loss-allocation consequences of the chosen charge model (OD-W6-02, FD-11) and the DPA terms above go to counsel with the existing package (`counsel-cpa-package-2026-11-wave6.md`). Not required for test-mode engineering.
+
+## Amendment 2026-12-01 (owner, two further decision cards)
+
+1. **20:36 UTC: ADR-0021 accepted, with direct charges and an application fee** (`docs/adr/ADR-0021-stripe-connect-payments-adapter.md`, SC-2 option A). The contractor company's connected account carries the charge; Stripe takes its card fee from that account; Fixora's 15% is the application fee. Still open: a Stripe test-mode account and its keys as environment secrets; the vendor confirmations above; and, with Stripe and counsel, whether the contractor company is the merchant of record and who carries a negative connected-account balance.
+2. **20:37 UTC: OD-W6-06, decided in part: the platform fee on a refund.** On a refund Fixora returns its 15% fee in proportion: a full refund returns all of it, a partial refund returns the same share. The rest of OD-W6-06 (when a homeowner may cancel and what is charged, when a refund is given, who may issue one, whether any refund is automatic, the payee's share on a refund after payout) stays open.
+
+Consequences (engineering reading): the FIX-COM-006 Part 2 adapter sends every refund with Stripe's `refund_application_fee`, and Commerce records the fee Stripe reports as returned; the refusal of refunds that the draft ADR held until this was decided is withdrawn.
