@@ -110,12 +110,13 @@ export const createPayment = (
 export async function createCapturedPayment(
   tx: Transaction,
   amount: Money = usd(12_550n),
+  fields: { readonly payeeOrganizationId?: string; readonly workOrderId?: string } = {},
 ): Promise<{
   readonly payment: Payment;
   readonly authorization: PaymentAuthorization;
   readonly capture: PaymentCapture;
 }> {
-  const payment = await createPayment(tx);
+  const payment = await createPayment(tx, fields);
   const held = await paymentRepository.appendAuthorization(tx, payment.id, payment.version, {
     scopeVersionId: newId(),
     amount,

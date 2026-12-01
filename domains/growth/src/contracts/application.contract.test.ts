@@ -4,7 +4,7 @@ import * as application from './application.js';
 
 /**
  * FIX-GROW-002 composition-root entry (`./application`, importable only from `apps/`): the runtime
- * exports, the four permissions (OD-W9-06: `platform_admin` only, migration 0126) and the refusal
+ * exports, the four permissions (OD-W9-06: `platform_admin` only, migration 0127) and the refusal
  * of an incomplete port set before anything is composed (plan D-10).
  */
 describe('FIX-GROW-002 application entry', () => {
