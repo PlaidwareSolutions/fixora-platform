@@ -24,7 +24,10 @@ import {
   createServiceFulfillmentPort,
   createServiceWorker,
 } from '@fixora/domain-service-execution/application';
-import { ENGAGEMENT_AGGREGATE_OPERATION_RETENTION } from '@fixora/domain-engagement/application';
+import {
+  ENGAGEMENT_AGGREGATE_OPERATION_RETENTION,
+  createEngagementWorkflowHealthSampler,
+} from '@fixora/domain-engagement/application';
 import { createEcosystemWorker } from '@fixora/domain-ecosystem/application';
 import {
   createOperationsCaseIntake,
@@ -444,6 +447,15 @@ export async function startWorker(options: WorkerBootstrapOptions): Promise<void
         run: () => samplePolicyHealth({ database, logger, telemetry }),
         logger,
       });
+      // G-ENG-005-3: Engagement's notices waiting for a person (FAILED_FINAL, NEEDS_PERSON), read
+      // from its own tables on the same interval (OD-W7-19 option A's second leg); the counts are
+      // cumulative until a resolution record exists (G-ENG-005-1), so their rise is the signal
+      const sampleEngagementHealth = createEngagementWorkflowHealthSampler({ logger, telemetry });
+      const engagementHealth = singleFlightSampler({
+        name: 'engagement-health',
+        run: () => sampleEngagementHealth(database),
+        logger,
+      });
       try {
         const dispatcher = createOutboxDispatcher({
           database,
@@ -722,9 +734,11 @@ export async function startWorker(options: WorkerBootstrapOptions): Promise<void
         let health: WorkerHealthServer | undefined;
         sampler.sample();
         policyHealth.sample();
+        engagementHealth.sample();
         const sampling = setInterval(() => {
           sampler.sample();
           policyHealth.sample(); // FIX-RISK-002 D19
+          engagementHealth.sample(); // G-ENG-005-3
         }, settings.pollIntervalMs);
         try {
           if (healthSettings !== undefined) {
@@ -781,6 +795,7 @@ export async function startWorker(options: WorkerBootstrapOptions): Promise<void
       } finally {
         await sampler.drain(); // a sample still reading must finish before its handles close
         await policyHealth.drain();
+        await engagementHealth.drain();
         await depth.close();
         await publisher.close();
       }
