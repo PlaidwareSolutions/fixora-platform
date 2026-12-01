@@ -7,6 +7,19 @@ export type ResponseMeta = {
   readonly correlation_id: string;
 };
 
+/** Why the audit row's reason and summaries are revealed, for the reveal's own audit row only (FIX-MGMT-013 D-4). */
+export type RevealAuditEventRequest = {
+  readonly reason: string;
+};
+
+/** One audit row's free text, as stored (FIX-MGMT-013 D-4; OD-PLAT-009-01 A). Shown once to the administrator who asked; the reveal is audited. */
+export type RevealedAuditEventResponse = {
+  readonly audit_id: string;
+  readonly reason: string | null;
+  readonly before_summary: unknown;
+  readonly after_summary: unknown;
+};
+
 /** One page of platform audit events, newest first (FIX-PLAT-009). Identifiers, actions, resource types and times only; never a reason or a summary. */
 export type AuditEventListResponse = {
   readonly audit_events: ReadonlyArray<{
@@ -4365,6 +4378,12 @@ export interface OperationTypes {
     readonly query: { readonly resource_type?: string; readonly resource_id?: string; readonly actor_id?: string; readonly action?: string; readonly occurred_from?: string; readonly occurred_before?: string; readonly after?: string; };
     readonly body: undefined;
     readonly data: AuditEventListResponse;
+  };
+  readonly revealAuditEvent: {
+    readonly params: { readonly auditId: string; };
+    readonly query: undefined;
+    readonly body: RevealAuditEventRequest;
+    readonly data: RevealedAuditEventResponse;
   };
   readonly listClaims: {
     readonly params: undefined;

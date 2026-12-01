@@ -4,7 +4,8 @@ Append-oriented audit records of privileged and material changes for the Fixora 
 deployables. Created by **FIX-SEC-003**. Server-only and append-only: one function records one
 audit event in `platform.audit_events` inside the caller's transaction, so an audited change and
 its audit record commit together or not at all. Since **FIX-PLAT-009** one read exists, the staff
-page `listAuditEventPage` (below).
+page `listAuditEventPage` (below); since **FIX-MGMT-013** a second, the per-row reveal
+`revealAuditEventText` (below).
 
 | Item         | Value                                                                                                                                                                                                                                                                         |
 | ------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -132,15 +133,26 @@ preset refuses a `/testing` import outside test files, and the root entry stays 
 
 `listAuditEventPage(tx, query)` reads one keyset page (`PLATFORM_READ_PAGE_LIMIT`, 50) of
 `platform.audit_events` in the caller's transaction, newest first, optionally narrowed by
-`resource` (`{ type, id }`, the id a uuid), `actorId`, `action`, `occurredFrom` (inclusive) and
+`resource` (`{ type }` alone, an area, since FIX-MGMT-013; or `{ type, id }`, the id a uuid), `actorId`, `action`, `occurredFrom` (inclusive) and
 `occurredBefore` (exclusive), after the `after` cursor (an audit id; an unknown id yields an empty
 page). The statement's column list is `AUDIT_READ_COLUMNS`: `reason`, `before_summary` and
 `after_summary` appear only inside `IS NOT NULL`, so their content never leaves the database
-through this read (OD-W8-06 A; OD-PLAT-009-01 open). An identifier is returned only when it is a
+through this read (OD-W8-06 A; OD-PLAT-009-01 A gives them only through the reveal below). An identifier is returned only when it is a
 uuid and a code only in the writer's grammar; any other stored value is null and named in
 `withheld`. It neither authorises nor audits nor opens a transaction: `apps/api` authorises the
 route (`audit-event.read`, `platform_admin` only), then reads and records the read's own audit row
 in one transaction (OD-W8-08 A).
+
+## The per-row reveal (FIX-MGMT-013)
+
+`revealAuditEventText(tx, auditId)` reads one row's `reason`, `before_summary` and `after_summary`
+as stored, by its id (a uuid, bound), in the caller's transaction, and answers null when no row has
+that id (founder round 31, OD-PLAT-009-01 A: "A `platform_admin` reveals one row's reason and
+summaries; every reveal is itself audited"). It returns no identifier but the row's own id. It
+neither authorises nor audits: `apps/api` authorises the route (`audit-event.reveal`,
+`platform_admin` only, a power action with a reason), then reads and records the reveal's own audit
+row, which names the row and which fields were shown but never copies their text, in one
+transaction.
 
 ## Boundaries
 

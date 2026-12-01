@@ -24,10 +24,16 @@ import {
  * - Privacy: a stored reason, summaries and a non-uuid resource id holding an e-mail address, a
  *   phone number, a street address, a card-like number and a bearer token never leave through the
  *   response or the read's own audit row.
+ * - FIX-MGMT-013 D-2: an area (a resource type alone) is a filter.
+ * - FIX-MGMT-013 D-4, D-5 (OD-PLAT-009-01 A): only a `platform_admin` reveals one row's reason and
+ *   summaries, with a reason and a recent sign-in; each reveal writes one audit row naming the row,
+ *   the reason and which fields held something, never their text; a refused or unknown reveal writes
+ *   nothing; a reveal whose audit row cannot be written returns nothing.
  */
 
 const AUDIT = '/api/v1/manage/audit';
 const FAILURES = '/api/v1/manage/job-failures';
+const reveal = (auditId: string): string => `${AUDIT}/${auditId}/reveal`;
 const SECRETS = [
   'jane.doe@example.com',
   '+1 713 555 0100',
@@ -49,6 +55,8 @@ describe('FIX-PLAT-009 the staff reads of platform records', () => {
   let technician: Principal;
   let opsAgent: Principal;
   let subject = '';
+  let sensitiveId = '';
+  let bareId = '';
 
   const readAudit = (principal: Principal | undefined, query = '') =>
     a().call({
@@ -87,6 +95,7 @@ describe('FIX-PLAT-009 the staff reads of platform records', () => {
   }
 
   beforeAll(async () => {
+    const longAgo = new Date(Date.now() - 60 * 60 * 1000).toISOString();
     api = await startIdentityApi({
       // the same people signed in with one factor kind: the staff rules refuse them
       sessions: {
@@ -95,6 +104,13 @@ describe('FIX-PLAT-009 the staff reads of platform records', () => {
           factors: ['email_code'],
           emailVerified: false,
           sessionStartedAt: new Date().toISOString(),
+        },
+        // FIX-MGMT-013 D-5: two factor kinds and a fresh staff session, but the sign-in is an hour old
+        'old-sign-in': {
+          authenticatedAt: longAgo,
+          factors: ['email_code', 'totp'],
+          emailVerified: false,
+          sessionStartedAt: longAgo,
         },
       },
     });
@@ -152,7 +168,7 @@ describe('FIX-PLAT-009 the staff reads of platform records', () => {
           seconds,
         ],
       );
-    await insert(
+    const [sensitive] = await insert(
       'fixture.sensitive',
       'work_order',
       subject,
@@ -160,7 +176,10 @@ describe('FIX-PLAT-009 the staff reads of platform records', () => {
       { note: SECRETS },
       1,
     );
+    sensitiveId = (sensitive as { audit_id: string }).audit_id;
     await insert('fixture.sensitive', 'risk_queue', SECRETS[0] ?? '', SECRETS[1] ?? '', null, 2);
+    const [bare] = await insert('fixture.bare', 'policy_version', randomUUID(), null, null, 3);
+    bareId = (bare as { audit_id: string }).audit_id;
     for (let n = 0; n < 55; n += 1)
       await insert('fixture.bulk', 'claim', randomUUID(), null, null, 10 + n);
     await a().admin.rows(
@@ -286,7 +305,9 @@ describe('FIX-PLAT-009 the staff reads of platform records', () => {
     const before = await allReadRows();
     for (const [query, fields] of [
       ['?actor_id=someone', ['actor_id']],
-      ['?resource_type=work_order', ['resource_id', 'resource_type']],
+      // FIX-MGMT-013 D-2: a type alone is an area; an id without its type is still refused
+      [`?resource_id=${subject}`, ['resource_id', 'resource_type']],
+      ['?resource_type=Work', ['resource_type']],
       [
         '?occurred_from=2026-02-01T00:00:00Z&occurred_before=2026-01-01T00:00:00Z',
         ['occurred_before', 'occurred_from'],
@@ -369,5 +390,149 @@ describe('FIX-PLAT-009 the staff reads of platform records', () => {
       'audit_events_resource_idx',
       'job_failures_last_failed_idx',
     ]);
+  });
+
+  describe('FIX-MGMT-013 the area filter and the per-row reveal', () => {
+    const revealAs = (principal: Principal | undefined, auditId: string, body: unknown) =>
+      a().call({
+        operationId: 'revealAuditEvent',
+        method: 'POST',
+        path: reveal(auditId),
+        body,
+        ...(principal === undefined ? {} : { principal }),
+      });
+    const revealRows = () =>
+      a().admin.rows<{
+        actor_id: string;
+        resource_type: string;
+        resource_id: string;
+        reason: string;
+        after_summary: unknown;
+        before_summary: unknown;
+      }>(
+        "SELECT actor_id, resource_type, resource_id, reason, after_summary, before_summary FROM platform.audit_events WHERE action = 'audit-event.reveal' ORDER BY occurred_at, audit_id",
+      );
+
+    test('D-2: an area alone narrows the list to that resource type', async () => {
+      const result = await readAudit(admin, '?resource_type=policy_version');
+      expect(result.status).toBe(200);
+      const events = result.data.audit_events as Record<string, unknown>[];
+      expect(events.map((event) => [event.audit_id, event.action])).toEqual([
+        [bareId, 'fixture.bare'],
+      ]);
+      const last = (await readRows(adminId)).at(-1);
+      expect(last?.after_summary).toEqual({
+        filters: { resource_type: 'policy_version' },
+        returned: 1,
+        more: false,
+      });
+    });
+
+    test('D-4: a platform_admin reveals one row; one audit row names the row, the reason and the fields shown, never the text', async () => {
+      const before = (await revealRows()).length;
+      const result = await revealAs(admin, sensitiveId.toUpperCase(), {
+        reason: 'Complaint review',
+      });
+      expect(result.status).toBe(200);
+      expect(result.data).toEqual({
+        audit_id: sensitiveId,
+        reason: SECRETS.join(' | '),
+        before_summary: { note: SECRETS },
+        after_summary: { note: SECRETS },
+      });
+      const rows = await revealRows();
+      expect(rows).toHaveLength(before + 1);
+      const row = rows.at(-1);
+      expect(row).toEqual({
+        actor_id: adminId,
+        resource_type: 'audit_event',
+        resource_id: sensitiveId,
+        reason: 'Complaint review',
+        before_summary: null,
+        after_summary: { revealed: ['reason', 'before_summary', 'after_summary'] },
+      });
+      const recorded = JSON.stringify(row);
+      for (const secret of SECRETS) expect(recorded).not.toContain(secret);
+    });
+
+    test('D-4: a row with nothing recorded reveals nulls and says so in its audit row', async () => {
+      const result = await revealAs(admin, bareId, { reason: 'Check' });
+      expect(result.data).toEqual({
+        audit_id: bareId,
+        reason: null,
+        before_summary: null,
+        after_summary: null,
+      });
+      expect((await revealRows()).at(-1)?.after_summary).toEqual({ revealed: [] });
+    });
+
+    test('D-4, D-5: everyone but a platform_admin with a recent sign-in is refused, and nothing is written', async () => {
+      const before = (await revealRows()).length;
+      expect((await revealAs(undefined, sensitiveId, { reason: 'x' })).status).toBe(401);
+      for (const principal of [nobody, homeowner, technician, opsAgent]) {
+        const refused = await revealAs(principal, sensitiveId, { reason: 'x' });
+        expect([refused.status, refused.code]).toEqual([403, 'AUTH_FORBIDDEN']);
+      }
+      expect(
+        (await revealAs(sessionAs(admin, 'one-factor'), sensitiveId, { reason: 'x' })).code,
+      ).toBe('AUTH_MULTI_FACTOR_REQUIRED');
+      const stale = await revealAs(sessionAs(admin, 'old-sign-in'), sensitiveId, { reason: 'x' });
+      expect([stale.status, stale.code]).toEqual([401, 'AUTH_RECENT_SIGN_IN_REQUIRED']);
+      expect(stale.body.data).toBeUndefined();
+      expect(await revealRows()).toHaveLength(before);
+    });
+
+    test('D-4: an unknown or malformed id is 404 and a missing or bad reason 422; nothing is written', async () => {
+      const before = (await revealRows()).length;
+      for (const id of [randomUUID(), 'not-a-uuid']) {
+        const unknown = await revealAs(admin, id, { reason: 'x' });
+        expect([unknown.status, unknown.code], id).toEqual([404, 'PLATFORM_RECORD_NOT_FOUND']);
+      }
+      for (const [body, fields] of [
+        [{}, ['reason']],
+        [{ reason: '  ' }, ['reason']],
+        [{ reason: 'x'.repeat(501) }, ['reason']],
+        [{ reason: 'a\u0007b' }, ['reason']],
+        [{ reason: 'ok', note: 'x' }, ['note']],
+      ] as const) {
+        const refused = await revealAs(admin, sensitiveId, body);
+        expect([refused.status, refused.code]).toEqual([422, 'PLATFORM_RECORD_REASON_REQUIRED']);
+        expect((refused.body.error as { details: unknown }).details).toEqual({ fields });
+        expect(JSON.stringify(refused.body)).not.toContain(SECRETS[0] ?? '');
+      }
+      expect(await revealRows()).toHaveLength(before);
+    });
+
+    test('D-4: a reveal whose audit row cannot be written returns nothing', async () => {
+      const before = (await revealRows()).length;
+      a().faults.onStatement((sql) => {
+        if (sql.startsWith('INSERT INTO platform.audit_events'))
+          throw new Error('audit write refused');
+      });
+      try {
+        const result = await revealAs(admin, sensitiveId, { reason: 'x' });
+        expect(result.status).toBe(500);
+        expect(result.body.data).toBeUndefined();
+        for (const secret of SECRETS) expect(JSON.stringify(result.body)).not.toContain(secret);
+      } finally {
+        a().faults.onStatement(undefined);
+      }
+      expect(await revealRows()).toHaveLength(before);
+    });
+
+    test('the reveal path accepts POST only', async () => {
+      for (const method of ['GET', 'PUT', 'PATCH', 'DELETE']) {
+        const response = await fetch(`${a().base}${reveal(sensitiveId)}`, {
+          method,
+          headers: { authorization: `Bearer ${admin.token}` },
+        });
+        const body = (await response.json()) as { error?: { code?: string; details?: unknown } };
+        expect([response.status, body.error?.code], method).toEqual([
+          400,
+          'API_METHOD_NOT_ALLOWED',
+        ]);
+        expect(body.error?.details).toEqual({ allowed: ['POST'] });
+      }
+    });
   });
 });
