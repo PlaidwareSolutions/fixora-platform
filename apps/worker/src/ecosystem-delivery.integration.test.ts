@@ -350,7 +350,7 @@ describe('FIX-ECO-004: Ecosystem deliveries through the real router, Redis and t
     partner.script(
       'deliver',
       answer.slow(HANG_MS, answer.success(200)),
-      ...Array.from({ length: RETRY.maxAttempts - 1 }, () => answer.timeout()),
+      ...Array.from({ length: RETRY.maxAttempts - 1 }, () => answer.timeout<number>()),
     );
     const callsBefore = partner.calls.deliver;
     const controller = new AbortController();

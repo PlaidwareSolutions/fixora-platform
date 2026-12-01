@@ -77,6 +77,13 @@ The forced-outage run ends in the interim fallback (OD-W10-14) with its audit re
 - [ ] During the forced outage the homeowner journey completes and the core records match a run without the outage.
 - [ ] No secret and no personal data appear in any recorded payload, log or screen of the run.
 
+## Hand-off from FIX-ECO-004 (2026-12-01)
+
+Carried from FIX-ECO-004 (`docs/implementation/FIX-ECO-004-plan.md`, decisions D-11 and D-18, and its review round 1). They add to the criteria above; the dependencies and the rest of the scope of this requirement are unchanged.
+
+- [ ] Compose a partner adapter in `fixora-worker`: `createEcosystemWorker` takes `adapters`, and the worker composes none on `main`, so until then every delivery stays `PENDING` and the delivery jobs read none of them (D-11). The outbound signing secrets are the process's `INTEGRATION_SECRET_*` variables, by name only.
+- [ ] Part 1 (CI) composes the scripted partner in a test composition of the worker; Part 2 (Staging) composes it by configuration and proves a health event delivered and acknowledged, and the forced outage ending `RETRYING`, then `FAILED_FINAL` with `WEBHOOK_DELIVERY_FAILED` and one attention item, on the integration lane, with no core consumer delayed.
+
 ## Tests
 
 Set by the plan. Each key rule is broken by hand once and the named test must fail.

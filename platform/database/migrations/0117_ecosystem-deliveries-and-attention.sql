@@ -92,6 +92,7 @@ $$;
 COMMENT ON COLUMN ecosystem.webhook_deliveries.attempts_made IS 'INTERNAL: attempts made, the first included; a pre-send refusal is not counted.';
 COMMENT ON COLUMN ecosystem.webhook_deliveries.next_attempt_at IS 'INTERNAL: when the retry is due; set only while RETRYING.';
 COMMENT ON COLUMN ecosystem.webhook_deliveries.subject_integration_id IS 'INTERNAL: the integration of the delivery''s own partner the event is about; the partner body is rebuilt from it.';
+COMMENT ON COLUMN ecosystem.webhook_deliveries.source_event_id IS 'INTERNAL: a canonical event''s id, by reference (no foreign key), or a fresh id for WEBHOOK_TEST (no canonical event exists for it).';
 COMMENT ON COLUMN ecosystem.webhook_deliveries.source_occurred_at IS 'INTERNAL: when the delivered event occurred.';
 
 -- Attention item (OD-W10-14 A; plan D-14) -------------------------------------------------------

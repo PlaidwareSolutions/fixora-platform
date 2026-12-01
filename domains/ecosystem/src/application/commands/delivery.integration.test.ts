@@ -350,9 +350,23 @@ describe('FIX-ECO-004: events, deliveries and jobs against PostgreSQL', () => {
     partner.script('testConnection', answer.success({ healthy: false }));
     const result = await runJob(ECOSYSTEM_JOBS.PARTNER_HEALTH_CHECK.name);
     expect(result.summary).toMatchObject({ scanned: 1, raised: 1 });
+    // the same reason again raises nothing; another reason is its own item (one per subject and reason)
+    partner.script('testConnection', answer.success({ healthy: false }));
+    expect((await runJob(ECOSYSTEM_JOBS.PARTNER_HEALTH_CHECK.name)).summary).not.toHaveProperty(
+      'raised',
+    );
     partner.script('testConnection', answer.timeout());
     await runJob(ECOSYSTEM_JOBS.PARTNER_HEALTH_CHECK.name);
-    expect(await attentionOf(w.integrationId)).toEqual([
+    expect(
+      [...(await attentionOf(w.integrationId))].sort((a, b) =>
+        a.reason_code.localeCompare(b.reason_code),
+      ),
+    ).toEqual([
+      {
+        kind: 'PARTNER_HEALTH_CHECK_FAILED',
+        reason_code: 'TEST_AMBIGUOUS',
+        integration_id: w.integrationId,
+      },
       {
         kind: 'PARTNER_HEALTH_CHECK_FAILED',
         reason_code: 'TEST_REFUSED',
@@ -988,8 +1002,7 @@ describe('FIX-ECO-004: events, deliveries and jobs against PostgreSQL', () => {
       await runOn(laneWith(adapter, retryPage, 1), ECOSYSTEM_JOBS.WEBHOOK_DELIVERY_RETRY.name);
       expect(await stateOf(third.deliveryId)).toBe('ACKNOWLEDGED');
       expect(sent.slice(before).filter((id) => id === third.deliveryId)).toHaveLength(1);
-      clock = start;
-      await settle(third);
+      await settle(third); // at the later clock: a revocation is never before its grant
     } finally {
       clock = start;
     }

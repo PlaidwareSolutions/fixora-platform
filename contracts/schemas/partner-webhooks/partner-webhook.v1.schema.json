@@ -29,7 +29,7 @@
     "event_id": {
       "type": "string",
       "format": "uuid",
-      "description": "The canonical event the delivery announces."
+      "description": "A canonical event's id, or a fresh id for WEBHOOK_TEST (no canonical event exists for it)."
     },
     "event_type": {
       "type": "string",
