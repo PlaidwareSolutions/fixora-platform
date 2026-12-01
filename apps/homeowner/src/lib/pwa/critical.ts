@@ -77,6 +77,8 @@ export const NON_CRITICAL_PAGES: Readonly<Record<string, string>> = Object.freez
   // FIX-HO-016 D-16 (the lead's brief): the maintenance and warranty records of a home
   [ROUTES.maintenance]:
     'typed entries are sent from an in-place confirm; an update reload happens only when the person asks',
+  // FIX-HO-015 D-18: the service history of a home is a read
+  [ROUTES.history]: 'read only',
 });
 
 function matcher(pattern: string): RegExp {

@@ -72,4 +72,7 @@ export const ROUTES = Object.freeze({
   /** FIX-HO-016: the maintenance and warranty records of a home (the picker when the household has several). */
   maintenance: '/maintenance',
   maintenanceFor: (propertyId: string) => `/maintenance?property=${encodeURIComponent(propertyId)}`,
+  /** FIX-HO-015: the completed work of a home the caller booked (the picker when the household has several). */
+  history: '/history',
+  historyFor: (propertyId: string) => `/history?property=${encodeURIComponent(propertyId)}`,
 });
