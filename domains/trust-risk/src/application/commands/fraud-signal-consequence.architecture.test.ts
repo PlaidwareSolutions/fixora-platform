@@ -91,7 +91,7 @@ describe('FIX-RISK-011 invariant 6: nothing follows a fraud signal', () => {
       "import { y } from './record-risk-finding.js';",
       "import type { Outbox } from '@fixora/platform-outbox';",
       "import { c } from '@fixora/domain-commerce/application';",
-      "const s = await import('@fixora/domain-marketplace-supply');",
+      "const s = await import('@fixora/domain-engagement');",
       "import * as everything from '../../contracts/application.js';",
       "import { createTrustRiskFacade } from '../../contracts/public.js';",
       "export * from './open-incident.js';",
