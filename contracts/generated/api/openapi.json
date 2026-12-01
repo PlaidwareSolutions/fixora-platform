@@ -14097,6 +14097,88 @@
         ]
       }
     },
+    "/api/v1/manage/fraud-signals": {
+      "get": {
+        "operationId": "getFraudSignals",
+        "summary": "List the fraud signals of a work order",
+        "description": "GetFraudSignals (FIX-RISK-011): the fraud signals Trust & Risk derived from Commerce payment facts for one work order, newest first, at most 50; truncated says that more exist. Each signal is a closed kind (AUTHORIZATION_FAILED, CAPTURE_DECLINED, CAPTURED_AFTER_AUTHORIZATION_FAILURE), the work order, payment and source event identifiers and the detection instant; no amount, card field or free text. Record only (OD-W6-22 option A): nothing follows a signal. An id no signal names answers an empty list. The read is audited with a count. Staff only. Permission risk.fraud-signal.read.",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "work_order_id",
+            "in": "query",
+            "required": true,
+            "description": "The work order id.",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The fraud signals.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data",
+                    "meta"
+                  ],
+                  "additionalProperties": false,
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/FraudSignalListResponse"
+                    },
+                    "meta": {
+                      "$ref": "#/components/schemas/ResponseMeta"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        },
+        "x-fixora-error-codes": [
+          "API_ACTOR_NOT_REGISTERED",
+          "API_REQUEST_TIMEOUT",
+          "AUTH_AUTHORIZER_UNAVAILABLE",
+          "AUTH_CREDENTIAL_EXPIRED",
+          "AUTH_CREDENTIAL_INVALID",
+          "AUTH_FORBIDDEN",
+          "AUTH_MULTI_FACTOR_REQUIRED",
+          "AUTH_PROVIDER_UNAVAILABLE",
+          "AUTH_REQUIRED",
+          "AUTH_SESSION_TOO_OLD",
+          "DATABASE_COMMIT_UNKNOWN",
+          "DATABASE_SERIALIZATION_FAILURE",
+          "DATABASE_STATEMENT_FAILED",
+          "DATABASE_UNAVAILABLE",
+          "INTERNAL_UNEXPECTED",
+          "RISK_REQUEST_INVALID"
+        ]
+      }
+    },
     "/api/v1/diagnostics": {
       "post": {
         "operationId": "createDiagnosticCase",
@@ -39058,6 +39140,66 @@
             "maxItems": 50,
             "items": {
               "$ref": "#/components/schemas/ComplaintResponse"
+            }
+          },
+          "truncated": {
+            "type": "boolean"
+          }
+        }
+      },
+      "FraudSignalListResponse": {
+        "description": "The fraud signals of one work order, newest first (FIX-RISK-011). Identifiers, a closed kind and an instant only.",
+        "type": "object",
+        "required": [
+          "signals",
+          "truncated"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "signals": {
+            "type": "array",
+            "maxItems": 50,
+            "items": {
+              "type": "object",
+              "required": [
+                "fraud_signal_id",
+                "kind",
+                "work_order_id",
+                "payment_id",
+                "source_event_id",
+                "detected_at"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "fraud_signal_id": {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                "kind": {
+                  "type": "string",
+                  "enum": [
+                    "AUTHORIZATION_FAILED",
+                    "CAPTURE_DECLINED",
+                    "CAPTURED_AFTER_AUTHORIZATION_FAILURE"
+                  ]
+                },
+                "work_order_id": {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                "payment_id": {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                "source_event_id": {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                "detected_at": {
+                  "type": "string",
+                  "format": "date-time"
+                }
+              }
             }
           },
           "truncated": {

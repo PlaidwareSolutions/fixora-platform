@@ -29,8 +29,10 @@ const RISK_TABLES = [
   'complaints',
   'deletion_decisions',
   'eligibility_blocks',
+  'fraud_signals',
   'incidents',
   'manual_overrides',
+  'payment_facts',
   'policy_conditions',
   'policy_decisions',
   'policy_definitions',
@@ -165,6 +167,32 @@ const COLUMNS: Readonly<Record<string, readonly string[]>> = {
     'subject_type',
     'updated_at',
     'version',
+  ],
+  // FIX-RISK-011 D-1, D-5: references, closed codes, instants and the system actor only; no amount,
+  // count, threshold or free-text column
+  fraud_signals: [
+    'created_at',
+    'created_by_actor_id',
+    'created_by_actor_type',
+    'detected_at',
+    'id',
+    'kind',
+    'payment_id',
+    'source_event_id',
+    'source_fact_kind',
+    'work_order_id',
+  ],
+  payment_facts: [
+    'id',
+    'kind',
+    'occurred_at',
+    'payment_id',
+    'recorded_at',
+    'recorded_by_actor_id',
+    'recorded_by_actor_type',
+    'source_event_id',
+    'source_event_type',
+    'work_order_id',
   ],
   // FIX-RISK-007 D-1, D-12: references, a governed code, instants and the opener only; no free
   // text, severity or party column, so account erasure has nothing to remove here
@@ -346,6 +374,11 @@ const INDEXES: Readonly<Record<string, string>> = {
   incidents_work_order_idx: 'ON risk.incidents USING btree (work_order_id, created_at DESC, id)',
   incidents_reason_policy_version_idx: 'ON risk.incidents USING btree (reason_policy_version_id)',
   incidents_operation_id_key: 'ON risk.incidents USING btree (operation_id)',
+  payment_facts_work_order_idx: 'ON risk.payment_facts USING btree (work_order_id, kind)',
+  payment_facts_source_event_id_key: 'ON risk.payment_facts USING btree (source_event_id)',
+  fraud_signals_work_order_idx:
+    'ON risk.fraud_signals USING btree (work_order_id, detected_at DESC, id)',
+  fraud_signals_kind_source_event_key: 'ON risk.fraud_signals USING btree (kind, source_event_id)',
   complaints_work_order_idx: 'ON risk.complaints USING btree (work_order_id, created_at DESC, id)',
   complaints_category_policy_version_idx:
     'ON risk.complaints USING btree (category_policy_version_id)',
@@ -382,6 +415,8 @@ const CLASSIFICATION: Readonly<Record<string, string>> = {
   claims: 'CONFIDENTIAL.',
   claim_evidence: 'CONFIDENTIAL.',
   claim_transitions: 'CONFIDENTIAL.',
+  payment_facts: 'CONFIDENTIAL.',
+  fraud_signals: 'RESTRICTED.',
 };
 
 interface Statement {
@@ -534,7 +569,9 @@ describe('FIX-RISK-001 AC-01, AC-02, AC-11: the risk schema against a real Postg
     // and the twelve of the claim tables (0078, FIX-RISK-009: the claim's insert and update guards, no
     // delete, no truncate; an insert guard, no update, no delete, no truncate on evidence and on
     // transitions, the two insert guards from the review round, MINOR-1)
-    expect(triggers.length).toBe(55);
+    // and the six of 0106 (FIX-RISK-011): no update, no delete, no truncate on payment_facts and on
+    // fraud_signals (the existing risk functions; no new one)
+    expect(triggers.length).toBe(61);
     for (const trigger of triggers) {
       expect(trigger).toEqual({ table_schema: 'risk', function_schema: 'risk' });
     }
@@ -553,6 +590,7 @@ describe('FIX-RISK-001 AC-01, AC-02, AC-11: the risk schema against a real Postg
       'complaint_transitions_complaint_fkey',
       'complaints_category_policy_version_fkey',
       'deletion_decisions_policy_version_id_fkey',
+      'fraud_signals_source_fact_fkey',
       'incidents_reason_policy_version_fkey',
       'manual_overrides_block_id_fkey',
       'policy_conditions_policy_version_id_fkey',
