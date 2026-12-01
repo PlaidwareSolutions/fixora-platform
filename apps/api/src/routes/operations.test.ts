@@ -28,10 +28,12 @@ const EXPECTED: Record<string, { key: string; versioned: boolean; power?: boolea
   proposeOpsManualAction: { key: 'ops-manual-action.propose', versioned: true },
   authorizeOpsManualAction: { key: 'ops-manual-action.authorize', versioned: true },
   executeOpsManualAction: { key: 'ops-manual-action.execute', versioned: true, power: true },
+  // FIX-OPS-004 Part A2 (D-17): the case subject's timeline
+  getOpsCaseTimeline: { key: 'ops-case.read', versioned: false },
 };
 
 describe('FIX-OPS-002: the Operations route table', () => {
-  test('the fourteen routes, each on its own key, under /api/v1/manage/ops', () => {
+  test('the fifteen routes, each on its own key, under /api/v1/manage/ops', () => {
     expect(routes.map((r) => r.operationId).sort()).toEqual(Object.keys(EXPECTED).sort());
     for (const route of routes) {
       const expected = EXPECTED[route.operationId];

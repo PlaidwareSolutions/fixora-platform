@@ -62,6 +62,7 @@ getNotificationDeliveryStatus
 getOpsCase
 getOpsCaseManualActions
 getOpsCaseSlaStatus
+getOpsCaseTimeline
 getOverrideHistory
 getPartner
 getPartnerEntitlements

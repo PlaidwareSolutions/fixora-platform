@@ -136,6 +136,7 @@ getNotificationDeliveryStatus
 getOpsCase
 getOpsCaseManualActions
 getOpsCaseSlaStatus
+getOpsCaseTimeline
 getOrganizationMemberships
 getOverrideHistory
 getPartner
