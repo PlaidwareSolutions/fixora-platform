@@ -194,3 +194,15 @@ When in doubt the tier is the higher one.
 
 - A requirement merges whole; later work is a new row. Rows already split keep their parts.
 - The completing pull request sets DONE and runs `node scripts/reconcile.mjs --sync --pr <N>` (section 7 as amended 2026-11-29). The narrative cells are refreshed by the coordinator once a day in a documentation pull request while requirements complete.
+
+## 13.6 Merge queue (amended 2026-12-01)
+
+Owner go-ahead and decision of 2026-12-01: a queue of our own in GitHub Actions. Design, security and setup: `docs/implementation/merge-queue-2026-12.md`. This subsection applies once the `MERGE_QUEUE_TOKEN` secret exists; until then 13.1 and 13.4 apply as written.
+
+- **Queueing (lane thread):** when the pull request is ready (not a draft), reviewed for its tier and free of conflicts with `main`, add the `queue` label: `gh api -X POST repos/{owner}/{repo}/issues/<N>/labels -f 'labels[]=queue'`. The lane does not wait for `main` to be idle and does not merge by hand.
+- **What the queue does:** one pull request at a time, oldest label first, it merges `main` into the branch, waits for that CI run, and merges the pull request (merge commit) only when `checks` passed on a head that contains `main`. While `main` is red it pauses.
+- **Ejected entry:** the queue removes the label and comments why. A duplicate or missing migration version (`MIGRATION_VERSION_DUPLICATE`, `MIGRATION_VERSION_GAP`) or a registry conflict means another lane merged first: merge `main`, take the next free number, regenerate generated files (13.4 item 2), push, wait for green and label again. A failure in code the lane did not touch is treated as a flake: label again once, and report it to the coordinator if it fails twice. A draft or a conflict: fix it and label again.
+- **Numbers:** migration numbers and registry versions are no longer reserved by the coordinator. Each branch takes the next free number on `main` and renumbers only when the queue ejects it.
+- **Red `main`:** the fix or revert is merged by hand (13.2); the queue resumes on the next green `main` run.
+- **Coordinator:** no longer merges one pull request at a time. It watches the queue and `main`, and confirms deployment (smoke) per day rather than per merge.
+- **Reporting:** a lane reports "queued" with the pull request link, and "merged" or "ejected" when the queue finishes with it. The completing pull request still sets DONE in its own diff (13.5); its ledger row names its own number, which does not change in the queue.
