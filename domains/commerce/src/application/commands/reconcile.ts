@@ -88,6 +88,7 @@ async function recordedEventOf(
   runtime: CommerceRuntime,
   tx: Transaction,
   fact: PaymentProviderFact,
+  paymentId: string,
 ): Promise<{ readonly id: string; readonly providerEventId: string } | null> {
   const origin = fact.origin;
   if (origin.kind === 'PROVIDER_READ') return null;
@@ -96,7 +97,9 @@ async function recordedEventOf(
   }
   const provider = origin.source.slice('payments.'.length);
   const event = await runtime.providerEvents.loadProviderEvent(tx, provider, origin.eventId);
-  if (event === undefined) throw notApplicable('EVENT_NOT_RECORDED');
+  // review MINOR-3 (defence in depth; the rules bind the fact to its ask): the event Commerce
+  // recorded for this payment
+  if (event?.paymentId !== paymentId) throw notApplicable('EVENT_NOT_RECORDED');
   return Object.freeze({ id: event.id, providerEventId: event.providerEventId });
 }
 
@@ -152,7 +155,7 @@ export async function reconcilePaymentCommand(
     // FIX-COM-002 Part 2 (P2-D2): a fact a verified webhook settled is confirmed with Commerce's
     // record of that event as its source (the rules bind a PROVIDER_EVENT source to the evidence's
     // event id); a read-settled fact keeps the item as its source (Part 1, D-6)
-    const recordedEvent = await recordedEventOf(runtime, tx, fact);
+    const recordedEvent = await recordedEventOf(runtime, tx, fact, paymentId);
     // the confirmer is Fixora staff (the route), never the payer (the rule) and never a member of
     // the company being paid (FIX-COM-006 third review Maj4), read before the first write
     if (actor.userId === payment.payerUserId) throw notParticipant();
@@ -265,11 +268,19 @@ export async function resolveReconciliationItemCommand(
     if (organizations.includes(payment.payeeOrganizationId)) throw notParticipant();
     // the intent first, FOR UPDATE, as every advance and ReconcilePayment lock it (review M2), so a
     // resolve and an advance deciding the same item run one after the other
+    // review MINOR-1: the linked intent, or the operation an unlinked item was recorded for
+    // (`reconciliation_item_operations`), whose advance may reuse the item while it is OPEN
     const intents = await runtime.intents.listIntentsForPayment(tx, paymentId);
-    const linked = intents.find((intent) => intent.reconciliationItemId === itemId);
-    if (linked !== undefined) {
-      const locked = await runtime.intents.lockIntent(tx, linked.operationId);
-      if (locked?.resolution === null) throw notApplicable('INTENT_OPEN');
+    const linkedOperation =
+      intents.find((intent) => intent.reconciliationItemId === itemId)?.operationId ??
+      (await runtime.reconciliation.operationOfItem(tx, itemId));
+    let operationId: string | null = null;
+    if (linkedOperation !== undefined) {
+      const locked = await runtime.intents.lockIntent(tx, linkedOperation);
+      if (locked?.paymentId === paymentId) {
+        if (locked.resolution === null) throw notApplicable('INTENT_OPEN');
+        operationId = locked.operationId;
+      }
     }
     const item = await runtime.reconciliation.loadReconciliationItem(tx, itemId);
     if (item?.paymentId !== paymentId) throw new AppError(COMMERCE_RECONCILIATION_ITEM_NOT_FOUND);
@@ -290,7 +301,10 @@ export async function resolveReconciliationItemCommand(
       extra: {
         reconciliation_item_id: item.id,
         reconciliation_kind: item.kind,
-        operation_id: linked?.operationId ?? null,
+        operation_id: operationId,
+        provider_event_id: item.providerEventId,
+        item_version_before: item.version,
+        item_version_after: resolved.version,
       },
     });
     const facts = await readPaymentFacts(runtime, tx, paymentId);

@@ -227,3 +227,19 @@ One order-dependent assertion found by the merge run was fixed: with the test cl
 **Checks** (2026-12-01; PostgreSQL 16, Redis 7, local): `turbo run typecheck lint` on commerce and api 42 of 42; Commerce unit 544, contract 5, integration 14 files 182 tests; `apps/api` `routes/commerce.test.ts`, `staff-routes.test.ts`, `api.contract.test.ts` 818; `commerce-routes.integration.test.ts` 7 of 7.
 
 **Break-by-hand** (each applied, the named test failed, restored; 5 of 5): BH-1 the `INTENT_OPEN` refusal removed (the resolve test fails); BH-2 the payer and payee checks removed from the resolve (the resolve test fails); BH-3 the `CONFIRM` source always `RECONCILIATION` (the webhook CONFIRM test fails: the rules refuse it); BH-4 the missing event row tolerated (the no-record test fails); BH-5 an item of another payment accepted (the unlinked-item test fails).
+
+## P2-5. Review fix round (independent HIGH review: no blocker, one major, four minors, two notes)
+
+| Finding | Change |
+| --- | --- |
+| MAJOR-1 (a webhook about an intent handed to a person was `KEPT` against its item even after a person resolved that item, so a late provider settlement reached nobody) | The recorder (`provider-webhook.ts`, `onIntentWithPerson`): an intent resolved `RECONCILIATION` whose item is still `OPEN` keeps the fact with it as before; once the item is resolved (or there is none), the fact opens an unlinked item of its own naming the event (`PROVIDER_ANSWER_CONFLICT`, or `PROVIDER_OUTCOME_UNKNOWN` for an unknown fact), disposition `RECONCILIATION`; nothing is applied (PC-9) |
+| MINOR-1 (an unlinked item was resolved without its operation's intent lock, and its audit row named no operation) | The command also reads the operation an unlinked item was recorded for (`reconciliation_item_operations`, new repository read `operationOfItem`), locks that intent `FOR UPDATE` first (so an advance reusing the OPEN item under that lock and the resolve run one after the other) and names it in the audit row |
+| MINOR-2 (the audit row lacked the item's versions and event) | The row carries `item_version_before`, `item_version_after` and the item's `provider_event_id` |
+| MINOR-3 (the recorded event of a `CONFIRM` was not cross-checked) | The event Commerce recorded must name this payment, else `EVENT_NOT_RECORDED` (defence in depth; the rules bind the fact to its ask) |
+| MINOR-4 (test gaps) | Added: MAJOR-1 (resolve a declined capture's item, then a late confirming webhook opens a new OPEN item and nothing moves), MINOR-1 (the unlinked item's audit names its operation, event and versions), MINOR-3 (an event row of another payment is refused). Not added: an Idempotency-Key replay (the platform's replay of a stored 200 is the FIX-API-003 mechanism, covered there; the route runs no after-commit step); `NOT_CONFIRMABLE` (no minted fact needing a person has an origin other than a read or an event; the branch is defensive) |
+| NOTE-1 | The resolve operation's Idempotency-Key text no longer mentions a provider; the `COMMERCE_RECONCILIATION_NOT_APPLICABLE` description lists the reasons now answered (`NOT_A_READ` is gone). `kind` stays an open string, as the staff payment view's items |
+| NOTE-2 | Accepted as planned: section 9 names no event for a resolution; a later Operations queue reads item status |
+
+**Results** (2026-12-01): `turbo run typecheck lint` commerce and api green; Commerce unit 545 (the repository walk pin 52 to 53), contract 5, integration 14 files (provider-webhook 31); `apps/api` route, staff-route and contract tests 818; prettier clean.
+
+**Break-by-hand of the round** (3 of 3): BH-R1 the MAJOR-1 branch off (the late fact `KEPT` again: the MAJOR-1 test fails); BH-R2 the unlinked item's operation not read (the MINOR-1 test fails); BH-R3 the payment cross-check off (the no-record test fails on the other payment's row).
