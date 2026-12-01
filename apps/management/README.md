@@ -110,6 +110,15 @@ closed id, plain text and an effect (deny by default), and a confirmation step (
 states the change before anything is sent. Mutation controls are not rendered while the shell says
 actions are not allowed, and are off while a screen's data is stale or being read again.
 
+## The trades screen (FIX-MGMT-003)
+
+`/manage/trades` lists every trade with its skills (`listTradesWithSkills`; retired codes shown as
+retired with the date) and runs `createTrade`, `createSkill`, `retireTrade` and `retireSkill`. The page
+mounts only for a holder of `trade.manage`. A code is checked against the contract pattern before it is
+sent and shown back in full before "Confirm", because it can never be corrected or deleted. All four
+commands are power actions: the recent sign-in refusal opens the sign-in in place, keeps what was typed
+and sends the same request again after. Record: `docs/implementation/FIX-MGMT-003-plan.md`.
+
 ## Pages hold no data
 
 Every component file under `src/app/` except the root layout is a client component, not async, with
