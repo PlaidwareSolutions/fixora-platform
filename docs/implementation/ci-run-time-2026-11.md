@@ -215,6 +215,10 @@ per-package `Duration` lines with run 46085308947.
 
 ## 6. Tests that depend on the clock (requested by the lead, 2026-11-28)
 
+> **Status (2026-12-01):** the items below were worked through, with the CI failure history, in
+> `docs/implementation/flaky-tests-2026-12.md`; that file says which are fixed, which were already
+> fixed on `main`, and which are left and why.
+
 This is a static read of about 1,086 test files. Nothing was run for it except the two
 `vs-004` failures observed above. **The findings are unverified.** Each one needs a look before a
 fix. Classes: 1 = order or equal-timestamp assumption; 2 = wall clock, date or weekday; 3 = timing

@@ -80,6 +80,7 @@ const PWA_CODES = [
   'update_check_failed',
   'worker_redundant',
   'takeover_timeout',
+  'reload_retried',
   'message_failed',
   'unregister_failed',
   'stale_build',

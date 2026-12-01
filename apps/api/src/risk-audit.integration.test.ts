@@ -249,8 +249,13 @@ describe('FIX-RISK-005 audit coverage and content (AC-08)', () => {
       for (const summary of [row.before_summary, row.after_summary]) {
         if (summary === null) continue;
         const text = JSON.stringify(summary);
-        expect(text, row.action).not.toContain(String(LIMIT));
-        expect(text, row.action).not.toContain(String(JOB_COUNT));
+        // a summary carries random UUIDs, which can hold these digits by chance: the number is
+        // looked for as a value of its own, not inside a run of hex digits or dashes
+        for (const value of [LIMIT, JOB_COUNT]) {
+          expect(text, row.action).not.toMatch(
+            new RegExp(`(?<![0-9a-f-])${String(value)}(?![0-9a-f-])`, 'i'),
+          );
+        }
         expect(text, row.action).not.toContain('Subpoena');
         expect(text, row.action).not.toContain(REASON);
         expect(text, row.action).not.toMatch(/subject-\d+-|@/);

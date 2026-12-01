@@ -360,21 +360,32 @@ describe('FIX-SUP-003: the transition service on PostgreSQL', () => {
 
   test('activation reads the credentials itself: an expired one is refused whatever its status says', async () => {
     const { technician, contractor } = await technicianAt('APPROVED');
-    // the expiry is fixed once submitted (credentials_guard), so it is short and left to pass
-    const c = await credentialFor(contractor.id, technician.id, new Date(Date.now() + 1_500));
+    // the expiry is fixed once submitted (credentials_guard); the activation runs on a service whose
+    // clock is past it, so the expiry has passed for it without a sleep (a 1.5 s expiry and a
+    // 1.7 s pause let slow database commands expire the credential before it was verified)
+    const expiresAt = new Date(Date.now() + 60 * 60_000);
+    const c = await credentialFor(contractor.id, technician.id, expiresAt);
     const verifying = await runC(c.id, c.version, { operation: 'startVerification' });
     await runC(c.id, verifying.credential.version, {
       operation: 'verifyCredential',
       decider: reviewer(),
     });
-    // the expiry passes while the status still says VERIFIED: no scan has run
-    await new Promise((resolve) => setTimeout(resolve, 1_700));
+    // the expiry has passed while the status still says VERIFIED: no scan has run
+    const later = createSupplyTransitionService({
+      technicians: technicianRepository,
+      credentials: credentialRepository,
+      operations: operationRepository,
+      clock: () => new Date(expiresAt.getTime() + 60_000),
+    });
     const refused = await appRejection(
-      runT(technician.id, technician.version, {
-        operation: 'activateTechnician',
-        actorUserId: newId(),
-        eligibility,
-      }),
+      inTx((tx) =>
+        later.runTechnician(tx, {
+          technicianId: technician.id,
+          expectedVersion: technician.version,
+          operationId: newId(),
+          command: { operation: 'activateTechnician', actorUserId: newId(), eligibility },
+        }),
+      ),
     );
     expect(refused).toMatchObject({
       code: 'SUPPLY_NOT_ELIGIBLE',

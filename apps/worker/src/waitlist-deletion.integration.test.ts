@@ -483,7 +483,8 @@ describe('FIX-HOME-007 waitlist deletion under the two-phase protocol, end to en
       await ta().rows("SELECT * FROM platform.audit_events WHERE action LIKE 'home.waitlist_%'"),
     );
     expect(text).not.toContain(user);
-    expect(text).not.toContain('77407');
+    // as a value of its own: a random UUID in the text can hold these digits by chance
+    expect(text).not.toMatch(/(?<![0-9a-f-])77407(?![0-9a-f-])/i);
     // a repeated pass deletes nothing more
     expect(await hardDelete(new Date(now.getTime() + 2 * HOUR))).toMatchObject({ deleted: 0 });
   });

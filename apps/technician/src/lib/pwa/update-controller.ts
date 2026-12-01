@@ -127,6 +127,12 @@ export function createUpdateController(options: UpdateControllerOptions): Update
   let started: StartOptions | undefined;
   let requested = false;
   let reloaded = false;
+  /**
+   * The reload ran before the new worker took control (the bounded wait ran out). If the takeover
+   * then happens while that reload is still loading, the reload is asked again once
+   * (G-TECH-015-FLAKE-1, see `controllerchange` below).
+   */
+  let reloadedBeforeTakeover = false;
   /** A reload is due but the page entered a critical workflow: it runs when the hold ends. */
   let reloadDeferred = false;
 
@@ -164,6 +170,7 @@ export function createUpdateController(options: UpdateControllerOptions): Update
     }
     reloaded = true;
     reloadDeferred = false;
+    reloadedBeforeTakeover = requested && !snapshot.stale;
     started.reload();
   };
 
@@ -188,6 +195,19 @@ export function createUpdateController(options: UpdateControllerOptions): Update
     container.addEventListener('controllerchange', () => {
       // whichever tab asked for it, a newer build now controls this page (D7)
       set({ stale: true });
+      // G-TECH-015-FLAKE-1: Chromium stops the old worker before the new one takes over; a request
+      // from any open page in that moment (Next's link prefetches right after a load, a poll) starts
+      // it again and the takeover stalls until a navigation arrives. The fallback reload is that
+      // navigation: it is handed to the old worker, which is then stopped under it, and the load was
+      // seen to hang for minutes. This page is still here, so the takeover happened during that
+      // reload: asking for the reload again replaces the hung load with one the new worker serves.
+      // A reload that already replaced the page never runs this.
+      if (reloadedBeforeTakeover) {
+        reloadedBeforeTakeover = false;
+        report('error', 'pwa_update_failed', 'reload_retried');
+        started?.reload();
+        return;
+      }
       if (requested) {
         reloadWhenFree();
         return;

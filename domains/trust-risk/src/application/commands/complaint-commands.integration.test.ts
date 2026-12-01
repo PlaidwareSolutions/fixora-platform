@@ -645,10 +645,18 @@ describe('FIX-RISK-008 the complaint commands against a real PostgreSQL', () => 
         app().queries.listComplaints({ workOrderId: first.workOrderId, actor: reader }),
       );
       expect(listed.truncated).toBe(false);
-      expect(listed.complaints.map((complaint) => complaint.complaint_id)).toEqual([
-        b.complaint_id,
-        a.complaint_id,
-      ]);
+      // created_at is the database clock to the millisecond and the tiebreak a random UUID, so two
+      // quick opens can share a tick: the expected order is the documented key, read back
+      const keyed = await inTx((tx) =>
+        tx.query<{ id: string } & QueryRow>(
+          'SELECT id FROM risk.complaints WHERE id = ANY($1::uuid[]) ORDER BY created_at DESC, id DESC',
+          [[a.complaint_id, b.complaint_id]] as never,
+        ),
+      );
+      expect(keyed.rows.map((row) => row.id)).toHaveLength(2);
+      expect(listed.complaints.map((complaint) => complaint.complaint_id)).toEqual(
+        keyed.rows.map((row) => row.id),
+      );
       const empty = await inUnitOfWork(() =>
         app().queries.listComplaints({ workOrderId: randomUUID(), actor: reader }),
       );

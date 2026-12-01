@@ -68,14 +68,24 @@ describe('FIX-SEC-002 rate limiter against a real Redis', () => {
     const limiter = createRateLimiter({
       store,
       environment: 'development',
-      rules: { [BUCKET]: { limit: 3, windowMs: 600 } },
+      // a 600 ms window had to hold four hits and a read: a slow runner let it pass mid-test. The
+      // window is wide enough for the round trips, and its end is awaited, not slept through
+      rules: { [BUCKET]: { limit: 3, windowMs: 3_000 } },
     });
     for (let i = 0; i < 3; i += 1) {
       expect(await limiter.hit(BUCKET, ALICE)).toEqual({ outcome: 'allowed' });
     }
-    expect(await limiter.hit(BUCKET, ALICE)).toEqual({ outcome: 'limited', retryAfterSeconds: 1 });
+    const limited = await limiter.hit(BUCKET, ALICE);
+    expect(limited).toMatchObject({ outcome: 'limited' });
+    const retryAfter = limited.outcome === 'limited' ? limited.retryAfterSeconds : 0;
+    expect(retryAfter).toBeGreaterThanOrEqual(1);
+    expect(retryAfter).toBeLessThanOrEqual(3);
     expect(await store.get(keyOf(ALICE))).toBe('4');
-    await sleep(800);
+    const deadline = Date.now() + 10_000;
+    while ((await store.get(keyOf(ALICE))) !== null) {
+      if (Date.now() > deadline) throw new Error('the window never ended');
+      await sleep(100);
+    }
     expect(await limiter.hit(BUCKET, ALICE)).toEqual({ outcome: 'allowed' });
   });
 

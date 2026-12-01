@@ -252,6 +252,9 @@ async function signIn(page: Page): Promise<void> {
 }
 
 async function axe(page: Page, where: string): Promise<void> {
+  // a client-side navigation re-renders the head: wait for the title, so a scan in that gap does
+  // not report `document-title` (a page with no title still fails here)
+  await expect(page).toHaveTitle(/\S/);
   const results = await new AxeBuilder({ page })
     .withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'])
     .analyze();

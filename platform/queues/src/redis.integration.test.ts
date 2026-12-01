@@ -35,6 +35,11 @@ function redisUrl(): string {
 }
 
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+/**
+ * A TTL long enough for the round trips that read the key while it must still be there (400 ms
+ * did not always hold three on a slow runner); its end is awaited, not slept through.
+ */
+const SHORT_TTL_MS = 1_500;
 const RUN = `data005-${randomUUID().slice(0, 8)}`;
 const ENTITY = `${RUN}-probe`;
 const sink = createMemorySink();
@@ -50,6 +55,14 @@ describe('FIX-DATA-005 Redis foundation against a real Redis', () => {
   const s = (): RedisStore => {
     if (store === undefined) throw new Error('store not initialised');
     return store;
+  };
+  /** Waits until the key has expired on its own (bounded), so the next read sees it gone. */
+  const untilGone = async (k: string): Promise<void> => {
+    const deadline = Date.now() + 10_000;
+    while ((await s().get(k)) !== null) {
+      if (Date.now() > deadline) throw new Error(`${k} never expired`);
+      await sleep(50);
+    }
   };
   const key = (id: string, purpose: 'cache' | 'lock' | 'rate-limit' = 'cache') => {
     const k = redisKey('development', { purpose, entity: ENTITY, id });
@@ -72,11 +85,10 @@ describe('FIX-DATA-005 Redis foundation against a real Redis', () => {
 
   test('round trips a value with its TTL, honours onlyIfAbsent and expires the key on its own', async () => {
     const k = key('ttl');
-    expect(await s().setWithTtl(k, 'one', 400)).toBe(true);
-    expect(await s().setWithTtl(k, 'two', 400, { onlyIfAbsent: true })).toBe(false);
+    expect(await s().setWithTtl(k, 'one', SHORT_TTL_MS)).toBe(true);
+    expect(await s().setWithTtl(k, 'two', SHORT_TTL_MS, { onlyIfAbsent: true })).toBe(false);
     expect(await s().get(k)).toBe('one');
-    await sleep(600);
-    expect(await s().get(k)).toBeNull();
+    await untilGone(k);
     expect(await s().setWithTtl(k, 'three', 400, { onlyIfAbsent: true })).toBe(true);
     expect(await s().delete(k)).toBe(true);
     expect(await s().delete(k)).toBe(false);
@@ -96,19 +108,23 @@ describe('FIX-DATA-005 Redis foundation against a real Redis', () => {
     const cache = createCache(s(), {
       environment: 'development',
       entity: ENTITY,
-      ttlMs: 400,
+      ttlMs: SHORT_TTL_MS,
       version: 'v1',
     });
     written.push(cache.keyFor('c1'));
     await cache.set('c1', '{"fixture":true}');
     expect(await cache.get('c1')).toBe('{"fixture":true}');
     expect(cache.keyFor('c1')).toBe(`fixora:development:cache:${ENTITY}:c1:v1`);
-    await sleep(600);
+    await untilGone(cache.keyFor('c1'));
     expect(await cache.get('c1')).toBeNull();
   });
 
   test('the lease lock admits one holder, refuses a foreign release, and expires by itself', async () => {
-    const lock = createLock(s(), { environment: 'development', entity: ENTITY, leaseMs: 500 });
+    const lock = createLock(s(), {
+      environment: 'development',
+      entity: ENTITY,
+      leaseMs: SHORT_TTL_MS,
+    });
     written.push(lock.keyFor('l1'));
     const first = await lock.acquire('l1');
     expect(first.acquired).toBe(true);
@@ -119,7 +135,7 @@ describe('FIX-DATA-005 Redis foundation against a real Redis', () => {
     expect(await first.release()).toBe(false);
     const second = await lock.acquire('l1');
     expect(second.acquired).toBe(true);
-    await sleep(700); // the lease expired on its own
+    await untilGone(lock.keyFor('l1')); // the lease expires on its own
     if (!second.acquired) throw new Error('unreachable');
     expect(await second.release()).toBe(false);
     expect((await lock.acquire('l1')).acquired).toBe(true);
@@ -142,10 +158,10 @@ describe('FIX-DATA-005 Redis foundation against a real Redis', () => {
 
   test('FIX-SEC-002: the counter starts again after its window and repairs a counter without an expiry', async () => {
     const k = key('window', 'rate-limit');
-    expect(await s().incrementWithTtl(k, 300)).toMatchObject({ count: 1 });
-    expect(await s().incrementWithTtl(k, 300)).toMatchObject({ count: 2 });
-    await sleep(500);
-    expect(await s().incrementWithTtl(k, 300)).toMatchObject({ count: 1 });
+    expect(await s().incrementWithTtl(k, SHORT_TTL_MS)).toMatchObject({ count: 1 });
+    expect(await s().incrementWithTtl(k, SHORT_TTL_MS)).toMatchObject({ count: 2 });
+    await untilGone(k);
+    expect(await s().incrementWithTtl(k, SHORT_TTL_MS)).toMatchObject({ count: 1 });
     const repaired = key('repair', 'rate-limit');
     const raw = new Redis(redisUrl(), { lazyConnect: true, maxRetriesPerRequest: 1 });
     try {

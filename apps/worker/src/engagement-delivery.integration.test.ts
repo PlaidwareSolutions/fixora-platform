@@ -264,8 +264,9 @@ describe('FIX-ENG-004: a notice through the worker, and a delivery failure that 
       [id],
     );
     expect(final?.state).toBe('FAILED_FINAL');
+    // recorded_at can tie at the millisecond across the two writes: the final one sorts last
     const failed = await ta().rows<{ payload_json: Record<string, unknown> }>(
-      "SELECT payload_json FROM platform.outbox_events WHERE aggregate_id = $1 AND event_type = 'fixora.engagement.notification_failed' ORDER BY recorded_at",
+      "SELECT payload_json FROM platform.outbox_events WHERE aggregate_id = $1 AND event_type = 'fixora.engagement.notification_failed' ORDER BY recorded_at, (payload_json->>'final')::boolean",
       [id],
     );
     expect(failed.map((e) => e.payload_json)).toEqual([

@@ -131,7 +131,10 @@ describe('UpdateServiceRegionCoverage records the market of the homes it now cov
         { market_id: MARKET, service_region_id: REGION, coverage_version: 2 },
       ]),
     );
-    expect(JSON.stringify(h.audits.map((params) => params.map(plain)))).not.toContain('99901');
+    // as a value of its own: a random UUID among the parameters can hold these digits by chance
+    expect(JSON.stringify(h.audits.map((params) => params.map(plain)))).not.toMatch(
+      /(?<![0-9a-f-])99901(?![0-9a-f-])/i,
+    );
   });
 
   test('no home to record: only the region audit row', async () => {
