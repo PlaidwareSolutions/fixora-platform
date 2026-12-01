@@ -24,7 +24,6 @@ import {
   createScriptedPartner,
 } from '@fixora/platform-integrations/scripted';
 import {
-  NOOP_TELEMETRY,
   type TelemetryRecord,
   createLogger,
   createMemorySink,
@@ -215,7 +214,8 @@ describe('FIX-ECO-005: the failure battery through the real router, Redis and th
       contracts,
       consumers: ecosystem.consumers,
       logger,
-      telemetry: NOOP_TELEMETRY,
+      // the capturing telemetry, so the router's metrics are scanned with the lane's
+      telemetry,
       statementTimeoutMs: SETTINGS.jobTimeoutMs,
     });
     publisher = createBullmqEventPublisher({
@@ -507,6 +507,55 @@ describe('FIX-ECO-005: the failure battery through the real router, Redis and th
   });
 
   test('the secret battery over the worker: after every consumer and lane job, no planted secret value or variable name in a log, audit row, outbox row or metric', async () => {
+    // all three delivery consumers run through the router: an entitled integration is degraded,
+    // then disabled (the activation ran in pending())
+    const p = await pending();
+    for (const key of ['INTEGRATION_DEGRADED', 'INTEGRATION_DISABLED']) {
+      await tx((t) =>
+        app.commands.grantPartnerEntitlement(t, {
+          actor: staff,
+          operationId: op(),
+          partnerId: p.partnerId,
+          entitlementKey: key,
+          reasonCode: 'SCRIPTED_TEST',
+        }),
+      );
+    }
+    const [active] = await ta().rows<{ version: number }>(
+      'SELECT version FROM ecosystem.integrations WHERE id = $1',
+      [p.integrationId],
+    );
+    const degraded = await tx((t) =>
+      app.commands.degradeIntegration(t, {
+        actor: staff,
+        operationId: op(),
+        integrationId: p.integrationId,
+        expectedVersion: active?.version ?? 0,
+        reasonCode: 'PARTNER_SLOW',
+      }),
+    );
+    await dispatcher.tick();
+    await until(async () => (await deliveryOf(p.partnerId)).length === 2);
+    await tx((t) =>
+      app.commands.disableIntegration(t, {
+        actor: staff,
+        operationId: op(),
+        integrationId: p.integrationId,
+        expectedVersion: degraded.data.version,
+        reasonCode: 'PARTNER_GONE',
+      }),
+    );
+    await dispatcher.tick();
+    const ran = (consumer: string) =>
+      sink.records.some(
+        (r) =>
+          r.message === 'event consumer' &&
+          r.consumer === consumer &&
+          typeof r.event_id === 'string',
+      );
+    await until(() => Promise.resolve(ran(DELIVERY_CONSUMERS.INTEGRATION_DISABLED)));
+    for (const consumer of Object.values(DELIVERY_CONSUMERS))
+      expect(ran(consumer), consumer).toBe(true);
     // every lane job once more (the health check, the syncs and the reconciliation included)
     partner.script(
       'testConnection',
@@ -523,7 +572,9 @@ describe('FIX-ECO-005: the failure battery through the real router, Redis and th
       ),
       metrics: JSON.stringify(metrics),
     };
-    expect(metrics.length).toBeGreaterThan(0);
+    // the lane's and the router's own instruments are among those scanned
+    expect(haystacks.metrics).toContain('ecosystem.deliveries.created');
+    expect(haystacks.metrics).toContain('events.consumer');
     for (const [where, text] of Object.entries(haystacks)) {
       expect(text.length, where).toBeGreaterThan(2);
       for (const needle of [SECRET, 'INTEGRATION_SECRET_']) {

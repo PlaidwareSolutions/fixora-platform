@@ -201,17 +201,8 @@ describe('FIX-ECO-005: the fallback, the entitlement battery and the OD-W10-11 h
     return envelopeOf(found);
   };
 
-  /** A partner with an ACTIVE integration (one signed endpoint) and entitlements for `entitled`. */
-  async function world(entitled: readonly string[]) {
-    const created = await tx((t) =>
-      app.commands.createPartner(t, {
-        actor: staff,
-        operationId: op(),
-        partnerKey: freshLabel(),
-        displayName: 'Scripted Partner',
-      }),
-    );
-    const partnerId = created.aggregateId;
+  /** One more ACTIVE integration (one signed endpoint) of `partnerId`. */
+  async function operatingIntegration(partnerId: string) {
     const integration = await tx((t) =>
       app.commands.createIntegration(t, {
         actor: staff,
@@ -260,6 +251,28 @@ describe('FIX-ECO-005: the fallback, the entitlement battery and the OD-W10-11 h
         expectedVersion: configured.data.version,
       }),
     );
+    const activated = await tx((t) =>
+      app.commands.activateIntegration(t, {
+        actor: staff,
+        operationId: op(),
+        integrationId,
+        expectedVersion: tested.data.integration.version,
+      }),
+    );
+    return { integrationId, version: activated.data.version };
+  }
+
+  /** A partner with an ACTIVE integration (one signed endpoint) and entitlements for `entitled`. */
+  async function world(entitled: readonly string[]) {
+    const created = await tx((t) =>
+      app.commands.createPartner(t, {
+        actor: staff,
+        operationId: op(),
+        partnerKey: freshLabel(),
+        displayName: 'Scripted Partner',
+      }),
+    );
+    const partnerId = created.aggregateId;
     const entitlements: Record<string, { id: string; version: number }> = {};
     for (const key of entitled) {
       const granted = await tx((t) =>
@@ -273,15 +286,8 @@ describe('FIX-ECO-005: the fallback, the entitlement battery and the OD-W10-11 h
       );
       entitlements[key] = { id: granted.aggregateId, version: granted.data.version };
     }
-    const activated = await tx((t) =>
-      app.commands.activateIntegration(t, {
-        actor: staff,
-        operationId: op(),
-        integrationId,
-        expectedVersion: tested.data.integration.version,
-      }),
-    );
-    return { partnerId, integrationId, entitlements, version: activated.data.version };
+    const { integrationId, version } = await operatingIntegration(partnerId);
+    return { partnerId, integrationId, entitlements, version };
   }
 
   const degrade = (integrationId: string, expectedVersion: number) =>
@@ -315,13 +321,24 @@ describe('FIX-ECO-005: the fallback, the entitlement battery and the OD-W10-11 h
         expectedVersion: entitlement.version,
       }),
     );
-  /** Every pending delivery acknowledged, so the next test starts with none due. */
+  /**
+   * Every pending delivery that will be attempted acknowledged, so the next test starts with none
+   * due. A delivery whose integration no longer operates or whose entitlement was revoked is refused
+   * before any call, so it gets no scripted answer (one left over would answer a later test).
+   */
   const drain = async () => {
     const [due] = await rows<{ n: number }>(
-      `SELECT count(*)::int AS n FROM ecosystem.webhook_deliveries WHERE state = 'PENDING'`,
+      `SELECT count(*)::int AS n
+         FROM ecosystem.webhook_deliveries d
+         JOIN ecosystem.integrations i ON i.id = d.integration_id
+         JOIN ecosystem.partner_entitlements e ON e.id = d.partner_entitlement_id
+        WHERE d.state = 'PENDING' AND i.state IN ('ACTIVE', 'DEGRADED') AND e.revoked_at IS NULL`,
     );
-    partner.script('deliver', ...Array.from({ length: due?.n ?? 0 }, () => answer.success(200)));
+    const scripted = due?.n ?? 0;
+    const before = partner.calls.deliver;
+    partner.script('deliver', ...Array.from({ length: scripted }, () => answer.success(200)));
     await runJob(ECOSYSTEM_JOBS.DELIVER_WEBHOOK.name);
+    expect(partner.calls.deliver - before).toBe(scripted);
   };
 
   /** One open attention item of a fresh partner, raised as the jobs raise it. */
@@ -518,9 +535,24 @@ describe('FIX-ECO-005: the fallback, the entitlement battery and the OD-W10-11 h
 
   // ---- the entitlement battery (invariant 6; OD-W10-12 A) -------------------------------------
 
-  test('entitlement, deny by default: a partner entitled to nothing gets no delivery for any exposed event', async () => {
-    const w = await world([]);
+  /**
+   * Each health event consumed while some integration of the partner still operates, so the only
+   * thing between the event and a delivery is the entitlement check: the activation before the
+   * degrade, the degrade before the disable, and the disable with a second ACTIVE integration of the
+   * same partner to deliver to.
+   */
+  async function everyHealthEvent(entitled: readonly string[]) {
+    const w = await world(entitled);
+    const other = await operatingIntegration(w.partnerId);
+    await consume(
+      DELIVERY_CONSUMERS.INTEGRATION_ACTIVATED,
+      await lastEvent(w.integrationId, 'integration_activated'),
+    );
     const degraded = await degrade(w.integrationId, w.version);
+    await consume(
+      DELIVERY_CONSUMERS.INTEGRATION_DEGRADED,
+      await lastEvent(w.integrationId, 'integration_degraded'),
+    );
     await tx((t) =>
       app.commands.disableIntegration(t, {
         actor: staff,
@@ -530,14 +562,35 @@ describe('FIX-ECO-005: the fallback, the entitlement battery and the OD-W10-11 h
         reasonCode: 'PARTNER_GONE',
       }),
     );
-    for (const [consumer, type] of [
-      [DELIVERY_CONSUMERS.INTEGRATION_ACTIVATED, 'integration_activated'],
-      [DELIVERY_CONSUMERS.INTEGRATION_DEGRADED, 'integration_degraded'],
-      [DELIVERY_CONSUMERS.INTEGRATION_DISABLED, 'integration_disabled'],
-    ] as const) {
-      await consume(consumer, await lastEvent(w.integrationId, type));
-    }
+    expect(await integrationRow(other.integrationId)).toMatchObject({ state: 'ACTIVE' });
+    await consume(
+      DELIVERY_CONSUMERS.INTEGRATION_DISABLED,
+      await lastEvent(w.integrationId, 'integration_disabled'),
+    );
+    return { ...w, otherIntegrationId: other.integrationId };
+  }
+
+  test('entitlement, deny by default: a partner entitled to nothing gets no delivery for any exposed event, though an integration operates at each', async () => {
+    const w = await everyHealthEvent([]);
     expect(await deliveriesOfPartner(w.partnerId)).toEqual([]);
+  });
+
+  test('entitlement, the positive control of deny by default: the same events with every key granted deliver each one', async () => {
+    const w = await everyHealthEvent([
+      'INTEGRATION_ACTIVATED',
+      'INTEGRATION_DEGRADED',
+      'INTEGRATION_DISABLED',
+    ]);
+    // the activation and the degrade reach both integrations' endpoints; the disable only the other
+    const types = (await deliveriesOfPartner(w.partnerId)).map((d) => d.event_type).sort();
+    expect(types).toEqual([
+      'INTEGRATION_ACTIVATED',
+      'INTEGRATION_ACTIVATED',
+      'INTEGRATION_DEGRADED',
+      'INTEGRATION_DEGRADED',
+      'INTEGRATION_DISABLED',
+    ]);
+    await drain();
   });
 
   test('entitlement, a revocation stops the next delivery: the next event creates none, and a delivery created before it is refused at its attempt without a call', async () => {
@@ -583,30 +636,10 @@ describe('FIX-ECO-005: the fallback, the entitlement battery and the OD-W10-11 h
   });
 
   test('entitlement, one key never covers another: an activation entitlement delivers the activation only; a test entitlement covers no health event', async () => {
-    const w = await world(['INTEGRATION_ACTIVATED', 'WEBHOOK_TEST']);
-    await consume(
-      DELIVERY_CONSUMERS.INTEGRATION_ACTIVATED,
-      await lastEvent(w.integrationId, 'integration_activated'),
-    );
-    const degraded = await degrade(w.integrationId, w.version);
-    await consume(
-      DELIVERY_CONSUMERS.INTEGRATION_DEGRADED,
-      await lastEvent(w.integrationId, 'integration_degraded'),
-    );
-    await tx((t) =>
-      app.commands.disableIntegration(t, {
-        actor: staff,
-        operationId: op(),
-        integrationId: w.integrationId,
-        expectedVersion: degraded.data.version,
-        reasonCode: 'PARTNER_GONE',
-      }),
-    );
-    await consume(
-      DELIVERY_CONSUMERS.INTEGRATION_DISABLED,
-      await lastEvent(w.integrationId, 'integration_disabled'),
-    );
+    const w = await everyHealthEvent(['INTEGRATION_ACTIVATED', 'WEBHOOK_TEST']);
+    // the activation reaches both integrations' endpoints; the degrade and the disable none
     expect((await deliveriesOfPartner(w.partnerId)).map((d) => d.event_type)).toEqual([
+      'INTEGRATION_ACTIVATED',
       'INTEGRATION_ACTIVATED',
     ]);
     await drain();

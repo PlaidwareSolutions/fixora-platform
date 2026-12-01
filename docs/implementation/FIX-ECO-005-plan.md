@@ -163,6 +163,17 @@ Rules broken by hand, each failing its named test and then restored:
 | deadline | deadline times ten | slow partner |
 | noflag | wrong attention kind on FAILED_FINAL | api "partner down during a homeowner journey" |
 
+Review round 1 (2026-12-01), each fix with its break:
+
+| Item | Fix | Break | Test that failed |
+| --- | --- | --- | --- |
+| 0 | merged FIX-ECO-004 7af1f7fff: the raise uses an unnamed `ON CONFLICT DO NOTHING`; deploy-order text corrected | none (no new rule) | the D-4 test covers the raise after 0118 |
+| 1 | deny by default consumes each event while an integration operates (activation before the degrade, degrade before the disable, the disable with a second ACTIVE integration); positive control with every key granted; the same for "one key never covers another"; `drain` scripts only deliveries that will be attempted | entitlement check in `createDeliveriesForEvent` removed (a stand-in entitlement used) | deny by default, revocation, one key never covers another |
+| 2 | the API battery drives the partner ingress (valid, duplicate, bad signature, unknown partner) and scans log records, response bodies, audit, outbox, idempotency and metrics for the inbound key, the expected signature and credential names | the signature failure carries the expected signature in its details; then the inbound key | the ingress secret battery (both, in responses) |
+| 3 | the worker secret battery degrades and disables an entitled integration, so all three delivery consumers run through the router; the router gets the capturing telemetry | the degraded and disabled consumers log the integration's credential variable names; the router given a non-capturing telemetry | the worker secret battery (logs; metrics) |
+| 4 | the partner-down call is held by a gate the test opens after the core command returned, then answers a timeout; no clock comparison | none (determinism fix) | - |
+| 5 | dated note in `docs/05-platform/data-architecture.md`: one resolution update, partial open key | none (documentation) | - |
+
 Checks: lint, format:check, typecheck, contracts:validate, events:validate and db:validate pass;
 the architecture suite passes (36); turbo test passes 45 of 45 tasks; the integration suites
 pass (ecosystem 107, api 587 in 7 files, worker 14 in 3 files).
