@@ -90,4 +90,53 @@ Each break is made from a committed state and restored with `git checkout`:
 
 ## 9. Implementation record
 
-(Filled at delivery.)
+Delivered in one pull request, Part 1 first in the commit order.
+
+### 9.1 What was built
+
+- **Part 1, server (Operations).**
+  - `listOpsQueueCases` takes `state`, `assignee` and `order` as query parameters, each checked by the query (`QUEUE_CASE_STATE_FILTERS`, `QUEUE_CASE_ASSIGNEE_FILTERS`, `QUEUE_CASE_ORDERS`) and refused 400 `OPERATIONS_REQUEST_INVALID` naming the field. A parameter named twice or any other name is refused by the route as before.
+  - `assignee=me` is the authenticated actor: the route passes `actingUser(request)` and the query turns `me` into that user's id. No request field can name another person.
+  - The repository filters in SQL (`EXISTS` / `NOT EXISTS` on the current assignment, `ended_at IS NULL`), orders `opened_at, id` or both descending, and asserts its inputs.
+  - `listOpsQueues` answers `my_case_count` per queue: `count(*) FILTER (WHERE EXISTS current assignment to the caller)` in the same statement as the open count, so the two always come from one snapshot.
+  - The application contract's two queries now take the viewer (`listOpsQueues(viewer)`, `listOpsQueueCases(viewer, queueId, options)`).
+  - OpenAPI: three enum query parameters and `my_case_count` (required); the client is regenerated. No migration, route, permission or event is added.
+- **Part 2, client (`apps/operations`).**
+  - The home (`OperationsHome`) shows, for `ops-queue.read`, "My cases" (queues with `my_case_count > 0`, each linking to `?assignee=me`) and the queue table (label, open count, oldest opened time, age in whole hours under two days, then whole days). For `diagnostic.review.read` the AI review link carries the count the review read returned, and says "100 or more" at the read's per-status bound (F7 corrected below).
+  - `/ops/queues/:id` (`QueuesOnly`, `ops-queue.read`) shows the server's page for the URL's filters, a "Showing the first N" line when `has_more`, and Take per row.
+  - The filters are links rather than form controls: the source scan forbids `router.replace` and `location` writes, and a link is client navigation that keeps the query string as the single source. Every href goes through the same allowlist (`filtersFrom`), so a value the server does not accept never reaches the URL or the request.
+  - Take: shown only when the list holds `ops-case.assign`, the shell names the user, and the case is not RESOLVED or CLOSED (`takeContextFor`, `takeable`). `ConfirmButton` states "Assign case X to you. If another person holds it, it moves to you." and confirms; the body is `{ assignee_user_id: <shell userId>, expected_version: <row version> }` with one `Idempotency-Key` per submission (`submitCommand`, scope `queue-<id>:take:<case>`). Success reads the page again. Refusals have their own text (`lib/queues/refusals.ts`); `refetch` refusals read again.
+  - Offline or a stale read switch Take off (`staleLists`), and coming back online reads again (D-6).
+  - The dispatch screens' repeatable read (`useRead`, `useRefreshTriggers`) moved unchanged to `lib/use-read.ts`, generic over the refusal type with the error report name passed in (dispatch keeps `dispatch_load_failed`). The dispatch call helpers are exported as `readCall` and `submitCommand` with a refusal mapper; dispatch passes its own. The home's review count uses the AI review screens' own `readQueue`.
+  - The server-side forwarder (`FORWARDED_OPERATION_IDS`) gains `listOpsQueues`, `listOpsQueueCases` and `assignOpsCase`.
+
+### 9.2 Corrections to the plan
+
+- F4: the refusal for assigning the current assignee again is `OPERATIONS_CASE_ALREADY_ASSIGNED` (409), not `OPERATIONS_ASSIGNMENT_UNCHANGED`. The same code answers the rare race on the current-assignment unique index, so its text does not claim the case is yours ("Usually it is already yours; if someone took it at the same moment, it is theirs.").
+- F7: `listHumanReviewQueue` lists up to 100 reviews per status (REQUESTED and IN_PROGRESS), not 50. The tile says "100 or more open" from 100.
+- D-4: filters are links (above), not selects.
+- D-9: the take's reports use the shared action runner: `case_take_submitted` with state `take:ok`, and `case_take_refused` with state `take:refused` or `take:failed` and the correlation id. `queue_opened` carries the route only (the queue key is not known until the read answers). `queue_load_failed` reports a failed read with the refusal id. No subject or case id is reported.
+
+### 9.3 Tests
+
+- Domain integration (`case-commands.integration.test.ts`): each filter value; `me` for two different viewers; a case taken by the agent and then by another person is not the agent's (ended assignment); `newest` is the exact reverse of `oldest`; `my_case_count` per viewer and never above the open count; the 400 refusals for CLOSED, a lower-case state, a user id as assignee, `ME` and an unknown order, each naming its field.
+- API integration (`operations-routes.integration.test.ts`): `assignee=me` returns the caller's cases only, for an ops_agent and a platform_admin; `my_case_count` equals a direct count in the database; the five refusals including `assignee_user_id=` as a query parameter and a repeated `assignee`.
+- App unit (`lib/queues/*.test.ts`, `components/queues/queues.test.tsx`): the URL allowlist and round trip; age and labels; the request each call sends (query, body, key, bearer); key reuse on a retry and a new key for another case; every refusal's id, effect and text (never the server's); the home sections render exactly the answer and a refetch replaces every count; "My cases"; the tile and its bound; Take only with the key and never on RESOLVED; Take disabled while stale; the server's order kept; the page gate; a source scan for "overdue", "at risk", "SLA", "target" and colour words.
+- Contract (`seed.contract.test.ts`): both keys declared without a resource type, granted to platform_admin (0100) and ops_agent (0102) only, in no household cell; the three operations at their paths. The page-gate scan includes `ops/queues`; the operation scan and the forwarder list include the three calls.
+- Browser (`e2e/specs/queues.spec.ts`, stateful stub `e2e/queue-stub.ts`): home counts and a refresh; filters sent and mirrored, server order, a disallowed value never sent; Take with its statement, body, key and re-read; a lost race (version conflict) and an already-assigned refusal; offline. axe on the home and the queue page. Three consecutive green runs.
+
+### 9.4 Hand breaks (each made from a committed state, then restored)
+
+| # | Break | Failed |
+| --- | --- | --- |
+| 1 | `me` matches any current assignment | domain integration |
+| 2 | the `state` filter ignores its value | domain integration |
+| 3 | `order=newest` keeps oldest first | domain integration |
+| 4 | CLOSED accepted as a filter | domain integration |
+| 5 | `my_case_count` counts ended assignments | domain integration |
+| 6 | Take offered without `ops-case.assign` | app unit |
+| 7 | Take sends without confirmation | browser |
+| 8 | Take stays on while offline | browser |
+| 9 | a refetch keeps the old counts | browser |
+| 10 | the queue page sorts on the client | app unit (after the fixture was given distinct `opened_at` values; it first passed because every fixture case shared one time) |
+
