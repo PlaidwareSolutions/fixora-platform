@@ -75,7 +75,7 @@ An offline mutation queue; push notifications; persisted drafts; keeping the equ
 
 | # | Hand-off | To |
 | --- | --- | --- |
-| H-1 | When FD-14 F-4 names a device retention window, set `KEEP_AT_MOST_MS` in `lib/offline/kept-reads.ts` to the shorter of it and the session length; nothing else changes | Lead, after the founder |
+| H-1 | When FD-14 F-4 names a device retention window, set `KEEP_AT_MOST_MS` in `lib/offline/kept-reads.ts` to the shorter of it and the session length; nothing else changes. **Done provisionally 2026-12-01:** OD-HO-019-01 option B, 7 days, adopted under the owner's standing instruction; the founder may still confirm or change it | Lead, after the founder |
 | H-2 | A screen that wants a third kept read needs an OD-W7-20 change first, then a new `kind` in `kept-reads.ts`, the worker's `KEPT_KINDS`, and the source-scan allowlist in the same pull request | Any later requirement |
 | H-3 | FIX-HO-020: `network_offline`, `network_online`, `kept_read_shown`, `kept_read_rejected` join the analytics baseline; the kept-read panel and the worker's kept page join the screen audit | FIX-HO-020 |
 | H-4 | FIX-HO-018 H-1 (`pwa-core` lift): the kept cache name and its worker reader move with `sw-script.ts` | FIX-TECH-015 or later |
@@ -153,3 +153,5 @@ Second fix round (re-review minors): D-8 classifies the `owner` field (m-a); OD-
 - `prettier --check` on every touched file: clean.
 - `tests/architecture` `vitest run src`: 39 files, 287 tests, pass.
 - `node --test "scripts/**/*.test.mjs"`: 1534 tests, 1531 pass, 1 skipped, 2 fail: the Railway spend `--write` refusal test (file permissions in this sandbox only), and `progress-metrics.test.mjs` "the committed report agrees with a fresh computation" with `MERGED_COMMIT_WITHOUT_DONE_STATUS FIX-HO-019` (this branch's commits name the requirement while its status stays READY: the builder does not set the status; the lane lead sets DONE and runs `node scripts/reconcile.mjs --sync` in the completing pull request, owner decision 2026-11-29).
+
+**Amendment 2026-12-01 (OD-HO-019-01, provisional).** The owner's standing instruction (2026-12-01) adopts engineering's recommended option B: `KEEP_AT_MOST_MS` is now 7 days from the confirmed time (`KEPT_WINDOW_MS`), still never longer than the session. D-4's "30 days" placeholder is superseded by this; FD-14 F-4 stays the founder's to confirm.
