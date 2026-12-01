@@ -749,6 +749,7 @@ Raised by `docs/implementation/FIX-OPS-004-plan.md` (2026-11-30). No founder, le
 - **What would close it.** Part A2 of FIX-OPS-004 (a second pull request); FIX-OPSW-004 waits for it.
 - **Placeholder.** The case shows its own history and the signals it received; no timeline exists; the SLA runs exist and are not scheduled.
 - **FIX-OPS-005 (2026-12-01).** FIX-OPS-005 proves every Operations route, consumer and job on `main`; the Part A2 consumers and route join that battery in Part A2's own pull request (the matrix inventory fails on a fifteenth route until it has a row), as the requirement says of Part B.
+- **Part A2 (2026-12-01): the timeline half closed.** `operations.timeline_entries`, its consumers in `fixora-worker`, `GetUnifiedTimeline` and the staff route `getOpsCaseTimeline` are built (FIX-OPS-004 plan section 10); FIX-OPSW-004 can read it once that pull request merges. The job-schedule half (`SLAMonitor`, `StaleCaseReminder`) stays open under FD-15.
 
 ## 13. Raised at planning: FIX-MGMT-002 (market and service-region management)
 

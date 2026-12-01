@@ -191,6 +191,7 @@ export const BUNDLED_MIGRATION_TABLES: readonly string[] = Object.freeze([
   'operations.ops_queues',
   'operations.runbook_references',
   'operations.slas',
+  'operations.timeline_entries',
   'platform.audit_events',
   'platform.event_redeliveries',
   'platform.feature_flag_rollouts',

@@ -3632,6 +3632,23 @@ export type OpsCaseSlaStatusResponse = {
   readonly age_seconds: number;
 };
 
+export type OpsCaseTimelineResponse = {
+  readonly case_id: string;
+  readonly subject_type: string;
+  readonly subject_id: string;
+  readonly entries: ReadonlyArray<{
+    readonly entry_id: string;
+    readonly event_id: string;
+    readonly event_type: string;
+    readonly event_version: number;
+    readonly producer: string;
+    readonly subject_type: string;
+    readonly subject_id: string;
+    readonly occurred_at: string;
+  }>;
+  readonly next_after: string | null;
+};
+
 /** The manual actions recorded for a case, oldest first. */
 export type OpsManualActionHistoryResponse = {
   readonly case_id: string;
@@ -4632,6 +4649,12 @@ export interface OperationTypes {
     readonly query: undefined;
     readonly body: undefined;
     readonly data: OpsCaseSlaStatusResponse;
+  };
+  readonly getOpsCaseTimeline: {
+    readonly params: { readonly caseId: string; };
+    readonly query: { readonly after?: string; readonly limit?: number; };
+    readonly body: undefined;
+    readonly data: OpsCaseTimelineResponse;
   };
   readonly authorizeOpsManualAction: {
     readonly params: { readonly actionId: string; };

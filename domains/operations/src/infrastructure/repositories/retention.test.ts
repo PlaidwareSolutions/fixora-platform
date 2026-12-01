@@ -13,10 +13,13 @@ import { describe, expect, test } from 'vitest';
 const migrations = fileURLToPath(
   new URL('../../../../../platform/database/migrations/', import.meta.url),
 );
-// FIX-OPS-001 created the eight tables; FIX-OPS-004 Part A1 adds the signal record (0104)
+// FIX-OPS-001 created the eight tables; FIX-OPS-004 Part A1 adds the signal record (0104) and Part
+// A2 the timeline projection
 const files = readdirSync(migrations).filter(
   (name) =>
-    name.endsWith('_operations-foundation.sql') || name.endsWith('_operations-case-signals.sql'),
+    name.endsWith('_operations-foundation.sql') ||
+    name.endsWith('_operations-case-signals.sql') ||
+    name.endsWith('_operations-timeline.sql'),
 );
 const sql = files.map((name) => readFileSync(`${migrations}${name}`, 'utf8')).join('\n');
 const tables = [...sql.matchAll(/^CREATE TABLE (operations\.[a-z_]+) \(/gm)].map((m) => m[1] ?? '');
@@ -35,6 +38,7 @@ describe('FIX-OPS-001 D-13: one deferred retention class per operations table', 
         'operations.ops_queues',
         'operations.runbook_references',
         'operations.slas',
+        'operations.timeline_entries',
       ].sort(),
     );
   });

@@ -35,6 +35,7 @@ import {
 } from '@fixora/domain-ecosystem/application';
 import {
   createOperationsCaseIntake,
+  createOperationsTimeline,
   createOperationsWorker,
 } from '@fixora/domain-operations/application';
 import {
@@ -689,6 +690,9 @@ export async function startWorker(options: WorkerBootstrapOptions): Promise<void
           // FIX-OPS-004 Part A1 (plan D-2): the Operations case intake, one consumer per failure
           // signal; each opens or links one case per subject and kind
           ...createOperationsCaseIntake({ outbox, logger, telemetry }).consumers,
+          // FIX-OPS-004 Part A2 (plan D-14): the unified timeline projection, one consumer per event
+          // type that names a case subject; identifiers only, never authority
+          ...createOperationsTimeline().consumers,
           // G-ECO-DEL-1 (reporting half): the Ecosystem held report of the ADR-0017 run, one audit
           // row per account intent and generation; it erases nothing. FIX-ECO-004 section 5: the
           // delivery consumers of the three integration-health events

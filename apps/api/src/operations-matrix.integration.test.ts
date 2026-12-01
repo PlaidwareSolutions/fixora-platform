@@ -19,7 +19,7 @@ import { type Person, SupplyWorld } from './test-support/supply-world.js';
  * FIX-OPS-005 (plan D-2 to D-6, D-9; section 3): every Operations route against every actor kind
  * over the real HTTP pipeline, PostgreSQL, the real Customer & Identity `Authorizer` with the
  * migrated seeds and the real manual-action ports over the real Fulfillment and Service Execution
- * applications. One row per route (14); the inventory holds the rows equal to the route table. Every
+ * applications. One row per route (15; FIX-OPS-004 Part A2 adds the timeline); the inventory holds the rows equal to the route table. Every
  * kind meets every route: the row names who is ALLOWED; every other kind is DENIED (401 anonymous,
  * the staff session codes, otherwise the one 403) and no denial writes anything (every `operations`
  * table, its audit and outbox rows, and the owning domains' `fulfillment` and `service` tables).
@@ -414,6 +414,16 @@ describe('FIX-OPS-005: the Operations authorization matrix (14 routes x 13 actor
       allow: CASE_WORKERS,
       status: 200,
     },
+    // FIX-OPS-004 Part A2 (plan D-20): the unified timeline joins the battery
+    {
+      operationId: 'getOpsCaseTimeline',
+      permission: 'ops-case.read',
+      method: 'GET',
+      path: (f) => `/cases/${f.caseId}/timeline`,
+      prepare: () => openCase(),
+      allow: CASE_WORKERS,
+      status: 200,
+    },
     {
       operationId: 'assignOpsCase',
       permission: 'ops-case.assign',
@@ -536,14 +546,14 @@ describe('FIX-OPS-005: the Operations authorization matrix (14 routes x 13 actor
     return reference;
   };
 
-  test('the inventory: the matrix covers exactly the 14 Operations routes, each with the key it declares; every route is a staff route and the only power action is the execute', () => {
+  test('the inventory: the matrix covers exactly the 15 Operations routes, each with the key it declares; every route is a staff route and the only power action is the execute', () => {
     // every route the API serves under the Operations prefix, whichever module declares it
     const routes = apiRoutes(
       { service_name: 'fixora-api', service_version: 'matrix', environment: 'development' },
       { checks: [], checkTimeoutMs: 100, draining: () => false },
       stubApiDomains(),
     ).filter((r) => r.path.startsWith(BASE));
-    expect(ROWS).toHaveLength(14);
+    expect(ROWS).toHaveLength(15);
     expect(new Map(ROWS.map((r) => [r.operationId, r.permission]))).toEqual(
       new Map(
         routes.map((r) => [

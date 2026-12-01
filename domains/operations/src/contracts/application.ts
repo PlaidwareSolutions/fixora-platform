@@ -60,6 +60,7 @@ import {
   validateKindDeclarations,
 } from '../domain/state-machines/invariants.js';
 import { createOperationsConsumers } from '../application/commands/erasure-held-report.js';
+import { createTimelineConsumers } from '../application/commands/timeline-projection.js';
 import {
   type SlaRunResult,
   runSlaMonitor,
@@ -76,7 +77,9 @@ import {
   getManualActionHistory,
   getOpsCase,
   getOpsCaseSlaStatus,
+  getUnifiedTimeline,
   type QueueCaseOptions,
+  type TimelineOptions,
   listOpsQueueCases,
   listOpsQueues,
 } from '../application/queries/queries.js';
@@ -87,12 +90,14 @@ import type {
   OpsCaseView,
   OpsQueueCasePage,
   OpsQueueView,
+  UnifiedTimelinePage,
 } from '../domain/aggregates/dto.js';
 import {
   manualActionRepository,
   opsCaseRepository,
   opsQueueRepository,
   slaRepository,
+  timelineRepository,
 } from '../infrastructure/repositories/repositories.js';
 
 export {
@@ -136,6 +141,12 @@ export function createOperationsWorker(deps: OperationsWorkerDeps = {}): Operati
 export { intakeCaseId } from '../application/commands/case-intake.js';
 export type { IntakeOutcome } from '../application/commands/case-intake.js';
 export { CASE_SIGNALS } from '../application/commands/case-signals.js';
+export {
+  SUBJECT_FIELDS,
+  TIMELINE_SOURCES,
+  type TimelineSource,
+} from '../application/commands/timeline-sources.js';
+export { timelineConsumerName } from '../application/commands/timeline-projection.js';
 export type { SlaRunResult } from '../application/commands/sla-jobs.js';
 
 export interface OperationsCaseIntakeDeps {
@@ -201,6 +212,14 @@ export function createOperationsCaseIntake(deps: OperationsCaseIntakeDeps): Oper
 }
 
 /**
+ * `TimelineProjection` (FIX-OPS-004 Part A2, plan D-14 to D-16): one consumer per source event type,
+ * each writing the entries of the case subjects the event names. Composed by `fixora-worker`.
+ */
+export function createOperationsTimeline(): { readonly consumers: readonly EventConsumer[] } {
+  return Object.freeze({ consumers: createTimelineConsumers({ timeline: timelineRepository }) });
+}
+
+/**
  * `SLAMonitor` and `StaleCaseReminder` (plan D-11; OD-W8-05 B): each runs in the caller's
  * transaction, finds no SLA target and computes nothing. Not scheduled yet.
  */
@@ -236,7 +255,9 @@ export { CASE_KINDS, ESCALATION_REASONS } from '../domain/value-objects/catalogu
 export {
   QUEUE_PAGE_DEFAULT,
   QUEUE_PAGE_LIMIT,
+  TIMELINE_PAGE_LIMIT,
   type QueueCaseOptions,
+  type TimelineOptions,
 } from '../application/queries/queries.js';
 export type {
   ManualActionHistory,
@@ -250,6 +271,8 @@ export type {
   OpsNoteView,
   OpsQueueCasePage,
   OpsQueueView,
+  TimelineEntryView,
+  UnifiedTimelinePage,
 } from '../domain/aggregates/dto.js';
 // FIX-OPS-002 Part 2: the manual-action kinds, ports and commands
 export { MANUAL_ACTION_KINDS };
@@ -381,6 +404,11 @@ export interface OperationsApplication {
     readonly getManualActionHistory: (caseId: string) => Promise<ManualActionHistory>;
     /** FIX-OPS-002 Part 2 (D-26): one action, read by the execute route before its transaction. */
     readonly getManualAction: (actionId: string) => Promise<ManualActionView>;
+    /** FIX-OPS-004 Part A2 (D-17): one page of the case subject's timeline, oldest first. */
+    readonly getUnifiedTimeline: (
+      caseId: string,
+      options?: TimelineOptions,
+    ) => Promise<UnifiedTimelinePage>;
   };
 }
 
@@ -476,6 +504,8 @@ export function composeOperationsApplication(
       getManualActionHistory: (caseId: string) =>
         read((tx) => getManualActionHistory(runtime, tx, caseId)),
       getManualAction: (actionId: string) => read((tx) => getManualAction(runtime, tx, actionId)),
+      getUnifiedTimeline: (caseId: string, options?: TimelineOptions) =>
+        read((tx) => getUnifiedTimeline(runtime, timelineRepository, tx, caseId, options)),
     }),
   });
 }

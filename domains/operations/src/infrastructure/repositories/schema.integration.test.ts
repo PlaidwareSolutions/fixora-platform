@@ -21,6 +21,8 @@ const TABLES = Object.freeze({
   RunbookReference: 'runbook_references',
   // FIX-OPS-004 Part A1 (plan D-6; migration 0104): the signals a case received
   OpsCaseSignal: 'ops_case_signals',
+  // FIX-OPS-004 Part A2 (plan D-15; migration 0122): the unified timeline projection
+  TimelineEntry: 'timeline_entries',
 } as const);
 
 describe('FIX-OPS-001 AC-1, AC-2: the operations schema', () => {
@@ -131,6 +133,17 @@ describe('FIX-OPS-001 AC-1, AC-2: the operations schema', () => {
         'occurred_at',
         'received_at',
         'created_at',
+      ],
+      timeline_entries: [
+        'id',
+        'event_id',
+        'event_type',
+        'event_version',
+        'producer',
+        'subject_type',
+        'subject_id',
+        'occurred_at',
+        'recorded_at',
       ],
       runbook_references: [
         'id',
@@ -246,6 +259,9 @@ describe('FIX-OPS-001 AC-1, AC-2: the operations schema', () => {
       'ops_case_signals_case_event_key ON operations.ops_case_signals USING btree (ops_case_id, event_id)',
       'ops_case_signals USING btree (event_id)',
       'ops_case_signals USING btree (ops_case_id, received_at)',
+      // FIX-OPS-004 Part A2 D-15
+      'timeline_entries_event_subject_key ON operations.timeline_entries USING btree (event_id, subject_type, subject_id)',
+      'timeline_entries USING btree (subject_type, subject_id, occurred_at, id)',
     ]) {
       expect(
         indexes.some((i) => i.includes(leading)),
@@ -304,7 +320,7 @@ describe('FIX-OPS-001 AC-1, AC-2: the operations schema', () => {
       `SELECT c.relname AS name, obj_description(c.oid) AS comment
        FROM pg_class c WHERE c.relnamespace = 'operations'::regnamespace AND c.relkind = 'r'`,
     );
-    expect(comments).toHaveLength(9);
+    expect(comments).toHaveLength(10);
     const level = (name: string) => comments.find((r) => r.name === name)?.comment?.split(':')[0];
     expect(Object.fromEntries(Object.values(TABLES).map((name) => [name, level(name)]))).toEqual({
       ops_cases: 'CONFIDENTIAL',
@@ -316,6 +332,7 @@ describe('FIX-OPS-001 AC-1, AC-2: the operations schema', () => {
       slas: 'INTERNAL',
       runbook_references: 'INTERNAL',
       ops_case_signals: 'INTERNAL',
+      timeline_entries: 'INTERNAL',
     });
     const columnComments = await rows<{ name: string; comment: string | null }>(
       `SELECT c.relname || '.' || a.attname AS name, col_description(c.oid, a.attnum) AS comment

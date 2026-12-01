@@ -274,6 +274,7 @@ describe('FIX-OPS-002 Part 1: the Operations case and queue routes', () => {
       ['getOpsCase', 'GET', `/cases/${id}`],
       ['getOpsCaseSlaStatus', 'GET', `/cases/${id}/sla-status`],
       ['getOpsCaseManualActions', 'GET', `/cases/${id}/manual-actions`],
+      ['getOpsCaseTimeline', 'GET', `/cases/${id}/timeline`],
       [
         'assignOpsCase',
         'POST',
@@ -339,6 +340,7 @@ describe('FIX-OPS-002 Part 1: the Operations case and queue routes', () => {
       ['getOpsCase', `/cases/${opened.id}`],
       ['getOpsCaseSlaStatus', `/cases/${opened.id}/sla-status`],
       ['getOpsCaseManualActions', `/cases/${opened.id}/manual-actions`],
+      ['getOpsCaseTimeline', `/cases/${opened.id}/timeline`],
     ] as const) {
       expect((await call(opsAgent, operationId, 'GET', path)).status, operationId).toBe(200);
     }
@@ -500,5 +502,68 @@ describe('FIX-OPS-002 Part 1: the Operations case and queue routes', () => {
     expect(query.status).toBe(400);
     expect(query.code).toBe('OPERATIONS_REQUEST_INVALID');
     expect(await caseRow(opened.id)).toEqual({ state: 'OPEN', version: 1 });
+  });
+
+  test('FIX-OPS-004 Part A2 D-17: the timeline route pages the subject’s entries oldest first and checks its query', async () => {
+    const subjectId = randomUUID();
+    const opened = caseOf((await create(opsAgent, subjectId)).data);
+    const other = randomUUID();
+    for (const [minute, subject] of [
+      [3, subjectId],
+      [1, subjectId],
+      [2, subjectId],
+      [0, other],
+    ] as const) {
+      await a().admin.rows(
+        "INSERT INTO operations.timeline_entries (event_id, event_type, event_version, producer, subject_type, subject_id, occurred_at) VALUES ($1, 'fixora.service.request_submitted', 1, 'service', 'SERVICE_REQUEST', $2, timestamptz '2026-12-01T10:00:00Z' + make_interval(mins => $3)) RETURNING id",
+        [randomUUID(), subject, minute],
+      );
+    }
+    const path = `/cases/${opened.id}/timeline`;
+    const first = await call(opsAgent, 'getOpsCaseTimeline', 'GET', `${path}?limit=2`);
+    expect(first.status, JSON.stringify(first.body)).toBe(200);
+    const entries = (r: { data: Record<string, unknown> }) =>
+      r.data.entries as { entry_id: string; subject_id: string; occurred_at: string }[];
+    expect(first.data.case_id).toBe(opened.id);
+    expect(first.data.subject_id).toBe(subjectId);
+    expect(entries(first).map((e) => e.occurred_at)).toEqual([
+      '2026-12-01T10:01:00.000Z',
+      '2026-12-01T10:02:00.000Z',
+    ]);
+    const after = first.data.next_after as string;
+    expect(after).toBe(entries(first)[1]?.entry_id);
+    const second = await call(
+      opsAgent,
+      'getOpsCaseTimeline',
+      'GET',
+      `${path}?limit=2&after=${after}`,
+    );
+    expect(second.status).toBe(200);
+    expect(entries(second).map((e) => e.occurred_at)).toEqual(['2026-12-01T10:03:00.000Z']);
+    expect(second.data.next_after).toBeNull();
+    expect([...entries(first), ...entries(second)].every((e) => e.subject_id === subjectId)).toBe(
+      true,
+    );
+
+    for (const [query, field] of [
+      ['limit=0', 'limit'],
+      ['limit=51', 'limit'],
+      ['limit=x', 'limit'],
+      ['after=not-a-uuid', 'after'],
+      ['since=2026-12-01', 'since'],
+    ] as const) {
+      const refused = await call(opsAgent, 'getOpsCaseTimeline', 'GET', `${path}?${query}`);
+      expect(refused.status, query).toBe(400);
+      expect(refused.code, query).toBe('OPERATIONS_REQUEST_INVALID');
+      expect(JSON.stringify(refused.body), query).toContain(field);
+    }
+    const unknown = await call(
+      opsAgent,
+      'getOpsCaseTimeline',
+      'GET',
+      `/cases/${randomUUID()}/timeline`,
+    );
+    expect(unknown.status).toBe(404);
+    expect(unknown.code).toBe('OPERATIONS_CASE_NOT_FOUND');
   });
 });

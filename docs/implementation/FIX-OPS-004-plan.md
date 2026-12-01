@@ -148,3 +148,43 @@ Fixed on the way: the two audit rows of one transaction share a time, so their r
 | 5 | the intake takes no subject lock | the concurrency test |
 | 6 | no `OPS_CASE_ESCALATED` append | the escalate event test |
 | 7 | no `OPS_CASE_CLOSED` append | the resolve-and-close event test (one event where two were expected) |
+
+## 10. Part A2 - Phase 1 plan (2026-12-01): the timeline projection and `GetUnifiedTimeline`
+
+**Branch:** `claude/project-thread-fid5kg` (Lane 1), after FIX-OPSW-010 and FIX-OPSW-011. Review tier HIGH. Closes the timeline half of G-OPS-004-5. The row stays IN PROGRESS: Part B (Commerce and claims signals) is still open.
+**Binding:** OD-W8-18 C, lead-adopted at A as written (a projection of the registered events each domain publishes, identifiers, kinds and times only, rebuilt from the outbox if lost; detail fetched from the owning domain under OD-W8-06); invariant 4 (the timeline is a projection and never decides a command); OD-W8-06 placeholder (kinds, times and identifiers only); OD-W8-12 (no deletion while retention is open); OD-W8-05 B (no SLA target exists).
+
+### 10.1 Facts read in code
+
+| Item | Finding |
+| --- | --- |
+| Case subjects | `catalogue.ts` `SUBJECT_TYPES`: `CLAIM`, `COMPLAINT`, `CONTRACTOR`, `DIAGNOSTIC_CASE`, `NOTIFICATION`, `SERVICE_REQUEST`, `TECHNICIAN`, `WORK_ORDER` |
+| Events that name a subject | 81 registered event versions of 77 types, owned by eight other domains, carry one or more of `service_request_id`, `work_order_id`, `technician_id`, `contractor_id`, `notification_id`, `diagnostic_case_id`, `complaint_id`, `claim_id` (computed from `contracts/events/registry.json`). Operations' own case events are not among them: the case shows its own history |
+| Consumers | `defineEventConsumer` takes one event type per consumer; the worker composes Operations' consumers in `bootstrap.ts`; `consumeOnce` gives each consumer one marker per event |
+| System actors | a consumer is a registered system actor when it acts or writes an audit row (the case intake); the Home learning projections record `recorded_by`. The timeline records no actor and no audit row |
+| Retention | one deferred class per `operations` table (`retention.test.ts`, `platform/retention/src/registry.ts`) |
+| SLA targets | `operations.slas` still refuses every row (OD-W8-05 B); FD-15 is unnamed |
+
+### 10.2 Decisions
+
+- **D-14 (sources).** The projection consumes every registered event version of another domain whose payload carries a field that names a case subject type, the field mapped to its type (`service_request_id` to `SERVICE_REQUEST`, and so on). One consumer per event type, named `operations.timeline-<event>`, listing that type's versions. A contract test holds the source table equal to the set computed from the registry, so a new event or version that names a subject fails the suite until it is added (or a later event is deliberately left out by a named line).
+- **D-15 (row).** `operations.timeline_entries`: event id, event type, payload version, producing domain (the event's `producer.domain`), `occurred_at`, subject type and id, `recorded_at`. One row per event and subject it names; a null or absent subject field adds no row; a present field that is not a uuid is a malformed event (the consumer throws, the worker records the failure). No payload, no text, no actor. Append only; written with `ON CONFLICT DO NOTHING`, so a redelivery or a rebuild from the outbox changes nothing.
+- **D-16 (no system actor).** The timeline consumers are not system actors: they act for nobody, write no audit row and no record of authority. Their name is the consumer marker only.
+- **D-17 (query and route).** `GetUnifiedTimeline(caseId, after?, limit?)`, permission `ops-case.read` (the case read: the timeline is part of the case), reads the case's subject and answers that subject's entries oldest first by (`occurred_at`, entry id), one keyset page (default and maximum 50, `next_after` the last entry id). Not audited: identifiers only, as `GetManualActionHistory` is not. Route `GET /api/v1/manage/ops/cases/{caseId}/timeline`. An unknown case is `OPERATIONS_CASE_NOT_FOUND`. It decides nothing and offers no action (invariant 4).
+- **D-18 (spec, manifest).** A dated note in `docs/04-domains/11-operations.md` records the projection's consumed events (section 10) as a read projection, not signals; the manifest lists them under a commented block.
+- **D-19 (jobs).** `TimelineProjection` is the consumers (no scheduled job). `SLAMonitor` and `StaleCaseReminder` stay unscheduled: no target can exist until FD-15 is named, so scheduling them would add timers that compute nothing (G-OPS-004-5 keeps that half open, narrowed).
+- **D-20 (battery).** The route joins the FIX-OPS-005 authorization matrix; the consumers join the consumer inventory.
+
+### 10.3 Tests and hand breaks (planned)
+
+- Domain unit: the source table equals the registry computation; each consumer's subject extraction (several subjects, null, absent, malformed).
+- Integration (real PostgreSQL): each event delivered twice writes its rows once; the query's order, page and subject scoping; a case with no entries; the route's permission, the unknown case, the page bounds; the matrix row.
+- Hand breaks: a source dropped from the table; a null subject written; the duplicate guard removed; another subject's entries answered; the route without the permission; order reversed.
+
+### 10.4 Implementation record (2026-12-01)
+
+- **Built as planned.** Migration `0122_operations-timeline.sql` (`operations.timeline_entries`, append only, unique by event and subject, ordered index by subject, `occurred_at`, `id`); retention class `operations-timeline-entry` (deferred under OD-W8-12, `INTERNAL`); `timeline-sources.ts` (77 sources over eight subject fields); `timeline-projection.ts` (one consumer per source, composed by `fixora-worker`); `timeline-repository.ts`; the query `GetUnifiedTimeline` and the route `GET /api/v1/manage/ops/cases/{caseId}/timeline` (`getOpsCaseTimeline`, key `ops-case.read`, `after` and `limit` 1 to 50); OpenAPI and the generated client; the manifest's consumed events.
+- **Tests.** Domain unit 374 and integration 115 pass (timeline projection 10, repository and query 5); the api route test (paging, subject scoping, the query's checks, the unknown case) and the matrix row (15 routes) pass; the worker suite passes (120).
+- **Hand breaks (all caught, then restored).** 1. a source dropped from the table: the registry-equality test fails. 2. a null subject written: the null-or-absent test fails. 3. the duplicate guard removed: the write-once test fails. 4. another subject's entries answered: the subject-scoping test fails. 5. the route declares another key: the matrix inventory fails. 6. the order reversed: the oldest-first test fails.
+- **Still open.** Part B (FD-15, SLA scheduling) is unchanged; FIX-OPS-004 stays IN PROGRESS. G-OPS-004-5 keeps its job-schedule half.
+

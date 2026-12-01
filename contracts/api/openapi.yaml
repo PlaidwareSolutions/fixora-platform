@@ -24247,6 +24247,82 @@ paths:
         - INTERNAL_UNEXPECTED
         - OPERATIONS_CASE_NOT_FOUND
         - OPERATIONS_REQUEST_INVALID
+  /api/v1/manage/ops/cases/{caseId}/timeline:
+    get:
+      operationId: getOpsCaseTimeline
+      summary: "Read a case subject's unified timeline (staff)"
+      description: "GetUnifiedTimeline (Operations specification section 8; FIX-OPS-004 Part A2, OD-W8-18 C): one keyset page of the projection's entries about the case's subject, oldest first by occurred_at then entry id. Each entry is an event another domain published that names the subject: the event id, type, version, producing domain, the subject and occurred_at; no payload, no text, no actor (OD-W8-06 placeholder). A projection, never authority: it decides nothing and offers no action (invariant 4), and an event not yet consumed is simply not shown. Not audited (identifiers only). Permission ops-case.read. A staff route: two sign-in factors and the staff session age; not a power action (OD-W8-24 A)."
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: caseId
+          in: path
+          required: true
+          description: 'The case id.'
+          schema:
+            type: string
+            format: uuid
+        - name: after
+          in: query
+          required: false
+          description: 'The `next_after` of the previous page (an entry id). An id that names no entry of this subject yields an empty page.'
+          schema:
+            type: string
+            format: uuid
+        - name: limit
+          in: query
+          required: false
+          description: 'Entries per page, 1 to 50; 50 when absent.'
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 50
+      responses:
+        '200':
+          description: 'OK.'
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - data
+                  - meta
+                additionalProperties: false
+                properties:
+                  data:
+                    $ref: '#/components/schemas/OpsCaseTimelineResponse'
+                  meta:
+                    $ref: '#/components/schemas/ResponseMeta'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+      x-fixora-error-codes:
+        - API_ACTOR_NOT_REGISTERED
+        - API_REQUEST_TIMEOUT
+        - AUTH_AUTHORIZER_UNAVAILABLE
+        - AUTH_CREDENTIAL_EXPIRED
+        - AUTH_CREDENTIAL_INVALID
+        - AUTH_FORBIDDEN
+        - AUTH_MULTI_FACTOR_REQUIRED
+        - AUTH_PROVIDER_UNAVAILABLE
+        - AUTH_REQUIRED
+        - AUTH_SESSION_TOO_OLD
+        - DATABASE_COMMIT_UNKNOWN
+        - DATABASE_SERIALIZATION_FAILURE
+        - DATABASE_STATEMENT_FAILED
+        - DATABASE_UNAVAILABLE
+        - INTERNAL_UNEXPECTED
+        - OPERATIONS_CASE_NOT_FOUND
+        - OPERATIONS_REQUEST_INVALID
   /api/v1/manage/ops/cases/{caseId}/manual-actions:
     get:
       operationId: getOpsCaseManualActions
@@ -36601,6 +36677,43 @@ components:
         opened_at: { type: string, format: date-time }
         measured_at: { type: string, format: date-time }
         age_seconds: { type: integer, minimum: 0 }
+    OpsCaseTimelineResponse:
+      type: object
+      required: [case_id, subject_type, subject_id, entries, next_after]
+      additionalProperties: false
+      properties:
+        case_id: { type: string, format: uuid }
+        subject_type: { type: string, pattern: '^[A-Z][A-Z0-9_]{0,63}$' }
+        subject_id: { type: string, format: uuid }
+        entries:
+          type: array
+          maxItems: 50
+          items:
+            type: object
+            required:
+              [
+                entry_id,
+                event_id,
+                event_type,
+                event_version,
+                producer,
+                subject_type,
+                subject_id,
+                occurred_at,
+              ]
+            additionalProperties: false
+            properties:
+              entry_id: { type: string, format: uuid }
+              event_id: { type: string, format: uuid }
+              event_type: { type: string, pattern: '^fixora\.[a-z_]+\.[a-z_]+$' }
+              event_version: { type: integer, minimum: 1 }
+              producer: { type: string }
+              subject_type: { type: string, pattern: '^[A-Z][A-Z0-9_]{0,63}$' }
+              subject_id: { type: string, format: uuid }
+              occurred_at: { type: string, format: date-time }
+        next_after:
+          type: [string, 'null']
+          format: uuid
     OpsManualActionHistoryResponse:
       description: 'The manual actions recorded for a case, oldest first.'
       type: object

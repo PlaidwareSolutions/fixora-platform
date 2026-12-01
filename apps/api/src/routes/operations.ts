@@ -17,6 +17,7 @@ import {
   type OperationsPermission,
   QUEUE_PAGE_DEFAULT,
   QUEUE_PAGE_LIMIT,
+  TIMELINE_PAGE_LIMIT,
 } from '@fixora/domain-operations/application';
 import {
   type PermissionDefinition,
@@ -142,6 +143,14 @@ function pageLimit(value: string | null): number {
   if (!/^[0-9]{1,3}$/.test(value)) throw requestInvalid(['limit']);
   const limit = Number(value);
   if (limit < 1 || limit > QUEUE_PAGE_LIMIT) throw requestInvalid(['limit']);
+  return limit;
+}
+
+/** The timeline's `limit`: an integer from 1 to `TIMELINE_PAGE_LIMIT` (plan D-17). */
+function timelineLimit(value: string): number {
+  if (!/^[0-9]{1,2}$/.test(value)) throw requestInvalid(['limit']);
+  const limit = Number(value);
+  if (limit < 1 || limit > TIMELINE_PAGE_LIMIT) throw requestInvalid(['limit']);
   return limit;
 }
 
@@ -324,6 +333,25 @@ export function operationsRoutes(
       handle: async (request) => {
         readQuery(request, []);
         return ok(await queries.getManualActionHistory(pathId(request, 'caseId', 'case_id')));
+      },
+    }),
+    // FIX-OPS-004 Part A2 (plan D-17): the case subject's unified timeline, a projection
+    route({
+      method: 'GET',
+      path: '/cases/:caseId/timeline',
+      operationId: 'getOpsCaseTimeline',
+      permission: OPS_CASE_READ,
+      errors: [REQUEST_INVALID, CASE_NOT_FOUND],
+      handle: async (request) => {
+        readQuery(request, ['after', 'limit']);
+        const after = request.query.get('after');
+        const limit = request.query.get('limit');
+        return ok(
+          await queries.getUnifiedTimeline(pathId(request, 'caseId', 'case_id'), {
+            ...(after === null ? {} : { after: after.toLowerCase() }),
+            ...(limit === null ? {} : { limit: timelineLimit(limit) }),
+          }),
+        );
       },
     }),
     route({
