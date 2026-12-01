@@ -7,6 +7,7 @@ import { StateView } from '@fixora/staff-shell';
 import {
   CREDENTIAL_REVIEW_PERMISSION,
   DIAGNOSIS_REVIEW_PERMISSION,
+  DISPATCH_EXCEPTION_PERMISSION,
   type EntryPermission,
   holdsAny,
 } from '../lib/access';
@@ -47,5 +48,12 @@ export function DiagnosisReviewOnly({ children }: { readonly children: ReactNode
 export function CredentialReviewOnly({ children }: { readonly children: ReactNode }) {
   return (
     <RequirePermission permission={CREDENTIAL_REVIEW_PERMISSION}>{children}</RequirePermission>
+  );
+}
+
+/** The dispatch exception pages' gate: `dispatch.exception.read` (FIX-OPSW-006 D-1). */
+export function DispatchExceptionsOnly({ children }: { readonly children: ReactNode }) {
+  return (
+    <RequirePermission permission={DISPATCH_EXCEPTION_PERMISSION}>{children}</RequirePermission>
   );
 }

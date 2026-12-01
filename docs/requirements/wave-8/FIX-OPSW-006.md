@@ -1,6 +1,6 @@
 # FIX-OPSW-006 - Dispatch exception workbench
 
-**Status:** READY
+**Status:** IN PROGRESS
 **Wave:** 8 - Operations Hardening
 **Sequence:** 11 of 30 (approved, founder round 23 (2026-11-27); see `docs/execution/wave-8/execution-sequence.md`). Its workbench part needs only merged Fulfillment routes and may start first in lane B (OD-W8-02, OD-W8-16); its case-link part needs FIX-OPS-002, so the row finishes only after sequence 03.
 **Priority:** P1

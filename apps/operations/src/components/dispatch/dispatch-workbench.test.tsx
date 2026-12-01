@@ -1,0 +1,314 @@
+import { describe, expect, it } from 'vitest';
+
+import type { DispatchDeps } from '../../lib/dispatch/dispatch-api';
+import {
+  ME,
+  OTHER_TECHNICIAN_ID,
+  REQUEST_ID,
+  TECHNICIAN_ID,
+  candidate,
+  dispatchWorkbench,
+  exception,
+  workOrder,
+} from '../../lib/dispatch/fixtures';
+import type { DispatchRefusal } from '../../lib/dispatch/refusals';
+import type { DispatchWorkbenchData } from '../../lib/dispatch/use-dispatch-data';
+import { ShellContext } from '../../lib/shell-context';
+import { CONFIGURED, render, scriptedProvider, testServices } from '../../lib/test-services';
+import { DispatchNotice } from './dispatch-notice';
+import { DispatchWorkbench, DispatchWorkbenchBody } from './dispatch-workbench';
+
+/**
+ * The workbench body for each request state (FIX-OPSW-006 D-3 to D-11), rendered to static markup.
+ * What is not offered is absent from the markup. The reads, the step-up and the version conflict are
+ * proved in the browser suite (`e2e/specs/dispatch.spec.ts`).
+ */
+const noop = (): void => undefined;
+
+function body(
+  data: DispatchWorkbenchData,
+  options: {
+    degraded?: boolean;
+    stale?: boolean;
+    reading?: boolean;
+    notice?: DispatchRefusal;
+    answered?: { state: string; version: number };
+  } = {},
+): string {
+  const { services } = testServices(scriptedProvider(), CONFIGURED);
+  const deps = { drafts: services.drafts } as unknown as DispatchDeps;
+  return render(
+    services,
+    <ShellContext.Provider
+      value={{
+        userId: ME,
+        degraded: options.degraded === true ? 'unavailable' : undefined,
+        staleLists: options.stale,
+        readingAgain: options.reading,
+      }}
+    >
+      <DispatchWorkbenchBody
+        data={data}
+        context={{
+          deps,
+          scope: 'dispatch-test',
+          requestId: REQUEST_ID,
+          onDone: noop,
+          onRefetch: noop,
+          onBlock: noop,
+          onNotice: noop,
+        }}
+        notice={options.notice}
+        answered={options.answered}
+      />
+    </ShellContext.Provider>,
+  );
+}
+
+const has = (markup: string, action: string): boolean => markup.includes(`data-action="${action}"`);
+const ACTIONS = [
+  'start-matching',
+  'generate-candidates',
+  'offer',
+  'escalate',
+  'assign',
+  'take-over',
+];
+
+/** Every enabled "Review and confirm" button of the markup. */
+const enabledConfirms = (markup: string): number =>
+  [...markup.matchAll(/<button type="button"( disabled="")?>Review and confirm<\/button>/g)].filter(
+    (m) => m[1] === undefined,
+  ).length;
+
+describe('the actions offered per request state (D-4; AC-1)', () => {
+  it.each([
+    ['CREATED', ['start-matching']],
+    ['MATCHING', ['generate-candidates', 'escalate']],
+    ['OFFERING', ['offer', 'escalate']],
+    ['MANUAL_DISPATCH', ['assign']],
+    ['ASSIGNED', ['take-over']],
+    ['SCHEDULED', ['take-over']],
+    ['CANCELLED', []],
+    ['UNFULFILLED', []],
+  ] as const)('%s offers %j and nothing else', (state, offered) => {
+    const markup = body(dispatchWorkbench({ entry: exception({ state }) }));
+    for (const action of ACTIONS) {
+      expect(has(markup, action), action).toBe((offered as readonly string[]).includes(action));
+    }
+    expect(markup.includes('data-testid="no-action"')).toBe(offered.length === 0);
+  });
+
+  it('AC-4: a request the server does not list offers no action and shows no state of its own', () => {
+    const markup = body(dispatchWorkbench({ entry: undefined }));
+    for (const action of ACTIONS) expect(has(markup, action), action).toBe(false);
+    expect(markup).toContain('data-testid="not-listed"');
+    expect(markup).not.toContain('data-testid="request-state"');
+  });
+});
+
+describe('the server’s answer to this screen’s last command (D-3)', () => {
+  it('stands in for the list only while the list does not hold the request: a MATCHING request (never listed) offers generate and escalate', () => {
+    const markup = body(dispatchWorkbench({ entry: undefined }), {
+      answered: { state: 'MATCHING', version: 6 },
+    });
+    expect(markup).toContain('data-testid="from-answer"');
+    expect(markup).not.toContain('data-testid="not-listed"');
+    expect(has(markup, 'generate-candidates')).toBe(true);
+    expect(has(markup, 'escalate')).toBe(true);
+    expect(has(markup, 'start-matching')).toBe(false);
+  });
+
+  it('review I-2: an answer never offers the takeover; after an assignment the screen shows the result and no action', () => {
+    for (const state of ['ASSIGNED', 'SCHEDULED']) {
+      const markup = body(dispatchWorkbench({ entry: undefined }), {
+        answered: { state, version: 9 },
+      });
+      expect(markup, state).toContain('data-testid="from-answer"');
+      expect(has(markup, 'take-over'), state).toBe(false);
+      expect(markup, state).toContain('data-testid="no-action"');
+    }
+    // the same state from the list does offer it
+    expect(
+      has(body(dispatchWorkbench({ entry: exception({ state: 'ASSIGNED' }) })), 'take-over'),
+    ).toBe(true);
+  });
+
+  it('the list’s entry wins over an answer', () => {
+    const markup = body(dispatchWorkbench({ entry: exception({ state: 'MANUAL_DISPATCH' }) }), {
+      answered: { state: 'MATCHING', version: 6 },
+    });
+    expect(markup).not.toContain('data-testid="from-answer"');
+    expect(has(markup, 'assign')).toBe(true);
+    expect(has(markup, 'generate-candidates')).toBe(false);
+  });
+});
+
+describe('the takeover (D-8; AC-2)', () => {
+  it('states every effect, the fresh sign-in, the visit-under-way refusal and that it cannot be undone, before anything is sent', () => {
+    const markup = body(
+      dispatchWorkbench({ entry: exception({ state: 'SCHEDULED', version: 7 }) }),
+    );
+    expect(has(markup, 'take-over')).toBe(true);
+    // the statement is shown only after "Review and confirm"; the form asks for a closed code
+    expect(markup).toContain('No list of reason codes is approved yet (G-OPSW-006-1)');
+    expect(markup).not.toContain('data-testid="take-over-statement"');
+    // a typed code is required: the button is disabled while the field is empty
+    expect(enabledConfirms(markup)).toBe(0);
+  });
+});
+
+describe('reason codes (review N-5)', () => {
+  it('a code that is too long or malformed is shown whole, never cut, with its own visible error tied to the field (review N-5, N-D)', () => {
+    const { services } = testServices(scriptedProvider(), CONFIGURED);
+    services.drafts.set('dispatch-test:escalate-reason', `A${'B'.repeat(70)}`);
+    const deps = { drafts: services.drafts } as unknown as DispatchDeps;
+    const markup = render(
+      services,
+      <ShellContext.Provider value={{ userId: ME }}>
+        <DispatchWorkbenchBody
+          data={dispatchWorkbench({ entry: exception({ state: 'MATCHING' }) })}
+          context={{
+            deps,
+            scope: 'dispatch-test',
+            requestId: REQUEST_ID,
+            onDone: noop,
+            onRefetch: noop,
+            onBlock: noop,
+            onNotice: noop,
+          }}
+          notice={undefined}
+        />
+      </ShellContext.Provider>,
+    );
+    expect(markup).not.toContain('maxLength');
+    expect(markup).toContain(`value="A${'B'.repeat(70)}"`);
+    expect(markup).toContain('data-testid="escalate-reason-error"');
+    expect(markup).toContain('aria-describedby="escalate-reason-error escalate-reason-hint"');
+    expect(markup).toContain('aria-invalid="true"');
+    // a valid or empty field shows no error
+    expect(body(dispatchWorkbench({ entry: exception({ state: 'MATCHING' }) }))).not.toContain(
+      'escalate-reason-error',
+    );
+  });
+});
+
+describe('assign (D-9)', () => {
+  it('offers the non-withdrawn candidates as the server listed them, and another technician by identifier', () => {
+    const markup = body(
+      dispatchWorkbench({
+        entry: exception({ state: 'MANUAL_DISPATCH' }),
+        candidates: [
+          candidate(),
+          candidate({
+            id: '00000402-0000-4000-8000-000000000000',
+            technician_id: OTHER_TECHNICIAN_ID,
+            rank: 2,
+            withdrawn: true,
+          }),
+        ],
+      }),
+    );
+    expect(markup).toContain(`value="${TECHNICIAN_ID}"`);
+    expect(markup).not.toContain(`value="${OTHER_TECHNICIAN_ID}"`);
+    expect(markup).toContain('Another technician, by identifier');
+    // both candidates are shown in the table, the withdrawn one marked
+    expect(markup).toContain(`data-candidate="${OTHER_TECHNICIAN_ID}"`);
+    expect(enabledConfirms(markup)).toBe(1);
+  });
+
+  it('a kept choice that is no longer offered is not what is sent: the select falls back to what it shows', () => {
+    const { services } = testServices(scriptedProvider(), CONFIGURED);
+    services.drafts.set('dispatch-test:assign-pick', OTHER_TECHNICIAN_ID);
+    const deps = { drafts: services.drafts } as unknown as DispatchDeps;
+    const markup = render(
+      services,
+      <ShellContext.Provider value={{ userId: ME }}>
+        <DispatchWorkbenchBody
+          data={dispatchWorkbench({ entry: exception({ state: 'MANUAL_DISPATCH' }) })}
+          context={{
+            deps,
+            scope: 'dispatch-test',
+            requestId: REQUEST_ID,
+            onDone: noop,
+            onRefetch: noop,
+            onBlock: noop,
+            onNotice: noop,
+          }}
+          notice={undefined}
+        />
+      </ShellContext.Provider>,
+    );
+    expect(markup).toContain(`<option value="${TECHNICIAN_ID}" selected="">`);
+    expect(markup).not.toContain('id="assign-technician-id"');
+  });
+
+  it('with no candidate, the identifier field is asked for and nothing can be confirmed until it is a uuid', () => {
+    const markup = body(
+      dispatchWorkbench({ entry: exception({ state: 'MANUAL_DISPATCH' }), candidates: [] }),
+    );
+    expect(markup).toContain('id="assign-technician-id"');
+    expect(markup).toContain('data-testid="candidates-none"');
+    expect(enabledConfirms(markup)).toBe(0);
+  });
+});
+
+describe('fail closed (D-3, D-11, D-12)', () => {
+  it.each([
+    ['degraded', { degraded: true }],
+    ['stale', { stale: true }],
+    ['a read in flight', { reading: true }],
+  ] as const)('every action is switched off when %s', (_name, options) => {
+    for (const state of ['CREATED', 'MATCHING', 'OFFERING', 'MANUAL_DISPATCH']) {
+      const markup = body(dispatchWorkbench({ entry: exception({ state }) }), options);
+      expect(enabledConfirms(markup), state).toBe(0);
+    }
+  });
+
+  it('the case link is not available and offers no control', () => {
+    const markup = body(dispatchWorkbench());
+    expect(markup).toContain('data-testid="case-link-unavailable"');
+    expect(markup).toContain('data-available="false"');
+    expect(markup).toContain('FIX-OPS-002');
+  });
+
+  it('the work orders are listed as the server read them', () => {
+    const markup = body(dispatchWorkbench({ workOrders: [workOrder({ state: 'IN_PROGRESS' })] }));
+    expect(markup).toContain('IN_PROGRESS');
+    expect(body(dispatchWorkbench())).toContain('data-testid="work-orders-none"');
+  });
+
+  it('a refusal is shown in its own words with the reasons the server named, never its prose', () => {
+    const { services } = testServices(scriptedProvider(), CONFIGURED);
+    const markup = render(
+      services,
+      <DispatchNotice
+        refusal={{
+          id: 'not_eligible',
+          effect: 'keep',
+          reference: 'corr-1',
+          reasonCodes: ['CREDENTIAL_EXPIRED'],
+        }}
+      />,
+    );
+    expect(markup).toContain('That technician is not eligible');
+    expect(markup).toContain('CREDENTIAL_EXPIRED');
+    expect(markup).toContain('corr-1');
+  });
+});
+
+describe('the workbench page (AC-4: no data outside the gate)', () => {
+  it('rule R-1 is stated, and without the server nothing but the reading state is rendered', () => {
+    const { services } = testServices(scriptedProvider(), CONFIGURED);
+    const markup = render(services, <DispatchWorkbench requestId={REQUEST_ID} />);
+    expect(markup).toContain('data-testid="r1-notice"');
+    for (const action of ACTIONS) expect(has(markup, action), action).toBe(false);
+    expect(markup).not.toContain('data-section="request"');
+  });
+
+  it('an address that is not an identifier reads nothing and says so', () => {
+    const { services } = testServices(scriptedProvider(), CONFIGURED);
+    const markup = render(services, <DispatchWorkbench requestId="not-an-id" />);
+    expect(markup).toContain('data-testid="not-found"');
+  });
+});

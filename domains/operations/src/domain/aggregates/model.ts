@@ -108,6 +108,32 @@ export interface NewInternalNote {
   readonly writtenAt: Date;
 }
 
+/**
+ * A failure signal a case received (FIX-OPS-004 D-6): the event by id and type, whether it opened the
+ * case or reached a case already working, and when. Append only.
+ */
+export type OpsCaseSignalEffect = 'OPENED' | 'LINKED';
+
+export interface OpsCaseSignal {
+  readonly id: string;
+  readonly opsCaseId: string;
+  readonly eventId: string;
+  readonly eventType: string;
+  readonly effect: OpsCaseSignalEffect;
+  readonly occurredAt: Date;
+  readonly receivedAt: Date;
+  readonly createdAt: Date;
+}
+
+export interface NewOpsCaseSignal {
+  readonly id?: string;
+  readonly eventId: string;
+  readonly eventType: string;
+  readonly effect: OpsCaseSignalEffect;
+  readonly occurredAt: Date;
+  readonly receivedAt: Date;
+}
+
 /** A child written under the case's version: the record and the case's new version. */
 export interface CaseChildWrite<T> {
   readonly record: T;
@@ -178,6 +204,32 @@ export interface OpsCaseRepository {
     subjectType: string,
     subjectId: string,
   ): Promise<void>;
+  /**
+   * FIX-OPS-004 D-5, D-7: the working case (any state but RESOLVED and CLOSED) of a kind about a
+   * subject, or undefined. Call it under `lockCaseSubject`.
+   */
+  findWorkingCase(
+    tx: Transaction,
+    caseKind: string,
+    subjectType: string,
+    subjectId: string,
+  ): Promise<OpsCase | undefined>;
+  /** FIX-OPS-004 D-6: records a signal on the case, comparing and bumping its version. */
+  recordSignal(
+    tx: Transaction,
+    caseId: string,
+    expectedVersion: number,
+    input: NewOpsCaseSignal,
+  ): Promise<CaseChildWrite<OpsCaseSignal>>;
+  /** FIX-OPS-004 D-9: whether an event was already recorded on a case of the kind about the subject. */
+  hasSignal(
+    tx: Transaction,
+    eventId: string,
+    caseKind: string,
+    subjectType: string,
+    subjectId: string,
+  ): Promise<boolean>;
+  listSignals(tx: Transaction, caseId: string): Promise<readonly OpsCaseSignal[]>;
   /** FIX-OPS-002 D-2: a queue's cases that are not CLOSED, oldest first, at most `limit`. */
   listOpenCasesForQueue(
     tx: Transaction,

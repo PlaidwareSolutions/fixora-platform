@@ -5,7 +5,7 @@ import { MANUAL_ACTION_STATES, OPS_CASE_STATES } from '../../domain/value-object
 import { refusal, useTestDatabase } from './operations.test-support.js';
 
 /**
- * AC-1 and AC-2 of FIX-OPS-001 against a real PostgreSQL: the `operations-foundation` migration creates the eight tables
+ * AC-1 and AC-2 of FIX-OPS-001 against a real PostgreSQL (and, since FIX-OPS-004 Part A1, the signal record of migration 0104): the `operations-foundation` migration creates the eight tables
  * of specification section 3 and nothing else, no foreign key crosses a schema, no column stores
  * what the founder's decisions and the open decisions forbid, every vocabulary equals its named
  * CHECK, the note text is RESTRICTED and unindexed, and every table refuses TRUNCATE.
@@ -19,6 +19,8 @@ const TABLES = Object.freeze({
   ManualAction: 'manual_actions',
   SLA: 'slas',
   RunbookReference: 'runbook_references',
+  // FIX-OPS-004 Part A1 (plan D-6; migration 0104): the signals a case received
+  OpsCaseSignal: 'ops_case_signals',
 } as const);
 
 describe('FIX-OPS-001 AC-1, AC-2: the operations schema', () => {
@@ -120,6 +122,16 @@ describe('FIX-OPS-001 AC-1, AC-2: the operations schema', () => {
         'updated_at',
       ],
       slas: ['id', 'ops_queue_id', 'created_at'],
+      ops_case_signals: [
+        'id',
+        'ops_case_id',
+        'event_id',
+        'event_type',
+        'effect',
+        'occurred_at',
+        'received_at',
+        'created_at',
+      ],
       runbook_references: [
         'id',
         'runbook_key',
@@ -153,6 +165,7 @@ describe('FIX-OPS-001 AC-1, AC-2: the operations schema', () => {
       'internal_notes_ops_case_id_fkey',
       'manual_actions_ops_case_id_fkey',
       'ops_assignments_ops_case_id_fkey',
+      'ops_case_signals_ops_case_id_fkey',
       'ops_cases_ops_queue_id_fkey',
       'ops_escalations_ops_case_id_fkey',
       'runbook_references_ops_queue_id_fkey',
@@ -228,6 +241,11 @@ describe('FIX-OPS-001 AC-1, AC-2: the operations schema', () => {
       'ops_queues_queue_key_key ON operations.ops_queues USING btree (queue_key)',
       'runbook_references_runbook_key_key ON operations.runbook_references USING btree (runbook_key)',
       'runbook_references USING btree (ops_queue_id) WHERE (ops_queue_id IS NOT NULL)',
+      // FIX-OPS-004 D-6, D-7
+      "ops_cases_working_subject_kind_key ON operations.ops_cases USING btree (case_kind, subject_type, subject_id) WHERE (state <> ALL (ARRAY['RESOLVED'::text, 'CLOSED'::text]))",
+      'ops_case_signals_case_event_key ON operations.ops_case_signals USING btree (ops_case_id, event_id)',
+      'ops_case_signals USING btree (event_id)',
+      'ops_case_signals USING btree (ops_case_id, received_at)',
     ]) {
       expect(
         indexes.some((i) => i.includes(leading)),
@@ -236,12 +254,37 @@ describe('FIX-OPS-001 AC-1, AC-2: the operations schema', () => {
     }
   });
 
-  test('the subject lookup is not unique: the one-case-per-subject-and-kind rule is FIX-OPS-004s (D-4)', async () => {
+  test('the subject lookup is not unique; the one-working-case rule is the partial key of FIX-OPS-004 (D-7)', async () => {
     const [row] = await rows<{ unique: boolean }>(
       `SELECT i.indisunique AS unique FROM pg_index i
        WHERE i.indexrelid = 'operations.ops_cases_subject_kind_idx'::regclass`,
     );
     expect(row?.unique).toBe(false);
+    const [working] = await rows<{ unique: boolean }>(
+      `SELECT i.indisunique AS unique FROM pg_index i
+       WHERE i.indexrelid = 'operations.ops_cases_working_subject_kind_key'::regclass`,
+    );
+    expect(working?.unique).toBe(true);
+  });
+
+  test('FIX-OPS-004 D-7: a second working case of a kind about a subject is refused; after RESOLVED one opens', async () => {
+    const [queue] = await rows<{ id: string }>(
+      `SELECT id FROM operations.ops_queues WHERE queue_key = 'DISPATCH'`,
+    );
+    const subject = '5e7d1c2b-3a4f-4b6c-9d8e-0000004d0701';
+    const insert = (state: string) =>
+      inTx((tx) =>
+        tx.query(
+          `INSERT INTO operations.ops_cases (case_kind, subject_type, subject_id, ops_queue_id, state, opened_at)
+           VALUES ('DISPATCH', 'SERVICE_REQUEST', $1, $2, $3, now())`,
+          [subject, queue?.id ?? '', state],
+        ),
+      );
+    await insert('RESOLVED');
+    await insert('CLOSED');
+    await insert('ESCALATED');
+    const refused = await refusal(insert('OPEN'));
+    expect(refused.constraint).toBe('ops_cases_working_subject_kind_key');
   });
 
   test('no index, key or constraint covers the note text: notes are not searchable (D-7; OD-W8-06, OD-W8-07)', async () => {
@@ -261,7 +304,7 @@ describe('FIX-OPS-001 AC-1, AC-2: the operations schema', () => {
       `SELECT c.relname AS name, obj_description(c.oid) AS comment
        FROM pg_class c WHERE c.relnamespace = 'operations'::regnamespace AND c.relkind = 'r'`,
     );
-    expect(comments).toHaveLength(8);
+    expect(comments).toHaveLength(9);
     const level = (name: string) => comments.find((r) => r.name === name)?.comment?.split(':')[0];
     expect(Object.fromEntries(Object.values(TABLES).map((name) => [name, level(name)]))).toEqual({
       ops_cases: 'CONFIDENTIAL',
@@ -272,6 +315,7 @@ describe('FIX-OPS-001 AC-1, AC-2: the operations schema', () => {
       manual_actions: 'CONFIDENTIAL',
       slas: 'INTERNAL',
       runbook_references: 'INTERNAL',
+      ops_case_signals: 'INTERNAL',
     });
     const columnComments = await rows<{ name: string; comment: string | null }>(
       `SELECT c.relname || '.' || a.attname AS name, col_description(c.oid, a.attnum) AS comment
@@ -299,6 +343,7 @@ describe('FIX-OPS-001 AC-1, AC-2: the operations schema', () => {
     // a referenced table can be truncated only together with the tables that reference it; the
     // table named first is the one whose guard is asserted
     const referencing = [
+      'ops_case_signals',
       'internal_notes',
       'ops_escalations',
       'ops_assignments',
@@ -312,6 +357,7 @@ describe('FIX-OPS-001 AC-1, AC-2: the operations schema', () => {
         'ops_cases',
         `TRUNCATE ${[
           'ops_cases',
+          'ops_case_signals',
           'internal_notes',
           'ops_escalations',
           'ops_assignments',

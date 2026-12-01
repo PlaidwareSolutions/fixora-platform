@@ -40,6 +40,8 @@ import { ROUTES, partsPath, scopePath } from '../lib/routes';
 import { whenUtc } from '../lib/time';
 import { type UploadLink, putObject, xhrTransport } from '../lib/uploader';
 import { isExpiredAnswer } from '../lib/use-load';
+import type { AbandonStage } from '../lib/telemetry/abandonment';
+import { useHoldsUnsent } from '../lib/telemetry/use-holds-unsent';
 import { StateView } from './state-view';
 
 /**
@@ -739,6 +741,19 @@ export function EvidenceBody(props: EvidenceBodyProps) {
   );
 }
 
+/**
+ * FIX-TECH-019 Part 2 D-4: what the evidence screen holds unsent: a photo in memory that Fixora has
+ * not attached (also while its upload runs: leaving stops it), or what the photo shows chosen alone.
+ */
+export function unsentStage(
+  screen: Screen,
+  picked: Picked | undefined,
+  kind: EvidenceKind | null,
+): AbandonStage | undefined {
+  if (picked !== undefined) return 'photo_unsent';
+  return screen.phase === 'ready' && kind !== null ? 'entry_unsent' : undefined;
+}
+
 /** The photos of one job: find its work order, read the evidence, add one photo at a time. */
 export function EvidenceScreen({ requestId }: { readonly requestId: string }) {
   const { api, session, reporter, settings } = useServices();
@@ -769,6 +784,8 @@ export function EvidenceScreen({ requestId }: { readonly requestId: string }) {
   const ownerRef = useRef<string | undefined>(undefined);
   const focusRef = useRef<HTMLElement>(null);
   const route = '/jobs/[requestId]/evidence';
+  // FIX-TECH-019 Part 2: the screen's one holdsUnsent signal
+  useHoldsUnsent(route, unsentStage(screen, picked, kind));
   const uploadOffered = settings.storageOrigin !== undefined;
 
   useEffect(() => {

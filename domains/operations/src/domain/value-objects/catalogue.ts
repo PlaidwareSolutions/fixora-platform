@@ -22,8 +22,9 @@ const entry = (kind: string, subjectTypes: readonly string[]): CaseKindEntry =>
 export const CASE_KINDS: readonly CaseKindEntry[] = Object.freeze([
   // Fulfillment: a request matching could not place (MANUAL_DISPATCH_REQUIRED)
   entry('DISPATCH', ['SERVICE_REQUEST']),
-  // Supply: a technician's credential needs a person (CREDENTIAL_REJECTED, CREDENTIAL_EXPIRED)
-  entry('CREDENTIAL', ['TECHNICIAN']),
+  // Supply: a technician's credential needs a person (CREDENTIAL_REJECTED, CREDENTIAL_EXPIRED); a
+  // credential that names no technician is the contractor's (FIX-OPS-004 D-13)
+  entry('CREDENTIAL', ['TECHNICIAN', 'CONTRACTOR']),
   // Service Execution and Fulfillment: work that stopped and needs a person
   entry('SERVICE_RECOVERY', ['WORK_ORDER', 'SERVICE_REQUEST']),
   // Engagement: a notice that could not be delivered (NOTIFICATION_FAILED)

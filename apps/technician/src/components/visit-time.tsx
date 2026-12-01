@@ -26,6 +26,8 @@ import {
 } from '../lib/visit-time';
 import { type Zone, UTC_ZONE, clockIn, dayIn, localDateKey, zoneOf } from '../lib/zoned-time';
 import { JobCard, ZonedWindowText } from './my-jobs';
+import type { AbandonStage } from '../lib/telemetry/abandonment';
+import { useHoldsUnsent } from '../lib/telemetry/use-holds-unsent';
 import { StateView } from './state-view';
 
 export interface SentWindow {
@@ -468,6 +470,14 @@ function byDate(starts: readonly number[], zone: Zone): ReadonlyMap<string, read
   return groups;
 }
 
+/**
+ * FIX-TECH-019 Part 2 D-4: what the visit-time screen holds unsent: a day or a start chosen in the
+ * form (the form is the screen's choice state; it is gone while a time is sent or answered).
+ */
+export function unsentStage(date: string, start: string): AbandonStage | undefined {
+  return date !== '' || start !== '' ? 'entry_unsent' : undefined;
+}
+
 function VisitForm({
   visit,
   onSubmit,
@@ -481,6 +491,8 @@ function VisitForm({
   const [date, setDate] = useState('');
   const [start, setStart] = useState('');
   const [problem, setProblem] = useState<'date' | 'time' | undefined>(undefined);
+  // FIX-TECH-019 Part 2: the screen's one holdsUnsent signal (the choice lives in this form)
+  useHoldsUnsent('/jobs/[requestId]/visit-time', unsentStage(date, start));
   const dateRef = useRef<HTMLSelectElement>(null);
   const timeRef = useRef<HTMLSelectElement>(null);
   const zoneNote = zone.local ? (

@@ -110,8 +110,9 @@ Optional fields per event (`c` correlationId, `s` state, `k` code, `o` operation
 | `runtime_error` | error | an uncaught error or unhandled rejection in the page | k |
 | `offline_entered`, `online_restored` | funnel | the browser reported the device offline, online | - |
 | `feature_flag_exposed` | funnel | the page loaded with the service worker switch on or off | k |
+| `workflow_abandoned` | funnel | a person left a form screen (route change or `pagehide`) while it held work not sent; added by Part 2 (`docs/implementation/FIX-TECH-019-part2-plan.md`) | k, required, one of the closed stages `entry_unsent`, `photo_unsent`, `confirm_open` (no other event may carry them) |
 
-Not built and therefore not emitted: `offer_accept_attempted`, `assignment_confirmed`, `en_route_started`, `arrival_attempted/confirmed`, `diagnostic_brief_viewed`, `sync_started/completed/conflicted` as separate names (the replay events above stand for them), `navigation_handoff` (section 0.1), workflow abandonment (Part 2), any permission failure (D-9), performance timings (section 0.2).
+Not built and therefore not emitted: `offer_accept_attempted`, `assignment_confirmed`, `en_route_started`, `arrival_attempted/confirmed`, `diagnostic_brief_viewed`, `sync_started/completed/conflicted` as separate names (the replay events above stand for them), `navigation_handoff` (section 0.1), any permission failure (D-9), performance timings (section 0.2).
 
 ## 4. Acceptance criteria to tests
 

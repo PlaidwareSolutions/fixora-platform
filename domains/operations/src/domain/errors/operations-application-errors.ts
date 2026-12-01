@@ -59,7 +59,7 @@ export const OPERATIONS_CASE_MOVE_NOT_ALLOWED = defineError({
   description: 'details.state is the state the case is in; nothing was written.',
 });
 
-/** OD-W8-14 A: one case per subject and kind while it is not CLOSED (plan D-5). */
+/** OD-W8-14 A: one working case per subject and kind, any state but RESOLVED and CLOSED (FIX-OPS-002 D-5; FIX-OPS-004 D-5). */
 export const OPERATIONS_CASE_DUPLICATE = defineError({
   code: 'OPERATIONS_CASE_DUPLICATE',
   category: 'CONFLICT',
@@ -67,7 +67,7 @@ export const OPERATIONS_CASE_DUPLICATE = defineError({
   retryable: false,
   message: 'A case of this kind about this subject is already open.',
   owner: OWNER,
-  description: 'details.case_id is the case that is open; nothing was written.',
+  description: 'details.case_id is the working case; nothing was written.',
 });
 
 export const OPERATIONS_QUEUE_NOT_FOUND = defineError({

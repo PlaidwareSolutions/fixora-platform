@@ -52,6 +52,8 @@ import { whenUtc } from '../lib/time';
 import { isExpiredAnswer } from '../lib/use-load';
 import { type Confirming, confirmedBody, reviewDraft, stillNamed } from '../lib/confirm-state';
 import { NotForRelease, PriceFields, PriceLines, VersionPrice } from './price-fields';
+import type { AbandonStage } from '../lib/telemetry/abandonment';
+import { useHoldsUnsent } from '../lib/telemetry/use-holds-unsent';
 import { StateView } from './state-view';
 
 /**
@@ -1106,6 +1108,25 @@ function screenOf(answer: ScopeChangeAnswer): Screen {
   return answer.kind === 'changes' ? { phase: 'ready', view: answer.view } : { phase: answer.kind };
 }
 
+/**
+ * FIX-TECH-019 Part 2 D-4: what the scope-change screen holds unsent: the in-place confirmation open,
+ * or words, a price or a chosen path with no send in flight or waiting for an answer, in every phase.
+ */
+export function unsentStage(
+  screen: Screen,
+  draft: Draft,
+  choice: PathChoice | undefined,
+  outcome: Outcome | undefined,
+  confirming: Confirming | undefined,
+): AbandonStage | undefined {
+  if (screen.phase === 'ready' && confirming !== undefined) return 'confirm_open';
+  // the words, price and path stay on the page in every phase (a failed read shows them as not saved)
+  if (draft.text.trim() === '' && isEmptyPriceDraft(draft.price) && choice === undefined) {
+    return undefined;
+  }
+  return outcome?.kind === 'sending' || outcome?.kind === 'pending' ? undefined : 'entry_unsent';
+}
+
 /** The changes of one job: find its work order, read them, send one command at a time, show the server's answer. */
 export function ScopeChangeScreen({ requestId }: { readonly requestId: string }) {
   const { api, session, reporter } = useServices();
@@ -1141,6 +1162,12 @@ export function ScopeChangeScreen({ requestId }: { readonly requestId: string })
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const choiceRef = useRef<HTMLInputElement>(null);
   const route = '/jobs/[requestId]/scope-change';
+  // FIX-TECH-019 Part 2: the screen's one holdsUnsent signal
+  const unsent = useHoldsUnsent(
+    route,
+    unsentStage(screen, draft, choice, outcome, confirming),
+    draft,
+  );
 
   useEffect(() => {
     mounted.current = true;
@@ -1537,6 +1564,8 @@ export function ScopeChangeScreen({ requestId }: { readonly requestId: string })
     },
     // the person may drop their own stored send; it undoes nothing on the server
     forget: () => {
+      // Part 2 D-5: after "Forget it" nothing is reported until the person changes the form
+      unsent.release();
       const mine = held();
       if (mine !== undefined) store.resolve(requestId, mine.idempotencyKey);
       if (mine?.action === 'request' && draft.text.trim() === '') {

@@ -10,6 +10,8 @@ import type {
   OpsAssignment,
   OpsCase,
   OpsCaseRepository,
+  OpsCaseSignal,
+  OpsCaseSignalEffect,
   OpsEscalation,
 } from '../../domain/aggregates/model.js';
 import {
@@ -44,6 +46,10 @@ const ASSIGNMENT_COLUMNS = `id, ops_case_id, assignee_user_id, assigned_by_user_
 const ESCALATION_COLUMNS = `id, ops_case_id, escalated_by_user_id, reason_code, escalated_at,
   created_at`;
 const NOTE_COLUMNS = 'id, ops_case_id, author_user_id, body_text, written_at, created_at';
+const SIGNAL_COLUMNS = `id, ops_case_id, event_id, event_type, effect, occurred_at, received_at,
+  created_at`;
+const EVENT_TYPE = /^fixora\.[a-z_]+\.[a-z_]+$/;
+const SIGNAL_EFFECTS: readonly OpsCaseSignalEffect[] = Object.freeze(['OPENED', 'LINKED']);
 
 interface CaseRow extends QueryRow {
   readonly id: string;
@@ -86,6 +92,29 @@ interface NoteRow extends QueryRow {
   readonly written_at: Date;
   readonly created_at: Date;
 }
+
+interface SignalRow extends QueryRow {
+  readonly id: string;
+  readonly ops_case_id: string;
+  readonly event_id: string;
+  readonly event_type: string;
+  readonly effect: OpsCaseSignalEffect;
+  readonly occurred_at: Date;
+  readonly received_at: Date;
+  readonly created_at: Date;
+}
+
+const toSignal = (row: SignalRow): OpsCaseSignal =>
+  Object.freeze({
+    id: row.id,
+    opsCaseId: row.ops_case_id,
+    eventId: row.event_id,
+    eventType: row.event_type,
+    effect: row.effect,
+    occurredAt: row.occurred_at,
+    receivedAt: row.received_at,
+    createdAt: row.created_at,
+  });
 
 const toCase = (row: CaseRow): OpsCase =>
   Object.freeze({
@@ -427,6 +456,88 @@ export function createOpsCaseRepository(): OpsCaseRepository {
         [caseId],
       );
       return Object.freeze(rows.map(toNote));
+    },
+
+    async findWorkingCase(tx: Transaction, caseKind, subjectType, subjectId) {
+      const operation = 'findWorkingCase';
+      assertTransaction(tx, operation);
+      assertThat(isCode(caseKind), operation, 'caseKind', 'an upper-case code');
+      assertThat(isCode(subjectType), operation, 'subjectType', 'an upper-case code');
+      assertThat(isUuid(subjectId), operation, 'subjectId', 'a lowercase uuid');
+      const row = (
+        await tx.query<CaseRow>(
+          `SELECT ${CASE_COLUMNS} FROM operations.ops_cases
+           WHERE case_kind = $1 AND subject_type = $2 AND subject_id = $3
+             AND state NOT IN ('RESOLVED', 'CLOSED')`,
+          [caseKind, subjectType, subjectId],
+        )
+      ).rows[0];
+      return row === undefined ? undefined : toCase(row);
+    },
+
+    async recordSignal(tx: Transaction, caseId, expectedVersion, input) {
+      const operation = 'recordSignal';
+      assertTransaction(tx, operation);
+      assertCaseWrite(operation, caseId, expectedVersion, input);
+      const id = input.id ?? randomUUID();
+      assertThat(isUuid(id), operation, 'id', 'a lowercase uuid');
+      assertThat(isUuid(input.eventId), operation, 'eventId', 'a lowercase uuid');
+      assertThat(
+        typeof input.eventType === 'string' &&
+          input.eventType.length <= 128 &&
+          EVENT_TYPE.test(input.eventType),
+        operation,
+        'eventType',
+        'a machine event type',
+      );
+      assertThat(SIGNAL_EFFECTS.includes(input.effect), operation, 'effect', 'OPENED or LINKED');
+      assertThat(isDate(input.occurredAt), operation, 'occurredAt', 'a valid Date');
+      assertThat(isDate(input.receivedAt), operation, 'receivedAt', 'a valid Date');
+      const caseVersion = await bumpCase(tx, caseId, expectedVersion);
+      const row = await writeOne<SignalRow>(
+        tx,
+        operation,
+        `INSERT INTO operations.ops_case_signals (id, ops_case_id, event_id, event_type, effect,
+           occurred_at, received_at) VALUES ($1, $2, $3, $4, $5, $6, $7) RETURNING ${SIGNAL_COLUMNS}`,
+        [
+          id,
+          caseId,
+          input.eventId,
+          input.eventType,
+          input.effect,
+          input.occurredAt,
+          input.receivedAt,
+        ],
+      );
+      return Object.freeze({ record: toSignal(row), caseVersion });
+    },
+
+    async hasSignal(tx: Transaction, eventId, caseKind, subjectType, subjectId) {
+      const operation = 'hasSignal';
+      assertTransaction(tx, operation);
+      assertThat(isUuid(eventId), operation, 'eventId', 'a lowercase uuid');
+      assertThat(isCode(caseKind), operation, 'caseKind', 'an upper-case code');
+      assertThat(isCode(subjectType), operation, 'subjectType', 'an upper-case code');
+      assertThat(isUuid(subjectId), operation, 'subjectId', 'a lowercase uuid');
+      const { rows } = await tx.query(
+        `SELECT 1 FROM operations.ops_case_signals s
+         JOIN operations.ops_cases c ON c.id = s.ops_case_id
+         WHERE s.event_id = $1 AND c.case_kind = $2 AND c.subject_type = $3 AND c.subject_id = $4
+         LIMIT 1`,
+        [eventId, caseKind, subjectType, subjectId],
+      );
+      return rows.length > 0;
+    },
+
+    async listSignals(tx: Transaction, caseId) {
+      assertTransaction(tx, 'listSignals');
+      assertThat(isUuid(caseId), 'listSignals', 'caseId', 'a lowercase uuid');
+      const { rows } = await tx.query<SignalRow>(
+        `SELECT ${SIGNAL_COLUMNS} FROM operations.ops_case_signals
+         WHERE ops_case_id = $1 ORDER BY received_at, created_at, id`,
+        [caseId],
+      );
+      return Object.freeze(rows.map(toSignal));
     },
 
     async lockCaseSubject(tx: Transaction, caseKind, subjectType, subjectId) {

@@ -48,6 +48,8 @@ const OPERATIONS_TABLES = [
   'manual_actions',
   'slas',
   'runbook_references',
+  // FIX-OPS-004 Part A1 (migration 0104)
+  'ops_case_signals',
 ] as const;
 
 /** The registered contracts and example, as the worker's router validates every delivery (ADR-0011 E1). */
@@ -149,6 +151,13 @@ describe('G-OPS-001-1: the Operations held report against PostgreSQL', () => {
         authorUserId: userId,
         bodyText: 'Called the person.',
         writtenAt: later(3),
+      });
+      await opsCaseRepository.recordSignal(tx, created.id, created.version + 3, {
+        eventId: newId(),
+        eventType: 'fixora.engagement.notification_failed',
+        effect: 'LINKED',
+        occurredAt: later(4),
+        receivedAt: later(4),
       });
       await proposeAction(tx, { opsCaseId: created.id, proposedByUserId: userId });
       await runbookReferenceRepository.createRunbookReference(tx, {
