@@ -148,6 +148,7 @@ import {
 import type { EngagementApplication } from '@fixora/domain-engagement/application';
 import {
   ESCALATION_REASONS,
+  type ManualActionPort,
   type ManualActionPorts,
   composeOperationsApplication,
 } from '@fixora/domain-operations/application';
@@ -455,6 +456,14 @@ export interface IdentityApi {
     failMemberships(error: Error | undefined): void;
   };
   /**
+   * FIX-OPS-005 D-9: the Operations manual-action ports the routes run. `override` replaces one
+   * kind's port while set (`undefined`: the composed one, real by default); every call is counted.
+   */
+  readonly operationsPorts: {
+    readonly calls: number;
+    override(kind: string, port: ManualActionPort | undefined): void;
+  };
+  /**
    * FIX-RISK-007 D-7: the incident route's work order read, the real composition over Service
    * Execution's facade on the decision pool; it counts reads and can be made to fail.
    */
@@ -505,6 +514,8 @@ export interface StartIdentityApiOptions {
    * Fulfillment and Service Execution applications by default, as the bootstrap.
    */
   readonly operationsManualActionPorts?: ManualActionPorts;
+  /** FIX-OPS-005 D-9: the manual-action port timeout; the bootstrap's 10 seconds when absent. */
+  readonly operationsManualActionPortTimeoutMs?: number;
   /** The request deadline; 10 seconds by default (a deadline test shortens it). */
   readonly requestTimeoutMs?: number;
   /** FIX-HOME-006: the request pool's settings; the driver default when absent. */
@@ -1159,6 +1170,21 @@ export async function startIdentityApi(
             ),
           }),
         };
+  // FIX-OPS-005 D-9: each composed port, replaceable per kind and counted
+  const portOverrides = new Map<string, ManualActionPort>();
+  const portCalls = { count: 0 };
+  const switchablePorts = (ports: ManualActionPorts): ManualActionPorts =>
+    Object.freeze(
+      Object.fromEntries(
+        Object.entries(ports).map(([kind, port]): [string, ManualActionPort] => [
+          kind,
+          (call) => {
+            portCalls.count += 1;
+            return (portOverrides.get(kind) ?? port)(call);
+          },
+        ]),
+      ),
+    );
   const server: ApiServer = createApiServer({
     router: createRouter(
       apiRoutes(IDENTITY, HEALTH, {
@@ -1176,13 +1202,17 @@ export async function startIdentityApi(
             logger,
             escalationReasons: options.operationsEscalationReasons ?? ESCALATION_REASONS,
             // FIX-OPS-002 Part 2: the manual-action ports, as the bootstrap unless the suite fakes them
-            manualActionPorts:
+            manualActionPorts: switchablePorts(
               options.operationsManualActionPorts ??
-              createManualActionPorts({
-                database: faults,
-                fulfillment: serviceFulfillment,
-                serviceExecution: serviceExecution.application,
-              }),
+                createManualActionPorts({
+                  database: faults,
+                  fulfillment: serviceFulfillment,
+                  serviceExecution: serviceExecution.application,
+                }),
+            ),
+            ...(options.operationsManualActionPortTimeoutMs === undefined
+              ? {}
+              : { manualActionPortTimeoutMs: options.operationsManualActionPortTimeoutMs }),
             // FIX-OPS-004 D-12: the case events through the harness's outbox
             outbox,
           }),
@@ -1344,6 +1374,15 @@ export async function startIdentityApi(
     geography,
     soleHolder,
     overrideScope,
+    operationsPorts: {
+      get calls() {
+        return portCalls.count;
+      },
+      override(kind: string, port: ManualActionPort | undefined) {
+        if (port === undefined) portOverrides.delete(kind);
+        else portOverrides.set(kind, port);
+      },
+    },
     incidentWorkOrder,
     blockSubject,
     organizations,
