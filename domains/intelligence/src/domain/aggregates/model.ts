@@ -12,7 +12,7 @@ import type {
  * to D-13). Domain-private: `contracts/public.ts` exports vocabularies only. Every repository method
  * takes the caller's `Transaction` and opens none; a call outside one is a `TypeError`. The
  * repositories write no audit row and no event, evaluate no policy and decide no state move:
- * commands, consumers and jobs do (FIX-INT-002, FIX-INT-003, FIX-INT-004). A root save is a
+ * commands, consumers and jobs do (FIX-INT-002, FIX-INT-004), through the FIX-INT-003 operations. A root save is a
  * compare-and-set on `version`; a derived row is recorded idempotently against the key of its
  * source.
  *
@@ -63,6 +63,17 @@ export interface NewAnalyticsFact {
   readonly serviceRegionId: string | null;
 }
 
+/**
+ * A projection state save: the version and the state the operation read, and the target. Only a
+ * change a FIX-INT-003 operation minted is saved (its decision D-2).
+ */
+export interface ProjectionStateChange {
+  readonly id: string;
+  readonly expectedVersion: number;
+  readonly expectedState: ProjectionState;
+  readonly state: ProjectionState;
+}
+
 export interface ProjectionRepository {
   /** `INTELLIGENCE_WRITE_CONFLICT` when the key is taken. A new projection is `PENDING`. */
   createProjection(
@@ -72,18 +83,13 @@ export interface ProjectionRepository {
   loadProjection(tx: Transaction, id: string): Promise<EventProjection | undefined>;
   findProjection(tx: Transaction, projectionKey: string): Promise<EventProjection | undefined>;
   /**
-   * Compare-and-set on the version; a move to the state already held is refused before any
-   * statement. Entering `REBUILDING` clears the watermark, so it again names only what the rebuild
-   * re-applied (invariant 6). Which moves are legal is FIX-INT-003's.
+   * Saves only a change a FIX-INT-003 operation minted (its decision D-2; a `TypeError` otherwise,
+   * before any statement), by compare-and-set on the version and the state read: a row moved under
+   * the same version is `INTELLIGENCE_WRITE_CONFLICT`, a stale version `VERSION_CONFLICT`. A move to
+   * the state already held is refused before any statement. Entering `REBUILDING` clears the
+   * watermark, so it again names only what the rebuild re-applied (invariant 6).
    */
-  saveProjectionState(
-    tx: Transaction,
-    change: {
-      readonly id: string;
-      readonly expectedVersion: number;
-      readonly state: ProjectionState;
-    },
-  ): Promise<EventProjection>;
+  saveProjectionState(tx: Transaction, change: ProjectionStateChange): Promise<EventProjection>;
   /**
    * Compare-and-set on the version. The watermark moves forward only
    * (`INTELLIGENCE_WRITE_CONFLICT` otherwise).
@@ -243,6 +249,14 @@ export interface ExperimentAssignment {
   readonly assignedAt: Date;
 }
 
+/** An experiment state save, as `ProjectionStateChange` (FIX-INT-003 decision D-2). */
+export interface ExperimentStateChange {
+  readonly id: string;
+  readonly expectedVersion: number;
+  readonly expectedState: ExperimentState;
+  readonly state: ExperimentState;
+}
+
 export interface ExperimentRepository {
   /** Appends the next version of the experiment key, in `DRAFT`. */
   createExperiment(
@@ -251,17 +265,12 @@ export interface ExperimentRepository {
   ): Promise<Experiment>;
   loadExperiment(tx: Transaction, id: string): Promise<Experiment | undefined>;
   /**
-   * Compare-and-set on the version; a move to the state already held is refused before any
+   * Saves only a change a FIX-INT-003 operation minted (a `TypeError` otherwise, before any
+   * statement), by compare-and-set on the version and the state read (`INTELLIGENCE_WRITE_CONFLICT`
+   * for a row moved under the same version). A move to the state already held is refused before any
    * statement. `RUNNING` is `INTELLIGENCE_EXPERIMENT_GATED` while OD-W9-11 A stands.
    */
-  saveExperimentState(
-    tx: Transaction,
-    change: {
-      readonly id: string;
-      readonly expectedVersion: number;
-      readonly state: ExperimentState;
-    },
-  ): Promise<Experiment>;
+  saveExperimentState(tx: Transaction, change: ExperimentStateChange): Promise<Experiment>;
   /**
    * Idempotent per experiment version and subject: a second assignment returns the first, whatever
    * variant it names, with `created: false` (invariant 4). `INTELLIGENCE_EXPERIMENT_NOT_RUNNING`
