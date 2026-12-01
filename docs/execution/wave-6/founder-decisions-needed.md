@@ -270,6 +270,8 @@ These go to counsel as one package, like the counsel brief of 2026-11 (`docs/01-
 - **Recommendation.** A. It never shows another organization's data (as OD-W5-15).
 - **Placeholder until decided (fails closed).** Status only for both; export off.
 
+**Technician half built 2026-12-01 by FIX-TECH-013 (on its branch; `docs/implementation/FIX-TECH-013-plan.md` D-2).** `/earnings` and `getMyEarnings` show the technician's own completed jobs (newest first, at most 50) and each job's payout status for the technician's own company as payee, never an amount: the answer has no amount field, so nothing can leak if a reading changes. Option A's "amounts when the technician is the payee" is never true under OD-W6-02 option B (the payee is always the contractor company, FD-11), so option A and the placeholder build the same thing. No new item. The contractor administrator's `/contractor/payouts` and the export are not built.
+
 ### OD-W6-21 Payee onboarding in Wave 6 (product mechanic and sequence; links W3-C5, OD-W6-11)
 
 **Option A (lead-adopted under the owner's standing delegation (2026-11-03), recorded with round 18; the founder may overrule).**
@@ -402,6 +404,8 @@ Not a founder decision; behaviour unchanged. The bound status read a staff `READ
 ### G-COM-002-6 No payout is created (lead item, with OD-W6-17 and OD-W6-05; raised by the FIX-COM-002 Part 3 plan, P3-1, P3-D1)
 
 Not a founder decision by itself. A payout pays one payee share less the capture's processing fee (FD-11, FIX-COM-001 D-29). The share needs a `commerce.platform-fee` version (OD-W6-05: no percentage is decided) and the processing fee is the amount the provider reports for the capture, which no port answer carries (no provider is chosen, OD-W6-17). **Now:** nothing creates a payout in any environment; the Part 3 tests build payouts through the repositories. **Remedy:** the chosen provider's capture answer (or a balance read) carries the fee, FIX-COM-006 Part 2 normalises it, and a step after `confirmCapture` records it and creates the payout `NOT_ELIGIBLE`; the `EvaluatePayouts` job follows (P3-D12). Owner: the lead.
+
+**Seen by technicians since FIX-TECH-013 (on its branch):** while no payout exists, every completed job on `/earnings` reads "No payout recorded yet"; the screen's payout words were tested against payouts built through the repositories only (plan section 0).
 
 ### G-COM-002-7 No command records a payee's provider reference (lead item, with OD-W6-21; raised by the FIX-COM-002 Part 3 plan, P3-D4)
 
