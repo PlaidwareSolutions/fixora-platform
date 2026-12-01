@@ -6,12 +6,18 @@ import { GateView } from '@fixora/staff-shell';
 import {
   CREDENTIAL_REVIEW_PERMISSION,
   DIAGNOSIS_REVIEW_PERMISSION,
+  DISPATCH_EXCEPTION_PERMISSION,
   decideContext,
   nextAccess,
 } from '../lib/access';
 import { render, testServices } from '../lib/test-services';
 import { OperationsHome } from './operations-home';
-import { CredentialReviewOnly, DiagnosisReviewOnly, PAGE_REFUSED } from './require-permission';
+import {
+  CredentialReviewOnly,
+  DiagnosisReviewOnly,
+  DispatchExceptionsOnly,
+  PAGE_REFUSED,
+} from './require-permission';
 
 /**
  * Founder round 32: the shell admits a holder of either surface's key; each surface's pages mount
@@ -34,6 +40,7 @@ function inShell(permissions: readonly string[], page: ReactNode): string {
 const DIAGNOSIS = [DIAGNOSIS_REVIEW_PERMISSION];
 const CREDENTIAL = [CREDENTIAL_REVIEW_PERMISSION];
 const BOTH = [DIAGNOSIS_REVIEW_PERMISSION, CREDENTIAL_REVIEW_PERMISSION];
+const AGENT = [CREDENTIAL_REVIEW_PERMISSION, DISPATCH_EXCEPTION_PERMISSION];
 
 describe('the page gate', () => {
   it.each([
@@ -43,6 +50,10 @@ describe('the page gate', () => {
     ['credential review', CREDENTIAL, true, CredentialReviewOnly],
     ['credential review', DIAGNOSIS, false, CredentialReviewOnly],
     ['credential review', BOTH, true, CredentialReviewOnly],
+    ['dispatch exceptions', AGENT, true, DispatchExceptionsOnly],
+    ['dispatch exceptions', BOTH, false, DispatchExceptionsOnly],
+    ['dispatch exceptions', CREDENTIAL, false, DispatchExceptionsOnly],
+    ['AI review', AGENT, false, DiagnosisReviewOnly],
   ] as const)('%s page with %j mounts its screen: %s', (_label, held, mounts, Gate) => {
     const markup = inShell(
       held,
@@ -142,5 +153,18 @@ describe('the Operations home and navigation per key', () => {
       '/ops/ai-review',
       '/ops/credentials',
     ]);
+    expect(markup).not.toContain('Dispatch exceptions');
+  });
+
+  it('an operations agent (credential review and dispatch, FIX-ID-009 0102) sees both and no AI review', () => {
+    const markup = inShell(AGENT, <OperationsHome />);
+    expect(links(markup)).toEqual([
+      '/ops',
+      '/ops/credentials',
+      '/ops/dispatch',
+      '/ops/credentials',
+      '/ops/dispatch',
+    ]);
+    expect(markup).not.toContain('AI review');
   });
 });

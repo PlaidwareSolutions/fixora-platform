@@ -46,11 +46,17 @@ const notFixture = (path: string): boolean => !/(^|\/)fixtures\.ts$/.test(path);
 
 describe('source scans', () => {
   it.each([
-    ['ops/ai-review', 'DiagnosisReviewOnly', 'CredentialReviewOnly'],
-    ['ops/credentials', 'CredentialReviewOnly', 'DiagnosisReviewOnly'],
+    ['ops/ai-review', 'DiagnosisReviewOnly'],
+    ['ops/credentials', 'CredentialReviewOnly'],
+    ['ops/dispatch', 'DispatchExceptionsOnly'],
   ])(
-    'every page under app/%s wraps its whole screen in %s, and never in the other gate (founder round 32)',
-    (dir, gate, other) => {
+    'every page under app/%s wraps its whole screen in %s, and never in another gate (founder round 32)',
+    (dir, gate) => {
+      const others = [
+        'DiagnosisReviewOnly',
+        'CredentialReviewOnly',
+        'DispatchExceptionsOnly',
+      ].filter((g) => g !== gate);
       const pages = PAGES.filter(
         ({ path }) => path.startsWith(`app/${dir}/`) && path.endsWith('/page.tsx'),
       );
@@ -63,7 +69,7 @@ describe('source scans', () => {
         expect(code, path).toMatch(
           new RegExp(`return \\(\\s*<${gate}>[\\s\\S]*</${gate}>\\s*\\);`),
         );
-        expect(code, path).not.toContain(other);
+        for (const other of others) expect(code, path).not.toContain(other);
       }
     },
   );
