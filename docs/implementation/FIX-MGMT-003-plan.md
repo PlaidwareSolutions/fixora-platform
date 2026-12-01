@@ -15,7 +15,7 @@
 | F2 | `createTrade` (`{trade_code}`), `createSkill` (`/trades/{tradeId}/skills`, `{skill_code}`), `retireTrade` (`/trades/{tradeId}/retire`) and `retireSkill` (`/skills/{skillId}/retire`), both `{reason_code}`; every code matches `^[A-Z][A-Z0-9_]{0,63}$` | contract; `routes/supply.ts` | D-4: the pattern is checked before sending |
 | F3 | All five routes need `trade.manage`; the four commands are staff power actions (`POWER_ACTIONS`) and declare `AUTH_RECENT_SIGN_IN_REQUIRED` | `routes/supply.ts`; `staff-routes.test.ts`; contract | D-1 gate on `trade.manage`; D-5 step-up |
 | F4 | `trade.manage` has no resource type and is granted to `platform_admin` only (migration 0058) | `0058_identity-supply-reference-permissions.sql` | A contract test ties the key to the seed |
-| F5 | Retiring a trade sets its `retired_at` only; its skills keep their own state. A retired trade takes no new skill (`SUPPLY_REFERENCE_RETIRED`) | `reference-repository.ts`; contract | The statement says the skills are not retired with it; no create-skill control on a retired trade |
+| F5 | Retiring a trade stamps the trade's `retired_at` only, but its skills are retired with it by derivation (a skill counts as retired when it or its trade is); a retired trade takes no new skill (`SUPPLY_REFERENCE_RETIRED`) | contract `retireTrade`; `reference-commands.ts`; `application-repository.ts` `retiredSkillIds` | The statement says the active skills are retired with it; a skill of a retired trade shows "Retired with its trade"; a retired trade offers no control |
 | F6 | A duplicate code is `409 SUPPLY_WRITE_CONFLICT` and writes nothing | runbook; contract | D-6: read again, resend nothing |
 | F7 | The commands take no version (create and retire are set-once) and no reason on create | contract | No `expected_version`; G-MGMT-003-1 |
 
@@ -56,7 +56,7 @@ None of D-1 to D-10 is a Constitution section 31 trigger (no ADR).
 
 Added `src/lib/trades/` (codes, refusals, calls, `useTrades`), `src/components/trades/` (screen, forms), the page `src/app/manage/trades/page.tsx`, `TradesOnly`, the navigation entry and home link, the five forwarded operations, the browser stub and spec, and `src/lib/test-api.ts` (the recording client the call tests share). Extracted `components/common/command.tsx` and `lib/commands/use-screen-read.ts`; the markets screen now uses both, unchanged in behaviour (its 9 browser tests pass).
 
-Local evidence at the commit before this record: typecheck and lint clean; unit 248/248; `next build`; browser suite 45/45 (8 new).
+Local evidence after the review fixes: typecheck and lint clean; unit 248/248; `next build`; browser suite 46/46 (9 new).
 
 **Break by hand (each run, then reverted):**
 
@@ -64,8 +64,14 @@ Local evidence at the commit before this record: typecheck and lint clean; unit 
 | --- | --- | --- |
 | The same key after the step-up | the create-trade key scope made unique per call | `trades-api.test.ts` "a power action without a recent sign-in is refused once ..." |
 | The refusal table equals the contract | `SUPPLY_REFERENCE_RETIRED` removed from `TRADE_CODES` | `refusals.test.ts` "maps every Marketplace Supply code ..." and "a code that exists reads again ..." |
+| A skill of a retired trade is shown as retired (review M1) | `withTrade` forced to false in `trades-screen.tsx` | browser "lists the trades and skills ..." and "retiring a trade says its active skills are retired with it ..." |
 | Stub ids distinct from fixtures | a new trade given a fixture's id | browser "creates a trade and a skill ..." (strict-mode collision; found while writing the stub and fixed) |
 
 ## 6. Review
 
-Independent STANDARD review: recorded below when done.
+Independent STANDARD review of `599100a7`: no blocker, one major, two minors, four nits. All fixed in the following commit.
+
+- **M1 (major).** The retire-trade statement said the trade's skills were not retired with it, and those skills stayed "Active" with retire controls; the server retires them by derivation (F5 as first written was wrong). Fixed: the statement says the active skills are retired with it; a skill of a retired trade shows "Retired with its trade"; a retired trade offers no control; the stub's retired trade now holds a skill; a new browser test covers the statement and the state after.
+- **m2.** Heading levels skipped (h1 to h3, h2 to h4). The panel now accepts level 2: create-trade is h2, the per-trade forms h3.
+- **m3.** The conflict text spoke of creating only, though the retire routes declare the same code. Neutral wording.
+- **Nits.** "Its 1 active skills" wording (gone with M1); the analytics comment; an over-claiming unit test title; the shared `Command` adds the step-up branch to markets, unreachable there because no geography route is a power action (noted; correct if one becomes one).

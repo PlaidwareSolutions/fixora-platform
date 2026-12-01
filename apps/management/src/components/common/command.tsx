@@ -59,7 +59,7 @@ export function Command<T, R extends Refusal<string>>({
   readonly title: string;
   readonly statement: ReactNode;
   readonly valid: boolean;
-  readonly level?: 3 | 4 | undefined;
+  readonly level?: 2 | 3 | 4 | undefined;
   readonly send: () => Promise<CommandResult<T, R>>;
   /** The server's answer on screen; runs once, then the screen is read again. */
   readonly done: (

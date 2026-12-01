@@ -25,7 +25,10 @@ import type { Skill, Trade } from '../../lib/trades/use-trades';
  * opens the sign-in in place, keeping what was typed. A code is confirmed exactly as typed, in full.
  */
 
-/** OD-W8-26 A: no section 15 name exists for trades; the configuration-change name is used. */
+/**
+ * OD-W8-26 A: section 15 gives examples only; trades get their own closed names on the pattern of
+ * `market_configuration_changed` and `market_action`.
+ */
 export const TRADE_REPORTS: ActionReportNames = Object.freeze({
   ok: 'trade_configuration_changed',
   failed: 'trade_action',
@@ -89,7 +92,7 @@ export function CreateTradeForm({ context }: { readonly context: FormContext }) 
       id="create-trade"
       reportAs="create_trade"
       title="Create a trade"
-      level={3}
+      level={2}
       statement={
         <>
           <p>
@@ -131,6 +134,7 @@ export function CreateSkillForm({
       id={id}
       reportAs="create_skill"
       title={`Add a skill to ${trade.trade_code}`}
+      level={3}
       statement={
         <>
           <p>
@@ -199,14 +203,17 @@ export function RetireTradeForm({
       id={id}
       reportAs="retire_trade"
       title={`Retire the trade ${trade.trade_code}`}
+      level={3}
       statement={
         <>
           <p>
             This retires <code>{trade.trade_code}</code> with the reason{' '}
             <code data-testid={`${id}-reason`}>{reason}</code>. It is hidden from new choices and
-            refused for new results; every record that holds it keeps it. Its {String(active)}{' '}
-            active skills are not retired with it: each skill is retired on its own. A retired code
-            cannot be brought back, renamed or deleted.
+            refused for new results; every record that holds it keeps it.{' '}
+            {active === 0
+              ? 'It has no active skill.'
+              : `Its ${active === 1 ? 'active skill is' : `${String(active)} active skills are`} retired with it: no technician can be given ${active === 1 ? 'it' : 'them'} afterwards.`}{' '}
+            A retired code cannot be brought back, renamed or deleted.
           </p>
           <p>{POWER}</p>
         </>
@@ -249,6 +256,7 @@ export function RetireSkillForm({
       id={id}
       reportAs="retire_skill"
       title={`Retire the skill ${skill.skill_code} of ${trade.trade_code}`}
+      level={3}
       statement={
         <>
           <p>

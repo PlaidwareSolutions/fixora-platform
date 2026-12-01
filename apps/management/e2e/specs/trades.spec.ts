@@ -3,6 +3,7 @@ import { type Locator, type Page, expect } from '@playwright/test';
 import { axe, expectConsoleErrors, signInWithEmailCode, stub, test } from '../fixtures';
 import {
   NO_TRADES_ME,
+  RETIRED_SKILL_ID,
   RETIRED_TRADE_ID,
   SKILL_ID,
   TRADE_ID,
@@ -59,7 +60,14 @@ test.describe('the trades screen (FIX-MGMT-003)', () => {
     await ready(page);
     await expect(trade(page, 'PLUMBING').getByTestId('state').first()).toHaveText('Active');
     await expect(trade(page, 'PLUMBING').getByRole('cell', { name: 'LEAK_REPAIR' })).toBeVisible();
-    await expect(trade(page, 'OLD_TRADE').getByTestId('state')).toHaveText('Retired on 2026-11-20');
+    await expect(trade(page, 'OLD_TRADE').getByTestId('state').first()).toHaveText(
+      'Retired on 2026-11-20',
+    );
+    // a skill of a retired trade is retired by derivation and offers no control
+    await expect(
+      trade(page, 'OLD_TRADE').locator('[data-skill="OLD_SKILL"]').getByTestId('state'),
+    ).toHaveText('Retired with its trade');
+    await expect(panel(page, `retire-skill-${RETIRED_SKILL_ID}`)).toHaveCount(0);
     // a retired trade takes no new skill and cannot be retired again
     await expect(panel(page, `create-skill-${RETIRED_TRADE_ID}`)).toHaveCount(0);
     await expect(panel(page, `retire-trade-${RETIRED_TRADE_ID}`)).toHaveCount(0);
@@ -183,7 +191,7 @@ test.describe('the trades screen (FIX-MGMT-003)', () => {
     const tradePanel = `retire-trade-${TRADE_ID}`;
     await page.getByLabel('Reason code for retiring PLUMBING').fill('NO_LONGER_OFFERED');
     const statement = await review(page, tradePanel);
-    await expect(statement).toContainText('not retired with it');
+    await expect(statement).toContainText('It has no active skill.');
     await confirm(page, tradePanel);
     await expect(page.getByTestId('outcome')).toContainText('The trade was retired');
     await expect(trade(page, 'PLUMBING').getByTestId('state').first()).toHaveText(
@@ -196,6 +204,26 @@ test.describe('the trades screen (FIX-MGMT-003)', () => {
       [`/api/v1/manage/trades/${TRADE_ID}/retire`, { reason_code: 'NO_LONGER_OFFERED' }],
     ]);
     expect(ts.violations).toEqual([]);
+  });
+
+  test('retiring a trade says its active skills are retired with it, and then shows them so', async ({
+    page,
+  }) => {
+    const ts = new TradesStub();
+    await enter(page, ts);
+    await ready(page);
+    const tradePanel = `retire-trade-${TRADE_ID}`;
+    await page.getByLabel('Reason code for retiring PLUMBING').fill('NO_LONGER_OFFERED');
+    await expect(await review(page, tradePanel)).toContainText(
+      'Its active skill is retired with it: no technician can be given it afterwards.',
+    );
+    await confirm(page, tradePanel);
+    await expect(page.getByTestId('outcome')).toContainText('The trade was retired');
+    await expect(
+      trade(page, 'PLUMBING').locator('[data-skill="LEAK_REPAIR"]').getByTestId('state'),
+    ).toHaveText('Retired with its trade');
+    await expect(panel(page, `retire-skill-${SKILL_ID}`)).toHaveCount(0);
+    expect(posts(ts)).toHaveLength(1);
   });
 
   test('offline: no change control is offered; back online the trades are read again', async ({

@@ -47,22 +47,33 @@ function OutcomeView({ outcome }: { readonly outcome: Outcome }) {
   );
 }
 
-function State({ retiredAt }: { readonly retiredAt: string | null }) {
-  return retiredAt === null ? (
-    <span data-testid="state">Active</span>
-  ) : (
-    <span data-testid="state">Retired on {retiredOn(retiredAt)}</span>
-  );
+function State({
+  retiredAt,
+  withTrade = false,
+}: {
+  readonly retiredAt: string | null;
+  /** A skill of a retired trade is retired by derivation (contract `retireTrade`; FIX-SUP-007). */
+  readonly withTrade?: boolean;
+}) {
+  if (retiredAt !== null) return <span data-testid="state">Retired on {retiredOn(retiredAt)}</span>;
+  if (withTrade) return <span data-testid="state">Retired with its trade</span>;
+  return <span data-testid="state">Active</span>;
 }
 
-function SkillRow({ skill }: { readonly skill: Skill }) {
+function SkillRow({
+  skill,
+  tradeRetired,
+}: {
+  readonly skill: Skill;
+  readonly tradeRetired: boolean;
+}) {
   return (
     <tr data-skill={skill.skill_code}>
       <td>
         <code>{skill.skill_code}</code>
       </td>
       <td>
-        <State retiredAt={skill.retired_at} />
+        <State retiredAt={skill.retired_at} withTrade={tradeRetired} />
       </td>
     </tr>
   );
@@ -97,19 +108,16 @@ function TradeView({
           </thead>
           <tbody>
             {trade.skills.map((skill) => (
-              <SkillRow key={skill.id} skill={skill} />
+              <SkillRow key={skill.id} skill={skill} tradeRetired={!active} />
             ))}
           </tbody>
         </table>
       )}
-      {context === undefined ? null : (
+      {/* a retired trade's skills are retired with it, so it offers no control */}
+      {context === undefined || !active ? null : (
         <>
-          {active ? (
-            <>
-              <CreateSkillForm key={`s${trade.id}`} context={context} trade={trade} />
-              <RetireTradeForm key={`r${trade.id}`} context={context} trade={trade} />
-            </>
-          ) : null}
+          <CreateSkillForm key={`s${trade.id}`} context={context} trade={trade} />
+          <RetireTradeForm key={`r${trade.id}`} context={context} trade={trade} />
           {trade.skills
             .filter((skill) => skill.retired_at === null)
             .map((skill) => (

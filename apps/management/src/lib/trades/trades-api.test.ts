@@ -53,7 +53,7 @@ describe('the trade calls (FIX-MGMT-003 D-2)', () => {
     expect(seen).toHaveLength(1);
   });
 
-  it('a power action without a recent sign-in is refused once: no renewal, no resend, and the same key after the sign-in', async () => {
+  it('a power action without a recent sign-in is refused once (no renewal, no resend) and the same body keeps its key (the sign-in itself: browser AC-3)', async () => {
     const { deps, seen } = await setup([
       problem(401, 'AUTH_RECENT_SIGN_IN_REQUIRED'),
       ok(trade, 201),

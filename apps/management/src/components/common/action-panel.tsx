@@ -34,7 +34,7 @@ export function ActionPanel({
   /** The screen's own reason to switch actions off: a stale list or a read in flight. */
   readonly blocked: 'stale' | 'reading' | undefined;
   /** The heading level of the panel's title, under its record's heading. */
-  readonly level?: 3 | 4 | undefined;
+  readonly level?: 2 | 3 | 4 | undefined;
   readonly action: Pick<
     ActionState<Refusal<string>>,
     'confirming' | 'busy' | 'setConfirming' | 'clearRefusal'
@@ -44,7 +44,7 @@ export function ActionPanel({
 }) {
   const { actionsAllowed } = useShell();
   const disabled = !actionsAllowed || blocked !== undefined || action.busy;
-  const Heading = level === 3 ? 'h3' : 'h4';
+  const Heading = level === 2 ? 'h2' : level === 3 ? 'h3' : 'h4';
   const statementRef = useRef<HTMLDivElement>(null);
   const triggerRef = useRef<HTMLButtonElement>(null);
   const wasConfirming = useRef(false);

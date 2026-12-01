@@ -21,7 +21,7 @@ export type TradeRefusalId =
 export type TradeRefusal = Refusal<TradeRefusalId>;
 
 export const TRADE_CODES: Readonly<Record<string, Mapped<TradeRefusalId>>> = Object.freeze({
-  // a create of a code that exists, or a concurrent write: nothing was written; read again
+  // a code that exists (create) or a concurrent write (any command): nothing was written; read again
   SUPPLY_WRITE_CONFLICT: { id: 'code_exists', effect: 'refetch' },
   SUPPLY_REFERENCE_UNKNOWN: { id: 'reference_unknown', effect: 'refetch' },
   SUPPLY_REFERENCE_RETIRED: { id: 'reference_retired', effect: 'refetch' },
@@ -34,8 +34,8 @@ export const tradeRefusalOf = (failure: ApiFailure): TradeRefusal =>
 
 const OWN_COPY: Readonly<Record<TradeRefusalId, RefusalCopy>> = Object.freeze({
   code_exists: {
-    title: 'That code exists already, or the list changed',
-    body: 'Nothing was written. The trades were read again: look for the code in the list instead of creating it again.',
+    title: 'That code exists already, or the list changed meanwhile',
+    body: 'Nothing was written. The trades were read again: check the list as it is now before trying again.',
   },
   reference_unknown: {
     title: 'That trade or skill was not found',

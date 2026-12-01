@@ -18,6 +18,7 @@ const CODE = /^[A-Z][A-Z0-9_]{0,63}$/;
 export const TRADE_ID = '40000000-0000-4000-8000-000000000001';
 export const RETIRED_TRADE_ID = '40000000-0000-4000-8000-000000000002';
 export const SKILL_ID = '50000000-0000-4000-8000-000000000001';
+export const RETIRED_SKILL_ID = '50000000-0000-4000-8000-000000000002';
 
 const data = (ADMIN_ME.body as { data: Record<string, unknown> }).data;
 
@@ -74,7 +75,8 @@ export function fixtureTrades(): StubTrade[] {
       id: RETIRED_TRADE_ID,
       trade_code: 'OLD_TRADE',
       retired_at: AT,
-      skills: [],
+      // retired by derivation: its own retired_at is never stamped (FIX-SUP-007)
+      skills: [{ id: RETIRED_SKILL_ID, skill_code: 'OLD_SKILL', retired_at: null }],
     },
   ];
 }
