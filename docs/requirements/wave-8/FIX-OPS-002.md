@@ -1,6 +1,6 @@
 # FIX-OPS-002 - Operations: command/query application layer
 
-**Status:** IN PROGRESS
+**Status:** DONE
 **Wave:** 8 - Operations Hardening
 **Sequence:** 03 of 30 (approved, founder round 23 (2026-11-27); see `docs/execution/wave-8/execution-sequence.md`).
 **Priority:** P0

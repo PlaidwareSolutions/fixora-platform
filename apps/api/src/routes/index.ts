@@ -1,4 +1,13 @@
 import type { CustomerIdentityApplication } from '@fixora/domain-customer-identity/application';
+<<<<<<< HEAD
+=======
+import { DISPATCH_ASSIGN } from '@fixora/domain-marketplace-fulfillment/application';
+import {
+  WORK_ORDER_ENDED_ASSIGNMENT_CLOSE,
+  WORK_ORDER_REJECTION_PATH_CONFIRM,
+} from '@fixora/domain-service-execution/application';
+import type { HomeIntelligenceApplication } from '@fixora/domain-home-intelligence/application';
+>>>>>>> origin/main
 import type { ServiceIdentity } from '@fixora/platform-observability';
 
 import type { RouteDefinition } from '../http/router.js';
@@ -24,7 +33,11 @@ import {
 } from './integrations-webhook.js';
 import { type EmailWebhookComposition, emailWebhookRoutes } from './email-webhook.js';
 import { type TrustRiskRoutesOptions, trustRiskRoutes } from './trust-risk.js';
-import { type OperationsRoutesOptions, operationsRoutes } from './operations.js';
+import {
+  type ManualActionOwningPermissions,
+  type OperationsRoutesOptions,
+  operationsRoutes,
+} from './operations.js';
 import { type PlatformRecordRoutesOptions, platformRecordRoutes } from './platform-records.js';
 
 /**
@@ -88,6 +101,17 @@ export interface ApiDomains {
 }
 
 /**
+ * FIX-OPS-002 Part 2 (plan D-26): each manual-action kind's owning staff-route permission. Held
+ * here, in a composition module, so the Operations route module reaches only Operations' entry
+ * (ADR-0011 T1). Every declared kind has one (`routes/operations.test.ts`).
+ */
+export const MANUAL_ACTION_OWNING_PERMISSIONS: ManualActionOwningPermissions = Object.freeze({
+  DISPATCH_TAKEOVER: DISPATCH_ASSIGN.permission,
+  REJECTION_PATH_CONFIRM: WORK_ORDER_REJECTION_PATH_CONFIRM.permission,
+  WORK_ORDER_STAFF_CLOSE: WORK_ORDER_ENDED_ASSIGNMENT_CLOSE.permission,
+});
+
+/**
  * Every route the API composes, in one place: the bootstrap mounts them and the contract test
  * compares them with `contracts/api/openapi.yaml` (FIX-API-002), so the running API and the
  * published contract cannot drift apart. A domain module adds its routes here when its requirement
@@ -116,6 +140,6 @@ export function apiRoutes(
     ...contractorJobReportRoutes(domains.contractorJobReport),
     ...commerceRoutes(domains.commerce),
     ...platformRecordRoutes(domains.platformRecords),
-    ...operationsRoutes(domains.operations),
+    ...operationsRoutes(domains.operations, MANUAL_ACTION_OWNING_PERMISSIONS),
   ];
 }

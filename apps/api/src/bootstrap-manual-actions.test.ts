@@ -1,0 +1,151 @@
+import type { ManualActionCall } from '@fixora/domain-operations/application';
+import { AppError, defineError } from '@fixora/platform-errors';
+import { describe, expect, test } from 'vitest';
+
+import { type ManualActionOwners, createManualActionPorts } from './bootstrap.js';
+
+/**
+ * FIX-OPS-002 Part 2 plan D-23, D-24: each adapter calls exactly its owning command, in a
+ * transaction of its own, with the action's operation id; the answer class follows what the owning
+ * command did. Only a non-retryable 4xx is a refusal; anything else is rethrown (unresolved).
+ */
+const REFUSED_409 = defineError({
+  code: 'TEST_OWNING_CONFLICT',
+  category: 'CONFLICT',
+  status: 409,
+  retryable: false,
+  message: 'The owning record moved.',
+  owner: 'TEST',
+});
+const RETRYABLE_409 = defineError({
+  code: 'TEST_OWNING_RETRY',
+  category: 'CONFLICT',
+  status: 409,
+  retryable: true,
+  message: 'Try again.',
+  owner: 'TEST',
+});
+const UNAVAILABLE_503 = defineError({
+  code: 'TEST_OWNING_UNAVAILABLE',
+  category: 'INTERNAL',
+  status: 503,
+  retryable: true,
+  message: 'Unavailable.',
+  owner: 'TEST',
+});
+
+const TX = { tx: true };
+
+function owners(behaviour: () => unknown = () => undefined) {
+  const seen: { command: string; tx: unknown; input: Record<string, unknown> }[] = [];
+  let transactions = 0;
+  const record = (command: string) => (tx: unknown, input: Record<string, unknown>) => {
+    seen.push({ command, tx, input });
+    return Promise.resolve(behaviour());
+  };
+  const value = {
+    database: {
+      transaction: async (work: (tx: unknown) => Promise<unknown>) => {
+        transactions += 1;
+        return work(TX);
+      },
+    },
+    fulfillment: {
+      commands: { takeOverServiceRequest: record('takeOverServiceRequest') },
+      queries: { getServiceRequest: () => Promise.resolve({ version: 7 }) },
+    },
+    serviceExecution: {
+      commands: {
+        confirmRejectionPath: record('confirmRejectionPath'),
+        closeWorkOrderAfterAssignmentEnded: record('closeWorkOrderAfterAssignmentEnded'),
+      },
+    },
+  } as unknown as ManualActionOwners;
+  return { value, seen, transactions: () => transactions };
+}
+
+const call = (kind: string): ManualActionCall => ({
+  kind,
+  owningDomain: 'service-execution',
+  operation: 'x',
+  targetType: 'WORK_ORDER',
+  targetId: 'target-1',
+  actorUserId: 'user-1',
+  reasonCode: 'REASON_1',
+  idempotencyKey: 'op-1',
+});
+
+describe('FIX-OPS-002 Part 2: the manual-action adapters', () => {
+  test('each kind calls its own command once, in its own transaction, with the operation id', async () => {
+    const o = owners();
+    const ports = createManualActionPorts(o.value);
+    expect(Object.keys(ports).sort()).toEqual([
+      'DISPATCH_TAKEOVER',
+      'REJECTION_PATH_CONFIRM',
+      'WORK_ORDER_STAFF_CLOSE',
+    ]);
+    const applied = {
+      result: 'APPLIED',
+      outcomeCode: 'APPLIED',
+      executionOperationId: 'op-1',
+    };
+    for (const kind of Object.keys(ports)) {
+      expect(await ports[kind]?.(call(kind))).toEqual(applied);
+    }
+    expect(o.transactions()).toBe(3);
+    const actor = { type: 'user', userId: 'user-1' };
+    expect(o.seen).toEqual([
+      {
+        command: 'takeOverServiceRequest',
+        tx: TX,
+        input: {
+          actor,
+          operationId: 'op-1',
+          requestId: 'target-1',
+          expectedVersion: 7,
+          reasonCode: 'REASON_1',
+        },
+      },
+      {
+        command: 'confirmRejectionPath',
+        tx: TX,
+        input: { actor, operationId: 'op-1', workOrderId: 'target-1' },
+      },
+      {
+        command: 'closeWorkOrderAfterAssignmentEnded',
+        tx: TX,
+        input: { actor, operationId: 'op-1', workOrderId: 'target-1', reasonCode: 'REASON_1' },
+      },
+    ]);
+  });
+
+  test('a non-retryable 4xx is REFUSED with the owning code', async () => {
+    const ports = createManualActionPorts(
+      owners(() => {
+        throw new AppError(REFUSED_409);
+      }).value,
+    );
+    expect(await ports.WORK_ORDER_STAFF_CLOSE?.(call('WORK_ORDER_STAFF_CLOSE'))).toEqual({
+      result: 'REFUSED',
+      outcomeCode: 'TEST_OWNING_CONFLICT',
+      executionOperationId: 'op-1',
+    });
+  });
+
+  test('a retryable error, a 5xx or a non-AppError is rethrown (unresolved), never an answer', async () => {
+    for (const thrown of [
+      new AppError(RETRYABLE_409),
+      new AppError(UNAVAILABLE_503),
+      new Error('boom'),
+    ]) {
+      const ports = createManualActionPorts(
+        owners(() => {
+          throw thrown;
+        }).value,
+      );
+      await expect(ports.REJECTION_PATH_CONFIRM?.(call('REJECTION_PATH_CONFIRM'))).rejects.toBe(
+        thrown,
+      );
+    }
+  });
+});

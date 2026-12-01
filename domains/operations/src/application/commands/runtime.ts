@@ -9,10 +9,12 @@ import type {
   OpsCaseRepository,
   OpsQueueRepository,
 } from '../../domain/aggregates/model.js';
+import type { ManualActionKindDeclaration } from '../../domain/state-machines/invariants.js';
 import { OPERATIONS_REQUEST_INVALID } from '../../domain/errors/operations-application-errors.js';
 import { isRecord, isUuid } from '../../domain/value-objects/checks.js';
 import { OPERATIONS_DOMAIN, operationsLogContext } from '../../domain/value-objects/log-context.js';
 import type { OperationsAggregate } from '../../domain/value-objects/vocabulary.js';
+import type { ManualActionPorts } from '../ports/manual-action-ports.js';
 
 /**
  * What every Operations command and query shares (FIX-OPS-002 plan D-11, D-16; the FIX-ENG-002
@@ -62,6 +64,15 @@ export interface OperationsRuntime {
    * the composition. EMPTY on main, so every escalation is refused until the list is named.
    */
   readonly escalationReasons: readonly string[];
+  /**
+   * FIX-OPS-002 Part 2 (plan D-22): the declared kinds whose port the composition passed; a kind
+   * outside this list cannot be proposed, authorized or executed. Empty where no port is composed.
+   */
+  readonly manualActionKinds: readonly ManualActionKindDeclaration[];
+  /** The composed ports by kind (D-23); called only after the action is saved `EXECUTING`. */
+  readonly manualActionPorts: ManualActionPorts;
+  /** How long an execution waits for its port before the answer is unresolved (D-24; technical). */
+  readonly manualActionPortTimeoutMs: number;
   readonly logger: Logger;
   readonly counter: Counter;
   /** FIX-OPS-004 D-8, D-12: the transactional outbox; required, so no event is silently dropped. */
