@@ -24,6 +24,10 @@ import {
   usd,
 } from '../commands/application.test-support.js';
 
+/** Masks UUIDs so a word check over a JSON body never matches random hex ("fee" is valid hex). */
+const withoutIds = (json: string): string =>
+  json.replace(/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/gi, '<id>');
+
 /**
  * FIX-CON-010 (`GetContractorPayouts`, plan D-5, D-6; section 3) on a real PostgreSQL. No command
  * creates a payout yet (G-COM-002-6), so payouts are seeded through Commerce's repositories and
@@ -156,7 +160,7 @@ describe('FIX-CON-010: GetContractorPayouts', () => {
       'amount_minor',
       'currency',
     ]);
-    expect(JSON.stringify(answer)).not.toMatch(/po_|share|fee|payment|provider|payee/i);
+    expect(withoutIds(JSON.stringify(answer))).not.toMatch(/po_|share|fee|payment|provider|payee/i);
   });
 
   test("another company's payouts are never listed; none recorded is an empty list", async () => {
