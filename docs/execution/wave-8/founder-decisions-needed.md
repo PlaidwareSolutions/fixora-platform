@@ -818,3 +818,11 @@ Raised by `docs/implementation/FIX-OPS-002-plan.md` (Part 2, 2026-12-01). No fou
 - **Gap.** `listOpsQueueCases` answers at most 100 cases for the filters, with `has_more`, and no cursor. A queue holding more than 100 open cases for a filter cannot be paged through on the screen.
 - **What would close it.** A keyset cursor on `listOpsQueueCases` (`opened_at, id`, both orders), an additive Operations change, once a queue first exceeds 100 open cases.
 - **Placeholder (as built).** The page asks for 100 and says "Showing the first N cases. Narrow the filters to see others." when the server reports more; the server-side filters (state, assignee, order) are the way to narrow. No count is invented: the home's per-queue count is the server's own.
+
+## 19. Raised at planning: FIX-OPSW-010 (case workspace)
+
+### G-OPSW-010-1 Start, wait and resume cannot be recorded on a case (lead; raised by `docs/implementation/FIX-OPSW-010-plan.md`, D-3)
+
+- **Gap.** The case machine has the rows `ASSIGNED -> IN_PROGRESS` (start), `IN_PROGRESS -> WAITING_EXTERNAL` and `-> WAITING_CUSTOMER` (wait) and `WAITING_* -> IN_PROGRESS` (resume), but no application command and no route serves them. The requirement's business objective names "mark waiting"; its API list does not include an operation for it.
+- **What would close it.** An additive Operations server row: StartCaseWork, AwaitCase (external or customer) and ResumeCaseWork commands and routes, each with the version and a key, under the existing case keys or new ones the plan of that row decides; the workspace then offers them as it offers the others.
+- **Placeholder (as built).** Not offered. The workspace shows the state the server answered and says, in the states those moves would apply to, that they cannot be recorded yet. A case still resolves from ASSIGNED, IN_PROGRESS, ESCALATED and both WAITING states.

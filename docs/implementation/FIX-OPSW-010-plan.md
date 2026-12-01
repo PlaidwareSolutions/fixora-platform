@@ -74,4 +74,42 @@ Client only (`apps/operations`). No route, permission, table or event is added. 
 
 ## 8. Implementation record
 
-(Filled at delivery.)
+Delivered in one pull request, client only.
+
+### 8.1 What was built
+
+- `/ops/cases/:id` (`app/ops/cases/[caseId]/page.tsx`, `CasesOnly` on `ops-case.read`) mounts `CaseWorkspace` (`components/cases/case-workspace.tsx`): the case, the holder ("you" when it is the signed-in person), the assignment history, the escalations (label and code) and the notes as text, each from `getOpsCase`.
+- `lib/cases/offer.ts` (`caseOffer`): the machine's state sets (`WORKING_STATES`, `ESCALATE_FROM`, `RESOLVE_FROM`, `NOTE_IN`) and the keys decide which of Take, Assign, Escalate, Add a note, Resolve and Close is offered; Take is never offered on the person's own case, and Resolve never on a case nobody holds.
+- `components/cases/case-forms.tsx`: each command through the shared `ActionPanel` and `useAction` (statement, confirmation, busy, refusal). `lib/cases/case-api.ts` sends each with the version read and one key per submission (`submitCommand`, scope `case-<id>:<action>`); success and every `refetch` refusal read the case again. The note and the picked reason and assignee are drafts in the in-memory store; the note draft is cleared only when the server has the note.
+- The assignee picker (`readStaff`): `listUsers` with `status=ACTIVE` and `role_key` for each of `PICKER_ROLE_KEYS` (`ops_agent`, `platform_admin`), first page of each, merged by id, erased users dropped, the current holder left out. It is the one module allowed a role name by the source scan, and `seed.contract.test.ts` holds it equal to the roles the seed grants `ops-case.read` and `ops-case.assign`. Without `user.read` the workspace says why there is no picker.
+- `OPS_ESCALATION_REASONS` in `lib/reason-codes.ts`, tied to `ESCALATION_REASONS` by `reason-codes.contract.test.ts`.
+- Refusals: `lib/cases/refusals.ts` (`already_assigned`, `case_not_found`, `move_not_allowed`, `not_taken`, `reason_unknown`, `write_rejected`; everything else through the review mapping, deny by default), shown by `CaseNotice`.
+- Online-required (D-4): offline, a failed re-read or a read in flight switch every command off; reads on open, visibility, back online and Refresh.
+- Queue rows link to `/ops/cases/:id` (D-6); "Back to the queue" links back.
+- Reports (D-8): `case_opened`; `case_assigned` (take, assign); `case_action` with `<action>:<ok|refused|failed>`; `case_load_failed` and `staff_list_load_failed` on `/ops/cases`. No id, note text or reason is reported.
+- The forwarder allow-list gains `getOpsCase`, `escalateOpsCase`, `addOpsCaseNote`, `resolveOpsCase`, `closeOpsCase` and `listUsers`.
+
+### 8.2 Corrections to the plan
+
+- None of substance. The staff read also reports `staff_list_load_failed`, and erased users are left out of the picker.
+
+### 8.3 Tests
+
+- App unit (`lib/cases/case-api.test.ts`, `components/cases/cases.test.tsx`): each read's and command's method, path, body, key and bearer; the staff read's query and merge; key reuse on a retried note and a new key for another; every refusal's id, effect and text (never the server's); the offer for every state with every key, and without each key; Take never on one's own case; Resolve never untaken; Close only RESOLVED; a CLOSED case offers nothing; no picker without `user.read`; every command off while stale or reading again; the note rule and the kept draft; the picker without the current holder; a failed staff read; the escalation list; the case shown as answered with a note escaped as text; the gate.
+- Contract (`seed.contract.test.ts`, `reason-codes.contract.test.ts`, `source-scan.test.ts`): the seven keys declared once and in no household cell; the picker's roles equal the seed's grants of the case read and assignment, both staff roles; the six operations at their paths; `OpsCaseViewResponse` is answered only under `/api/v1/manage/` and only it and the note request hold `body_text`; the escalation list equals the server's; the calls and the role-name exception.
+- Browser (`e2e/specs/cases.spec.ts`, stateful stub `e2e/case-stub.ts`): take, escalate, note, resolve and close in order with the versions 1 to 5 and five keys, each shown only after the server answered and followed by a read; assign to another from the staff list without the holder; a lost race reads again and the resend carries the new version; a refused note keeps its draft and is accepted once after; offline switches every command off and keeps the draft; a queue row links to the workspace. axe on the workspace. Green three runs in a row; the whole browser suite (106) green.
+
+### 8.4 Hand breaks (each made from a committed state, then restored)
+
+| # | Break | Failed |
+| --- | --- | --- |
+| 1 | Take offered on the person's own case | app unit |
+| 2 | Escalate offered without `ops-case.escalate` | app unit |
+| 3 | Resolve offered on RESOLVED | app unit |
+| 4 | Close offered on every state but CLOSED | app unit |
+| 5 | a note of only whitespace accepted | app unit |
+| 6 | the note draft cleared before the server answers | browser |
+| 7 | commands stay on while offline | browser |
+| 8 | a refusal that says the case changed does not read again | browser |
+| 9 | the picker includes the current holder | app unit |
+| 10 | an escalation reason outside the server's list | contract |
