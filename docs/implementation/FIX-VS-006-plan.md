@@ -66,7 +66,7 @@ No route, migration, contract, event, permission, system actor or ADR is needed.
 | OD-W5-06 | Decided A: no expiry, no reminder, one pending change, the path recorded by the technician and confirmed by a person (2a, 2c, 3b, 3c) |
 | OD-SVC-004-01 | Open: nothing ends the assignment after a confirmed `CANCEL`; not exercised (O-3) |
 | OD-SVC-005-01 | Not exercised: no actor here is both the request's creator and its technician (the `FROZEN_CREATOR_IS_TECHNICIAN` row); FIX-SVC-005's matrix proves the refusal |
-| **G-VS-005-1** (lead, for the owner; cited, not re-raised) | The requirement's "no price" rule predates OD-SVC-006-02 option B (FIX-TECH-021): every scope version, the changed one included, must carry a price. The suite sends two fixture prices; 5c proves the amounts appear only in the scope answers (`confirmScopeV2`, `requestScopeChangeV2`, the current-scope, history and approval-status reads), in `SCOPE_CONFIRMED` and `SCOPE_CHANGE_APPROVED` (v2 `approved_total`), are only the fixture values, and that no payment exists. The proposed amendment of the FIX-VS-005 plan applies here unchanged |
+| **G-VS-005-1** (lead, for the owner; cited, not re-raised) | The requirement's "no price" rule predates OD-SVC-006-02 option B (FIX-TECH-021): every scope version, the changed one included, must carry a price. The suite sends two fixture prices; 5c proves the amounts appear only in the scope answers (`confirmScopeV2`, `requestScopeChangeV2`, the current-scope, history and approval-status reads), in `SCOPE_CONFIRMED` and `SCOPE_CHANGE_APPROVED` (v2 `approved_total`), are only the fixture values, and that no payment exists. The amendment adopted provisionally on 2026-12-01 (FIX-VS-005 plan) applies here, and the requirement's rule is amended the same way |
 
 ## 6. Hand-breaks (run once each, then restored)
 
@@ -103,7 +103,7 @@ After restoring, two more green runs.
 5. The approval event and its audit row read on Staging; no payment adjustment applied.
 6. Cleanup of the synthetic records; nothing real retained.
 
-**Owner and lead inputs Part 2 needs:** the answer to G-VS-005-1, the named engineer, OD-SVC-004-01 if the `CANCEL` path is to be run.
+**Owner and lead inputs Part 2 needs:** the named engineer, OD-SVC-004-01 if the `CANCEL` path is to be run.
 
 ## 9. Evidence
 
