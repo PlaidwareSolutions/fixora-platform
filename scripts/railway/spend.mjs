@@ -515,7 +515,9 @@ export function main(
     const readAt =
       parsed.values.now === undefined ? (now ?? new Date()) : new Date(parsed.values.now);
     if (Number.isNaN(readAt.getTime())) throw new Refusal('--now is not a timestamp');
-    if (checkBudget(manifest).length > 0) {
+    // FIX-DEP-003 D-3: a Production budget is null until the owner sets it, and passes the budget
+    // rule while null; there is still nothing to read spend against
+    if (checkBudget(manifest).length > 0 || manifest?.budget == null) {
       throw new Refusal('the manifest carries no valid monitored budget (D1, D15)');
     }
     const budget = manifest.budget.monthlyDollars;

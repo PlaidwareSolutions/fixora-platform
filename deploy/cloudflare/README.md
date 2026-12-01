@@ -6,7 +6,7 @@ Deployment Manifest to hostnames and sets what the edge does in front of them; t
 themselves come from the FIX-SEC-002 edge baseline, `platform/security/edge/baseline.json`, which is
 read and never forked. `development.json` and `staging.json` exist, both on the one temporary zone
 (`staging.json` written by FIX-DEP-002, D7 and D8 of `docs/implementation/FIX-DEP-002-plan.md`, as
-OD-DEP-004-07 handed over); production is refused.
+OD-DEP-004-07 handed over); `production.json` (FIX-DEP-003 Part 1) binds nothing (section "production.json").
 The private R2 object storage of each environment is in `r2/` (FIX-DEP-005; see "Private R2"
 below).
 
@@ -54,6 +54,19 @@ staging`, `verify` for both configurations, and the Staging R2 CORS rule
 (`node scripts/cloudflare/r2.mjs plan`, `apply` and `verify --environment staging` with the
 `fixora-ops` token, then `r2.mjs prove --environment staging`). Binding is the last live step before
 PR #130 merges, because of the hold below.
+
+## production.json (FIX-DEP-003 Part 1, D-7)
+
+Configuration only. The zone is `null` until the owner records the product domain (OD-W11-04), every
+host is `null`, `cache` is empty and there is no `interimAcceptance`: no role is ever bound on a
+provider default in Production. `zone.dedicatedNonProduction` is `false`, and a Production zone marked
+`true` is `CLOUDFLARE_ZONE`; a Production zone shared with the non-production zone is
+`CLOUDFLARE_ZONE_SHARED` (the two disagree on `dedicatedNonProduction`). The edge baseline
+(`platform/security/edge/baseline.json`) covers Development and Staging only (FIX-SEC-002 D1), so binding
+any Production host is `CLOUDFLARE_ENVIRONMENT` until the baseline names Production (hand-off H-2).
+`apply.mjs` refuses Production, exit 2 and no call, while no zone is configured; once one is, zone-wide
+writes still need `dedicatedNonProduction: true` (D5), so the Production TLS settings wait for a rule
+change under the owner's zone decision (hand-off H-3).
 
 ## One zone, two configurations (FIX-DEP-002 D8)
 
@@ -200,7 +213,10 @@ One private R2 bucket per environment, as source-controlled data (FIX-DEP-005, d
 in `docs/implementation/FIX-DEP-005-plan.md`). It provisions the bucket `@fixora/platform-storage`
 (FIX-DATA-004) signs links for. `r2/development.json` and `r2/staging.json` exist: the owner
 approved the Staging bucket now so that the isolation between the two is proven here
-(OD-DEP-005-06 option A); FIX-DEP-002 adopts it. Production is refused (FIX-DEP-003).
+(OD-DEP-005-06 option A); FIX-DEP-002 adopts it. `r2/production.json` (FIX-DEP-003 Part 1, D-8) names
+Production's own bucket `fixora-production-private` with its account and `locationHint` `null`: `r2.mjs`
+refuses it, exit 2 and no call, while either is unset, and a Production account equal to a test
+environment's is `R2_ISOLATION`. Only Production's bucket may carry `prod`.
 
 | Field                 | Meaning                                                                                                                                                                                                                                                                                                                                                                                                                                |
 | --------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -251,7 +267,7 @@ later command would inherit both environments' keys.
 Exit codes: 0 ok, 1 findings or a failed proof, 2 usage error or guard refusal.
 
 **Order of a run.** The rules first, across every file of `r2/`, each file under its own name (exit
-1, nothing called; a `production.json`, an expiry entry or a key in a file not targeted stops the run
+1, nothing called; a configuration that breaks a rule (an expiry entry, or a key) in a file not targeted stops the run
 too); a `null`
 account refuses (exit 2). Then the **account guard**, which reads only the configured bucket and
 never the bucket list: `GET /accounts/{id}/r2/buckets/{name}` is present (200), absent (404 with the
@@ -304,19 +320,20 @@ administrative write.
 `{account}`, statuses, finding codes and proof object keys. Never a token, a key, a signed link,
 another bucket's name or raw API output.
 
-| Code             | Refused                                                                                                                                                               |
-| ---------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `R2_ENVIRONMENT` | an environment other than `development` and `staging`; a file not named for its environment; one environment in two files                                             |
-| `R2_IDS`         | an account ID neither `null` nor 32 lower-case hex; a field named like a key, secret or token; a 64-hex value; a 32-hex run outside `account.id`; an unknown field    |
-| `R2_BUCKET`      | a name other than `fixora-<environment>-private`, outside the grammar, with another environment's name or `prod`; one name in two files; at run time an absent bucket |
-| `R2_NOT_ENABLED` | at run time, R2 not enabled on the account (exit 2)                                                                                                                   |
-| `R2_SCOPE`       | at run time, an authentication or permission answer on the guard (exit 2), on a read (never a pass) or on a write                                                     |
-| `R2_PUBLIC`      | the r2.dev managed domain on; a custom domain; an unsigned `GET` answered                                                                                             |
-| `R2_CORS`        | written origins; a method other than `PUT`/`GET`; a header outside the two; a `*`, non-https or unbound origin; live CORS other than the derived rule                 |
-| `R2_LIFECYCLE`   | any `expiry` entry; a live rule other than the multipart-abort default                                                                                                |
-| `R2_LOCATION`    | a jurisdiction other than `default`, a class other than `Standard`, an unknown hint; at run time a live jurisdiction or class that differs                            |
-| `R2_ISOLATION`   | a foreign credential's `GET`, `HEAD` or `PUT` on the other environment's bucket answered 2xx, 404 or 412                                                              |
-| `R2_PROOF`       | a step of `prove` that failed or was inconclusive; an unbuilt or unloadable storage package (exit 2)                                                                  |
+| Code                         | Refused                                                                                                                                                               |
+| ---------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `R2_ENVIRONMENT`             | an environment other than `development` and `staging`; a file not named for its environment; one environment in two files                                             |
+| `R2_IDS`                     | an account ID neither `null` nor 32 lower-case hex; a field named like a key, secret or token; a 64-hex value; a 32-hex run outside `account.id`; an unknown field    |
+| `R2_BUCKET`                  | a name other than `fixora-<environment>-private`, outside the grammar, with another environment's name or `prod`; one name in two files; at run time an absent bucket |
+| `R2_NOT_ENABLED`             | at run time, R2 not enabled on the account (exit 2)                                                                                                                   |
+| `R2_SCOPE`                   | at run time, an authentication or permission answer on the guard (exit 2), on a read (never a pass) or on a write                                                     |
+| `R2_PUBLIC`                  | the r2.dev managed domain on; a custom domain; an unsigned `GET` answered                                                                                             |
+| `R2_CORS`                    | written origins; a method other than `PUT`/`GET`; a header outside the two; a `*`, non-https or unbound origin; live CORS other than the derived rule                 |
+| `R2_LIFECYCLE`               | any `expiry` entry; a live rule other than the multipart-abort default                                                                                                |
+| `R2_LOCATION`                | a jurisdiction other than `default`, a class other than `Standard`, an unknown hint; at run time a live jurisdiction or class that differs                            |
+| `R2_ISOLATION`               | a foreign credential's `GET`, `HEAD` or `PUT` on the other environment's bucket answered 2xx, 404 or 412                                                              |
+| `R2_ISOLATION` (FIX-DEP-003) | a Production account that is a test environment's account                                                                                                             |
+| `R2_PROOF`                   | a step of `prove` that failed or was inconclusive; an unbuilt or unloadable storage package (exit 2)                                                                  |
 
 `scripts/cloudflare/r2.test.mjs` proves each code with a deliberate violation against an in-memory
 Cloudflare account and R2 endpoint behind an injected `fetch`; no test calls either.

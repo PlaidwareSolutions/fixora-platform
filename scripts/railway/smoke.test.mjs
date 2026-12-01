@@ -634,10 +634,26 @@ describe('smoke.mjs refusals before any wait (exit 2)', () => {
 
   test('usage: no environment, an unknown one, or a malformed --sha', async () => {
     assert.equal(await world().run([]), 2);
-    assert.equal(await world().run(['--environment', 'production']), 2);
+    assert.equal(await world().run(['--environment', 'prod']), 2);
     const bad = world();
     assert.equal(await bad.run(['--environment', 'staging', '--sha', 'not-a-sha']), 2);
     assert.match(bad.text(), /hexadecimal/);
+  });
+});
+
+describe('smoke.mjs and Production (FIX-DEP-003; hand-off H-1 of FIX-DEP-008 D-4)', () => {
+  test('Production is refused before any call while it is not provisioned as the manifest describes', async () => {
+    const w = world();
+    assert.equal(await w.run(['--environment', 'production', '--sha', SHA]), 2);
+    assert.match(
+      w.text(),
+      /Production manifest's workspace ID, project ID, environment ID, region, budget, recovery\.providerBackups, recovery\.pitr are not set/,
+    );
+    assert.deepEqual(w.calls.railway, []);
+    assert.deepEqual(w.calls.gh, []);
+    assert.deepEqual(w.calls.fetch, []);
+    assert.deepEqual(w.sleeps, []);
+    assert.match(w.lines.at(-1), /environment=production .*result=REFUSED/);
   });
 });
 

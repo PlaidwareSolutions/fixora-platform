@@ -73,6 +73,8 @@ import {
   checkEmailSendBudget,
   checkManifestSet,
   emailSendCapsOf,
+  PRODUCTION_ADAPTERS_OFF,
+  productionUnset,
   composedSections,
   isCanonicalPath,
   loadContext,
@@ -1303,6 +1305,11 @@ describe('deploy/railway/development.json', () => {
       'RAILWAY_RECOVERY recovery',
     ],
     ['point-in-time recovery on', (m) => (m.recovery.pitr = true), 'RAILWAY_RECOVERY recovery'],
+    [
+      'a Production manifest whose API does not seal the migration login (FIX-DEP-003 D-5)',
+      (m) => (m.environment.name = 'production'),
+      'RAILWAY_PRODUCTION fixora-api',
+    ],
     ['an unknown recovery key', (m) => (m.recovery.retentionDays = 7), 'RAILWAY_RECOVERY recovery'],
     [
       'another drill',
@@ -3618,5 +3625,268 @@ describe('the AI worker processing switch as committed (FIX-DIAG-009)', () => {
     });
     assert.equal(states[0], states[1]);
     assert.ok(['off', 'on'].includes(states[0]));
+  });
+});
+
+// ---------------------------------------------------------------------------------------------
+// deploy/railway/production.json (FIX-DEP-003 Part 1, D-1 to D-6; AC-1, AC-2, AC-4)
+// ---------------------------------------------------------------------------------------------
+
+describe('deploy/railway/production.json (FIX-DEP-003)', () => {
+  const productionText = readFileSync(join(repoRoot, 'deploy/railway/production.json'), 'utf8');
+  const productionContext = loadContext(repoRoot, { environment: 'production' });
+  const production = () => JSON.parse(productionText);
+  const productionFindings = (manifest, scoped = productionContext) =>
+    checkManifest(manifest, { ...scoped }).map((item) => `${item.code} ${item.service}`);
+  const otherManifests = ['development', 'staging'].map((environment) =>
+    JSON.parse(readFileSync(join(repoRoot, `deploy/railway/${environment}.json`), 'utf8')),
+  );
+  /** A Production manifest with every owner value filled in for a test, recovery included. */
+  const decided = () => {
+    const manifest = production();
+    manifest.workspace.id = 'ws-production';
+    manifest.project.id = 'prj-production';
+    manifest.environment.id = 'env-production';
+    for (const service of manifest.services) service.region = 'us-east4-eqdc4a';
+    manifest.budget = { monthlyDollars: 100, enforcement: 'monitored' };
+    manifest.recovery = { ...manifest.recovery, providerBackups: 'daily', pitr: true };
+    return manifest;
+  };
+  const productionFake = (state) =>
+    fakeRailway(state, {
+      linked: {
+        workspace: 'ws-production',
+        project: 'prj-production',
+        environment: 'env-production',
+      },
+      recordDir: linkDirOf(repoRoot, 'production'),
+      names: { project: 'Fixora Production', environment: 'production' },
+    });
+  const runProduction = (mode, manifest, fake) =>
+    run(mode, manifest, fake, {}, ['--environment', 'production']);
+
+  test('passes every rule with every ID, region, budget and backup decision null (AC-1)', () => {
+    const manifest = production();
+    assert.deepEqual(productionFindings(manifest), []);
+    assert.equal(manifest.requirement, 'FIX-DEP-003');
+    assert.equal(manifest.environment.name, 'production');
+    assert.equal(manifest.workspace.id, null);
+    assert.equal(manifest.project.id, null);
+    assert.equal(manifest.environment.id, null);
+    assert.equal(manifest.budget, null);
+    assert.deepEqual(manifest.recovery, {
+      providerBackups: null,
+      pitr: null,
+      drill: 'scripts/recovery/restore-drill.mjs',
+    });
+    assert.deepEqual(
+      manifest.services.map((service) => service.name).sort(),
+      yaml.services.map((service) => service.name).sort(),
+    );
+    for (const service of manifest.services) {
+      assert.equal(service.region, null, service.name);
+      assert.equal(service.customDomains, undefined, service.name);
+    }
+    assert.deepEqual(productionUnset(manifest), [
+      'region',
+      'budget',
+      'recovery.providerBackups',
+      'recovery.pitr',
+    ]);
+  });
+
+  test('every adapter is off and nothing is shared with a test environment (AC-4)', () => {
+    const manifest = production();
+    const text = JSON.stringify(manifest);
+    for (const other of otherManifests) {
+      assert.notEqual(manifest.project.name, other.project.name);
+      for (const service of other.services) {
+        for (const value of Object.values(service.variables ?? {})) {
+          // a literal another environment holds that names it, or its account, never appears here
+          if (/staging|development|nawazcoded|r2\.cloudflarestorage/.test(value)) {
+            assert.equal(text.includes(value), false, value);
+          }
+        }
+      }
+    }
+    for (const service of manifest.services) {
+      const variables = service.variables ?? {};
+      for (const [key, off] of Object.entries(PRODUCTION_ADAPTERS_OFF)) {
+        if (Object.hasOwn(variables, key))
+          assert.equal(variables[key], off, `${service.name} ${key}`);
+      }
+      for (const key of ['R2_ACCOUNT_ID', 'R2_BUCKET', 'PUBLIC_STORAGE_ORIGIN']) {
+        assert.equal(Object.hasOwn(variables, key), false, `${service.name} ${key}`);
+      }
+      if (variables.APP_ENV !== undefined) assert.equal(variables.APP_ENV, 'production');
+    }
+    assert.ok(byName(manifest, 'fixora-api').sealedVariables.includes('DATABASE_MIGRATION_URL'));
+    assert.equal(byName(manifest, 'fixora-api').variables.API_CORS_ALLOWED_ORIGINS, 'none');
+  });
+
+  const violations = [
+    [
+      'an adapter switched on',
+      (m) => (byName(m, 'fixora-api').variables.AUTH_PROVIDER = 'stytch'),
+      'RAILWAY_PRODUCTION fixora-api',
+    ],
+    [
+      'real email',
+      (m) => (byName(m, 'fixora-worker').variables.EMAIL_PROVIDER = 'resend'),
+      'RAILWAY_PRODUCTION fixora-worker',
+    ],
+    [
+      'diagnosis processing on',
+      (m) => (byName(m, 'fixora-ai-worker').variables.DIAGNOSIS_PROCESSING = 'on'),
+      'RAILWAY_PRODUCTION fixora-ai-worker',
+    ],
+    [
+      'automatic matching on',
+      (m) => (byName(m, 'fixora-worker').variables.FULFILLMENT_MATCHING_ENABLED = 'true'),
+      'RAILWAY_PRODUCTION fixora-worker',
+    ],
+    [
+      'fixture sign-in in a web client',
+      (m) => (byName(m, 'homeowner-web').variables.PUBLIC_AUTH_PROVIDER = 'fixture'),
+      'RAILWAY_PRODUCTION homeowner-web',
+    ],
+    [
+      'a storage bucket',
+      (m) => (byName(m, 'fixora-api').variables.R2_BUCKET = 'fixora-production-private'),
+      'RAILWAY_PRODUCTION fixora-api',
+    ],
+    [
+      'the migration login not sealed',
+      (m) => (byName(m, 'fixora-api').sealedVariables = []),
+      'RAILWAY_PRODUCTION fixora-api',
+    ],
+    [
+      'an API origin while the API has no Production host',
+      (m) => (byName(m, 'homeowner-web').variables.PUBLIC_API_BASE_URL = 'https://api.example.com'),
+      'RAILWAY_PRODUCTION homeowner-web',
+    ],
+    [
+      'a region other than the approved one',
+      (m) => (byName(m, 'redis').region = 'europe-west4'),
+      'RAILWAY_REGION redis',
+    ],
+    [
+      'backups set before the owner decides',
+      (m) => (m.recovery.providerBackups = 'none'),
+      'RAILWAY_RECOVERY recovery',
+    ],
+    [
+      "the test environments' recovery posture",
+      (m) =>
+        (m.recovery = {
+          providerBackups: 'none',
+          pitr: false,
+          drill: 'scripts/recovery/restore-drill.mjs',
+        }),
+      'RAILWAY_RECOVERY recovery',
+    ],
+    [
+      'a budget shared with the test environments',
+      (m) =>
+        (m.budget = {
+          monthlyDollars: 50,
+          enforcement: 'monitored',
+          shared: ['development', 'staging', 'production'],
+        }),
+      'RAILWAY_BUDGET budget',
+    ],
+    [
+      "Staging's project name",
+      (m) => (m.project.name = 'Fixora Staging'),
+      'RAILWAY_ISOLATION production.json, staging.json',
+    ],
+    [
+      "Staging's project ID",
+      (m) => (m.project.id = otherManifests[1].project.id),
+      'RAILWAY_ISOLATION production.json, staging.json',
+    ],
+    [
+      "Development's environment ID",
+      (m) => (m.environment.id = otherManifests[0].environment.id),
+      'RAILWAY_ISOLATION development.json, production.json',
+    ],
+    [
+      'a shared-variable reference',
+      (m) => (byName(m, 'fixora-api').variables.DATABASE_URL = '${{shared.DATABASE_URL}}'),
+      'RAILWAY_ISOLATION production.json',
+    ],
+    [
+      'the wrong owner',
+      (m) => (m.requirement = 'FIX-DEP-002'),
+      'RAILWAY_ISOLATION production.json',
+    ],
+  ];
+  for (const [label, mutate, expected] of violations) {
+    test(`refuses ${label}`, () => {
+      const manifest = production();
+      mutate(manifest);
+      const found = productionFindings(manifest);
+      assert.ok(found.includes(expected), `${expected} in ${found.join('; ')}`);
+    });
+  }
+
+  test('a test environment may not put Production in its shared budget (FIX-DEP-003 D-3)', () => {
+    const staging = otherManifests[1];
+    const manifest = structuredClone(staging);
+    manifest.budget.shared = ['development', 'staging', 'production'];
+    const found = checkManifest(manifest, {
+      ...loadContext(repoRoot, { environment: 'staging' }),
+    }).map((item) => `${item.code} ${item.service}`);
+    assert.ok(found.includes('RAILWAY_BUDGET budget'), found.join('; '));
+  });
+
+  for (const mode of ['plan', 'apply', 'verify']) {
+    test(`${mode} refuses Production (exit 2, no call) while any ID is null (AC-2)`, () => {
+      const fake = productionFake(emptyState());
+      const result = runProduction(mode, production(), fake);
+      assert.equal(result.code, 2, result.output);
+      assert.match(result.output, /ID\(s\) are not set; nothing was run/);
+      assert.deepEqual(fake.calls, []);
+    });
+
+    test(`${mode} refuses Production (exit 2, no call) while the owner's decisions are unset (AC-2)`, () => {
+      const cases = [
+        ['region', (m) => (byName(m, 'postgres').region = null)],
+        ['budget', (m) => (m.budget = null)],
+        ['recovery.providerBackups', (m) => (m.recovery.providerBackups = null)],
+        ['recovery.pitr', (m) => (m.recovery.pitr = null)],
+      ];
+      for (const [field, unset] of cases) {
+        const manifest = decided();
+        unset(manifest);
+        assert.deepEqual(productionUnset(manifest), [field]);
+        const fake = productionFake(emptyState());
+        const result = runProduction(mode, manifest, fake);
+        assert.equal(result.code, 2, `${field}: ${result.output}`);
+        assert.match(
+          result.output,
+          new RegExp(`Production manifest's ${field.replace('.', '\\.')} are not set by the owner`),
+        );
+        assert.deepEqual(fake.calls, [], field);
+      }
+    });
+  }
+
+  test('with every decision filled in, the rules still refuse backups no owner decision allows (fails closed)', () => {
+    // OD-W11-05: the answer amends RAILWAY_RECOVERY under its own decision; no value passes before it
+    assert.deepEqual(productionUnset(decided()), []);
+    assert.ok(productionFindings(decided()).includes('RAILWAY_RECOVERY recovery'));
+    const fake = productionFake(emptyState());
+    const result = runProduction('plan', decided(), fake);
+    assert.equal(result.code, 1, result.output);
+    assert.match(result.output, /RAILWAY_RECOVERY recovery/);
+    assert.deepEqual(fake.calls, []);
+  });
+
+  test('a Production manifest is never applied under another environment', () => {
+    const fake = productionFake(emptyState());
+    const result = run('plan', decided(), fake, {}, ['--environment', 'staging']);
+    assert.equal(result.code, 2);
+    assert.deepEqual(fake.calls, []);
   });
 });

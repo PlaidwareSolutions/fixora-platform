@@ -38,8 +38,11 @@ export const DEPLOYMENT_YAML_PATH = 'docs/06-build/railway-cloudflare-deployment
 /** The configuration of one environment. */
 export const configPathOf = (environment) => `${CONFIG_DIR}/${environment}.json`;
 
-/** The only environments a configuration may target (D1); production is FIX-DEP-003's and the owner's. */
-export const ENVIRONMENTS = Object.freeze(['development', 'staging']);
+/**
+ * The environments a configuration may target (D1; FIX-DEP-003 D-7 adds `production`, which binds
+ * nothing until the edge baseline covers it and the owner records the zone, OD-W11-04).
+ */
+export const ENVIRONMENTS = Object.freeze(['development', 'staging', 'production']);
 
 /** Every DNS record this requirement writes carries exactly this comment (D5). */
 export const RECORD_COMMENT = 'fixora FIX-DEP-004';
@@ -646,7 +649,25 @@ export function checkConfig(config, context) {
     !Array.isArray(baseline?.environments) ||
     !baseline.environments.includes(config.environment)
   ) {
-    fail('CLOUDFLARE_ENVIRONMENT', 'environment', 'is not an environment of the edge baseline');
+    // FIX-DEP-003 D-7: the edge baseline covers Development and Staging only (FIX-SEC-002 D1). A
+    // Production configuration that binds nothing passes; binding a Production host needs the
+    // baseline to name Production first, a FIX-SEC-002 decision (hand-off H-2).
+    if (config.environment !== 'production' || boundHosts(config).size > 0) {
+      fail(
+        'CLOUDFLARE_ENVIRONMENT',
+        'environment',
+        config.environment === 'production'
+          ? 'binds a Production host while the edge baseline does not cover Production (FIX-SEC-002 D1; FIX-DEP-003 hand-off H-2)'
+          : 'is not an environment of the edge baseline',
+      );
+    }
+  }
+  if (config.environment === 'production' && config.zone?.dedicatedNonProduction !== false) {
+    fail(
+      'CLOUDFLARE_ZONE',
+      'zone',
+      'a Production zone is never dedicated to non-production (FIX-DEP-003 D-7)',
+    );
   }
   if (config.baseline !== BASELINE_PATH) {
     fail('CLOUDFLARE_BASELINE', 'baseline', `is not ${BASELINE_PATH} (read, never forked, D3)`);
