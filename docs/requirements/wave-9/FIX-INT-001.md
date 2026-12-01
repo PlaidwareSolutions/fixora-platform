@@ -1,6 +1,6 @@
 # FIX-INT-001 - Intelligence Platform: schema, aggregate and repository foundation
 
-**Status:** READY
+**Status:** IN PROGRESS
 **Wave:** 9 - Growth + Intelligence
 **Sequence:** 04 of 16 (approved, founder round 27 (2026-11-28); see `docs/execution/wave-9/execution-sequence.md`). May start once FIX-GROW-001 merges; lane B is disjoint from lane A.
 **Priority:** P0

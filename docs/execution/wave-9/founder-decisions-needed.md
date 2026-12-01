@@ -325,6 +325,18 @@ Carried from earlier registers and relevant here (references only, section 3): O
 - **Blocks.** FIX-GROW-003 (the run rules). Not FIX-GROW-001.
 - **Placeholder (fails closed).** A run stores only `scheduled_for`, `started_at` and `ended_at`, each written once; no run state is stored. FIX-GROW-003 reads the campaign's state (`RUNNING`, `PAUSED`, `COMPLETED`), and OD-W9-24's "a failed run stops (`PAUSED`)" as the campaign's state, or proposes a run machine by amendment.
 
+### G-INT-001-1 Metrics that count distinct households (lead item; raised by the FIX-INT-001 plan, section 5)
+
+- **Question.** Some candidate metrics of OD-W9-13 (the business plan's "repeat rate", "referral rate") count distinct households or people, not events. A distinct count needs a stable key per household in `intelligence`, which OD-W9-15 and section 18 ("minimize PII") argue against, and the key would be person-linked (erasure, OD-W9-21).
+- **Blocks.** FIX-INT-002 and FIX-INT-004 for those metrics only. Not FIX-INT-001.
+- **Placeholder (fails closed).** No household, property or person column exists on facts or metric values; a metric is a count of events (or a ratio of two counts) per market or service region. A metric that needs distinct households is not defined until a decision names how a household is keyed (for example, a key held by the source domain and read through its port) and counsel's OD-W9-22 answer covers it.
+
+### G-INT-001-2 Which variants an experiment offers (lead item; raised by the FIX-INT-001 plan, section 5)
+
+- **Question.** Intelligence owns experiments and deterministic assignment (outline A-4); Growth's `ExperimentVariant` was not built (FIX-GROW-001 D-4). Where is the list of an experiment's variants, and their split, recorded?
+- **Blocks.** FIX-INT-003 (the deterministic assignment rule) and the first founder-approved experiment (OD-W9-11). Not FIX-INT-001.
+- **Placeholder (fails closed).** An assignment stores an opaque variant code; no variant list or split is stored, and no experiment can run (OD-W9-11 A). FIX-INT-003's pure rule takes the variant list as its input; the storage of that list arrives by expand migration with the first approved experiment.
+
 ## 3. Carried from earlier registers (references only; each stays open where it is)
 
 - OD-W7-05 (maintenance source) and FD-13 (option A decided, no computed state): no maintenance-due or warranty-expiring trigger exists (outline G-8).

@@ -50,8 +50,10 @@ import {
  * `ecosystem-foundation` file read back unchanged after it, and the `ecosystem` schema is created
  * empty. Since FIX-GROW-001 (D-25) it proves the same for the growth foundation: a Wave 8
  * Operations case and an Ecosystem partner written below the `growth-foundation` file read back
- * unchanged after it, and the `growth` schema is created empty. Fails closed without the variable;
- * nothing is skipped.
+ * unchanged after it, and the `growth` schema is created empty. Since FIX-INT-001 (D-21) it proves
+ * the same for the intelligence foundation: a Wave 9 Growth campaign and a Wave 8 Operations case
+ * written below the `intelligence-foundation` file read back unchanged after it, and the
+ * `intelligence` schema is created empty. Fails closed without the variable; nothing is skipped.
  */
 const SCHEMAS = APPROVED_SCHEMAS.map((schema) => schema.name);
 const UNSET =
@@ -900,6 +902,91 @@ describe('FIX-DEP-007 migration gate against a real PostgreSQL', () => {
            FROM information_schema.tables WHERE table_schema = 'growth'`,
         ),
       ).toEqual([{ tables: '12', rows: '0' }]);
+      await db().awaitMigrations({ waitMs: 0 });
+    } finally {
+      await rm(scratch, { recursive: true, force: true });
+    }
+  });
+
+  test('FIX-INT-001 D-21: a Wave 9 Growth campaign and a Wave 8 Operations case stored before the intelligence foundation survive it, with nothing pending and no drift', async () => {
+    const internals = handleInternals(db());
+    if (internals === undefined) throw new Error('the handle has no internals');
+    const bundled = await readMigrationDirectory(defaultMigrationsDirectory());
+    const foundation = bundled.files.findIndex((file) =>
+      file.fileName.endsWith('_intelligence-foundation.sql'),
+    );
+    expect(foundation).toBeGreaterThan(0);
+    const before = bundled.files.slice(0, foundation);
+    const scratch = await mkdtemp(join(tmpdir(), 'fixora-migrations-before-intelligence-'));
+    const bare = createDatabaseTestAdmin(db(), {
+      tables: BUNDLED_MIGRATION_TABLES,
+      functions: BUNDLED_MIGRATION_FUNCTIONS,
+    });
+    try {
+      for (const file of before) await copyFile(file.path, join(scratch, file.fileName));
+      await ta().tearDown();
+      await bare.setUp();
+      const run = (mode: 'apply' | 'plan', directory?: string) =>
+        runMigrations({ driver: internals.driver, log: internals.log, mode, directory });
+      const first = await run('apply', scratch);
+      expect(first.applied.map((row) => row.version)).toEqual(before.map((file) => file.version));
+      expect(
+        await ta().rows("SELECT to_regclass('intelligence.event_projections') IS NULL AS absent"),
+      ).toEqual([{ absent: true }]);
+
+      // the latest merged data, written by raw SQL: a Growth campaign (Wave 9, FIX-GROW-001) and
+      // an Operations case (Wave 8, FIX-OPS-001)
+      const ids = { campaign: randomUUID(), opsCase: randomUUID() };
+      const statements: readonly (readonly [string, readonly (string | null)[]])[] = [
+        [
+          `INSERT INTO growth.campaigns (id, campaign_type, display_name)
+           VALUES ($1, 'SEASONAL_MAINTENANCE_REMINDER', 'Upgrade probe campaign')`,
+          [ids.campaign],
+        ],
+        [
+          `INSERT INTO operations.ops_cases (id, case_kind, subject_type, subject_id, opened_at)
+           VALUES ($1, 'UPGRADE_PROBE', 'WORK_ORDER', $2, now())`,
+          [ids.opsCase, randomUUID()],
+        ],
+      ];
+      for (const [sql, params] of statements) await ta().rows(sql, params);
+      const snapshot = async () => ({
+        campaigns: await ta().rows(
+          'SELECT to_jsonb(t) AS row FROM growth.campaigns t WHERE id = $1',
+          [ids.campaign],
+        ),
+        ops_cases: await ta().rows(
+          'SELECT to_jsonb(t) AS row FROM operations.ops_cases t WHERE id = $1',
+          [ids.opsCase],
+        ),
+      });
+      const stored = await snapshot();
+
+      const upgrade = await run('apply');
+      expect(upgrade.applied.map((row) => row.version)).toEqual(
+        bundled.files.slice(foundation).map((file) => file.version),
+      );
+      const plan = await run('plan');
+      expect(plan.ledger_version).toBe(newest);
+      expect(plan.pending).toEqual([]);
+      expect(plan.applied).toEqual([]);
+      expect(await snapshot()).toEqual(stored);
+      // the intelligence schema is created empty: nothing is projected or backfilled from another
+      // domain, and no metric is defined (OD-W9-13 placeholder)
+      expect(
+        await ta().rows<{ tables: string; rows: string }>(
+          `SELECT count(*)::text AS tables,
+                  ((SELECT count(*) FROM intelligence.event_projections)
+                   + (SELECT count(*) FROM intelligence.analytics_facts)
+                   + (SELECT count(*) FROM intelligence.metric_definitions)
+                   + (SELECT count(*) FROM intelligence.metric_values)
+                   + (SELECT count(*) FROM intelligence.metric_value_sources)
+                   + (SELECT count(*) FROM intelligence.experiments)
+                   + (SELECT count(*) FROM intelligence.experiment_assignments)
+                   + (SELECT count(*) FROM intelligence.model_evaluations))::text AS rows
+           FROM information_schema.tables WHERE table_schema = 'intelligence'`,
+        ),
+      ).toEqual([{ tables: '9', rows: '0' }]);
       await db().awaitMigrations({ waitMs: 0 });
     } finally {
       await rm(scratch, { recursive: true, force: true });
