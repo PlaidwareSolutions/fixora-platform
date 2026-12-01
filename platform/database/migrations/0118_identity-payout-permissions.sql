@@ -1,4 +1,4 @@
--- 0116_identity-payout-permissions.sql (FIX-COM-002 Part 3)
+-- 0118_identity-payout-permissions.sql (FIX-COM-002 Part 3)
 -- owner: customer-identity
 --
 -- The permissions Commerce declares for its payout routes (FIX-COM-002 plan P3-D10; ADR-0012 R11,

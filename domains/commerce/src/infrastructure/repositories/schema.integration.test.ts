@@ -57,7 +57,7 @@ const AMOUNT_COLUMNS: Readonly<Record<string, 'positive' | 'non-negative' | 'sig
   'provider_call_intents.amount_minor': 'positive',
   // FIX-COM-004 Part 2 (migration 0092): the amount a provider reported in a webhook fact
   'provider_event_fact_amounts.amount_minor': 'positive',
-  // FIX-COM-002 Part 3 (migration 0115): the payout amount a person's release asked the provider for
+  // FIX-COM-002 Part 3 (migration 0117): the payout amount a person's release asked the provider for
   'payout_release_intents.amount_minor': 'positive',
 };
 
@@ -109,7 +109,7 @@ describe('FIX-COM-001 AC-1 to AC-4, AC-6: the commerce schema', () => {
         // FIX-COM-004 Part 3 (migration 0113): the provider sweep's records
         'provider_event_fact_sweeps',
         'provider_call_read_attempts',
-        // FIX-COM-002 Part 3 (migration 0115): the payee references and the release intents
+        // FIX-COM-002 Part 3 (migration 0117): the payee references and the release intents
         'payee_provider_references',
         'payout_release_intents',
       ].sort(),
@@ -170,7 +170,7 @@ describe('FIX-COM-001 AC-1 to AC-4, AC-6: the commerce schema', () => {
         'provider_call_intents.split_rate_bps',
         // FIX-COM-004 Part 3 (migration 0113): an examination's number, never an amount
         'provider_call_read_attempts.attempt',
-        // FIX-COM-002 Part 3 (migration 0115): the release rule version a release used
+        // FIX-COM-002 Part 3 (migration 0117): the release rule version a release used
         'payout_release_intents.rule_policy_version',
         'reconciliation_items.version',
       ].sort(),
@@ -358,7 +358,7 @@ describe('FIX-COM-001 AC-1 to AC-4, AC-6: the commerce schema', () => {
     );
     // FIX-COM-004 Part 1: the two records of consumed facts (migration 0082); Part 2 two more (0092)
     // FIX-COM-004 Part 3: the provider sweep's two records (0113), ids, codes and instants only
-    // FIX-COM-002 Part 3: the payee references and the release intents (0115), both CONFIDENTIAL
+    // FIX-COM-002 Part 3: the payee references and the release intents (0117), both CONFIDENTIAL
     expect(comments).toHaveLength(24);
     for (const row of comments) {
       expect(row.comment, row.name).toMatch(
@@ -657,7 +657,7 @@ describe('FIX-COM-001 AC-1 to AC-4, AC-6: the commerce schema', () => {
         'attempted_at',
         'created_at',
       ],
-      // FIX-COM-002 Part 3 (plan P3-D4, P3-D7; migration 0115)
+      // FIX-COM-002 Part 3 (plan P3-D4, P3-D7; migration 0117)
       payee_provider_references: [
         'id',
         'payee_organization_id',
