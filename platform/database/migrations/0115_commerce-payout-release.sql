@@ -1,4 +1,4 @@
--- 0114_commerce-payout-release.sql (FIX-COM-002 Part 3; provisional number, renumbered by the queue if another lane merges first)
+-- 0115_commerce-payout-release.sql (FIX-COM-002 Part 3)
 -- owner: commerce
 --
 -- Payout evaluation and the person's release (FIX-COM-002 plan P3-D4, P3-D7; OD-W6-07 option A,

@@ -24,7 +24,7 @@ import {
 import { amountOf, assertTransaction, insertOne, write } from './sql.js';
 
 /**
- * FIX-COM-002 Part 3 (plan P3-D4, P3-D7; migration `0114`): the payee's provider reference and the
+ * FIX-COM-002 Part 3 (plan P3-D4, P3-D7; migration `0115`): the payee's provider reference and the
  * payout release intent. The reference is append only; the intent's ask is fixed once written and its
  * resolution and reconciliation item are each written once (a guard trigger holds both). Amounts are
  * read as text and built with `@fixora/money` (ADR-0018 M-8). Nothing here is logged.

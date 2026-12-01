@@ -59,7 +59,7 @@ export const PAYMENT_STAFF_READ = declare({
     'Read any payment with its fee split, provider calls and reconciliation items (staff).',
 });
 
-// FIX-COM-002 Part 3 (plan P3-D10; migration `0115`): staff keys held by `platform_admin`
+// FIX-COM-002 Part 3 (plan P3-D10; migration `0116`): staff keys held by `platform_admin`
 export const PAYOUT_EVALUATE = declare({
   key: 'payout.evaluate',
   description:

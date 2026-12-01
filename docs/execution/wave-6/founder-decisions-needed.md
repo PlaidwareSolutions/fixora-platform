@@ -405,7 +405,7 @@ Not a founder decision by itself. A payout pays one payee share less the capture
 
 ### G-COM-002-7 No command records a payee's provider reference (lead item, with OD-W6-21; raised by the FIX-COM-002 Part 3 plan, P3-D4)
 
-Not a founder decision. OD-W6-21 option A has a person run the provider's hosted onboarding for each test payee; `commerce.payee_provider_references` (migration 0114) holds the resulting reference, and **the payee is active exactly when its reference is recorded**. No command writes it (section 7 names none); only tests do. A payee the provider restricts after its reference is recorded is seen only when the provider declines the payout (`FAILED`). **Remedy:** an onboarding command (`onboardPayee` through the port, a section 7 amendment) and a `getPayeeStatus` read at evaluation, outside any transaction, before any real payout. Owner: the lead.
+Not a founder decision. OD-W6-21 option A has a person run the provider's hosted onboarding for each test payee; `commerce.payee_provider_references` (migration 0115) holds the resulting reference, and **the payee is active exactly when its reference is recorded**. No command writes it (section 7 names none); only tests do. A payee the provider restricts after its reference is recorded is seen only when the provider declines the payout (`FAILED`). **Remedy:** an onboarding command (`onboardPayee` through the port, a section 7 amendment) and a `getPayeeStatus` read at evaluation, outside any transaction, before any real payout. Owner: the lead.
 
 ### G-COM-002-8 After the release call, a later provider fact about a payout reaches a person only (lead item; raised by the FIX-COM-002 Part 3 plan, P3-D1, P3-D7)
 

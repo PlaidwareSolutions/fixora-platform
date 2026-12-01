@@ -52,7 +52,7 @@ const COMMERCE_TABLES = [
   ['commerce.reconciliation_item_operations', 'commerce-reconciliation-item-operation'],
   ['commerce.provider_event_fact_sweeps', 'commerce-provider-event-fact-sweep'],
   ['commerce.provider_call_read_attempts', 'commerce-provider-call-read-attempt'],
-  // FIX-COM-002 Part 3 (P3-D15; migration 0114)
+  // FIX-COM-002 Part 3 (P3-D15; migration 0115)
   ['commerce.payee_provider_references', 'commerce-payee-provider-reference'],
   ['commerce.payout_release_intents', 'commerce-payout-release-intent'],
   ['commerce.aggregate_operations', 'commerce-aggregate-operation'],

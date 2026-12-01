@@ -677,7 +677,7 @@ export const RETENTION_CLASSES: RetentionRegistry = Object.freeze([
     'INTERNAL',
     'Each examination of an unknown provider call by the provider sweep and what it found: ids, codes and instants only (append only).',
   ),
-  // FIX-COM-002 Part 3 (plan P3-D4, P3-D7, P3-D15; migration 0114): a payee's provider reference and a
+  // FIX-COM-002 Part 3 (plan P3-D4, P3-D7, P3-D15; migration 0115): a payee's provider reference and a
   // person's payout release requests, financial records
   commerceRecord(
     'commerce-payee-provider-reference',
