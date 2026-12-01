@@ -37,6 +37,10 @@ export const CASE_AGENT_ME: MeAnswer = {
         'ops-case.resolve',
         'ops-case.close',
         'user.read',
+        'ops-manual-action.propose',
+        'ops-manual-action.authorize',
+        'ops-manual-action.execute',
+        'dispatch.assign',
       ],
     },
     meta: {},
@@ -94,7 +98,27 @@ const BODY_FIELDS: Readonly<Record<string, readonly string[]>> = {
   notes: ['body_text', 'expected_version'],
   resolution: ['expected_version'],
   closure: ['expected_version'],
+  'manual-actions': ['action_kind', 'expected_version', 'reason_code', 'target_id', 'target_type'],
+  authorization: ['expected_version'],
+  execution: ['expected_version'],
 };
+
+export interface StubAction {
+  id: string;
+  action_kind: string;
+  target_type: string;
+  target_id: string;
+  reason_code: string;
+  state: string;
+  proposed_by_user_id: string;
+  proposed_at: string;
+  authorized_by_user_id: string | null;
+  authorized_at: string | null;
+  execution_started_at: string | null;
+  outcome_code: string | null;
+  finished_at: string | null;
+  version: number;
+}
 
 const staffUser = (id: string, role: string) => ({
   user_id: id,
@@ -125,6 +149,16 @@ export class CaseStub {
     escalated_at: string;
   }[] = [];
   notes: { id: string; author_user_id: string; body_text: string; written_at: string }[] = [];
+  actions: StubAction[] = [];
+  /** How the owning domain answers an execution, applied at the next read; `null`: not known yet. */
+  executionOutcome: { state: 'SUCCEEDED' | 'REJECTED' | 'FAILED'; code: string } | null = {
+    state: 'SUCCEEDED',
+    code: 'APPLIED',
+  };
+  /** The proposer may not authorize (a second-person kind, OD-W8-04 B). */
+  secondPersonRequired = false;
+  /** The power action's sign-in is older than 15 minutes (OD-W8-24 A). */
+  signInStale = false;
   readonly requests: Recorded[] = [];
   readonly violations: string[] = [];
   failNext: { match: RegExp; answer: ApiAnswer } | undefined;
@@ -182,6 +216,17 @@ export class CaseStub {
 
   private read(request: ApiRequestView): ApiAnswer | undefined {
     const { path, query } = request;
+    if (path === `/api/v1/manage/ops/cases/${CASE_ID}/manual-actions`) {
+      for (const a of this.actions) {
+        if (a.state === 'EXECUTING' && this.executionOutcome !== null) {
+          a.state = this.executionOutcome.state;
+          a.outcome_code = this.executionOutcome.code;
+          a.finished_at = this.at();
+          a.version += 1;
+        }
+      }
+      return ok({ case_id: CASE_ID, manual_actions: this.actions });
+    }
     if (path === `/api/v1/manage/ops/cases/${CASE_ID}`) {
       return ok({
         case: this.summary(),
@@ -215,8 +260,10 @@ export class CaseStub {
   private write(request: ApiRequestView, key: string | undefined): ApiAnswer {
     const { method, path, body } = request;
     if (key === undefined) this.violations.push(`${method} ${path}: no Idempotency-Key`);
-    const m = /^\/api\/v1\/manage\/ops\/cases\/([0-9a-f-]{36})\/([a-z]+)$/.exec(path);
+    const action = /^\/api\/v1\/manage\/ops\/manual-actions\/([0-9a-f-]{36})\/([a-z]+)$/.exec(path);
+    const m = /^\/api\/v1\/manage\/ops\/cases\/([0-9a-f-]{36})\/([a-z-]+)$/.exec(path) ?? action;
     const command = m?.[2] ?? '';
+    if (m === null) this.violations.push(`${method} ${path}: not an Operations case route`);
     const record = (body ?? {}) as Record<string, unknown>;
     const fields = Object.keys(record).sort();
     if (JSON.stringify(fields) !== JSON.stringify(BODY_FIELDS[command] ?? [])) {
@@ -228,6 +275,11 @@ export class CaseStub {
       return replay.fingerprint === fingerprint
         ? replay.answer
         : err(409, 'IDEMPOTENCY_KEY_REUSED');
+    }
+    if (action !== null) {
+      const answer = this.step(action[1] ?? '', command, record);
+      if (key !== undefined && answer.status < 500) this.stored.set(key, { fingerprint, answer });
+      return answer;
     }
     if (m?.[1] !== CASE_ID) return err(404, 'OPERATIONS_CASE_NOT_FOUND');
     if (this.changedByOtherFirst) {
@@ -243,6 +295,40 @@ export class CaseStub {
     const answer = this.apply(command, record);
     if (key !== undefined && answer.status < 500) this.stored.set(key, { fingerprint, answer });
     return answer;
+  }
+
+  private step(id: string, command: string, record: Record<string, unknown>): ApiAnswer {
+    const found = this.actions.find((a) => a.id === id);
+    if (found === undefined) return err(404, 'OPERATIONS_MANUAL_ACTION_NOT_FOUND');
+    if (record.expected_version !== found.version) return err(409, 'VERSION_CONFLICT');
+    const answer = (status: number): ApiAnswer => ({
+      status,
+      body: {
+        data: { manual_action: found, case: this.summary() },
+        meta: { request_id: NIL, correlation_id: NIL },
+      },
+    });
+    if (command === 'authorization') {
+      if (found.state !== 'PROPOSED') return err(409, 'OPERATIONS_MANUAL_ACTION_MOVE_NOT_ALLOWED');
+      if (this.secondPersonRequired && found.proposed_by_user_id === AGENT_ID) {
+        return err(403, 'OPERATIONS_SECOND_PERSON_REQUIRED');
+      }
+      found.state = 'AUTHORIZED';
+      found.authorized_by_user_id = AGENT_ID;
+      found.authorized_at = this.at();
+      found.version += 1;
+      return answer(200);
+    }
+    if (command === 'execution') {
+      if (this.signInStale) return err(403, 'AUTH_RECENT_SIGN_IN_REQUIRED');
+      if (found.state !== 'AUTHORIZED')
+        return err(409, 'OPERATIONS_MANUAL_ACTION_MOVE_NOT_ALLOWED');
+      found.state = 'EXECUTING';
+      found.execution_started_at = this.at();
+      found.version += 1;
+      return answer(202);
+    }
+    return err(404, 'NOT_FOUND');
   }
 
   private apply(command: string, record: Record<string, unknown>): ApiAnswer {
@@ -306,6 +392,39 @@ export class CaseStub {
         if (this.current() === undefined) return err(409, 'OPERATIONS_CASE_NOT_TAKEN');
         this.state = 'RESOLVED';
         return moved({});
+      }
+      case 'manual-actions': {
+        if (!WORKING.includes(this.state))
+          return err(409, 'OPERATIONS_MANUAL_ACTION_CASE_NOT_OPEN');
+        if (record.target_id !== '00000301-0000-4000-8000-000000000000') {
+          this.violations.push(`propose: target ${String(record.target_id)}`);
+        }
+        const id = this.next();
+        this.actions.push({
+          id,
+          action_kind: String(record.action_kind),
+          target_type: String(record.target_type),
+          target_id: String(record.target_id),
+          reason_code: String(record.reason_code),
+          state: 'PROPOSED',
+          proposed_by_user_id: AGENT_ID,
+          proposed_at: this.at(),
+          authorized_by_user_id: null,
+          authorized_at: null,
+          execution_started_at: null,
+          outcome_code: null,
+          finished_at: null,
+          version: 1,
+        });
+        this.version += 1;
+        const created = this.actions.at(-1);
+        return {
+          status: 201,
+          body: {
+            data: { manual_action: created, case: this.summary() },
+            meta: { request_id: NIL, correlation_id: NIL },
+          },
+        };
       }
       case 'closure': {
         if (this.state !== 'RESOLVED') return err(409, 'OPERATIONS_CASE_MOVE_NOT_ALLOWED');

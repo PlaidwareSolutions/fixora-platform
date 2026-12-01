@@ -826,3 +826,17 @@ Raised by `docs/implementation/FIX-OPS-002-plan.md` (Part 2, 2026-12-01). No fou
 - **Gap.** The case machine has the rows `ASSIGNED -> IN_PROGRESS` (start), `IN_PROGRESS -> WAITING_EXTERNAL` and `-> WAITING_CUSTOMER` (wait) and `WAITING_* -> IN_PROGRESS` (resume), but no application command and no route serves them. The requirement's business objective names "mark waiting"; its API list does not include an operation for it.
 - **What would close it.** An additive Operations server row: StartCaseWork, AwaitCase (external or customer) and ResumeCaseWork commands and routes, each with the version and a key, under the existing case keys or new ones the plan of that row decides; the workspace then offers them as it offers the others.
 - **Placeholder (as built).** Not offered. The workspace shows the state the server answered and says, in the states those moves would apply to, that they cannot be recorded yet. A case still resolves from ASSIGNED, IN_PROGRESS, ESCALATED and both WAITING states.
+
+## 20. Raised at planning: FIX-OPSW-011 (authorized manual actions)
+
+### G-OPSW-011-1 The rejection-path confirm has no closed reason list (owner; raised by `docs/implementation/FIX-OPSW-011-plan.md`, D-2)
+
+- **Gap.** A proposal needs a reason code (OD-W8-17 A), and the screens offer only a governed list (founder round 34 item 4). `REJECTION_PATH_CONFIRM` (Service Execution `confirmRejectionPath`) takes no reason and no list exists for it, so no code can be offered without inventing one.
+- **Options.** (A) The owner adopts a provisional list for the confirm, as round 34 did for the other staff reasons, in Operations' `MANUAL_ACTION_REASONS`. (B) The proposal of this kind takes a fixed code the owner names.
+- **Engineering recommendation.** A.
+- **Placeholder (as built).** The kind is not offered on the workspace (fail closed). The staff script runbook stays the path until then.
+
+### G-OPSW-011-2 The service-exception lists are not on a screen yet (lead; raised by the same plan, section 1)
+
+- **Gap.** The hand-offs carried into FIX-OPSW-011 ask that the needs-person records, refused completions, unconfirmed rejection paths, work orders whose assignment ended and job failures be shown with a prompt to look. Their staff reads exist (FIX-SVC-007, FIX-PLAT-009, the OD-SVC-003-02 follow-up).
+- **Placeholder.** Part 2 of FIX-OPSW-011, a read-only Operations page, in its own pull request; the requirement is not DONE until it merges.

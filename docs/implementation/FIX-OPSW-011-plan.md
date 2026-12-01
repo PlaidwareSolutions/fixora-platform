@@ -44,6 +44,34 @@
 7. a reason outside the owning list;
 8. the client calls an owning command.
 
-## 6. Implementation record
+## 6. Implementation record (Part 1)
 
-(Filled at delivery.)
+### 6.1 What was built
+
+- `lib/cases/manual-actions.ts`: the kinds (kind, record type, owning key, what it changes, the owning reason list), `proposableKinds` (the key, a working case, the case's subject type, a closed list) and `actionOffer` (authorize on PROPOSED with its key; execute on AUTHORIZED with its key and the owning key), and the state texts (EXECUTING never reads as a success).
+- `lib/cases/case-api.ts`: `readManualActions`, `proposeAction` (the case's own subject, the case version), `authorizeAction` and `executeAction` (the action version), each with one key per submission.
+- `components/cases/manual-actions.tsx` (`ManualActionsSection`): the history, the propose form (kind and reason in the draft store), and per action its authorize or execute panel, keyed by the action's version so a re-read drops an open confirmation; the section is keyed by the case version.
+- The workspace reads the history with the case and again with it; the commands are off while either read is stale or in flight; a `step_up` refusal raises the recent sign-in notice and asks for a sign-in in place, as the dispatch takeover does.
+- `WORK_ORDER_CLOSE_REASONS` mirrors Service Execution's provisional list; the takeover uses the existing `TAKEOVER_REASONS`.
+- Refusals: `second_person`, `fresh_sign_in`, `recent_sign_in`, `action_changed`, `action_not_found`, `target_not_allowed`, `kind_unknown`, `case_not_open`, `reason_required`, `money_unnamed`.
+- Reports: `manual_action_started` (propose, authorize), `manual_action_completed` (an accepted execute), `manual_action_rejected` (any refusal); `manual_actions_load_failed`.
+- The forwarder gains the four operations. The role-name scan allows the close reason code `HOMEOWNER_CANCELLED_MID_VISIT` (a reason, not a role), by its one line.
+
+### 6.2 Tests
+
+- App unit: the kinds and record types equal `MANUAL_ACTION_KINDS`, each owning key equals the execute route's (`routes/index.ts` and the domains' permission declarations); the offer per state, key and subject; EXECUTING never a success and no step on a finished action; the four calls' paths, bodies and keys; every refusal's id, effect and text.
+- Contract: the close reasons equal the server's; the four calls and the forwarder.
+- Browser (`e2e/specs/manual-actions.spec.ts`, the case stub extended): propose, authorize and execute with the bodies and versions, EXECUTING then SUCCEEDED after a read, every write to an Operations route (the stub records any other call); REJECTED and FAILED with their codes and no step offered; the second-person refusal shown and the execute's stale sign-in asking for a sign-in with nothing executed; axe. Three runs in a row green; the whole browser suite (110) green.
+
+### 6.3 Hand breaks (each from a committed state, then restored)
+
+| # | Break | Failed |
+| --- | --- | --- |
+| 1 | a kind offered for another subject type | app unit |
+| 2 | a proposal that targets the case instead of its subject | browser |
+| 3 | authorize offered on an AUTHORIZED action | app unit |
+| 4 | execute offered without the owning key | app unit |
+| 5 | EXECUTING shown as success | app unit |
+| 6 | execute offered again on FAILED | app unit |
+| 7 | a close reason outside the owning list | contract |
+| 8 | the client calls an owning command | source scan |
