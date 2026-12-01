@@ -387,4 +387,20 @@ ADR-0011 T1 is unchanged: the check reads and locks Commerce's own row and write
 | `platform/api-contract` unit | 77 |
 | eslint and prettier on the changed files | clean |
 
+**HIGH review of this follow-up (2026-12-01): the code is correct; four changes were requested, each made in a later commit:**
+
+| Item | Change | Test |
+| --- | --- | --- |
+| MEDIUM: the hook is not in ADR-0019 | An amendment note under PC-4: the hook runs only on DISPATCH, inside the claim and before its commit; it reads and locks only; a throw rolls back the claim; the lock order; why T1 holds. The ADR index does not list amendments, so it is unchanged | n/a |
+| LOW: nothing enforces that the hook writes nothing | `beforeSend` receives a narrowed handle. It runs a plain `SELECT` only (no `WITH`, no `SELECT ... INTO`) and is sealed once the hook returns | payments `calls.integration.test.ts`: an `UPDATE`, a data-modifying `WITH` and `SELECT ... INTO` are refused with no claim left; a kept handle is sealed |
+| LOW: no test of the contended order at the payments level | A probe table stands in for a domain row. A second connection holds its lock, the claim's `beforeSend` waits on it (seen in `pg_stat_activity`), and the claim's row is not visible. The second connection then closes the row and commits | the same file: the claim rolls back, no call row or amount exists, and the provider is never called |
+| LOW: a person may close an item while a call is in flight | Procedure below | n/a |
+
+**Procedure.** Before a person resolves a `WORK_ORDER_NOT_CHARGEABLE` or `PROVIDER_CALL_NOT_SENT` item whose intent was left open, they check the call record of its operation first, because a concurrent advance may have sent the call.
+
+**Break-by-hand** (each applied, the named tests failed, then restored):
+
+- `beforeSend` run in a transaction after the claim commits: both payments P3-7 tests fail, the contended one because the claim's row is visible while the hook waits;
+- the read-only check removed: the narrowed-handle test fails.
+
 No requirement status changes.
