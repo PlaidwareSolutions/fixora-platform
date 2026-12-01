@@ -100,8 +100,8 @@
 ### 7.2 Decisions
 
 - **D-9 (where, who).** `/ops/exceptions`, a navigation entry and a page gate for a holder of either key; each list is read only with its own key, so a person with one key never sends the other's read.
-- **D-10 (reads).** One page at a time from the server's cursor (Next page, First page); the job failures narrowed to `status=open`. Read on open, visibility, back online and Refresh, no timer (OD-W8-20), through the shared `useRead`. A refusal is the case screens' mapping (deny by default, the support reference) and stays on its list.
-- **D-11 (what is shown).** The server's closed values in plain words, a later value shown as sent; codes and ids as sent; whether a rejection path can be confirmed and a work order closed, as the server decided; the close reasons the server states now, or that none is composed. A job failure's case links to the case workspace for a holder of `ops-case.read`. The page decides nothing (no age band, priority or count) and offers no control but Refresh: each record is resolved through its owning command, from a case's manual actions where a kind exists, or through the staff script.
+- **D-10 (reads).** One page at a time from the server's cursor (Next page, First page); the job failures narrowed to `status=open`. Read on open, visibility, back online and Refresh, no timer (OD-W8-20), through the shared `useRead`; each page is its own read, keyed by its cursor, so a new page shows nothing of the previous one. Refresh is off while any list is reading. A refusal is the case screens' mapping (deny by default, the support reference; a refused read never shows the write-recovery text) and stays on its list; a second-factor refusal is asked once, by the page.
+- **D-11 (what is shown).** The server's closed values in plain words, a later value shown as sent; codes and ids as sent; whether a rejection path can be confirmed and a work order closed, as the server decided; the close reasons the server states now, or that none is composed. A job failure's case links to the case workspace for a holder of `ops-case.read`. The page decides nothing (no age band, priority or count) and offers no control but Refresh and each list's paging: each record is resolved through its owning command, from a case's manual actions where a kind exists, or through the staff script.
 - **D-12 (prompt to look).** The Operations home links the page for a holder of either key and names the five lists. It reads none of them and states no count (F7: no count route, and each read is audited).
 - **D-13 (reports).** `queue_opened` on `/ops/exceptions`; a failed read `needs_person_load_failed`, `refused_completions_load_failed`, `rejection_paths_load_failed`, `ended_assignments_load_failed` or `job_failures_load_failed`, with the refusal id and reference only.
 - The forwarder gains the five reads. The home's "Case pages are not available yet" placeholder is removed (FIX-OPSW-010 built them).
@@ -110,7 +110,7 @@
 
 - App unit: each read's path, the cursor as `after`, open job failures only, GET with no `Idempotency-Key`, no server prose in a refusal; the gate per key, each list only with its key, no control but Refresh; each table's words, a later closed value shown as sent, the close-reason states, the case link only with `ops-case.read`, the withheld fields named; navigation per key.
 - Contract: both keys declared once with no resource type, held only by staff-kind roles, in no household cell; every holder can enter the shell; the five operations exist as GETs at their paths and each states the key the screen gates it by.
-- Browser (`e2e/specs/exceptions.spec.ts`, a stub that records any write or other route as a violation): the home's prompt to the page and every list with the server's values; paging by the cursor and back; each list only with its key; one list's refusal kept to it and cleared by Refresh; no access without a key; axe. The whole browser suite (115) green.
+- Browser (`e2e/specs/exceptions.spec.ts`, a stub that records any write or other route as a violation): the home's prompt to the page and every list with the server's values; paging by the cursor and back; each list only with its key; a failed page shows nothing of the previous page and a double click sends one read; the only controls in answered lists are paging; one list's refusal kept to it and cleared by Refresh; no access without a key; axe. The whole browser suite (116) green.
 
 ### 7.4 Hand breaks (each from the working state, then restored)
 
@@ -119,6 +119,17 @@
 | 9 | the job failures read with the work-order key | app unit |
 | 10 | the job failures not narrowed to open | app unit |
 | 11 | the cursor not sent | app unit |
-| 12 | a write control on the page | app unit |
+| 12 | a write control at the top of the page (a control inside a list is caught by the browser test of the lists' controls) | app unit |
 | 13 | a case link without `ops-case.read` | app unit |
 | 14 | a later closed value hidden | app unit |
+| 15 | the page's read not keyed by its cursor (the reviewed version) | browser |
+
+### 7.5 Reviews
+
+- **HIGH review:** changes requested, then fixed.
+  - M-1 (fixed): a page change kept showing the previous page as current with Next enabled (`busy` did not cover a new cursor), and a failed page read showed the previous page's rows. Each page is now its own read keyed by its cursor; a repeated Next pushes one cursor. Browser test with a failed page and a double click (break 15).
+  - L-2 (fixed): a second-factor refusal is asked once, by the page, as the dispatch list does.
+  - L-3 (fixed): Refresh is off while any list is reading (each read is audited).
+  - L-4 (fixed): the browser test asserts the only controls in answered lists are paging; D-11 and break 12 reworded.
+  - L-5 (fixed): a refused list read never shows the write-recovery text.
+- After the fixes: app unit 570, browser 116, build green.

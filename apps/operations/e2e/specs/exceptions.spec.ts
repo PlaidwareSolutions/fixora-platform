@@ -43,6 +43,9 @@ test('the home prompts a holder to look, and the page shows every list with the 
     `/ops/cases/${CASE_ID}`,
   );
   await expect(page.getByText('SERVER PROSE')).toHaveCount(0);
+  // review L-4: with every list answered, the only controls in the lists are paging
+  const controls = await page.locator('[data-list] button').allTextContents();
+  expect(controls.map((t) => t.trim())).toEqual(['Next page']);
 
   const results = await new AxeBuilder({ page })
     .withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'])
@@ -66,6 +69,29 @@ test('a list pages by the server’s cursor and returns to the first page', asyn
   await needs.getByRole('button', { name: 'First page' }).click();
   await expect(needs.locator(`[data-record="${uuid(901)}"]`)).toBeVisible();
   expect(es.requestsTo(/needs-person-records$/).at(-1)?.query).toEqual({});
+  expect(es.violations).toEqual([]);
+});
+
+test('a page that fails shows nothing of the previous page and offers no next page (review M-1)', async ({
+  page,
+}) => {
+  expectConsoleErrors(REFUSED_STATUS);
+  const es = new ExceptionsStub();
+  await enter(page, es, ALL, '/ops/exceptions');
+  const needs = list(page, 'needs-person');
+  await expect(needs.locator(`[data-record="${uuid(901)}"]`)).toBeVisible();
+  es.failNext = { match: /needs-person-records$/, answer: err(503, 'DATABASE_UNAVAILABLE') };
+  await needs.getByRole('button', { name: 'Next page' }).dblclick();
+  await expect(needs.getByRole('alert')).toBeVisible();
+  await expect(needs.locator('tbody tr')).toHaveCount(0);
+  await expect(needs.getByRole('button', { name: 'Next page' })).toHaveCount(0);
+  // one cursor, one read, however often it was clicked
+  expect(es.requestsTo(/needs-person-records$/).map((r) => r.query)).toEqual([
+    {},
+    { after: uuid(902) },
+  ]);
+  await needs.getByRole('button', { name: 'First page' }).click();
+  await expect(needs.locator(`[data-record="${uuid(901)}"]`)).toBeVisible();
   expect(es.violations).toEqual([]);
 });
 

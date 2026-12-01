@@ -55,7 +55,7 @@ describe('the page (D-9)', () => {
     ]);
   });
 
-  it('offers no control but Refresh: it reads only', () => {
+  it('offers no control at the top but Refresh (the lists\u2019 controls are paging only, proved in the browser)', () => {
     const markup = markupOf(<ExceptionLists />, {
       permissions: ['work-order.staff-read', 'job-failure.read', 'ops-case.read'],
     });

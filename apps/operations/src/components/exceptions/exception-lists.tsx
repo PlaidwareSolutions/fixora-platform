@@ -8,7 +8,8 @@ import type {
   UnconfirmedRejectionPathListResponse,
 } from '@fixora/api-client';
 import Link from 'next/link';
-import { type ReactNode, useEffect, useState } from 'react';
+import { StateView } from '@fixora/staff-shell';
+import { type ReactNode, useCallback, useEffect, useState } from 'react';
 
 import {
   JOB_FAILURE_READ_PERMISSION,
@@ -80,82 +81,138 @@ const orNone = (value: string | null, none = 'None'): ReactNode =>
   value === null ? none : <code>{value}</code>;
 const ref = (id: string | null): ReactNode => (id === null ? 'None' : <code>{shortRef(id)}</code>);
 
-/**
- * One list: its read (only with its key), its page cursor, its own refusal, and the table. The page's
- * Refresh reads every list again from the page it shows.
- */
-function ListSection<T extends { readonly next_after: string | null }>({
-  id,
-  title,
-  about,
-  reader,
-  reportName,
-  refreshTick,
-  count,
-  children,
-}: {
+/** What a list tells the page: a read in flight, and a refusal that needs the second factor. */
+export interface ListStatus {
+  readonly busy: boolean;
+  readonly secondFactor?: { readonly reference: string };
+}
+
+interface ListProps<T> {
   readonly id: string;
-  readonly title: string;
-  readonly about: string;
   readonly reader: ListReader<T>;
   readonly reportName: string;
   readonly refreshTick: number;
   readonly count: (data: T) => number;
   readonly children: (data: T) => ReactNode;
+  readonly onStatus: (id: string, status: ListStatus) => void;
+}
+
+/**
+ * One page of one list: its own read from its cursor (review M-1: keyed by the cursor, so a new page
+ * starts loading with nothing of the previous page shown or offered), its refusal, and the table.
+ */
+function ListPage<T extends { readonly next_after: string | null }>({
+  id,
+  reader,
+  reportName,
+  refreshTick,
+  count,
+  children,
+  onStatus,
+  after,
+  first,
+  onNext,
+  onFirst,
+}: ListProps<T> & {
+  readonly after: string | undefined;
+  readonly first: boolean;
+  readonly onNext: (cursor: string) => void;
+  readonly onFirst: () => void;
 }) {
-  // the cursors of the pages before this one; the last is the page shown (none: the first page)
-  const [cursors, setCursors] = useState<readonly string[]>([]);
-  const after = cursors.at(-1);
   const read: CaseRead<T> = useExceptionList(reader, after, true, reportName);
   const { state, refresh, busy } = read;
+  const [shownTick] = useState(refreshTick);
   useEffect(() => {
-    if (refreshTick > 0) refresh();
-  }, [refreshTick, refresh]);
+    // the page's Refresh; a page mounted after a Refresh has already read once
+    if (refreshTick > shownTick) refresh();
+  }, [refreshTick, shownTick, refresh]);
 
-  const next = state.phase === 'ready' ? state.data.next_after : null;
+  const refusal =
+    state.phase === 'failed' ? state.refusal : state.phase === 'ready' ? state.stale : undefined;
+  const secondFactor = refusal?.effect === 'second_factor' ? refusal.reference : undefined;
+  useEffect(() => {
+    onStatus(id, {
+      busy,
+      ...(secondFactor === undefined ? {} : { secondFactor: { reference: secondFactor } }),
+    });
+  }, [id, busy, secondFactor, onStatus]);
+
+  // the second factor is asked once, by the page (review L-2)
+  const notice =
+    refusal === undefined || secondFactor !== undefined ? null : <CaseNotice refusal={refusal} />;
+  if (state.phase === 'loading') return <p role="status">Reading the list.</p>;
+  if (state.phase === 'failed') {
+    return (
+      <>
+        {notice}
+        {first ? null : (
+          <p>
+            <button type="button" className="secondary" onClick={onFirst}>
+              First page
+            </button>
+          </p>
+        )}
+      </>
+    );
+  }
+  const next = state.data.next_after;
+  return (
+    <>
+      {notice}
+      {count(state.data) === 0 ? (
+        <p data-testid={`${id}-empty`}>
+          {first ? 'Nothing is waiting on this list.' : 'This page is empty.'}
+        </p>
+      ) : (
+        children(state.data)
+      )}
+      <p>
+        {first ? null : (
+          <button type="button" className="secondary" disabled={busy} onClick={onFirst}>
+            First page
+          </button>
+        )}{' '}
+        {next === null ? null : (
+          <button
+            type="button"
+            disabled={busy}
+            onClick={() => {
+              onNext(next);
+            }}
+          >
+            Next page
+          </button>
+        )}
+      </p>
+    </>
+  );
+}
+
+/** One list: its title and the cursors of the pages before the one shown (none: the first page). */
+function ListSection<T extends { readonly next_after: string | null }>({
+  title,
+  about,
+  ...props
+}: ListProps<T> & { readonly title: string; readonly about: string }) {
+  const [cursors, setCursors] = useState<readonly string[]>([]);
+  const after = cursors.at(-1);
+  const { id } = props;
   return (
     <section aria-labelledby={`${id}-title`} data-list={id}>
       <h2 id={`${id}-title`}>{title}</h2>
       <p>{about}</p>
-      {state.phase === 'loading' ? <p role="status">Reading the list.</p> : null}
-      {state.phase === 'failed' ? <CaseNotice refusal={state.refusal} /> : null}
-      {state.phase === 'ready' ? (
-        <>
-          {state.stale === undefined ? null : <CaseNotice refusal={state.stale} />}
-          {count(state.data) === 0 ? (
-            <p data-testid={`${id}-empty`}>
-              {cursors.length === 0 ? 'Nothing is waiting on this list.' : 'This page is empty.'}
-            </p>
-          ) : (
-            children(state.data)
-          )}
-          <p>
-            {cursors.length === 0 ? null : (
-              <button
-                type="button"
-                className="secondary"
-                disabled={busy}
-                onClick={() => {
-                  setCursors([]);
-                }}
-              >
-                First page
-              </button>
-            )}{' '}
-            {next === null ? null : (
-              <button
-                type="button"
-                disabled={busy}
-                onClick={() => {
-                  setCursors((previous) => [...previous, next]);
-                }}
-              >
-                Next page
-              </button>
-            )}
-          </p>
-        </>
-      ) : null}
+      <ListPage
+        key={after ?? 'first'}
+        {...props}
+        after={after}
+        first={cursors.length === 0}
+        onNext={(cursor) => {
+          setCursors((previous) => (previous.at(-1) === after ? [...previous, cursor] : previous));
+        }}
+        onFirst={() => {
+          setCursors([]);
+        }}
+      />
     </section>
   );
 }
@@ -366,9 +423,18 @@ export function JobFailureTable({
 }
 
 export function ExceptionLists() {
-  const { permissions = [] } = useShell();
+  const shell = useShell();
+  const { permissions = [] } = shell;
   const { reporter } = useServices();
   const [tick, setTick] = useState(0);
+  const [statuses, setStatuses] = useState<Readonly<Record<string, ListStatus>>>({});
+  const onStatus = useCallback((id: string, status: ListStatus) => {
+    setStatuses((previous) => ({ ...previous, [id]: status }));
+  }, []);
+  const anyBusy = Object.values(statuses).some((s) => s.busy);
+  const secondFactor = Object.values(statuses).find(
+    (s) => s.secondFactor !== undefined,
+  )?.secondFactor;
   const serviceLists = holdsAny(permissions, WORK_ORDER_STAFF_READ_PERMISSION);
   const jobLists = holdsAny(permissions, JOB_FAILURE_READ_PERMISSION);
 
@@ -385,9 +451,20 @@ export function ExceptionLists() {
         through its owning command, from its case where a manual action exists, or through the staff
         script.
       </p>
+      {secondFactor === undefined ? null : (
+        <>
+          <StateView state="second_factor_required" reference={secondFactor.reference} />
+          {shell.retryAccess === undefined ? null : (
+            <button type="button" onClick={shell.retryAccess}>
+              Enter the code
+            </button>
+          )}
+        </>
+      )}
       <p>
         <button
           type="button"
+          disabled={anyBusy}
           onClick={() => {
             setTick((value) => value + 1);
           }}
@@ -404,6 +481,7 @@ export function ExceptionLists() {
             reader={readNeedsPerson}
             reportName="needs_person_load_failed"
             refreshTick={tick}
+            onStatus={onStatus}
             count={(d) => d.records.length}
           >
             {(d) => <NeedsPersonTable data={d} />}
@@ -415,6 +493,7 @@ export function ExceptionLists() {
             reader={readRefusedCompletions}
             reportName="refused_completions_load_failed"
             refreshTick={tick}
+            onStatus={onStatus}
             count={(d) => d.refused_completions.length}
           >
             {(d) => <RefusedCompletionTable data={d} />}
@@ -426,6 +505,7 @@ export function ExceptionLists() {
             reader={readUnconfirmedPaths}
             reportName="rejection_paths_load_failed"
             refreshTick={tick}
+            onStatus={onStatus}
             count={(d) => d.rejection_paths.length}
           >
             {(d) => <RejectionPathTable data={d} />}
@@ -437,6 +517,7 @@ export function ExceptionLists() {
             reader={readEndedAssignments}
             reportName="ended_assignments_load_failed"
             refreshTick={tick}
+            onStatus={onStatus}
             count={(d) => d.work_orders.length}
           >
             {(d) => <EndedAssignmentTable data={d} />}
@@ -451,6 +532,7 @@ export function ExceptionLists() {
           reader={readJobFailures}
           reportName="job_failures_load_failed"
           refreshTick={tick}
+          onStatus={onStatus}
           count={(d) => d.job_failures.length}
         >
           {(d) => (

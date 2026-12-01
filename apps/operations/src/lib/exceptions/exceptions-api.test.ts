@@ -122,4 +122,22 @@ describe('the service-exception reads (FIX-OPSW-011 Part 2, D-10)', () => {
     expect(result.refusal.id).not.toBe('');
     expect(JSON.stringify(result.refusal)).not.toContain('SERVER PROSE');
   });
+
+  it('a refused read never shows the write-recovery text (review L-5)', async () => {
+    const { deps } = await setup([
+      json(400, {
+        error: {
+          code: 'OPERATIONS_REQUEST_INVALID',
+          message: 'SERVER PROSE',
+          retryable: false,
+          details: {},
+        },
+        meta: META,
+      }),
+    ]);
+    const result = await readJobFailures(deps, undefined);
+    expect(result.ok).toBe(false);
+    if (result.ok) return;
+    expect(result.refusal.id).not.toBe('write_rejected');
+  });
 });
