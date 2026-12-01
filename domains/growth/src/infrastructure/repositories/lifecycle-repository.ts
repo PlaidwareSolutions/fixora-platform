@@ -91,12 +91,17 @@ export function createLifecycleRepository(): LifecycleRepository {
         'a lifecycle state',
       );
       assertThat(isLifecycleStateName(change.state), operation, 'state', 'a lifecycle state');
+      assertThat(
+        change.state !== change.expectedState,
+        operation,
+        'state',
+        'a state other than expectedState',
+      );
       const row = (
         await write<LifecycleRow>(
           tx,
           `UPDATE growth.lifecycle_states SET
-             state_changed_at = CASE WHEN state IS DISTINCT FROM $3 THEN now() ELSE state_changed_at END,
-             state = $3, updated_at = now()
+             state_changed_at = now(), state = $3, updated_at = now()
            WHERE user_id = $1 AND state = $2 RETURNING ${COLUMNS}`,
           [change.userId, change.expectedState, change.state],
         )

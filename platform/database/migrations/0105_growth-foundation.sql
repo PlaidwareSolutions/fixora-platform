@@ -29,7 +29,12 @@
 -- that a run references refuses every UPDATE, and no trigger, eligibility rule or suppression rule
 -- can be added to it; an audience definition that a version references refuses new segments. The
 -- run insert locks its version row, and a child insert or version update locks it too, so a version
--- change racing a run start waits and is then refused (decision D-26).
+-- change racing a run start waits and is then refused (decision D-26). These guards hold only under
+-- READ COMMITTED, the platform's isolation level: after waiting on a lock, a READ COMMITTED statement
+-- sees the run the other transaction committed, but a REPEATABLE READ or SERIALIZABLE snapshot taken
+-- before that commit would not. So every invariant-4 guard refuses a write made at any other level
+-- (`<table>_read_committed`, review m-1); a writer that needs a stronger level is refused, never
+-- silently let through.
 --
 -- Nothing is deleted. Every entity table refuses DELETE and TRUNCATE while OD-W9-21 is open: the
 -- records are kept under deferred retention classes and nothing is deleted by a job. Erasure of
@@ -43,6 +48,20 @@
 -- valid on PostgreSQL 16 and 18.
 
 -- Guards ----------------------------------------------------------------------------------------
+
+-- The invariant-4 guards below reason about rows other transactions committed while this one waited
+-- on a lock: true only under READ COMMITTED (review m-1). Any other level is refused by name.
+CREATE FUNCTION growth.require_read_committed(table_name text) RETURNS void
+LANGUAGE plpgsql
+AS $$
+BEGIN
+  IF current_setting('transaction_isolation') <> 'read committed' THEN
+    RAISE EXCEPTION 'growth.% invariant 4 is guarded only under READ COMMITTED, not %', table_name,
+      current_setting('transaction_isolation')
+      USING ERRCODE = 'check_violation', CONSTRAINT = table_name || '_read_committed';
+  END IF;
+END;
+$$;
 
 -- UPDATE, DELETE and TRUNCATE are refused on append-only records.
 CREATE FUNCTION growth.reject_append_only_change() RETURNS trigger
@@ -89,11 +108,12 @@ CREATE TABLE growth.segments (
       'OPEN_SERVICE_REGION', 'MARKETING_CONSENT', 'COMMUNICATION_PREFERENCE', 'EQUIPMENT_TYPE',
       'PAST_SERVICE'
     )),
-  -- the value the attribute is matched against (a region, channel, category or trade reference):
-  -- an opaque token; marketing consent has none (the recipient must hold it)
+  -- the value the attribute is matched against: an upper-case code (a channel or category) or a
+  -- lowercase uuid (a region or trade reference), never free text, so no address or name can be a
+  -- criterion (review m-4); marketing consent has none (the recipient must hold it)
   attribute_value text CONSTRAINT segments_attribute_value_check
-    CHECK (char_length(attribute_value) BETWEEN 1 AND 256 AND attribute_value ~ '\S'
-      AND attribute_value !~ '[\x01-\x1f\x7f-\x9f]'),
+    CHECK (attribute_value ~ '^[A-Z][A-Z0-9_]{0,63}$'
+      OR attribute_value ~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'),
   created_at timestamptz NOT NULL DEFAULT now(),
   CONSTRAINT segments_value_presence_check
     CHECK ((attribute = 'MARKETING_CONSENT') = (attribute_value IS NULL)),
@@ -179,6 +199,7 @@ CREATE FUNCTION growth.campaign_versions_guard() RETURNS trigger
 LANGUAGE plpgsql
 AS $$
 BEGIN
+  PERFORM growth.require_read_committed(TG_TABLE_NAME);
   IF TG_OP = 'UPDATE' THEN
     IF NEW.id IS DISTINCT FROM OLD.id
       OR NEW.campaign_id IS DISTINCT FROM OLD.campaign_id
@@ -211,6 +232,7 @@ CREATE FUNCTION growth.segments_guard() RETURNS trigger
 LANGUAGE plpgsql
 AS $$
 BEGIN
+  PERFORM growth.require_read_committed(TG_TABLE_NAME);
   PERFORM 1 FROM growth.audience_definitions WHERE id = NEW.audience_definition_id FOR SHARE;
   IF EXISTS (
     SELECT 1 FROM growth.campaign_versions WHERE audience_definition_id = NEW.audience_definition_id
@@ -233,6 +255,7 @@ CREATE FUNCTION growth.campaign_version_children_guard() RETURNS trigger
 LANGUAGE plpgsql
 AS $$
 BEGIN
+  PERFORM growth.require_read_committed(TG_TABLE_NAME);
   PERFORM 1 FROM growth.campaign_versions WHERE id = NEW.campaign_version_id FOR SHARE;
   IF EXISTS (SELECT 1 FROM growth.campaign_runs WHERE campaign_version_id = NEW.campaign_version_id) THEN
     RAISE EXCEPTION '%.% a version a run references is immutable', TG_TABLE_SCHEMA, TG_TABLE_NAME
@@ -319,6 +342,7 @@ LANGUAGE plpgsql
 AS $$
 BEGIN
   IF TG_OP = 'INSERT' THEN
+    PERFORM growth.require_read_committed(TG_TABLE_NAME);
     PERFORM 1 FROM growth.campaign_versions WHERE id = NEW.campaign_version_id FOR UPDATE;
     RETURN NEW;
   END IF;
@@ -393,8 +417,8 @@ CREATE INDEX campaign_recipients_run_state_idx
   ON growth.campaign_recipients (campaign_run_id, state, state_changed_at);
 CREATE INDEX campaign_recipients_user_idx ON growth.campaign_recipients (recipient_user_id);
 
--- Whom and in which run is fixed. Only the state, its time, the reason, the read instant and
--- updated_at move.
+-- Whom and in which run is fixed. Only the state, its time, the reason and updated_at move; the
+-- consent-read instant is written once (review m-2): once set it never changes or clears.
 CREATE FUNCTION growth.campaign_recipients_guard() RETURNS trigger
 LANGUAGE plpgsql
 AS $$
@@ -406,6 +430,11 @@ BEGIN
     OR NEW.created_at IS DISTINCT FROM OLD.created_at THEN
     RAISE EXCEPTION 'growth.campaign_recipients identity columns are fixed'
       USING ERRCODE = 'check_violation', CONSTRAINT = 'campaign_recipients_identity_fixed';
+  END IF;
+  IF OLD.consent_checked_at IS NOT NULL
+    AND NEW.consent_checked_at IS DISTINCT FROM OLD.consent_checked_at THEN
+    RAISE EXCEPTION 'growth.campaign_recipients the consent-read instant is written once'
+      USING ERRCODE = 'check_violation', CONSTRAINT = 'campaign_recipients_consent_fixed';
   END IF;
   RETURN NEW;
 END;

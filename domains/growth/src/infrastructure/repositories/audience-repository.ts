@@ -13,7 +13,7 @@ import {
   assertThat,
   isDisplayName,
   isRecord,
-  isToken,
+  isSegmentValue,
   isUuid,
 } from '../../domain/value-objects/checks.js';
 import {
@@ -109,10 +109,10 @@ export function createAudienceRepository(): AudienceRepository {
       assertThat(
         input.attribute === VALUELESS_SEGMENT_ATTRIBUTE
           ? input.attributeValue === null
-          : isToken(input.attributeValue),
+          : isSegmentValue(input.attributeValue),
         operation,
         'attributeValue',
-        'an opaque token, or null exactly for MARKETING_CONSENT',
+        'an upper-case code or a lowercase uuid, or null exactly for MARKETING_CONSENT',
       );
       const known = await tx.query(SELECT_DEFINITION_SQL, [audienceDefinitionId]);
       if (known.rows.length === 0) throw new AppError(GROWTH_AUDIENCE_DEFINITION_NOT_FOUND);

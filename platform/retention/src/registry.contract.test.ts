@@ -1191,7 +1191,7 @@ describe('the real retention registry (FD-14 statement 8)', () => {
         'operations-sla',
         'operations-runbook-reference',
         'operations-case-signal',
-      ].map((id): [string, unknown] => [id, expect.stringContaining('OD-W8-12') as unknown]),
+      ].map((id): [string, unknown] => [id, expect.stringContaining('OD-W8-12') as unknown]), // G-SUP-DEL-1: the documents wait for OD-W3-09, every other supply record for OD-SUP-RET-01
       // FIX-GROW-001 D-17: every growth record waits for OD-W9-21; the key for FIX-GROW-002
       ...[
         'growth-audience-definition',
@@ -1206,7 +1206,7 @@ describe('the real retention registry (FD-14 statement 8)', () => {
         'growth-attribution',
         'growth-lifecycle-state',
       ].map((id): [string, unknown] => [id, expect.stringContaining('OD-W9-21') as unknown]),
-      ['growth-aggregate-operation', expect.stringContaining('FIX-GROW-002')], // G-SUP-DEL-1: the documents wait for OD-W3-09, every other supply record for OD-SUP-RET-01
+      ['growth-aggregate-operation', expect.stringContaining('FIX-GROW-002')],
       ...[
         'supply-trade',
         'supply-skill',

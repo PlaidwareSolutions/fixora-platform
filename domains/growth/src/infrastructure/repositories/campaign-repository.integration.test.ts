@@ -319,6 +319,74 @@ describe('FIX-GROW-001: the campaign repository', () => {
     expect(viaRepo.code).toBe('GROWTH_CAMPAIGN_VERSION_NOT_FOUND');
   });
 
+  test('review m-1: the invariant-4 guards refuse a write made at any level but READ COMMITTED', async () => {
+    const { campaign, version, audience } = await inTx((tx) => createVersionedCampaign(tx));
+    const writes: readonly (readonly [string, string, readonly string[]])[] = [
+      [
+        'INSERT INTO growth.campaign_runs (campaign_id, campaign_version_id, scheduled_for) VALUES ($1, $2, now())',
+        'campaign_runs_read_committed',
+        [campaign.id, version.id],
+      ],
+      [
+        'UPDATE growth.campaign_versions SET audience_definition_id = NULL WHERE id = $1',
+        'campaign_versions_read_committed',
+        [version.id],
+      ],
+      [
+        'INSERT INTO growth.campaign_versions (campaign_id, version_number) VALUES ($1, 99)',
+        'campaign_versions_read_committed',
+        [campaign.id],
+      ],
+      [
+        "INSERT INTO growth.eligibility_rules (campaign_version_id, rule_code) VALUES ($1, 'LATE')",
+        'eligibility_rules_read_committed',
+        [version.id],
+      ],
+      [
+        "INSERT INTO growth.suppression_rules (campaign_version_id, rule_code) VALUES ($1, 'LATE')",
+        'suppression_rules_read_committed',
+        [version.id],
+      ],
+      [
+        "INSERT INTO growth.campaign_triggers (campaign_version_id, trigger_type) VALUES ($1, 'STAFF_SCHEDULED')",
+        'campaign_triggers_read_committed',
+        [version.id],
+      ],
+      [
+        "INSERT INTO growth.segments (audience_definition_id, attribute) VALUES ($1, 'MARKETING_CONSENT')",
+        'segments_read_committed',
+        [audience.id],
+      ],
+    ];
+    for (const level of ['REPEATABLE READ', 'SERIALIZABLE']) {
+      for (const [sql, constraint, params] of writes) {
+        const refused = await refusal(
+          db().transaction(async (tx) => {
+            await tx.query(`SET TRANSACTION ISOLATION LEVEL ${level}`);
+            await tx.query(sql, [...params]);
+          }),
+        );
+        expect(refused.constraint, `${level}: ${sql}`).toBe(constraint);
+      }
+    }
+    // through the repository too, and nothing was written
+    const viaRepository = await refusal(
+      db().transaction(async (tx) => {
+        await tx.query('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ');
+        await campaignRunRepository.createRun(tx, campaign.id, campaign.version, {
+          campaignVersionId: version.id,
+          scheduledFor: at,
+        });
+      }),
+    );
+    expect(viaRepository).toEqual({
+      code: 'GROWTH_WRITE_REJECTED',
+      constraint: 'campaign_runs_read_committed',
+    });
+    expect(await inTx((tx) => campaignRunRepository.listRuns(tx, campaign.id))).toEqual([]);
+    expect(await versionOf(campaign.id)).toBe(campaign.version);
+  });
+
   test('D-26: a version edit or a rule insert racing a run start waits for the run and is then refused', async () => {
     const waiting = async (): Promise<number> =>
       Number(

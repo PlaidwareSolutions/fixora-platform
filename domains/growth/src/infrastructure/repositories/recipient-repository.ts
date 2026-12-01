@@ -22,7 +22,10 @@ import { assertTransaction, write } from './sql.js';
  * never a contact address or a consent record (FD-14 statement 1). One recipient per person per
  * run, created idempotently for the audience job. A move is saved only while the recipient is in
  * the state the caller read (compare-and-set on the state, specification section 13): recipients
- * of one run never serialize on the run's version during fan-out. Which moves are legal is
+ * of one run never serialize on the run's version during fan-out; a move to the state already
+ * held is refused (review m-3). The consent-read instant is written once: a later move passes
+ * null or the same instant, and a different one is refused by `campaign_recipients_consent_fixed`
+ * as `GROWTH_WRITE_CONFLICT` (review m-2). Which moves are legal is
  * FIX-GROW-003's; the schema holds the evidence shape (a reason exactly for a refusal; the
  * consent-read instant for a send request and after).
  */
@@ -154,6 +157,12 @@ export function createRecipientRepository(): RecipientRepository {
       );
       assertThat(isRecipientState(change.state), operation, 'state', 'a recipient state');
       assertThat(
+        change.state !== change.expectedState,
+        operation,
+        'state',
+        'a state other than expectedState',
+      );
+      assertThat(
         isRefusedRecipientState(change.state)
           ? isCode(change.reasonCode)
           : change.reasonCode === null,
@@ -171,8 +180,7 @@ export function createRecipientRepository(): RecipientRepository {
         await write<RecipientRow>(
           tx,
           `UPDATE growth.campaign_recipients SET
-             state_changed_at = CASE WHEN state IS DISTINCT FROM $3 THEN now() ELSE state_changed_at END,
-             state = $3, reason_code = $4,
+             state_changed_at = now(), state = $3, reason_code = $4,
              consent_checked_at = COALESCE($5, consent_checked_at), updated_at = now()
            WHERE id = $1 AND state = $2 RETURNING ${COLUMNS}`,
           [

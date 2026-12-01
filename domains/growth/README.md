@@ -38,11 +38,13 @@ are in `docs/implementation/FIX-GROW-001-plan.md`.
   `STAFF_SCHEDULED` only.
 - **The audience allowlist (OD-W9-07).** Segments use five attributes of a closed allowlist.
   `EQUIPMENT_TYPE` and `PAST_SERVICE` are refused (`segments_attribute_gated_check`) until counsel
-  answers the purpose-limitation question.
+  answers the purpose-limitation question. A segment value is an upper-case code or a uuid
+  reference, never free text.
 - **Invariant 4.** A campaign version that has a run accepts no change to its audience, trigger or
   rules. The schema serializes a run start against a concurrent version edit or segment insert.
+  The guards assume READ COMMITTED and refuse a write made at any other isolation level.
 - **Invariant 2 in storage.** A send request, and every state after it, holds the consent-read
-  instant. A refusal names its reason, and only a refusal does.
+  instant, written once. A refusal names its reason, and only a refusal does.
 - **Lifecycle (OD-W9-26 A).** Five states derivable from registered events; never a score.
 - **Nothing is deleted (OD-W9-21).** Every entity table refuses DELETE and TRUNCATE and is a
   deferred retention class. The erasure participant is FIX-GROW-004's, and erasure is not

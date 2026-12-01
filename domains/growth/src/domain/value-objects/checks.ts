@@ -17,8 +17,6 @@ const CONTROL = /[\u0000-\u001f\u007f-\u009f]/;
 
 /** The longest display name, in code points: FIX-SVC-001's short-identifier bound. */
 export const MAX_NAME_LENGTH = 200;
-/** The longest opaque token (a segment value): the bound of `service.completion_evidence.checksum` (0053). */
-export const MAX_TOKEN_LENGTH = 256;
 
 const codePoints = (value: string): number => Array.from(value).length;
 
@@ -41,12 +39,13 @@ export function isDisplayName(value: unknown): value is string {
   return length >= 1 && length <= MAX_NAME_LENGTH;
 }
 
-/** An opaque token of 1 to 256 code points with a non-whitespace character and no control character. */
-export function isToken(value: unknown): value is string {
-  if (typeof value !== 'string' || CONTROL.test(value) || !/\S/u.test(value)) return false;
-  const length = codePoints(value);
-  return length >= 1 && length <= MAX_TOKEN_LENGTH;
-}
+/**
+ * A segment value (FIX-GROW-001 review m-4): an upper-case code (a channel or category, such as
+ * `IN_APP`) or a lowercase uuid (a reference to another domain's record, such as a service
+ * region). Nothing else, so no free text (an email address, a name, a street) can be stored as an
+ * audience criterion. `segments_attribute_value_check` repeats the rule.
+ */
+export const isSegmentValue = (value: unknown): value is string => isCode(value) || isUuid(value);
 
 export { isRecord };
 

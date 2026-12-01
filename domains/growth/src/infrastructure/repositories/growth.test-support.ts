@@ -85,7 +85,9 @@ export async function refusal(
 /** Needles the log assertions look for; none may appear in any log line. */
 export const NEEDLE_USER = '7e3a0c11-5d1f-4c6b-9a2e-00000000beef';
 export const NEEDLE_PROPERTY = '7e3a0c11-5d1f-4c6b-9a2e-00000000cafe';
-export const NEEDLE_SEGMENT_VALUE = 'needle-region-0042';
+export const NEEDLE_SEGMENT_VALUE = '7e3a0c11-5d1f-4c6b-9a2e-0000000d0042';
+/** A service region, by reference (a segment value is a code or a uuid, review m-4). */
+export const REGION_ID = '5a1d3c2e-0b4f-4e6a-8c7d-000000000001';
 
 export const at = new Date('2026-12-01T12:00:00.000Z');
 export const later = (minutes: number): Date => new Date(at.getTime() + minutes * 60_000);
@@ -105,7 +107,7 @@ export async function createAudience(tx: Transaction): Promise<AudienceDefinitio
   });
   await audienceRepository.addSegment(tx, audience.id, {
     attribute: 'OPEN_SERVICE_REGION',
-    attributeValue: 'region-tx-austin',
+    attributeValue: REGION_ID,
   });
   return audience;
 }

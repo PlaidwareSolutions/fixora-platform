@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'vitest';
 
-import { isCode, isCommandName, isDisplayName, isToken, isUuid } from './checks.js';
+import { isCode, isCommandName, isDisplayName, isSegmentValue, isUuid } from './checks.js';
 
 /** FIX-GROW-001 decision D-21: the input rules the migration's CHECKs repeat. */
 describe('FIX-GROW-001: input checks', () => {
@@ -13,12 +13,19 @@ describe('FIX-GROW-001: input checks', () => {
     expect(isDisplayName(42)).toBe(false);
   });
 
-  test('opaque tokens: 1 to 256 code points, no control character', () => {
-    expect(isToken('region-tx-austin')).toBe(true);
-    expect(isToken('a'.repeat(256))).toBe(true);
-    expect(isToken('a'.repeat(257))).toBe(false);
-    expect(isToken('bad\u0085')).toBe(false);
-    expect(isToken('')).toBe(false);
+  test('segment values: a code or a lowercase uuid, never free text (review m-4)', () => {
+    expect(isSegmentValue('IN_APP')).toBe(true);
+    expect(isSegmentValue('0b2a5f0e-3f65-4c34-9c4e-0f9d6f0b9a11')).toBe(true);
+    for (const value of [
+      'jane@example.com',
+      'Jane Doe',
+      '12 Elm Street',
+      'region-tx-austin',
+      '',
+      'bad\u0085',
+    ]) {
+      expect(isSegmentValue(value), value).toBe(false);
+    }
   });
 
   test('codes, command names and uuids', () => {

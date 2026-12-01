@@ -226,6 +226,53 @@ describe('FIX-GROW-001: the run and recipient repositories', () => {
     expect(
       await inTx((tx) => recipients.listRecipientsInState(tx, run.id, 'SENT', 10)),
     ).toHaveLength(1);
+    // review m-2: once set, the instant is written once; a different instant is refused
+    const rewritten = await refusal(
+      inTx((tx) =>
+        recipients.saveRecipientState(tx, {
+          id: recipient.id,
+          expectedState: 'SENT',
+          state: 'CONVERTED',
+          reasonCode: null,
+          consentCheckedAt: later(9),
+        }),
+      ),
+    );
+    expect(rewritten).toEqual({
+      code: 'GROWTH_WRITE_CONFLICT',
+      constraint: 'campaign_recipients_consent_fixed',
+    });
+    for (const sql of [
+      'UPDATE growth.campaign_recipients SET consent_checked_at = now() WHERE id = $1',
+      'UPDATE growth.campaign_recipients SET consent_checked_at = NULL WHERE id = $1',
+    ]) {
+      expect((await refusal(inTx((tx) => tx.query(sql, [recipient.id])))).constraint, sql).toBe(
+        'campaign_recipients_consent_fixed',
+      );
+    }
+    // the same instant again is no change
+    const converted = await inTx((tx) =>
+      recipients.saveRecipientState(tx, {
+        id: recipient.id,
+        expectedState: 'SENT',
+        state: 'CONVERTED',
+        reasonCode: null,
+        consentCheckedAt: later(1),
+      }),
+    );
+    expect(converted).toMatchObject({ state: 'CONVERTED', consentCheckedAt: later(1) });
+    // review m-3: a move to the state already held is refused before any statement
+    await expect(
+      inTx((tx) =>
+        recipients.saveRecipientState(tx, {
+          id: recipient.id,
+          expectedState: 'CONVERTED',
+          state: 'CONVERTED',
+          reasonCode: null,
+          consentCheckedAt: null,
+        }),
+      ),
+    ).rejects.toThrow(/^saveRecipientState: state must be a state other than expectedState/);
     // a refusal names its reason; nothing else does (the suppression evidence of D-11)
     for (const [sql, constraint] of [
       [

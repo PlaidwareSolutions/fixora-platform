@@ -9,6 +9,7 @@ import {
   createCampaign,
   deferred,
   newId,
+  REGION_ID,
   refusal,
   useTestDatabase,
 } from './growth.test-support.js';
@@ -29,7 +30,7 @@ describe('FIX-GROW-001: the audience repository', () => {
     await inTx((tx) =>
       repo.addSegment(tx, audience.id, {
         attribute: 'OPEN_SERVICE_REGION',
-        attributeValue: 'region-tx-austin',
+        attributeValue: REGION_ID,
       }),
     );
     const consent = await inTx((tx) =>
@@ -67,7 +68,7 @@ describe('FIX-GROW-001: the audience repository', () => {
     );
     for (const attribute of ['EQUIPMENT_TYPE', 'PAST_SERVICE'] as const) {
       const refused = await refusal(
-        inTx((tx) => repo.addSegment(tx, audience.id, { attribute, attributeValue: 'furnace' })),
+        inTx((tx) => repo.addSegment(tx, audience.id, { attribute, attributeValue: 'FURNACE' })),
       );
       expect(refused, attribute).toEqual({
         code: 'GROWTH_WRITE_REJECTED',
@@ -94,6 +95,27 @@ describe('FIX-GROW-001: the audience repository', () => {
       ),
     );
     expect(valueless.constraint).toBe('segments_value_presence_check');
+    // review m-4: a segment value is a code or a uuid, so no address or name can be a criterion
+    for (const value of ['jane@example.com', 'Jane Doe', '12 Elm Street', 'region-tx-austin']) {
+      const free = await refusal(
+        inTx((tx) =>
+          tx.query(
+            "INSERT INTO growth.segments (audience_definition_id, attribute, attribute_value) VALUES ($1, 'OPEN_SERVICE_REGION', $2)",
+            [audience.id, value],
+          ),
+        ),
+      );
+      expect(free.constraint, value).toBe('segments_attribute_value_check');
+      await expect(
+        inTx((tx) =>
+          repo.addSegment(tx, audience.id, {
+            attribute: 'OPEN_SERVICE_REGION',
+            attributeValue: value,
+          }),
+        ),
+        value,
+      ).rejects.toThrow(/^addSegment: attributeValue must be/);
+    }
     expect(await inTx((tx) => repo.listSegments(tx, audience.id))).toEqual([]);
   });
 
@@ -112,7 +134,7 @@ describe('FIX-GROW-001: the audience repository', () => {
         'audience_definitions_append_only',
       ],
       [
-        "UPDATE growth.segments SET attribute_value = 'region-other' WHERE id = $1",
+        "UPDATE growth.segments SET attribute_value = 'REGION_OTHER' WHERE id = $1",
         segment?.id ?? '',
         'segments_append_only',
       ],

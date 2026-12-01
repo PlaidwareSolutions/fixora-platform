@@ -64,6 +64,7 @@ export const CONFLICT_CONSTRAINTS: ReadonlySet<string> = new Set([
   'campaign_runs_progress_fixed',
   'campaign_recipients_pkey',
   'campaign_recipients_run_user_key',
+  'campaign_recipients_consent_fixed',
   'attributions_pkey',
   'attributions_event_key',
   'lifecycle_states_pkey',

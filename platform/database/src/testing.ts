@@ -304,6 +304,7 @@ export const BUNDLED_MIGRATION_FUNCTIONS: readonly string[] = Object.freeze([
   'growth.lifecycle_states_guard()',
   'growth.reject_append_only_change()',
   'growth.reject_delete()',
+  'growth.require_read_committed(text)',
   'growth.segments_guard()',
   'home.fact_disputes_status_check()',
   'home.facts_guard()',

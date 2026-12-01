@@ -149,6 +149,17 @@ describe('FIX-GROW-001: the attribution, lifecycle and operation repositories', 
     );
     expect(stale.code).toBe('GROWTH_WRITE_CONFLICT');
     expect(await inTx((tx) => lifecycle.loadLifecycleState(tx, user))).toEqual(moved);
+    // review m-3: a move to the state already held is refused before any statement
+    await expect(
+      inTx((tx) =>
+        lifecycle.saveLifecycleState(tx, {
+          userId: user,
+          expectedState: 'PROPERTY_CREATED',
+          state: 'PROPERTY_CREATED',
+        }),
+      ),
+    ).rejects.toThrow(/^saveLifecycleState: state must be a state other than expectedState/);
+    expect(await inTx((tx) => lifecycle.loadLifecycleState(tx, user))).toEqual(moved);
     const missing = await appRejection(
       inTx((tx) =>
         lifecycle.saveLifecycleState(tx, {
