@@ -1,7 +1,7 @@
 /**
  * The sources of the unified timeline (FIX-OPS-004 Part A2, plan D-14; OD-W8-18 C): every registered
  * event version of another domain whose payload names a case subject, with the payload fields that
- * name one. Computed from `contracts/events/registry.json`; `timeline-sources.contract.test.ts`
+ * name one. Computed from `contracts/events/registry.json`; `timeline-projection.test.ts`
  * holds this table equal to that computation, so a new event or version that names a subject fails
  * the suite until it is listed here. Identifiers only: no other payload field is read.
  */

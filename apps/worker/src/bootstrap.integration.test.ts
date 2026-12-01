@@ -326,6 +326,8 @@ describe('fixora-worker bootstrap against real services', () => {
         'engagement.deletion-vetoed',
         // G-OPS-001-1 (reporting half): the Operations held report of the ADR-0017 run
         'operations.erasure-held-report',
+        // FIX-OPS-004 Part A2 (plan D-20): the timeline consumers, one per source event type
+        'operations.timeline.service_execution.work_order_created',
         // G-SUP-DEL-1 (reporting half): the Marketplace Supply held report of the ADR-0017 run
         'marketplace-supply.erasure-held-report',
         // G-ECO-DEL-1 (reporting half): the Ecosystem held report of the ADR-0017 run
@@ -574,6 +576,7 @@ describe('fixora-worker bootstrap against real services', () => {
         'operations-sla',
         'operations-runbook-reference',
         'operations-case-signal',
+        'operations-timeline-entry',
         // FIX-GROW-001 D-17: every growth table, deferred (OD-W9-21; the key class until FIX-GROW-002)
         'growth-audience-definition',
         'growth-segment',

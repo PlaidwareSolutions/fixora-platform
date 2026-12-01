@@ -508,16 +508,18 @@ describe('FIX-OPS-002 Part 1: the Operations case and queue routes', () => {
     const subjectId = randomUUID();
     const opened = caseOf((await create(opsAgent, subjectId)).data);
     const other = randomUUID();
+    let foreignEntry = '';
     for (const [minute, subject] of [
       [3, subjectId],
       [1, subjectId],
       [2, subjectId],
       [0, other],
     ] as const) {
-      await a().admin.rows(
+      const [row] = await a().admin.rows<{ id: string }>(
         "INSERT INTO operations.timeline_entries (event_id, event_type, event_version, producer, subject_type, subject_id, occurred_at) VALUES ($1, 'fixora.service.request_submitted', 1, 'service', 'SERVICE_REQUEST', $2, timestamptz '2026-12-01T10:00:00Z' + make_interval(mins => $3)) RETURNING id",
         [randomUUID(), subject, minute],
       );
+      if (subject === other) foreignEntry = row?.id ?? '';
     }
     const path = `/cases/${opened.id}/timeline`;
     const first = await call(opsAgent, 'getOpsCaseTimeline', 'GET', `${path}?limit=2`);
@@ -541,6 +543,24 @@ describe('FIX-OPS-002 Part 1: the Operations case and queue routes', () => {
     expect(second.status).toBe(200);
     expect(entries(second).map((e) => e.occurred_at)).toEqual(['2026-12-01T10:03:00.000Z']);
     expect(second.data.next_after).toBeNull();
+    const upper = await call(
+      opsAgent,
+      'getOpsCaseTimeline',
+      'GET',
+      `${path}?limit=2&after=${after.toUpperCase()}`,
+    );
+    expect(upper.status).toBe(200);
+    expect(entries(upper).map((e) => e.entry_id)).toEqual(entries(second).map((e) => e.entry_id));
+    // a cursor of another subject's entry answers an empty page, never that subject's rows
+    const foreign = await call(
+      opsAgent,
+      'getOpsCaseTimeline',
+      'GET',
+      `${path}?after=${foreignEntry}`,
+    );
+    expect(foreign.status).toBe(200);
+    expect(entries(foreign)).toEqual([]);
+    expect(foreign.data.next_after).toBeNull();
     expect([...entries(first), ...entries(second)].every((e) => e.subject_id === subjectId)).toBe(
       true,
     );
