@@ -15,6 +15,7 @@ import {
 } from '@fixora/platform-integrations/scripted';
 import { createLogger, createMemorySink, runWithContext } from '@fixora/platform-observability';
 import { type Outbox, createOutbox } from '@fixora/platform-outbox';
+import { readOutboxEvents } from '@fixora/platform-outbox/testing';
 import type { JobRunContext, ScheduledJob } from '@fixora/platform-scheduler';
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 
@@ -185,16 +186,11 @@ describe('FIX-ECO-004: events, deliveries and jobs against PostgreSQL', () => {
   const op = () => randomUUID();
   const rows = async <T>(sql: string, params: readonly unknown[] = []): Promise<T[]> =>
     db().transaction(async (t) => (await t.query(sql, params as never[])).rows as unknown as T[]);
-  const eventsOf = (aggregateId: string, eventType?: string) =>
-    rows<OutboxRow>(
-      `SELECT id, event_type, event_version, aggregate_type, aggregate_id, payload_json,
-              metadata_json, occurred_at, recorded_at, actor_type, actor_id, market_id,
-              correlation_id, causation_id
-       FROM platform.outbox_events
-       WHERE aggregate_id = $1 AND ($2::text IS NULL OR event_type = $2)
-       ORDER BY recorded_at, id`,
-      [aggregateId, eventType ?? null],
-    );
+  // read back through the platform package (FIX-RISK-004), never by SQL on another schema
+  const eventsOf = async (aggregateId: string, eventType?: string): Promise<OutboxRow[]> =>
+    (await readOutboxEvents(db(), { aggregateId }))
+      .map((row) => row as unknown as OutboxRow)
+      .filter((row) => eventType === undefined || row.event_type === eventType);
   const jobOf = (name: string): ScheduledJob => {
     const job = worker.integrationJobs.find((candidate) => candidate.name === name);
     if (job === undefined) throw new Error(`no job ${name}`);

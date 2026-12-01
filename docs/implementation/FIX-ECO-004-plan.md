@@ -156,4 +156,18 @@ Each key rule is broken by hand once (section 11).
 
 ## 11. Completion record
 
-Filled at the end of the build.
+Built on `local/eco004` (2026-12-01). Placeholders for the merge step: migration `0115_ecosystem-deliveries-and-attention.sql`, system-actor registry version 37.
+
+**Each key rule broken by hand once** (restored after each run; the named test failed every time):
+
+| Rule broken | Test that failed |
+| --- | --- |
+| The consumer's entitlement read without `{ lock: 'share' }` | `events-and-deliveries.test.ts` "the current entitlement is read with { lock: 'share' }" |
+| The runner's gate removed (`deliveryRefusal`, `assertAttemptPermitted`) | `delivery.integration.test.ts` "the gate runs before the call" |
+| The sink's append failure caught | `delivery.integration.test.ts` "AC-1: a failing append rolls the state change back" |
+| The attention item not raised on `FAILED_FINAL` | `delivery.integration.test.ts` "AC-4: the partner down" |
+| `assertPartnerBody` made a no-op | `events-and-deliveries.test.ts` "anything else is refused" |
+| The event key ignored (a fresh source id per run) | `delivery.integration.test.ts` "AC-2: ... the same event again creates none" |
+| The integration-lane jobs also put on the core scheduler | `apps/worker` `bootstrap.integration.test.ts` "AC-15" (no ecosystem job on the core scheduler) |
+
+**Checks:** `pnpm lint`, `pnpm format:check`, `pnpm typecheck`, `pnpm contracts:validate`, `pnpm events:validate`, `pnpm db:validate`, the architecture suite (36), turbo `test` for ecosystem, worker, api, retention, events, event-types and database (46 tasks), and the integration suites (ecosystem 91, worker delivery and bootstrap 8, api inbound 3, retention 11) pass. `pnpm workspace:test`: the system-actor append-only check against `origin/main` and the Railway spend check fail on the base commit too; the reconcile check reports this requirement's commits with the status not DONE, which the completing pull request resolves (status is not set here).
