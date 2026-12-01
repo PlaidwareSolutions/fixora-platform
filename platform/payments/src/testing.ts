@@ -13,6 +13,10 @@
  * - `paymentWebhookData(...)` and `verifiedPaymentWebhook(...)`: the normalised payload a payment
  *   adapter's verifier returns, and that payload as a verified event (through the test verifier of
  *   `@fixora/platform-webhooks/testing`).
+ * - `recordTestWebhookReceipt(tx, provider, eventId)` (FIX-COM-004 Part 3): the one persistent
+ *   helper: the receipt row `receiveOnce` of `@fixora/platform-idempotency` commits for a delivery,
+ *   for a domain suite that records a webhook without the API pipeline and then restores its fact
+ *   (`restoreRecordedWebhookFact` requires the receipt, ADR-0019 PC-7 amendment condition 1).
  */
 import { type Money, toWire } from '@fixora/money';
 import type { ErrorDefinition } from '@fixora/platform-errors';
@@ -24,7 +28,8 @@ import {
   fail,
   succeed,
 } from '@fixora/platform-adapters/testing';
-import { type VerifiedWebhook, verifyDelivery } from '@fixora/platform-webhooks';
+import type { Transaction } from '@fixora/platform-database';
+import { type VerifiedWebhook, verifyDelivery, webhookSource } from '@fixora/platform-webhooks';
 import { createTestWebhookVerifier, signTestWebhook } from '@fixora/platform-webhooks/testing';
 import type { JsonObject } from '@fixora/shared-types';
 
@@ -46,6 +51,7 @@ import {
   isFixoraInitiatedSubject,
 } from './ports.js';
 import { type RegisteredPaymentProviders, registerPaymentProviders } from './providers.js';
+import { WEBHOOK_RECEIPT_OPERATION_PREFIX } from './sql.js';
 
 export { fail, succeed };
 export type { ScriptedOutcome };
@@ -211,5 +217,25 @@ export function verifiedPaymentWebhook(eventId: string, data: unknown): Promise<
       header: (name) => (name === 'x-test-signature' ? signature : undefined),
     },
     { correlationId: 'payments-testing', cancellation: NEVER_CANCELLED },
+  );
+}
+
+/**
+ * TEST-ONLY (FIX-COM-004 Part 3): writes the platform webhook receipt `receiveOnce` commits for
+ * `(payments.<provider>, eventId)`, in the caller's transaction, as the API pipeline would before the
+ * route's handler runs. A fixed body hash; nothing else.
+ */
+export async function recordTestWebhookReceipt(
+  tx: Transaction,
+  provider: string,
+  eventId: string,
+): Promise<void> {
+  await tx.query(
+    "INSERT INTO platform.idempotency_records (operation, idempotency_key, request_hash, status) VALUES ($1, $2, $3, 'completed') ON CONFLICT (operation, idempotency_key) DO NOTHING",
+    [
+      `${WEBHOOK_RECEIPT_OPERATION_PREFIX}${webhookSource('payments', provider)}`,
+      eventId,
+      '0'.repeat(64),
+    ],
   );
 }

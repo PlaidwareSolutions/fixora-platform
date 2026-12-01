@@ -1,8 +1,9 @@
-import { type Money, fromWire } from '@fixora/money';
+import { type Money, fromWire, isMoney } from '@fixora/money';
 import type { Database, Transaction } from '@fixora/platform-database';
 import { AppError } from '@fixora/platform-errors';
 import {
   type VerifiedWebhook,
+  WEBHOOK_EVENT_ID_PATTERN,
   WEBHOOK_PAYLOAD_INVALID,
   isVerifiedWebhook,
   isWebhookProvider,
@@ -11,7 +12,13 @@ import {
 import { isRecord } from '@fixora/shared-types';
 
 import { isProviderReference } from './answers.js';
-import { type PaymentProviderFact, isPaymentProviderFact, mintPaymentFact } from './facts.js';
+import {
+  FACT_OUTCOMES,
+  type PaymentFactOutcome,
+  type PaymentProviderFact,
+  isPaymentProviderFact,
+  mintPaymentFact,
+} from './facts.js';
 import {
   MONEY_OPERATION_SUBJECT,
   PAYMENT_FACT_SUBJECTS,
@@ -20,7 +27,12 @@ import {
 } from './ports.js';
 import { HELD_OPERATION, joinAsk } from './reads.js';
 import { type CallRow, needsConfirmationFor, recordAmount, sameMoney } from './record.js';
-import { READ_CALL_SQL, SETTLE_OPEN_CALL_SQL } from './sql.js';
+import {
+  READ_CALL_SQL,
+  READ_WEBHOOK_RECEIPT_SQL,
+  SETTLE_OPEN_CALL_SQL,
+  WEBHOOK_RECEIPT_OPERATION_PREFIX,
+} from './sql.js';
 
 /**
  * Payment webhooks become provider facts here (FIX-COM-006 plan D-6, D-9; ADR-0019 PC-7, PC-9). The
@@ -283,4 +295,123 @@ export function settleCallFromWebhook(
   delivery: PaymentWebhookFact,
 ): Promise<WebhookSettlementOutcome> {
   return settleFromRecordedEvent(database, delivery.fact);
+}
+
+/**
+ * What the owning domain kept of a verified payment webhook (FIX-COM-004 Part 3, plan P3-D2): the
+ * provider's statements only, as the webhook carried them. Never the match it was given at receipt
+ * and never whether it needed a person: those are recomputed here.
+ */
+export interface RecordedWebhookFact {
+  /** The composed provider label the webhook arrived under (`/webhooks/payments/<provider>`). */
+  readonly provider: string;
+  /** The provider's own event id, which the receipt deduplicated on. */
+  readonly eventId: string;
+  readonly subject: PaymentFactSubject;
+  readonly outcome: PaymentFactOutcome;
+  readonly providerReference: string | null;
+  /** The provider's amount as kept; `null` when it reported none (or none usable). */
+  readonly amount: Money | null;
+  /** The provider's own time of the fact (`provider_events.occurred_at`). */
+  readonly occurredAt: Date;
+  /** The Fixora operation id the provider echoed in the webhook, when it did. */
+  readonly echoedOperationId: string | null;
+}
+
+function checkRecorded(record: unknown): RecordedWebhookFact {
+  const where = 'restoreRecordedWebhookFact';
+  if (!isRecord(record)) throw new TypeError(`${where}: record must be an object`);
+  const fail = (field: string): never => {
+    throw new TypeError(`${where}: record.${field} is not what a recorded webhook fact holds`);
+  };
+  if (!isWebhookProvider(record.provider)) fail('provider');
+  if (typeof record.eventId !== 'string' || !WEBHOOK_EVENT_ID_PATTERN.test(record.eventId)) {
+    fail('eventId');
+  }
+  if (
+    typeof record.subject !== 'string' ||
+    !(PAYMENT_FACT_SUBJECTS as readonly string[]).includes(record.subject)
+  ) {
+    fail('subject');
+  }
+  if (
+    typeof record.outcome !== 'string' ||
+    !(FACT_OUTCOMES as readonly string[]).includes(record.outcome)
+  ) {
+    fail('outcome');
+  }
+  if (record.providerReference !== null && !isProviderReference(record.providerReference)) {
+    fail('providerReference');
+  }
+  // the recorder keeps no amount of zero or below (Part 2 review MINOR-1 and re-review MINOR-C)
+  if (record.amount !== null && !(isMoney(record.amount) && record.amount.amountMinor > 0n)) {
+    fail('amount');
+  }
+  if (!(record.occurredAt instanceof Date) || !Number.isFinite(record.occurredAt.getTime())) {
+    fail('occurredAt');
+  }
+  if (
+    record.echoedOperationId !== null &&
+    !(typeof record.echoedOperationId === 'string' && UUID.test(record.echoedOperationId))
+  ) {
+    fail('echoedOperationId');
+  }
+  // a confirmation without the provider's amount was kept UNKNOWN; anything else is not a record
+  if (record.outcome === 'CONFIRMED' && record.amount === null) fail('amount');
+  return record as unknown as RecordedWebhookFact;
+}
+
+/**
+ * ADR-0019 PC-7, amended 2026-12-01 (founder round 34; FIX-COM-004 Part 3, plan P3-D2): rebuilds the
+ * fact of a verified payment webhook from the owning domain's stored record of it, as the same
+ * source as that webhook, on the caller's transaction (plain reads only; it writes nothing). Its one
+ * production caller is Commerce's provider sweep (a source scan holds it). The four conditions:
+ *
+ * 1. the platform webhook receipt for `(payments.<provider>, event id)` must exist: without it
+ *    nothing is rebuilt and `null` is returned;
+ * 2. the match to the provider-call record is run again (`joinAsk`, the code `rejoinPaymentFact`
+ *    runs) and whether a person must confirm is recomputed from the row it joins now; the stored
+ *    match and flag are never taken;
+ * 3. the origin is `PROVIDER_EVENT` with the source `payments.<provider>` and the original event id;
+ * 4. one production caller.
+ *
+ * A fact still unjoined keeps the operation id the provider echoed (`heldOperationIdOf`).
+ */
+export async function restoreRecordedWebhookFact(
+  tx: Transaction,
+  record: RecordedWebhookFact,
+): Promise<PaymentProviderFact | null> {
+  if (!isRecord(tx) || typeof tx.query !== 'function') {
+    throw new TypeError("restoreRecordedWebhookFact: tx must be the caller's Transaction");
+  }
+  const kept = checkRecorded(record);
+  const source = webhookSource('payments', kept.provider);
+  const receipt = await tx.query<{ found: number }>(READ_WEBHOOK_RECEIPT_SQL, [
+    `${WEBHOOK_RECEIPT_OPERATION_PREFIX}${source}`,
+    kept.eventId,
+  ]);
+  if (receipt.rows.length === 0) return null;
+  const joined = await joinAsk(
+    tx,
+    kept.provider,
+    kept.subject,
+    kept.providerReference,
+    kept.echoedOperationId,
+  );
+  const fact = mintPaymentFact({
+    subject: kept.subject,
+    outcome: kept.outcome,
+    providerReference: kept.providerReference,
+    amount: kept.amount,
+    ask: joined.ask,
+    occurredAt: new Date(kept.occurredAt.getTime()),
+    origin: { kind: 'PROVIDER_EVENT', source, eventId: kept.eventId },
+    needsConfirmation:
+      joined.ask.kind === 'RECORDED' &&
+      needsConfirmationFor(joined.row, joined.ask.joinedBy === 'OPERATION_ID'),
+  });
+  if (joined.ask.kind === 'HELD' && kept.echoedOperationId !== null) {
+    HELD_OPERATION.set(fact, kept.echoedOperationId);
+  }
+  return fact;
 }

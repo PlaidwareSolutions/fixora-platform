@@ -1,0 +1,291 @@
+import { randomUUID } from 'node:crypto';
+
+import { money } from '@fixora/money';
+import { NEVER_CANCELLED, PROVIDER_OUTCOME_UNKNOWN } from '@fixora/platform-adapters';
+import { SecretValue } from '@fixora/platform-config';
+import { type Database, createDatabase, databaseSection } from '@fixora/platform-database';
+import {
+  BUNDLED_MIGRATION_FUNCTIONS,
+  BUNDLED_MIGRATION_TABLES,
+  type DatabaseTestAdmin,
+  createDatabaseTestAdmin,
+} from '@fixora/platform-database/testing';
+import { createLogger, createMemorySink } from '@fixora/platform-observability';
+import { afterAll, beforeAll, describe, expect, test } from 'vitest';
+
+import {
+  type PaymentCallRequest,
+  callPaymentProvider,
+  claimPaymentCall,
+  isPaymentCallInLease,
+} from './calls.js';
+import { isPaymentProviderFact } from './facts.js';
+import type { PaymentFactSubject } from './ports.js';
+import {
+  type ScriptedPaymentProvider,
+  createScriptedPaymentProvider,
+  recordTestWebhookReceipt,
+  scriptedFailure,
+  succeed,
+} from './testing.js';
+import {
+  type RecordedWebhookFact,
+  heldOperationIdOf,
+  restoreRecordedWebhookFact,
+  settleFromRecordedEvent,
+} from './webhook-facts.js';
+
+/**
+ * FIX-COM-004 Part 3 (plan P3-D2, P3-D7; ADR-0019 PC-7 as amended 2026-12-01) against a real
+ * PostgreSQL: a fact rebuilt from the owning domain's record of a verified webhook only with the
+ * platform receipt, with the match run again and the person flag recomputed, origin the webhook; and
+ * the lease-aware read. Test amounts and references only. Fails closed without `DATABASE_URL`.
+ */
+const UNSET =
+  'DATABASE_URL must name the dedicated integration-test database (postgres://...); the FIX-COM-004 Part 3 suite fails closed without it';
+
+function testDatabaseUrl(): string {
+  const raw = process.env.DATABASE_URL;
+  if (raw === undefined || raw === '') throw new Error(UNSET);
+  const outcome = databaseSection.fields.DATABASE_URL.spec.parse(raw);
+  if (!outcome.ok) throw new Error(`DATABASE_URL ${outcome.reason}; ${UNSET}`);
+  return outcome.value;
+}
+
+const CONTEXT = { correlationId: 'com004-p3-integration', cancellation: NEVER_CANCELLED };
+const USD = (minor: bigint) => money(minor, 'USD');
+const PROVIDER_TIME = new Date('2026-12-01T09:59:58.000Z');
+const EVENT_TIME = new Date('2026-12-01T09:59:59.000Z');
+
+describe('FIX-COM-004 Part 3: restoreRecordedWebhookFact and the lease-aware read', () => {
+  let database: Database | undefined;
+  let admin: DatabaseTestAdmin | undefined;
+  const db = (): Database => {
+    if (database === undefined) throw new Error('database not initialised');
+    return database;
+  };
+  const adm = (): DatabaseTestAdmin => {
+    if (admin === undefined) throw new Error('admin not initialised');
+    return admin;
+  };
+
+  beforeAll(async () => {
+    const logger = createLogger({
+      identity: { service_name: 'fixora-api', service_version: 'test', environment: 'development' },
+      sink: createMemorySink(),
+    });
+    database = createDatabase({
+      config: { DATABASE_URL: new SecretValue(testDatabaseUrl()) },
+      logger,
+    });
+    admin = createDatabaseTestAdmin(database, {
+      applyBundledMigrations: true,
+      tables: BUNDLED_MIGRATION_TABLES,
+      functions: BUNDLED_MIGRATION_FUNCTIONS,
+    });
+    await admin.assertDedicated();
+    await admin.tearDown();
+    await admin.setUp();
+  });
+
+  afterAll(async () => {
+    try {
+      await admin?.tearDown();
+    } finally {
+      await database?.close();
+    }
+  });
+
+  const capture = (amount: bigint, operationId: string = randomUUID()): PaymentCallRequest => ({
+    operation: 'capture',
+    input: { operationId, authorizationReference: 'pi_1', amount: USD(amount) },
+  });
+  const refund = (amount: bigint, operationId: string = randomUUID()): PaymentCallRequest => ({
+    operation: 'refund',
+    input: { operationId, captureReference: 'ch_1', amount: USD(amount) },
+  });
+  const answer = (providerReference: string, amount: bigint) =>
+    succeed({
+      status: 'SUCCEEDED',
+      providerReference,
+      amount: USD(amount),
+      occurredAt: PROVIDER_TIME,
+    });
+  const run = (fake: ScriptedPaymentProvider, call: PaymentCallRequest) =>
+    callPaymentProvider(db(), fake.providers, call, CONTEXT);
+  const receipt = (eventId: string, provider = 'scripted') =>
+    db().transaction((tx) => recordTestWebhookReceipt(tx, provider, eventId));
+  const restore = (record: RecordedWebhookFact) =>
+    db().transaction((tx) => restoreRecordedWebhookFact(tx, record));
+  const recorded = (
+    eventId: string,
+    over: Partial<RecordedWebhookFact> & { readonly subject: PaymentFactSubject },
+  ): RecordedWebhookFact => ({
+    provider: 'scripted',
+    eventId,
+    outcome: 'CONFIRMED',
+    providerReference: null,
+    amount: USD(500n),
+    occurredAt: EVENT_TIME,
+    echoedOperationId: null,
+    ...over,
+  });
+  const lapse = (operationId: string) =>
+    adm().rows(
+      "UPDATE platform.payment_provider_calls SET lease_expires_at = clock_timestamp() - interval '1 second' WHERE operation_id = $1",
+      [operationId],
+    );
+
+  test('condition 1: without the platform receipt nothing is rebuilt; with it, a minted fact of origin PROVIDER_EVENT (condition 3)', async () => {
+    const fake = createScriptedPaymentProvider();
+    fake.scripts.refund.script(answer('re_p3_1', 400n));
+    const call = refund(400n);
+    await run(fake, call);
+    const record = recorded('evt_p3_receipt', {
+      subject: 'REFUND',
+      providerReference: 're_p3_1',
+      amount: USD(400n),
+    });
+    expect(await restore(record)).toBeNull();
+    // a receipt of another source does not count
+    await receipt('evt_p3_receipt', 'other');
+    expect(await restore(record)).toBeNull();
+    await receipt('evt_p3_receipt');
+    const fact = await restore(record);
+    expect(fact).not.toBeNull();
+    expect(isPaymentProviderFact(fact)).toBe(true);
+    expect(fact).toMatchObject({
+      subject: 'REFUND',
+      outcome: 'CONFIRMED',
+      providerReference: 're_p3_1',
+      origin: { kind: 'PROVIDER_EVENT', source: 'payments.scripted', eventId: 'evt_p3_receipt' },
+      ask: { kind: 'RECORDED', operationId: call.input.operationId, joinedBy: 'REFERENCE' },
+      needsConfirmation: false,
+    });
+    expect(fact?.occurredAt).toEqual(EVENT_TIME);
+  });
+
+  test('condition 2: the match is run again; a fact held at receipt joins once its call answered', async () => {
+    const fake = createScriptedPaymentProvider();
+    const call = capture(500n);
+    const record = recorded('evt_p3_held', {
+      subject: 'CAPTURE',
+      providerReference: 'ch_p3_held',
+      echoedOperationId: call.input.operationId,
+    });
+    await receipt('evt_p3_held');
+    const before = await restore(record);
+    expect(before?.ask).toEqual({ kind: 'HELD' });
+    // a fact still held keeps the operation id the provider echoed
+    expect(before === null ? null : heldOperationIdOf(before)).toBe(call.input.operationId);
+    fake.scripts.capture.script(answer('ch_p3_held', 500n));
+    await run(fake, call);
+    const after = await restore(record);
+    expect(after?.ask).toMatchObject({
+      kind: 'RECORDED',
+      operationId: call.input.operationId,
+      joinedBy: 'OPERATION_ID',
+    });
+    expect(after?.needsConfirmation).toBe(false);
+  });
+
+  test('condition 2: a capture without the echoed operation id never joins by its reference alone', async () => {
+    const fake = createScriptedPaymentProvider();
+    fake.scripts.capture.script(answer('ch_p3_ref', 500n));
+    await run(fake, capture(500n));
+    await receipt('evt_p3_ref');
+    const fact = await restore(
+      recorded('evt_p3_ref', { subject: 'CAPTURE', providerReference: 'ch_p3_ref' }),
+    );
+    expect(fact?.ask).toEqual({ kind: 'HELD' });
+    expect(fact === null ? 'x' : heldOperationIdOf(fact)).toBeNull();
+  });
+
+  test('condition 2: needsConfirmation is recomputed from the row it joins now (a lost answer needs a person)', async () => {
+    const fake = createScriptedPaymentProvider();
+    fake.scripts.capture.script(scriptedFailure(PROVIDER_OUTCOME_UNKNOWN, 'capture'));
+    const call = capture(500n);
+    await run(fake, call);
+    await receipt('evt_p3_lost');
+    const record = recorded('evt_p3_lost', {
+      subject: 'CAPTURE',
+      providerReference: 'ch_p3_lost',
+      echoedOperationId: call.input.operationId,
+    });
+    const fact = await restore(record);
+    expect(fact).toMatchObject({
+      ask: { kind: 'RECORDED', operationId: call.input.operationId },
+      needsConfirmation: true,
+    });
+    // the restored fact re-settles a lost settlement, idempotently (third review Maj3)
+    if (fact === null) throw new Error('no fact');
+    expect(await settleFromRecordedEvent(db(), fact)).toBe('SETTLED');
+    expect(await settleFromRecordedEvent(db(), fact)).toBe('NOT_OPEN');
+    // restored again, it still needs a person: the row is now settled by the event
+    expect((await restore(record))?.needsConfirmation).toBe(true);
+  });
+
+  test('a dispute has no ask; a decline and an unknown fact are restored as kept', async () => {
+    await receipt('evt_p3_dispute');
+    expect(
+      (
+        await restore(
+          recorded('evt_p3_dispute', { subject: 'DISPUTE', providerReference: 'dp_p3_1' }),
+        )
+      )?.ask,
+    ).toEqual({ kind: 'NONE' });
+    await receipt('evt_p3_unknown');
+    expect(
+      await restore(
+        recorded('evt_p3_unknown', { subject: 'REFUND', outcome: 'UNKNOWN', amount: null }),
+      ),
+    ).toMatchObject({ outcome: 'UNKNOWN', amount: null, ask: { kind: 'HELD' } });
+    await receipt('evt_p3_decline');
+    expect(
+      await restore(
+        recorded('evt_p3_decline', { subject: 'REFUND', outcome: 'DECLINED', amount: null }),
+      ),
+    ).toMatchObject({ outcome: 'DECLINED' });
+  });
+
+  test('a record no recorder could have written is refused before any read', async () => {
+    await receipt('evt_p3_bad');
+    const bad: readonly Partial<RecordedWebhookFact>[] = [
+      { amount: null }, // a confirmation without an amount was kept UNKNOWN
+      { amount: USD(0n) },
+      { provider: 'Not A Label' },
+      { eventId: '' },
+      { echoedOperationId: 'not-a-uuid' },
+      { occurredAt: new Date(Number.NaN) },
+      { providerReference: 'has space' },
+      { outcome: 'SETTLED' as never },
+      { subject: 'NOPE' as never },
+    ];
+    for (const over of bad) {
+      await expect(
+        restore(recorded('evt_p3_bad', { subject: 'REFUND', ...over } as never)),
+        JSON.stringify(over),
+      ).rejects.toThrow(TypeError);
+    }
+  });
+
+  test('G-COM-004-4: isPaymentCallInLease is true only for a call in flight within its lease', async () => {
+    const fake = createScriptedPaymentProvider();
+    const call = capture(500n);
+    const inLease = (id: string) => db().transaction((tx) => isPaymentCallInLease(tx, id));
+    expect(await inLease(call.input.operationId)).toBe(false);
+    await db().transaction((tx) =>
+      claimPaymentCall(tx, { provider: fake.providers.provider, call }),
+    );
+    expect(await inLease(call.input.operationId)).toBe(true);
+    await lapse(call.input.operationId);
+    expect(await inLease(call.input.operationId)).toBe(false);
+    const answered = capture(500n);
+    fake.scripts.capture.script(answer('ch_p3_lease', 500n));
+    await run(fake, answered);
+    expect(await inLease(answered.input.operationId)).toBe(false);
+    await expect(db().transaction((tx) => isPaymentCallInLease(tx, 'nope'))).rejects.toThrow(
+      TypeError,
+    );
+  });
+});
