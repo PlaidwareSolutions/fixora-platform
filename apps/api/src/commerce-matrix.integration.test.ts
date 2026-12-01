@@ -402,6 +402,10 @@ describe('FIX-COM-005 the Commerce authorization matrix (14 routes x 16 actor ki
     }
     const many = (text: string) => sql(text, [ids as unknown as string]);
     return JSON.stringify({
+      // plan D-4: the scripted provider's call count of every method (no denial may call it)
+      providerCalls: Object.fromEntries(
+        Object.entries(fake.scripts).map(([method, script]) => [method, script.callCount]),
+      ),
       payments,
       children,
       operations: await many(
@@ -681,7 +685,11 @@ describe('FIX-COM-005 the Commerce authorization matrix (14 routes x 16 actor ki
             }),
           );
         }
+        // review finding 4: an allowed caller met by the specified refusal writes nothing either
+        const refusal = row.allow.status >= 400 ? await fingerprint(fresh) : undefined;
         const got = await call(row, fresh, kind);
+        if (refusal !== undefined)
+          expect(await fingerprint(fresh), `${kind} refused`).toBe(refusal);
         if (got.status !== row.allow.status || got.code !== row.allow.code) {
           mismatches.push(
             `ALLOW ${kind}: ${String(got.status)} ${String(got.code)} (wanted ${String(row.allow.status)} ${String(row.allow.code)})`,
@@ -760,7 +768,15 @@ describe('FIX-COM-005 the Commerce authorization matrix (14 routes x 16 actor ki
       () => Promise.resolve(fake.scripts.getPaymentStatus.callCount),
       (n) => n === reads + 1,
     );
-    await new Promise((resolve) => setTimeout(resolve, 300));
+    // review finding 1: wait, bounded, until the call record holds the bound read's settlement
+    await until(
+      () =>
+        sql<{ state: string; settled_by: string | null }>(
+          'SELECT state, settled_by FROM platform.payment_provider_calls WHERE operation_id = $1::uuid',
+          [s.operationId],
+        ),
+      (found) => found[0]?.state === 'SUCCEEDED' && found[0].settled_by !== null,
+    );
     const pending = await staffView(s.paymentId);
     // a read-settled fact needs a person (ADR-0019 PC-5a option B): still pending
     expect(pending.state).toBe('AUTHORIZATION_PENDING');

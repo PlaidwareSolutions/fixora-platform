@@ -655,6 +655,16 @@ describe('FIX-COM-005 Part 1: the Commerce failure, concurrency, policy and fall
         expect(refundError.code).toBe('COMMERCE_PORT_UNAVAILABLE');
         expect((await staffView(paymentId)).refunds).toEqual([]);
         expect(fake.scripts.refund.callCount).toBe(0);
+        // evaluation (review finding 3): the release rule's decision says the same label
+        const payout = await seededPayout();
+        world.decisionOverrides.set(RULE, { policyVersion: label });
+        const evaluateError = await appRejection(evaluate(payout));
+        expect(evaluateError.code).toBe('COMMERCE_PORT_UNAVAILABLE');
+        expect(await payoutNow(payout.id)).toMatchObject({
+          state: 'NOT_ELIGIBLE',
+          version: payout.version,
+        });
+        expect(await auditOf(STAFF, payout.id)).toEqual([]);
       });
     }
 

@@ -308,7 +308,7 @@
         },
         "responses": {
           "200": {
-            "description": "CONFIRM: the confirmed fact is applied in this request; `result` names what the rules did with it (FIX-COM-005 F-2: the route answered 200 with no declared 200).",
+            "description": "CONFIRM: the confirmed fact is applied in this request; `result` names what the rules did with it.",
             "content": {
               "application/json": {
                 "schema": {
