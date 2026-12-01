@@ -211,6 +211,13 @@ export function stubApiDomains(): ApiDomains {
     }),
     commerce: stubCommerceRoutes(),
     operations: stubOperationsRoutes(),
+    // G-PLAT-EVT-REDELIVER-1: the route-table stub records and reads no redelivery
+    eventRedeliveries: Object.freeze({
+      redeliveries: Object.freeze({
+        request: () => Promise.reject(new Error('the route-table stub records no redelivery')),
+        read: () => Promise.reject(new Error('the route-table stub reads no redelivery')),
+      }),
+    }),
     // FIX-PLAT-009: the route-table stub reads no platform record
     platformRecords: Object.freeze({
       reads: Object.freeze({

@@ -86,3 +86,6 @@ export type { ReceiveOnceInput, ReceiveOutcome } from './webhook.js';
  * are deferred classes and never expire here.
  */
 export { CONSUMER_MARKER_RETENTION, HTTP_IDEMPOTENCY_RETENTION } from './retention.js';
+// G-PLAT-EVT-REDELIVER-1 (plan D-6): the consumer-marker window `consumeOnce` stamps, read once from
+// the registry (`null` while the class is deferred), so an operator's redelivery stays inside it
+export { CONSUMER_MARKER_WINDOW } from './retention.js';

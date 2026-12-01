@@ -157,6 +157,20 @@ with the stored envelope; `settleRedispatch(tx, eventIds, at)` sets `redispatch_
 `published_at`); `readOpenJobFailureKeys(tx, { jobTypes, jobIds })` answers which `(job type, job id)` pairs
 have an open `platform.job_failures` row. The sweep itself is in `apps/worker`.
 
+## Operator redelivery (G-PLAT-EVT-REDELIVER-1)
+
+The package owns `platform.event_redeliveries` (migration `0109`): one row per request to
+re-deliver ONE published event to ONE named consumer. `requestEventRedelivery(tx, { eventId, consumer,
+requestedByUserId, now, markerWindow })` checks the outbox row (exists, published, published before the
+marker window less `EVENT_REDELIVERY_MARGIN_MS`, see `redeliveryDeadline`) and inserts the request
+unless one for the pair is pending, answering `requested`, `event-not-found`, `not-published`,
+`expired` or `pending` (a refusal writes nothing). `readEventRedelivery`,
+`readPendingEventRedeliveries` (oldest first, keyset), `completeEventRedelivery` (writes an outcome
+once: `DELIVERED`, `ALREADY_APPLIED`, `FAILED` or `REFUSED` with its code) and `readPublishedEvent`
+(the stored envelope of a published row) serve the API route and the worker's `event-redelivery`
+job. The `EVENT_REDELIVERY_*` errors are defined here. Nothing here authorises, audits or knows the
+consumers. Runbook: `docs/runbooks/event-redelivery.md`.
+
 ## Dispatch (FIX-EVT-003)
 
 `createOutboxDispatcher({ database, publisher, logger, settings })` is what `fixora-worker` runs.
