@@ -15,6 +15,7 @@ import {
   rejection,
   useTestDatabase,
 } from './intelligence.test-support.js';
+import { testChange } from '../../domain/state-machines/minted.test-support.js';
 
 /**
  * AC-2 of FIX-INT-001: the Experiment aggregate and its assignments against a real PostgreSQL
@@ -78,11 +79,15 @@ describe('FIX-INT-001: the experiment repository', () => {
     const experiment = await inTx((tx) => experimentIn(tx, 'DRAFT'));
     const gated = await refusal(
       inTx((tx) =>
-        experiments.saveExperimentState(tx, {
-          id: experiment.id,
-          expectedVersion: experiment.version,
-          state: 'RUNNING',
-        }),
+        experiments.saveExperimentState(
+          tx,
+          testChange({
+            id: experiment.id,
+            expectedVersion: experiment.version,
+            expectedState: experiment.state,
+            state: 'RUNNING',
+          }),
+        ),
       ),
     );
     expect(gated).toEqual({
@@ -113,35 +118,50 @@ describe('FIX-INT-001: the experiment repository', () => {
   test('a state move is a compare-and-set; a stale caller is VERSION_CONFLICT and a no-op move is refused', async () => {
     const experiment = await inTx((tx) => experimentIn(tx, 'DRAFT'));
     const paused = await inTx((tx) =>
-      experiments.saveExperimentState(tx, {
-        id: experiment.id,
-        expectedVersion: 1,
-        state: 'PAUSED',
-      }),
+      experiments.saveExperimentState(
+        tx,
+        testChange({
+          id: experiment.id,
+          expectedVersion: 1,
+          expectedState: experiment.state,
+          state: 'PAUSED',
+        }),
+      ),
     );
     expect(paused).toMatchObject({ state: 'PAUSED', version: 2 });
     const stale = await appRejection(
       inTx((tx) =>
-        experiments.saveExperimentState(tx, {
-          id: experiment.id,
-          expectedVersion: 1,
-          state: 'COMPLETED',
-        }),
+        experiments.saveExperimentState(
+          tx,
+          testChange({
+            id: experiment.id,
+            expectedVersion: 1,
+            expectedState: experiment.state,
+            state: 'COMPLETED',
+          }),
+        ),
       ),
     );
     expect(stale.code).toBe('VERSION_CONFLICT');
     await expect(
       inTx((tx) =>
-        experiments.saveExperimentState(tx, {
-          id: experiment.id,
-          expectedVersion: 2,
-          state: 'PAUSED',
-        }),
+        experiments.saveExperimentState(
+          tx,
+          testChange({
+            id: experiment.id,
+            expectedVersion: 2,
+            expectedState: experiment.state,
+            state: 'PAUSED',
+          }),
+        ),
       ),
     ).rejects.toThrow(/^saveExperimentState: state must be a state other than the current one/);
     const missing = await appRejection(
       inTx((tx) =>
-        experiments.saveExperimentState(tx, { id: newId(), expectedVersion: 1, state: 'PAUSED' }),
+        experiments.saveExperimentState(
+          tx,
+          testChange({ id: newId(), expectedVersion: 1, expectedState: 'DRAFT', state: 'PAUSED' }),
+        ),
       ),
     );
     expect(missing.code).toBe('INTELLIGENCE_EXPERIMENT_NOT_FOUND');

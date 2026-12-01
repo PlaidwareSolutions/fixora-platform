@@ -12,10 +12,33 @@ tables for the entities Wave 9 uses and `intelligence.aggregate_operations`. Thi
 aggregates, the domain-private repositories, the closed vocabularies and the stable errors, all
 tested against real PostgreSQL. `GeospatialCell`, `DemandForecast`, `SupplyForecast` and
 `FeatureProjection` are not built (OD-W9-16 A). There is no command, query, route, event, consumer
-or job yet. Those arrive with FIX-INT-003 (state machines and invariants), FIX-INT-002 (commands
-and queries) and FIX-INT-004 (events, consumers, jobs, the consent-withdrawal deletion and the
-erasure participant). The plan and its decision list are in
-`docs/implementation/FIX-INT-001-plan.md`.
+or job yet. Those arrive with FIX-INT-002 (commands and queries) and FIX-INT-004 (events,
+consumers, jobs, the consent-withdrawal deletion and the erasure participant). The plan and its
+decision list are in `docs/implementation/FIX-INT-001-plan.md`.
+
+**FIX-INT-003 (state machines and invariants).** `src/domain/state-machines/` holds the
+`Projection` and `Experiment` machines as pure operations over transition tables, and invariants 1
+to 6 as pure rules with stable codes. The `Forecast` machine is not built (OD-W9-16 A). No
+migration, route, event or job. The plan is `docs/implementation/FIX-INT-003-plan.md`.
+
+## State machines
+
+| Machine         | Moves (operation)                                                                                                                                             |
+| --------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| EventProjection | `PENDING -> CURRENT` (`completeBuild`), `CURRENT -> STALE` (`markStale`), `STALE -> REBUILDING` (`startRebuild`), `REBUILDING -> CURRENT` (`completeRebuild`) |
+| Experiment      | `DRAFT -> RUNNING` (`startExperiment`, refused for every experiment under OD-W9-11 A), `RUNNING -> PAUSED`, `PAUSED -> COMPLETED`                             |
+
+- A state is saved only from a change an operation minted. `saveProjectionState` and
+  `saveExperimentState` refuse any other change with a `TypeError`, and compare both the version
+  and the state read.
+- A build or rebuild becomes `CURRENT` only when the watermark is the source head read in the same
+  transaction (invariant 6). Only a `CURRENT` projection is served as current (`servedAsCurrent`).
+- `assignmentFor` and `variantFor` give the deterministic variant of a subject in an experiment
+  version (invariant 4). The variant list and its split are an input (G-INT-001-2). No default
+  split exists.
+- `derivedFact`, `metricValueFor` and `stageRecordFor` refuse a derived record without its source
+  events (invariant 2), a value that does not name its definition version (invariant 3), and
+  merged evaluation stages (invariant 5).
 
 ## Aggregates
 

@@ -104,6 +104,7 @@
       "inputs": [
         "$TURBO_DEFAULT$",
         "$TURBO_ROOT$/docs/04-domains/12-intelligence.md",
+        "$TURBO_ROOT$/docs/implementation/FIX-INT-003-plan.md",
         "$TURBO_ROOT$/docs/02-architecture/day4-target-architecture.md",
         "$TURBO_ROOT$/docs/execution/wave-9/founder-decisions-needed.md",
         "$TURBO_ROOT$/platform/database/migrations/**"
