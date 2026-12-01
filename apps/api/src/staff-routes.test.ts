@@ -217,6 +217,12 @@ describe('the staff-route declaration (AC-01)', () => {
       .map((route) => route.operationId)
       .sort();
     expect(recent).toEqual(POWER_ACTIONS);
+    // Pinned by name (src/pins/power-actions.txt): the Management client's copy of the rule
+    // (FIX-MGMT-014 D-2, apps/management/src/lib/commands/power-actions.ts) is held equal to it
+    const file = new URL('./pins/power-actions.txt', import.meta.url);
+    expect(sortedNames(recent), pinMessage(file, recent, UPDATE_PINS)).toEqual(
+      pinnedNames(file, recent),
+    );
     for (const operationId of POWER_ACTIONS) {
       const route = ROUTES.find((candidate) => candidate.operationId === operationId);
       expect(route !== undefined && isStaff(route.path), operationId).toBe(true);
