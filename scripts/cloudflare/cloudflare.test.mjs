@@ -1968,7 +1968,7 @@ describe('deploy/cloudflare/staging.json (FIX-DEP-002)', () => {
 
   test('--environment selects the configuration; an unknown or mismatched one is refused', async () => {
     for (const args of [
-      ['--environment', 'production'],
+      ['--environment', 'prod'],
       ['--environment', 'staging', '--config', 'deploy/cloudflare/staging.json'],
     ]) {
       const result = await run('plan', { args });
@@ -2307,4 +2307,77 @@ describe('one zone, two configurations (FIX-DEP-002 D8)', () => {
       [linkDirOf(repoRoot, 'staging'), true],
     ]);
   });
+});
+
+// ---------------------------------------------------------------------------------------------
+// deploy/cloudflare/production.json (FIX-DEP-003 Part 1, D-7; AC-1, AC-2)
+// ---------------------------------------------------------------------------------------------
+
+describe('deploy/cloudflare/production.json (FIX-DEP-003)', () => {
+  const productionText = readFileSync(join(repoRoot, 'deploy/cloudflare/production.json'), 'utf8');
+  const copyProduction = () => JSON.parse(productionText);
+  const productionContext = loadEdgeContext(repoRoot, { environment: 'production' });
+  const productionFindings = (config) =>
+    checkConfig(config, productionContext).map((item) => `${item.code} ${item.subject}`);
+  const withZone = (config, name = 'example-product.com', id = 'a'.repeat(32)) => {
+    config.zone.name = name;
+    config.zone.id = id;
+    return config;
+  };
+
+  test('passes every rule with no zone and every host null; binds nothing and accepts nothing', () => {
+    const config = copyProduction();
+    assert.deepEqual(productionFindings(config), []);
+    assert.equal(config.environment, 'production');
+    assert.equal(config.zone.name, null);
+    assert.equal(config.zone.id, null);
+    assert.equal(config.zone.dedicatedNonProduction, false);
+    assert.ok(Object.values(config.hosts).every((host) => host === null));
+    assert.equal(Object.hasOwn(config, 'interimAcceptance'), false);
+    assert.deepEqual(config.cache, []);
+  });
+
+  test('refuses a bound host while the edge baseline does not cover Production (hand-off H-2)', () => {
+    const config = withZone(copyProduction());
+    config.hosts['fixora-api'] = 'api.example-product.com';
+    assert.ok(productionFindings(config).includes('CLOUDFLARE_ENVIRONMENT environment'));
+  });
+
+  test('refuses a Production zone marked dedicated to non-production', () => {
+    const config = copyProduction();
+    config.zone.dedicatedNonProduction = true;
+    assert.ok(productionFindings(config).includes('CLOUDFLARE_ZONE zone'));
+  });
+
+  test('refuses an interim acceptance (no Development-only acceptance in Production)', () => {
+    const config = copyProduction();
+    config.interimAcceptance = structuredClone(copyConfig().interimAcceptance);
+    config.interimAcceptance.environment = 'production';
+    assert.ok(productionFindings(config).includes('CLOUDFLARE_INTERIM interimAcceptance'));
+  });
+
+  test("refuses the test environments' zone (shared zone, differing dedicatedNonProduction)", () => {
+    const config = withZone(copyProduction(), ZONE, copyConfig().zone.id);
+    const shared = checkZoneShared(
+      config,
+      [{ fileName: 'development.json', config: copyConfig() }],
+      productionContext,
+    ).map((item) => `${item.code} ${item.subject}`);
+    assert.ok(
+      shared.some((item) => item.startsWith('CLOUDFLARE_ZONE_SHARED')),
+      shared.join('; '),
+    );
+  });
+
+  for (const mode of ['plan', 'apply', 'verify']) {
+    test(`${mode} refuses Production (exit 2, no call) while no zone is configured (AC-2)`, async () => {
+      const result = await run(mode, {
+        config: copyProduction(),
+        args: ['--environment', 'production'],
+      });
+      assert.equal(result.code, 2, result.output);
+      assert.match(result.output, /no zone is configured; nothing was run/);
+      assert.deepEqual(result.cloudflare.requests, []);
+    });
+  }
 });

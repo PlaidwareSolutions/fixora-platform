@@ -1072,6 +1072,12 @@ export async function main(
           2,
         );
       }
+      if (config.bucket.locationHint === null) {
+        throw new Refusal(
+          `R2_LOCATION bucket.locationHint: the Production location is not set in ${fileName}; nothing was run (OD-W11-03, FIX-DEP-003 D-8)`,
+          2,
+        );
+      }
       targets.push({ config, origins, desired: desiredCors(config, origins) });
     }
     const label = isolation ? 'development and staging' : targets[0].config.environment;
