@@ -7,6 +7,7 @@
  */
 import { createCustomerIdentityApplication } from '@fixora/domain-customer-identity/application';
 import { createDiagnosisApplication } from '@fixora/domain-diagnosis-ai/application';
+import { composeEcosystemApplication } from '@fixora/domain-ecosystem/application';
 import { createHomeIntelligenceApplication } from '@fixora/domain-home-intelligence/application';
 import {
   createSupplyApplication,
@@ -184,6 +185,17 @@ export function stubOperationsRoutes(): ApiDomains['operations'] {
   });
 }
 
+/** FIX-ECO-002: the Ecosystem routes over a refusing database, no adapter and no resolver (fail closed). */
+export function stubEcosystemRoutes(): ApiDomains['ecosystem'] {
+  const logger = createLogger({
+    identity: { service_name: 'fixora-api', service_version: 'test', environment: 'development' },
+    sink: createMemorySink(),
+  });
+  return Object.freeze({
+    application: composeEcosystemApplication({ logger, database: NO_DATABASE }),
+  });
+}
+
 export function stubApiDomains(): ApiDomains {
   const logger = createLogger({
     identity: {
@@ -204,6 +216,7 @@ export function stubApiDomains(): ApiDomains {
     fulfillment: stubFulfillmentRoutes(),
     serviceExecution: stubServiceExecutionRoutes(),
     engagement: stubEngagementRoutes(),
+    ecosystem: stubEcosystemRoutes(),
     // FIX-CON-009: the route-table stub reads no report
     contractorJobReport: Object.freeze({
       contractorExists: () => Promise.reject(new Error('the route-table stub reads no contractor')),

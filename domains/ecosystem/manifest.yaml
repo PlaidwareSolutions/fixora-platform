@@ -38,6 +38,14 @@ operations:
     - DeliverWebhook
     - RecordInboundWebhook
     - SyncExternalCatalog
+    # amendment 2026-12-01 (FIX-ECO-002, A-5; the last three named by the FIX-ECO-003 amendment)
+    - CreateIntegration
+    - RetireWebhookEndpoint
+    - GrantPartnerEntitlement
+    - RevokePartnerEntitlement
+    - DegradeIntegration
+    - RecoverIntegration
+    - RotateIntegrationCredential
   # Section 8
   queries:
     - GetPartner
@@ -46,6 +54,9 @@ operations:
     - GetPartnerEntitlements
     - GetWebhookDelivery
     - GetCatalogReference
+    # amendment 2026-12-01 (FIX-ECO-002, A-5)
+    - ListPartners
+    - ListIntegrations
   # Section 16
   jobs:
     - IntegrationSync

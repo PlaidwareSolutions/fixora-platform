@@ -3586,6 +3586,229 @@ export type OpsManualActionCommandResponse = {
   readonly case: OpsCaseSummary;
 };
 
+/** A partner: its webhook label, its display name and up to 20 organization display names. */
+export type CreatePartnerRequest = {
+  readonly partner_key: string;
+  readonly display_name: string;
+  readonly organizations?: readonly string[];
+};
+
+/** One of a partner's organizations. */
+export type PartnerOrganization = {
+  readonly id: string;
+  readonly display_name: string;
+  readonly created_at: string;
+};
+
+/** A partner in a list. */
+export type PartnerSummary = {
+  readonly id: string;
+  readonly partner_key: string;
+  readonly display_name: string;
+  readonly created_at: string;
+};
+
+/** A partner and its organizations. */
+export type PartnerResponse = {
+  readonly id: string;
+  readonly partner_key: string;
+  readonly display_name: string;
+  readonly created_at: string;
+  readonly organizations: readonly PartnerOrganization[];
+};
+
+/** A page of partners; next_after is the id to pass as after for the next page, or null. */
+export type PartnerPageResponse = {
+  readonly items: readonly PartnerSummary[];
+  readonly next_after: string | null;
+};
+
+/** An entitlement key (one of the closed list) and an opaque upper-case reason code. */
+export type GrantEntitlementRequest = {
+  readonly entitlement_key: "PARTNER_CREATED" | "INTEGRATION_CONFIGURED" | "INTEGRATION_ACTIVATED" | "INTEGRATION_DEGRADED" | "INTEGRATION_DISABLED" | "EXTERNAL_IDENTIFIER_MAPPED" | "WEBHOOK_DELIVERY_FAILED" | "EXTERNAL_CATALOG_SYNCED";
+  readonly reason_code: string;
+};
+
+/** The entitlement's version and an opaque upper-case reason code. */
+export type RevokeEntitlementRequest = {
+  readonly expected_version: number;
+  readonly reason_code: string;
+};
+
+/** A partner's entitlement; no staff member's id is returned. */
+export type EntitlementResponse = {
+  readonly id: string;
+  readonly partner_id: string;
+  readonly entitlement_key: "PARTNER_CREATED" | "INTEGRATION_CONFIGURED" | "INTEGRATION_ACTIVATED" | "INTEGRATION_DEGRADED" | "INTEGRATION_DISABLED" | "EXTERNAL_IDENTIFIER_MAPPED" | "WEBHOOK_DELIVERY_FAILED" | "EXTERNAL_CATALOG_SYNCED";
+  readonly current: boolean;
+  readonly grant_reason_code: string;
+  readonly granted_at: string;
+  readonly revoke_reason_code: string | null;
+  readonly revoked_at: string | null;
+  readonly version: number;
+};
+
+/** A partner's entitlements, current and revoked. */
+export type EntitlementListResponse = {
+  readonly items: readonly EntitlementResponse[];
+};
+
+/** A partner's external id with its provenance and the subject it maps to (the partner, or one of its organizations). */
+export type MapExternalIdentifierRequest = {
+  readonly external_source: string;
+  readonly external_id: string;
+  readonly source_version: string;
+  readonly subject_type: "PARTNER" | "PARTNER_ORGANIZATION";
+  readonly partner_organization_id?: string;
+};
+
+/** An external identifier mapping with its provenance. */
+export type ExternalIdentifierResponse = {
+  readonly id: string;
+  readonly partner_id: string;
+  readonly external_source: string;
+  readonly external_id: string;
+  readonly source_version: string;
+  readonly last_synced_at: string;
+  readonly subject_type: "PARTNER" | "PARTNER_ORGANIZATION";
+  readonly partner_organization_id: string | null;
+};
+
+/** A catalogue reference (OD-W10-05 A: source, id, version and sync time only). */
+export type CatalogReferenceResponse = {
+  readonly id: string;
+  readonly partner_id: string;
+  readonly external_source: string;
+  readonly external_id: string;
+  readonly source_version: string;
+  readonly last_synced_at: string;
+};
+
+/** The partner and the adapter label of the new DRAFT integration. */
+export type CreateIntegrationRequest = {
+  readonly partner_id: string;
+  readonly adapter_key: string;
+};
+
+/** The integration's version (FIX-API-004). */
+export type IntegrationVersionRequest = {
+  readonly expected_version: number;
+};
+
+/** The integration's version and an opaque upper-case reason code. */
+export type ReasonedIntegrationRequest = {
+  readonly expected_version: number;
+  readonly reason_code: string;
+};
+
+/** The integration's version and the endpoint's https address (no user information, query or fragment). */
+export type RegisterEndpointRequest = {
+  readonly expected_version: number;
+  readonly url: string;
+};
+
+/** A credential reference to add: its purpose, the endpoint it signs for (outbound signing only, otherwise absent or null) and the name of the Railway variable that holds the secret (never the secret). */
+export type RotateCredentialAdd = {
+  readonly purpose: "OUTBOUND_SIGNING" | "INBOUND_VERIFICATION";
+  readonly webhook_endpoint_id?: string | null;
+  readonly variable_name: string;
+};
+
+/** The integration's version and a reference to add, a reference to retire, or both. */
+export type RotateCredentialRequest = {
+  readonly expected_version: number;
+  readonly add?: RotateCredentialAdd;
+  readonly retire_reference_id?: string;
+};
+
+/** The catalogue's source label inside the partner's system. */
+export type SyncCatalogRequest = {
+  readonly external_source: string;
+};
+
+/** An integration in a list. */
+export type IntegrationSummary = {
+  readonly id: string;
+  readonly partner_id: string;
+  readonly adapter_key: string;
+  readonly state: "DRAFT" | "CONFIGURED" | "TESTING" | "ACTIVE" | "FAILED" | "DEGRADED" | "DISABLED";
+  readonly state_changed_at: string;
+  readonly version: number;
+  readonly last_test: {
+    readonly outcome: "PASSED" | "REFUSED" | "AMBIGUOUS";
+    readonly tested_at: string;
+  } | null;
+  readonly created_at: string;
+  readonly updated_at: string;
+};
+
+/** A page of integrations; next_after is the id to pass as after for the next page, or null. */
+export type IntegrationPageResponse = {
+  readonly items: readonly IntegrationSummary[];
+  readonly next_after: string | null;
+};
+
+/** A webhook endpoint of an integration. The address is shown redacted: a path can carry a partner token, so the full address is kept for the transport only and never returned. */
+export type IntegrationWebhookEndpoint = {
+  readonly id: string;
+  readonly url: string;
+  readonly retired_at: string | null;
+  readonly created_at: string;
+};
+
+/** A credential reference by purpose: never the variable name or the secret. */
+export type IntegrationReference = {
+  readonly id: string;
+  readonly purpose: "OUTBOUND_SIGNING" | "INBOUND_VERIFICATION";
+  readonly webhook_endpoint_id: string | null;
+  readonly registered_at: string;
+  readonly retired_at: string | null;
+};
+
+/** An integration's status: state, version, last test, webhook endpoints and credential references by purpose. */
+export type IntegrationStatusResponse = {
+  readonly id: string;
+  readonly partner_id: string;
+  readonly adapter_key: string;
+  readonly state: "DRAFT" | "CONFIGURED" | "TESTING" | "ACTIVE" | "FAILED" | "DEGRADED" | "DISABLED";
+  readonly state_changed_at: string;
+  readonly version: number;
+  readonly last_test: {
+    readonly outcome: "PASSED" | "REFUSED" | "AMBIGUOUS";
+    readonly tested_at: string;
+  } | null;
+  readonly created_at: string;
+  readonly updated_at: string;
+  readonly endpoints: readonly IntegrationWebhookEndpoint[];
+  readonly references: readonly IntegrationReference[];
+};
+
+/** The classified outcome of the connection test and the integration after it. */
+export type IntegrationTestResponse = {
+  readonly outcome: "PASSED" | "REFUSED" | "AMBIGUOUS";
+  readonly integration: IntegrationSummary;
+};
+
+/** One catalogue page applied: references recorded, references unchanged, and whether the partner has more. */
+export type CatalogSyncResponse = {
+  readonly integration_id: string;
+  readonly recorded: number;
+  readonly unchanged: number;
+  readonly more: boolean;
+};
+
+/** A webhook delivery's state and version (no payload). */
+export type WebhookDeliveryResponse = {
+  readonly id: string;
+  readonly integration_id: string;
+  readonly webhook_endpoint_id: string;
+  readonly event_type: "PARTNER_CREATED" | "INTEGRATION_CONFIGURED" | "INTEGRATION_ACTIVATED" | "INTEGRATION_DEGRADED" | "INTEGRATION_DISABLED" | "EXTERNAL_IDENTIFIER_MAPPED" | "WEBHOOK_DELIVERY_FAILED" | "EXTERNAL_CATALOG_SYNCED";
+  readonly state: "PENDING" | "SENT" | "ACKNOWLEDGED" | "RETRYING" | "FAILED_FINAL";
+  readonly state_changed_at: string;
+  readonly version: number;
+  readonly created_at: string;
+};
+
 /** The path parameters, request body and success `data` type of every operation, by operation id. */
 export interface OperationTypes {
   readonly getApiRoot: {
@@ -4134,6 +4357,90 @@ export interface OperationTypes {
     readonly body: undefined;
     readonly data: IncidentResponse;
   };
+  readonly listIntegrations: {
+    readonly params: undefined;
+    readonly query: { readonly partner_id?: string; readonly limit?: number; readonly after?: string; };
+    readonly body: undefined;
+    readonly data: IntegrationPageResponse;
+  };
+  readonly createIntegration: {
+    readonly params: undefined;
+    readonly query: undefined;
+    readonly body: CreateIntegrationRequest;
+    readonly data: IntegrationStatusResponse;
+  };
+  readonly getIntegrationStatus: {
+    readonly params: { readonly integrationId: string; };
+    readonly query: undefined;
+    readonly body: undefined;
+    readonly data: IntegrationStatusResponse;
+  };
+  readonly activateIntegration: {
+    readonly params: { readonly integrationId: string; };
+    readonly query: undefined;
+    readonly body: IntegrationVersionRequest;
+    readonly data: IntegrationStatusResponse;
+  };
+  readonly syncExternalCatalog: {
+    readonly params: { readonly integrationId: string; };
+    readonly query: undefined;
+    readonly body: SyncCatalogRequest;
+    readonly data: CatalogSyncResponse;
+  };
+  readonly configureIntegration: {
+    readonly params: { readonly integrationId: string; };
+    readonly query: undefined;
+    readonly body: IntegrationVersionRequest;
+    readonly data: IntegrationStatusResponse;
+  };
+  readonly rotateIntegrationCredential: {
+    readonly params: { readonly integrationId: string; };
+    readonly query: undefined;
+    readonly body: RotateCredentialRequest;
+    readonly data: IntegrationStatusResponse;
+  };
+  readonly degradeIntegration: {
+    readonly params: { readonly integrationId: string; };
+    readonly query: undefined;
+    readonly body: ReasonedIntegrationRequest;
+    readonly data: IntegrationStatusResponse;
+  };
+  readonly disableIntegration: {
+    readonly params: { readonly integrationId: string; };
+    readonly query: undefined;
+    readonly body: ReasonedIntegrationRequest;
+    readonly data: IntegrationStatusResponse;
+  };
+  readonly recoverIntegration: {
+    readonly params: { readonly integrationId: string; };
+    readonly query: undefined;
+    readonly body: ReasonedIntegrationRequest;
+    readonly data: IntegrationStatusResponse;
+  };
+  readonly testIntegration: {
+    readonly params: { readonly integrationId: string; };
+    readonly query: undefined;
+    readonly body: IntegrationVersionRequest;
+    readonly data: IntegrationTestResponse;
+  };
+  readonly getWebhookDelivery: {
+    readonly params: { readonly integrationId: string; readonly deliveryId: string; };
+    readonly query: undefined;
+    readonly body: undefined;
+    readonly data: WebhookDeliveryResponse;
+  };
+  readonly registerWebhookEndpoint: {
+    readonly params: { readonly integrationId: string; };
+    readonly query: undefined;
+    readonly body: RegisterEndpointRequest;
+    readonly data: IntegrationStatusResponse;
+  };
+  readonly retireWebhookEndpoint: {
+    readonly params: { readonly integrationId: string; readonly endpointId: string; };
+    readonly query: undefined;
+    readonly body: IntegrationVersionRequest;
+    readonly data: IntegrationStatusResponse;
+  };
   readonly listJobFailures: {
     readonly params: undefined;
     readonly query: { readonly status?: "open" | "resolved"; readonly job_type?: string; readonly entity_type?: string; readonly entity_id?: string; readonly failed_from?: string; readonly failed_before?: string; readonly after?: string; };
@@ -4259,6 +4566,60 @@ export interface OperationTypes {
     readonly query: { readonly limit?: number; };
     readonly body: undefined;
     readonly data: OpsQueueCasePageResponse;
+  };
+  readonly listPartners: {
+    readonly params: undefined;
+    readonly query: { readonly limit?: number; readonly after?: string; };
+    readonly body: undefined;
+    readonly data: PartnerPageResponse;
+  };
+  readonly createPartner: {
+    readonly params: undefined;
+    readonly query: undefined;
+    readonly body: CreatePartnerRequest;
+    readonly data: PartnerResponse;
+  };
+  readonly getPartner: {
+    readonly params: { readonly partnerId: string; };
+    readonly query: undefined;
+    readonly body: undefined;
+    readonly data: PartnerResponse;
+  };
+  readonly getCatalogReference: {
+    readonly params: { readonly partnerId: string; readonly referenceId: string; };
+    readonly query: undefined;
+    readonly body: undefined;
+    readonly data: CatalogReferenceResponse;
+  };
+  readonly getPartnerEntitlements: {
+    readonly params: { readonly partnerId: string; };
+    readonly query: undefined;
+    readonly body: undefined;
+    readonly data: EntitlementListResponse;
+  };
+  readonly grantPartnerEntitlement: {
+    readonly params: { readonly partnerId: string; };
+    readonly query: undefined;
+    readonly body: GrantEntitlementRequest;
+    readonly data: EntitlementResponse;
+  };
+  readonly revokePartnerEntitlement: {
+    readonly params: { readonly partnerId: string; readonly entitlementId: string; };
+    readonly query: undefined;
+    readonly body: RevokeEntitlementRequest;
+    readonly data: EntitlementResponse;
+  };
+  readonly resolveExternalIdentifier: {
+    readonly params: { readonly partnerId: string; };
+    readonly query: { readonly external_source: string; readonly external_id: string; };
+    readonly body: undefined;
+    readonly data: ExternalIdentifierResponse;
+  };
+  readonly mapExternalIdentifier: {
+    readonly params: { readonly partnerId: string; };
+    readonly query: undefined;
+    readonly body: MapExternalIdentifierRequest;
+    readonly data: ExternalIdentifierResponse;
   };
   readonly getPaymentAsStaff: {
     readonly params: { readonly paymentId: string; };

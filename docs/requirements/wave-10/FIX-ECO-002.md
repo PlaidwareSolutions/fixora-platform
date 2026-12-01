@@ -1,6 +1,6 @@
 # FIX-ECO-002 - Ecosystem Platform: command/query application layer
 
-**Status:** READY
+**Status:** DONE
 **Wave:** 10 - Ecosystem
 **Sequence:** 04 of 8 (approved, founder round 24 (2026-11-27); see `docs/execution/wave-10/execution-sequence.md`)
 **Priority:** P0

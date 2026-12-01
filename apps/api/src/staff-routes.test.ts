@@ -46,6 +46,9 @@ const isStaff = (path: string): boolean => path.startsWith(STAFF_PREFIX);
  * sees the list grown by one (hand-off H-3). Changing this list is otherwise the founder's.
  */
 const POWER_ACTIONS = [
+  // FIX-ECO-002 D-3 (OD-W10-13 A): every Ecosystem staff mutation is a power action; the founder's
+  // list names none, so the stricter rule applies pending the owner's word (as FIX-ENG-002 D-10)
+  'activateIntegration',
   'activatePolicyVersion',
   // FIX-PLAT-010 D-10: applying a flag change changes a governed value (OD-W8-24 A), proposed by one
   // staff member and approved by another (founder round 27, OD-W9-18), as approveRoleChange and
@@ -65,14 +68,20 @@ const POWER_ACTIONS = [
   // need a sign-in within 15 minutes in every environment
   'closeClaim',
   'closeUserAccount',
+  // FIX-ECO-002 D-3
+  'configureIntegration',
   // FIX-RISK-014 D-2: creating an eligibility block changes a technician's eligibility, a new staff
   // power action under OD-W8-24 A (lead-adopted, founder round 23: every new command on another
   // person's access, money, eligibility or a governed value; the founder told with the report)
   'createEligibilityBlock',
+  // FIX-ECO-002 D-3
+  'createIntegration',
   // FIX-ENG-002 D-10: a template version changes what every later notice says, and a suppression
   // cannot be lifted (OD-ENG-001-03); the founder's list names neither, and the lead applied the
   // stricter rule (fail closed) pending the owner's word, as FIX-SVC-002 M5 and FIX-SUP-006 D-4 did
   'createMessageTemplateVersion',
+  // FIX-ECO-002 D-3
+  'createPartner',
   // FIX-SUP-006 D-4: the reference-data creates and the post-review skill change, as the
   // exit-readiness plan asks of them ("recent second factor"); the founder sees the list grown by
   // three (OD-SUP-006-01), as FIX-RISK-012 did for overrideEligibilityBlock
@@ -81,8 +90,16 @@ const POWER_ACTIONS = [
   'createTrade',
   // FIX-RISK-009 review MINOR-6; OD-RISK-009-03 (3), founder round 25 (as closeClaim)
   'decideClaim',
+  // FIX-ECO-002 D-3
+  'degradeIntegration',
+  // FIX-ECO-002 D-3
+  'disableIntegration',
   // FIX-OPS-002 Part 2 D-28 (OD-W8-24 A): executing a manual action runs another domain's command
   'executeOpsManualAction',
+  // FIX-ECO-002 D-3
+  'grantPartnerEntitlement',
+  // FIX-ECO-002 D-3
+  'mapExternalIdentifier',
   'overrideEligibilityBlock',
   'placeRetentionHold',
   // FIX-PLAT-010 D-10 (as approveFeatureFlagRollout)
@@ -95,8 +112,12 @@ const POWER_ACTIONS = [
   // The founder's list does not name it; the lead applied the stricter rule (fail closed) pending
   // the owner's word, recorded in docs/implementation/FIX-SVC-002-plan.md
   'recordCustomerSignoff',
+  // FIX-ECO-002 D-3
+  'recoverIntegration',
   // FIX-COM-002 D-14 (OD-W6-08 option A, as capturePayment)
   'refundPayment',
+  // FIX-ECO-002 D-3
+  'registerWebhookEndpoint',
   'reinstateUser',
   'releaseRetentionHold',
   // G-PLAT-EVT-REDELIVER-1 D-1 (OD-W8-24 A, lead-adopted): asking the worker to re-deliver an event
@@ -109,15 +130,25 @@ const POWER_ACTIONS = [
   // changes a governed value (what can be chosen), so it is a power action; the founder is told
   'retireSkill',
   'retireTrade',
+  // FIX-ECO-002 D-3
+  'retireWebhookEndpoint',
   // founder round 33 (OD-ID-009-02 point 2): revealing a person's contact details needs a reason and a
   // sign-in within 15 minutes, for every holder of user.contact.reveal
   'revealUserContactDetails',
   'reviseTechnicianSkills',
+  // FIX-ECO-002 D-3
+  'revokePartnerEntitlement',
   'revokeRole',
+  // FIX-ECO-002 D-3
+  'rotateIntegrationCredential',
   'suspendUser',
+  // FIX-ECO-002 D-3
+  'syncExternalCatalog',
   // FIX-FUL-008 D-4: the staff takeover ends a technician's assignment; the requirement asks for a
   // recent sign-in, and the founder sees the list grown by one (OD-FUL-008-02)
   'takeOverServiceRequest',
+  // FIX-ECO-002 D-3
+  'testIntegration',
   // FIX-RISK-009 withdrawal Part B (lead ruling OQ-WD-2): withdrawing closes the claim
   'withdrawClaim',
 ];
