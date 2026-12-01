@@ -957,19 +957,14 @@ describe('FIX-COM-004 Part 2: the provider webhook recorder (ProcessProviderWebh
     );
   };
 
-  const resolve = (
-    actor: string,
-    paymentId: string,
-    itemId: string,
-    expectedVersion: number | undefined = 1,
-  ) =>
+  const resolve = (actor: string, paymentId: string, itemId: string, expectedVersion = 1) =>
     inTx((tx) =>
       app.commands.resolveReconciliationItem(tx, {
         actor: person(actor),
         paymentId,
         reconciliationItemId: itemId,
         reason: 'checked on the provider side; nothing more to do',
-        ...(expectedVersion === undefined ? {} : { expectedVersion }),
+        expectedVersion,
       }),
     );
 
