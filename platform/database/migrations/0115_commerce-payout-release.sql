@@ -82,6 +82,10 @@ CREATE TABLE commerce.payout_release_intents (
   created_at timestamptz NOT NULL DEFAULT now(),
   updated_at timestamptz NOT NULL DEFAULT now(),
   CONSTRAINT payout_release_intents_currency_supported CHECK (currency IN ('USD')),
+  -- one release per payout (PR #579 HIGH review, finding 4): a payout leaves HOLD once and FAILED
+  -- has no exit (OD-COM-003-03), so a second ask for one payout is a defect. Not partial: a
+  -- resolved ask still stands for its payout. A retry (RetryFailedPayout) is a later decision
+  CONSTRAINT payout_release_intents_payout_key UNIQUE (payout_id),
   CONSTRAINT payout_release_intents_payout_fkey FOREIGN KEY (payout_id, currency)
     REFERENCES commerce.payouts (id, currency),
   CONSTRAINT payout_release_intents_payee_reference_fkey
@@ -94,7 +98,6 @@ CREATE TABLE commerce.payout_release_intents (
   )
 );
 
-CREATE INDEX payout_release_intents_payout_idx ON commerce.payout_release_intents (payout_id);
 CREATE INDEX payout_release_intents_open_idx ON commerce.payout_release_intents (asked_at)
   WHERE resolution IS NULL;
 

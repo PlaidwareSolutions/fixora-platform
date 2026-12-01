@@ -482,7 +482,7 @@ export function composeCommerceApplication(deps: CommerceApplicationDeps): Comme
       refundPayment: (tx, input) => refundPaymentCommand(runtime, tx, input),
       reconcilePayment: (tx, input) => reconcilePaymentCommand(runtime, tx, input),
       resolveReconciliationItem: (tx, input) =>
-        resolveReconciliationItemCommand(runtime, tx, input),
+        resolveReconciliationItemCommand(payoutRuntime, tx, input),
       evaluatePayoutEligibility: (tx, input) =>
         evaluatePayoutEligibilityCommand(payoutRuntime, tx, input),
       releasePayout: (tx, input) => releasePayoutCommand(payoutRuntime, tx, input),

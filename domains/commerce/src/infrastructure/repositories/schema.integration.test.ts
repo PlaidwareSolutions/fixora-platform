@@ -341,6 +341,8 @@ describe('FIX-COM-001 AC-1 to AC-4, AC-6: the commerce schema', () => {
       'reconciliation_items USING btree (status, detected_at)',
       'provider_events_provider_event_key ON commerce.provider_events USING btree (provider, provider_event_id)',
       'aggregate_operations USING btree (recorded_at)',
+      // PR #579 HIGH review, finding 4: one release intent per payout
+      'payout_release_intents_payout_key ON commerce.payout_release_intents USING btree (payout_id)',
     ]) {
       expect(
         indexes.some((i) => i.includes(leading)),

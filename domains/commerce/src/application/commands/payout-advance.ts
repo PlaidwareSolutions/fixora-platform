@@ -15,6 +15,7 @@ import type { Payout, PayoutReleaseIntent } from '../../domain/aggregates/model.
 import { COMMERCE_WRITE_CONFLICT } from '../../domain/errors/commerce-errors.js';
 import {
   confirmPayoutRelease,
+  evaluatePayoutEligibility,
   failPayoutRelease,
 } from '../../domain/state-machines/payout-operations.js';
 import type { CommerceEventActor, CommerceFact } from '../ports/ports.js';
@@ -25,7 +26,7 @@ import {
   asksReconciliation,
   isWriteConflict,
 } from './advance.js';
-import type { PayoutRuntime } from './payout-commands.js';
+import { type PayoutRuntime, eligibilityFactsOf, releaseRuleOf } from './payout-commands.js';
 import { handOver, requireDatabase, requireProviders } from './runtime.js';
 
 /**
@@ -34,7 +35,10 @@ import { handOver, requireDatabase, requireProviders } from './runtime.js';
  * re-runnable (the route's after-commit step, a replayed key):
  *
  * 1. the intent is read in a transaction of its own; a resolved one answers its resolution;
- * 2. `createPayout` is called through `callPaymentProvider` with the request rebuilt identically from
+ * 2. immediately before a call is SENT (none recorded yet, or a re-send of one the provider did not
+ *    take), the release rule and the eligibility facts are read again (PR #579 HIGH review, finding
+ *    1): no longer eligible, or unreadable, sends nothing and opens one item for a person;
+ *    `createPayout` is then called through `callPaymentProvider` with the request rebuilt identically from
  *    the intent, so a repeated advance never sends a second request (an answered call replays its
  *    record, PC-8); a replayed key's advance never re-sends a call the provider did not take;
  * 3. the outcome is applied in a NEW transaction under the intent's lock: a confirmed or declined
@@ -83,6 +87,9 @@ async function openItem(
     const link = await runtime.releaseIntents.linkReleaseItem(tx, intent.operationId, item.id);
     // the intent is read FOR UPDATE first, so another writer linking meanwhile is a defect
     if (!link.linked) throw new AppError(COMMERCE_WRITE_CONFLICT);
+    // PR #579 HIGH review, finding 2: the item names its operation, so ResolveReconciliationItem
+    // finds the release intent and refuses to close the item while that intent is open
+    await runtime.reconciliation.recordItemOperation(tx, item.id, intent.operationId);
     itemId = item.id;
     facts.push({ kind: 'RECONCILIATION_ITEM_OPENED', reconciliationItemId: item.id });
   }
@@ -218,6 +225,60 @@ async function prepare(
 }
 
 /**
+ * PR #579 HIGH review, finding 1 (ADR-0019 PC-5a, PC-9; as the payment advance's chargeability
+ * check): immediately before a call is SENT (none recorded yet, or a re-send of one the provider did
+ * not take), the release rule and the eligibility facts are read again, outside the send. A claim,
+ * a dispute, a refund or a risk hold that appeared after the release committed (an after-commit step
+ * that never ran, then a replayed key) sends nothing: the intent is handed to a person and closed
+ * (`PROVIDER_CALL_NOT_SENT`). A read that fails sends nothing and leaves the intent open with its
+ * item (fail closed). A call already recorded sends nothing here, so its answer is still applied.
+ */
+async function withholdIfNotEligible(
+  runtime: PayoutRuntime,
+  operationId: string,
+  actor: CommerceEventActor,
+): Promise<AdvanceOutcome | undefined> {
+  const database = requireDatabase(runtime);
+  const recorded = await database.transaction((tx) => readPaymentCall(tx, operationId));
+  const sends = recorded === undefined || (recorded.status === 'NOT_APPLIED' && recorded.retryable);
+  if (!sends) return undefined;
+  let state: 'ELIGIBLE' | 'NOT_ELIGIBLE' | 'UNKNOWN';
+  try {
+    state = await database.transaction(async (tx) => {
+      const intent = await runtime.releaseIntents.loadReleaseIntent(tx, operationId);
+      if (intent === undefined) throw new Error('payout advance: the intent vanished');
+      const payout = await runtime.payoutRecords.loadPayout(tx, intent.payoutId);
+      if (payout === undefined) throw new Error('payout advance: the intent names no payout');
+      // the rule is read for the person whose release asked, as the release itself read it
+      const rule = await releaseRuleOf(runtime, payout, {
+        type: 'user',
+        userId: intent.askedByUserId,
+      });
+      const facts = await eligibilityFactsOf(runtime, tx, payout);
+      return evaluatePayoutEligibility(payout, facts, rule, runtime.clock()).eligible
+        ? 'ELIGIBLE'
+        : 'NOT_ELIGIBLE';
+    });
+  } catch {
+    state = 'UNKNOWN';
+  }
+  if (state === 'ELIGIBLE') return undefined;
+  return database.transaction(async (tx) => {
+    const intent = await runtime.releaseIntents.lockReleaseIntent(tx, operationId);
+    if (intent === undefined) throw new Error('payout advance: the intent vanished');
+    if (intent.resolution !== null) {
+      return Object.freeze({ kind: 'RESOLVED' as const, resolution: intent.resolution });
+    }
+    const payout = await runtime.payoutRecords.loadPayout(tx, intent.payoutId);
+    if (payout === undefined) throw new Error('payout advance: the intent names no payout');
+    return openItem(runtime, tx, intent, payout, 'PROVIDER_CALL_NOT_SENT', {
+      resolve: state === 'NOT_ELIGIBLE',
+      actor,
+    });
+  });
+}
+
+/**
  * `advancePayoutRelease` (P3-D7). Must run outside any transaction (`callPaymentProvider` refuses
  * inside one). A write conflict re-reads and re-runs the rule once, then hands the fact to a person.
  */
@@ -258,6 +319,8 @@ async function advanceInContext(
       correlationId: getContext()?.correlation_id ?? operationId,
       cancellation: NEVER_CANCELLED,
     };
+    const withheld = await withholdIfNotEligible(runtime, operationId, actor);
+    if (withheld !== undefined) return withheld;
     outcome = await callPaymentProvider(database, providers, prepared.request, context);
   }
   const settled = outcome;
