@@ -7,7 +7,7 @@ Intelligence Platform domain module. Owning PostgreSQL schema: `intelligence`. S
 
 ## Status
 
-**FIX-INT-001 (schema foundation).** Migration `0114_intelligence-foundation.sql` creates eight
+**FIX-INT-001 (schema foundation).** Migration `0115_intelligence-foundation.sql` creates eight
 tables for the entities Wave 9 uses and `intelligence.aggregate_operations`. This package holds the
 aggregates, the domain-private repositories, the closed vocabularies and the stable errors, all
 tested against real PostgreSQL. `GeospatialCell`, `DemandForecast`, `SupplyForecast` and
