@@ -1,0 +1,138 @@
+import type { ClientSettings } from '../settings';
+import type { ServicePayment } from './load';
+import type { PaymentState, PaymentView } from './read';
+
+/**
+ * The plain-words payment status (FIX-HO-013 D-4, D-5, D-10, D-11; OD-W6-19 option A): a total copy
+ * table from the server's payment state, what the page offers, and when it asks again. Every word
+ * comes from the server's state or its amounts: nothing here infers a payment from the browser, and
+ * no time or outcome is promised. Every sentence is a placeholder marked not for release (OD-W6-12).
+ */
+
+/** OD-W6-12: counsel has not answered; every payment sentence is marked with this. */
+export const NOT_FOR_RELEASE = 'Placeholder payment wording, not for release (OD-W6-12).';
+
+/**
+ * OD-W6-12 placeholder (fails closed): the payment wording is shown in Development and Staging only;
+ * a production build shows none of it and offers nothing. Counsel's wording lifts this gate.
+ */
+export function paymentWordingShown(appEnv: ClientSettings['appEnv']): boolean {
+  return appEnv === 'development' || appEnv === 'staging';
+}
+
+export interface StatusCopy {
+  readonly title: string;
+  readonly text: string;
+  /** The page names the support contact beside this state (a person is the backstop, OD-W6-19 A). */
+  readonly support: boolean;
+}
+
+/** Each server state's words. A state the contract adds fails `status.test.ts` until placed. */
+export const STATUS_COPY: Readonly<Record<PaymentState | 'checking', StatusCopy>> = Object.freeze({
+  CREATED: {
+    title: 'Not authorized yet',
+    text: 'Fixora holds no authorization from your card for this work.',
+    support: false,
+  },
+  AUTHORIZATION_PENDING: {
+    title: 'Waiting for the card provider',
+    text: 'Fixora asked the card provider to authorize your card and is waiting for its answer. Nothing is confirmed yet.',
+    support: false,
+  },
+  // AUTHORIZATION_PENDING with no request waiting: the answer was unclear and went to a person (F6)
+  checking: {
+    title: 'A person at Fixora is checking this payment',
+    text: 'Fixora did not get a clear answer from the card provider. Nothing is confirmed. Do not enter your card again; a person at Fixora checks it and the page shows what Fixora then records.',
+    support: true,
+  },
+  AUTHORIZED: {
+    title: 'Your card is authorized',
+    text: 'The card provider holds the amount below on your card. Nothing has been charged.',
+    support: false,
+  },
+  AUTH_FAILED: {
+    title: 'The card was not authorized',
+    text: 'The card provider did not authorize the card. Nothing was charged. You can try again with a card.',
+    support: true,
+  },
+  CAPTURE_PENDING: {
+    title: 'Fixora asked to charge your card',
+    text: 'Fixora asked the card provider to charge the held amount and is waiting for its answer.',
+    support: false,
+  },
+  CAPTURED: {
+    title: 'Your card was charged',
+    text: 'The card provider charged the amount below.',
+    support: false,
+  },
+  PARTIALLY_REFUNDED: {
+    title: 'Part of the charge was refunded',
+    text: 'Fixora refunded part of the charge. Each refund is listed below.',
+    support: false,
+  },
+  REFUNDED: {
+    title: 'The charge was refunded',
+    text: 'Fixora refunded the charge. Each refund is listed below.',
+    support: false,
+  },
+  DISPUTED: {
+    title: 'This payment is disputed',
+    text: 'A dispute was opened on this payment. A person at Fixora handles it.',
+    support: true,
+  },
+});
+
+/** The copy of a payment: an unclear authorization reads as "a person is checking it", never success. */
+export function copyKey(payment: PaymentView): PaymentState | 'checking' {
+  if (payment.state === 'AUTHORIZATION_PENDING' && !payment.waiting) return 'checking';
+  return payment.state;
+}
+
+export type Offer =
+  /** No payment exists and the server's current scope carries a price: create it, then authorize. */
+  | 'start'
+  /** The newest payment is CREATED: authorize it. */
+  | 'authorize'
+  /** The newest payment failed authorization: a new payment may follow (Commerce D-13). */
+  | 'retry'
+  | 'none';
+
+/**
+ * D-5: what the page offers, from the server's state only. The payment reads answer only the
+ * request's creator (OD-W6-18 A), so a reader who gets here is the payer; every other precondition
+ * is the server's to refuse when the person acts.
+ */
+export function offerOf(data: ServicePayment): Offer {
+  if (data.kind !== 'payment') return 'none';
+  if (data.payment === null) return data.scope?.price ? 'start' : 'none';
+  if (data.payment.state === 'CREATED') return 'authorize';
+  if (data.payment.state === 'AUTH_FAILED') return 'retry';
+  return 'none';
+}
+
+/** D-11: the states in which the server may still move the payment without the person. */
+const MOVING: ReadonlySet<PaymentState> = new Set<PaymentState>([
+  'AUTHORIZATION_PENDING',
+  'AUTHORIZED',
+  'CAPTURE_PENDING',
+  'CAPTURED',
+  'PARTIALLY_REFUNDED',
+  'DISPUTED',
+]);
+
+/** Engineering settings, not business values: a waiting provider request, then any other movement. */
+export const PAYMENT_POLL = Object.freeze({ waitingMs: 5_000, movingMs: 60_000 });
+
+/**
+ * D-11: how long until the page reads again, or undefined for no timer. A waiting provider request
+ * is read every 5 s; a payment that can still move (or no payment while the work can move) every
+ * 60 s; `CREATED`, `AUTH_FAILED` and `REFUNDED` wait for the person (or nobody).
+ */
+export function refreshDelay(data: ServicePayment): number | undefined {
+  if (data.kind === 'none') return PAYMENT_POLL.movingMs;
+  if (data.kind !== 'payment') return undefined;
+  const payment = data.payment;
+  if (payment === null) return data.workMoves ? PAYMENT_POLL.movingMs : undefined;
+  if (payment.waiting) return PAYMENT_POLL.waitingMs;
+  return MOVING.has(payment.state) ? PAYMENT_POLL.movingMs : undefined;
+}

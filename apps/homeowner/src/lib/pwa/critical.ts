@@ -11,7 +11,7 @@ import { ROUTES } from '../routes';
  * `critical.test.ts` walks `src/app` and fails on a page in neither list, so a new page forces a
  * decision. Scope approval (FIX-HO-012, `/service/[requestId]/scope-change`) is here; so is the
  * completion page since it carries the sign-off and the typed statement of a problem (FIX-HO-014
- * H-6, H-8); payment adds its route here with its screen (plan hand-off H-2).
+ * H-6, H-8); so is the payment page (FIX-HO-013 D-1: an authorization being sent).
  */
 
 /** A placeholder for a dynamic segment (`/households/[householdId]`). */
@@ -49,6 +49,8 @@ export const CRITICAL_PAGES: Readonly<Record<string, string>> = Object.freeze({
   [ROUTES.serviceScopeChange(SEGMENT)]: 'scope change decision being sent',
   // FIX-HO-014 H-6, H-8: the sign-off being confirmed and a typed statement of a problem (in memory)
   [ROUTES.serviceComplete(SEGMENT)]: 'sign-off and typed problem statement being sent',
+  // FIX-HO-013 D-1: the card entry and the authorization being sent (held in memory)
+  [ROUTES.servicePayment(SEGMENT)]: 'payment authorization being sent',
 });
 
 /** Every other page, each with the reason it may show an offer (nothing typed is held in memory). */

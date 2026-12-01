@@ -114,7 +114,7 @@ non-personal operational events only, to the observability abstraction, no vendo
 - **Events:** every event the app may report is a row of `src/lib/telemetry/events.ts` (name, kind
   `funnel` or `error`, the optional fields it may carry); the human copy, with what each event does
   not carry, is `docs/implementation/FIX-HO-020-event-catalogue.md` (`telemetry-scan.test.ts` fails
-  when the two differ). `payment_ui_opened` is not here (FIX-HO-013).
+  when the two differ). `payment_ui_opened` (FIX-HO-013) is the one payment event: no field, never an outcome.
 - **Fields:** the reporter accepts ten fields and drops the whole report on anything else: `kind`,
   `name`, `route` (rewritten to the page template, `telemetry/route-template.ts`), `state` and `code`
   (closed vocabularies, `telemetry/vocabulary.ts`), `correlationId` (a uuid), `operation` (an API
@@ -387,6 +387,30 @@ screen. Record: `docs/implementation/FIX-HO-012-plan.md`.
   `src/components/service-work/scope-change-view.test.tsx`,
   `tests/e2e/src/specs/ho-012-scope-change-live.spec.ts` (unmocked, technician project) and
   `ho-012-scope-change-states.spec.ts` (stubbed, contract-guarded).
+
+## Payment authorization and status (FIX-HO-013)
+
+`/service/<request uuid>/payment`: what the request's creator authorizes (the current scope words and
+the technician-confirmed price, OD-W6-04 A) and the payment status Fixora's server confirms (hold, a
+raised hold, the charge, refunds). Linked from the request page under the work card. Record:
+`docs/implementation/FIX-HO-013-plan.md` (IN PROGRESS: no provider is composed yet).
+
+- **Server truth only:** the status comes from `getPaymentStatus` and `getPayment`; the 202 of
+  `authorizePayment` is shown as "asked the card provider", never as authorized. A return from the
+  provider's page (any query on the address) is removed from the address and only makes the page
+  read Fixora again (`src/lib/payment/provider-return.ts`).
+- **No card data:** the card is entered only on the provider's page or fields; this app receives an
+  opaque payment-method reference, kept in memory for its one send. Today the entry is a
+  development fixture with no card field (`src/lib/payment/entry.ts`); staging and production say card
+  entry is not available. The Stripe wiring is hand-off H-2 of the plan.
+- **Sent once, never offline:** `src/lib/payment/commands.ts` is the only caller of `createPayment`
+  and `authorizePayment`, through the command book (one idempotency key per step and payload); both
+  are critical mutations; the page is a critical page; the service worker stores no page.
+- **Not for release (OD-W6-12):** every payment sentence is marked; production shows none of it.
+- **Money:** `src/lib/payment/money.ts` is the only module that reads or formats an amount
+  (`@fixora/money`, ADR-0018 M-16); no amount is computed.
+- **Tests:** `src/lib/payment/*.test.ts`, `src/components/payment/*.test.tsx`,
+  `tests/e2e/src/specs/ho-013-payment-states.spec.ts` (stubbed, contract-guarded).
 
 ## Notifications inbox (FIX-HO-017 Part 1)
 

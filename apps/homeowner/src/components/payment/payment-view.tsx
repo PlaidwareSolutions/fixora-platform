@@ -1,0 +1,316 @@
+import Link from 'next/link';
+import type { Ref } from 'react';
+
+import { COMMAND_WORDS } from '../../lib/payment/commands';
+import { formatAmount } from '../../lib/payment/money';
+import type { AuthorizedScopeView, PaymentView } from '../../lib/payment/read';
+import { NOT_FOR_RELEASE, type Offer, STATUS_COPY, copyKey } from '../../lib/payment/status';
+import { ROUTES } from '../../lib/routes';
+
+/**
+ * The payment page's presentation (FIX-HO-013 D-4, D-5, D-10, D-15). Everything shown comes from
+ * the server's reads through `lib/payment/read.ts`; amounts are formatted by `money.ts` and never
+ * computed. No control is offered that the server's state does not allow (`offerOf`). Every
+ * payment sentence carries the not-for-release mark (OD-W6-12).
+ */
+
+const LINE_WORDS = Object.freeze({ LABOR: 'Labor', MATERIALS: 'Materials' });
+
+const when = (instant: string): string =>
+  new Date(instant).toLocaleString('en-US', {
+    dateStyle: 'medium',
+    timeStyle: 'short',
+    timeZone: 'UTC',
+  }) + ' UTC';
+
+export function NotForRelease() {
+  return (
+    <p role="note" data-testid="payment-not-for-release">
+      {NOT_FOR_RELEASE}
+    </p>
+  );
+}
+
+function Support() {
+  return (
+    <Link href={ROUTES.support} data-testid="payment-support">
+      Fixora support can help
+    </Link>
+  );
+}
+
+/** "What you are authorizing": the current scope words and, when the server holds one, its price. */
+export function ScopeSection({ scope }: { readonly scope: AuthorizedScopeView | null }) {
+  return (
+    <section data-testid="payment-scope" aria-labelledby="payment-scope-heading">
+      <h2 id="payment-scope-heading">What you are authorizing</h2>
+      {scope === null ? (
+        <p data-testid="payment-no-scope">
+          Your technician has not confirmed the scope of work, so there is nothing to authorize yet.
+        </p>
+      ) : (
+        <>
+          <p className="scope-words" data-testid="payment-scope-text">
+            {scope.text}
+          </p>
+          {scope.price === null ? (
+            <p data-testid="payment-no-price">
+              Fixora holds no confirmed price for this work, so there is nothing to authorize yet.
+            </p>
+          ) : (
+            <dl data-testid="payment-price">
+              {scope.price.lines.map((line) => (
+                <div key={line.kind}>
+                  <dt>{LINE_WORDS[line.kind]}</dt>
+                  <dd data-testid={`payment-price-${line.kind.toLowerCase()}`}>
+                    {formatAmount(line.amount)}
+                  </dd>
+                </div>
+              ))}
+              <div>
+                <dt>Total confirmed by your technician</dt>
+                <dd data-testid="payment-price-total">{formatAmount(scope.price.total)}</dd>
+              </div>
+            </dl>
+          )}
+        </>
+      )}
+    </section>
+  );
+}
+
+/** The server-confirmed status, in its own polite region (a polled change is announced). */
+export function StatusSection({
+  payment,
+  stale,
+  onRetry,
+}: {
+  readonly payment: PaymentView | null;
+  readonly stale: boolean;
+  readonly onRetry: () => void;
+}) {
+  const key = payment === null ? 'none' : copyKey(payment);
+  const copy =
+    payment === null
+      ? {
+          title: 'Not authorized yet',
+          text: 'Fixora holds no payment for this work.',
+          support: false,
+        }
+      : STATUS_COPY[copyKey(payment)];
+  const raised = payment !== null && payment.holds.length > 1;
+  const hold = payment?.holds.at(-1);
+  return (
+    <section data-testid="payment-status" data-key={key} aria-labelledby="payment-status-heading">
+      <div aria-live="polite">
+        <h2 id="payment-status-heading" data-testid="payment-status-title">
+          {copy.title}
+        </h2>
+        <p data-testid="payment-status-text">{copy.text}</p>
+      </div>
+      {payment !== null && hold !== undefined ? (
+        <dl data-testid="payment-holds">
+          <div>
+            <dt>{raised ? 'Held now (the hold was raised)' : 'Held on your card'}</dt>
+            <dd data-testid="payment-hold-amount">{formatAmount(hold.amount)}</dd>
+          </div>
+          {raised
+            ? payment.holds.slice(0, -1).map((earlier) => (
+                <div key={earlier.sequence}>
+                  <dt>Earlier hold, {when(earlier.at)}</dt>
+                  <dd data-testid="payment-earlier-hold">{formatAmount(earlier.amount)}</dd>
+                </div>
+              ))
+            : null}
+        </dl>
+      ) : null}
+      {payment !== null && payment.capture !== null ? (
+        <dl data-testid="payment-capture">
+          <div>
+            <dt>Charged, {when(payment.capture.at)}</dt>
+            <dd data-testid="payment-capture-amount">{formatAmount(payment.capture.amount)}</dd>
+          </div>
+        </dl>
+      ) : null}
+      {payment !== null && payment.refunds.length > 0 ? (
+        <ul data-testid="payment-refunds" aria-label="Refunds">
+          {payment.refunds.map((refund, index) => (
+            <li key={index} data-testid="payment-refund">
+              {formatAmount(refund.amount)}{' '}
+              {refund.completed && refund.completedAt !== null
+                ? `refunded, ${when(refund.completedAt)}`
+                : 'refund asked; waiting for the card provider'}
+            </li>
+          ))}
+        </ul>
+      ) : null}
+      {stale ? (
+        <p data-testid="payment-stale">
+          This may be out of date.{' '}
+          <button type="button" onClick={onRetry}>
+            Try again
+          </button>
+        </p>
+      ) : null}
+      {copy.support ? (
+        <p>
+          <Support />
+        </p>
+      ) : null}
+    </section>
+  );
+}
+
+const OFFER_WORDS: Readonly<Record<Exclude<Offer, 'none'>, string>> = Object.freeze({
+  start: 'Enter your card',
+  authorize: 'Enter your card',
+  retry: 'Try again with a card',
+});
+
+/** The one offer the server's state allows, with what it does. */
+export function OfferSection({
+  offer,
+  busy,
+  onStart,
+  startButton,
+}: {
+  readonly offer: Offer;
+  readonly busy: boolean;
+  readonly onStart: () => void;
+  readonly startButton?: Ref<HTMLButtonElement>;
+}) {
+  if (offer === 'none') return null;
+  return (
+    <section data-testid="payment-offer" aria-labelledby="payment-offer-heading">
+      <h2 id="payment-offer-heading">Authorize your card</h2>
+      <p>
+        Your card is entered on the card provider&apos;s own page, never in this app. The card
+        provider then holds the total above on your card. A hold is not a charge.
+      </p>
+      <button
+        type="button"
+        data-testid="payment-start"
+        data-offer={offer}
+        disabled={busy}
+        onClick={onStart}
+        ref={startButton}
+      >
+        {OFFER_WORDS[offer]}
+      </button>
+    </section>
+  );
+}
+
+export type Notice =
+  | { readonly kind: 'sent' }
+  | { readonly kind: 'conflict' }
+  | { readonly kind: 'refused' }
+  | { readonly kind: 'not_available' }
+  | { readonly kind: 'offline' }
+  | { readonly kind: 'cancelled' }
+  | { readonly kind: 'returned' }
+  | undefined;
+
+/** What the page says after an action, in its own polite region (never a payment result). */
+export function NoticeView({ notice }: { readonly notice: Notice }) {
+  const words =
+    notice === undefined
+      ? undefined
+      : notice.kind === 'sent'
+        ? COMMAND_WORDS.sent
+        : notice.kind === 'conflict'
+          ? COMMAND_WORDS.conflict
+          : notice.kind === 'refused'
+            ? COMMAND_WORDS.refused
+            : notice.kind === 'not_available'
+              ? COMMAND_WORDS.notAvailable
+              : notice.kind === 'offline'
+                ? COMMAND_WORDS.offline
+                : notice.kind === 'cancelled'
+                  ? COMMAND_WORDS.cancelled
+                  : RETURN_WORDS;
+  return (
+    <div aria-live="polite" data-testid="payment-notice-region">
+      {words === undefined || notice === undefined ? null : (
+        <p data-testid="payment-notice" data-notice={notice.kind}>
+          {words}{' '}
+          {notice.kind === 'not_available' || notice.kind === 'refused' ? <Support /> : null}
+        </p>
+      )}
+    </div>
+  );
+}
+
+/** D-7: after a return from the card provider, only Fixora's read decides what the page shows. */
+export const RETURN_WORDS =
+  'You came back from the card provider. This page shows only what Fixora confirms.';
+
+/** ADR-0014: the step-up, with the entered reference kept in memory to send again. */
+export function StepUp({
+  onResend,
+  busy,
+}: {
+  readonly onResend: () => void;
+  readonly busy: boolean;
+}) {
+  return (
+    <section data-testid="payment-step-up" role="alert" aria-labelledby="payment-step-up-heading">
+      <h2 id="payment-step-up-heading">{COMMAND_WORDS.stepUpHeading}</h2>
+      <p>{COMMAND_WORDS.stepUp}</p>
+      <button type="button" data-testid="payment-resend" disabled={busy} onClick={onResend}>
+        {COMMAND_WORDS.resend}
+      </button>
+    </section>
+  );
+}
+
+export function PaymentInactive({ requestId }: { readonly requestId: string }) {
+  return (
+    <section data-testid="payment-inactive" aria-labelledby="payment-inactive-heading">
+      <h2 id="payment-inactive-heading">No payment to show</h2>
+      <p>
+        Fixora shows the payment for the work here while a technician is assigned to this request.
+        The request page shows where it stands.
+      </p>
+      <p>
+        <Link href={ROUTES.diagnoseRequest(requestId)}>Go to your request</Link>
+      </p>
+    </section>
+  );
+}
+
+export function PaymentNoWorkOrder() {
+  return (
+    <section data-testid="payment-none" aria-labelledby="payment-none-heading">
+      <h2 id="payment-none-heading">No work to pay for yet</h2>
+      <p>Your technician has not started the work order for this visit.</p>
+    </section>
+  );
+}
+
+export function PaymentUnreadable({ onRetry }: { readonly onRetry: () => void }) {
+  return (
+    <section data-testid="payment-unreadable" aria-labelledby="payment-unreadable-heading">
+      <h2 id="payment-unreadable-heading">The payment could not be shown</h2>
+      <p>
+        This app could not read what Fixora holds for this payment, so it shows nothing.{' '}
+        <button type="button" onClick={onRetry}>
+          Try again
+        </button>{' '}
+        <Support />
+      </p>
+    </section>
+  );
+}
+
+/** OD-W6-12 placeholder: a production build shows no payment wording and offers nothing. */
+export function PaymentNotOffered() {
+  return (
+    <section data-testid="payment-not-offered" aria-labelledby="payment-not-offered-heading">
+      <h2 id="payment-not-offered-heading">Payment is not available in this app yet</h2>
+      <p>
+        <Support />
+      </p>
+    </section>
+  );
+}
