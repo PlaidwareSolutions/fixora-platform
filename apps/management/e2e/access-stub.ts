@@ -372,7 +372,7 @@ export class AccessStub {
       }
       case 'revoke': {
         const a = this.assignments.find((x) => x.id === route.id);
-        if (a === undefined || a.revoked_at !== null)
+        if (a?.revoked_at !== null)
           return err(409, 'IDENTITY_TRANSITION_NOT_ALLOWED');
         if (kindOf(a.role_key) === 'staff') return err(409, 'IDENTITY_SECOND_PERSON_REQUIRED');
         a.revoked_at ??= now;
