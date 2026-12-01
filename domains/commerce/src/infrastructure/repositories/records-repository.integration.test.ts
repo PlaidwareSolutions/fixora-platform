@@ -14,6 +14,7 @@ import {
   usd,
   useTestDatabase,
 } from './commerce.test-support.js';
+import { intentRepository } from './intent-repository.js';
 import { operationRepository } from './operation-repository.js';
 import {
   customerPaymentProfileRepository as profiles,
@@ -72,13 +73,16 @@ describe('FIX-COM-001: the record repositories', () => {
         );
       }
       // the amounts row is refused by its trigger; the fact table also by the amounts' foreign key
+      // (and, since FIX-COM-004 Part 3, the sweep record's)
       expect(
         constraintOf(
           await rejection(
-            raw('TRUNCATE commerce.provider_event_fact_amounts, commerce.provider_event_facts'),
+            raw(
+              'TRUNCATE commerce.provider_event_fact_sweeps, commerce.provider_event_fact_amounts, commerce.provider_event_facts',
+            ),
           ),
         ),
-      ).toMatch(/^provider_event_fact(s|_amounts)_append_only$/);
+      ).toMatch(/^provider_event_fact(s|_amounts|_sweeps)_append_only$/);
     });
 
     test("a joined ask keeps its operation id and amount; the shape rules are the schema's", async () => {
@@ -130,6 +134,250 @@ describe('FIX-COM-001: the record repositories', () => {
           ),
         ),
       ).toBe('provider_event_fact_amounts_append_only');
+    });
+    test('Part 3 (P3-D3): a joined ask keeps whether the provider echoed its operation id', async () => {
+      const operationId = newId();
+      for (const echoed of [true, false, null]) {
+        const event = await eventOf(`evt_${newId()}`);
+        const fact = await inTx((tx) =>
+          events.recordProviderEventFact(tx, {
+            ...held(event.id),
+            echoedOperationId: null,
+            ask: { kind: 'RECORDED', operationId, echoed },
+            disposition: 'APPLIED',
+          }),
+        );
+        expect(fact.ask).toEqual({ kind: 'RECORDED', operationId, echoed });
+      }
+      // the schema keeps it on a joined ask only
+      const other = await eventOf(`evt_${newId()}`);
+      await inTx((tx) => events.recordProviderEventFact(tx, held(other.id)));
+      expect((await inTx((tx) => events.loadProviderEventFact(tx, other.id)))?.ask).toEqual({
+        kind: 'HELD',
+      });
+      expect(
+        constraintOf(
+          await rejection(
+            raw(
+              `INSERT INTO commerce.provider_event_facts (provider_event_id, subject, outcome,
+                 ask_kind, needs_confirmation, disposition, recorded_at, ask_operation_echoed)
+               VALUES ($1, 'DISPUTE', 'CONFIRMED', 'NONE', false, 'KEPT', now(), true)`,
+              [(await eventOf(`evt_${newId()}`)).id],
+            ),
+          ),
+        ),
+      ).toBe('provider_event_facts_ask_operation_echoed_check');
+    });
+
+    describe('the provider sweep records (FIX-COM-004 Part 3, P3-D8; migration 0111)', () => {
+      const keptFact = async (): Promise<string> => {
+        const event = await inTx((tx) =>
+          events.recordProviderEvent(tx, {
+            provider: PROVIDER,
+            providerEventId: `evt_${newId()}`,
+            eventKind: 'DISPUTE_CONFIRMED',
+            occurredAt: at,
+            receivedAt: later(1),
+          }),
+        );
+        await inTx((tx) =>
+          events.recordProviderEventFact(tx, {
+            providerEventId: event.id,
+            subject: 'DISPUTE',
+            outcome: 'CONFIRMED',
+            amount: usd(100n),
+            echoedOperationId: null,
+            ask: { kind: 'NONE' },
+            needsConfirmation: false,
+            disposition: 'KEPT',
+            reconciliationItemId: null,
+            recordedAt: later(2),
+          }),
+        );
+        return event.id;
+      };
+      const awaiting = (providerEventId: string) => ({
+        providerEventId,
+        restored: { askKind: 'NONE' as const, operationId: null, needsConfirmation: false },
+        settlement: null,
+        outcome: 'AWAITING_PERSON' as const,
+        reason: 'DISPUTE' as const,
+        reconciliationItemId: null,
+        sweptAt: later(20),
+      });
+
+      test('a sweep record is written once, read with its fact, listed while it awaits a person, append only', async () => {
+        const id = await keptFact();
+        const before = await inTx((tx) => events.loadSweepFact(tx, id));
+        expect(before).toMatchObject({
+          event: { id },
+          fact: { disposition: 'KEPT' },
+          swept: false,
+        });
+        const listed = await inTx((tx) =>
+          events.listSweepFacts(tx, { recordedBefore: later(10), limit: 1000 }),
+        );
+        expect(listed.map((f) => f.event.id)).toContain(id);
+        // a kept fact recorded after the margin's instant is not listed yet
+        expect(
+          (
+            await inTx((tx) => events.listSweepFacts(tx, { recordedBefore: later(1), limit: 1000 }))
+          ).map((f) => f.event.id),
+        ).not.toContain(id);
+        expect(await inTx((tx) => events.recordFactSweep(tx, awaiting(id)))).toEqual(awaiting(id));
+        expect(await inTx((tx) => events.loadSweepFact(tx, id, { lock: true }))).toMatchObject({
+          swept: true,
+        });
+        expect(
+          (
+            await inTx((tx) =>
+              events.listSweepFacts(tx, { recordedBefore: later(10), limit: 1000 }),
+            )
+          ).map((f) => f.event.id),
+        ).not.toContain(id);
+        expect(
+          (await inTx((tx) => events.listFactsAwaitingPerson(tx, { limit: 1000 }))).map(
+            (r) => r.providerEventId,
+          ),
+        ).toContain(id);
+        expect(await refusal(inTx((tx) => events.recordFactSweep(tx, awaiting(id))))).toEqual({
+          code: 'COMMERCE_WRITE_CONFLICT',
+          constraint: 'provider_event_fact_sweeps_pkey',
+        });
+        for (const sql of [
+          "UPDATE commerce.provider_event_fact_sweeps SET outcome = 'APPLIED' WHERE provider_event_id = $1",
+          'DELETE FROM commerce.provider_event_fact_sweeps WHERE provider_event_id = $1',
+        ]) {
+          expect(constraintOf(await rejection(raw(sql, [id]))), sql).toBe(
+            'provider_event_fact_sweeps_append_only',
+          );
+        }
+      });
+
+      test("the shape rules are the schema's: an awaiting code with its outcome only, an item where one is named, a settlement on a joined ask only", async () => {
+        const bad = [
+          { ...awaiting(''), reason: null },
+          { ...awaiting(''), outcome: 'APPLIED' as const },
+          { ...awaiting(''), outcome: 'KEPT_WITH_ITEM' as const, reason: null },
+          { ...awaiting(''), settlement: 'SETTLED' as const },
+          {
+            ...awaiting(''),
+            restored: { askKind: 'RECORDED' as const, operationId: null, needsConfirmation: false },
+          },
+        ];
+        for (const input of bad) {
+          const id = await keptFact();
+          expect(
+            (
+              await refusal(
+                inTx((tx) => events.recordFactSweep(tx, { ...input, providerEventId: id })),
+              )
+            ).code,
+            JSON.stringify(input),
+          ).toBe('COMMERCE_WRITE_REJECTED');
+        }
+        const id = await keptFact();
+        await expect(
+          inTx((tx) => events.recordFactSweep(tx, { ...awaiting(id), outcome: 'LOST' as never })),
+        ).rejects.toThrow(TypeError);
+        await expect(
+          inTx((tx) => events.recordFactSweep(tx, { ...awaiting(id), reason: 'BORED' as never })),
+        ).rejects.toThrow(TypeError);
+      });
+    });
+
+    test("a joined ask keeps its operation id and amount; the shape rules are the schema's", async () => {
+      const event = await eventOf(`evt_${newId()}`);
+      const operationId = newId();
+      const joined = {
+        ...held(event.id),
+        echoedOperationId: null,
+        ask: { kind: 'RECORDED' as const, operationId },
+        disposition: 'KEPT' as const,
+      };
+      expect(await inTx((tx) => events.recordProviderEventFact(tx, joined))).toMatchObject({
+        ask: { kind: 'RECORDED', operationId },
+        amount: usd(12_550n),
+      });
+      // a held disposition with a joined ask, and a confirmation with no amount, are refused
+      for (const bad of [
+        { ...held(''), disposition: 'KEPT' as const },
+        { ...held(''), subject: 'DISPUTE' },
+      ]) {
+        const other = await eventOf(`evt_${newId()}`);
+        expect(
+          (
+            await refusal(
+              inTx((tx) =>
+                events.recordProviderEventFact(tx, { ...bad, providerEventId: other.id }),
+              ),
+            )
+          ).code,
+        ).toBe('COMMERCE_WRITE_REJECTED');
+      }
+      await expect(
+        inTx((tx) =>
+          events.recordProviderEventFact(tx, { ...held(event.id), disposition: 'LOST' as never }),
+        ),
+      ).rejects.toThrow(TypeError);
+      // ADR-0019 PC-7: a confirmation without the provider's amount is refused before any write
+      await expect(
+        inTx((tx) => events.recordProviderEventFact(tx, { ...held(event.id), amount: null })),
+      ).rejects.toThrow(TypeError);
+      // the amount is its own append-only row
+      expect(
+        constraintOf(
+          await rejection(
+            raw(
+              'UPDATE commerce.provider_event_fact_amounts SET amount_minor = 1 WHERE provider_event_id = $1',
+              [event.id],
+            ),
+          ),
+        ),
+      ).toBe('provider_event_fact_amounts_append_only');
+    });
+  });
+
+  describe('the examinations of unknown calls (FIX-COM-004 Part 3, P3-D6; migration 0111)', () => {
+    test('numbered from one per operation, append only, a closed outcome', async () => {
+      const operationId = newId();
+      const record = (outcome: 'UNRESOLVED' | 'READ_FAILED' | 'RESOLVED') =>
+        inTx((tx) =>
+          intentRepository.recordReadAttempt(tx, { operationId, outcome, attemptedAt: later(5) }),
+        );
+      expect(await record('UNRESOLVED')).toEqual({ attempt: 1 });
+      expect(await record('READ_FAILED')).toEqual({ attempt: 2 });
+      expect(await record('RESOLVED')).toEqual({ attempt: 3 });
+      // another operation starts at one
+      expect(
+        await inTx((tx) =>
+          intentRepository.recordReadAttempt(tx, {
+            operationId: newId(),
+            outcome: 'NOT_OPEN',
+            attemptedAt: later(5),
+          }),
+        ),
+      ).toEqual({ attempt: 1 });
+      await expect(
+        inTx((tx) =>
+          intentRepository.recordReadAttempt(tx, {
+            operationId,
+            outcome: 'SENT' as never,
+            attemptedAt: later(5),
+          }),
+        ),
+      ).rejects.toThrow(TypeError);
+      for (const sql of [
+        "UPDATE commerce.provider_call_read_attempts SET outcome = 'RESOLVED' WHERE operation_id = $1",
+        'DELETE FROM commerce.provider_call_read_attempts WHERE operation_id = $1',
+      ]) {
+        expect(constraintOf(await rejection(raw(sql, [operationId]))), sql).toBe(
+          'provider_call_read_attempts_append_only',
+        );
+      }
+      expect(
+        constraintOf(await rejection(raw('TRUNCATE commerce.provider_call_read_attempts'))),
+      ).toBe('provider_call_read_attempts_append_only');
     });
   });
 

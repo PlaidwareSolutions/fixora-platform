@@ -104,6 +104,9 @@ describe('FIX-COM-001 AC-1 to AC-4, AC-6: the commerce schema', () => {
         'provider_event_facts',
         'provider_event_fact_amounts',
         'reconciliation_item_operations',
+        // FIX-COM-004 Part 3 (migration 0111): the provider sweep's records
+        'provider_event_fact_sweeps',
+        'provider_call_read_attempts',
       ].sort(),
     );
     expect(tables.some((name) => /subscription|membership|entitlement/.test(name))).toBe(false);
@@ -160,6 +163,8 @@ describe('FIX-COM-001 AC-1 to AC-4, AC-6: the commerce schema', () => {
         // FIX-COM-002: the fee policy version and rate a capture took (migration 0071)
         'provider_call_intents.split_policy_version',
         'provider_call_intents.split_rate_bps',
+        // FIX-COM-004 Part 3 (migration 0111): an examination's number, never an amount
+        'provider_call_read_attempts.attempt',
         'reconciliation_items.version',
       ].sort(),
     );
@@ -343,12 +348,15 @@ describe('FIX-COM-001 AC-1 to AC-4, AC-6: the commerce schema', () => {
        FROM pg_class c WHERE c.relnamespace = 'commerce'::regnamespace AND c.relkind = 'r'`,
     );
     // FIX-COM-004 Part 1: the two records of consumed facts (migration 0082); Part 2 two more (0092)
-    expect(comments).toHaveLength(20);
+    // FIX-COM-004 Part 3: the provider sweep's two records (0111), ids, codes and instants only
+    expect(comments).toHaveLength(22);
     for (const row of comments) {
       expect(row.comment, row.name).toMatch(
         row.name === 'aggregate_operations' ||
           row.name === 'work_order_service_facts' ||
-          row.name === 'reconciliation_item_operations'
+          row.name === 'reconciliation_item_operations' ||
+          row.name === 'provider_event_fact_sweeps' ||
+          row.name === 'provider_call_read_attempts'
           ? /^INTERNAL:/
           : /^CONFIDENTIAL:/,
       );
@@ -607,6 +615,8 @@ describe('FIX-COM-001 AC-1 to AC-4, AC-6: the commerce schema', () => {
         'echoed_operation_id',
         'ask_kind',
         'ask_operation_id',
+        // FIX-COM-004 Part 3 (migration 0111, P3-D3): whether the provider echoed it
+        'ask_operation_echoed',
         'needs_confirmation',
         'disposition',
         'reconciliation_item_id',
@@ -615,6 +625,25 @@ describe('FIX-COM-001 AC-1 to AC-4, AC-6: the commerce schema', () => {
       ],
       provider_event_fact_amounts: ['provider_event_id', 'currency', 'amount_minor', 'created_at'],
       reconciliation_item_operations: ['reconciliation_item_id', 'operation_id', 'created_at'],
+      provider_event_fact_sweeps: [
+        'provider_event_id',
+        'restored_ask_kind',
+        'restored_operation_id',
+        'needs_confirmation',
+        'settlement',
+        'outcome',
+        'awaiting_code',
+        'reconciliation_item_id',
+        'swept_at',
+        'created_at',
+      ],
+      provider_call_read_attempts: [
+        'operation_id',
+        'attempt',
+        'outcome',
+        'attempted_at',
+        'created_at',
+      ],
     };
     const byTable = new Map<string, string[]>();
     for (const { table_name, column_name } of await columns()) {

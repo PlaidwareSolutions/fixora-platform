@@ -22,6 +22,12 @@ export const COMMERCE_SYSTEM_ACTORS = Object.freeze({
    * (a provisional number: 30 and 31 are other branches'; the lead orders the registry at stacking).
    */
   'commerce.erasure-held-report': '03482629-6d7e-42ec-89ec-45a649fae11e',
+  /**
+   * FIX-COM-004 Part 3 (P3-D10): the provider-calling `ReconcilePayments` sweep on the `payments`
+   * queue (`ReconcileProviderFacts`), registry version 36 (a provisional number; the merge queue
+   * renumbers it if another lane takes 36 first).
+   */
+  'commerce.reconcile-provider-facts': '47f88ef3-577f-4faf-8981-19e190267a87',
 } as const);
 
 export type CommerceSystemActorKey = keyof typeof COMMERCE_SYSTEM_ACTORS;
@@ -34,3 +40,6 @@ export function commerceSystemActor(key: CommerceSystemActorKey): CommerceEventA
 export const PROVIDER_ANSWER_ACTOR = commerceSystemActor('commerce.provider-answer');
 export const RECONCILE_PAYMENTS_ACTOR = commerceSystemActor('commerce.reconcile-payments');
 export const PROVIDER_WEBHOOK_ACTOR = commerceSystemActor('commerce.provider-webhook');
+export const RECONCILE_PROVIDER_FACTS_ACTOR = commerceSystemActor(
+  'commerce.reconcile-provider-facts',
+);

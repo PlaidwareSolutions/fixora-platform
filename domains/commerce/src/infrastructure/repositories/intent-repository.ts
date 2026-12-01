@@ -1,13 +1,14 @@
 import { basisPoints } from '@fixora/money';
 import type { QueryRow, Transaction } from '@fixora/platform-database';
 
-import type {
-  IntentCommand,
-  IntentProviderOperation,
-  IntentRepository,
-  IntentResolution,
-  NewProviderCallIntent,
-  ProviderCallIntent,
+import {
+  type IntentCommand,
+  type IntentProviderOperation,
+  type IntentRepository,
+  type IntentResolution,
+  type NewProviderCallIntent,
+  type ProviderCallIntent,
+  READ_ATTEMPT_OUTCOMES,
 } from '../../domain/aggregates/model.js';
 import {
   assertThat,
@@ -223,6 +224,70 @@ export function createIntentRepository(): IntentRepository {
         [input.askedBefore, input.limit],
       );
       return Object.freeze(rows.map(toIntent));
+    },
+
+    async listReadCandidates(tx: Transaction, input) {
+      const operation = 'listReadCandidates';
+      assertTransaction(tx, operation);
+      assertThat(isRecord(input), operation, 'input', 'an object');
+      assertThat(isDate(input.askedBefore), operation, 'askedBefore', 'a valid Date');
+      assertThat(isDate(input.lastBefore), operation, 'lastBefore', 'a valid Date');
+      assertThat(
+        Number.isSafeInteger(input.maxAttempts) &&
+          input.maxAttempts >= 1 &&
+          input.maxAttempts <= 100,
+        operation,
+        'maxAttempts',
+        'an integer from 1 to 100',
+      );
+      assertThat(
+        Number.isSafeInteger(input.limit) && input.limit >= 1 && input.limit <= 1000,
+        operation,
+        'limit',
+        'an integer from 1 to 1000',
+      );
+      // FIX-COM-004 Part 3 (P3-D6): unresolved, already with a person, asked before the margin; not
+      // concluded by an examination, under the attempt limit and past the spacing; oldest first
+      const { rows } = await tx.query<IntentRow>(
+        `SELECT ${COLUMNS} FROM commerce.provider_call_intents i
+           WHERE i.resolution IS NULL AND i.reconciliation_item_id IS NOT NULL AND i.asked_at < $1
+             AND NOT EXISTS (
+               SELECT 1 FROM commerce.provider_call_read_attempts r
+                WHERE r.operation_id = i.operation_id
+                  AND r.outcome IN ('RESOLVED', 'NOT_OPEN', 'NOT_RECORDED', 'NOT_RESOLVABLE'))
+             AND (SELECT count(*) FROM commerce.provider_call_read_attempts r
+                   WHERE r.operation_id = i.operation_id) < $3
+             AND COALESCE((SELECT max(r.attempted_at) FROM commerce.provider_call_read_attempts r
+                   WHERE r.operation_id = i.operation_id), '-infinity'::timestamptz) < $2
+           ORDER BY i.asked_at, i.operation_id
+           LIMIT $4`,
+        [input.askedBefore, input.lastBefore, input.maxAttempts, input.limit],
+      );
+      return Object.freeze(rows.map(toIntent));
+    },
+
+    async recordReadAttempt(tx: Transaction, input) {
+      const operation = 'recordReadAttempt';
+      assertTransaction(tx, operation);
+      assertThat(isRecord(input), operation, 'input', 'an object');
+      assertThat(isUuid(input.operationId), operation, 'operationId', 'a lowercase uuid');
+      assertThat(
+        (READ_ATTEMPT_OUTCOMES as readonly unknown[]).includes(input.outcome),
+        operation,
+        'outcome',
+        'a read attempt outcome',
+      );
+      assertThat(isDate(input.attemptedAt), operation, 'attemptedAt', 'a valid Date');
+      const row = await insertOne<{ attempt: number } & QueryRow>(
+        tx,
+        operation,
+        `INSERT INTO commerce.provider_call_read_attempts (operation_id, attempt, outcome, attempted_at)
+         SELECT $1, COALESCE(max(attempt), 0) + 1, $2, $3
+           FROM commerce.provider_call_read_attempts WHERE operation_id = $1
+         RETURNING attempt`,
+        [input.operationId, input.outcome, input.attemptedAt],
+      );
+      return Object.freeze({ attempt: row.attempt });
     },
 
     async linkReconciliationItem(tx: Transaction, operationId, reconciliationItemId) {

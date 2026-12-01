@@ -93,7 +93,8 @@ function checked(delivery: unknown): {
   };
 }
 
-interface Settled {
+/** What one fact came to: the disposition, and the item it opened or joined. */
+export interface Settled {
   readonly disposition: ProviderEventDisposition;
   readonly itemId: string | null;
 }
@@ -101,16 +102,20 @@ interface Settled {
 const settled = (disposition: ProviderEventDisposition, itemId: string | null = null): Settled =>
   Object.freeze({ disposition, itemId });
 
-/** The open intent: an item for a person, or the advance's application of the fact. */
-async function onOpenIntent(
+/**
+ * The open intent: an item for a person, or the advance's application of the fact. `run` names the
+ * actor: the recorder's, or the provider sweep's for a held fact it re-joined (FIX-COM-004 Part 3).
+ */
+export async function onOpenIntent(
   runtime: CommerceRuntime,
   tx: Transaction,
   intent: ProviderCallIntent,
   fact: PaymentProviderFact,
   source: FactSource,
   providerEventId: string,
+  run: AdvanceRun = RUN,
 ): Promise<Settled> {
-  const about = { fact, actor: RUN.actor, providerEventId };
+  const about = { fact, actor: run.actor, providerEventId };
   if (fact.outcome === 'UNKNOWN' || fact.needsConfirmation) {
     const opened = await openReconciliation(
       runtime,
@@ -130,7 +135,7 @@ async function onOpenIntent(
     intent,
     fact,
     { source },
-    RUN,
+    run,
     providerEventId,
   );
   switch (outcome.kind) {
@@ -153,16 +158,17 @@ async function onOpenIntent(
  * applied. The same fact again (a confirmation or a decline) changes nothing; anything else goes to a
  * person as an item naming the event (PC-9: nothing picks one of the two).
  */
-async function onAppliedIntent(
+export async function onAppliedIntent(
   runtime: CommerceRuntime,
   tx: Transaction,
   intent: ProviderCallIntent,
   fact: PaymentProviderFact,
   source: FactSource,
   providerEventId: string,
+  run: AdvanceRun = RUN,
 ): Promise<Settled> {
   const compared = await compareWithApplied(runtime, tx, intent, fact, source, {
-    actor: RUN.actor,
+    actor: run.actor,
     providerEventId,
   });
   return compared === 'ALREADY_APPLIED'
@@ -176,12 +182,13 @@ async function onAppliedIntent(
  * review MAJOR-1) a later fact would reach nobody, so it opens an item of its own naming the event
  * (PC-9: nothing is applied; a person compares).
  */
-async function onIntentWithPerson(
+export async function onIntentWithPerson(
   runtime: CommerceRuntime,
   tx: Transaction,
   intent: ProviderCallIntent,
   fact: PaymentProviderFact,
   providerEventId: string,
+  run: AdvanceRun = RUN,
 ): Promise<Settled> {
   const linked =
     intent.reconciliationItemId === null
@@ -198,7 +205,7 @@ async function onIntentWithPerson(
     tx,
     intent,
     fact.outcome === 'UNKNOWN' ? 'PROVIDER_OUTCOME_UNKNOWN' : 'PROVIDER_ANSWER_CONFLICT',
-    { actor: RUN.actor, fact, providerEventId },
+    { actor: run.actor, fact, providerEventId },
   );
   return settled('RECONCILIATION', itemId);
 }
@@ -267,7 +274,12 @@ async function record(
     echoedOperationId: ask.kind === 'HELD' ? heldOperationIdOf(fact) : null,
     ask:
       ask.kind === 'RECORDED'
-        ? { kind: 'RECORDED', operationId: ask.operationId }
+        ? {
+            kind: 'RECORDED',
+            operationId: ask.operationId,
+            // FIX-COM-004 Part 3 (P3-D3): what the webhook carried, so the sweep can match it again
+            echoed: ask.joinedBy === 'OPERATION_ID',
+          }
         : { kind: ask.kind },
     needsConfirmation: fact.needsConfirmation,
     disposition: outcome.disposition,
