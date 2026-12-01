@@ -128,12 +128,21 @@ export function newPaymentFact(input: Readonly<Record<string, unknown>>): NewPay
  * memory of what it derived before.
  *
  * - An authorization failure: its own `AUTHORIZATION_FAILED`, and `CAPTURED_AFTER_AUTHORIZATION_FAILURE`
- *   for every captured payment of the work order already recorded (the capture arrived first).
+ *   for every captured payment of the work order already recorded (the capture arrived first) that
+ *   happened at or after the failure.
  * - A declined capture: its own `CAPTURE_DECLINED`.
  * - A capture: `CAPTURED_AFTER_AUTHORIZATION_FAILURE` when the work order has at least one recorded
- *   authorization failure (the failure arrived first). "At least one" is not a threshold: it is the
+ *   authorization failure that happened at or before it (the failure arrived first). "At least one" is not a threshold: it is the
  *   existence of the fact the signal names.
  */
+/**
+ * Review MINOR-2: the failure happened at or before the capture, by the instants Commerce stamped on
+ * both events (`occurred_at`, one clock), whatever order they arrived in.
+ */
+function failedFirst(failure: PaymentFact, capture: PaymentFact): boolean {
+  return failure.occurredAt.getTime() <= capture.occurredAt.getTime();
+}
+
 export function signalsFor(
   recorded: PaymentFact,
   workOrderFacts: readonly PaymentFact[],
@@ -144,7 +153,7 @@ export function signalsFor(
       return Object.freeze([
         Object.freeze({ kind: 'AUTHORIZATION_FAILED' as const, source: recorded }),
         ...sameOrder
-          .filter((fact) => fact.kind === 'CAPTURED')
+          .filter((fact) => fact.kind === 'CAPTURED' && failedFirst(recorded, fact))
           .map((capture) =>
             Object.freeze({
               kind: 'CAPTURED_AFTER_AUTHORIZATION_FAILURE' as const,
@@ -157,7 +166,9 @@ export function signalsFor(
         Object.freeze({ kind: 'CAPTURE_DECLINED' as const, source: recorded }),
       ]);
     case 'CAPTURED':
-      return sameOrder.some((fact) => fact.kind === 'AUTHORIZATION_FAILED')
+      return sameOrder.some(
+        (fact) => fact.kind === 'AUTHORIZATION_FAILED' && failedFirst(fact, recorded),
+      )
         ? Object.freeze([
             Object.freeze({
               kind: 'CAPTURED_AFTER_AUTHORIZATION_FAILURE' as const,

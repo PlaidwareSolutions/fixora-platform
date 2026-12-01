@@ -188,6 +188,19 @@ describe('FIX-RISK-011 signalsFor: RiskSignalEvaluation’s rule (D-3)', () => {
     expect(all[0]).toHaveLength(4);
   });
 
+  test('review MINOR-2: a failure that happened after the capture derives nothing, in either arrival order', () => {
+    const order = randomUUID();
+    const capture = fact('CAPTURED', order);
+    const later = Object.freeze({
+      ...fact('AUTHORIZATION_FAILED', order),
+      occurredAt: new Date('2026-12-01T11:00:00.000Z'),
+    });
+    expect(signalsFor(capture, [later, capture])).toEqual([]);
+    expect(signalsFor(later, [capture, later])).toEqual([
+      expect.objectContaining({ kind: 'AUTHORIZATION_FAILED', source: later }),
+    ]);
+  });
+
   test('facts of other work orders never contribute', () => {
     const capture = fact('CAPTURED', randomUUID());
     const failures = [fact('AUTHORIZATION_FAILED', randomUUID())];
