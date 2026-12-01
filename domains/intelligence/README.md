@@ -19,13 +19,13 @@ erasure participant). The plan and its decision list are in
 
 ## Aggregates
 
-| Aggregate         | Tables                                         | Concurrency                                                |
-| ----------------- | ---------------------------------------------- | ---------------------------------------------------------- |
-| EventProjection   | `event_projections`, `analytics_facts`         | `version`; facts recorded once per source event            |
-| MetricDefinition  | `metric_definitions`                           | append-only numbered versions of a key                     |
-| MetricValue       | `metric_values`, `metric_value_sources`        | recorded once per definition version, period and place     |
-| Experiment        | `experiments`, `experiment_assignments`        | `version`; one assignment per experiment version and person |
-| ModelEvaluation   | `model_evaluations`                            | each stage written once                                    |
+| Aggregate        | Tables                                  | Concurrency                                                 |
+| ---------------- | --------------------------------------- | ----------------------------------------------------------- |
+| EventProjection  | `event_projections`, `analytics_facts`  | `version`; facts recorded once per source event             |
+| MetricDefinition | `metric_definitions`                    | append-only numbered versions of a key                      |
+| MetricValue      | `metric_values`, `metric_value_sources` | recorded once per definition version, period and place      |
+| Experiment       | `experiments`, `experiment_assignments` | `version`; one assignment per experiment version and person |
+| ModelEvaluation  | `model_evaluations`                     | each stage written once                                     |
 
 ## Rules the schema holds
 
