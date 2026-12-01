@@ -687,7 +687,78 @@ its start line is there, no FAIL line and every other check passing. After the m
   `.railway-link/staging/`, a live write recorded with its commit and UTC time, then rerun the
   smoke.
 
-The Production rollback and its runbook are FIX-DEP-008's (finding M5).
+The Production rollback is the next section (FIX-DEP-008, finding M5).
+
+## Production promotion and rollback (FIX-DEP-008)
+
+Written before Production exists (FIX-DEP-008 Part 1, plan `docs/implementation/FIX-DEP-008-plan.md`);
+the Staging rehearsal of the rollback and the first promotion are Part 2. Nothing here creates
+Production, a login or a key: those are the owner's (OD-W11-03, OD-W11-06, OD-W11-15).
+
+**Production never deploys on its own.** Development and Staging release every green `main` commit
+(FIX-DEP-007 D1); Production releases one commit at a time with the owner's recorded approval
+(Deployment Manifest section 15).
+
+**The two database logins (D-2; OD-W11-23 A; finding M8).** Once, on the empty Production database
+before the first release, the owner prints the statements and runs them as the database's
+administrator in one transaction, then sets each password with `\password <role>`:
+
+```sh
+pnpm --filter @fixora/platform-database db:roles --database <name> --migrator <role> --app <role> > roles.sql
+psql -v ON_ERROR_STOP=1 --single-transaction -f roles.sql   # as the administrator
+```
+
+The statements refuse to run when an approved schema already exists.
+
+The migration login owns every schema and table the migrations create; it is
+`DATABASE_MIGRATION_URL` on `fixora-api` only, read by the pre-deploy step and by no running process.
+The application login (`DATABASE_URL` of every service) holds `SELECT`, `INSERT`, `UPDATE` and
+`DELETE` on tables and `USAGE`, `SELECT` on sequences (no `setval`), through default privileges for
+whatever the migration login creates, and only `SELECT` on the migration ledger
+`platform.schema_versions`; it owns nothing: it cannot run DDL, `TRUNCATE`, make a
+temporary table or disable an append-only trigger (proved on PostgreSQL in CI:
+`platform/database/src/least-privilege.integration.test.ts`). With `APP_ENV=production`, `db:migrate`
+refuses to run without `DATABASE_MIGRATION_URL` or when it names the application login's user; the pre-deploy
+command text is unchanged. Gap G-DEP-008-1: Railway runs the pre-deploy inside `fixora-api`, so the
+migration URL is in that service's environment; a separate migration service closing it is the
+owner's (spend, with FIX-DEP-003).
+
+**Promotion, in order.**
+
+1. **Approval:** a pull request labelled `needs-owner` adds
+   `deploy/railway/promotions/production/<UTC date>-<sha7>.json` (format in that directory's README),
+   naming the commit, the passing Staging smoke SUMMARY line at that commit and the commit Production
+   runs now; the owner merges it.
+2. **Check:** `node scripts/railway/promote.mjs check --sha <commit>` (read-only) must exit 0: the
+   commit is on `main` with the `checks` run of GitHub Actions green, the smoke line (the owner's
+   attestation) is a staging pass at that commit timed between the commit and the approval, the
+   checkout's `origin` is the manifest's repository, the record is well formed, unedited, and reached `main` through one `needs-owner` pull request the
+   repository owner merged. It prints these steps.
+3. **Backup:** a fresh Production backup (FIX-DATA-006 runbook), its time noted on the approval pull
+   request.
+4. **Release:** the person OD-W11-15 names deploys the commit to every Production service. The API's
+   pre-deploy migrates with the migration login; the API and the workers start only when the ledger
+   holds every migration their build carries **and none newer** (D-3: `DATABASE_MIGRATION_AHEAD` in
+   Production).
+5. **Smoke:** `smoke.mjs --environment production --sha <commit>`, once FIX-DEP-003 adds the
+   Production manifest (hand-off H-1). A failure or exit 2 stops every further promotion until it is
+   fixed or reverted.
+6. **Record:** the smoke SUMMARY line and the UTC time as a comment on the approval pull request.
+
+**Rollback ("Bad deployment rollback", IDS section 57).**
+
+- **No migration between the running commit and `rollback_to`:** redeploy the previous deployment in
+  Railway; the record of the bad release names `rollback_to`. Note the time and the reason on the
+  approval pull request, then run the Production smoke.
+- **Across a migration:** never redeploy the older build. In Production the gate refuses it
+  (`DATABASE_MIGRATION_AHEAD`) and the runner refuses a ledger ahead of the repository
+  (`DATABASE_MIGRATION_DRIFT`), so it fails closed instead of running old code on a new schema. Roll
+  forward: a fix commit, through Staging and a new approval record. A data fix is a migration too.
+- **Destructive changes** follow expand, migrate, contract (IDS section 37): a column is dropped only
+  in a release after the one whose code stopped using it, so the previous release always runs on the
+  current schema.
+- **Prefer a flag** to an emergency branch (IDS section 36): switching a feature off is not a
+  release.
 
 ## Before Production (hand-offs to FIX-DEP-003)
 
@@ -709,13 +780,11 @@ it changes:
   through Railway's shared edge; the owner accepted that for Development (OD-DEP-004-05).
 - R2 buckets and credentials: FIX-DEP-005. Turnstile keys: with the client requirements that need them.
 - Production: FIX-DEP-003, and where it lives (OD-DEP-001-06 is answered for Staging only).
-- Production's release pipeline, promotion, approval gate and rollback: FIX-DEP-003 and FIX-DEP-008.
-  The Development and Staging release order is FIX-DEP-007's ("Release order" above); the
-  Deployment Manifest section 14 and IDS section 36 wording (finding M13) is reconciled with
-  FIX-DEP-008.
-- A separate migration credential (finding M8, OD-DEP-001-04; deferred for Staging by OD-DEP-002-02,
-  its recorded owners unchanged; FIX-DEP-008 named to deliver it by the owner's answer to
-  OD-DEP-007-01).
+- Production itself and its manifest: FIX-DEP-003. Its promotion, approval and rollback are the
+  section above (FIX-DEP-008); the Deployment Manifest section 14 and IDS section 36 wording (finding
+  M13) carries a dated FIX-DEP-008 note.
+- A separate migration credential on Development and Staging: deferred by OD-DEP-002-02 (one login);
+  `db:migrate` uses `DATABASE_MIGRATION_URL` there too whenever it is set (FIX-DEP-008 D-2).
 - The Redis key convention `fixora:<environment>:<queue>` of the IDS: implemented in no environment
   (finding DEP2-1, owner unassigned). Staging isolates Redis by instance.
 - A usage limit of any kind on the shared workspace (D1). A live spend tile or alert on the progress

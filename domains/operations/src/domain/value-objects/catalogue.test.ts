@@ -62,8 +62,16 @@ describe('FIX-OPS-002 D-3: the case-kind catalogue', () => {
     }
   });
 
-  test('OD-OPS-002-01: no escalation reason exists until the owner names the list (D-13)', () => {
-    expect(ESCALATION_REASONS).toEqual([]);
+  test('OD-OPS-002-01: the escalation reasons are the owner’s list (founder round 34 item 4, D-13)', () => {
+    expect(ESCALATION_REASONS).toEqual([
+      'SAFETY_CONCERN',
+      'CUSTOMER_COMPLAINT',
+      'PAYMENT_ISSUE',
+      'TECHNICAL_FAULT',
+      'POLICY_QUESTION',
+      'DEADLINE_AT_RISK',
+      'NEEDS_ADMINISTRATOR',
+    ]);
     expect(Object.isFrozen(ESCALATION_REASONS)).toBe(true);
   });
 

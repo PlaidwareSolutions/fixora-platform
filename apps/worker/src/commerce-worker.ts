@@ -1,5 +1,6 @@
 import {
   RECONCILE_PAYMENTS_SETTINGS,
+  RECONCILE_PROVIDER_FACTS_SETTINGS,
   composeCommerceApplication,
 } from '@fixora/domain-commerce/application';
 import type { Database } from '@fixora/platform-database';
@@ -7,6 +8,7 @@ import { isAppError } from '@fixora/platform-errors';
 import { type EventConsumer, consumeOnce, defineEventConsumer } from '@fixora/platform-idempotency';
 import type { Logger, Telemetry } from '@fixora/platform-observability';
 import type { Outbox } from '@fixora/platform-outbox';
+import type { EventJob, EventJobWorkerSettings } from '@fixora/platform-queues';
 import { RETENTION_CLASSES } from '@fixora/platform-retention';
 import type { JobRunContext, JobRunResult, ScheduledJob } from '@fixora/platform-scheduler';
 
@@ -26,12 +28,60 @@ import type { JobRunContext, JobRunResult, ScheduledJob } from '@fixora/platform
  *   (`ReconcilePayments` part 1): it stops between intents at the signal or the bound, an intent
  *   that fails is counted and left for the next run, and every unclear outcome is a reconciliation
  *   item a person resolves. Its summary holds counts only.
+ * - FIX-COM-004 Part 3 (plan P3-D11; ADR-0019 PC-11): `ReconcileProviderFacts`, the provider-calling
+ *   half, runs on the `payments` queue. The scheduled trigger `commerce-reconcile-provider-facts`
+ *   adds one job `commerce.reconcile-provider-facts` per interval slot (its id from the slot, so a
+ *   repeated trigger adds nothing); the payments runner (concurrency 1, one attempt) runs the sweep
+ *   within its bound. With no provider composed, the sweep's pass over unknown calls is skipped and
+ *   reported; an exhausted job is logged and the next slot runs again.
  */
 export const RECONCILE_PAYMENTS_JOB_NAME = 'commerce-reconcile-payments';
+
+/** The scheduled trigger of the provider sweep (P3-D11). */
+export const RECONCILE_PROVIDER_FACTS_TRIGGER_NAME = 'commerce-reconcile-provider-facts';
+
+/** The job the trigger adds to the `payments` queue, and the one name its runner accepts. */
+export const RECONCILE_PROVIDER_FACTS_JOB = 'commerce.reconcile-provider-facts';
+
+/** The queue the provider sweep runs on (ADR-0019 PC-11). */
+export const PAYMENTS_QUEUE = 'payments';
+
+/** The trigger's own bound: it only adds one job. */
+const TRIGGER_RUN_BOUND_MS = 30_000;
+
+/**
+ * The payments runner (P3-D11; engineering constants): one job at a time, one attempt (the next slot
+ * is the retry), the sweep's bound plus one minute as the job timeout, a day of retained jobs (the
+ * slot ids a repeated trigger finds).
+ */
+export const PAYMENTS_RUNNER_SETTINGS: EventJobWorkerSettings = Object.freeze({
+  concurrency: 1,
+  maxAttempts: 1,
+  backoffBaseMs: 1_000,
+  backoffMaxMs: 1_000,
+  jobTimeoutMs: RECONCILE_PROVIDER_FACTS_SETTINGS.runBoundMs + 60_000,
+  jobRetentionMs: 24 * 60 * 60 * 1000,
+});
+
+/** The id of the slot's job: the slot's start in epoch milliseconds (no `:`, never an integer). */
+export function reconcileProviderFactsJobId(at: Date): string {
+  const interval = RECONCILE_PROVIDER_FACTS_SETTINGS.intervalMs;
+  return `${RECONCILE_PROVIDER_FACTS_JOB}.${String(Math.floor(at.getTime() / interval) * interval)}`;
+}
+
+/** Adds one job to the `payments` queue; a job id already present adds nothing. */
+export type PaymentsEnqueue = (name: string, jobId: string) => Promise<void>;
 
 export interface CommerceWorker {
   readonly consumers: readonly EventConsumer[];
   readonly reconcilePaymentsJob: ScheduledJob;
+  /** The scheduled trigger of the provider sweep, over the bootstrap's `payments` queue. */
+  reconcileProviderFactsTrigger(enqueue: PaymentsEnqueue): ScheduledJob;
+  /** What the `payments` queue runner does with a job and with an exhausted one. */
+  readonly paymentsRunner: {
+    process(job: EventJob): Promise<void>;
+    onExhausted(job: EventJob, error: unknown): Promise<void>;
+  };
 }
 
 export function createCommerceWorker(deps: {
@@ -40,6 +90,11 @@ export function createCommerceWorker(deps: {
   readonly telemetry: Telemetry;
   readonly outbox: Outbox;
   readonly clock?: () => Date;
+  /**
+   * The worker's stop signal (review m-5): the payments runner's sweep stops between facts and
+   * between intents once it aborts, as the scheduler's jobs do.
+   */
+  readonly signal?: AbortSignal;
 }): CommerceWorker {
   const commerce = composeCommerceApplication({
     database: deps.database,
@@ -91,5 +146,56 @@ export function createCommerceWorker(deps: {
       }
     },
   });
-  return Object.freeze({ consumers: Object.freeze(consumers), reconcilePaymentsJob });
+  const clock = deps.clock ?? (() => new Date());
+  const reconcileProviderFactsTrigger = (enqueue: PaymentsEnqueue): ScheduledJob =>
+    Object.freeze({
+      name: RECONCILE_PROVIDER_FACTS_TRIGGER_NAME,
+      intervalMs: RECONCILE_PROVIDER_FACTS_SETTINGS.intervalMs,
+      runBoundMs: TRIGGER_RUN_BOUND_MS,
+      async run(): Promise<JobRunResult> {
+        try {
+          await enqueue(RECONCILE_PROVIDER_FACTS_JOB, reconcileProviderFactsJobId(clock()));
+          return Object.freeze({ outcome: 'succeeded', summary: { enqueued: 1 } });
+        } catch (error) {
+          return Object.freeze({
+            outcome: 'failed',
+            summary: { enqueued: 0, error_code: isAppError(error) ? error.code : 'INTERNAL' },
+          });
+        }
+      },
+    });
+  const paymentsRunner = Object.freeze({
+    async process(job: EventJob): Promise<void> {
+      if (job.name !== RECONCILE_PROVIDER_FACTS_JOB) {
+        throw new TypeError('payments runner: not a job this worker runs');
+      }
+      const started = Date.now();
+      const summary = await commerce.jobs.reconcileProviderFacts({
+        shouldStop: () =>
+          deps.signal?.aborted === true ||
+          Date.now() - started >= RECONCILE_PROVIDER_FACTS_SETTINGS.runBoundMs,
+      });
+      // P3-D12: counts only, never an id
+      deps.logger.info('commerce reconcile-provider-facts run', {
+        facts: summary.facts,
+        intents: summary.intents,
+        provider_composed: summary.providerComposed,
+        interrupted: summary.interrupted,
+        ...summary.outcomes,
+      });
+    },
+    onExhausted(job: EventJob, error: unknown): Promise<void> {
+      deps.logger.error('commerce payments job failed; the next slot runs again', {
+        job_name: job.name,
+        error_code: isAppError(error) ? error.code : 'INTERNAL',
+      });
+      return Promise.resolve();
+    },
+  });
+  return Object.freeze({
+    consumers: Object.freeze(consumers),
+    reconcilePaymentsJob,
+    reconcileProviderFactsTrigger,
+    paymentsRunner,
+  });
 }
