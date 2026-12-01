@@ -1,0 +1,76 @@
+# Redelivering one event to one consumer
+
+**Owner:** platform (outbox and worker; G-PLAT-EVT-REDELIVER-1). **Implementation record:** `docs/implementation/G-PLAT-EVT-REDELIVER-1-plan.md`. **Register:** `docs/execution/wave-8/founder-decisions-needed.md`, G-PLAT-EVT-REDELIVER-1.
+
+## When to use it
+
+A published event that one consumer did not apply is never delivered to it again by the redispatch sweep once that consumer has an open failure record (it exhausted its retries, or the worker did not read the event's version), or once the row passed the sweep's cutoff (`event-redispatch`, `EVENT_REDISPATCH_EXPIRED`). This command delivers the stored event again to **one named consumer only**, under `consumeOnce`, so an event that consumer already applied stays applied. The other consumers of the event are not called.
+
+Use it after the cause is fixed (the database is back, the worker that reads the version is deployed). Do not edit any table by hand.
+
+## Who and what you need
+
+- **Who:** a staff member holding `event.redeliver` (`platform_admin` only), signed in with two factor kinds within the last 15 minutes (a staff power action). Reading the outcome needs `job-failure.read` (`platform_admin` only).
+- **The event id and the consumer name.** Both are in the consumer's failure record: `listJobFailures` (`GET /api/v1/manage/job-failures?status=open`) shows `job_type` `event-consumer:<consumer>` and `job_id` the event id. The consumer name is the `job_type` without `event-consumer:` (for example `commerce.claim-closed`). For an expired row the record is `job_type` `event-redispatch` with the event id; name each consumer that still needs it, one request each.
+- **A reason** for the audit row (at most 500 characters, no personal data: it is kept in the audit row and, by the staff script, as an unsalted hash).
+
+## Steps
+
+1. Find the record and note the event id and the consumer:
+
+   ```sh
+   node scripts/staff/staff-call.mjs call listJobFailures --environment <env> \
+     --query status=open --query job_type=event-consumer:<consumer>
+   ```
+
+2. Ask for the redelivery (answered **202** with the request, status `REQUESTED`):
+
+   ```sh
+   node scripts/staff/staff-call.mjs call requestEventRedelivery --environment <env> \
+     --body '{"event_id": "<event_id>", "consumer": "<consumer>", "reason": "<why>"}'
+   ```
+
+   Keep the `redelivery_id`. If no answer came, repeat with the same `--idempotency-key` from the audit file: the API replays the first answer.
+
+3. Within about 15 seconds the worker's `event-redelivery` job runs it. Read the outcome:
+
+   ```sh
+   node scripts/staff/staff-call.mjs call getEventRedelivery --environment <env> \
+     --param redeliveryId=<redelivery_id>
+   ```
+
+## Refusals when asking
+
+| Answer | Meaning | What to do |
+| --- | --- | --- |
+| 404 `EVENT_REDELIVERY_EVENT_NOT_FOUND` | No outbox row has this id (a delivered row is deleted 30 days after delivery) | Check the id. If the row is gone, see "Past the window" |
+| 409 `EVENT_REDELIVERY_NOT_PUBLISHED` | The dispatcher has not published the row yet; it owns it | Wait, or for a parked row use the dispatcher's retry, not this command |
+| 409 `EVENT_REDELIVERY_EXPIRED` | Published at or before 30 days less one hour ago | See "Past the window" |
+| 409 `EVENT_REDELIVERY_PENDING` | A request for this event and consumer is still `REQUESTED` | Read that request's outcome first |
+| 400 `EVENT_REDELIVERY_REQUEST_INVALID` | The body is not exactly `event_id`, `consumer`, `reason`, each well formed | Fix the field named in `details.fields` |
+| 401 `AUTH_RECENT_SIGN_IN_REQUIRED` | Your sign-in is older than 15 minutes | Sign in again |
+
+## Outcomes
+
+| Status | Meaning | Follow-up |
+| --- | --- | --- |
+| `REQUESTED` | Not run yet | Read again in a few seconds; if it stays, check that `fixora-worker` is running |
+| `DELIVERED` | The consumer applied the event now; its failure record is resolved | None |
+| `ALREADY_APPLIED` | The consumer had already applied it (`consumeOnce` found its marker); nothing was applied again; its record is resolved | None |
+| `FAILED` + code | The consumer failed again with that code; its failure record is open again (attempt 1) | Fix the cause, then ask again. The worker never retries a request on its own |
+| `REFUSED` `EVENT_REDELIVERY_CONSUMER_UNKNOWN` | The running worker has no consumer of that name for the event's type | Check the name; nothing was delivered |
+| `REFUSED` `EVENT_CONTRACT_VIOLATION` | The running worker's consumer does not read the event's version; its record stays open | Deploy a worker that reads the version, then ask again |
+| `REFUSED` `EVENT_REDELIVERY_EXPIRED` | The event aged past the window before the worker ran it | See "Past the window" |
+| `REFUSED` `EVENT_REDELIVERY_EVENT_NOT_FOUND` | The outbox row was gone when the worker ran it | See "Past the window" |
+
+When every consumer that reads the event's version has applied it, the worker also resolves an open `event-redispatch` expiry record of that event.
+
+If the worker stopped between the delivery and writing the outcome, the next run delivers again and the request reads `ALREADY_APPLIED`: the effect happened once; only the label is imprecise.
+
+## Past the window (the remaining gap)
+
+An event published at or before the 30-day consumer marker window less one hour ago cannot be redelivered safely by this command: the consumer's marker may have expired, so an earlier application could no longer be recognised and the effect could happen twice. The delivered outbox row is itself deleted 30 days after delivery. Record the event id, the consumer and what is missing, and ask engineering and the owner of the consumer's domain: a person decides, case by case, how the missed effect is made good. No supported command does it.
+
+## Record
+
+Every request writes an audit row `event.redelivery.request` (the operator, the request, the event, the consumer and the reason) and every read `event.redelivery.read`; `listAuditEvents` shows them. The request rows (`platform.event_redeliveries`) hold identifiers, codes and instants only and are kept (retention class `event-redelivery-request`, deferred: no period decided).

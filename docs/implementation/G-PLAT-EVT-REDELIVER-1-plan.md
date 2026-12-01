@@ -1,0 +1,59 @@
+# G-PLAT-EVT-REDELIVER-1 - Implementation Record (platform: audited event re-delivery to one consumer)
+
+**Gap:** `docs/execution/wave-8/founder-decisions-needed.md`, G-PLAT-EVT-REDELIVER-1 (engineering; owner platform (outbox/worker); raised by the FIX-RISK-009 withdrawal review, 2026-11-29; blocks live payouts). Review tier **HIGH** (it changes which effects a consumer applies, including Commerce's claim holds).
+**Branch:** `claude/project-thread-rd8831`, from `origin/main` at `f53e92c2`. Migrations and registry versions are provisional and renumbered at merge to the next free number on `main`.
+**Decision rule:** the owner auto-adopts the recommended answers on process and mechanics (standing instruction, 2026-12-01). Every decision below is **lead-adopted**. None sets a founder, legal or commercial value.
+**Binding:** Initial Deployment Specification section 19 (persistent failures), FIX-EVT-003B (the sweep), FIX-ID-004 (`consumeOnce`, markers, D13 marker window), FD-14 statement 8 (redelivery horizon below the marker window), FIX-PLAT-009 (staff reads of job failures and audit), ADR-0011 (route reach), ADR-0012 (R11, R12 permission rows by Identity).
+
+## 1. Check before building
+
+| Source | Finding |
+| --- | --- |
+| Sweep (`apps/worker/src/redispatch.ts`) | Owes an event only to a consumer with no marker and no open failure record; settles everything else; records rows past the cutoff (`event-redispatch`, `EVENT_REDISPATCH_EXPIRED`) and settles them. A settled row is never read again |
+| Router (`apps/worker/src/consumers.ts`) | `runConsumer` runs one consumer under `consumeOnce` and resolves its failure record on `applied` and on `duplicate`; a failure is recorded as `event-consumer:<name>` / event id. The consumer registry exists only in the worker |
+| Markers | `consumeOnce` stamps `expires_at = now + 30 days` (class `consumer-dedupe-marker`). A marker is written at or after `published_at`, so while `now < published_at + 30 days` any earlier application's marker still exists. Past that, a redelivery could apply an event twice |
+| API | Holds the staff session, permissions and the audit writer; holds no consumer registry and no queue publisher |
+| Staff reads | `GET /manage/job-failures` (`job-failure.read`) and `GET /manage/audit` (`audit-event.read`), platform_admin only (FIX-PLAT-009) |
+
+## 2. Decisions
+
+| ID | Topic | Adopted (recommended) option | Alternatives rejected |
+| --- | --- | --- | --- |
+| D-1 | How an operator asks | A staff route `POST /api/v1/manage/event-redeliveries` (operation `requestEventRedelivery`), body `{ event_id, consumer, reason }`, answering **202** with the request. Staff session rules plus **power action** (two factors, recent sign-in). New permission `event.redeliver`, no resource type, no recovery mark, granted to `platform_admin` only by a Customer & Identity migration (R11, R12). The staff user is the authenticated operator, so the audit names a real person | A worker CLI run through `railway run` (the operator would be a typed string, not an authenticated person; and threads cannot run it) |
+| D-2 | Request record | New table `platform.event_redeliveries`: `id`, `event_id`, `consumer`, `requested_by_user_id`, `requested_at`, `status` (`REQUESTED`, `DELIVERED`, `ALREADY_APPLIED`, `FAILED`, `REFUSED`), `outcome_code`, `completed_at`. CHECKs pair status with outcome and completion; one `REQUESTED` row per (event, consumer) by a partial unique index. Identifiers, codes and instants only; the reason lives in the audit row. Deferred retention class (no period decided; nothing purged) | Enqueuing a BullMQ job from the API (Redis is non-authoritative: PostgreSQL decides what is delivered) |
+| D-3 | What the API checks | In one transaction: the consumer name has the consumer shape; the event row exists in `platform.outbox_events` (404 otherwise) and is published (409 `EVENT_REDELIVERY_NOT_PUBLISHED`: an unpublished row belongs to the dispatcher and `retryParked`); it was published less than the marker window less a margin ago (409 `EVENT_REDELIVERY_EXPIRED`, D-6); no request for the pair is pending (409 `EVENT_REDELIVERY_PENDING`). Then insert the request and write the audit row `event.redelivery.request` (resource the request; operator, `event_id`, `consumer`, reason). Nothing else changes in the API: the failure record is the worker's (D-5) | Resolving the failure record in the API (a refused or failing delivery would then leave no open record) |
+| D-4 | Who delivers | A worker scheduled job `event-redelivery` (interval 15 s, run bound 10 s, page 20; engineering constants). It reads `REQUESTED` rows oldest first, loads the stored envelope from the outbox, re-checks the age (D-6), and calls a new router method `redeliver(envelope, consumer)`. **Only that consumer runs**, in the worker process, through the same `runConsumer` path (statement timeouts, correlation, `consumeOnce`). It never publishes to Redis and never touches the sweep's mark | Clearing `redispatch_settled_at` (the sweep would re-deliver to every owed consumer, not one) |
+| D-5 | Outcomes | Unknown consumer or one not registered for the event type: `REFUSED` / `EVENT_REDELIVERY_CONSUMER_UNKNOWN`. Consumer does not read the version: `REFUSED` / `EVENT_CONTRACT_VIOLATION` (its record stays open). `applied`: `DELIVERED`; `duplicate`: `ALREADY_APPLIED` (an applied event stays applied); both resolve the consumer's failure record (the router's existing resolve). A throw: `FAILED` with the error code, and the consumer's failure record is recorded (opened or reopened) with that code. Each outcome is written to the request row in its own transaction and logged with ids and codes only. After `DELIVERED` or `ALREADY_APPLIED`, if every consumer reading the event's version now has a marker, an open `event-redispatch` expiry record of that event is resolved | Retrying a failed request automatically (an operator asks again; a retry loop is the runner's job) |
+| D-6 | Marker window | A request is refused (API) and, if still pending, refused again by the worker (`REFUSED` / `EVENT_REDELIVERY_EXPIRED`) once `now >= published_at + marker window - margin`, the margin being one hour (engineering constant covering the run bound, timeouts and clock skew). While the marker class is deferred (no `expires_at`), there is no age limit. Past the window an event cannot be safely redelivered by this command: a person decides (recorded as the remaining gap) | Allowing any age (double application after marker expiry) |
+| D-7 | Crash between delivery and the outcome write | The next run delivers again; `consumeOnce` answers `duplicate` and the row is written `ALREADY_APPLIED`. Recorded as a known imprecision of the outcome, never of the effect | A two-phase claim (more machinery for a label) |
+| D-8 | Reading the outcome | `GET /api/v1/manage/event-redeliveries/{redeliveryId}` (operation `getEventRedelivery`), permission `job-failure.read` (the same people who see the failure), audited `event.redelivery.read` like FIX-PLAT-009's reads | No read (the operator could not see a refusal) |
+| D-9 | Pinning test | `redispatch.integration.test.ts` "G-PLAT-EVT-REDELIVER-1 (today's behaviour)" is changed: the sweep's behaviour is unchanged (it still never re-delivers a refused, exhausted or expired event), and the test now names the command as the supported path; new integration tests prove the command delivers to exactly one consumer | - |
+| D-10 | Register and docs | Register entry marked built (remedy delivered; remaining gap: events past the marker window). Runbook `docs/runbooks/event-redelivery.md` and a row in `docs/runbooks/README.md`; staff script allow-list if it lists callable operations | - |
+
+## 3. Acceptance
+
+1. A request for an event that consumer A exhausted delivers to A only (B's handler is not called), A's failure record is resolved, the request reads `DELIVERED`, and the audit row names the operator, the event and the consumer.
+2. A request for an event A already applied reads `ALREADY_APPLIED`; A's effect is not repeated.
+3. A failing redelivery reads `FAILED` with the code and leaves A's record open.
+4. Unknown consumer, a version A does not read, an unpublished event, an expired event and a duplicate pending request are each refused as in D-3 and D-5.
+5. The route is power action, platform_admin only; no other role can call it.
+6. The sweep is unchanged: a refused, exhausted or expired event is still never redispatched by it.
+
+## 4. Review record
+
+(Filled after the HIGH review.)
+
+### Deviations (recorded at build)
+
+The decisions above were followed; where the code needed more than they say, this is what was built and why. None sets a founder, legal or commercial value.
+
+1. **Idempotent request (D-1).** `requestEventRedelivery` requires an `Idempotency-Key` and runs in the route's request transaction (the insert and the audit row commit together there). Every other staff mutation under `/api/v1/manage` is idempotent, and the staff script (`scripts/staff/staff-call.mjs`) refuses a POST that is not; a retry with the same key replays the 202 instead of answering `EVENT_REDELIVERY_PENDING`.
+2. **Error codes and their owner.** The codes are defined in `@fixora/platform-outbox` (`errors.ts`, owner `G-PLAT-EVT-REDELIVER-1`), not in the API route module, because the worker records two of them as outcomes. Besides the three named in D-3 and the two named in D-5 (`EVENT_REDELIVERY_NOT_PUBLISHED`, `EVENT_REDELIVERY_EXPIRED`, `EVENT_REDELIVERY_PENDING`, `EVENT_REDELIVERY_CONSUMER_UNKNOWN`; `EVENT_CONTRACT_VIOLATION` already existed), three were needed: `EVENT_REDELIVERY_REQUEST_INVALID` (400, a malformed body), `EVENT_REDELIVERY_EVENT_NOT_FOUND` (404 of D-3) and `EVENT_REDELIVERY_NOT_FOUND` (404 of the read).
+3. **An event row gone by the time the worker runs (D-5).** A request whose outbox row is no longer there or no longer published when the job reads it (the delivered row expired 30 days after delivery) is finished `REFUSED` / `EVENT_REDELIVERY_EVENT_NOT_FOUND`. D-5 lists no such case; the alternative, leaving it `REQUESTED`, would retry it for ever.
+4. **A version the consumer does not read (D-5).** The worker records `EVENT_CONTRACT_VIOLATION` for the consumer at attempt 1, exactly as `process` does, so the record is opened or stays open (its attempt count is reset to 1); it is never resolved.
+5. **FAILED and a late commit (D-5, D-7).** After a throw the record is written and the marker re-checked, as on exhaustion (`recordExhausted`): if the consumer's transaction did commit (only its resolve failed), the record is resolved although the request reads `FAILED`. Like D-7, an imprecision of the label, never of the effect.
+6. **The marker window in the API (D-6).** `CONSUMER_MARKER_WINDOW` (the registry's `consumer-dedupe-marker` window, `null` while deferred) is now exported by `@fixora/platform-idempotency`, so the API and the worker apply the same window; the deadline is computed by `redeliveryDeadline` of `@fixora/platform-outbox`.
+7. **A read of an unknown request (D-8).** `getEventRedelivery` answers 404 `EVENT_REDELIVERY_NOT_FOUND` for an id that names no request (or is not a uuid) and writes no audit row (the read's transaction rolls back), as a refused query of FIX-PLAT-009 writes none.
+8. **Retention (D-2).** The deferred class is `event-redelivery-request` (`platform.event_redeliveries`, owner `@fixora/platform-outbox`, INTERNAL), blocked by "G-PLAT-EVT-REDELIVER-1 period (not decided)". Platform tables are outside the table-coverage ruling; the class is registered anyway so the table is visible to the expiry job's start-up line and the registry.
+9. **Migration numbers.** `0108_platform-event-redeliveries.sql` and `0109_identity-event-redeliver-permission.sql`, both provisional (renumbered at merge to the next free numbers on `main`).
+
