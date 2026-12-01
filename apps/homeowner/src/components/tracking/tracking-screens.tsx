@@ -20,6 +20,7 @@ import { afterCancel, afterReschedule } from '../../lib/tracking/after-action';
 import { useAppointmentAction } from '../../lib/tracking/use-appointment-action';
 import { RequestOutcomeView } from '../booking/booking-views';
 import { Protected } from '../protected';
+import { PaymentLink } from '../payment/payment-link';
 import { WorkStatusCard, WorkUnavailable } from '../service-work/work-status';
 import { StateView } from '../state-view';
 import {
@@ -215,6 +216,7 @@ function ServiceWork({
           completeHref={ROUTES.serviceComplete(requestId)}
         />
       ) : null}
+      {work?.kind === 'work' ? <PaymentLink requestId={requestId} /> : null}
     </>
   );
 }
