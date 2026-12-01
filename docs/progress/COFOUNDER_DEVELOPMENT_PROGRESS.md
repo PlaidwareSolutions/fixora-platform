@@ -252,7 +252,7 @@ The most recent merges, the work in progress and the next requirements in sequen
 | 5 | Service Execution / Scope Change | 23 | IN PROGRESS, 20 / 23 | Work orders, on-site scope confirmation, customer-approved scope changes, evidence and completion |
 | 6 | Commerce | 15 | IN PROGRESS, 6 / 15 | Payment authorisation and capture, refunds, payouts and reconciliation; requires the open founder payment decisions; one row added by founder round 21 (the technician's price entry) |
 | 7 | Completion / Digital Twin Learning / Engagement | 19 | IN PROGRESS, 13 / 19 | Confirmed outcomes updating the home record, notifications, reviews and referrals; one row added by founder round 22 (FIX-SVC-008, equipment identifiers on an installed part) |
-| 8 | Operations Hardening | 34 | IN PROGRESS, 7 / 34 | Exception queues, claims, quality management, manual fallback and the operations console at depth |
+| 8 | Operations Hardening | 34 | IN PROGRESS, 8 / 34 | Exception queues, claims, quality management, manual fallback and the operations console at depth |
 | 9 | Growth + Intelligence | 20 | NOT STARTED, 0 / 20 | Lifecycle campaigns, demand orchestration, analytics and experimentation |
 | 10 | Ecosystem | 8 | IN PROGRESS, 2 / 8 | Partner integrations, external identifiers, catalogues |
 | 11 | Production Hardening / Controlled Paid Pilot | 10 | NOT STARTED, 0 / 10 | The production environment, security and performance hardening, paid-pilot readiness checklist |
