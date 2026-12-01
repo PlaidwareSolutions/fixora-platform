@@ -20,6 +20,9 @@ import {
 } from 'react';
 
 import { type NoticeName, type NoticeStore, createNoticeStore } from './notices';
+import { type KeptReads, browserCaches, createKeptReads } from './offline/kept-reads';
+import { startNetworkReports } from './offline/network';
+import { wireKeptReads } from './offline/wire';
 import { observeFirstTask } from './pwa/critical';
 import { type InstallController, createInstallController } from './pwa/install-controller';
 import { type UpdateController, createUpdateController } from './pwa/update-controller';
@@ -44,6 +47,8 @@ export interface AppServices {
   readonly notices: NoticeStore;
   /** FIX-HO-018: the service worker's update flow and the install offer (started in an effect). */
   readonly pwa: { readonly updates: UpdateController; readonly install: InstallController };
+  /** FIX-HO-019: the reads kept on this device for offline viewing (cleared when the session ends). */
+  readonly kept: KeptReads;
 }
 
 export const AppContext = createContext<AppServices | null>(null);
@@ -87,6 +92,23 @@ function build(settings: ClientSettings): AppServices {
   const reporter = observeFirstTask(base, () => {
     install.firstTaskCompleted();
   });
+  // FIX-HO-019 D-3: written only by the two approved screens; D-9: cleared when the session ends
+  const kept = createKeptReads({
+    caches: browserCaches(),
+    origin: typeof window === 'undefined' ? 'http://localhost' : window.location.origin,
+    onReject: (reason) => {
+      base.report({ kind: 'error', name: 'kept_read_rejected', route: route(), code: reason });
+    },
+    onClearFailed: () => {
+      base.report({
+        kind: 'error',
+        name: 'kept_read_clear_failed',
+        route: route(),
+        code: 'refused',
+      });
+    },
+  });
+  if (typeof window !== 'undefined') wireKeptReads(session, kept);
   return {
     settings,
     provider,
@@ -96,6 +118,7 @@ function build(settings: ClientSettings): AppServices {
     reporter,
     notices,
     pwa: { updates, install },
+    kept,
   };
 }
 
@@ -114,6 +137,7 @@ export function AppProviders({
     () => startPwa(services.pwa, services.session, services.settings.serviceWorkerRuntime),
     [services],
   );
+  useEffect(() => startNetworkReports(services.reporter), [services]);
   return <AppContext.Provider value={services}>{children}</AppContext.Provider>;
 }
 
