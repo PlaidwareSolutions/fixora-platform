@@ -3,7 +3,13 @@ import type { Transaction } from '@fixora/platform-database';
 import { describe, expect, test } from 'vitest';
 
 import { PAYMENT_OPERATIONS, PAYOUT_OPERATIONS } from '../../domain/state-machines/transitions.js';
-import type { Payment } from '../../domain/aggregates/model.js';
+import type { Payment, Payout } from '../../domain/aggregates/model.js';
+import {
+  PAYOUT_ELIGIBLE,
+  PAYOUT_FAILED,
+  PAYOUT_HELD,
+  PAYOUT_RELEASED,
+} from '../../contracts/events.js';
 import type { TransitionRecord } from '../../domain/state-machines/common.js';
 import type { CommerceOutboxEventInput } from '../ports/ports.js';
 import {
@@ -52,6 +58,7 @@ function paymentIn(state: Payment['state']): Payment {
 
 function readersFor(payment: Payment): SinkReaders {
   return {
+    payoutRecords: { loadPayout: () => Promise.resolve(undefined) },
     payments: {
       loadPayment: () => Promise.resolve(payment),
       listAuthorizations: () => Promise.resolve([]),
@@ -81,11 +88,20 @@ describe('FIX-COM-004 D-3: the record table', () => {
     expect(Object.keys(EVENT_OF_RECORD).sort()).toEqual(expected);
   });
 
-  test('the pending asks announce nothing; disputes and payouts wait for Part 2', () => {
+  test('the pending asks announce nothing; disputes and the paid payout wait for a later part', () => {
     expect(EVENT_OF_RECORD['Payment:requestAuthorization']).toBe(NO_EVENT);
     expect(EVENT_OF_RECORD['Payment:requestCapture']).toBe(NO_EVENT);
     expect(EVENT_OF_RECORD['Payment:openDispute']).toBe(PART_2);
-    for (const op of PAYOUT_OPERATIONS) expect(EVENT_OF_RECORD[`Payout:${op}`]).toBe(PART_2);
+    // FIX-COM-002 Part 3 (P3-D9): the person's release ask announces nothing; the four payout
+    // moves announce their v1 events; PAYOUT_PAID has no producer yet (G-COM-002-8)
+    expect(PAYOUT_OPERATIONS.map((op) => [op, EVENT_OF_RECORD[`Payout:${op}`]])).toEqual([
+      ['markPayoutEligible', PAYOUT_ELIGIBLE],
+      ['placePayoutHold', PAYOUT_HELD],
+      ['requestPayoutRelease', NO_EVENT],
+      ['confirmPayoutRelease', PAYOUT_RELEASED],
+      ['failPayoutRelease', PAYOUT_FAILED],
+      ['confirmPayoutPaid', PART_2],
+    ]);
     expect(EVENT_OF_RECORD['Payment:confirmAuthorization']).toEqual({
       by: BY_FACT,
       fact: 'AUTHORIZATION_CONFIRMED',
@@ -118,7 +134,7 @@ describe('FIX-COM-004 D-3: the record table', () => {
     ).rejects.toThrow(/has no entry in the event table/);
   });
 
-  test.each(['Payment:openDispute', 'Payout:placePayoutHold', 'Payout:confirmPayoutPaid'])(
+  test.each(['Payment:openDispute', 'Payout:confirmPayoutPaid'])(
     '%s is refused until Part 2 registers its event',
     async (key) => {
       const [aggregate, operation] = key.split(':') as [string, string];
@@ -259,5 +275,89 @@ describe('FIX-COM-004 D-3: the record table', () => {
     expect(event?.payload.amount).toEqual({ amount_minor: 12_550, currency: 'USD' });
     // never the provider reference (section 18)
     expect(JSON.stringify(event?.payload)).not.toContain('pi_1');
+  });
+});
+
+describe('FIX-COM-002 Part 3 (P3-D9): a payout move announces its event from the payout as saved', () => {
+  const PAYOUT_ID = '55555555-5555-4555-8555-555555555555';
+  const payoutIn = (state: Payout['state']): Payout =>
+    ({
+      id: PAYOUT_ID,
+      paymentId: PAYMENT_ID,
+      payeeOrganizationId: PAYEE_ID,
+      amount: money(9120n, 'USD'),
+      state,
+      stateChangedAt: at,
+    }) as Payout;
+  const readers = (payout: Payout | undefined): SinkReaders => ({
+    ...readersFor(paymentIn('CAPTURED')),
+    payoutRecords: { loadPayout: () => Promise.resolve(payout) },
+  });
+  const payoutRecord = (operation: string, to: string): TransitionRecord =>
+    Object.freeze({
+      aggregate: 'Payout',
+      operation,
+      aggregateId: PAYOUT_ID,
+      versionRead: 1,
+      from: 'X',
+      to,
+    });
+
+  test.each([
+    ['markPayoutEligible', 'ELIGIBLE', 'payout_eligible'],
+    ['placePayoutHold', 'HOLD', 'payout_held'],
+    ['confirmPayoutRelease', 'RELEASED', 'payout_released'],
+    ['failPayoutRelease', 'FAILED', 'payout_failed'],
+  ] as const)('%s announces %s', async (operation, state, name) => {
+    const events = await eventsOfChange(
+      readers(payoutIn(state)),
+      tx,
+      [payoutRecord(operation, state)],
+      { operation: 'X', actor: USER, facts: [] },
+    );
+    expect(events).toEqual([
+      expect.objectContaining({
+        event_type: `fixora.commerce.${name}`,
+        aggregate_type: 'Payout',
+        aggregate_id: PAYOUT_ID,
+        payload: {
+          payout_id: PAYOUT_ID,
+          payment_id: PAYMENT_ID,
+          payee_organization_id: PAYEE_ID,
+          amount: { amount_minor: 9120, currency: 'USD' },
+          payout_state: state,
+        },
+      }),
+    ]);
+  });
+
+  test('the release ask announces nothing; a payout not in the move state is a TypeError', async () => {
+    expect(
+      await eventsOfChange(
+        readers(payoutIn('RELEASE_PENDING')),
+        tx,
+        [payoutRecord('requestPayoutRelease', 'RELEASE_PENDING')],
+        { operation: 'X', actor: USER, facts: [] },
+      ),
+    ).toEqual([]);
+    await expect(
+      eventsOfChange(
+        readers(payoutIn('HOLD')),
+        tx,
+        [payoutRecord('markPayoutEligible', 'ELIGIBLE')],
+        {
+          operation: 'X',
+          actor: USER,
+          facts: [],
+        },
+      ),
+    ).rejects.toThrow(TypeError);
+    await expect(
+      eventsOfChange(readers(undefined), tx, [payoutRecord('placePayoutHold', 'HOLD')], {
+        operation: 'X',
+        actor: USER,
+        facts: [],
+      }),
+    ).rejects.toThrow(/payout is not in the transaction/);
   });
 });

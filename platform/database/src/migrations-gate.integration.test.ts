@@ -603,8 +603,10 @@ describe('FIX-DEP-007 migration gate against a real PostgreSQL', () => {
         ),
         // FIX-COM-002 (migration 0071): the provider-call intents make fifteen; FIX-COM-004
         // (migration 0082): the claim holds and the service facts make seventeen; FIX-COM-004 Part 2
-        // (migration 0092): the webhook facts, their amounts and the item operations make twenty
-      ).toEqual([{ tables: '20', rows: '0' }]);
+        // (migration 0092): the webhook facts, their amounts and the item operations make twenty;
+        // FIX-COM-004 Part 3 (migration 0113): the fact sweeps and the call read attempts make 22;
+        // FIX-COM-002 Part 3 (migration 0117): the payee references and the release intents make 24
+      ).toEqual([{ tables: '24', rows: '0' }]);
       await db().awaitMigrations({ waitMs: 0 });
     } finally {
       await rm(scratch, { recursive: true, force: true });
@@ -805,7 +807,8 @@ describe('FIX-DEP-007 migration gate against a real PostgreSQL', () => {
       expect(plan.pending).toEqual([]);
       expect(plan.applied).toEqual([]);
       expect(await snapshot()).toEqual(stored);
-      // the ecosystem schema is created empty: nothing is seeded, backfilled or copied from a home
+      // the ecosystem schema is created empty: nothing is seeded, backfilled or copied from a home (12
+      // tables at the newest migration: FIX-ECO-004 adds attention_items)
       expect(
         await ta().rows<{ tables: string; rows: string }>(
           `SELECT count(*)::text AS tables,
@@ -816,7 +819,7 @@ describe('FIX-DEP-007 migration gate against a real PostgreSQL', () => {
                    + (SELECT count(*) FROM ecosystem.external_catalog_refs))::text AS rows
            FROM information_schema.tables WHERE table_schema = 'ecosystem'`,
         ),
-      ).toEqual([{ tables: '11', rows: '0' }]);
+      ).toEqual([{ tables: '12', rows: '0' }]);
       await db().awaitMigrations({ waitMs: 0 });
     } finally {
       await rm(scratch, { recursive: true, force: true });
@@ -951,8 +954,13 @@ describe('FIX-DEP-007 migration gate against a real PostgreSQL', () => {
       ];
       for (const [sql, params] of statements) await ta().rows(sql, params);
       const snapshot = async () => ({
+        // the nullable decision columns FIX-GROW-002 adds after the foundation (expand only) are
+        // left out: the stored row must survive, the new columns read NULL on it
         campaigns: await ta().rows(
-          'SELECT to_jsonb(t) AS row FROM growth.campaigns t WHERE id = $1',
+          `SELECT to_jsonb(t) - ARRAY['created_by_user_id', 'validated_version_id',
+                    'validated_by_user_id', 'validated_at', 'approved_version_id',
+                    'approved_by_user_id', 'approved_at'] AS row
+           FROM growth.campaigns t WHERE id = $1`,
           [ids.campaign],
         ),
         ops_cases: await ta().rows(

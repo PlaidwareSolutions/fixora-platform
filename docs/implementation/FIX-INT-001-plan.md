@@ -246,4 +246,4 @@ Gates after the fixes:
 
 ## At merge (2026-12-01)
 
-The lead re-applied this requirement's three commits onto `main` at `89ebb611`, where FIX-GROW-001 is merged as `0108_growth-foundation.sql` and `0106`, `0107`, `0109` to `0112` are taken by other requirements, so the migration is renamed `0113_intelligence-foundation.sql` (file name, header line and the README; no SQL changed). Growth's migration still sorts first. The one conflict, the Initial Deployment Specification amendments, keeps both the merged Growth note and this requirement's `intelligence` note.
+The lead re-applied this requirement's three commits onto `main` at `89ebb611`, where FIX-GROW-001 is merged as `0108_growth-foundation.sql` and `0106`, `0107`, `0109` to `0123` are taken by other requirements, so the migration is renamed `0124_intelligence-foundation.sql` (file name, header line and the README; no SQL changed). Growth's migration still sorts first. The one conflict, the Initial Deployment Specification amendments, keeps both the merged Growth note and this requirement's `intelligence` note.

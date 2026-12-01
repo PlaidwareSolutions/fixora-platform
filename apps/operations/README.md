@@ -139,8 +139,9 @@ presentation copy of Supply's transition table that `offer.test.ts` holds to the
 steps, payment readiness, approve and reject, activate and suspend, start verification, verify and reject a
 credential, the background check (refused while no provider is chosen), and the clear of an active block.
 Every decision states its effect before "Confirm"; the server decides each one and every refusal has its
-own text (`src/lib/credentials/refusals.ts`), the independence refusals included. Reason codes are typed
-(no list is approved, G-OPSW-007-1).
+own text (`src/lib/credentials/refusals.ts`), the independence refusals included. Each reason is chosen
+from the owner's approved list (`src/lib/reason-codes.ts`; founder round 34 item 4, G-OPSW-007-1 A), and
+Supply refuses any other code.
 
 The documents and the typed licence or policy detail (OD-SUP-007-01 A) are read on a click only (the
 server audits every read), held in component state, and dropped at the earliest link expiry; links are
@@ -174,7 +175,8 @@ it), drops that answer, as does a refusal that re-reads; the
 takeover is offered only from the list, never from an answer. A request in neither has no action
 (G-OPSW-006-2). Every action states its effect before "Confirm"; every refusal has its own text
 (`src/lib/dispatch/refusals.ts`), `VERSION_CONFLICT` re-reads and nothing is resent automatically.
-Reason codes are typed (no list is approved, G-OPSW-006-1).
+Each reason is chosen from the owner's approved list (`src/lib/reason-codes.ts`; founder round 34 item
+4, G-OPSW-006-1 A), and Fulfillment refuses any other code from a person.
 
 The takeover (`takeOverServiceRequest`) is a staff power action and cannot be undone: on
 `AUTH_RECENT_SIGN_IN_REQUIRED` the app raises the "sign in again to confirm it is you" notice and the gate

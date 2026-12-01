@@ -12,6 +12,10 @@ import {
   PAYMENT_RECONCILE,
   PAYMENT_REFUND,
   PAYMENT_STAFF_READ,
+  PAYOUT_EVALUATE,
+  PAYOUT_RELEASE,
+  type PayoutFollowUp,
+  TECHNICIAN_EARNINGS_READ,
 } from '@fixora/domain-commerce/application';
 import { AUTH_FORBIDDEN } from '@fixora/platform-auth';
 import { VERSION_CONFLICT } from '@fixora/platform-database';
@@ -42,6 +46,12 @@ import { staffAccess } from '../http/staff-access.js';
  */
 export interface CommerceRoutesOptions {
   readonly application: CommerceApplication;
+  /**
+   * FIX-TECH-013 (plan D-3): Supply's confirmation that the company a technician route names exists
+   * (the organization the permission is decided in, ADR-0012 R9). Absent: the company resolves to
+   * nothing and every caller is refused.
+   */
+  readonly contractorExists?: (contractorId: string) => Promise<boolean>;
 }
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
@@ -119,8 +129,8 @@ const accepted = (data: unknown): ApiResponse => ({ status: 202, data: data as J
 
 export function commerceRoutes(options: CommerceRoutesOptions | undefined): RouteDefinition[] {
   if (options === undefined) return [];
-  const { application } = options;
-  const { commands, queries, providerCalls } = application;
+  const { application, contractorExists } = options;
+  const { commands, queries, providerCalls, payoutCalls } = application;
 
   function route(input: {
     readonly method: 'GET' | 'POST';
@@ -128,17 +138,22 @@ export function commerceRoutes(options: CommerceRoutesOptions | undefined): Rout
     readonly operationId: string;
     readonly permission: CommercePermission;
     /** Who the route is for: the resource the permission is checked on. */
-    readonly audience: 'payer' | 'staff';
+    readonly audience: 'payer' | 'staff' | 'technician-contractor';
     readonly versioned?: boolean;
     readonly recent?: boolean;
     readonly errors: readonly ErrorDefinition[];
     readonly handle: (request: ApiRequest) => Promise<ApiResponse>;
     /** Review M1: a provider command re-runs its idempotent advance on a replayed key. */
-    readonly replay?: 'advance' | 'read';
+    readonly replay?: 'advance' | 'read' | 'payout';
   }): RouteDefinition {
     const declared: RouteAccess = Object.freeze({
       permission: input.permission.permission,
       ...(input.audience === 'payer' ? { resource: self } : {}),
+      // FIX-TECH-013 (ADR-0014 note of 2026-11-09): a technician.self.* key carries the 12-hour
+      // technician session age, as the Supply self routes derive it
+      ...(input.audience === 'technician-contractor'
+        ? { organization: companyOfPath, sessionAge: 'technician' as const }
+        : {}),
       ...(input.recent === true ? { recentAuthentication: true } : {}),
     });
     return defineRoute({
@@ -163,7 +178,9 @@ export function commerceRoutes(options: CommerceRoutesOptions | undefined): Rout
         ? {}
         : {
             afterReplay: (request: ApiRequest, data: JsonValue) =>
-              advanceOnReplay(request, data, input.replay === 'read'),
+              input.replay === 'payout'
+                ? advancePayoutOnReplay(data)
+                : advanceOnReplay(request, data, input.replay === 'read'),
           }),
       handle: async (request) => {
         try {
@@ -187,6 +204,16 @@ export function commerceRoutes(options: CommerceRoutesOptions | undefined): Rout
    */
   function self(request: ApiRequest): { type: string; id: string } | undefined {
     return request.actor?.kind === 'user' ? { type: 'user', id: request.actor.id } : undefined;
+  }
+
+  /**
+   * FIX-TECH-013 (plan D-3): the company the path names, when Supply confirms it exists; an unknown
+   * company (or no Supply composed) is the organization of nobody, so the Authorizer denies (403).
+   */
+  async function companyOfPath(request: ApiRequest): Promise<string | undefined> {
+    const id = pathId(request, 'contractorId', 'contractor_id');
+    if (contractorExists === undefined) return undefined;
+    return (await contractorExists(id)) ? id : undefined;
   }
 
   /** ADR-0019 PC-4: the provider call runs once the ask committed, outside any transaction. */
@@ -231,6 +258,34 @@ export function commerceRoutes(options: CommerceRoutesOptions | undefined): Rout
     });
   }
 
+  /**
+   * FIX-COM-002 Part 3 (P3-D7; ADR-0019 PC-4): a release's `createPayout` call runs once the ask
+   * committed, outside any transaction. A replayed key re-runs the idempotent advance and never
+   * re-sends a call the provider did not take (review round 2, A).
+   */
+  function afterPayoutCommit(request: ApiRequest, followUp: PayoutFollowUp | undefined): void {
+    if (followUp === undefined) return;
+    if (request.afterCommit === undefined) {
+      throw new Error('a payout release was reached without afterCommit');
+    }
+    request.afterCommit(async () => {
+      await payoutCalls.advance(followUp);
+    });
+  }
+
+  async function advancePayoutOnReplay(data: JsonValue): Promise<void> {
+    const stored = data as { readonly request?: { readonly operation_id?: unknown } } | null;
+    const operationId = stored?.request?.operation_id;
+    if (typeof operationId !== 'string' || !UUID.test(operationId)) return;
+    await payoutCalls.advance(Object.freeze({ operationId }), { noResend: true });
+  }
+
+  const onPayout = (request: ApiRequest) => ({
+    actor: actingUser(request),
+    payoutId: pathId(request, 'payoutId', 'payout_id'),
+    ...(request.expectedVersion === undefined ? {} : { expectedVersion: request.expectedVersion }),
+  });
+
   const onPayment = (request: ApiRequest) => ({
     actor: actingUser(request),
     paymentId: pathId(request, 'paymentId', 'payment_id'),
@@ -238,6 +293,22 @@ export function commerceRoutes(options: CommerceRoutesOptions | undefined): Rout
   });
 
   return [
+    // ---- technician (FIX-TECH-013: own completed jobs' payout status; never an amount) ----------
+    route({
+      method: 'GET',
+      path: '/technician/contractors/:contractorId/earnings',
+      operationId: 'getMyEarnings',
+      permission: TECHNICIAN_EARNINGS_READ,
+      audience: 'technician-contractor',
+      errors: READ_ERRORS,
+      handle: async (request) =>
+        ok(
+          await queries.getTechnicianEarnings(
+            { userId: actingUser(request).userId },
+            pathId(request, 'contractorId', 'contractor_id'),
+          ),
+        ),
+    }),
     // ---- homeowner (the payer only; OD-W6-18 option A) ----------------------------------------
     route({
       method: 'POST',
@@ -447,6 +518,57 @@ export function commerceRoutes(options: CommerceRoutesOptions | undefined): Rout
         });
         return ok(result.data);
       },
+    }),
+    // ---- payouts (FIX-COM-002 Part 3; OD-W6-07 option A: a person releases each payout) -------
+    route({
+      method: 'POST',
+      path: '/manage/payouts/:payoutId/evaluate',
+      operationId: 'evaluatePayoutEligibility',
+      permission: PAYOUT_EVALUATE,
+      audience: 'staff',
+      versioned: true,
+      errors: [...COMMAND_ERRORS, error('COMMERCE_PAYOUT_NOT_FOUND')],
+      handle: async (request) => {
+        readBody(request.body, ['expected_version']);
+        const result = await commands.evaluatePayoutEligibility(
+          transactionOf(request),
+          onPayout(request),
+        );
+        return ok(result.data);
+      },
+    }),
+    route({
+      method: 'POST',
+      path: '/manage/payouts/:payoutId/release',
+      operationId: 'releasePayout',
+      replay: 'payout',
+      permission: PAYOUT_RELEASE,
+      audience: 'staff',
+      versioned: true,
+      errors: [
+        ...COMMAND_ERRORS,
+        error('COMMERCE_PAYOUT_NOT_FOUND'),
+        error('COMMERCE_PAYOUT_NOT_ELIGIBLE'),
+      ],
+      handle: async (request) => {
+        const body = readBody(request.body, ['expected_version', 'reason']);
+        const result = await commands.releasePayout(transactionOf(request), {
+          ...onPayout(request),
+          reason: body.reason,
+        });
+        afterPayoutCommit(request, result.followUp);
+        return accepted(result.data);
+      },
+    }),
+    route({
+      method: 'GET',
+      path: '/manage/payouts/:payoutId',
+      operationId: 'getPayoutAsStaff',
+      permission: PAYMENT_STAFF_READ,
+      audience: 'staff',
+      errors: [...READ_ERRORS, error('COMMERCE_PAYOUT_NOT_FOUND')],
+      handle: async (request) =>
+        ok(await queries.getPayoutAsStaff(pathId(request, 'payoutId', 'payout_id'))),
     }),
     route({
       method: 'GET',

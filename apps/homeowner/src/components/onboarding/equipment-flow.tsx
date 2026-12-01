@@ -54,7 +54,8 @@ export function EquipmentFlow() {
   const [lastVersion, setLastVersion] = useState(0);
   const [progress, setProgress] = useState<Progress | undefined>(undefined);
 
-  if (propertyId === undefined) return <StateView state="not_found" />;
+  if (propertyId === undefined)
+    return <StateView state="not_found" pageHeading="Tell us about your equipment" />;
   if (access.phase === 'loading') return <StateView state="loading" />;
   if (access.phase === 'pending')
     return (
@@ -67,7 +68,12 @@ export function EquipmentFlow() {
     );
   if (access.phase === 'error')
     return (
-      <StateView state={access.state} reference={access.failure.correlationId} onRetry={recheck} />
+      <StateView
+        state={access.state}
+        reference={access.failure.correlationId}
+        onRetry={recheck}
+        pageHeading="Tell us about your equipment"
+      />
     );
 
   const { twin } = access;

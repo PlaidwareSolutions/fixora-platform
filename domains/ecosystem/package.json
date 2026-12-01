@@ -2,7 +2,7 @@
   "name": "@fixora/domain-ecosystem",
   "version": "0.0.0",
   "private": true,
-  "description": "Ecosystem Platform domain module of the fixora-api modular monolith (owning PostgreSQL schema `ecosystem`). A logical module, never a separate deployable. FIX-ECO-001 holds the schema foundation: aggregates and domain-private repositories; commands, queries, events and jobs arrive with FIX-ECO-002 to 004. Since G-ECO-DEL-1 (reporting half) the composition-root entry (`./application`) holds the held report of the ADR-0017 account-deletion run.",
+  "description": "Ecosystem Platform domain module of the fixora-api modular monolith (owning PostgreSQL schema `ecosystem`). A logical module, never a separate deployable. FIX-ECO-001 holds the schema foundation: aggregates and domain-private repositories; FIX-ECO-002 adds the staff commands and queries (the `./application` entry); FIX-ECO-004 adds the eight events (written through the transactional outbox), the delivery consumers and the integration jobs. Since G-ECO-DEL-1 (reporting half) the composition-root entry (`./application`) holds the held report of the ADR-0017 account-deletion run.",
   "type": "module",
   "exports": {
     ".": {
@@ -32,7 +32,6 @@
   "devDependencies": {
     "@fixora/eslint-config": "workspace:*",
     "@fixora/platform-config": "workspace:*",
-    "@fixora/platform-observability": "workspace:*",
     "@fixora/test-utils": "workspace:*",
     "@fixora/tsconfig": "workspace:*",
     "@types/node": "catalog:",
@@ -42,12 +41,18 @@
   },
   "dependencies": {
     "@fixora/event-types": "workspace:*",
+    "@fixora/platform-adapters": "workspace:*",
     "@fixora/platform-audit": "workspace:*",
+    "@fixora/platform-auth": "workspace:*",
     "@fixora/platform-database": "workspace:*",
     "@fixora/platform-errors": "workspace:*",
     "@fixora/platform-events": "workspace:*",
     "@fixora/platform-idempotency": "workspace:*",
+    "@fixora/platform-integrations": "workspace:*",
+    "@fixora/platform-observability": "workspace:*",
+    "@fixora/platform-outbox": "workspace:*",
     "@fixora/platform-retention": "workspace:*",
+    "@fixora/platform-scheduler": "workspace:*",
     "@fixora/shared-types": "workspace:*"
   }
 }

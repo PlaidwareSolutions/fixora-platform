@@ -10,9 +10,11 @@ import { readAuditEvents } from '@fixora/platform-audit/testing';
 import * as testing from '@fixora/platform-database/testing';
 import type { Transaction } from '@fixora/platform-database';
 import { runWithContext } from '@fixora/platform-observability';
+import { NEVER_CANCELLED } from '@fixora/platform-adapters';
 import {
   type PaymentFactSubject,
   type PaymentWebhookFact,
+  callPaymentProvider,
   readPaymentCall,
   readPaymentWebhook,
   registerPaymentProviders,
@@ -98,6 +100,7 @@ interface FactRow {
   readonly ask_operation_id: string | null;
   readonly echoed_operation_id: string | null;
   readonly needs_confirmation: boolean;
+  readonly ask_operation_echoed: boolean | null;
   readonly reconciliation_item_id: string | null;
   readonly subject: string;
   readonly outcome: string;
@@ -1217,5 +1220,143 @@ describe('FIX-COM-004 Part 2: the provider webhook recorder (ProcessProviderWebh
       item_version_before: 1,
       item_version_after: 2,
     });
+  });
+
+  /** The call sent and answered at the provider, its answer never applied by Commerce (a crash). */
+  async function answeredNotApplied(
+    job: Job,
+    status: 'SUCCEEDED' | 'DECLINED',
+    reference: string,
+  ): Promise<{ paymentId: string; operationId: string }> {
+    const payment = await created(job);
+    const asked = await inTx((tx) =>
+      app.commands.authorizePayment(tx, {
+        actor: person(job.payerUserId),
+        paymentId: payment.id,
+        expectedVersion: payment.version,
+        paymentMethodReference: 'pm_test_1',
+      }),
+    );
+    const operationId = followUpOf(asked).operationId;
+    fake.scripts.authorize.script(
+      answer(status, reference, status === 'SUCCEEDED' ? job.price.amountMinor : null),
+    );
+    await callPaymentProvider(
+      db(),
+      fake.providers,
+      {
+        operation: 'authorize',
+        input: {
+          operationId,
+          customerReference: `cus_${job.payerUserId.slice(0, 8)}`,
+          paymentMethodReference: 'pm_test_1',
+          amount: job.price,
+        },
+      },
+      { correlationId: 'test', cancellation: NEVER_CANCELLED },
+    );
+    return { paymentId: payment.id, operationId };
+  }
+
+  test('Part 3 review B-1: a webhook contradicting the call answer Commerce has not applied is a conflict, nothing moves (PC-9)', async () => {
+    const job = seedJob(world);
+    const reference = `pi_${randomUUID().slice(0, 8)}`;
+    const { paymentId, operationId } = await answeredNotApplied(job, 'DECLINED', reference);
+    const eventId = `evt_b1_${randomUUID().slice(0, 8)}`;
+    const { outcome } = await deliver(eventId, {
+      subject: 'AUTHORIZATION',
+      outcome: 'CONFIRMED',
+      providerReference: reference,
+      amount: job.price,
+    });
+    expect(outcome).toMatchObject({ disposition: 'RECONCILIATION' });
+    expect(await itemsOf(paymentId)).toEqual([
+      expect.objectContaining({
+        kind: 'PROVIDER_ANSWER_CONFLICT',
+        provider_event_id: (await eventOf(eventId))?.id,
+        status: 'OPEN',
+      }),
+    ]);
+    expect(await stateOf(paymentId)).toBe('AUTHORIZATION_PENDING');
+    expect(await intentOf(operationId)).toMatchObject({ resolution: 'RECONCILIATION' });
+    expect(ofType('payment_authorized')).toEqual([]);
+    expect(await factOf(eventId)).toMatchObject({
+      ask_kind: 'RECORDED',
+      ask_operation_echoed: false,
+      needs_confirmation: false,
+    });
+  });
+
+  test('Part 3 review B-1: another amount than the call answered is a conflict too', async () => {
+    const job = seedJob(world);
+    const reference = `pi_${randomUUID().slice(0, 8)}`;
+    const { paymentId } = await answeredNotApplied(job, 'SUCCEEDED', reference);
+    const { outcome } = await deliver(`evt_b1_${randomUUID().slice(0, 8)}`, {
+      subject: 'AUTHORIZATION',
+      outcome: 'CONFIRMED',
+      providerReference: reference,
+      amount: usd(job.price.amountMinor + 1n),
+    });
+    expect(outcome).toMatchObject({ disposition: 'RECONCILIATION' });
+    expect(await itemsOf(paymentId)).toEqual([
+      expect.objectContaining({ kind: 'PROVIDER_ANSWER_CONFLICT', status: 'OPEN' }),
+    ]);
+    expect(await stateOf(paymentId)).toBe('AUTHORIZATION_PENDING');
+  });
+
+  test('Part 3 review B-1: a webhook agreeing with the unapplied answer applies it', async () => {
+    const job = seedJob(world);
+    const reference = `pi_${randomUUID().slice(0, 8)}`;
+    const { paymentId, operationId } = await answeredNotApplied(job, 'SUCCEEDED', reference);
+    const { outcome } = await deliver(`evt_b1_${randomUUID().slice(0, 8)}`, {
+      subject: 'AUTHORIZATION',
+      outcome: 'CONFIRMED',
+      providerReference: reference,
+      amount: job.price,
+    });
+    expect(outcome).toMatchObject({ disposition: 'APPLIED' });
+    expect(await stateOf(paymentId)).toBe('AUTHORIZED');
+    expect(await intentOf(operationId)).toMatchObject({ resolution: 'APPLIED' });
+    expect(await itemsOf(paymentId)).toEqual([]);
+  });
+
+  test('Part 3 review M-2: the recorder stores whether the provider echoed the operation id', async () => {
+    const job = seedJob(world);
+    const { operationId } = await pendingCapture(job);
+    const echoed = `evt_echo_${randomUUID().slice(0, 8)}`;
+    await deliver(echoed, {
+      subject: 'CAPTURE',
+      outcome: 'CONFIRMED',
+      providerReference: 'ch_1',
+      amount: job.price,
+      operationId,
+    });
+    expect(await factOf(echoed)).toMatchObject({
+      ask_kind: 'RECORDED',
+      ask_operation_id: operationId,
+      ask_operation_echoed: true,
+    });
+    const other = seedJob(world);
+    const reference = `pi_${randomUUID().slice(0, 8)}`;
+    await authorized(other, app, reference);
+    const byReference = `evt_echo_${randomUUID().slice(0, 8)}`;
+    await deliver(byReference, {
+      subject: 'AUTHORIZATION',
+      outcome: 'CONFIRMED',
+      providerReference: reference,
+      amount: other.price,
+    });
+    expect(await factOf(byReference)).toMatchObject({
+      ask_kind: 'RECORDED',
+      ask_operation_echoed: false,
+    });
+    const held = `evt_echo_${randomUUID().slice(0, 8)}`;
+    await deliver(held, {
+      subject: 'REFUND',
+      outcome: 'CONFIRMED',
+      providerReference: `re_${randomUUID().slice(0, 8)}`,
+      amount: usd(100n),
+    });
+    expect(await factOf(held)).toMatchObject({ ask_kind: 'HELD', ask_operation_echoed: null });
   });
 });

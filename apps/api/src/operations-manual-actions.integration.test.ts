@@ -22,7 +22,9 @@ import {
  * - D-26: a person holding the three manual-action keys but not the kind's owning key is refused
  *   the execute (403) before any transaction, and the action stays `AUTHORIZED`;
  * - D-28: the execute needs a sign-in within 15 minutes;
- * - an `ops_agent` holds none of the manual-action keys (G-OPS-002-5): every route is refused.
+ * - an `ops_agent` holds the three manual-action keys (founder round 34, G-OPS-002-5 option B): it
+ *   proposes, authorizes and executes a takeover (it holds `dispatch.assign`), and is refused the
+ *   execute of a kind whose owning key it does not hold.
  */
 const BASE = '/api/v1/manage/ops';
 
@@ -291,6 +293,48 @@ describe('FIX-OPS-002 Part 2: the manual-action routes', () => {
     expect((await actionRow(action.id))?.state).toBe('AUTHORIZED');
   });
 
+  test('founder round 34 item 4: a takeover reason outside the list Fulfillment enforces is refused at propose, nothing written', async () => {
+    const opened = await openCase(admin);
+    const before = await a().admin.rows(
+      'SELECT id FROM operations.manual_actions WHERE ops_case_id = $1',
+      [opened.id],
+    );
+    const refused = await call(
+      admin,
+      'proposeOpsManualAction',
+      'POST',
+      `/cases/${opened.id}/manual-actions`,
+      {
+        action_kind: 'DISPATCH_TAKEOVER',
+        target_type: 'SERVICE_REQUEST',
+        target_id: randomUUID(),
+        reason_code: 'ASSIGNEE_SUSPENDED',
+        expected_version: opened.version,
+      },
+    );
+    expect([refused.status, refused.code]).toEqual([400, 'OPERATIONS_REQUEST_INVALID']);
+    expect(
+      await a().admin.rows('SELECT id FROM operations.manual_actions WHERE ops_case_id = $1', [
+        opened.id,
+      ]),
+    ).toEqual(before);
+    // a kind whose owning command takes no closed list keeps the machine's check only
+    const other = await call(
+      admin,
+      'proposeOpsManualAction',
+      'POST',
+      `/cases/${opened.id}/manual-actions`,
+      {
+        action_kind: 'WORK_ORDER_STAFF_CLOSE',
+        target_type: 'WORK_ORDER',
+        target_id: randomUUID(),
+        reason_code: 'OTHER',
+        expected_version: opened.version,
+      },
+    );
+    expect(other.status, JSON.stringify(other.body)).toBe(201);
+  });
+
   test('an unknown action is 404 on the execute, before any transaction', async () => {
     const refused = await call(
       admin,
@@ -302,35 +346,40 @@ describe('FIX-OPS-002 Part 2: the manual-action routes', () => {
     expect([refused.status, refused.code]).toEqual([404, 'OPERATIONS_MANUAL_ACTION_NOT_FOUND']);
   });
 
-  test('G-OPS-002-5: an ops_agent holds no manual-action key; every manual-action route is refused', async () => {
-    const opened = await openCase(admin);
-    const { action } = await proposeAndAuthorize(admin);
-    for (const [operationId, path, body] of [
-      [
-        'proposeOpsManualAction',
-        `/cases/${opened.id}/manual-actions`,
-        {
-          action_kind: 'DISPATCH_TAKEOVER',
-          target_type: 'SERVICE_REQUEST',
-          target_id: randomUUID(),
-          reason_code: 'R',
-          expected_version: opened.version,
-        },
-      ],
-      [
-        'authorizeOpsManualAction',
-        `/manual-actions/${action.id}/authorization`,
-        { expected_version: 1 },
-      ],
-      [
-        'executeOpsManualAction',
-        `/manual-actions/${action.id}/execution`,
-        { expected_version: action.version },
-      ],
-    ] as const) {
-      const refused = await call(opsAgent, operationId, 'POST', path, body);
-      expect([refused.status, refused.code], operationId).toEqual([403, 'AUTH_FORBIDDEN']);
-    }
+  test('G-OPS-002-5 option B: an ops_agent proposes, authorizes and executes a takeover', async () => {
+    const { action } = await proposeAndAuthorize(opsAgent);
+    expect(action).toMatchObject({ state: 'AUTHORIZED', version: 2 });
+    const executed = await call(
+      opsAgent,
+      'executeOpsManualAction',
+      'POST',
+      `/manual-actions/${action.id}/execution`,
+      { expected_version: action.version },
+    );
+    expect(executed.status, JSON.stringify(executed.body)).toBe(202);
+    expect(actionOf(executed.data)).toMatchObject({ state: 'EXECUTING', version: 3 });
+    // the owning domain answers (the request does not exist), so the key and the owning key held
+    expect(await settled(action.id)).toMatchObject({
+      state: 'REJECTED',
+      outcome_code: 'FULFILLMENT_SERVICE_REQUEST_NOT_FOUND',
+    });
+  });
+
+  test('G-OPS-002-5 option B: an ops_agent without the kind’s owning key is refused the execute', async () => {
+    const { action } = await proposeAndAuthorize(
+      opsAgent,
+      'WORK_ORDER_STAFF_CLOSE',
+      'WORK_ORDER',
+      'OTHER',
+    );
+    const refused = await call(
+      opsAgent,
+      'executeOpsManualAction',
+      'POST',
+      `/manual-actions/${action.id}/execution`,
+      { expected_version: action.version },
+    );
+    expect([refused.status, refused.code]).toEqual([403, 'AUTH_FORBIDDEN']);
     expect((await actionRow(action.id))?.state).toBe('AUTHORIZED');
   });
 });

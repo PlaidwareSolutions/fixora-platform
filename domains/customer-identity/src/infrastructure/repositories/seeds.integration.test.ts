@@ -128,6 +128,9 @@ describe('FIX-ID-001 seeds (read-only): the reference data of 0007', () => {
       'ops-case.note.add',
       'ops-case.read',
       'ops-case.resolve',
+      'ops-manual-action.authorize',
+      'ops-manual-action.execute',
+      'ops-manual-action.propose',
       'ops-queue.read',
       'risk.eligibility-block.read',
       'risk.manual-override.read',
@@ -139,7 +142,14 @@ describe('FIX-ID-001 seeds (read-only): the reference data of 0007', () => {
     // review m-3: the families ops_agent may hold at all (an allow-list), and the administrator
     // keys a reviewer named that must never reach it, checked by name as well
     // OD-W8-03 B: cases and queues (FIX-OPS-002's keys, linked by 0102; lead ruling 2026-11-30)
-    const OPS_AGENT_ALLOWED_FAMILIES = ['dispatch.', 'credential.', 'ops-case.', 'ops-queue.'];
+    // founder round 34 (G-OPS-002-5 option B): the three manual-action keys
+    const OPS_AGENT_ALLOWED_FAMILIES = [
+      'dispatch.',
+      'credential.',
+      'ops-case.',
+      'ops-queue.',
+      'ops-manual-action.',
+    ];
     // founder round 33 (OD-ID-009-01 C and its addition): the only keys outside those families, by
     // exact name; every one a read
     const OPS_AGENT_ALLOWED_KEYS = [
@@ -183,6 +193,11 @@ describe('FIX-ID-001 seeds (read-only): the reference data of 0007', () => {
       'payment.reconcile',
       'policy-version.approve',
       'policy-version.activate',
+      // FIX-GROW-002 (OD-W9-06, founder round 27): the campaign keys are platform_admin's only
+      'campaign.read',
+      'campaign.draft',
+      'campaign.approve',
+      'campaign.run',
     ];
     const OPS_AGENT_FORBIDDEN_PREFIXES = [
       'payment.',
@@ -210,6 +225,8 @@ describe('FIX-ID-001 seeds (read-only): the reference data of 0007', () => {
       // FIX-INT-002 (OD-W9-06 shape): no analytics permission for the operations agent
       // (analytics., analytics-metric., analytics-projection., analytics-evaluation.)
       'analytics',
+      // FIX-GROW-002 (OD-W9-06, founder round 27): no campaign permission for the operations agent
+      'campaign.',
     ];
     const held = (
       await select<{ key: string }>(

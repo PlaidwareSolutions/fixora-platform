@@ -106,7 +106,7 @@ describe('FIX-TECH-014: the technician own credential status over HTTP', () => {
       staff,
       'suspendTechnician',
       `/manage/technicians/${technician.id}/suspend`,
-      { expected_version: technician.version, reason_code: 'FIXTURE_REASON' },
+      { expected_version: technician.version, reason_code: 'CREDENTIAL_EXPIRED' },
     );
     expect([suspended.status, suspended.data.status]).toEqual([200, 'SUSPENDED']);
     const afterSuspension = await read(person, technician.id);
@@ -140,7 +140,7 @@ describe('FIX-TECH-014: the technician own credential status over HTTP', () => {
       staff,
       'rejectTechnician',
       `/manage/technicians/${toReject.id}/reject`,
-      { expected_version: toReject.version, reason_code: 'FIXTURE_REASON' },
+      { expected_version: toReject.version, reason_code: 'REQUIREMENTS_NOT_MET' },
     );
     expect([rejected.status, rejected.data.status]).toEqual([200, 'REJECTED']);
 

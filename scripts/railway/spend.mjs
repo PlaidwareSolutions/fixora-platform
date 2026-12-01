@@ -515,7 +515,9 @@ export function main(
     const readAt =
       parsed.values.now === undefined ? (now ?? new Date()) : new Date(parsed.values.now);
     if (Number.isNaN(readAt.getTime())) throw new Refusal('--now is not a timestamp');
-    if (checkBudget(manifest).length > 0) {
+    // FIX-DEP-003 D-3: a Production budget is null until the owner sets it, and passes the budget
+    // rule while null; there is still nothing to read spend against
+    if (checkBudget(manifest).length > 0 || (manifest?.budget ?? null) === null) {
       throw new Refusal('the manifest carries no valid monitored budget (D1, D15)');
     }
     const budget = manifest.budget.monthlyDollars;
@@ -530,6 +532,13 @@ export function main(
     if (shared && spend.status !== 'not-provisioned') printProjects(reads, out);
     printSpend(spend, shared ? [] : reads[0].services, out);
     if (parsed.values.write !== undefined) {
+      // review m-2: the report has one hosting-spend block, the test environments' shared budget;
+      // Production's own budget never overwrites it (a block of its own comes with FIX-DEP-003 Part 2)
+      if (manifest?.environment?.name === 'production') {
+        throw new Refusal(
+          "--write is refused for Production: the report holds the test environments' budget only",
+        );
+      }
       const path = resolve(base, parsed.values.write);
       let text;
       try {

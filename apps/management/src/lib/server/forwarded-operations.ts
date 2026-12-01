@@ -30,6 +30,28 @@ export const FORWARDED_OPERATION_IDS = Object.freeze([
   'getPolicyVersion',
   'createPolicyVersion',
   'getPolicyDecision',
+  // FIX-MGMT-005: the lifecycle steps and the simulation (lifecycle-api.ts)
+  'validatePolicyVersion',
+  'approvePolicyVersion',
+  'activatePolicyVersion',
+  'retirePolicyVersion',
+  'previewPolicy',
+  // FIX-MGMT-012: the access screens (users-api.ts)
+  'listRoles',
+  'listUsers',
+  'getUser',
+  'findUsersByEmail',
+  'revealUserContactDetails',
+  'listRoleAssignments',
+  'listRoleChangeRequests',
+  'assignRole',
+  'revokeRole',
+  'proposeRoleChange',
+  'approveRoleChange',
+  'declineRoleChange',
+  'suspendUser',
+  'reinstateUser',
+  'closeUserAccount',
 ] as const satisfies readonly OperationId[]);
 
 /** Method and contract path of each forwarded operation, from the generated operation table. */

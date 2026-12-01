@@ -21,7 +21,7 @@ import {
  *   in with one factor;
  * - an `ops_agent` (OD-W8-03 B; its eight links seeded by FIX-ID-009's 0102, lead ruling of
  *   2026-11-30) works a case end to end and is refused the manual-action and risk write routes;
- * - escalation is refused while no reason list exists (OD-OPS-002-01);
+ * - escalation takes only the owner’s reasons (OD-OPS-002-01, founder round 34 item 4);
  * - an idempotent replay returns the stored answer and opens no second case;
  * - a note's text never reaches an audit row.
  */
@@ -320,22 +320,19 @@ describe('FIX-OPS-002 Part 1: the Operations case and queue routes', () => {
       expected_version: 1,
     });
     expect(caseOf(taken.data)).toMatchObject({ state: 'ASSIGNED', version: 3 });
-    // the escalation is authorised: it reaches the domain, which refuses it while no reason list
-    // exists (OD-OPS-002-01), not the Authorizer
+    // the escalation is authorised and one of the owner's reasons (founder round 34 item 4)
     const escalated = await call(
       opsAgent,
       'escalateOpsCase',
       'POST',
       `/cases/${opened.id}/escalations`,
-      { reason_code: 'NEEDS_SENIOR_REVIEW', expected_version: 3 },
+      { reason_code: 'NEEDS_ADMINISTRATOR', expected_version: 3 },
     );
-    expect([escalated.status, escalated.code]).toEqual([
-      400,
-      'OPERATIONS_ESCALATION_REASON_UNKNOWN',
-    ]);
+    expect(escalated.status, JSON.stringify(escalated.body)).toBe(200);
+    expect(caseOf(escalated.data)).toMatchObject({ state: 'ESCALATED', version: 5 });
     const note = await call(opsAgent, 'addOpsCaseNote', 'POST', `/cases/${opened.id}/notes`, {
       body_text: 'called the customer',
-      expected_version: 3,
+      expected_version: 5,
     });
     expect(note.status, JSON.stringify(note.body)).toBe(200);
     for (const [operationId, path] of [
@@ -351,17 +348,17 @@ describe('FIX-OPS-002 Part 1: the Operations case and queue routes', () => {
       'POST',
       `/cases/${opened.id}/resolution`,
       {
-        expected_version: 4,
+        expected_version: 6,
       },
     );
-    expect(caseOf(resolved.data)).toMatchObject({ state: 'RESOLVED', version: 5 });
+    expect(caseOf(resolved.data)).toMatchObject({ state: 'RESOLVED', version: 7 });
     const closed = await call(opsAgent, 'closeOpsCase', 'POST', `/cases/${opened.id}/closure`, {
-      expected_version: 5,
+      expected_version: 7,
     });
-    expect(caseOf(closed.data)).toMatchObject({ state: 'CLOSED', version: 6 });
-    expect(await auditCount(opsAgentId)).toBeGreaterThanOrEqual(6);
+    expect(caseOf(closed.data)).toMatchObject({ state: 'CLOSED', version: 8 });
+    expect(await auditCount(opsAgentId)).toBeGreaterThanOrEqual(7);
 
-    // manual-action and risk write routes (no key of the 22): refused by the Authorizer, nothing
+    // owning-domain and risk write routes (keys ops_agent does not hold): refused by the Authorizer, nothing
     // written. The payment routes are not mounted in this harness (no Commerce application); that
     // ops_agent holds no payment key is proved by the seeds exact set and the authorization matrix
     const before = await auditCount(opsAgentId);
@@ -394,7 +391,7 @@ describe('FIX-OPS-002 Part 1: the Operations case and queue routes', () => {
     expect(await auditCount(opsAgentId)).toBe(before);
   });
 
-  test('OD-OPS-002-01: escalation is refused while no reason list exists, writing nothing', async () => {
+  test('OD-OPS-002-01: a reason outside the owner’s list is refused, writing nothing', async () => {
     const opened = caseOf((await create(admin)).data);
     const refused = await call(
       admin,
@@ -409,6 +406,63 @@ describe('FIX-OPS-002 Part 1: the Operations case and queue routes', () => {
     expect(refused.status).toBe(400);
     expect(refused.code).toBe('OPERATIONS_ESCALATION_REASON_UNKNOWN');
     expect(await caseRow(opened.id)).toEqual({ state: 'OPEN', version: 1 });
+  });
+
+  test('FIX-OPSW-002 D-1, D-2: assignee=me is the signed-in caller, my_case_count matches the database, and the filters are checked', async () => {
+    const mine = caseOf((await create(opsAgent)).data);
+    const theirs = caseOf((await create(admin)).data);
+    const queueId = mine.ops_queue_id;
+    for (const [who, id, target] of [
+      [opsAgent, opsAgentId, mine],
+      [admin, adminId, theirs],
+    ] as const) {
+      const taken = await call(who, 'assignOpsCase', 'POST', `/cases/${target.id}/assignment`, {
+        assignee_user_id: id,
+        expected_version: 1,
+      });
+      expect(taken.status, JSON.stringify(taken.body)).toBe(200);
+    }
+    const page = (who: Principal, query: string) =>
+      call(who, 'listOpsQueueCases', 'GET', `/queues/${queueId}/cases?${query}`);
+    const ids = (r: { data: Record<string, unknown> }) =>
+      (r.data.cases as { id: string }[]).map((c) => c.id);
+
+    const agentsOwn = await page(opsAgent, 'assignee=me&limit=100');
+    expect(agentsOwn.status, JSON.stringify(agentsOwn.body)).toBe(200);
+    expect(ids(agentsOwn)).toContain(mine.id);
+    expect(ids(agentsOwn)).not.toContain(theirs.id);
+    const adminsOwn = await page(admin, 'assignee=me&state=ASSIGNED&order=newest&limit=100');
+    expect(ids(adminsOwn)).toContain(theirs.id);
+    expect(ids(adminsOwn)).not.toContain(mine.id);
+    const unassigned = await page(opsAgent, 'assignee=unassigned&limit=100');
+    expect(ids(unassigned)).not.toContain(mine.id);
+    expect(ids(unassigned)).not.toContain(theirs.id);
+
+    const counts = await a().admin.rows<{ n: number }>(
+      `SELECT count(*)::integer AS n FROM operations.ops_cases c
+       JOIN operations.ops_assignments a ON a.ops_case_id = c.id AND a.ended_at IS NULL
+       WHERE c.ops_queue_id = $1 AND c.state <> 'CLOSED' AND a.assignee_user_id = $2`,
+      [queueId, opsAgentId],
+    );
+    const listed = await call(opsAgent, 'listOpsQueues', 'GET', '/queues');
+    const queue = (listed.data.queues as { id: string; my_case_count: number }[]).find(
+      (q) => q.id === queueId,
+    );
+    expect(queue?.my_case_count).toBe(counts[0]?.n);
+    expect(ids(await page(opsAgent, 'assignee=me&limit=100'))).toHaveLength(counts[0]?.n ?? -1);
+
+    for (const [query, field] of [
+      [`assignee=${adminId}`, 'assignee'],
+      ['state=CLOSED', 'state'],
+      ['order=random', 'order'],
+      ['assignee=me&assignee=me', 'assignee'],
+      [`assignee_user_id=${adminId}`, 'assignee_user_id'],
+    ] as const) {
+      const refused = await page(opsAgent, query);
+      expect(refused.status, query).toBe(400);
+      expect(refused.code, query).toBe('OPERATIONS_REQUEST_INVALID');
+      expect(JSON.stringify(refused.body), query).toContain(field);
+    }
   });
 
   test('an idempotent replay returns the stored answer and opens no second case; a duplicate is refused', async () => {

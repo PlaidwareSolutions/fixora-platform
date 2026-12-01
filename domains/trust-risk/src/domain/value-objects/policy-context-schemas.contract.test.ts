@@ -111,6 +111,8 @@ describe('the PE-25 policy-context schema contract', () => {
     expect(policyContextDirectoryFaults(repoRoot)).toEqual([]);
     expect(readdirSync(join(repoRoot, CONTEXT_DIRECTORY)).sort()).toEqual([
       'README.md',
+      // FIX-COM-002 Part 3 (P3-D2): the payout release rule (OD-W6-07)
+      'commerce.payout-release.schema.json',
       // FIX-COM-002 D-11, D-12: the fee and refund policies (OD-W6-05, OD-W6-06)
       'commerce.platform-fee.schema.json',
       'commerce.refund.schema.json',

@@ -92,6 +92,7 @@ import {
 } from '@fixora/platform-observability';
 
 import { composeCustomerIdentity } from '../composition/customer-identity.js';
+import { composeGrowthPorts } from '../composition/growth.js';
 import { createIncidentWorkOrderReader } from '../composition/incident-work-order.js';
 import { createBlockSubjectReader } from '../composition/block-subject.js';
 import { composeOverrideScope } from '../composition/override-scope.js';
@@ -147,18 +148,28 @@ import {
   createTechnicianIdentityAdapter,
 } from '../composition/fulfillment.js';
 import { createMarketplaceSupplyFacade } from '@fixora/domain-marketplace-supply';
-import { createServiceExecutionFacade } from '@fixora/domain-service-execution';
+import {
+  createServiceExecutionCompletedWork,
+  createServiceExecutionFacade,
+} from '@fixora/domain-service-execution';
 import {
   type ServiceApplicationDeps,
   composeServiceApplication,
 } from '@fixora/domain-service-execution/application';
 import type { EngagementApplication } from '@fixora/domain-engagement/application';
 import {
+  type EcosystemApplication,
+  type EcosystemApplicationDeps,
+  composeEcosystemApplication,
+} from '@fixora/domain-ecosystem/application';
+import {
   ESCALATION_REASONS,
+  type ManualActionPort,
   type ManualActionPorts,
   composeOperationsApplication,
 } from '@fixora/domain-operations/application';
-import { createManualActionPorts } from '../bootstrap.js';
+import { type GrowthPorts, composeGrowthApplication } from '@fixora/domain-growth/application';
+import { MANUAL_ACTION_REASONS, createManualActionPorts } from '../bootstrap.js';
 import type { RegisteredPaymentProviders } from '@fixora/platform-payments';
 import {
   COMMERCE_DECIDED_VALUE_POLICIES,
@@ -167,6 +178,7 @@ import {
   createCommercePolicyAdapter,
   createOrganizationMembershipAdapter,
   createPaymentPartiesAdapter,
+  createTechnicianWorkAdapter,
 } from '../composition/commerce.js';
 import { supplyRoutesForTests } from './supply-api.js';
 
@@ -408,6 +420,8 @@ export interface IdentityApi {
     readonly application: EngagementApplication;
     readonly contactFacts: { readonly reads: number; fail(error: Error | undefined): void };
   };
+  /** FIX-ECO-002: the Ecosystem application the staff routes run (the suite's ports, if any). */
+  readonly ecosystem: { readonly application: EcosystemApplication };
   /**
    * FIX-CON-009: the job report's three owner reads, as the bootstrap composes them; `fail` makes
    * one of them reject while set (`undefined`: the real read), for the no-partial-report rule.
@@ -460,6 +474,14 @@ export interface IdentityApi {
   readonly overrideScope: {
     readonly reads: number;
     failMemberships(error: Error | undefined): void;
+  };
+  /**
+   * FIX-OPS-005 D-9: the Operations manual-action ports the routes run. `override` replaces one
+   * kind's port while set (`undefined`: the composed one, real by default); every call is counted.
+   */
+  readonly operationsPorts: {
+    readonly calls: number;
+    override(kind: string, port: ManualActionPort | undefined): void;
   };
   /**
    * FIX-RISK-007 D-7: the incident route's work order read, the real composition over Service
@@ -519,6 +541,13 @@ export interface StartIdentityApiOptions {
    * Fulfillment and Service Execution applications by default, as the bootstrap.
    */
   readonly operationsManualActionPorts?: ManualActionPorts;
+  /** FIX-OPS-005 D-9: the manual-action port timeout; the bootstrap's 10 seconds when absent. */
+  readonly operationsManualActionPortTimeoutMs?: number;
+  /**
+   * FIX-GROW-002: the Growth ports; the real adapters over the harness's Customer & Identity,
+   * Home Intelligence and Trust & Risk on the decision pool by default, as the bootstrap.
+   */
+  readonly growthPorts?: GrowthPorts;
   /** The request deadline; 10 seconds by default (a deadline test shortens it). */
   readonly requestTimeoutMs?: number;
   /** FIX-HOME-006: the request pool's settings; the driver default when absent. */
@@ -588,6 +617,17 @@ export interface StartIdentityApiOptions {
    * payment route is composed.
    */
   readonly commerce?: { readonly providers?: RegisteredPaymentProviders };
+  /**
+   * FIX-ECO-002: what an Ecosystem suite injects into the real application (the scripted partner
+   * adapter, a secret environment, a destination resolver, a short partner deadline, a sink).
+   * Absent, each fails closed as in `fixora-api` on `main`: no adapter, no secret, no resolver.
+   */
+  readonly ecosystem?: Partial<
+    Pick<
+      EcosystemApplicationDeps,
+      'adapters' | 'secrets' | 'resolveDestination' | 'transitions' | 'partnerCallTimeoutMs'
+    >
+  >;
 }
 
 /** FIX-SEC-004: the same person signed in another way (`StartIdentityApiOptions.sessions`). */
@@ -1139,6 +1179,15 @@ export async function startIdentityApi(
       },
     },
   };
+  // FIX-ECO-002: the Ecosystem staff application over the harness's database, the suite's ports
+  const ecosystemApplication = composeEcosystemApplication({
+    database: faults,
+    logger,
+    outbox,
+    // FIX-ECO-005: its command counter reaches `metrics`, so the secret battery can scan it
+    telemetry: riskTelemetry,
+    ...options.ecosystem,
+  });
   // FIX-COM-002: Commerce as the bootstrap composes it, with the suite's provider when it gives one
   const serviceFacade = createServiceExecutionFacade({ database: decision });
   const commerce =
@@ -1171,8 +1220,29 @@ export async function startIdentityApi(
                 decidedValuesPolicies: COMMERCE_DECIDED_VALUE_POLICIES,
               }),
             ),
+            // FIX-TECH-013: the technician's own completed work, as the bootstrap composes it
+            technicianWork: createTechnicianWorkAdapter({
+              supply: createMarketplaceSupplyFacade({ database: decision }),
+              completedWork: createServiceExecutionCompletedWork({ database: decision }),
+            }),
           }),
+          contractorExists: (contractorId: string) => serviceSupply.contractorExists(contractorId),
         };
+  // FIX-OPS-005 D-9: each composed port, replaceable per kind and counted
+  const portOverrides = new Map<string, ManualActionPort>();
+  const portCalls = { count: 0 };
+  const switchablePorts = (ports: ManualActionPorts): ManualActionPorts =>
+    Object.freeze(
+      Object.fromEntries(
+        Object.entries(ports).map(([kind, port]): [string, ManualActionPort] => [
+          kind,
+          (call) => {
+            portCalls.count += 1;
+            return (portOverrides.get(kind) ?? port)(call);
+          },
+        ]),
+      ),
+    );
   const server: ApiServer = createApiServer({
     router: createRouter(
       apiRoutes(IDENTITY, HEALTH, {
@@ -1180,6 +1250,7 @@ export async function startIdentityApi(
         serviceExecution,
         ...(commerce === undefined ? {} : { commerce }),
         engagement: { application: engagementApplication },
+        ecosystem: { application: ecosystemApplication },
         // FIX-PLAT-009: the staff reads of platform records over the fault harness, as the bootstrap
         platformRecords: { reads: createPlatformRecordReads({ database: faults }) },
         // FIX-PLAT-010: the feature flag administration over the harness's database, as the bootstrap
@@ -1203,13 +1274,19 @@ export async function startIdentityApi(
             logger,
             escalationReasons: options.operationsEscalationReasons ?? ESCALATION_REASONS,
             // FIX-OPS-002 Part 2: the manual-action ports, as the bootstrap unless the suite fakes them
-            manualActionPorts:
+            manualActionPorts: switchablePorts(
               options.operationsManualActionPorts ??
-              createManualActionPorts({
-                database: faults,
-                fulfillment: serviceFulfillment,
-                serviceExecution: serviceExecution.application,
-              }),
+                createManualActionPorts({
+                  database: faults,
+                  fulfillment: serviceFulfillment,
+                  serviceExecution: serviceExecution.application,
+                }),
+            ),
+            ...(options.operationsManualActionPortTimeoutMs === undefined
+              ? {}
+              : { manualActionPortTimeoutMs: options.operationsManualActionPortTimeoutMs }),
+            // founder round 34 item 4: the takeover reasons, as the bootstrap
+            manualActionReasons: MANUAL_ACTION_REASONS,
             // FIX-OPS-004 D-12: the case events through the harness's outbox
             outbox,
           }),
@@ -1226,6 +1303,31 @@ export async function startIdentityApi(
                   minimumGroupSize: options.intelligenceMinimumGroupSize,
                 }),
               },
+        // FIX-GROW-002: the Growth routes over the harness's database; no freshness bound and no
+        // attribution rule, as the bootstrap (G-GROW-003-1, OD-W9-10)
+        growth: {
+          application: composeGrowthApplication({
+            database: faults,
+            logger,
+            ports:
+              options.growthPorts ??
+              composeGrowthPorts({
+                contactFacts: identityFacade,
+                propertyRegion: {
+                  getProperty: (propertyId) => homeOnDecisionPool.queries.getProperty(propertyId),
+                  listServiceRegions: () => homeFacade.listServiceRegions(),
+                },
+                policy: createTrustRiskFacade({
+                  database: decision,
+                  declared,
+                  logger,
+                  telemetry: riskTelemetry,
+                  serviceVersion: 'test',
+                }),
+                staffGrants: application.staffGrants,
+              }),
+          }),
+        },
         // FIX-CON-009: the job report over the harness's database, as the bootstrap composes it
         contractorJobReport: {
           contractorExists: (contractorId: string) => serviceSupply.contractorExists(contractorId),
@@ -1376,6 +1478,7 @@ export async function startIdentityApi(
     risk,
     diagnosis,
     engagement,
+    ecosystem: { application: ecosystemApplication },
     jobReport: {
       fail(source: 'supply' | 'fulfillment' | 'service', error: Error | undefined) {
         jobReportFailure[source] = error;
@@ -1392,6 +1495,15 @@ export async function startIdentityApi(
     geography,
     soleHolder,
     overrideScope,
+    operationsPorts: {
+      get calls() {
+        return portCalls.count;
+      },
+      override(kind: string, port: ManualActionPort | undefined) {
+        if (port === undefined) portOverrides.delete(kind);
+        else portOverrides.set(kind, port);
+      },
+    },
     incidentWorkOrder,
     blockSubject,
     organizations,

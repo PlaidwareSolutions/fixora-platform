@@ -17,6 +17,7 @@
     "@fixora/eslint-config": "workspace:*",
     "@fixora/test-utils": "workspace:*",
     "@fixora/platform-adapters": "workspace:*",
+    "@fixora/platform-integrations": "workspace:*",
     "@fixora/tsconfig": "workspace:*",
     "@types/node": "catalog:",
     "eslint": "catalog:",

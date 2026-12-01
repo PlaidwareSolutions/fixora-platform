@@ -15,6 +15,7 @@ import { toPaymentDto } from '../queries/dto.js';
 import { readPaymentFacts } from '../queries/facts.js';
 import { applyResult, openReconciliation } from './advance.js';
 import type { PaymentCommandData } from './payment-commands.js';
+import type { PayoutRuntime } from './payout-commands.js';
 import {
   type CommandResult,
   type CommerceRuntime,
@@ -224,7 +225,9 @@ export async function reconcilePaymentCommand(
  * answer or webhook, or handed to a person), or an unlinked item (a conflict or an unknown fact about
  * an intent already applied). It moves no money and no state of the payment: the item's one move,
  * `OPEN` to `RESOLVED` by that person, with a reason in the audit row. An item whose intent is still
- * open is refused (`INTENT_OPEN`): a person settles it by `READ` or `CONFIRM`, which closes it. Staff,
+ * open is refused (`INTENT_OPEN`): a person settles it by `READ` or `CONFIRM`, which closes it. An
+ * item about a payout release intent still open is refused the same way (PR #579 HIGH review,
+ * finding 2): the release call may still be on its way. Staff,
  * two factors within 15 minutes (the route); never the payer, never a member of the payee company.
  * `expected_version` is the item's version (the record that changes).
  */
@@ -249,7 +252,7 @@ export interface ResolveReconciliationItemData {
 }
 
 export async function resolveReconciliationItemCommand(
-  runtime: CommerceRuntime,
+  runtime: CommerceRuntime & Pick<PayoutRuntime, 'releaseIntents' | 'payoutRecords'>,
   tx: Transaction,
   input: ResolveReconciliationItemInput,
 ): Promise<CommandResult<ResolveReconciliationItemData>> {
@@ -280,6 +283,18 @@ export async function resolveReconciliationItemCommand(
       if (locked?.paymentId === paymentId) {
         if (locked.resolution === null) throw notApplicable('INTENT_OPEN');
         operationId = locked.operationId;
+      } else if (locked === undefined) {
+        // PR #579 HIGH review, finding 2: an item a payout release's advance opened names the
+        // release intent's operation; it is locked as that advance locks it, and an open one refuses
+        const release = await runtime.releaseIntents.lockReleaseIntent(tx, linkedOperation);
+        const payout =
+          release === undefined
+            ? undefined
+            : await runtime.payoutRecords.loadPayout(tx, release.payoutId);
+        if (release !== undefined && payout?.paymentId === paymentId) {
+          if (release.resolution === null) throw notApplicable('INTENT_OPEN');
+          operationId = release.operationId;
+        }
       }
     }
     const item = await runtime.reconciliation.loadReconciliationItem(tx, itemId);

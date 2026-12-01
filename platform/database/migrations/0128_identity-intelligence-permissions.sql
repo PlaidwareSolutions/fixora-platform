@@ -1,4 +1,4 @@
--- 0114_identity-intelligence-permissions.sql (FIX-INT-002)
+-- 0128_identity-intelligence-permissions.sql (FIX-INT-002)
 -- owner: customer-identity
 --
 -- The four permissions of the Intelligence staff routes (plan docs/implementation/FIX-INT-002-plan.md

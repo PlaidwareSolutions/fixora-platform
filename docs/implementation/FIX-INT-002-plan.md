@@ -25,7 +25,7 @@
 | invariants | 1 (reads change nothing elsewhere), 3 (every value names its version), 5 (stages through `stageRecordFor`), 6 (rebuild clears derived rows) |
 | authorization | Four platform keys, `platform_admin` only, staff session rules (D-10) |
 | policy | None evaluated; OD-W9-15 and OD-W9-14 placeholders fail closed (D-6) |
-| persistence owner | `intelligence`; seed rows by Customer & Identity (`0114`) |
+| persistence owner | `intelligence`; seed rows by Customer & Identity (`0128`) |
 | sync dependencies | None called (ADR-0011 P1) |
 | published events | None (FIX-INT-004) |
 | consumed events | None |
@@ -60,7 +60,7 @@ All under `/api/v1/manage/analytics`, staff session rules (two factor kinds, sta
 | D-7 | Non-current projections | A value whose projection fails `servedAsCurrent` is withheld `PROJECTION_NOT_CURRENT`; the dashboard lists values only while `CURRENT` and states `served_as_current` | Serving stale values with a flag | |
 | D-8 | DTOs | Purpose-built, snake case, ISO instants; every count a `{status, ...}` value; reads carry `minimum_group_size` and `has_more`; one page, newest period first | Persistence rows | |
 | D-9 | No person, no free text | No DTO carries `subject_user_id`, the diagnostic case id (a direct join key to one household's case; review M-1), source event ids, media, text, contact data, an address or anything below a service region; `intelligence-contract.test.ts` walks every published answer schema (forbidden names; every string uuid, date-time, enum or pattern) | | |
-| D-10 | Authorization | Four keys, `platform_admin` only (OD-W9-06 shape), seeded by `0114` (owner Customer & Identity, R11); `ops_agent` holds none (forbidden prefix `analytics`); the evaluation read has its own key (person-adjacent data) | One key for all | |
+| D-10 | Authorization | Four keys, `platform_admin` only (OD-W9-06 shape), seeded by `0128` (owner Customer & Identity, R11); `ops_agent` holds none (forbidden prefix `analytics`); the evaluation read has its own key (person-adjacent data) | One key for all | |
 | D-11 | Reasons and audit | A reason (1 to 1000 characters, no control character) on both commands, kept in the audit row only; every GetModelEvaluation read is audited; a log line carries the operation and the Intelligence aggregate id only, never a user, subject, case, reason or source event id (the log-needle test) | | |
 | D-12 | Errors | Owner FIX-INT-002: `INTELLIGENCE_REQUEST_INVALID` (400, `details.fields`), `INTELLIGENCE_METRIC_NOT_IN_CATALOG` (404), `INTELLIGENCE_METRIC_UP_TO_DATE` (409), `INTELLIGENCE_EVALUATION_CONSENT_NOT_GRANTED` (422 POLICY, `details.reason`) | | |
 | D-13 | Boundary | The application layer may import `platform-audit`, `platform-auth`, `platform-observability` (`boundary.test.ts`, with a probe); no other domain | | |
@@ -96,7 +96,7 @@ Registered in `docs/execution/wave-9/founder-decisions-needed.md` section 6.
 - **GetModelEvaluation** returns one evaluation by id only; no route lists evaluations yet (a later Management row adds the list). The DTO carries no diagnostic case id (review M-1).
 - **FIX-INT-004:** compose `RecordModelEvaluation` in the worker with a consent reader once OD-W9-14 is answered; complete rebuilds (`completeRebuild` at the source head); compute values for the D-3 catalogue; activate `intelligence-aggregate-operation` with the first consumer that writes a key (D-14).
 - **The row that records N:** change `MINIMUM_GROUP_SIZE` and its pin in `apps/api/src/composition/intelligence.test.ts`; answer G-INT-002-1 and OD-INT-002-02 first (complement and secondary suppression are not built).
-- **The lead:** renumber `0114`; tell the founder OD-INT-002-01.
+- **The lead:** renumber `0114` (done at merge: `0128`); tell the founder OD-INT-002-01.
 
 ## 8. Break-by-hand record
 
@@ -173,3 +173,7 @@ Gates after the round:
 | `pnpm format:check` | all files pass |
 | `node scripts/engineering-control/check-planning-docs.mjs` | OK (250 files) |
 | `scripts/validate-workspace.domains.test.mjs` (the manifest transcription) | 29 of 29 passed |
+
+## At merge (2026-12-01)
+
+Re-applied onto `main` after #570 (FIX-INT-001, migration `0124`), #597 (FIX-GROW-002, migrations `0126` and `0127`) and #601 (FIX-INT-003), together with the other lanes merged since (Ecosystem, Commerce and others). The migration `0114_identity-intelligence-permissions.sql` is renumbered `0128_identity-intelligence-permissions.sql` (a file rename and its header line); its content is unchanged. The retention registry pin keeps `main`'s `growth-aggregate-operation` blocker (FIX-GROW-004) and this plan's D-14 (`intelligence-aggregate-operation` waits for FIX-INT-004).

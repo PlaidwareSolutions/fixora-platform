@@ -88,6 +88,33 @@ sync_dependencies:
   - Fulfillment/Supply for capacity.
   - Trust & Risk for promotional policy.
   - Engagement for delivery.
+# ADR-0011 S2/S4 (FIX-GROW-002 plan D-10 to D-12): the owning-domain reads a recipient decision
+# takes, composed in fixora-api on the decision pool (any failure is unknown, and unknown is
+# SUPPRESSED, section 17). The equipment and past-service read is declared as a TypeScript
+# interface only and not composed: those attributes are gated (OD-W9-07, OD-W9-22).
+ports:
+  - port: MarketingContact
+    provider: customer-identity
+    operation: GetContactFacts
+    kind: query
+  - port: PropertyServiceRegion
+    provider: home-intelligence
+    operation: GetProperty
+    kind: query
+  - port: ServiceRegionStatus
+    provider: home-intelligence
+    operation: ListServiceRegions
+    kind: query
+  - port: FrequencyPolicy
+    provider: trust-risk
+    operation: EvaluatePolicy
+    kind: command
+  # FIX-GROW-002 plan D-8 (the FIX-PLAT-010 D-16 rule): the approver's and the proposer's grants,
+  # re-checked and share-locked in the approval's own transaction
+  - port: CampaignStaffGrants
+    provider: customer-identity
+    operation: GetPermissions
+    kind: query
 # Repository & Workspace Specification section 6 and Architecture Constitution section 14; the same
 # for every domain. Per-domain narrowing is not defined by the specifications.
 allowed_dependencies:

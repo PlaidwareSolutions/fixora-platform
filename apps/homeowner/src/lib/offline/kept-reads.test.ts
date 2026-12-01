@@ -103,6 +103,10 @@ const OWNER = 'a'.repeat(64);
 const OTHER_OWNER = 'b'.repeat(64);
 
 describe('what is kept (D-2)', () => {
+  it('OD-HO-019-01 (provisional): a kept read lives at most 7 days, never longer than a session', () => {
+    expect(KEEP_AT_MOST_MS).toBe(7 * 24 * 60 * 60 * 1000);
+  });
+
   it('T-KR-1 the property summary: the address line and the area names only, stamped with its confirmed time and bound', () => {
     const page = keptPropertySummary(property, NOW);
     expect(page.kind).toBe('property');

@@ -7,7 +7,13 @@ import {
   isProviderFailure,
   isProviderLabel,
 } from '@fixora/platform-adapters';
-import { type Database, type Transaction, isInsideTransaction } from '@fixora/platform-database';
+import {
+  type Database,
+  type QueryParam,
+  type QueryRow,
+  type Transaction,
+  isInsideTransaction,
+} from '@fixora/platform-database';
 import { isWebhookProvider } from '@fixora/platform-webhooks';
 import { isAppError } from '@fixora/platform-errors';
 import { isRecord } from '@fixora/shared-types';
@@ -101,6 +107,63 @@ export type ClaimOutcome =
   /** Unknown, or in flight past its lease: read the provider first, never retry (PC-5). */
   | { readonly kind: 'RECONCILE'; readonly result: PaymentCallResult };
 
+/**
+ * Options of `callPaymentProvider`. `beforeSend` runs inside the claim's transaction, only when the
+ * claim will be dispatched (a new id, or the next attempt of a call the provider did not take), after
+ * the claim's row is written and before it commits. It receives a read-only handle (a plain SELECT
+ * only, sealed once it returns): it may read and lock the calling domain's own row and writes
+ * nothing (ADR-0011 T1 is unchanged); it calls no provider. It throws to withhold the send: the claim is
+ * rolled back, nothing is recorded or sent, and the error reaches the caller. Because the claim and
+ * that check commit together, a domain that closes its ask under the same lock either sees the
+ * claim (and leaves the ask open for the call's answer) or makes the check throw (FIX-COM-002 P3-7).
+ */
+export interface PaymentCallOptions {
+  readonly beforeSend?: (tx: Transaction) => Promise<void>;
+}
+
+/** A statement `beforeSend` may run: a plain SELECT (a row lock included), never `SELECT ... INTO`. */
+const READ_ONLY_SQL = /^\s*SELECT\b/i;
+const SELECT_INTO_SQL = /\bINTO\b/i;
+// One statement only: with no parameters the driver runs every statement in the string
+const SECOND_STATEMENT_SQL = /;\s*\S/;
+
+/**
+ * ADR-0019 PC-4 amendment (2026-12-01): the handle `beforeSend` receives. It runs only a plain
+ * SELECT on the claim's transaction (reading and locking rows), so the hook writes nothing; a
+ * data-modifying statement, a `WITH` (which may hide one) or `SELECT ... INTO` is refused before it
+ * reaches the connection, and the handle is sealed once the hook returns.
+ */
+function readOnlyHandle(tx: Transaction): {
+  readonly handle: Transaction;
+  readonly seal: () => void;
+} {
+  let sealed = false;
+  const handle: Transaction = Object.freeze({
+    query<Row extends QueryRow = QueryRow>(sql: string, params?: readonly QueryParam[]) {
+      if (sealed) {
+        return Promise.reject(new TypeError('beforeSend: the claim handle is sealed'));
+      }
+      if (
+        typeof sql !== 'string' ||
+        !READ_ONLY_SQL.test(sql) ||
+        SELECT_INTO_SQL.test(sql) ||
+        SECOND_STATEMENT_SQL.test(sql)
+      ) {
+        return Promise.reject(
+          new TypeError('beforeSend: only a SELECT may run in the claim; it writes nothing'),
+        );
+      }
+      return tx.query<Row>(sql, params);
+    },
+  });
+  return {
+    handle,
+    seal: () => {
+      sealed = true;
+    },
+  };
+}
+
 /** What `callPaymentProvider` returns: the recorded result, or why nothing was sent. */
 export type CallOutcome =
   | {
@@ -122,11 +185,14 @@ export type CallOutcome =
 const CLAIMS = new WeakSet<object>();
 const DISPATCHED = new WeakSet<object>();
 
+/** A transaction handle: it runs statements and is not a `Database` (FIX-COM-004 Part 3 review m-8). */
 function isTransaction(value: unknown): value is Transaction {
-  return isRecord(value) && typeof value.query === 'function';
+  return (
+    isRecord(value) && typeof value.query === 'function' && typeof value.transaction !== 'function'
+  );
 }
 
-function assertTransaction(tx: unknown, where: string): asserts tx is Transaction {
+export function assertTransaction(tx: unknown, where: string): asserts tx is Transaction {
   if (!isTransaction(tx)) throw new TypeError(`${where}: tx must be a Transaction`);
 }
 
@@ -523,6 +589,7 @@ export async function callPaymentProvider(
   providers: RegisteredPaymentProviders,
   call: PaymentCallRequest,
   context: ProviderCallContext,
+  options: PaymentCallOptions = {},
 ): Promise<CallOutcome> {
   assertDatabase(database, 'callPaymentProvider');
   assertRegistered(providers, 'callPaymentProvider');
@@ -534,9 +601,24 @@ export async function callPaymentProvider(
   if (isInsideTransaction()) {
     throw new TypeError("callPaymentProvider: must not run inside a caller's transaction");
   }
-  const claimed = await database.transaction((tx) =>
-    claimPaymentCall(tx, { provider: providers.provider, call }),
-  );
+  const beforeSend = options.beforeSend;
+  if (beforeSend !== undefined && typeof beforeSend !== 'function') {
+    throw new TypeError('callPaymentProvider: beforeSend must be a function');
+  }
+  const claimed = await database.transaction(async (tx) => {
+    const outcome = await claimPaymentCall(tx, { provider: providers.provider, call });
+    // advance race (FIX-COM-002 P3-7): the caller's last word before a send, in the claim's own
+    // transaction; a throw rolls the claim back, so nothing is recorded and nothing is sent
+    if (outcome.kind === 'DISPATCH' && beforeSend !== undefined) {
+      const narrowed = readOnlyHandle(tx);
+      try {
+        await beforeSend(narrowed.handle);
+      } finally {
+        narrowed.seal();
+      }
+    }
+    return outcome;
+  });
   if (claimed.kind === 'RECORDED') {
     return Object.freeze({
       kind: 'RESULT',
@@ -597,6 +679,10 @@ export async function resolvePaymentCall(
   assertRegistered(providers, 'resolvePaymentCall');
   if (typeof operationId !== 'string' || !UUID.test(operationId)) {
     throw new TypeError('resolvePaymentCall: operationId must be a lower-case uuid');
+  }
+  // FIX-COM-004 Part 3 review m-1: a bound read is a provider call (PC-4, ADR-0011 T1)
+  if (isInsideTransaction()) {
+    throw new TypeError("resolvePaymentCall: must not run inside a caller's transaction");
   }
   const row = await database.transaction(async (tx) => {
     const found = (await tx.query<CallRow>(READ_CALL_SQL, [operationId])).rows[0];
@@ -672,4 +758,19 @@ export async function readPaymentCall(
   }
   const row = (await tx.query<CallRow>(READ_CALL_SQL, [operationId])).rows[0];
   return row === undefined ? undefined : resultOf(tx, row, null);
+}
+
+/**
+ * FIX-COM-004 Part 3 (plan P3-D7; G-COM-004-4): true only for a call recorded `IN_FLIGHT` whose
+ * lease has not lapsed on the database clock. `readPaymentCall` answers such a call `UNKNOWN` like
+ * one whose caller crashed; the owning domain asks this first, so a call still within its lease is
+ * waited for rather than handed to a person. A read; it changes nothing.
+ */
+export async function isPaymentCallInLease(tx: Transaction, operationId: string): Promise<boolean> {
+  assertTransaction(tx, 'isPaymentCallInLease');
+  if (typeof operationId !== 'string' || !UUID.test(operationId)) {
+    throw new TypeError('isPaymentCallInLease: operationId must be a lower-case uuid');
+  }
+  const row = (await tx.query<CallRow>(READ_CALL_SQL, [operationId])).rows[0];
+  return row?.state === 'IN_FLIGHT' && !row.lease_lapsed;
 }

@@ -38,7 +38,7 @@ describe('view models', () => {
   });
 
   it('reports contradictions and unknowns once each, and never a withdrawn confirmed fact', () => {
-    expect(provenanceReports(CATEGORY_FACTS, '/property', 'c')).toEqual([]);
+    expect(provenanceReports(CATEGORY_FACTS, '/property')).toEqual([]);
     const reports = provenanceReports(
       [
         fact({ id: 1, category: 'CONFIRMED', status: 'REPORTED' }),
@@ -48,7 +48,6 @@ describe('view models', () => {
         fact({ id: 5, category: 'NEW' as never }),
       ],
       '/property',
-      'c',
     );
     expect(reports.map((r) => r.state)).toEqual(['category', 'mismatch']);
     expect(JSON.stringify(reports)).not.toContain('NEW');

@@ -536,6 +536,8 @@ Registered by `docs/implementation/FIX-PLAT-009-plan.md` (section 4). Neither ch
 
 **Decided 2026-12-01 (owner, round 34): option A with provisional lists the owner may edit** (`docs/01-business/founder-decisions/founder-round-34.md`, item 4).
 
+**Carried out 2026-12-01** by the round 34 reason-list pull request: Supply (`CREDENTIAL_REJECTION_REASONS`, `PAYMENT_READINESS_REASONS`, `TECHNICIAN_REJECTION_REASONS`, `TECHNICIAN_SUSPENSION_REASONS`) refuses any other code with `SUPPLY_REQUEST_INVALID`; deactivation, skill revision and retiring a trade or skill keep the pattern check only (no list was named). The credential screens offer the lists, tied to the server's by a contract test.
+
 - **Question.** Rejecting a credential, confirming payment readiness, rejecting a technician and suspending one each take a `reason_code`. Supply accepts any opaque upper-case code (`readReasonCode`); no list is defined anywhere. Which codes may staff use for each decision?
 - **Why.** A free code is recorded with every decision and audited; without a list two reviewers can record the same cause under different codes, and a mistyped code cannot be corrected.
 - **Blocks.** Nothing at build. Consistent reporting on decisions before invited technicians.
@@ -626,6 +628,8 @@ Raised by `docs/implementation/FIX-OPS-002-plan.md` (2026-11-30).
 
 **Decided 2026-12-01 (owner, round 34): option B, a provisional list the owner may edit** (`docs/01-business/founder-decisions/founder-round-34.md`, item 4).
 
+**Carried out 2026-12-01** by the round 34 Operations follow-up: `ESCALATION_REASONS` (`domains/operations/src/domain/value-objects/catalogue.ts`) holds the seven codes, composed by the bootstrap and the harnesses; any other code is still refused `OPERATIONS_ESCALATION_REASON_UNKNOWN`. Resolving an escalated case still needs a current assignment (FIX-OPS-003 D-4, `OPERATIONS_CASE_NOT_TAKEN`).
+
 - **Question.** When a staff member escalates an Operations case, which reasons may they record? `operations.ops_escalations.reason_code` is a closed code with no list (FIX-OPS-001 D-6).
 - **Why.** A list of reason codes is the founder's, as the staff-close reasons were (founder round 21, "Not decided here"; OD-SVC-003-03 round 25). An escalation reason is shown to staff and recorded in the audit history.
 - **Blocks.** `EscalateOpsCase` (built, refusing every reason); FIX-OPSW-010's escalate control.
@@ -687,6 +691,8 @@ Raised by `docs/implementation/FIX-OPS-003-plan.md` (2026-11-30). No founder, le
 
 **Decided 2026-12-01 (owner, round 34): option A with provisional lists the owner may edit** (`docs/01-business/founder-decisions/founder-round-34.md`, item 4).
 
+**Carried out 2026-12-01** by the round 34 reason-list pull request: Fulfillment (`STAFF_DISPATCH_ESCALATION_REASONS` for a person's `escalateManualDispatch`, `STAFF_TAKEOVER_REASONS` for `takeOverServiceRequest`) refuses any other code with `FULFILLMENT_REQUEST_INVALID`; the matching job's own escalation codes are system codes and keep the pattern check. The dispatch screens offer the lists (`apps/operations/src/lib/reason-codes.ts`), tied to the server's by a contract test.
+
 - **Question.** `escalateManualDispatch` and `takeOverServiceRequest` each take a `reason_code`. Fulfillment accepts any opaque upper-case code (`isCode`, `^[A-Z][A-Z0-9_]{0,63}$`); no list is defined anywhere (the runbook names one example for the takeover). Which codes may staff use for each?
 - **Why.** The code is recorded with the decision and audited; without a list two dispatchers can record the same cause under different codes.
 - **Blocks.** Nothing at build. Consistent reporting on dispatch decisions before invited users.
@@ -742,6 +748,7 @@ Raised by `docs/implementation/FIX-OPS-004-plan.md` (2026-11-30). No founder, le
 - **Gap.** Part A1 does not build `TimelineProjection` or `GetUnifiedTimeline` (OD-W8-18 C: a projection table fed by consumers of the registered events each domain publishes, a query and a staff route), and does not schedule `SLAMonitor` or `StaleCaseReminder` in `fixora-worker`.
 - **What would close it.** Part A2 of FIX-OPS-004 (a second pull request); FIX-OPSW-004 waits for it.
 - **Placeholder.** The case shows its own history and the signals it received; no timeline exists; the SLA runs exist and are not scheduled.
+- **FIX-OPS-005 (2026-12-01).** FIX-OPS-005 proves every Operations route, consumer and job on `main`; the Part A2 consumers and route join that battery in Part A2's own pull request (the matrix inventory fails on a fifteenth route until it has a row), as the requirement says of Part B.
 
 ## 13. Raised at planning: FIX-MGMT-002 (market and service-region management)
 
@@ -762,9 +769,18 @@ Raised by `docs/implementation/FIX-OPS-002-plan.md` (Part 2, 2026-12-01). No fou
 - **Engineering recommendation.** A, in a later Wave 8 row once the manual-action screen (FIX-OPSW-011) shows what will change.
 - **Placeholder (as built, fails closed).** Three kinds exist (the takeover, the rejection-path confirm, the stranded work-order close); every other kind is refused `OPERATIONS_MANUAL_ACTION_KIND_UNKNOWN`. The stranded-review hand-over (OD-OPSW-005-03 (b)) still waits for Diagnosis's command.
 
+### G-OPS-005-1 "Refused and audited": a refusal is logged, not audited (lead; requirement wording; raised by the FIX-OPS-005 plan, D-6)
+
+- **Gap.** FIX-OPS-005 step 2 says each invariant refusal is "refused and audited", and specification section 15 lists "policy-driven blocks". The platform rule since FIX-PLAT-005 (and FIX-ID-005 G13, FIX-SVC-005 D-7) is that an audit row records a change; a refusal changes nothing and writes none.
+- **Options.** (A) As built: a refusal writes no audit row and is recorded in the request log with its stable code (no body text); the battery asserts both. (B) An audit row per refused privileged command (a platform change across every domain, not an Operations one).
+- **Engineering recommendation.** A, the house rule; B would be a platform requirement of its own.
+- **Placeholder (as built).** A. Recorded as a deviation from the requirement's wording for the owner.
+
 ### G-OPS-002-5 Whether `ops_agent` holds the manual-action keys (lead; authority; raised by the FIX-OPS-002 Part 2 plan, D-25)
 
 **Decided 2026-12-01 (owner, round 34): option B** (`docs/01-business/founder-decisions/founder-round-34.md`). `ops_agent` holds propose, authorize and execute; execute still needs the kind's owning key and a recent sign-in.
+
+**Carried out 2026-12-01** by the round 34 Operations follow-up: a Customer & Identity migration (`identity-ops-agent-manual-action-permissions`) links the three keys to `ops_agent`; the seed pins, the authorization matrix and the FIX-OPS-005 Operations matrix hold it (an agent without a recent sign-in is still refused the execute, 401 `AUTH_RECENT_SIGN_IN_REQUIRED`).
 
 - **Gap.** OD-W8-03 B gives `ops_agent` "cases, queues, dispatch, credential reviews; no money, policy, role-change or account-closure action". The three manual-action keys are none of these by name, and the second-person duties apply to none of the three kinds.
 - **Options.** (A) `ops_agent` holds propose and authorize; execute stays `platform_admin` until the owner confirms. (B) `ops_agent` holds all three (the execute still needs the kind's owning key and a recent sign-in). (C) `platform_admin` only.
@@ -786,3 +802,27 @@ Raised by `docs/implementation/FIX-OPS-002-plan.md` (Part 2, 2026-12-01). No fou
 - **Gap.** `createPolicyVersion` accepts no reason; the version is audited with its author. The later transitions (approve, activate, retire) take a reason; creating a draft does not.
 - **What would close it.** A reason on create, decided with G-MGMT-002-1 and G-MGMT-003-1 in FIX-MGMT-014 (one confirmation pattern), then a Trust & Risk row.
 - **Placeholder (as built).** The screen states exactly what the draft holds and that it decides nothing until validated, approved by a second person and activated; it asks for no reason.
+
+## 17. Raised at planning: FIX-MGMT-005 (policy validate, approve, activate, retire)
+
+### G-MGMT-005-1 The simulation's context is typed as JSON (lead; raised by `docs/implementation/FIX-MGMT-005-plan.md`, D-7; OD-W8-21)
+
+- **Gap.** `previewPolicy` needs a context matching the policy's context schema, and no route serves that schema (`listPolicies` carries the parameter kinds only). The simulation therefore takes the context as a JSON object, which the server checks against the schema (`POLICY_CONTEXT_INVALID` names the violation); nothing is recorded.
+- **What would close it.** An additive context-schema field on `listPolicies` (Trust & Risk) and context fields generated from it, as FIX-MGMT-004 did for values.
+- **Placeholder (as built).** The JSON object, checked locally for shape and by the server for content.
+
+## 18. Raised at planning: FIX-OPSW-002 (queue dashboard)
+
+### G-OPSW-002-1 A queue page shows at most 100 cases, with no cursor (lead; raised by `docs/implementation/FIX-OPSW-002-plan.md`, D-4)
+
+- **Gap.** `listOpsQueueCases` answers at most 100 cases for the filters, with `has_more`, and no cursor. A queue holding more than 100 open cases for a filter cannot be paged through on the screen.
+- **What would close it.** A keyset cursor on `listOpsQueueCases` (`opened_at, id`, both orders), an additive Operations change, once a queue first exceeds 100 open cases.
+- **Placeholder (as built).** The page asks for 100 and says "Showing the first N cases. Narrow the filters to see others." when the server reports more; the server-side filters (state, assignee, order) are the way to narrow. No count is invented: the home's per-queue count is the server's own.
+
+## 19. Raised at planning: FIX-MGMT-012 (access and role administration)
+
+### G-MGMT-012-1 The waiting staff role changes are read one page at a time, first page only (lead; raised by `docs/implementation/FIX-MGMT-012-plan.md`, D-5)
+
+- **Gap.** The accounts page shows the first page of proposed staff role changes (`listRoleChangeRequests`, 50 a page); a further page is not read. Day-1 staff numbers do not reach it.
+- **What would close it.** A "show more" on the waiting changes, as the account list has.
+- **Placeholder (as built).** The first 50 waiting changes, oldest identifier first.

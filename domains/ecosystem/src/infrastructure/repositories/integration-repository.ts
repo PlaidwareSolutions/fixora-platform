@@ -13,6 +13,7 @@ import {
   ECOSYSTEM_CREDENTIAL_REFERENCE_NOT_FOUND,
   ECOSYSTEM_INTEGRATION_NOT_FOUND,
 } from '../../domain/errors/ecosystem-errors.js';
+import { INTEGRATION_WEBHOOK_ENDPOINT_NOT_FOUND } from '../../domain/errors/integration-errors.js';
 import {
   assertThat,
   isDate,
@@ -26,11 +27,21 @@ import {
 import {
   type CredentialPurpose,
   type IntegrationState,
+  type IntegrationTestOutcome,
   isCredentialPurpose,
   isIntegrationState,
+  isIntegrationTestOutcome,
 } from '../../domain/value-objects/vocabulary.js';
 import { isMintedChange } from '../../domain/state-machines/changes.js';
-import { assertTransaction, bumpIntegration, insertOne, saveVersioned, write } from './sql.js';
+import {
+  assertListPage,
+  assertTransaction,
+  bumpIntegration,
+  insertOne,
+  keysetAfter,
+  saveVersioned,
+  write,
+} from './sql.js';
 
 /**
  * The Integration repository (FIX-ECO-001 decisions D-1, D-6 to D-8). The integration is saved by
@@ -44,8 +55,8 @@ import { assertTransaction, bumpIntegration, insertOne, saveVersioned, write } f
  */
 
 const INTEGRATION_COLUMNS =
-  'id, partner_id, adapter_key, state, state_changed_at, version, created_at, updated_at';
-const ENDPOINT_COLUMNS = 'id, integration_id, url, created_at';
+  'id, partner_id, adapter_key, state, state_changed_at, version, last_test_outcome, last_tested_at, created_at, updated_at';
+const ENDPOINT_COLUMNS = 'id, integration_id, url, retired_at, created_at';
 const REFERENCE_COLUMNS =
   'id, integration_id, purpose, webhook_endpoint_id, variable_name, registered_at, retired_at, created_at';
 
@@ -56,6 +67,8 @@ interface IntegrationRow extends QueryRow {
   readonly state: IntegrationState;
   readonly state_changed_at: Date;
   readonly version: number;
+  readonly last_test_outcome: IntegrationTestOutcome | null;
+  readonly last_tested_at: Date | null;
   readonly created_at: Date;
   readonly updated_at: Date;
 }
@@ -64,6 +77,7 @@ interface EndpointRow extends QueryRow {
   readonly id: string;
   readonly integration_id: string;
   readonly url: string;
+  readonly retired_at: Date | null;
   readonly created_at: Date;
 }
 
@@ -86,6 +100,8 @@ const toIntegration = (row: IntegrationRow): Integration =>
     state: row.state,
     stateChangedAt: row.state_changed_at,
     version: row.version,
+    lastTestOutcome: row.last_test_outcome,
+    lastTestedAt: row.last_tested_at,
     createdAt: row.created_at,
     updatedAt: row.updated_at,
   });
@@ -95,6 +111,7 @@ const toEndpoint = (row: EndpointRow): WebhookEndpoint =>
     id: row.id,
     integrationId: row.integration_id,
     url: row.url,
+    retiredAt: row.retired_at,
     createdAt: row.created_at,
   });
 
@@ -281,6 +298,117 @@ export function createIntegrationRepository(): IntegrationRepository {
       ).rows[0];
       if (row === undefined) throw new Error(`${operation}: the retired row cannot be read`);
       return Object.freeze({ value: toReference(row), integrationVersion });
+    },
+
+    async listIntegrations(tx: Transaction, page) {
+      const operation = 'listIntegrations';
+      assertTransaction(tx, operation);
+      assertListPage(page, operation);
+      assertThat(
+        page.partnerId === undefined || isUuid(page.partnerId),
+        operation,
+        'partnerId',
+        'a lowercase uuid when present',
+      );
+      const params: (string | number)[] = [page.limit];
+      const where: string[] = [];
+      if (page.partnerId !== undefined) {
+        params.push(page.partnerId);
+        where.push(`partner_id = $${String(params.length)}`);
+      }
+      if (page.after !== undefined) {
+        const clause = await keysetAfter(tx, 'ecosystem.integrations', page.after, params);
+        if (clause === undefined) return undefined;
+        where.push(clause);
+      }
+      const { rows } = await tx.query<IntegrationRow>(
+        `SELECT ${INTEGRATION_COLUMNS} FROM ecosystem.integrations
+         ${where.length === 0 ? '' : `WHERE ${where.join(' AND ')}`}
+         ORDER BY created_at, id LIMIT $1`,
+        params,
+      );
+      return Object.freeze(rows.map(toIntegration));
+    },
+
+    async listOperatingIntegrations(tx: Transaction, query) {
+      const operation = 'listOperatingIntegrations';
+      assertTransaction(tx, operation);
+      assertThat(isRecord(query), operation, 'query', 'an object');
+      assertThat(
+        typeof query.limit === 'number' && Number.isSafeInteger(query.limit) && query.limit >= 1,
+        operation,
+        'limit',
+        'a positive integer',
+      );
+      assertThat(
+        query.partnerId === undefined || isUuid(query.partnerId),
+        operation,
+        'partnerId',
+        'a lowercase uuid when present',
+      );
+      assertThat(
+        query.after === undefined || (isRecord(query.after) && isUuid(query.after.id)),
+        operation,
+        'after',
+        'an integration of a previous page when present',
+      );
+      const { rows } = await tx.query<IntegrationRow>(
+        `SELECT ${INTEGRATION_COLUMNS} FROM ecosystem.integrations
+         WHERE state IN ('ACTIVE', 'DEGRADED') AND ($2::uuid IS NULL OR partner_id = $2)
+           AND ($3::uuid IS NULL OR (created_at, id) > (
+             -- the cursor row as stored: created_at keeps microseconds a JS Date would drop
+             SELECT cursor.created_at, cursor.id FROM ecosystem.integrations cursor
+             WHERE cursor.id = $3))
+         ORDER BY created_at, id LIMIT $1`,
+        [query.limit, query.partnerId ?? null, query.after?.id ?? null],
+      );
+      return Object.freeze(rows.map(toIntegration));
+    },
+
+    async recordIntegrationTest(tx: Transaction, integrationId, expectedVersion, test) {
+      const operation = 'recordIntegrationTest';
+      assertTransaction(tx, operation);
+      assertChildWrite(operation, integrationId, expectedVersion);
+      assertThat(isRecord(test), operation, 'test', 'an object');
+      assertThat(isIntegrationTestOutcome(test.outcome), operation, 'outcome', 'a test outcome');
+      assertThat(isDate(test.testedAt), operation, 'testedAt', 'a valid Date');
+      await saveVersioned(tx, {
+        id: integrationId,
+        updateSql: `UPDATE ecosystem.integrations SET last_test_outcome = $3, last_tested_at = $4,
+          updated_at = now(), version = version + 1
+          WHERE id = $1 AND version = $2 RETURNING version`,
+        updateParams: [integrationId, expectedVersion, test.outcome, test.testedAt],
+        currentVersionSql: SELECT_VERSION_SQL,
+        notFound: ECOSYSTEM_INTEGRATION_NOT_FOUND,
+      });
+      const row = (await tx.query<IntegrationRow>(SELECT_SQL, [integrationId])).rows[0];
+      if (row === undefined) throw new Error(`${operation}: the saved row cannot be read`);
+      return toIntegration(row);
+    },
+
+    async retireWebhookEndpoint(tx: Transaction, integrationId, expectedVersion, endpointId, at) {
+      const operation = 'retireWebhookEndpoint';
+      assertTransaction(tx, operation);
+      assertChildWrite(operation, integrationId, expectedVersion);
+      assertThat(isUuid(endpointId), operation, 'endpointId', 'a lowercase uuid');
+      assertThat(isDate(at), operation, 'retiredAt', 'a valid Date');
+      // ownership first, so an endpoint of another integration never touches this version
+      const owned = await tx.query(
+        'SELECT id FROM ecosystem.webhook_endpoints WHERE id = $1 AND integration_id = $2',
+        [endpointId, integrationId],
+      );
+      if (owned.rows.length === 0) throw new AppError(INTEGRATION_WEBHOOK_ENDPOINT_NOT_FOUND);
+      const integrationVersion = await bumpIntegration(tx, integrationId, expectedVersion);
+      const row = (
+        await write<EndpointRow>(
+          tx,
+          `UPDATE ecosystem.webhook_endpoints SET retired_at = $3
+           WHERE id = $1 AND integration_id = $2 RETURNING ${ENDPOINT_COLUMNS}`,
+          [endpointId, integrationId, at],
+        )
+      ).rows[0];
+      if (row === undefined) throw new Error(`${operation}: the retired row cannot be read`);
+      return Object.freeze({ value: toEndpoint(row), integrationVersion });
     },
 
     async listCredentialReferences(tx: Transaction, integrationId) {

@@ -694,6 +694,33 @@ export const RETENTION_CLASSES: RetentionRegistry = Object.freeze([
     'INTERNAL',
     'The provider-call operation a reconciliation item opened for an already resolved intent is about: ids only (append only).',
   ),
+  // FIX-COM-004 Part 3 (plan P3-D8; migration 0113): the provider sweep's records
+  commerceRecord(
+    'commerce-provider-event-fact-sweep',
+    'commerce.provider_event_fact_sweeps',
+    'INTERNAL',
+    'What the provider sweep concluded about one kept provider fact: the restored ask, the recomputed person flag, the settlement, the outcome and its item or reason; ids, codes and instants only (append only).',
+  ),
+  commerceRecord(
+    'commerce-provider-call-read-attempt',
+    'commerce.provider_call_read_attempts',
+    'INTERNAL',
+    'Each examination of an unknown provider call by the provider sweep and what it found: ids, codes and instants only (append only).',
+  ),
+  // FIX-COM-002 Part 3 (plan P3-D4, P3-D7, P3-D15; migration 0117): a payee's provider reference and a
+  // person's payout release requests, financial records
+  commerceRecord(
+    'commerce-payee-provider-reference',
+    'commerce.payee_provider_references',
+    'CONFIDENTIAL',
+    "The payment provider's opaque reference of a payee company, the provider account a payout is sent to; no bank or account field (append only).",
+  ),
+  commerceRecord(
+    'commerce-payout-release-intent',
+    'commerce.payout_release_intents',
+    'CONFIDENTIAL',
+    'What a person asked the payment provider to pay out, recorded before the call under its operation id, with the rule version it used, who asked, and its resolution (no row deleted).',
+  ),
   Object.freeze({
     id: 'commerce-aggregate-operation',
     owner: COMMERCE_OWNER,
@@ -1070,7 +1097,7 @@ export const RETENTION_CLASSES: RetentionRegistry = Object.freeze([
         'ecosystem-webhook-delivery',
         'ecosystem.webhook_deliveries',
         'CONFIDENTIAL',
-        'Outbound deliveries of an entitled Ecosystem event to a partner endpoint: ids, event type and state; no payload.',
+        'Outbound deliveries of an entitled Ecosystem event to a partner endpoint: ids, event type, state, the attempt count and instants; no payload (the partner body is rebuilt from ids, FIX-ECO-004 D-7).',
       ],
       [
         'ecosystem-partner-entitlement',
@@ -1096,6 +1123,13 @@ export const RETENTION_CLASSES: RetentionRegistry = Object.freeze([
         'INTERNAL',
         'How far a sync of one integration feed has read: an opaque partner position and the sync time.',
       ],
+      // FIX-ECO-004 (plan D-14): the items needing a person (OD-W10-14 A)
+      [
+        'ecosystem-attention-item',
+        'ecosystem.attention_items',
+        'INTERNAL',
+        'Integration items needing a person (OD-W10-14 A): a delivery that ended FAILED_FINAL or a job finding; closed kinds and reason codes and ids only (append only).',
+      ],
     ] as const
   ).map(([id, table, classification, description]) =>
     Object.freeze({
@@ -1116,12 +1150,12 @@ export const RETENTION_CLASSES: RetentionRegistry = Object.freeze([
     table: 'ecosystem.aggregate_operations',
     classification: 'INTERNAL',
     description:
-      'Stored idempotency keys of the Ecosystem commands (ecosystem.aggregate_operations: aggregate, operation id, command name).',
-    status: 'deferred',
-    reason:
-      'FD-14 statement 8 decides the window (a domain operation key is a stored idempotency key: 30 days after recorded_at, as FIX-SUP-004 D-12 and FIX-FUL-004 D-16 read it), but the class stays dark because no expiry operation exists yet: it is activated with { days: 30 }, its operation exported by the domain and bound in apps/worker/src/retention.ts, by one reviewed registry change.',
-    blockedBy:
-      'FIX-ECO-002 (the expiry operation and its worker binding; FIX-ECO-001 plan section 7)',
+      'Stored idempotency keys of the Ecosystem commands (ecosystem.aggregate_operations: aggregate, operation id, command name); expire 30 days after recorded_at. Activated by FIX-ECO-002 (plan D-16) as FIX-SUP-004 D-12 and FIX-FUL-004 D-16 read FD-14 statement 8: a domain operation key is a stored idempotency key.',
+    status: 'active',
+    window: Object.freeze({ days: 30 }),
+    source: FD14_STATEMENT_8,
+    sourceText: 'stored HTTP idempotency keys 30 days',
+    operation: 'ECOSYSTEM_AGGREGATE_OPERATION_RETENTION',
   }),
   // FIX-OPS-001 (D-13): every table of the operations schema, deferred (OD-W8-12, founder round 23)
   operationsRecord(
@@ -1277,7 +1311,7 @@ export const RETENTION_CLASSES: RetentionRegistry = Object.freeze([
     reason:
       'FD-14 statement 8 decides the window (a domain operation key is a stored idempotency key: 30 days after recorded_at, as FIX-SUP-004 D-12 and FIX-FUL-004 D-16 read it), but the class stays dark because no expiry operation exists yet: it is activated with { days: 30 }, its operation exported by the domain and bound in apps/worker/src/retention.ts, by one reviewed registry change.',
     blockedBy:
-      'FIX-GROW-002 (the expiry operation and its worker binding; FIX-GROW-001 plan section 6)',
+      'FIX-GROW-004 (the expiry operation and its worker binding; FIX-GROW-001 plan section 6; moved from FIX-GROW-002 by its plan D-13: the FIX-GROW-002 commands are idempotent by state and write no key, and the jobs that will are FIX-GROW-004)',
   }),
   // FIX-INT-001 (plan D-15): every table of the intelligence schema, deferred (OD-W9-21, founder round 27)
   intelligenceRecord(

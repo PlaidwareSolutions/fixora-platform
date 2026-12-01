@@ -59,3 +59,14 @@ export const COMPLETE_CALL_SQL =
  */
 export const SETTLE_OPEN_CALL_SQL =
   "UPDATE platform.payment_provider_calls SET state = $2, failure_code = NULL, provider_reference = COALESCE($3, provider_reference), provider_occurred_at = $4, settled_by = $5, settled_event_source = $6, settled_event_id = $7, answered_at = clock_timestamp(), updated_at = clock_timestamp() WHERE operation_id = $1::uuid AND (state = 'UNKNOWN' OR (state = 'IN_FLIGHT' AND (lease_expires_at < clock_timestamp() OR $8::boolean)))";
+
+/**
+ * FIX-COM-004 Part 3 (ADR-0019 PC-7 amendment of 2026-12-01, condition 1): the platform webhook
+ * receipt `receiveOnce` of `@fixora/platform-idempotency` committed for `(source, event id)`. A plain
+ * read on the caller's transaction. The table and the `webhook:<source>` operation are that
+ * package's; `restore.test.ts` holds the prefix and the table equal to its own statements, because
+ * this package cannot depend on it (the lockfile change is refused offline).
+ */
+export const WEBHOOK_RECEIPT_OPERATION_PREFIX = 'webhook:';
+export const READ_WEBHOOK_RECEIPT_SQL =
+  "SELECT 1 AS found FROM platform.idempotency_records WHERE operation = $1 AND idempotency_key = $2 AND status = 'completed'";

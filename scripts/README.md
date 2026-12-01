@@ -92,6 +92,14 @@ node scripts/scan-secrets.mjs --json
 node scripts/scan-secrets.mjs --root <dir>
 ```
 
+`scripts/check-conflict-markers.mjs` (2026-12-01) fails when a tracked file carries git conflict
+markers (a line starting with seven `<` or `>`, and a seven-`=` separator in such a file). It runs as
+the third step of `pnpm lint`:
+
+```text
+pnpm conflicts:check                   # exit 0 clean, 1 findings, 2 git could not be asked
+```
+
 A finding names a path, a line number, a stable code and a pattern name. It never contains the
 matched value, the offending line or any file content. Binary files (a NUL byte within the first
 8000 bytes) are counted and skipped. The scan reads the working-tree content of every indexed path

@@ -30,7 +30,10 @@ describe('FIX-COM-001: every repository method refuses a call outside a transact
       'reconciliationRepository',
     ]);
     // FIX-COM-002 Part 2 review MINOR-1: the operation of an unlinked item (one)
-    expect(entries).toHaveLength(53);
+    // FIX-COM-004 Part 3: the provider sweep's facts (list, load, record, awaiting: four) and the
+    // examinations of unknown calls (candidates, claim and outcome: three; review M-1)
+    // FIX-TECH-013: the payout statuses of work orders (one)
+    expect(entries).toHaveLength(61);
   });
 
   test.each(entries)('$name', async ({ call }) => {

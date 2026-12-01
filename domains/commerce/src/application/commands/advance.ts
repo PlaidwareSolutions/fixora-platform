@@ -9,6 +9,7 @@ import {
   type PaymentCallResult,
   type PaymentProviderFact,
   callPaymentProvider,
+  isPaymentCallInLease,
   readPaymentCall,
   resolvePaymentCall,
 } from '@fixora/platform-payments';
@@ -821,15 +822,28 @@ async function prepare(
     : { kind: 'CALL', request, provider: payment.provider, workOrderId: payment.workOrderId };
 }
 
-/** What the call record says, as an orchestrator outcome (PC-8), when the request cannot be rebuilt. */
+/**
+ * What the call record says, as an orchestrator outcome (PC-8), when the request cannot be rebuilt.
+ * FIX-COM-004 Part 3 (P3-D7; G-COM-004-4): a call still in flight within its lease is `IN_PROGRESS`
+ * (the advance waits), not an unknown outcome for a person.
+ */
 async function recordedOutcome(
   runtime: CommerceRuntime,
   operationId: string,
 ): Promise<CallOutcome | undefined> {
-  const result = await requireDatabase(runtime).transaction((tx) =>
-    readPaymentCall(tx, operationId),
-  );
+  const result = await requireDatabase(runtime).transaction(async (tx) => {
+    const recorded = await readPaymentCall(tx, operationId);
+    if (
+      recorded?.status === 'UNKNOWN' &&
+      recorded.code === null &&
+      (await isPaymentCallInLease(tx, operationId))
+    ) {
+      return 'IN_LEASE' as const;
+    }
+    return recorded;
+  });
   if (result === undefined) return undefined;
+  if (result === 'IN_LEASE') return Object.freeze({ kind: 'IN_PROGRESS' });
   if (result.status === 'UNKNOWN') return Object.freeze({ kind: 'RECONCILE', result });
   return Object.freeze({ kind: 'RESULT', result, replayed: true, conflict: false });
 }
@@ -871,11 +885,81 @@ async function withholdIfNotChargeable(
     if (intent.resolution !== null) {
       return Object.freeze({ kind: 'RESOLVED' as const, resolution: intent.resolution });
     }
+    // FIX-COM-002 P3-7: another advance of this intent claimed a call since the read above
+    if (await callRecordedSince(tx, operationId)) return IN_PROGRESS_ELSEWHERE;
     return openReconciliation(runtime, tx, intent, 'WORK_ORDER_NOT_CHARGEABLE', {
       resolve: state === 'REFUSED',
       actor: run.actor,
     });
   });
+}
+
+/**
+ * FIX-COM-002 P3-7 (the advance race; ADR-0019 PC-3, PC-5a): two advances of one intent may overlap
+ * (the after-commit step and a replayed key). One may find the ask still sendable and send while the
+ * other finds it no longer sendable and closes the intent as not sent; the sent call's answer then met
+ * a resolved intent and was dropped, so money could move under an item saying "not sent". Two checks
+ * close it, both under the intent's lock, against a claim that `callPaymentProvider` commits before
+ * it sends:
+ *
+ * - the closing transaction re-reads the call record (`callRecordedSince`): a call recorded now, in
+ *   flight or answered, keeps the intent open, writes nothing and waits for that call's answer;
+ * - the sending advance's claim runs `intentStillOpen` in the claim's own transaction: an intent
+ *   closed meanwhile rolls the claim back and nothing is sent (`SendWithheld`).
+ *
+ * The two lock the intent, so either the claim commits first (and the close sees it) or the close
+ * commits first (and the claim's check throws).
+ */
+export class SendWithheld extends Error {
+  constructor() {
+    super('advance: the intent was resolved before its call was sent');
+    this.name = 'SendWithheld';
+  }
+}
+
+/** A waiting answer for the advance that found another advance's call in its way. */
+export const IN_PROGRESS_ELSEWHERE: AdvanceOutcome = Object.freeze({
+  kind: 'WAITING',
+  reason: 'IN_PROGRESS',
+});
+
+/** True when a call is recorded that a send would not claim again: in flight, answered or unclear. */
+export async function callRecordedSince(tx: Transaction, operationId: string): Promise<boolean> {
+  const recorded = await readPaymentCall(tx, operationId);
+  return recorded !== undefined && !(recorded.status === 'NOT_APPLIED' && recorded.retryable);
+}
+
+/** The claim's check (`beforeSend`): the intent, locked, must still be open. */
+export function intentStillOpen(
+  lock: (tx: Transaction) => Promise<{ readonly resolution: string | null } | undefined>,
+): (tx: Transaction) => Promise<void> {
+  return async (tx) => {
+    const intent = await lock(tx);
+    if (intent?.resolution !== null) throw new SendWithheld();
+  };
+}
+
+const WITHHELD = Object.freeze({ kind: 'IN_PROGRESS' as const });
+
+/** A send withheld by the claim's check answers `WITHHELD`; anything else still throws. */
+export function answerWithheld(error: unknown): typeof WITHHELD {
+  if (error instanceof SendWithheld) return WITHHELD;
+  throw error;
+}
+
+/** Whether `outcome` is the withheld answer of `answerWithheld`. */
+export const isWithheld = (outcome: unknown): boolean => outcome === WITHHELD;
+
+async function resolutionOf(
+  runtime: CommerceRuntime,
+  tx: Transaction,
+  operationId: string,
+): Promise<AdvanceOutcome> {
+  const intent = await runtime.intents.loadIntent(tx, operationId);
+  if (intent?.resolution === null || intent === undefined) {
+    throw new Error('advance: a withheld send names an open intent');
+  }
+  return Object.freeze({ kind: 'RESOLVED', resolution: intent.resolution });
 }
 
 export interface AdvanceOptions {
@@ -956,7 +1040,13 @@ async function advanceInContext(
   } else if (prepared.kind === 'CALL' && providers !== undefined) {
     const withheld = await withholdIfNotChargeable(runtime, operationId, prepared.workOrderId, run);
     if (withheld !== undefined) return withheld;
-    outcome = await callPaymentProvider(database, providers, prepared.request, context);
+    outcome = await callPaymentProvider(database, providers, prepared.request, context, {
+      beforeSend: intentStillOpen((tx) => runtime.intents.lockIntent(tx, operationId)),
+    }).catch(answerWithheld);
+    if (isWithheld(outcome)) {
+      // FIX-COM-002 P3-7: closed by another advance before this claim; nothing was sent
+      return database.transaction(async (tx) => resolutionOf(runtime, tx, operationId));
+    }
   } else {
     const recorded = await recordedOutcome(runtime, operationId);
     if (recorded === undefined) {

@@ -9,7 +9,7 @@ import { DOMAIN } from './runtime.js';
  * caller's own user resource; every command narrows them to the request's creator (OD-W6-18
  * option A), so no household role carries payment authority (ADR-0012 R15);
  * staff keys are platform-typed and held by `platform_admin` for the audited fallback (OD-W6-08
- * option A). No technician or contractor key exists in Part 1.
+ * option A). No technician or contractor key exists in Part 1; FIX-TECH-013 adds the technician's earnings read.
  */
 export interface CommercePermission {
   readonly permission: PermissionDefinition;
@@ -59,6 +59,25 @@ export const PAYMENT_STAFF_READ = declare({
     'Read any payment with its fee split, provider calls and reconciliation items (staff).',
 });
 
+// FIX-COM-002 Part 3 (plan P3-D10; migration `0118`): staff keys held by `platform_admin`
+export const PAYOUT_EVALUATE = declare({
+  key: 'payout.evaluate',
+  description:
+    "Evaluate a payout's eligibility and hold an eligible payout for release (staff; OD-W6-07 A).",
+});
+export const PAYOUT_RELEASE = declare({
+  key: 'payout.release',
+  description: 'Release one eligible payout to the payee (staff; OD-W6-07 A: a person releases).',
+});
+
+// FIX-TECH-013 (plan D-4; migration `0125`): organization-typed, held by the `technician` role only;
+// the query narrows it to the caller's own ACTIVE technician rows in the path's company
+export const TECHNICIAN_EARNINGS_READ = declare({
+  key: 'technician.self.earnings.read',
+  description:
+    "Read the payout status of the caller's own completed jobs in a company (the technician; status only, never an amount).",
+});
+
 export const COMMERCE_PERMISSIONS: readonly CommercePermission[] = Object.freeze([
   PAYMENT_READ,
   PAYMENT_CREATE,
@@ -67,4 +86,7 @@ export const COMMERCE_PERMISSIONS: readonly CommercePermission[] = Object.freeze
   PAYMENT_REFUND,
   PAYMENT_RECONCILE,
   PAYMENT_STAFF_READ,
+  PAYOUT_EVALUATE,
+  PAYOUT_RELEASE,
+  TECHNICIAN_EARNINGS_READ,
 ]);

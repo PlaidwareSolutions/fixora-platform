@@ -435,7 +435,7 @@ describe('FIX-SUP-007: the reviewer reads', () => {
         actor: user(staff),
         operationId: newOperation(),
         credentialId: credential.id,
-        body: { expected_version: started.data.version, reason_code: 'FIXTURE_UNREADABLE' },
+        body: { expected_version: started.data.version, reason_code: 'DOCUMENT_UNREADABLE' },
       }),
     );
     expect((await appRejection(readEvidence(credential.id))).code).toBe(

@@ -284,7 +284,7 @@ describe('fixora-worker bootstrap against real services', () => {
     expect(messages).toContain('fixora-worker started: outbox dispatcher running');
     expect(
       sink.records.find((r) => r.message === 'fixora-worker started: outbox dispatcher running'),
-    ).toMatchObject({ declared_policies: 18 }); // FIX-RISK-009 D-3 the claim outcome list; FIX-RISK-008 D-3 the complaint category list; FIX-COM-002 the fee and refund policies; FIX-RISK-007 D-2 the incident reason list; FIX-FUL-006 the booking blocks; FIX-SVC-002 review M4 the completion evidence policy; FIX-DIAG-002 D-8 safety check; FIX-RISK-013 D-2 technician compliance; FIX-FUL-002 matching, scheduling, eligibility freshness; FIX-DIAG-008 deletion veto window; FIX-VS-003 Part 2b the five onboarding step policies
+    ).toMatchObject({ declared_policies: 19 }); // FIX-COM-002 Part 3 the payout release rule; FIX-RISK-009 D-3 the claim outcome list; FIX-RISK-008 D-3 the complaint category list; FIX-COM-002 the fee and refund policies; FIX-RISK-007 D-2 the incident reason list; FIX-FUL-006 the booking blocks; FIX-SVC-002 review M4 the completion evidence policy; FIX-DIAG-002 D-8 safety check; FIX-RISK-013 D-2 technician compliance; FIX-FUL-002 matching, scheduling, eligibility freshness; FIX-DIAG-008 deletion veto window; FIX-VS-003 Part 2b the five onboarding step policies
     expect(messages).toContain('fixora-worker scheduler running');
     // FIX-SUP-004: the Supply consumers and the three Supply jobs are composed
     expect(
@@ -318,6 +318,8 @@ describe('fixora-worker bootstrap against real services', () => {
         'engagement.work-completed',
         'engagement.privacy-export-ready',
         'engagement.preference-changed',
+        // FIX-HO-014 Part 4 (P4-1): RequestReview on the sign-off
+        'engagement.customer-signed-off',
         'engagement.deletion-due',
         'engagement.erasure-requested',
         'engagement.deletion-cleared',
@@ -328,6 +330,10 @@ describe('fixora-worker bootstrap against real services', () => {
         'marketplace-supply.erasure-held-report',
         // G-ECO-DEL-1 (reporting half): the Ecosystem held report of the ADR-0017 run
         'ecosystem.erasure-held-report',
+        // FIX-ECO-004 section 5: the three delivery consumers of the integration-health events
+        'ecosystem.deliver-integration-activated',
+        'ecosystem.deliver-integration-degraded',
+        'ecosystem.deliver-integration-disabled',
         // FIX-HOME-008 D-15: the five completed-work learning consumers
         'home-intelligence.service-requested',
         'home-intelligence.work-completed',
@@ -366,6 +372,27 @@ describe('fixora-worker bootstrap against real services', () => {
         sink.records.find((r) => r.message === 'fixora-worker scheduler running')?.jobs as string[]
       ).filter((name) => /maintenance|warrant/i.test(name)),
     ).toEqual([]);
+    // FIX-ECO-004 D-13 (OD-W10-16 A): the six Ecosystem jobs run on the integration lane only, never
+    // on the core scheduler
+    expect(
+      (
+        sink.records.find((r) => r.message === 'fixora-worker scheduler running')?.jobs as string[]
+      ).filter((name) => name.startsWith('ecosystem')),
+    ).toEqual([]);
+    expect(
+      sink.records.find((r) => r.message === 'fixora-worker integration lane running'),
+    ).toMatchObject({
+      jobs: [
+        'ecosystem-partner-health-check',
+        'ecosystem-integration-sync',
+        'ecosystem-catalog-sync',
+        'ecosystem-deliver-webhook',
+        'ecosystem-webhook-delivery-retry',
+        'ecosystem-external-identifier-reconciliation',
+      ],
+      integrations_in_parallel: 4,
+      per_integration_concurrency: 1,
+    });
     // FIX-SVC-004 D-11: no Service Execution job is scheduled in Wave 5
     expect(
       (
@@ -390,6 +417,8 @@ describe('fixora-worker bootstrap against real services', () => {
           'engagement-retry-delivery',
           // FIX-COM-004 D-7: ReconcilePayments part 1 (record-only)
           'commerce-reconcile-payments',
+          // FIX-COM-004 Part 3 (P3-D11): the trigger of the provider sweep on the payments queue
+          'commerce-reconcile-provider-facts',
           // FIX-EVT-003B: the redispatch sweep; G-PLAT-EVT-REDELIVER-1 D-4: the operator's redelivery
           'event-redispatch',
           'event-redelivery',
@@ -422,6 +451,7 @@ describe('fixora-worker bootstrap against real services', () => {
         'identity-privacy-export', // FIX-ID-006 Part C, founder round 15
         'service-aggregate-operation', // FIX-SVC-004 D-12
         'engagement-aggregate-operation', // FIX-ENG-004 D-13
+        'ecosystem-aggregate-operation', // FIX-ECO-002 D-16
       ],
       deferred_classes: [
         'webhook-receipt-marker',
@@ -471,6 +501,12 @@ describe('fixora-worker bootstrap against real services', () => {
         'commerce-provider-event-fact',
         'commerce-provider-event-fact-amount',
         'commerce-reconciliation-item-operation',
+        // FIX-COM-004 Part 3 (migration 0113)
+        'commerce-provider-event-fact-sweep',
+        'commerce-provider-call-read-attempt',
+        // FIX-COM-002 Part 3 (P3-D15): the payee references and the release intents
+        'commerce-payee-provider-reference',
+        'commerce-payout-release-intent',
         'commerce-aggregate-operation',
         // FIX-ENG-001 D-13: every engagement table, deferred (OD-W7-14)
         'engagement-message-template',
@@ -527,7 +563,7 @@ describe('fixora-worker bootstrap against real services', () => {
         'ecosystem-external-identifier',
         'ecosystem-external-catalog-ref',
         'ecosystem-sync-checkpoint',
-        'ecosystem-aggregate-operation',
+        'ecosystem-attention-item', // FIX-ECO-004 D-14
         // FIX-OPS-001 D-13: every operations table, deferred (OD-W8-12)
         'operations-queue',
         'operations-case',
@@ -629,7 +665,7 @@ describe('fixora-worker bootstrap against real services', () => {
     expect(state?.last_succeeded_at).toBeInstanceOf(Date);
     expect(state?.last_finished_at).toBeInstanceOf(Date);
     expect(state?.last_summary).toEqual({
-      batches: 9, // FIX-SVC-004 D-12: + service-aggregate-operation; FIX-ENG-004 D-13: + engagement
+      batches: 10, // FIX-SVC-004 D-12: + service-aggregate-operation; FIX-ENG-004 D-13: + engagement; FIX-ECO-002 D-16: + ecosystem
       deleted: 0,
       classes: [
         'http-idempotency-key',
@@ -641,6 +677,7 @@ describe('fixora-worker bootstrap against real services', () => {
         'identity-privacy-export',
         'service-aggregate-operation',
         'engagement-aggregate-operation',
+        'ecosystem-aggregate-operation',
       ].map((data_class) => ({
         data_class,
         outcome: 'completed',
@@ -1055,6 +1092,7 @@ describe('fixora-worker bootstrap against real services', () => {
           'identity-privacy-export',
           'service-aggregate-operation',
           'engagement-aggregate-operation',
+          'ecosystem-aggregate-operation',
         ].map((data_class) => ({
           data_class,
           outcome: 'not_run',

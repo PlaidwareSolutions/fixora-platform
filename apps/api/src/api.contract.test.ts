@@ -3,6 +3,11 @@ import { fileURLToPath } from 'node:url';
 
 import { IDENTITY_ERRORS } from '@fixora/domain-customer-identity/application';
 import {
+  ECOSYSTEM_ERRORS,
+  ECOSYSTEM_RULE_ERRORS,
+  INTEGRATION_APPLICATION_ERRORS,
+} from '@fixora/domain-ecosystem/application';
+import {
   DIAGNOSIS_APPLICATION_ERRORS,
   DIAGNOSIS_ERRORS,
   DIAGNOSIS_SAFETY_ERRORS,
@@ -19,6 +24,11 @@ import {
   INTELLIGENCE_ERRORS,
   INTELLIGENCE_RULE_ERRORS,
 } from '@fixora/domain-intelligence/application';
+import {
+  GROWTH_APPLICATION_ERRORS,
+  GROWTH_ERRORS,
+  GROWTH_RULE_ERRORS,
+} from '@fixora/domain-growth/application';
 import {
   OPERATIONS_APPLICATION_ERRORS,
   OPERATIONS_ERRORS,
@@ -145,6 +155,14 @@ const CATALOG = createErrorCatalog([
   ...INTELLIGENCE_ERRORS,
   ...INTELLIGENCE_APPLICATION_ERRORS,
   ...INTELLIGENCE_RULE_ERRORS,
+  // FIX-GROW-002: the Growth campaign, segment and status routes
+  ...GROWTH_ERRORS,
+  ...GROWTH_APPLICATION_ERRORS,
+  ...GROWTH_RULE_ERRORS,
+  // FIX-ECO-002: the Ecosystem staff routes
+  ...ECOSYSTEM_ERRORS,
+  ...ECOSYSTEM_RULE_ERRORS,
+  ...INTEGRATION_APPLICATION_ERRORS,
 ]);
 
 /** The statuses an operation declares, `$ref` responses included. */

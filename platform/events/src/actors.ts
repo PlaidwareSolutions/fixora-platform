@@ -53,7 +53,7 @@ export interface SystemActorRegistry {
  * `version`; no entry is ever removed or changed.
  */
 export const SYSTEM_ACTORS: SystemActorRegistry = Object.freeze({
-  version: 35,
+  version: 39,
   entries: Object.freeze([
     Object.freeze({
       key: 'anonymous',
@@ -815,6 +815,121 @@ export const SYSTEM_ACTORS: SystemActorRegistry = Object.freeze({
       since: 35,
       description:
         'The Trust & Risk consumers of the Commerce payment events PAYMENT_AUTHORIZATION_FAILED, PAYMENT_CAPTURE_FAILED and PAYMENT_CAPTURED v1 (FIX-RISK-011 D-6, D-7; Trust & Risk specification sections 10 and 16; OD-W6-22 option A): records each event as a payment fact and runs RiskSignalEvaluation, recording the closed fraud signals it derives and their audit rows; publishes no event, and no hold, block, refusal or call to another domain follows a signal (invariant 6).',
+    }),
+    // FIX-COM-004 Part 3 (P3-D10): version 36 (a provisional number; renumbered by the merge
+    // queue if another lane takes 36 first)
+    Object.freeze({
+      key: 'commerce.reconcile-provider-facts',
+      actor_id: '47f88ef3-577f-4faf-8981-19e190267a87',
+      kind: 'job',
+      owner: 'FIX-COM-004',
+      since: 36,
+      description:
+        'The provider-calling half of the Commerce ReconcilePayments sweep on the payments queue of fixora-worker (FIX-COM-004 Part 3; ADR-0019 PC-5, PC-7 as amended 2026-12-01, PC-11): restores kept payment webhook facts, settles a lost answer again, re-joins held facts, hands the rest to a person, and reads an unknown call; never sends one. The actor of the audit rows, Commerce events and reconciliation items it writes.',
+    }),
+    // FIX-ECO-002 (plan D-11): version 37, the Ecosystem inbound webhook recorder
+    Object.freeze({
+      key: 'ecosystem.inbound-webhook',
+      actor_id: '4dc07935-a5e9-4431-a8a8-cdd3f1b3ee96',
+      kind: 'webhook',
+      owner: 'FIX-ECO-002',
+      since: 37,
+      description:
+        "The Ecosystem recorder of verified partner webhooks, RecordInboundWebhook (FIX-ECO-002 plan D-11; OD-W10-10 A): in the receipt's transaction, applies a verified inbound event to ecosystem state only (an external identifier's source version or a catalogue reference) and writes its ecosystem.inbound-webhook.recorded audit row; stores no payload, publishes no event and calls no other domain.",
+    }),
+    // FIX-HO-014 Part 4 (plan P4-1): version 38, the feedback request after sign-off (the lead
+    // confirms the number at merge)
+    Object.freeze({
+      key: 'engagement.customer-signed-off',
+      actor_id: '69f0913a-8de7-4f13-afdf-5e22d6068cc8',
+      kind: 'consumer',
+      owner: 'FIX-HO-014',
+      since: 38,
+      description:
+        "The Engagement consumer of CUSTOMER_SIGNED_OFF v1 (FIX-HO-014 Part 4, plan P4-1; OD-W7-06 option A, one request after sign-off): runs RequestReview once per work order for the work order's request creator, read through Service Execution and Marketplace Fulfillment on the decision pool; writes only the engagement review row, its audit row and its REVIEW_REQUESTED outbox event.",
+    }),
+    // FIX-ECO-004 (plan D-17): version 39 (placeholder, renumbered at merge), the Ecosystem
+    // delivery consumers and the integration-lane jobs
+    Object.freeze({
+      key: 'ecosystem.deliver-integration-activated',
+      actor_id: '575ea98f-d499-4ef7-b1bb-21856f559fc9',
+      kind: 'consumer',
+      owner: 'FIX-ECO-004',
+      since: 39,
+      description:
+        "The Ecosystem delivery consumer of INTEGRATION_ACTIVATED v1 (FIX-ECO-004 plan section 5; OD-W10-04 A): in its own transaction, reads the partner's current entitlement for the event FOR SHARE and creates one PENDING webhook delivery per unretired endpoint of each operating integration of that partner only; calls no partner and no other domain.",
+    }),
+    Object.freeze({
+      key: 'ecosystem.deliver-integration-degraded',
+      actor_id: 'f934c3a3-3ecb-47a7-b27b-7eeeda8f3f3f',
+      kind: 'consumer',
+      owner: 'FIX-ECO-004',
+      since: 39,
+      description:
+        "The Ecosystem delivery consumer of INTEGRATION_DEGRADED v1 (FIX-ECO-004 plan section 5; OD-W10-04 A): in its own transaction, reads the partner's current entitlement for the event FOR SHARE and creates one PENDING webhook delivery per unretired endpoint of each operating integration of that partner only; calls no partner and no other domain.",
+    }),
+    Object.freeze({
+      key: 'ecosystem.deliver-integration-disabled',
+      actor_id: '74bb00a1-e482-4c5e-aa11-988dfebeddc7',
+      kind: 'consumer',
+      owner: 'FIX-ECO-004',
+      since: 39,
+      description:
+        "The Ecosystem delivery consumer of INTEGRATION_DISABLED v1 (FIX-ECO-004 plan section 5; OD-W10-04 A): in its own transaction, reads the partner's current entitlement for the event FOR SHARE and creates one PENDING webhook delivery per unretired endpoint of each operating integration of that partner only; calls no partner and no other domain.",
+    }),
+    Object.freeze({
+      key: 'ecosystem.deliver-webhook',
+      actor_id: 'd1d98add-f2ed-41b3-b322-e47d6d1f9d07',
+      kind: 'job',
+      owner: 'FIX-ECO-004',
+      since: 39,
+      description:
+        'The Ecosystem DeliverWebhook runner of the integration lane (FIX-ECO-004 plan sections 6 and 7, D-13): makes the first attempt of each PENDING delivery through the partner port with the delivery id and records the answer; a move into FAILED_FINAL publishes WEBHOOK_DELIVERY_FAILED and raises an attention item (OD-W10-14 A).',
+    }),
+    Object.freeze({
+      key: 'ecosystem.webhook-delivery-retry',
+      actor_id: 'b4264a5d-97f3-4d7a-9010-e9b2a7863dd9',
+      kind: 'job',
+      owner: 'FIX-ECO-004',
+      since: 39,
+      description:
+        'The Ecosystem WebhookDeliveryRetry job of the integration lane (FIX-ECO-004 plan section 6): retries each RETRYING delivery whose backoff has passed with the same delivery id, under the FIX-ECO-006 named settings; a move into FAILED_FINAL publishes WEBHOOK_DELIVERY_FAILED and raises an attention item (OD-W10-14 A).',
+    }),
+    Object.freeze({
+      key: 'ecosystem.partner-health-check',
+      actor_id: '70282d99-9d61-488a-a527-231f7dcf76d4',
+      kind: 'job',
+      owner: 'FIX-ECO-004',
+      since: 39,
+      description:
+        'The Ecosystem PartnerHealthCheck job of the integration lane (FIX-ECO-004 plan section 6, D-15a): probes each operating integration through the partner port and raises an attention item for a non-pass; never moves an integration (OD-W10-11 A).',
+    }),
+    Object.freeze({
+      key: 'ecosystem.integration-sync',
+      actor_id: '6eef3d16-7fb2-40e1-bcc2-380a272845e2',
+      kind: 'job',
+      owner: 'FIX-ECO-004',
+      since: 39,
+      description:
+        'The Ecosystem IntegrationSync job of the integration lane (FIX-ECO-004 plan section 6, D-16): checks each operating integration against the runtime (adapter composed, credential references resolvable, endpoints passing the destination guard) and raises an attention item for a finding; calls no partner, moves nothing.',
+    }),
+    Object.freeze({
+      key: 'ecosystem.catalog-sync',
+      actor_id: '9526f0cb-aa85-4ada-a7fe-d568409b371d',
+      kind: 'job',
+      owner: 'FIX-ECO-004',
+      since: 39,
+      description:
+        'The Ecosystem CatalogSync job of the integration lane (FIX-ECO-004 plan section 6): continues each catalogue feed one page per run through the partner port, recording catalogue references only (OD-W10-05 A); an unusable page records nothing and raises an attention item.',
+    }),
+    Object.freeze({
+      key: 'ecosystem.external-identifier-reconciliation',
+      actor_id: 'a0d2415f-a231-4913-9684-0d8d6f4319e7',
+      kind: 'job',
+      owner: 'FIX-ECO-004',
+      since: 39,
+      description:
+        'The Ecosystem ExternalIdentifierReconciliation job of the integration lane (FIX-ECO-004 plan section 6, D-16): raises an attention item for each external identifier whose Fixora subject is mapped by more than one external id of one source; changes nothing.',
     }),
   ]),
 });

@@ -119,3 +119,15 @@ migration) has changed since, up to the newest `main` commit. A service behind `
 ambiguous (exit 2) while that commit's `checks` run is unfinished or passed less than 15 minutes ago
 (its deploy may still be starting); when `main` is red the failure says so. A newest commit with no
 `checks` run at all stays ambiguous.
+
+## 6. Tolerance: browser system packages (2026-12-01)
+
+`pnpm e2e:install` runs `scripts/e2e-install.mjs`. The Chromium download must succeed. The system
+packages (`playwright install-deps chromium`) get three attempts of at most four minutes each, 30
+and 90 seconds apart. If all three fail, the step still passes, with a `::warning::` annotation that
+names the exit status and the runner's sans-serif font, but only when Chromium launches headless and
+loads a page without those packages. This is the one tolerated failure inside a work job's commands.
+It exists because an Ubuntu mirror outage (apt exit 100, main 31051f39, #560, #566) failed browser
+parts whose suites did not need the missing packages, which are mostly optional fonts. A permanent
+install-deps failure shows up as the same annotation on every run; treat a repeat on `main` as a
+defect. `scripts/ci-media-tools.mjs` runs `apt-get` without retries and is not covered yet.

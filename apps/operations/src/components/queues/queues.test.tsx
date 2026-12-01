@@ -1,0 +1,246 @@
+import { readFileSync, readdirSync } from 'node:fs';
+import { join } from 'node:path';
+
+import type { OpsCaseSummary, OpsQueueCasePageResponse } from '@fixora/api-client';
+import { describe, expect, it } from 'vitest';
+
+import {
+  CREDENTIAL_REVIEW_PERMISSION,
+  DIAGNOSIS_REVIEW_PERMISSION,
+  OPS_CASE_ASSIGN_PERMISSION,
+  OPS_QUEUE_PERMISSION,
+} from '../../lib/access';
+import type { QueueDeps } from '../../lib/queues/queues-api';
+import type { QueueRefusal } from '../../lib/queues/refusals';
+import type { OpsQueue } from '../../lib/queues/use-queue-data';
+import { ShellContext } from '../../lib/shell-context';
+import { CONFIGURED, render, scriptedProvider, testServices } from '../../lib/test-services';
+import type { Loaded } from '../../lib/use-read';
+import { OperationsHome } from '../operations-home';
+import { QueuesOnly } from '../require-permission';
+import { QueueSections, REVIEW_COUNT_BOUND, ReviewTile } from './queue-overview';
+import { QueuePageBody, type TakeContext, takeContextFor } from './queue-page';
+
+/**
+ * The queue screens (FIX-OPSW-002 D-2 to D-8), rendered to static markup: each shows exactly what the
+ * server's answer states, Take is offered only where D-5 allows, and nothing invents a threshold.
+ */
+
+const NOW = new Date('2026-12-01T12:00:00.000Z');
+const ME = '11111111-1111-4111-8111-111111111111';
+const queue = (key: string, open: number, mine: number, oldest: string | null): OpsQueue => ({
+  id: `0000070${String(key.length % 10)}-0000-4000-8000-${key
+    .padEnd(12, '0')
+    .slice(0, 12)
+    .toLowerCase()
+    .replace(/[^0-9a-f]/g, '0')}`,
+  queue_key: key,
+  open_case_count: open,
+  oldest_opened_at: oldest,
+  my_case_count: mine,
+});
+const QUEUES: readonly OpsQueue[] = [
+  queue('DISPATCH', 7, 2, '2026-11-28T12:00:00.000Z'),
+  queue('SAFETY', 0, 0, null),
+  queue('CREDENTIAL', 3, 0, '2026-12-01T09:00:00.000Z'),
+];
+
+const markupOf = (tree: React.ReactNode, permissions: readonly string[] = []): string => {
+  const { services } = testServices(scriptedProvider(), CONFIGURED);
+  return render(
+    services,
+    <ShellContext.Provider value={{ userId: ME, permissions }}>{tree}</ShellContext.Provider>,
+  );
+};
+const ready = <T,>(data: T, stale?: QueueRefusal): Loaded<T, QueueRefusal> =>
+  stale === undefined ? { phase: 'ready', data } : { phase: 'ready', data, stale };
+const counts = (markup: string): string[] =>
+  [...markup.matchAll(/data-testid="open-count">(\d+)</g)].map((m) => m[1] ?? '');
+
+describe('the home’s queue sections (D-2, D-3)', () => {
+  it('shows each queue’s open count, oldest time and age exactly as answered', () => {
+    const markup = markupOf(<QueueSections state={ready(QUEUES)} now={NOW} />);
+    expect(counts(markup)).toEqual(['7', '0', '3']);
+    expect(markup).toContain('2026-11-28 12:00 UTC');
+    expect(markup).toContain('3 days');
+    expect(markup).toContain('3 hours');
+    expect(markup).toContain('Safety</a></th><td data-testid="open-count">0</td><td>None</td>');
+  });
+
+  it('a refetch replaces every count with the new answer; nothing is summed or kept', () => {
+    const next = QUEUES.map((q) => ({
+      ...q,
+      open_case_count: q.open_case_count + 10,
+      my_case_count: 0,
+    }));
+    const markup = markupOf(<QueueSections state={ready(next)} now={NOW} />);
+    expect(counts(markup)).toEqual(['17', '10', '13']);
+    expect(markup).toContain('data-testid="my-cases-empty"');
+  });
+
+  it('"My cases" lists the queues where the server counted the caller’s cases, linked to the filter', () => {
+    const markup = markupOf(<QueueSections state={ready(QUEUES)} now={NOW} />);
+    expect(markup).toContain(`href="/ops/queues/${QUEUES[0]?.id ?? ''}?assignee=me"`);
+    expect(markup).toContain('Dispatch: 2');
+    expect(markup).not.toContain('Credentials: 0');
+    expect(markup).not.toContain('Safety: 0');
+  });
+
+  it('a failed first read shows the refusal; a failed re-read keeps the counts and says so', () => {
+    const refusal: QueueRefusal = { id: 'unavailable', effect: 'retry', reference: 'ref-1' };
+    const failed = markupOf(<QueueSections state={{ phase: 'failed', refusal }} now={NOW} />);
+    expect(failed).toContain('data-refusal="unavailable"');
+    expect(failed).not.toContain('data-testid="queue-table"');
+    const stale = markupOf(<QueueSections state={ready(QUEUES, refusal)} now={NOW} />);
+    expect(stale).toContain('data-refusal="unavailable"');
+    expect(counts(stale)).toEqual(['7', '0', '3']);
+  });
+
+  it('the AI review tile shows the server’s count, and says "or more" at the read’s bound', () => {
+    expect(markupOf(<ReviewTile state={ready(4)} />)).toContain('(4 open)');
+    expect(markupOf(<ReviewTile state={ready(REVIEW_COUNT_BOUND)} />)).toContain(
+      `(${String(REVIEW_COUNT_BOUND)} or more open)`,
+    );
+    const loading = markupOf(<ReviewTile state={{ phase: 'loading' }} />);
+    expect(loading).toContain('href="/ops/ai-review"');
+    expect(loading).not.toContain('data-testid="review-count"');
+  });
+
+  it('the home reads the queues only for a holder of ops-queue.read', () => {
+    const without = markupOf(<OperationsHome />, [CREDENTIAL_REVIEW_PERMISSION]);
+    expect(without).not.toContain('Reading the queues');
+    const holder = markupOf(<OperationsHome />, [OPS_QUEUE_PERMISSION]);
+    expect(holder).toContain('Reading the queues');
+    expect(holder).not.toContain('AI review');
+    const both = markupOf(<OperationsHome />, [OPS_QUEUE_PERMISSION, DIAGNOSIS_REVIEW_PERMISSION]);
+    expect(both).toContain('data-testid="review-tile"');
+  });
+});
+
+const CASES: readonly OpsCaseSummary[] = (
+  ['OPEN', 'ASSIGNED', 'ESCALATED', 'RESOLVED'] as const
+).map((state, index) => ({
+  id: `0000080${String(index)}-0000-4000-8000-000000000000`,
+  case_kind: 'DISPATCH',
+  subject_type: 'SERVICE_REQUEST',
+  subject_id: `0000030${String(index)}-0000-4000-8000-000000000000`,
+  ops_queue_id: QUEUES[0]?.id ?? '',
+  state,
+  state_changed_at: '2026-12-01T11:00:00.000Z',
+  opened_at: '2026-12-01T08:00:00.000Z',
+  version: index + 1,
+}));
+const PAGE: OpsQueueCasePageResponse = {
+  queue: { id: QUEUES[0]?.id ?? '', queue_key: 'DISPATCH' },
+  cases: CASES,
+  has_more: false,
+};
+
+describe('the queue page (D-4 to D-7)', () => {
+  const { services } = testServices(scriptedProvider(), CONFIGURED);
+  const take: TakeContext = {
+    deps: { drafts: services.drafts } as unknown as QueueDeps,
+    scope: 'queue-test',
+    userId: ME,
+    onDone: () => undefined,
+    onRefusal: () => undefined,
+  };
+  const takes = (markup: string): number => markup.split('data-action="take"').length - 1;
+
+  it('offers Take on every case but a RESOLVED one, and only with the key', () => {
+    const allowed = markupOf(<QueuePageBody page={PAGE} now={NOW} take={take} />);
+    expect(takes(allowed)).toBe(3);
+    const resolvedRow = allowed.slice(allowed.indexOf(`data-case="${CASES[3]?.id ?? ''}"`));
+    expect(resolvedRow.slice(0, resolvedRow.indexOf('</tr>'))).not.toContain('data-action="take"');
+    expect(takes(markupOf(<QueuePageBody page={PAGE} now={NOW} take={undefined} />))).toBe(0);
+  });
+
+  it('offers Take only to a holder of ops-case.assign whom the shell names', () => {
+    const deps = take.deps;
+    const handlers = { onDone: () => undefined, onRefusal: () => undefined };
+    const holder = { userId: ME, permissions: [OPS_QUEUE_PERMISSION, OPS_CASE_ASSIGN_PERMISSION] };
+    expect(takeContextFor(holder, deps, 'q', handlers)?.userId).toBe(ME);
+    expect(takeContextFor(holder, deps, 'q', handlers)?.scope).toBe('queue-q');
+    expect(
+      takeContextFor({ userId: ME, permissions: [OPS_QUEUE_PERMISSION] }, deps, 'q', handlers),
+    ).toBeUndefined();
+    expect(
+      takeContextFor({ permissions: holder.permissions }, deps, 'q', handlers),
+    ).toBeUndefined();
+    expect(takeContextFor(holder, undefined, 'q', handlers)).toBeUndefined();
+  });
+
+  it('keeps the server’s order: no client sort (D-4)', () => {
+    // newest first, as the server answers order=newest: a client sort by opened_at would reverse it
+    const shuffled = [CASES[2], CASES[0], CASES[3], CASES[1]]
+      .filter((c): c is OpsCaseSummary => c !== undefined)
+      .map((c, index) => ({ ...c, opened_at: `2026-11-2${String(9 - index)}T08:00:00.000Z` }));
+    const markup = markupOf(
+      <QueuePageBody page={{ ...PAGE, cases: shuffled }} now={NOW} take={undefined} />,
+    );
+    const order = [...markup.matchAll(/data-case="([0-9a-f-]+)"/g)].map((m) => m[1]);
+    expect(order).toEqual(shuffled.map((c) => c.id));
+  });
+
+  it('switches Take off while the list is stale or offline (D-6)', () => {
+    const { services: s } = testServices(scriptedProvider(), CONFIGURED);
+    const markup = render(
+      s,
+      <ShellContext.Provider value={{ userId: ME, staleLists: true }}>
+        <QueuePageBody page={PAGE} now={NOW} take={take} />
+      </ShellContext.Provider>,
+    );
+    expect(markup.match(/<button type="button" disabled="">Take<\/button>/g)).toHaveLength(3);
+  });
+
+  it('shows the short references and no link to a case page yet (D-7)', () => {
+    const markup = markupOf(<QueuePageBody page={PAGE} now={NOW} take={take} />);
+    expect(markup).toContain('<code>00000800</code>');
+    expect(markup).not.toContain(CASES[0]?.subject_id ?? 'x');
+    expect(markup).not.toContain('href="/ops/cases');
+  });
+
+  it('says how many it shows when the server has more, and that none matches when empty', () => {
+    const more = markupOf(
+      <QueuePageBody page={{ ...PAGE, has_more: true }} now={NOW} take={take} />,
+    );
+    expect(more).toContain('Showing the first 4 cases');
+    const none = markupOf(<QueuePageBody page={{ ...PAGE, cases: [] }} now={NOW} take={take} />);
+    expect(none).toContain('data-testid="queue-empty"');
+  });
+
+  it('the page gate refuses without ops-queue.read and mounts nothing', () => {
+    const refused = markupOf(
+      <QueuesOnly>
+        <p>SCREEN</p>
+      </QueuesOnly>,
+      [CREDENTIAL_REVIEW_PERMISSION],
+    );
+    expect(refused).toContain('data-state="forbidden"');
+    expect(refused).not.toContain('SCREEN');
+    expect(
+      markupOf(
+        <QueuesOnly>
+          <p>SCREEN</p>
+        </QueuesOnly>,
+        [OPS_QUEUE_PERMISSION],
+      ),
+    ).toContain('SCREEN');
+  });
+});
+
+describe('no invented threshold (OD-W8-05 open)', () => {
+  const dir = join(import.meta.dirname);
+  const sources = readdirSync(dir)
+    .filter((name) => name.endsWith('.tsx') && !name.endsWith('.test.tsx'))
+    .map((name) => readFileSync(join(dir, name), 'utf8'))
+    .concat(readFileSync(join(dir, '..', '..', 'lib', 'queues', 'filters.ts'), 'utf8'));
+
+  it('no colour, "overdue", "at risk", "SLA" or "target" in the queue screens', () => {
+    for (const text of sources) {
+      const code = text.replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '');
+      expect(code).not.toMatch(/overdue|at risk|\bSLA\b|target|className="(?!notice)/i);
+      expect(code).not.toMatch(/\b(red|amber|green|yellow)\b/i);
+    }
+  });
+});

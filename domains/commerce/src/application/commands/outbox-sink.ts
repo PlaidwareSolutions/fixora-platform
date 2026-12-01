@@ -9,7 +9,12 @@ import {
   PAYMENT_CAPTURED,
   PAYMENT_CAPTURE_FAILED,
   PAYMENT_CREATED,
+  PAYOUT_ELIGIBLE,
+  PAYOUT_FAILED,
+  PAYOUT_HELD,
+  PAYOUT_RELEASED,
   type PaymentAuthorizationFailedPayloadV1,
+  type PayoutEventPayloadV1,
   type PaymentAuthorizedPayloadV1,
   type PaymentCaptureFailedPayloadV1,
   type PaymentCapturedPayloadV1,
@@ -24,6 +29,7 @@ import {
 import type {
   Payment,
   PaymentRepository,
+  PayoutRepository,
   ReconciliationRepository,
 } from '../../domain/aggregates/model.js';
 import type { TransitionRecord } from '../../domain/state-machines/common.js';
@@ -71,13 +77,16 @@ export const EVENT_OF_RECORD: Readonly<Record<string, RecordEntry>> = Object.fre
   'Payment:failAuthorization': PAYMENT_AUTHORIZATION_FAILED,
   'Payment:confirmCapture': Object.freeze({ by: BY_FACT, fact: 'CAPTURE_CONFIRMED' as const }),
   'Payment:completeRefund': Object.freeze({ by: BY_FACT, fact: 'REFUND_COMPLETED' as const }),
-  // DISPUTE_OPENED and the payout events are registered with their producers (Part 2)
+  // DISPUTE_OPENED is registered with its producer (G-COM-004-7)
   'Payment:openDispute': PART_2,
-  'Payout:markPayoutEligible': PART_2,
-  'Payout:placePayoutHold': PART_2,
-  'Payout:requestPayoutRelease': PART_2,
-  'Payout:confirmPayoutRelease': PART_2,
-  'Payout:failPayoutRelease': PART_2,
+  // FIX-COM-002 Part 3 (P3-D9): the payout moves a person's command or the release's answer makes
+  'Payout:markPayoutEligible': PAYOUT_ELIGIBLE,
+  'Payout:placePayoutHold': PAYOUT_HELD,
+  // a pending ask is no fact of the provider's (as requestCapture)
+  'Payout:requestPayoutRelease': NO_EVENT,
+  'Payout:confirmPayoutRelease': PAYOUT_RELEASED,
+  'Payout:failPayoutRelease': PAYOUT_FAILED,
+  // PAYOUT_PAID has no producer until a later provider fact is applied (G-COM-002-8)
   'Payout:confirmPayoutPaid': PART_2,
 });
 
@@ -99,6 +108,8 @@ export interface SinkReaders {
     'loadPayment' | 'listAuthorizations' | 'listCaptures' | 'listRefunds'
   >;
   readonly reconciliation: Pick<ReconciliationRepository, 'loadReconciliationItem'>;
+  /** FIX-COM-002 Part 3: the payout as saved by a payout move. */
+  readonly payoutRecords: Pick<PayoutRepository, 'loadPayout'>;
 }
 
 const missing = (what: string): TypeError =>
@@ -271,7 +282,15 @@ async function eventOfFact(
   }
 }
 
-/** The event a record announces by itself, from the payment as saved. */
+/** The state each payout event announces (FIX-COM-002 Part 3, P3-D9). */
+const PAYOUT_EVENT_STATE: ReadonlyMap<CommerceEventIdentity, string> = new Map([
+  [PAYOUT_ELIGIBLE, 'ELIGIBLE'],
+  [PAYOUT_HELD, 'HOLD'],
+  [PAYOUT_RELEASED, 'RELEASED'],
+  [PAYOUT_FAILED, 'FAILED'],
+]);
+
+/** The event a record announces by itself, from the payment or payout as saved. */
 async function eventOfRecord(
   readers: SinkReaders,
   tx: Transaction,
@@ -279,6 +298,26 @@ async function eventOfRecord(
   identity: CommerceEventIdentity,
   actor: CommerceEventActor,
 ): Promise<CommerceOutboxEventInput> {
+  const payoutState = PAYOUT_EVENT_STATE.get(identity);
+  if (payoutState !== undefined) {
+    const payout = await readers.payoutRecords.loadPayout(tx, record.aggregateId);
+    // each payout move is handed over right after its own save, so the row is in the move's state
+    if (payout?.state !== payoutState || record.to !== payoutState) throw missing('payout');
+    const payload: PayoutEventPayloadV1<string> = {
+      payout_id: payout.id,
+      payment_id: payout.paymentId,
+      payee_organization_id: payout.payeeOrganizationId,
+      amount: toWire(payout.amount),
+      payout_state: payoutState,
+    };
+    return envelope(
+      identity,
+      { type: 'Payout', id: payout.id },
+      actor,
+      payout.stateChangedAt,
+      payload,
+    );
+  }
   if (identity !== PAYMENT_AUTHORIZATION_FAILED) {
     throw new TypeError(`commerce outbox writer: no builder for ${identity.constant}`);
   }

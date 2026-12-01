@@ -38,6 +38,16 @@ operations:
     - DeliverWebhook
     - RecordInboundWebhook
     - SyncExternalCatalog
+    # amendment 2026-12-01 (FIX-ECO-002, A-5; the last three named by the FIX-ECO-003 amendment)
+    - CreateIntegration
+    - RetireWebhookEndpoint
+    - GrantPartnerEntitlement
+    - RevokePartnerEntitlement
+    - DegradeIntegration
+    - RecoverIntegration
+    - RotateIntegrationCredential
+    # amendment 2026-12-01 (FIX-ECO-005, OD-W10-14 A)
+    - ResolveAttentionItem
   # Section 8
   queries:
     - GetPartner
@@ -46,6 +56,11 @@ operations:
     - GetPartnerEntitlements
     - GetWebhookDelivery
     - GetCatalogReference
+    # amendment 2026-12-01 (FIX-ECO-002, A-5)
+    - ListPartners
+    - ListIntegrations
+    # amendment 2026-12-01 (FIX-ECO-005, OD-W10-14 A)
+    - ListAttentionItems
   # Section 16
   jobs:
     - IntegrationSync
@@ -68,6 +83,11 @@ consumes:
   # G-ECO-DEL-1 (reporting half, 2026-11-29): the held report of the ADR-0017 account-deletion run
   # (docs/04-domains/13-ecosystem.md amendment 2026-11-29)
   - ACCOUNT_ERASURE_REQUESTED
+  # FIX-ECO-004 (2026-12-01; plan section 5, OD-W10-04 A): the integration-health subset, delivered
+  # to entitled partners (docs/04-domains/13-ecosystem.md amendment 2026-12-01, FIX-ECO-004)
+  - INTEGRATION_ACTIVATED
+  - INTEGRATION_DEGRADED
+  - INTEGRATION_DISABLED
 # Section 10, verbatim: the specification describes consumption by policy rather than by enumeration.
 consumes_statement: Selected canonical events exposed to entitled partners.
 # Section 11, verbatim. Targets are not resolved to package names here: no package-level dependency

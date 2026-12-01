@@ -5,10 +5,14 @@ import type { QueryRow, Transaction } from '@fixora/platform-database';
 import {
   type CustomerPaymentProfileReference,
   type CustomerPaymentProfileRepository,
+  FACT_AWAITING_REASONS,
+  FACT_SWEEP_OUTCOMES,
   PROVIDER_EVENT_DISPOSITIONS,
   type ProviderEvent,
   type ProviderEventFact,
+  type ProviderEventFactSweep,
   type ProviderEventRepository,
+  type SweepFact,
   type ReconciliationItem,
   type ReconciliationRepository,
 } from '../../domain/aggregates/model.js';
@@ -264,7 +268,8 @@ const FACT_OUTCOMES: readonly string[] = Object.freeze(['CONFIRMED', 'DECLINED',
 
 const FACT_COLUMNS = `f.provider_event_id, f.subject, f.outcome, a.currency,
   a.amount_minor::text AS amount_minor, f.echoed_operation_id, f.ask_kind, f.ask_operation_id,
-  f.needs_confirmation, f.disposition, f.reconciliation_item_id, f.recorded_at`;
+  f.ask_operation_echoed, f.needs_confirmation, f.disposition, f.reconciliation_item_id,
+  f.recorded_at`;
 const FACT_FROM = `commerce.provider_event_facts f
   LEFT JOIN commerce.provider_event_fact_amounts a ON a.provider_event_id = f.provider_event_id`;
 
@@ -277,6 +282,7 @@ interface FactRow extends QueryRow {
   readonly echoed_operation_id: string | null;
   readonly ask_kind: ProviderEventFact['ask']['kind'];
   readonly ask_operation_id: string | null;
+  readonly ask_operation_echoed: boolean | null;
   readonly needs_confirmation: boolean;
   readonly disposition: ProviderEventFact['disposition'];
   readonly reconciliation_item_id: string | null;
@@ -286,7 +292,11 @@ interface FactRow extends QueryRow {
 function toEventFact(row: FactRow): ProviderEventFact {
   const ask: ProviderEventFact['ask'] =
     row.ask_kind === 'RECORDED' && row.ask_operation_id !== null
-      ? Object.freeze({ kind: 'RECORDED', operationId: row.ask_operation_id })
+      ? Object.freeze({
+          kind: 'RECORDED',
+          operationId: row.ask_operation_id,
+          echoed: row.ask_operation_echoed,
+        })
       : Object.freeze({ kind: row.ask_kind === 'NONE' ? 'NONE' : 'HELD' });
   return Object.freeze({
     providerEventId: row.provider_event_id,
@@ -332,6 +342,13 @@ function assertEventFact(input: ProviderEventFact, operation: string): void {
   assertThat(isRecord(input.ask), operation, 'ask', 'an ask');
   if (input.ask.kind === 'RECORDED') {
     assertThat(isUuid(input.ask.operationId), operation, 'ask.operationId', 'a lowercase uuid');
+    const echoed: unknown = input.ask.echoed;
+    assertThat(
+      echoed === undefined || echoed === null || typeof echoed === 'boolean',
+      operation,
+      'ask.echoed',
+      'a boolean or null',
+    );
   } else {
     const kind: unknown = input.ask.kind;
     assertThat(kind === 'HELD' || kind === 'NONE', operation, 'ask.kind', 'RECORDED, HELD or NONE');
@@ -356,6 +373,143 @@ function assertEventFact(input: ProviderEventFact, operation: string): void {
   );
   assertThat(isDate(input.recordedAt), operation, 'recordedAt', 'a valid Date');
 }
+
+// provider fact sweep (FIX-COM-004 Part 3, plan P3-D4, P3-D8; migration 0113) ------------------
+
+const SWEEP_COLUMNS = `provider_event_id, restored_ask_kind, restored_operation_id,
+  needs_confirmation, settlement, outcome, awaiting_code, reconciliation_item_id, swept_at`;
+
+interface SweepRow extends QueryRow {
+  readonly provider_event_id: string;
+  readonly restored_ask_kind: 'RECORDED' | 'HELD' | 'NONE' | null;
+  readonly restored_operation_id: string | null;
+  readonly needs_confirmation: boolean | null;
+  readonly settlement: ProviderEventFactSweep['settlement'];
+  readonly outcome: ProviderEventFactSweep['outcome'];
+  readonly awaiting_code: ProviderEventFactSweep['reason'];
+  readonly reconciliation_item_id: string | null;
+  readonly swept_at: Date;
+}
+
+function toSweep(row: SweepRow): ProviderEventFactSweep {
+  return Object.freeze({
+    providerEventId: row.provider_event_id,
+    restored:
+      row.restored_ask_kind === null
+        ? null
+        : Object.freeze({
+            askKind: row.restored_ask_kind,
+            operationId: row.restored_operation_id,
+            needsConfirmation: row.needs_confirmation === true,
+          }),
+    settlement: row.settlement,
+    outcome: row.outcome,
+    reason: row.awaiting_code,
+    reconciliationItemId: row.reconciliation_item_id,
+    sweptAt: row.swept_at,
+  });
+}
+
+/** The event row's columns under `e.`, and the fact's, and whether a sweep record exists. */
+const SWEEP_FACT_SELECT = `SELECT e.id AS e_id, e.provider AS e_provider,
+  e.provider_event_id AS e_provider_event_id, e.event_kind AS e_event_kind,
+  e.provider_object_reference AS e_provider_object_reference, e.payment_id AS e_payment_id,
+  e.payout_id AS e_payout_id, e.occurred_at AS e_occurred_at, e.received_at AS e_received_at,
+  e.created_at AS e_created_at, ${FACT_COLUMNS},
+  (s.provider_event_id IS NOT NULL) AS swept
+  FROM ${FACT_FROM}
+  JOIN commerce.provider_events e ON e.id = f.provider_event_id
+  LEFT JOIN commerce.provider_event_fact_sweeps s ON s.provider_event_id = f.provider_event_id`;
+
+interface SweepFactRow extends FactRow {
+  readonly e_id: string;
+  readonly e_provider: string;
+  readonly e_provider_event_id: string;
+  readonly e_event_kind: string;
+  readonly e_provider_object_reference: string | null;
+  readonly e_payment_id: string | null;
+  readonly e_payout_id: string | null;
+  readonly e_occurred_at: Date;
+  readonly e_received_at: Date;
+  readonly e_created_at: Date;
+  readonly swept: boolean;
+}
+
+const toSweepFact = (row: SweepFactRow): SweepFact =>
+  Object.freeze({
+    event: toEvent({
+      id: row.e_id,
+      provider: row.e_provider,
+      provider_event_id: row.e_provider_event_id,
+      event_kind: row.e_event_kind,
+      provider_object_reference: row.e_provider_object_reference,
+      payment_id: row.e_payment_id,
+      payout_id: row.e_payout_id,
+      occurred_at: row.e_occurred_at,
+      received_at: row.e_received_at,
+      created_at: row.e_created_at,
+    }),
+    fact: toEventFact(row),
+    swept: row.swept,
+  });
+
+const SETTLEMENTS: readonly unknown[] = Object.freeze(['SETTLED', 'NOT_OPEN', 'NONE']);
+const RESTORED_ASKS: readonly unknown[] = Object.freeze(['RECORDED', 'HELD', 'NONE']);
+
+function assertSweep(input: ProviderEventFactSweep, operation: string): void {
+  assertThat(isRecord(input), operation, 'input', 'an object');
+  assertThat(isUuid(input.providerEventId), operation, 'providerEventId', 'a lowercase uuid');
+  const restored: unknown = input.restored;
+  if (restored !== null) {
+    assertThat(isRecord(restored), operation, 'restored', 'an object or null');
+    assertThat(
+      RESTORED_ASKS.includes(input.restored?.askKind),
+      operation,
+      'restored.askKind',
+      'RECORDED, HELD or NONE',
+    );
+    assertThat(
+      isOptionalUuid(input.restored?.operationId),
+      operation,
+      'restored.operationId',
+      'a lowercase uuid or null',
+    );
+    assertThat(
+      typeof input.restored?.needsConfirmation === 'boolean',
+      operation,
+      'restored.needsConfirmation',
+      'a boolean',
+    );
+  }
+  assertThat(
+    input.settlement === null || SETTLEMENTS.includes(input.settlement),
+    operation,
+    'settlement',
+    'SETTLED, NOT_OPEN, NONE or null',
+  );
+  assertThat(
+    (FACT_SWEEP_OUTCOMES as readonly unknown[]).includes(input.outcome),
+    operation,
+    'outcome',
+    'a sweep outcome',
+  );
+  assertThat(
+    input.reason === null || (FACT_AWAITING_REASONS as readonly unknown[]).includes(input.reason),
+    operation,
+    'reason',
+    'an awaiting reason or null',
+  );
+  assertThat(
+    isOptionalUuid(input.reconciliationItemId),
+    operation,
+    'reconciliationItemId',
+    'a lowercase uuid or null',
+  );
+  assertThat(isDate(input.sweptAt), operation, 'sweptAt', 'a valid Date');
+}
+
+const isLimit = (value: unknown): boolean =>
+  Number.isSafeInteger(value) && (value as number) >= 1 && (value as number) <= 1000;
 
 export function createProviderEventRepository(): ProviderEventRepository {
   return Object.freeze<ProviderEventRepository>({
@@ -434,8 +588,9 @@ export function createProviderEventRepository(): ProviderEventRepository {
         operation,
         `INSERT INTO commerce.provider_event_facts
            (provider_event_id, subject, outcome, echoed_operation_id, ask_kind, ask_operation_id,
-            needs_confirmation, disposition, reconciliation_item_id, recorded_at)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10) RETURNING provider_event_id`,
+            needs_confirmation, disposition, reconciliation_item_id, recorded_at,
+            ask_operation_echoed)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11) RETURNING provider_event_id`,
         [
           input.providerEventId,
           input.subject,
@@ -447,6 +602,7 @@ export function createProviderEventRepository(): ProviderEventRepository {
           input.disposition,
           input.reconciliationItemId,
           input.recordedAt,
+          input.ask.kind === 'RECORDED' ? (input.ask.echoed ?? null) : null,
         ],
       );
       if (input.amount !== null) {
@@ -491,6 +647,93 @@ export function createProviderEventRepository(): ProviderEventRepository {
         )
       ).rows[0];
       return row === undefined ? undefined : toEventFact(row);
+    },
+
+    async listSweepFacts(tx: Transaction, input) {
+      const operation = 'listSweepFacts';
+      assertTransaction(tx, operation);
+      assertThat(isRecord(input), operation, 'input', 'an object');
+      assertThat(isDate(input.recordedBefore), operation, 'recordedBefore', 'a valid Date');
+      assertThat(isLimit(input.limit), operation, 'limit', 'an integer from 1 to 1000');
+      // P3-D4, P2-D9: a held fact at once (it should join within one run), any other kept fact once
+      // the margin passed; oldest provider time first (provider_event_facts_open_idx narrows HELD
+      // and KEPT; the recorder's other dispositions need only the settlement checked again)
+      const { rows } = await tx.query<SweepFactRow>(
+        `${SWEEP_FACT_SELECT}
+          WHERE s.provider_event_id IS NULL
+            AND (f.disposition = 'HELD' OR f.recorded_at < $1)
+          ORDER BY e.occurred_at, e.id
+          LIMIT $2`,
+        [input.recordedBefore, input.limit],
+      );
+      return Object.freeze(rows.map(toSweepFact));
+    },
+
+    async loadSweepFact(tx: Transaction, providerEventId, options = {}) {
+      const operation = 'loadSweepFact';
+      assertTransaction(tx, operation);
+      assertThat(isUuid(providerEventId), operation, 'providerEventId', 'a lowercase uuid');
+      const lock = options.lock === true;
+      const row = (
+        await tx.query<SweepFactRow>(
+          `${SWEEP_FACT_SELECT} WHERE f.provider_event_id = $1${lock ? ' FOR UPDATE OF f' : ''}`,
+          [providerEventId],
+        )
+      ).rows[0];
+      if (row === undefined) return undefined;
+      if (!lock || row.swept) return toSweepFact(row);
+      // review m-7: under READ COMMITTED a row lock that waited re-checks the locked fact only, not
+      // the joined sweep record; a statement of its own, after the lock, sees a sweep another run
+      // committed while this one waited
+      const swept =
+        (
+          await tx.query<{ swept: boolean } & QueryRow>(
+            'SELECT EXISTS (SELECT 1 FROM commerce.provider_event_fact_sweeps WHERE provider_event_id = $1) AS swept',
+            [providerEventId],
+          )
+        ).rows[0]?.swept === true;
+      return toSweepFact(swept ? { ...row, swept } : row);
+    },
+
+    async recordFactSweep(tx: Transaction, input) {
+      const operation = 'recordFactSweep';
+      assertTransaction(tx, operation);
+      assertSweep(input, operation);
+      const row = await insertOne<SweepRow>(
+        tx,
+        operation,
+        `INSERT INTO commerce.provider_event_fact_sweeps
+           (provider_event_id, restored_ask_kind, restored_operation_id, needs_confirmation,
+            settlement, outcome, awaiting_code, reconciliation_item_id, swept_at)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9) RETURNING ${SWEEP_COLUMNS}`,
+        [
+          input.providerEventId,
+          input.restored?.askKind ?? null,
+          input.restored?.operationId ?? null,
+          input.restored?.needsConfirmation ?? null,
+          input.settlement,
+          input.outcome,
+          input.reason,
+          input.reconciliationItemId,
+          input.sweptAt,
+        ],
+      );
+      return toSweep(row);
+    },
+
+    async listFactsAwaitingPerson(tx: Transaction, input) {
+      const operation = 'listFactsAwaitingPerson';
+      assertTransaction(tx, operation);
+      assertThat(isRecord(input), operation, 'input', 'an object');
+      assertThat(isLimit(input.limit), operation, 'limit', 'an integer from 1 to 1000');
+      const { rows } = await tx.query<SweepRow>(
+        `SELECT ${SWEEP_COLUMNS} FROM commerce.provider_event_fact_sweeps
+          WHERE outcome = 'AWAITING_PERSON'
+          ORDER BY swept_at, provider_event_id
+          LIMIT $1`,
+        [input.limit],
+      );
+      return Object.freeze(rows.map(toSweep));
     },
   });
 }

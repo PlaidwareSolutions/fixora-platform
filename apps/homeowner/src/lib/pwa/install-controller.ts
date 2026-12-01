@@ -48,6 +48,7 @@ export type InstallReport = (
     | 'pwa_install_prompt_shown'
     | 'pwa_install_prompt_accepted'
     | 'pwa_install_prompt_dismissed'
+    | 'pwa_install_prompt_failed'
     | 'local_state_rejected',
   code?: string,
 ) => void;
@@ -193,7 +194,7 @@ export function createInstallController(options: {
           persist();
         }
       } catch {
-        report('error', 'pwa_install_prompt_dismissed', 'prompt_failed');
+        report('error', 'pwa_install_prompt_failed', 'prompt_failed');
       }
     },
     dismiss() {

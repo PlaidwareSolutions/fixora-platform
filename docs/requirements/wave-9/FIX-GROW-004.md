@@ -94,6 +94,12 @@ Set by the plan. Each key rule is broken by hand once and the named test must fa
 
 - H-2 (`CAMPAIGN_SEND_REQUESTED`, `docs/implementation/FIX-ENG-004-plan.md` hand-off H-2): published here; consumed by FIX-ENG-007.
 - H-4 (warranty and maintenance messages): recorded as having no producer.
+- From FIX-GROW-002 (`docs/implementation/FIX-GROW-002-plan.md` section 7):
+  - activate the `growth-aggregate-operation` retention class with its expiry operation and worker binding (the FIX-GROW-002 commands are idempotent by state and write no key, plan D-13);
+  - the erasure participant covers the staff ids FIX-GROW-002 records (`created_by_user_id` on campaigns, versions, audience definitions and segments; `validated_by_user_id` and `approved_by_user_id` on campaigns) as well as recipients;
+  - register the Growth job actor and add its key to Trust & Risk `EVALUATE_SYSTEM_ACTOR_KEYS` (until then the frequency evaluation is refused and every recipient is suppressed, G-GROW-002-3);
+  - declare the Trust & Risk definition `growth.promotional-frequency` with no values (OD-W9-05 stays open: no active version, so every recipient stays suppressed);
+  - write `CAMPAIGN_SEND_REQUESTED` v1 in the `RequestCampaignSend` transaction with the payload agreed with FIX-ENG-007 (I-1 of the Homeowner lane's FIX-ENG-007 plan draft: `sendRequestFor`'s references plus `campaign_type`, which `sendRequestFor` gains).
 
 ## Open Decisions
 

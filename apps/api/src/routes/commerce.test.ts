@@ -36,6 +36,12 @@ const OPERATIONS = [
   'reconcilePayment',
   'resolveReconciliationItem',
   'getPaymentAsStaff',
+  // FIX-COM-002 Part 3 (P3-D5, P3-D6, P3-D11)
+  'evaluatePayoutEligibility',
+  'releasePayout',
+  'getPayoutAsStaff',
+  // FIX-TECH-013 (plan D-3): the technician's own earnings
+  'getMyEarnings',
 ];
 
 function operation(id: string): Schema {
@@ -91,7 +97,7 @@ const CARD_DATA =
   /card|pan$|cvc|cvv|security_code|expir|account_number|routing|iban|bank|token|secret|password|ssn|tax_id/i;
 
 describe('FIX-COM-002: no Commerce route accepts or returns card data', () => {
-  test('the routes are exactly the eleven published operations', () => {
+  test('the routes are exactly the fifteen published operations', () => {
     expect(
       commerceRoutes(stubCommerceRoutes())
         .map((r) => r.operationId)
@@ -113,8 +119,15 @@ describe('FIX-COM-002: no Commerce route accepts or returns card data', () => {
     if (request !== undefined) expect(request.additionalProperties, id).toBe(false);
   });
 
-  test.each(['authorizePayment', 'adjustAuthorization', 'capturePayment', 'createPayment'])(
-    '%s takes no amount: the server reads the approved or held price',
+  test.each([
+    'authorizePayment',
+    'adjustAuthorization',
+    'capturePayment',
+    'createPayment',
+    'evaluatePayoutEligibility',
+    'releasePayout',
+  ])(
+    '%s takes no amount: the server reads the approved or held price (or the fixed payout amount)',
     (id) => {
       const request = requestSchema(operation(id));
       expect(Object.keys((request?.properties as object | undefined) ?? {})).not.toContain(
@@ -122,6 +135,27 @@ describe('FIX-COM-002: no Commerce route accepts or returns card data', () => {
       );
     },
   );
+});
+
+describe('FIX-COM-002 Part 3 (P3-D10): each payout route is checked on its own key', () => {
+  test('evaluate, release and the staff read name payout.evaluate, payout.release and payment.staff-read, with a recent sign-in on both commands', () => {
+    const access = Object.fromEntries(
+      commerceRoutes(stubCommerceRoutes()).map((route) => [route.operationId, route.access]),
+    ) as Record<
+      string,
+      { permission?: { key?: string }; recentAuthentication?: boolean } | undefined
+    >;
+    expect(access.evaluatePayoutEligibility).toMatchObject({
+      permission: { key: 'payout.evaluate' },
+      recentAuthentication: true,
+    });
+    expect(access.releasePayout).toMatchObject({
+      permission: { key: 'payout.release' },
+      recentAuthentication: true,
+    });
+    expect(access.getPayoutAsStaff?.permission?.key).toBe('payment.staff-read');
+    expect(access.getPayoutAsStaff?.recentAuthentication).not.toBe(true);
+  });
 });
 
 describe('FIX-COM-002 review NOTE and M1: the authorize allow-list and the replay advance', () => {
@@ -207,7 +241,7 @@ describe('FIX-COM-002 review NOTE and M1: the authorize allow-list and the repla
   });
 });
 
-describe('review round 2, B2: exactly the five provider commands re-run their advance on a replay', () => {
+describe('review round 2, B2: exactly the six provider commands re-run their advance on a replay', () => {
   test('the afterReplay set is pinned', () => {
     const declaring = commerceRoutes(stubCommerceRoutes())
       .filter((route) => route.afterReplay !== undefined)
@@ -219,6 +253,144 @@ describe('review round 2, B2: exactly the five provider commands re-run their ad
       'capturePayment',
       'reconcilePayment',
       'refundPayment',
+      // FIX-COM-002 Part 3 (P3-D7): the release's createPayout call, never re-sent on a replay
+      'releasePayout',
     ]);
+  });
+});
+
+describe('FIX-COM-002 Part 3: the release asks the provider only after its commit, never on its own', () => {
+  const advances: unknown[][] = [];
+  const committed: (() => Promise<void>)[] = [];
+  const OPERATION = '00000000-0000-4000-8000-000000000012';
+  const application = {
+    commands: {
+      releasePayout: () =>
+        Promise.resolve({
+          outcome: 'changed',
+          aggregateId: 'x',
+          data: { payout: {}, request: { operation_id: OPERATION, status: 'WAITING' } },
+          followUp: { operationId: OPERATION },
+        }),
+      evaluatePayoutEligibility: () =>
+        Promise.resolve({ outcome: 'changed', aggregateId: 'x', data: { payout: {} } }),
+    },
+    queries: {},
+    providerCalls: { advance: () => Promise.reject(new Error('not a payment call')) },
+    payoutCalls: {
+      advance: (...args: unknown[]) => {
+        advances.push(args);
+        return Promise.resolve({ kind: 'WAITING', reason: 'PENDING' });
+      },
+    },
+    transitionSink: { record: () => Promise.resolve() },
+  } as never;
+  const routes = commerceRoutes({ application });
+  const byId = (id: string) => {
+    const found = routes.find((r) => r.operationId === id);
+    if (found === undefined) throw new Error(id);
+    return found;
+  };
+  const request = (body: unknown) =>
+    ({
+      params: { payoutId: '00000000-0000-4000-8000-000000000011' },
+      body,
+      actor: { kind: 'user', id: '00000000-0000-4000-8000-000000000013' },
+      transaction: {},
+      expectedVersion: 3,
+      afterCommit: (step: () => Promise<void>) => committed.push(step),
+    }) as never;
+
+  test('the release answers 202 and its call is an after-commit step, not run in the handler', async () => {
+    const response = await byId('releasePayout').handle(
+      request({ expected_version: 3, reason: 'released by a person' }),
+    );
+    expect(response.status).toBe(202);
+    expect(advances).toEqual([]);
+    expect(committed).toHaveLength(1);
+    await committed[0]?.();
+    expect(advances).toEqual([[{ operationId: OPERATION }]]);
+  });
+
+  test('the evaluation asks no provider and registers no after-commit step', async () => {
+    const before = committed.length;
+    const response = await byId('evaluatePayoutEligibility').handle(
+      request({ expected_version: 3 }),
+    );
+    expect(response.status).toBe(200);
+    expect(committed).toHaveLength(before);
+    expect(byId('evaluatePayoutEligibility').afterReplay).toBeUndefined();
+  });
+
+  test('a replayed release re-runs its advance with noResend; a body field outside the allow-list is refused', async () => {
+    await byId('releasePayout').afterReplay?.(request({}), {
+      payout: {},
+      request: { operation_id: OPERATION, status: 'WAITING' },
+    });
+    expect(advances.at(-1)).toEqual([{ operationId: OPERATION }, { noResend: true }]);
+    await expect(
+      byId('releasePayout').handle(
+        request({ expected_version: 3, reason: 'r', amount: { amount_minor: 1, currency: 'USD' } }),
+      ),
+    ).rejects.toMatchObject({ code: 'COMMERCE_REQUEST_INVALID', details: { fields: ['amount'] } });
+  });
+});
+
+describe('FIX-TECH-013: the earnings route (plan D-2 to D-4)', () => {
+  const COMPANY = '00000000-0000-4000-8000-0000000000c1';
+  const USER = '00000000-0000-4000-8000-0000000000a1';
+  const asked: unknown[][] = [];
+  const known = new Set([COMPANY]);
+  const application = {
+    commands: {},
+    queries: {
+      getTechnicianEarnings: (...args: unknown[]) => {
+        asked.push(args);
+        return Promise.resolve({ contractor_id: COMPANY, as_of: 'x', has_more: false, jobs: [] });
+      },
+    },
+    providerCalls: {},
+    payoutCalls: {},
+  } as never;
+  const route = commerceRoutes({
+    application,
+    contractorExists: (id) => Promise.resolve(known.has(id)),
+  }).find((r) => r.operationId === 'getMyEarnings');
+  if (route === undefined) throw new Error('getMyEarnings is not mounted');
+  const request = (contractorId: string) =>
+    ({ params: { contractorId }, actor: { kind: 'user', id: USER } }) as never;
+
+  test('a GET on its own technician key, the technician session age, decided in the path company', async () => {
+    expect(route.method).toBe('GET');
+    expect(route.path).toBe('/api/v1/technician/contractors/:contractorId/earnings');
+    expect(route.access?.permission.key).toBe('technician.self.earnings.read');
+    expect(route.access?.sessionAge).toBe('technician');
+    expect(route.access?.recentAuthentication ?? false).toBe(false);
+    const organization = route.access?.organization;
+    expect(await organization?.(request(COMPANY))).toBe(COMPANY);
+    // an unknown company is the organization of nobody (the Authorizer denies)
+    expect(await organization?.(request('00000000-0000-4000-8000-0000000000c2'))).toBeUndefined();
+    // no Supply composed: nobody's company
+    const bare = commerceRoutes({ application }).find((r) => r.operationId === 'getMyEarnings');
+    expect(await bare?.access?.organization?.(request(COMPANY))).toBeUndefined();
+  });
+
+  test('the query is asked for the authenticated caller and the path company only', async () => {
+    await route.handle(request(COMPANY));
+    expect(asked.at(-1)).toEqual([{ userId: USER }, COMPANY]);
+    await expect(route.handle(request('not-a-uuid'))).rejects.toMatchObject({
+      code: 'COMMERCE_REQUEST_INVALID',
+    });
+  });
+
+  test('the published answer names no amount, fee, share, currency, payment or reference (OD-W6-20 A)', () => {
+    const names = responseSchemas(operation('getMyEarnings')).flatMap((schema) =>
+      propertyNames(schema),
+    );
+    expect(
+      names.filter((name) =>
+        /amount|minor|currency|fee|share|payment|payee|reference|payout_id/i.test(name),
+      ),
+    ).toEqual([]);
   });
 });
