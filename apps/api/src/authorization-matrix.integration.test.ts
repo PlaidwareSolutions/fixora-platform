@@ -12,6 +12,7 @@ import { SUPPLY_PERMISSIONS } from '@fixora/domain-marketplace-supply/applicatio
 import { SERVICE_PERMISSIONS } from '@fixora/domain-service-execution/application';
 import { ENGAGEMENT_PERMISSIONS } from '@fixora/domain-engagement/application';
 import { COMMERCE_PERMISSIONS } from '@fixora/domain-commerce/application';
+import { ECOSYSTEM_PERMISSIONS } from '@fixora/domain-ecosystem/application';
 import { OPERATIONS_PERMISSIONS } from '@fixora/domain-operations/application';
 import { PERMISSION_TABLE as TRUST_RISK_PERMISSIONS } from '@fixora/domain-trust-risk/application';
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
@@ -331,6 +332,15 @@ const ROLE_MATRIX: Readonly<Record<string, readonly string[]>> = Object.freeze({
     'ops-manual-action.propose',
     'ops-manual-action.authorize',
     'ops-manual-action.execute',
+    // FIX-ECO-002 (the identity-ecosystem-permissions migration): the Ecosystem staff keys,
+    // platform_admin only
+    'ecosystem.partner.create',
+    'ecosystem.partner.read',
+    'ecosystem.integration.read',
+    'ecosystem.integration.configure',
+    'ecosystem.integration.state.change',
+    'ecosystem.entitlement.change',
+    'ecosystem.external-identifier.map',
   ],
 });
 
@@ -409,6 +419,8 @@ const DECLARED = new Map<string, string | null>(
     ...FEATURE_FLAG_PERMISSIONS,
     ...EVENT_REDELIVERY_PERMISSIONS,
     ...OPERATIONS_PERMISSIONS,
+    // FIX-ECO-002: the seven Ecosystem keys
+    ...ECOSYSTEM_PERMISSIONS,
   ].map((declared) => [declared.permission.key, declared.resourceType]),
 );
 

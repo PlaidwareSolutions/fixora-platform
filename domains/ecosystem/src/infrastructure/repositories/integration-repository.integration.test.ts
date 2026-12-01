@@ -111,7 +111,8 @@ describe('FIX-ECO-001: the integration repository', () => {
         ),
       ),
     );
-    expect(update.constraint).toBe('webhook_endpoints_append_only');
+    // FIX-ECO-002 D-14: the guard fixes every column but the one-time retirement
+    expect(update.constraint).toBe('webhook_endpoints_identity_fixed');
   });
 
   test('two child writes racing at one version: exactly one wins', async () => {

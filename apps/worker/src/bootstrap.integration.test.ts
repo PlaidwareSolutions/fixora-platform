@@ -426,6 +426,7 @@ describe('fixora-worker bootstrap against real services', () => {
         'identity-privacy-export', // FIX-ID-006 Part C, founder round 15
         'service-aggregate-operation', // FIX-SVC-004 D-12
         'engagement-aggregate-operation', // FIX-ENG-004 D-13
+        'ecosystem-aggregate-operation', // FIX-ECO-002 D-16
       ],
       deferred_classes: [
         'webhook-receipt-marker',
@@ -534,7 +535,6 @@ describe('fixora-worker bootstrap against real services', () => {
         'ecosystem-external-identifier',
         'ecosystem-external-catalog-ref',
         'ecosystem-sync-checkpoint',
-        'ecosystem-aggregate-operation',
         // FIX-OPS-001 D-13: every operations table, deferred (OD-W8-12)
         'operations-queue',
         'operations-case',
@@ -626,7 +626,7 @@ describe('fixora-worker bootstrap against real services', () => {
     expect(state?.last_succeeded_at).toBeInstanceOf(Date);
     expect(state?.last_finished_at).toBeInstanceOf(Date);
     expect(state?.last_summary).toEqual({
-      batches: 9, // FIX-SVC-004 D-12: + service-aggregate-operation; FIX-ENG-004 D-13: + engagement
+      batches: 10, // FIX-SVC-004 D-12: + service-aggregate-operation; FIX-ENG-004 D-13: + engagement; FIX-ECO-002 D-16: + ecosystem
       deleted: 0,
       classes: [
         'http-idempotency-key',
@@ -638,6 +638,7 @@ describe('fixora-worker bootstrap against real services', () => {
         'identity-privacy-export',
         'service-aggregate-operation',
         'engagement-aggregate-operation',
+        'ecosystem-aggregate-operation',
       ].map((data_class) => ({
         data_class,
         outcome: 'completed',
@@ -1052,6 +1053,7 @@ describe('fixora-worker bootstrap against real services', () => {
           'identity-privacy-export',
           'service-aggregate-operation',
           'engagement-aggregate-operation',
+          'ecosystem-aggregate-operation',
         ].map((data_class) => ({
           data_class,
           outcome: 'not_run',

@@ -325,9 +325,9 @@ describe('G-ECO-DEL-1: the Ecosystem held report against PostgreSQL', () => {
     await seedRowsOf(userId);
     await deliver(request(newId(), userId));
     // the guard that fires is named: <table>_append_only for the append-only tables, <table>_no_delete
-    // otherwise; aggregate_operations has no DELETE guard (its class expires it once FIX-ECO-002 binds
-    // the operation), so it is not probed
-    const APPEND_ONLY = new Set(['partners', 'partner_organizations', 'webhook_endpoints']);
+    // otherwise (webhook_endpoints since FIX-ECO-002 D-14 made retirement writable); aggregate_operations
+    // has no DELETE guard (its retention class expires it), so it is not probed
+    const APPEND_ONLY = new Set(['partners', 'partner_organizations']);
     for (const table of ECOSYSTEM_TABLES.filter((t) => t !== 'aggregate_operations')) {
       const refused = await refusal(inTx((tx) => tx.query(`DELETE FROM ecosystem.${table}`)));
       expect(refused.constraint, table).toBe(
