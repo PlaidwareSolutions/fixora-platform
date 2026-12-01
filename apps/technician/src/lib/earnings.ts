@@ -117,10 +117,22 @@ export type EarningsDisplay =
     };
 
 /**
+ * A failed read that is a refusal, not a failure to answer: the server no longer says the person may
+ * see the list (review nit 4: the one set both `earningsDisplay` and the panel's kept list use).
+ */
+export function isEarningsRefusal(state: ClientState): boolean {
+  return (
+    state === 'forbidden' ||
+    state === 'not_found' ||
+    state === 'session_expired' ||
+    state === 'account_restricted'
+  );
+}
+
+/**
  * What the screen shows (plan D-11): the latest answer when it succeeded and the device says it is
  * online; otherwise the last good answer, if there is one, marked stale with the reason, never as
- * current; with none, the latest read's own state. A refusal (`forbidden`, `not_found`,
- * `session_expired`) never shows an earlier list: the server no longer says the person may see it.
+ * current; with none, the latest read's own state. A refusal (`isEarningsRefusal`) never shows an earlier list: the server no longer says the person may see it.
  */
 export function earningsDisplay(input: {
   readonly latest: EarningsRead;
@@ -129,12 +141,7 @@ export function earningsDisplay(input: {
 }): EarningsDisplay {
   const { latest, lastGood, online } = input;
   if (latest.phase === 'error') {
-    const refused =
-      latest.state === 'forbidden' ||
-      latest.state === 'not_found' ||
-      latest.state === 'session_expired' ||
-      latest.state === 'account_restricted';
-    if (lastGood !== undefined && !refused) {
+    if (lastGood !== undefined && !isEarningsRefusal(latest.state)) {
       return { kind: 'stale', view: lastGood, reason: online ? 'read_failed' : 'offline' };
     }
     return { kind: 'error', state: latest.state, correlationId: latest.correlationId };

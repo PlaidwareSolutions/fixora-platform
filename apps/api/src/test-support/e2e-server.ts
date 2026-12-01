@@ -949,8 +949,8 @@ export async function startE2eApi(): Promise<{ close(): Promise<void> }> {
               }),
             }),
           },
-          // FIX-TECH-013: the Commerce routes over the bootstrap's ports, every read on the decision
-          // pool. No payment provider is composed (OD-W6-17) and no Commerce policy version is
+          // FIX-TECH-013: the Commerce routes as the bootstrap composes them: Commerce itself on the
+          // request pool, its ports on the decision pool. No payment provider is composed (OD-W6-17) and no Commerce policy version is
           // declared here, so every payment command fails closed exactly as in the bootstrap; the
           // technician's earnings read (getMyEarnings) is the route the browser journey exercises
           commerce: {

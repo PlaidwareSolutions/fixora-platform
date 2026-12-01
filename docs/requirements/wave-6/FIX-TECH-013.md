@@ -46,7 +46,7 @@ Server-side; the client never grants.
 
 ## API Contracts
 
-`GET /api/v1/technician/earnings` (FIX-COM-002).
+`GET /api/v1/technician/earnings` (FIX-COM-002). Published as `GET /api/v1/technician/contractors/{contractorId}/earnings` (`getMyEarnings`): API contract specification, amendment 2026-12-01 (FIX-TECH-013).
 
 ## Events Published
 

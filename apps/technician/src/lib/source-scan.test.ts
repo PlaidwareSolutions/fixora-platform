@@ -1890,6 +1890,13 @@ describe('FIX-TECH-013 earnings source scans', () => {
     expect(screen).toMatch(/onClick=\{again\}/);
   });
 
+  it('the panel drops its kept list on exactly the refusals the display uses (review nit 4)', () => {
+    const screen = code(join(SRC, 'components/earnings.tsx'));
+    expect(screen.match(/setLastGood\(undefined\)/g)).toHaveLength(1);
+    expect(screen).toMatch(/if \(isEarningsRefusal\(state\)\) setLastGood\(undefined\)/);
+    expect(code(join(SRC, 'lib/earnings.ts'))).toMatch(/!isEarningsRefusal\(latest\.state\)/);
+  });
+
   it('no amount is named anywhere on the screen (OD-W6-20 A under FD-11)', () => {
     for (const name of earningsFiles) {
       expect(code(join(SRC, name)), name).not.toMatch(

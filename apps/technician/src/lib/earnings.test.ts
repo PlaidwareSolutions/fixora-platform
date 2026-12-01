@@ -6,6 +6,7 @@ import {
   type EarningsView,
   PAYOUT_STATUS_COPY,
   earningsDisplay,
+  isEarningsRefusal,
   loadEarnings,
   payoutStatusCopy,
   watchConnectivity,
@@ -103,7 +104,13 @@ describe('payout status words (D-10)', () => {
 describe('earningsDisplay (D-11): stale is shown as stale, never as current', () => {
   const ok = { phase: 'success' as const, view };
   const failed = (
-    state: 'unavailable' | 'offline' | 'forbidden' | 'not_found' | 'session_expired',
+    state:
+      | 'unavailable'
+      | 'offline'
+      | 'forbidden'
+      | 'not_found'
+      | 'session_expired'
+      | 'account_restricted',
   ) => ({
     phase: 'error' as const,
     state,
@@ -138,7 +145,12 @@ describe('earningsDisplay (D-11): stale is shown as stale, never as current', ()
   });
 
   it('a refusal never shows an earlier list; with no earlier list a failure is its own state', () => {
-    for (const state of ['forbidden', 'not_found', 'session_expired'] as const) {
+    for (const state of [
+      'forbidden',
+      'not_found',
+      'session_expired',
+      'account_restricted',
+    ] as const) {
       expect(earningsDisplay({ latest: failed(state), lastGood: view, online: true })).toEqual({
         kind: 'error',
         state,
@@ -179,5 +191,22 @@ describe('watchConnectivity (D-11): a reconnect re-reads, going offline marks st
     expect(() => {
       watchConnectivity(undefined, { onOnline: () => 0, onOffline: () => 0 })();
     }).not.toThrow();
+  });
+});
+
+describe('isEarningsRefusal (review nit 4): the one refusal set of the display and the kept list', () => {
+  it('forbidden, not found, an expired session and a restricted account are refusals', () => {
+    for (const state of [
+      'forbidden',
+      'not_found',
+      'session_expired',
+      'account_restricted',
+    ] as const)
+      expect(isEarningsRefusal(state)).toBe(true);
+  });
+
+  it('a failure to answer is not a refusal (the earlier list is kept, marked stale)', () => {
+    for (const state of ['unavailable', 'offline'] as const)
+      expect(isEarningsRefusal(state)).toBe(false);
   });
 });

@@ -16,6 +16,7 @@ import {
   loadEarnings,
   payoutStatusCopy,
   watchConnectivity,
+  isEarningsRefusal,
 } from '../lib/earnings';
 import { ROUTES } from '../lib/routes';
 import { whenUtc } from '../lib/time';
@@ -200,7 +201,7 @@ export function EarningsPanel({
           correlationId,
         });
         // a refusal ends what the person may see: no earlier list is kept after it
-        if (state === 'forbidden' || state === 'not_found') setLastGood(undefined);
+        if (isEarningsRefusal(state)) setLastGood(undefined);
         setStored({
           attempt,
           read: { phase: 'error', state, correlationId: answer.failure.correlationId },
