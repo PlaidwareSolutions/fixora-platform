@@ -4,7 +4,7 @@ The Railway configuration of Fixora, as source-controlled data (FIX-DEP-001, dec
 `docs/implementation/FIX-DEP-001-plan.md`), one manifest per environment: `development.json` and
 `staging.json` (FIX-DEP-002, decisions D1 to D12 in `docs/implementation/FIX-DEP-002-plan.md`), each
 its own project in the same workspace, applied by one toolset with the environment as a parameter.
-Production is FIX-DEP-003's and is refused by the rules. Railway's Config as Code (`railway.json`) is not used:
+`production.json` (FIX-DEP-003 Part 1, decisions D-1 to D-9 in `docs/implementation/FIX-DEP-003-plan.md`) is configuration only: Production does not exist, and `apply.mjs` refuses it while any ID, the region, the budget or the backup posture is unset (section "production.json" below). Railway's Config as Code (`railway.json`) is not used:
 new services can no longer adopt it and it stops being read on 2026-12-01. Whether to move to
 Railway's Infrastructure as Code later is open with the owner (OD-DEP-001-03).
 
@@ -494,8 +494,8 @@ The references come from the repository:
 - the cross-field rules the API, the worker and the outbox enforce at start-up, including
   `API_SSE_HEARTBEAT_MS` shorter than `API_SSE_MAX_LIFETIME_MS`;
 - across every manifest of this directory (FIX-DEP-002 D4, D9): `RAILWAY_ISOLATION` refuses a file
-  whose `environment.name` is not its file name or not `development` or `staging`, a `requirement`
-  other than the environment's owner (`FIX-DEP-001`, `FIX-DEP-002`), any shared-variable Railway
+  whose `environment.name` is not its file name or not `development`, `staging` or `production`, a
+  `requirement` other than the environment's owner (`FIX-DEP-001`, `FIX-DEP-002`, `FIX-DEP-003`), any shared-variable Railway
   reference, and one project ID, environment ID or project name in two files; `RAILWAY_BUDGET`
   refuses a `shared` list that does not name its own environment, names one with no manifest, or
   manifests of one shared budget whose budgets differ. Findings name the files, never an ID.
@@ -760,6 +760,28 @@ owner's (spend, with FIX-DEP-003).
 - **Prefer a flag** to an emergency branch (IDS section 36): switching a feature off is not a
   release.
 
+## production.json (FIX-DEP-003 Part 1)
+
+Production exists only when the owner creates it (OD-W11-03). Until then this file describes it and
+nothing applies it:
+
+| Field                                     | Value and rule                                                                                                                                                                                                                                                                                                             |
+| ----------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `workspace`, `project`, `environment` IDs | `null`; the workspace name too (where Production lives is OD-W11-03). `apply`, `plan`, `verify` and the smoke refuse, exit 2, no call (D1). No project ID, environment ID or project name in two manifests (`RAILWAY_ISOLATION`)                                                                                           |
+| every service's `region`                  | `null` until OD-W11-03; once set, only `us-east4-eqdc4a` passes until a decision amends `REGION` (`RAILWAY_REGION`)                                                                                                                                                                                                        |
+| `budget`                                  | `null` until OD-W11-03; once set, a monitored budget of Production alone: no `shared`, and no test environment's `shared` may name `production` (`RAILWAY_BUDGET`, D-3). `spend.mjs` refuses it while null                                                                                                                 |
+| `recovery`                                | exactly `{ providerBackups: null, pitr: null, drill }` until OD-W11-05; no other value passes until that answer amends `RAILWAY_RECOVERY` (D-4)                                                                                                                                                                            |
+| adapters                                  | `AUTH_PROVIDER` `unselected`, `PUBLIC_AUTH_PROVIDER` `none`, `EMAIL_PROVIDER` `none`, `DIAGNOSIS_AI_PROVIDER` `none`, `DIAGNOSIS_PROCESSING` `off`, `FULFILLMENT_MATCHING_ENABLED` `false`; no `R2_*` key and no `PUBLIC_STORAGE_ORIGIN`. Anything else is `RAILWAY_PRODUCTION` (D-5); switching one on is FIX-PROD-008's  |
+| sealed variables                          | `fixora-api` seals exactly `DATABASE_MIGRATION_URL`, the three public web clients only `PUBLIC_AUTH_PROVIDER_PUBLIC_TOKEN`, every other service nothing (`PRODUCTION_SEALED_ALLOWED`): an adapter or storage key moved into `sealedVariables` is `RAILWAY_PRODUCTION`, since `verify` reads a sealed name by presence only |
+| `fixora-api` migration login              | `DATABASE_MIGRATION_URL`, the migration login `db:migrate` requires in Production (FIX-DEP-008 D-2); its absence is `RAILWAY_PRODUCTION`                                                                                                                                                                                   |
+| host-derived web keys                     | `PUBLIC_API_BASE_URL` and `PUBLIC_TECHNICIAN_APP_ORIGIN` are absent while the role has no Production host, and exactly its `https://` origin once it has one (D-6)                                                                                                                                                         |
+
+`apply.mjs` checks, in order: the IDs (D1), then `productionUnset` (region, budget,
+`recovery.providerBackups`, `recovery.pitr`), then every rule, and only then links. Because
+`RAILWAY_RECOVERY` accepts no Production posture yet, Production cannot be applied before OD-W11-05 is
+answered and recorded, whatever else is filled in. Part 2 (the owner's creation, then `apply` and
+`verify` at the owner's cue) records its evidence in `docs/implementation/FIX-DEP-003-plan.md`.
+
 ## Before Production (hand-offs to FIX-DEP-003)
 
 Decisions other requirements left for the Production project, each needing the owner's decision before
@@ -779,8 +801,8 @@ it changes:
   edge. Until origin lock-down (OD-SEC-002-07), a custom domain is still reachable around Cloudflare
   through Railway's shared edge; the owner accepted that for Development (OD-DEP-004-05).
 - R2 buckets and credentials: FIX-DEP-005. Turnstile keys: with the client requirements that need them.
-- Production: FIX-DEP-003, and where it lives (OD-DEP-001-06 is answered for Staging only).
-- Production itself and its manifest: FIX-DEP-003. Its promotion, approval and rollback are the
+- Production's creation, where it lives and its budget: the owner (OD-W11-03; OD-DEP-001-06 is
+  answered for Staging only). Its manifest is `production.json` above (FIX-DEP-003 Part 1). Its promotion, approval and rollback are the
   section above (FIX-DEP-008); the Deployment Manifest section 14 and IDS section 36 wording (finding
   M13) carries a dated FIX-DEP-008 note.
 - A separate migration credential on Development and Staging: deferred by OD-DEP-002-02 (one login);

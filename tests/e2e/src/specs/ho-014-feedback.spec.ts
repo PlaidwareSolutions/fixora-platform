@@ -1,6 +1,14 @@
 import type { Page, Route } from '@playwright/test';
 
 import {
+  DESKTOP,
+  PHONE,
+  axe,
+  collectReports,
+  keyboard,
+  structural,
+} from '../harness/a11y-baseline.js';
+import {
   API_ORIGIN,
   WEB_ORIGIN,
   checkMockedAnswer,
@@ -305,4 +313,52 @@ test('offline: nothing is sent and the page says it needs a connection; back onl
   await page.getByTestId('completion-feedback-send').click();
   await expect(page.getByTestId('completion-feedback-notice')).toHaveAttribute('data-kind', 'sent');
   expect(stub.sent).toHaveLength(1);
+});
+
+/*
+ * FIX-HO-020 AC-1, AC-2 (plan D-2, D-6): the E2E composition does not feed Engagement's consumers, so
+ * no feedback request is made after a live sign-off (`ho-020-a11y-service-live.spec.ts`); the
+ * feedback section's accessibility checks and its `review_submitted` event are proved here.
+ */
+test('FIX-HO-020: the feedback section passes the agreed checks at both widths; review_submitted carries the correlation id of the submit and nothing else of the review', async ({
+  page,
+  signInAs,
+}) => {
+  await signInAs('homeowner');
+  const reports = collectReports(page);
+  const submitted: (string | undefined)[] = [];
+  page.on('request', (request) => {
+    if (request.method() === 'POST' && request.url().endsWith(`/reviews/${REVIEW}/submit`))
+      submitted.push(request.headers()['x-correlation-id']);
+  });
+  await install(page);
+  await open(page);
+  for (const size of [PHONE, DESKTOP]) {
+    await page.setViewportSize(size);
+    await expect(page.getByTestId('completion-feedback-form')).toBeVisible();
+    expect(await axe(page)).toEqual([]);
+    expect(await structural(page, size === PHONE)).toEqual([]);
+  }
+  expect(await keyboard(page)).toEqual([]);
+  await page.getByTestId('completion-feedback-would_book_again-YES').check();
+  await page.getByTestId('completion-feedback-send').click();
+  await expect(page.getByTestId('completion-feedback-notice')).toHaveAttribute('data-kind', 'sent');
+  await expect.poll(() => reports.some((r) => r.name === 'review_submitted')).toBe(true);
+  const events = reports.filter((r) => r.name === 'review_submitted');
+  expect(submitted).toHaveLength(1);
+  expect(events).toEqual([
+    {
+      kind: 'funnel',
+      name: 'review_submitted',
+      route: '/service/[requestId]/complete',
+      correlationId: submitted[0],
+      app: 'homeowner',
+      version: expect.any(String) as unknown,
+      sessionId: expect.stringMatching(/^[0-9a-f-]{36}$/) as unknown,
+    },
+  ]);
+  const text = JSON.stringify(reports);
+  for (const secret of [REQUEST, WO, REVIEW, 'YES', 'would_book_again']) {
+    expect(text).not.toContain(secret);
+  }
 });

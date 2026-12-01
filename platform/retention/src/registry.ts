@@ -1067,7 +1067,7 @@ export const RETENTION_CLASSES: RetentionRegistry = Object.freeze([
         'ecosystem-webhook-delivery',
         'ecosystem.webhook_deliveries',
         'CONFIDENTIAL',
-        'Outbound deliveries of an entitled Ecosystem event to a partner endpoint: ids, event type and state; no payload.',
+        'Outbound deliveries of an entitled Ecosystem event to a partner endpoint: ids, event type, state, the attempt count and instants; no payload (the partner body is rebuilt from ids, FIX-ECO-004 D-7).',
       ],
       [
         'ecosystem-partner-entitlement',
@@ -1092,6 +1092,13 @@ export const RETENTION_CLASSES: RetentionRegistry = Object.freeze([
         'ecosystem.sync_checkpoints',
         'INTERNAL',
         'How far a sync of one integration feed has read: an opaque partner position and the sync time.',
+      ],
+      // FIX-ECO-004 (plan D-14): the items needing a person (OD-W10-14 A)
+      [
+        'ecosystem-attention-item',
+        'ecosystem.attention_items',
+        'INTERNAL',
+        'Integration items needing a person (OD-W10-14 A): a delivery that ended FAILED_FINAL or a job finding; closed kinds and reason codes and ids only (append only).',
       ],
     ] as const
   ).map(([id, table, classification, description]) =>

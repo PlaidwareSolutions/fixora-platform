@@ -805,7 +805,8 @@ describe('FIX-DEP-007 migration gate against a real PostgreSQL', () => {
       expect(plan.pending).toEqual([]);
       expect(plan.applied).toEqual([]);
       expect(await snapshot()).toEqual(stored);
-      // the ecosystem schema is created empty: nothing is seeded, backfilled or copied from a home
+      // the ecosystem schema is created empty: nothing is seeded, backfilled or copied from a home (12
+      // tables at the newest migration: FIX-ECO-004 adds attention_items)
       expect(
         await ta().rows<{ tables: string; rows: string }>(
           `SELECT count(*)::text AS tables,
@@ -816,7 +817,7 @@ describe('FIX-DEP-007 migration gate against a real PostgreSQL', () => {
                    + (SELECT count(*) FROM ecosystem.external_catalog_refs))::text AS rows
            FROM information_schema.tables WHERE table_schema = 'ecosystem'`,
         ),
-      ).toEqual([{ tables: '11', rows: '0' }]);
+      ).toEqual([{ tables: '12', rows: '0' }]);
       await db().awaitMigrations({ waitMs: 0 });
     } finally {
       await rm(scratch, { recursive: true, force: true });

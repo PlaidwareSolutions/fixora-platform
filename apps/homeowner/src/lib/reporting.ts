@@ -1,8 +1,23 @@
+import { OPERATIONS, isUuid, randomId } from '@fixora/api-client';
+
+import { TELEMETRY_EVENTS, eventOf } from './telemetry/events';
+import { UNMATCHED_ROUTE, routeTemplate } from './telemetry/route-template';
+import { REPORT_CODES, REPORT_STATES } from './telemetry/vocabulary';
+
 /**
- * Client reporting (FIX-HO-001 D12; OD-HO-001-05 keeps the vendor open): a vendor-neutral port with
- * a redacting composer. Reports carry a kind, a name, the route, a stable code, the correlation id
- * and a state, never personal data or session material: a field whose name looks like a credential,
- * a key, an email address or a provider subject is refused before any sink sees it.
+ * Client reporting (FIX-HO-001 D12; OD-HO-001-05 keeps the vendor open): a vendor-neutral port with a
+ * strict composer. FIX-HO-020 (OD-W7-21 option A; precedent FIX-TECH-019) makes it an allow-list:
+ *
+ * - a report names an event of the catalog (`telemetry/events.ts`) with its kind, or it is dropped;
+ * - the route is always the page's TEMPLATE (`telemetry/route-template.ts`), never the address bar;
+ * - exactly the fields of `REPORT_FIELDS` exist, each with its own check (a closed vocabulary, a
+ *   UUID, an operation id of the contract), and an event carries only the optional fields of its
+ *   catalog row, so free text, an address, an email, a phone number or an identifier cannot pass
+ *   in any field; any other field or value drops the WHOLE report (never a partial report);
+ * - `app`, `version` and `sessionId` (OD-W7-21 A: "app, version, session"; Client Experience
+ *   Standard section 28) are stamped by the app's reporter only; a call site that passes one drops
+ *   its report. The session id is a random id made for this page load and held in memory: never the
+ *   sign-in session, a token or the provider's subject, never stored, never sent to the API.
  */
 
 export type ReportKind = 'error' | 'funnel';
@@ -18,73 +33,12 @@ export const FIRST_TASK_EVENTS = Object.freeze({
   serviceRequestSent: 'booking_request_sent',
 } as const);
 
-/** The funnel events of FIX-HO-001 (no personal data; the app README lists them). */
-export const FUNNEL_EVENTS = Object.freeze([
-  'sign_in_started',
-  'sign_in_completed',
-  // FIX-HO-021 (password sign-up, reset and passkeys): names only, never an address, code, token or credential id
-  'sign_up_started',
-  'verification_sent',
-  'email_verification_completed',
-  'reset_requested',
-  'reset_completed',
-  'passkey_registered',
-  'passkey_removed',
-  'terms_accepted_viewed',
-  'household_created_viewed',
-  // FIX-HO-002 (property onboarding)
-  'property_onboarding_started',
-  'zone_check_completed',
-  'property_created_viewed',
-  'equipment_step_completed',
-  'equipment_step_skipped',
-  'waitlist_offer_viewed',
-  'waitlist_joined_viewed',
-  // FIX-HO-003 (property dashboard)
-  'property_dashboard_viewed',
-  'equipment_list_viewed',
-  'fact_provenance_viewed',
-  // FIX-HO-004 (diagnostic intake): names only, never a question key, an answer or a case id
-  'diagnostic_started',
-  'diagnostic_question_answered',
-  'diagnostic_safety_shown',
-  // FIX-HO-005 (capture and upload): names and closed reasons only, never a link, key, file name or case id
-  'capture_consent_granted',
-  'capture_permission_denied',
-  'upload_started',
-  'upload_retried',
-  'upload_confirmed',
-  'upload_failed',
-  'capture_submitted',
-  // FIX-HO-006 (progress): names and a closed step only, never a case id, wording or time
-  'diagnostic_status_viewed',
-  'diagnostic_status_recovered',
-  // FIX-HO-007 (result): names and a closed state only, never a case id, a code, wording or a time
-  'diagnostic_result_viewed',
-  'diagnostic_result_safety_shown',
-  'diagnostic_result_next_step',
-  // FIX-HO-008 (service request): names and a closed state only, never an id, a window, a code or wording
-  'booking_offer_viewed',
-  'booking_request_sent',
-  'booking_outcome_viewed',
-  // FIX-HO-018 (install and update): names and a closed code only (`offer`, `browser_prompt`, `prompt`,
-  // `ios_instructions`, `offered`); never a version, build id or person. Failures are `error`
-  // reports: `pwa_registration_failed`, `pwa_update_failed`, `local_state_rejected`.
-  'pwa_install_prompt_shown',
-  'pwa_install_prompt_accepted',
-  'pwa_install_prompt_dismissed',
-  'pwa_update_available',
-  'pwa_update_applied',
-  // FIX-HO-015 (service history): a name and a closed state only (`entries` or `empty`), never a
-  // property, request or work-order id, a trade, a date or any text
-  'service_history_viewed',
-  // FIX-HO-019 (offline): names, the route and closed values only (`property` or `history`;
-  // `checking` or `offline`); never an id, an address, a time or any text. A rejected kept record is
-  // an `error` report: `kept_read_rejected` (`unknown_version`, `malformed`).
-  'network_offline',
-  'network_online',
-  'kept_read_shown',
-] as const);
+/** The funnel events (the catalog's funnel names; the event catalogue document lists them). */
+export const FUNNEL_EVENTS: readonly string[] = Object.freeze(
+  Object.entries(TELEMETRY_EVENTS)
+    .filter(([, entry]) => entry.kind === 'funnel')
+    .map(([name]) => name),
+);
 
 export interface ClientReport {
   readonly kind: ReportKind;
@@ -93,8 +47,10 @@ export interface ClientReport {
   readonly code?: string;
   readonly correlationId?: string;
   readonly state?: string;
-  /** The market the server named for the property (uuid only; K1, FIX-HO-002 D12). */
-  readonly marketId?: string;
+  readonly operation?: string;
+  readonly app?: string;
+  readonly version?: string;
+  readonly sessionId?: string;
 }
 
 export type ReportSink = (report: ClientReport) => void;
@@ -103,31 +59,99 @@ export interface ClientReporter {
   report(fields: Readonly<Record<string, unknown>>): void;
 }
 
-const ALLOWED = new Set(['kind', 'name', 'route', 'code', 'correlationId', 'state', 'marketId']);
-const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
-const FORBIDDEN =
-  /token|credential|secret|password|authorization|cookie|session|key|email|subject|code_value/i;
-const SAFE_VALUE = /^[A-Za-z0-9._:/\-[\]]{0,200}$/;
+/** What the app's reporter stamps on every report (never passed by a call site). */
+export interface ReportStamp {
+  readonly app: 'homeowner';
+  readonly version: string;
+  readonly sessionId: string;
+}
 
-/** Builds a reporter over a sink; an unknown or forbidden field, or an unsafe value, drops the report. */
-export function createReporter(sink: ReportSink): ClientReporter {
+/** The client version grammar of `settings.ts` (`SERVICE_VERSION`, else `unknown`). */
+const VERSION = /^[A-Za-z0-9._:+/-]{1,128}$/;
+
+const own = (record: object, key: string): boolean =>
+  Object.prototype.hasOwnProperty.call(record, key);
+
+/**
+ * The allowed field list (the allow-list schema; `telemetry-fields.test.ts` scans it): each field
+ * and the check its value must pass. Nothing else may appear in a report.
+ */
+export const REPORT_FIELDS = Object.freeze({
+  kind: (value: string) => value === 'funnel' || value === 'error',
+  name: (value: string) => eventOf(value) !== undefined,
+  route: (value: string) => value === UNMATCHED_ROUTE || routeTemplate(value) !== undefined,
+  code: (value: string) => REPORT_CODES.has(value),
+  state: (value: string) => REPORT_STATES.has(value),
+  correlationId: (value: string) => isUuid(value),
+  operation: (value: string) => own(OPERATIONS, value),
+  app: (value: string) => value === 'homeowner',
+  version: (value: string) => VERSION.test(value),
+  sessionId: (value: string) => isUuid(value),
+} satisfies Record<string, (value: string) => boolean>);
+
+type Field = keyof typeof REPORT_FIELDS;
+
+const OPTIONAL = ['code', 'state', 'correlationId', 'operation'] as const;
+
+/** The fields only the app's stamp writes. */
+export const STAMPED_FIELDS: ReadonlySet<string> = new Set<Field>(['app', 'version', 'sessionId']);
+
+/**
+ * Builds a reporter over a sink. An unknown field, a value outside its check, a name outside the
+ * catalog or of the other kind, an optional field outside the event's row, or a stamped field passed
+ * by the caller drops the report.
+ */
+export function createReporter(sink: ReportSink, stamp?: () => ReportStamp): ClientReporter {
   return Object.freeze({
     report(fields: Readonly<Record<string, unknown>>) {
-      for (const [name, value] of Object.entries(fields)) {
-        if (!ALLOWED.has(name) || FORBIDDEN.test(name)) return;
-        if (typeof value !== 'string' || !SAFE_VALUE.test(value)) return;
-        // the market is an identifier: only a uuid may travel in its field
-        if (name === 'marketId' && !UUID.test(value)) return;
-      }
-      if (fields.kind !== 'error' && fields.kind !== 'funnel') return;
-      if (typeof fields.name !== 'string' || typeof fields.route !== 'string') return;
       try {
-        sink(fields as unknown as ClientReport);
+        const out: Record<string, string> = {};
+        for (const [field, value] of Object.entries(fields)) {
+          if (STAMPED_FIELDS.has(field) || !own(REPORT_FIELDS, field)) return;
+          if (typeof value !== 'string' || !REPORT_FIELDS[field as Field](value)) return;
+          out[field] = value;
+        }
+        const { kind, name, route } = out;
+        if (kind === undefined || name === undefined || route === undefined) return;
+        const entry = eventOf(name);
+        if (entry?.kind !== kind) return;
+        for (const field of OPTIONAL) {
+          if (out[field] !== undefined && !entry.fields.includes(field)) return;
+        }
+        const template = route === UNMATCHED_ROUTE ? UNMATCHED_ROUTE : routeTemplate(route);
+        if (template === undefined) return;
+        out.route = template;
+        if (stamp !== undefined) {
+          const stamped = stamp();
+          if (
+            !REPORT_FIELDS.app(stamped.app) ||
+            !REPORT_FIELDS.version(stamped.version) ||
+            !REPORT_FIELDS.sessionId(stamped.sessionId)
+          )
+            return;
+          out.app = stamped.app;
+          out.version = stamped.version;
+          out.sessionId = stamped.sessionId;
+        }
+        sink(Object.freeze(out) as unknown as ClientReport);
       } catch {
         // reporting never breaks a screen
       }
     },
   });
+}
+
+/**
+ * The app's stamp: the app, its client version (as sent on every API request) and one random id for
+ * this page load (OD-W7-21 A "session"), made here and kept only in this closure.
+ */
+export function appStamp(version: string, generateId: () => string = randomId): () => ReportStamp {
+  const stamped = Object.freeze({
+    app: 'homeowner' as const,
+    version: VERSION.test(version) ? version : 'unknown',
+    sessionId: generateId(),
+  });
+  return () => stamped;
 }
 
 /** Development only: the browser console, nothing leaves the device. */

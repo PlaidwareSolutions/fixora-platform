@@ -25,6 +25,8 @@ import {
  * - **The destination guard's resolver** (D-10): the operating system's resolver, every IPv4 and
  *   IPv6 answer, which the guard of `@fixora/platform-integrations` checks before an endpoint is
  *   registered. Nothing connects to the endpoint here.
+ * - **The process's one outbox** (FIX-ECO-004 plan D-1; FIX-HOME-004 H-2): the eight Ecosystem events
+ *   are written through it in the transaction of each state change.
  */
 export const dnsDestinationResolver: DestinationResolver = async (hostname) => {
   const answers = await lookup(hostname, { all: true, verbatim: true });
@@ -45,13 +47,14 @@ export function integrationSecrets(source: SecretEnvironment): SecretEnvironment
 }
 
 export function composeEcosystem(
-  deps: Required<Pick<EcosystemApplicationDeps, 'database'>> &
+  deps: Required<Pick<EcosystemApplicationDeps, 'database' | 'outbox'>> &
     Pick<EcosystemApplicationDeps, 'logger' | 'telemetry'> & {
       readonly source: SecretEnvironment;
     },
 ): EcosystemApplication {
   return composeEcosystemApplication({
     database: deps.database,
+    outbox: deps.outbox,
     logger: deps.logger,
     ...(deps.telemetry === undefined ? {} : { telemetry: deps.telemetry }),
     secrets: integrationSecrets(deps.source),
