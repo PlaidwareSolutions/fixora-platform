@@ -11,7 +11,10 @@ function fakeSdk(overrides: Record<string, unknown> = {}) {
   const sdk = {
     session: {
       getTokens: () => tokens,
-      getSync: () => (tokens === null ? null : { started_at: '2026-11-01T00:00:00Z' }),
+      // started a minute ago by the real clock: a fixed date here ages past the session cap of the
+      // tests that pass no `now` (the 30-day case went red on 2026-12-01)
+      getSync: () =>
+        tokens === null ? null : { started_at: new Date(Date.now() - 60_000).toISOString() },
       authenticate: () => Promise.resolve({}),
       revoke: (options?: { forceClear?: boolean }) => {
         calls.push(`revoke:${String(options?.forceClear)}`);
