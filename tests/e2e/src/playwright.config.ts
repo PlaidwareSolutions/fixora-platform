@@ -33,7 +33,7 @@ export default defineConfig({
       // (FIX-CON-009: and the contractor job report's unmocked journey, whose visit needs them too)
       testIgnore: [
         /(tech|ful)-\d+-.*\.spec\.ts$/,
-        /ho-018-.*\.spec\.ts$/,
+        /ho-01[89]-.*\.spec\.ts$/,
         /ho-01[124]-.*-live\.spec\.ts$/,
         /con-009-.*-live\.spec\.ts$/,
         // FIX-SVC-008 Part B: the technician's "Fitted to" on the parts screen
@@ -54,8 +54,9 @@ export default defineConfig({
     {
       // FIX-HO-018: the manifest, the service worker, the update flow and the install offer, with
       // service workers allowed; independent of the other projects (run alone with --project pwa)
+      // FIX-HO-019: the reads kept on the device and the worker's offline fallback that shows them
       name: 'pwa',
-      testMatch: /ho-018-.*\.spec\.ts$/,
+      testMatch: /ho-01[89]-.*\.spec\.ts$/,
       use: { ...devices['Desktop Chrome'], serviceWorkers: 'allow' },
     },
     {

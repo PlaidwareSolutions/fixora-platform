@@ -47,6 +47,10 @@ const isStaff = (path: string): boolean => path.startsWith(STAFF_PREFIX);
  */
 const POWER_ACTIONS = [
   'activatePolicyVersion',
+  // FIX-PLAT-010 D-10: applying a flag change changes a governed value (OD-W8-24 A), proposed by one
+  // staff member and approved by another (founder round 27, OD-W9-18), as approveRoleChange and
+  // proposeRoleChange; the founder sees the list grown by two (OD-PLAT-010-01)
+  'approveFeatureFlagRollout',
   'approvePolicyVersion',
   // FIX-ID-009 D-12: applying a staff role change is assigning or revoking a role (OD-HO-001-04
   // item 6, founder round 8), now split across two people (OD-W8-04 B); proposing it is the first
@@ -81,6 +85,8 @@ const POWER_ACTIONS = [
   'executeOpsManualAction',
   'overrideEligibilityBlock',
   'placeRetentionHold',
+  // FIX-PLAT-010 D-10 (as approveFeatureFlagRollout)
+  'proposeFeatureFlagRollout',
   // FIX-ID-009 D-12 (as approveRoleChange)
   'proposeRoleChange',
   // FIX-COM-002 D-14 (OD-W6-08 option A, as capturePayment)
@@ -93,6 +99,9 @@ const POWER_ACTIONS = [
   'refundPayment',
   'reinstateUser',
   'releaseRetentionHold',
+  // G-PLAT-EVT-REDELIVER-1 D-1 (OD-W8-24 A, lead-adopted): asking the worker to re-deliver an event
+  // changes which effects a consumer applies (including Commerce's claim holds); the founder is told
+  'requestEventRedelivery',
   // FIX-COM-002 Part 2 (P2-D3; OD-W6-08 option A, as reconcilePayment)
   'resolveReconciliationItem',
   'retirePolicyVersion',

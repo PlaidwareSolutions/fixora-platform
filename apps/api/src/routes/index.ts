@@ -34,7 +34,9 @@ import {
   type OperationsRoutesOptions,
   operationsRoutes,
 } from './operations.js';
+import { type FeatureFlagRoutesOptions, featureFlagRoutes } from './feature-flags.js';
 import { type PlatformRecordRoutesOptions, platformRecordRoutes } from './platform-records.js';
+import { type EventRedeliveryRoutesOptions, eventRedeliveryRoutes } from './event-redeliveries.js';
 
 /**
  * The domain modules the API composes routes for, each through its composition-root entry
@@ -92,6 +94,16 @@ export interface ApiDomains {
    * platform packages, not a domain; each read writes its own audit row (OD-W8-08 A).
    */
   readonly platformRecords: PlatformRecordRoutesOptions;
+  /**
+   * FIX-PLAT-010: the feature flag administration (the staff list, and a rollout proposed by one
+   * person and approved or declined by another), over the platform flag store, not a domain.
+   */
+  readonly featureFlags: FeatureFlagRoutesOptions;
+  /**
+   * G-PLAT-EVT-REDELIVER-1: the operator's audited re-delivery of one published event to one named
+   * consumer (the request record and its read), over the platform outbox package, not a domain.
+   */
+  readonly eventRedeliveries: EventRedeliveryRoutesOptions;
   /** FIX-OPS-002 Part 1: the Operations case and queue routes under `/api/v1/manage/ops`. */
   readonly operations: OperationsRoutesOptions;
 }
@@ -136,6 +148,8 @@ export function apiRoutes(
     ...contractorJobReportRoutes(domains.contractorJobReport),
     ...commerceRoutes(domains.commerce),
     ...platformRecordRoutes(domains.platformRecords),
+    ...featureFlagRoutes(domains.featureFlags),
+    ...eventRedeliveryRoutes(domains.eventRedeliveries),
     ...operationsRoutes(domains.operations, MANUAL_ACTION_OWNING_PERMISSIONS),
   ];
 }
