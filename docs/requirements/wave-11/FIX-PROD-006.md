@@ -1,6 +1,6 @@
 # FIX-PROD-006 - Operational runbooks and escalation ownership
 
-**Status:** READY
+**Status:** IN PROGRESS (Part 1 of 2, the runbooks for dependencies that exist, on branch `claude/project-thread-ro7bgx`; plan `docs/implementation/FIX-PROD-006-plan.md`)
 **Wave:** 11 - Production Hardening / Controlled Paid Pilot
 **Sequence:** 03 of 9 (approved, founder round 28 (2026-11-28); see `docs/execution/wave-11/execution-sequence.md`). Runbooks for dependencies that exist may start in group 1; escalation names wait for FD-15.
 **Priority:** P0

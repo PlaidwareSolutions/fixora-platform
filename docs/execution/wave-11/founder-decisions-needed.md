@@ -305,6 +305,13 @@ Carried from earlier registers and relevant here (references only, section 3).
 - **Engineering recommendation.** B before the first Production promotion.
 - **Placeholder (fails closed).** A: no Production release happens before OD-W11-15 is answered, and that answer names the person who deploys.
 
+### G-PROD-006-1 to 4 Gaps the incident runbooks name (lead items; raised by the FIX-PROD-006 plan, section 3)
+
+- **Question.** Four tools or signals the runbooks rely on do not exist: (1) a Production target for the audited staff script; (2) a route or script to re-drive a parked consumer job (`retryParked`); (3) a failed-notification gauge; (4) an authentication log line or metric.
+- **Options.** (A) Each becomes a small engineering row before the pilot, after FIX-DEP-003 (1) and FIX-OBS-002/003 (3, 4). (B) Accept them for the pilot and handle the cases by reading logs.
+- **Engineering recommendation.** A.
+- **Placeholder (fails closed).** The runbooks say the tool or signal is missing and route the case to the owner; nothing is repaired in Production by any other path.
+
 ## 3. Carried from earlier waves (references only; each stays open in its own register)
 
 - **OD-DEP-001-06** (where Production lives): OD-W11-03. **OD-DEP-001-03** and **OD-DEP-004-08** (infrastructure as code later): not reopened.
