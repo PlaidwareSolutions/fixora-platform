@@ -437,3 +437,22 @@ Record: `docs/implementation/FIX-HO-016-plan.md`.
 - **Tests:** `src/lib/records/*.test.ts`, `src/components/records/records-view.test.tsx`,
   `tests/e2e/src/specs/ho-016-records-live.spec.ts` (unmocked, chromium project) and
   `ho-016-records-states.spec.ts` (stubbed, contract-guarded).
+
+## Service history (FIX-HO-015)
+
+`/history?property=` (the home picker without one; a "History" header entry and a link on the
+property dashboard): the completed work of a home that the signed-in person booked, newest first.
+Record: `docs/implementation/FIX-HO-015-plan.md`.
+
+- **The server's read only:** `listServiceHistory` in `src/lib/history/load.ts` (after `getProperty`
+  for the time zone); which entries a person sees is the server's (OD-W7-09 placeholder C: only the
+  person who booked the job, nothing for another member or a later owner). The trade and the
+  technician's text arrive composed by the API from their owning domains.
+- **Provenance:** each finding and part reads "Confirmed by your technician" from `source_type`
+  `TECHNICIAN_CONFIRMED`; any other source reads "Other source". Only current records are listed and
+  the number of corrected ones is said. Each entry links to `/service/{requestId}/complete`.
+- **No price, payment or photo** anywhere (W7-C10; OD-W7-09): `src/lib/history/source-scan.test.ts`.
+  Nothing is cached or stored (OD-W7-20 placeholder B).
+- **Funnel event:** `service_history_viewed` (state `entries` or `empty`); no id, trade or text.
+- **Tests:** `src/lib/history/*.test.ts`, `src/components/history/history-view.test.tsx`,
+  `tests/e2e/src/specs/ho-015-history-states.spec.ts` (stubbed, contract-guarded).
