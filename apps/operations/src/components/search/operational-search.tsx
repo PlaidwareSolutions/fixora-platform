@@ -92,6 +92,7 @@ export function OperationalSearch() {
         role="search"
         aria-label="Operational search"
         autoComplete="off"
+        aria-busy={busy}
         onSubmit={(event) => {
           void submit(event);
         }}
@@ -99,7 +100,8 @@ export function OperationalSearch() {
         <label htmlFor="ops-search-text">Record identifier or exact email address</label>
         <p id="ops-search-hint">
           Paste a case, customer, work order or payment identifier. Searching by email needs the
-          email search permission. Names, street addresses and phone numbers are not searched.
+          email search permission and matches the address exactly as stored. Names, street addresses
+          and phone numbers are not searched.
         </p>
         <input
           id="ops-search-text"
@@ -112,6 +114,8 @@ export function OperationalSearch() {
           value={text}
           onChange={(event) => {
             setText(event.target.value);
+            // review N-3: an answer describes the text that was sent, not a new one
+            setAnswer(undefined);
           }}
         />
         <button

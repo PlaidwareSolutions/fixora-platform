@@ -60,6 +60,9 @@ describe('FIX-OPSW-003 D-2: the key is decided by the server', () => {
     'pat@example',
     '@example.com',
     'pat lee@example.com',
+    // review S-1: a control character Identity would refuse
+    'a\u007f@x.io',
+    'a\u0001b@x.io',
   ])('anything else is refused unsupported: %s', (text) => {
     expect(refusal(() => classifySearchKey(text))).toEqual({
       code: 'OPERATIONS_SEARCH_KEY_REFUSED',

@@ -9,7 +9,7 @@
 
 - F1: `SearchOperationalEntities` is declared (manifest, domain spec section 8) and not built: no route, no query, no port.
 - F2: each domain already has a staff read by identifier behind its own key: Operations `getOpsCaseSlaStatus` (`ops-case.read`; answers the state, writes no audit row); Customer & Identity `getUser` (`user.read`; audited by Identity, an unknown id unaudited); Service Execution `getWorkOrder` as staff (`work-order.staff-read`); Commerce `getPaymentAsStaff` (`payment.staff-read`).
-- F3: the named permission of OD-W8-06 for email exists: Identity's `findUsersByEmail` behind `user.find-by-email` (exact, normalised, audited by Identity, summaries without any address; FIX-ID-009).
+- F3: the named permission of OD-W8-06 for email exists: Identity's `findUsersByEmail` behind `user.find-by-email` (exact, compared as stored with no case folding, audited by Identity, summaries without any address; FIX-ID-009).
 - F4: no exact-address lookup exists in any domain (Home Intelligence holds no staff property read; `getProperty` is the owner's route). No staff read of a service request or a property by identifier exists either.
 - F5: the Operations route module may reach only Operations' entry (ADR-0011 T1); the owning keys of other domains are supplied by the composition module `routes/index.ts`, as `MANUAL_ACTION_OWNING_PERMISSIONS` is.
 
@@ -58,3 +58,4 @@
 
 - `dispatch.spec.ts` "offline: actions are switched off" failed once in a full local browser run and passed three runs alone; it is not touched by this change.
 - Gaps G-OPSW-003-1 to 3 are registered in `docs/execution/wave-8/founder-decisions-needed.md` section 21.
+- Review (HIGH, 2026-12-01): no blocker. S-1 fixed (an address with a control character is refused `unsupported` before Identity sees it, tested); S-2 fixed (F3: Identity compares the address as stored, no case folding); N-3 and N-4 fixed (a new text clears the shown answer; the form is `aria-busy` while searching). Security review: no findings. Identity's own read audit rows are written by Identity in its own transaction, before the Operations row.

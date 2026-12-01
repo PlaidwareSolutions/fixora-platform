@@ -49,6 +49,8 @@ export const SEARCH_TEXT_MAX = 254;
 
 const UUID_ANY_CASE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const EMAIL = /^[^\s@]+@[^\s@.]+(?:\.[^\s@.]+)+$/;
+/** Review S-1: Identity refuses control characters in an address; so does the search, first. */
+const CONTROL = /\p{Cc}/u;
 
 function refused(key: 'unsupported' | 'email_not_permitted'): AppError {
   return new AppError(OPERATIONS_SEARCH_KEY_REFUSED, { details: { key } });
@@ -70,7 +72,7 @@ export function readSearchText(body: unknown): string {
 export function classifySearchKey(text: string): SearchKey {
   if (UUID_ANY_CASE.test(text))
     return Object.freeze({ kind: 'identifier', value: text.toLowerCase() });
-  if (EMAIL.test(text)) return Object.freeze({ kind: 'email', value: text });
+  if (EMAIL.test(text) && !CONTROL.test(text)) return Object.freeze({ kind: 'email', value: text });
   throw refused('unsupported');
 }
 
