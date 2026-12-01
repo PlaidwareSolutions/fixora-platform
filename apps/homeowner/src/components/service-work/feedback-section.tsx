@@ -17,6 +17,7 @@ import {
   loadFeedback,
   sendFeedback,
 } from '../../lib/service-work/feedback';
+import { useServiceFunnel } from '../../lib/telemetry/service-funnel';
 import { StateView } from '../state-view';
 
 /**
@@ -175,6 +176,7 @@ export function FeedbackSection({ workOrderId, pageRevision }: FeedbackSectionPr
     `feedback:${workOrderId}`,
   );
   const commands = useCommandBook(retry);
+  const funnel = useServiceFunnel();
   const sending = useRef(false);
   const [busy, setBusy] = useState(false);
   const [choices, setChoices] = useState<FeedbackChoices>({});
@@ -212,6 +214,8 @@ export function FeedbackSection({ workOrderId, pageRevision }: FeedbackSectionPr
     );
     sending.current = false;
     setBusy(false);
+    // FIX-HO-020: `review_submitted` only after the server recorded it; no answer is reported
+    if (answer.kind === 'sent') funnel('review_submitted', answer.correlationId);
     setResult(answer);
     if (!keepsFeedback(answer)) {
       // the command book already re-read on a conflict; every other answer re-reads here

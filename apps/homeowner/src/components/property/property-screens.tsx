@@ -63,8 +63,11 @@ function Gate<T>({
   retry,
   onRecheck,
   waiting = false,
+  heading,
   children,
 }: {
+  /** FIX-HO-020 (A4): the page's heading, kept when the read fails. */
+  readonly heading: string;
   readonly state: DataState<T>;
   readonly retry: () => void;
   readonly onRecheck?: () => void;
@@ -80,7 +83,12 @@ function Gate<T>({
   if (state.phase === 'error') {
     return (
       <>
-        <StateView state={state.state} reference={state.failure.correlationId} onRetry={retry} />
+        <StateView
+          state={state.state}
+          reference={state.failure.correlationId}
+          onRetry={retry}
+          pageHeading={heading}
+        />
         <BackToHomes />
       </>
     );
@@ -134,30 +142,23 @@ function useGatedRead<T>(
 }
 
 /** Funnel and drift reports once per property view, not once per revalidation. */
-function useViewedReports(
-  propertyId: string,
-  facts: readonly FactResponse[],
-  marketId: string | null,
-  event: string,
-): void {
+function useViewedReports(propertyId: string, facts: readonly FactResponse[], event: string): void {
   const { reporter } = useServices();
   const reported = useRef<string | null>(null);
   useEffect(() => {
     if (reported.current === propertyId) return;
     reported.current = propertyId;
     const route = window.location.pathname;
-    const market = marketId === null ? {} : { marketId };
-    reporter.report({ kind: 'funnel', name: event, route, ...market });
-    for (const report of provenanceReports(facts, route, 'client')) {
-      reporter.report({ ...report, ...market });
-    }
-  }, [propertyId, facts, marketId, event, reporter]);
+    // FIX-HO-020 (OD-W7-21 A): no market id travels in an event any more
+    reporter.report({ kind: 'funnel', name: event, route });
+    for (const report of provenanceReports(facts, route)) reporter.report({ ...report });
+  }, [propertyId, facts, event, reporter]);
 }
 
 function NotFound() {
   return (
     <>
-      <StateView state="not_found" />
+      <StateView state="not_found" pageHeading="Your home" />
       <BackToHomes />
     </>
   );
@@ -183,7 +184,7 @@ function Twin({ propertyId }: { readonly propertyId: string }) {
     );
   }
   return (
-    <Gate state={state} retry={retry} waiting={waiting}>
+    <Gate state={state} retry={retry} waiting={waiting} heading="Your home">
       {(twin) => <TwinView twin={twin} />}
     </Gate>
   );
@@ -197,12 +198,7 @@ function keptTwinSummary(twin: PropertyTwinResponse, at: number) {
 function TwinView({ twin }: { readonly twin: PropertyTwinResponse }) {
   const { property } = twin;
   const zone = property.geography.time_zone;
-  useViewedReports(
-    property.property_id,
-    twin.facts,
-    property.geography.market_id,
-    'property_dashboard_viewed',
-  );
+  useViewedReports(property.property_id, twin.facts, 'property_dashboard_viewed');
   const empty = twin.systems.length === 0 && twin.equipment.length === 0;
   const groups = groupFacts(twin);
   return (
@@ -257,7 +253,7 @@ function PropertyList() {
   );
   useRetainKept(state);
   return (
-    <Gate state={state} retry={retry}>
+    <Gate state={state} retry={retry} heading="Your homes">
       {(data) => {
         const choice = chooseView(data.properties, null);
         if (choice.kind === 'empty') {
@@ -318,7 +314,7 @@ function EquipmentListScreen({ propertyId }: { readonly propertyId: string }) {
       });
   }, [shown, reporter]);
   return (
-    <Gate state={state} retry={retry} waiting={waiting}>
+    <Gate state={state} retry={retry} waiting={waiting} heading="Equipment">
       {(data) => (
         <>
           <h1>Equipment</h1>
@@ -431,7 +427,7 @@ function EquipmentItemScreen({
   );
   useDropOnRevoke(propertyId, state);
   return (
-    <Gate state={state} retry={retry} waiting={waiting}>
+    <Gate state={state} retry={retry} waiting={waiting} heading="Equipment details">
       {({ item: data, zone }) => (
         <>
           <h1>Equipment details</h1>
