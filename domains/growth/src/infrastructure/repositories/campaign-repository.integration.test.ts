@@ -1,6 +1,7 @@
 import * as testing from '@fixora/platform-database/testing';
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 
+import { testChange } from '../../domain/state-machines/minted.test-support.js';
 import { campaignRepository as repo } from './campaign-repository.js';
 import { campaignRunRepository } from './campaign-run-repository.js';
 import {
@@ -33,16 +34,34 @@ describe('FIX-GROW-001: the campaign repository', () => {
       campaignType: 'SEASONAL_MAINTENANCE_REMINDER',
     });
     const saved = await inTx((tx) =>
-      repo.saveCampaignState(tx, { id: campaign.id, state: 'VALIDATED', version: 1 }),
+      repo.saveCampaignState(
+        tx,
+        testChange({ id: campaign.id, expectedState: 'DRAFT', state: 'VALIDATED', version: 1 }),
+      ),
     );
     expect(saved).toMatchObject({ state: 'VALIDATED', version: 2 });
     const stale = await appRejection(
-      inTx((tx) => repo.saveCampaignState(tx, { id: campaign.id, state: 'SCHEDULED', version: 1 })),
+      inTx((tx) =>
+        repo.saveCampaignState(
+          tx,
+          testChange({
+            id: campaign.id,
+            expectedState: 'VALIDATED',
+            state: 'SCHEDULED',
+            version: 1,
+          }),
+        ),
+      ),
     );
     expect(stale.code).toBe('VERSION_CONFLICT');
     expect((await inTx((tx) => repo.loadCampaign(tx, campaign.id)))?.state).toBe('VALIDATED');
     const missing = await appRejection(
-      inTx((tx) => repo.saveCampaignState(tx, { id: newId(), state: 'SCHEDULED', version: 1 })),
+      inTx((tx) =>
+        repo.saveCampaignState(
+          tx,
+          testChange({ id: newId(), expectedState: 'VALIDATED', state: 'SCHEDULED', version: 1 }),
+        ),
+      ),
     );
     expect(missing.code).toBe('GROWTH_CAMPAIGN_NOT_FOUND');
   });
