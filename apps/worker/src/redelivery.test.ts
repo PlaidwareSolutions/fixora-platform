@@ -9,6 +9,7 @@ import {
   EVENT_REDELIVERY_JOB_NAME,
   EVENT_REDELIVERY_SETTINGS,
   createRedeliveryJob,
+  redeliverySettingsFor,
 } from './redelivery.js';
 
 /**
@@ -37,6 +38,12 @@ interface RequestSpec {
   readonly consumer?: string;
   /** Age of the event at NOW; `null`: no published row. */
   readonly ageMs?: number | null;
+  /** How long before its publication the event was recorded (review M-1); 0 by default. */
+  readonly recordedBeforeMs?: number;
+  /** review m-1: the stored row is malformed (a payload that is not an object). */
+  readonly malformed?: boolean;
+  /** review m-1: reading this event fails with a database error, once. */
+  readonly transient?: boolean;
 }
 
 function script(requests: readonly RequestSpec[], markers: string[] = []) {
@@ -55,6 +62,8 @@ function script(requests: readonly RequestSpec[], markers: string[] = []) {
   const ageOf = new Map(
     requests.map((r) => [idOf(r.n + 1000), r.ageMs === undefined ? HOUR : r.ageMs]),
   );
+  const specOf = new Map(requests.map((r) => [idOf(r.n + 1000), r]));
+  const failedOnce = new Set<string>();
   const tx = {
     query(sql: string, params: readonly unknown[] = []) {
       if (sql.includes("FROM platform.event_redeliveries WHERE status = 'REQUESTED'")) {
@@ -73,16 +82,22 @@ function script(requests: readonly RequestSpec[], markers: string[] = []) {
         const id = params[0] as string;
         const age = ageOf.get(id);
         if (age === null || age === undefined) return Promise.resolve({ rows: [], rowCount: 0 });
+        const spec = specOf.get(id);
+        if (spec?.transient === true && !failedOnce.has(id)) {
+          failedOnce.add(id);
+          return Promise.reject(new AppError(DATABASE_UNAVAILABLE));
+        }
+        const publishedAt = new Date(NOW.getTime() - age);
         const row = {
           id,
           event_type: TYPE,
           event_version: 2,
           aggregate_type: 'Claim',
           aggregate_id: idOf(7),
-          payload_json: { secret: 'payload-value' },
+          payload_json: spec?.malformed === true ? 'not-an-object' : { secret: 'payload-value' },
           metadata_json: {},
           occurred_at: NOW,
-          recorded_at: NOW,
+          recorded_at: new Date(publishedAt.getTime() - (spec?.recordedBeforeMs ?? 0)),
           correlation_id: idOf(8),
           causation_id: null,
           market_id: null,
@@ -91,7 +106,7 @@ function script(requests: readonly RequestSpec[], markers: string[] = []) {
           attempt_count: 0,
           last_error: null,
           next_attempt_at: null,
-          published_at: new Date(NOW.getTime() - age),
+          published_at: publishedAt,
         };
         return Promise.resolve({ rows: [row], rowCount: 1 });
       }
@@ -175,7 +190,14 @@ describe('G-PLAT-EVT-REDELIVER-1 the event-redelivery job', () => {
     const result = await job.run(context);
     expect(result).toEqual({
       outcome: 'succeeded',
-      summary: { requests: 2, delivered: 1, already_applied: 0, failed: 1, refused: 0 },
+      summary: {
+        requests: 2,
+        delivered: 1,
+        already_applied: 0,
+        failed: 1,
+        refused: 0,
+        errors: 0,
+      },
     });
     expect(calls).toEqual([
       { eventId: idOf(1001), consumer: READER },
@@ -216,6 +238,22 @@ describe('G-PLAT-EVT-REDELIVER-1 the event-redelivery job', () => {
     expect(deferred.completed).toEqual([{ id: idOf(3), status: 'DELIVERED', code: null }]);
   });
 
+  test('review M-1: the age counts from when the event was recorded, however late it was published', async () => {
+    const edge = 30 * DAY - HOUR;
+    // published one hour ago, recorded a window earlier: past the deadline
+    const scripted = script([
+      { n: 1, ageMs: HOUR, recordedBeforeMs: edge - HOUR },
+      { n: 2, ageMs: HOUR, recordedBeforeMs: edge - HOUR - 1 },
+    ]);
+    const { job, delivered: calls } = build(scripted, delivered);
+    await job.run(context);
+    expect(scripted.completed).toEqual([
+      { id: idOf(1), status: 'REFUSED', code: 'EVENT_REDELIVERY_EXPIRED' },
+      { id: idOf(2), status: 'DELIVERED', code: null },
+    ]);
+    expect(calls.map((c) => c.eventId)).toEqual([idOf(1002)]);
+  });
+
   test('an event row that is gone is refused as not found', async () => {
     const scripted = script([{ n: 1, ageMs: null }]);
     const { job, delivered: calls } = build(scripted, delivered);
@@ -242,24 +280,70 @@ describe('G-PLAT-EVT-REDELIVER-1 the event-redelivery job', () => {
     expect(failed.resolved).toEqual([]);
   });
 
-  test('pages through the pending requests; a database failure leaves the rest pending and reports the code', async () => {
+  test('pages through the pending requests', async () => {
     const scripted = script([{ n: 1 }, { n: 2 }, { n: 3 }]);
     await build(scripted, delivered, { pageSize: 2 }).job.run(context);
     expect(scripted.completed.map((c) => c.id)).toEqual([idOf(1), idOf(2), idOf(3)]);
+  });
 
-    const broken = script([{ n: 1 }, { n: 2 }]);
+  test('review m-1: a database failure on one request leaves it REQUESTED and the run goes on to the next; the run reports failed', async () => {
+    const broken = script([{ n: 1 }, { n: 2 }, { n: 3 }]);
     let calls = 0;
-    const result = await build(broken, () => {
+    const { job, sink } = build(broken, () => {
       calls += 1;
-      return calls === 1
-        ? Promise.resolve<RedeliveryResult>({ status: 'DELIVERED' })
-        : Promise.reject(new AppError(DATABASE_UNAVAILABLE));
-    }).job.run(context);
+      return calls === 2
+        ? Promise.reject(new AppError(DATABASE_UNAVAILABLE))
+        : Promise.resolve<RedeliveryResult>({ status: 'DELIVERED' });
+    });
+    const result = await job.run(context);
     expect(result).toMatchObject({
       outcome: 'failed',
-      summary: { requests: 1, stopped: 'DATABASE_UNAVAILABLE' },
+      summary: { requests: 2, delivered: 2, errors: 1, stopped: 'request_errors' },
     });
-    expect(broken.completed).toEqual([{ id: idOf(1), status: 'DELIVERED', code: null }]);
+    expect(broken.completed).toEqual([
+      { id: idOf(1), status: 'DELIVERED', code: null },
+      { id: idOf(3), status: 'DELIVERED', code: null },
+    ]);
+    expect(sink.records.find((r) => r.message === 'event redelivery request failed')).toMatchObject(
+      { redelivery_id: idOf(2) },
+    );
+  });
+
+  test('review m-1: a transient read failure leaves the head request pending and does not starve the next one', async () => {
+    const scripted = script([{ n: 1, transient: true }, { n: 2 }]);
+    const first = await build(scripted, delivered).job.run(context);
+    expect(first.outcome).toBe('failed');
+    expect(scripted.completed).toEqual([{ id: idOf(2), status: 'DELIVERED', code: null }]);
+    // the next run takes the head request again
+    await build(scripted, delivered).job.run(context);
+    expect(scripted.completed.map((c) => c.id)).toEqual([idOf(2), idOf(1)]);
+  });
+
+  test('review m-1: a poisoned head request (a malformed stored row) is finished REFUSED and does not starve the next one', async () => {
+    const scripted = script([{ n: 1, malformed: true }, { n: 2 }]);
+    const { job, sink, delivered: calls } = build(scripted, delivered);
+    const result = await job.run(context);
+    expect(result).toMatchObject({
+      outcome: 'succeeded',
+      summary: { requests: 2, delivered: 1, refused: 1, errors: 0 },
+    });
+    expect(scripted.completed).toEqual([
+      { id: idOf(1), status: 'REFUSED', code: 'EVENT_CONTRACT_VIOLATION' },
+      { id: idOf(2), status: 'DELIVERED', code: null },
+    ]);
+    expect(calls.map((c) => c.eventId)).toEqual([idOf(1002)]);
+    expect(JSON.stringify(sink.records)).not.toContain('not-an-object');
+  });
+
+  test('a failure reading the page fails the run and writes nothing', async () => {
+    const database = {
+      transaction: () => Promise.reject(new AppError(DATABASE_UNAVAILABLE)),
+    };
+    const result = await build({ ...script([{ n: 1 }]), database }, delivered).job.run(context);
+    expect(result).toMatchObject({
+      outcome: 'failed',
+      summary: { stopped: 'DATABASE_UNAVAILABLE' },
+    });
   });
 
   test('stops at the run bound', async () => {
@@ -296,5 +380,23 @@ describe('construction', () => {
     expect(() =>
       createRedeliveryJob({ ...base, settings: { intervalMs: 10, runBoundMs: 5, pageSize: 0 } }),
     ).toThrow(TypeError);
+  });
+});
+
+describe('review M-2: redeliverySettingsFor', () => {
+  test('the run bound covers two consumer timeouts, so a run that ends with one hung delivery stays inside the lease (2 x the bound)', () => {
+    expect(redeliverySettingsFor(1_000)).toEqual(EVENT_REDELIVERY_SETTINGS);
+    expect(redeliverySettingsFor(30_000)).toEqual({
+      intervalMs: 65_000,
+      runBoundMs: 60_000,
+      pageSize: 20,
+    });
+    for (const timeout of [1_000, 5_000, 30_000, 600_000]) {
+      const settings = redeliverySettingsFor(timeout);
+      expect(settings.runBoundMs + timeout).toBeLessThan(2 * settings.runBoundMs);
+      expect(settings.runBoundMs).toBeLessThan(settings.intervalMs);
+    }
+    expect(() => redeliverySettingsFor(0)).toThrow(TypeError);
+    expect(() => redeliverySettingsFor(1.5)).toThrow(TypeError);
   });
 });

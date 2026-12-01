@@ -63,7 +63,7 @@ export const EVENT_REDELIVERY_EXPIRED = defineError({
   message: 'The event is too old to be redelivered safely.',
   owner: REDELIVER_OWNER,
   description:
-    'The event was published at or before the consumer marker window less a one-hour margin ago: an earlier application could no longer be recognised, so the command refuses it and a person decides. Also the outcome code of a request the worker refuses for the same reason.',
+    'The event was recorded (or published, if earlier) at or before the consumer marker window less a one-hour margin ago: an earlier application could no longer be recognised, so the command refuses it and a person decides. Also the outcome code of a request the worker refuses for the same reason.',
 });
 
 export const EVENT_REDELIVERY_PENDING = defineError({

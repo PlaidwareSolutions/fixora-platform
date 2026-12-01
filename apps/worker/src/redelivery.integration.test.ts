@@ -80,6 +80,8 @@ describe('G-PLAT-EVT-REDELIVER-1 the event-redelivery job against real PostgreSQ
   /** What each consumer applied, by name; `failing` makes a consumer throw while set. */
   const applied = new Map<string, string[]>();
   const failing = new Set<string>();
+  /** review M-2: a consumer that sleeps this long (in JavaScript) before it applies. */
+  const hanging = new Map<string, number>();
   const consumer = (name: string, versions: readonly number[] = [1, 2]): EventConsumer =>
     defineEventConsumer({
       name,
@@ -87,20 +89,25 @@ describe('G-PLAT-EVT-REDELIVER-1 the event-redelivery job against real PostgreSQ
       versions: [...versions],
       handle: async (tx, event) => {
         if (failing.has(name)) throw new AppError(DATABASE_UNAVAILABLE);
+        const hang = hanging.get(name);
+        if (hang !== undefined) await new Promise((resolve) => setTimeout(resolve, hang));
         await tx.query('SELECT 1');
         applied.set(name, [...(applied.get(name) ?? []), event.event_id]);
         return 'applied';
       },
     });
 
-  function parts(consumers: readonly EventConsumer[] = [consumer(A), consumer(B)]) {
+  function parts(
+    consumers: readonly EventConsumer[] = [consumer(A), consumer(B)],
+    options: { statementTimeoutMs?: number; routerDatabase?: Pick<Database, 'transaction'> } = {},
+  ) {
     const router = createConsumerRouter({
-      database: db(),
+      database: options.routerDatabase ?? db(),
       contracts,
       consumers,
       logger,
       telemetry: NOOP_TELEMETRY,
-      statementTimeoutMs: 5_000,
+      statementTimeoutMs: options.statementTimeoutMs ?? 5_000,
     });
     const job = createRedeliveryJob({
       database: db(),
@@ -170,13 +177,13 @@ describe('G-PLAT-EVT-REDELIVER-1 the event-redelivery job against real PostgreSQ
     );
   }
 
-  async function ask(eventId: string, consumerName: string): Promise<string> {
+  async function ask(eventId: string, consumerName: string, now = new Date()): Promise<string> {
     const result = await db().transaction((tx) =>
       requestEventRedelivery(tx, {
         eventId,
         consumer: consumerName,
         requestedByUserId: randomUUID(),
-        now: new Date(),
+        now,
         markerWindow: WINDOW,
       }),
     );
@@ -217,6 +224,7 @@ describe('G-PLAT-EVT-REDELIVER-1 the event-redelivery job against real PostgreSQ
     sink.clear();
     applied.clear();
     failing.clear();
+    hanging.clear();
   });
 
   afterAll(async () => {
@@ -357,5 +365,148 @@ describe('G-PLAT-EVT-REDELIVER-1 the event-redelivery job against real PostgreSQ
     expect((await failure(EVENT_REDISPATCH_JOB_NAME, eventId))?.status).toBe('resolved');
     expect(applied.get(A)).toEqual([eventId]);
     expect(applied.get(B)).toEqual([eventId]);
+  });
+
+  /**
+   * A copy of a published event under a new id, with the payload merged over (`payload`, JSON) and
+   * the recorded time set back (`recordedAgo`, an SQL interval); the event columns are immutable.
+   */
+  async function copyOf(
+    source: string,
+    change: { payload?: string; recordedAgo?: string },
+  ): Promise<string> {
+    const id = randomUUID();
+    await ta().rows(
+      `INSERT INTO platform.outbox_events (id, event_type, event_version, aggregate_type, aggregate_id, payload_json, metadata_json, occurred_at, recorded_at, correlation_id, causation_id, market_id, actor_type, actor_id, published_at, redispatch_settled_at)
+       SELECT $2, event_type, event_version, aggregate_type, aggregate_id, payload_json || $3::jsonb, metadata_json, occurred_at, ${change.recordedAgo === undefined ? 'recorded_at' : `now() - (${change.recordedAgo})`}, correlation_id, causation_id, market_id, actor_type, actor_id, published_at, redispatch_settled_at
+       FROM platform.outbox_events WHERE id = $1 RETURNING id`,
+      [source, id, change.payload ?? '{}'],
+    );
+    return id;
+  }
+
+  /** Polls `check` until it holds, for the late commit of an abandoned attempt. */
+  async function eventually(check: () => Promise<boolean>, ms = 5_000): Promise<void> {
+    const until = Date.now() + ms;
+    while (!(await check())) {
+      if (Date.now() > until) throw new Error('condition not reached');
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    }
+  }
+
+  test('review M-2: a hung handler is bounded by the consumer timeout: FAILED / EVENT_CONSUMER_TIMEOUT, and the next request still runs', async () => {
+    const stuck = await publishedEvent();
+    const next = await publishedEvent();
+    hanging.set(A, 1_500);
+    const first = await ask(stuck, A);
+    const second = await ask(next, B);
+    const started = Date.now();
+    await parts(undefined, { statementTimeoutMs: 500 }).run();
+    expect(Date.now() - started).toBeLessThan(1_500);
+    expect(await outcome(first)).toMatchObject({
+      status: 'FAILED',
+      outcomeCode: 'EVENT_CONSUMER_TIMEOUT',
+    });
+    expect(await outcome(second)).toMatchObject({ status: 'DELIVERED' });
+    expect((await failure(`event-consumer:${A}`, stuck))?.status).toBe('open');
+    // the abandoned attempt commits late and resolves its own record
+    await eventually(async () => (await markers(stuck)).length === 1);
+    await eventually(
+      async () => (await failure(`event-consumer:${A}`, stuck))?.status === 'resolved',
+    );
+  });
+
+  test('FAILED, then a late commit before the failure is recorded: the marker re-check resolves the record', async () => {
+    const eventId = await publishedEvent();
+    hanging.set(A, 1_000);
+    // the failure record waits until the abandoned attempt has committed and run its own resolve
+    // (which finds no record yet), so only recordExhausted's marker re-check can resolve it
+    let lateResolveDone: () => void = () => undefined;
+    const lateResolved = new Promise<void>((resolve) => {
+      lateResolveDone = resolve;
+    });
+    let resolves = 0;
+    const gated: Pick<Database, 'transaction'> = {
+      transaction: (fn) =>
+        db().transaction((tx) =>
+          fn({
+            query: async (sql: string, params?: never) => {
+              if (sql.startsWith('INSERT INTO platform.job_failures')) await lateResolved;
+              const result = await tx.query(sql, params);
+              if (sql.startsWith("UPDATE platform.job_failures SET status = 'resolved'")) {
+                resolves += 1;
+                if (resolves === 1) lateResolveDone();
+              }
+              return result;
+            },
+          } as never),
+        ),
+    };
+    const id = await ask(eventId, A);
+    await parts(undefined, { statementTimeoutMs: 500, routerDatabase: gated }).run();
+    expect(await outcome(id)).toMatchObject({
+      status: 'FAILED',
+      outcomeCode: 'EVENT_CONSUMER_TIMEOUT',
+    });
+    expect(await markers(eventId)).toEqual([{ operation: `event-consumer:${A}` }]);
+    expect(await failure(`event-consumer:${A}`, eventId)).toMatchObject({
+      status: 'resolved',
+      last_error_code: 'EVENT_CONSUMER_TIMEOUT',
+    });
+  });
+
+  test('an event row deleted after the request was accepted is refused as EVENT_REDELIVERY_EVENT_NOT_FOUND', async () => {
+    const eventId = await publishedEvent();
+    const id = await ask(eventId, A);
+    await ta().rows('DELETE FROM platform.outbox_events WHERE id = $1 RETURNING id', [eventId]);
+    await parts().run();
+    expect(await outcome(id)).toMatchObject({
+      status: 'REFUSED',
+      outcomeCode: 'EVENT_REDELIVERY_EVENT_NOT_FOUND',
+    });
+    expect(applied.get(A)).toBeUndefined();
+  });
+
+  test('review m-2: a version the consumer no longer reads, but already applied, reads ALREADY_APPLIED and resolves its record', async () => {
+    const eventId = await publishedEvent();
+    const first = await ask(eventId, A);
+    await parts().run();
+    expect(await outcome(first)).toMatchObject({ status: 'DELIVERED' });
+    await exhausted(A, eventId, 'EVENT_CONTRACT_VIOLATION');
+    const again = await ask(eventId, A);
+    await parts([consumer(A, [1]), consumer(B)]).run();
+    expect(await outcome(again)).toMatchObject({ status: 'ALREADY_APPLIED', outcomeCode: null });
+    expect((await failure(`event-consumer:${A}`, eventId))?.status).toBe('resolved');
+    expect(applied.get(A)).toEqual([eventId]);
+  });
+
+  test('review m-3: a stored envelope that fails its contract is refused without calling the consumer', async () => {
+    // the event columns are immutable, so the bad envelope is a copy of a good one
+    const eventId = await copyOf(await publishedEvent(), {
+      payload: '{"claim_id": "not-a-uuid"}',
+    });
+    const id = await ask(eventId, A);
+    await parts().run();
+    expect(await outcome(id)).toMatchObject({
+      status: 'REFUSED',
+      outcomeCode: 'EVENT_CONTRACT_VIOLATION',
+    });
+    expect(applied.get(A)).toBeUndefined();
+    expect(await markers(eventId)).toEqual([]);
+  });
+
+  test('review M-1: the worker re-check counts from when the event was recorded, not when it was published', async () => {
+    // published a minute ago, but recorded a window less 59 minutes ago: the request, accepted two
+    // minutes ago, was inside the deadline; the run is past it
+    const eventId = await copyOf(await publishedEvent(), {
+      recordedAgo: "interval '30 days' - interval '59 minutes'",
+    });
+    const id = await ask(eventId, A, new Date(Date.now() - 120_000));
+    await parts().run();
+    expect(await outcome(id)).toMatchObject({
+      status: 'REFUSED',
+      outcomeCode: 'EVENT_REDELIVERY_EXPIRED',
+    });
+    expect(applied.get(A)).toBeUndefined();
   });
 });

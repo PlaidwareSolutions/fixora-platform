@@ -150,11 +150,14 @@ A row is deleted by the retention job 30 days after publication whether or not i
 
 The sweep never resends an event to a consumer with an open failure record or past its cutoff. An
 operator asks for that through the API (`requestEventRedelivery`, recorded in
-`platform.event_redeliveries`); the scheduler job `event-redelivery` (every 15 s, run bound 10 s, pages
-of 20; engineering constants, no variable) reads the pending requests oldest first, loads the stored
-envelope, re-checks its age (the consumer marker window less one hour; no limit while the marker class
-is deferred) and calls the router's `redeliver(envelope, consumer)`, which runs only that consumer
-through the same `consumeOnce` path, here, without Redis. Outcomes, each written to the request:
+`platform.event_redeliveries`); the scheduler job `event-redelivery` (run bound max(10 s, twice
+`EVENT_CONSUMER_JOB_TIMEOUT_MS`), interval max(15 s, bound + 5 s), pages of 20; no variable of its own)
+reads the pending requests oldest first, loads the stored envelope, re-checks its age (from the earlier
+of when the event was recorded and published, against the consumer marker window less one hour; no
+limit while the marker class is deferred) and calls the router's `redeliver(envelope, consumer)`, which validates the envelope and runs only that consumer
+through the same `consumeOnce` path, here, without Redis, bounded by the consumer job timeout
+(`FAILED` / `EVENT_CONSUMER_TIMEOUT`). One request's error never stops the others: a database failure
+leaves it pending for the next run, an unreadable stored row finishes it `REFUSED`. Outcomes, each written to the request:
 `DELIVERED`, `ALREADY_APPLIED` (both resolve the consumer's record; an open `event-redispatch` expiry
 record is resolved once every reader of the version applied the event), `FAILED` with the code (the
 record reopened at attempt 1) or `REFUSED` (`EVENT_REDELIVERY_CONSUMER_UNKNOWN`,

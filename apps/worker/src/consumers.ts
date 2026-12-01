@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 
 import type { EventEnvelope } from '@fixora/event-types';
 import type { Database, Transaction } from '@fixora/platform-database';
-import { isAppError } from '@fixora/platform-errors';
+import { AppError, isAppError } from '@fixora/platform-errors';
 import { type EventContracts, validateEvent } from '@fixora/platform-events';
 import {
   type EventConsumer,
@@ -47,11 +47,13 @@ import { isRecord } from '@fixora/shared-types';
  *
  * G-PLAT-EVT-REDELIVER-1 (plan D-4, D-5): `redeliver(envelope, consumer)` runs ONE named consumer on
  * a stored envelope through the same path (`runConsumer`: timeouts, correlation, `consumeOnce`) and
- * no other consumer, for the operator's redelivery job. It answers the request's outcome: REFUSED
- * when the worker has no such consumer for the type (`EVENT_REDELIVERY_CONSUMER_UNKNOWN`) or the
- * consumer does not read the version (`EVENT_CONTRACT_VIOLATION`, recorded as `process` records it,
- * so the record stays open); DELIVERED or ALREADY_APPLIED, each resolving the consumer's record; or
- * FAILED with the error's code, recorded (opened or reopened) at attempt 1. It never publishes.
+ * no other consumer, for the operator's redelivery job, bounded by the job bound
+ * (`EVENT_CONSUMER_TIMEOUT`). It answers the request's outcome: REFUSED when the worker has no such
+ * consumer for the type (`EVENT_REDELIVERY_CONSUMER_UNKNOWN`), when the stored envelope fails the
+ * loaded contracts, or when the consumer does not read the version and has not applied the event
+ * (`EVENT_CONTRACT_VIOLATION`; the record stays open); DELIVERED or ALREADY_APPLIED, each resolving
+ * the consumer's record; or FAILED with the error's code, recorded (opened or reopened) at attempt 1
+ * and the marker re-checked, as on exhaustion. It never publishes.
  */
 
 /** The outcome of one redelivery to one consumer (G-PLAT-EVT-REDELIVER-1 D-5). */
@@ -113,6 +115,21 @@ export interface ConsumerRouter {
 }
 
 const codeOf = (error: unknown): string => (isAppError(error) ? error.code : 'UNKNOWN');
+
+/** `work` raced against `ms` (`EVENT_CONSUMER_TIMEOUT`), as the queue worker bounds an attempt. */
+function withTimeout<T>(work: Promise<T>, ms: number): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const timeout = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => {
+      reject(new AppError(EVENT_CONSUMER_TIMEOUT));
+    }, ms);
+  });
+  // the abandoned work may still settle later: never an unhandled rejection
+  work.catch(() => undefined);
+  return Promise.race([work, timeout]).finally(() => {
+    clearTimeout(timer);
+  });
+}
 
 export function createConsumerRouter(options: ConsumerRouterOptions): ConsumerRouter {
   if (!isRecord(options) || !isRecord(options.database)) {
@@ -359,14 +376,31 @@ export function createConsumerRouter(options: ConsumerRouterOptions): ConsumerRo
           code: EVENT_REDELIVERY_CONSUMER_UNKNOWN.code,
         });
       }
+      // review m-3: the stored envelope is checked against the loaded contracts, as `process` does
+      const validated = validateEvent(contracts, event);
+      if (!validated.ok) {
+        line('warn', consumer.name, event, 'refused', CONTRACT_VIOLATION);
+        return Object.freeze({ status: 'REFUSED', code: CONTRACT_VIOLATION });
+      }
       if (!consumer.versions.includes(event.event_version)) {
+        // review m-2: an event the consumer already applied stays applied, and its record resolves
+        const applied = await database.transaction((tx) =>
+          isEventProcessed(tx, { consumer: consumer.name, event }),
+        );
+        if (applied) {
+          await resolveFailure(consumer.name, event);
+          line('info', consumer.name, event, 'duplicate');
+          return Object.freeze({ status: 'ALREADY_APPLIED' });
+        }
         unknownVersions.add(1, { consumer: consumer.name });
         line('warn', consumer.name, event, 'failed', CONTRACT_VIOLATION);
-        await recordConsumer(consumer.name, event, CONTRACT_VIOLATION, 1);
+        await recordExhausted(consumer.name, event, CONTRACT_VIOLATION, 1);
         return Object.freeze({ status: 'REFUSED', code: CONTRACT_VIOLATION });
       }
       try {
-        const outcome = await runConsumer(consumer, event);
+        // review M-2: bounded like a queued attempt (the job bound); an abandoned attempt ends on
+        // its own at the same statement timeout and, if it commits late, resolves its own record
+        const outcome = await withTimeout(runConsumer(consumer, event), statementTimeoutMs);
         return Object.freeze({ status: outcome === 'applied' ? 'DELIVERED' : 'ALREADY_APPLIED' });
       } catch (error) {
         failures.add(1, { consumer: consumer.name });

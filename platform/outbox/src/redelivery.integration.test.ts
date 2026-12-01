@@ -53,12 +53,12 @@ describe('G-PLAT-EVT-REDELIVER-1 the redelivery request record over PostgreSQL',
   };
 
   /** One outbox row, published at the given instant (null: unpublished). */
-  async function event(publishedAt: string | null): Promise<string> {
+  async function event(publishedAt: string | null, recordedAt?: string): Promise<string> {
     const id = randomUUID();
     await adm().rows(
       `INSERT INTO platform.outbox_events (id, event_type, event_version, aggregate_type, aggregate_id, payload_json, metadata_json, occurred_at, recorded_at, correlation_id, causation_id, market_id, actor_type, actor_id, published_at)
-       VALUES ($1, 'fixora.trust_risk.claim_closed', 2, 'Claim', $2, '{"claim_id":"x"}', '{}', now(), now(), $3, NULL, NULL, 'user', $4, $5) RETURNING id`,
-      [id, randomUUID(), randomUUID(), randomUUID(), publishedAt],
+       VALUES ($1, 'fixora.trust_risk.claim_closed', 2, 'Claim', $2, '{"claim_id":"x"}', '{}', now(), COALESCE($6::timestamptz, LEAST(now(), $5::timestamptz), now()), $3, NULL, NULL, 'user', $4, $5) RETURNING id`,
+      [id, randomUUID(), randomUUID(), randomUUID(), publishedAt, recordedAt ?? null],
     );
     return id;
   }
@@ -127,6 +127,21 @@ describe('G-PLAT-EVT-REDELIVER-1 the redelivery request record over PostgreSQL',
       outcome: 'expired',
     });
     expect(await count()).toBe(before);
+  });
+
+  test('M-1: an event marked published long after it was recorded is refused once recorded_at + window - margin has passed', async () => {
+    const now = new Date('2026-12-01T12:00:00.000Z');
+    const before = await count();
+    // recorded (and possibly applied) 30 days less one hour ago, marked published only yesterday
+    const late = await event('2026-11-30T12:00:00.000Z', '2026-11-01T13:00:00.000Z');
+    expect(await request(late, now)).toEqual({ outcome: 'expired' });
+    // one millisecond younger: accepted
+    const younger = await event('2026-11-30T12:00:00.000Z', '2026-11-01T13:00:00.001Z');
+    expect((await request(younger, now)).outcome).toBe('requested');
+    expect(await count()).toBe(before + 1);
+    const stored = await db().transaction((tx) => readPublishedEvent(tx, late));
+    expect(stored?.anchor.toISOString()).toBe('2026-11-01T13:00:00.000Z');
+    expect(stored?.publishedAt.toISOString()).toBe('2026-11-30T12:00:00.000Z');
   });
 
   test('D-2, D-3: a published event inside the window is requested once per consumer while pending; a finished request does not block a new one', async () => {

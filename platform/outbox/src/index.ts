@@ -79,6 +79,7 @@ export {
   readEventRedelivery,
   readPendingEventRedeliveries,
   readPublishedEvent,
+  redeliveryAnchor,
   redeliveryDeadline,
   requestEventRedelivery,
 } from './redelivery.js';

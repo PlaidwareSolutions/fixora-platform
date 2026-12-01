@@ -56,7 +56,8 @@ const DAY_MS = 86_400_000;
 const COLUMNS =
   'id, event_id, consumer, requested_by_user_id, requested_at, status, outcome_code, completed_at';
 
-const READ_PUBLISHED_AT_SQL = 'SELECT published_at FROM platform.outbox_events WHERE id = $1';
+const READ_PUBLISHED_AT_SQL =
+  'SELECT recorded_at, published_at FROM platform.outbox_events WHERE id = $1';
 
 /** The partial unique index `event_redeliveries_pending_key` decides a pending duplicate, race free. */
 const INSERT_REDELIVERY_SQL = `INSERT INTO platform.event_redeliveries (event_id, consumer, requested_by_user_id, requested_at) VALUES ($1, $2, $3, $4) ON CONFLICT (event_id, consumer) WHERE status = 'REQUESTED' DO NOTHING RETURNING ${COLUMNS}`;
@@ -99,37 +100,60 @@ function assertWindow(value: unknown, where: string): asserts value is MarkerWin
   }
 }
 
+/** `date` plus whole UTC calendar years, clamped to the month's last day as PostgreSQL does (Feb 29 + 1 year = Feb 28). */
+function addUtcYears(date: Date, years: number): Date {
+  if (years === 0) return new Date(date.getTime());
+  const year = date.getUTCFullYear() + years;
+  const month = date.getUTCMonth();
+  const lastDay = new Date(Date.UTC(year, month + 1, 0)).getUTCDate();
+  const shifted = new Date(date.getTime());
+  shifted.setUTCDate(1);
+  shifted.setUTCFullYear(year, month, Math.min(date.getUTCDate(), lastDay));
+  return shifted;
+}
+
 /**
- * D-6: the instant from which an event published at `publishedAt` is no longer redelivered: the
- * marker window after publication less the margin, in UTC calendar arithmetic (as PostgreSQL adds
- * the window to a marker's claim time). `null` while the marker class is deferred (`markerWindow`
- * null: no marker expires, so there is no age limit).
+ * D-6 (as corrected by the HIGH review, M-1): the instant from which an event is no longer
+ * redelivered. The anchor is the earliest instant the event can have been applied by any consumer:
+ * `LEAST(recorded_at, published_at)` of its outbox row (`redeliveryAnchor`). Not `published_at`
+ * alone: the dispatcher publishes to the queue before it marks the row, so a publish that timed out
+ * but landed, or a parked row later retried, can be applied long before `published_at`. The deadline
+ * is the marker window after the anchor less the margin, in UTC calendar arithmetic as PostgreSQL
+ * adds `make_interval(years, days)` to a marker's claim time (years first, clamped to the month's
+ * last day, then days; review n-1). `null` while the marker class is deferred (`markerWindow` null:
+ * no marker expires, so there is no age limit).
  */
 export function redeliveryDeadline(
-  publishedAt: Date,
+  anchor: Date,
   markerWindow: MarkerWindow | null,
   marginMs: number = EVENT_REDELIVERY_MARGIN_MS,
 ): Date | null {
-  if (!isValidDate(publishedAt))
-    throw new TypeError('redeliveryDeadline: publishedAt must be a Date');
+  if (!isValidDate(anchor)) throw new TypeError('redeliveryDeadline: anchor must be a Date');
   assertWindow(markerWindow, 'redeliveryDeadline');
   if (!Number.isSafeInteger(marginMs) || marginMs < 0) {
     throw new TypeError('redeliveryDeadline: marginMs must be a whole number of milliseconds');
   }
   if (markerWindow === null) return null;
-  const end = new Date(publishedAt.getTime());
-  end.setUTCFullYear(end.getUTCFullYear() + markerWindow.years);
+  const end = addUtcYears(anchor, markerWindow.years);
   return new Date(end.getTime() + markerWindow.days * DAY_MS - marginMs);
 }
 
-/** D-6: whether `now` is at or past the deadline of an event published at `publishedAt`. */
+/** M-1: the earlier of the row's `recorded_at` and `published_at`, the D-6 anchor. */
+export function redeliveryAnchor(recordedAt: Date, publishedAt: Date): Date {
+  if (!isValidDate(recordedAt) || !isValidDate(publishedAt)) {
+    throw new TypeError('redeliveryAnchor: recordedAt and publishedAt must be Dates');
+  }
+  return recordedAt.getTime() <= publishedAt.getTime() ? recordedAt : publishedAt;
+}
+
+/** D-6: whether `now` is at or past the deadline of an event anchored at `anchor`. */
 export function isPastRedeliveryDeadline(
-  publishedAt: Date,
+  anchor: Date,
   now: Date,
   markerWindow: MarkerWindow | null,
 ): boolean {
   if (!isValidDate(now)) throw new TypeError('isPastRedeliveryDeadline: now must be a Date');
-  const deadline = redeliveryDeadline(publishedAt, markerWindow);
+  const deadline = redeliveryDeadline(anchor, markerWindow);
   return deadline !== null && now.getTime() >= deadline.getTime();
 }
 
@@ -184,8 +208,8 @@ export type EventRedeliveryRequestResult =
   | { readonly outcome: 'pending' };
 
 /**
- * D-3, in the caller's transaction: the event row exists, is published, and was published before
- * the D-6 deadline; then the request is inserted unless one for the same event and consumer is
+ * D-3, in the caller's transaction: the event row exists, is published, and `now` is before the D-6
+ * deadline counted from `LEAST(recorded_at, published_at)` (M-1); then the request is inserted unless one for the same event and consumer is
  * pending. A refusal writes nothing. The consumer is checked for its shape only: the worker alone
  * knows whether it is registered (D-5).
  */
@@ -203,16 +227,18 @@ export async function requestEventRedelivery(
   }
   if (!isValidDate(input.now)) throw new TypeError(`${where}: now must be a valid Date`);
   assertWindow(input.markerWindow, where);
-  const stored = await tx.query<{ published_at: Date | string | null } & QueryRow>(
-    READ_PUBLISHED_AT_SQL,
-    [input.eventId],
-  );
+  const stored = await tx.query<
+    { recorded_at: Date | string; published_at: Date | string | null } & QueryRow
+  >(READ_PUBLISHED_AT_SQL, [input.eventId]);
   const row = stored.rows[0];
   if (row === undefined) return Object.freeze({ outcome: 'event-not-found' });
   if (row.published_at === null) return Object.freeze({ outcome: 'not-published' });
   if (
     isPastRedeliveryDeadline(
-      dateOf(row.published_at, 'published_at'),
+      redeliveryAnchor(
+        dateOf(row.recorded_at, 'recorded_at'),
+        dateOf(row.published_at, 'published_at'),
+      ),
       input.now,
       input.markerWindow,
     )
@@ -313,10 +339,12 @@ export async function completeEventRedelivery(
   return result.rowCount === 1;
 }
 
-/** A published outbox row: the stored envelope, ready to deliver, and when it was published. */
+/** A published outbox row: the stored envelope, ready to deliver, and its D-6 anchor. */
 export interface PublishedEvent {
   readonly envelope: EventEnvelope;
   readonly publishedAt: Date;
+  /** `LEAST(recorded_at, published_at)`: the earliest the event can have been applied (M-1). */
+  readonly anchor: Date;
 }
 
 /** The stored envelope of a published row, or `null` when the row is gone or not published. */
@@ -326,14 +354,15 @@ export async function readPublishedEvent(
 ): Promise<PublishedEvent | null> {
   assertTransaction(tx, 'readPublishedEvent');
   assertUuid(eventId, 'eventId', 'readPublishedEvent');
-  const result = await tx.query<{ published_at: Date | string } & QueryRow>(
-    READ_PUBLISHED_EVENT_SQL,
-    [eventId],
-  );
+  const result = await tx.query<
+    { recorded_at: Date | string; published_at: Date | string } & QueryRow
+  >(READ_PUBLISHED_EVENT_SQL, [eventId]);
   const row = result.rows[0];
   if (row === undefined) return null;
+  const publishedAt = dateOf(row.published_at, 'published_at');
   return Object.freeze({
     envelope: envelopeFromRow(row as unknown as Parameters<typeof envelopeFromRow>[0]),
-    publishedAt: dateOf(row.published_at, 'published_at'),
+    publishedAt,
+    anchor: redeliveryAnchor(dateOf(row.recorded_at, 'recorded_at'), publishedAt),
   });
 }

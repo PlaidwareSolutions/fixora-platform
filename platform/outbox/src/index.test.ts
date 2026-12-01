@@ -47,6 +47,7 @@ describe('the entry points', () => {
       'readWatchedEvents',
       'recordDispatchFailure',
       'recordJobFailure',
+      'redeliveryAnchor',
       'redeliveryDeadline',
       'requestEventRedelivery',
       'resolveJobFailure',

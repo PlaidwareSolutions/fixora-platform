@@ -6,6 +6,7 @@ import {
   isPastRedeliveryDeadline,
   isRedeliveryConsumerName,
   readPendingEventRedeliveries,
+  redeliveryAnchor,
   redeliveryDeadline,
   requestEventRedelivery,
 } from './redelivery.js';
@@ -37,6 +38,31 @@ describe('G-PLAT-EVT-REDELIVER-1 D-6: the redelivery deadline', () => {
     expect(isPastRedeliveryDeadline(published, new Date('2030-01-01T00:00:00Z'), null)).toBe(false);
   });
 
+  test('M-1: the anchor is the earlier of recorded_at and published_at', () => {
+    const recorded = new Date('2026-11-01T00:00:00.000Z');
+    const late = new Date('2026-11-20T00:00:00.000Z');
+    expect(redeliveryAnchor(recorded, late)).toBe(recorded);
+    expect(redeliveryAnchor(late, recorded)).toBe(recorded);
+    expect(() => redeliveryAnchor(new Date('x'), late)).toThrow(TypeError);
+  });
+
+  test('n-1: years are added as PostgreSQL adds them (Feb 29 plus one year is Feb 28), then days', () => {
+    const leap = new Date('2028-02-29T10:00:00.000Z');
+    expect(redeliveryDeadline(leap, { years: 1, days: 0 }, 0)?.toISOString()).toBe(
+      '2029-02-28T10:00:00.000Z',
+    );
+    expect(redeliveryDeadline(leap, { years: 4, days: 0 }, 0)?.toISOString()).toBe(
+      '2032-02-29T10:00:00.000Z',
+    );
+    expect(
+      redeliveryDeadline(
+        new Date('2026-01-31T00:00:00.000Z'),
+        { years: 1, days: 30 },
+        0,
+      )?.toISOString(),
+    ).toBe('2027-03-02T00:00:00.000Z');
+  });
+
   test('refuses a malformed window, date or margin', () => {
     expect(() => redeliveryDeadline(new Date('x'), WINDOW)).toThrow(TypeError);
     expect(() => redeliveryDeadline(published, { years: 0, days: 0 })).toThrow(TypeError);
@@ -64,14 +90,33 @@ describe('requestEventRedelivery', () => {
     markerWindow: WINDOW,
   };
 
+  test('M-1: an event recorded long before it was marked published is refused from recorded_at + window - margin', async () => {
+    const recorded = new Date('2026-10-01T00:00:00.000Z');
+    const late = createRecordingTransaction({
+      rows: [{ recorded_at: recorded, published_at: new Date('2026-10-25T00:00:00.000Z') }],
+    });
+    expect(
+      await requestEventRedelivery(late.tx, {
+        ...input,
+        now: new Date('2026-10-30T23:00:00.000Z'),
+      }),
+    ).toEqual({ outcome: 'expired' });
+    expect(late.calls).toHaveLength(1);
+    expect(late.calls[0]?.sql).toContain('recorded_at, published_at');
+  });
+
   test('an unknown event, an unpublished one and an expired one write nothing', async () => {
     const none = createRecordingTransaction({ rows: [] });
     expect(await requestEventRedelivery(none.tx, input)).toEqual({ outcome: 'event-not-found' });
-    const unpublished = createRecordingTransaction({ rows: [{ published_at: null }] });
+    const unpublished = createRecordingTransaction({
+      rows: [{ recorded_at: published, published_at: null }],
+    });
     expect(await requestEventRedelivery(unpublished.tx, input)).toEqual({
       outcome: 'not-published',
     });
-    const old = createRecordingTransaction({ rows: [{ published_at: published }] });
+    const old = createRecordingTransaction({
+      rows: [{ recorded_at: published, published_at: published }],
+    });
     expect(
       await requestEventRedelivery(old.tx, {
         ...input,
@@ -86,6 +131,7 @@ describe('requestEventRedelivery', () => {
     const pending = createRecordingTransaction({
       rows: [
         {
+          recorded_at: published,
           published_at: published,
           id: REQ,
           event_id: EVENT,

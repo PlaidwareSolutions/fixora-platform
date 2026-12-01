@@ -119,7 +119,7 @@ import {
   redeliveryHorizonMs,
 } from './event-consumer-config.js';
 import { EVENT_REDISPATCH_SETTINGS, createRedispatchJob } from './redispatch.js';
-import { EVENT_REDELIVERY_SETTINGS, createRedeliveryJob } from './redelivery.js';
+import { createRedeliveryJob, redeliverySettingsFor } from './redelivery.js';
 import {
   createExportCleanupJob,
   privacyExportIncomplete,
@@ -665,7 +665,8 @@ export async function startWorker(options: WorkerBootstrapOptions): Promise<void
           consumers: eventConsumers,
           logger,
           telemetry,
-          settings: EVENT_REDELIVERY_SETTINGS,
+          // review M-2: the run bound and lease cover at least one consumer timeout
+          settings: redeliverySettingsFor(consumerSettings.jobTimeoutMs),
           markerWindow: CONSUMER_MARKER_WINDOW,
         });
         // the one list of scheduled jobs: the scheduler runs it and the start-up line names it
