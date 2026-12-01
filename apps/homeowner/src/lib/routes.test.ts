@@ -38,6 +38,12 @@ describe('the homeowner routes (K1)', () => {
     expect(ROUTES.maintenanceFor('a&b=c')).toBe('/maintenance?property=a%26b%3Dc');
   });
 
+  it('builds the FIX-HO-015 routes', () => {
+    expect(ROUTES.history).toBe('/history');
+    expect(ROUTES.historyFor(id)).toBe(`/history?property=${id}`);
+    expect(ROUTES.historyFor('a&b=c')).toBe('/history?property=a%26b%3Dc');
+  });
+
   it('encodes identifiers so they cannot add path or query parts', () => {
     expect(ROUTES.propertyOnboardEquipment('a&b=c')).toBe(
       '/property/onboard/equipment?property=a%26b%3Dc',

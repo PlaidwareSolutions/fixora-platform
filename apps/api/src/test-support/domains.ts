@@ -38,6 +38,7 @@ import type { Outbox } from '@fixora/platform-outbox';
 import { composeTechnicianBrief } from '../composition/technician-brief.js';
 import { REFUSING_OVERRIDE_SCOPE } from '../composition/override-scope.js';
 import { REFUSING_BLOCK_SUBJECT } from '../composition/block-subject.js';
+import { composeServiceHistoryText } from '../composition/service-history.js';
 import { REFUSING_SOLE_HOLDER_QUERY } from '../composition/trust-risk.js';
 import type { ApiDomains } from '../routes/index.js';
 
@@ -236,6 +237,21 @@ export function stubApiDomains(): ApiDomains {
       }),
       propertyAccess: () =>
         Promise.reject(new Error('the route-table stub reads no property access')),
+      // FIX-HO-015: the production composition over refusing reads (its declared errors are real)
+      serviceHistoryText: composeServiceHistoryText({
+        requests: {
+          getServiceRequest: () =>
+            Promise.reject(new Error('the route-table stub reads no request')),
+        },
+        workOrders: {
+          getTechnicianFindings: () =>
+            Promise.reject(new Error('the route-table stub reads no work order')),
+          getInstalledParts: () =>
+            Promise.reject(new Error('the route-table stub reads no work order')),
+          getServiceOutcome: () =>
+            Promise.reject(new Error('the route-table stub reads no work order')),
+        },
+      }),
     }),
     // FIX-RISK-005 D1: the Trust & Risk entry over the same refusing database and outbox
     trustRisk: Object.freeze({

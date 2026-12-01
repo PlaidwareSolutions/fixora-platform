@@ -281,8 +281,8 @@ describe('the Home Intelligence negative responses in the contract', () => {
   };
 
   test('every Home operation publishes the authorization failures; property routes the hidden 404; commands the 409s; the waitlist its own', () => {
-    // FIX-HOME-009 adds six (plan D-14)
-    expect(HOME).toHaveLength(33);
+    // FIX-HOME-009 adds six (plan D-14); FIX-HO-015 adds the history read (plan D-2)
+    expect(HOME).toHaveLength(34);
     for (const route of HOME) {
       const path = route.path.replace(/:([A-Za-z0-9_]+)/g, '{$1}');
       expectPublished(route.operationId, path, route.method, [
@@ -305,7 +305,8 @@ describe('the Home Intelligence negative responses in the contract', () => {
         }
       }
     }
-    expect(HOME.filter((route) => route.path.includes(':propertyId'))).toHaveLength(19);
+    // FIX-HO-015: the history read is the twentieth property route
+    expect(HOME.filter((route) => route.path.includes(':propertyId'))).toHaveLength(20);
     // FIX-HOME-009 D-5: a correction publishes its predecessor's refusals
     for (const [operationId, path] of [
       ['correctWarranty', '/api/v1/properties/{propertyId}/warranties/{warrantyId}/correction'],

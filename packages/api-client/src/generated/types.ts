@@ -894,6 +894,57 @@ export type MaintenanceRecordListResponse = {
   readonly next_after: string | null;
 };
 
+/** One page of a property's completed work that the caller booked, newest first (FIX-HO-015). No price, estimate, payment or evidence. */
+export type ServiceHistoryListResponse = {
+  readonly property_id: string;
+  readonly entries: readonly ServiceHistoryEntryResponse[];
+  readonly next_after: string | null;
+};
+
+/** One completed work order of the property (a projection: Service Execution remains the authority), with its request's trade and its technician records. */
+export type ServiceHistoryEntryResponse = {
+  readonly work_order_id: string;
+  readonly service_request_id: string;
+  readonly completed_at: string;
+  readonly source_type: "TECHNICIAN_CONFIRMED";
+  readonly trade_code: string | null;
+  readonly findings: readonly ServiceHistoryFindingResponse[];
+  readonly installed_parts: readonly ServiceHistoryPartResponse[];
+  readonly outcomes: readonly ServiceHistoryOutcomeResponse[];
+};
+
+/** A technician finding of the work order: its reference from the projection and, for a current finding, the technician's text as Service Execution returns it to the request's creator. */
+export type ServiceHistoryFindingResponse = {
+  readonly finding_id: string;
+  readonly observed_at: string;
+  readonly source_type: "TECHNICIAN_CONFIRMED";
+  readonly status: "CURRENT" | "SUPERSEDED";
+  readonly superseded_by_finding_id: string | null;
+  readonly description: string | null;
+};
+
+/** A part installed by the technician: its reference, quantity and instant from the projection and, for a current part, its description as Service Execution returns it to the request's creator. No make, model, serial number or price. */
+export type ServiceHistoryPartResponse = {
+  readonly installed_part_id: string;
+  readonly work_task_id: string | null;
+  readonly quantity: number;
+  readonly installed_at: string;
+  readonly source_type: "TECHNICIAN_CONFIRMED";
+  readonly status: "CURRENT" | "SUPERSEDED";
+  readonly superseded_by_installed_part_id: string | null;
+  readonly description: string | null;
+};
+
+/** A service outcome of the work order: its closed code and instant from the projection and, for the current outcome, its summary as Service Execution returns it to the request's creator. */
+export type ServiceHistoryOutcomeResponse = {
+  readonly service_outcome_id: string;
+  readonly outcome_code: string;
+  readonly recorded_at: string;
+  readonly status: "CURRENT" | "SUPERSEDED";
+  readonly superseded_by_outcome_id: string | null;
+  readonly summary: string | null;
+};
+
 /** What a fact is about: the property, one of its systems or one of its equipment items. */
 export type FactSubject = {
   readonly type: "property" | "system" | "equipment";
@@ -4732,6 +4783,12 @@ export interface OperationTypes {
     readonly query: undefined;
     readonly body: RecordMaintenanceRequest;
     readonly data: MaintenanceRecordResponse;
+  };
+  readonly listServiceHistory: {
+    readonly params: { readonly propertyId: string; };
+    readonly query: { readonly after?: string; };
+    readonly body: undefined;
+    readonly data: ServiceHistoryListResponse;
   };
   readonly addPropertySystem: {
     readonly params: { readonly propertyId: string; };

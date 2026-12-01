@@ -1,11 +1,10 @@
 import type { CustomerIdentityApplication } from '@fixora/domain-customer-identity/application';
-import type { HomeIntelligenceApplication } from '@fixora/domain-home-intelligence/application';
 import type { ServiceIdentity } from '@fixora/platform-observability';
 
 import type { RouteDefinition } from '../http/router.js';
 import { apiRootRoute } from './api-root.js';
 import { type HealthRoutesOptions, healthRoutes } from './health.js';
-import { type PropertyAccessLookup, homeRoutes } from './home.js';
+import { type HomeRoutesOptions, homeRoutes } from './home.js';
 import { type DiagnosisRoutesOptions, diagnosisRoutes } from './diagnosis.js';
 import { type EngagementRoutesOptions, engagementRoutes } from './engagement.js';
 import { identityRoutes } from './identity.js';
@@ -42,10 +41,8 @@ export interface ApiDomains {
   readonly customerIdentity: CustomerIdentityApplication;
   /** FIX-ID-007: the organization routes, with the Supply confirmation their access declarations call. */
   readonly organization: OrganizationRoutesOptions;
-  readonly homeIntelligence: {
-    readonly application: HomeIntelligenceApplication;
-    readonly propertyAccess: PropertyAccessLookup;
-  };
+  /** FIX-HO-015: with the trade and text of the service history, composed by the bootstrap. */
+  readonly homeIntelligence: HomeRoutesOptions;
   readonly trustRisk: TrustRiskRoutesOptions;
   readonly diagnosis: DiagnosisRoutesOptions;
   /** FIX-SUP-002: the Marketplace Supply routes; their ports and the region lookup are composed by the bootstrap. */
