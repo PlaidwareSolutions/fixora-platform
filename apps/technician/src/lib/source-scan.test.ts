@@ -9,6 +9,7 @@ import { BRIEF_OPERATIONS } from './brief';
 import { COMPLETION_OPERATIONS } from './completion';
 import { CONTEXT_OPERATIONS } from './context';
 import { CREDENTIAL_OPERATIONS } from './credentials';
+import { EARNINGS_OPERATIONS } from './earnings';
 import { EVIDENCE_OPERATIONS } from './evidence';
 import { FINDINGS_OPERATIONS } from './findings';
 import { JOB_OPERATIONS } from './jobs';
@@ -49,6 +50,8 @@ const PRICE_FILES: readonly string[] = [
   'lib/scope-change-intents.ts',
   'components/scope-change.tsx',
 ];
+/** FIX-TECH-013: the earnings screen's files, which may name the earnings read (never an amount). */
+const EARNINGS_FILES: readonly string[] = ['lib/earnings.ts', 'components/earnings.tsx'];
 const code = (file: string): string =>
   readFileSync(file, 'utf8')
     .replace(/\/\*[\s\S]*?\*\//g, '')
@@ -125,6 +128,8 @@ describe('FIX-TECH-001 source scans', () => {
           ...COMPLETION_OPERATIONS,
           // FIX-TECH-014: the technician's own credential status (one self read)
           ...CREDENTIAL_OPERATIONS,
+          // FIX-TECH-013: the technician's own earnings (one self read per company)
+          ...EARNINGS_OPERATIONS,
           // FIX-TECH-017: the Sync Center reads the owner and the job's findings (both already read)
           ...SYNC_OPERATIONS,
           'acceptOrganizationInvitation',
@@ -304,10 +309,15 @@ describe('FIX-TECH-001 source scans', () => {
       );
       // FIX-TECH-021 D-8 narrows the price word DELIBERATELY for the price module and the scope
       // files that enter, send, store and show the technician's price (OD-W6-04 option A)
+      // FIX-TECH-013 narrows the earning word DELIBERATELY for the earnings screen's own files,
+      // which name the read they are; no amount is named there (held by the earnings scans below)
+      const earningsNamed = EARNINGS_FILES.includes(name);
       expect(text, name).not.toMatch(
         PRICE_FILES.includes(name)
           ? /latitude|longitude|earning|distance|role_keys/i
-          : /latitude|longitude|\bprice|earning|distance|role_keys/i,
+          : earningsNamed
+            ? /latitude|longitude|\bprice|distance|role_keys/i
+            : /latitude|longitude|\bprice|earning|distance|role_keys/i,
       );
       // the request id is passed to one call and never put on the screen
       expect(text, name).not.toMatch(/\{[^}]*requestId[^}]*\}\s*</);
@@ -1375,9 +1385,11 @@ describe('FIX-TECH-016 Part 2: nothing of the appointment or the offer is queued
   it('the appointment screen sends nothing on reconnect and holds no queued state', () => {
     expect(detail).not.toMatch(/addEventListener\(\s*'online'/);
     expect(detail).not.toMatch(/markSent|queuedRef|queuedAt|'queued'|send-queued/);
-    // the only app-level reconnect trigger is the Part 1 replayer, which sends findings only
+    // the only app-level reconnect trigger that sends is the Part 1 replayer, which sends findings
+    // only; FIX-TECH-013 D-11: the earnings re-read on reconnect is a read (held below)
     for (const file of files) {
       if (file.endsWith(join('lib', 'offline-replay.ts'))) continue;
+      if (file.endsWith(join('lib', 'earnings.ts'))) continue;
       expect(code(file), file).not.toMatch(/addEventListener\(\s*'online'/);
     }
   });
@@ -1851,5 +1863,52 @@ describe('G-CMD-RETRY-PERSON-1: every send is bound to the person of its mounted
     expect(replay).toMatch(
       /if \(!round\.current\(\)\) return undefined;\s*const answer = await round\.withRenewal\(/,
     );
+  });
+});
+
+describe('FIX-TECH-013 earnings source scans', () => {
+  const earningsFiles = ['lib/earnings.ts', 'components/earnings.tsx', 'app/earnings/page.tsx'];
+
+  it('the earnings files exist and are scanned', () => {
+    for (const name of earningsFiles)
+      expect(
+        files.map((f) => f.slice(SRC.length + 1)),
+        name,
+      ).toContain(name);
+  });
+
+  it('no payout action and nothing kept on the device: no write, command, queue, storage, cache, form or console', () => {
+    for (const name of earningsFiles) {
+      expect(code(join(SRC, name)), name).not.toMatch(
+        /runCommand|method:\s*'POST'|\.enqueue\(|\.replay\(|localStorage|sessionStorage|indexedDB|document\.cookie|\bcaches\b|serviceWorker|console\.|<form|<input|<textarea|setInterval\(|setTimeout\(/,
+      );
+    }
+    // one read, and the screen's only button re-reads
+    expect(code(join(SRC, 'lib/earnings.ts')).match(/\bapi\.call\(/g)).toHaveLength(1);
+    const screen = code(join(SRC, 'components/earnings.tsx'));
+    expect(screen.match(/<button/g)).toHaveLength(1);
+    expect(screen).toMatch(/onClick=\{again\}/);
+  });
+
+  it('no amount is named anywhere on the screen (OD-W6-20 A under FD-11)', () => {
+    for (const name of earningsFiles) {
+      expect(code(join(SRC, name)), name).not.toMatch(
+        /\bamount\b|amount_|_minor|currency|toWire|formatMoney|Money\b/,
+      );
+    }
+  });
+
+  it('the reconnect listener lives only in the earnings module and only re-reads', () => {
+    const lib = code(join(SRC, 'lib/earnings.ts'));
+    expect(lib).toMatch(/addEventListener\('online'/);
+    const screen = code(join(SRC, 'components/earnings.tsx'));
+    const online = /onOnline: \(\) => \{[\s\S]*?\n {8}\},/.exec(screen)?.[0] ?? '';
+    expect(online).toContain('setAttempt(');
+    expect(
+      online.replace(
+        /setOnline\(true\);|setAsked\(true\);|setAttempt\(\(value\) => value \+ 1\);|\s/g,
+        '',
+      ),
+    ).toBe('onOnline:()=>{},');
   });
 });
