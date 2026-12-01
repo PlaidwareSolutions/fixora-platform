@@ -70,6 +70,7 @@ ops_agent technician.read
 ops_agent user.contact.reveal
 ops_agent user.read
 platform_admin audit-event.read
+platform_admin audit-event.reveal
 platform_admin background-check.record
 platform_admin contractor.create
 platform_admin contractor.read

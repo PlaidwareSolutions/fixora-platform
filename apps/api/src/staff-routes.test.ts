@@ -139,6 +139,10 @@ const POWER_ACTIONS = [
   'retireTrade',
   // FIX-ECO-002 D-3
   'retireWebhookEndpoint',
+  // FIX-MGMT-013 D-5 (OD-MGMT-013-01, lead-adopted at the recommended option): revealing an audit
+  // row's reason and summaries follows the contact reveal's rule below (a reason and a sign-in within
+  // 15 minutes); the founder is told
+  'revealAuditEvent',
   // founder round 33 (OD-ID-009-02 point 2): revealing a person's contact details needs a reason and a
   // sign-in within 15 minutes, for every holder of user.contact.reveal
   'revealUserContactDetails',
