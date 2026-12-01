@@ -75,6 +75,7 @@ getWebhookDelivery
 getWorkOrderAsStaff
 grantPartnerEntitlement
 grantPropertyAccess
+listAttentionItems
 listAuditEvents
 listClaims
 listComplaints
@@ -132,6 +133,7 @@ releaseRetentionHold
 renameCommunity
 renameServiceRegion
 requestEventRedelivery
+resolveAttentionItem
 resolveComplaint
 resolveExternalIdentifier
 resolveOpsCase

@@ -274,6 +274,7 @@ export const BUNDLED_MIGRATION_FUNCTIONS: readonly string[] = Object.freeze([
   'diagnosis.recommendations_trade_guard()',
   'diagnosis.reject_delete()',
   'diagnosis.reject_update()',
+  'ecosystem.attention_items_guard()',
   'ecosystem.external_catalog_refs_guard()',
   'ecosystem.external_identifiers_guard()',
   'ecosystem.integration_credential_refs_guard()',
