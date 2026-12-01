@@ -300,6 +300,7 @@ export const BUNDLED_MIGRATION_FUNCTIONS: readonly string[] = Object.freeze([
   'engagement.reject_append_only_change()',
   'engagement.reject_delete()',
   'engagement.reject_delete_unless_erased()',
+  'engagement.reviews_answers_guard()',
   'engagement.reviews_guard()',
   'fulfillment.appointments_guard()',
   'fulfillment.assignments_guard()',

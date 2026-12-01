@@ -581,7 +581,7 @@ Recorded under the delegated authority of the engineering lead for spec amendmen
 
 # Amendment 2026-12-01: the `ecosystem` delivery columns and attention items (FIX-ECO-004)
 
-Recorded under the owner's standing delegation for specification amendments (2026-11-03), with the FIX-ECO-004 plan (`docs/implementation/FIX-ECO-004-plan.md`, decisions D-7, D-9, D-14). The text above is unchanged and reads together with this note. Migration `0119_ecosystem-deliveries-and-attention.sql` is expand only; its number is a placeholder that the lead allots at merge.
+Recorded under the owner's standing delegation for specification amendments (2026-11-03), with the FIX-ECO-004 plan (`docs/implementation/FIX-ECO-004-plan.md`, decisions D-7, D-9, D-14). The text above is unchanged and reads together with this note. Migration `0121_ecosystem-deliveries-and-attention.sql` is expand only; its number is a placeholder that the lead allots at merge.
 
 - **`webhook_deliveries`, five columns.**
   - `attempts_made`, `last_attempted_at` and `next_attempt_at`: the attempt is never uncounted, and the next attempt time is set exactly while the delivery is `RETRYING`.

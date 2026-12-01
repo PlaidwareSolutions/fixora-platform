@@ -293,6 +293,48 @@ describe('FIX-OPS-002 Part 2: the manual-action routes', () => {
     expect((await actionRow(action.id))?.state).toBe('AUTHORIZED');
   });
 
+  test('founder round 34 item 4: a takeover reason outside the list Fulfillment enforces is refused at propose, nothing written', async () => {
+    const opened = await openCase(admin);
+    const before = await a().admin.rows(
+      'SELECT id FROM operations.manual_actions WHERE ops_case_id = $1',
+      [opened.id],
+    );
+    const refused = await call(
+      admin,
+      'proposeOpsManualAction',
+      'POST',
+      `/cases/${opened.id}/manual-actions`,
+      {
+        action_kind: 'DISPATCH_TAKEOVER',
+        target_type: 'SERVICE_REQUEST',
+        target_id: randomUUID(),
+        reason_code: 'ASSIGNEE_SUSPENDED',
+        expected_version: opened.version,
+      },
+    );
+    expect([refused.status, refused.code]).toEqual([400, 'OPERATIONS_REQUEST_INVALID']);
+    expect(
+      await a().admin.rows('SELECT id FROM operations.manual_actions WHERE ops_case_id = $1', [
+        opened.id,
+      ]),
+    ).toEqual(before);
+    // a kind whose owning command takes no closed list keeps the machine's check only
+    const other = await call(
+      admin,
+      'proposeOpsManualAction',
+      'POST',
+      `/cases/${opened.id}/manual-actions`,
+      {
+        action_kind: 'WORK_ORDER_STAFF_CLOSE',
+        target_type: 'WORK_ORDER',
+        target_id: randomUUID(),
+        reason_code: 'OTHER',
+        expected_version: opened.version,
+      },
+    );
+    expect(other.status, JSON.stringify(other.body)).toBe(201);
+  });
+
   test('an unknown action is 404 on the execute, before any transaction', async () => {
     const refused = await call(
       admin,

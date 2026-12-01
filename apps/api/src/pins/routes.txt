@@ -178,6 +178,7 @@ getWebhookDelivery
 getWorkOrder
 getWorkOrderAsStaff
 getWorkOrderAsTechnician
+getWorkOrderReview
 grantConsent
 grantPartnerEntitlement
 grantPropertyAccess
@@ -323,6 +324,7 @@ startWork
 submitClaimForReview
 submitContractorCredential
 submitDiagnosticCase
+submitReview
 submitTechnicianCredential
 submitTechnicianProfile
 supersedePropertyFact

@@ -1,21 +1,61 @@
-import { AppError } from '@fixora/platform-errors';
-
-import type { Review } from '../aggregates/model.js';
-import { ENGAGEMENT_REVIEW_SUBMISSION_UNDECIDED } from '../errors/engagement-rule-errors.js';
-import { assertReview, moveTarget } from './common.js';
+import type { Review, ReviewChange } from '../aggregates/model.js';
+import { assertThat, isDate, isRecord } from '../value-objects/checks.js';
+import {
+  FEEDBACK_QUESTION_KEYS,
+  type FeedbackAnswers,
+  isFeedbackAnswer,
+} from '../value-objects/vocabulary.js';
+import { mintChange } from './changes.js';
+import { type TransitionRecord, assertReview, moveTarget, record } from './common.js';
 import { REVIEW_MACHINE } from './transitions.js';
 
 /**
- * The Review operation of FIX-ENG-003 (plan section 3, decision D-11). Private feedback to Fixora
- * only (OD-W7-06 option A): nothing is published and no moderation exists (OD-ENG-003-02). The one
- * row, `REQUESTED -> SUBMITTED`, is checked like every other, and then refused in every case: no
- * feedback content may be stored until the founder names the questions and their answer shapes
- * (OD-ENG-001-01), so the operation takes no answer and mints no change. The schema refuses a
- * submission as well (`reviews_submission_undecided_check`). The requirement that decides
- * OD-ENG-001-01 adds the answer input and the change.
+ * The Review operation of FIX-ENG-003 (plan section 3, decision D-11), completed by FIX-HO-014
+ * Part 4 (plan section 12, P4-2, P4-3). Private feedback to Fixora only (OD-W7-06 option A): nothing
+ * is published and no moderation exists (OD-ENG-003-02 option C, founder round 34), so `SUBMITTED`
+ * is terminal. The one row, `REQUESTED -> SUBMITTED`, is checked first (a second submission is
+ * `ENGAGEMENT_INVALID_STATE_TRANSITION`); the answers are the founder's five fixed-choice questions
+ * (OD-ENG-001-01, round 34 item 5), each optional. The command reads and checks the answers from the
+ * request; anything else reaching here is a programming error (`TypeError`).
  */
-export function submitReview(review: Review): never {
+export interface ReviewResult {
+  readonly change: ReviewChange;
+  readonly transition: TransitionRecord;
+}
+
+function assertAnswers(value: unknown): asserts value is FeedbackAnswers {
+  assertThat(isRecord(value), 'submitReview', 'answers', 'an object');
+  const answers = value as Record<string, unknown>;
+  assertThat(
+    Object.keys(answers).length === FEEDBACK_QUESTION_KEYS.length,
+    'submitReview',
+    'answers',
+    'one entry per question',
+  );
+  for (const key of FEEDBACK_QUESTION_KEYS) {
+    const answer = answers[key];
+    assertThat(
+      answer === null || isFeedbackAnswer(key, answer),
+      'submitReview',
+      `answers.${key}`,
+      "null or one of the question's codes",
+    );
+  }
+}
+
+export function submitReview(review: Review, answers: FeedbackAnswers, at: Date): ReviewResult {
   assertReview(review, 'submitReview');
-  moveTarget(REVIEW_MACHINE, review.state, 'submitReview');
-  throw new AppError(ENGAGEMENT_REVIEW_SUBMISSION_UNDECIDED);
+  const to = moveTarget(REVIEW_MACHINE, review.state, 'submitReview');
+  assertAnswers(answers);
+  assertThat(isDate(at), 'submitReview', 'at', 'a valid Date');
+  return Object.freeze({
+    change: mintChange({
+      id: review.id,
+      state: to,
+      submittedAt: at,
+      answers: Object.freeze({ ...answers }),
+      version: review.version,
+    }),
+    transition: record(REVIEW_MACHINE, 'submitReview', review, review.state, to),
+  });
 }

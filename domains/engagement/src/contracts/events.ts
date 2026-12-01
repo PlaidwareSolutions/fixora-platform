@@ -2,11 +2,11 @@
  * @fixora/domain-engagement - domain event contract (`contracts/events.ts`).
  *
  * The "./events" entry point of the exports map. Since FIX-ENG-004 (plan section 3) the domain
- * publishes six registered events, version 1, written through the transactional outbox in the
- * transaction of their state change; their payloads are typed in `@fixora/event-types`
- * (`engagement.ts`) and their contracts are `contracts/events/engagement/*.v1.schema.json`. The
- * other five events of specification section 9 stay `pending`: `REVIEW_SUBMITTED` (no submission can
- * exist, OD-ENG-001-01), `MESSAGE_SENT`, `MESSAGE_DELIVERED` (OD-W7-11) and `REFERRAL_CREATED`,
+ * publishes registered events, version 1 (seven since FIX-HO-014 Part 4 added `REVIEW_SUBMITTED`),
+ * written through the transactional outbox in the transaction of their state change; their payloads
+ * are typed in `@fixora/event-types` (`engagement.ts`) and their contracts are
+ * `contracts/events/engagement/*.v1.schema.json`. The other four events of specification section 9
+ * stay `pending`: `MESSAGE_SENT`, `MESSAGE_DELIVERED` (OD-W7-11) and `REFERRAL_CREATED`,
  * `REFERRAL_QUALIFIED` (Wave 9, OD-W7-06). The event types of the events Engagement consumes are
  * declared here too, as the consumers name them.
  */
@@ -32,14 +32,17 @@ export const NOTIFICATION_DELIVERED = identity('NOTIFICATION_DELIVERED');
 export const NOTIFICATION_FAILED = identity('NOTIFICATION_FAILED');
 export const SUPPRESSION_CREATED = identity('SUPPRESSION_CREATED');
 export const REVIEW_REQUESTED = identity('REVIEW_REQUESTED');
+// FIX-HO-014 Part 4 (plan P4-4): registered with the founder's form (OD-ENG-001-01, round 34)
+export const REVIEW_SUBMITTED = identity('REVIEW_SUBMITTED');
 
-/** The six registered events, in the specification's order. */
+/** The seven registered events, in the specification's order. */
 export const ENGAGEMENT_EVENTS: readonly EngagementEventIdentity[] = Object.freeze([
   NOTIFICATION_CREATED,
   NOTIFICATION_SENT,
   NOTIFICATION_DELIVERED,
   NOTIFICATION_FAILED,
   REVIEW_REQUESTED,
+  REVIEW_SUBMITTED,
   SUPPRESSION_CREATED,
 ]);
 
@@ -57,6 +60,8 @@ export const CONSUMED_EVENT_TYPES = Object.freeze({
   APPOINTMENT_SCHEDULED: 'fixora.marketplace_fulfillment.appointment_scheduled',
   SCOPE_CHANGE_REQUESTED: 'fixora.service_execution.scope_change_requested',
   WORK_COMPLETED: 'fixora.service_execution.work_completed',
+  // FIX-HO-014 Part 4 (plan P4-1): the feedback request after sign-off
+  CUSTOMER_SIGNED_OFF: 'fixora.service_execution.customer_signed_off',
   PRIVACY_EXPORT_READY: 'fixora.customer_identity.privacy_export_ready',
   PRIVACY_EXPORT_REQUESTED: 'fixora.customer_identity.privacy_export_requested',
   COMMUNICATION_PREFERENCE_CHANGED: 'fixora.customer_identity.communication_preference_changed',

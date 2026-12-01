@@ -199,7 +199,7 @@ export type {
   WorkTaskCompletedPayloadV1,
 } from './service-execution.js';
 
-// FIX-ENG-004 (plan section 3): the six registered Engagement payloads
+// FIX-ENG-004 (plan section 3): the registered Engagement payloads (REVIEW_SUBMITTED: FIX-HO-014 Part 4)
 export type {
   NotificationChannelV1,
   NotificationCreatedPayloadV1,
@@ -207,6 +207,7 @@ export type {
   NotificationFailedPayloadV1,
   NotificationSentPayloadV1,
   ReviewRequestedPayloadV1,
+  ReviewSubmittedPayloadV1,
   SuppressionCreatedPayloadV1,
 } from './engagement.js';
 

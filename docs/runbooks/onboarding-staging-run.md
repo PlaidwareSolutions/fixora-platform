@@ -93,7 +93,7 @@ Then Staff A reads `getTechnicianEligibility`: not eligible, `NO_ACTIVE_REQUIREM
 
 Once, as a check: Staff A tries `approvePolicyVersion` on a version Staff A authored and is refused.
 
-**Confirm and approve (Staff B, who authored none of the technician's records).** `confirmOnboardingStep` for `identity`, then `documents`; `confirmPaymentReadiness` with body `{"expected_version": n, "reason_code": "MANUAL_CONFIRMATION_FIXTURE"}`; `confirmOnboardingStep` for `training`, then `sandbox`; `approveTechnician`. The contractor screen shows the records as Verified and the status Approved.
+**Confirm and approve (Staff B, who authored none of the technician's records).** `confirmOnboardingStep` for `identity`, then `documents`; `confirmPaymentReadiness` with body `{"expected_version": n, "reason_code": "PAYEE_DETAILS_VERIFIED"}` (the only approved code, founder round 34); `confirmOnboardingStep` for `training`, then `sandbox`; `approveTechnician`. The contractor screen shows the records as Verified and the status Approved.
 
 ### 7. Activation
 
