@@ -22,6 +22,15 @@ account intent and generation naming every `ecosystem` table held under its rete
 reads and writes no `ecosystem` row and erases nothing; the erasure half stays open
 (`docs/implementation/G-ECO-DEL-1-erasure-report-plan.md`).
 
+**FIX-ECO-003 (state machines and invariants).** `src/domain/state-machines/` holds the
+`Integration` and `WebhookDelivery` machines as pure operations over transition tables equal to
+specification section 5 and its amendment of 2026-12-01 (ambiguities A-1 and A-2), and invariants
+1 to 6 as pure rules. `ACKNOWLEDGED` only from a confirmed partner answer; `FAILED_FINAL` terminal;
+automation never degrades, recovers or disables (OD-W10-11); a `DISABLED` integration delivers
+nothing and accepts no inbound event; a delivery is created and attempted only under a current
+entitlement. `saveIntegrationState` and `saveDeliveryState` accept only a change an operation
+minted. No migration, route, event or job (`docs/implementation/FIX-ECO-003-plan.md`).
+
 ## Aggregates
 
 | Aggregate                                                    | Tables                                                              | Concurrency                                    |
