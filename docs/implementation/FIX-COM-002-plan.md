@@ -345,3 +345,46 @@ No ADR: no technology, deployable, queue or vendor; the new ports are depth 1 ov
 **Results** (2026-12-01; PostgreSQL 16, Redis 7, local): `db:validate` OK (116 migrations); Commerce unit 563, integration 249 (payouts 31); platform/database integration 72; `apps/api` unit 1443, bootstrap and authorization-matrix integration 10; architecture 287; `contracts:generate` current; eslint and prettier clean on the changed files.
 
 **Break-by-hand** (4 of 4; each applied, the named tests failed, restored): the re-check's result ignored (the four finding-1 tests); `recordItemOperation` removed from `openItem` (the finding-2 test); the `INTENT_OPEN` refusal for a release intent removed (the finding-2 test); the unique constraint removed (the second-ask test and the index pin).
+
+## P3-7. Follow-up: two overlapping advances (HIGH, money; 2026-12-01)
+
+**Defect.** Two advances of one intent may overlap: the after-commit step and an idempotent replay. Advance A finds the ask still sendable and sends it. Advance B finds it no longer sendable and closes the intent as not sent. B's close is the payout's `PROVIDER_CALL_NOT_SENT` or the payment's `WORK_ORDER_NOT_CHARGEABLE`. A's answer then meets a resolved intent and is dropped, so money can move while the item says "not sent". Both advances had the defect: `withholdIfNotEligible` in `payout-advance.ts` and `withholdIfNotChargeable` in `advance.ts`.
+
+**Claim order (checked).** `callPaymentProvider` commits the claim in a transaction of its own before it dispatches (ADR-0019 PC-3). Two interleavings remain:
+
+- **(a) A claims before B closes.** B's close must see A's claim.
+- **(b) B closes after A's eligibility read but before A's claim.** A must not send. A re-check in B alone does not cover this order.
+
+**Fix.** The two checks below hold each other's lock (the intent's `FOR UPDATE`), so one of them always sees the other:
+
+1. **B's close re-reads the call record.** The closing transaction re-reads the call record under the intent's lock (`callRecordedSince`). A call now recorded, in flight or answered, keeps the intent open, opens no item and answers `WAITING` (`IN_PROGRESS`). A's answer is then applied to the open intent; after a crash the sweep or a person applies it. A retryable `NOT_APPLIED` record does not stop the close, because the provider did not take that call.
+2. **A's claim re-checks the intent.** `callPaymentProvider` takes an option, `beforeSend(tx)`. It runs inside the claim's transaction, only when the claim will be dispatched, and before the claim commits. The Commerce check (`intentStillOpen`) locks the intent and throws `SendWithheld` if the intent is resolved. The claim then rolls back, nothing is recorded or sent, and the advance answers the resolution.
+
+ADR-0011 T1 is unchanged: the check reads and locks Commerce's own row and writes nothing. `README.md` of `@fixora/platform-payments` records the option.
+
+**Tests** (deterministic interleavings, with port stand-ins and a paused provider method):
+
+- `payouts.integration.test.ts` and `commands.integration.test.ts` each test both orders. In order (a), B answers `WAITING`, the intent stays open with no item, A applies, the payout ends `RELEASED` or the capture ends `CAPTURED`, and the provider is called once. In order (b), B closes, A answers `RESOLVED`, the provider is never called and no call is recorded.
+- `platform/payments` `calls.integration.test.ts`: a throwing `beforeSend` sees its own claim. The claim is invisible outside and rolled back, with no amount row and no send. A passing check sends once, and a replay does not run the check.
+
+**Break-by-hand** (5 of 5; each applied, the named test failed, then restored):
+
+- the re-check removed from each close (the order (a) test of that advance);
+- `beforeSend` dropped from each advance (the order (b) test of that advance);
+- `beforeSend` run after the claim committed (the payments test).
+
+**Results** (PostgreSQL 16, Redis, local):
+
+| Suite | Result |
+| --- | --- |
+| Builds of platform, domains, packages and apps | OK |
+| Commerce unit | 563 |
+| Commerce integration | 253 |
+| `platform/payments` unit | 72 |
+| `platform/payments` integration | 37 |
+| `apps/api` unit | 1491 |
+| Architecture | 287 |
+| `platform/api-contract` unit | 77 |
+| eslint and prettier on the changed files | clean |
+
+No requirement status changes.
