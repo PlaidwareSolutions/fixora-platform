@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { appendFileSync } from 'node:fs';
 
+import { PROVISIONAL_CLOSE_REASONS } from '@fixora/domain-service-execution/application';
 import {
   createDeclaredPolicies,
   technicianComplianceContextSchema,
@@ -50,8 +51,8 @@ import { type WorkerProcess, createWorkerProcess } from './test-support/worker-p
  *
  * Fixture data only: the policy VERSIONS are test fixtures authored through Trust & Risk's own
  * commands (OD-W5-08 supplies no evidence list; the value is the FIX-SVC-002 review M4 test value),
- * the close-reason list is a test list (no production list exists), codes are opaque, no name or
- * address is real. No payment exists anywhere in the run; the one amount is the fixture price every
+ * the close reasons are the provisional list every deployable composes (OD-SVC-003-03 option D,
+ * founder round 25), codes are opaque, no name or address is real. No payment exists anywhere in the run; the one amount is the fixture price every
  * scope must carry since FIX-TECH-021 (OD-SVC-006-02 option B, founder round 21), which the
  * requirement's "no price" rule predates (plan section 5); test 8c pins that it appears nowhere else.
  *
@@ -81,12 +82,6 @@ const SCOPE_PRICE_OPERATIONS = new Set([
   'getScopeHistory',
   'getScopeHistoryAsTechnician',
 ]);
-/** OD-SVC-003-02: a TEST close-reason list (no production list exists); the run configures it late. */
-const TEST_CLOSE_REASONS = {
-  listName: 'vs005-test',
-  listVersion: 'test-1',
-  codes: ['TEST_REASON_A'],
-};
 
 function redisUrl(): string {
   const raw = process.env.REDIS_URL;
@@ -140,10 +135,18 @@ describe('FIX-VS-005 part 1: service execution end to end (server side)', () => 
   let companyB: Awaited<ReturnType<SupplyWorld['company']>>;
   const roster = new Map<string, { person: Person; name: string; company: 'A' | 'B' }>();
   const store = createMemoryObjectStore({ ttlSeconds: 900 });
-  let closeReasons: typeof TEST_CLOSE_REASONS | null = null;
   const evidence: Evidence[] = [];
   /** Every response body of the run, by operation, for the no-amount scan (business rule 4). */
   const bodies: { operation: string; body: string }[] = [];
+  /** The operations outside the scope ones whose answers carried an amount (8c; its control in 8e). */
+  const outsideScope = (list: readonly { operation: string; body: string }[]): string[] => [
+    ...new Set(
+      list
+        .filter((b) => /amount_minor|"currency"/.test(b.body))
+        .map((b) => b.operation)
+        .filter((op) => !SCOPE_PRICE_OPERATIONS.has(op)),
+    ),
+  ];
   let scenario = 'setup';
 
   const inTx = <T>(work: (tx: Transaction) => Promise<T>): Promise<T> =>
@@ -592,6 +595,13 @@ describe('FIX-VS-005 part 1: service execution end to end (server side)', () => 
   }
 
   // ---- the worker and its queue ----------------------------------------------------------------
+  /**
+   * Removes every BullMQ key of the development queue prefix in the suite's Redis. Safe only when no
+   * other Redis-using suite shares that Redis database at the same time: `vitest.integration.config.ts`
+   * asks for two workers, and `effectiveWorkers` (`@fixora/test-utils`) falls back to ONE worker unless
+   * `FIXORA_INTEGRATION_REDIS_ISOLATION=1` gives each worker its own Redis database (as CI sets), the
+   * same guarantee FIX-VS-004 and FIX-VS-010 rely on.
+   */
   const queueKeys = async (): Promise<void> => {
     const connection = createQueueConnection({
       config: { REDIS_URL: new SecretValue(redisUrl()) },
@@ -629,7 +639,8 @@ describe('FIX-VS-005 part 1: service execution end to end (server side)', () => 
         policy: 'real',
         objectStore: store,
         evidenceLimits: { allowedContentTypes: ['image/jpeg'], maxSizeBytes: 20_971_520 },
-        closeReasons: { current: () => Promise.resolve(closeReasons) },
+        // OD-SVC-003-03 option D (founder round 25): the provisional list, as bootstrap composes it
+        closeReasons: PROVISIONAL_CLOSE_REASONS,
       },
     });
     world = new SupplyWorld(a());
@@ -1034,7 +1045,7 @@ describe('FIX-VS-005 part 1: service execution end to end (server side)', () => 
       1, 1,
     ]);
     const loser = only(losers);
-    expect(['VERSION_CONFLICT', 'SERVICE_INVALID_STATE_TRANSITION']).toContain(loser.code);
+    refused(loser, 409, 'VERSION_CONFLICT');
     const won = only(winners);
     scopeVersionId = (won.data.scope_version as { id: string }).id;
     version = (won.data.work_order as { version: number }).version;
@@ -1239,7 +1250,9 @@ describe('FIX-VS-005 part 1: service execution end to end (server side)', () => 
         'AUTH_FORBIDDEN',
       );
     }
-    // the person cannot force the work order past the refusal: no staff completion, no sign-off
+    // what the person's routes do NOT offer: the sign-off has no edge out of IN_PROGRESS (the state
+    // machine refuses it), the technician route refuses a caller with no technician identity, and the
+    // stranded close refuses a work order whose assignment is still live (OD-SVC-003-05 option A)
     const forcedBefore = await fingerprint(workOrderId);
     const forced = await act(
       'named engineer records a sign-off on the refused work order',
@@ -1266,6 +1279,18 @@ describe('FIX-VS-005 part 1: service execution end to end (server side)', () => 
         )
       ).status,
     ).toBe(403);
+    refused(
+      await act(
+        'named engineer closes the live, still-assigned work order',
+        engineer(),
+        'closeWorkOrderAfterAssignmentEnded',
+        'POST',
+        `/manage/work-orders/${workOrderId}/close-after-assignment-ended`,
+        { expected_version: version, reason_code: 'OTHER' },
+      ),
+      409,
+      'SERVICE_PRECONDITION_NOT_MET',
+    );
     expect(await fingerprint(workOrderId)).toBe(forcedBefore);
     // the resolution the person cannot make: a version authored, approved by a second person and
     // activated through Trust & Risk's own commands (the FIX-SVC-002 review M4 TEST value)
@@ -1430,7 +1455,7 @@ describe('FIX-VS-005 part 1: service execution end to end (server side)', () => 
     const winners = results.filter((r) => r.status === 200);
     const losers = results.filter((r) => r.status !== 200);
     expect([winners.length, losers.length]).toEqual([1, 1]);
-    expect(['VERSION_CONFLICT', 'SERVICE_INVALID_STATE_TRANSITION']).toContain(only(losers).code);
+    refused(only(losers), 409, 'VERSION_CONFLICT');
     const won = only(winners);
     completedCorrelation = String(
       evidence.find(
@@ -1729,7 +1754,7 @@ describe('FIX-VS-005 part 1: service execution end to end (server side)', () => 
   // =================================================================================================
   // 7. a failure the automation cannot resolve reaches a person, who resolves it through the staff routes
   // =================================================================================================
-  test('7. forced failure: the request is cancelled mid-work, so no completion will ever end the job; the stranded work order reaches the named engineer, whose close is refused while no reason list exists and then resolves it, audited', async () => {
+  test('7. forced failure: the request is cancelled mid-work, so no completion will ever end the job; the stranded work order reaches the named engineer, who closes it with a reason from the provisional list, audited with the list name and version', async () => {
     scenario = '7 forced failure (stranded work order)';
     const second = await arrivedTechnician('forced failure', 5);
     await until(
@@ -1816,38 +1841,46 @@ describe('FIX-VS-005 part 1: service execution end to end (server side)', () => 
         'closeWorkOrderAfterAssignmentEnded',
         'POST',
         `/manage/work-orders/${id}/close-after-assignment-ended`,
-        { expected_version: rowVersion, reason_code: 'TEST_REASON_A' },
+        { expected_version: rowVersion, reason_code: 'HOMEOWNER_CANCELLED_MID_VISIT' },
       );
-    // no reason list exists (production today): the close is refused and nothing is written
-    refused(
-      await close(engineer(), 'named engineer closes with no reason list configured'),
-      422,
-      'SERVICE_CLOSE_REASONS_UNCONFIGURED',
-    );
-    expect(await fingerprint(id)).toBe(frozen);
     // the homeowner and the technician are refused on the staff route
     for (const who of [homeowner1(), tech]) {
       expect((await close(who, `${who.name} closes the stranded work order`)).status).toBe(403);
     }
     expect(await fingerprint(id)).toBe(frozen);
-    // the governed list (a TEST list here) is configured; the person resolves it
-    closeReasons = TEST_CLOSE_REASONS;
-    note(
-      'the close-reason list is configured (test list)',
-      'governed configuration',
-      'closeReasons',
-      'configured',
+    // the person resolves it with a code of the provisional list (OD-SVC-003-03 option D)
+    const listed = await act(
+      'named engineer reads the close reasons offered',
+      engineer(),
+      'listEndedAssignmentWorkOrders',
+      'GET',
+      '/manage/ended-assignment-work-orders',
     );
+    expect(listed.data.reason_codes).toContain('HOMEOWNER_CANCELLED_MID_VISIT');
     const closed = await close(engineer(), 'named engineer closes the stranded work order');
     ok(closed);
     expect((closed.data.work_order as { state: string }).state).toBe('CANCELLED');
     expect((await stranded()).some((r) => r.work_order_id === id)).toBe(false);
-    const audit = await sql<{ actor_id: string; reason: string; request_id: string | null }>(
-      "SELECT actor_id::text, reason, request_id FROM platform.audit_events WHERE resource_id = $1 AND action = 'work-order.ended-assignment.close'",
+    const audit = await sql<{
+      actor_id: string;
+      reason: string;
+      request_id: string | null;
+      list_name: string;
+      list_version: string;
+    }>(
+      `SELECT actor_id::text, reason, request_id, after_summary->>'reason_list_name' AS list_name,
+              after_summary->>'reason_list_version' AS list_version
+         FROM platform.audit_events WHERE resource_id = $1 AND action = 'work-order.ended-assignment.close'`,
       [id],
     );
     expect(audit).toEqual([
-      { actor_id: staff.userId, reason: 'TEST_REASON_A', request_id: expect.any(String) as string },
+      {
+        actor_id: staff.userId,
+        reason: 'HOMEOWNER_CANCELLED_MID_VISIT',
+        request_id: expect.any(String) as string,
+        list_name: 'service.work-order-close-reasons',
+        list_version: 'provisional-2026-11-28',
+      },
     ]);
     // nobody was asked for a completion that could not happen: no technician completion, no event
     expect(
@@ -1953,9 +1986,7 @@ describe('FIX-VS-005 part 1: service execution end to end (server side)', () => 
   test('8c. no payment and no amount beyond the scope price the product requires: only the scope answers and the scope event carry the fixture price; no part, task, evidence, completion or hand-off names an amount; no Commerce payment exists', async () => {
     const priced = bodies.filter((b) => /amount_minor|"currency"/.test(b.body));
     expect(priced.length).toBeGreaterThan(0);
-    expect(
-      [...new Set(priced.map((b) => b.operation))].filter((op) => !SCOPE_PRICE_OPERATIONS.has(op)),
-    ).toEqual([]);
+    expect(outsideScope(bodies)).toEqual([]);
     // every amount the run shows is the fixture's own
     for (const b of priced) {
       for (const m of b.body.matchAll(/"amount_minor":(\d+)/g)) expect(m[1]).toBe('12550');
@@ -2040,8 +2071,16 @@ describe('FIX-VS-005 part 1: service execution end to end (server side)', () => 
     expect(() => {
       allIdentical([anonymous, forbidden]);
     }).toThrow();
-    // the amount scan sees an amount when one is there
-    expect(JSON.stringify({ parts: [{ unit_price: usd(1) }] })).toMatch(/amount_minor|"currency"/);
+    // the amount scan of 8c flags an amount on an operation outside the scope ones (an injected entry)
+    const injected = [
+      ...bodies,
+      {
+        operation: 'getInstalledPartsAsHomeowner',
+        body: JSON.stringify({ parts: [{ unit_price: usd(1) }] }),
+      },
+    ];
+    expect(outsideScope(bodies)).toEqual([]);
+    expect(outsideScope(injected)).toEqual(['getInstalledPartsAsHomeowner']);
   });
 
   test('8f. enumeration resistance: for the SAME actor a forbidden work order and an unknown id are refused with identical bytes', async () => {
