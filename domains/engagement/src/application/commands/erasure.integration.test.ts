@@ -155,6 +155,24 @@ describe('FIX-ENG-004: the export section, the erasure participant and the key r
   test("D-11: the export section holds the requester's own records only, with no provider reference, wording or reason text", async () => {
     const mine = await seedUser();
     const other = await seedUser();
+    // FIX-HO-014 P4-8: the requester's own answers are part of their export
+    const [review] = (
+      await uow((tx) =>
+        tx.query<{ id: string; version: number }>(
+          'SELECT id, version FROM engagement.reviews WHERE requested_of_user_id = $1',
+          [mine.user],
+        ),
+      )
+    ).rows;
+    await uow((tx) =>
+      world().app.commands.submitReview(tx, {
+        actor: { type: 'user', userId: mine.user },
+        operationId: newId(),
+        reviewId: review?.id,
+        expectedVersion: review?.version ?? 1,
+        answers: { problem_fixed: 'TOO_EARLY_TO_TELL' },
+      }),
+    );
     const storage = createPrivacyExportStorage(createMemoryObjectBytesStore());
     const consumer = world().worker.privacyExportConsumer({ storage, storageTimeoutMs: 5_000 });
     const exportId = newId();
@@ -174,6 +192,14 @@ describe('FIX-ENG-004: the export section, the erasure participant and the key r
     expect(section.communication_preferences).toHaveLength(1);
     expect(section.suppressions).toHaveLength(1);
     expect(section.review_requests).toHaveLength(1);
+    expect(section.review_requests?.[0]).toMatchObject({
+      state: 'SUBMITTED',
+      answer_problem_fixed: 'TOO_EARLY_TO_TELL',
+      answer_arrived_in_window: null,
+      answer_work_explained: null,
+      answer_area_left_clean: null,
+      answer_would_book_again: null,
+    });
     expect(text).toContain(mine.notificationId);
     expect(text).not.toContain(other.user);
     expect(text).not.toContain(other.notificationId);

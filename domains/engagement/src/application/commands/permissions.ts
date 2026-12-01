@@ -44,10 +44,26 @@ export const NOTIFICATION_DELIVERY_STATUS_READ = declare({
   description: 'Read the delivery status of any notification (staff; GetDeliveryStatus).',
 });
 
+/**
+ * FIX-HO-014 Part 4 (plan P4-6): the private feedback keys, seeded by Customer & Identity's migration
+ * `identity-review-permissions` for the `homeowner` role; checked on the caller's own user resource,
+ * and the command or query then narrows to the one person the feedback was asked of.
+ */
+export const REVIEW_READ = declare({
+  key: 'review.read',
+  description: "Read one's own feedback request of a work order (GetReviewForWorkOrder).",
+});
+export const REVIEW_SUBMIT = declare({
+  key: 'review.submit',
+  description: "Submit one's own private feedback, once (SubmitReview).",
+});
+
 export const ENGAGEMENT_PERMISSIONS: readonly EngagementPermission[] = Object.freeze([
   NOTIFICATION_READ,
   NOTIFICATION_MARK_READ,
   MESSAGE_TEMPLATE_VERSION_CREATE,
   SUPPRESSION_CREATE,
   NOTIFICATION_DELIVERY_STATUS_READ,
+  REVIEW_READ,
+  REVIEW_SUBMIT,
 ]);

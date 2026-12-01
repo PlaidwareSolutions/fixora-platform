@@ -53,7 +53,7 @@ export interface SystemActorRegistry {
  * `version`; no entry is ever removed or changed.
  */
 export const SYSTEM_ACTORS: SystemActorRegistry = Object.freeze({
-  version: 37,
+  version: 38,
   entries: Object.freeze([
     Object.freeze({
       key: 'anonymous',
@@ -836,6 +836,17 @@ export const SYSTEM_ACTORS: SystemActorRegistry = Object.freeze({
       since: 37,
       description:
         "The Ecosystem recorder of verified partner webhooks, RecordInboundWebhook (FIX-ECO-002 plan D-11; OD-W10-10 A): in the receipt's transaction, applies a verified inbound event to ecosystem state only (an external identifier's source version or a catalogue reference) and writes its ecosystem.inbound-webhook.recorded audit row; stores no payload, publishes no event and calls no other domain.",
+    }),
+    // FIX-HO-014 Part 4 (plan P4-1): version 38, the feedback request after sign-off (the lead
+    // confirms the number at merge)
+    Object.freeze({
+      key: 'engagement.customer-signed-off',
+      actor_id: '69f0913a-8de7-4f13-afdf-5e22d6068cc8',
+      kind: 'consumer',
+      owner: 'FIX-HO-014',
+      since: 38,
+      description:
+        "The Engagement consumer of CUSTOMER_SIGNED_OFF v1 (FIX-HO-014 Part 4, plan P4-1; OD-W7-06 option A, one request after sign-off): runs RequestReview once per work order for the work order's request creator, read through Service Execution and Marketplace Fulfillment on the decision pool; writes only the engagement review row, its audit row and its REVIEW_REQUESTED outbox event.",
     }),
   ]),
 });

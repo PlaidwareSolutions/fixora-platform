@@ -685,7 +685,7 @@ describe('FIX-FUL-007: the visit allowance equals what the commands accept', () 
           actor: SYSTEM_MATCHING(),
           operationId: randomUUID(),
           requestId: manual.requestId,
-          reasonCode: 'TEST_ESCALATION',
+          reasonCode: 'NO_ELIGIBLE_TECHNICIAN',
         }),
       );
       await inTx((tx) =>

@@ -2,6 +2,8 @@ import { describe, expect, test } from 'vitest';
 
 import { notification, review } from '../../domain/state-machines/fixtures.test-support.js';
 import { queueNotification } from '../../domain/state-machines/notification-operations.js';
+import { submitReview } from '../../domain/state-machines/review-operations.js';
+import { NO_FEEDBACK_ANSWERS } from '../../domain/value-objects/vocabulary.js';
 import { notificationRepository } from './notification-repository.js';
 import { reviewRepository } from './review-repository.js';
 
@@ -55,7 +57,7 @@ describe('the repositories save only minted changes (D-2)', () => {
     expect(statements.length).toBeGreaterThan(0);
   });
 
-  test('a hand-made review change is refused before any statement: no operation mints one while OD-ENG-001-01 is open', async () => {
+  test('a hand-made review change (answers included) is refused before any statement', async () => {
     const { tx, statements } = fakeTransaction();
     const r = review('REQUESTED');
     await expect(
@@ -63,9 +65,15 @@ describe('the repositories save only minted changes (D-2)', () => {
         id: r.id,
         state: 'SUBMITTED',
         submittedAt: r.requestedAt,
+        answers: { ...NO_FEEDBACK_ANSWERS, problem_fixed: 'YES' },
         version: r.version,
       }),
     ).rejects.toThrow(/change must be a change a state-machine operation returned/);
+    // a copy of a minted change is hand-made too
+    const { change } = submitReview(r, NO_FEEDBACK_ANSWERS, r.requestedAt);
+    await expect(reviewRepository.saveReview(tx, { ...change })).rejects.toThrow(
+      /change must be a change a state-machine operation returned/,
+    );
     expect(statements).toEqual([]);
   });
 });

@@ -171,8 +171,8 @@ test('onboarding (AC-1): every review leg of the staff script from the screen, w
   await confirm(page, 'step-documents');
   await decided(page, 'documents step is confirmed');
   await panel(page, 'payment-readiness')
-    .getByLabel(/Reason code/)
-    .fill('FIXTURE_PAYOUT_READY');
+    .getByLabel('Reason')
+    .selectOption('PAYEE_DETAILS_VERIFIED');
   await confirm(page, 'payment-readiness');
   await decided(page, 'Payment readiness is confirmed');
   await confirm(page, 'step-training');
@@ -208,7 +208,7 @@ test('onboarding (AC-1): every review leg of the staff script from the screen, w
     { expected_version: 2 },
     { expected_version: 3 },
     { expected_version: 4 },
-    { expected_version: 5, reason_code: 'FIXTURE_PAYOUT_READY' },
+    { expected_version: 5, reason_code: 'PAYEE_DETAILS_VERIFIED' },
     { expected_version: 6 },
     { expected_version: 7 },
     { expected_version: 8 },
@@ -233,9 +233,9 @@ test('nothing is sent until Confirm, and Go back sends nothing', async ({ page }
   await approve.getByRole('button', { name: 'Review and confirm' }).click();
   await expect(page.getByTestId('approve-statement')).toContainText('if you belong to the company');
   await approve.getByRole('button', { name: 'Go back' }).click();
-  // a reason is required before reject can be confirmed, and an invalid code is never sent
+  // a reason from the approved list is required before reject can be confirmed; none is chosen
   const reject = panel(page, 'reject-technician');
-  await reject.getByLabel(/Reason code/).fill('not a code');
+  await expect(reject.getByLabel('Reason')).toHaveValue('');
   await expect(reject.getByRole('button', { name: 'Review and confirm' })).toBeDisabled();
   expect(cs.requests.filter((r) => r.method === 'POST')).toHaveLength(0);
   await axe(page);
