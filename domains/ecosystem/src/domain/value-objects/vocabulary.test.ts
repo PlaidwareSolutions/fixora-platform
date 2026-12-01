@@ -47,7 +47,7 @@ describe('FIX-ECO-001: the closed vocabularies', () => {
     expect([...WEBHOOK_DELIVERY_STATES].sort()).toEqual(tokens(deliveryPart).sort());
   });
 
-  test('the entitlement keys are exactly the eight events of section 9 and of the manifest (OD-W10-04 A)', () => {
+  test('the entitlement keys are the eight events of section 9 and of the manifest, and the test event (OD-W10-04 A; FIX-ECO-004 D-5)', () => {
     const table = [
       ...section('9. Published Canonical Events').matchAll(/^\| `([A-Z_]+)` \|/gm),
     ].map((m) => m[1]);
@@ -57,8 +57,8 @@ describe('FIX-ECO-001: the closed vocabularies', () => {
       ),
     ].map((m) => m[1]);
     expect(table).toHaveLength(8);
-    expect([...ENTITLEMENT_KEYS]).toEqual(table);
-    expect([...ENTITLEMENT_KEYS]).toEqual(publishes);
+    expect([...ENTITLEMENT_KEYS]).toEqual([...table, 'WEBHOOK_TEST']);
+    expect([...ENTITLEMENT_KEYS]).toEqual([...publishes, 'WEBHOOK_TEST']);
   });
 
   test('no other domain event can be an entitlement key', () => {

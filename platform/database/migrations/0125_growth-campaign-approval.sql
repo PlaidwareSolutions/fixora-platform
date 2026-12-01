@@ -1,4 +1,4 @@
--- 0117_growth-campaign-approval.sql (FIX-GROW-002)
+-- 0125_growth-campaign-approval.sql (FIX-GROW-002)
 -- owner: growth
 --
 -- Who drafted, which version was validated and who approved it (FIX-GROW-002 plan D-4 to D-6;

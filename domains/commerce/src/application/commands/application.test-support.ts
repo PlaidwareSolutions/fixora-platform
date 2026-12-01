@@ -12,14 +12,17 @@ import {
   type CommerceApplication,
   type CommercePolicyPort,
   type FollowUp,
+  type PayeeBlockState,
   type PaymentParties,
   type CommerceEventActor,
   type CommerceFact,
   type CommerceOutbox,
   type TransitionSink,
+  PAYOUT_RELEASE_POLICY_NAME,
   PLATFORM_FEE_POLICY_NAME,
   REFUND_POLICY_NAME,
   composeCommerceApplication,
+  payoutReleasePolicy,
   platformFeePolicy,
   refundPolicy,
 } from '../../contracts/application.js';
@@ -64,7 +67,20 @@ export interface World {
     facts: readonly CommerceFact[];
   }[];
   readonly portCalls: { inTransaction: boolean }[];
+  /**
+   * FIX-COM-002 Part 3: Trust & Risk's block state of each payee, as the stand-in answers it; a payee
+   * not listed is UNKNOWN (fail closed), so a test names CLEAR explicitly.
+   */
+  readonly risk: Map<string, PayeeBlockState>;
   failScope: boolean;
+  /**
+   * FIX-COM-005 D-10: what the stand-in's decision says instead of the truth, per policy (a
+   * placeholder version label, or another policy's name); absent, the decision is the active one.
+   */
+  readonly decisionOverrides: Map<
+    string,
+    { readonly policyVersion?: string; readonly policyName?: string }
+  >;
   /** The clock every command and advance reads; tests move it. */
   now: Date;
 }
@@ -77,7 +93,9 @@ export function newWorld(): World {
     policies: new Map(),
     recorded: [],
     portCalls: [],
+    risk: new Map(),
     failScope: false,
+    decisionOverrides: new Map(),
     now: new Date('2026-11-27T10:00:00.000Z'),
   };
 }
@@ -85,6 +103,7 @@ export function newWorld(): World {
 const DEFINITIONS = {
   [PLATFORM_FEE_POLICY_NAME]: platformFeePolicy,
   [REFUND_POLICY_NAME]: refundPolicy,
+  [PAYOUT_RELEASE_POLICY_NAME]: payoutReleasePolicy,
 } as const;
 
 function policyOf(world: World): CommercePolicyPort {
@@ -94,10 +113,11 @@ function policyOf(world: World): CommercePolicyPort {
       if (active === undefined) return Promise.reject(noActiveVersionError());
       const definition = DEFINITIONS[request.policyName as keyof typeof DEFINITIONS];
       const evaluation = definition.evaluate(request.context as never, active.values as never);
+      const override = world.decisionOverrides.get(request.policyName);
       return Promise.resolve({
         decisionId: randomUUID(),
-        policyName: request.policyName,
-        policyVersion: `v${String(active.version)}`,
+        policyName: override?.policyName ?? request.policyName,
+        policyVersion: override?.policyVersion ?? `v${String(active.version)}`,
         outcome: evaluation.outcome,
         reasonCodes: evaluation.reasons,
       });
@@ -133,6 +153,8 @@ export function composeFor(
     readonly insideTransaction?: () => boolean;
     /** FIX-COM-004: the real outbox writer over this outbox instead of the recording sink. */
     readonly outbox?: CommerceOutbox;
+    /** FIX-COM-002 Part 3: compose no risk-hold port (every payout's risk hold is unknown). */
+    readonly noRiskPort?: boolean;
   } = {},
 ): CommerceApplication {
   const logger = createLogger({
@@ -166,6 +188,16 @@ export function composeFor(
       },
     },
     policy: policyOf(world),
+    ...(options.noRiskPort === true
+      ? {}
+      : {
+          riskHolds: {
+            payeeBlockState: (payeeOrganizationId: string) => {
+              note();
+              return Promise.resolve(world.risk.get(payeeOrganizationId) ?? 'UNKNOWN');
+            },
+          },
+        }),
     ...(options.outbox === undefined
       ? { transitions: recordingSink(world) }
       : { outbox: options.outbox }),

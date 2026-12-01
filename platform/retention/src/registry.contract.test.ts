@@ -392,6 +392,20 @@ describe('the real retention registry (FD-14 statement 8)', () => {
         'INTERNAL',
       ],
       [
+        'commerce-payee-provider-reference',
+        'deferred',
+        '@fixora/domain-commerce',
+        'commerce.payee_provider_references',
+        'CONFIDENTIAL',
+      ],
+      [
+        'commerce-payout-release-intent',
+        'deferred',
+        '@fixora/domain-commerce',
+        'commerce.payout_release_intents',
+        'CONFIDENTIAL',
+      ],
+      [
         'commerce-aggregate-operation',
         'deferred',
         '@fixora/domain-commerce',
@@ -688,6 +702,14 @@ describe('the real retention registry (FD-14 statement 8)', () => {
         'ecosystem.sync_checkpoints',
         'INTERNAL',
       ],
+      // FIX-ECO-004 D-14: the attention items, deferred with the other ecosystem records
+      [
+        'ecosystem-attention-item',
+        'deferred',
+        '@fixora/domain-ecosystem',
+        'ecosystem.attention_items',
+        'INTERNAL',
+      ],
       // FIX-ECO-002 D-16: activated with its expiry operation
       [
         'ecosystem-aggregate-operation',
@@ -826,6 +848,70 @@ describe('the real retention registry (FD-14 statement 8)', () => {
         'deferred',
         '@fixora/domain-growth',
         'growth.aggregate_operations',
+        'INTERNAL',
+      ],
+      // FIX-INT-001 D-15: every intelligence table, deferred (OD-W9-21; the key class until FIX-INT-002)
+      [
+        'intelligence-event-projection',
+        'deferred',
+        '@fixora/domain-intelligence',
+        'intelligence.event_projections',
+        'INTERNAL',
+      ],
+      [
+        'intelligence-analytics-fact',
+        'deferred',
+        '@fixora/domain-intelligence',
+        'intelligence.analytics_facts',
+        'CONFIDENTIAL',
+      ],
+      [
+        'intelligence-metric-definition',
+        'deferred',
+        '@fixora/domain-intelligence',
+        'intelligence.metric_definitions',
+        'INTERNAL',
+      ],
+      [
+        'intelligence-metric-value',
+        'deferred',
+        '@fixora/domain-intelligence',
+        'intelligence.metric_values',
+        'INTERNAL',
+      ],
+      [
+        'intelligence-metric-value-source',
+        'deferred',
+        '@fixora/domain-intelligence',
+        'intelligence.metric_value_sources',
+        'CONFIDENTIAL',
+      ],
+      [
+        'intelligence-experiment',
+        'deferred',
+        '@fixora/domain-intelligence',
+        'intelligence.experiments',
+        'INTERNAL',
+      ],
+      [
+        'intelligence-experiment-assignment',
+        'deferred',
+        '@fixora/domain-intelligence',
+        'intelligence.experiment_assignments',
+        'CONFIDENTIAL',
+      ],
+      [
+        'intelligence-model-evaluation',
+        'deferred',
+        '@fixora/domain-intelligence',
+        'intelligence.model_evaluations',
+        'CONFIDENTIAL',
+      ],
+      [
+        'intelligence-aggregate-operation',
+        'deferred',
+        '@fixora/domain-intelligence',
+        'intelligence.aggregate_operations',
         'INTERNAL',
       ], // G-SUP-DEL-1 (found 2026-11-29): every other supply table, deferred (OD-W3-09, OD-SUP-RET-01)
       [
@@ -1166,6 +1252,8 @@ describe('the real retention registry (FD-14 statement 8)', () => {
         'commerce-reconciliation-item-operation',
         'commerce-provider-event-fact-sweep',
         'commerce-provider-call-read-attempt',
+        'commerce-payee-provider-reference',
+        'commerce-payout-release-intent',
       ].map((id): [string, unknown] => [id, expect.stringContaining('OD-W6-14') as unknown]),
       ['commerce-aggregate-operation', expect.stringContaining('FIX-COM-004')],
       // FIX-ENG-001 D-13: the engagement records wait for OD-W7-14's period (the key class is active since FIX-ENG-004)
@@ -1230,6 +1318,7 @@ describe('the real retention registry (FD-14 statement 8)', () => {
         'ecosystem-external-identifier',
         'ecosystem-external-catalog-ref',
         'ecosystem-sync-checkpoint',
+        'ecosystem-attention-item', // FIX-ECO-004 D-14
       ].map((id): [string, unknown] => [id, expect.stringContaining('OD-W10-07') as unknown]),
       // FIX-OPS-001 D-13: every operations table waits for OD-W8-12's period
       ...[
@@ -1258,6 +1347,18 @@ describe('the real retention registry (FD-14 statement 8)', () => {
         'growth-lifecycle-state',
       ].map((id): [string, unknown] => [id, expect.stringContaining('OD-W9-21') as unknown]),
       ['growth-aggregate-operation', expect.stringContaining('FIX-GROW-004')],
+      // FIX-INT-001 D-15: every intelligence record waits for OD-W9-21; the key for FIX-INT-002
+      ...[
+        'intelligence-event-projection',
+        'intelligence-analytics-fact',
+        'intelligence-metric-definition',
+        'intelligence-metric-value',
+        'intelligence-metric-value-source',
+        'intelligence-experiment',
+        'intelligence-experiment-assignment',
+        'intelligence-model-evaluation',
+      ].map((id): [string, unknown] => [id, expect.stringContaining('OD-W9-21') as unknown]),
+      ['intelligence-aggregate-operation', expect.stringContaining('FIX-INT-002')],
       ...[
         'supply-trade',
         'supply-skill',
@@ -1309,9 +1410,11 @@ describe('the real retention registry (FD-14 statement 8)', () => {
       expect(entry.reason, entry.id).toMatch(
         entry.id === 'diagnosis-raw-media'
           ? /FD-14 statement 5/
-          : entry.id === 'commerce-aggregate-operation' || entry.id === 'growth-aggregate-operation'
+          : entry.id === 'commerce-aggregate-operation' ||
+              entry.id === 'growth-aggregate-operation' ||
+              entry.id === 'intelligence-aggregate-operation'
             ? /FD-14 statement 8/
-            : entry.id.startsWith('growth-')
+            : entry.id.startsWith('growth-') || entry.id.startsWith('intelligence-')
               ? /OD-W9-21[\s\S]*nothing is deleted by a job/
               : entry.id.startsWith('fulfillment-')
                 ? /OD-FUL-RET-01[\s\S]*never purged automatically/

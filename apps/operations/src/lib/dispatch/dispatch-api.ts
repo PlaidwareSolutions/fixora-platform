@@ -1,4 +1,5 @@
 import {
+  type ApiFailure,
   type ApiResult,
   type AssignTechnicianResponse,
   type DispatchExceptionsResponse,
@@ -16,7 +17,7 @@ import {
 import { RECENT_SIGN_IN_CODE } from '../access';
 import { isExpiredAnswer } from '../load-access';
 import type { ReviewDeps } from '../review/review-api';
-import type { ActionResult } from '../review/use-action';
+import type { ActionRefusal, ActionResult } from '../review/use-action';
 import { assignBody, emptyBody, escalateBody, takeOverBody } from './bodies';
 import { type DispatchRefusal, dispatchRefusalOf } from './refusals';
 
@@ -31,19 +32,29 @@ import { type DispatchRefusal, dispatchRefusalOf } from './refusals';
 export type DispatchDeps = ReviewDeps;
 export type DispatchResult<T> = ActionResult<T, DispatchRefusal>;
 
-function readWith<T>(
+/**
+ * A read with one correlation id, the credential renewed once (FIX-OPSW-006 D-2). Shared with the
+ * queue screens (FIX-OPSW-002), which pass their own refusal mapping.
+ */
+export function readCall<T, R extends ActionRefusal>(
   deps: DispatchDeps,
   send: (correlationId: string) => Promise<ApiResult<T>>,
-): Promise<DispatchResult<T>> {
+  refusalOf: (failure: ApiFailure) => R,
+): Promise<ActionResult<T, R>> {
   const { correlationId } = createCorrelation();
   return deps.session
     .withRenewal(() => send(correlationId), isExpiredAnswer)
-    .then((answer): DispatchResult<T> =>
+    .then((answer): ActionResult<T, R> =>
       answer.ok
         ? { ok: true, data: answer.data, replayed: false }
-        : { ok: false, refusal: dispatchRefusalOf(answer.failure) },
+        : { ok: false, refusal: refusalOf(answer.failure) },
     );
 }
+
+const readWith = <T>(
+  deps: DispatchDeps,
+  send: (correlationId: string) => Promise<ApiResult<T>>,
+): Promise<DispatchResult<T>> => readCall(deps, send, dispatchRefusalOf);
 
 /** The open exceptions: at most 50, oldest state change first, no paging (G-OPSW-006-2). */
 export const readExceptions = (
@@ -79,12 +90,18 @@ const isExpiredForCommand = (answer: ApiResult<unknown>): boolean =>
   !(!answer.ok && answer.failure.kind === 'api' && answer.failure.code === RECENT_SIGN_IN_CODE) &&
   isExpiredAnswer(answer);
 
-async function submit<T>(
+/**
+ * One command: one `Idempotency-Key` per submission held in the draft store under `scope`, so a retry
+ * of the same body reuses it and an edited body gets a new one (FIX-OPSW-006 D-2). Shared with the
+ * queue screens (FIX-OPSW-002), which pass their own refusal mapping.
+ */
+export async function submitCommand<T, R extends ActionRefusal>(
   deps: DispatchDeps,
   scope: string,
   body: unknown,
   send: (intent: Intent) => Promise<ApiResult<T>>,
-): Promise<DispatchResult<T>> {
+  refusalOf: (failure: ApiFailure) => R,
+): Promise<ActionResult<T, R>> {
   const intent = deps.drafts.intentFor(scope, JSON.stringify(body), () => createIntent());
   const bound = deps.session.bind();
   const outcome = await runCommand(
@@ -100,10 +117,17 @@ async function submit<T>(
     return { ok: true, data: outcome.data, replayed: outcome.replayed };
   }
   if (outcome.state === 'aborted') deps.drafts.forgetIntent(scope);
-  return { ok: false, refusal: dispatchRefusalOf(outcome.failure) };
+  return { ok: false, refusal: refusalOf(outcome.failure) };
 }
 
-const keyed = (intent: Intent) => ({
+const submit = <T>(
+  deps: DispatchDeps,
+  scope: string,
+  body: unknown,
+  send: (intent: Intent) => Promise<ApiResult<T>>,
+): Promise<DispatchResult<T>> => submitCommand(deps, scope, body, send, dispatchRefusalOf);
+
+export const keyed = (intent: Intent) => ({
   idempotencyKey: intent.idempotencyKey,
   correlationId: intent.correlationId,
 });

@@ -10,11 +10,11 @@ export const ENGAGEMENT_JOBS_BUILT = Object.freeze([
   'RetryDelivery',
   // FIX-ENG-006 plan D-8: the email delivery webhook's handler, in the receipt's transaction
   'ProcessProviderDeliveryWebhook',
+  // FIX-HO-014 Part 4 (plan P4-1): run on the sign-off fact by the CUSTOMER_SIGNED_OFF consumer
+  'RequestReview',
 ] as const);
 
 export const ENGAGEMENT_JOBS_NOT_BUILT = Object.freeze({
-  RequestReview:
-    'when feedback is asked and after which fact (completion or sign-off) is undecided, and the form does not exist (OD-ENG-001-01: nothing is shown to anyone); RequestReview stays callable, nothing calls it',
   ConversationRetention:
     'no conversation exists (OD-W7-11 open: no conversation table, command or route)',
 } as const);
@@ -29,7 +29,6 @@ export const ENGAGEMENT_CONSUMERS_NOT_BUILT = Object.freeze({
     'consent is never projected (FIX-ENG-001 D-8): every send reads it live from Customer & Identity, so a withdrawal is reflected at the next recheck; a marketing withdrawal disables preferences through COMMUNICATION_PREFERENCE_CHANGED',
   SCOPE_CHANGE_APPROVED: 'not in the OD-W7-18 option A catalogue: no notice exists for it',
   SCOPE_CHANGE_REJECTED: 'not in the OD-W7-18 option A catalogue: no notice exists for it',
-  CUSTOMER_SIGNED_OFF: 'not in the OD-W7-18 option A catalogue: no notice exists for it',
   TRUST_RISK_DELETION_REOPENED:
     'a re-opened account intent reaches Engagement as ACCOUNT_ERASURE_REQUESTED of the next generation, which re-opens the Engagement tombstone',
 } as const);

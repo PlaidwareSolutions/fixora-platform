@@ -82,6 +82,7 @@ export function StateView({
   onRetry,
   alwaysRetry = false,
   retryAfterMs,
+  pageHeading,
 }: {
   readonly state: ViewState;
   readonly reference?: string;
@@ -90,10 +91,16 @@ export function StateView({
   readonly alwaysRetry?: boolean;
   /** The wait the server asked for, when it was too long to sit through (shown in seconds). */
   readonly retryAfterMs?: number | undefined;
+  /**
+   * FIX-HO-020 (plan D-2 A4): the page's own heading, for a page whose whole content is this view
+   * (a refused or failed read): the page keeps one `h1` in every state and the state title stays
+   * an `h2` under it.
+   */
+  readonly pageHeading?: string;
 }) {
   const copy = COPY[state];
   const alert = state !== 'loading' && state !== 'empty';
-  return (
+  const view = (
     <section
       className="state"
       data-state={state}
@@ -125,5 +132,12 @@ export function StateView({
         </p>
       ) : null}
     </section>
+  );
+  if (pageHeading === undefined) return view;
+  return (
+    <>
+      <h1>{pageHeading}</h1>
+      {view}
+    </>
   );
 }

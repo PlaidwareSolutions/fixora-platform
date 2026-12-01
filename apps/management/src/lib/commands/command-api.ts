@@ -39,14 +39,20 @@ export type CommandResult<T, R extends Refusal<string> = Refusal> =
 
 export type RefusalOf<R> = (failure: ApiFailure) => R;
 
+/**
+ * One read. `expired` says which answers a renewal and one resend answer; a POST read that is a power
+ * action (the contact reveal) passes `isExpiredForCommand`, so a refusal for a fresh sign-in is never
+ * renewed and sent twice.
+ */
 export function readWith<T, R extends Refusal<string>>(
   deps: CommandDeps,
   refusalOf: RefusalOf<R>,
   send: (correlationId: string) => Promise<ApiResult<T>>,
+  expired: (answer: ApiResult<unknown>) => boolean = isExpiredAnswer,
 ): Promise<CommandResult<T, R>> {
   const { correlationId } = createCorrelation();
   return deps.session
-    .withRenewal(() => send(correlationId), isExpiredAnswer)
+    .withRenewal(() => send(correlationId), expired)
     .then((answer): CommandResult<T, R> =>
       answer.ok
         ? { ok: true, data: answer.data, replayed: false }

@@ -46,6 +46,7 @@ degradeIntegration
 disableIntegration
 escalateManualDispatch
 escalateOpsCase
+evaluatePayoutEligibility
 executeOpsManualAction
 findUsersByEmail
 generateMatchCandidates
@@ -74,6 +75,7 @@ getOverrideHistory
 getPartner
 getPartnerEntitlements
 getPaymentAsStaff
+getPayoutAsStaff
 getPolicyDecision
 getPolicyVersion
 getRejectionPath
@@ -85,6 +87,7 @@ getWebhookDelivery
 getWorkOrderAsStaff
 grantPartnerEntitlement
 grantPropertyAccess
+listAttentionItems
 listAuditEvents
 listClaims
 listComplaints
@@ -109,6 +112,7 @@ listRefusedCompletions
 listRiskQueue
 listRoleAssignments
 listRoleChangeRequests
+listRoles
 listTechnicianActivationReview
 listTradesWithSkills
 listUnconfirmedRejectionPaths
@@ -139,10 +143,12 @@ registerWebhookEndpoint
 reinstateUser
 rejectCredential
 rejectTechnician
+releasePayout
 releaseRetentionHold
 renameCommunity
 renameServiceRegion
 requestEventRedelivery
+resolveAttentionItem
 resolveComplaint
 resolveExternalIdentifier
 resolveOpsCase

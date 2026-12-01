@@ -10,6 +10,9 @@ import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 import {
   CASE_KINDS,
   type OperationsApplication,
+  type OpsQueueCasePage,
+  type OpsQueueView,
+  type QueueCaseOptions,
   composeOperationsApplication,
 } from '../../contracts/application.js';
 import { opsCaseRepository } from '../../infrastructure/repositories/ops-case-repository.js';
@@ -68,9 +71,19 @@ describe('FIX-OPS-002 Part 1: case commands and queries', () => {
     runWithContext({ correlation_id: newId(), request_id: `request-${newId()}` }, fn);
   const run = <T>(work: (tx: Transaction) => Promise<T>) => ctx(() => inTx(work));
   const reads = {
-    listOpsQueues: () => ctx(() => app.queries.listOpsQueues()),
-    listOpsQueueCases: (queueId: string, limit?: number) =>
-      ctx(() => app.queries.listOpsQueueCases(queueId, limit)),
+    listOpsQueues: (viewer: unknown = user()) => ctx(() => app.queries.listOpsQueues(viewer)),
+    listOpsQueueCases: (
+      queueId: string,
+      limit?: number,
+      filters: Omit<QueueCaseOptions, 'limit'> = {},
+      viewer: unknown = user(),
+    ) =>
+      ctx(() =>
+        app.queries.listOpsQueueCases(viewer, queueId, {
+          ...(limit === undefined ? {} : { limit }),
+          ...filters,
+        }),
+      ),
     getOpsCase: (viewer: unknown, caseId: string) =>
       ctx(() => app.queries.getOpsCase(viewer, caseId)),
     getOpsCaseSlaStatus: (caseId: string) => ctx(() => app.queries.getOpsCaseSlaStatus(caseId)),
@@ -653,6 +666,107 @@ describe('FIX-OPS-002 Part 1: case commands and queries', () => {
     expect((await appRejection(reads.listOpsQueueCases(queueId, 101))).code).toBe(
       'OPERATIONS_REQUEST_INVALID',
     );
+  });
+
+  test('FIX-OPSW-002 D-1, D-2: the queue page filters by state, by the viewer’s own assignment or none, and orders newest first; my_case_count counts the viewer’s', async () => {
+    const agent = user();
+    const other = user();
+    const kind = 'SERVICE_RECOVERY';
+    clockAt = new Date(clockAt.getTime() + 60_000);
+    const mine = await openCase(agent, newId(), kind);
+    clockAt = new Date(clockAt.getTime() + 60_000);
+    const theirs = await openCase(other, newId(), kind);
+    clockAt = new Date(clockAt.getTime() + 60_000);
+    const nobody = await openCase(agent, newId(), kind);
+    const queueId = mine.ops_queue_id ?? '';
+    for (const [who, target] of [
+      [agent, mine],
+      [other, theirs],
+    ] as const) {
+      await run((tx) =>
+        app.commands.assignOpsCase(tx, {
+          actor: who,
+          caseId: target.id,
+          expectedVersion: 1,
+          assignmentId: newId(),
+          assigneeUserId: who.userId,
+        }),
+      );
+    }
+    // a case the agent took and another person then took over: its ended assignment is not "mine"
+    clockAt = new Date(clockAt.getTime() + 60_000);
+    const moved = await openCase(agent, newId(), kind);
+    await run((tx) =>
+      app.commands.assignOpsCase(tx, {
+        actor: agent,
+        caseId: moved.id,
+        expectedVersion: 1,
+        assignmentId: newId(),
+        assigneeUserId: agent.userId,
+      }),
+    );
+    await run((tx) =>
+      app.commands.assignOpsCase(tx, {
+        actor: other,
+        caseId: moved.id,
+        expectedVersion: 3,
+        assignmentId: newId(),
+        assigneeUserId: other.userId,
+      }),
+    );
+    const ids = (page: OpsQueueCasePage) => page.cases.map((c) => c.id);
+
+    const meOnly = await reads.listOpsQueueCases(queueId, 100, { assignee: 'me' }, agent);
+    expect(ids(meOnly)).toEqual([mine.id]);
+    const otherOnly = await reads.listOpsQueueCases(queueId, 100, { assignee: 'me' }, other);
+    expect(ids(otherOnly)).toEqual([theirs.id, moved.id]);
+    const unassigned = ids(
+      await reads.listOpsQueueCases(queueId, 100, { assignee: 'unassigned' }, agent),
+    );
+    expect(unassigned).toContain(nobody.id);
+    expect(unassigned).not.toContain(mine.id);
+    expect(unassigned).not.toContain(theirs.id);
+    expect(unassigned).not.toContain(moved.id);
+
+    const assigned = await reads.listOpsQueueCases(queueId, 100, { state: 'ASSIGNED' }, agent);
+    expect(assigned.cases.every((c) => c.state === 'ASSIGNED')).toBe(true);
+    expect(ids(assigned)).toEqual(expect.arrayContaining([mine.id, theirs.id]));
+    expect(ids(assigned)).not.toContain(nobody.id);
+    const mineAssigned = await reads.listOpsQueueCases(
+      queueId,
+      100,
+      { state: 'ASSIGNED', assignee: 'me' },
+      agent,
+    );
+    expect(ids(mineAssigned)).toEqual([mine.id]);
+    expect(
+      ids(await reads.listOpsQueueCases(queueId, 100, { state: 'OPEN', assignee: 'me' }, agent)),
+    ).toEqual([]);
+
+    const oldest = ids(await reads.listOpsQueueCases(queueId, 100, { order: 'oldest' }, agent));
+    const newest = ids(await reads.listOpsQueueCases(queueId, 100, { order: 'newest' }, agent));
+    expect(newest).toEqual([...oldest].reverse());
+
+    const counted = (q: { readonly queues: readonly OpsQueueView[] }) =>
+      q.queues.find((x) => x.id === queueId);
+    expect(counted(await reads.listOpsQueues(agent))?.my_case_count).toBe(1);
+    expect(counted(await reads.listOpsQueues(other))?.my_case_count).toBe(2);
+    expect(counted(await reads.listOpsQueues(user()))?.my_case_count).toBe(0);
+    expect(
+      (await reads.listOpsQueues(agent)).queues.every((q) => q.my_case_count <= q.open_case_count),
+    ).toBe(true);
+
+    for (const [filters, field] of [
+      [{ state: 'CLOSED' }, 'state'],
+      [{ state: 'open' }, 'state'],
+      [{ assignee: other.userId }, 'assignee'],
+      [{ assignee: 'ME' }, 'assignee'],
+      [{ order: 'random' }, 'order'],
+    ] as const) {
+      const refused = await appRejection(reads.listOpsQueueCases(queueId, 10, filters, agent));
+      expect(refused.code).toBe('OPERATIONS_REQUEST_INVALID');
+      expect(refused.details).toEqual({ fields: [field] });
+    }
   });
 
   test('GetManualActionHistory answers the manual actions of the case as purpose-built views', async () => {

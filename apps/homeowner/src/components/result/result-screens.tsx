@@ -26,7 +26,12 @@ function ResultScreen({ caseId }: { readonly caseId: string }) {
   if (state.phase === 'loading' || state.phase === 'pending') return <StateView state="loading" />;
   if (state.phase === 'error') {
     return (
-      <StateView state={state.state} reference={state.failure.correlationId} onRetry={retry} />
+      <StateView
+        state={state.state}
+        reference={state.failure.correlationId}
+        onRetry={retry}
+        pageHeading="Your result"
+      />
     );
   }
   return (
@@ -44,7 +49,8 @@ function ResultScreen({ caseId }: { readonly caseId: string }) {
 function ResultEntry() {
   const caseId = useSearchParams().get('case');
   // an id that is not a uuid is the same not-found state as one the server does not know
-  if (caseId === null || !isUuid(caseId)) return <StateView state="not_found" />;
+  if (caseId === null || !isUuid(caseId))
+    return <StateView state="not_found" pageHeading="Your result" />;
   return <ResultScreen caseId={caseId} />;
 }
 

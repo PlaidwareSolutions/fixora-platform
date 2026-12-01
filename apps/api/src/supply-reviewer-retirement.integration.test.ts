@@ -297,7 +297,7 @@ describe('FIX-SUP-007: the reviewer reads and retirement over HTTP', () => {
       world.reviewer,
       'rejectCredential',
       `/manage/credentials/${licenceId}/reject`,
-      { expected_version: started.data.version, reason_code: 'FIXTURE_UNREADABLE' },
+      { expected_version: started.data.version, reason_code: 'DOCUMENT_UNREADABLE' },
     );
     expect(rejected.status).toBe(200);
     const decided = await world.get(

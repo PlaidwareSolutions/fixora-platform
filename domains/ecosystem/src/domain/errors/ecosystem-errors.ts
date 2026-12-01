@@ -85,6 +85,29 @@ export const ECOSYSTEM_WRITE_REJECTED = defineError({
   owner: OWNER,
 });
 
+/** FIX-ECO-005 plan D-7: an attention item id that names no item. */
+export const ECOSYSTEM_ATTENTION_ITEM_NOT_FOUND = defineError({
+  code: 'ECOSYSTEM_ATTENTION_ITEM_NOT_FOUND',
+  category: 'NOT_FOUND',
+  status: 404,
+  retryable: false,
+  message: 'The attention item was not found.',
+  owner: 'FIX-ECO-005',
+});
+
+/**
+ * FIX-ECO-005 plan D-7: the item was already resolved (by this or another staff member); a
+ * resolution is written once and nothing was written now.
+ */
+export const ECOSYSTEM_ATTENTION_ITEM_RESOLVED = defineError({
+  code: 'ECOSYSTEM_ATTENTION_ITEM_RESOLVED',
+  category: 'CONFLICT',
+  status: 409,
+  retryable: false,
+  message: 'The attention item is already resolved.',
+  owner: 'FIX-ECO-005',
+});
+
 export const ECOSYSTEM_ERRORS = Object.freeze([
   ECOSYSTEM_PARTNER_NOT_FOUND,
   ECOSYSTEM_INTEGRATION_NOT_FOUND,
@@ -93,4 +116,6 @@ export const ECOSYSTEM_ERRORS = Object.freeze([
   ECOSYSTEM_PARTNER_ENTITLEMENT_NOT_FOUND,
   ECOSYSTEM_WRITE_CONFLICT,
   ECOSYSTEM_WRITE_REJECTED,
+  ECOSYSTEM_ATTENTION_ITEM_NOT_FOUND,
+  ECOSYSTEM_ATTENTION_ITEM_RESOLVED,
 ]);

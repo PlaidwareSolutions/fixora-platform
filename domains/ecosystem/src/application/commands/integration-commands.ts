@@ -1,6 +1,6 @@
 import type { Transaction } from '@fixora/platform-database';
 import { AppError } from '@fixora/platform-errors';
-import { checkEndpoint } from '@fixora/platform-integrations';
+import { type CatalogPage, checkEndpoint } from '@fixora/platform-integrations';
 
 import type { CredentialReference, Integration } from '../../domain/aggregates/model.js';
 import type { TransitionRecord } from '../../domain/state-machines/common.js';
@@ -52,6 +52,7 @@ import {
 } from '../queries/dto.js';
 import { adapterOf, fetchCatalogPage, probeConnection } from './partner-calls.js';
 import {
+  type CommandActor,
   type CommandResult,
   type EcosystemRuntime,
   type UserActor,
@@ -658,55 +659,12 @@ export function syncExternalCatalogCommand(
         more: page.nextCursor !== null,
       });
     }
-    const syncedAt = runtime.clock();
-    let recorded = 0;
-    let unchanged = 0;
-    // one hand-over record per reference actually written, under that reference's own id
-    const written: TransitionRecord[] = [];
-    for (const entry of page.entries) {
-      assertExternalProvenance({
-        externalSource: source,
-        externalId: entry.externalId,
-        sourceVersion: entry.sourceVersion,
-        lastSyncedAt: syncedAt,
-      });
-      const stored = await runtime.catalog.findCatalogReference(
-        tx,
-        integration.partnerId,
-        source,
-        entry.externalId,
-      );
-      if (stored?.sourceVersion === entry.sourceVersion) {
-        unchanged += 1;
-        continue;
-      }
-      const result = await runtime.catalog.recordCatalogReference(tx, {
-        partnerId: integration.partnerId,
-        externalSource: source,
-        externalId: entry.externalId,
-        sourceVersion: entry.sourceVersion,
-        lastSyncedAt: syncedAt,
-      });
-      if (result.applied) {
-        recorded += 1;
-        written.push(
-          creationRecord('ExternalCatalogReference', 'syncExternalCatalog', result.value.id),
-        );
-      } else unchanged += 1;
-    }
-    await runtime.checkpoints.recordCheckpoint(tx, {
-      integrationId: id,
-      syncKey: source,
-      cursorPosition: page.nextCursor,
-      syncedAt,
-    });
-    await handOver(runtime, tx, name, written, actor);
-    await auditChange(runtime, tx, {
+    const { recorded, unchanged } = await recordCatalogPage(runtime, tx, {
+      integration,
+      source,
+      page,
       actor,
-      action: 'ecosystem.catalog.synced',
-      resource: { type: 'integration', id },
-      before: null,
-      after: { recorded, unchanged, more: page.nextCursor !== null },
+      operation: name,
     });
     return frozen('changed', id, {
       integration_id: id,
@@ -715,4 +673,76 @@ export function syncExternalCatalogCommand(
       more: page.nextCursor !== null,
     });
   });
+}
+
+/**
+ * Writes one fetched catalogue page (FIX-ECO-002 `SyncExternalCatalog`; since FIX-ECO-004 also the
+ * `CatalogSync` job): each reference whose source version changed, one hand-over record per
+ * reference written (`EXTERNAL_CATALOG_SYNCED`), the checkpoint at the page's cursor and one audit
+ * row, in the caller's transaction.
+ */
+export async function recordCatalogPage(
+  runtime: EcosystemRuntime,
+  tx: Transaction,
+  input: {
+    readonly integration: Pick<Integration, 'id' | 'partnerId'>;
+    readonly source: string;
+    readonly page: CatalogPage;
+    readonly actor: CommandActor;
+    readonly operation: string;
+  },
+): Promise<{ readonly recorded: number; readonly unchanged: number }> {
+  const { integration, source, page, actor } = input;
+  const id = integration.id;
+  const syncedAt = runtime.clock();
+  let recorded = 0;
+  let unchanged = 0;
+  // one hand-over record per reference actually written, under that reference's own id
+  const written: TransitionRecord[] = [];
+  for (const entry of page.entries) {
+    assertExternalProvenance({
+      externalSource: source,
+      externalId: entry.externalId,
+      sourceVersion: entry.sourceVersion,
+      lastSyncedAt: syncedAt,
+    });
+    const stored = await runtime.catalog.findCatalogReference(
+      tx,
+      integration.partnerId,
+      source,
+      entry.externalId,
+    );
+    if (stored?.sourceVersion === entry.sourceVersion) {
+      unchanged += 1;
+      continue;
+    }
+    const result = await runtime.catalog.recordCatalogReference(tx, {
+      partnerId: integration.partnerId,
+      externalSource: source,
+      externalId: entry.externalId,
+      sourceVersion: entry.sourceVersion,
+      lastSyncedAt: syncedAt,
+    });
+    if (result.applied) {
+      recorded += 1;
+      written.push(
+        creationRecord('ExternalCatalogReference', 'syncExternalCatalog', result.value.id),
+      );
+    } else unchanged += 1;
+  }
+  await runtime.checkpoints.recordCheckpoint(tx, {
+    integrationId: id,
+    syncKey: source,
+    cursorPosition: page.nextCursor,
+    syncedAt,
+  });
+  await handOver(runtime, tx, input.operation, written, actor);
+  await auditChange(runtime, tx, {
+    actor,
+    action: 'ecosystem.catalog.synced',
+    resource: { type: 'integration', id },
+    before: null,
+    after: { recorded, unchanged, more: page.nextCursor !== null },
+  });
+  return { recorded, unchanged };
 }

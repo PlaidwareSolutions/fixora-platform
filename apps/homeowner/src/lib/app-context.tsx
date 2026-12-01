@@ -26,9 +26,17 @@ import { wireKeptReads } from './offline/wire';
 import { observeFirstTask } from './pwa/critical';
 import { type InstallController, createInstallController } from './pwa/install-controller';
 import { type UpdateController, createUpdateController } from './pwa/update-controller';
-import { type ClientReporter, consoleSink, createReporter, silentSink } from './reporting';
+import { SERVICE_WORKER_ENABLED } from './pwa/identity';
+import {
+  type ClientReporter,
+  appStamp,
+  consoleSink,
+  createReporter,
+  silentSink,
+} from './reporting';
 import type { ClientSettings } from './settings';
 import { startPwa } from './pwa/start';
+import { observeApi, startPageTelemetry } from './telemetry/field-telemetry';
 import { createSignInProvider } from './sign-in-provider';
 
 /**
@@ -71,7 +79,11 @@ function build(settings: ClientSettings): AppServices {
   });
   const destinations = createDestinationStore(storage);
   const session = createSessionController({ provider, destinations });
-  const base = createReporter(settings.appEnv === 'development' ? consoleSink : silentSink);
+  // FIX-HO-020: the strict reporter, stamped with the app, its version and this page load's session
+  const base = createReporter(
+    settings.appEnv === 'development' ? consoleSink : silentSink,
+    appStamp(settings.client.version),
+  );
   const route = (): string => (typeof window === 'undefined' ? '' : window.location.pathname);
   const updates = createUpdateController({
     report: (kind, name, code) => {
@@ -83,11 +95,17 @@ function build(settings: ClientSettings): AppServices {
       base.report({ kind, name, route: route(), ...(code === undefined ? {} : { code }) });
     },
   });
-  const api = createApiClient({
-    baseUrl: settings.apiBaseUrl,
-    client: settings.client,
-    credential: () => session.credential(),
-  });
+  // FIX-HO-020 D-7: every failed call reports `api_failed` with the correlation id it sent
+  const api = observeApi(
+    createApiClient({
+      baseUrl: settings.apiBaseUrl,
+      client: settings.client,
+      credential: () => session.credential(),
+    }),
+    (fields) => {
+      base.report(fields);
+    },
+  );
   // FIX-HO-018: a server-confirmed first task allows the install offer
   const reporter = observeFirstTask(base, () => {
     install.firstTaskCompleted();
@@ -138,6 +156,17 @@ export function AppProviders({
     [services],
   );
   useEffect(() => startNetworkReports(services.reporter), [services]);
+  // FIX-HO-020 D-7, D-8: runtime errors and the service worker switch's exposure
+  useEffect(
+    () =>
+      startPageTelemetry(window, {
+        report: (fields) => {
+          services.reporter.report(fields);
+        },
+        serviceWorkerEnabled: SERVICE_WORKER_ENABLED,
+      }),
+    [services],
+  );
   return <AppContext.Provider value={services}>{children}</AppContext.Provider>;
 }
 

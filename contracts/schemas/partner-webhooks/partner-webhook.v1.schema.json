@@ -1,0 +1,66 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:fixora:partner-webhooks:partner-webhook:v1",
+  "title": "Fixora partner webhook body, version 1",
+  "description": "The signed body Fixora sends to an entitled partner's endpoint (FIX-ECO-004 plan section 4, D-6, D-7; OD-W10-04 A). Its version is the partner contract's own, independent of the internal envelope and payload versions: version 1 maps from the internal version 1 of INTEGRATION_ACTIVATED, INTEGRATION_DEGRADED and INTEGRATION_DISABLED, and carries the test event WEBHOOK_TEST. The body is rebuilt on every attempt from the delivery's typed columns, so the same bytes are signed on every attempt of one delivery and the receiver deduplicates by delivery_id. Identifiers, one closed key and one instant only: never a secret, an address, a display name, free text, or a user, household, property or work-order identifier. A new partner version or a new exposed type is a plan decision of the requirement that adds it (API specification section 23).",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "contract",
+    "contract_version",
+    "delivery_id",
+    "event_id",
+    "event_type",
+    "occurred_at",
+    "data"
+  ],
+  "properties": {
+    "contract": {
+      "const": "fixora.partner-webhook"
+    },
+    "contract_version": {
+      "const": 1
+    },
+    "delivery_id": {
+      "type": "string",
+      "format": "uuid",
+      "description": "The delivery's own id: the same on every attempt; the receiver's deduplication key."
+    },
+    "event_id": {
+      "type": "string",
+      "format": "uuid",
+      "description": "A canonical event's id, or a fresh id for WEBHOOK_TEST (no canonical event exists for it)."
+    },
+    "event_type": {
+      "type": "string",
+      "enum": [
+        "INTEGRATION_ACTIVATED",
+        "INTEGRATION_DEGRADED",
+        "INTEGRATION_DISABLED",
+        "WEBHOOK_TEST"
+      ]
+    },
+    "occurred_at": {
+      "type": "string",
+      "format": "date-time",
+      "description": "When the announced fact happened (RFC 3339, UTC, milliseconds)."
+    },
+    "data": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["partner_id", "integration_id"],
+      "properties": {
+        "partner_id": {
+          "type": "string",
+          "format": "uuid",
+          "description": "The receiving partner itself."
+        },
+        "integration_id": {
+          "type": "string",
+          "format": "uuid",
+          "description": "The partner's own integration the event is about."
+        }
+      }
+    }
+  }
+}

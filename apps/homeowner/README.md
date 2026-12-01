@@ -63,8 +63,8 @@ step ships without them. The waitlist consent wording and the privacy statements
 placeholders marked "not for release" (`waitlist-copy.ts`, FD-14 F-1). Funnel events added:
 `property_onboarding_started`, `zone_check_completed`, `property_created_viewed`,
 `equipment_step_completed`, `equipment_step_skipped`, `waitlist_offer_viewed`, `waitlist_joined_viewed`
-(FIX-HO-003 adds its three in the same kernel); `marketId` (a uuid) is the only identifier a report may
-carry. The page never calls the Geolocation API.
+(FIX-HO-003 adds its three in the same kernel). FIX-HO-020 removed the `marketId` these reports
+carried (plan D-9): no report carries a location or a market. The page never calls the Geolocation API.
 
 ## Configuration (FIX-HO-001 D7)
 
@@ -102,9 +102,35 @@ provider, clears the tab's deep link and fixture session, and returns to `/`.
 ## Reporting and funnel events (FIX-HO-001 D12)
 
 `src/lib/reporting.ts`: a vendor-neutral reporter (OD-HO-001-05 keeps the vendor open; development
-logs to the console, other environments send nothing) that drops any report carrying a field named
-like a credential, key, email address or subject. Funnel events, with the route only:
-`sign_in_started`, `sign_in_completed`, `terms_accepted_viewed`, `household_created_viewed`.
+logs to the console, other environments send nothing). FIX-HO-020 made it an allow-list (below).
+Funnel events, with the route only: `sign_in_started`, `sign_in_completed`, `terms_accepted_viewed`,
+`household_created_viewed`.
+
+## Accessibility and analytics baseline (FIX-HO-020)
+
+Record: `docs/implementation/FIX-HO-020-plan.md`. OD-W7-21 option A (lead-adopted 2026-11-23):
+non-personal operational events only, to the observability abstraction, no vendor.
+
+- **Events:** every event the app may report is a row of `src/lib/telemetry/events.ts` (name, kind
+  `funnel` or `error`, the optional fields it may carry); the human copy, with what each event does
+  not carry, is `docs/implementation/FIX-HO-020-event-catalogue.md` (`telemetry-scan.test.ts` fails
+  when the two differ). `payment_ui_opened` is not here (FIX-HO-013).
+- **Fields:** the reporter accepts ten fields and drops the whole report on anything else: `kind`,
+  `name`, `route` (rewritten to the page template, `telemetry/route-template.ts`), `state` and `code`
+  (closed vocabularies, `telemetry/vocabulary.ts`), `correlationId` (a uuid), `operation` (an API
+  operation id), and the stamp `app`, `version`, `sessionId` (a random uuid per page load, in memory
+  only; never the sign-in session). No id of a person, home, case, request or work order; no words,
+  address, market, time, amount or server error code.
+- **Field telemetry:** `telemetry/field-telemetry.ts` reports `api_failed` (operation, failure kind,
+  view state, correlation id), `runtime_error` and `feature_flag_exposed` (the service worker switch).
+- **Service events:** `scope_change_viewed`, `scope_change_approved`, `scope_change_rejected`,
+  `service_signed_off`, `review_submitted` (`telemetry/service-funnel.ts`), each server-confirmed one
+  with the correlation id of the command the API answered.
+- **Accessibility:** the agreed checks A1 to A10 (axe WCAG 2.0 to 2.2 A and AA, reflow at 320 CSS px,
+  44 px targets, structure, labels, keyboard and focus, error association, live regions, reduced
+  motion, media alternatives) in `tests/e2e/src/harness/a11y-baseline.ts`, run by
+  `specs/ho-020-a11y-baseline.spec.ts` (chromium) and `specs/ho-020-a11y-service-live.spec.ts`
+  (technician). A screen-reader pass with real assistive technology is the owner's (plan G-HO-020-1).
 
 ## Tests
 

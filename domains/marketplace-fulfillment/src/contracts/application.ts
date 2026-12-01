@@ -151,6 +151,12 @@ export {
 } from '../policies/scheduling.js';
 export { ELIGIBILITY_FRESHNESS_POLICY_NAME } from '../policies/eligibility-freshness.js';
 export { MATCHING_POLICY_NAME } from '../policies/matching.js';
+// founder round 34 item 4: the approved staff reason lists, for a composition that must check a
+// reason before it reaches these commands (the Operations manual-action takeover)
+export {
+  STAFF_DISPATCH_ESCALATION_REASONS,
+  STAFF_TAKEOVER_REASONS,
+} from '../domain/value-objects/staff-reasons.js';
 export { SCHEDULING_POLICY_NAME } from '../policies/scheduling.js';
 export { FULFILLMENT_APPLICATION_ERRORS } from '../domain/errors/fulfillment-application-errors.js';
 export * from '../domain/errors/fulfillment-application-errors.js';

@@ -13,6 +13,7 @@ import {
 import { isExternalToken, isLabel, isUuid } from '../../domain/value-objects/checks.js';
 import { type EcosystemRuntime, requestInvalid } from '../commands/runtime.js';
 import {
+  type AttentionItemDto,
   type CatalogReferenceDto,
   type EntitlementDto,
   type ExternalIdentifierDto,
@@ -22,6 +23,7 @@ import {
   type PartnerDto,
   type PartnerSummaryDto,
   type WebhookDeliveryDto,
+  toAttentionItemDto,
   toCatalogReferenceDto,
   toEntitlementDto,
   toExternalIdentifierDto,
@@ -182,4 +184,21 @@ export async function getWebhookDelivery(
     throw new AppError(ECOSYSTEM_WEBHOOK_DELIVERY_NOT_FOUND);
   }
   return toWebhookDeliveryDto(delivery);
+}
+
+/**
+ * `ListAttentionItems` (FIX-ECO-005 plan section 4, D-8; OD-W10-14 A): the items needing a person in
+ * one state (`OPEN` by default), keyset paged. An unknown state or cursor is a request refusal.
+ */
+export async function listAttentionItems(
+  runtime: EcosystemRuntime,
+  tx: Transaction,
+  request: PageRequest & { readonly state?: unknown },
+): Promise<PageDto<AttentionItemDto>> {
+  const page = readPage(request);
+  const state = request.state ?? 'OPEN';
+  if (state !== 'OPEN' && state !== 'RESOLVED') throw requestInvalid(['state']);
+  const items = await runtime.attention.listAttentionItems(tx, { ...page, state });
+  if (items === undefined) throw requestInvalid(['after']);
+  return toPage(items.map(toAttentionItemDto), page.limit);
 }

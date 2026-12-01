@@ -313,7 +313,7 @@ Carried from earlier registers and relevant here (references only, section 3): O
 - **Blocks.** FIX-GROW-002 (the approval command). Not FIX-GROW-001.
 - **Placeholder (fails closed).** No drafter or approver column exists in `growth`; FIX-GROW-002 adds them, or an approval record, by expand migration with the approval design. Until then no campaign can be approved (no permission is seeded, the OD-W9-06 placeholder).
 - **FIX-GROW-003 (2026-12-01).** The approval step is `ScheduleCampaign` itself (`VALIDATED -> SCHEDULED`, no new state): the pure rule takes the version's drafters and the approver as inputs and refuses an approver who drafted (`GROWTH_APPROVER_IS_DRAFTER`), and the run must run the approved version (`docs/implementation/FIX-GROW-003-plan.md` D-4). No column was needed for the rule; recording drafter and approver stays FIX-GROW-002's.
-- **FIX-GROW-002 (2026-12-01): recorded.** The expand migration `0117_growth-campaign-approval.sql` (number provisional) adds `created_by_user_id` to campaigns, versions, audience definitions and segments, and the validator and the approver to `growth.campaigns`, each written once; the commands always write them. `ScheduleCampaign` refuses an approver who drafted any part of the version or validated it (`GROWTH_APPROVER_IS_DRAFTER`), and a version with a part whose drafter is unknown (`GROWTH_DRAFTER_UNKNOWN`); the schema checks the approver is not the validator again (`docs/implementation/FIX-GROW-002-plan.md` D-4, D-5). The four permissions are seeded to `platform_admin` only (D-9).
+- **FIX-GROW-002 (2026-12-01): recorded.** The expand migration `0125_growth-campaign-approval.sql` (number provisional) adds `created_by_user_id` to campaigns, versions, audience definitions and segments, and the validator and the approver to `growth.campaigns`, each written once; the commands always write them. `ScheduleCampaign` refuses an approver who drafted any part of the version or validated it (`GROWTH_APPROVER_IS_DRAFTER`), and a version with a part whose drafter is unknown (`GROWTH_DRAFTER_UNKNOWN`); the schema checks the approver is not the validator again (`docs/implementation/FIX-GROW-002-plan.md` D-4, D-5). The four permissions are seeded to `platform_admin` only (D-9).
 
 ### G-GROW-001-2 Which Engagement message a campaign version uses (lead item; raised by the FIX-GROW-001 plan, section 5)
 
@@ -371,6 +371,18 @@ Carried from earlier registers and relevant here (references only, section 3): O
 - **Question.** A `VALIDATED` campaign whose approval keeps failing (no eligible second person, the proposer lost `campaign.draft`, a drafter unknown) has no way out: section 5 has no `VALIDATED -> DRAFT` or `VALIDATED -> CANCELLED` arrow, and a validated version is frozen (G-GROW-003-3). Should staff be able to send it back to draft or cancel it, and who may?
 - **Blocks.** Nothing in FIX-GROW-002; the Management screen (FIX-MGMT-010) will show such a campaign with no action.
 - **Placeholder (fails closed).** The campaign stays `VALIDATED` and sends nothing; staff create a new campaign. An edge needs a dated amendment of section 5 and a command.
+
+### G-INT-001-1 Metrics that count distinct households (lead item; raised by the FIX-INT-001 plan, section 5)
+
+- **Question.** Some candidate metrics of OD-W9-13 (the business plan's "repeat rate", "referral rate") count distinct households or people, not events. A distinct count needs a stable key per household in `intelligence`, which OD-W9-15 and section 18 ("minimize PII") argue against, and the key would be person-linked (erasure, OD-W9-21).
+- **Blocks.** FIX-INT-002 and FIX-INT-004 for those metrics only. Not FIX-INT-001.
+- **Placeholder (fails closed).** No household, property or person column exists on facts or metric values; a metric is a count of events (or a ratio of two counts) per market or service region. A metric that needs distinct households is not defined until a decision names how a household is keyed (for example, a key held by the source domain and read through its port) and counsel's OD-W9-22 answer covers it.
+
+### G-INT-001-2 Which variants an experiment offers (lead item; raised by the FIX-INT-001 plan, section 5)
+
+- **Question.** Intelligence owns experiments and deterministic assignment (outline A-4); Growth's `ExperimentVariant` was not built (FIX-GROW-001 D-4). Where is the list of an experiment's variants, and their split, recorded?
+- **Blocks.** FIX-INT-003 (the deterministic assignment rule) and the first founder-approved experiment (OD-W9-11). Not FIX-INT-001.
+- **Placeholder (fails closed).** An assignment stores an opaque variant code; no variant list or split is stored, and no experiment can run (OD-W9-11 A). FIX-INT-003's pure rule takes the variant list as its input; the storage of that list arrives by expand migration with the first approved experiment.
 
 ## 3. Carried from earlier registers (references only; each stays open where it is)
 

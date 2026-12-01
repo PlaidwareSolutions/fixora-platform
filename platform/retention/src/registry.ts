@@ -244,6 +244,36 @@ const growthRecord = (
     blockedBy: GROWTH_RECORD_BLOCKER,
   });
 
+const INTELLIGENCE_OWNER = '@fixora/domain-intelligence';
+const INTELLIGENCE_RECORD_BLOCKER =
+  'OD-W9-21 periods (counsel in the OD-W9-22 marketing-and-analytics annex; FD-14 follow-up F-4)';
+
+/** The OD-W9-21 placeholder, as the Wave 9 register states it, closing every intelligence reason. */
+const OD_W9_21_INTELLIGENCE_PLACEHOLDER =
+  'Until then (OD-W9-21 placeholder): Deferred retention class: nothing is deleted by a job; erasure removes person-linked rows and keeps only de-identified counts. Activated, with a window, by one reviewed registry change.';
+
+/**
+ * One Intelligence table under the OD-W9-21 deferral (FIX-INT-001 decision D-15; founder round 27).
+ * Each class states its own reason.
+ */
+const intelligenceRecord = (
+  id: string,
+  table: string,
+  classification: DataClassification,
+  description: string,
+  reason: string,
+): DeferredRetentionClass =>
+  Object.freeze({
+    id,
+    owner: INTELLIGENCE_OWNER,
+    table,
+    classification,
+    description,
+    status: 'deferred',
+    reason: `${reason} ${OD_W9_21_INTELLIGENCE_PLACEHOLDER}`,
+    blockedBy: INTELLIGENCE_RECORD_BLOCKER,
+  });
+
 const FULFILLMENT_OWNER = '@fixora/domain-marketplace-fulfillment';
 const FULFILLMENT_RECORD_BLOCKER =
   'OD-FUL-RET-01 period (founder with counsel; FD-14, OD-W5-11, G-FUL-DEL-1)';
@@ -677,6 +707,20 @@ export const RETENTION_CLASSES: RetentionRegistry = Object.freeze([
     'INTERNAL',
     'Each examination of an unknown provider call by the provider sweep and what it found: ids, codes and instants only (append only).',
   ),
+  // FIX-COM-002 Part 3 (plan P3-D4, P3-D7, P3-D15; migration 0117): a payee's provider reference and a
+  // person's payout release requests, financial records
+  commerceRecord(
+    'commerce-payee-provider-reference',
+    'commerce.payee_provider_references',
+    'CONFIDENTIAL',
+    "The payment provider's opaque reference of a payee company, the provider account a payout is sent to; no bank or account field (append only).",
+  ),
+  commerceRecord(
+    'commerce-payout-release-intent',
+    'commerce.payout_release_intents',
+    'CONFIDENTIAL',
+    'What a person asked the payment provider to pay out, recorded before the call under its operation id, with the rule version it used, who asked, and its resolution (no row deleted).',
+  ),
   Object.freeze({
     id: 'commerce-aggregate-operation',
     owner: COMMERCE_OWNER,
@@ -1053,7 +1097,7 @@ export const RETENTION_CLASSES: RetentionRegistry = Object.freeze([
         'ecosystem-webhook-delivery',
         'ecosystem.webhook_deliveries',
         'CONFIDENTIAL',
-        'Outbound deliveries of an entitled Ecosystem event to a partner endpoint: ids, event type and state; no payload.',
+        'Outbound deliveries of an entitled Ecosystem event to a partner endpoint: ids, event type, state, the attempt count and instants; no payload (the partner body is rebuilt from ids, FIX-ECO-004 D-7).',
       ],
       [
         'ecosystem-partner-entitlement',
@@ -1078,6 +1122,13 @@ export const RETENTION_CLASSES: RetentionRegistry = Object.freeze([
         'ecosystem.sync_checkpoints',
         'INTERNAL',
         'How far a sync of one integration feed has read: an opaque partner position and the sync time.',
+      ],
+      // FIX-ECO-004 (plan D-14): the items needing a person (OD-W10-14 A)
+      [
+        'ecosystem-attention-item',
+        'ecosystem.attention_items',
+        'INTERNAL',
+        'Integration items needing a person (OD-W10-14 A): a delivery that ended FAILED_FINAL or a job finding; closed kinds and reason codes and ids only (append only).',
       ],
     ] as const
   ).map(([id, table, classification, description]) =>
@@ -1261,6 +1312,76 @@ export const RETENTION_CLASSES: RetentionRegistry = Object.freeze([
       'FD-14 statement 8 decides the window (a domain operation key is a stored idempotency key: 30 days after recorded_at, as FIX-SUP-004 D-12 and FIX-FUL-004 D-16 read it), but the class stays dark because no expiry operation exists yet: it is activated with { days: 30 }, its operation exported by the domain and bound in apps/worker/src/retention.ts, by one reviewed registry change.',
     blockedBy:
       'FIX-GROW-004 (the expiry operation and its worker binding; FIX-GROW-001 plan section 6; moved from FIX-GROW-002 by its plan D-13: the FIX-GROW-002 commands are idempotent by state and write no key, and the jobs that will are FIX-GROW-004)',
+  }),
+  // FIX-INT-001 (plan D-15): every table of the intelligence schema, deferred (OD-W9-21, founder round 27)
+  intelligenceRecord(
+    'intelligence-event-projection',
+    'intelligence.event_projections',
+    'INTERNAL',
+    'Projections of canonical events: a key, the state and the newest source event applied, by reference.',
+    'A projection holds no person; it is kept as long as a fact or metric value names it.',
+  ),
+  intelligenceRecord(
+    'intelligence-analytics-fact',
+    'intelligence.analytics_facts',
+    'CONFIDENTIAL',
+    'Derived facts: a type, the source canonical event by reference, when it occurred and the market or service region. Pseudonymous: no person column, but the source event names a person in its producer records.',
+    'How long facts are kept is asked in the OD-W9-22 annex (OD-W9-21). Pseudonymous, so person-linked for erasure (FIX-INT-001 review M-1): a rebuild of its projection deletes and re-derives it (invariant 6), and the FIX-INT-004 erasure and withdrawal paths (USER_DELETION_DUE, ADR-0017; CONSENT_WITHDRAWN) delete it by source event through deleteBySourceEvents, which is not called yet.',
+  ),
+  intelligenceRecord(
+    'intelligence-metric-definition',
+    'intelligence.metric_definitions',
+    'INTERNAL',
+    'Numbered versions of a metric: its key and value kind; no target, band, colour or threshold (OD-W9-13 A; append only).',
+    'A definition holds no person; it is kept as long as a value names it, so a past value stays interpretable (invariant 3).',
+  ),
+  intelligenceRecord(
+    'intelligence-metric-value',
+    'intelligence.metric_values',
+    'INTERNAL',
+    'Metric values: a count or ratio of counts for one definition version, period and market or service region.',
+    'A value holds no person (a de-identified count); a rebuild of its projection deletes and recomputes it, and nothing else deletes it.',
+  ),
+  intelligenceRecord(
+    'intelligence-metric-value-source',
+    'intelligence.metric_value_sources',
+    'CONFIDENTIAL',
+    'The canonical events a metric value counted, by reference (invariant 2). Pseudonymous: each event names a person in its producer records.',
+    'How long sources are kept is asked in the OD-W9-22 annex (OD-W9-21). Pseudonymous, so person-linked for erasure (FIX-INT-001 review M-1): deleted with its value, or by source event by the FIX-INT-004 erasure and withdrawal paths (USER_DELETION_DUE, ADR-0017; CONSENT_WITHDRAWN) through deleteBySourceEvents, which keep the value as a de-identified count; not called yet.',
+  ),
+  intelligenceRecord(
+    'intelligence-experiment',
+    'intelligence.experiments',
+    'INTERNAL',
+    'Numbered versions of an experiment and their state; none can be RUNNING while OD-W9-11 A stands.',
+    'An experiment holds no person; it is kept as long as an assignment names it.',
+  ),
+  intelligenceRecord(
+    'intelligence-experiment-assignment',
+    'intelligence.experiment_assignments',
+    'CONFIDENTIAL',
+    'The variant one person was assigned in one experiment version, by Customer & Identity user id (none exists while OD-W9-11 A stands).',
+    'How long assignments are kept is asked in the OD-W9-22 annex (OD-W9-21). Person-linked: the schema admits row DELETE for the FIX-INT-004 erasure path (USER_DELETION_DUE, ADR-0017), which is not built yet.',
+  ),
+  intelligenceRecord(
+    'intelligence-model-evaluation',
+    'intelligence.model_evaluations',
+    'CONFIDENTIAL',
+    'AI predictions of consenting homeowners compared stage by stage with the human review, the technician finding and the final outcome: codes, a confidence and event references only (OD-W9-14).',
+    'How long evaluation records are kept is asked in the OD-W9-22 annex (OD-W9-21). Person-linked: until counsel answers OD-W9-14, a withdrawal of the AI training and evaluation consent deletes the person, and so does erasure; the schema admits row DELETE for those FIX-INT-004 paths (CONSENT_WITHDRAWN, USER_DELETION_DUE), which are not built yet.',
+  ),
+  Object.freeze({
+    id: 'intelligence-aggregate-operation',
+    owner: INTELLIGENCE_OWNER,
+    table: 'intelligence.aggregate_operations',
+    classification: 'INTERNAL',
+    description:
+      'Stored idempotency keys of the Intelligence commands (intelligence.aggregate_operations: aggregate, operation id, command name).',
+    status: 'deferred',
+    reason:
+      'FD-14 statement 8 decides the window (a domain operation key is a stored idempotency key: 30 days after recorded_at, as FIX-SUP-004 D-12 and FIX-FUL-004 D-16 read it), but the class stays dark because no expiry operation exists yet: it is activated with { days: 30 }, its operation exported by the domain and bound in apps/worker/src/retention.ts, by one reviewed registry change.',
+    blockedBy:
+      'FIX-INT-002 (the expiry operation and its worker binding; FIX-INT-001 plan section 6)',
   }),
   // G-SUP-DEL-1 (found 2026-11-29): every other table of the supply schema, deferred (OD-W3-09
   // for the documents, OD-SUP-RET-01 for the rest); the key class above is active (FIX-SUP-004 D-12)

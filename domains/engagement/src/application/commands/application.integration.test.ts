@@ -826,20 +826,14 @@ describe('FIX-ENG-002: the Engagement application on real PostgreSQL', () => {
       ),
     );
     expect(other.code).toBe('ENGAGEMENT_REVIEW_ALREADY_REQUESTED');
-    const undecided = await appRejection(
-      uow((tx) =>
-        a().commands.submitReview(tx, {
-          actor: { type: 'user', userId: person },
-          reviewId: requested.aggregateId,
-        }),
-      ),
-    );
-    expect(undecided.code).toBe('ENGAGEMENT_REVIEW_SUBMISSION_UNDECIDED');
     const stranger = await appRejection(
       uow((tx) =>
         a().commands.submitReview(tx, {
           actor: { type: 'user', userId: newId() },
+          operationId: newId(),
           reviewId: requested.aggregateId,
+          expectedVersion: 1,
+          answers: {},
         }),
       ),
     );
@@ -847,6 +841,113 @@ describe('FIX-ENG-002: the Engagement application on real PostgreSQL', () => {
     expect((await a().queries.getReview(person, requested.aggregateId)).state).toBe('REQUESTED');
     const unknown = await appRejection(a().queries.getReview(newId(), requested.aggregateId));
     expect(unknown.code).toBe('ENGAGEMENT_ACTOR_NOT_PERMITTED');
+  });
+
+  test('FIX-HO-014 P4-3, P4-5: the person asked submits the founder form once; replay, stale version, bad answers, a second submission and anyone else write nothing', async () => {
+    const workOrder = newId();
+    const person = newId();
+    const requested = await uow((tx) =>
+      a().commands.requestReview(tx, {
+        actor: SYSTEM,
+        workOrderId: workOrder,
+        requestedOfUserId: person,
+      }),
+    );
+    const id = requested.aggregateId;
+    const actor = { type: 'user' as const, userId: person };
+    const submit = (input: { operationId?: string; expectedVersion?: number; answers: unknown }) =>
+      uow((tx) =>
+        a().commands.submitReview(tx, {
+          actor,
+          reviewId: id,
+          operationId: input.operationId ?? newId(),
+          answers: input.answers,
+          ...(input.expectedVersion === undefined
+            ? {}
+            : { expectedVersion: input.expectedVersion }),
+        }),
+      );
+    // the read by work order: the person asked only; anyone else and an unknown work order alike
+    const read = await a().queries.getReviewForWorkOrder(person, workOrder);
+    expect(read).toEqual({
+      id,
+      work_order_id: workOrder,
+      state: 'REQUESTED',
+      requested_at: expect.any(String) as string,
+      submitted_at: null,
+      answers: {
+        arrived_in_window: null,
+        work_explained: null,
+        problem_fixed: null,
+        area_left_clean: null,
+        would_book_again: null,
+      },
+      version: 1,
+    });
+    for (const [who, wo] of [
+      [newId(), workOrder],
+      [person, newId()],
+    ] as const) {
+      expect((await appRejection(a().queries.getReviewForWorkOrder(who, wo))).code).toBe(
+        'ENGAGEMENT_ACTOR_NOT_PERMITTED',
+      );
+    }
+    // answers outside the form, before any write
+    for (const [answers, field] of [
+      [{ problem_fixed: 'GREAT' }, 'answers.problem_fixed'],
+      [{ arrived_in_window: 'MAYBE' }, 'answers.arrived_in_window'],
+      [{ would_book_again: null }, 'answers.would_book_again'],
+      [{ comment: 'free text' }, 'answers'],
+      [{ stars: 5 }, 'answers'],
+      ['YES', 'answers'],
+    ] as const) {
+      const bad = await appRejection(submit({ expectedVersion: 1, answers }));
+      expect([bad.code, bad.details], JSON.stringify(answers)).toEqual([
+        'ENGAGEMENT_REQUEST_INVALID',
+        { fields: [field] },
+      ]);
+    }
+    // a stale version conflicts
+    expect((await appRejection(submit({ expectedVersion: 2, answers: {} }))).code).toBe(
+      'VERSION_CONFLICT',
+    );
+    const before = records.length;
+    const operationId = newId();
+    const answers = { arrived_in_window: 'YES', problem_fixed: 'TOO_EARLY_TO_TELL' };
+    const first = await submit({ operationId, expectedVersion: 1, answers });
+    expect(first.outcome).toBe('changed');
+    expect(first.data).toMatchObject({
+      state: 'SUBMITTED',
+      version: 2,
+      answers: { ...read.answers, ...answers },
+    });
+    expect(records.slice(before)).toEqual([
+      expect.objectContaining({
+        aggregate: 'Review',
+        operation: 'submitReview',
+        aggregateId: id,
+        from: 'REQUESTED',
+        to: 'SUBMITTED',
+      }),
+    ]);
+    // the same operation again answers as it is, and writes nothing
+    const replay = await submit({ operationId, expectedVersion: 1, answers });
+    expect([replay.outcome, replay.data]).toEqual(['unchanged', first.data]);
+    expect(records.length).toBe(before + 1);
+    // no double feedback: a new submission is refused, whatever its version or answers
+    for (const expectedVersion of [1, 2]) {
+      const again = await appRejection(
+        submit({ expectedVersion, answers: { problem_fixed: 'YES' } }),
+      );
+      expect(again.code).toBe('ENGAGEMENT_INVALID_STATE_TRANSITION');
+    }
+    expect(await a().queries.getReviewForWorkOrder(person, workOrder)).toEqual(first.data);
+    // the audit row names the state and version only, never an answer
+    const audit = (await auditRows(id, person)).filter(
+      (r) => r.action === 'engagement.review.submitted',
+    );
+    expect(audit).toHaveLength(1);
+    expect(JSON.stringify(audit)).not.toMatch(/TOO_EARLY|arrived|answer/);
   });
 
   test('the staff delivery status of an unknown notice is not found', async () => {

@@ -8,8 +8,10 @@
  *   node scripts/railway/apply.mjs apply  [--environment <name> | --manifest <path>] [--root <dir>]
  *   node scripts/railway/apply.mjs verify [--environment <name> | --manifest <path>] [--root <dir>]
  *
- * `--environment` is `development` (the default) or `staging`; the manifest's own environment must
- * be the one named. A `--manifest` file is checked in the place of `deploy/railway/<its
+ * `--environment` is `development` (the default), `staging` or `production`; the manifest's own
+ * environment must be the one named. Production (FIX-DEP-003) is refused, exit 2, after the IDs
+ * check and before anything else while the owner has not set its region, budget or backup posture
+ * (`productionUnset`). A `--manifest` file is checked in the place of `deploy/railway/<its
  * environment>.json`, whatever its own name. Exit codes: 0 ok, 1 findings (or an incomplete apply), 2 usage error or guard
  * refusal.
  *
@@ -80,6 +82,7 @@ import { parseArgs } from 'node:util';
 import {
   LIMIT_SETTINGS,
   RAILWAY_ENVIRONMENTS,
+  productionUnset,
   SEALED_SELECTORS,
   STORAGE_SEALED_NAMES,
   selectorHolds,
@@ -1416,6 +1419,14 @@ export function main(
     }
     // D1 first: nothing runs before the IDs are set.
     requireIds(manifest);
+    // FIX-DEP-003 D-2 to D-4: nor, for Production, before the owner's region, budget and backups.
+    const unset = productionUnset(manifest);
+    if (unset.length > 0) {
+      throw new Refusal(
+        `the Production manifest's ${unset.join(', ')} are not set by the owner (OD-W11-03, OD-W11-05); nothing was run (FIX-DEP-003)`,
+        2,
+      );
+    }
     // Then the rules, every file-only one included, before any CLI call: a manifest holding another
     // environment's IDs, hosts or origins never re-links a directory (FIX-DEP-002). A --manifest
     // file stands in the cross-file rules in the place of its environment's own file.

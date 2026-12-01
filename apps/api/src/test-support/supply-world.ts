@@ -235,7 +235,7 @@ export class SupplyWorld {
           'confirmPaymentReadiness',
           `/manage/technicians/${t}/payment-readiness/confirm`,
           {
-            reason_code: 'MANUAL_CONFIRMATION_FIXTURE',
+            reason_code: 'PAYEE_DETAILS_VERIFIED',
           },
         );
       } else if (status === 'SANDBOX_TEST') {
@@ -528,7 +528,7 @@ export async function prepareDecision(
       return {
         ...base,
         path: `/manage/technicians/${t.id}/payment-readiness/confirm`,
-        body: { expected_version: t.version, reason_code: 'MANUAL_CONFIRMATION_FIXTURE' },
+        body: { expected_version: t.version, reason_code: 'PAYEE_DETAILS_VERIFIED' },
         technicianId: t.id,
       };
     }
@@ -541,7 +541,7 @@ export async function prepareDecision(
         path: `/manage/technicians/${t.id}/${approve ? 'approve' : 'reject'}`,
         body: approve
           ? { expected_version: t.version }
-          : { expected_version: t.version, reason_code: 'FIXTURE_REASON' },
+          : { expected_version: t.version, reason_code: 'REQUIREMENTS_NOT_MET' },
         technicianId: t.id,
       };
     }
@@ -560,7 +560,7 @@ export async function prepareDecision(
       return {
         ...base,
         path: `/manage/technicians/${t.id}/suspend`,
-        body: { expected_version: t.version, reason_code: 'FIXTURE_REASON' },
+        body: { expected_version: t.version, reason_code: 'CREDENTIAL_EXPIRED' },
         technicianId: t.id,
       };
     }
@@ -585,7 +585,7 @@ export async function prepareDecision(
         path: `/manage/credentials/${credential.id}/${verify ? 'verify' : 'reject'}`,
         body: verify
           ? { expected_version: credential.version }
-          : { expected_version: credential.version, reason_code: 'FIXTURE_REASON' },
+          : { expected_version: credential.version, reason_code: 'DOCUMENT_UNREADABLE' },
         technicianId: t.id,
         credentialId: credential.id,
       };

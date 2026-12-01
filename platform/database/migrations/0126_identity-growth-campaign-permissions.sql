@@ -1,4 +1,4 @@
--- 0118_identity-growth-campaign-permissions.sql (FIX-GROW-002)
+-- 0126_identity-growth-campaign-permissions.sql (FIX-GROW-002)
 -- owner: customer-identity
 --
 -- The four permissions of the Growth campaign routes (plan docs/implementation/FIX-GROW-002-plan.md

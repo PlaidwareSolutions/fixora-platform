@@ -1,6 +1,6 @@
 # FIX-PROD-002 - Security threat-model review and remediation
 
-**Status:** READY
+**Status:** IN PROGRESS (Part 1 of 3, the infrastructure half, on branch `claude/project-thread-ro7bgx`; plan `docs/implementation/FIX-PROD-002-plan.md`)
 **Wave:** 11 - Production Hardening / Controlled Paid Pilot
 **Sequence:** 05 of 9 (approved, founder round 28 (2026-11-28); see `docs/execution/wave-11/execution-sequence.md`). The infrastructure half may start in group 1; the application half waits for the pilot's features.
 **Priority:** P0

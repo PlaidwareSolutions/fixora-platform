@@ -67,6 +67,8 @@ export interface OpsQueueView {
   readonly open_case_count: number;
   /** `opened_at` of the oldest of them (OD-W8-05 B: "the oldest per queue"), or null. */
   readonly oldest_opened_at: string | null;
+  /** FIX-OPSW-002 D-2: of them, the cases holding the viewer's current assignment. */
+  readonly my_case_count: number;
 }
 
 export interface OpsQueueCasePage {

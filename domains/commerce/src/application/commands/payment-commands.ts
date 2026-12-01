@@ -445,7 +445,7 @@ export interface RefundPaymentInput extends PaymentCommandInput {
 
 const MAX_REASON_LENGTH = 500;
 
-function reasonText(value: unknown): string {
+export function reasonText(value: unknown): string {
   if (
     typeof value !== 'string' ||
     value.trim() === '' ||
@@ -486,7 +486,8 @@ export async function refundPaymentCommand(
     requireProviders(runtime);
     const payment = await loadPayment(runtime, tx, paymentId);
     requireExpectedVersion(payment.version, input.expectedVersion);
-    await decidePolicy(runtime, REFUND_POLICY_NAME, payment, actor);
+    // FIX-COM-005 F-1 (section 14): the decision's policy name and version go on the audit row
+    const decided = await decidePolicy(runtime, REFUND_POLICY_NAME, payment, actor);
     const captures = await runtime.payments.listCaptures(tx, paymentId);
     const refunds = await runtime.payments.listRefunds(tx, paymentId);
     const now = runtime.clock();
@@ -521,7 +522,12 @@ export async function refundPaymentCommand(
       before: payment,
       after,
       reason,
-      extra: { operation_id: intent.operationId, refund_id: refund.id },
+      extra: {
+        operation_id: intent.operationId,
+        refund_id: refund.id,
+        refund_policy_name: REFUND_POLICY_NAME,
+        refund_policy_version: decided.policyVersion,
+      },
     });
     return respond(runtime, tx, 'changed', paymentId, intent, { refund_id: refund.id });
   });

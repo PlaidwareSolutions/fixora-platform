@@ -91,7 +91,7 @@ describe('FIX-FUL-005: audit of manual dispatch and every manual action', () => 
         actor: user(staff),
         operationId: randomUUID(),
         requestId,
-        reasonCode: 'STAFF_ESCALATION',
+        reasonCode: 'TECHNICIAN_UNRESPONSIVE',
       }),
     );
     await inTx((tx) =>
@@ -213,7 +213,7 @@ describe('FIX-FUL-005: audit of manual dispatch and every manual action', () => 
         actor: SYSTEM_MATCHING(),
         operationId: randomUUID(),
         requestId: seeded.requestId,
-        reasonCode: 'TEST_ESCALATION',
+        reasonCode: 'NO_ELIGIBLE_TECHNICIAN',
       }),
     );
     const assign = (actor: string, technicianId: string) =>
@@ -301,7 +301,7 @@ describe('FIX-FUL-005: audit of manual dispatch and every manual action', () => 
         actor: user(staff),
         operationId: randomUUID(),
         requestId,
-        reasonCode: 'STAFF_ESCALATION',
+        reasonCode: 'TECHNICIAN_UNRESPONSIVE',
       }),
     );
     await step((tx) =>

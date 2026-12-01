@@ -71,6 +71,10 @@ const ROLE_MATRIX: Readonly<Record<string, readonly string[]>> = Object.freeze({
     'payment.read',
     'payment.create',
     'payment.authorize',
+    // FIX-HO-014 Part 4 (identity-review-permissions): one's own private feedback request; the
+    // command narrows it to the person asked (the request's creator)
+    'review.read',
+    'review.submit',
   ],
   // FIX-ID-007 (0030): the partner administrator holds the four organization keys; `technician`
   // holds none until the requirements that own the technician routes declare them (R16)
@@ -274,6 +278,9 @@ const ROLE_MATRIX: Readonly<Record<string, readonly string[]>> = Object.freeze({
     'payment.refund',
     'payment.reconcile',
     'payment.staff-read',
+    // FIX-COM-002 Part 3 (0118): payout evaluation and release (OD-W6-07 A), platform_admin only
+    'payout.evaluate',
+    'payout.release',
     // FIX-ID-007 (0030): R17 (b) on the four organization keys
     'organization-invitation.create',
     'organization-invitation.revoke',
@@ -344,6 +351,10 @@ const ROLE_MATRIX: Readonly<Record<string, readonly string[]>> = Object.freeze({
     'ecosystem.integration.state.change',
     'ecosystem.entitlement.change',
     'ecosystem.external-identifier.map',
+    // FIX-ECO-005 (the identity-ecosystem-attention-permissions migration): the attention list and
+    // its resolution, platform_admin only
+    'ecosystem.attention-item.read',
+    'ecosystem.attention-item.resolve',
   ],
 });
 

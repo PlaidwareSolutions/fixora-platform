@@ -1,0 +1,361 @@
+'use client';
+
+import type { OpsCaseSummary, OpsQueueCasePageResponse } from '@fixora/api-client';
+import Link from 'next/link';
+import { useSearchParams } from 'next/navigation';
+import { useEffect, useState } from 'react';
+
+import { OPS_CASE_ASSIGN_PERMISSION, holdsAny } from '../../lib/access';
+import { useServices } from '../../lib/app-context';
+import {
+  ASSIGNEE_FILTERS,
+  ASSIGNEE_LABEL,
+  ORDER_FILTERS,
+  ORDER_LABEL,
+  type QueueFilters,
+  STATE_FILTERS,
+  ageOf,
+  caseStateLabel,
+  filtersFrom,
+  queueLabel,
+  searchOf,
+  takeable,
+} from '../../lib/queues/filters';
+import { type QueueDeps, queueScope, takeCase } from '../../lib/queues/queues-api';
+import type { QueueRefusal } from '../../lib/queues/refusals';
+import { useQueueCases, useQueueDeps } from '../../lib/queues/use-queue-data';
+import { type ActionReportNames, useAction } from '../../lib/review/use-action';
+import { ShellContext, type ShellState, useShell } from '../../lib/shell-context';
+import { ConfirmButton } from '../review/confirm-button';
+import { shortRef, when } from '../review/labels';
+import { NotForRealData } from '../review/not-for-real-data';
+import { QueueNotice } from './queue-notice';
+
+/**
+ * One queue's page (FIX-OPSW-002 D-4 to D-7): the server's page for the filters in the URL, at most
+ * 100 cases with no paging (G-OPSW-002-1). There is no client-side filter or sort, no colour and no
+ * threshold. "Take" assigns a case to the signed-in person after a confirmation that states what
+ * changes (D-5); offline, a stale read or a read in flight switch it off (D-6). A row links nowhere
+ * until FIX-OPSW-010 adds the case page (D-7).
+ */
+
+/** Section 15 names (OD-W8-26 A, D-9): a submitted take and a refused or failed one. */
+export const TAKE_REPORTS: ActionReportNames = Object.freeze({
+  ok: 'case_take_submitted',
+  failed: 'case_take_refused',
+  route: '/ops/queues',
+});
+
+export interface TakeContext {
+  readonly deps: QueueDeps;
+  readonly scope: string;
+  readonly userId: string;
+  readonly onDone: (message: string) => void;
+  readonly onRefusal: (refusal: QueueRefusal) => void;
+}
+
+function TakeAction({
+  entry,
+  context,
+}: {
+  readonly entry: OpsCaseSummary;
+  readonly context: TakeContext;
+}) {
+  const action = useAction<QueueRefusal>(TAKE_REPORTS);
+  const ref = shortRef(entry.id);
+  return (
+    <span data-action="take">
+      <ConfirmButton
+        label="Take"
+        statement={`Assign case ${ref} to you. If another person holds it, it moves to you.`}
+        busy={action.busy}
+        onConfirm={() => {
+          void action.run(
+            'take',
+            () => takeCase(context.deps, context.scope, entry.id, context.userId, entry.version),
+            {
+              onOk: () => {
+                context.onDone(`Case ${ref} is assigned to you.`);
+              },
+              onRefusal: context.onRefusal,
+            },
+          );
+        }}
+      />
+    </span>
+  );
+}
+
+function Row({
+  entry,
+  now,
+  take,
+}: {
+  readonly entry: OpsCaseSummary;
+  readonly now: Date;
+  readonly take: TakeContext | undefined;
+}) {
+  return (
+    <tr data-case={entry.id}>
+      <th scope="row">
+        <code>{shortRef(entry.id)}</code>
+      </th>
+      <td>
+        <code>{entry.case_kind}</code>
+      </td>
+      <td>
+        <code>{entry.subject_type}</code> <code>{shortRef(entry.subject_id)}</code>
+      </td>
+      <td>{caseStateLabel(entry.state)}</td>
+      <td>{when(entry.opened_at)}</td>
+      <td>{ageOf(entry.opened_at, now)}</td>
+      <td>{when(entry.state_changed_at)}</td>
+      <td>
+        {take !== undefined && takeable(entry.state) ? (
+          <TakeAction entry={entry} context={take} />
+        ) : null}
+      </td>
+    </tr>
+  );
+}
+
+/** One filter's choices as links: "Any" and each value the server accepts (D-4). */
+function FilterLinks<K extends keyof QueueFilters>({
+  name,
+  label,
+  values,
+  labelOf,
+  filters,
+  base,
+}: {
+  readonly name: K;
+  readonly label: string;
+  readonly values: readonly NonNullable<QueueFilters[K]>[];
+  readonly labelOf: (value: NonNullable<QueueFilters[K]>) => string;
+  readonly filters: QueueFilters;
+  readonly base: string;
+}) {
+  const hrefFor = (value: NonNullable<QueueFilters[K]> | undefined): string => {
+    const next = new URLSearchParams(searchOf(filters));
+    if (value === undefined) next.delete(name);
+    else next.set(name, value);
+    // through the allowlist again, so only the server's values reach the URL
+    return `${base}${searchOf(filtersFrom(next))}`;
+  };
+  const current = filters[name];
+  const choices: {
+    readonly key: string;
+    readonly text: string;
+    readonly href: string;
+    readonly on: boolean;
+  }[] = [
+    { key: 'any', text: 'Any', href: hrefFor(undefined), on: current === undefined },
+    ...values.map((value) => ({
+      key: value,
+      text: labelOf(value),
+      href: hrefFor(value),
+      on: current === value,
+    })),
+  ];
+  return (
+    <li data-filter={name}>
+      {label}:{' '}
+      {choices.map((choice, index) => (
+        <span key={choice.key}>
+          {index === 0 ? null : ' | '}
+          {choice.on ? (
+            <strong aria-current="true">{choice.text}</strong>
+          ) : (
+            <Link href={choice.href}>{choice.text}</Link>
+          )}
+        </span>
+      ))}
+    </li>
+  );
+}
+
+/** The filters as links mirrored to the query string, so a reload or a shared link reads the same. */
+export function QueueFilterBar({
+  filters,
+  base,
+}: {
+  readonly filters: QueueFilters;
+  readonly base: string;
+}) {
+  return (
+    <nav aria-label="Filters (applied by the server)" data-testid="queue-filters">
+      <ul>
+        <FilterLinks
+          name="state"
+          label="State"
+          values={STATE_FILTERS}
+          labelOf={caseStateLabel}
+          filters={filters}
+          base={base}
+        />
+        <FilterLinks
+          name="assignee"
+          label="Assignee"
+          values={ASSIGNEE_FILTERS}
+          labelOf={(v) => ASSIGNEE_LABEL[v]}
+          filters={filters}
+          base={base}
+        />
+        <FilterLinks
+          name="order"
+          label="Order"
+          values={ORDER_FILTERS}
+          labelOf={(v) => ORDER_LABEL[v]}
+          filters={filters}
+          base={base}
+        />
+      </ul>
+    </nav>
+  );
+}
+
+/** The page's table for one answer of the server. */
+export function QueuePageBody({
+  page,
+  now,
+  take,
+}: {
+  readonly page: OpsQueueCasePageResponse;
+  readonly now: Date;
+  readonly take: TakeContext | undefined;
+}) {
+  return (
+    <section aria-labelledby="queue-cases-title" data-section="queue-cases">
+      <h2 id="queue-cases-title">{queueLabel(page.queue.queue_key)}</h2>
+      {page.has_more ? (
+        <p role="status" data-testid="has-more">
+          Showing the first {page.cases.length} cases. Narrow the filters to see others.
+        </p>
+      ) : null}
+      {page.cases.length === 0 ? (
+        <p data-testid="queue-empty">No case matches these filters.</p>
+      ) : (
+        <table>
+          <caption>Cases that are not closed, as the server listed them</caption>
+          <thead>
+            <tr>
+              <th scope="col">Case</th>
+              <th scope="col">Kind</th>
+              <th scope="col">Subject</th>
+              <th scope="col">State</th>
+              <th scope="col">Opened</th>
+              <th scope="col">Age</th>
+              <th scope="col">Last change</th>
+              <th scope="col">Action</th>
+            </tr>
+          </thead>
+          <tbody>
+            {page.cases.map((entry) => (
+              <Row key={entry.id} entry={entry} now={now} take={take} />
+            ))}
+          </tbody>
+        </table>
+      )}
+    </section>
+  );
+}
+
+/**
+ * The take's context, or `undefined` when Take is not offered (D-5): the person's list must hold
+ * `ops-case.assign` (presentation only; the route authorises the call) and the shell must name them.
+ */
+export function takeContextFor(
+  shell: ShellState,
+  deps: QueueDeps | undefined,
+  queueId: string,
+  handlers: Pick<TakeContext, 'onDone' | 'onRefusal'>,
+): TakeContext | undefined {
+  if (deps === undefined || shell.userId === undefined) return undefined;
+  if (!holdsAny(shell.permissions ?? [], OPS_CASE_ASSIGN_PERMISSION)) return undefined;
+  return { deps, scope: queueScope(queueId), userId: shell.userId, ...handlers };
+}
+
+export function QueuePage({ queueId }: { readonly queueId: string }) {
+  const filters = filtersFrom(useSearchParams());
+  // review M-2: another filter is another page; nothing read, answered or refused carries over, so
+  // the rows of the previous filter never show (or offer Take) under the new filter's labels
+  return <QueuePageForFilters key={searchOf(filters)} queueId={queueId} filters={filters} />;
+}
+
+function QueuePageForFilters({
+  queueId,
+  filters,
+}: {
+  readonly queueId: string;
+  readonly filters: QueueFilters;
+}) {
+  const { state, refresh, busy, offline } = useQueueCases(queueId, filters);
+  const deps = useQueueDeps();
+  const shell = useShell();
+  const { reporter } = useServices();
+  const [notice, setNotice] = useState<QueueRefusal | undefined>(undefined);
+  const [done, setDone] = useState<string | undefined>(undefined);
+
+  useEffect(() => {
+    reporter.report({ kind: 'funnel', name: 'queue_opened', route: '/ops/queues' });
+  }, [reporter]);
+
+  const take = takeContextFor(shell, deps, queueId, {
+    onDone: (message) => {
+      setNotice(undefined);
+      setDone(message);
+      refresh();
+    },
+    onRefusal: (refusal) => {
+      setDone(undefined);
+      setNotice(refusal);
+      if (refusal.effect === 'refetch') refresh();
+    },
+  });
+  // actions wait for a failed re-read, a lost connection and a read in flight (D-6, amendment A-43)
+  const actionsOff = (state.phase === 'ready' && state.stale !== undefined) || offline || busy;
+
+  return (
+    <>
+      <h1>Queue</h1>
+      <NotForRealData />
+      <p>
+        <Link href="/ops">Back to the Operations home</Link>
+      </p>
+      <QueueFilterBar filters={filters} base={`/ops/queues/${queueId}`} />
+      <p>
+        <button
+          type="button"
+          disabled={busy}
+          onClick={() => {
+            shell.retryAccess?.();
+            refresh();
+          }}
+        >
+          Refresh
+        </button>
+      </p>
+      {offline ? (
+        <p className="notice" role="status" data-testid="offline">
+          You are offline. Take is switched off; the queue is read again when you are back online.
+        </p>
+      ) : null}
+      {done === undefined ? null : (
+        <p role="status" data-testid="done">
+          {done}
+        </p>
+      )}
+      {notice === undefined ? null : <QueueNotice refusal={notice} />}
+      {state.phase === 'loading' ? <p role="status">Reading the queue.</p> : null}
+      {state.phase === 'failed' ? <QueueNotice refusal={state.refusal} /> : null}
+      {state.phase === 'ready' ? (
+        <>
+          {state.stale === undefined ? null : <QueueNotice refusal={state.stale} />}
+          <ShellContext.Provider value={{ ...shell, staleLists: actionsOff, readingAgain: busy }}>
+            <QueuePageBody page={state.data} now={new Date()} take={take} />
+          </ShellContext.Provider>
+        </>
+      ) : null}
+    </>
+  );
+}

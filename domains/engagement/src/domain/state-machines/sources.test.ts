@@ -44,6 +44,8 @@ const TEST_MINT_REFERENCE = /['"`][^'"`\n]*\bminted\.test-support(\.js)?['"`]/;
 /** The files that may name `changes.js`: the operations that mint, the test helper, the two saves. */
 const CHANGES_ALLOWED = [
   '/state-machines/notification-operations.ts',
+  // FIX-HO-014 Part 4: submitReview mints its change since the founder named the form
+  '/state-machines/review-operations.ts',
   '/state-machines/minted.test-support.ts',
   '/repositories/notification-repository.ts',
   '/repositories/review-repository.ts',
@@ -77,7 +79,8 @@ describe('AC-3: the rules are the only code that picks a state or mints a change
         path,
       ).toBe(true);
     }
-    expect(minting.filter((p) => p.endsWith('-operations.ts'))).toHaveLength(1);
+    // FIX-HO-014 Part 4: + review-operations.ts
+    expect(minting.filter((p) => p.endsWith('-operations.ts'))).toHaveLength(2);
     for (const path of allSources.filter((p) => TEST_MINT_IMPORT.test(text(p)))) {
       expect(isTestFile(path), path).toBe(true);
     }

@@ -174,6 +174,27 @@ describe('FIX-HO-011 source scans', () => {
     expect(decision).toContain("'rejectScopeChange'");
   });
 
+  it('FIX-HO-014 Part 4 (P4-9): the feedback is read and sent only from its one module, through the command book, never offline; no answer is logged, reported or stored', () => {
+    for (const f of files) {
+      if (!f.endsWith('lib/service-work/feedback.ts'))
+        expect(/getWorkOrderReview|submitReview/.test(code(f)), f).toBe(false);
+    }
+    const feedback = code(resolve(SRC, 'lib/service-work/feedback.ts'));
+    expect(feedback).toContain("'getWorkOrderReview'");
+    expect(feedback).toContain("'submitReview'");
+    expect(feedback).toContain('expected_version: request.version');
+    expect(feedback).toMatch(/if \(!deps\.online\(\)\) return \{ kind: 'offline' \}/);
+    const section = code(resolve(SRC, 'components/service-work/feedback-section.tsx'));
+    expect(section).toContain('useCommandBook(retry)');
+    expect(section).toContain('sendFeedback(');
+    expect(section).not.toMatch(/<textarea|type="text"|defaultChecked/);
+    for (const t of [feedback, section]) {
+      expect(
+        /reporter|useReporter|report\(|console\.|analytics|localStorage|sessionStorage/.test(t),
+      ).toBe(false);
+    }
+  });
+
   it('FIX-HO-012 D-2: the answer controls are offered only from the server statement, never from a state word', () => {
     const view = code(resolve(SRC, 'components/service-work/scope-change-view.tsx'));
     expect(view).toMatch(/\{canApprove \? \(/);
@@ -226,5 +247,59 @@ describe('FIX-HO-011 source scans', () => {
 
   it('reports nothing (no id or word of the scope leaves the device)', () => {
     for (const f of files) expect(code(f).includes('reporter.report'), f).toBe(false);
+  });
+
+  it('FIX-HO-020 D-6: the only telemetry here is the service funnel: a literal event name and, on every server-confirmed event, the answered command correlation id', () => {
+    const allowed = new Set([
+      'scope_change_viewed',
+      'scope_change_approved',
+      'scope_change_rejected',
+      'service_signed_off',
+      'review_submitted',
+    ]);
+    const users: string[] = [];
+    let calls = 0;
+    for (const f of files) {
+      const t = code(f);
+      expect(/useReporter|reporter\b|\breport\(/.test(t), f).toBe(false);
+      if (t.includes('useServiceFunnel()')) users.push(f.replace(/^.*\/src\//, ''));
+      for (const m of t.matchAll(/\bfunnel\(([\s\S]*?)\);/g)) {
+        calls += 1;
+        // the answer compared to choose the name (`chosen === 'approve' ? ...`) is not reported
+        const args = (m[1] ?? '')
+          .replace(/\b\w+\s*===\s*'[a-z]+'/g, 'CHOICE')
+          .trim()
+          .replace(/,$/, '');
+        // every string in the call is one of the five names; no other value is quoted or built
+        for (const s of args.matchAll(/'([^']*)'/g)) {
+          expect(allowed.has(s[1] ?? ''), `${f}: ${s[1] ?? ''}`).toBe(true);
+        }
+        expect(/`|\+|\.\.\./.test(args), `${f}: ${args}`).toBe(false);
+        // the second argument, when present, is the correlation id of the command the server answered
+        const second = args
+          .replace(/^[^,]*\?[^,]*:[^,]*/, 'NAME')
+          .split(',')
+          .slice(1)
+          .join(',')
+          .trim();
+        // a server-confirmed event always carries it (AC-2); only the view has none
+        const viewOnly = args.includes("'scope_change_viewed'");
+        expect(second === '', `${f}: funnel(${args}) correlation id`).toBe(viewOnly);
+        if (second !== '') {
+          expect(
+            /^(outcome\.intent\.correlationId|result\.correlationId|answer\.correlationId)$/.test(
+              second,
+            ),
+            `${f}: ${second}`,
+          ).toBe(true);
+        }
+      }
+    }
+    expect(users.sort()).toEqual([
+      'components/service-work/completion-screen.tsx',
+      'components/service-work/feedback-section.tsx',
+      'components/service-work/scope-change-screen.tsx',
+    ]);
+    expect(calls).toBe(4);
   });
 });

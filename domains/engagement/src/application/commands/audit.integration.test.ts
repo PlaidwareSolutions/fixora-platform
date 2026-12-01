@@ -37,7 +37,7 @@ import { ENGAGEMENT_ACTOR_IDS, RETRIER, SENDER, noticeAt } from './proving.test-
  * FIX-ENG-005 plan D-9 (specification section 15: "audit payloads summarize change without copying
  * unnecessary sensitive content"; section 18): one lifecycle on real PostgreSQL that writes every
  * audit action the domain's sources name (the inventory is two-way: a source scan of `src/` finds
- * exactly these 21), then the forbidden-content scan of every row and every log line: no template
+ * exactly these 22), then the forbidden-content scan of every row and every log line: no template
  * wording, no provider reference, no recipient or suppressed person's id outside the actor field of
  * the person's own action, no free text in any summary.
  */
@@ -55,6 +55,7 @@ const AUDIT_ACTIONS = Object.freeze([
   'engagement.message-template.version-created',
   'engagement.suppression.created',
   'engagement.review.requested',
+  'engagement.review.submitted',
   'engagement.consumer.needs-person',
   'engagement.erasure.requested',
   'engagement.erasure.linked',
@@ -86,7 +87,7 @@ describe('FIX-ENG-005: the Engagement audit inventory and the forbidden-content 
   const uow = <T>(work: (tx: Transaction) => Promise<T>) => inContext(() => inTx(work));
   const app = () => world().app;
 
-  test('the inventory: the audit actions the sources write are exactly the 21 this suite proves', () => {
+  test('the inventory: the audit actions the sources write are exactly the 22 this suite proves', () => {
     const found = new Set<string>();
     // G-ENG-005-3: the workflow health gauges share the dotted shape; they are metrics, not actions
     const metrics = new Set(ENGAGEMENT_WORKFLOW_HEALTH_INSTRUMENTS.map(({ name }) => name));
@@ -193,7 +194,7 @@ describe('FIX-ENG-005: the Engagement audit inventory and the forbidden-content 
     await noticeAt(world(), inTx, 'SENT', person());
     world().now = new Date(world().now.getTime() + SETTINGS.retry.staleSentAfterMs + 60_000);
     await runJob(world().worker.sendNotificationJob);
-    // suppression.created, review.requested
+    // suppression.created, review.requested, review.submitted (the answers never in a row)
     const suppressed = person();
     await uow((tx) =>
       app().commands.createSuppression(tx, {
@@ -204,11 +205,21 @@ describe('FIX-ENG-005: the Engagement audit inventory and the forbidden-content 
         reasonCode: 'COMPLAINT',
       }),
     );
-    await uow((tx) =>
+    const reviewer = person();
+    const requestedReview = await uow((tx) =>
       app().commands.requestReview(tx, {
         actor: SENDER,
         workOrderId: newId(),
-        requestedOfUserId: person(),
+        requestedOfUserId: reviewer,
+      }),
+    );
+    await uow((tx) =>
+      app().commands.submitReview(tx, {
+        actor: { type: 'user', userId: reviewer },
+        operationId: newId(),
+        reviewId: requestedReview.aggregateId,
+        expectedVersion: requestedReview.data.version,
+        answers: { work_explained: 'PARTLY', problem_fixed: 'TOO_EARLY_TO_TELL' },
       }),
     );
     // consumer.needs-person: an event about a record nobody owns
@@ -295,8 +306,30 @@ describe('FIX-ENG-005: the Engagement audit inventory and the forbidden-content 
       rows.push(...(await readAuditEvents(db(), { actorId })));
     }
     expect([...new Set(rows.map((r) => r.action))].sort()).toEqual([...AUDIT_ACTIONS].sort());
+    // FIX-HO-014 P4-3: the submission's row holds the state and version only, never a question
+    const submittedRows = rows.filter((r) => r.action === 'engagement.review.submitted');
+    expect(submittedRows.map((r) => r.after_summary)).toEqual([{ state: 'SUBMITTED', version: 2 }]);
+    const question =
+      /^(answer_)?(arrived_in_window|work_explained|problem_fixed|area_left_clean|would_book_again)$/;
+    for (const row of rows) {
+      for (const part of [row.before_summary, row.after_summary]) {
+        if (part === null) continue;
+        for (const key of Object.keys(part as Record<string, unknown>)) {
+          expect(question.test(key), `${row.action}.${key}`).toBe(false);
+        }
+      }
+    }
 
-    const forbidden = [SUBJECT_NEEDLE, BODY_NEEDLE, 'NEEDLE', NEEDLE_PROVIDER, ...people];
+    // the feedback answers (FIX-HO-014 P4-3) never reach a row or a log line
+    const forbidden = [
+      SUBJECT_NEEDLE,
+      BODY_NEEDLE,
+      'NEEDLE',
+      NEEDLE_PROVIDER,
+      'PARTLY',
+      'TOO_EARLY_TO_TELL',
+      ...people,
+    ];
     const problems: string[] = [];
     for (const row of rows) {
       const summary = JSON.stringify([
@@ -310,7 +343,9 @@ describe('FIX-ENG-005: the Engagement audit inventory and the forbidden-content 
         if (summary.includes(needle)) problems.push(`${row.action} carries ${needle.slice(0, 12)}`);
       }
       // the actor is a registered Engagement actor, the staff member, or the person acting on their own notice
-      const ownAction = row.action === 'engagement.notification.read' && row.actor_id === reader;
+      const ownAction =
+        (row.action === 'engagement.notification.read' && row.actor_id === reader) ||
+        (row.action === 'engagement.review.submitted' && row.actor_id === reviewer);
       if (
         !ENGAGEMENT_ACTOR_IDS.includes(row.actor_id) &&
         row.actor_id !== STAFF.userId &&

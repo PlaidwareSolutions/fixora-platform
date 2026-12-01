@@ -558,12 +558,12 @@ describe('deploy/cloudflare/r2', () => {
     );
   });
 
-  test('every file of deploy/cloudflare/r2 passes every rule under its own name; only the two exist', () => {
+  test('every file of deploy/cloudflare/r2 passes every rule under its own name; only the three exist', () => {
     const dir = join(repoRoot, 'deploy/cloudflare/r2');
     const names = readdirSync(dir)
       .filter((name) => name.endsWith('.json'))
       .sort();
-    assert.deepEqual(names, ['development.json', 'staging.json']);
+    assert.deepEqual(names, ['development.json', 'production.json', 'staging.json']);
     for (const name of names) {
       const config = JSON.parse(readFileSync(join(dir, name), 'utf8'));
       assert.deepEqual(checkR2Config(config, { fileName: name }), [], name);
@@ -654,7 +654,12 @@ describe('deploy/cloudflare/r2', () => {
 
 describe('the configuration rules (AC-03)', () => {
   const violations = [
-    ['production', (config) => (config.environment = 'production'), 'R2_ENVIRONMENT'],
+    ['an unknown environment', (config) => (config.environment = 'prod'), 'R2_ENVIRONMENT'],
+    [
+      "Production with a test environment's bucket",
+      (config) => (config.environment = 'production'),
+      'R2_BUCKET',
+    ],
     ['an unknown environment', (config) => (config.environment = 'qa'), 'R2_ENVIRONMENT'],
     [
       'an account id in upper case',
@@ -772,7 +777,14 @@ describe('the configuration rules (AC-03)', () => {
     assert.deepEqual(bucketNameFindings(DEV_BUCKET, 'development'), []);
     assert.deepEqual(bucketNameFindings(STAGING_BUCKET, 'staging'), []);
     assert.equal(bucketNameFindings(STAGING_BUCKET, 'development').length, 3);
-    assert.equal(bucketNameFindings('fixora-production-private', 'development').length, 3);
+    assert.equal(bucketNameFindings('fixora-production-private', 'development').length, 4);
+    // FIX-DEP-003 D-8: Production's own bucket carries its name; no test environment's does
+    assert.deepEqual(bucketNameFindings('fixora-production-private', 'production'), []);
+    assert.equal(bucketNameFindings(DEV_BUCKET, 'production').length, 3);
+    assert.deepEqual(codesOf(bucketNameFindings('fixora-prod-private', 'production')), [
+      'R2_BUCKET bucket.name',
+      'R2_BUCKET bucket.name',
+    ]);
     assert.deepEqual(codesOf(bucketNameFindings('plaidware-development', 'development')), [
       'R2_BUCKET bucket.name',
     ]);
@@ -819,7 +831,8 @@ describe('the configuration rules (AC-03)', () => {
       [
         { production },
         [
-          /FAIL R2_ENVIRONMENT deploy\/cloudflare\/r2\/production\.json environment/,
+          // FIX-DEP-003 D-8: Production in the test environments' account
+          /FAIL R2_ISOLATION .*production\.json.*: Production shares a Cloudflare account/,
           /FAIL R2_IDS deploy\/cloudflare\/r2\/production\.json account\.note: holds 64 hexadecimal/,
         ],
       ],
@@ -859,6 +872,39 @@ describe('the configuration rules (AC-03)', () => {
     assert.equal(result.code, 1);
     assert.match(result.output, /R2_ENVIRONMENT/);
     assert.equal(result.net.requests.length, 0);
+  });
+
+  // FIX-DEP-003 D-8 (AC-1, AC-2): Production's own file passes the rules and is refused while its
+  // account or location is unset; once set, it may never be a test environment's account
+  test('the Production file: refused while its account is null, then while its location is null', async () => {
+    for (const mode of ['plan', 'apply', 'verify']) {
+      const unset = await run([mode, '--environment', 'production']);
+      assert.equal(unset.code, 2, unset.output);
+      assert.match(unset.output, /R2_IDS account: no account is configured in production\.json/);
+      assert.equal(unset.net.requests.length, 0);
+    }
+    const production = JSON.parse(
+      readFileSync(join(repoRoot, 'deploy/cloudflare/r2/production.json'), 'utf8'),
+    );
+    production.account.id = 'f'.repeat(32);
+    const located = await run(['plan', '--environment', 'production'], {
+      configs: { production },
+    });
+    assert.equal(located.code, 2, located.output);
+    assert.match(
+      located.output,
+      /R2_LOCATION bucket\.locationHint: the Production location is not set/,
+    );
+    assert.equal(located.net.requests.length, 0);
+    const shared = structuredClone(production);
+    shared.account.id = copyConfig().account.id;
+    shared.bucket.locationHint = 'enam';
+    const isolated = await run(['plan', '--environment', 'production'], {
+      configs: { production: shared },
+    });
+    assert.equal(isolated.code, 1, isolated.output);
+    assert.match(isolated.output, /R2_ISOLATION/);
+    assert.equal(isolated.net.requests.length, 0);
   });
 });
 
@@ -1758,7 +1804,7 @@ describe('usage and the output guard', () => {
       ['delete'],
       [],
       ['plan', 'extra'],
-      ['plan', '--environment', 'production'],
+      ['plan', '--environment', 'prod'],
       ['plan', '--environment', 'staging', '--config', 'x.json'],
       ['plan', '--bogus'],
     ]) {

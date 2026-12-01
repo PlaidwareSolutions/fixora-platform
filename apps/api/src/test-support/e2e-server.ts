@@ -908,7 +908,7 @@ export async function startE2eApi(): Promise<{ close(): Promise<void> }> {
           engagement: { application: engagementApplication },
           // FIX-ECO-002: the Ecosystem staff routes, as the bootstrap (no partner adapter)
           ecosystem: {
-            application: composeEcosystemApplication({ database, logger }),
+            application: composeEcosystemApplication({ database, logger, outbox }),
           },
           // FIX-PLAT-009: the staff reads of platform records, on the request pool, as the bootstrap
           platformRecords: { reads: createPlatformRecordReads({ database }) },

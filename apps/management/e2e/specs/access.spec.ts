@@ -1,0 +1,370 @@
+import { type Locator, type Page, expect } from '@playwright/test';
+
+import {
+  ACCESS_ME,
+  ADMIN_B,
+  AGENT,
+  AccessStub,
+  NO_ACCESS_ME,
+  PERSON,
+  PERSON_EMAIL,
+  PERSON_PHONE,
+  READ_ONLY_ACCESS_ME,
+  SUSPENDED,
+  meAs,
+} from '../access-stub';
+import {
+  type MeAnswer,
+  type Stubs,
+  axe,
+  expectConsoleErrors,
+  signInWithEmailCode,
+  stub,
+  test,
+} from '../fixtures';
+import { ME_ID } from '../geography-stub';
+
+/**
+ * The access screens in a real browser (FIX-MGMT-012 D-9): sign in, find and list accounts by
+ * identifier, status and roles only; give and take a role, only from the roles the server lists
+ * (AC-3); a staff role proposed by one administrator and approved by another (OD-W8-04 B); suspend,
+ * reinstate and close at the version read; the recorded reveal; every command a power action whose
+ * refusal is answered with the sign-in in place (AC-2); offline and the gates. The API is a stateful,
+ * real-shaped stub that checks the bearer, the keys and the closed body fields; each test asserts
+ * what the server received. Rule R-1: stubs only.
+ */
+
+const REFUSED_STATUS = /Failed to load resource/;
+
+async function enter(
+  page: Page,
+  as: AccessStub,
+  path = '/manage/access',
+  me: MeAnswer = ACCESS_ME,
+): Promise<Stubs> {
+  const stubs = await stub(page, me);
+  stubs.handler = as.handler;
+  await page.goto(path);
+  await signInWithEmailCode(page);
+  return stubs;
+}
+
+const account = (id: string): string => `/manage/access/${id}`;
+
+async function openAccount(page: Page, id: string): Promise<void> {
+  await expect(page.getByRole('heading', { level: 1, name: `Account ${id}` })).toBeVisible();
+  await expect(page.getByTestId('account-status')).toBeVisible();
+}
+
+/** Signs out and in again as another staff member (the stub's actor and the server's list). */
+async function switchPerson(
+  page: Page,
+  as: AccessStub,
+  stubs: Stubs,
+  userId: string,
+  path: string,
+): Promise<void> {
+  as.actor = userId;
+  stubs.me = meAs(userId);
+  await page.context().clearCookies();
+  await page.goto(path);
+  await signInWithEmailCode(page);
+}
+
+const panel = (page: Page, id: string): Locator => page.locator(`[data-action="${id}"]`);
+const commands = (as: AccessStub) =>
+  as.requests.filter((r) => r.method === 'POST' && r.key !== undefined);
+
+async function review(page: Page, id: string, reason: string): Promise<Locator> {
+  await page.locator(`#${id}-reason`).fill(reason);
+  await panel(page, id).getByRole('button', { name: 'Review and confirm' }).click();
+  const statement = page.getByTestId(`${id}-statement`);
+  await expect(statement).toBeVisible();
+  return statement;
+}
+
+async function confirm(page: Page, id: string): Promise<void> {
+  await panel(page, id)
+    .getByRole('button', { name: /^Confirm: / })
+    .click();
+}
+
+const roleOptions = (page: Page, userId: string) =>
+  page
+    .locator(`#assign-${userId}-role option`)
+    .evaluateAll((options) => options.map((o) => (o as HTMLOptionElement).value));
+
+test.describe('the access screens (FIX-MGMT-012)', () => {
+  test('lists, filters and finds accounts by identifier, status and roles only; the address only in a body; axe', async ({
+    page,
+  }) => {
+    const as = new AccessStub();
+    as.pageSize = 3;
+    await enter(page, as);
+    await expect(
+      page.getByRole('heading', { level: 1, name: 'Accounts and access' }),
+    ).toBeVisible();
+    await expect(page.getByTestId('identifiers-only')).toBeVisible();
+    const list = page.getByTestId('user-list');
+    await expect(list.locator('[data-user]')).toHaveCount(3);
+    await list.getByRole('button', { name: 'Show more accounts' }).click();
+    await expect(list.locator('[data-user]')).toHaveCount(5);
+    await expect(page.getByText(PERSON_EMAIL)).toHaveCount(0);
+    await axe(page);
+
+    await page.getByLabel('Status').selectOption('SUSPENDED');
+    await expect(list.locator('[data-user]')).toHaveCount(1);
+    await expect(list.locator(`[data-user="${SUSPENDED}"]`)).toContainText('suspended');
+    await page.getByLabel('Status').selectOption('');
+    await page.getByLabel('Holding the role').selectOption('ops_agent');
+    await expect(list.locator('[data-user]')).toHaveCount(1);
+    await expect(list.locator(`[data-user="${AGENT}"]`)).toContainText('ops_agent');
+
+    await page.getByLabel('Email address').fill(PERSON_EMAIL);
+    await page.getByRole('button', { name: 'Find', exact: true }).click();
+    const found = page.getByRole('table', { name: 'Accounts with this exact address' });
+    await expect(found.locator(`[data-user="${PERSON}"]`)).toBeVisible();
+    const lookup = as.requestsTo(/user-lookups\/email/);
+    expect(lookup.map((r) => r.body)).toEqual([{ email: PERSON_EMAIL }]);
+    expect(as.requests.filter((r) => r.path.includes('example'))).toEqual([]);
+    expect(as.violations).toEqual([]);
+  });
+
+  test('gives and takes a role directly, offering only the roles the server lists (AC-1, AC-3); axe', async ({
+    page,
+  }) => {
+    const as = new AccessStub();
+    await enter(page, as, account(PERSON));
+    await openAccount(page, PERSON);
+    // the catalog less the organization role and the platform role already held
+    expect(await roleOptions(page, PERSON)).toEqual(['', 'ops_agent', 'platform_admin']);
+    await axe(page);
+
+    const homeowner = as.active(PERSON).find((a) => a.role_key === 'homeowner');
+    const revokeId = `revoke-${homeowner?.id ?? ''}`;
+    const taken = await review(page, revokeId, 'Asked by the person');
+    await expect(taken).toContainText('takes homeowner');
+    await expect(taken).toContainText('power action');
+    await confirm(page, revokeId);
+    await expect(page.getByTestId('outcome')).toContainText('The role was taken away');
+    // the screen is read again: homeowner can be given back now
+    await expect
+      .poll(() => roleOptions(page, PERSON))
+      .toEqual(['', 'homeowner', 'ops_agent', 'platform_admin']);
+
+    await page.locator(`#assign-${PERSON}-role`).selectOption('homeowner');
+    const given = await review(page, `assign-${PERSON}`, 'Restored after review');
+    await expect(given).toContainText('gives homeowner');
+    await expect(given.getByTestId(`assign-${PERSON}-reason-text`)).toHaveText(
+      'Restored after review',
+    );
+    await confirm(page, `assign-${PERSON}`);
+    await expect(page.getByTestId('outcome')).toContainText('The role was given');
+    expect(commands(as).map((r) => [r.path, r.body])).toEqual([
+      [
+        `/api/v1/manage/role-assignments/${homeowner?.id ?? ''}/revoke`,
+        { reason: 'Asked by the person' },
+      ],
+      [
+        `/api/v1/manage/users/${PERSON}/role-assignments`,
+        { role_key: 'homeowner', scope: { type: 'platform' }, reason: 'Restored after review' },
+      ],
+    ]);
+    await expect(page.getByTestId('history')).toContainText('homeowner');
+    expect(as.violations).toEqual([]);
+  });
+
+  test('a staff role is proposed by one administrator and approved by another; the proposer cannot approve (OD-W8-04 B)', async ({
+    page,
+  }) => {
+    const as = new AccessStub();
+    const stubs = await enter(page, as, account(PERSON));
+    await openAccount(page, PERSON);
+    await page.locator(`#assign-${PERSON}-role`).selectOption('ops_agent');
+    const proposed = await review(page, `assign-${PERSON}`, 'New operations hire');
+    await expect(proposed).toContainText('proposes giving ops_agent');
+    await expect(proposed).toContainText('nothing changes until another administrator');
+    await confirm(page, `assign-${PERSON}`);
+    await expect(page.getByTestId('outcome')).toContainText('The change was proposed');
+    await expect(page.getByTestId('pending')).toContainText('Give ops_agent');
+    expect(as.active(PERSON).map((a) => a.role_key)).toEqual(['homeowner']);
+    const request = as.proposals[0]?.id ?? '';
+
+    await page.getByRole('link', { name: 'All accounts' }).click();
+    const waiting = page.locator(`[data-request="${request}"]`);
+    await expect(waiting).toContainText('Proposed by');
+    await expect(waiting).toContainText('you');
+    await expect(page.getByTestId(`approve-${request}-not-offered`)).toBeVisible();
+    await expect(panel(page, `approve-${request}`)).toHaveCount(0);
+    await expect(panel(page, `decline-${request}`)).toHaveCount(1);
+    await axe(page);
+
+    await switchPerson(page, as, stubs, ADMIN_B, '/manage/access');
+    const approved = await review(page, `approve-${request}`, 'Hire confirmed');
+    await expect(approved).toContainText(`giving ops_agent to the account ${PERSON}`);
+    await confirm(page, `approve-${request}`);
+    await expect(page.getByTestId('outcome')).toContainText('approved and applied');
+    expect(
+      as
+        .active(PERSON)
+        .map((a) => a.role_key)
+        .sort(),
+    ).toEqual(['homeowner', 'ops_agent']);
+    expect(as.proposals[0]).toMatchObject({
+      status: 'APPROVED',
+      proposed_by: ME_ID,
+      decided_by: ADMIN_B,
+    });
+    await expect(page.locator(`[data-request="${request}"]`)).toHaveCount(0);
+    expect(as.violations).toEqual([]);
+  });
+
+  test('suspends, reinstates and closes at the version read; a change made elsewhere reads again (AC-1)', async ({
+    page,
+  }) => {
+    expectConsoleErrors(REFUSED_STATUS);
+    const as = new AccessStub();
+    await enter(page, as, account(PERSON));
+    await openAccount(page, PERSON);
+    await expect(panel(page, `reinstate-${PERSON}`)).toHaveCount(0);
+    const suspend = await review(page, `suspend-${PERSON}`, 'Abuse report');
+    await expect(suspend).toContainText('becomes suspended');
+    await confirm(page, `suspend-${PERSON}`);
+    await expect(page.getByTestId('outcome')).toContainText('The account was suspended');
+    await expect(page.getByTestId('account-status')).toHaveText('suspended');
+    await expect(panel(page, `suspend-${PERSON}`)).toHaveCount(0);
+
+    // someone else reinstates it meanwhile: the screen's version is old
+    const person = as.user(PERSON);
+    if (person !== undefined) {
+      person.status = 'ACTIVE';
+      person.version += 1;
+    }
+    await review(page, `reinstate-${PERSON}`, 'Resolved');
+    await confirm(page, `reinstate-${PERSON}`);
+    await expect(page.locator('[data-refusal="conflict"]')).toBeVisible();
+    await expect(page.getByTestId('account-status')).toHaveText('active');
+
+    const close = await review(page, `close-${PERSON}`, 'Asked by the person');
+    await expect(close).toContainText('closed for good');
+    await expect(close).toContainText('opens a request to delete');
+    await expect(close).toContainText('platform and market role assignments stay on record');
+    await confirm(page, `close-${PERSON}`);
+    await expect(page.getByTestId('outcome')).toContainText('The account was closed');
+    await expect(page.getByTestId('account-status')).toHaveText('closed');
+    // a platform role stays on record after closure and can still be taken away; nothing is given
+    await expect(page.locator('[data-assignment="homeowner"]')).toBeVisible();
+    const kept = as.active(PERSON).find((a) => a.role_key === 'homeowner');
+    await expect(panel(page, `revoke-${kept?.id ?? ''}`)).toBeVisible();
+    await expect(panel(page, `assign-${PERSON}`)).toHaveCount(0);
+    expect(commands(as).map((r) => [r.path, r.body])).toEqual([
+      [`/api/v1/manage/users/${PERSON}/suspend`, { expected_version: 2, reason: 'Abuse report' }],
+      [`/api/v1/manage/users/${PERSON}/reinstate`, { expected_version: 3, reason: 'Resolved' }],
+      [
+        `/api/v1/manage/users/${PERSON}/close`,
+        { expected_version: 4, reason: 'Asked by the person' },
+      ],
+    ]);
+    expect(as.violations).toEqual([]);
+  });
+
+  test('each power action without a recent sign-in opens the sign-in in place, keeps the reason, and sends the same request after (AC-2)', async ({
+    page,
+  }) => {
+    expectConsoleErrors(REFUSED_STATUS);
+    const as = new AccessStub();
+    as.recentSignIn = false;
+    await enter(page, as, account(SUSPENDED));
+    await openAccount(page, SUSPENDED);
+    await review(page, `reinstate-${SUSPENDED}`, 'Appeal upheld');
+    await confirm(page, `reinstate-${SUSPENDED}`);
+    await expect(page.getByLabel('Work email')).toBeVisible();
+    as.recentSignIn = true;
+    await signInWithEmailCode(page);
+    await openAccount(page, SUSPENDED);
+    await expect(page.locator(`#reinstate-${SUSPENDED}-reason`)).toHaveValue('Appeal upheld');
+    await panel(page, `reinstate-${SUSPENDED}`)
+      .getByRole('button', { name: 'Review and confirm' })
+      .click();
+    await confirm(page, `reinstate-${SUSPENDED}`);
+    await expect(page.getByTestId('outcome')).toContainText('The account was reinstated');
+    const [first, second] = commands(as);
+    expect(second?.body).toEqual({ expected_version: 4, reason: 'Appeal upheld' });
+    expect(second?.key).toBe(first?.key);
+    expect(as.user(SUSPENDED)?.status).toBe('ACTIVE');
+
+    // the reveal, a power action read: refused once, sent once, then again after the sign-in
+    as.recentSignIn = false;
+    await review(page, `reveal-${SUSPENDED}`, 'Appeal contact');
+    await confirm(page, `reveal-${SUSPENDED}`);
+    await expect(page.getByLabel('Work email')).toBeVisible();
+    expect(as.requestsTo(/contact-details\/reveal/)).toHaveLength(1);
+    as.recentSignIn = true;
+    await signInWithEmailCode(page);
+    await openAccount(page, SUSPENDED);
+    await expect(page.locator(`#reveal-${SUSPENDED}-reason`)).toHaveValue('Appeal contact');
+    await panel(page, `reveal-${SUSPENDED}`)
+      .getByRole('button', { name: 'Review and confirm' })
+      .click();
+    await confirm(page, `reveal-${SUSPENDED}`);
+    await expect(page.getByTestId('outcome')).toContainText('Contact addresses');
+    expect(as.requestsTo(/contact-details\/reveal/)).toHaveLength(2);
+    expect(as.violations).toEqual([]);
+  });
+
+  test('the reveal is a power action with a reason; the addresses are shown once and the request has no key', async ({
+    page,
+  }) => {
+    const as = new AccessStub();
+    await enter(page, as, account(PERSON));
+    await openAccount(page, PERSON);
+    await expect(page.getByText(PERSON_EMAIL)).toHaveCount(0);
+    const statement = await review(page, `reveal-${PERSON}`, 'Case follow-up');
+    await expect(statement).toContainText('recorded with your name and the reason');
+    await confirm(page, `reveal-${PERSON}`);
+    const shown = page.getByTestId('revealed');
+    await expect(shown).toContainText(PERSON_EMAIL);
+    await expect(shown).toContainText(PERSON_PHONE);
+    const reveal = as.requestsTo(/contact-details\/reveal/);
+    expect(reveal.map((r) => [r.key, r.body])).toEqual([[undefined, { reason: 'Case follow-up' }]]);
+    expect(as.violations).toEqual([]);
+  });
+
+  test('offline: no command is offered; back online the account is read again', async ({
+    page,
+    context,
+  }) => {
+    expectConsoleErrors(/ERR_INTERNET_DISCONNECTED/);
+    const as = new AccessStub();
+    await enter(page, as, account(PERSON));
+    await openAccount(page, PERSON);
+    await expect(page.locator('[data-action]').first()).toBeVisible();
+    await context.setOffline(true);
+    await expect(page.getByTestId('offline')).toBeVisible();
+    await expect(page.locator('[data-action]')).toHaveCount(0);
+    const reads = as.requestsTo(new RegExp(`^GET /api/v1/manage/users/${PERSON}$`)).length;
+    await context.setOffline(false);
+    await expect(page.locator('[data-action]').first()).toBeVisible();
+    await expect
+      .poll(() => as.requestsTo(new RegExp(`^GET /api/v1/manage/users/${PERSON}$`)).length)
+      .toBeGreaterThan(reads);
+  });
+
+  test('gates: a reader sees accounts and no command; a person without user.read sees the refusal and no read is sent', async ({
+    page,
+  }) => {
+    const as = new AccessStub();
+    await enter(page, as, account(PERSON), READ_ONLY_ACCESS_ME);
+    await openAccount(page, PERSON);
+    await expect(page.locator('[data-action]')).toHaveCount(0);
+    expect(as.requestsTo(/roles|role-assignments|role-change-requests/)).toEqual([]);
+
+    const other = new AccessStub();
+    await enter(page, other, '/manage/access', NO_ACCESS_ME);
+    await expect(
+      page.getByRole('heading', { name: 'You do not have access to this page' }),
+    ).toBeVisible();
+    await expect(page.getByRole('link', { name: 'Accounts and access' })).toHaveCount(0);
+    expect(other.requests).toEqual([]);
+  });
+});

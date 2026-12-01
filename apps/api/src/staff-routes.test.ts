@@ -94,6 +94,9 @@ const POWER_ACTIONS = [
   'degradeIntegration',
   // FIX-ECO-002 D-3
   'disableIntegration',
+  // FIX-COM-002 Part 3 (P3-D10; OD-W6-08 option A, as capturePayment): evaluating a payout moves money
+  // toward a release, and releasing it pays a company (OD-W6-07 option A: a person releases each)
+  'evaluatePayoutEligibility',
   // FIX-OPS-002 Part 2 D-28 (OD-W8-24 A): executing a manual action runs another domain's command
   'executeOpsManualAction',
   // FIX-ECO-002 D-3
@@ -119,10 +122,14 @@ const POWER_ACTIONS = [
   // FIX-ECO-002 D-3
   'registerWebhookEndpoint',
   'reinstateUser',
+  // FIX-COM-002 Part 3 (P3-D10, as evaluatePayoutEligibility)
+  'releasePayout',
   'releaseRetentionHold',
   // G-PLAT-EVT-REDELIVER-1 D-1 (OD-W8-24 A, lead-adopted): asking the worker to re-deliver an event
   // changes which effects a consumer applies (including Commerce's claim holds); the founder is told
   'requestEventRedelivery',
+  // FIX-ECO-005 plan section 4 (as FIX-ECO-002 D-3, OD-W10-13 A): an Ecosystem staff mutation
+  'resolveAttentionItem',
   // FIX-COM-002 Part 2 (P2-D3; OD-W6-08 option A, as reconcilePayment)
   'resolveReconciliationItem',
   'retirePolicyVersion',
