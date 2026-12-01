@@ -1,6 +1,6 @@
 # FIX-TECH-013 - Earnings/payout status
 
-**Status:** READY
+**Status:** IN PROGRESS
 **Wave:** 6 - Commerce
 **Sequence:** 13 of 15 (approved 2026-11-23; see `docs/execution/wave-6/execution-sequence.md`).
 **Priority:** P1
