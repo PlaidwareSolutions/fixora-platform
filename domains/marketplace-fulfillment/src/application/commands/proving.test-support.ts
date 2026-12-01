@@ -154,7 +154,7 @@ export function createFixtures(world: World, app: () => ReturnType<World['build'
         actor: SYSTEM_MATCHING(),
         operationId: randomUUID(),
         requestId: ctx.requestId,
-        reasonCode: 'TEST_ESCALATION',
+        reasonCode: 'NO_ELIGIBLE_TECHNICIAN',
       }),
     );
     return ctx;

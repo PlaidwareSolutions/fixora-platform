@@ -162,7 +162,7 @@ import {
   type ManualActionPorts,
   composeOperationsApplication,
 } from '@fixora/domain-operations/application';
-import { createManualActionPorts } from '../bootstrap.js';
+import { MANUAL_ACTION_REASONS, createManualActionPorts } from '../bootstrap.js';
 import type { RegisteredPaymentProviders } from '@fixora/platform-payments';
 import {
   COMMERCE_DECIDED_VALUE_POLICIES,
@@ -1165,6 +1165,9 @@ export async function startIdentityApi(
   const ecosystemApplication = composeEcosystemApplication({
     database: faults,
     logger,
+    outbox,
+    // FIX-ECO-005: its command counter reaches `metrics`, so the secret battery can scan it
+    telemetry: riskTelemetry,
     ...options.ecosystem,
   });
   // FIX-COM-002: Commerce as the bootstrap composes it, with the suite's provider when it gives one
@@ -1258,6 +1261,8 @@ export async function startIdentityApi(
             ...(options.operationsManualActionPortTimeoutMs === undefined
               ? {}
               : { manualActionPortTimeoutMs: options.operationsManualActionPortTimeoutMs }),
+            // founder round 34 item 4: the takeover reasons, as the bootstrap
+            manualActionReasons: MANUAL_ACTION_REASONS,
             // FIX-OPS-004 D-12: the case events through the harness's outbox
             outbox,
           }),

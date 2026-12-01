@@ -72,6 +72,11 @@ export function delivery(state: WebhookDeliveryState, version = 2): WebhookDeliv
     state,
     stateChangedAt: at,
     version,
+    attemptsMade: state === 'PENDING' ? 0 : 1,
+    lastAttemptedAt: state === 'PENDING' ? null : at,
+    nextAttemptAt: state === 'RETRYING' ? at : null,
+    subjectIntegrationId: INTEGRATION,
+    sourceOccurredAt: at,
     createdAt: at,
     updatedAt: at,
   });

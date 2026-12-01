@@ -486,3 +486,12 @@ Break by hand (re-review): the `NOT_APPLIED` comparison removed, the conflict re
 | m-7: the re-check removed | the waiting run sees the committed sweep |
 
 **What remains of FIX-COM-004** (P3-D13): the payout jobs, the payout and dispute events, the G-COM-004-3 remedy and the aggregate-operation expiry. The requirement stays IN PROGRESS.
+
+**Pointer (2026-12-01): built by FIX-COM-002 Part 3** (`docs/implementation/FIX-COM-002-plan.md`, Part 3, on its branch), because their producers are its commands: the events `PAYOUT_ELIGIBLE`, `PAYOUT_HELD`, `PAYOUT_RELEASED` and `PAYOUT_FAILED` (version 1, registered; P3-D9); the G-COM-004-2 remedy (the synchronous read of the payee's eligibility blocks) and the first half of the G-COM-004-3 remedy (a missing completion or sign-off fact is unknown). **Still FIX-COM-004's:** `EvaluatePayouts` (waits for payout creation, G-COM-002-6), `RetryFailedPayout` (OD-COM-003-03), `PAYOUT_PAID` (G-COM-002-8), the dispute events (G-COM-004-7), the Trust & Risk claim read of G-COM-004-3 and the aggregate-operation expiry. `ReleaseEligiblePayouts` is not built under OD-W6-07 option A (nothing releases automatically; P3-D8). The requirement stays IN PROGRESS.
+
+**Follow-up (2026-12-01): the payment advance's pre-send check, two overlapping advances.** `withholdIfNotChargeable` could close an intent as `WORK_ORDER_NOT_CHARGEABLE` while another advance of the same intent had already claimed and sent its call. The other advance was the after-commit step, or a replayed key. That call's answer was then dropped on the resolved intent. The fix is shared with the payout advance and recorded in `FIX-COM-002-plan.md` P3-7. Two checks hold the intent's lock:
+
+- the close re-reads the call record and leaves the intent open when a call is recorded;
+- the claim's `beforeSend` check withholds the send when the intent was closed first.
+
+Tests are in `commands.integration.test.ts`, under "two overlapping advances". No status changes.

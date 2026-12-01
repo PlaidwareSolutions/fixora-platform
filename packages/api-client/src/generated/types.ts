@@ -2789,6 +2789,72 @@ export type PaymentCommandResponse = {
   readonly result?: "APPLIED" | "ALREADY_APPLIED" | "RECONCILIATION" | "RESOLVED" | "WAITING";
 };
 
+/** A staff release of one payout (OD-W6-07 option A): the version read and a reason recorded in the audit only. No amount: the payout amount is fixed. */
+export type ReleasePayoutRequest = {
+  readonly expected_version: number;
+  readonly reason: string;
+};
+
+/** A payout (FIX-COM-003; FIX-COM-002 Part 3): the payee company, the amounts of the fee split and the state. Never a provider reference. */
+export type PayoutResponse = {
+  readonly id: string;
+  readonly payment_id: string;
+  readonly payment_capture_id: string;
+  readonly payee_organization_id: string;
+  readonly payee_share: Money;
+  readonly processing_fee: Money;
+  readonly amount: Money;
+  readonly state: "NOT_ELIGIBLE" | "ELIGIBLE" | "HOLD" | "RELEASE_PENDING" | "RELEASED" | "PAID" | "FAILED";
+  readonly version: number;
+  readonly state_changed_at: string;
+  readonly created_at: string;
+};
+
+/** An evaluation of payout eligibility (OD-W6-07 option A): eligible or not, every reason it is not in a fixed order, and the commerce.payout-release version it used (null when none is active). */
+export type PayoutEligibility = {
+  readonly eligible: boolean;
+  readonly reasons: ReadonlyArray<"RELEASE_RULE_UNCONFIGURED" | "PAYMENT_RECORDS_UNKNOWN" | "PAYMENT_NOT_CAPTURED" | "REFUND_RECORDED" | "DISPUTE_RECORDED" | "WORK_COMPLETION_UNKNOWN" | "WORK_NOT_COMPLETED" | "REVIEW_PERIOD_NOT_ELAPSED" | "SIGNOFF_UNKNOWN" | "SIGNOFF_MISSING" | "CLAIM_STATUS_UNKNOWN" | "CLAIM_OPEN" | "RISK_HOLD_UNKNOWN" | "RISK_HOLD_ACTIVE" | "PAYEE_STATUS_UNKNOWN" | "PAYEE_NOT_ACTIVE">;
+  readonly rule: {
+    readonly policy_name: string;
+    readonly policy_version: number;
+  } | null;
+};
+
+/** What a payout command answers: the payout as it now is, the evaluation, and for a release the request it recorded (WAITING until the call is applied after the commit). */
+export type PayoutCommandResponse = {
+  readonly payout: PayoutResponse;
+  readonly eligibility?: PayoutEligibility;
+  readonly request?: {
+    readonly operation_id: string;
+    readonly status: "WAITING";
+  };
+};
+
+/** One release request of a payout (FIX-COM-002 Part 3, P3-D7): when it was asked, how it was resolved (APPLIED or RECONCILIATION; null while open) and its reconciliation item, if any. */
+export type PayoutReleaseRequestStatus = {
+  readonly operation_id: string;
+  readonly asked_at: string;
+  readonly resolution: "APPLIED" | "RECONCILIATION" | null;
+  readonly resolved_at: string | null;
+  readonly reconciliation_item_id: string | null;
+};
+
+/** A payout as staff see it (FIX-COM-002 Part 3, P3-D11): the payout with every release request, its resolution and its reconciliation item. Never a provider reference. */
+export type StaffPayoutResponse = {
+  readonly id: string;
+  readonly payment_id: string;
+  readonly payment_capture_id: string;
+  readonly payee_organization_id: string;
+  readonly payee_share: Money;
+  readonly processing_fee: Money;
+  readonly amount: Money;
+  readonly state: "NOT_ELIGIBLE" | "ELIGIBLE" | "HOLD" | "RELEASE_PENDING" | "RELEASED" | "PAID" | "FAILED";
+  readonly version: number;
+  readonly state_changed_at: string;
+  readonly created_at: string;
+  readonly release_requests: readonly PayoutReleaseRequestStatus[];
+};
+
 /** The newest payment of a work order the caller's request created, or null. */
 export type PaymentStatusResponse = {
   readonly work_order_id: string;
@@ -3372,6 +3438,38 @@ export type MarkNotificationReadResponse = {
   };
 };
 
+/** The five fixed-choice questions of the private feedback form (founder round 34, OD-ENG-001-01), in the founder's order: arrived_in_window 'Did the technician arrive in the scheduled window?'; work_explained 'Was the work explained clearly before it started?'; problem_fixed 'Is the problem fixed?'; area_left_clean 'Was the work area left clean?'; would_book_again 'Would you book us again?'. Every answer is optional; null is not answered. */
+export type FeedbackAnswers = {
+  readonly arrived_in_window: "YES" | "NO" | null;
+  readonly work_explained: "YES" | "PARTLY" | "NO" | null;
+  readonly problem_fixed: "YES" | "PARTLY" | "NO" | "TOO_EARLY_TO_TELL" | null;
+  readonly area_left_clean: "YES" | "NO" | null;
+  readonly would_book_again: "YES" | "MAYBE" | "NO" | null;
+};
+
+/** The caller's private feedback request for one work order: REQUESTED until sent, then SUBMITTED (terminal) with the answers given. */
+export type ReviewResponse = {
+  readonly id: string;
+  readonly work_order_id: string;
+  readonly state: "REQUESTED" | "SUBMITTED";
+  readonly requested_at: string;
+  readonly submitted_at: string | null;
+  readonly answers: FeedbackAnswers;
+  readonly version: number;
+};
+
+/** The feedback at the version the client read (FIX-API-004). answers holds only the questions answered, each with one of its codes; an empty object answers none. An unknown question, null or another value is refused 400. */
+export type SubmitReviewRequest = {
+  readonly expected_version: number;
+  readonly answers: {
+    readonly arrived_in_window?: "YES" | "NO";
+    readonly work_explained?: "YES" | "PARTLY" | "NO";
+    readonly problem_fixed?: "YES" | "PARTLY" | "NO" | "TOO_EARLY_TO_TELL";
+    readonly area_left_clean?: "YES" | "NO";
+    readonly would_book_again?: "YES" | "MAYBE" | "NO";
+  };
+};
+
 /** A new version of a catalogue template (OD-W7-18 option A): the notification type's template key and a channel its catalogue entry names, one-line subject, body. */
 export type CreateMessageTemplateVersionRequest = {
   readonly template_key: string;
@@ -3513,13 +3611,14 @@ export type OpsCaseViewResponse = {
   }>;
 };
 
-/** Every Operations queue with its count of cases that are not CLOSED and the opened_at of the oldest (age only, OD-W8-05 B). */
+/** Every Operations queue with its count of cases that are not CLOSED and the opened_at of the oldest (age only, OD-W8-05 B), and the caller's own count (FIX-OPSW-002 D-2). */
 export type OpsQueueListResponse = {
   readonly queues: ReadonlyArray<{
     readonly id: string;
     readonly queue_key: string;
     readonly open_case_count: number;
     readonly oldest_opened_at: string | null;
+    readonly my_case_count: number;
   }>;
 };
 
@@ -3795,6 +3894,31 @@ export type CatalogSyncResponse = {
   readonly recorded: number;
   readonly unchanged: number;
   readonly more: boolean;
+};
+
+/** An integration item needing a person (OD-W10-14 A): ids, closed kinds and codes, instants only; the resolving staff member is not returned. */
+export type AttentionItemResponse = {
+  readonly id: string;
+  readonly kind: "DELIVERY_FAILED_FINAL" | "PARTNER_HEALTH_CHECK_FAILED" | "INTEGRATION_SYNC_FAILED" | "CATALOG_SYNC_FAILED" | "IDENTIFIER_RECONCILIATION_DIFFERENCE";
+  readonly partner_id: string;
+  readonly integration_id: string | null;
+  readonly subject_id: string;
+  readonly reason_code: string;
+  readonly raised_at: string;
+  readonly state: "OPEN" | "RESOLVED";
+  readonly resolved_at: string | null;
+  readonly resolution_code: string | null;
+};
+
+/** A page of attention items; next_after is the id to pass as after for the next page, or null. */
+export type AttentionItemPageResponse = {
+  readonly items: readonly AttentionItemResponse[];
+  readonly next_after: string | null;
+};
+
+/** An opaque upper-case resolution code (no closed list is chosen; FIX-ECO-005 plan D-5). */
+export type ResolveAttentionItemRequest = {
+  readonly resolution_code: string;
 };
 
 /** A webhook delivery's state and version (no payload). */
@@ -4369,6 +4493,18 @@ export interface OperationTypes {
     readonly body: CreateIntegrationRequest;
     readonly data: IntegrationStatusResponse;
   };
+  readonly listAttentionItems: {
+    readonly params: undefined;
+    readonly query: { readonly state?: "OPEN" | "RESOLVED"; readonly limit?: number; readonly after?: string; };
+    readonly body: undefined;
+    readonly data: AttentionItemPageResponse;
+  };
+  readonly resolveAttentionItem: {
+    readonly params: { readonly attentionItemId: string; };
+    readonly query: undefined;
+    readonly body: ResolveAttentionItemRequest;
+    readonly data: AttentionItemResponse;
+  };
   readonly getIntegrationStatus: {
     readonly params: { readonly integrationId: string; };
     readonly query: undefined;
@@ -4563,7 +4699,7 @@ export interface OperationTypes {
   };
   readonly listOpsQueueCases: {
     readonly params: { readonly queueId: string; };
-    readonly query: { readonly limit?: number; };
+    readonly query: { readonly limit?: number; readonly state?: "OPEN" | "ASSIGNED" | "IN_PROGRESS" | "WAITING_EXTERNAL" | "WAITING_CUSTOMER" | "RESOLVED" | "ESCALATED"; readonly assignee?: "me" | "unassigned"; readonly order?: "oldest" | "newest"; };
     readonly body: undefined;
     readonly data: OpsQueueCasePageResponse;
   };
@@ -4650,6 +4786,24 @@ export interface OperationTypes {
     readonly query: undefined;
     readonly body: RefundPaymentRequest;
     readonly data: PaymentCommandResponse;
+  };
+  readonly getPayoutAsStaff: {
+    readonly params: { readonly payoutId: string; };
+    readonly query: undefined;
+    readonly body: undefined;
+    readonly data: StaffPayoutResponse;
+  };
+  readonly evaluatePayoutEligibility: {
+    readonly params: { readonly payoutId: string; };
+    readonly query: undefined;
+    readonly body: PaymentVersionRequest;
+    readonly data: PayoutCommandResponse;
+  };
+  readonly releasePayout: {
+    readonly params: { readonly payoutId: string; };
+    readonly query: undefined;
+    readonly body: ReleasePayoutRequest;
+    readonly data: PayoutCommandResponse;
   };
   readonly listPendingScopeChanges: {
     readonly params: undefined;
@@ -5407,6 +5561,12 @@ export interface OperationTypes {
     readonly body: undefined;
     readonly data: UserAccountResponse;
   };
+  readonly submitReview: {
+    readonly params: { readonly reviewId: string; };
+    readonly query: undefined;
+    readonly body: SubmitReviewRequest;
+    readonly data: ReviewResponse;
+  };
   readonly createServiceRequest: {
     readonly params: undefined;
     readonly query: undefined;
@@ -5820,6 +5980,12 @@ export interface OperationTypes {
     readonly query: undefined;
     readonly body: CreatePaymentRequest;
     readonly data: PaymentCommandResponse;
+  };
+  readonly getWorkOrderReview: {
+    readonly params: { readonly workOrderId: string; };
+    readonly query: undefined;
+    readonly body: undefined;
+    readonly data: ReviewResponse;
   };
   readonly getCurrentScope: {
     readonly params: { readonly workOrderId: string; };

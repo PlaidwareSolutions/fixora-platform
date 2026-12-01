@@ -20,6 +20,7 @@ import type {
   Suppression,
 } from '../../domain/aggregates/model.js';
 import type { TransitionRecord } from '../../domain/state-machines/common.js';
+import { NO_FEEDBACK_ANSWERS } from '../../domain/value-objects/vocabulary.js';
 import {
   NOTIFICATION_OPERATIONS,
   REVIEW_OPERATIONS,
@@ -31,9 +32,10 @@ import {
   notificationDeliveredEvent,
   notificationSentEvent,
   reviewRequestedEvent,
+  reviewSubmittedEvent,
   suppressionCreatedEvent,
 } from './engagement-events.js';
-import { EVENT_OF_RECORD, NO_EVENT, UNDECIDED, createOutboxTransitionSink } from './outbox-sink.js';
+import { EVENT_OF_RECORD, NO_EVENT, createOutboxTransitionSink } from './outbox-sink.js';
 
 /**
  * FIX-ENG-004 (plan section 3, D-1, D-2): the six events are registered with strict payloads of
@@ -113,9 +115,25 @@ const review: Review = {
   state: 'REQUESTED',
   stateChangedAt: T,
   submittedAt: null,
+  answers: NO_FEEDBACK_ANSWERS,
   version: 1,
   createdAt: T,
   updatedAt: T,
+};
+// FIX-HO-014 P4-4: a submission with answers; none may travel in the event
+const submitted: Review = {
+  ...review,
+  state: 'SUBMITTED',
+  stateChangedAt: T2,
+  submittedAt: T2,
+  answers: {
+    arrived_in_window: 'NO',
+    work_explained: 'PARTLY',
+    problem_fixed: 'TOO_EARLY_TO_TELL',
+    area_left_clean: 'YES',
+    would_book_again: 'MAYBE',
+  },
+  version: 2,
 };
 
 const BUILT: readonly [string, OutboxEventInput][] = [
@@ -156,6 +174,7 @@ const BUILT: readonly [string, OutboxEventInput][] = [
   ],
   ['SUPPRESSION_CREATED', suppressionCreatedEvent(context, suppression)],
   ['REVIEW_REQUESTED', reviewRequestedEvent(context, review)],
+  ['REVIEW_SUBMITTED', reviewSubmittedEvent(context, submitted)],
 ];
 
 const envelopeOf = (input: OutboxEventInput, payload: Record<string, unknown> = {}) => ({
@@ -178,8 +197,8 @@ const envelopeOf = (input: OutboxEventInput, payload: Record<string, unknown> = 
   },
 });
 
-describe('FIX-ENG-004: the six Engagement events', () => {
-  test('the six are registered at version 1, owned by Engagement, INTERNAL, with the outbox retention class; the other five stay pending', () => {
+describe('FIX-ENG-004: the Engagement events (seven since FIX-HO-014 Part 4)', () => {
+  test('the seven are registered at version 1, owned by Engagement, INTERNAL, with the outbox retention class; the other four stay pending', () => {
     const raw = JSON.parse(readFileSync(`${root}/contracts/events/registry.json`, 'utf8')) as {
       events: {
         constant: string;
@@ -202,13 +221,7 @@ describe('FIX-ENG-004: the six Engagement events', () => {
         .filter((e) => e.status === 'pending')
         .map((e) => e.constant)
         .sort(),
-    ).toEqual([
-      'MESSAGE_DELIVERED',
-      'MESSAGE_SENT',
-      'REFERRAL_CREATED',
-      'REFERRAL_QUALIFIED',
-      'REVIEW_SUBMITTED',
-    ]);
+    ).toEqual(['MESSAGE_DELIVERED', 'MESSAGE_SENT', 'REFERRAL_CREATED', 'REFERRAL_QUALIFIED']);
     for (const e of own.filter((x) => x.status === 'registered')) {
       expect([e.version, e.pii_classification, e.retention_class], e.constant).toEqual([
         1,
@@ -321,7 +334,20 @@ describe('FIX-ENG-004: the six Engagement events', () => {
     ).toThrow(TypeError);
   });
 
-  test('the record table covers every notification operation, the three creations and the review submission; NO_EVENT and UNDECIDED are exactly the plan section 3', () => {
+  test('REVIEW_SUBMITTED carries no answer, and refuses a review not recorded SUBMITTED (FIX-HO-014 P4-4)', () => {
+    const built = BUILT.find(([name]) => name === 'REVIEW_SUBMITTED')?.[1];
+    if (built === undefined) throw new Error('no REVIEW_SUBMITTED builder');
+    expect(built.payload).toEqual({
+      review_id: submitted.id,
+      work_order_id: submitted.workOrderId,
+      submitted_at: T2.toISOString(),
+    });
+    expect(JSON.stringify(built)).not.toMatch(/PARTLY|MAYBE|TOO_EARLY|answer/);
+    expect(validateEvent(contracts, envelopeOf(built, { problem_fixed: 'YES' })).ok).toBe(false);
+    expect(() => reviewSubmittedEvent(context, review)).toThrow(TypeError);
+  });
+
+  test('the record table covers every notification operation, the three creations and the review submission; NO_EVENT is exactly the plan section 3, and nothing is undecided', () => {
     expect(Object.keys(EVENT_OF_RECORD).sort()).toEqual(
       [
         ...NOTIFICATION_OPERATIONS.map((op) => `Notification:${op}`),
@@ -337,18 +363,14 @@ describe('FIX-ENG-004: the six Engagement events', () => {
         .map(([k]) => k)
         .sort(),
     ).toEqual(['Notification:queueNotification', 'Notification:scheduleRetry']);
-    expect(
-      Object.entries(EVENT_OF_RECORD)
-        .filter(([, e]) => e === UNDECIDED)
-        .map(([k]) => k),
-    ).toEqual(['Review:submitReview']);
+    expect(EVENT_OF_RECORD['Review:submitReview']).toBe('REVIEW_SUBMITTED');
     // every registered event is announced by at least one record
     for (const event of ENGAGEMENT_EVENTS) {
       expect(Object.values(EVENT_OF_RECORD), event.constant).toContain(event.constant);
     }
   });
 
-  test('the sink refuses an undecided, an unknown record and an outbox without append', async () => {
+  test('the sink refuses an unknown record and an outbox without append', async () => {
     const appended: unknown[] = [];
     const sink = createOutboxTransitionSink({
       outbox: {
@@ -359,9 +381,6 @@ describe('FIX-ENG-004: the six Engagement events', () => {
     });
     const tx = {} as never;
     const ctx = { operation: 'X', actor: context.actor };
-    await expect(
-      sink.record(tx, [record('submitReview', { aggregate: 'Review' })], ctx),
-    ).rejects.toThrow(/OD-ENG-001-01/);
     await expect(sink.record(tx, [record('teleport')], ctx)).rejects.toThrow(
       /no entry in the event table/,
     );

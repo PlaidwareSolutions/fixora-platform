@@ -238,7 +238,7 @@ export function operationsRoutes(
       errors: [REQUEST_INVALID],
       handle: async (request) => {
         readQuery(request, []);
-        return ok(await queries.listOpsQueues());
+        return ok(await queries.listOpsQueues(actingUser(request)));
       },
     }),
     route({
@@ -248,9 +248,22 @@ export function operationsRoutes(
       permission: OPS_QUEUE_READ,
       errors: [REQUEST_INVALID, error('OPERATIONS_QUEUE_NOT_FOUND')],
       handle: async (request) => {
-        readQuery(request, ['limit']);
+        readQuery(request, ['limit', 'state', 'assignee', 'order']);
         const queueId = pathId(request, 'queueId', 'queue_id');
-        return ok(await queries.listOpsQueueCases(queueId, pageLimit(request.query.get('limit'))));
+        // FIX-OPSW-002 D-1: the filters' values are checked by the query; `assignee=me` is the
+        // signed-in actor, never an id the request names.
+        const optional = (name: string) => {
+          const value = request.query.get(name);
+          return value === null ? {} : { [name]: value };
+        };
+        return ok(
+          await queries.listOpsQueueCases(actingUser(request), queueId, {
+            limit: pageLimit(request.query.get('limit')),
+            ...optional('state'),
+            ...optional('assignee'),
+            ...optional('order'),
+          }),
+        );
       },
     }),
     route({

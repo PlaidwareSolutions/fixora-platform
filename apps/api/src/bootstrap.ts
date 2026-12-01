@@ -48,7 +48,10 @@ import { CONSUMER_MARKER_WINDOW } from '@fixora/platform-idempotency';
 import { createOutbox } from '@fixora/platform-outbox';
 
 import { createMarketplaceSupplyFacade } from '@fixora/domain-marketplace-supply';
-import type { FulfillmentApplication } from '@fixora/domain-marketplace-fulfillment/application';
+import {
+  type FulfillmentApplication,
+  STAFF_TAKEOVER_REASONS,
+} from '@fixora/domain-marketplace-fulfillment/application';
 import {
   ESCALATION_REASONS,
   type ManualActionCall,
@@ -88,6 +91,7 @@ import {
   createCommercePolicyAdapter,
   createOrganizationMembershipAdapter,
   createPaymentPartiesAdapter,
+  createPayoutRiskAdapter,
 } from './composition/commerce.js';
 import {
   PROVISIONAL_CLOSE_REASONS,
@@ -556,6 +560,10 @@ export async function startApi(options: ApiBootstrapOptions): Promise<void> {
       }),
       memberships: createOrganizationMembershipAdapter(identityFacade),
       policy: createCommercePolicyAdapter(trustRiskFacade),
+      // FIX-COM-002 Part 3 (OD-W6-07 A): the payee's risk hold, Trust & Risk's block read
+      riskHolds: createPayoutRiskAdapter(
+        createEligibilityBlockStateReader({ database: decisionDatabase, logger }),
+      ),
     });
     // FIX-ENG-002 (ADR-0011 S2, P1; plan D-5, D-8, D-14): the Engagement application. Its
     // ContactFacts port reads Customer & Identity's facade on the decision pool, so every send reads
@@ -572,8 +580,14 @@ export async function startApi(options: ApiBootstrapOptions): Promise<void> {
     // FIX-ECO-002 (plan D-9, D-10, D-17): the Ecosystem staff application on the request pool. No
     // partner adapter is composed (OD-W10-03 A); the credential variables are read by name only from
     // the process environment's INTEGRATION_SECRET_* variables; the destination guard resolves
-    // through the operating system's resolver. Events wait on FIX-ECO-004 (the pending sink, D-12)
-    const ecosystem = composeEcosystem({ database, logger, telemetry, source: options.source });
+    // through the operating system's resolver. Since FIX-ECO-004 its events go through the outbox
+    const ecosystem = composeEcosystem({
+      database,
+      outbox,
+      logger,
+      telemetry,
+      source: options.source,
+    });
     // FIX-ENG-006 D-4, D-8: the email delivery webhook, only when the channel is switched on
     const emailWebhook = composeEmailWebhook(config.emailProvider, engagement);
     const router = createRouter(
@@ -672,6 +686,9 @@ export async function startApi(options: ApiBootstrapOptions): Promise<void> {
                 fulfillment,
                 serviceExecution,
               }),
+              // founder round 34 item 4: the takeover's reason is checked at propose against the
+              // list Fulfillment enforces, so no approved action fails on its reason
+              manualActionReasons: MANUAL_ACTION_REASONS,
             }),
           },
           // FIX-CON-009 (plan D-2; ADR-0011 S2, P1): the job report, three owner reads on the
@@ -902,6 +919,15 @@ function adapter(run: (call: ManualActionCall) => Promise<unknown>): ManualActio
 }
 
 const actorOf = (call: ManualActionCall) => ({ type: 'user' as const, userId: call.actorUserId });
+
+/**
+ * Founder round 34 item 4: the reason codes each manual-action kind's owning command accepts, read
+ * from the owning domain (Fulfillment's takeover list). The other kinds' owning commands take no
+ * closed list, so the machine's check stands for them.
+ */
+export const MANUAL_ACTION_REASONS: Readonly<Record<string, readonly string[]>> = Object.freeze({
+  DISPATCH_TAKEOVER: STAFF_TAKEOVER_REASONS,
+});
 
 export function createManualActionPorts(owners: ManualActionOwners): ManualActionPorts {
   const { database, fulfillment, serviceExecution } = owners;

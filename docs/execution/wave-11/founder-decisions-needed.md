@@ -312,6 +312,13 @@ Carried from earlier registers and relevant here (references only, section 3).
 - **Engineering recommendation.** A.
 - **Placeholder (fails closed).** The runbooks say the tool or signal is missing and route the case to the owner; nothing is repaired in Production by any other path.
 
+### G-DEP-003-1 The edge baseline does not cover Production (lead item; raised by the FIX-DEP-003 plan, D-7, hand-off H-2)
+
+- **Question.** `platform/security/edge/baseline.json` admits Development and Staging only (FIX-SEC-002 decision D1). Production's Cloudflare configuration therefore binds no host. Who extends the baseline to Production, and with which thresholds?
+- **Options.** (A) A FIX-SEC-002 follow-up adds `production` with its own decided thresholds before the first Production host is bound. (B) Reuse the non-production thresholds unchanged.
+- **Engineering recommendation.** A.
+- **Placeholder (fails closed).** Binding any Production host is `CLOUDFLARE_ENVIRONMENT`; nothing is published.
+
 ## 3. Carried from earlier waves (references only; each stays open in its own register)
 
 - **OD-DEP-001-06** (where Production lives): OD-W11-03. **OD-DEP-001-03** and **OD-DEP-004-08** (infrastructure as code later): not reopened.

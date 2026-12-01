@@ -144,7 +144,7 @@ describe('FIX-SUP-002: the Supply commands and queries', () => {
           return c.confirmPaymentReadiness(tx, {
             ...base,
             actor: user(staff),
-            body: { ...body, reason_code: 'FIXTURE_MANUAL' },
+            body: { ...body, reason_code: 'PAYEE_DETAILS_VERIFIED' },
           });
         case 'approve':
           return c.approveTechnician(tx, { ...base, actor: user(staff), body });
@@ -596,6 +596,18 @@ describe('FIX-SUP-002: the Supply commands and queries', () => {
       ),
     );
     expect(wrongOrder.code).toBe('SUPPLY_REQUEST_INVALID');
+    // founder round 34 item 4 (G-OPSW-007-1 A): a well-formed code outside the approved list
+    const unlisted = await appRejection(
+      r().run((tx) =>
+        r().app.commands.confirmPaymentReadiness(tx, {
+          actor: user(staff),
+          operationId: newOperation(),
+          technicianId: technician.id,
+          body: { expected_version: technician.version, reason_code: 'FIXTURE_MANUAL' },
+        }),
+      ),
+    );
+    expect(unlisted.code).toBe('SUPPLY_REQUEST_INVALID');
     const rowsBefore = await db().transaction(
       async (tx) =>
         (
@@ -619,7 +631,7 @@ describe('FIX-SUP-002: the Supply commands and queries', () => {
     expect(row).toEqual([
       {
         confirmed_by_user_id: staff,
-        reason_code: 'FIXTURE_MANUAL',
+        reason_code: 'PAYEE_DETAILS_VERIFIED',
         confirmed_at: new Date('2026-11-08T12:00:00.000Z'),
       },
     ]);
@@ -1011,7 +1023,7 @@ describe('FIX-SUP-002: the Supply commands and queries', () => {
           actor: user(actorId),
           operationId: newOperation(),
           technicianId: paying.technician.id,
-          body: { expected_version: version, reason_code: 'FIXTURE_MANUAL' },
+          body: { expected_version: version, reason_code: 'PAYEE_DETAILS_VERIFIED' },
         }),
       );
     r().control.scope = [paying.contractorId];
@@ -1073,7 +1085,10 @@ describe('FIX-SUP-002: the Supply commands and queries', () => {
           actor: user(staff),
           operationId: newOperation(),
           technicianId: early.technician.id,
-          body: { expected_version: early.technician.version, reason_code: 'FIXTURE_MANUAL' },
+          body: {
+            expected_version: early.technician.version,
+            reason_code: 'PAYEE_DETAILS_VERIFIED',
+          },
         }),
       ),
     );
@@ -1137,7 +1152,7 @@ describe('FIX-SUP-002: the Supply commands and queries', () => {
           actor: user(actorId),
           operationId: newOperation(),
           technicianId: technician.id,
-          body: { expected_version: technician.version, reason_code: 'FIXTURE_MANUAL' },
+          body: { expected_version: technician.version, reason_code: 'PAYEE_DETAILS_VERIFIED' },
         }),
       );
     const results = await Promise.allSettled([confirmBy(staff), confirmBy(other)]);
@@ -1190,7 +1205,7 @@ describe('FIX-SUP-002: the Supply commands and queries', () => {
         actor: user(staff),
         operationId: newOperation(),
         credentialId: licence.credentialId,
-        body: { expected_version: licence.version, reason_code: 'FIXTURE_REJECTED' },
+        body: { expected_version: licence.version, reason_code: 'DOCUMENT_UNREADABLE' },
       }),
     );
     r().store.put(`technicians/${technician.id}/credentials/${second.data.evidence_id}`, {

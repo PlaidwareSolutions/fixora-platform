@@ -3,7 +3,12 @@ import { randomUUID } from 'node:crypto';
 import { readAuditEvents } from '@fixora/platform-audit/testing';
 import { SecretValue } from '@fixora/platform-config';
 import * as testing from '@fixora/platform-database/testing';
-import { SYSTEM_ACTORS, systemActorId } from '@fixora/platform-events';
+import {
+  SYSTEM_ACTORS,
+  findRepositoryRoot,
+  loadEventContracts,
+  systemActorId,
+} from '@fixora/platform-events';
 import { type ConnectionTestAnswer, createKeyring } from '@fixora/platform-integrations';
 import {
   type ScriptedAnswer,
@@ -17,6 +22,7 @@ import {
   createMemorySink,
   runWithContext,
 } from '@fixora/platform-observability';
+import { createOutbox } from '@fixora/platform-outbox';
 import { RETENTION_EXPIRY_ACTOR_KEY } from '@fixora/platform-retention';
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from 'vitest';
 
@@ -51,6 +57,10 @@ const SHORT_VALUE = 'too-short';
 const PUBLIC_ADDRESS = '93.184.216.34';
 const PATH_TOKEN = 'tok9F3QpathSecret7Zx';
 const START = new Date('2026-12-01T09:00:00.000Z');
+/** FIX-ECO-004: the compositions without the recording seam write through a real outbox. */
+const OUTBOX = createOutbox({
+  contracts: loadEventContracts({ repositoryRoot: findRepositoryRoot(process.cwd()) ?? '' }),
+});
 
 describe('FIX-ECO-002: the Ecosystem commands and queries against PostgreSQL', () => {
   const sink = createMemorySink();
@@ -108,8 +118,9 @@ describe('FIX-ECO-002: the Ecosystem commands and queries against PostgreSQL', (
       transitions: recordingSink,
       partnerCallTimeoutMs: 200,
     });
-    // as fixora-api composes it on main: no adapter, no secret, no resolver, the pending sink
-    bare = composeEcosystemApplication({ database: db(), logger });
+    // as fixora-api composes it on main: no adapter, no secret, no resolver; since FIX-ECO-004 the
+    // events go through the outbox
+    bare = composeEcosystemApplication({ database: db(), logger, outbox: OUTBOX });
   });
 
   beforeEach(() => {
@@ -405,6 +416,7 @@ describe('FIX-ECO-002: the Ecosystem commands and queries against PostgreSQL', (
         sink: createMemorySink(),
       }),
       secrets: { [variable]: SECRET_VALUE },
+      outbox: OUTBOX,
     });
     const refused = await appRejection(
       run(() =>
@@ -423,7 +435,7 @@ describe('FIX-ECO-002: the Ecosystem commands and queries against PostgreSQL', (
     expect(after.state).toBe('CONFIGURED');
     expect(after.version).toBe(configuredResult.data.version);
     expect(after.last_test).toBeNull();
-    expect(bare.transitionSinkKind).toBe('PENDING');
+    expect(bare.transitionSinkKind).toBe('OUTBOX');
   });
 
   test('a failing transition seam rolls the whole command back: no state, no audit row', async () => {

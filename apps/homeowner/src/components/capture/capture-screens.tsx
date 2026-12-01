@@ -285,6 +285,7 @@ function CaptureScreen({ caseId }: { readonly caseId: string }) {
             loadedQuestions.retry();
             loadedConsents.retry();
           }}
+          pageHeading="Add photos or video"
         />
       );
     }
@@ -315,6 +316,7 @@ function CaptureScreen({ caseId }: { readonly caseId: string }) {
         state={problem.state}
         {...(problem.failure === undefined ? {} : { reference: problem.failure.correlationId })}
         {...(problem.retry === undefined ? {} : { onRetry: problem.retry })}
+        pageHeading="Add photos or video"
       />
     );
   }
@@ -781,7 +783,8 @@ function CaptureScreen({ caseId }: { readonly caseId: string }) {
 
 function CaptureEntry() {
   const caseId = useSearchParams().get('case');
-  if (caseId === null || !isUuid(caseId)) return <StateView state="not_found" />;
+  if (caseId === null || !isUuid(caseId))
+    return <StateView state="not_found" pageHeading="Add photos or video" />;
   return <CaptureScreen caseId={caseId} />;
 }
 

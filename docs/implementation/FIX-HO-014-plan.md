@@ -340,3 +340,79 @@ The client breaks are listed in 11.6.
 | RB2 | `revision <= rereadAfter &&` removed | mocked "review MAJOR-1: after a 200 no new attempt opens ..." (the control never came back: the guard held for good) |
 | RB2b | the re-read guard dropped from `busy` (a new attempt may open before the newer read) | mocked "review MAJOR-1: after a 200 no new attempt opens ..." |
 | RB3 | the `sending.current` guard removed | mocked "review MAJOR-2: two clicks ... send ONE command" |
+
+## 12. Part 4 (the homeowner's private feedback after sign-off): plan and record (2026-12-01)
+
+**Branch:** `req/FIX-HO-014-part4`, from `origin/main` at `a61a47c1` (founder round 34 merged, PR #558). Not pushed. Review tier per operating model section 13.3: **HIGH** for the server (two routes, two permission keys, two migrations, a consumer actor, an event) and **STANDARD** for the screen.
+**Unblocked by:** founder round 34 item 5 (`docs/01-business/founder-decisions/founder-round-34.md`): OD-ENG-001-01 decided (five optional fixed-choice questions, no star score, no free text, nothing published or shown to the technician) and OD-ENG-003-02 option C (no moderation; `SUBMITTED` stays terminal). Round 19, OD-W7-06 option A: "one request after sign-off, a fixed short form ... visible to Fixora staff, never published, no score or quality effect".
+**Scope (the requirement's primary flow step 4; API contracts "the review read and submit of FIX-ENG-002"):** Engagement asks the request's creator for feedback once the work is signed off; the completion page shows the five questions to that person and records the answers once. FIX-ENG-002 D-17 and FIX-ENG-004 H-3 hand the review routes, the `RequestReview` trigger and `REVIEW_SUBMITTED` to this part.
+
+### 12.1 The form (founder round 34 item 5, verbatim; codes are engineering identifiers)
+
+| Key | Question (shown exactly) | Answers (shown exactly -> stored code) |
+| --- | --- | --- |
+| `arrived_in_window` | Did the technician arrive in the scheduled window? | Yes `YES`, No `NO` |
+| `work_explained` | Was the work explained clearly before it started? | Yes `YES`, Partly `PARTLY`, No `NO` |
+| `problem_fixed` | Is the problem fixed? | Yes `YES`, Partly `PARTLY`, No `NO`, Too early to tell `TOO_EARLY_TO_TELL` |
+| `area_left_clean` | Was the work area left clean? | Yes `YES`, No `NO` |
+| `would_book_again` | Would you book us again? | Yes `YES`, Maybe `MAYBE`, No `NO` |
+
+Every answer is optional (round 34): a submission may leave any or all unanswered; no other rule (a minimum number of answers, a time limit, a reminder) is invented.
+
+### 12.2 Decisions (lead-adopted under the owner's standing instruction; each the recommended option)
+
+| ID | Topic | Adopted | Rejected |
+| --- | --- | --- | --- |
+| P4-1 | When feedback is asked, and of whom | An Engagement consumer of `CUSTOMER_SIGNED_OFF` (`engagement.customer-signed-off`, registered consumer actor, system-actor registry version 38) runs `RequestReview` for the work order's request creator, read through the existing `WorkOrderRequest` and `ServiceRequestParties` ports (FIX-ENG-004 D-7). This is the specification's `RequestReview` job, event-driven. Once per work order (`reviews_work_order_key` and `consumeOnce`); an unknown record is flagged for a person; a person whose erasure is under way is skipped. Sign-off is refused in production until counsel's wording (OD-W7-13), so no feedback is asked in production either | Asking at `WORK_COMPLETED` (round 19 A says after sign-off; requirement step 4); asking the signer (a person at Fixora may record the sign-off on the homeowner's instruction, OD-W5-09); creating the request from the homeowner's read (a read that writes); a scheduled job scanning sign-offs (no fact source but the event) |
+| P4-2 | What is stored | Engagement migration (`0119`; placeholder `0109` until the merge of 2026-12-01): five nullable text columns on `engagement.reviews`, each with a CHECK of its closed codes; `reviews_answers_check` (an answer only on a `SUBMITTED` review); the guard extended so answers are written once with the submission; `reviews_submission_undecided_check` dropped (its own comment names this migration) | One `jsonb` column (the schema could not hold the closed codes); a child table (one form per review); free text (round 34: none) |
+| P4-3 | `SubmitReview` | The requested person only (anyone else and an unknown review: the one non-participant answer, `AUTH_FORBIDDEN` at the route); `expected_version` required (the route declares it); a closed answer object (unknown key, a value outside the question's codes, `null` or a non-object: `ENGAGEMENT_REQUEST_INVALID`); the operation id claimed once; then `submitReview` (`REQUESTED -> SUBMITTED`): a second submission is `ENGAGEMENT_INVALID_STATE_TRANSITION` (409) and writes nothing. `SUBMITTED` is terminal (OD-ENG-003-02 C). One audit row `engagement.review.submitted` (state and version only, never an answer) | A resubmission that overwrites (round 34: one form; the schema writes it once); answers in the audit row |
+| P4-4 | `REVIEW_SUBMITTED` | Registered, version 1, written through the outbox in the submission's transaction: `review_id`, `work_order_id`, `submitted_at`. **No answer** in the event: OD-W7-06 A gives the feedback no quality effect and nothing is shown to the technician, so no consumer may derive a rating from it. No consumer is added | Answers in the payload (a consumer could score technicians); no event (specification section 9 names it; FIX-ENG-004's table refuses the record as undecided until this part decides it) |
+| P4-5 | The read | `GetReviewForWorkOrder` (section 8 amendment): the acting person's own review of one work order, with its five answers (`null` when unanswered) and `submitted_at`. Anyone else's, and none yet, is the one non-participant answer (`AUTH_FORBIDDEN`), so a work order id tells a caller nothing. `GetReview` (by review id) stays unrouted | Routing `GetReview` (the completion page knows the work order, not the review); a `200` with `null` (a different answer for "not yours" and "not asked" would be one more thing to keep identical) |
+| P4-6 | Routes and permissions | `GET /api/v1/work-orders/{workOrderId}/review` (`getWorkOrderReview`, `review.read`) and `POST /api/v1/reviews/{reviewId}/submit` (`submitReview`, `review.submit`, `Idempotency-Key` required, bounded serialization retry, `expected_version`). Both keys carry no resource type and are checked on the caller's own `user` resource (the `notification.read` precedent); the `homeowner` role holds them; Customer & Identity migration (`0120`; placeholder `0110` until the merge). No recent sign-in: feedback is not on ADR-0014's founder list (power actions, account closure, sign-in changes, money) | Reusing `notification.read` or `work-order.read` (keys whose meaning is another act); a household-role key (feedback belongs to one person, as a notice does) |
+| P4-7 | Staff visibility (round 19 A: "visible to Fixora staff") | Not built in this part: no staff route reads answers yet (hand-off H-10). Until then the answers are held, not shown to anyone but the person who gave them | A staff read now (no requirement names its permission, page or list shape) |
+| P4-8 | Privacy export and erasure | The person's export section lists their review rows with the five answers (their own data, FD-14); erasure deletes the rows as before (unchanged) | Leaving the answers out of the export |
+| P4-9 | The screen | On `/service/:id/complete`, below the sign-off and "report a problem" controls, for completed work only: `getWorkOrderReview` is read beside the page's reads and again after each page re-read. `REQUESTED`: the five questions as radio groups (fieldset and legend, none preselected), all optional, a "Clear this answer" control on each answered question (review m2: a mistaken pick can be taken back), one "Send feedback" button that sends once with the read's version and one idempotency key per attempt through the command book; the outcome only from the server's answer; nothing sent offline; nothing stored on the device. `SUBMITTED`: one line saying Fixora has the feedback (the answers are not repeated). A refusal or no request: no section at all. Text other than the five questions and their answers is presentation, marked not for release | An in-place confirm step (the answers are on screen when sent and affect nobody); repeating the answers (not needed; fewer places for them); preselected answers (each answer is optional) |
+
+### 12.3 Test matrix (acceptance criteria and rules)
+
+| Rule | Test |
+| --- | --- |
+| Asked once after sign-off, of the creator | domain integration `review-feedback.integration.test.ts`: the consumer asks the creator (not a staff recorder), once per work order, flags an unknown record, skips an erasure |
+| Only the requested person; another and an unknown review answer alike | domain integration; API `engagement-routes.integration.test.ts`; `engagement-matrix.integration.test.ts` (the two new rows against every actor kind) |
+| Only after completion | the request exists only after `CUSTOMER_SIGNED_OFF`: before it, the creator's read is refused (API integration) |
+| Idempotency | HTTP replay with the same key and body returns the stored answer and writes once (API integration) |
+| No double feedback | a second submission is 409 and writes nothing (domain unit, domain integration, API integration); the schema writes answers once (repository integration) |
+| Stale version | 409 `VERSION_CONFLICT`, nothing written (API integration) |
+| Closed answers | unit (`review-operations.test.ts`), schema CHECK (repository integration), 400 at the route |
+| Event without answers | engagement events contract and integration tests |
+| Screen | homeowner unit (`feedback.test.ts`, `feedback-section.test.tsx`), the source scan, mocked Playwright `ho-014-feedback.spec.ts` |
+
+### 12.4 Hand-offs
+
+| ID | Hand-off | To |
+| --- | --- | --- |
+| H-10 | A staff read of submitted feedback (round 19 A, "visible to Fixora staff"): its permission, list shape and page | lead (a staff requirement, e.g. the Operations console) |
+| H-11 | Migrations `0119` (Engagement) and `0120` (Customer & Identity) and registry version 38, renumbered from the placeholders `0109`, `0110` when `main` was merged on 2026-12-01; renumber again if `main` takes them first | lead |
+
+### 12.5 Rules broken by hand (2026-12-01)
+
+Each rule was broken once in the source, the named tests run, and the change reverted (the files compared equal to their copies afterwards).
+
+| # | Rule broken | How | Caught by |
+| --- | --- | --- | --- |
+| B1 | Only the person asked | `submitReviewCommand` refused only an unknown review | domain `authorization-matrix` and `application` integration: 3 failed |
+| B2 | Closed answers | `readFeedbackAnswers` accepted any string | `application.integration.test.ts` failed: the domain operation's own check then refused it as a `TypeError` instead of `ENGAGEMENT_REQUEST_INVALID` (and the column CHECK stands behind both) |
+| B3 | No double feedback | the command passed a `SUBMITTED` review to the operation as `REQUESTED` | `review-feedback.integration.test.ts` failed: the database guard on the submitted row refused the second write (`ENGAGEMENT_WRITE_CONFLICT`) where the test wants `ENGAGEMENT_INVALID_STATE_TRANSITION` |
+| B4 | No answer in `REVIEW_SUBMITTED` | the payload carried `would_book_again` | events contract test (3 failed, schema `additionalProperties: false`) and `review-feedback.integration.test.ts` (1 failed) |
+| B5 | Ask the request's creator, never the signer | the consumer asked `signed_off_by_user_id` | `review-feedback.integration.test.ts`: 2 failed |
+| B6 | The route's key | `submitReview` declared `review.read` | `routes/engagement.test.ts`: 1 failed (and the HTTP matrix inventory) |
+| B7 | Nothing preselected | the first answer of each question checked by default | `feedback-section.test.tsx`: 2 failed |
+| B8 | Nothing sent offline | the offline guard removed | `feedback.test.ts` and the source scan: 2 failed |
+| B9 | The export holds the answers (P4-8; review M2) | the answer columns dropped from `EXPORT_REVIEWS_SQL` | `erasure.integration.test.ts` D-11: 1 failed |
+| B10 | No answer in an audit row (review m1) | the submission row's `after_summary` carried `would_book_again` | `audit.integration.test.ts`: 1 failed |
+
+### 12.6 Completion record
+
+- **Branch** `req/FIX-HO-014-part4` from `origin/main` at `a61a47c1`. Numbers after merging `main` (H-11): migrations `0119_engagement-review-answers.sql` and `0120_identity-review-permissions.sql`, system-actor registry version 38 (`engagement.customer-signed-off`).
+- **Validation**: lint, typecheck and unit tests of every touched package; Engagement integration (15 files, 220 tests); API integration `engagement-matrix` (8 routes x 12 kinds), `engagement-routes`, `authorization-matrix`, `home-permissions`, `supply-matrix`, `ops-review-chain`; worker integration (19 files, on a private Redis); Customer & Identity integration (permission pins updated); `contracts:validate` against the branch base; architecture tests; `node --test scripts/**` (one unrelated Railway spend failure). The Playwright spec typechecks; no browser is installed here, so it did not run.
+- **This pull request completes FIX-HO-014.** Its four acceptance criteria were met by Parts 1 to 3 and hand-offs H-6 and H-8, and Part 4 is the last part the plan lists. What stays open is not an acceptance criterion: H-10 (a staff read of the answers, round 19 A) is a hand-off to a staff requirement, and OD-W7-13 is counsel's wording (the chrome text of the feedback section, like the sign-off statement, is marked not for release until it arrives). The lead sets the Status and ledger row in the pull request.

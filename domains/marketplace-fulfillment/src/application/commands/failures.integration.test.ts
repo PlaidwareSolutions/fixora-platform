@@ -574,7 +574,7 @@ describe('FIX-FUL-005: dependency failure, timeout and unknown answers; retries 
               actor: job(),
               operationId,
               requestId: c.requestId,
-              reasonCode: 'TEST_ESCALATION',
+              reasonCode: 'NO_ELIGIBLE_TECHNICIAN',
             }),
           ),
       },
@@ -700,7 +700,7 @@ describe('FIX-FUL-005: dependency failure, timeout and unknown answers; retries 
                 actor: job(),
                 operationId,
                 requestId: ctx.requestId,
-                reasonCode: 'TEST_ESCALATION',
+                reasonCode: 'NO_ELIGIBLE_TECHNICIAN',
               }),
             ),
           )

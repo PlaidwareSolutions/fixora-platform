@@ -70,7 +70,6 @@ export function OnboardFlow() {
     setOut((current) => ({ ...current, ...change }));
   };
   const alive = useAlive();
-  const [zoneMarket, setZoneMarket] = useState<string | undefined>(undefined);
   const started = useRef(false);
 
   const context = result.phase === 'success' ? result.data : undefined;
@@ -138,8 +137,8 @@ export function OnboardFlow() {
     propertyStores(session).recentCreation.add(outcome.data.property_id);
     setCreated(outcome.data);
     setPhase('created');
-    const marketId = outcome.data.geography.market_id;
-    report(FIRST_TASK_EVENTS.propertyCreated, marketId === null ? {} : { marketId });
+    // FIX-HO-020 (OD-W7-21 A): no market id travels in an event any more
+    report(FIRST_TASK_EVENTS.propertyCreated);
   };
 
   const submit = async (): Promise<void> => {
@@ -178,11 +177,7 @@ export function OnboardFlow() {
       });
       return;
     }
-    setZoneMarket(answer.data.market?.market_id);
-    report('zone_check_completed', {
-      state,
-      ...(answer.data.market === null ? {} : { marketId: answer.data.market.market_id }),
-    });
+    report('zone_check_completed', { state });
     if (outcome === 'out_of_area') {
       setChecking(false);
       setPhase('out');
@@ -229,7 +224,7 @@ export function OnboardFlow() {
     if (!alive()) return;
     if (joinOutcome.ok) {
       patch({ joined: true });
-      report('waitlist_joined_viewed', zoneMarket === undefined ? {} : { marketId: zoneMarket });
+      report('waitlist_joined_viewed');
       return;
     }
     const recovery = joinRecovery(codeOf(joinOutcome.failure));

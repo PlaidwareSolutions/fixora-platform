@@ -9,12 +9,14 @@ import {
 
 import { CONSUMED_EVENT_TYPES } from '../../contracts/events.js';
 import { ENGAGEMENT_TEMPLATE_NOT_CONFIGURED } from '../../domain/errors/engagement-application-errors.js';
+import { ENGAGEMENT_REVIEW_ALREADY_REQUESTED } from '../../domain/errors/engagement-errors.js';
 import { catalogueEntry } from '../../domain/value-objects/catalogue.js';
 import { isRecord, isUuid } from '../../domain/value-objects/checks.js';
 import { derivedOperationId } from '../../domain/value-objects/operation-ids.js';
 import { isDeliveryChannel } from '../../domain/value-objects/vocabulary.js';
 import { canReadInApp } from './delivery-facts.js';
 import { createNotificationCommand, queueNotificationCommand } from './notification-commands.js';
+import { requestReviewCommand } from './review-commands.js';
 import type { EngagementRuntime } from './runtime.js';
 
 /**
@@ -304,6 +306,62 @@ async function onPreferenceChanged(
   return applied ? 'applied' : 'skipped';
 }
 
+/**
+ * `CUSTOMER_SIGNED_OFF` -> `RequestReview` (FIX-HO-014 Part 4, plan P4-1; OD-W7-06 option A: "one
+ * request after sign-off"). The specification's `RequestReview` job, run on the sign-off fact: the
+ * person asked is the work order's request creator, read through the same ports as the
+ * `SCOPE_CHANGE_REQUESTED` notice (never the event's signer, who may be a person at Fixora recording
+ * the sign-off on the homeowner's instruction, OD-W5-09). One request per work order: a replay is
+ * `unchanged`; an unknown record, or a request already held for someone else, is recorded for a
+ * person (OD-W7-19 option A) and never looped on. Nothing personal is written for a person whose
+ * erasure is under way.
+ */
+export const REVIEW_REQUEST_CONSUMER = 'engagement.customer-signed-off';
+
+async function onCustomerSignedOff(
+  runtime: EngagementRuntime,
+  tx: Transaction,
+  event: EventEnvelope,
+): Promise<ConsumerEffect> {
+  const name = REVIEW_REQUEST_CONSUMER;
+  const eventId = eventIdOf(name, event);
+  const payload = payloadOf(name, event);
+  const workOrderId = uuidOf(name, payload, 'work_order_id');
+  const ports = recipients(runtime);
+  // a rejection propagates (the delivery retries), never "nobody"
+  const request = await ports.workOrderServiceRequest(workOrderId);
+  const requester = request === null ? null : lower(await ports.serviceRequestRequester(request));
+  if (requester === null) {
+    return recordNeedsPerson(runtime, tx, name, event, eventId, 'RECORD_UNKNOWN');
+  }
+  if (!isUuid(requester)) throw new TypeError(`${name}: the recipient port answered no uuid`);
+  if (await runtime.erasures.isErasureUnderway(tx, requester)) {
+    logged(runtime, name, 'skipped', { reason: 'ERASURE_UNDERWAY' });
+    return 'skipped';
+  }
+  let result;
+  try {
+    result = await requestReviewCommand(runtime, tx, {
+      actor: { type: 'system', id: actorIdOf(runtime, name) },
+      workOrderId,
+      requestedOfUserId: requester,
+    });
+  } catch (error) {
+    // refused after a read only, so the transaction is usable; no redelivery changes it
+    if (
+      isAppError(error) &&
+      error.cause === undefined &&
+      error.code === ENGAGEMENT_REVIEW_ALREADY_REQUESTED.code
+    ) {
+      return recordNeedsPerson(runtime, tx, name, event, eventId, error.code);
+    }
+    throw error;
+  }
+  const applied = result.outcome === 'created';
+  logged(runtime, name, applied ? 'applied' : 'skipped', { review_id: result.aggregateId });
+  return applied ? 'applied' : 'skipped';
+}
+
 export function createEngagementConsumers(runtime: EngagementRuntime): readonly EventConsumer[] {
   const notices = SPECS.map((spec) =>
     defineEventConsumer({
@@ -320,6 +378,12 @@ export function createEngagementConsumers(runtime: EngagementRuntime): readonly 
       eventType: CONSUMED_EVENT_TYPES.COMMUNICATION_PREFERENCE_CHANGED,
       versions: [1],
       handle: (tx, event) => onPreferenceChanged(runtime, tx, event),
+    }),
+    defineEventConsumer({
+      name: REVIEW_REQUEST_CONSUMER,
+      eventType: CONSUMED_EVENT_TYPES.CUSTOMER_SIGNED_OFF,
+      versions: [1],
+      handle: (tx, event) => onCustomerSignedOff(runtime, tx, event),
     }),
   ]);
 }

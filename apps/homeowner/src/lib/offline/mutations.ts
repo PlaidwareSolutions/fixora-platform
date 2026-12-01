@@ -53,4 +53,6 @@ export const OTHER_MUTATIONS: Readonly<Partial<Record<OperationId, string>>> = O
   updateCommunicationPreference: 'a preference, confirmed in place',
   requestDataExport: 'a request the server records',
   issueExportDownloadLink: 'a short-lived link, never kept',
+  // FIX-HO-014 Part 4: the homeowner's private feedback on completed work
+  submitReview: 'feedback on completed work, sent once with its key; no money, scope or safety',
 });

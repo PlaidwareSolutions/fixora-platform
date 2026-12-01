@@ -76,6 +76,7 @@ import {
   getManualActionHistory,
   getOpsCase,
   getOpsCaseSlaStatus,
+  type QueueCaseOptions,
   listOpsQueueCases,
   listOpsQueues,
 } from '../application/queries/queries.js';
@@ -182,6 +183,7 @@ export function createOperationsCaseIntake(deps: OperationsCaseIntakeDeps): Oper
     // the intake escalates nothing and proposes no manual action
     escalationReasons: Object.freeze([]),
     manualActionKinds: Object.freeze([]),
+    manualActionReasons: Object.freeze({}),
     manualActionPorts: Object.freeze({}),
     manualActionPortTimeoutMs: MANUAL_ACTION_PORT_TIMEOUT_MS,
     logger: deps.logger.child({ domain: 'operations' }),
@@ -231,7 +233,11 @@ export { OPERATIONS_ERRORS } from '../domain/errors/operations-errors.js';
 // FIX-OPS-003 D-13: the refusals of the machines, invariants and the separation-of-duties check
 export { OPERATIONS_RULE_ERRORS } from '../domain/errors/operations-rule-errors.js';
 export { CASE_KINDS, ESCALATION_REASONS } from '../domain/value-objects/catalogue.js';
-export { QUEUE_PAGE_DEFAULT, QUEUE_PAGE_LIMIT } from '../application/queries/queries.js';
+export {
+  QUEUE_PAGE_DEFAULT,
+  QUEUE_PAGE_LIMIT,
+  type QueueCaseOptions,
+} from '../application/queries/queries.js';
 export type {
   ManualActionHistory,
   ManualActionView,
@@ -293,8 +299,35 @@ export interface OperationsApplicationDeps {
   readonly manualActionPorts?: ManualActionPorts;
   /** The declared kinds; `MANUAL_ACTION_KINDS` unless a suite composes its own. */
   readonly manualActionKinds?: readonly ManualActionKindDeclaration[];
+  /**
+   * Founder round 34 item 4: the reason codes each kind's owning command accepts (the composition
+   * reads them from the owning domain). A listed kind refuses any other code at propose. None by
+   * default.
+   */
+  readonly manualActionReasons?: Readonly<Record<string, readonly string[]>>;
   /** How long an execution waits for its port (D-24); a technical setting, 10 s by default. */
   readonly manualActionPortTimeoutMs?: number;
+}
+
+/** The composed reason lists by kind, checked and frozen (founder round 34 item 4). */
+function reasonsByKind(
+  value: Readonly<Record<string, readonly string[]>> | undefined,
+): Readonly<Record<string, readonly string[]>> {
+  if (value === undefined) return Object.freeze({});
+  const out: Record<string, readonly string[]> = {};
+  for (const [kind, codes] of Object.entries(value) as [string, unknown][]) {
+    if (
+      !Array.isArray(codes) ||
+      codes.length === 0 ||
+      !codes.every((c: unknown) => typeof c === 'string' && /^[A-Z][A-Z0-9_]{0,63}$/.test(c))
+    ) {
+      throw new TypeError(
+        `composeOperationsApplication: manualActionReasons.${kind} must be a non-empty list of upper-case codes`,
+      );
+    }
+    out[kind] = Object.freeze([...(codes as readonly string[])]);
+  }
+  return Object.freeze(out);
 }
 
 /** D-24: the wait for a port before its answer is unresolved; a technical setting (ADR-0011 P3). */
@@ -332,8 +365,16 @@ export interface OperationsApplication {
   readonly completeManualActionExecution: (call: ManualActionCall) => Promise<ExecutionCompletion>;
   /** Each query runs in its own transaction on the composition database. */
   readonly queries: {
-    readonly listOpsQueues: () => Promise<{ readonly queues: readonly OpsQueueView[] }>;
-    readonly listOpsQueueCases: (queueId: string, limit?: number) => Promise<OpsQueueCasePage>;
+    /** FIX-OPSW-002 D-2: the viewer's own count per queue. */
+    readonly listOpsQueues: (
+      viewer: unknown,
+    ) => Promise<{ readonly queues: readonly OpsQueueView[] }>;
+    /** FIX-OPSW-002 D-1: `assignee: 'me'` reads the viewer, never the request. */
+    readonly listOpsQueueCases: (
+      viewer: unknown,
+      queueId: string,
+      options?: QueueCaseOptions,
+    ) => Promise<OpsQueueCasePage>;
     /** Audited: the viewer is recorded (the case carries RESTRICTED note text). */
     readonly getOpsCase: (viewer: unknown, caseId: string) => Promise<OpsCaseView>;
     readonly getOpsCaseSlaStatus: (caseId: string) => Promise<OpsCaseSlaStatus>;
@@ -374,6 +415,7 @@ export function composeOperationsApplication(
     actions: manualActionRepository,
     escalationReasons: Object.freeze([...deps.escalationReasons]),
     manualActionKinds: ported.kinds,
+    manualActionReasons: reasonsByKind(deps.manualActionReasons),
     manualActionPorts: ported.ports,
     manualActionPortTimeoutMs: timeoutMs,
     logger: deps.logger.child({ domain: 'operations' }),
@@ -417,9 +459,14 @@ export function composeOperationsApplication(
       return completeManualActionExecution(runtime, deps.database, call);
     },
     queries: Object.freeze({
-      listOpsQueues: () => read((tx) => listOpsQueues(runtime, tx)),
-      listOpsQueueCases: (queueId: string, limit?: number) =>
-        read((tx) => listOpsQueueCases(runtime, tx, queueId, limit)),
+      listOpsQueues: (viewer: unknown) => {
+        const actor = userActor(viewer, 'ListOpsQueues');
+        return read((tx) => listOpsQueues(runtime, tx, actor));
+      },
+      listOpsQueueCases: (viewer: unknown, queueId: string, options?: QueueCaseOptions) => {
+        const actor = userActor(viewer, 'ListOpsQueueCases');
+        return read((tx) => listOpsQueueCases(runtime, tx, actor, queueId, options));
+      },
       getOpsCase: (viewer: unknown, caseId: string) => {
         const actor = viewerOf(viewer);
         return read((tx) => getOpsCase(runtime, tx, actor, caseId));

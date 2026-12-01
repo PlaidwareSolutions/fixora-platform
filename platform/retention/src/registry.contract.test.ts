@@ -392,6 +392,20 @@ describe('the real retention registry (FD-14 statement 8)', () => {
         'INTERNAL',
       ],
       [
+        'commerce-payee-provider-reference',
+        'deferred',
+        '@fixora/domain-commerce',
+        'commerce.payee_provider_references',
+        'CONFIDENTIAL',
+      ],
+      [
+        'commerce-payout-release-intent',
+        'deferred',
+        '@fixora/domain-commerce',
+        'commerce.payout_release_intents',
+        'CONFIDENTIAL',
+      ],
+      [
         'commerce-aggregate-operation',
         'deferred',
         '@fixora/domain-commerce',
@@ -686,6 +700,14 @@ describe('the real retention registry (FD-14 statement 8)', () => {
         'deferred',
         '@fixora/domain-ecosystem',
         'ecosystem.sync_checkpoints',
+        'INTERNAL',
+      ],
+      // FIX-ECO-004 D-14: the attention items, deferred with the other ecosystem records
+      [
+        'ecosystem-attention-item',
+        'deferred',
+        '@fixora/domain-ecosystem',
+        'ecosystem.attention_items',
         'INTERNAL',
       ],
       // FIX-ECO-002 D-16: activated with its expiry operation
@@ -1166,6 +1188,8 @@ describe('the real retention registry (FD-14 statement 8)', () => {
         'commerce-reconciliation-item-operation',
         'commerce-provider-event-fact-sweep',
         'commerce-provider-call-read-attempt',
+        'commerce-payee-provider-reference',
+        'commerce-payout-release-intent',
       ].map((id): [string, unknown] => [id, expect.stringContaining('OD-W6-14') as unknown]),
       ['commerce-aggregate-operation', expect.stringContaining('FIX-COM-004')],
       // FIX-ENG-001 D-13: the engagement records wait for OD-W7-14's period (the key class is active since FIX-ENG-004)
@@ -1230,6 +1254,7 @@ describe('the real retention registry (FD-14 statement 8)', () => {
         'ecosystem-external-identifier',
         'ecosystem-external-catalog-ref',
         'ecosystem-sync-checkpoint',
+        'ecosystem-attention-item', // FIX-ECO-004 D-14
       ].map((id): [string, unknown] => [id, expect.stringContaining('OD-W10-07') as unknown]),
       // FIX-OPS-001 D-13: every operations table waits for OD-W8-12's period
       ...[

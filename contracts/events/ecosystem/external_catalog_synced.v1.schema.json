@@ -1,0 +1,23 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:fixora:events:ecosystem:external_catalog_synced:v1",
+  "title": "fixora.ecosystem.external_catalog_synced payload, version 1",
+  "description": "A catalogue reference (source, id, version, sync time; no content, OD-W10-05 A) was recorded or moved to a newer source version by a catalogue sync. Registered by FIX-ECO-004 (plan section 3). Identifiers, closed codes and instants only: never a secret, a credential variable name, an endpoint address, an external id, a display name, a staff reason code, or a user, household, property or work-order identifier (Ecosystem specification sections 9 and 18; Canonical Event Catalog section 23; OD-W10-04 A).",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["catalog_reference_id", "partner_id", "last_synced_at"],
+  "properties": {
+    "catalog_reference_id": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "partner_id": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "last_synced_at": {
+      "type": "string",
+      "format": "date-time"
+    }
+  }
+}
