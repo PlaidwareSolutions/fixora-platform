@@ -79,7 +79,12 @@ function payloadOf(kind: Kind, workOrderId: string, paymentId: string): Record<s
 }
 
 /** A valid Commerce payment envelope of `kind`, validated against the registered contract (E1). */
-function paymentEvent(kind: Kind, workOrderId: string, paymentId = randomUUID()): EventEnvelope {
+function paymentEvent(
+  kind: Kind,
+  workOrderId: string,
+  paymentId = randomUUID(),
+  occurredAt = new Date(),
+): EventEnvelope {
   const type = TYPES[kind];
   return assertValidEvent(contracts, {
     event_id: randomUUID(),
@@ -87,8 +92,8 @@ function paymentEvent(kind: Kind, workOrderId: string, paymentId = randomUUID())
     event_version: 1,
     aggregate_type: 'Payment',
     aggregate_id: paymentId,
-    occurred_at: new Date().toISOString(),
-    recorded_at: new Date().toISOString(),
+    occurred_at: occurredAt.toISOString(),
+    recorded_at: occurredAt.toISOString(),
     actor_type: 'system',
     actor_id: 'b2a30da1-30d7-4ba0-bdf2-5978b6237203',
     market_id: null,
@@ -419,11 +424,14 @@ describe('FIX-RISK-011 the fraud signal consumers against a real PostgreSQL', ()
     });
 
     test('two failures around one capture derive one signal for the capture, not two', async () => {
+      // explicit instants: the signal follows `occurred_at`, not construction or arrival order
+      // (review MINOR-2), so "around" must be stated, never left to the clock's millisecond
       const workOrderId = randomUUID();
-      const captured = paymentEvent('capture', workOrderId);
-      await send(paymentEvent('failure', workOrderId));
+      const at = (offsetMs: number) => new Date(Date.parse('2026-12-01T10:00:00.000Z') + offsetMs);
+      const captured = paymentEvent('capture', workOrderId, randomUUID(), at(0));
+      await send(paymentEvent('failure', workOrderId, randomUUID(), at(-2_000)));
       await send(captured);
-      await send(paymentEvent('failure', workOrderId));
+      await send(paymentEvent('failure', workOrderId, randomUUID(), at(2_000)));
       const derived = (await keysOf(workOrderId)).filter((key) =>
         key.startsWith('CAPTURED_AFTER_AUTHORIZATION_FAILURE'),
       );
