@@ -252,6 +252,11 @@ describe('fixora-worker bootstrap against real services', () => {
       ),
     );
     expect([...gauges].sort()).toEqual([
+      // G-ENG-005-3: Engagement's notices waiting for a person, over the real engagement schema
+      'engagement.notification.failed_final',
+      'engagement.notification.failed_final.oldest_age',
+      'engagement.notification.needs_person',
+      'engagement.notification.needs_person.oldest_age',
       'jobs.failures.open',
       'outbox.backlog.oldest_age',
       'outbox.backlog.parked',
@@ -264,6 +269,15 @@ describe('fixora-worker bootstrap against real services', () => {
       'trust_risk.risk_findings.open', // FIX-RISK-006 D-11, per severity of the scale
     ]);
     expect(messages).not.toContain('trust-risk policy health sample failed');
+    expect(messages).not.toContain('engagement workflow health sample failed');
+    // G-ENG-005-3 D-2: both channels, zero included, on the empty schema
+    expect(
+      exporter.records.flatMap((r) =>
+        r.kind === 'metric' && r.name === 'engagement.notification.failed_final'
+          ? [`${String(r.labels.channel)}=${String(r.value)}`]
+          : [],
+      ),
+    ).toEqual(expect.arrayContaining(['IN_APP=0', 'EMAIL=0']));
     expect(messages).not.toContain('fixora-worker sample failed');
     expect(messages).toContain('database migrations current');
     expect(messages).toContain('fixora-worker started: outbox dispatcher running');
