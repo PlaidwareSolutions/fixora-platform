@@ -112,3 +112,14 @@ export const OPS_QUEUE_PERMISSION = 'ops-queue.read';
 
 /** The key of the "Take" action (FIX-OPSW-002 D-5: `assignOpsCase`). Presentation only, as above. */
 export const OPS_CASE_ASSIGN_PERMISSION = 'ops-case.assign';
+
+/**
+ * The keys of the case workspace (FIX-OPSW-010 D-1, D-2). Presentation only, as above: the read's key
+ * mounts the page, each command's key offers its action, and `user.read` offers the staff picker.
+ */
+export const OPS_CASE_READ_PERMISSION = 'ops-case.read';
+export const OPS_CASE_ESCALATE_PERMISSION = 'ops-case.escalate';
+export const OPS_CASE_NOTE_PERMISSION = 'ops-case.note.add';
+export const OPS_CASE_RESOLVE_PERMISSION = 'ops-case.resolve';
+export const OPS_CASE_CLOSE_PERMISSION = 'ops-case.close';
+export const STAFF_USER_READ_PERMISSION = 'user.read';

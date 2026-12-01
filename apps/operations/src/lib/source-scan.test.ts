@@ -117,7 +117,7 @@ describe('source scans', () => {
     expect(loose).toEqual([]);
   });
 
-  it('calls exactly the operations of the shell, the review screens, (FIX-OPSW-007) the credential review screens, (FIX-OPSW-006) the dispatch screens and (FIX-OPSW-002) the queue screens, only from lib/ (AC-11; the admission check reads the queue, FIX-SEC-004 D7)', () => {
+  it('calls exactly the operations of the shell, the review screens, (FIX-OPSW-007) the credential review screens, (FIX-OPSW-006) the dispatch screens, (FIX-OPSW-002) the queue screens and (FIX-OPSW-010) the case workspace, only from lib/ (AC-11; the admission check reads the queue, FIX-SEC-004 D7)', () => {
     const calls = SOURCES.flatMap(({ path, text }) =>
       [...text.matchAll(/\.call\(\s*'([A-Za-z]+)'/g)].map((m) => `${path}:${m[1] ?? ''}`),
     ).sort();
@@ -145,6 +145,15 @@ describe('source scans', () => {
     const queues = ['assignOpsCase', 'listOpsQueueCases', 'listOpsQueues'].map(
       (operation) => `lib/queues/queues-api.ts:${operation}`,
     );
+    const cases = [
+      'addOpsCaseNote',
+      'assignOpsCase',
+      'closeOpsCase',
+      'escalateOpsCase',
+      'getOpsCase',
+      'listUsers',
+      'resolveOpsCase',
+    ].map((operation) => `lib/cases/case-api.ts:${operation}`);
     const dispatch = [
       'assignTechnician',
       'escalateManualDispatch',
@@ -173,6 +182,7 @@ describe('source scans', () => {
         ...credentials,
         ...dispatch,
         ...queues,
+        ...cases,
       ].sort(),
     );
   });
@@ -234,11 +244,20 @@ describe('source scans', () => {
   });
 
   it('holds no role name: who is staff comes from the server, as a permission', () => {
-    expect(
-      hits(
-        /platform_admin|ops_agent|ai_reviewer|finance_operator|market_admin|risk_claims_operator|homeowner/i,
-      ),
-    ).toEqual([]);
+    const roleName =
+      /platform_admin|ops_agent|ai_reviewer|finance_operator|market_admin|risk_claims_operator|homeowner/i;
+    // FIX-OPSW-010 D-2 (G-OPS-002-3 A): the assignee picker's read filter, the one exception. It
+    // decides which users the picker lists, never what anyone may do; `seed.contract.test.ts` ties it
+    // to the roles the seed grants the case keys.
+    expect(hits(roleName)).toEqual(['lib/cases/case-api.ts']);
+    const text = SOURCES.find(({ path }) => path === 'lib/cases/case-api.ts')?.text ?? '';
+    const lines = text
+      .replace(/\/\*[\s\S]*?\*\//g, '')
+      .split('\n')
+      .filter((line) => roleName.test(line));
+    expect(lines).toEqual([
+      "export const PICKER_ROLE_KEYS = Object.freeze(['ops_agent', 'platform_admin'] as const);",
+    ]);
   });
 
   it('names no vendor outside the composition and configuration modules', () => {

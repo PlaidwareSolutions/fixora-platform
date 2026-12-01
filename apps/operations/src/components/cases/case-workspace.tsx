@@ -1,0 +1,281 @@
+'use client';
+
+import type { OpsCaseViewResponse } from '@fixora/api-client';
+import Link from 'next/link';
+import { useEffect, useState } from 'react';
+
+import { useServices } from '../../lib/app-context';
+import type { StaffMember } from '../../lib/cases/case-api';
+import { type CaseOffer, NO_OFFER, caseOffer } from '../../lib/cases/offer';
+import type { CaseRefusal } from '../../lib/cases/refusals';
+import { type CaseRead, useCase, useCaseDeps, useStaff } from '../../lib/cases/use-case-data';
+import { OPS_ESCALATION_REASONS } from '../../lib/reason-codes';
+import { caseStateLabel } from '../../lib/queues/filters';
+import { ShellContext, useShell } from '../../lib/shell-context';
+import { shortRef, when } from '../review/labels';
+import { NotForRealData } from '../review/not-for-real-data';
+import { CaseNotice } from './case-notice';
+import {
+  AssignForm,
+  type CaseContext,
+  CloseForm,
+  EscalateForm,
+  NoteForm,
+  ResolveForm,
+  TakeForm,
+} from './case-forms';
+
+/**
+ * The case workspace (FIX-OPSW-010 D-1 to D-5): the server's answer for one case, and the commands
+ * the person's list and the case's state allow. Every command states what it changes, is confirmed,
+ * carries the version read, and reads the case again when the server answers; a refusal that says
+ * the case is not as shown reads again too. Offline, a failed re-read or a read in flight switch the
+ * commands off (D-4). Notes are staff-only free text, rendered as text and never reported (D-7).
+ */
+
+const personLabel = (id: string, userId: string | undefined): string =>
+  id === userId ? `${shortRef(id)} (you)` : shortRef(id);
+
+const reasonLabel = (code: string): string =>
+  OPS_ESCALATION_REASONS.find((o) => o.code === code)?.label ?? code;
+
+export function CaseDetails({
+  view,
+  userId,
+}: {
+  readonly view: OpsCaseViewResponse;
+  readonly userId: string | undefined;
+}) {
+  const c = view.case;
+  return (
+    <>
+      <section aria-labelledby="case-title" data-section="case">
+        <h2 id="case-title">Case {shortRef(c.id)}</h2>
+        <dl>
+          <dt>State</dt>
+          <dd data-testid="case-state">{caseStateLabel(c.state)}</dd>
+          <dt>Kind</dt>
+          <dd>
+            <code>{c.case_kind}</code>
+          </dd>
+          <dt>About</dt>
+          <dd>
+            <code>{c.subject_type}</code> <code>{shortRef(c.subject_id)}</code>
+          </dd>
+          <dt>Held by</dt>
+          <dd data-testid="case-assignee">
+            {view.current_assignment === null
+              ? 'Nobody'
+              : personLabel(view.current_assignment.assignee_user_id, userId)}
+          </dd>
+          <dt>Opened</dt>
+          <dd>{when(c.opened_at)}</dd>
+          <dt>Last change</dt>
+          <dd>{when(c.state_changed_at)}</dd>
+          <dt>Version</dt>
+          <dd>{c.version}</dd>
+        </dl>
+        {c.state === 'ASSIGNED' ||
+        c.state === 'IN_PROGRESS' ||
+        c.state === 'WAITING_EXTERNAL' ||
+        c.state === 'WAITING_CUSTOMER' ? (
+          <p className="hint" data-testid="no-work-moves">
+            Starting work, waiting and resuming cannot be recorded here yet (G-OPSW-010-1).
+          </p>
+        ) : null}
+      </section>
+      <section aria-labelledby="assignments-title" data-section="assignments">
+        <h2 id="assignments-title">Assignments</h2>
+        {view.assignments.length === 0 ? (
+          <p>The case has never been assigned.</p>
+        ) : (
+          <table>
+            <caption>Every assignment of the case, as the server listed them</caption>
+            <thead>
+              <tr>
+                <th scope="col">Held by</th>
+                <th scope="col">Assigned by</th>
+                <th scope="col">From</th>
+                <th scope="col">Until</th>
+              </tr>
+            </thead>
+            <tbody>
+              {view.assignments.map((a) => (
+                <tr key={a.id}>
+                  <td>{personLabel(a.assignee_user_id, userId)}</td>
+                  <td>{personLabel(a.assigned_by_user_id, userId)}</td>
+                  <td>{when(a.assigned_at)}</td>
+                  <td>{a.ended_at === null ? 'Now' : when(a.ended_at)}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        )}
+      </section>
+      <section aria-labelledby="escalations-title" data-section="escalations">
+        <h2 id="escalations-title">Escalations</h2>
+        {view.escalations.length === 0 ? (
+          <p>The case has not been escalated.</p>
+        ) : (
+          <ul>
+            {view.escalations.map((e) => (
+              <li key={e.id}>
+                {reasonLabel(e.reason_code)} (<code>{e.reason_code}</code>), by{' '}
+                {personLabel(e.escalated_by_user_id, userId)}, {when(e.escalated_at)}
+              </li>
+            ))}
+          </ul>
+        )}
+      </section>
+      <section aria-labelledby="notes-title" data-section="notes">
+        <h2 id="notes-title">Internal notes</h2>
+        <p className="hint">Staff only. Never shown to the person the case is about.</p>
+        {view.notes.length === 0 ? (
+          <p>No note yet.</p>
+        ) : (
+          <ol data-testid="notes">
+            {view.notes.map((n) => (
+              <li key={n.id}>
+                <p>
+                  {personLabel(n.author_user_id, userId)}, {when(n.written_at)}
+                </p>
+                <p className="note-text">{n.body_text}</p>
+              </li>
+            ))}
+          </ol>
+        )}
+      </section>
+    </>
+  );
+}
+
+export function CaseActions({
+  offer,
+  context,
+  staff,
+  currentAssignee,
+}: {
+  readonly offer: CaseOffer;
+  readonly context: CaseContext | undefined;
+  readonly staff: CaseRead<readonly StaffMember[]>;
+  readonly currentAssignee: string | undefined;
+}) {
+  if (context === undefined) return null;
+  const any =
+    offer.take || offer.assign || offer.escalate || offer.note || offer.resolve || offer.close;
+  return (
+    <section aria-labelledby="case-actions-title" data-section="case-actions">
+      <h2 id="case-actions-title">Actions</h2>
+      {any ? null : <p>No action is open to you on this case in its current state.</p>}
+      {offer.take ? <TakeForm context={context} /> : null}
+      {offer.assign ? (
+        <AssignForm context={context} staff={staff} currentAssignee={currentAssignee} />
+      ) : null}
+      {offer.assignNeedsStaffRead ? (
+        <p className="hint" data-testid="assign-needs-staff-read">
+          Assigning the case to someone else needs the staff list, which your account cannot read.
+        </p>
+      ) : null}
+      {offer.escalate ? <EscalateForm context={context} /> : null}
+      {offer.note ? <NoteForm context={context} /> : null}
+      {offer.resolve ? <ResolveForm context={context} /> : null}
+      {offer.close ? <CloseForm context={context} /> : null}
+    </section>
+  );
+}
+
+export function CaseWorkspace({ caseId }: { readonly caseId: string }) {
+  const { state, refresh, busy, offline } = useCase(caseId);
+  const deps = useCaseDeps();
+  const shell = useShell();
+  const { reporter } = useServices();
+  const [notice, setNotice] = useState<CaseRefusal | undefined>(undefined);
+  const [done, setDone] = useState<string | undefined>(undefined);
+
+  useEffect(() => {
+    reporter.report({ kind: 'funnel', name: 'case_opened', route: '/ops/cases' });
+  }, [reporter]);
+
+  const view = state.phase === 'ready' ? state.data : undefined;
+  const queueId = view?.case.ops_queue_id ?? undefined;
+  const offer =
+    view === undefined ? NO_OFFER : caseOffer(view, shell.permissions ?? [], shell.userId);
+  const staff = useStaff(offer.assign);
+  const context: CaseContext | undefined =
+    deps === undefined || view === undefined
+      ? undefined
+      : {
+          deps,
+          caseId,
+          version: view.case.version,
+          userId: shell.userId,
+          onDone: (message) => {
+            setNotice(undefined);
+            setDone(message);
+            refresh();
+          },
+          onRefusal: (refusal) => {
+            setDone(undefined);
+            setNotice(refusal);
+            if (refusal.effect === 'refetch') refresh();
+          },
+        };
+  // actions wait for a failed re-read, a lost connection and a read in flight (D-4, A-43)
+  const actionsOff = (state.phase === 'ready' && state.stale !== undefined) || offline || busy;
+
+  return (
+    <>
+      <h1>Case</h1>
+      <NotForRealData />
+      <p>
+        {queueId === undefined ? (
+          <Link href="/ops">Back to the Operations home</Link>
+        ) : (
+          <Link href={`/ops/queues/${queueId}`}>Back to the queue</Link>
+        )}
+      </p>
+      <p>
+        <button
+          type="button"
+          disabled={busy}
+          onClick={() => {
+            shell.retryAccess?.();
+            refresh();
+          }}
+        >
+          Refresh
+        </button>
+      </p>
+      {offline ? (
+        <p className="notice" role="status" data-testid="offline">
+          You are offline. Every action is switched off; the case is read again when you are back
+          online. What you typed is kept.
+        </p>
+      ) : null}
+      {done === undefined ? null : (
+        <p role="status" data-testid="done">
+          {done}
+        </p>
+      )}
+      {notice === undefined ? null : <CaseNotice refusal={notice} />}
+      {state.phase === 'loading' ? <p role="status">Reading the case.</p> : null}
+      {state.phase === 'failed' ? <CaseNotice refusal={state.refusal} /> : null}
+      {view === undefined ? null : (
+        <>
+          {state.phase === 'ready' && state.stale !== undefined ? (
+            <CaseNotice refusal={state.stale} />
+          ) : null}
+          <CaseDetails view={view} userId={shell.userId} />
+          <ShellContext.Provider value={{ ...shell, staleLists: actionsOff, readingAgain: busy }}>
+            <CaseActions
+              offer={offer}
+              context={context}
+              staff={staff}
+              currentAssignee={view.current_assignment?.assignee_user_id}
+            />
+          </ShellContext.Provider>
+        </>
+      )}
+    </>
+  );
+}

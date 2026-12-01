@@ -6,6 +6,7 @@ import { describe, expect, it } from 'vitest';
 import {
   CREDENTIAL_REJECTION_REASONS,
   DISPATCH_ESCALATION_REASONS,
+  OPS_ESCALATION_REASONS,
   PAYMENT_READINESS_REASONS,
   type ReasonOption,
   TAKEOVER_REASONS,
@@ -20,9 +21,9 @@ import {
  */
 const ROOT = join(import.meta.dirname, '..', '..', '..', '..');
 
-function serverList(domain: string, name: string): string[] {
+function serverList(domain: string, name: string, file = 'staff-reasons.ts'): string[] {
   const text = readFileSync(
-    join(ROOT, 'domains', domain, 'src', 'domain', 'value-objects', 'staff-reasons.ts'),
+    join(ROOT, 'domains', domain, 'src', 'domain', 'value-objects', file),
     'utf8',
   );
   const match = new RegExp(`export const ${name}[^=]*= Object\\.freeze\\(\\[([^\\]]*)\\]`).exec(
@@ -46,5 +47,11 @@ describe('the screen reason lists equal the server lists (founder round 34 item 
     const server = serverList(domain, name);
     expect(server.length).toBeGreaterThan(0);
     expect(codes(options)).toEqual(server);
+  });
+
+  it('operations ESCALATION_REASONS (FIX-OPSW-010)', () => {
+    const server = serverList('operations', 'ESCALATION_REASONS', 'catalogue.ts');
+    expect(server.length).toBeGreaterThan(0);
+    expect(codes(OPS_ESCALATION_REASONS)).toEqual(server);
   });
 });

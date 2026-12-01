@@ -1,0 +1,367 @@
+import type { OpsCaseViewResponse } from '@fixora/api-client';
+import { describe, expect, it } from 'vitest';
+
+import {
+  CREDENTIAL_REVIEW_PERMISSION,
+  OPS_CASE_ASSIGN_PERMISSION,
+  OPS_CASE_CLOSE_PERMISSION,
+  OPS_CASE_ESCALATE_PERMISSION,
+  OPS_CASE_NOTE_PERMISSION,
+  OPS_CASE_READ_PERMISSION,
+  OPS_CASE_RESOLVE_PERMISSION,
+  STAFF_USER_READ_PERMISSION,
+} from '../../lib/access';
+import type { CaseDeps, StaffMember } from '../../lib/cases/case-api';
+import { type CaseState, caseOffer, noteValid } from '../../lib/cases/offer';
+import type { CaseRead } from '../../lib/cases/use-case-data';
+import { ShellContext, type ShellState } from '../../lib/shell-context';
+import { CONFIGURED, render, scriptedProvider, testServices } from '../../lib/test-services';
+import { CasesOnly } from '../require-permission';
+import { type CaseContext, staffLabel } from './case-forms';
+import { CaseActions, CaseDetails } from './case-workspace';
+
+/**
+ * The case workspace (FIX-OPSW-010 D-1 to D-7), rendered to static markup: it shows exactly the
+ * server's answer, offers each command only where the key and the state allow it, keeps a note as
+ * text, and switches every command off while the case cannot be trusted.
+ */
+
+const ME = '11111111-1111-4111-8111-111111111111';
+const OTHER = '22222222-2222-4222-8222-222222222222';
+const THIRD = '33333333-3333-4333-8333-333333333333';
+const CASE_ID = '00000801-0000-4000-8000-000000000000';
+const ALL = [
+  OPS_CASE_READ_PERMISSION,
+  OPS_CASE_ASSIGN_PERMISSION,
+  OPS_CASE_ESCALATE_PERMISSION,
+  OPS_CASE_NOTE_PERMISSION,
+  OPS_CASE_RESOLVE_PERMISSION,
+  OPS_CASE_CLOSE_PERMISSION,
+  STAFF_USER_READ_PERMISSION,
+];
+const STATES: readonly CaseState[] = [
+  'OPEN',
+  'ASSIGNED',
+  'IN_PROGRESS',
+  'WAITING_EXTERNAL',
+  'WAITING_CUSTOMER',
+  'ESCALATED',
+  'RESOLVED',
+  'CLOSED',
+];
+
+const viewOf = (state: CaseState, assignee: string | null = null): OpsCaseViewResponse => ({
+  case: {
+    id: CASE_ID,
+    case_kind: 'DISPATCH',
+    subject_type: 'SERVICE_REQUEST',
+    subject_id: '00000301-0000-4000-8000-000000000000',
+    ops_queue_id: '00000701-0000-4000-8000-000000000000',
+    state,
+    state_changed_at: '2026-12-01T10:00:00.000Z',
+    opened_at: '2026-12-01T09:00:00.000Z',
+    version: 5,
+  },
+  current_assignment:
+    assignee === null
+      ? null
+      : {
+          id: '00000901-0000-4000-8000-000000000000',
+          assignee_user_id: assignee,
+          assigned_by_user_id: OTHER,
+          assigned_at: '2026-12-01T09:30:00.000Z',
+          ended_at: null,
+        },
+  assignments:
+    assignee === null
+      ? []
+      : [
+          {
+            id: '00000900-0000-4000-8000-000000000000',
+            assignee_user_id: THIRD,
+            assigned_by_user_id: THIRD,
+            assigned_at: '2026-12-01T09:10:00.000Z',
+            ended_at: '2026-12-01T09:30:00.000Z',
+          },
+          {
+            id: '00000901-0000-4000-8000-000000000000',
+            assignee_user_id: assignee,
+            assigned_by_user_id: OTHER,
+            assigned_at: '2026-12-01T09:30:00.000Z',
+            ended_at: null,
+          },
+        ],
+  escalations: [],
+  notes: [],
+});
+
+const member = (id: string, role: string): StaffMember => ({
+  user_id: id,
+  status: 'ACTIVE',
+  status_changed_at: '2026-11-01T00:00:00.000Z',
+  created_at: '2026-11-01T00:00:00.000Z',
+  erased: false,
+  version: 1,
+  role_assignments: [
+    {
+      role_assignment_id: '00000a01-0000-4000-8000-000000000000',
+      role_key: role,
+      role_kind: 'staff',
+      scope: { type: 'platform' },
+      assigned_at: '2026-11-01T00:00:00.000Z',
+    },
+  ],
+});
+const MINE = member(ME, 'ops_agent');
+const STAFF = [MINE, member(OTHER, 'ops_agent'), member(THIRD, 'platform_admin')];
+const staffReady: CaseRead<readonly StaffMember[]> = {
+  state: { phase: 'ready', data: STAFF },
+  refresh: () => undefined,
+  busy: false,
+  offline: false,
+};
+
+function markupOf(tree: React.ReactNode, shell: ShellState = {}, drafts?: Record<string, string>) {
+  const { services } = testServices(scriptedProvider(), CONFIGURED);
+  for (const [key, value] of Object.entries(drafts ?? {})) services.drafts.set(key, value);
+  return {
+    services,
+    markup: render(
+      services,
+      <ShellContext.Provider value={{ userId: ME, permissions: ALL, ...shell }}>
+        {tree}
+      </ShellContext.Provider>,
+    ),
+  };
+}
+
+const contextOf = (services: { drafts: unknown }, version = 5): CaseContext => ({
+  deps: { drafts: services.drafts } as unknown as CaseDeps,
+  caseId: CASE_ID,
+  version,
+  userId: ME,
+  onDone: () => undefined,
+  onRefusal: (): void => undefined,
+});
+
+function actionsMarkup(
+  view: OpsCaseViewResponse,
+  options: {
+    readonly permissions?: readonly string[];
+    readonly shell?: ShellState;
+    readonly drafts?: Record<string, string>;
+    readonly staff?: CaseRead<readonly StaffMember[]>;
+  } = {},
+): string {
+  const permissions = options.permissions ?? ALL;
+  const { services } = testServices(scriptedProvider(), CONFIGURED);
+  for (const [key, value] of Object.entries(options.drafts ?? {})) services.drafts.set(key, value);
+  return render(
+    services,
+    <ShellContext.Provider value={{ userId: ME, permissions, ...options.shell }}>
+      <CaseActions
+        offer={caseOffer(view, permissions, ME)}
+        context={contextOf(services)}
+        staff={options.staff ?? staffReady}
+        currentAssignee={view.current_assignment?.assignee_user_id}
+      />
+    </ShellContext.Provider>,
+  );
+}
+
+const offered = (markup: string): string[] =>
+  [...markup.matchAll(/data-action="([a-z]+)"/g)].map((m) => m[1] ?? '');
+
+describe('which commands are offered (D-2): the key and the state the server answered', () => {
+  it.each(STATES)('in %s, with every key, held by another person', (state) => {
+    const offer = caseOffer(viewOf(state, OTHER), ALL, ME);
+    const working = state !== 'RESOLVED' && state !== 'CLOSED';
+    expect(offer.take).toBe(working);
+    expect(offer.assign).toBe(working);
+    expect(offer.escalate).toBe(working && state !== 'ESCALATED');
+    expect(offer.note).toBe(state !== 'CLOSED');
+    expect(offer.resolve).toBe(working && state !== 'OPEN');
+    expect(offer.close).toBe(state === 'RESOLVED');
+  });
+
+  it('never offers Take on a case that is already the person’s (FIX-OPSW-002 low 4)', () => {
+    expect(caseOffer(viewOf('ASSIGNED', ME), ALL, ME).take).toBe(false);
+    expect(caseOffer(viewOf('ASSIGNED', OTHER), ALL, ME).take).toBe(true);
+    expect(caseOffer(viewOf('ASSIGNED', OTHER), ALL, undefined).take).toBe(false);
+  });
+
+  it('never offers Resolve on a case nobody holds (OPERATIONS_CASE_NOT_TAKEN)', () => {
+    expect(caseOffer(viewOf('ESCALATED', null), ALL, ME).resolve).toBe(false);
+    expect(caseOffer(viewOf('ESCALATED', OTHER), ALL, ME).resolve).toBe(true);
+  });
+
+  it.each([
+    [OPS_CASE_ASSIGN_PERMISSION, ['take', 'assign']],
+    [OPS_CASE_ESCALATE_PERMISSION, ['escalate']],
+    [OPS_CASE_NOTE_PERMISSION, ['note']],
+    [OPS_CASE_RESOLVE_PERMISSION, ['resolve']],
+  ] as const)('without %s, %j is not offered', (key, actions) => {
+    const without = ALL.filter((k) => k !== key);
+    const markup = actionsMarkup(viewOf('IN_PROGRESS', OTHER), { permissions: without });
+    for (const action of actions) expect(offered(markup)).not.toContain(action);
+    expect(offered(actionsMarkup(viewOf('IN_PROGRESS', OTHER)))).toEqual(
+      expect.arrayContaining([...actions]),
+    );
+  });
+
+  it('without ops-case.close, Close is not offered on a RESOLVED case', () => {
+    expect(offered(actionsMarkup(viewOf('RESOLVED', OTHER)))).toEqual(['note', 'close']);
+    expect(
+      offered(
+        actionsMarkup(viewOf('RESOLVED', OTHER), {
+          permissions: ALL.filter((k) => k !== OPS_CASE_CLOSE_PERMISSION),
+        }),
+      ),
+    ).toEqual(['note']);
+  });
+
+  it('a CLOSED case offers nothing and says so', () => {
+    const markup = actionsMarkup(viewOf('CLOSED', OTHER));
+    expect(offered(markup)).toEqual([]);
+    expect(markup).toContain('No action is open to you');
+  });
+
+  it('with ops-case.assign but no user.read: Take only, and the reason there is no picker', () => {
+    const markup = actionsMarkup(viewOf('OPEN'), {
+      permissions: ALL.filter((k) => k !== STAFF_USER_READ_PERMISSION),
+    });
+    expect(offered(markup)).toContain('take');
+    expect(offered(markup)).not.toContain('assign');
+    expect(markup).toContain('data-testid="assign-needs-staff-read"');
+  });
+
+  it('every command is off while the case is stale, offline or being read again (D-4)', () => {
+    for (const shell of [{ staleLists: true }, { readingAgain: true }]) {
+      const markup = actionsMarkup(viewOf('IN_PROGRESS', OTHER), { shell });
+      const buttons = [
+        ...markup.matchAll(/<button type="button"( disabled="")?>Review and confirm/g),
+      ];
+      expect(buttons.length).toBeGreaterThan(0);
+      expect(buttons.every((m) => m[1] !== undefined)).toBe(true);
+    }
+  });
+});
+
+describe('the forms (D-2)', () => {
+  const NOTE_KEY = `case-${CASE_ID}:note-text`;
+  const noteButton = (markup: string): string => {
+    const at = markup.indexOf('data-action="note"');
+    const section = markup.slice(at, markup.indexOf('</section>', at));
+    return /<button type="button"( disabled="")?>Review and confirm/.exec(section)?.[1] ?? 'on';
+  };
+
+  it('a note is free text of 1 to 4000 characters with one that is not whitespace', () => {
+    expect(noteValid('')).toBe(false);
+    expect(noteValid(' \n\t ')).toBe(false);
+    expect(noteValid(' x ')).toBe(true);
+    expect(noteValid('x'.repeat(4000))).toBe(true);
+    expect(noteValid('x'.repeat(4001))).toBe(false);
+  });
+
+  it('the note form is off for only whitespace, on for text, and shows the kept draft', () => {
+    const blank = actionsMarkup(viewOf('OPEN'), { drafts: { [NOTE_KEY]: '   ' } });
+    expect(noteButton(blank)).toBe(' disabled=""');
+    const typed = actionsMarkup(viewOf('OPEN'), { drafts: { [NOTE_KEY]: 'Kept <b>draft</b>' } });
+    expect(noteButton(typed)).toBe('on');
+    expect(typed).toContain('Kept &lt;b&gt;draft&lt;/b&gt;</textarea>');
+  });
+
+  it('the picker lists the staff the server answered, without the current assignee', () => {
+    const markup = actionsMarkup(viewOf('ASSIGNED', OTHER));
+    const options = [...markup.matchAll(/<option value="([0-9a-f-]+)"/g)].map((m) => m[1]);
+    expect(options).toEqual([ME, THIRD]);
+    expect(markup).toContain(`>${staffLabel(MINE, ME)}</option>`);
+    expect(staffLabel(MINE, ME)).toBe('11111111 (you): ops_agent');
+  });
+
+  it('a failed staff read leaves the picker empty and says why', () => {
+    const failed: CaseRead<readonly StaffMember[]> = {
+      ...staffReady,
+      state: { phase: 'failed', refusal: { id: 'forbidden', effect: 'keep', reference: 'r' } },
+    };
+    const markup = actionsMarkup(viewOf('ASSIGNED', OTHER), { staff: failed });
+    expect(markup).toContain('data-testid="staff-failed"');
+    expect([...markup.matchAll(/<option value="[0-9a-f-]+"/g)]).toHaveLength(0);
+  });
+
+  it('escalation offers exactly the approved list', () => {
+    const markup = actionsMarkup(viewOf('OPEN'));
+    const at = markup.indexOf('data-action="escalate"');
+    const section = markup.slice(at, markup.indexOf('</section>', at));
+    const codes = [...section.matchAll(/<option value="([A-Z_]+)"/g)].map((m) => m[1]);
+    expect(codes).toEqual([
+      'SAFETY_CONCERN',
+      'CUSTOMER_COMPLAINT',
+      'PAYMENT_ISSUE',
+      'TECHNICAL_FAULT',
+      'POLICY_QUESTION',
+      'DEADLINE_AT_RISK',
+      'NEEDS_ADMINISTRATOR',
+    ]);
+  });
+});
+
+describe('the case as answered (D-1, D-7)', () => {
+  it('shows the state, holder, history, escalations and notes, a note as text', () => {
+    const view: OpsCaseViewResponse = {
+      ...viewOf('ESCALATED', ME),
+      escalations: [
+        {
+          id: '00000b01-0000-4000-8000-000000000000',
+          escalated_by_user_id: OTHER,
+          reason_code: 'SAFETY_CONCERN',
+          escalated_at: '2026-12-01T09:40:00.000Z',
+        },
+      ],
+      notes: [
+        {
+          id: '00000c01-0000-4000-8000-000000000000',
+          author_user_id: OTHER,
+          body_text: '<img src=x onerror=alert(1)> called the customer',
+          written_at: '2026-12-01T09:50:00.000Z',
+        },
+      ],
+    };
+    const { markup } = markupOf(<CaseDetails view={view} userId={ME} />);
+    expect(markup).toContain('data-testid="case-state">Escalated<');
+    expect(markup).toContain('data-testid="case-assignee">11111111 (you)<');
+    expect(markup.match(/<tr><td>/g)).toHaveLength(2);
+    expect(markup).toContain('Safety concern (<code>SAFETY_CONCERN</code>)');
+    expect(markup).toContain('&lt;img src=x onerror=alert(1)&gt; called the customer');
+    expect(markup).not.toContain('<img');
+    expect(markup).not.toContain(view.case.subject_id);
+  });
+
+  it('says that the work moves cannot be recorded yet in the states they would apply (G-OPSW-010-1)', () => {
+    expect(markupOf(<CaseDetails view={viewOf('IN_PROGRESS', ME)} userId={ME} />).markup).toContain(
+      'data-testid="no-work-moves"',
+    );
+    expect(markupOf(<CaseDetails view={viewOf('OPEN')} userId={ME} />).markup).not.toContain(
+      'data-testid="no-work-moves"',
+    );
+  });
+
+  it('the page gate refuses without ops-case.read and mounts nothing', () => {
+    const refused = markupOf(
+      <CasesOnly>
+        <p>SCREEN</p>
+      </CasesOnly>,
+      { permissions: [CREDENTIAL_REVIEW_PERMISSION] },
+    ).markup;
+    expect(refused).toContain('data-state="forbidden"');
+    expect(refused).not.toContain('SCREEN');
+    expect(
+      markupOf(
+        <CasesOnly>
+          <p>SCREEN</p>
+        </CasesOnly>,
+        { permissions: [OPS_CASE_READ_PERMISSION] },
+      ).markup,
+    ).toContain('SCREEN');
+  });
+});
