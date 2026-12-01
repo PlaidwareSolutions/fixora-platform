@@ -1,12 +1,16 @@
 import { randomUUID } from 'node:crypto';
 
 import { basisPoints } from '@fixora/money';
-import { PROVIDER_OUTCOME_UNKNOWN, PROVIDER_UNAVAILABLE } from '@fixora/platform-adapters';
+import {
+  NEVER_CANCELLED,
+  PROVIDER_OUTCOME_UNKNOWN,
+  PROVIDER_UNAVAILABLE,
+} from '@fixora/platform-adapters';
 import * as testing from '@fixora/platform-database/testing';
 import type { Transaction } from '@fixora/platform-database';
 import { readAuditEvents } from '@fixora/platform-audit/testing';
 import { runWithContext } from '@fixora/platform-observability';
-import { readPaymentCall } from '@fixora/platform-payments';
+import { callPaymentProvider, readPaymentCall } from '@fixora/platform-payments';
 import {
   type ScriptedPaymentProvider,
   createScriptedPaymentProvider,
@@ -442,6 +446,36 @@ describe('FIX-COM-002 Part 3: payout evaluation and person-initiated release', (
       expect(await app.payoutCalls.advance(followUp, { noResend: true })).toEqual({
         kind: 'RESOLVED',
         resolution: 'RECONCILIATION',
+      });
+      expect(fake.scripts.createPayout.callCount).toBe(1);
+    });
+
+    test('a replayed key whose first advance stopped after a call the provider did not take never re-sends it', async () => {
+      const s = await held();
+      const followUp = followUpOf(await release(s.payout.id));
+      // the first advance sent the call and stopped before applying its answer (a crash, a deadline)
+      fake.scripts.createPayout.script(scriptedFailure(PROVIDER_UNAVAILABLE, 'createPayout'));
+      await runWithContext({ correlation_id: randomUUID() }, () =>
+        callPaymentProvider(
+          db(),
+          fake.providers,
+          {
+            operation: 'createPayout',
+            input: {
+              operationId: followUp.operationId,
+              payeeReference: `acct_${s.payeeOrganizationId.slice(0, 8)}`,
+              amount: usd(8_700n),
+            },
+          },
+          { correlationId: randomUUID(), cancellation: NEVER_CANCELLED },
+        ),
+      );
+      expect(fake.scripts.createPayout.callCount).toBe(1);
+      expect(await intents(s.payout.id)).toEqual([expect.objectContaining({ resolution: null })]);
+      const outcome = await app.payoutCalls.advance(followUp, { noResend: true });
+      expect(outcome).toMatchObject({
+        kind: 'RECONCILIATION',
+        reconciliationKind: 'PROVIDER_NOT_APPLIED',
       });
       expect(fake.scripts.createPayout.callCount).toBe(1);
     });
