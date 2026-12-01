@@ -17,10 +17,17 @@ import {
 } from '@fixora/platform-observability';
 import { type Outbox, createOutbox } from '@fixora/platform-outbox';
 
+import type { EventEnvelope } from '@fixora/event-types';
+import { type EventConsumer, consumeOnce } from '@fixora/platform-idempotency';
+import type { JobRunContext } from '@fixora/platform-scheduler';
+
 import {
   type GrowthApplication,
   type GrowthApplicationDeps,
+  type GrowthWorker,
+  type GrowthWorkerOptions,
   composeGrowthApplication,
+  createGrowthWorker,
 } from '../../contracts/application.js';
 import type {
   FrequencyPolicyAnswer,
@@ -319,4 +326,99 @@ export async function running(
     }),
   );
   return { ...s, version: r.data.version };
+}
+
+// FIX-GROW-004 Part A: the worker side over the same scripted ports ------------------------------
+
+export interface WorkerHarness extends Harness {
+  readonly worker: GrowthWorker;
+}
+
+/** The application and the worker over one database, scripted ports and the test registry. */
+export function composeWorkerFor(
+  database: Database,
+  options: Partial<
+    Pick<GrowthWorkerOptions, 'consentFreshness' | 'clock' | 'audienceCandidates' | 'jobs'>
+  > = {},
+): WorkerHarness {
+  const harness = composeFor(database, {
+    ...(options.consentFreshness === undefined
+      ? {}
+      : { consentFreshness: options.consentFreshness }),
+    ...(options.clock === undefined ? {} : { clock: options.clock }),
+  });
+  const worker = createGrowthWorker({
+    database,
+    logger: createLogger({
+      identity: {
+        service_name: 'fixora-worker',
+        service_version: 'test',
+        environment: 'development',
+      },
+      sink: harness.sink,
+      level: 'debug',
+    }),
+    ports: harness.scripted.ports,
+    outbox: harness.outbox,
+    systemActors: TEST_REGISTRY,
+    jobs: options.jobs ?? { intervalMs: 60_000, runBoundMs: 45_000, pageSize: 100 },
+    ...options,
+  });
+  return { ...harness, worker };
+}
+
+/** A canonical envelope of a consumed event (the producer's fields are a fixture's). */
+export function envelope(
+  eventType: string,
+  payload: Record<string, unknown>,
+  fields: Partial<EventEnvelope> = {},
+): EventEnvelope {
+  return {
+    event_id: randomUUID(),
+    event_type: eventType,
+    event_version: 1,
+    aggregate_type: 'Fixture',
+    aggregate_id: randomUUID(),
+    occurred_at: '2026-12-01T12:00:00.000Z',
+    recorded_at: '2026-12-01T12:00:00.100Z',
+    actor_type: 'user',
+    actor_id: randomUUID(),
+    market_id: null,
+    correlation_id: randomUUID(),
+    causation_id: null,
+    payload,
+    metadata: { producer: 'fixture', schema: `${eventType}.v1` },
+    ...fields,
+  };
+}
+
+/** One delivery through the platform marker, in one transaction, as the runner does. */
+export function deliver(
+  database: Database,
+  consumer: EventConsumer,
+  event: EventEnvelope,
+): ReturnType<typeof consumeOnce> {
+  return withContext(() =>
+    database.transaction((tx) =>
+      consumeOnce(tx, { consumer: consumer.name, event }, (handlerTx) =>
+        consumer.handle(handlerTx, event),
+      ),
+    ),
+  );
+}
+
+export const consumerNamed = (list: readonly EventConsumer[], name: string): EventConsumer => {
+  const found = list.find((c) => c.name === name);
+  if (found === undefined) throw new Error(`no consumer ${name}`);
+  return found;
+};
+
+/** A job run context with no stop; `bound` says whether the run bound is reached. */
+export function jobContext(bound = false): JobRunContext {
+  return {
+    signal: new AbortController().signal,
+    correlationId: randomUUID(),
+    runBoundMs: 45_000,
+    boundReached: () => bound,
+  };
 }
