@@ -1,0 +1,217 @@
+/** CI speed (2026-12): each CI part runs its share of the suites, and together the parts run all. */
+import assert from 'node:assert/strict';
+import { describe, test } from 'node:test';
+
+import {
+  API_PACKAGE,
+  E2E_PACKAGE,
+  E2E_PARTS,
+  E2E_PROJECTS,
+  INTEGRATION_PARTS,
+  STAFF_E2E_PACKAGES,
+  UsageError,
+  e2eAssignmentProblems,
+  e2ePlan,
+  expand,
+  integrationPlan,
+  main,
+  withTaskDependents,
+} from './ci-suites.mjs';
+
+import { readFileSync } from 'node:fs';
+
+const turboConfig = JSON.parse(readFileSync(new URL('../turbo.json', import.meta.url), 'utf8'));
+
+const integrationPackages = [API_PACKAGE, '@fixora/domain-commerce', '@fixora/worker'];
+
+describe('the integration parts', () => {
+  test('full scope: everything but the API and the restore drill in rest, each API half on its own', () => {
+    const plans = Object.fromEntries(
+      INTEGRATION_PARTS.map((part) => [
+        part,
+        integrationPlan({ part, scope: 'full', integrationPackages }),
+      ]),
+    );
+    assert.deepEqual(plans.rest, [
+      {
+        kind: 'turbo',
+        args: ['run', 'test:integration', '--concurrency=4', `--filter=!${API_PACKAGE}`],
+      },
+      { kind: 'pnpm', args: ['test:integration:recovery'] },
+    ]);
+    assert.deepEqual(plans['api-1'], [
+      { kind: 'task', pkg: API_PACKAGE, name: 'test:integration', extra: ['--shard=1/2'] },
+    ]);
+    assert.deepEqual(plans['api-2'], [
+      { kind: 'task', pkg: API_PACKAGE, name: 'test:integration', extra: ['--shard=2/2'] },
+    ]);
+  });
+
+  test('affected scope: only the affected packages with suites, never the restore drill', () => {
+    const affected = new Set(['@fixora/domain-commerce', API_PACKAGE, '@fixora/homeowner-web']);
+    const rest = integrationPlan({
+      part: 'rest',
+      scope: 'affected',
+      affected,
+      integrationPackages,
+    });
+    assert.deepEqual(rest, [
+      {
+        kind: 'turbo',
+        args: ['run', 'test:integration', '--concurrency=4', '--filter=@fixora/domain-commerce'],
+      },
+    ]);
+    assert.equal(
+      integrationPlan({ part: 'api-2', scope: 'affected', affected, integrationPackages }).length,
+      1,
+    );
+    // a web-app-only change: nothing with integration suites is affected
+    const webOnly = new Set(['@fixora/homeowner-web']);
+    for (const part of INTEGRATION_PARTS) {
+      assert.deepEqual(
+        integrationPlan({ part, scope: 'affected', affected: webOnly, integrationPackages }),
+        [],
+      );
+    }
+  });
+
+  test('any scope but affected runs everything; unknown parts and a missing set are refused', () => {
+    for (const scope of ['full', 'docs', undefined]) {
+      assert.equal(integrationPlan({ part: 'rest', scope, integrationPackages }).length, 2);
+    }
+    assert.throws(() => integrationPlan({ part: 'api-3', scope: 'full' }), UsageError);
+    assert.throws(() => integrationPlan({ part: undefined, scope: 'full' }), UsageError);
+    assert.throws(() => integrationPlan({ part: 'rest', scope: 'affected' }), UsageError);
+  });
+});
+
+describe('the affected set follows turbo.json task dependencies (review M1)', () => {
+  test('a change that reaches only the worker still runs the API suites, which start the worker', () => {
+    // @fixora/domain-ecosystem is a dependency of the worker, not of the API
+    const widened = withTaskDependents(
+      new Set(['@fixora/domain-ecosystem', '@fixora/worker']),
+      turboConfig,
+    );
+    assert.ok(widened.has(API_PACKAGE));
+    assert.equal(
+      integrationPlan({ part: 'api-1', scope: 'affected', affected: widened, integrationPackages })
+        .length,
+      1,
+    );
+  });
+
+  test('nothing the API suites need: the set is unchanged', () => {
+    const web = new Set(['@fixora/homeowner-web']);
+    assert.deepEqual([...withTaskDependents(web, turboConfig)], ['@fixora/homeowner-web']);
+    assert.deepEqual([...withTaskDependents(web, {})], ['@fixora/homeowner-web']);
+  });
+});
+
+describe('the browser parts', () => {
+  test('two halves of chromium and pwa, two halves of the technician projects without deps', () => {
+    const extras = Object.keys(E2E_PARTS).map((part) => e2ePlan({ part })[0].extra.join(' '));
+    assert.deepEqual(extras, [
+      '--project=chromium --project=pwa --shard=1/2',
+      '--project=chromium --project=pwa --shard=2/2',
+      '--project=technician --project=technician-pwa --no-deps --shard=1/2',
+      '--project=technician --project=technician-pwa --no-deps --shard=2/2',
+    ]);
+    for (const part of Object.keys(E2E_PARTS)) {
+      assert.equal(e2ePlan({ part })[0].pkg, E2E_PACKAGE);
+    }
+    // the staff suites once, in part 2
+    const staff = Object.keys(E2E_PARTS).filter((part) => e2ePlan({ part }).length === 2);
+    assert.deepEqual(staff, ['2']);
+    assert.throws(() => e2ePlan({ part: '5' }), UsageError);
+  });
+
+  test('the assignment covers exactly the config projects and the test:e2e packages', () => {
+    const e2ePackages = [E2E_PACKAGE, ...STAFF_E2E_PACKAGES];
+    assert.deepEqual(e2eAssignmentProblems({ configProjects: E2E_PROJECTS, e2ePackages }), []);
+    // a new project, or a new browser suite, fails until it is given a part
+    assert.ok(
+      e2eAssignmentProblems({
+        configProjects: [...E2E_PROJECTS, 'mobile'],
+        e2ePackages,
+      })[0].includes('"mobile"'),
+    );
+    assert.equal(
+      e2eAssignmentProblems({
+        configProjects: E2E_PROJECTS,
+        e2ePackages: [...e2ePackages, '@fixora/homeowner-web'],
+      }).length,
+      1,
+    );
+    // a project removed from the config while still assigned
+    assert.equal(
+      e2eAssignmentProblems({ configProjects: ['chromium', 'pwa', 'technician'], e2ePackages })
+        .length,
+      1,
+    );
+  });
+});
+
+describe('running a plan', () => {
+  test('a sharded task runs its dependencies first, then itself alone with the shard', () => {
+    const lists = expand(
+      { kind: 'task', pkg: API_PACKAGE, name: 'test:integration', extra: ['--shard=1/2'] },
+      () => ['@fixora/worker#build', '@fixora/domain-commerce#build'],
+    );
+    assert.deepEqual(lists, [
+      ['exec', 'turbo', 'run', '@fixora/worker#build', '@fixora/domain-commerce#build'],
+      [
+        'exec',
+        'turbo',
+        'run',
+        'test:integration',
+        `--filter=${API_PACKAGE}`,
+        '--only',
+        '--',
+        '--shard=1/2',
+      ],
+    ]);
+  });
+
+  test('the first failing command stops the part with its exit code', () => {
+    const calls = [];
+    const run = (cmd, args, options = {}) => {
+      calls.push(args.join(' '));
+      if (options.capture) {
+        const dry = {
+          tasks: [{ taskId: `${API_PACKAGE}#test:integration`, dependencies: ['a#build'] }],
+        };
+        return { status: 0, stdout: JSON.stringify(dry) };
+      }
+      return { status: args.includes('--only') ? 3 : 0, stdout: '' };
+    };
+    const code = main(['integration'], { GITHUB_EVENT_NAME: 'push', CI_SUITE_PART: 'api-1' }, run);
+    assert.equal(code, 3);
+    assert.deepEqual(calls.slice(-2), [
+      'exec turbo run a#build',
+      `exec turbo run test:integration --filter=${API_PACKAGE} --only -- --shard=1/2`,
+    ]);
+  });
+
+  test('a failed command does not stop the next command of the part; the part still fails', () => {
+    const calls = [];
+    const run = (cmd, args) => {
+      calls.push(args.join(' '));
+      return { status: args.includes('test:integration') ? 5 : 0, stdout: '' };
+    };
+    assert.equal(
+      main(['integration'], { GITHUB_EVENT_NAME: 'push', CI_SUITE_PART: 'rest' }, run),
+      5,
+    );
+    assert.deepEqual(calls, [
+      `exec turbo run test:integration --concurrency=4 --filter=!${API_PACKAGE}`,
+      'test:integration:recovery',
+    ]);
+  });
+
+  test('a missing or unknown part is a usage error, never a silent pass', () => {
+    const run = () => ({ status: 0, stdout: '' });
+    assert.equal(main(['integration'], { GITHUB_EVENT_NAME: 'push' }, run), 2);
+    assert.equal(main(['integration'], { GITHUB_EVENT_NAME: 'push', CI_SUITE_PART: 'x' }, run), 2);
+    assert.equal(main(['other'], {}, run), 2);
+  });
+});

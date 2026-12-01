@@ -1,0 +1,362 @@
+#!/usr/bin/env node
+/**
+ * CI speed (2026-12): which integration and browser suites one CI job runs, so the two longest jobs
+ * run as parallel parts on their own runners. The workflow passes the part through `CI_SUITE_PART`
+ * (a fixed matrix value); everything else is decided here, from the repository and the change set.
+ *
+ *   node scripts/ci-suites.mjs integration   CI_SUITE_PART = rest | api-1 | api-2
+ *   node scripts/ci-suites.mjs e2e           CI_SUITE_PART = 1 | 2 | 3 | 4
+ *   node scripts/ci-suites.mjs <suite> --plan   prints the commands, runs nothing
+ *
+ * Integration: `rest` runs every package's suites but `@fixora/api` (four packages at a time, each
+ * in its own database, as before) and then the restore drill rehearsal; `api-1` and `api-2` each run
+ * half of the API's files (Vitest `--shard`), each on its own runner with its own PostgreSQL and
+ * Redis. Under the `affected` scope (`scripts/ci-prepare.mjs`: a pull request that changes only
+ * documentation, domain packages or web apps) the parts run only the changed packages and the
+ * packages that depend on them (Turborepo's graph); the restore drill, which reads only the
+ * database package and the recovery scripts (both `full`-scope paths), runs only in the full scope.
+ * Every other scope runs everything: the scope fails toward the full gate.
+ *
+ * Browser: each part is a fresh runner with its own PostgreSQL, API composition and web servers, so
+ * the parts share no state. Parts 1 and 2 run half each of the `chromium` and `pwa` projects; parts 3
+ * and 4 half each of `technician` and `technician-pwa` with `--no-deps`. Those two projects depend
+ * on `chromium` in the config only so that `chromium`'s fail-closed specs run before the technician
+ * specs activate fixture policies on the ONE shared database; with sharding a dependency would run
+ * in full in every part, and on a part's own database there is nothing to order. Part 2 also runs
+ * the operations and management browser suites. Before anything runs, every part checks that the
+ * config's projects and the packages with a `test:e2e` script are exactly the ones assigned here,
+ * so a new project or suite fails CI until it is given a part, instead of silently not running.
+ *
+ * Turborepo passes `--` arguments to every task of a run, dependencies included, so each sharded
+ * suite runs in two Turborepo calls: the task's own dependencies (read from `--dry=json`, so
+ * turbo.json stays the one source), then the task alone (`--only`) with the shard arguments.
+ *
+ * Exit codes: the first failing command's code; 2 for a usage error or a broken assignment.
+ */
+import { spawnSync } from 'node:child_process';
+import { readFileSync } from 'node:fs';
+import { join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+import { changedPaths, suiteScope } from './ci-prepare.mjs';
+
+export const API_PACKAGE = '@fixora/api';
+export const INTEGRATION_CONCURRENCY = 4;
+export const INTEGRATION_PARTS = Object.freeze(['rest', 'api-1', 'api-2']);
+
+export const E2E_PACKAGE = '@fixora/e2e-tests';
+export const E2E_CONFIG = 'src/playwright.config.ts';
+export const STAFF_E2E_PACKAGES = Object.freeze([
+  '@fixora/operations-web',
+  '@fixora/management-web',
+]);
+/** The browser parts: the projects of the main config each runs, its shard, and the staff suites. */
+export const E2E_PARTS = Object.freeze({
+  1: Object.freeze({ projects: ['chromium', 'pwa'], shard: '1/2', noDeps: false, staff: false }),
+  2: Object.freeze({ projects: ['chromium', 'pwa'], shard: '2/2', noDeps: false, staff: true }),
+  3: Object.freeze({
+    projects: ['technician', 'technician-pwa'],
+    shard: '1/2',
+    noDeps: true,
+    staff: false,
+  }),
+  4: Object.freeze({
+    projects: ['technician', 'technician-pwa'],
+    shard: '2/2',
+    noDeps: true,
+    staff: false,
+  }),
+});
+
+/** Every project of the main config, each in exactly one project group above. */
+export const E2E_PROJECTS = Object.freeze(['chromium', 'pwa', 'technician', 'technician-pwa']);
+
+/**
+ * One command of a plan: `turbo` runs Turborepo with `args`; `task` runs one package's task with
+ * extra arguments for it alone (dependencies first, then the task with `--only`); `pnpm` runs a root
+ * script.
+ */
+const turbo = (...args) => ({ kind: 'turbo', args });
+const task = (pkg, name, extra) => ({ kind: 'task', pkg, name, extra });
+const pnpm = (...args) => ({ kind: 'pnpm', args });
+
+/**
+ * The integration commands of a part. `affected` is the set of affected package names, used only
+ * under the `affected` scope; `integrationPackages` the packages with a `test:integration` script.
+ */
+export function integrationPlan({ part, scope, affected, integrationPackages }) {
+  if (!INTEGRATION_PARTS.includes(part)) {
+    throw new UsageError(
+      `unknown integration part "${String(part)}" (${INTEGRATION_PARTS.join(', ')})`,
+    );
+  }
+  const narrow = scope === 'affected';
+  if (narrow && !(affected instanceof Set))
+    throw new UsageError('affected scope without a package set');
+  const apiParts = INTEGRATION_PARTS.filter((name) => name.startsWith('api-')).length;
+  if (part.startsWith('api-')) {
+    if (narrow && !affected.has(API_PACKAGE)) return [];
+    const index = part.slice('api-'.length);
+    return [task(API_PACKAGE, 'test:integration', [`--shard=${index}/${String(apiParts)}`])];
+  }
+  const concurrency = `--concurrency=${String(INTEGRATION_CONCURRENCY)}`;
+  if (!narrow) {
+    return [
+      turbo('run', 'test:integration', concurrency, `--filter=!${API_PACKAGE}`),
+      pnpm('test:integration:recovery'),
+    ];
+  }
+  const packages = [...integrationPackages]
+    .filter((name) => name !== API_PACKAGE && affected.has(name))
+    .sort();
+  if (packages.length === 0) return [];
+  return [
+    turbo('run', 'test:integration', concurrency, ...packages.map((name) => `--filter=${name}`)),
+  ];
+}
+
+/**
+ * The affected set widened by the task-level dependencies of `turbo.json`: a package whose
+ * `test:integration` task depends on another package's task (`@fixora/api#test:integration` on
+ * `@fixora/worker#build`: the API suites start the built worker) is affected when that package is,
+ * although no `package.json` names the dependency. Repeated until nothing changes.
+ */
+export function withTaskDependents(affected, turboConfig) {
+  const out = new Set(affected);
+  const tasks = Object.entries(turboConfig?.tasks ?? {});
+  let grown = true;
+  while (grown) {
+    grown = false;
+    for (const [id, task] of tasks) {
+      const own = /^(.+)#test:integration$/.exec(id)?.[1];
+      if (own === undefined || out.has(own)) continue;
+      const reaches = (task.dependsOn ?? []).some((dep) => {
+        const other = /^([^#^]+)#/.exec(dep)?.[1];
+        return other !== undefined && other !== own && out.has(other);
+      });
+      if (reaches) {
+        out.add(own);
+        grown = true;
+      }
+    }
+  }
+  return out;
+}
+
+/** The browser commands of a part. The browser suites always run in full (see the header). */
+export function e2ePlan({ part }) {
+  const spec = E2E_PARTS[part];
+  if (spec === undefined) {
+    throw new UsageError(
+      `unknown browser part "${String(part)}" (${Object.keys(E2E_PARTS).join(', ')})`,
+    );
+  }
+  const extra = [
+    ...spec.projects.map((name) => `--project=${name}`),
+    ...(spec.noDeps ? ['--no-deps'] : []),
+    `--shard=${spec.shard}`,
+  ];
+  return [
+    task(E2E_PACKAGE, 'test:e2e', extra),
+    ...(spec.staff
+      ? [turbo('run', 'test:e2e', ...STAFF_E2E_PACKAGES.map((name) => `--filter=${name}`))]
+      : []),
+  ];
+}
+
+/**
+ * Findings for the browser assignment: every project of the config in exactly one project group,
+ * each group sharded into parts that cover it once, and the staff suites in exactly one part; the
+ * packages with a `test:e2e` script exactly the main suite and the staff suites.
+ */
+export function e2eAssignmentProblems({ configProjects, e2ePackages }) {
+  const problems = [];
+  const assigned = new Set(Object.values(E2E_PARTS).flatMap((spec) => spec.projects));
+  const config = new Set(configProjects);
+  for (const name of config) {
+    if (!assigned.has(name)) problems.push(`project "${name}" of ${E2E_CONFIG} is in no CI part`);
+  }
+  for (const name of assigned) {
+    if (!config.has(name)) problems.push(`CI part project "${name}" is not in ${E2E_CONFIG}`);
+  }
+  const groups = new Map();
+  for (const spec of Object.values(E2E_PARTS)) {
+    const key = [...spec.projects].sort().join(',');
+    const [index, total] = spec.shard.split('/').map(Number);
+    const group = groups.get(key) ?? { total, seen: new Set() };
+    if (group.total !== total || group.seen.has(index)) {
+      problems.push(`project group ${key} has inconsistent shards`);
+    }
+    group.seen.add(index);
+    groups.set(key, group);
+  }
+  for (const [key, group] of groups) {
+    if (group.seen.size !== group.total) {
+      problems.push(
+        `project group ${key} runs ${String(group.seen.size)} of ${String(group.total)} shards`,
+      );
+    }
+  }
+  const allProjects = [...groups.keys()].flatMap((key) => key.split(','));
+  if (new Set(allProjects).size !== allProjects.length) {
+    problems.push('a project belongs to more than one project group');
+  }
+  if (Object.values(E2E_PARTS).filter((spec) => spec.staff).length !== 1) {
+    problems.push('the staff browser suites run in exactly one part');
+  }
+  const expected = [E2E_PACKAGE, ...STAFF_E2E_PACKAGES].sort();
+  const found = [...e2ePackages].sort();
+  if (found.join(',') !== expected.join(',')) {
+    problems.push(
+      `the packages with a test:e2e script are exactly ${expected.join(', ')} (found: ${found.join(', ') || 'none'})`,
+    );
+  }
+  return problems;
+}
+
+export class UsageError extends Error {}
+
+/** The workspace packages (`turbo ls`), optionally filtered, as `{ name, path }`. */
+function workspacePackages(run, filter) {
+  const args = ['exec', 'turbo', 'ls', '--output=json'];
+  if (filter !== undefined) args.push(`--filter=${filter}`);
+  const out = run('pnpm', args, { capture: true });
+  if (out.status !== 0) throw new Error(`turbo ls failed (${String(out.status)})`);
+  const parsed = JSON.parse(out.stdout.slice(out.stdout.indexOf('{')));
+  return parsed.packages.items;
+}
+
+/** The names of the packages whose `package.json` has the script. */
+function packagesWithScript(packages, script, root) {
+  return packages
+    .filter((item) => {
+      const manifest = JSON.parse(readFileSync(join(root, item.path, 'package.json'), 'utf8'));
+      return typeof manifest.scripts?.[script] === 'string';
+    })
+    .map((item) => item.name);
+}
+
+/** The direct dependency task ids of one task in Turborepo's graph (`--dry=json`). */
+function taskDependencies(run, pkg, name) {
+  const out = run('pnpm', ['exec', 'turbo', 'run', name, `--filter=${pkg}`, '--dry=json'], {
+    capture: true,
+  });
+  if (out.status !== 0) throw new Error(`turbo --dry failed for ${pkg}#${name}`);
+  const parsed = JSON.parse(out.stdout.slice(out.stdout.indexOf('{')));
+  const own = parsed.tasks.find((entry) => entry.taskId === `${pkg}#${name}`);
+  if (own === undefined) throw new Error(`${pkg}#${name} is not in Turborepo's graph`);
+  return own.dependencies;
+}
+
+/** The argument lists one plan command expands to, in order. */
+export function expand(command, dependenciesOf) {
+  if (command.kind === 'turbo') return [['exec', 'turbo', ...command.args]];
+  if (command.kind === 'pnpm') return [command.args];
+  const deps = dependenciesOf(command.pkg, command.name);
+  return [
+    ...(deps.length > 0 ? [['exec', 'turbo', 'run', ...deps]] : []),
+    [
+      'exec',
+      'turbo',
+      'run',
+      command.name,
+      `--filter=${command.pkg}`,
+      '--only',
+      '--',
+      ...command.extra,
+    ],
+  ];
+}
+
+function defaultRun(cmd, args, { capture = false } = {}) {
+  const result = spawnSync(cmd, args, {
+    stdio: capture ? ['ignore', 'pipe', 'inherit'] : 'inherit',
+    encoding: 'utf8',
+  });
+  return { status: result.status ?? 1, stdout: result.stdout ?? '' };
+}
+
+export function main(argv, env = process.env, run = defaultRun, root = process.cwd()) {
+  const [suite, flag] = argv;
+  const planOnly = flag === '--plan';
+  const part = env.CI_SUITE_PART;
+  let plan;
+  try {
+    if (suite === 'integration') {
+      const paths = changedPaths(env);
+      const scope = suiteScope(paths) === 'affected' ? 'affected' : 'full';
+      let affected;
+      let integrationPackages = [];
+      if (scope === 'affected') {
+        const base = env.GITHUB_BASE_REF;
+        affected = withTaskDependents(
+          new Set(workspacePackages(run, `...[origin/${base}...HEAD]`).map((item) => item.name)),
+          JSON.parse(readFileSync(join(root, 'turbo.json'), 'utf8')),
+        );
+        integrationPackages = packagesWithScript(workspacePackages(run), 'test:integration', root);
+      }
+      console.log(
+        `ci-suites integration part=${String(part)} scope=${scope}${affected ? ` affected=${[...affected].sort().join(',') || 'none'}` : ''}`,
+      );
+      plan = integrationPlan({ part, scope, affected, integrationPackages });
+    } else if (suite === 'e2e') {
+      plan = e2ePlan({ part });
+      const listed = run(
+        'pnpm',
+        [
+          '--filter',
+          E2E_PACKAGE,
+          'exec',
+          'playwright',
+          'test',
+          '--config',
+          E2E_CONFIG,
+          '--list',
+          '--reporter=json',
+        ],
+        { capture: true },
+      );
+      if (listed.status !== 0) throw new Error('playwright --list failed');
+      const report = JSON.parse(listed.stdout.slice(listed.stdout.indexOf('{')));
+      const problems = e2eAssignmentProblems({
+        configProjects: report.config.projects.map((project) => project.name),
+        e2ePackages: packagesWithScript(workspacePackages(run), 'test:e2e', root),
+      });
+      if (problems.length > 0) {
+        for (const problem of problems) console.error(`ci-suites FAIL ${problem}`);
+        return 2;
+      }
+      console.log(`ci-suites e2e part=${String(part)} (every suite always runs in full)`);
+    } else {
+      throw new UsageError('usage: ci-suites.mjs integration|e2e [--plan]');
+    }
+  } catch (error) {
+    console.error(`ci-suites ERROR ${error.message}`);
+    return 2;
+  }
+  if (plan.length === 0) {
+    console.log('ci-suites nothing to run: no affected package has suites in this part');
+    return 0;
+  }
+  const dependenciesOf = (pkg, name) => taskDependencies(run, pkg, name);
+  // each plan command runs even after an earlier one failed (so a failed shard does not hide the
+  // staff suites' result); within a command, a failed dependency build stops it; the part fails
+  // with the first failing code
+  let failed = 0;
+  for (const command of plan) {
+    for (const args of expand(command, dependenciesOf)) {
+      console.log(`ci-suites run: pnpm ${args.join(' ')}`);
+      if (planOnly) continue;
+      const result = run('pnpm', args);
+      if (result.status !== 0) {
+        if (failed === 0) failed = result.status;
+        break;
+      }
+    }
+  }
+  return failed;
+}
+
+const invokedDirectly =
+  process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url);
+if (invokedDirectly) process.exitCode = main(process.argv.slice(2));

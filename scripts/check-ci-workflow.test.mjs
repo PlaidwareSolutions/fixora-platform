@@ -24,6 +24,7 @@ import {
   runCommands,
   stepBlocks,
 } from './check-ci-workflow.mjs';
+import { E2E_PARTS, INTEGRATION_PARTS } from './ci-suites.mjs';
 
 const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const workflow = readFileSync(join(repoRoot, WORKFLOW_PATH), 'utf8');
@@ -60,12 +61,8 @@ describe('the CI workflow', () => {
 
   test('every root command is required, the install once per work job, the browser suites last', () => {
     assert.equal(REQUIRED_COMMANDS.filter((c) => c === 'pnpm install --frozen-lockfile').length, 3);
-    assert.deepEqual(REQUIRED_COMMANDS.slice(-2), ['pnpm e2e:install', 'pnpm test:e2e']);
-    assert.ok(
-      REQUIRED_COMMANDS.includes(
-        'pnpm test:integration --concurrency=4 && pnpm test:integration:recovery',
-      ),
-    );
+    assert.deepEqual(REQUIRED_COMMANDS.slice(-2), ['pnpm e2e:install', 'pnpm ci:e2e']);
+    assert.ok(REQUIRED_COMMANDS.includes('pnpm ci:integration'));
     assert.ok(REQUIRED_COMMANDS.includes('pnpm test:architecture'), 'the architecture gate runs');
     assert.equal(GATE_COMMAND, 'test "$RESULTS" = "success success success"');
   });
@@ -106,8 +103,8 @@ describe('the parallel jobs and the gate (owner decision 2026-11-29)', () => {
     assert.ok(jobLevel.includes('continue-on-error'));
     assert.ok(codes(jobLevel).includes('CI_CONTINUE_ON_ERROR'));
     const stepLevel = workflow.replace(
-      '      - run: pnpm test:e2e\n',
-      '      - run: pnpm test:e2e\n        continue-on-error: true\n',
+      '      - run: pnpm ci:e2e\n',
+      '      - run: pnpm ci:e2e\n        continue-on-error: true\n',
     );
     assert.ok(codes(stepLevel).includes('CI_CONTINUE_ON_ERROR'));
   });
@@ -146,11 +143,11 @@ describe('the parallel jobs and the gate (owner decision 2026-11-29)', () => {
   test('a command dropped from a job, or moved to another job', () => {
     assert.ok(
       codes(
-        workflow.replace('      - run: pnpm test:e2e\n', '      - run: pnpm e2e:install\n'),
+        workflow.replace('      - run: pnpm ci:e2e\n', '      - run: pnpm e2e:install\n'),
       ).includes('CI_COMMANDS_MISMATCH'),
     );
     const dropped = workflow.replace(
-      "      - run: pnpm test:e2e\n        if: steps.scope.outputs.docs_only != 'true'\n",
+      "      - run: pnpm ci:e2e\n        if: steps.scope.outputs.docs_only != 'true'\n",
       '',
     );
     assert.ok(codes(dropped).includes('CI_COMMANDS_MISMATCH'));
@@ -225,8 +222,8 @@ describe('the parallel jobs and the gate (owner decision 2026-11-29)', () => {
     );
     assert.ok(codes(jobDefaults).includes('CI_SHELL_CHANGED'));
     const stepShell = workflow.replace(
-      '      - run: pnpm test:e2e\n',
-      '      - run: pnpm test:e2e\n        shell: bash {0}\n',
+      '      - run: pnpm ci:e2e\n',
+      '      - run: pnpm ci:e2e\n        shell: bash {0}\n',
     );
     assert.ok(codes(stepShell).includes('CI_SHELL_CHANGED'));
     const gateShell = workflow.replace(
@@ -261,19 +258,91 @@ describe('the parallel jobs and the gate (owner decision 2026-11-29)', () => {
     }
   });
 
-  test('the concurrency group and cancel-in-progress stay', () => {
+  test('pull requests cancel superseded runs; main runs finish, in order (CI speed, 2026-12)', () => {
+    const cancel = "  cancel-in-progress: ${{ github.event_name == 'pull_request' }}\n";
+    const group = '  group: ci-${{ github.ref }}\n';
+    assert.ok(workflow.includes(cancel) && workflow.includes(group));
+    for (const weakened of [
+      // every run cancelled again, main included (77 of 155 main runs were, each a skipped deploy)
+      workflow.replace(cancel, '  cancel-in-progress: true\n'),
+      // one group per main commit: main runs overlap and an older commit can deploy after a newer one
+      workflow.replace(
+        group,
+        "  group: ci-${{ github.event_name == 'pull_request' && github.ref || github.sha }}\n",
+      ),
+      workflow.replace(cancel, '  cancel-in-progress: false\n'),
+      workflow.replace(cancel, ''),
+      // a job-level concurrency that cancels anyway
+      workflow.replace(
+        '    name: browser\n',
+        '    name: browser\n    concurrency:\n      group: x\n      cancel-in-progress: true\n',
+      ),
+    ]) {
+      assert.ok(codes(weakened).includes('CI_CONCURRENCY_CHANGED'));
+    }
+  });
+
+  test('a draft runs no work job, and marking it ready runs the gate (CI speed, 2026-12)', () => {
+    const draft = '    if: github.event.pull_request.draft != true\n';
+    assert.equal(workflow.split(draft).length - 1, 3);
+    for (const weakened of [
+      workflow.replace(draft, ''),
+      workflow.replace(draft, '    if: false\n'),
+      workflow.replace(
+        draft,
+        "    if: github.event.pull_request.draft != true && github.actor != 'x'\n",
+      ),
+    ]) {
+      assert.ok(codes(weakened).includes('CI_JOB_NOT_ALWAYS_RUN'));
+    }
+    const types = '    types: [opened, synchronize, reopened, ready_for_review]\n';
+    assert.ok(workflow.includes(types));
+    for (const weakened of [
+      workflow.replace(types, ''),
+      workflow.replace(types, '    types: [opened, synchronize, reopened]\n'),
+      workflow.replace(types, '    types: [ready_for_review]\n'),
+    ]) {
+      assert.ok(codes(weakened).includes('CI_TRIGGER_PULL_REQUEST_MISSING'));
+    }
+  });
+
+  test('the workflow parts are exactly the parts scripts/ci-suites.mjs plans (review m2)', () => {
+    assert.equal(WORK_JOBS.integration.parts, `[${INTEGRATION_PARTS.join(', ')}]`);
+    assert.equal(WORK_JOBS.browser.parts, `[${Object.keys(E2E_PARTS).join(', ')}]`);
+  });
+
+  test('the parts of the integration and browser jobs stay fixed and all run (CI speed, 2026-12)', () => {
+    const integration = '        part: [rest, api-1, api-2]\n';
+    const browser = '        part: [1, 2, 3, 4]\n';
+    assert.ok(workflow.includes(integration) && workflow.includes(browser));
+    for (const weakened of [
+      workflow.replace(integration, '        part: [rest, api-1]\n'),
+      workflow.replace(browser, '        part: [1, 2, 3]\n'),
+      workflow.replace('      fail-fast: false\n', '      fail-fast: true\n'),
+      workflow.replace('      fail-fast: false\n', ''),
+      workflow.replace(browser, browser + '        include:\n          - part: 5\n'),
+      workflow.replace(browser, browser + '        node: [22, 24]\n'),
+      workflow.replace(
+        '    name: static\n',
+        '    name: static\n    strategy:\n      fail-fast: false\n      matrix:\n        part: [1]\n',
+      ),
+    ]) {
+      assert.ok(codes(weakened).includes('CI_MATRIX_CHANGED'));
+    }
+    const part = '          CI_SUITE_PART: ${{ matrix.part }}\n';
+    assert.equal(workflow.split(part).length - 1, 2);
+    assert.ok(codes(workflow.replace(part, '')).includes('CI_MATRIX_CHANGED'));
     assert.ok(
-      codes(
-        workflow.replace('  cancel-in-progress: true\n', '  cancel-in-progress: false\n'),
-      ).includes('CI_CONCURRENCY_CHANGED'),
+      codes(workflow.replace(part, "          CI_SUITE_PART: 'rest'\n")).includes(
+        'CI_MATRIX_CHANGED',
+      ),
     );
   });
 });
 
 describe('a weakened workflow is caught (AC-03)', () => {
-  test('the integration step without the restore drill rehearsal, or with another concurrency (FIX-DATA-006)', () => {
-    const line =
-      '      - run: pnpm test:integration --concurrency=4 && pnpm test:integration:recovery\n';
+  test('the integration step replaced by direct turbo calls (the parts and the restore drill live in ci-suites)', () => {
+    const line = '      - run: pnpm ci:integration\n';
     assert.ok(workflow.includes(line));
     for (const weakened of [
       '      - run: pnpm test:integration --concurrency=4\n',
@@ -291,7 +360,7 @@ describe('a weakened workflow is caught (AC-03)', () => {
     assert.ok(codes(workflow.replace(line, '')).includes('CI_REDIS_ISOLATION_MISSING'));
     // present in the file but not in the integration step's env block: still missing
     const e2eEnv =
-      "      - run: pnpm test:e2e\n        if: steps.scope.outputs.docs_only != 'true'\n        env:\n";
+      "      - run: pnpm ci:e2e\n        if: steps.scope.outputs.docs_only != 'true'\n        env:\n";
     assert.ok(workflow.includes(e2eEnv));
     const onBrowserStep = workflow.replace(line, '').replace(e2eEnv, e2eEnv + line);
     assert.ok(onBrowserStep.includes(line));
@@ -460,7 +529,7 @@ describe('the failure-artifact step (owner decision, founder round 32, 2026-11-3
     '      - uses: actions/upload-artifact@v4\n',
     "        if: failure() && steps.scope.outputs.docs_only != 'true'\n",
     '        with:\n',
-    '          name: e2e-test-results\n',
+    '          name: e2e-test-results-${{ matrix.part }}\n',
     '          path: |\n',
     '            tests/e2e/test-results\n',
     '            apps/operations/test-results\n',
@@ -469,7 +538,7 @@ describe('the failure-artifact step (owner decision, founder round 32, 2026-11-3
     '          retention-days: 7\n',
   ].join('');
   const e2eStep =
-    "      - run: pnpm test:e2e\n        if: steps.scope.outputs.docs_only != 'true'\n        env:\n          DATABASE_URL: postgres://fixora@localhost:5432/fixora_test\n";
+    "      - run: pnpm ci:e2e\n        if: steps.scope.outputs.docs_only != 'true'\n        env:\n          CI_SUITE_PART: ${{ matrix.part }}\n          DATABASE_URL: postgres://fixora@localhost:5432/fixora_test\n";
   const without = workflow.replace(step, '');
   /** Whether a finding with `code` names `phrase`, so each rule is shown to fire on its own. */
   const names = (text, code, phrase) =>
@@ -485,7 +554,7 @@ describe('the failure-artifact step (owner decision, founder round 32, 2026-11-3
     const browser = jobBlocks(workflow).find((job) => job.id === 'browser');
     const steps = stepBlocks(browser.text);
     const at = steps.findIndex((each) => each.uses === ARTIFACT_STEP.action);
-    assert.equal(steps[at - 1].run, 'pnpm test:e2e');
+    assert.equal(steps[at - 1].run, 'pnpm ci:e2e');
     assert.equal(at, steps.length - 1, 'the last step of the job');
     assert.deepEqual(checkWorkflow(workflow), []);
     // without it the contract still holds (allowed, not required)
@@ -515,13 +584,13 @@ describe('the failure-artifact step (owner decision, founder round 32, 2026-11-3
   test('the step placed before the browser suites, or not directly after them', () => {
     const before = without.replace(e2eStep, step + e2eStep);
     assert.ok(before.includes(step + e2eStep));
-    assert.ok(names(before, 'CI_ARTIFACT_STEP_MISPLACED', 'is the step right after pnpm test:e2e'));
+    assert.ok(names(before, 'CI_ARTIFACT_STEP_MISPLACED', 'is the step right after pnpm ci:e2e'));
     const afterInstall = without.replace(
       "      - run: pnpm e2e:install\n        if: steps.scope.outputs.docs_only != 'true'\n",
       `      - run: pnpm e2e:install\n        if: steps.scope.outputs.docs_only != 'true'\n${step}`,
     );
     assert.ok(
-      names(afterInstall, 'CI_ARTIFACT_STEP_MISPLACED', 'is the step right after pnpm test:e2e'),
+      names(afterInstall, 'CI_ARTIFACT_STEP_MISPLACED', 'is the step right after pnpm ci:e2e'),
     );
   });
 
@@ -582,7 +651,7 @@ describe('the failure-artifact step (owner decision, founder round 32, 2026-11-3
         'its inputs are exactly',
       ],
       [
-        (text) => text.replace('name: e2e-test-results', 'name: anything'),
+        (text) => text.replace('name: e2e-test-results-${{ matrix.part }}', 'name: anything'),
         'name: e2e-test-results',
       ],
       [(text) => text + '          include-hidden-files: true\n', 'its inputs are exactly'],
@@ -646,8 +715,16 @@ describe('the failure-artifact step (owner decision, founder round 32, 2026-11-3
     for (const edit of [
       (text) =>
         text.replace('            tests/e2e/test-results\n', '            ${{ secrets.TOKEN }}\n'),
-      (text) => text.replace('name: e2e-test-results', 'name: e2e-${{ env.SUFFIX }}'),
-      (text) => text.replace('name: e2e-test-results', 'name: e2e-${{ github.run_id }}'),
+      (text) =>
+        text.replace('name: e2e-test-results-${{ matrix.part }}', 'name: e2e-${{ env.SUFFIX }}'),
+      (text) =>
+        text.replace('name: e2e-test-results-${{ matrix.part }}', 'name: e2e-${{ github.run_id }}'),
+      // the part number is the one expression allowed, and only as the whole name's suffix
+      (text) =>
+        text.replace(
+          'name: e2e-test-results-${{ matrix.part }}',
+          'name: e2e-test-results-${{ matrix.part }}-${{ github.head_ref }}',
+        ),
       (text) => text + '          # ${{ github.token }}\n',
     ]) {
       assert.ok(
@@ -666,7 +743,7 @@ describe('the failure-artifact step (owner decision, founder round 32, 2026-11-3
     // the expression rule itself, beyond the exact values each input must have
     assert.ok(names(secret, 'CI_ARTIFACT_STEP_INVALID', 'no ${{ }} expression'));
     const inName = changed((text) =>
-      text.replace('name: e2e-test-results', 'name: e2e-${{ github.run_id }}'),
+      text.replace('name: e2e-test-results-${{ matrix.part }}', 'name: e2e-${{ github.run_id }}'),
     );
     assert.ok(names(inName, 'CI_ARTIFACT_STEP_INVALID', 'no ${{ }} expression'));
   });
@@ -848,23 +925,23 @@ describe('the failure-artifact step (owner decision, founder round 32, 2026-11-3
         // a condition on the e2e and the integration step that would always skip it
         [
           workflow.replace(
-            "      - run: pnpm test:e2e\n        if: steps.scope.outputs.docs_only != 'true'\n",
-            "      - run: pnpm test:e2e\n        if: steps.scope.outputs.docs_only != 'true'\n          && false\n",
+            "      - run: pnpm ci:e2e\n        if: steps.scope.outputs.docs_only != 'true'\n",
+            "      - run: pnpm ci:e2e\n        if: steps.scope.outputs.docs_only != 'true'\n          && false\n",
           ),
           continued,
         ],
         [
           workflow.replace(
-            "&& pnpm test:integration:recovery\n        if: steps.scope.outputs.docs_only != 'true'\n",
-            "&& pnpm test:integration:recovery\n        if: steps.scope.outputs.docs_only != 'true'\n          && false\n",
+            "      - run: pnpm ci:integration\n        if: steps.scope.outputs.docs_only != 'true'\n",
+            "      - run: pnpm ci:integration\n        if: steps.scope.outputs.docs_only != 'true'\n          && false\n",
           ),
           continued,
         ],
         // an empty if: holding a mapping, and a with: carrying a value (an anchor) over its inputs
         [
           workflow.replace(
-            "      - run: pnpm test:e2e\n        if: steps.scope.outputs.docs_only != 'true'\n",
-            '      - run: pnpm test:e2e\n        if:\n          a: b\n',
+            "      - run: pnpm ci:e2e\n        if: steps.scope.outputs.docs_only != 'true'\n",
+            '      - run: pnpm ci:e2e\n        if:\n          a: b\n',
           ),
           continued,
         ],

@@ -140,8 +140,13 @@ function world(options = {}) {
     httpRaw = () => undefined,
     fetchOverride = () => undefined,
     tls = () => 'TLSv1.3',
-    git = () => {
-      throw new Error('git is only read to prove a skipped deployment');
+    // git proves a skipped deployment and each service's currency with main (10); by default every
+    // fixture commit is known, each an ancestor of the next, and no file changed between them
+    git = (args) => {
+      if (args[0] === 'cat-file') return { status: 0, stdout: '' };
+      if (args[0] === 'merge-base') return { status: 0, stdout: '' };
+      if (args[0] === 'diff') return { status: 0, stdout: '' };
+      throw new Error(`unexpected git call ${args.join(' ')}`);
     },
     resolvesNames = [],
     unresolvable = [],
@@ -1462,5 +1467,102 @@ describe('check (8): a real page on each web service, check (9): the live config
       },
     });
     assert.equal(await crash.run(), 2, crash.text());
+  });
+});
+
+describe('check (10): every service is current with the newest main commit (CI speed, 2026-12)', () => {
+  // the hand-over's gap: a code commit whose deploy was skipped (its CI cancelled), then a newer
+  // documentation-only commit with no deployment of its own
+  const docsOnlyNewer = combined(
+    Object.fromEntries(SERVICES.map((s) => [s, status(s, { description: SKIPPED })])),
+  );
+  // the world's clock starts at 2026-11-01T22:00:00Z; main's newest run passed an hour earlier
+  const PASSED_LONG_AGO = {
+    conclusion: 'success',
+    status: 'completed',
+    completed_at: '2026-11-01T21:00:00Z',
+  };
+  const behindWorld = ({ files, headCi = PASSED_LONG_AGO }) =>
+    world({
+      statuses: { [SHA]: combined(), [NEWER]: docsOnlyNewer },
+      compare: { [SHA]: { status: 'ahead', commits: [{ sha: NEWER }] } },
+      checkRuns: { [SHA]: { conclusion: 'success', status: 'completed' }, [NEWER]: headCi },
+      git: (args) => {
+        if (args[0] === 'diff') {
+          assert.deepEqual(args.slice(-2), [SHA, NEWER]);
+          return { status: 0, stdout: files.map((f) => `${f}\0`).join('') };
+        }
+        return { status: 0, stdout: '' };
+      },
+    });
+
+  test('serving the newest main commit passes for every service', async () => {
+    const w = world();
+    assert.equal(await w.run(), 0, w.text());
+    assert.equal(linesOf(w, 'PASS', 10).length, SERVICES.length);
+  });
+
+  test('only documentation changed up to main: every service is current', async () => {
+    const w = behindWorld({ files: ['docs/a.md'] });
+    assert.equal(await w.run(), 0, w.text());
+    assert.equal(linesOf(w, 'PASS', 10).length, SERVICES.length);
+  });
+
+  test('a watched file changed up to main and its deploy never came: that service fails (10)', async () => {
+    const w = behindWorld({ files: ['docs/a.md', 'apps/homeowner/src/page.tsx'] });
+    assert.equal(await w.run(), 1, w.text());
+    assert.match(
+      w.text(),
+      new RegExp(
+        `FAIL \\(10\\) homeowner-web: behind main: serves ${SHA}, but apps/homeowner.*redeploy main`,
+      ),
+    );
+    assert.equal(linesOf(w, 'FAIL', 10).length, 1, 'only the service that watches the file');
+  });
+
+  test('a migration up to main fails every service that watches it', async () => {
+    const w = behindWorld({ files: ['platform/database/migrations/0104_x.sql'] });
+    assert.equal(await w.run(), 1, w.text());
+    assert.ok(
+      linesOf(w, 'FAIL', 10).some((line) => line.includes('fixora-api')),
+      w.text(),
+    );
+  });
+
+  test("while main's newest checks run is still going, behind is ambiguous (exit 2), never a pass", async () => {
+    const w = behindWorld({
+      files: ['apps/homeowner/src/page.tsx'],
+      headCi: { status: 'in_progress', conclusion: null },
+    });
+    assert.equal(await w.run(), 2, w.text());
+    assert.match(w.text(), /REFUSED \(10\) homeowner-web: .*has not finished/);
+  });
+
+  test('main passed CI moments ago: its deploy may still be starting, ambiguous (exit 2)', async () => {
+    const w = behindWorld({
+      files: ['apps/homeowner/src/page.tsx'],
+      headCi: { ...PASSED_LONG_AGO, completed_at: '2026-11-01T21:55:00Z' },
+    });
+    assert.equal(await w.run(), 2, w.text());
+    assert.match(w.text(), /REFUSED \(10\) homeowner-web: .*may still be starting/);
+  });
+
+  test('main red at its newest commit says so, rather than asking for a redeploy', async () => {
+    const w = behindWorld({
+      files: ['apps/homeowner/src/page.tsx'],
+      headCi: { ...PASSED_LONG_AGO, conclusion: 'failure' },
+    });
+    assert.equal(await w.run(), 1, w.text());
+    assert.match(w.text(), /FAIL \(10\) homeowner-web: .*concluded failure: main is red/);
+  });
+
+  test('a serving commit git cannot relate to main is ambiguous (exit 2)', async () => {
+    const w = world({
+      statuses: { [SHA]: combined(), [NEWER]: docsOnlyNewer },
+      compare: { [SHA]: { status: 'ahead', commits: [{ sha: NEWER }] } },
+      git: (args) => ({ status: args[0] === 'merge-base' ? 1 : 0, stdout: '' }),
+    });
+    assert.equal(await w.run(), 2, w.text());
+    assert.equal(linesOf(w, 'REFUSED', 10).length, SERVICES.length);
   });
 });

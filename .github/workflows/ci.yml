@@ -7,9 +7,23 @@
 #
 #   static       lint, format:check, typecheck, test:architecture, test, build, bundles:check,
 #                contracts:validate, db:validate (no service)
-#   integration  the integration suites and the restore drill rehearsal (PostgreSQL and Redis)
-#   browser      the browser end-to-end suites (PostgreSQL)
+#   integration  the integration suites and the restore drill rehearsal (PostgreSQL and Redis), in
+#                three parts on three runners: every package but the API, and each half of the API
+#   browser      the browser end-to-end suites (PostgreSQL), in four parts on four runners
 #   checks       the gate: needs all three, runs always, and fails unless every one succeeded
+#
+# CI speed (2026-12; docs/implementation/ci-speed-2026-12.md): the parts of a matrix job are one
+# result to the gate (any failed, cancelled or skipped part makes it `failure`/`cancelled`), and
+# `scripts/ci-suites.mjs` decides what each part runs: a pull request that changes only domain
+# packages, web apps or documentation runs only the affected packages' integration suites; a push
+# to main, and any change to shared code, migrations, the API, the workers, scripts, tests or this
+# file, runs everything. A draft pull request runs no work job (its `checks` is red until it is
+# marked ready, which runs everything). Only pull request runs cancel a superseded run of the same
+# ref. Main runs are never cancelled in progress, because the hosting platform deploys a commit only
+# when its check suite succeeds and a cancelled main run silently skipped its deploy; they still
+# share one group, so they finish in merge order and an older commit can never deploy after a newer
+# one (GitHub drops a main run still waiting while a newer one queues; the newer run's build holds
+# its changes, and smoke check (10) fails any service left behind main).
 #
 # Branch protection requires the status named `checks`, and the merge tooling reads the run's
 # conclusion. `checks` runs with `if: always()`, so it is never skipped (a skipped required check
@@ -29,6 +43,7 @@ name: CI
 
 on:
   pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
   push:
     branches:
       - main
@@ -38,7 +53,7 @@ permissions:
 
 concurrency:
   group: ci-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
   TURBO_TELEMETRY_DISABLED: '1'
@@ -48,6 +63,7 @@ jobs:
   static:
     name: static
     runs-on: ubuntu-latest
+    if: github.event.pull_request.draft != true
     # about 18 min measured in one job (lint 6.2, typecheck 2.0, test 4.3, build 1.7, setup); the cap
     # bounds a hung run at about 1.7 times that
     timeout-minutes: 30
@@ -105,8 +121,14 @@ jobs:
   integration:
     name: integration
     runs-on: ubuntu-latest
-    # about 19 min of suites (run of #499) plus setup and the builds they depend on
-    timeout-minutes: 40
+    if: github.event.pull_request.draft != true
+    # each part about 8 min of suites at most (run of 2026-12-01: the API 8.4 min of 15 in one job)
+    # plus setup and the builds they depend on
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [rest, api-1, api-2]
     services:
       postgres:
         image: postgres:16
@@ -150,8 +172,9 @@ jobs:
       - uses: actions/cache@v4
         with:
           path: .turbo/cache
-          key: turbo-${{ runner.os }}-integration-${{ github.sha }}
+          key: turbo-${{ runner.os }}-integration-${{ matrix.part }}-${{ github.sha }}
           restore-keys: |
+            turbo-${{ runner.os }}-integration-${{ matrix.part }}-
             turbo-${{ runner.os }}-integration-
             turbo-${{ runner.os }}-
       - run: pnpm install --frozen-lockfile
@@ -165,16 +188,18 @@ jobs:
       # suites (unit and integration) run; every other run skips it.
       - run: pnpm ci:media-tools
         if: steps.scope.outputs.media_tools == 'true'
-      # Four packages at a time (CI run time, 2026-11). Each package's suites run in their own
+      # The part's suites (scripts/ci-suites.mjs): `rest` runs every package but the API four at a
+      # time and then the restore drill rehearsal (FIX-DATA-006 D5); `api-1` and `api-2` each run half
+      # of the API's files. As before (CI run time, 2026-11), each package's suites run in their own
       # database on the one server, `fixora_test__<package>`, created empty before its files and
       # dropped after them by the Vitest global setup of @fixora/platform-database, so the suites
       # that drop the schemas they own (FIX-SEC-003 S-11, D-11) never see another package's schemas;
       # files still run one at a time within a package. FIXORA_INTEGRATION_REDIS_ISOLATION gives each
-      # Redis-using package its own logical database of the redis service. Then, in the same step
-      # and after them, the restore drill rehearsal (FIX-DATA-006 D5).
-      - run: pnpm test:integration --concurrency=4 && pnpm test:integration:recovery
+      # Redis-using package its own logical database of the redis service.
+      - run: pnpm ci:integration
         if: steps.scope.outputs.docs_only != 'true'
         env:
+          CI_SUITE_PART: ${{ matrix.part }}
           DATABASE_URL: postgres://fixora@localhost:5432/fixora_test
           REDIS_URL: redis://localhost:6379/0
           FIXORA_INTEGRATION_REDIS_ISOLATION: '1'
@@ -182,8 +207,14 @@ jobs:
   browser:
     name: browser
     runs-on: ubuntu-latest
-    # about 17.4 min of browser suites (run of #499) plus setup and the app builds
-    timeout-minutes: 40
+    if: github.event.pull_request.draft != true
+    # each part about 6 min of browser suites (21.1 min in one job, run of 2026-12-01) plus setup
+    # and the app builds
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [1, 2, 3, 4]
     services:
       postgres:
         image: postgres:16
@@ -218,8 +249,9 @@ jobs:
       - uses: actions/cache@v4
         with:
           path: .turbo/cache
-          key: turbo-${{ runner.os }}-browser-${{ github.sha }}
+          key: turbo-${{ runner.os }}-browser-${{ matrix.part }}-${{ github.sha }}
           restore-keys: |
+            turbo-${{ runner.os }}-browser-${{ matrix.part }}-
             turbo-${{ runner.os }}-browser-
             turbo-${{ runner.os }}-
       - run: pnpm install --frozen-lockfile
@@ -237,9 +269,13 @@ jobs:
           key: playwright-${{ runner.os }}-1.64.1
       - run: pnpm e2e:install
         if: steps.scope.outputs.docs_only != 'true'
-      - run: pnpm test:e2e
+      # The part's browser suites (scripts/ci-suites.mjs): parts 1 and 2 each half of the chromium
+      # and pwa projects (part 2 also the operations and management suites), parts 3 and 4 each half
+      # of the technician projects; each part has its own database, API and web servers.
+      - run: pnpm ci:e2e
         if: steps.scope.outputs.docs_only != 'true'
         env:
+          CI_SUITE_PART: ${{ matrix.part }}
           DATABASE_URL: postgres://fixora@localhost:5432/fixora_test
       # Owner decision, founder round 32, 2026-11-30: when a step of this job has failed, keep the
       # Playwright traces and screenshots the suites already write (Playwright's default output
@@ -247,11 +283,12 @@ jobs:
       # cannot turn a passing job red, and a failed job stays failed whatever it does. The repository
       # is public, so these artifacts are downloadable by any signed-in GitHub user: the job reads no
       # secret and the harness uses fixture identities and tokens only. Keep it that way, or remove
-      # this step first. scripts/check-ci-workflow.mjs holds the step to exactly this shape.
+      # this step first. scripts/check-ci-workflow.mjs holds the step to exactly this shape; its one
+      # expression is the part number (a fixed matrix value), so each failed part keeps its own artifact.
       - uses: actions/upload-artifact@v4
         if: failure() && steps.scope.outputs.docs_only != 'true'
         with:
-          name: e2e-test-results
+          name: e2e-test-results-${{ matrix.part }}
           path: |
             tests/e2e/test-results
             apps/operations/test-results
