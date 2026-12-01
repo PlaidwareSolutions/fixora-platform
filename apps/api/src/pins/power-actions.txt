@@ -47,6 +47,8 @@ reviseTechnicianSkills
 revokePartnerEntitlement
 revokeRole
 rotateIntegrationCredential
+scheduleCampaign
+startCampaignRun
 suspendUser
 syncExternalCatalog
 takeOverServiceRequest
