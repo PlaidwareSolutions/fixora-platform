@@ -188,6 +188,11 @@ async function onIntentWithPerson(
       ? undefined
       : await runtime.reconciliation.loadReconciliationItem(tx, intent.reconciliationItemId);
   if (linked?.status === 'OPEN') return settled('KEPT', linked.id);
+  // re-review MINOR: the same decline again (a later or retried event) disagrees with nothing; it is
+  // kept with the resolved item rather than opened as a conflict
+  if (fact.outcome === 'DECLINED' && linked?.kind === 'PROVIDER_DECLINED') {
+    return settled('KEPT', linked.id);
+  }
   const itemId = await openUnlinkedItem(
     runtime,
     tx,

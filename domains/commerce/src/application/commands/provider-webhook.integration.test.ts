@@ -1180,6 +1180,15 @@ describe('FIX-COM-004 Part 2: the provider webhook recorder (ProcessProviderWebh
     );
     // nothing is applied: the capture stays with a person
     expect(await stateOf(paymentId)).toBe('CAPTURE_PENDING');
+    // re-review MINOR: the same decline again under a new event id disagrees with nothing
+    const again = await deliver(`evt_decl_again_${randomUUID().slice(0, 8)}`, {
+      subject: 'CAPTURE',
+      outcome: 'DECLINED',
+      providerReference: 'ch_1',
+      operationId,
+    });
+    expect(again.outcome).toMatchObject({ disposition: 'KEPT', reconciliationItemId: declined.id });
+    expect(await itemsOf(paymentId)).toHaveLength(2);
   });
 
   test('Part 2 review MINOR-1: resolving an unlinked item names its operation in the audit', async () => {

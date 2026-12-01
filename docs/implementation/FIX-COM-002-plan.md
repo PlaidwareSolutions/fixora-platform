@@ -243,3 +243,10 @@ One order-dependent assertion found by the merge run was fixed: with the test cl
 **Results** (2026-12-01): `turbo run typecheck lint` commerce and api green; Commerce unit 545 (the repository walk pin 52 to 53), contract 5, integration 14 files (provider-webhook 31); `apps/api` route, staff-route and contract tests 818; prettier clean.
 
 **Break-by-hand of the round** (3 of 3): BH-R1 the MAJOR-1 branch off (the late fact `KEPT` again: the MAJOR-1 test fails); BH-R2 the unlinked item's operation not read (the MINOR-1 test fails); BH-R3 the payment cross-check off (the no-record test fails on the other payment's row).
+
+### Re-review round (no blocker or major; one minor, three notes)
+
+| Finding | Change |
+| --- | --- |
+| MINOR (a late decline repeating the decline the item was opened for became a `PROVIDER_ANSWER_CONFLICT`) | `onIntentWithPerson`: a `DECLINED` fact about an intent whose resolved item is `PROVIDER_DECLINED` is kept with that item; the MAJOR-1 test delivers the same decline again under a new event id (`KEPT`, no new item). BH-R4: the branch off, the MAJOR-1 test fails |
+| NOTES | One item per distinct late event (grouping by operation is the Operations queue's, G-COM-004-6); the Part 3 sweep must route a re-joined fact about a `RECONCILIATION` intent through the same branch (recorded for FIX-COM-004 Part 3); a foreign item id briefly locks the other payment's intent before `ITEM_NOT_FOUND` (staff only; accepted) |
