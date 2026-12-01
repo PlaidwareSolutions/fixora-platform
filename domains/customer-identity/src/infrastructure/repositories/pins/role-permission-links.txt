@@ -84,6 +84,9 @@ platform_admin dispatch.exception.read
 platform_admin dispatch.match
 platform_admin equipment.write
 platform_admin fact.dispute
+platform_admin feature-flag.decide
+platform_admin feature-flag.propose
+platform_admin feature-flag.read
 platform_admin geography.manage
 platform_admin geography.read
 platform_admin job-failure.read

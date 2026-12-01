@@ -326,3 +326,20 @@ Carried from earlier registers and relevant here (references only, section 3): O
 - Whether "pricing administration" was meant for a price list Fixora does not have (OD-W9-19).
 - Whether round 23's second-person list was meant to be complete or only the Wave 8 list (question 7).
 - Whether a change of model version within Anthropic is a vendor decision for the founder or an operational one for staff (OD-W9-17).
+
+## 5. Raised at planning: FIX-PLAT-010 (feature flag store and governed write path)
+
+Registered by `docs/implementation/FIX-PLAT-010-plan.md` (section 4). Neither changes a decision above.
+
+### OD-PLAT-010-01 Two new staff power actions: proposing and approving a flag rollout (owner; process; told under OD-W8-24 A)
+
+- **Adopted by the lead under OD-W8-24 option A (2026-12-01); the founder is told, as the rule requires.**
+- **Question.** Must a staff member have signed in within 15 minutes to propose or approve a feature flag rollout?
+- **Why.** OD-W8-24 A makes every new command that changes a governed value a power action, added to `POWER_ACTIONS` (`apps/api/src/staff-routes.test.ts`) with the founder told. A flag state is a governed value under founder round 27. The staff role change, the precedent for the second person, does the same for its propose and approve.
+- **Options.** (A) Propose and approve are power actions; a decline, which changes nothing, is not. (B) Approve only. (C) Neither.
+- **Engineering recommendation.** A (built). **Placeholder:** A (the stricter rule).
+
+### G-PLAT-010-1 The proposer's continued eligibility at approval (engineering)
+
+- **Gap.** The staff role change checks at approval that its proposer still holds the propose permission (FIX-ID-009 review m-2). The flag store cannot do the same: it lives in a platform package and may not read identity tables (ADR-0012 R11). A rollout proposed by someone whose `platform_admin` role was later removed can still be approved by a second `platform_admin`. The approver is still a second, authorised and recently signed-in person, and the proposal and approval are both audited.
+- **Closing it.** An identity port (`isStaffGrantActive(userId, permission)`) composed into the approve route by `apps/api`, called inside the approval transaction. No founder decision needed.

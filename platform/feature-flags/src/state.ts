@@ -37,7 +37,8 @@ export interface FlagState {
 
 const MAX_VERSION_LENGTH = 64;
 const MAX_ATTRIBUTE_LENGTH = 64;
-const MAX_RULES = 1000;
+/** The most rules one state holds (an implementation bound, FIX-PLAT-007). */
+export const MAX_FLAG_RULES = 1000;
 const CONTROL_CHARACTER = /\p{Cc}/u;
 
 export function isTargetValue(value: unknown): value is string {
@@ -89,6 +90,26 @@ function readRule(value: unknown): FlagRule | undefined {
 }
 
 /**
+ * Reads a list of rules exactly as a state carries them (FIX-PLAT-010: the governed write path
+ * accepts only what the resolver would read): at most `MAX_FLAG_RULES` well-formed rules naming only the
+ * targeting attributes, in order. Returns a frozen copy, or `undefined`. Never throws.
+ */
+export function readFlagRules(value: unknown): readonly FlagRule[] | undefined {
+  try {
+    if (!Array.isArray(value) || value.length > MAX_FLAG_RULES) return undefined;
+    const copied: FlagRule[] = [];
+    for (const rule of value as unknown[]) {
+      const read = readRule(rule);
+      if (read === undefined) return undefined;
+      copied.push(read);
+    }
+    return Object.freeze(copied);
+  } catch {
+    return undefined;
+  }
+}
+
+/**
  * Reads what a source returned as the state of `flag`, or `undefined` when it is not exactly one:
  * the right flag, a version identifier, and a list of well-formed rules with only the known
  * targeting attributes. Returns a frozen copy. Never throws.
@@ -105,15 +126,9 @@ export function readFlagState(value: unknown, flag: string): FlagState | undefin
     ) {
       return undefined;
     }
-    const rules: unknown = value.rules;
-    if (!Array.isArray(rules) || rules.length > MAX_RULES) return undefined;
-    const copied: FlagRule[] = [];
-    for (const rule of rules as unknown[]) {
-      const read = readRule(rule);
-      if (read === undefined) return undefined;
-      copied.push(read);
-    }
-    return Object.freeze({ flag, version, rules: Object.freeze(copied) });
+    const rules = readFlagRules(value.rules);
+    if (rules === undefined) return undefined;
+    return Object.freeze({ flag, version, rules });
   } catch {
     return undefined;
   }

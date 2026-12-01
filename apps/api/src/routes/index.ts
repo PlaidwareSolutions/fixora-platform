@@ -26,6 +26,7 @@ import {
 import { type EmailWebhookComposition, emailWebhookRoutes } from './email-webhook.js';
 import { type TrustRiskRoutesOptions, trustRiskRoutes } from './trust-risk.js';
 import { type OperationsRoutesOptions, operationsRoutes } from './operations.js';
+import { type FeatureFlagRoutesOptions, featureFlagRoutes } from './feature-flags.js';
 import { type PlatformRecordRoutesOptions, platformRecordRoutes } from './platform-records.js';
 
 /**
@@ -86,6 +87,11 @@ export interface ApiDomains {
    * platform packages, not a domain; each read writes its own audit row (OD-W8-08 A).
    */
   readonly platformRecords: PlatformRecordRoutesOptions;
+  /**
+   * FIX-PLAT-010: the feature flag administration (the staff list, and a rollout proposed by one
+   * person and approved or declined by another), over the platform flag store, not a domain.
+   */
+  readonly featureFlags: FeatureFlagRoutesOptions;
   /** FIX-OPS-002 Part 1: the Operations case and queue routes under `/api/v1/manage/ops`. */
   readonly operations: OperationsRoutesOptions;
 }
@@ -119,6 +125,7 @@ export function apiRoutes(
     ...contractorJobReportRoutes(domains.contractorJobReport),
     ...commerceRoutes(domains.commerce),
     ...platformRecordRoutes(domains.platformRecords),
+    ...featureFlagRoutes(domains.featureFlags),
     ...operationsRoutes(domains.operations),
   ];
 }

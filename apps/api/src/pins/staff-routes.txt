@@ -1,6 +1,7 @@
 activatePolicyVersion
 activateTechnician
 addOpsCaseNote
+approveFeatureFlagRollout
 approvePolicyVersion
 approveRoleChange
 approveTechnician
@@ -30,6 +31,7 @@ createSuppression
 createTrade
 createWorkOrder
 decideClaim
+declineFeatureFlagRollout
 declineRoleChange
 escalateManualDispatch
 escalateOpsCase
@@ -61,6 +63,7 @@ listAuditEvents
 listClaims
 listComplaints
 listEndedAssignmentWorkOrders
+listFeatureFlags
 listHeldCases
 listHumanReviewQueue
 listIncidents
@@ -93,6 +96,7 @@ overrideTechnicianAvailability
 placeRetentionHold
 previewPolicy
 proposeComplaintResolution
+proposeFeatureFlagRollout
 proposeRoleChange
 reconcilePayment
 recordBackgroundCheck

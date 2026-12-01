@@ -1,18 +1,18 @@
 # @fixora/platform-feature-flags
 
-The one platform interface for release control. Created by **FIX-PLAT-007**. Server-only and
-data-free: a flag is declared once in code with no default, its targeting state is supplied through
+The one platform interface for release control. Created by **FIX-PLAT-007**; the PostgreSQL flag
+store and its governed write path added by **FIX-PLAT-010**. Server-only: a flag is declared once in code with no default, its targeting state is supplied through
 the `FlagSource` port, and `resolveFlag` answers on or off with an explicit reason, off whenever the
 state is missing, invalid, unreachable or unmatched.
 
-| Item         | Value                                                                                                                                                                     |
-| ------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Directory    | `platform/feature-flags` (Repository & Workspace Specification section 2)                                                                                                 |
-| Entry points | `@fixora/platform-feature-flags` and `@fixora/platform-feature-flags/testing` (the in-memory source, test-only)                                                           |
-| Preset       | `@fixora/tsconfig/node.json`: server-only (`ARCH_BROWSER_SERVER_IMPORT`); flags are resolved on the server, and client delivery is not decided here                       |
-| Dependencies | `@fixora/shared-types` only; no authorisation, policy, database, configuration, vendor or flag-service dependency                                                         |
-| Flag store   | none yet: no table, migration or environment variable; where flag state is stored and who administers it are open (FIX-PLAT-007 finding F-3)                              |
-| Authority    | Architecture Constitution sections 12.2 and 13; Initial Deployment Specification section 38; Day-4 Target Architecture section 37; the FIX-PLAT-007 implementation record |
+| Item         | Value                                                                                                                                                                                                                                                |
+| ------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Directory    | `platform/feature-flags` (Repository & Workspace Specification section 2)                                                                                                                                                                            |
+| Entry points | `@fixora/platform-feature-flags` (declaration, catalog, resolution); `@fixora/platform-feature-flags/store` (the PostgreSQL store, its commands, reads and `FlagSource`); `@fixora/platform-feature-flags/testing` (the in-memory source, test-only) |
+| Preset       | `@fixora/tsconfig/node.json`: server-only (`ARCH_BROWSER_SERVER_IMPORT`); flags are resolved on the server, and client delivery is not decided here                                                                                                  |
+| Dependencies | the root entry: `@fixora/shared-types` only; `./store` adds `@fixora/platform-database`, `@fixora/platform-audit` and `@fixora/platform-errors`; no authorisation, policy, identity, vendor or flag-service dependency                               |
+| Flag store   | `platform.feature_flags` (versioned states) and `platform.feature_flag_rollouts` (proposals and decisions), migration `0105` (FIX-PLAT-010); no environment variable                                                                                 |
+| Authority    | Architecture Constitution sections 12.2 and 13; Initial Deployment Specification section 38; Day-4 Target Architecture section 37; the FIX-PLAT-007 implementation record; the FIX-PLAT-010 implementation record                                    |
 
 ## A flag is release control, not authority
 
@@ -37,7 +37,7 @@ export const EXAMPLE_NEW_FLOW = defineFlag({
 // In the handler, after authorisation:
 const rollout = await resolveFlag(
   { flag: EXAMPLE_NEW_FLOW, context: { environment, market, subject: requestRef } },
-  { source }, // the FlagSource the bootstrap composes; none exists yet
+  { source }, // the FlagSource the bootstrap composes (the PostgreSQL source)
 );
 return rollout.enabled ? newFlow(request) : existingFlow(request);
 ```
@@ -52,7 +52,7 @@ A state is `{ flag, version, rules }`; each rule is `{ target, enabled: true, pe
 `{ target, enabled: false }`, where `target` names any of `TARGET_ATTRIBUTES` (`environment`,
 `market`, `trade`, `cohort`). The resolver reads the state strictly (exact keys, non-blank values,
 an integer percentage from 0 to 100, at most 1000 rules) and keeps the order the source supplies.
-No source implementation ships here except the test source.
+The PostgreSQL source (`./store`) and the test source are the two implementations.
 
 ## Resolution
 
@@ -85,10 +85,37 @@ exposure information a caller can record. No telemetry pipeline is defined here.
 anything else; `setUnavailable(error)`, `setAvailable()` and `lookupCount` support the failure
 paths. Test-only by contract.
 
+## The catalog
+
+`createFlagCatalog(definitions)` is the closed list of the flags an application declares: only
+`defineFlag` results, no duplicate key, kept in key order. Each bootstrap builds it from its own
+`flag-definitions.ts` (`apps/api`, `apps/worker`; both empty today) before anything opens. Only a
+declared flag can hold state, be proposed or be read from the store.
+
+## The store (`@fixora/platform-feature-flags/store`, FIX-PLAT-010)
+
+- **Tables.** `platform.feature_flags` holds one row per version (`flag`, `version`, `rules`,
+  `rollout_id`): append-only, versions from 1 without gaps, each row tied by a composite foreign key
+  to the APPROVED rollout that created it. `platform.feature_flag_rollouts` holds each proposed
+  change or rollback, decided once (APPROVED or DECLINED), never deleted. A database check refuses
+  rules outside the four targeting attributes and the percentage, and refuses an approval by the
+  proposer. No default and no row of an undeclared flag is ever written.
+- **Commands** (`createFlagCommands`): `proposeFlagRollout` (a change with the full rule list, or a
+  rollback that restores the previous version's rules), `approveFlagRollout` (a different staff
+  member; writes the next version) and `declineFlagRollout` (any holder of the decide key, the
+  proposer included, as a withdrawal). Each takes the caller's transaction, an expected version, a
+  reason, serialises per flag with a transaction-level advisory lock and writes one audit row
+  (`platform.feature_flag.propose` / `.approve` / `.decline`, the rules as a digest). A stale
+  version is `VERSION_CONFLICT`; one open rollout per flag. The package authorises nothing: the
+  routes do (`platform_admin` only).
+- **Reads** (`createFlagReads`): the staff list of declared flags with their current state and open
+  rollout.
+- **Source** (`createPostgresFlagSource`): reads the current state of a declared flag on the
+  decision pool, caches a success for `FLAG_CACHE_TTL_MS` (30 s), never caches a failure (which
+  resolves off, `source-unavailable`) and shares one read between concurrent lookups.
+
 ## Boundaries
 
-Not here, deliberately: any table, migration, environment variable or other flag store; write or
-administration commands and screens; client or service-worker delivery; flag events; audit writes;
-caching; logging and metrics; error codes; any real flag. Flag governance, targeting attributes
-beyond the four, exposure telemetry and delivery remain the open findings of the FIX-PLAT-007
-record.
+Not here, deliberately: client or service-worker delivery; flag events; logging and metrics; any
+real flag; the Management screen (FIX-MGMT-006). Targeting attributes beyond the four and exposure
+telemetry remain the open findings of the FIX-PLAT-007 record.

@@ -42,6 +42,9 @@ dispatch.exception.read
 dispatch.match
 equipment.write
 fact.dispute
+feature-flag.decide
+feature-flag.propose
+feature-flag.read
 geography.manage
 geography.read
 household-invitation.accept
