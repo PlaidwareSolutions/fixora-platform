@@ -475,8 +475,8 @@ Record: `docs/implementation/FIX-HO-019-plan.md`. OD-W7-20 option A (lead-adopte
 - **Gone:** at sign-out, a person change, any `signed_out` or `session_expired` state
   (`src/lib/offline/wire.ts`), a 403 or 404 on the home, the home leaving the person's list, a new
   build's activation, the worker switch, a copy whose owner tag (a SHA-256 digest of the signed-in
-  person's provider subject) is not the reader's (every copy then goes), and `keepUntil` (confirmed time plus the 30-day session
-  length: a placeholder bound until FD-14 F-4, OD-HO-019-01). Not encrypted (plan D-8).
+  person's provider subject) is not the reader's (every copy then goes), and `keepUntil` (confirmed time plus 7 days, never past the
+  session: OD-HO-019-01 option B, provisional since 2026-12-01). Not encrypted (plan D-8).
 - **Critical mutations offline:** never committed without the server's answer, nothing queued or
   resent by itself (`src/lib/offline/mutations.ts`; each one tested in `mutations.test.ts`; every
   non-GET operation the app calls must be classified).
