@@ -22,7 +22,7 @@ describe('FIX-INT-001: every repository method refuses a call outside a transact
       'operationRepository',
       'projectionRepository',
     ]);
-    expect(entries).toHaveLength(29);
+    expect(entries).toHaveLength(31);
   });
 
   test.each(entries)('$name', async ({ call }) => {

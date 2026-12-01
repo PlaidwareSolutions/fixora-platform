@@ -47,13 +47,18 @@ erasure participant). The plan and its decision list are in
   a subject is assigned only while the experiment is `RUNNING`, so no assignment exists. One
   assignment per experiment version and person, recorded once (invariant 4).
 - **Separate evaluation stages (invariant 5).** The prediction, the human review, the technician
-  finding and the final outcome have their own columns, each written once.
-- **Rebuildable (invariant 6).** Facts and metric values are deleted only while their projection
-  is `REBUILDING`. The guard assumes READ COMMITTED and refuses any other isolation level.
+  finding and the final outcome have their own columns, each written once, each from its own
+  canonical event, and none before the prediction. The confidence is `numeric(5, 4)`.
+- **Rebuildable (invariant 6).** A rebuild deletes facts and metric values only while their
+  projection is `REBUILDING`, and a committed value gains a source only then. The guards assume
+  READ COMMITTED and refuse any other isolation level.
 - **Deletion and retention (OD-W9-14, OD-W9-21).** Every table is a deferred retention class.
   Projections, definitions and experiments are never deleted. The two person-linked tables,
   `model_evaluations` and `experiment_assignments`, admit row DELETE for FIX-INT-004's withdrawal
-  and erasure paths; their repositories expose that delete. Erasure is not activated for real
+  and erasure paths; their repositories expose that delete. Facts and metric value sources are
+  pseudonymous (each names a canonical event that names a person): they are `CONFIDENTIAL`, and
+  `deleteBySourceEvents` removes them by source event for the same paths, keeping metric values
+  as de-identified counts. Erasure is not activated for real
   users before FIX-INT-004 is merged (`docs/runbooks/account-erasure.md`).
 
 ## Boundary

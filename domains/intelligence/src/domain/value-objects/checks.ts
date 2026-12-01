@@ -29,9 +29,17 @@ export const isCount = (value: unknown): value is number =>
   typeof value === 'number' && Number.isSafeInteger(value) && value >= 0 && value <= MAX_INTEGER;
 export const isDate = (value: unknown): value is Date =>
   value instanceof Date && !Number.isNaN(value.getTime());
-/** A model confidence, as Diagnosis & AI records it: a finite number from 0 to 1. */
+/**
+ * A model confidence, as Diagnosis & AI records it: a finite number from 0 to 1 with at most four
+ * decimal places, which `numeric(5, 4)` stores exactly and a JavaScript number reads back unchanged
+ * (review m-2): a finer value is refused, never rounded.
+ */
 export const isConfidence = (value: unknown): value is number =>
-  typeof value === 'number' && Number.isFinite(value) && value >= 0 && value <= 1;
+  typeof value === 'number' &&
+  Number.isFinite(value) &&
+  value >= 0 &&
+  value <= 1 &&
+  Number(value.toFixed(4)) === value;
 export const isPositiveLimit = (value: unknown): value is number =>
   typeof value === 'number' && Number.isSafeInteger(value) && value >= 1 && value <= 1000;
 

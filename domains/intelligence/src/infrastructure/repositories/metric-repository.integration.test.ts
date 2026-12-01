@@ -1,3 +1,4 @@
+import type { Transaction } from '@fixora/platform-database';
 import * as testing from '@fixora/platform-database/testing';
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 
@@ -250,5 +251,116 @@ describe('FIX-INT-001: the metric repository', () => {
     expect(sources.rows[0]?.n).toBe('0');
     // the definition it named is untouched
     expect(await inTx((tx) => metrics.loadMetricDefinition(tx, definition.id))).toEqual(definition);
+  });
+
+  test('review M-1: the erasure path deletes the sources naming given events at any projection state; the value stays as a count', async () => {
+    const projection = await inTx((tx) => projectionIn(tx, 'CURRENT'));
+    const definition = await inTx((tx) =>
+      metrics.defineMetricVersion(tx, { metricKey: newCode('REQUESTS'), valueKind: 'COUNT' }),
+    );
+    const [erased, kept] = [newId(), newId()];
+    const { metricValue } = await inTx((tx) =>
+      metrics.recordMetricValue(
+        tx,
+        valueOf(definition, projection.id, { numerator: 2, sourceEventIds: [erased, kept] }),
+      ),
+    );
+    const other = await inTx((tx) =>
+      metrics.recordMetricValue(
+        tx,
+        valueOf(definition, projection.id, {
+          marketId: newId(),
+          numerator: 1,
+          sourceEventIds: [erased],
+        }),
+      ),
+    );
+    expect(await inTx((tx) => metrics.deleteBySourceEvents(tx, [erased]))).toEqual({ deleted: 2 });
+    expect(await inTx((tx) => metrics.loadMetricValue(tx, metricValue.id))).toEqual({
+      ...metricValue,
+      sourceEventIds: [kept],
+    });
+    expect((await inTx((tx) => metrics.loadMetricValue(tx, other.metricValue.id)))?.numerator).toBe(
+      1,
+    );
+    // the setting lasts one statement: a plain delete afterwards in the same transaction is refused
+    const after = await refusal(
+      inTx(async (tx) => {
+        await metrics.deleteBySourceEvents(tx, [newId()]);
+        await tx.query('DELETE FROM intelligence.metric_value_sources WHERE metric_value_id = $1', [
+          metricValue.id,
+        ]);
+      }),
+    );
+    expect(after.constraint).toBe('metric_value_sources_value_present');
+    await expect(inTx((tx) => metrics.deleteBySourceEvents(tx, []))).rejects.toThrow(
+      /^deleteBySourceEvents: sourceEventIds must be 1 to 1000 distinct lowercase uuids/,
+    );
+  });
+
+  test('review m-1: a committed value gains a source only while its projection is REBUILDING; a non-zero count needs a source', async () => {
+    const projection = await inTx((tx) => projectionIn(tx, 'CURRENT'));
+    const definition = await inTx((tx) =>
+      metrics.defineMetricVersion(tx, { metricKey: newCode('REQUESTS'), valueKind: 'COUNT' }),
+    );
+    const { metricValue } = await inTx((tx) =>
+      metrics.recordMetricValue(tx, valueOf(definition, projection.id)),
+    );
+    const add = (tx: Transaction) =>
+      tx.query(
+        'INSERT INTO intelligence.metric_value_sources (metric_value_id, source_event_id) VALUES ($1, $2)',
+        [metricValue.id, newId()],
+      );
+    expect((await refusal(inTx(add))).constraint).toBe('metric_value_sources_value_closed');
+    const isolation = await refusal(
+      inTx(async (tx) => {
+        await tx.query('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ');
+        await add(tx);
+      }),
+    );
+    expect(isolation.constraint).toBe('metric_value_sources_read_committed');
+    await inTx((tx) =>
+      projections.saveProjectionState(tx, {
+        id: projection.id,
+        expectedVersion: projection.version,
+        state: 'REBUILDING',
+      }),
+    );
+    await inTx(add);
+    expect(
+      (await inTx((tx) => metrics.loadMetricValue(tx, metricValue.id)))?.sourceEventIds,
+    ).toHaveLength(4);
+    await expect(
+      inTx((tx) =>
+        metrics.recordMetricValue(
+          tx,
+          valueOf(definition, projection.id, {
+            marketId: newId(),
+            numerator: 2,
+            sourceEventIds: [],
+          }),
+        ),
+      ),
+    ).rejects.toThrow(
+      /^recordMetricValue: sourceEventIds must be at least one source event for a non-zero numerator/,
+    );
+  });
+
+  test('review m-4: a value of the same version, period and place from another projection is a conflict, never returned', async () => {
+    const [first, second] = [
+      await inTx((tx) => projectionIn(tx, 'CURRENT')),
+      await inTx((tx) => projectionIn(tx, 'CURRENT')),
+    ];
+    const definition = await inTx((tx) =>
+      metrics.defineMetricVersion(tx, { metricKey: newCode('REQUESTS'), valueKind: 'COUNT' }),
+    );
+    const stored = await inTx((tx) => metrics.recordMetricValue(tx, valueOf(definition, first.id)));
+    expect(
+      await refusal(inTx((tx) => metrics.recordMetricValue(tx, valueOf(definition, second.id)))),
+    ).toEqual({ code: 'INTELLIGENCE_WRITE_CONFLICT', constraint: undefined });
+    // the same projection's redelivery still returns the stored value
+    expect(
+      await inTx((tx) => metrics.recordMetricValue(tx, valueOf(definition, first.id))),
+    ).toEqual({ metricValue: stored.metricValue, created: false });
   });
 });

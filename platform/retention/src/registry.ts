@@ -1290,9 +1290,9 @@ export const RETENTION_CLASSES: RetentionRegistry = Object.freeze([
   intelligenceRecord(
     'intelligence-analytics-fact',
     'intelligence.analytics_facts',
-    'INTERNAL',
-    'Derived facts: a type, the source canonical event by reference, when it occurred and the market or service region (no person, household or location).',
-    'A fact holds no person; a rebuild of its projection deletes and re-derives it (invariant 6), and nothing else deletes it.',
+    'CONFIDENTIAL',
+    'Derived facts: a type, the source canonical event by reference, when it occurred and the market or service region. Pseudonymous: no person column, but the source event names a person in its producer records.',
+    'How long facts are kept is asked in the OD-W9-22 annex (OD-W9-21). Pseudonymous, so person-linked for erasure (FIX-INT-001 review M-1): a rebuild of its projection deletes and re-derives it (invariant 6), and the FIX-INT-004 erasure and withdrawal paths (USER_DELETION_DUE, ADR-0017; CONSENT_WITHDRAWN) delete it by source event through deleteBySourceEvents, which is not called yet.',
   ),
   intelligenceRecord(
     'intelligence-metric-definition',
@@ -1311,9 +1311,9 @@ export const RETENTION_CLASSES: RetentionRegistry = Object.freeze([
   intelligenceRecord(
     'intelligence-metric-value-source',
     'intelligence.metric_value_sources',
-    'INTERNAL',
-    'The canonical events a metric value counted, by reference (invariant 2).',
-    'A source holds no person; it is deleted only with its value.',
+    'CONFIDENTIAL',
+    'The canonical events a metric value counted, by reference (invariant 2). Pseudonymous: each event names a person in its producer records.',
+    'How long sources are kept is asked in the OD-W9-22 annex (OD-W9-21). Pseudonymous, so person-linked for erasure (FIX-INT-001 review M-1): deleted with its value, or by source event by the FIX-INT-004 erasure and withdrawal paths (USER_DELETION_DUE, ADR-0017; CONSENT_WITHDRAWN) through deleteBySourceEvents, which keep the value as a de-identified count; not called yet.',
   ),
   intelligenceRecord(
     'intelligence-experiment',

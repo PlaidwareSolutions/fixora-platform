@@ -40,6 +40,10 @@ describe('FIX-INT-001: input checks', () => {
     expect(isConfidence(0)).toBe(true);
     expect(isConfidence(1)).toBe(true);
     expect(isConfidence(0.73)).toBe(true);
+    // review m-2: four decimal places at most, refused rather than rounded
+    expect(isConfidence(0.1234)).toBe(true);
+    expect(isConfidence(0.12345)).toBe(false);
+    expect(isConfidence(1 / 3)).toBe(false);
     expect(isConfidence(1.01)).toBe(false);
     expect(isConfidence(Number.NaN)).toBe(false);
     expect(isPositiveLimit(1000)).toBe(true);

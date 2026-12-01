@@ -23,6 +23,8 @@ const tables = [...sql.matchAll(/^CREATE TABLE (intelligence\.[a-z_]+) \(/gm)].m
 );
 const intelligence = RETENTION_CLASSES.filter((entry) => entry.table.startsWith('intelligence.'));
 const PERSON_LINKED = ['intelligence.model_evaluations', 'intelligence.experiment_assignments'];
+/** Review M-1: no person column, but each row names a canonical event that names a person. */
+const PSEUDONYMOUS = ['intelligence.analytics_facts', 'intelligence.metric_value_sources'];
 
 describe('FIX-INT-001 D-15: one deferred retention class per intelligence table', () => {
   test('the migration creates the nine tables', () => {
@@ -56,13 +58,18 @@ describe('FIX-INT-001 D-15: one deferred retention class per intelligence table'
     }
   });
 
-  test('the person-linked classes name the FIX-INT-004 deletion paths; the others hold no person', () => {
+  test('the person-linked and pseudonymous classes name the FIX-INT-004 deletion paths; the others hold no person', () => {
     for (const entry of intelligence) {
       if (entry.status !== 'deferred' || entry.table === 'intelligence.aggregate_operations') {
         continue;
       }
       if (PERSON_LINKED.includes(entry.table)) {
         expect(entry.reason, entry.id).toMatch(/FIX-INT-004[\s\S]*USER_DELETION_DUE/);
+        expect(entry.classification, entry.id).toBe('CONFIDENTIAL');
+      } else if (PSEUDONYMOUS.includes(entry.table)) {
+        expect(entry.reason, entry.id).toMatch(
+          /Pseudonymous[\s\S]*FIX-INT-004[\s\S]*USER_DELETION_DUE[\s\S]*deleteBySourceEvents/,
+        );
         expect(entry.classification, entry.id).toBe('CONFIDENTIAL');
       } else {
         expect(entry.reason, entry.id).toMatch(/holds no person/);

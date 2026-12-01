@@ -330,4 +330,31 @@ describe('FIX-INT-001: the projection repository', () => {
     );
     expect(raw.constraint).toBe('event_projections_no_delete');
   });
+
+  test('review M-1: the erasure path deletes the facts of given source events at any projection state, and only theirs', async () => {
+    const current = await inTx((tx) => projectionIn(tx, 'CURRENT'));
+    const other = await inTx((tx) => projectionIn(tx, 'PENDING'));
+    const erased = newId();
+    await inTx((tx) => projections.recordFact(tx, factOf(current, { sourceEventId: erased })));
+    await inTx((tx) => projections.recordFact(tx, factOf(other, { sourceEventId: erased })));
+    const { fact: kept } = await inTx((tx) => projections.recordFact(tx, factOf(current)));
+    expect(await inTx((tx) => projections.deleteBySourceEvents(tx, [erased]))).toEqual({
+      deleted: 2,
+    });
+    expect(await inTx((tx) => projections.listFacts(tx, current.id, 10))).toEqual([kept]);
+    expect(await inTx((tx) => projections.listFacts(tx, other.id, 10))).toEqual([]);
+    // the setting lasts one statement: a plain delete afterwards in the same transaction is refused
+    const after = await refusal(
+      inTx(async (tx) => {
+        await projections.deleteBySourceEvents(tx, [newId()]);
+        await tx.query('DELETE FROM intelligence.analytics_facts WHERE id = $1', [kept.id]);
+      }),
+    );
+    expect(after.constraint).toBe('analytics_facts_not_rebuilding');
+    await expect(
+      inTx((tx) => projections.deleteBySourceEvents(tx, [erased, erased])),
+    ).rejects.toThrow(
+      /^deleteBySourceEvents: sourceEventIds must be 1 to 1000 distinct lowercase uuids/,
+    );
+  });
 });

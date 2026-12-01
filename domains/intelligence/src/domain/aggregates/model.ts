@@ -113,6 +113,15 @@ export interface ProjectionRepository {
    * for an unknown one.
    */
   clearFacts(tx: Transaction, eventProjectionId: string): Promise<{ readonly deleted: number }>;
+  /**
+   * The erasure and withdrawal path (review M-1; decision D-15): deletes every fact derived from one
+   * of these canonical events, in any projection and at any projection state. FIX-INT-004 calls it
+   * with the events that name the erased or withdrawing person. 1 to 1000 distinct ids.
+   */
+  deleteBySourceEvents(
+    tx: Transaction,
+    sourceEventIds: readonly string[],
+  ): Promise<{ readonly deleted: number }>;
 }
 
 // metric definition (decision D-7) and metric value aggregates (decision D-8) -------------------
@@ -180,7 +189,9 @@ export interface MetricRepository {
   /**
    * Idempotent per definition version, period, market and service region: a second record returns
    * the first with `created: false` and writes nothing. The value and its sources are written
-   * together.
+   * together; a non-zero numerator needs at least one source (review m-1). A stored value computed
+   * from another projection is `INTELLIGENCE_WRITE_CONFLICT`, never returned as this one's (review
+   * m-4).
    */
   recordMetricValue(
     tx: Transaction,
@@ -199,6 +210,14 @@ export interface MetricRepository {
   clearMetricValues(
     tx: Transaction,
     eventProjectionId: string,
+  ): Promise<{ readonly deleted: number }>;
+  /**
+   * The erasure and withdrawal path (review M-1; decision D-15): deletes every value source naming
+   * one of these canonical events. The values stay, as de-identified counts. 1 to 1000 distinct ids.
+   */
+  deleteBySourceEvents(
+    tx: Transaction,
+    sourceEventIds: readonly string[],
   ): Promise<{ readonly deleted: number }>;
 }
 

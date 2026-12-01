@@ -826,7 +826,7 @@ describe('the real retention registry (FD-14 statement 8)', () => {
         'deferred',
         '@fixora/domain-intelligence',
         'intelligence.analytics_facts',
-        'INTERNAL',
+        'CONFIDENTIAL',
       ],
       [
         'intelligence-metric-definition',
@@ -847,7 +847,7 @@ describe('the real retention registry (FD-14 statement 8)', () => {
         'deferred',
         '@fixora/domain-intelligence',
         'intelligence.metric_value_sources',
-        'INTERNAL',
+        'CONFIDENTIAL',
       ],
       [
         'intelligence-experiment',

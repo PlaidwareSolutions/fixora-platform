@@ -29,14 +29,23 @@ const sql = readFileSync(`${migrations}${file ?? 'missing'}`, 'utf8');
 const bodies = [...sql.matchAll(/^CREATE TABLE (intelligence\.[a-z_]+) \(\n([\s\S]*?)\n\);/gm)].map(
   (m) => ({ table: m[1] ?? '', body: (m[2] ?? '').replace(/--.*$/gm, '') }),
 );
-/** The first word and type of each column line (constraint lines start with CONSTRAINT or PRIMARY). */
+/**
+ * The first word, type and type modifier of each column line (constraint lines start with
+ * CONSTRAINT or PRIMARY). The modifier, as in `numeric(5, 4)`, is kept apart so the pinned type is
+ * the one `information_schema` reports.
+ */
 const columns = bodies.flatMap(({ table, body }) =>
-  [...body.matchAll(/^ {2}([a-z_]+) ([a-z ]+?)(?: NOT NULL| PRIMARY| DEFAULT| CONSTRAINT|,|$)/gm)]
+  [
+    ...body.matchAll(
+      /^ {2}([a-z_]+) ([a-z ]+?)(\(\d+(?:, ?\d+)?\))?(?: NOT NULL| PRIMARY| DEFAULT| CONSTRAINT|,|$)/gm,
+    ),
+  ]
     .filter((m) => m[1] !== undefined)
     .map((m) => ({
       table: table.replace('intelligence.', ''),
       name: m[1] ?? '',
       type: (m[2] ?? '').trim(),
+      modifier: m[3] ?? '',
     })),
 );
 
@@ -67,6 +76,12 @@ describe('FIX-INT-001 D-14 (static): exactly the pinned columns; no media, free-
         (c) => FORBIDDEN_TYPE.test(c.type) && !ALLOWED_NUMERIC.has(`${c.table}.${c.name}`),
       ),
     ).toEqual([]);
+  });
+
+  test('review m-2: the confidence is numeric(5, 4), and no other column carries a type modifier', () => {
+    expect(
+      columns.filter((c) => c.modifier !== '').map((c) => [c.table, c.name, c.modifier]),
+    ).toEqual([['model_evaluations', 'prediction_confidence', '(5, 4)']]);
   });
 
   test('no forecast, geospatial-cell or feature-projection table is created (OD-W9-16 A)', () => {

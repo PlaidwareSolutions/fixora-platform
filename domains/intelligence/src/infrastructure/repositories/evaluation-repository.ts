@@ -139,7 +139,7 @@ function assertPrediction(operation: string, prediction: PredictionStage): void 
     prediction.confidence === null || isConfidence(prediction.confidence),
     operation,
     'prediction.confidence',
-    'a number from 0 to 1 or null',
+    'a number from 0 to 1 with at most four decimals, or null',
   );
   for (const field of ['modelVersionId', 'promptVersionId', 'ruleVersionId'] as const) {
     assertThat(

@@ -47,6 +47,8 @@ const PATH_DELETED = [
   'model_evaluations',
 ];
 const PERSON_LINKED = ['experiment_assignments', 'model_evaluations'];
+/** Review M-1: no person column, but each row names a canonical event that names a person. */
+const PSEUDONYMOUS = ['analytics_facts', 'metric_value_sources'];
 
 describe('FIX-INT-001 AC-1, AC-3, AC-4: the intelligence schema', () => {
   const { inTx } = useTestDatabase(testing, { beforeAll, afterAll });
@@ -319,7 +321,7 @@ describe('FIX-INT-001 AC-1, AC-3, AC-4: the intelligence schema', () => {
     }
   });
 
-  test('every table carries its classification; the person-linked tables are CONFIDENTIAL and their person columns are marked never logged (Data Architecture section 9)', async () => {
+  test('every table carries its classification; the person-linked and pseudonymous tables are CONFIDENTIAL and their person and event columns are marked never logged (Data Architecture section 9; review M-1)', async () => {
     const comments = await rows<{ name: string; comment: string | null }>(
       `SELECT c.relname AS name, obj_description(c.oid) AS comment
        FROM pg_class c WHERE c.relnamespace = 'intelligence'::regnamespace AND c.relkind = 'r'`,
@@ -330,7 +332,9 @@ describe('FIX-INT-001 AC-1, AC-3, AC-4: the intelligence schema', () => {
     }
     const level = (name: string) => comments.find((r) => r.name === name)?.comment?.split(':')[0];
     for (const name of TABLES) {
-      expect(level(name), name).toBe(PERSON_LINKED.includes(name) ? 'CONFIDENTIAL' : 'INTERNAL');
+      expect(level(name), name).toBe(
+        PERSON_LINKED.includes(name) || PSEUDONYMOUS.includes(name) ? 'CONFIDENTIAL' : 'INTERNAL',
+      );
     }
     const columnComments = await rows<{ name: string; comment: string | null }>(
       `SELECT c.relname || '.' || a.attname AS name, col_description(c.oid, a.attnum) AS comment
@@ -341,6 +345,8 @@ describe('FIX-INT-001 AC-1, AC-3, AC-4: the intelligence schema', () => {
       'experiment_assignments.subject_user_id',
       'model_evaluations.subject_user_id',
       'model_evaluations.diagnostic_case_id',
+      'analytics_facts.source_event_id',
+      'metric_value_sources.source_event_id',
     ]) {
       expect(columnComments.find((r) => r.name === marked)?.comment, marked).toMatch(
         /^CONFIDENTIAL: .*never logged/,
@@ -363,6 +369,8 @@ describe('FIX-INT-001 AC-1, AC-3, AC-4: the intelligence schema', () => {
       expect(of(table), table).toContain(`${table}_guard_delete`);
     }
     expect(of('metric_value_sources')).toContain('metric_value_sources_guard_delete');
+    // review m-1: a committed value gains no source outside a rebuild
+    expect(of('metric_value_sources')).toContain('metric_value_sources_guard_insert');
     // OD-W9-14 and OD-W9-21: the person-linked tables have no delete guard, only TRUNCATE refused
     for (const table of PERSON_LINKED) {
       expect(

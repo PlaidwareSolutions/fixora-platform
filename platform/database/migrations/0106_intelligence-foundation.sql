@@ -37,7 +37,10 @@
 -- re-derive them and nothing else can.
 --
 -- Deletion. Definitions, projections and experiments are never deleted (DELETE and TRUNCATE
--- refused). Facts and metric values are deleted only by a rebuild (above). The two person-linked
+-- refused). Metric values are deleted only by a rebuild (above). Facts and metric value sources
+-- are pseudonymous (each names a canonical event, which names a person in its producer's records;
+-- review M-1): besides a rebuild, the erasure and withdrawal paths delete them by source event
+-- through a declared transaction-local setting, keeping the counted values. The two person-linked
 -- tables, intelligence.model_evaluations and intelligence.experiment_assignments, admit row DELETE:
 -- OD-W9-14 decided (founder round 27) that until counsel answers, a withdrawal of the AI training
 -- and evaluation consent deletes the person's existing evaluation records, and OD-W9-21's
@@ -123,8 +126,11 @@ CREATE TABLE intelligence.event_projections (
 CREATE INDEX event_projections_state_changed_idx
   ON intelligence.event_projections (state, state_changed_at);
 
--- What the projection is is fixed. Its watermark moves forward only; it is cleared only on entering
--- REBUILDING, when the derived rows are cleared and re-derived (invariant 6).
+-- What the projection is is fixed. Its watermark never moves to an earlier instant; it is cleared
+-- only on entering REBUILDING, when the derived rows are cleared and re-derived (invariant 6). At an
+-- equal instant another event may replace it (review m-5): canonical events of one instant have no
+-- order, so refusing that would refuse a projection's legitimate next event; the facts' own key
+-- (analytics_facts_source_key), not the watermark, keeps a redelivered event from counting twice.
 CREATE FUNCTION intelligence.event_projections_guard() RETURNS trigger
 LANGUAGE plpgsql
 AS $$
@@ -138,7 +144,7 @@ BEGIN
   IF OLD.last_source_occurred_at IS NOT NULL
     AND (NEW.last_source_occurred_at IS NULL AND NEW.state <> 'REBUILDING'
       OR NEW.last_source_occurred_at < OLD.last_source_occurred_at) THEN
-    RAISE EXCEPTION 'intelligence.event_projections the watermark moves forward only'
+    RAISE EXCEPTION 'intelligence.event_projections the watermark never moves to an earlier instant'
       USING ERRCODE = 'check_violation', CONSTRAINT = 'event_projections_watermark_backwards';
   END IF;
   RETURN NEW;
@@ -152,13 +158,30 @@ CREATE TRIGGER event_projections_guard_update
 COMMENT ON TABLE intelligence.event_projections IS 'INTERNAL: a projection of canonical events, its state and the newest source event it applied (rebuildable; never transactional truth).';
 COMMENT ON COLUMN intelligence.event_projections.last_source_event_id IS 'INTERNAL: the newest canonical event applied, by reference (no foreign key).';
 
--- The derived rows of a projection are deleted only while it is REBUILDING (invariant 6). The
--- projection row is locked FOR SHARE first, so a delete racing a move out of REBUILDING waits and
--- then sees the move.
+-- The erasure path by source event (FIX-INT-001 review M-1; decision D-15). A fact and a metric
+-- value source name a canonical event, and that event names a person in its producer's records, so
+-- these rows are pseudonymous: the erasure and withdrawal paths (FIX-INT-004) delete them by source
+-- event at any projection state. The schema cannot tell that path from another caller, so the
+-- path declares itself: the repository's deleteBySourceEvents sets this transaction-local setting
+-- to 'on' for its one DELETE statement and back to 'off' straight after it. Only the domain's
+-- repositories write this schema (decision D-19).
+CREATE FUNCTION intelligence.erasing_by_source_event() RETURNS boolean
+LANGUAGE sql
+STABLE
+AS $$
+  SELECT coalesce(current_setting('intelligence.erasure_by_source_event', true), '') = 'on'
+$$;
+
+-- The derived rows of a projection are deleted only while it is REBUILDING (invariant 6), or, for a
+-- fact, by the erasure path above. The projection row is locked FOR SHARE first, so a delete racing
+-- a move out of REBUILDING waits and then sees the move.
 CREATE FUNCTION intelligence.projection_rows_delete_guard() RETURNS trigger
 LANGUAGE plpgsql
 AS $$
 BEGIN
+  IF TG_TABLE_NAME = 'analytics_facts' AND intelligence.erasing_by_source_event() THEN
+    RETURN OLD;
+  END IF;
   PERFORM intelligence.require_read_committed(TG_TABLE_NAME);
   IF NOT EXISTS (
     SELECT 1 FROM intelligence.event_projections
@@ -209,8 +232,8 @@ CREATE TRIGGER analytics_facts_no_truncate
   BEFORE TRUNCATE ON intelligence.analytics_facts
   FOR EACH STATEMENT EXECUTE FUNCTION intelligence.reject_truncate();
 
-COMMENT ON TABLE intelligence.analytics_facts IS 'INTERNAL: one derived fact per canonical event per projection: a type, the source event by reference, when it occurred and the market or service region (no person, household or location).';
-COMMENT ON COLUMN intelligence.analytics_facts.source_event_id IS 'INTERNAL: the canonical event the fact was derived from, by reference (no foreign key).';
+COMMENT ON TABLE intelligence.analytics_facts IS 'CONFIDENTIAL: one derived fact per canonical event per projection: a type, the source event by reference, when it occurred and the market or service region. Pseudonymous: no person column, but the source event names a person in its producer''s records; deleted by source event on erasure or withdrawal (FIX-INT-004; review M-1).';
+COMMENT ON COLUMN intelligence.analytics_facts.source_event_id IS 'CONFIDENTIAL: the canonical event the fact was derived from, by reference (no foreign key); pseudonymous; never logged.';
 
 -- Metric definition (MetricDefinition; invariant 3; OD-W9-13 A; decision D-7) --------------------
 
@@ -329,11 +352,43 @@ CREATE TABLE intelligence.metric_value_sources (
 CREATE INDEX metric_value_sources_source_event_idx
   ON intelligence.metric_value_sources (source_event_id);
 
--- A source is deleted only with its value (the cascade of a rebuild's value delete).
+-- A source is added only in the transaction that inserted its value, or while the value's
+-- projection is REBUILDING (review m-1): a committed value's evidence does not grow afterwards. The
+-- same-transaction test compares the value row's xmin with this transaction's id, so a caller that
+-- inserts the value and its sources inside a savepoint is refused (fails closed; the repository
+-- writes both in one call with no savepoint).
+CREATE FUNCTION intelligence.metric_value_sources_insert_guard() RETURNS trigger
+LANGUAGE plpgsql
+AS $$
+BEGIN
+  IF EXISTS (
+    SELECT 1 FROM intelligence.metric_values
+    WHERE id = NEW.metric_value_id AND xmin = pg_current_xact_id()::xid
+  ) THEN
+    RETURN NEW;
+  END IF;
+  PERFORM intelligence.require_read_committed(TG_TABLE_NAME);
+  IF NOT EXISTS (
+    SELECT 1 FROM intelligence.event_projections p
+    JOIN intelligence.metric_values v ON v.event_projection_id = p.id
+    WHERE v.id = NEW.metric_value_id AND p.state = 'REBUILDING' FOR SHARE OF p
+  ) THEN
+    RAISE EXCEPTION 'intelligence.metric_value_sources a committed value gains no source'
+      USING ERRCODE = 'check_violation', CONSTRAINT = 'metric_value_sources_value_closed';
+  END IF;
+  RETURN NEW;
+END;
+$$;
+
+-- A source is deleted with its value (the cascade of a rebuild's value delete), or by the erasure
+-- path by source event (review M-1), which keeps the value: a de-identified count.
 CREATE FUNCTION intelligence.metric_value_sources_delete_guard() RETURNS trigger
 LANGUAGE plpgsql
 AS $$
 BEGIN
+  IF intelligence.erasing_by_source_event() THEN
+    RETURN OLD;
+  END IF;
   IF EXISTS (SELECT 1 FROM intelligence.metric_values WHERE id = OLD.metric_value_id) THEN
     RAISE EXCEPTION 'intelligence.metric_value_sources a source is deleted only with its value'
       USING ERRCODE = 'check_violation', CONSTRAINT = 'metric_value_sources_value_present';
@@ -342,6 +397,9 @@ BEGIN
 END;
 $$;
 
+CREATE TRIGGER metric_value_sources_guard_insert
+  BEFORE INSERT ON intelligence.metric_value_sources
+  FOR EACH ROW EXECUTE FUNCTION intelligence.metric_value_sources_insert_guard();
 CREATE TRIGGER metric_value_sources_no_update
   BEFORE UPDATE ON intelligence.metric_value_sources
   FOR EACH ROW EXECUTE FUNCTION intelligence.reject_append_only_change();
@@ -352,7 +410,8 @@ CREATE TRIGGER metric_value_sources_no_truncate
   BEFORE TRUNCATE ON intelligence.metric_value_sources
   FOR EACH STATEMENT EXECUTE FUNCTION intelligence.reject_truncate();
 
-COMMENT ON TABLE intelligence.metric_value_sources IS 'INTERNAL: the canonical events a metric value counted, by reference (invariant 2); deleted only with the value.';
+COMMENT ON TABLE intelligence.metric_value_sources IS 'CONFIDENTIAL: the canonical events a metric value counted, by reference (invariant 2). Pseudonymous: each event names a person in its producer''s records; deleted with the value, or by source event on erasure or withdrawal, which keeps the value (FIX-INT-004; review M-1).';
+COMMENT ON COLUMN intelligence.metric_value_sources.source_event_id IS 'CONFIDENTIAL: a canonical event the value counted, by reference (no foreign key); pseudonymous; never logged.';
 
 -- Experiment (Experiment; invariant 4; OD-W9-11 A; decision D-9) --------------------------------
 
@@ -465,7 +524,8 @@ CREATE TABLE intelligence.model_evaluations (
     CHECK (prediction_outcome ~ '^[A-Z][A-Z0-9_]{0,63}$'),
   prediction_classification text CONSTRAINT model_evaluations_prediction_classification_check
     CHECK (prediction_classification ~ '^[A-Z][A-Z0-9_]{0,63}$'),
-  prediction_confidence numeric CONSTRAINT model_evaluations_prediction_confidence_check
+  -- four decimal places, which a JavaScript number carries exactly (review m-2)
+  prediction_confidence numeric(5, 4) CONSTRAINT model_evaluations_prediction_confidence_check
     CHECK (prediction_confidence >= 0 AND prediction_confidence <= 1),
   -- the AI versions of the prediction, by reference (Diagnosis & AI's; FIX-INT-004 sources them)
   model_version_id uuid,
@@ -503,7 +563,20 @@ CREATE TABLE intelligence.model_evaluations (
     CHECK (num_nulls(technician_finding_code, technician_source_event_id, technician_observed_at)
       IN (0, 3)),
   CONSTRAINT model_evaluations_outcome_stage_check
-    CHECK (num_nulls(final_outcome_code, outcome_source_event_id, outcome_recorded_at) IN (0, 3))
+    CHECK (num_nulls(final_outcome_code, outcome_source_event_id, outcome_recorded_at) IN (0, 3)),
+  -- review m-2: each stage comes from its own canonical event, so one event cannot fill two stages
+  CONSTRAINT model_evaluations_stage_events_distinct_check
+    CHECK (prediction_source_event_id <> review_source_event_id
+      AND prediction_source_event_id <> technician_source_event_id
+      AND prediction_source_event_id <> outcome_source_event_id
+      AND review_source_event_id <> technician_source_event_id
+      AND review_source_event_id <> outcome_source_event_id
+      AND technician_source_event_id <> outcome_source_event_id),
+  -- review m-2: no later stage happened before the prediction it judges
+  CONSTRAINT model_evaluations_stage_order_check
+    CHECK (reviewed_at >= predicted_at
+      AND technician_observed_at >= predicted_at
+      AND outcome_recorded_at >= predicted_at)
 );
 
 CREATE INDEX model_evaluations_case_idx ON intelligence.model_evaluations (diagnostic_case_id);

@@ -184,6 +184,69 @@ describe('FIX-INT-001: the evaluation and operation repositories', () => {
     }
   });
 
+  test('review m-2: each stage has its own source event, no stage precedes the prediction, and the confidence has four decimals at most', async () => {
+    const prediction = newPrediction();
+    const { evaluation } = await inTx((tx) => evaluations.recordPrediction(tx, prediction));
+    const reused = await refusal(
+      inTx((tx) =>
+        evaluations.recordStage(tx, evaluation.id, 'humanReview', {
+          ...review(),
+          sourceEventId: prediction.prediction.sourceEventId,
+        }),
+      ),
+    );
+    expect(reused).toEqual({
+      code: 'INTELLIGENCE_WRITE_REJECTED',
+      constraint: 'model_evaluations_stage_events_distinct_check',
+    });
+    const stage = review();
+    await inTx((tx) => evaluations.recordStage(tx, evaluation.id, 'humanReview', stage));
+    const shared = await refusal(
+      inTx((tx) =>
+        evaluations.recordStage(tx, evaluation.id, 'finalOutcome', {
+          code: 'RESOLVED',
+          sourceEventId: stage.sourceEventId,
+          at: later(90),
+        }),
+      ),
+    );
+    expect(shared.constraint).toBe('model_evaluations_stage_events_distinct_check');
+    const early = await refusal(
+      inTx((tx) =>
+        evaluations.recordStage(tx, evaluation.id, 'technicianConfirmation', {
+          code: 'IGNITER_REPLACED',
+          sourceEventId: newId(),
+          at: later(-1),
+        }),
+      ),
+    );
+    expect(early).toEqual({
+      code: 'INTELLIGENCE_WRITE_REJECTED',
+      constraint: 'model_evaluations_stage_order_check',
+    });
+    // a confidence the column cannot hold exactly is refused, never rounded
+    await expect(
+      inTx((tx) =>
+        evaluations.recordPrediction(
+          tx,
+          newPrediction({ prediction: { ...newPrediction().prediction, confidence: 0.12345 } }),
+        ),
+      ),
+    ).rejects.toThrow(
+      /^recordPrediction: prediction.confidence must be a number from 0 to 1 with at most four decimals/,
+    );
+    const exact = await inTx((tx) =>
+      evaluations.recordPrediction(
+        tx,
+        newPrediction({ prediction: { ...newPrediction().prediction, confidence: 0.1234 } }),
+      ),
+    );
+    expect(
+      (await inTx((tx) => evaluations.loadEvaluation(tx, exact.evaluation.id)))?.prediction
+        .confidence,
+    ).toBe(0.1234);
+  });
+
   test('OD-W9-14 and OD-W9-21: every evaluation record of a person is deleted by the withdrawal and erasure paths, and only theirs', async () => {
     const person = newId();
     const mine = [

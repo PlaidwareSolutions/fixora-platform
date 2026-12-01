@@ -23,7 +23,14 @@ import {
   type ProjectionState,
   isProjectionState,
 } from '../../domain/value-objects/vocabulary.js';
-import { assertRebuilding, assertTransaction, insertOne, saveVersioned, write } from './sql.js';
+import {
+  assertRebuilding,
+  assertTransaction,
+  deleteBySourceEvents,
+  insertOne,
+  saveVersioned,
+  write,
+} from './sql.js';
 
 /**
  * The EventProjection repository (FIX-INT-001 decisions D-1, D-5, D-6; invariants 2 and 6). The
@@ -285,6 +292,10 @@ export function createProjectionRepository(): ProjectionRepository {
         [eventProjectionId],
       );
       return Object.freeze({ deleted: result.rowCount });
+    },
+
+    async deleteBySourceEvents(tx: Transaction, sourceEventIds) {
+      return deleteBySourceEvents(tx, 'deleteBySourceEvents', 'analyticsFacts', sourceEventIds);
     },
   });
 }

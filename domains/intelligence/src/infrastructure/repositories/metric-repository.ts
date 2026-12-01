@@ -1,13 +1,17 @@
 import { randomUUID } from 'node:crypto';
 
 import type { QueryRow, Transaction } from '@fixora/platform-database';
+import { AppError } from '@fixora/platform-errors';
 
 import type {
   MetricDefinition,
   MetricRepository,
   MetricValue,
 } from '../../domain/aggregates/model.js';
-import { INTELLIGENCE_EVENT_PROJECTION_NOT_FOUND } from '../../domain/errors/intelligence-errors.js';
+import {
+  INTELLIGENCE_EVENT_PROJECTION_NOT_FOUND,
+  INTELLIGENCE_WRITE_CONFLICT,
+} from '../../domain/errors/intelligence-errors.js';
 import {
   assertThat,
   isCode,
@@ -19,7 +23,13 @@ import {
   isVersionNumber,
 } from '../../domain/value-objects/checks.js';
 import { type MetricValueKind, isMetricValueKind } from '../../domain/value-objects/vocabulary.js';
-import { assertRebuilding, assertTransaction, insertOne, write } from './sql.js';
+import {
+  assertRebuilding,
+  assertTransaction,
+  deleteBySourceEvents,
+  insertOne,
+  write,
+} from './sql.js';
 
 /**
  * The MetricDefinition and MetricValue repository (FIX-INT-001 decisions D-1, D-7, D-8; invariants
@@ -207,6 +217,13 @@ export function createMetricRepository(): MetricRepository {
         'sourceEventIds',
         'distinct lowercase uuids',
       );
+      // review m-1: a counted event leaves its reference (invariant 2); a zero count has none
+      assertThat(
+        input.numerator === 0 || sources.length > 0,
+        operation,
+        'sourceEventIds',
+        'at least one source event for a non-zero numerator',
+      );
       const inserted = (
         await write<ValueRow>(
           tx,
@@ -260,6 +277,10 @@ export function createMetricRepository(): MetricRepository {
         )
       ).rows[0];
       if (existing === undefined) throw new Error(`${operation}: the existing row cannot be read`);
+      // review m-4: another projection's value is not this one's redelivery
+      if (existing.event_projection_id !== input.eventProjectionId) {
+        throw new AppError(INTELLIGENCE_WRITE_CONFLICT);
+      }
       return Object.freeze({
         metricValue: toValue(existing, await sourcesOf(tx, existing.id)),
         created: false,
@@ -304,6 +325,10 @@ export function createMetricRepository(): MetricRepository {
         [eventProjectionId],
       );
       return Object.freeze({ deleted: result.rowCount });
+    },
+
+    async deleteBySourceEvents(tx: Transaction, sourceEventIds) {
+      return deleteBySourceEvents(tx, 'deleteBySourceEvents', 'metricValueSources', sourceEventIds);
     },
   });
 }

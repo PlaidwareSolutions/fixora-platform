@@ -17,6 +17,7 @@ import {
   INTELLIGENCE_WRITE_CONFLICT,
   INTELLIGENCE_WRITE_REJECTED,
 } from '../../domain/errors/intelligence-errors.js';
+import { assertThat, isUuid } from '../../domain/value-objects/checks.js';
 
 /**
  * What the Intelligence repositories share (the `sql.ts` pattern of FIX-ENG-001, FIX-ECO-001 and
@@ -174,4 +175,44 @@ export async function assertRebuilding(
   ).rows[0];
   if (row === undefined) throw new AppError(notFound);
   if (row.state !== 'REBUILDING') throw new AppError(INTELLIGENCE_PROJECTION_NOT_REBUILDING);
+}
+
+/** The DELETE of each table the erasure path clears by source event (review M-1; decision D-15). */
+const SOURCE_EVENT_DELETES = Object.freeze({
+  analyticsFacts:
+    'DELETE FROM intelligence.analytics_facts WHERE source_event_id = ANY($1::uuid[])',
+  metricValueSources:
+    'DELETE FROM intelligence.metric_value_sources WHERE source_event_id = ANY($1::uuid[])',
+});
+
+const ERASURE_ON = "SELECT set_config('intelligence.erasure_by_source_event', 'on', true)";
+const ERASURE_OFF = "SELECT set_config('intelligence.erasure_by_source_event', 'off', true)";
+
+/**
+ * The erasure and withdrawal path by source event (review M-1). The schema's delete guards admit
+ * these rows only while the transaction-local setting `intelligence.erasure_by_source_event` is
+ * `on`; it is set for this one DELETE and turned off straight after, so any other delete in the
+ * same transaction meets the guards as before. 1 to 1000 distinct lowercase uuids.
+ */
+export async function deleteBySourceEvents(
+  tx: Transaction,
+  operation: string,
+  target: keyof typeof SOURCE_EVENT_DELETES,
+  sourceEventIds: readonly string[],
+): Promise<{ readonly deleted: number }> {
+  assertTransaction(tx, operation);
+  assertThat(
+    Array.isArray(sourceEventIds) &&
+      sourceEventIds.length >= 1 &&
+      sourceEventIds.length <= 1000 &&
+      sourceEventIds.every(isUuid) &&
+      new Set(sourceEventIds).size === sourceEventIds.length,
+    operation,
+    'sourceEventIds',
+    '1 to 1000 distinct lowercase uuids',
+  );
+  await tx.query(ERASURE_ON, []);
+  const result = await write(tx, SOURCE_EVENT_DELETES[target], [[...sourceEventIds]]);
+  await tx.query(ERASURE_OFF, []);
+  return Object.freeze({ deleted: result.rowCount });
 }
