@@ -7,7 +7,7 @@ Growth & Demand Orchestration domain module. Owning PostgreSQL schema: `growth`.
 
 ## Status
 
-**FIX-GROW-001 (schema foundation).** Migration `0105_growth-foundation.sql` creates eleven entity
+**FIX-GROW-001 (schema foundation).** Migration `0106_growth-foundation.sql` creates eleven entity
 tables of specification section 3 and `growth.aggregate_operations`. This package holds the
 aggregates, the domain-private repositories, the closed vocabularies and the stable errors, all
 tested against real PostgreSQL. `Offer` and `Promotion` (OD-W9-08 A) and `ExperimentVariant`

@@ -1,4 +1,4 @@
--- 0105_growth-foundation.sql (FIX-GROW-001)
+-- 0106_growth-foundation.sql (FIX-GROW-001)
 -- owner: growth
 --
 -- The Growth & Demand Orchestration entities Wave 9 uses and the idempotency key, in the growth

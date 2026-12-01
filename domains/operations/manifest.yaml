@@ -83,6 +83,26 @@ sync_dependencies:
   - Identity for operator permission.
   - Owning domains through explicit operations.
   - Search/read projections for timeline/context.
+# ADR-0011 S2, S3 (manual-action amendment of 2026-12-01; FIX-OPS-002 Part 2, OD-W8-17 A): one port
+# per declared manual-action kind, each the one staff command of its owning domain, called only after
+# the action is saved EXECUTING. Implemented in apps/api/src/composition/operations-manual-actions.ts.
+ports:
+  - port: DispatchTakeoverRequestRead
+    provider: marketplace-fulfillment
+    operation: GetServiceRequest
+    kind: query
+  - port: DispatchTakeover
+    provider: marketplace-fulfillment
+    operation: TakeOverServiceRequest
+    kind: command
+  - port: RejectionPathConfirm
+    provider: service-execution
+    operation: ConfirmRejectionPath
+    kind: command
+  - port: WorkOrderStaffClose
+    provider: service-execution
+    operation: CloseWorkOrderAfterAssignmentEnded
+    kind: command
 # Repository & Workspace Specification section 6 and Architecture Constitution section 14; the same
 # for every domain. Per-domain narrowing is not defined by the specifications.
 allowed_dependencies:

@@ -1,0 +1,590 @@
+import { readAuditEvents } from '@fixora/platform-audit/testing';
+import * as testing from '@fixora/platform-database/testing';
+import type { Transaction } from '@fixora/platform-database';
+import { findRepositoryRoot, loadEventContracts } from '@fixora/platform-events';
+import { createLogger, createMemorySink, runWithContext } from '@fixora/platform-observability';
+import { createOutbox } from '@fixora/platform-outbox';
+import { afterAll, beforeAll, describe, expect, test } from 'vitest';
+
+import {
+  type ManualActionCall,
+  type ManualActionKindDeclaration,
+  type ManualActionPort,
+  type OperationsApplication,
+  composeOperationsApplication,
+} from '../../contracts/application.js';
+import { manualActionRepository } from '../../infrastructure/repositories/manual-action-repository.js';
+import { opsCaseRepository } from '../../infrastructure/repositories/ops-case-repository.js';
+import {
+  appRejection,
+  newId,
+  useTestDatabase,
+} from '../../infrastructure/repositories/operations.test-support.js';
+
+/**
+ * FIX-OPS-002 Part 2 against a real PostgreSQL (plan section 10): the three manual-action commands
+ * over the composed application, each in one committed transaction as the route runs it, and the
+ * execution's call and answer as the route's after-commit step runs them. The ports are fakes that
+ * record every call; an owning record is "unchanged" when its fake port recorded no call.
+ */
+const sink = createMemorySink();
+const logger = createLogger({
+  identity: { service_name: 'fixora-api', service_version: 'test', environment: 'development' },
+  sink,
+  level: 'debug',
+});
+
+const KINDS: readonly ManualActionKindDeclaration[] = Object.freeze([
+  {
+    kind: 'TEST_TAKEOVER',
+    owningDomain: 'marketplace-fulfillment',
+    operation: 'takeOverServiceRequest',
+    targetType: 'SERVICE_REQUEST',
+    duty: 'STANDARD',
+  },
+  {
+    kind: 'TEST_CONFIRM',
+    owningDomain: 'service-execution',
+    operation: 'confirmRejectionPath',
+    targetType: 'WORK_ORDER',
+    duty: 'STANDARD',
+  },
+  {
+    kind: 'TEST_OVERRIDE',
+    owningDomain: 'trust-risk',
+    operation: 'overrideEligibilityBlock',
+    targetType: 'ELIGIBILITY_BLOCK',
+    duty: 'ELIGIBILITY_OVERRIDE',
+  },
+  {
+    kind: 'TEST_NO_PORT',
+    owningDomain: 'service-execution',
+    operation: 'closeWorkOrder',
+    targetType: 'WORK_ORDER',
+    duty: 'STANDARD',
+  },
+]);
+
+type Answer = (call: ManualActionCall) => Promise<unknown>;
+
+describe('FIX-OPS-002 Part 2: manual-action commands', () => {
+  const { db, inTx } = useTestDatabase(testing, { beforeAll, afterAll });
+  let app: OperationsApplication;
+  const calls: { readonly port: string; readonly call: ManualActionCall }[] = [];
+  /** What each port answers next; APPLIED by default. */
+  const answers = new Map<string, Answer>();
+  const clockAt = new Date('2026-12-01T10:00:00.000Z');
+  const port =
+    (name: string): ManualActionPort =>
+    (call) => {
+      calls.push({ port: name, call });
+      const answer = answers.get(name);
+      if (answer !== undefined) return answer(call);
+      return Promise.resolve({
+        result: 'APPLIED',
+        outcomeCode: 'APPLIED',
+        executionOperationId: call.idempotencyKey,
+      });
+    };
+
+  beforeAll(() => {
+    const repositoryRoot = findRepositoryRoot(process.cwd());
+    if (repositoryRoot === undefined) throw new Error('no repository root');
+    app = composeOperationsApplication({
+      outbox: createOutbox({ contracts: loadEventContracts({ repositoryRoot }) }),
+      database: db(),
+      logger,
+      escalationReasons: [],
+      clock: () => clockAt,
+      manualActionKinds: KINDS,
+      manualActionPorts: {
+        TEST_TAKEOVER: port('TEST_TAKEOVER'),
+        TEST_CONFIRM: port('TEST_CONFIRM'),
+        TEST_OVERRIDE: port('TEST_OVERRIDE'),
+      },
+      manualActionPortTimeoutMs: 200,
+    });
+  });
+
+  const user = (userId = newId()) => ({ type: 'user' as const, userId });
+  const ctx = <T>(fn: () => Promise<T>): Promise<T> =>
+    runWithContext({ correlation_id: newId(), request_id: `request-${newId()}` }, fn);
+  const run = <T>(work: (tx: Transaction) => Promise<T>) => ctx(() => inTx(work));
+  const auditsOf = async (userId: string) => readAuditEvents(db(), { actorId: userId });
+
+  async function openCase(actor = user()) {
+    const result = await run((tx) =>
+      app.commands.createOpsCase(tx, {
+        actor,
+        caseId: newId(),
+        caseKind: 'DISPATCH',
+        subjectType: 'SERVICE_REQUEST',
+        subjectId: newId(),
+      }),
+    );
+    return result.data.case;
+  }
+
+  async function propose(
+    actor = user(),
+    overrides: Partial<{ actionKind: string; targetType: string; reasonCode: string }> = {},
+  ) {
+    const opened = await openCase(actor);
+    const result = await run((tx) =>
+      app.commands.proposeManualAction(tx, {
+        actor,
+        caseId: opened.id,
+        expectedVersion: opened.version,
+        actionId: newId(),
+        actionKind: overrides.actionKind ?? 'TEST_TAKEOVER',
+        targetType: overrides.targetType ?? 'SERVICE_REQUEST',
+        targetId: newId(),
+        reasonCode: overrides.reasonCode ?? 'CUSTOMER_REQUEST',
+      }),
+    );
+    return { opened, ...result.data };
+  }
+
+  async function authorized(actor = user()) {
+    const proposed = await propose(actor);
+    const result = await run((tx) =>
+      app.commands.authorizeManualAction(tx, {
+        actor,
+        actionId: proposed.manual_action.id,
+        expectedVersion: proposed.manual_action.version,
+        signedInRecently: false,
+      }),
+    );
+    return result.data.manual_action;
+  }
+
+  async function claim(actor: ReturnType<typeof user>, actionId: string, version: number) {
+    return run((tx) =>
+      app.commands.executeManualAction(tx, {
+        actor,
+        actionId,
+        expectedVersion: version,
+        executionOperationId: newId(),
+      }),
+    );
+  }
+
+  const loadAction = (id: string) => run((tx) => manualActionRepository.loadAction(tx, id));
+  const callsFor = (targetId: string) => calls.filter((c) => c.call.targetId === targetId);
+
+  test('ProposeManualAction records the intent PROPOSED, claims the case version and audits it', async () => {
+    const actor = user();
+    const { opened, manual_action: action, case: after } = await propose(actor);
+    expect(action).toMatchObject({
+      action_kind: 'TEST_TAKEOVER',
+      target_type: 'SERVICE_REQUEST',
+      reason_code: 'CUSTOMER_REQUEST',
+      state: 'PROPOSED',
+      proposed_by_user_id: actor.userId,
+      version: 1,
+    });
+    // D-20: the case version moved with the proposal, its state did not
+    expect(after).toMatchObject({ id: opened.id, state: opened.state });
+    expect(after.version).toBe(opened.version + 1);
+    const rows = (await auditsOf(actor.userId)).filter((r) => r.resource_type === 'manual_action');
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({
+      action: 'operations.manual-action.proposed',
+      resource_id: action.id,
+    });
+    // the audit names the target (the requirement's audit line): its record type and opaque id
+    expect(rows[0]?.after_summary).toMatchObject({
+      target_type: 'SERVICE_REQUEST',
+      target_id: action.target_id,
+    });
+    const history = await ctx(() => app.queries.getManualActionHistory(opened.id));
+    expect(history.manual_actions.map((a) => a.id)).toEqual([action.id]);
+  });
+
+  test('a proposal on a case that moved is VERSION_CONFLICT and writes nothing (D-20)', async () => {
+    const actor = user();
+    const opened = await openCase(actor);
+    const error = await appRejection(
+      run((tx) =>
+        app.commands.proposeManualAction(tx, {
+          actor,
+          caseId: opened.id,
+          expectedVersion: opened.version + 1,
+          actionId: newId(),
+          actionKind: 'TEST_TAKEOVER',
+          targetType: 'SERVICE_REQUEST',
+          targetId: newId(),
+          reasonCode: 'CUSTOMER_REQUEST',
+        }),
+      ),
+    );
+    expect(error.code).toBe('VERSION_CONFLICT');
+    expect((await run((tx) => opsCaseRepository.loadCase(tx, opened.id)))?.version).toBe(
+      opened.version,
+    );
+    expect(await ctx(() => app.queries.getManualActionHistory(opened.id))).toMatchObject({
+      manual_actions: [],
+    });
+  });
+
+  test('a kind with no port, an undeclared kind, a wrong record type or no reason is refused, writing nothing (D-22)', async () => {
+    const actor = user();
+    const opened = await openCase(actor);
+    const attempt = (actionKind: string, targetType: string, reasonCode: string) =>
+      appRejection(
+        run((tx) =>
+          app.commands.proposeManualAction(tx, {
+            actor,
+            caseId: opened.id,
+            expectedVersion: opened.version,
+            actionId: newId(),
+            actionKind,
+            targetType,
+            targetId: newId(),
+            reasonCode,
+          }),
+        ),
+      );
+    expect((await attempt('TEST_NO_PORT', 'WORK_ORDER', 'R')).code).toBe(
+      'OPERATIONS_MANUAL_ACTION_KIND_UNKNOWN',
+    );
+    expect((await attempt('NOT_DECLARED', 'WORK_ORDER', 'R')).code).toBe(
+      'OPERATIONS_MANUAL_ACTION_KIND_UNKNOWN',
+    );
+    expect((await attempt('TEST_TAKEOVER', 'WORK_ORDER', 'R')).code).toBe(
+      'OPERATIONS_MANUAL_ACTION_TARGET_NOT_ALLOWED',
+    );
+    expect((await attempt('TEST_TAKEOVER', 'SERVICE_REQUEST', '')).code).toBe(
+      'OPERATIONS_MANUAL_ACTION_REASON_REQUIRED',
+    );
+    expect((await run((tx) => opsCaseRepository.loadCase(tx, opened.id)))?.version).toBe(
+      opened.version,
+    );
+    expect(
+      (await auditsOf(actor.userId)).filter((r) => r.resource_type === 'manual_action'),
+    ).toEqual([]);
+  });
+
+  test('a port for an undeclared kind, or a port that is not a function, is a composition error', () => {
+    const repositoryRoot = findRepositoryRoot(process.cwd());
+    if (repositoryRoot === undefined) throw new Error('no repository root');
+    const base = {
+      outbox: createOutbox({ contracts: loadEventContracts({ repositoryRoot }) }),
+      logger,
+      escalationReasons: [],
+      manualActionKinds: KINDS,
+    };
+    expect(() =>
+      composeOperationsApplication({ ...base, manualActionPorts: { NOT_DECLARED: port('x') } }),
+    ).toThrow(TypeError);
+    expect(() =>
+      composeOperationsApplication({
+        ...base,
+        manualActionPorts: { TEST_TAKEOVER: 'x' as unknown as ManualActionPort },
+      }),
+    ).toThrow(TypeError);
+  });
+
+  test('AuthorizeManualAction moves PROPOSED to AUTHORIZED under the duty, versioned and audited', async () => {
+    const actor = user();
+    const proposed = await propose(actor);
+    const stale = await appRejection(
+      run((tx) =>
+        app.commands.authorizeManualAction(tx, {
+          actor,
+          actionId: proposed.manual_action.id,
+          expectedVersion: 2,
+          signedInRecently: false,
+        }),
+      ),
+    );
+    expect(stale.code).toBe('VERSION_CONFLICT');
+    const result = await run((tx) =>
+      app.commands.authorizeManualAction(tx, {
+        actor,
+        actionId: proposed.manual_action.id,
+        expectedVersion: 1,
+        signedInRecently: false,
+      }),
+    );
+    expect(result.data.manual_action).toMatchObject({
+      state: 'AUTHORIZED',
+      authorized_by_user_id: actor.userId,
+      version: 2,
+    });
+    const row = (await auditsOf(actor.userId)).find(
+      (r) => r.action === 'operations.manual-action.authorized',
+    );
+    expect(row?.after_summary).toMatchObject({
+      basis: 'ONE_PERSON_WITH_REASON',
+      state: 'AUTHORIZED',
+    });
+  });
+
+  test('an eligibility-override duty needs the route to say the sign-in is recent: only an exact true counts', async () => {
+    const actor = user();
+    const proposed = await propose(actor, {
+      actionKind: 'TEST_OVERRIDE',
+      targetType: 'ELIGIBILITY_BLOCK',
+    });
+    for (const signedInRecently of [false, 'true', 1, undefined]) {
+      const error = await appRejection(
+        run((tx) =>
+          app.commands.authorizeManualAction(tx, {
+            actor,
+            actionId: proposed.manual_action.id,
+            expectedVersion: 1,
+            signedInRecently,
+          }),
+        ),
+      );
+      expect(error.code).toBe('OPERATIONS_FRESH_SIGN_IN_REQUIRED');
+    }
+    expect((await loadAction(proposed.manual_action.id))?.state).toBe('PROPOSED');
+    const result = await run((tx) =>
+      app.commands.authorizeManualAction(tx, {
+        actor,
+        actionId: proposed.manual_action.id,
+        expectedVersion: 1,
+        signedInRecently: true,
+      }),
+    );
+    expect(result.data.manual_action.state).toBe('AUTHORIZED');
+  });
+
+  test('ExecuteManualAction saves EXECUTING before any call; the call goes to the kind’s own port once, and APPLIED is SUCCEEDED', async () => {
+    const actor = user();
+    const action = await authorized(actor);
+    const claimed = await claim(actor, action.id, action.version);
+    expect(claimed.data.manual_action.state).toBe('EXECUTING');
+    // the claim committed and no port was called yet
+    expect(callsFor(action.target_id)).toEqual([]);
+    const stored = await loadAction(action.id);
+    expect(stored?.state).toBe('EXECUTING');
+    expect(stored?.executionOperationId).toBe(claimed.call.idempotencyKey);
+    const started = (await auditsOf(actor.userId)).find(
+      (r) => r.action === 'operations.manual-action.execution-started',
+    );
+    expect(started?.after_summary).toMatchObject({
+      target_type: 'SERVICE_REQUEST',
+      target_id: action.target_id,
+    });
+    expect(claimed.call).toEqual({
+      kind: 'TEST_TAKEOVER',
+      owningDomain: 'marketplace-fulfillment',
+      operation: 'takeOverServiceRequest',
+      targetType: 'SERVICE_REQUEST',
+      targetId: action.target_id,
+      actorUserId: actor.userId,
+      reasonCode: 'CUSTOMER_REQUEST',
+      idempotencyKey: stored?.executionOperationId,
+    });
+
+    expect(await ctx(() => app.completeManualActionExecution(claimed.call))).toBe('SUCCEEDED');
+    expect(callsFor(action.target_id)).toEqual([{ port: 'TEST_TAKEOVER', call: claimed.call }]);
+    const done = await loadAction(action.id);
+    expect(done).toMatchObject({ state: 'SUCCEEDED', outcomeCode: 'APPLIED' });
+    const actions = (await auditsOf(actor.userId))
+      .filter((r) => r.resource_type === 'manual_action')
+      .map((r) => r.action)
+      .sort();
+    expect(actions).toEqual([
+      'operations.manual-action.authorized',
+      'operations.manual-action.execution-started',
+      'operations.manual-action.proposed',
+      'operations.manual-action.succeeded',
+    ]);
+
+    // a second completion of the same call changes nothing and calls nothing
+    expect(await ctx(() => app.completeManualActionExecution(claimed.call))).toBe('NOT_EXECUTING');
+    expect(callsFor(action.target_id)).toHaveLength(1);
+    expect((await loadAction(action.id))?.version).toBe(done?.version);
+  });
+
+  test('the completion calls with the stored claim, not the object it was handed', async () => {
+    const actor = user();
+    const action = await authorized(actor);
+    const claimed = await claim(actor, action.id, action.version);
+    const forged = { ...claimed.call, targetId: newId(), reasonCode: 'FORGED' };
+    expect(await ctx(() => app.completeManualActionExecution(forged))).toBe('SUCCEEDED');
+    expect(callsFor(forged.targetId)).toEqual([]);
+    expect(callsFor(action.target_id)).toEqual([{ port: 'TEST_TAKEOVER', call: claimed.call }]);
+  });
+
+  test('a second execution of the same action is refused and never calls the port', async () => {
+    const actor = user();
+    const action = await authorized(actor);
+    await claim(actor, action.id, action.version);
+    const again = await appRejection(claim(actor, action.id, action.version));
+    expect(again.code).toBe('VERSION_CONFLICT');
+    const fresh = await loadAction(action.id);
+    const moved = await appRejection(claim(actor, action.id, fresh?.version ?? 0));
+    expect(moved.code).toBe('OPERATIONS_MANUAL_ACTION_MOVE_NOT_ALLOWED');
+    expect(callsFor(action.target_id)).toEqual([]);
+  });
+
+  test('a port refusal leaves the action REJECTED with the owning code, and the owning record unchanged', async () => {
+    const actor = user();
+    const action = await authorized(actor);
+    answers.set('TEST_TAKEOVER', (call) =>
+      Promise.resolve({
+        result: 'REFUSED',
+        outcomeCode: 'FULFILLMENT_TRANSITION_NOT_ALLOWED',
+        executionOperationId: call.idempotencyKey,
+      }),
+    );
+    try {
+      const claimed = await claim(actor, action.id, action.version);
+      expect(await ctx(() => app.completeManualActionExecution(claimed.call))).toBe('REJECTED');
+    } finally {
+      answers.delete('TEST_TAKEOVER');
+    }
+    expect(await loadAction(action.id)).toMatchObject({
+      state: 'REJECTED',
+      outcomeCode: 'FULFILLMENT_TRANSITION_NOT_ALLOWED',
+    });
+    // one call, the refused one: no retry, no compensation (FIX-OPS-003 D-10)
+    expect(callsFor(action.target_id)).toHaveLength(1);
+  });
+
+  test('a FAILED answer is FAILED; nothing follows it', async () => {
+    const actor = user();
+    const action = await authorized(actor);
+    answers.set('TEST_TAKEOVER', (call) =>
+      Promise.resolve({
+        result: 'FAILED',
+        outcomeCode: 'OWNING_FAILED',
+        executionOperationId: call.idempotencyKey,
+      }),
+    );
+    try {
+      const claimed = await claim(actor, action.id, action.version);
+      expect(await ctx(() => app.completeManualActionExecution(claimed.call))).toBe('FAILED');
+    } finally {
+      answers.delete('TEST_TAKEOVER');
+    }
+    expect((await loadAction(action.id))?.state).toBe('FAILED');
+    expect(callsFor(action.target_id)).toHaveLength(1);
+  });
+
+  test('a port timeout, a thrown error or an answer of unknown shape leaves the action EXECUTING', async () => {
+    const actor = user();
+    const cases: readonly Answer[] = [
+      () => new Promise(() => undefined), // never answers: the 200 ms timeout
+      () => Promise.reject(new Error('connection reset')),
+      () => Promise.resolve(undefined),
+      () => Promise.resolve({ result: 'APPLIED', outcomeCode: 'APPLIED' }),
+      () =>
+        Promise.resolve({
+          result: 'APPLIED',
+          outcomeCode: 'APPLIED',
+          executionOperationId: newId(),
+        }),
+      (call) =>
+        Promise.resolve({
+          result: 'MAYBE',
+          outcomeCode: 'APPLIED',
+          executionOperationId: call.idempotencyKey,
+        }),
+    ];
+    for (const answer of cases) {
+      const action = await authorized(actor);
+      answers.set('TEST_TAKEOVER', answer);
+      try {
+        const claimed = await claim(actor, action.id, action.version);
+        expect(await ctx(() => app.completeManualActionExecution(claimed.call))).toBe(
+          'AWAITING_RECONCILIATION',
+        );
+      } finally {
+        answers.delete('TEST_TAKEOVER');
+      }
+      const stored = await loadAction(action.id);
+      expect(stored).toMatchObject({ state: 'EXECUTING', outcomeCode: null, finishedAt: null });
+    }
+    expect(
+      sink.records.some((r) => r.message === 'operations manual action awaits reconciliation'),
+    ).toBe(true);
+  });
+
+  test('a kind calls only its own port', async () => {
+    const actor = user();
+    const proposed = await propose(actor, { actionKind: 'TEST_CONFIRM', targetType: 'WORK_ORDER' });
+    const ok = await run((tx) =>
+      app.commands.authorizeManualAction(tx, {
+        actor,
+        actionId: proposed.manual_action.id,
+        expectedVersion: 1,
+        signedInRecently: false,
+      }),
+    );
+    const claimed = await claim(actor, ok.data.manual_action.id, ok.data.manual_action.version);
+    await ctx(() => app.completeManualActionExecution(claimed.call));
+    expect(callsFor(proposed.manual_action.target_id).map((c) => c.port)).toEqual(['TEST_CONFIRM']);
+  });
+
+  test('an action whose case was resolved cannot be authorized or executed (FIX-OPS-003 D-14)', async () => {
+    const actor = user();
+    const proposed = await propose(actor);
+    // take the case and resolve it
+    const assigned = await run((tx) =>
+      app.commands.assignOpsCase(tx, {
+        actor,
+        caseId: proposed.case.id,
+        expectedVersion: proposed.case.version,
+        assignmentId: newId(),
+        assigneeUserId: actor.userId,
+      }),
+    );
+    await run((tx) =>
+      app.commands.resolveOpsCase(tx, {
+        actor,
+        caseId: proposed.case.id,
+        expectedVersion: assigned.data.case.version,
+      }),
+    );
+    const error = await appRejection(
+      run((tx) =>
+        app.commands.authorizeManualAction(tx, {
+          actor,
+          actionId: proposed.manual_action.id,
+          expectedVersion: 1,
+          signedInRecently: false,
+        }),
+      ),
+    );
+    expect(error.code).toBe('OPERATIONS_MANUAL_ACTION_CASE_NOT_OPEN');
+    expect((await loadAction(proposed.manual_action.id))?.state).toBe('PROPOSED');
+  });
+
+  test('an unknown action is OPERATIONS_MANUAL_ACTION_NOT_FOUND; malformed fields are OPERATIONS_REQUEST_INVALID', async () => {
+    const actor = user();
+    expect(
+      (
+        await appRejection(
+          run((tx) =>
+            app.commands.authorizeManualAction(tx, {
+              actor,
+              actionId: newId(),
+              expectedVersion: 1,
+              signedInRecently: false,
+            }),
+          ),
+        )
+      ).code,
+    ).toBe('OPERATIONS_MANUAL_ACTION_NOT_FOUND');
+    const invalid = await appRejection(
+      run((tx) =>
+        app.commands.executeManualAction(tx, {
+          actor,
+          actionId: 'x',
+          expectedVersion: 0,
+          executionOperationId: 'y',
+        }),
+      ),
+    );
+    expect(invalid.code).toBe('OPERATIONS_REQUEST_INVALID');
+    expect(invalid.details).toEqual({
+      fields: ['execution_operation_id', 'expected_version', 'manual_action_id'],
+    });
+  });
+});

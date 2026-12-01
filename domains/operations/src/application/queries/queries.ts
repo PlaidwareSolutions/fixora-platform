@@ -3,6 +3,7 @@ import { AppError } from '@fixora/platform-errors';
 
 import {
   type ManualActionHistory,
+  type ManualActionView,
   type OpsCaseSlaStatus,
   type OpsCaseView,
   type OpsQueueCasePage,
@@ -16,7 +17,10 @@ import {
 } from '../../domain/aggregates/dto.js';
 import type { OpsCase } from '../../domain/aggregates/model.js';
 import { OPERATIONS_QUEUE_NOT_FOUND } from '../../domain/errors/operations-application-errors.js';
-import { OPERATIONS_CASE_NOT_FOUND } from '../../domain/errors/operations-errors.js';
+import {
+  OPERATIONS_CASE_NOT_FOUND,
+  OPERATIONS_MANUAL_ACTION_NOT_FOUND,
+} from '../../domain/errors/operations-errors.js';
 import { isUuid } from '../../domain/value-objects/checks.js';
 import { type OperationsRuntime, type UserActor, requestInvalid } from '../commands/runtime.js';
 
@@ -143,4 +147,19 @@ export async function getManualActionHistory(
     case_id: found.id,
     manual_actions: Object.freeze(actions.map(toManualActionView)),
   });
+}
+
+/**
+ * FIX-OPS-002 Part 2 (plan D-26): one manual action, for the execute route's check of the kind's
+ * owning permission before any transaction opens. Not a section 8 query and not a route of its own.
+ */
+export async function getManualAction(
+  runtime: OperationsRuntime,
+  tx: Transaction,
+  actionId: unknown,
+): Promise<ManualActionView> {
+  if (!isUuid(actionId)) throw requestInvalid(['manual_action_id']);
+  const found = await runtime.actions.loadAction(tx, actionId);
+  if (found === undefined) throw new AppError(OPERATIONS_MANUAL_ACTION_NOT_FOUND);
+  return toManualActionView(found);
 }
