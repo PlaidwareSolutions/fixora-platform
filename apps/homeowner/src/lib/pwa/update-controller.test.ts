@@ -269,6 +269,19 @@ describe('the update controller', () => {
     expect(reports).not.toContain('error:pwa_update_failed:reload_retried');
   });
 
+  it('a reload deferred under a hold before the takeover is not asked again (G-TECH-015-FLAKE-1)', async () => {
+    const { updates, registration, container, timers, reloads, reports } = await setup();
+    registration.newBuild();
+    updates.apply();
+    updates.setHeld(true);
+    timers[0]?.();
+    expect(reloads()).toBe(0);
+    container.controllerChanged();
+    updates.setHeld(false);
+    expect(reloads()).toBe(1);
+    expect(reports).not.toContain('error:pwa_update_failed:reload_retried');
+  });
+
   it('reports a refused registration and a failed check without throwing (T-UP-10)', async () => {
     const reports: string[] = [];
     const registration = new FakeRegistration();
