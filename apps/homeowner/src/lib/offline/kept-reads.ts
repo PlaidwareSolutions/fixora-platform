@@ -27,8 +27,9 @@ import { HOMEOWNER_SESSION_MINUTES } from '../sign-in-provider';
  *   its offline fallback (`sw-script.ts`, D-7) and never writes one.
  * - **How long:** until sign-out, a person change, the session's end, a 403 or 404 on that home, the
  *   home leaving the person's list, a new build's activation, or `keepUntil` (the confirmed time
- *   plus the longest a session can last), whichever comes first (D-4). `KEEP_AT_MOST_MS` is a
- *   placeholder bound, not a retention window: FD-14 F-4 is the founder's (OD-HO-019-01).
+ *   plus 7 days, never longer than a session can last), whichever comes first (D-4).
+ *   `KEEP_AT_MOST_MS` is OD-HO-019-01 option B, adopted provisionally on 2026-12-01 under the
+ *   owner's standing instruction (FD-14 F-4 stays the founder's to confirm).
  * - **Never authority:** a kept record is shown only as "last confirmed", replaced by the server's
  *   answer, and never used to decide anything.
  */
@@ -37,13 +38,16 @@ export { KEPT_CACHE, KEPT_PATH, KEPT_VERSION };
 export const KEPT_KINDS = Object.freeze(['property', 'history'] as const);
 export type KeptKind = (typeof KEPT_KINDS)[number];
 
+/** OD-HO-019-01 option B (provisional, 2026-12-01): 7 days from the time Fixora last confirmed the read. */
+export const KEPT_WINDOW_MS = 7 * 24 * 60 * 60_000;
+
 /**
- * The longest a kept read may stay on the device: the founder's homeowner session length
- * (OD-HO-001-04 item 7). A session cannot outlive its start plus this, and the read was confirmed
- * after the start, so the copy never outlives the session that fetched it. FD-14 F-4 may shorten it
- * (plan hand-off H-1); it is never a window of engineering's choosing.
+ * The longest a kept read may stay on the device: OD-HO-019-01's window, adopted provisionally on
+ * 2026-12-01 under the owner's standing instruction to take engineering's recommended option, and
+ * never longer than the founder's homeowner session length (OD-HO-001-04 item 7), so the copy never
+ * outlives the session that fetched it. FD-14 F-4 stays the founder's to confirm (plan hand-off H-1).
  */
-export const KEEP_AT_MOST_MS = HOMEOWNER_SESSION_MINUTES * 60_000;
+export const KEEP_AT_MOST_MS = Math.min(KEPT_WINDOW_MS, HOMEOWNER_SESSION_MINUTES * 60_000);
 
 /** An engineering bound against filling the device: a larger record is not kept (D-5). */
 export const MAX_RECORD_BYTES = 256 * 1024;
