@@ -211,6 +211,15 @@ export function stubApiDomains(): ApiDomains {
     }),
     commerce: stubCommerceRoutes(),
     operations: stubOperationsRoutes(),
+    // FIX-PLAT-010: the route-table stub reads and writes no flag
+    featureFlags: Object.freeze({
+      listFeatureFlags: () => Promise.reject(new Error('the route-table stub reads no flag')),
+      commands: Object.freeze({
+        proposeFlagRollout: () => Promise.reject(new Error('the route-table stub writes no flag')),
+        approveFlagRollout: () => Promise.reject(new Error('the route-table stub writes no flag')),
+        declineFlagRollout: () => Promise.reject(new Error('the route-table stub writes no flag')),
+      }),
+    }),
     // G-PLAT-EVT-REDELIVER-1: the route-table stub records and reads no redelivery
     eventRedeliveries: Object.freeze({
       redeliveries: Object.freeze({
