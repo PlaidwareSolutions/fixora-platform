@@ -107,7 +107,7 @@ so an invalid entry stops the process (D7; ADR-0010 PE-17), and the start line c
 (`declared_policies`).
 Since G-ENG-005-3 it also samples Engagement's notices waiting for a person,
 `engagement.notification.failed_final` and `engagement.notification.needs_person` with their
-`.oldest_age`, by `channel` (`sampleEngagementWorkflowHealth` of
+`.oldest_age`, by `channel` (`createEngagementWorkflowHealthSampler` of
 `@fixora/domain-engagement/application`, over Engagement's own tables), the same way.
 The table of metrics and the convention later domains follow are in the observability package README.
 

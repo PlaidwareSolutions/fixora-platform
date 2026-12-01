@@ -86,7 +86,8 @@ G-ENG-005-1 to -3 are in the Wave 7 register.
 `sampleEngagementWorkflowHealth` (`./application`) reads `notificationRepository.readNotificationHealth`
 in one read transaction and sets `engagement.notification.failed_final` and
 `engagement.notification.needs_person`, each with its `.oldest_age`, by `channel`, zero included;
-`fixora-worker` samples it at the dispatch poll interval (FIX-OBS-003 D6). No threshold.
+`fixora-worker` samples it at the dispatch poll interval (FIX-OBS-003 D6). No threshold. The counts
+are cumulative until a resolution record exists (G-ENG-005-1): the signal is their rise.
 
 **Not built, by decision (founder round 19, 2026-11-23).** `Conversation` and `Message` (OD-W7-11
 is open; its placeholder is no conversation table, command or route); `Referral` (OD-W7-06:

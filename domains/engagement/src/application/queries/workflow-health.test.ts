@@ -17,6 +17,7 @@ import {
   NOTIFICATION_NEEDS_PERSON,
   NOTIFICATION_NEEDS_PERSON_OLDEST_AGE,
   WORKFLOW_HEALTH_FAILURE_MESSAGE,
+  createWorkflowHealthSampler,
   sampleWorkflowHealth,
 } from './workflow-health.js';
 
@@ -180,21 +181,82 @@ describe('G-ENG-005-3: the Engagement workflow health gauges', () => {
     expect(JSON.stringify(other.sink.records)).not.toContain('secret@example.com');
   });
 
-  test('a telemetry or logger fault never escapes', async () => {
+  test('a fault while setting the gauges is logged by its code and never escapes (review minor 4)', async () => {
     const seen = observed();
+    const failing = {
+      set: () => {
+        throw new Error('exporter down secret@example.com');
+      },
+    };
     await expect(
       sampleWorkflowHealth({
         database,
         logger: seen.logger,
-        telemetry: {
-          ...seen.telemetry,
-          gauge: () => {
-            throw new Error('exporter down');
-          },
-        },
+        telemetry: { ...seen.telemetry, gauge: () => failing },
         read: { readNotificationHealth: () => Promise.resolve([]) },
       }),
     ).resolves.toBeUndefined();
+    expect(seen.sink.records).toEqual([
+      expect.objectContaining({
+        level: 'error',
+        message: WORKFLOW_HEALTH_FAILURE_MESSAGE,
+        error_code: 'INTERNAL',
+      }),
+    ]);
+    expect(JSON.stringify(seen.sink.records)).not.toContain('secret@example.com');
+  });
+
+  test('a clock that is not a valid instant reads nothing, sets nothing and is logged (review minor 4)', async () => {
+    const seen = observed();
+    let reads = 0;
+    await expect(
+      sampleWorkflowHealth({
+        database,
+        logger: seen.logger,
+        telemetry: seen.telemetry,
+        clock: () => new Date(Number.NaN),
+        read: {
+          readNotificationHealth: () => {
+            reads += 1;
+            return Promise.resolve([]);
+          },
+        },
+      }),
+    ).resolves.toBeUndefined();
+    expect(reads).toBe(0);
+    expect(seen.records.filter((record) => record.kind === 'metric')).toHaveLength(0);
+    expect(seen.sink.records).toEqual([
+      expect.objectContaining({ message: WORKFLOW_HEALTH_FAILURE_MESSAGE, error_code: 'INTERNAL' }),
+    ]);
+  });
+
+  test('the sampler built once takes its gauge handles once (review minor 5)', async () => {
+    const seen = observed();
+    let handles = 0;
+    const sample = createWorkflowHealthSampler({
+      logger: seen.logger,
+      telemetry: {
+        ...seen.telemetry,
+        gauge: (definition) => {
+          handles += 1;
+          return seen.telemetry.gauge(definition);
+        },
+      },
+      read: { readNotificationHealth: () => Promise.resolve([]) },
+    });
+    await sample(database);
+    await sample(database);
+    expect(handles).toBe(4);
+    expect(seen.values(NOTIFICATION_FAILED_FINAL.name)).toEqual([
+      'IN_APP=0',
+      'EMAIL=0',
+      'IN_APP=0',
+      'EMAIL=0',
+    ]);
+  });
+
+  test('a logger fault never escapes', async () => {
+    const seen = observed();
     await expect(
       sampleWorkflowHealth({
         database: { transaction: () => Promise.reject(new Error('down')) },

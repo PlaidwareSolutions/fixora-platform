@@ -26,7 +26,7 @@ import {
 } from '@fixora/domain-service-execution/application';
 import {
   ENGAGEMENT_AGGREGATE_OPERATION_RETENTION,
-  sampleEngagementWorkflowHealth,
+  createEngagementWorkflowHealthSampler,
 } from '@fixora/domain-engagement/application';
 import { createEcosystemWorker } from '@fixora/domain-ecosystem/application';
 import {
@@ -448,10 +448,12 @@ export async function startWorker(options: WorkerBootstrapOptions): Promise<void
         logger,
       });
       // G-ENG-005-3: Engagement's notices waiting for a person (FAILED_FINAL, NEEDS_PERSON), read
-      // from its own tables on the same interval (OD-W7-19 option A's second leg)
+      // from its own tables on the same interval (OD-W7-19 option A's second leg); the counts are
+      // cumulative until a resolution record exists (G-ENG-005-1), so their rise is the signal
+      const sampleEngagementHealth = createEngagementWorkflowHealthSampler({ logger, telemetry });
       const engagementHealth = singleFlightSampler({
         name: 'engagement-health',
-        run: () => sampleEngagementWorkflowHealth({ database, logger, telemetry }),
+        run: () => sampleEngagementHealth(database),
         logger,
       });
       try {

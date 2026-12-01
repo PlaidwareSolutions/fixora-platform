@@ -174,6 +174,7 @@ export { LIST_LIMIT, type InboxPage } from '../application/queries/queries.js';
 export {
   ENGAGEMENT_WORKFLOW_HEALTH_INSTRUMENTS,
   WORKFLOW_HEALTH_FAILURE_MESSAGE as ENGAGEMENT_WORKFLOW_HEALTH_FAILURE_MESSAGE,
+  createWorkflowHealthSampler as createEngagementWorkflowHealthSampler,
   sampleWorkflowHealth as sampleEngagementWorkflowHealth,
 } from '../application/queries/workflow-health.js';
 export { NO_QUIET_HOURS_CONFIGURATION, PENDING_TRANSITION_SINK };

@@ -187,7 +187,35 @@ describe('G-ENG-005-3: the notices waiting for a person, read from the engagemen
     expect(Object.isFrozen(rows)).toBe(true);
   });
 
-  test('the worker sample over the real schema records every channel, zero included', async () => {
+  /** The count of one backlog and channel now (0 without a row). */
+  const countOf = async (backlog: string, channel: DeliveryChannel): Promise<number> =>
+    (await read()).find((row) => row.backlog === backlog && row.channel === channel)?.count ?? 0;
+
+  test('only the LATEST attempt decides: an earlier unmapped answer under a later open attempt is not counted (review minor 1)', async () => {
+    const before = await countOf('NEEDS_PERSON', 'IN_APP');
+    // seeded by hand: no operation resends after an unmapped answer, so the rows are written by SQL
+    const created = await inTx((tx) => createNotification(tx, 'IN_APP'));
+    await inTx(async (tx) => {
+      await tx.query(
+        `INSERT INTO engagement.delivery_attempts
+           (notification_id, attempt_number, attempted_at, outcome_code, outcome_recorded_at)
+         VALUES ($1, 1, $2, 'UNKNOWN', $3), ($1, 2, $4, NULL, NULL)`,
+        [created.id, later(1), later(2), later(3)],
+      );
+      await tx.query(
+        `UPDATE engagement.notifications SET state = 'SENT', state_changed_at = now(),
+           version = version + 1 WHERE id = $1`,
+        [created.id],
+      );
+    });
+    expect(await inTx((tx) => repo.listDeliveryAttempts(tx, created.id))).toMatchObject([
+      { attemptNumber: 1, outcomeCode: 'UNKNOWN' },
+      { attemptNumber: 2, outcomeCode: null },
+    ]);
+    expect(await countOf('NEEDS_PERSON', 'IN_APP')).toBe(before);
+  });
+
+  test('the worker sample over the real schema: every channel set, and a new failure raises the count (the rise is the signal)', async () => {
     const records: TelemetryRecord[] = [];
     const identity = {
       service_name: 'fixora-worker',
@@ -195,23 +223,45 @@ describe('G-ENG-005-3: the notices waiting for a person, read from the engagemen
       environment: 'development',
     } as const;
     const sink = createMemorySink();
-    await sampleWorkflowHealth({
-      database: db(),
-      logger: createLogger({ identity, sink, level: 'debug' }),
-      telemetry: createTelemetry({
-        identity,
-        exporter: { export: (record) => void records.push(record) },
-      }),
-    });
+    const sample = () =>
+      sampleWorkflowHealth({
+        database: db(),
+        logger: createLogger({ identity, sink, level: 'debug' }),
+        telemetry: createTelemetry({
+          identity,
+          exporter: { export: (record) => void records.push(record) },
+        }),
+      });
+    const values = (name: string): Record<string, number> => {
+      const last: Record<string, number> = {};
+      for (const record of records) {
+        if (record.kind === 'metric' && record.name === name) {
+          last[record.labels.channel ?? '?'] = record.value;
+        }
+      }
+      return last;
+    };
+    await sample();
+    const finalBefore = values('engagement.notification.failed_final');
+    const needsBefore = values('engagement.notification.needs_person');
+    expect(Object.keys(finalBefore).sort()).toEqual(['EMAIL', 'IN_APP']);
+    // this test's own data: one in-app final failure and one email unmapped answer
+    await failed('IN_APP');
+    const unknown = await sent('EMAIL');
+    await answer(unknown.id, 'UNKNOWN', later(5));
+    records.length = 0;
+    await sample();
     expect(sink.records).toHaveLength(0);
-    const values = (name: string) =>
-      records.flatMap((record) =>
-        record.kind === 'metric' && record.name === name
-          ? [`${record.labels.channel ?? '?'}=${String(record.value)}`]
-          : [],
-      );
-    expect(values('engagement.notification.failed_final')).toEqual(['IN_APP=2', 'EMAIL=1']);
-    expect(values('engagement.notification.needs_person')).toEqual(['IN_APP=0', 'EMAIL=2']);
-    expect(values('engagement.notification.needs_person.oldest_age')[0]).toBe('IN_APP=0');
+    expect(values('engagement.notification.failed_final')).toEqual({
+      IN_APP: (finalBefore.IN_APP ?? 0) + 1,
+      EMAIL: finalBefore.EMAIL ?? 0,
+    });
+    expect(values('engagement.notification.needs_person')).toEqual({
+      IN_APP: needsBefore.IN_APP ?? 0,
+      EMAIL: (needsBefore.EMAIL ?? 0) + 1,
+    });
+    expect(values('engagement.notification.failed_final.oldest_age').IN_APP).toBeGreaterThanOrEqual(
+      0,
+    );
   });
 });
