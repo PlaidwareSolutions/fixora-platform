@@ -5,7 +5,7 @@
 **Branch:** `req/FIX-HO-013`, local, from `origin/main` at `b30923d5` (FIX-COM-005 Part 1, #590). Not pushed; no pull request.
 **Decision rule:** the owner removed the plan-approval gate (2026-10-31); every decision below is the recommended option, **lead-adopted**, implemented at once. No founder, legal or commercial value is set here. Owner decisions of 2026-12-01 relayed by the lead: OD-W6-17 Stripe Connect is the provider; OD-W6-05 a 15% platform fee. Neither changes this client (the fee is never shown to the homeowner, OD-W6-05's shape deducts it from the contractor's share; the provider's own entry is a hand-off, D-6). Neither is recorded in the register by this branch: that is the decision round's record, not this lane's.
 **Scope:** client only (`apps/homeowner`, `tests/e2e`, docs). No route, operation, permission, policy, event, job, migration or domain code. One workspace dependency is added to the homeowner app: `@fixora/money` (ADR-0018 M-14 names the five clients as its consumers; the lockfile gains the importer link only).
-**Status:** **IN PROGRESS** after this branch: acceptance criterion 1 (a round trip in provider test mode) cannot be met in any environment today (section 1.2, F1 to F3); every other criterion is met against the provider fake and the stubbed contract (section 3).
+**Status:** **IN PROGRESS** after this branch (requirement file set to IN PROGRESS, `node scripts/reconcile.mjs --sync` run): acceptance criterion 1 (a round trip in provider test mode) cannot be met in any environment today (section 1.2, F1 to F3); every other criterion is met against the provider fake and the stubbed contract (section 3).
 
 ## 1. Understanding
 
@@ -73,11 +73,11 @@ Filled in section 8 with the evidence. Key: **U** unit/component (`apps/homeowne
 | AC-3 decline and timeout each show the right recovery path; a timeout never shows success | U `status.test.ts`; E "AC-3: a decline ..." and "AC-3: an unclear answer ..." |
 | AC-4 a non-payer is refused with the non-participant answer; a stale sign-in re-authenticates | U `load.test.ts` (403 ends the read); E "AC-4: a non-payer ..." and "AC-4: a stale sign-in ..." |
 | AC-5 no card data in Fixora requests, logs or storage | U `source-scan.test.ts` (no card field, no storage, no console); E "AC-5: ..." (every request of the run, the page's storage and the console) |
-| FIX-SVC-006 hand-off: the amount is `price.total` of the current approved version, formatted by the client, never computed | U `read.test.ts`, `money.test.ts`, scan (no arithmetic on an amount); E |
+| FIX-SVC-006 hand-off: the amount is `price.total` of the current approved version, formatted by the client, never computed | U `read.test.ts` (D-17 block: `readPrice`, `readAmount`, `formatAmount`), scan (no arithmetic on an amount); E |
 | Wording not for release (OD-W6-12) | U view tests; E |
-| Rule: payment state never inferred from the browser | U `provider-return.test.ts`; E "D-7: a provider return ..." |
+| Rule: payment state never inferred from the browser | U `entry.test.ts` (D-7 block), `source-scan.test.ts`; E "D-7: a provider return ..." |
 | Rule: never committed offline; never cached by the worker | U `mutations.test.ts` T-MU-4 (the two commands), `sw-script.test.ts`; E "D-12: offline ..." |
-| Rule: status changes from the server, refetch on reconnect | U `status.test.ts` (polling), E "D-11: ..." |
+| Rule: status changes from the server, refetch on reconnect | U `status.test.ts` (polling), E "D-12: offline ..." (reconnect re-read) and "step 4: later changes come from the server ..." |
 | Telemetry: `payment_ui_opened` only, no field | U `telemetry-scan.test.ts` T-TS-3, `reporting.test.ts`, payment scan; E |
 | Accessibility | A (refused row); E (A1 to A6 on the main states) |
 
@@ -96,3 +96,54 @@ Filled in section 8 with the evidence. Key: **U** unit/component (`apps/homeowne
 ## 5. Contradictions with higher-authority sources
 
 None found. The requirement's precondition ("the provider's payment entry is available through FIX-COM-006, in test mode") is not true (F1 to F3); the lead's brief for this lane says to build against the fake and hand the Stripe wiring off, so the requirement stays IN PROGRESS.
+
+## 8. Completion record (this branch)
+
+**Not complete:** AC-1 (provider test-mode round trip) is open on F1 to F3; H-1 to H-3 close it. Every other criterion and rule is met against the stubbed contract and the client-side entry fixture.
+
+### 8.1 Evidence per criterion and rule
+
+| Criterion / rule | Evidence (all passing on this branch) |
+| --- | --- |
+| AC-1 | **Open.** Stub round trip: E "AC-1 (stub), rule 1: create, the fixture entry, the authorization: the 202 is \"asked\", and only the server read shows authorized" (with `payment_ui_opened` checked to carry the route only) |
+| AC-2 | U `commands.test.ts` "steps and payloads: one key ...", "a lost answer, then the person sending again: the same Idempotency-Key both times"; E "AC-2, D-8: a double tap creates once and authorizes once; a lost answer is sent again with the same key" (two taps in one tick, then three lost answers: one key, at most three sends, nothing resent by itself) |
+| AC-3 | U `status.test.ts` "AC-3, rule 1: a pending authorization reads ...", "AC-3: a decline says nothing was charged ..."; `payment-view.test.tsx` "AC-3: an unclear answer is \"a person is checking\" ..."; E "AC-3: a decline ...", "AC-3: an unclear answer (timeout) ...", "AC-3, D-10: no provider configured ..." |
+| AC-4 | U `load.test.ts` "AC-4: a 403 on the status ..."; `commands.test.ts` (401 is the step-up); `payment-view.test.tsx` "ADR-0014: the step-up ..."; E "AC-4: a non-payer is refused ...", "AC-4, D-9: a stale sign-in asks to sign in again ..." |
+| AC-5 | U `source-scan.test.ts` "AC-5: no card field of any kind ...", "AC-5: stores nothing, logs nothing ..."; `entry.test.ts` "AC-5: a card-number-shaped value is never a method reference ..."; `read.test.ts` "copies nothing but the allowlist ..."; `payment-view.test.tsx` "AC-5: the fixture entry has no field at all ..."; E "AC-5: no card data in any request, header, address, console line or storage of the run" |
+| Never inferred from the browser | U `entry.test.ts` D-7 block, `source-scan.test.ts` "D-7, rule 1 ..." and "rule 1: the status words come only from the server state ..."; E "D-7, rule 1: a provider return saying \"succeeded\" ..." |
+| Never committed offline, never cached | U `mutations.test.ts` T-MU-1, T-MU-3, T-MU-4 (both commands); `commands.test.ts` "offline: nothing is sent ..."; `sw-script.test.ts` "FIX-HO-013 D-12: the payment page is never stored ..."; `source-scan.test.ts` "D-12: the page writes no kept read"; E "D-12: offline nothing is sent ...", pwa project (21 passing, unchanged) |
+| Status from the server, refetch on reconnect | U `status.test.ts` D-11 block; `payment-view.test.tsx` D-4/D-10 block; E "D-12: ... on reconnect the page re-reads", "step 4: later changes come from the server (adjusted, captured, refunded) ..." |
+| Telemetry | U `telemetry-scan.test.ts` T-TS-3, `reporting.test.ts` D-3 (57 funnel events), `source-scan.test.ts` "D-13 ..."; catalogue row in `docs/implementation/FIX-HO-020-event-catalogue.md`; E AC-1 (the report carries the route only) |
+| Accessibility | A row "/service/[requestId]/payment (refused: no such request)" at 320 and 1280, and the page-coverage test; E "D-15: the FIX-HO-020 baseline (A1 to A6) on the payment states, at 320 and 1280" |
+
+### 8.2 Hand-break (each key rule broken once by hand, then restored)
+
+| # | Break | Failing test(s) |
+| --- | --- | --- |
+| HB-1 | The "checking" copy says "Your card is authorized" | `status.test.ts` "AC-3, rule 1 ..."; `payment-view.test.tsx` "AC-3: an unclear answer ..." |
+| HB-2 | `copyKey` maps an unclear pending authorization to `AUTHORIZED` | `status.test.ts` "AC-3, rule 1 ..." |
+| HB-3 | `isProviderReturn` reads `redirect_status=succeeded` | `source-scan.test.ts` "D-7, rule 1 ..."; `entry.test.ts` (2 tests of the D-7 block) |
+| HB-4 | The offline gate removed from `attemptAuthorize` | `commands.test.ts` "offline: nothing is sent ..." |
+| HB-5 | `authorizePayment` removed from `CRITICAL_MUTATIONS` | `mutations.test.ts` T-MU-1 |
+| HB-6 | `payment_ui_opened` reported with an amount | `source-scan.test.ts` "D-13 ..." |
+| HB-7 | A `card_number` input added to the fixture entry | `source-scan.test.ts` "AC-5: no card field ..."; `payment-view.test.tsx` "AC-5: the fixture entry ..." |
+| HB-8 | The method reference written to `sessionStorage` | `source-scan.test.ts` "AC-5: stores nothing ..." |
+| HB-9 | The worker stores each navigation answer | `sw-script.test.ts` T-SW-6 and "FIX-HO-013 D-12 ..." |
+| HB-10 | `isMethodReference` accepts a 16-digit value | `entry.test.ts` "AC-5: a card-number-shaped value ..." |
+| HB-11 | The in-flight ref guard removed from `start` and `send` (app rebuilt) | E "AC-2, D-8: a double tap ..." (two creates). The first version of this test used `dblclick`, which the disabled button already stops, and passed with the guard removed; the test now taps twice in one tick, before the page re-renders |
+
+### 8.3 Checks run
+
+| Check | Result |
+| --- | --- |
+| `apps/homeowner` lint, typecheck | 0 errors; OK |
+| `apps/homeowner` unit (vitest) | 145 files, 1188 tests passed |
+| `tests/e2e` lint, typecheck | 0 errors; OK |
+| E chromium `ho-013-payment-states` + `ho-020-a11y-baseline` | 150 passed |
+| Regression, chromium (request page now links the payment page): ho-008, ho-009, ho-010, ho-011 states, ho-012 states, ho-014 states and feedback, ho-017, vs-004 | 106 passed (ho-009 and ho-010 at the default ports: their stubs pin the `3101` origin) |
+| Regression, technician project (`--no-deps`): ho-011, ho-012, ho-014 live, ho-020 service live | 13 passed |
+| pwa project | 21 passed |
+| `pnpm test:architecture` | 43 of 43 tasks passed |
+| `node --test scripts/*.test.mjs` | 361 passed, 1 skipped, 0 failed |
+| `node scripts/progress-metrics.mjs --check` | OK |
+| `prettier --check` on the touched files | clean |
