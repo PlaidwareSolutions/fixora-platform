@@ -2,6 +2,7 @@ import * as testing from '@fixora/platform-database/testing';
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 
 import {
+  ATTENTION_KINDS,
   CREDENTIAL_PURPOSES,
   ENTITLEMENT_KEYS,
   EXTERNAL_SUBJECT_TYPES,
@@ -37,6 +38,8 @@ const TABLES = [
   'external_identifiers',
   'external_catalog_refs',
   'sync_checkpoints',
+  // FIX-ECO-004 D-14
+  'attention_items',
   'aggregate_operations',
 ];
 
@@ -182,6 +185,8 @@ describe('FIX-ECO-001 AC-1 to AC-4, AC-6: the ecosystem schema', () => {
       ['webhook_deliveries_event_type_check', ENTITLEMENT_KEYS],
       ['external_identifiers_subject_type_check', EXTERNAL_SUBJECT_TYPES],
       ['aggregate_operations_aggregate_type_check', OPERATION_AGGREGATES],
+      // FIX-ECO-004 D-14
+      ['attention_items_kind_check', ATTENTION_KINDS],
     ];
     for (const [constraint, values] of pairs) {
       expect(await literalsOf(constraint), constraint).toEqual([...values].sort());
@@ -230,6 +235,11 @@ describe('FIX-ECO-001 AC-1 to AC-4, AC-6: the ecosystem schema', () => {
       'external_catalog_refs USING btree (partner_id, last_synced_at)',
       'sync_checkpoints_feed_key ON ecosystem.sync_checkpoints USING btree (integration_id, sync_key)',
       'aggregate_operations USING btree (recorded_at)',
+      // FIX-ECO-004: the due attempts and the open attention items
+      "webhook_deliveries_due_idx ON ecosystem.webhook_deliveries USING btree (next_attempt_at) WHERE (state = 'RETRYING'::text)",
+      "webhook_deliveries_pending_idx ON ecosystem.webhook_deliveries USING btree (created_at) WHERE (state = 'PENDING'::text)",
+      'attention_items_open_key ON ecosystem.attention_items USING btree (kind, subject_id, reason_code)',
+      'attention_items USING btree (raised_at)',
     ]) {
       expect(
         indexes.some((i) => i.includes(leading)),
@@ -243,13 +253,13 @@ describe('FIX-ECO-001 AC-1 to AC-4, AC-6: the ecosystem schema', () => {
       `SELECT c.relname AS name, obj_description(c.oid) AS comment
        FROM pg_class c WHERE c.relnamespace = 'ecosystem'::regnamespace AND c.relkind = 'r'`,
     );
-    expect(comments).toHaveLength(11);
+    expect(comments).toHaveLength(12);
     const level = (name: string) => comments.find((r) => r.name === name)?.comment?.split(':')[0];
     for (const row of comments) {
       expect(row.comment, row.name).toMatch(/^(INTERNAL|CONFIDENTIAL|RESTRICTED):/);
     }
     expect(['CONFIDENTIAL', 'RESTRICTED']).toContain(level('integration_credential_refs'));
-    for (const name of ['sync_checkpoints', 'aggregate_operations']) {
+    for (const name of ['sync_checkpoints', 'attention_items', 'aggregate_operations']) {
       expect(level(name), name).toBe('INTERNAL');
     }
     const columnComments = await rows<{ name: string; comment: string | null }>(
@@ -289,7 +299,12 @@ describe('FIX-ECO-001 AC-1 to AC-4, AC-6: the ecosystem schema', () => {
   });
 
   test('each entity table refuses TRUNCATE with its own named guard (D-17)', async () => {
-    const appendOnly = ['partners', 'partner_organizations', 'webhook_endpoints'];
+    const appendOnly = [
+      'partners',
+      'partner_organizations',
+      'webhook_endpoints',
+      'attention_items',
+    ];
     for (const table of TABLES.filter((t) => t !== 'aggregate_operations')) {
       const truncated = await refusal(
         inTx((tx) => tx.query(`TRUNCATE ecosystem.${table} CASCADE`)),

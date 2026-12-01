@@ -1,6 +1,6 @@
 # FIX-ECO-004 - Ecosystem Platform: canonical events and consumers
 
-**Status:** READY
+**Status:** DONE
 **Wave:** 10 - Ecosystem
 **Sequence:** 05 of 8 (approved, founder round 24 (2026-11-27); see `docs/execution/wave-10/execution-sequence.md`)
 **Priority:** P0

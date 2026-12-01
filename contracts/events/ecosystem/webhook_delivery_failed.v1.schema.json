@@ -1,0 +1,63 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:fixora:events:ecosystem:webhook_delivery_failed:v1",
+  "title": "fixora.ecosystem.webhook_delivery_failed payload, version 1",
+  "description": "An outbound webhook delivery ended FAILED_FINAL: refused before sending, refused by the partner, or out of attempts. Terminal for automation and flagged for a person (OD-W10-14 A). Registered by FIX-ECO-004 (plan section 3). Identifiers, closed codes and instants only: never a secret, a credential variable name, an endpoint address, an external id, a display name, a staff reason code, or a user, household, property or work-order identifier (Ecosystem specification sections 9 and 18; Canonical Event Catalog section 23; OD-W10-04 A).",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "webhook_delivery_id",
+    "partner_id",
+    "integration_id",
+    "event_type",
+    "final_reason",
+    "attempts_made",
+    "escalate",
+    "failed_at"
+  ],
+  "properties": {
+    "webhook_delivery_id": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "partner_id": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "integration_id": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "event_type": {
+      "type": "string",
+      "enum": [
+        "INTEGRATION_ACTIVATED",
+        "INTEGRATION_DEGRADED",
+        "INTEGRATION_DISABLED",
+        "WEBHOOK_TEST"
+      ]
+    },
+    "final_reason": {
+      "type": "string",
+      "enum": [
+        "DESTINATION_REFUSED",
+        "NOT_DELIVERABLE",
+        "SECRET_UNAVAILABLE",
+        "PARTNER_REJECTED",
+        "RETRY_SETTINGS_UNCONFIGURED",
+        "RETRY_BUDGET_EXHAUSTED"
+      ]
+    },
+    "attempts_made": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "escalate": {
+      "const": true
+    },
+    "failed_at": {
+      "type": "string",
+      "format": "date-time"
+    }
+  }
+}

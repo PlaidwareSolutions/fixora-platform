@@ -1,0 +1,14 @@
+[
+  {
+    "contract": "fixora.partner-webhook",
+    "contract_version": 1,
+    "delivery_id": "0b6b5d0e-8f4e-4c3a-9f61-2d0f8a1c7e55",
+    "event_id": "5f1c2a9e-3b7d-4e8a-a1c6-7d2e9b0f4a13",
+    "event_type": "INTEGRATION_DEGRADED",
+    "occurred_at": "2026-12-01T09:15:00.000Z",
+    "data": {
+      "partner_id": "c3a1e7b2-6d4f-4b9a-8e15-0f2d7c9a3b64",
+      "integration_id": "9e2d4b7a-1c3f-4a6e-b8d0-5f7a2c1e9b38"
+    }
+  }
+]

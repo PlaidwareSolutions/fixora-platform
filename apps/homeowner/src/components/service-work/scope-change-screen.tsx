@@ -19,6 +19,7 @@ import {
 import { type Confirming, confirmHolds } from '../../lib/service-work/confirm';
 import { changeRefreshes, loadServiceChange } from '../../lib/service-work/load';
 import { POLL } from '../../lib/status/polling';
+import { useServiceFunnel } from '../../lib/telemetry/service-funnel';
 import { Protected } from '../protected';
 import { StateView, type ViewState } from '../state-view';
 import {
@@ -47,6 +48,8 @@ function ScopeChangeScreen({ requestId }: { readonly requestId: string }) {
     `service-scope-change:${requestId}`,
   );
   const commands = useCommandBook(retry);
+  // FIX-HO-020 D-6: the scope-change funnel (names and the answered command's correlation id only)
+  const funnel = useServiceFunnel();
   const sending = useRef(false);
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState<Notice>(undefined);
@@ -82,6 +85,14 @@ function ScopeChangeScreen({ requestId }: { readonly requestId: string }) {
       returnTo.current = undefined;
     }
   }, [open]);
+
+  // FIX-HO-020: `scope_change_viewed` once per change shown waiting (the id stays here, unreported)
+  const viewedChange = useRef<string | null>(null);
+  useEffect(() => {
+    if (pendingId === null || viewedChange.current === pendingId) return;
+    viewedChange.current = pendingId;
+    funnel('scope_change_viewed');
+  }, [pendingId, funnel]);
 
   const moving = state.phase === 'success' && changeRefreshes(state.data) && !busy;
   useEffect(() => {
@@ -154,6 +165,12 @@ function ScopeChangeScreen({ requestId }: { readonly requestId: string }) {
     }
     setConfirming(undefined);
     if (result.kind === 'recorded') {
+      // FIX-HO-020: only after the server recorded it, with the id the answered command sent
+      if (outcome.ok)
+        funnel(
+          chosen === 'approve' ? 'scope_change_approved' : 'scope_change_rejected',
+          outcome.intent.correlationId,
+        );
       setNotice({ kind: 'recorded', answer: result.answer, changeId: change.id });
       retry();
     } else if (result.kind === 'conflict') {

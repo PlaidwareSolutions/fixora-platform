@@ -1,6 +1,6 @@
 # FIX-DEP-003 - Create Railway Production project and ten resources
 
-**Status:** READY
+**Status:** IN PROGRESS (Part 1 of 2, the configuration, on branch `claude/project-thread-ro7bgx`; plan `docs/implementation/FIX-DEP-003-plan.md`)
 **Wave:** 11 - Production Hardening / Controlled Paid Pilot
 **Sequence:** 01 of 9 (approved, founder round 28 (2026-11-28); see `docs/execution/wave-11/execution-sequence.md`). Two parts: Part 1 is engineering with no spend; Part 2 is the owner's creation, then `apply` and `verify` at the owner's cue.
 **Priority:** P0
