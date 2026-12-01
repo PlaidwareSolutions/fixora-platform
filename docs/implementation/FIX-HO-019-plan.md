@@ -64,7 +64,7 @@ On a poor connection the homeowner app must stay useful and honest. Three things
 
 ## 4. Open decisions and gaps
 
-- **FD-14 F-4 (founder):** the device retention window. Placeholder (D-4): never longer than the session that fetched the read could last (30 days from confirmation at most), cleared at sign-out and on every session end. Raised in the register as **OD-HO-019-01**.
+- **FD-14 F-4 (founder):** the device retention window. Placeholder (D-4) until 2026-12-01: never longer than the session that fetched the read could last (30 days from confirmation at most); superseded by the provisional 7 days (amendment below), cleared at sign-out and on every session end. Raised in the register as **OD-HO-019-01**.
 - **OD-W7-20:** lead-adopted A; applied as written.
 
 ## 5. Out of scope
