@@ -117,6 +117,10 @@ export async function loadFeedback(
   return answer;
 }
 
+/** The choices with one question's answer taken back (that question is then not answered). */
+export const clearChoice = (choices: FeedbackChoices, key: FeedbackQuestionKey): FeedbackChoices =>
+  Object.fromEntries(Object.entries(choices).filter(([question]) => question !== key));
+
 /** The body's answers: only the questions chosen, each with a code the question offers. */
 export function feedbackAnswers(choices: FeedbackChoices): Record<string, string> {
   const answers: Record<string, string> = {};
@@ -213,6 +217,8 @@ export const FEEDBACK_WORDS = Object.freeze({
   explain:
     'Optional. Answer any of these questions. Only Fixora sees your answers; they are not published or shown to the technician.',
   send: 'Send feedback',
+  // takes back one answer picked by mistake (the question is then not answered)
+  clear: 'Clear this answer',
   sending: 'Sending',
   sent: 'Fixora has your feedback. Thank you.',
   conflict:

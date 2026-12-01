@@ -13,6 +13,7 @@ const props = (over: Partial<FeedbackViewProps> = {}): FeedbackViewProps => ({
   result: undefined,
   onChoose: noop,
   onSend: noop,
+  onClear: noop,
   ...over,
 });
 const html = (over: Partial<FeedbackViewProps> = {}) =>
@@ -45,6 +46,19 @@ describe('FIX-HO-014 Part 4 (P4-9): the feedback section', () => {
     const busy = html({ busy: true });
     expect(busy).toContain(FEEDBACK_WORDS.sending);
     expect(busy.match(/disabled=""/g)).toHaveLength(15);
+  });
+
+  it('review m2: an answered question offers Clear (presentation, not for release); an unanswered one does not', () => {
+    expect(html()).not.toContain(FEEDBACK_WORDS.clear);
+    const markup = html({ choices: { problem_fixed: 'PARTLY', area_left_clean: 'NO' } });
+    expect(markup.split(FEEDBACK_WORDS.clear)).toHaveLength(3);
+    expect(markup).toContain('data-testid="completion-feedback-problem_fixed-clear"');
+    expect(markup).toContain('data-testid="completion-feedback-area_left_clean-clear"');
+    expect(markup).not.toContain('data-testid="completion-feedback-arrived_in_window-clear"');
+    expect(markup).toMatch(
+      /type="button"[^>]*data-testid="completion-feedback-problem_fixed-clear"/,
+    );
+    expect(markup).toContain(FEEDBACK_WORDS.notForRelease);
   });
 
   it('already sent: one line, the answers not repeated and nothing to send', () => {

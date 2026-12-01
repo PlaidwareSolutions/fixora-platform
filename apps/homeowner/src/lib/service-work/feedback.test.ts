@@ -5,6 +5,7 @@ import { describe, expect, it } from 'vitest';
 
 import {
   FEEDBACK_QUESTIONS,
+  clearChoice,
   feedbackAnswers,
   feedbackPayload,
   feedbackStep,
@@ -125,6 +126,15 @@ describe('FIX-HO-014 Part 4 (P4-9): the private feedback module', () => {
     });
     const down = { ok: false, failure: apiFailure(503, 'DATABASE_UNAVAILABLE') } as never;
     expect(await loadFeedback(recorder(down).api, WO, 'corr-1')).toEqual(down);
+  });
+
+  it('review m2: Clear takes back one answer, which is then not sent', () => {
+    const choices = { problem_fixed: 'PARTLY', area_left_clean: 'NO' };
+    const cleared = clearChoice(choices, 'problem_fixed');
+    expect(cleared).toEqual({ area_left_clean: 'NO' });
+    expect(feedbackAnswers(cleared)).toEqual({ area_left_clean: 'NO' });
+    expect(clearChoice(cleared, 'would_book_again')).toEqual({ area_left_clean: 'NO' });
+    expect(choices).toEqual({ problem_fixed: 'PARTLY', area_left_clean: 'NO' });
   });
 
   it('sends only the chosen answers, each a code its question offers; none chosen sends an empty object', () => {

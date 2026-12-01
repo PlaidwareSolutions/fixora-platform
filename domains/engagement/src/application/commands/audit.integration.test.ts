@@ -306,6 +306,19 @@ describe('FIX-ENG-005: the Engagement audit inventory and the forbidden-content 
       rows.push(...(await readAuditEvents(db(), { actorId })));
     }
     expect([...new Set(rows.map((r) => r.action))].sort()).toEqual([...AUDIT_ACTIONS].sort());
+    // FIX-HO-014 P4-3: the submission's row holds the state and version only, never a question
+    const submittedRows = rows.filter((r) => r.action === 'engagement.review.submitted');
+    expect(submittedRows.map((r) => r.after_summary)).toEqual([{ state: 'SUBMITTED', version: 2 }]);
+    const question =
+      /^(answer_)?(arrived_in_window|work_explained|problem_fixed|area_left_clean|would_book_again)$/;
+    for (const row of rows) {
+      for (const part of [row.before_summary, row.after_summary]) {
+        if (part === null) continue;
+        for (const key of Object.keys(part as Record<string, unknown>)) {
+          expect(question.test(key), `${row.action}.${key}`).toBe(false);
+        }
+      }
+    }
 
     // the feedback answers (FIX-HO-014 P4-3) never reach a row or a log line
     const forbidden = [

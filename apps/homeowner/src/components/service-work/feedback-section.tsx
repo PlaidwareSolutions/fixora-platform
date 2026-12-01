@@ -12,6 +12,7 @@ import {
   type FeedbackQuestionKey,
   type FeedbackRead,
   type FeedbackResult,
+  clearChoice,
   keepsFeedback,
   loadFeedback,
   sendFeedback,
@@ -60,10 +61,20 @@ export interface FeedbackViewProps {
   readonly result: FeedbackResult | undefined;
   readonly onChoose: (key: FeedbackQuestionKey, code: string) => void;
   readonly onSend: () => void;
+  /** Takes back the answer to one question (it is then not answered). */
+  readonly onClear: (key: FeedbackQuestionKey) => void;
 }
 
 /** The section as the read and the person's choices make it (no state of its own). */
-export function FeedbackView({ read, choices, busy, result, onChoose, onSend }: FeedbackViewProps) {
+export function FeedbackView({
+  read,
+  choices,
+  busy,
+  result,
+  onChoose,
+  onSend,
+  onClear,
+}: FeedbackViewProps) {
   const base = useId();
   if (read.kind === 'none') return null;
   const words = feedbackNotice(result);
@@ -119,6 +130,20 @@ export function FeedbackView({ read, choices, busy, result, onChoose, onSend }: 
                   </label>
                 </p>
               ))}
+              {choices[q.key] === undefined ? null : (
+                <p>
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={() => {
+                      onClear(q.key);
+                    }}
+                    data-testid={`completion-feedback-${q.key}-clear`}
+                  >
+                    {FEEDBACK_WORDS.clear}
+                  </button>
+                </p>
+              )}
             </fieldset>
           ))}
           <p>
@@ -212,6 +237,10 @@ export function FeedbackSection({ workOrderId, pageRevision }: FeedbackSectionPr
         }}
         onSend={() => {
           void send();
+        }}
+        onClear={(key) => {
+          setResult(undefined);
+          setChoices((last) => clearChoice(last, key));
         }}
       />
       {result?.kind === 'failed' ? (
