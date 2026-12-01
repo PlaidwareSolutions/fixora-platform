@@ -3,11 +3,13 @@ import type { AccessState, DenialState } from './access';
 import { describe, expect, it } from 'vitest';
 
 import {
+  GEOGRAPHY_READ_PERMISSION,
   MULTI_FACTOR_CODE,
   NAVIGATION,
   MANAGEMENT_ENTRY_PERMISSION,
   accessFromResult,
   decideContext,
+  holds,
   navigationFor,
   nextAccess,
 } from './access';
@@ -203,11 +205,24 @@ describe('nextAccess keeps the last grant for a failure of the server or network
 describe('navigationFor (AC-07)', () => {
   it('shows an entry only when the server list holds its permission', () => {
     expect(navigationFor([MANAGEMENT_ENTRY_PERMISSION]).map((e) => e.path)).toEqual(['/manage']);
+    expect(
+      navigationFor([MANAGEMENT_ENTRY_PERMISSION, GEOGRAPHY_READ_PERMISSION]).map((e) => e.path),
+    ).toEqual(['/manage', '/manage/markets']);
+    expect(navigationFor(['geography.manage']).map((e) => e.path)).toEqual([]);
     expect(navigationFor(['account.read'])).toEqual([]);
     expect(navigationFor([])).toEqual([]);
   });
 
-  it('has the home only (FIX-MGMT-001 D7): each later Management row adds its own entry', () => {
-    expect(NAVIGATION.map((e) => e.path)).toEqual(['/manage']);
+  it('has the home and one entry per built screen (FIX-MGMT-001 D7; FIX-MGMT-002 D-1)', () => {
+    expect(NAVIGATION.map((e) => [e.path, e.permission])).toEqual([
+      ['/manage', MANAGEMENT_ENTRY_PERMISSION],
+      ['/manage/markets', 'geography.read'],
+    ]);
+  });
+
+  it('holds reads the server list only (presentation, ADR-0012 R19)', () => {
+    expect(holds(['geography.read'], GEOGRAPHY_READ_PERMISSION)).toBe(true);
+    expect(holds(['geography.manage'], GEOGRAPHY_READ_PERMISSION)).toBe(false);
+    expect(holds(undefined, GEOGRAPHY_READ_PERMISSION)).toBe(false);
   });
 });

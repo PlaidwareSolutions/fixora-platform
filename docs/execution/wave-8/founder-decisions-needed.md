@@ -734,3 +734,12 @@ Raised by `docs/implementation/FIX-OPS-004-plan.md` (2026-11-30). No founder, le
 - **Gap.** Part A1 does not build `TimelineProjection` or `GetUnifiedTimeline` (OD-W8-18 C: a projection table fed by consumers of the registered events each domain publishes, a query and a staff route), and does not schedule `SLAMonitor` or `StaleCaseReminder` in `fixora-worker`.
 - **What would close it.** Part A2 of FIX-OPS-004 (a second pull request); FIX-OPSW-004 waits for it.
 - **Placeholder.** The case shows its own history and the signals it received; no timeline exists; the SLA runs exist and are not scheduled.
+
+## 13. Raised at planning: FIX-MGMT-002 (market and service-region management)
+
+### G-MGMT-002-1 No geography command records a reason (lead; raised by `docs/implementation/FIX-MGMT-002-plan.md`, D-12; specification section 17)
+
+- **Gap.** The Management specification asks for "change confirmation and reason for destructive/high-impact actions". None of the six geography commands (`UpdateMarket`, `RenameServiceRegion`, `UpdateServiceRegionCoverage`, `OpenServiceRegion`, `CloseServiceRegion`, `RenameCommunity`) accepts a reason; each is audited with before and after summaries and the actor.
+- **What would close it.** A Home Intelligence row adds an optional (or required) closed reason to the commands and their audit rows; FIX-MGMT-014 (one confirmation pattern) is the natural place to decide it for every Management command.
+- **Placeholder (as built).** The screen states what the change does and asks for confirmation; it asks for no reason, because one that is not recorded would mislead.
+

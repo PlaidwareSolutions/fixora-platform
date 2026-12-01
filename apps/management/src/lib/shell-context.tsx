@@ -14,6 +14,11 @@ import type { KeptDenial } from './access';
  */
 export interface ShellState {
   readonly userId?: string | undefined;
+  /**
+   * The server's permission list of the signed-in person: which screens the navigation, the home and
+   * the page gate show (FIX-MGMT-002 D-1). Presentation only (ADR-0012 R19). Unset means none.
+   */
+  readonly permissions?: readonly string[] | undefined;
   readonly degraded?: KeptDenial | undefined;
   /** The browser reports that it is offline. */
   readonly offline?: boolean | undefined;
