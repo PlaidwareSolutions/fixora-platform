@@ -816,6 +816,9 @@ describe('FIX-COM-005 the Commerce authorization matrix (14 routes x 16 actor ki
   }, 60_000);
 
   test('D-12: no audit row, outbox event or log line holds a payment method, customer or provider reference, or a card-number shape', async () => {
+    // its own fixtures (a held payment and an unknown one), whatever else the file ran first
+    await seed('AUTHORIZED');
+    await seed('UNKNOWN');
     const payments = await sql<{ id: string }>('SELECT id::text AS id FROM commerce.payments');
     const ids = payments.map((p) => p.id);
     expect(ids.length).toBeGreaterThan(0);

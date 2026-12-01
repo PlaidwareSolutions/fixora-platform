@@ -3,7 +3,6 @@ import { randomUUID } from 'node:crypto';
 import { type ErrorDefinition, isAppError } from '@fixora/platform-errors';
 import { basisPoints } from '@fixora/money';
 import {
-  PROVIDER_INVALID_RESPONSE,
   PROVIDER_OUTCOME_UNKNOWN,
   PROVIDER_REJECTED,
   PROVIDER_UNAVAILABLE,
@@ -38,6 +37,7 @@ import { consumedFactRepository } from '../../infrastructure/repositories/consum
 import { paymentRepository } from '../../infrastructure/repositories/payment-repository.js';
 import { payeeReferenceRepository } from '../../infrastructure/repositories/payout-release-repository.js';
 import { payoutRepository } from '../../infrastructure/repositories/payout-repository.js';
+import { COMMERCE_SYSTEM_ACTORS } from './actors.js';
 import {
   type Job,
   type World,
@@ -155,6 +155,15 @@ describe('FIX-COM-005 Part 1: the Commerce failure, concurrency, policy and fall
   const staffView = (id: string) => app.queries.getPaymentAsStaff(id);
   const auditOf = async (actor: string, resourceId: string): Promise<AuditEventRow[]> =>
     (await readAuditEvents(db(), { actorId: actor })).filter((r) => r.resource_id === resourceId);
+  /** Every audit row of a subject by the staff and every Commerce system actor (the platform reader). */
+  const subjectAudit = async (resourceId: string): Promise<AuditEventRow[]> =>
+    (
+      await Promise.all(
+        [STAFF, OTHER_STAFF, ...Object.values(COMMERCE_SYSTEM_ACTORS)].map((actor) =>
+          auditOf(actor, resourceId),
+        ),
+      )
+    ).flat();
 
   // ---- fixtures ---------------------------------------------------------------------------------
   async function created(job: Job): Promise<PaymentCommandData> {
@@ -424,12 +433,10 @@ describe('FIX-COM-005 Part 1: the Commerce failure, concurrency, policy and fall
       const method = METHOD[step];
       const calls = fake.scripts[method].callCount;
       const recordedBefore = world.recorded.length;
-      const auditSql =
-        'SELECT audit_id::text AS id, action, after_summary AS after FROM platform.audit_events WHERE resource_id = $1';
       const subject = asked.payoutId ?? asked.paymentId;
-      const auditBefore = new Set(
-        (await rows<{ id: string }>(auditSql, [subject])).map((r) => r.id),
-      );
+      const auditBefore = new Set((await subjectAudit(subject)).map((r) => r.audit_id));
+      // the reader sees the subject's earlier rows (the staff's ask, the applied setup answers)
+      if (step !== 'authorize') expect(auditBefore.size).toBeGreaterThan(0);
       const failure = FAILURES[code];
       fake.scripts[method].script(
         failure === 'INVALID'
@@ -452,11 +459,9 @@ describe('FIX-COM-005 Part 1: the Commerce failure, concurrency, policy and fall
       expect(handed.flatMap((h) => h.records).filter((r) => SUCCESS_STATES.has(r.to))).toEqual([]);
       expect(handed.flatMap((h) => h.facts).filter((f) => SUCCESS_FACTS.has(f.kind))).toEqual([]);
       // the audit written by the failed advance reports no success state for the subject
-      const written = (
-        await rows<{ id: string; action: string; after: { state?: string } | null }>(auditSql, [
-          subject,
-        ])
-      ).filter((r) => !auditBefore.has(r.id));
+      const written = (await subjectAudit(subject))
+        .filter((r) => !auditBefore.has(r.audit_id))
+        .map((r) => ({ action: r.action, after: r.after_summary as { state?: string } | null }));
       const unchangedState = step === 'adjust' ? 'AUTHORIZED' : step === 'refund' ? 'CAPTURED' : '';
       expect(
         written.filter(
@@ -657,6 +662,11 @@ describe('FIX-COM-005 Part 1: the Commerce failure, concurrency, policy and fall
       const job = seedJob(world);
       const paymentId = await authorized(job);
       world.policies.set(FEE, { version: 1, values: { feeRateBps: TEST_FEE_BPS } });
+      // the other policy's values would pass as a fee rate: only the name check refuses
+      world.policies.set(REFUND, {
+        version: 1,
+        values: { feeRateBps: 0, staffRefundsAllowed: true },
+      });
       world.decisionOverrides.set(FEE, { policyName: REFUND });
       expect((await appRejection(askCapture(paymentId))).code).toBe('COMMERCE_PORT_UNAVAILABLE');
       expect((await staffView(paymentId)).state).toBe('AUTHORIZED');
@@ -709,12 +719,12 @@ describe('FIX-COM-005 Part 1: the Commerce failure, concurrency, policy and fall
       expect(row?.actor_type).toBe('user');
       expect(row?.reason).toBe(reason);
       expect(row?.before_summary).toMatchObject({
-        state: expect.any(String),
-        version: expect.any(Number),
+        state: expect.any(String) as unknown,
+        version: expect.any(Number) as unknown,
       });
       expect(row?.after_summary).toMatchObject({
-        state: expect.any(String),
-        version: expect.any(Number),
+        state: expect.any(String) as unknown,
+        version: expect.any(Number) as unknown,
       });
     };
 
