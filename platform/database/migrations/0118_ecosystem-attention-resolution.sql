@@ -13,8 +13,8 @@
 --    resolved, every other column unchanged. A second resolution, any other change, DELETE and
 --    TRUNCATE stay refused.
 -- 3. attention_items_open_key becomes partial (WHERE resolved_at IS NULL): at most one OPEN item per
---    kind, subject and reason, so a resolved item can be raised again (plan D-4). The raise names the
---    same predicate in its ON CONFLICT clause.
+--    kind, subject and reason, so a resolved item can be raised again (plan D-4). The raise uses an
+--    unnamed ON CONFLICT DO NOTHING, which matches the full key and this partial one alike.
 
 ALTER TABLE ecosystem.attention_items
   ADD COLUMN resolved_at timestamptz,

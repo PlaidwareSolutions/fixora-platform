@@ -10,12 +10,15 @@ import { assertListPage, assertTransaction, write } from './sql.js';
 /**
  * The AttentionItem repository (FIX-ECO-004 plan D-14; OD-W10-14 A): an item needing a person, at
  * most one OPEN item per kind, subject and reason (`attention_items_open_key`, partial on
- * `resolved_at IS NULL` since FIX-ECO-005). `raiseAttentionItem` inserts with `ON CONFLICT ... WHERE
- * resolved_at IS NULL DO NOTHING` (the predicate infers the partial key, and the full key it
- * replaced), so a job that finds the same thing on every run raises it once while it is open and
- * its transaction stays usable; once resolved it can be raised again. Closed kinds and reason codes,
- * ids only: no address, no partner wording, no person but the resolving staff user's id. The staff
- * list and the one resolution write are FIX-ECO-005's (plan D-3, D-7, D-8).
+ * `resolved_at IS NULL` since FIX-ECO-005 migration 0118). `raiseAttentionItem` inserts with an
+ * unnamed `ON CONFLICT DO NOTHING`, so a job that finds the same thing on every run raises it once
+ * while it is open and its transaction stays usable; once resolved it can be raised again. The
+ * conflict target is left unnamed on purpose: it matches the open key whether it is the full index
+ * of 0117 or the partial index of 0118. Deploy order: 0118 runs before this code (the list and the
+ * resolution read its columns); the FIX-ECO-004 code keeps working after 0118 because its target
+ * is unnamed too. Closed kinds and reason codes, ids only: no address, no partner wording, no person
+ * but the resolving staff user's id. The staff list and the one resolution write are FIX-ECO-005's
+ * (plan D-3, D-7, D-8).
  */
 
 const COLUMNS = `id, kind, partner_id, integration_id, subject_id, reason_code, raised_at, created_at,
@@ -73,7 +76,7 @@ export function createAttentionItemRepository(): AttentionItemRepository {
           `INSERT INTO ecosystem.attention_items
              (id, kind, partner_id, integration_id, subject_id, reason_code, raised_at)
            VALUES ($1, $2, $3, $4, $5, $6, $7)
-           ON CONFLICT (kind, subject_id, reason_code) WHERE resolved_at IS NULL DO NOTHING
+           ON CONFLICT DO NOTHING
            RETURNING ${COLUMNS}`,
           [
             randomUUID(),
