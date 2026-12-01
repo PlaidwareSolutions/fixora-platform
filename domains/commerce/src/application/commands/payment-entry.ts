@@ -302,6 +302,15 @@ async function customerReferenceOf(
     warn(runtime, 'commerce: a customer-reference call was not taken', result.code);
     throw unavailable();
   }
+  if (result.status === 'SUCCEEDED') {
+    // ADR-0019 PC-9: the provider's answer disagrees with the call record's own; a person decides
+    warn(
+      runtime,
+      'commerce: a customer-reference answer conflicts with the call record',
+      'CONFLICT',
+    );
+    throw held();
+  }
   warn(runtime, 'commerce: a customer-reference call is unclear', result.status);
   throw held();
 }

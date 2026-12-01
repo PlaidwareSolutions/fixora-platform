@@ -1,4 +1,4 @@
--- 0126_commerce-payment-entry.sql (G-COM-002-1)
+-- 0127_commerce-payment-entry.sql (G-COM-002-1)
 -- owner: commerce
 --
 -- The payer's card entry (docs/implementation/G-COM-002-1-plan.md, D-3, D-4; ADR-0019 PC-1, PC-3,
@@ -109,3 +109,5 @@ CREATE TRIGGER customer_reference_intents_no_truncate
 
 COMMENT ON TABLE commerce.customer_reference_intents IS 'CONFIDENTIAL: what a payer''s PreparePaymentEntry asked the payment provider for when it created the payer''s customer reference on the payee''s account, recorded before the call under the operation id the provider receives; the ask is fixed, the resolution written once (no reference, card or bank data).';
 COMMENT ON COLUMN commerce.customer_reference_intents.payer_user_id IS 'CONFIDENTIAL: the payer who asked; never logged.';
+COMMENT ON COLUMN commerce.customer_reference_intents.payee_organization_id IS 'CONFIDENTIAL: the payee contractor company on whose provider account the customer is asked for (ADR-0021 SC-2 option A), by reference; never logged.';
+COMMENT ON COLUMN commerce.customer_reference_intents.payee_provider_reference_id IS 'CONFIDENTIAL: the payee provider reference row whose account the call names (the reference itself stays in that row); never logged.';
