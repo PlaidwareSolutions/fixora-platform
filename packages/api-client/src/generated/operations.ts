@@ -1960,7 +1960,7 @@ export const OPERATIONS = {
     versioned: true,
     stream: false,
     body: 'required',
-    successStatuses: [202],
+    successStatuses: [200, 202],
     envelope: true,
   },
   resolveReconciliationItem: {
