@@ -57,7 +57,15 @@ function world(state = {}) {
     body: record(),
     compare: 'ahead',
     rollbackCompare: 'ahead',
-    check: { name: 'checks', id: 9, status: 'completed', conclusion: 'success' },
+    check: {
+      name: 'checks',
+      id: 9,
+      status: 'completed',
+      conclusion: 'success',
+      app: { slug: 'github-actions' },
+    },
+    committedAt: '2026-12-02T08:00:00Z',
+    remote: `https://github.com/${REPO}.git`,
     history: [{ sha: ADDED }],
     pulls: [
       {
@@ -91,6 +99,8 @@ function world(state = {}) {
       return ok({ check_runs: s.check === null ? [] : [s.check] });
     }
     if (path.startsWith(`repos/${REPO}/commits?sha=main&path=`)) return ok(s.history);
+    if (path === `repos/${REPO}/commits/${SHA}`)
+      return ok({ commit: { committer: { date: s.committedAt } } });
     if (path === `repos/${REPO}/commits/${ADDED}/pulls?per_page=100`) return ok(s.pulls);
     if (path === `repos/${REPO}/pulls/700`) return ok({ merged_by: { login: s.mergedBy } });
     throw new Error(`unexpected gh call ${path}`);
@@ -100,7 +110,15 @@ function world(state = {}) {
     lines,
     text: () => lines.join('\n'),
     run: (argv = ['check', '--sha', SHA]) =>
-      main(argv, { gh, out: (line) => lines.push(line), manifest }),
+      main(argv, {
+        gh,
+        git: (args) => {
+          assert.deepEqual(args, ['remote', 'get-url', 'origin']);
+          return { status: 0, stdout: `${s.remote}\n` };
+        },
+        out: (line) => lines.push(line),
+        manifest,
+      }),
   };
 }
 
@@ -182,6 +200,16 @@ describe('promote.mjs check (FIX-DEP-008 D-1, AC-1)', () => {
       /rollback_to is the commit being promoted/,
     ],
     ['gh not logged in', { loggedIn: false }, /gh is not logged in/],
+    [
+      'a checkout whose origin is another repository',
+      { remote: 'git@github.com:someone/fork.git' },
+      /not this checkout's origin/,
+    ],
+    [
+      'a record file not named by date',
+      { listing: [{ type: 'file', name: `approval-${SHA.slice(0, 7)}.json` }] },
+      /is not named/,
+    ],
   ];
   for (const [label, state, reason] of refusals) {
     test(`refused (exit 2): ${label}`, async () => {

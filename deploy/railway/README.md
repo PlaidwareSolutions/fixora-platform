@@ -699,22 +699,26 @@ Production, a login or a key: those are the owner's (OD-W11-03, OD-W11-06, OD-W1
 (FIX-DEP-007 D1); Production releases one commit at a time with the owner's recorded approval
 (Deployment Manifest section 15).
 
-**The two database logins (D-2; OD-W11-23 A; finding M8).** Once, before the first release, the owner
-prints the statements and runs them as the database's administrator, then sets each password with
-`\password <role>`:
+**The two database logins (D-2; OD-W11-23 A; finding M8).** Once, on the empty Production database
+before the first release, the owner prints the statements and runs them as the database's
+administrator in one transaction, then sets each password with `\password <role>`:
 
 ```sh
-pnpm --filter @fixora/platform-database db:roles --database <name> --migrator <role> --app <role>
+pnpm --filter @fixora/platform-database db:roles --database <name> --migrator <role> --app <role> > roles.sql
+psql -v ON_ERROR_STOP=1 --single-transaction -f roles.sql   # as the administrator
 ```
+
+The statements refuse to run when an approved schema already exists.
 
 The migration login owns every schema and table the migrations create; it is
 `DATABASE_MIGRATION_URL` on `fixora-api` only, read by the pre-deploy step and by no running process.
 The application login (`DATABASE_URL` of every service) holds `SELECT`, `INSERT`, `UPDATE` and
-`DELETE` on tables and `USAGE`, `SELECT`, `UPDATE` on sequences, through default privileges for
-whatever the migration login creates later, and owns nothing: it cannot run DDL, `TRUNCATE`, make a
+`DELETE` on tables and `USAGE`, `SELECT` on sequences (no `setval`), through default privileges for
+whatever the migration login creates, and only `SELECT` on the migration ledger
+`platform.schema_versions`; it owns nothing: it cannot run DDL, `TRUNCATE`, make a
 temporary table or disable an append-only trigger (proved on PostgreSQL in CI:
 `platform/database/src/least-privilege.integration.test.ts`). With `APP_ENV=production`, `db:migrate`
-refuses to run without `DATABASE_MIGRATION_URL` or with the application login's URL; the pre-deploy
+refuses to run without `DATABASE_MIGRATION_URL` or when it names the application login's user; the pre-deploy
 command text is unchanged. Gap G-DEP-008-1: Railway runs the pre-deploy inside `fixora-api`, so the
 migration URL is in that service's environment; a separate migration service closing it is the
 owner's (spend, with FIX-DEP-003).
@@ -726,8 +730,9 @@ owner's (spend, with FIX-DEP-003).
    naming the commit, the passing Staging smoke SUMMARY line at that commit and the commit Production
    runs now; the owner merges it.
 2. **Check:** `node scripts/railway/promote.mjs check --sha <commit>` (read-only) must exit 0: the
-   commit is on `main` with `checks` green, the smoke line is a staging pass at that commit, the
-   record is well formed, unedited, and reached `main` through one `needs-owner` pull request the
+   commit is on `main` with the `checks` run of GitHub Actions green, the smoke line (the owner's
+   attestation) is a staging pass at that commit timed between the commit and the approval, the
+   checkout's `origin` is the manifest's repository, the record is well formed, unedited, and reached `main` through one `needs-owner` pull request the
    repository owner merged. It prints these steps.
 3. **Backup:** a fresh Production backup (FIX-DATA-006 runbook), its time noted on the approval pull
    request.

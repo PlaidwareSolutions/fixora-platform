@@ -27,7 +27,7 @@ import {
  * fresh logins; the migration login applies the whole bundled set (it owns every schema, table and
  * function it creates); the application login then passes the schema check and the Production
  * migration gate, reads and writes, holds SELECT, INSERT, UPDATE and DELETE on every table of every
- * approved schema and nothing more, and is refused (`42501`, insufficient privilege) every kind of
+ * approved schema but the migration ledger (SELECT only) and nothing more, no sequence UPDATE, and is refused (`42501`, insufficient privilege) every kind of
  * DDL, `TRUNCATE`, a temporary table, disabling an append-only trigger and `SET ROLE` to the
  * migration login. The roles carry a random suffix (roles are global to the server) and are
  * removed, with what they own, after the suite. Fails closed without `DATABASE_URL`.
@@ -96,9 +96,18 @@ describe('FIX-DEP-008 D-2: the migration and application logins against a real P
     await admin.assertDedicated();
     await admin.tearDown();
 
+    // as the owner runs them: one session, one transaction (`psql --single-transaction`)
     rolesCreated = true;
-    for (const statement of leastPrivilegeStatements({ database: databaseName, migrator, app })) {
-      await admin.rows(statement);
+    const setup = new Client({ connectionString: base });
+    await setup.connect();
+    try {
+      await setup.query('BEGIN');
+      for (const statement of leastPrivilegeStatements({ database: databaseName, migrator, app })) {
+        await setup.query(statement);
+      }
+      await setup.query('COMMIT');
+    } finally {
+      await setup.end();
     }
 
     // the release pre-deploy step, as the migration login
@@ -176,7 +185,7 @@ describe('FIX-DEP-008 D-2: the migration and application logins against a real P
     expect(await appSql(`SELECT count(*) FROM platform.audit_events`)).toBeUndefined();
   });
 
-  test('on every table of every approved schema: SELECT, INSERT, UPDATE, DELETE and nothing more', async () => {
+  test('on every table of every approved schema but the ledger: SELECT, INSERT, UPDATE, DELETE and nothing more', async () => {
     const rows = await ta().rows<{ name: string; dml: boolean; extra: boolean }>(
       `SELECT format('%I.%I', schemaname, tablename) AS name,
               has_table_privilege($1, format('%I.%I', schemaname, tablename), 'SELECT, INSERT, UPDATE, DELETE')
@@ -189,7 +198,9 @@ describe('FIX-DEP-008 D-2: the migration and application logins against a real P
       [app, APPROVED_SCHEMAS.map((schema) => schema.name)],
     );
     expect(rows.length).toBeGreaterThan(50);
-    expect(rows.filter((row) => !row.dml).map((row) => row.name)).toEqual([]);
+    expect(rows.filter((row) => !row.dml).map((row) => row.name)).toEqual([
+      'platform.schema_versions',
+    ]);
     expect(rows.filter((row) => row.extra).map((row) => row.name)).toEqual([]);
     const create = await ta().rows<{ name: string }>(
       `SELECT nspname AS name FROM pg_namespace
@@ -197,6 +208,46 @@ describe('FIX-DEP-008 D-2: the migration and application logins against a real P
       [app, APPROVED_SCHEMAS.map((schema) => schema.name)],
     );
     expect(create).toEqual([]);
+  });
+
+  test('the migration ledger: read by the application login, never written (review finding 1)', async () => {
+    expect(await appSql('SELECT version FROM platform.schema_versions')).toBeUndefined();
+    expect({
+      insert: await appSql(
+        "INSERT INTO platform.schema_versions (version, name, checksum) VALUES (9999, 'x', 'x')",
+      ),
+      update: await appSql("UPDATE platform.schema_versions SET checksum = 'x'"),
+      delete: await appSql('DELETE FROM platform.schema_versions'),
+    }).toEqual({
+      insert: INSUFFICIENT_PRIVILEGE,
+      update: INSUFFICIENT_PRIVILEGE,
+      delete: INSUFFICIENT_PRIVILEGE,
+    });
+  });
+
+  test('sequences: nextval and currval, never setval (review finding 2)', async () => {
+    const sequences = await ta().rows<{ name: string; use: boolean; update: boolean }>(
+      `SELECT c.oid::regclass::text AS name,
+              has_sequence_privilege($1, c.oid, 'USAGE') AS use,
+              has_sequence_privilege($1, c.oid, 'UPDATE') AS update
+         FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+        WHERE c.relkind = 'S' AND n.nspname = ANY($2::text[])`,
+      [app, APPROVED_SCHEMAS.map((schema) => schema.name)],
+    );
+    expect(sequences.length).toBeGreaterThan(0); // the identity columns of 0006 and later
+    expect(sequences.filter((row) => !row.use).map((row) => row.name)).toEqual([]);
+    expect(sequences.filter((row) => row.update).map((row) => row.name)).toEqual([]);
+  });
+
+  test('the statements refuse a database where an approved schema already exists (review finding 3)', async () => {
+    const again = new Client({ connectionString: base });
+    await again.connect();
+    try {
+      const [guard] = leastPrivilegeStatements({ database: databaseName, migrator, app });
+      await expect(again.query(guard ?? '')).rejects.toThrow(/an approved schema already exists/);
+    } finally {
+      await again.end();
+    }
   });
 
   test('the application login is refused DDL, TRUNCATE, temporary tables, trigger changes and the migration role', async () => {

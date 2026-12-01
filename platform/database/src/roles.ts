@@ -1,4 +1,6 @@
+import { LEDGER_BOOTSTRAP_SQL, LEDGER_SCHEMA, LEDGER_TABLE } from './migrations/ledger.js';
 import { quoteIdentifier } from './provision.js';
+import { SCHEMA_NAMES } from './schemas.js';
 
 /**
  * The two Production database logins (FIX-DEP-008 decision D-2; OD-W11-23 A; finding M8): a
@@ -14,6 +16,13 @@ import { quoteIdentifier } from './provision.js';
  * appears in them (each is set afterwards with `\password <role>`). Grants on what the migration
  * login creates later are default privileges `FOR ROLE <migrator>`, so a new schema, table or
  * sequence is reachable by the application login with no hand grant.
+ *
+ * Two exceptions to that default (FIX-DEP-008 review, finding 1 and 3): the migration ledger
+ * `platform.schema_versions` is created here, as the migration login, and the application login
+ * keeps only `SELECT` on it (the gate reads it; nothing running may write it); and the statements
+ * refuse to run on a database where an approved schema already exists, since objects someone else
+ * owns would get neither the ownership nor the default privileges. Run them in one transaction
+ * (`psql -v ON_ERROR_STOP=1 --single-transaction`), so a refusal leaves nothing behind.
  */
 export interface LeastPrivilegeNames {
   /** The database the two logins connect to. */
@@ -32,12 +41,11 @@ export const APPLICATION_TABLE_PRIVILEGES = Object.freeze([
   'DELETE',
 ] as const);
 
-/** The sequence privileges of the application login (identity and serial columns). */
-export const APPLICATION_SEQUENCE_PRIVILEGES = Object.freeze([
-  'USAGE',
-  'SELECT',
-  'UPDATE',
-] as const);
+/**
+ * The sequence privileges of the application login: `nextval` and `currval` for identity and serial
+ * columns; no `UPDATE`, so no `setval` (review finding 2).
+ */
+export const APPLICATION_SEQUENCE_PRIVILEGES = Object.freeze(['USAGE', 'SELECT'] as const);
 
 /** The statements, in order; each is one SQL statement without its terminating semicolon. */
 export function leastPrivilegeStatements(names: LeastPrivilegeNames): readonly string[] {
@@ -54,7 +62,12 @@ export function leastPrivilegeStatements(names: LeastPrivilegeNames): readonly s
   const login = 'LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS';
   const tables = APPLICATION_TABLE_PRIVILEGES.join(', ');
   const sequences = APPLICATION_SEQUENCE_PRIVILEGES.join(', ');
+  const approved = SCHEMA_NAMES.map((name) => `'${name}'`).join(', ');
+  const ledger = `${quoteIdentifier(LEDGER_SCHEMA)}.${quoteIdentifier(LEDGER_TABLE)}`;
   return Object.freeze([
+    'DO $$ BEGIN IF EXISTS (SELECT 1 FROM pg_catalog.pg_namespace WHERE nspname IN (' +
+      approved +
+      ")) THEN RAISE EXCEPTION 'an approved schema already exists: set up the two logins on an empty database (FIX-DEP-008 D-2)'; END IF; END $$",
     `CREATE ROLE ${migrator} ${login}`,
     `CREATE ROLE ${app} ${login}`,
     // nobody connects or makes temporary tables by default; each login gets exactly what it needs
@@ -65,5 +78,11 @@ export function leastPrivilegeStatements(names: LeastPrivilegeNames): readonly s
     `ALTER DEFAULT PRIVILEGES FOR ROLE ${migrator} GRANT USAGE ON SCHEMAS TO ${app}`,
     `ALTER DEFAULT PRIVILEGES FOR ROLE ${migrator} GRANT ${tables} ON TABLES TO ${app}`,
     `ALTER DEFAULT PRIVILEGES FOR ROLE ${migrator} GRANT ${sequences} ON SEQUENCES TO ${app}`,
+    // the migration ledger, created now as the migration login (the runner's bootstrap is then a
+    // no-op), readable but never writable by the application login
+    `SET ROLE ${migrator}`,
+    ...LEDGER_BOOTSTRAP_SQL,
+    'RESET ROLE',
+    `REVOKE INSERT, UPDATE, DELETE ON ${ledger} FROM ${app}`,
   ]);
 }

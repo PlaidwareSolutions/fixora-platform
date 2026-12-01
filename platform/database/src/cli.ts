@@ -154,10 +154,25 @@ function roles(io: CliIo, names: NonNullable<Parsed['roles']>): number {
     return 2;
   }
   io.stdout('-- FIX-DEP-008 D-2: the Production migration and application logins.');
-  io.stdout('-- Run once, as the database administrator, before the first Production release.');
+  io.stdout(
+    '-- Run once, as the database administrator, on the empty Production database, before the',
+  );
+  io.stdout(
+    '-- first release, in one transaction: psql -v ON_ERROR_STOP=1 --single-transaction -f <file>',
+  );
   io.stdout('-- Then set each password with \\password <role>; never write a password here.');
   for (const statement of statements) io.stdout(`${statement};`);
   return 0;
+}
+
+/** Whether two connection URLs name the same login (review finding 4: compare the user, not the text). */
+function sameLogin(a: string, b: string): boolean {
+  if (a === b) return true;
+  try {
+    return decodeURIComponent(new URL(a).username) === decodeURIComponent(new URL(b).username);
+  } catch {
+    return true; // unparseable: fail closed
+  }
 }
 
 /**
@@ -178,9 +193,9 @@ function migrationUrl(
       );
       return null;
     }
-    if (migrationDatabaseUrl === databaseUrl) {
+    if (sameLogin(migrationDatabaseUrl, databaseUrl)) {
       io.stderr(
-        'db:migrate: DATABASE_MIGRATION_URL names the application login (DATABASE_URL); production needs the migration login (FIX-DEP-008 D-2)',
+        'db:migrate: DATABASE_MIGRATION_URL names the same login as DATABASE_URL; production needs the migration login (FIX-DEP-008 D-2)',
       );
       return null;
     }

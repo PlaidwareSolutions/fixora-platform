@@ -5,8 +5,8 @@
  *   node scripts/railway/promote.mjs check --sha <40-hex commit> [--root <dir>]
  *
  * Production never deploys on its own (Deployment Manifest section 15; OD-W11-15). A promotion is
- * one commit that is on `main`, has its required `checks` green, passed the Staging smoke at that
- * commit, and carries the owner's recorded approval: one JSON record under
+ * one commit that is on `main`, has its required `checks` green, has the owner's attestation that the Staging smoke passed at that
+ * commit (the SUMMARY line, timed between the commit and the approval), and carries the owner's recorded approval: one JSON record under
  * `deploy/railway/promotions/production/`, named `<UTC date>-<first 7 hex of the commit>.json`,
  * added to `main` by a pull request labelled `needs-owner` that the repository owner merged (only
  * the owner merges a `needs-owner` pull request; the merge is the approval). The record:
@@ -32,7 +32,7 @@ import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 
-import { createGhRunner, latestCheckRun } from './smoke.mjs';
+import { createGhRunner, createGitRunner, latestCheckRun } from './smoke.mjs';
 
 const TAG = 'railway-promote';
 
@@ -135,6 +135,29 @@ export function smokeProblem(line, sha) {
   return undefined;
 }
 
+/**
+ * The smoke line is the owner's attestation, not a proof of a run (review finding 6); its time must
+ * at least fall after the commit and no later than the approval.
+ */
+export function smokeTimeProblem(line, committedAt, approvedAt) {
+  const at = SMOKE_PASS.exec(line)?.[3];
+  if (at === undefined) return 'the Staging smoke line has no time';
+  const smokeTime = Date.parse(at);
+  if (Number.isNaN(Date.parse(committedAt)) || smokeTime < Date.parse(committedAt)) {
+    return 'the Staging smoke time is before the commit';
+  }
+  if (smokeTime > Date.parse(approvedAt)) return 'the Staging smoke time is after the approval';
+  return undefined;
+}
+
+/** The repository `origin` names, as `owner/name`, from an https or ssh remote URL. */
+export function repositoryOfRemote(url) {
+  const match = /github\.com[:/]([A-Za-z0-9-]+\/[A-Za-z0-9._-]+?)(?:\.git)?\/?$/.exec(
+    String(url).trim(),
+  );
+  return match?.[1];
+}
+
 function ghJson(gh, path) {
   const result = gh(['api', '--method', 'GET', path]);
   if (result.status !== 0)
@@ -180,6 +203,11 @@ function findRecord(gh, repo, sha) {
   if (candidates.length > 1)
     throw new Refusal(`more than one approval record names ${short}; ambiguous`);
   const [entry] = candidates;
+  if (!RECORD_NAME.test(entry.name)) {
+    throw new Refusal(
+      `the approval record ${entry.name} is not named <UTC date>-<first 7 hex>.json`,
+    );
+  }
   const file = ghJson(gh, `repos/${repo}/contents/${PROMOTIONS_DIR}/${entry.name}?ref=main`);
   if (file?.encoding !== 'base64' || typeof file.content !== 'string') {
     throw new Refusal(`the approval record ${entry.name} cannot be read`);
@@ -249,6 +277,7 @@ export async function main(argv, deps = {}) {
   const out = deps.out ?? ((line) => console.log(line));
   const gh = deps.gh ?? createGhRunner();
   const root = deps.root ?? resolve(fileURLToPath(import.meta.url), '../../..');
+  const git = deps.git ?? createGitRunner(root);
   let parsed;
   try {
     parsed = parseArgs({
@@ -283,6 +312,11 @@ export async function main(argv, deps = {}) {
       throw new Refusal('the Staging manifest cannot be read');
     }
     const repo = repositoryOf(manifest);
+    // review finding 5: the manifest of this checkout must name the repository `origin` is
+    const remote = git(['remote', 'get-url', 'origin']);
+    if (remote.status !== 0 || repositoryOfRemote(remote.stdout) !== repo) {
+      throw new Refusal(`the Staging manifest names ${repo}, which is not this checkout's origin`);
+    }
     if (gh(['auth', 'status']).status !== 0) throw new Refusal('gh is not logged in');
 
     const { name, record } = findRecord(gh, repo, sha);
@@ -297,11 +331,23 @@ export async function main(argv, deps = {}) {
     const run = latestCheckRun(
       ghJson(gh, `repos/${repo}/commits/${sha}/check-runs?check_name=${CI_CHECK}&per_page=100`),
     );
-    if (run === undefined || run.status !== 'completed' || run.conclusion !== 'success') {
+    if (
+      run === undefined ||
+      run.app?.slug !== 'github-actions' ||
+      run.status !== 'completed' ||
+      run.conclusion !== 'success'
+    ) {
       throw new Failure(`the ${CI_CHECK} check of ${sha} is not green`);
     }
     const smoke = smokeProblem(record.staging_smoke, sha);
     if (smoke !== undefined) throw new Failure(smoke);
+    const commit = ghJson(gh, `repos/${repo}/commits/${sha}`);
+    const when = smokeTimeProblem(
+      record.staging_smoke,
+      commit?.commit?.committer?.date,
+      record.approved_at,
+    );
+    if (when !== undefined) throw new Failure(when);
     if (record.rollback_to !== null) {
       const back = ghJson(gh, `repos/${repo}/compare/${record.rollback_to}...${sha}`);
       if (back?.status !== 'ahead') {

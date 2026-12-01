@@ -209,9 +209,19 @@ describe('the command line (S-10, S-11, S-16)', () => {
         directory: await scratch(VALID),
       });
       expect(await runCli(['migrate'], t.io)).toBe(1);
-      expect(t.err.join('\n')).toContain('names the application login');
+      expect(t.err.join('\n')).toContain('names the same login as DATABASE_URL');
       expect(t.err.join('\n')).not.toContain(NOT_A_REAL_PASSWORD);
       expect(t.drivers).toEqual([]);
+      // the same login written another way (review finding 4)
+      const other = io({
+        env: {
+          ...PRODUCTION,
+          DATABASE_MIGRATION_URL: `postgresql://fixora:other@db-alias.internal:5432/fixora?sslmode=require`,
+        },
+        directory: await scratch(VALID),
+      });
+      expect(await runCli(['migrate'], other.io)).toBe(1);
+      expect(other.drivers).toEqual([]);
     });
 
     test('production migrates with the migration login and reveals it only to the driver', async () => {
@@ -259,7 +269,8 @@ describe('the command line (S-10, S-11, S-16)', () => {
       expect(t.drivers).toEqual([]);
       expect(t.err).toEqual([]);
       const statements = t.out.filter((line) => !line.startsWith('--'));
-      expect(statements[0]).toBe(
+      expect(statements[0]).toMatch(/^DO \$\$ BEGIN IF EXISTS/);
+      expect(statements[1]).toBe(
         'CREATE ROLE "fixora_migrator" LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS;',
       );
       expect(statements.every((line) => line.endsWith(';'))).toBe(true);
