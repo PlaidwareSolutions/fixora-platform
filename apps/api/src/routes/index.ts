@@ -35,6 +35,7 @@ import {
   operationsRoutes,
 } from './operations.js';
 import { type FeatureFlagRoutesOptions, featureFlagRoutes } from './feature-flags.js';
+import { type IntelligenceRoutesOptions, intelligenceRoutes } from './intelligence.js';
 import { type PlatformRecordRoutesOptions, platformRecordRoutes } from './platform-records.js';
 import { type EventRedeliveryRoutesOptions, eventRedeliveryRoutes } from './event-redeliveries.js';
 
@@ -106,6 +107,11 @@ export interface ApiDomains {
   readonly eventRedeliveries: EventRedeliveryRoutesOptions;
   /** FIX-OPS-002 Part 1: the Operations case and queue routes under `/api/v1/manage/ops`. */
   readonly operations: OperationsRoutesOptions;
+  /**
+   * FIX-INT-002: the Intelligence staff routes under `/api/v1/manage/analytics` (metrics, dashboard
+   * projections, service-region density, model evaluations; DefineMetric and RebuildProjection).
+   */
+  readonly intelligence: IntelligenceRoutesOptions;
 }
 
 /**
@@ -151,5 +157,6 @@ export function apiRoutes(
     ...featureFlagRoutes(domains.featureFlags),
     ...eventRedeliveryRoutes(domains.eventRedeliveries),
     ...operationsRoutes(domains.operations, MANUAL_ACTION_OWNING_PERMISSIONS),
+    ...intelligenceRoutes(domains.intelligence),
   ];
 }

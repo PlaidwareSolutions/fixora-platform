@@ -74,6 +74,7 @@ decideClaim
 declineFeatureFlagRollout
 declineJobOffer
 declineRoleChange
+defineAnalyticsMetric
 disputePropertyFact
 escalateManualDispatch
 escalateOpsCase
@@ -83,6 +84,9 @@ generateMatchCandidates
 getAITrace
 getAccountDeletionStatus
 getAnalysisStatus
+getAnalyticsDashboardProjection
+getAnalyticsGeoDensity
+getAnalyticsMetric
 getApiRoot
 getAppointment
 getAssignment
@@ -120,6 +124,7 @@ getInstalledPartsAsTechnician
 getIntakeQuestions
 getJobOffer
 getMatchCandidates
+getModelEvaluation
 getMyAvailability
 getMyCredentialStatus
 getMyTechnician
@@ -238,6 +243,7 @@ proposeComplaintResolution
 proposeFeatureFlagRollout
 proposeOpsManualAction
 proposeRoleChange
+rebuildAnalyticsProjection
 reconcilePayment
 recordBackgroundCheck
 recordClaimEvidence

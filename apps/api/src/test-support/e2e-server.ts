@@ -103,6 +103,7 @@ import { composeHomeIntelligence } from '../composition/home-intelligence.js';
 import { composeOrganizationConfirmation } from '../composition/organization.js';
 import { composeContractorJobReport } from '../composition/contractor-job-report.js';
 import { composeFeatureFlagRoutes, composeFlagCatalog } from '../composition/feature-flags.js';
+import { composeIntelligenceRoutes } from '../composition/intelligence.js';
 import { createEventRedeliveries } from '../composition/event-redeliveries.js';
 import { createPlatformRecordReads } from '../composition/platform-records.js';
 import { createIncidentWorkOrderReader } from '../composition/incident-work-order.js';
@@ -934,6 +935,8 @@ export async function startE2eApi(): Promise<{ close(): Promise<void> }> {
               }),
             }),
           },
+          // FIX-INT-002: the Intelligence staff routes, as the bootstrap (no minimum group size)
+          intelligence: composeIntelligenceRoutes({ database, logger }),
           // FIX-CON-009: the job report, three owner reads on the decision pool, as the bootstrap
           contractorJobReport: {
             contractorExists: (contractorId) => fulfillmentSupply.contractorExists(contractorId),

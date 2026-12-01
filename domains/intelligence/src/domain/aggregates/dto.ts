@@ -1,0 +1,130 @@
+import type { DisplayedValue } from '../value-objects/suppression.js';
+import type { MetricValueKind, ProjectionState } from '../value-objects/vocabulary.js';
+
+/**
+ * The purpose-built answers of the Intelligence commands and queries (FIX-INT-002 plan D-8;
+ * specification section 8: "purpose-built DTOs rather than persistence entities"). Snake case,
+ * instants as ISO-8601 strings. What none of them carries (the requirement's rule; plan D-9): media,
+ * free text, contact data, an address or anything below a service region; a person's user id; the
+ * source event ids a value counted (pseudonymous, FIX-INT-001 review M-1). Every count is a
+ * `DisplayedValue`: withheld unless the owner's minimum group size is named and met (OD-W9-15).
+ * `apps/api`'s contract test holds the published schemas of these shapes to that rule.
+ */
+
+/** One definition version as the metric list describes it. */
+export interface MetricVersionView {
+  readonly definition_version: number;
+  readonly value_kind: MetricValueKind;
+  readonly defined_at: string;
+  readonly numerator_events: readonly string[];
+  readonly denominator_events: readonly string[] | null;
+}
+
+export interface MetricDefinitionView extends MetricVersionView {
+  readonly id: string;
+  readonly metric_key: string;
+}
+
+/** One stored value: its period and place (a market or service region, or neither) and its value. */
+export interface MetricValueView {
+  readonly period_start: string;
+  readonly period_end: string;
+  readonly market_id: string | null;
+  readonly service_region_id: string | null;
+  readonly computed_at: string;
+  readonly value: DisplayedValue;
+}
+
+/** A value of a metric read: with the projection it was computed from and that projection's state. */
+export interface MetricReadValueView extends MetricValueView {
+  readonly projection_key: string;
+  readonly projection_state: ProjectionState;
+}
+
+/** GetMetric. */
+export interface MetricView {
+  readonly metric_key: string;
+  /** The version whose values are listed: the one asked for, or the newest defined. */
+  readonly definition_version: number;
+  readonly value_kind: MetricValueKind;
+  /** OD-W9-15: `null` while the owner has not named it (every value withheld). */
+  readonly minimum_group_size: number | null;
+  readonly versions: readonly MetricVersionView[];
+  readonly values: readonly MetricReadValueView[];
+  readonly has_more: boolean;
+}
+
+/** A value of a dashboard projection: the metric and version it is a value of. */
+export interface DashboardValueView extends MetricValueView {
+  readonly metric_key: string;
+  readonly definition_version: number;
+}
+
+/** GetDashboardProjection. */
+export interface DashboardProjectionView {
+  readonly projection_key: string;
+  readonly state: ProjectionState;
+  /** FIX-INT-003 D-7: only a `CURRENT` projection is served as current; otherwise no value is listed. */
+  readonly served_as_current: boolean;
+  readonly state_changed_at: string;
+  readonly version: number;
+  readonly minimum_group_size: number | null;
+  readonly values: readonly DashboardValueView[];
+  readonly has_more: boolean;
+}
+
+/** One service region's value of GetGeoDensity. */
+export interface RegionDensityView extends MetricReadValueView {
+  readonly service_region_id: string;
+}
+
+/** GetGeoDensity: per service region only, never finer (OD-W9-15). */
+export interface GeoDensityView {
+  readonly metric_key: string;
+  readonly definition_version: number;
+  readonly level: 'SERVICE_REGION';
+  readonly minimum_group_size: number | null;
+  readonly regions: readonly RegionDensityView[];
+  readonly has_more: boolean;
+}
+
+/** Stages 2 to 4 of an evaluation: a code and its instant (invariant 5). */
+export interface EvaluationStageView {
+  readonly code: string;
+  readonly recorded_at: string;
+}
+
+/** GetModelEvaluation: structured fields only (OD-W9-14); no person, no source event id. */
+export interface ModelEvaluationView {
+  readonly id: string;
+  readonly diagnostic_case_id: string;
+  readonly consent_checked_at: string;
+  readonly prediction: {
+    readonly outcome: string;
+    readonly classification: string | null;
+    readonly confidence: number | null;
+    readonly model_version_id: string | null;
+    readonly prompt_version_id: string | null;
+    readonly rule_version_id: string | null;
+    readonly predicted_at: string;
+  };
+  readonly human_review: EvaluationStageView | null;
+  readonly technician_confirmation: EvaluationStageView | null;
+  readonly final_outcome: EvaluationStageView | null;
+  readonly created_at: string;
+  readonly updated_at: string;
+}
+
+/** The answer of RebuildProjection: the projection as the command left it. */
+export interface ProjectionCommandView {
+  readonly projection_key: string;
+  readonly state: ProjectionState;
+  readonly version: number;
+  readonly state_changed_at: string;
+}
+
+/** The answer of RecordModelEvaluation (system only): the evaluation and whether this call wrote. */
+export interface EvaluationRecordView {
+  readonly evaluation_id: string;
+  readonly written: boolean;
+}

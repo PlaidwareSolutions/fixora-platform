@@ -34,12 +34,16 @@ createWorkOrder
 decideClaim
 declineFeatureFlagRollout
 declineRoleChange
+defineAnalyticsMetric
 escalateManualDispatch
 escalateOpsCase
 executeOpsManualAction
 findUsersByEmail
 generateMatchCandidates
 getAITrace
+getAnalyticsDashboardProjection
+getAnalyticsGeoDensity
+getAnalyticsMetric
 getClaim
 getComplaint
 getCredentialEvidence
@@ -49,6 +53,7 @@ getEventRedelivery
 getFraudSignals
 getIncident
 getMatchCandidates
+getModelEvaluation
 getNotificationDeliveryStatus
 getOpsCase
 getOpsCaseManualActions
@@ -103,6 +108,7 @@ proposeComplaintResolution
 proposeFeatureFlagRollout
 proposeOpsManualAction
 proposeRoleChange
+rebuildAnalyticsProjection
 reconcilePayment
 recordBackgroundCheck
 recordClaimEvidence
