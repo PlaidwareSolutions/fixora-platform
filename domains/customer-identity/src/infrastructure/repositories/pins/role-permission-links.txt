@@ -87,6 +87,8 @@ platform_admin dispatch.assign
 platform_admin dispatch.escalate
 platform_admin dispatch.exception.read
 platform_admin dispatch.match
+platform_admin ecosystem.attention-item.read
+platform_admin ecosystem.attention-item.resolve
 platform_admin ecosystem.entitlement.change
 platform_admin ecosystem.external-identifier.map
 platform_admin ecosystem.integration.configure

@@ -137,6 +137,10 @@ export const EXPECTED_COLUMNS: Readonly<Record<string, readonly (readonly [strin
     ['reason_code', 'text'],
     ['raised_at', 'timestamptz'],
     ['created_at', 'timestamptz'],
+    // FIX-ECO-005 plan D-3: the resolution, written once (an opaque upper-case code, a staff user id)
+    ['resolved_at', 'timestamptz'],
+    ['resolved_by', 'uuid'],
+    ['resolution_code', 'text'],
   ],
   aggregate_operations: [
     ['aggregate_type', 'text'],

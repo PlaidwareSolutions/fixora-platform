@@ -190,6 +190,7 @@ inviteToOrganization
 issueExportDownloadLink
 joinWaitlist
 leaveWaitlist
+listAttentionItems
 listAuditEvents
 listCaseServiceRequests
 listClaimableTechnicians
@@ -294,6 +295,7 @@ requestScopeChange
 requestScopeChangeV2
 rescheduleAppointmentAsHomeowner
 rescheduleAppointmentAsTechnician
+resolveAttentionItem
 resolveComplaint
 resolveExternalIdentifier
 resolveOpsCase

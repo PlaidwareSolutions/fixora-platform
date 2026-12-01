@@ -419,3 +419,13 @@ Proposed with the FIX-ECO-004 plan (`docs/implementation/FIX-ECO-004-plan.md`, d
     - `subject_integration_id` and `source_occurred_at`: what the body is rebuilt from. The integration must belong to the delivery's own partner, and both columns are fixed once written.
   - `ecosystem.attention_items` is a new table, with a deferred retention class (`ecosystem-attention-item`).
   - No payload column exists. No stored value can carry personal text (G-ECO-DEL-1).
+
+# Amendment 2026-12-01: FIX-ECO-005 (the OD-W10-14 list and resolution)
+
+Proposed with the FIX-ECO-005 plan (`docs/implementation/FIX-ECO-005-plan.md`, decisions D-1 to D-14) under the owner's standing delegation for specification amendments (2026-11-03), adopting the engineering-recommended readings (the owner's standing rule); the lead ratifies or overturns it at the review of FIX-ECO-005. The text above is unchanged and reads together with this note. It adds one command, one query and three columns; it adds no state and no event.
+
+- **Section 7, Command contract.** `ResolveAttentionItem` (Mutation) records once that a person resolved an item needing one: the instant, the staff member who acted and an opaque upper-case resolution code. It moves no delivery, integration or entitlement and writes no event. A second resolution of the same item is refused. Staff who want an integration moved use that move's own command.
+- **Section 8, Query Contract.** `ListAttentionItems` (Query) returns the attention items in one state (open by default, or resolved), keyset paged, at most 50 a page. It returns ids, closed kinds and codes, and instants. It does not return the resolving staff member.
+- **Section 19, Ops fallback (OD-W10-14 A).** At most one open row exists per kind, subject and reason; a resolved row may be raised again as a new open row. A row is never deleted. Its only change is the one resolution write.
+- **Persistence (section 12), expand only.** `attention_items` gains `resolved_at`, `resolved_by` and `resolution_code` (all three or none, written once). The unique key on kind, subject and reason becomes partial on unresolved rows.
+- **Client mapping (section 21).** The routes are `GET /api/v1/manage/integrations/attention-items` and `POST /api/v1/manage/integrations/attention-items/{id}/resolve`. Each needs the staff session rules, and the resolution also needs a recent sign-in (OD-W10-13 A). The permissions are two `ecosystem.attention-item.*` platform keys held by `platform_admin` only.

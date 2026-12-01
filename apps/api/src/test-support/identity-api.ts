@@ -1170,6 +1170,8 @@ export async function startIdentityApi(
     database: faults,
     logger,
     outbox,
+    // FIX-ECO-005: its command counter reaches `metrics`, so the secret battery can scan it
+    telemetry: riskTelemetry,
     ...options.ecosystem,
   });
   // FIX-COM-002: Commerce as the bootstrap composes it, with the suite's provider when it gives one
