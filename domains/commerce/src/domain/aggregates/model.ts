@@ -407,6 +407,27 @@ export interface PayoutRepository {
     workOrderIds: readonly string[],
     payeeOrganizationId: string,
   ): Promise<readonly PayoutStatusOfWorkOrder[]>;
+  /**
+   * FIX-CON-010 (plan D-5, D-6): the payouts paid to `payeeOrganizationId`, newest recorded first
+   * (ties by id, descending), at most `limit` (1 to 101). Ids, state, times and the amount paid out
+   * only: no payee share, processing fee, provider or reference is read.
+   */
+  listPayoutsOfPayee(
+    tx: Transaction,
+    payeeOrganizationId: string,
+    limit: number,
+  ): Promise<readonly PayoutOfPayee[]>;
+}
+
+/** FIX-CON-010: one payout as its payee company's report reads it. */
+export interface PayoutOfPayee {
+  readonly payoutId: string;
+  readonly workOrderId: string;
+  readonly state: PayoutState;
+  readonly stateChangedAt: Date;
+  readonly createdAt: Date;
+  /** What is paid out to the company (the share less the processing fee). */
+  readonly amount: Money;
 }
 
 /** FIX-TECH-013: a payout's state against its payment's work order; ids, state and time only. */
