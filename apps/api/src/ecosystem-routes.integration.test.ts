@@ -273,6 +273,44 @@ describe('FIX-ECO-002: the Ecosystem staff routes with the real Authorizer', () 
     expect(JSON.stringify(unknownField.body)).not.toContain(c.variable);
   });
 
+  test('D-10: an endpoint address is answered redacted, and neither the stored replay nor a log line holds its path', async () => {
+    const c = await configured();
+    const token = `tok${hex()}`;
+    const key = randomUUID();
+    const body = { expected_version: c.version, url: `https://hooks.acme-partner.com/in/${token}` };
+    const path = `/integrations/${c.integrationId}/webhook-endpoints`;
+    const registered = await call(
+      'registerWebhookEndpoint',
+      'POST',
+      path,
+      staff.principal,
+      body,
+      key,
+    );
+    expect(registered.status, JSON.stringify(registered.body)).toBe(200);
+    const endpoints = registered.data.endpoints as { url: string }[];
+    expect(endpoints.map((e) => e.url)).toEqual(['https://hooks.acme-partner.com/…']);
+    const replayed = await call(
+      'registerWebhookEndpoint',
+      'POST',
+      path,
+      staff.principal,
+      body,
+      key,
+    );
+    expect(replayed.data).toEqual(registered.data);
+    const stored = await a().admin.rows(
+      'SELECT row_to_json(r)::text AS t FROM platform.idempotency_records r',
+    );
+    expect(JSON.stringify(stored)).not.toContain(token);
+    expect(JSON.stringify(registered.body)).not.toContain(token);
+    expect(
+      a()
+        .sink.records.map((record) => JSON.stringify(record))
+        .join('\n'),
+    ).not.toContain(token);
+  });
+
   test('invariant 5 (D-9): no request log line carries a credential variable name or a secret', async () => {
     const c = await configured();
     const lines = a()

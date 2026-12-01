@@ -327,8 +327,13 @@ export function mapExternalIdentifierCommand(
           actor,
           action: 'ecosystem.external-identifier.synced',
           resource: { type: 'external_identifier', id: existing.id },
-          before: null,
-          after: { partner_id: partnerId, subject_type: existing.subjectType },
+          // the Fixora clock values of the two syncs; the partner's tokens stay out (FIX-ECO-001 D-19)
+          before: { last_synced_at: existing.lastSyncedAt.toISOString() },
+          after: {
+            partner_id: partnerId,
+            subject_type: existing.subjectType,
+            last_synced_at: synced.value.lastSyncedAt.toISOString(),
+          },
         });
       }
       return frozen(

@@ -22,14 +22,16 @@ ALTER TABLE ecosystem.integrations
     CHECK (last_test_outcome IN ('PASSED', 'REFUSED', 'AMBIGUOUS')),
   ADD COLUMN last_tested_at timestamptz,
   ADD CONSTRAINT integrations_last_test_pair_check
-    CHECK ((last_test_outcome IS NULL) = (last_tested_at IS NULL));
+    CHECK ((last_test_outcome IS NULL) = (last_tested_at IS NULL)),
+  ADD CONSTRAINT integrations_last_tested_at_finite_check
+    CHECK (last_tested_at IS NULL OR isfinite(last_tested_at));
 
 COMMENT ON COLUMN ecosystem.integrations.last_test_outcome IS 'INTERNAL: the classified answer of the last connection test (PASSED, REFUSED, AMBIGUOUS); never the partner''s wording.';
 
 ALTER TABLE ecosystem.webhook_endpoints
   ADD COLUMN retired_at timestamptz,
   ADD CONSTRAINT webhook_endpoints_retired_after_created_check
-    CHECK (retired_at IS NULL OR retired_at >= created_at);
+    CHECK (retired_at IS NULL OR (isfinite(retired_at) AND retired_at >= created_at));
 
 DROP TRIGGER webhook_endpoints_append_only ON ecosystem.webhook_endpoints;
 

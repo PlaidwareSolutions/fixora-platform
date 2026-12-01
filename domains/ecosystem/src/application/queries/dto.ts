@@ -99,7 +99,11 @@ export interface IntegrationSummaryDto {
 
 export interface WebhookEndpointDto {
   readonly id: string;
-  /** CONFIDENTIAL: the partner's address, shown to staff holding the read key, never logged. */
+  /**
+   * The partner's address, redacted (plan D-10): the scheme and host (with any port) followed by
+   * `/…`, always, whatever the stored path. A path, query or fragment can carry a partner token, so
+   * the full address stays with the transport and is never returned, snapshotted, audited or logged.
+   */
   readonly url: string;
   readonly retired_at: string | null;
   readonly created_at: string;
@@ -140,11 +144,27 @@ const integrationSummary = (integration: Integration): IntegrationSummaryDto => 
 export const toIntegrationSummaryDto = (integration: Integration): IntegrationSummaryDto =>
   checked(integrationSummary(integration), 'IntegrationSummaryDto');
 
+/** The marker that stands for the withheld path; present on every redacted address. */
+export const REDACTED_PATH = '/…';
+
+/**
+ * The redacted form of an endpoint address (plan D-10): `<scheme>//<host>[:port]/…`. User info,
+ * path, query and fragment are dropped; an address that does not parse shows nothing of itself.
+ */
+export function redactEndpointUrl(url: string): string {
+  try {
+    const parsed = new URL(url);
+    return `${parsed.protocol}//${parsed.host}${REDACTED_PATH}`;
+  } catch {
+    return REDACTED_PATH;
+  }
+}
+
 export const toEndpointDto = (endpoint: WebhookEndpoint): WebhookEndpointDto =>
   checked(
     {
       id: endpoint.id,
-      url: endpoint.url,
+      url: redactEndpointUrl(endpoint.url),
       retired_at: isoOrNull(endpoint.retiredAt),
       created_at: iso(endpoint.createdAt),
     },

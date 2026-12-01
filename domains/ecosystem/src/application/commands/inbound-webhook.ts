@@ -12,7 +12,16 @@ import {
   isOperatingIntegration,
 } from '../../domain/state-machines/invariant-rules.js';
 import { isExternalToken, isLabel, isRecord } from '../../domain/value-objects/checks.js';
-import { type EcosystemRuntime, type SystemActor, auditChange, observed } from './runtime.js';
+import {
+  type EcosystemRuntime,
+  type SystemActor,
+  auditChange,
+  creationRecord,
+  handOver,
+  observed,
+} from './runtime.js';
+
+const INBOUND_OPERATION = 'RecordInboundWebhook';
 
 /**
  * `RecordInboundWebhook` (specification section 7; FIX-ECO-002 plan D-11; OD-W10-10 A): the recorder
@@ -61,6 +70,8 @@ export interface InboundWebhookRecorder {
   record(tx: Transaction, event: InboundEvent): Promise<void>;
 }
 
+const INTEGRATION_PAGE = 100;
+
 /** The partner's integration through the composed adapter that operates now, or `undefined`. */
 async function operatingIntegration(
   runtime: EcosystemRuntime,
@@ -70,14 +81,23 @@ async function operatingIntegration(
 ): Promise<{ readonly partner: Partner; readonly integration: Integration } | undefined> {
   const partner = await runtime.partners.findPartnerByKey(tx, partnerKey);
   if (partner === undefined) return undefined;
-  const integrations = await runtime.integrations.listIntegrations(tx, {
-    limit: 100,
-    partnerId: partner.id,
-  });
-  const integration = (integrations ?? []).find(
-    (i) => i.adapterKey === adapterKey && isOperatingIntegration(i.state),
-  );
-  return integration === undefined ? undefined : { partner, integration };
+  // every integration of the partner, page by page: an operating one past the first page counts
+  let after: string | undefined;
+  for (;;) {
+    const page =
+      (await runtime.integrations.listIntegrations(tx, {
+        limit: INTEGRATION_PAGE,
+        partnerId: partner.id,
+        ...(after === undefined ? {} : { after }),
+      })) ?? [];
+    const integration = page.find(
+      (i) => i.adapterKey === adapterKey && isOperatingIntegration(i.state),
+    );
+    if (integration !== undefined) return { partner, integration };
+    const last = page.at(-1);
+    if (page.length < INTEGRATION_PAGE || last === undefined) return undefined;
+    after = last.id;
+  }
 }
 
 export function createInboundWebhookRecorder(
@@ -95,7 +115,7 @@ export function createInboundWebhookRecorder(
     type: 'system',
     id: systemActorId(INBOUND_WEBHOOK_ACTOR_KEY, options.systemActors ?? SYSTEM_ACTORS),
   });
-  const name = 'RecordInboundWebhook';
+  const name = INBOUND_OPERATION;
 
   return Object.freeze({
     async accepting(tx: Transaction): Promise<boolean> {
@@ -123,7 +143,7 @@ export function createInboundWebhookRecorder(
         assertInboundAccepted(integration);
         inboundEventKey(partner.id, event.eventId);
         const syncedAt = runtime.clock();
-        const outcome = await apply(runtime, tx, partner, event, syncedAt);
+        const outcome = await apply(runtime, tx, actor, partner, event, syncedAt);
         await auditChange(runtime, tx, {
           actor,
           action: INBOUND_RECORDED_ACTION,
@@ -149,6 +169,7 @@ const rejected = (reason: InboundRejection) => Object.freeze({ outcome: 'REJECTE
 async function apply(
   runtime: EcosystemRuntime,
   tx: Transaction,
+  actor: SystemActor,
   partner: Partner,
   event: InboundEvent,
   syncedAt: Date,
@@ -200,5 +221,14 @@ async function apply(
     sourceVersion,
     lastSyncedAt: syncedAt,
   });
-  return { outcome: result.applied ? 'APPLIED' : 'NOT_NEWER' };
+  if (!result.applied) return { outcome: 'NOT_NEWER' };
+  // the same per-reference record as SyncExternalCatalog hands over, under the reference's id
+  await handOver(
+    runtime,
+    tx,
+    INBOUND_OPERATION,
+    [creationRecord('ExternalCatalogReference', 'recordInboundWebhook', result.value.id)],
+    actor,
+  );
+  return { outcome: 'APPLIED' };
 }

@@ -21,11 +21,13 @@ import {
   integration,
 } from '../../domain/state-machines/fixtures.test-support.js';
 import {
+  redactEndpointUrl,
   toIntegrationStatusDto,
   toIntegrationSummaryDto,
   toPage,
   toReferenceDto,
 } from '../queries/dto.js';
+import { createInboundWebhookRecorder } from './inbound-webhook.js';
 import { adapterOf, fetchCatalogPage, probeConnection } from './partner-calls.js';
 import { type EcosystemRuntime, isResolvable } from './runtime.js';
 
@@ -124,6 +126,50 @@ describe('D-6: the connection test is classified, and only a healthy answer pass
   });
 });
 
+describe('D-11: the inbound recorder finds the operating integration on any page', () => {
+  test('an operating integration past the first page of 100 is found; none at all is not accepting', async () => {
+    const draft = (n: number) => ({
+      ...integration('DRAFT'),
+      id: `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`,
+    });
+    const all = [...Array.from({ length: 150 }, (_, n) => draft(n)), integration('ACTIVE')];
+    const pages: (string | undefined)[] = [];
+    const runtime = (rows: readonly ReturnType<typeof integration>[]) =>
+      runtimeWith({
+        partners: { findPartnerByKey: () => Promise.resolve({ id: 'partner' }) },
+        integrations: {
+          listIntegrations: (_tx: unknown, page: { limit: number; after?: string }) => {
+            pages.push(page.after);
+            const start =
+              page.after === undefined ? 0 : rows.findIndex((r) => r.id === page.after) + 1;
+            return Promise.resolve(rows.slice(start, start + page.limit));
+          },
+        },
+      } as unknown as Partial<EcosystemRuntime>);
+    const tx = {} as never;
+    const options = { partnerKey: 'acme', adapterKey: 'scripted-partner' };
+    expect(await createInboundWebhookRecorder(runtime(all), options).accepting(tx)).toBe(true);
+    expect(pages).toHaveLength(2);
+    pages.length = 0;
+    expect(
+      await createInboundWebhookRecorder(runtime(all.slice(0, 150)), options).accepting(tx),
+    ).toBe(false);
+    expect(pages).toHaveLength(2);
+  });
+});
+
+describe('D-10: an endpoint address is shown redacted', () => {
+  test.each([
+    ['https://hooks.acme-partner.com/in/tok123', 'https://hooks.acme-partner.com/…'],
+    ['https://hooks.acme-partner.com', 'https://hooks.acme-partner.com/…'],
+    ['https://hooks.acme-partner.com:443/a?b=c#d', 'https://hooks.acme-partner.com/…'],
+    ['https://user:pw@hooks.acme-partner.com:8443/x', 'https://hooks.acme-partner.com:8443/…'],
+    ['not a url', '/…'],
+  ])('%s is shown as %s', (url, shown) => {
+    expect(redactEndpointUrl(url)).toBe(shown);
+  });
+});
+
 describe('D-9: a credential is resolved by name only and never disclosed', () => {
   test('resolvable only with a long enough value; a short value never lets its message (naming the variable) out', () => {
     const reference = credentialReference();
@@ -153,6 +199,7 @@ describe('D-9: a credential is resolved by name only and never disclosed', () =>
       [reference],
     );
     expect(JSON.stringify(dto)).not.toContain(VARIABLE);
+    expect(dto.endpoints.map((e) => e.url)).toEqual(['https://hooks.acme-partner.com/…']);
     expect(Object.keys(toReferenceDto(reference)).sort()).toEqual([
       'id',
       'purpose',

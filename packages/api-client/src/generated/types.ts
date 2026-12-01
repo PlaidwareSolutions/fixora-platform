@@ -3610,7 +3610,7 @@ export type IntegrationPageResponse = {
   readonly next_after: string | null;
 };
 
-/** A webhook endpoint of an integration. */
+/** A webhook endpoint of an integration. The address is shown redacted: a path can carry a partner token, so the full address is kept for the transport only and never returned. */
 export type IntegrationWebhookEndpoint = {
   readonly id: string;
   readonly url: string;

@@ -33,6 +33,7 @@ import {
   freshLabel,
   freshVariable,
   newId,
+  refusal,
   useTestDatabase,
 } from '../../infrastructure/repositories/ecosystem.test-support.js';
 
@@ -48,6 +49,7 @@ import {
 const SECRET_VALUE = 'eco002-secret-value-0123456789abcdef-0123456789';
 const SHORT_VALUE = 'too-short';
 const PUBLIC_ADDRESS = '93.184.216.34';
+const PATH_TOKEN = 'tok9F3QpathSecret7Zx';
 const START = new Date('2026-12-01T09:00:00.000Z');
 
 describe('FIX-ECO-002: the Ecosystem commands and queries against PostgreSQL', () => {
@@ -496,11 +498,21 @@ describe('FIX-ECO-002: the Ecosystem commands and queries against PostgreSQL', (
         operationId: op(),
         integrationId: ids.integrationId,
         expectedVersion: 1,
-        url: 'https://hooks.acme-partner.com/fixora',
+        url: `https://hooks.acme-partner.com/in/${PATH_TOKEN}`,
       }),
     );
     const endpoint = registered.data.endpoints[0];
-    expect(endpoint?.url).toBe('https://hooks.acme-partner.com/fixora');
+    // D-10: the answer (and so the stored idempotency snapshot) shows the origin and `/…` only
+    expect(endpoint?.url).toBe('https://hooks.acme-partner.com/…');
+    expect(JSON.stringify(registered)).not.toContain(PATH_TOKEN);
+    expect(JSON.stringify(await status(ids.integrationId))).not.toContain(PATH_TOKEN);
+    // 0111: before any retirement, a retirement time is a finite instant
+    const infinite = await refusal(
+      rowsOf(`UPDATE ecosystem.webhook_endpoints SET retired_at = 'infinity' WHERE id = $1`, [
+        endpoint?.id ?? '',
+      ]),
+    );
+    expect(infinite.constraint).toBe('webhook_endpoints_retired_after_created_check');
     const variable = freshVariable();
     const signed = await tx((t) =>
       app.commands.rotateIntegrationCredential(t, {
@@ -564,6 +576,14 @@ describe('FIX-ECO-002: the Ecosystem commands and queries against PostgreSQL', (
       (row) => row.resource_id === ids.integrationId,
     );
     expect(JSON.stringify(rows)).not.toContain('acme-partner.com');
+    // the full address stays stored for the transport
+    const stored = await rowsOf('SELECT url FROM ecosystem.webhook_endpoints WHERE id = $1', [
+      endpoint?.id ?? '',
+    ]);
+    expect(stored).toEqual([{ url: `https://hooks.acme-partner.com/in/${PATH_TOKEN}` }]);
+    expect(sink.records.map((record) => JSON.stringify(record)).join('\n')).not.toContain(
+      PATH_TOKEN,
+    );
   });
 
   test('rotation on an operating integration: the added name must resolve, and the last reference of a purpose cannot be retired', async () => {
@@ -606,6 +626,96 @@ describe('FIX-ECO-002: the Ecosystem commands and queries against PostgreSQL', (
       }),
     );
     expect(rotated.data.references.filter((r) => r.retired_at === null)).toHaveLength(1);
+  });
+
+  test('rotation: the last signing reference is counted per webhook endpoint, and a replacement only stands in for its own endpoint', async () => {
+    const a = await active();
+    let version = a.version;
+    const endpoints: string[] = [];
+    for (const host of ['hooks-a.acme-partner.com', 'hooks-b.acme-partner.com']) {
+      const registered = await tx((t) =>
+        app.commands.registerWebhookEndpoint(t, {
+          actor: staff,
+          operationId: op(),
+          integrationId: a.integrationId,
+          expectedVersion: version,
+          url: `https://${host}/in`,
+        }),
+      );
+      const endpointId = registered.data.endpoints.at(-1)?.id ?? '';
+      endpoints.push(endpointId);
+      const signed = await tx((t) =>
+        app.commands.rotateIntegrationCredential(t, {
+          actor: staff,
+          operationId: op(),
+          integrationId: a.integrationId,
+          expectedVersion: registered.data.version,
+          add: {
+            purpose: 'OUTBOUND_SIGNING',
+            webhook_endpoint_id: endpointId,
+            variable_name: take(goodNames),
+          },
+        }),
+      );
+      version = signed.data.version;
+    }
+    const [endpointA, endpointB] = endpoints;
+    const signingOf = async (endpointId: string | undefined) =>
+      (await status(a.integrationId)).references.find(
+        (r) => r.webhook_endpoint_id === endpointId && r.retired_at === null,
+      );
+    const referenceA = await signingOf(endpointA);
+    // B's signing reference does not keep A signed
+    const alone = await appRejection(
+      tx((t) =>
+        app.commands.rotateIntegrationCredential(t, {
+          actor: staff,
+          operationId: op(),
+          integrationId: a.integrationId,
+          expectedVersion: version,
+          retireReferenceId: referenceA?.id,
+        }),
+      ),
+    );
+    expect(alone.code).toBe('INTEGRATION_CREDENTIAL_REQUIRED');
+    // nor does a replacement added for B
+    const elsewhere = await appRejection(
+      tx((t) =>
+        app.commands.rotateIntegrationCredential(t, {
+          actor: staff,
+          operationId: op(),
+          integrationId: a.integrationId,
+          expectedVersion: version,
+          add: {
+            purpose: 'OUTBOUND_SIGNING',
+            webhook_endpoint_id: endpointB,
+            variable_name: take(goodNames),
+          },
+          retireReferenceId: referenceA?.id,
+        }),
+      ),
+    );
+    expect(elsewhere.code).toBe('INTEGRATION_CREDENTIAL_REQUIRED');
+    // a replacement for A itself is allowed
+    const replaced = await tx((t) =>
+      app.commands.rotateIntegrationCredential(t, {
+        actor: staff,
+        operationId: op(),
+        integrationId: a.integrationId,
+        expectedVersion: version,
+        add: {
+          purpose: 'OUTBOUND_SIGNING',
+          webhook_endpoint_id: endpointA,
+          variable_name: take(goodNames),
+        },
+        retireReferenceId: referenceA?.id,
+      }),
+    );
+    expect(
+      replaced.data.references.filter(
+        (r) => r.webhook_endpoint_id === endpointA && r.retired_at === null,
+      ),
+    ).toHaveLength(1);
   });
 
   test('invariant 6 (OD-W10-12 A): one current entitlement per key; revocation is versioned; another partner cannot reach it', async () => {
@@ -697,6 +807,28 @@ describe('FIX-ECO-002: the Ecosystem commands and queries against PostgreSQL', (
     );
     expect(audit).toHaveLength(1);
     expect(JSON.stringify(audit)).not.toContain('ACC-1001');
+    // a newer version is a sync: its audit row holds the two Fixora sync times, never the tokens
+    const synced = await tx((t) =>
+      app.commands.mapExternalIdentifier(t, {
+        actor: staff,
+        operationId: op(),
+        partnerId,
+        externalSource: 'crm',
+        externalId: 'ACC-1001',
+        sourceVersion: 'v2',
+        subjectType: 'PARTNER',
+      }),
+    );
+    expect(synced.outcome).toBe('changed');
+    const syncRow = (await readAuditEvents(db(), { actorId: staff.userId })).find(
+      (row) =>
+        row.resource_id === mapped.aggregateId &&
+        row.action === 'ecosystem.external-identifier.synced',
+    );
+    expect(syncRow?.before_summary).toEqual({ last_synced_at: mapped.data.last_synced_at });
+    expect(syncRow?.after_summary).toMatchObject({ last_synced_at: synced.data.last_synced_at });
+    expect(synced.data.last_synced_at > mapped.data.last_synced_at).toBe(true);
+    expect(JSON.stringify(syncRow)).not.toContain('ACC-1001');
   });
 
   test('catalogue sync: only an operating integration; an unusable page records nothing; unchanged versions are not rewritten', async () => {
@@ -733,6 +865,7 @@ describe('FIX-ECO-002: the Ecosystem commands and queries against PostgreSQL', (
       nextCursor: null,
     };
     partnerPort.script('fetchCatalogPage', answer.success(page), answer.success(page));
+    const handedBefore = handed.length;
     const first = await tx((t) =>
       app.commands.syncExternalCatalog(t, {
         actor: staff,
@@ -756,6 +889,21 @@ describe('FIX-ECO-002: the Ecosystem commands and queries against PostgreSQL', (
       }),
     );
     expect(second.data).toMatchObject({ recorded: 0, unchanged: 2 });
+    // one creation record per reference written, under that reference's id; none for unchanged ones
+    const written = await rowsOf(
+      `SELECT r.id FROM ecosystem.external_catalog_refs r
+         JOIN ecosystem.integrations i ON i.partner_id = r.partner_id
+        WHERE i.id = $1 ORDER BY r.external_id`,
+      [a.integrationId],
+    );
+    const syncRecords = handed
+      .slice(handedBefore)
+      .filter((h) => h.context.operation === 'SyncExternalCatalog')
+      .flatMap((h) => h.records);
+    expect(syncRecords.map((r) => `${r.aggregate}:${r.aggregateId}`).sort()).toEqual(
+      written.map((row) => `ExternalCatalogReference:${(row as { id: string }).id}`).sort(),
+    );
+    expect(written).toHaveLength(2);
   });
 
   test('D-11: the inbound recorder applies the two closed types, a same-version event is NOT_NEWER, anything else is REJECTED; a disabled integration accepts nothing', async () => {
@@ -804,11 +952,23 @@ describe('FIX-ECO-002: the Ecosystem commands and queries against PostgreSQL', (
       external_id: 'ACC-77',
       source_version: 'v2',
     });
+    const handedBefore = handed.length;
     await record('catalog_reference.synced', {
       external_source: 'catalog',
       external_id: 'SKU-9',
       source_version: '3',
     });
+    const sku9 = await rowsOf(
+      `SELECT id FROM ecosystem.external_catalog_refs WHERE partner_id = $1 AND external_id = 'SKU-9'`,
+      [a.partnerId],
+    );
+    expect(
+      handed
+        .slice(handedBefore)
+        .flatMap((h) =>
+          h.records.map((r) => `${h.context.operation}:${r.aggregate}:${r.aggregateId}`),
+        ),
+    ).toEqual([`RecordInboundWebhook:ExternalCatalogReference:${(sku9[0] as { id: string }).id}`]);
     await record('partner.renamed', { name: 'x' });
     await record('external_identifier.synced', {
       external_source: 'crm',

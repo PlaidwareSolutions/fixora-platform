@@ -3,6 +3,7 @@ import { AppError } from '@fixora/platform-errors';
 import { checkEndpoint } from '@fixora/platform-integrations';
 
 import type { CredentialReference, Integration } from '../../domain/aggregates/model.js';
+import type { TransitionRecord } from '../../domain/state-machines/common.js';
 import {
   ECOSYSTEM_INTEGRATION_NOT_FOUND,
   ECOSYSTEM_PARTNER_NOT_FOUND,
@@ -519,8 +520,8 @@ function readAdd(value: unknown): AddReference | undefined {
 /**
  * Credential rotation by reference only (FIX-ECO-003 amendment; OD-W10-06 A): add a reference, retire
  * one, or both in one command, each child write under the version the previous one produced. On an
- * operating integration the added name must resolve, and no purpose may be left without an unretired
- * reference. The variable name is never returned, audited or logged.
+ * operating integration the added name must resolve, and no purpose (for signing, no webhook endpoint)
+ * may be left without an unretired reference. The variable name is never returned, audited or logged.
  */
 export function rotateIntegrationCredentialCommand(
   runtime: EcosystemRuntime,
@@ -567,10 +568,13 @@ export function rotateIntegrationCredentialCommand(
         if (!isResolvable(runtime, probe)) throw new AppError(INTEGRATION_CREDENTIAL_UNRESOLVABLE);
       }
       if (retiring?.retiredAt === null) {
+        // the last reference is counted per purpose and per webhook endpoint: a signing reference of
+        // one endpoint never stands in for another's, and neither does a replacement for another
+        const sameSlot = (r: { purpose: string; webhookEndpointId: string | null }): boolean =>
+          r.purpose === retiring.purpose && r.webhookEndpointId === retiring.webhookEndpointId;
         const left =
-          unretired(references).filter(
-            (r) => r.id !== retiring.id && r.purpose === retiring.purpose,
-          ).length + (add?.purpose === retiring.purpose ? 1 : 0);
+          unretired(references).filter((r) => r.id !== retiring.id && sameSlot(r)).length +
+          (add !== undefined && sameSlot(add) ? 1 : 0);
         if (left === 0) throw new AppError(INTEGRATION_CREDENTIAL_REQUIRED);
       }
     }
@@ -657,6 +661,8 @@ export function syncExternalCatalogCommand(
     const syncedAt = runtime.clock();
     let recorded = 0;
     let unchanged = 0;
+    // one hand-over record per reference actually written, under that reference's own id
+    const written: TransitionRecord[] = [];
     for (const entry of page.entries) {
       assertExternalProvenance({
         externalSource: source,
@@ -681,24 +687,20 @@ export function syncExternalCatalogCommand(
         sourceVersion: entry.sourceVersion,
         lastSyncedAt: syncedAt,
       });
-      if (result.applied) recorded += 1;
-      else unchanged += 1;
+      if (result.applied) {
+        recorded += 1;
+        written.push(
+          creationRecord('ExternalCatalogReference', 'syncExternalCatalog', result.value.id),
+        );
+      } else unchanged += 1;
     }
-    const saved = await runtime.checkpoints.recordCheckpoint(tx, {
+    await runtime.checkpoints.recordCheckpoint(tx, {
       integrationId: id,
       syncKey: source,
       cursorPosition: page.nextCursor,
       syncedAt,
     });
-    if (recorded > 0) {
-      await handOver(
-        runtime,
-        tx,
-        name,
-        [creationRecord('ExternalCatalogReference', 'syncExternalCatalog', saved.value.id)],
-        actor,
-      );
-    }
+    await handOver(runtime, tx, name, written, actor);
     await auditChange(runtime, tx, {
       actor,
       action: 'ecosystem.catalog.synced',

@@ -35373,13 +35373,15 @@ components:
             $ref: '#/components/schemas/IntegrationSummary'
         next_after: { type: [string, 'null'], format: uuid }
     IntegrationWebhookEndpoint:
-      description: 'A webhook endpoint of an integration.'
+      description: 'A webhook endpoint of an integration. The address is shown redacted: a path can carry a partner token, so the full address is kept for the transport only and never returned.'
       type: object
       required: [id, url, retired_at, created_at]
       additionalProperties: false
       properties:
         id: { type: string, format: uuid }
-        url: { type: string }
+        url:
+          type: string
+          description: 'The redacted address: the scheme and host (with any port) followed by `/…`, always, e.g. `https://hooks.partner.com/…`. The path, query and fragment are never returned.'
         retired_at: { type: [string, 'null'], format: date-time }
         created_at: { type: string, format: date-time }
     IntegrationReference:
