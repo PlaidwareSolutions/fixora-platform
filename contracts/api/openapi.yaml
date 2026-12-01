@@ -22700,6 +22700,338 @@ paths:
         - DATABASE_UNAVAILABLE
         - INTERNAL_UNEXPECTED
         - PLATFORM_RECORD_QUERY_INVALID
+  /api/v1/manage/feature-flags:
+    get:
+      operationId: listFeatureFlags
+      summary: 'List the declared feature flags (staff, administrators only)'
+      description: 'The staff list of the feature flags declared in code (FIX-PLAT-010 D-11; Initial Deployment Specification section 38): every declared flag in key order with its owner, description, current version and rules (version 0 and no rules when it has no state: it resolves off), the time of that version, and its open rollout, if any. A stored state of a key no package declares is never listed. Read only. A flag is release control, never authorisation, consent or safety policy (Architecture Constitution section 13). Staff route: two factors and the staff session. Permission feature-flag.read (platform_admin only; founder round 27, OD-W9-18 A).'
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: 'OK.'
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - data
+                  - meta
+                additionalProperties: false
+                properties:
+                  data:
+                    $ref: '#/components/schemas/FeatureFlagListResponse'
+                  meta:
+                    $ref: '#/components/schemas/ResponseMeta'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+      x-fixora-error-codes:
+        - API_ACTOR_NOT_REGISTERED
+        - API_REQUEST_TIMEOUT
+        - AUTH_AUTHORIZER_UNAVAILABLE
+        - AUTH_CREDENTIAL_EXPIRED
+        - AUTH_CREDENTIAL_INVALID
+        - AUTH_FORBIDDEN
+        - AUTH_MULTI_FACTOR_REQUIRED
+        - AUTH_PROVIDER_UNAVAILABLE
+        - AUTH_REQUIRED
+        - AUTH_SESSION_TOO_OLD
+        - DATABASE_COMMIT_UNKNOWN
+        - DATABASE_SERIALIZATION_FAILURE
+        - DATABASE_STATEMENT_FAILED
+        - DATABASE_UNAVAILABLE
+        - INTERNAL_UNEXPECTED
+  /api/v1/manage/feature-flags/{flagKey}/rollouts:
+    post:
+      operationId: proposeFeatureFlagRollout
+      summary: 'Propose a feature flag rollout (privileged)'
+      description: "ProposeFlagRollout (FIX-PLAT-010 D-6, D-7; founder round 27, OD-W9-18): records a proposed change of a flag state against the version the proposer read, with a reason kept in the audit row only; nothing changes until a second staff member approves it. kind change carries the full ordered rule list (each rule targets only environment, market, trade and cohort, with an optional integer percentage 0 to 100 on an enabled rule; no default value exists); kind rollback restores the rules of the version before the current one, applied as a new version (409 when there is none). expected_version is the current version as read, absent only for a flag with no state (as a message template's first version); a stale one is VERSION_CONFLICT (409, details.current_version). One open rollout per flag (409). A power action: two factors, the staff session and a sign-in within 15 minutes. Permission feature-flag.propose (platform_admin only)."
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: flagKey
+          in: path
+          required: true
+          description: 'The key of a flag declared in code (upper snake case, at most 64 characters); a malformed key is refused 400 and an undeclared one 404.'
+          schema:
+            type: string
+            pattern: '^[A-Z][A-Z0-9]*(_[A-Z0-9]+)*$'
+            maxLength: 64
+        - name: Idempotency-Key
+          in: header
+          required: true
+          description: 'The client key of this mutation (FIX-API-003): a retry with the same key and body within 30 days replays the stored result; another body is refused 409.'
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ProposeFeatureFlagRolloutRequest'
+      responses:
+        '201':
+          description: 'Proposed.'
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - data
+                  - meta
+                additionalProperties: false
+                properties:
+                  data:
+                    $ref: '#/components/schemas/FeatureFlagRolloutResponse'
+                  meta:
+                    $ref: '#/components/schemas/ResponseMeta'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '422':
+          $ref: '#/components/responses/UnprocessableEntity'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+      x-fixora-error-codes:
+        - API_ACTOR_NOT_REGISTERED
+        - API_BODY_INVALID_JSON
+        - API_BODY_TOO_LARGE
+        - API_REQUEST_TIMEOUT
+        - API_UNSUPPORTED_MEDIA_TYPE
+        - AUTH_AUTHORIZER_UNAVAILABLE
+        - AUTH_CREDENTIAL_EXPIRED
+        - AUTH_CREDENTIAL_INVALID
+        - AUTH_FORBIDDEN
+        - AUTH_MULTI_FACTOR_REQUIRED
+        - AUTH_PROVIDER_UNAVAILABLE
+        - AUTH_RECENT_SIGN_IN_REQUIRED
+        - AUTH_REQUIRED
+        - AUTH_SESSION_TOO_OLD
+        - DATABASE_COMMIT_UNKNOWN
+        - DATABASE_SERIALIZATION_FAILURE
+        - DATABASE_STATEMENT_FAILED
+        - DATABASE_UNAVAILABLE
+        - FEATURE_FLAG_NOT_DECLARED
+        - FEATURE_FLAG_REASON_REQUIRED
+        - FEATURE_FLAG_REQUEST_INVALID
+        - FEATURE_FLAG_ROLLOUT_ALREADY_PROPOSED
+        - FEATURE_FLAG_TRANSITION_NOT_ALLOWED
+        - IDEMPOTENCY_KEY_INVALID
+        - IDEMPOTENCY_KEY_REQUIRED
+        - IDEMPOTENCY_KEY_REUSED
+        - IDEMPOTENCY_REQUEST_IN_PROGRESS
+        - INTERNAL_UNEXPECTED
+        - VERSION_CONFLICT
+  /api/v1/manage/feature-flags/{flagKey}/rollouts/{rolloutId}/approve:
+    post:
+      operationId: approveFeatureFlagRollout
+      summary: 'Approve a feature flag rollout (privileged)'
+      description: "ApproveFlagRollout (FIX-PLAT-010 D-6 to D-8; founder round 27, OD-W9-18: a second staff member, different from the proposer, approves each flag change): applies a PROPOSED rollout as the flag's next version (the expected version plus one), in one transaction with its audit row (the reason, the expected and new versions, and a digest of the rules); the rollout becomes APPROVED. The proposer is refused FEATURE_FLAG_SECOND_PERSON_REQUIRED (409); FEATURE_FLAG_PROPOSER_INELIGIBLE (409) when the proposer is no longer an ACTIVE account holding feature-flag.propose through a staff role (it stays PROPOSED and can be declined); FEATURE_FLAG_APPROVER_INELIGIBLE (409) when the approver's own feature-flag.decide grant ended during the request; a rollout whose flag moved since it was proposed is VERSION_CONFLICT (409; it stays PROPOSED and can be declined); a decided rollout is 409. No event is published (OD-W9-18 A). A power action: two factors, the staff session and a sign-in within 15 minutes. Permission feature-flag.decide (platform_admin only)."
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: flagKey
+          in: path
+          required: true
+          description: 'The key of a flag declared in code (upper snake case, at most 64 characters); a malformed key is refused 400 and an undeclared one 404.'
+          schema:
+            type: string
+            pattern: '^[A-Z][A-Z0-9]*(_[A-Z0-9]+)*$'
+            maxLength: 64
+        - name: rolloutId
+          in: path
+          required: true
+          description: 'The feature flag rollout id.'
+          schema:
+            type: string
+            format: uuid
+        - name: Idempotency-Key
+          in: header
+          required: true
+          description: 'The client key of this mutation (FIX-API-003): a retry with the same key and body within 30 days replays the stored result; another body is refused 409.'
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/DecideFeatureFlagRolloutRequest'
+      responses:
+        '200':
+          description: 'Approved and applied.'
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - data
+                  - meta
+                additionalProperties: false
+                properties:
+                  data:
+                    $ref: '#/components/schemas/FeatureFlagRolloutResponse'
+                  meta:
+                    $ref: '#/components/schemas/ResponseMeta'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '422':
+          $ref: '#/components/responses/UnprocessableEntity'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+      x-fixora-error-codes:
+        - API_ACTOR_NOT_REGISTERED
+        - API_BODY_INVALID_JSON
+        - API_BODY_TOO_LARGE
+        - API_REQUEST_TIMEOUT
+        - API_UNSUPPORTED_MEDIA_TYPE
+        - AUTH_AUTHORIZER_UNAVAILABLE
+        - AUTH_CREDENTIAL_EXPIRED
+        - AUTH_CREDENTIAL_INVALID
+        - AUTH_FORBIDDEN
+        - AUTH_MULTI_FACTOR_REQUIRED
+        - AUTH_PROVIDER_UNAVAILABLE
+        - AUTH_RECENT_SIGN_IN_REQUIRED
+        - AUTH_REQUIRED
+        - AUTH_SESSION_TOO_OLD
+        - DATABASE_COMMIT_UNKNOWN
+        - DATABASE_SERIALIZATION_FAILURE
+        - DATABASE_STATEMENT_FAILED
+        - DATABASE_UNAVAILABLE
+        - FEATURE_FLAG_APPROVER_INELIGIBLE
+        - FEATURE_FLAG_NOT_DECLARED
+        - FEATURE_FLAG_PROPOSER_INELIGIBLE
+        - FEATURE_FLAG_REASON_REQUIRED
+        - FEATURE_FLAG_REQUEST_INVALID
+        - FEATURE_FLAG_ROLLOUT_NOT_FOUND
+        - FEATURE_FLAG_SECOND_PERSON_REQUIRED
+        - FEATURE_FLAG_TRANSITION_NOT_ALLOWED
+        - IDEMPOTENCY_KEY_INVALID
+        - IDEMPOTENCY_KEY_REQUIRED
+        - IDEMPOTENCY_KEY_REUSED
+        - IDEMPOTENCY_REQUEST_IN_PROGRESS
+        - INTERNAL_UNEXPECTED
+        - VERSION_CONFLICT
+  /api/v1/manage/feature-flags/{flagKey}/rollouts/{rolloutId}/decline:
+    post:
+      operationId: declineFeatureFlagRollout
+      summary: 'Decline a feature flag rollout (privileged)'
+      description: 'DeclineFlagRollout (FIX-PLAT-010 D-6): closes a PROPOSED rollout without applying it, with a reason kept in its audit row; the proposer may withdraw their own. A decided rollout is 409. Staff route: two factors and the staff session. Permission feature-flag.decide (platform_admin only).'
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: flagKey
+          in: path
+          required: true
+          description: 'The key of a flag declared in code (upper snake case, at most 64 characters); a malformed key is refused 400 and an undeclared one 404.'
+          schema:
+            type: string
+            pattern: '^[A-Z][A-Z0-9]*(_[A-Z0-9]+)*$'
+            maxLength: 64
+        - name: rolloutId
+          in: path
+          required: true
+          description: 'The feature flag rollout id.'
+          schema:
+            type: string
+            format: uuid
+        - name: Idempotency-Key
+          in: header
+          required: true
+          description: 'The client key of this mutation (FIX-API-003): a retry with the same key and body within 30 days replays the stored result; another body is refused 409.'
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/DecideFeatureFlagRolloutRequest'
+      responses:
+        '200':
+          description: 'Declined.'
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - data
+                  - meta
+                additionalProperties: false
+                properties:
+                  data:
+                    $ref: '#/components/schemas/FeatureFlagRolloutResponse'
+                  meta:
+                    $ref: '#/components/schemas/ResponseMeta'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '422':
+          $ref: '#/components/responses/UnprocessableEntity'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+      x-fixora-error-codes:
+        - API_ACTOR_NOT_REGISTERED
+        - API_BODY_INVALID_JSON
+        - API_BODY_TOO_LARGE
+        - API_REQUEST_TIMEOUT
+        - API_UNSUPPORTED_MEDIA_TYPE
+        - AUTH_AUTHORIZER_UNAVAILABLE
+        - AUTH_CREDENTIAL_EXPIRED
+        - AUTH_CREDENTIAL_INVALID
+        - AUTH_FORBIDDEN
+        - AUTH_MULTI_FACTOR_REQUIRED
+        - AUTH_PROVIDER_UNAVAILABLE
+        - AUTH_REQUIRED
+        - AUTH_SESSION_TOO_OLD
+        - DATABASE_COMMIT_UNKNOWN
+        - DATABASE_SERIALIZATION_FAILURE
+        - DATABASE_STATEMENT_FAILED
+        - DATABASE_UNAVAILABLE
+        - FEATURE_FLAG_NOT_DECLARED
+        - FEATURE_FLAG_REASON_REQUIRED
+        - FEATURE_FLAG_REQUEST_INVALID
+        - FEATURE_FLAG_ROLLOUT_NOT_FOUND
+        - FEATURE_FLAG_TRANSITION_NOT_ALLOWED
+        - IDEMPOTENCY_KEY_INVALID
+        - IDEMPOTENCY_KEY_REQUIRED
+        - IDEMPOTENCY_KEY_REUSED
+        - IDEMPOTENCY_REQUEST_IN_PROGRESS
+        - INTERNAL_UNEXPECTED
   /api/v1/manage/job-failures:
     get:
       operationId: listJobFailures
@@ -22786,6 +23118,143 @@ paths:
         - DATABASE_UNAVAILABLE
         - INTERNAL_UNEXPECTED
         - PLATFORM_RECORD_QUERY_INVALID
+  /api/v1/manage/event-redeliveries:
+    post:
+      operationId: requestEventRedelivery
+      summary: 'Ask for one published event to be re-delivered to one named consumer (staff, administrators only)'
+      description: "RequestEventRedelivery (G-PLAT-EVT-REDELIVER-1, plan D-1 to D-6): records a request that the worker deliver the stored envelope of ONE published outbox event to ONE named consumer, under consumeOnce (an event the consumer already applied stays applied), without the redispatch sweep and without the queue. Refused when the event id names no outbox row (404), when the row is not published yet (409 EVENT_REDELIVERY_NOT_PUBLISHED: it belongs to the dispatcher), when it was recorded (or published, if earlier) at or before the 30-day consumer marker window less one hour ago (409 EVENT_REDELIVERY_EXPIRED: an earlier application could no longer be recognised; a person decides) and when a request for the same event and consumer is pending (409 EVENT_REDELIVERY_PENDING). The consumer is checked for its shape only: the worker refuses a consumer it does not register for the event type (EVENT_REDELIVERY_CONSUMER_UNKNOWN) or a stored envelope that fails its contract or a version the consumer does not read (EVENT_CONTRACT_VIOLATION), or a stored row it cannot read (EVENT_REDELIVERY_UNREADABLE), and writes the outcome (DELIVERED, ALREADY_APPLIED, FAILED with the consumer's code, or REFUSED) on the request, which getEventRedelivery reads. Answered 202 with the request (status REQUESTED). The request and its audit row (event.redelivery.request: the operator, the request, the event, the consumer and the reason) commit together; the reason is kept in the audit row only and must not hold personal data. Permission event.redeliver (platform_admin only); a staff power action (two factors, a sign-in within 15 minutes)."
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: Idempotency-Key
+          in: header
+          required: true
+          description: 'The client key of this mutation (FIX-API-003): a retry with the same key and body within 30 days (FD-14 statement 8) replays the stored result; another body is refused 409; after 30 days the key is forgotten and a retry is a new request.'
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RequestEventRedeliveryRequest'
+      responses:
+        '202':
+          description: 'Requested; the worker delivers it and writes the outcome.'
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - data
+                  - meta
+                additionalProperties: false
+                properties:
+                  data:
+                    $ref: '#/components/schemas/EventRedeliveryResponse'
+                  meta:
+                    $ref: '#/components/schemas/ResponseMeta'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+      x-fixora-error-codes:
+        - API_ACTOR_NOT_REGISTERED
+        - API_BODY_INVALID_JSON
+        - API_BODY_TOO_LARGE
+        - API_REQUEST_TIMEOUT
+        - API_UNSUPPORTED_MEDIA_TYPE
+        - AUTH_AUTHORIZER_UNAVAILABLE
+        - AUTH_CREDENTIAL_EXPIRED
+        - AUTH_CREDENTIAL_INVALID
+        - AUTH_FORBIDDEN
+        - AUTH_MULTI_FACTOR_REQUIRED
+        - AUTH_PROVIDER_UNAVAILABLE
+        - AUTH_RECENT_SIGN_IN_REQUIRED
+        - AUTH_REQUIRED
+        - AUTH_SESSION_TOO_OLD
+        - DATABASE_COMMIT_UNKNOWN
+        - DATABASE_SERIALIZATION_FAILURE
+        - DATABASE_STATEMENT_FAILED
+        - DATABASE_UNAVAILABLE
+        - EVENT_REDELIVERY_EVENT_NOT_FOUND
+        - EVENT_REDELIVERY_EXPIRED
+        - EVENT_REDELIVERY_NOT_PUBLISHED
+        - EVENT_REDELIVERY_PENDING
+        - EVENT_REDELIVERY_REQUEST_INVALID
+        - IDEMPOTENCY_KEY_INVALID
+        - IDEMPOTENCY_KEY_REQUIRED
+        - IDEMPOTENCY_KEY_REUSED
+        - IDEMPOTENCY_REQUEST_IN_PROGRESS
+        - INTERNAL_UNEXPECTED
+  /api/v1/manage/event-redeliveries/{redeliveryId}:
+    get:
+      operationId: getEventRedelivery
+      summary: 'Read one event redelivery request and its outcome (staff, administrators only)'
+      description: 'GetEventRedelivery (G-PLAT-EVT-REDELIVER-1, plan D-8): the request, its status (REQUESTED until the worker has run it; then DELIVERED, ALREADY_APPLIED, FAILED or REFUSED) and the outcome code of a FAILED or REFUSED request; identifiers, codes and times only, never the reason. Each read writes one audit row (event.redelivery.read). Permission job-failure.read (platform_admin only), the same people who read the failure records.'
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: redeliveryId
+          in: path
+          required: true
+          description: 'The redelivery request id (redelivery_id of requestEventRedelivery).'
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: 'The request.'
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - data
+                  - meta
+                additionalProperties: false
+                properties:
+                  data:
+                    $ref: '#/components/schemas/EventRedeliveryResponse'
+                  meta:
+                    $ref: '#/components/schemas/ResponseMeta'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+      x-fixora-error-codes:
+        - API_ACTOR_NOT_REGISTERED
+        - API_REQUEST_TIMEOUT
+        - AUTH_AUTHORIZER_UNAVAILABLE
+        - AUTH_CREDENTIAL_EXPIRED
+        - AUTH_CREDENTIAL_INVALID
+        - AUTH_FORBIDDEN
+        - AUTH_MULTI_FACTOR_REQUIRED
+        - AUTH_PROVIDER_UNAVAILABLE
+        - AUTH_REQUIRED
+        - AUTH_SESSION_TOO_OLD
+        - DATABASE_COMMIT_UNKNOWN
+        - DATABASE_SERIALIZATION_FAILURE
+        - DATABASE_STATEMENT_FAILED
+        - DATABASE_UNAVAILABLE
+        - EVENT_REDELIVERY_NOT_FOUND
+        - INTERNAL_UNEXPECTED
   /api/v1/manage/message-template-versions:
     post:
       operationId: createMessageTemplateVersion
@@ -24219,6 +24688,231 @@ components:
           description: 'The audit_id to pass as after for the next page; null on the last page.'
           type: [string, 'null']
           format: uuid
+    FeatureFlagRule:
+      description: 'One rollout rule (FIX-PLAT-007 D-3; FIX-PLAT-010): the first rule whose every named attribute equals the request context wins; enabled false turns the flag off for the target; enabled true turns it on, for every subject or, with percentage, for the subjects whose stable bucket is below it. A rule naming another attribute or field is refused.'
+      type: object
+      required:
+        - target
+        - enabled
+      additionalProperties: false
+      properties:
+        target:
+          type: object
+          additionalProperties: false
+          description: 'Any of the four targeting attributes; none matches every context.'
+          properties:
+            environment: { type: string, minLength: 1, maxLength: 64 }
+            market: { type: string, minLength: 1, maxLength: 64 }
+            trade: { type: string, minLength: 1, maxLength: 64 }
+            cohort: { type: string, minLength: 1, maxLength: 64 }
+        enabled:
+          type: boolean
+        percentage:
+          type: integer
+          minimum: 0
+          maximum: 100
+          description: 'Only on an enabled rule.'
+    FeatureFlagRolloutResponse:
+      description: 'A proposed change or rollback of a feature flag state (FIX-PLAT-010 D-6).'
+      type: object
+      required:
+        - feature_flag_rollout_id
+        - flag_key
+        - kind
+        - expected_version
+        - rules
+        - restores_version
+        - status
+        - proposed_by
+        - proposed_at
+        - decided_by
+        - decided_at
+        - applied_version
+        - version
+      additionalProperties: false
+      properties:
+        feature_flag_rollout_id:
+          type: string
+          format: uuid
+        flag_key:
+          type: string
+        kind:
+          type: string
+          enum: [change, rollback]
+        expected_version:
+          type: integer
+          minimum: 0
+          description: 'The flag version the proposer read (0: no state).'
+        rules:
+          type: array
+          maxItems: 1000
+          items:
+            $ref: '#/components/schemas/FeatureFlagRule'
+        restores_version:
+          type:
+            - integer
+            - 'null'
+          description: 'A rollback: the version whose rules it restores.'
+        status:
+          type: string
+          enum: [PROPOSED, APPROVED, DECLINED]
+        proposed_by:
+          type: string
+          format: uuid
+        proposed_at:
+          type: string
+          format: date-time
+        decided_by:
+          type:
+            - string
+            - 'null'
+          format: uuid
+        decided_at:
+          type:
+            - string
+            - 'null'
+          format: date-time
+        applied_version:
+          type:
+            - integer
+            - 'null'
+          description: 'The flag version an approval created.'
+        version:
+          type: integer
+          minimum: 1
+    FeatureFlagResponse:
+      description: 'A flag declared in code with its current state (FIX-PLAT-010 D-11).'
+      type: object
+      required:
+        - flag_key
+        - owner
+        - description
+        - version
+        - rules
+        - updated_at
+        - open_rollouts
+      additionalProperties: false
+      properties:
+        flag_key:
+          type: string
+        owner:
+          type: string
+        description:
+          type: string
+        version:
+          type: integer
+          minimum: 0
+          description: '0 when the flag has no state (it resolves off).'
+        rules:
+          type: array
+          maxItems: 1000
+          items:
+            $ref: '#/components/schemas/FeatureFlagRule'
+        updated_at:
+          type:
+            - string
+            - 'null'
+          format: date-time
+        open_rollouts:
+          type: array
+          maxItems: 1
+          description: 'The open (PROPOSED) rollout of the flag, if any: one per flag at most.'
+          items:
+            $ref: '#/components/schemas/FeatureFlagRolloutResponse'
+    FeatureFlagListResponse:
+      description: 'The declared feature flags, in key order (FIX-PLAT-010 D-11).'
+      type: object
+      required:
+        - feature_flags
+      additionalProperties: false
+      properties:
+        feature_flags:
+          type: array
+          items:
+            $ref: '#/components/schemas/FeatureFlagResponse'
+    ProposeFeatureFlagRolloutRequest:
+      description: 'A proposed change (kind change, with the full rule list) or rollback (kind rollback) of a flag state, against the version read, with a reason (FIX-PLAT-010 D-6, D-7).'
+      type: object
+      required:
+        - kind
+        - reason
+      additionalProperties: false
+      properties:
+        kind:
+          type: string
+          enum: [change, rollback]
+        expected_version:
+          type: integer
+          minimum: 1
+          maximum: 2147483646
+          description: 'The flag version as read; absent only when the flag has no state (its first version).'
+        rules:
+          type: array
+          maxItems: 1000
+          description: 'Required for change and refused for rollback.'
+          items:
+            $ref: '#/components/schemas/FeatureFlagRule'
+        reason:
+          type: string
+          minLength: 1
+          maxLength: 1000
+    DecideFeatureFlagRolloutRequest:
+      description: 'The reason of an approval or a decline (FIX-PLAT-010 D-6).'
+      type: object
+      required:
+        - reason
+      additionalProperties: false
+      properties:
+        reason:
+          type: string
+          minLength: 1
+          maxLength: 1000
+    RequestEventRedeliveryRequest:
+      description: 'The event, the consumer and the reason of a redelivery request (G-PLAT-EVT-REDELIVER-1). The reason is kept in the audit row only.'
+      type: object
+      required: [event_id, consumer, reason]
+      additionalProperties: false
+      properties:
+        event_id:
+          type: string
+          format: uuid
+          description: 'The outbox event id (the job_id of its consumer failure record).'
+        consumer:
+          type: string
+          maxLength: 100
+          pattern: '^[a-z][a-z0-9_-]*(\.[a-z][a-z0-9_-]*)+$'
+          description: 'The consumer name, for example commerce.claim-closed (the job_type of its failure record without event-consumer:).'
+        reason:
+          type: string
+          minLength: 1
+          maxLength: 500
+          description: 'Why the event is redelivered, for the audit row; no personal data.'
+    EventRedeliveryResponse:
+      description: 'One redelivery request and its outcome (G-PLAT-EVT-REDELIVER-1): identifiers, codes and times only.'
+      type: object
+      required:
+        [
+          redelivery_id,
+          event_id,
+          consumer,
+          requested_by_user_id,
+          requested_at,
+          status,
+          outcome_code,
+          completed_at,
+        ]
+      additionalProperties: false
+      properties:
+        redelivery_id: { type: string, format: uuid }
+        event_id: { type: string, format: uuid }
+        consumer: { type: string }
+        requested_by_user_id: { type: string, format: uuid }
+        requested_at: { type: string, format: date-time }
+        status: { type: string, enum: [REQUESTED, DELIVERED, ALREADY_APPLIED, FAILED, REFUSED] }
+        outcome_code:
+          type: [string, 'null']
+          description: 'The stable code of a FAILED or REFUSED request; null otherwise.'
+        completed_at: { type: [string, 'null'], format: date-time }
     JobFailureListResponse:
       description: 'One page of persistent job and delivery failures, newest last failure first (FIX-PLAT-009). Identifiers, codes, counts and times only.'
       type: object

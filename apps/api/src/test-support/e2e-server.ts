@@ -78,7 +78,7 @@ import {
   runWithContext,
 } from '@fixora/platform-observability';
 import { isAppError } from '@fixora/platform-errors';
-import { consumeOnce } from '@fixora/platform-idempotency';
+import { CONSUMER_MARKER_WINDOW, consumeOnce } from '@fixora/platform-idempotency';
 import { noActiveVersionError } from '@fixora/platform-policy';
 import { createOutbox, createOutboxDispatcher } from '@fixora/platform-outbox';
 
@@ -102,6 +102,8 @@ import {
 import { composeHomeIntelligence } from '../composition/home-intelligence.js';
 import { composeOrganizationConfirmation } from '../composition/organization.js';
 import { composeContractorJobReport } from '../composition/contractor-job-report.js';
+import { composeFeatureFlagRoutes, composeFlagCatalog } from '../composition/feature-flags.js';
+import { createEventRedeliveries } from '../composition/event-redeliveries.js';
 import { createPlatformRecordReads } from '../composition/platform-records.js';
 import { createIncidentWorkOrderReader } from '../composition/incident-work-order.js';
 import { createBlockSubjectReader } from '../composition/block-subject.js';
@@ -903,6 +905,19 @@ export async function startE2eApi(): Promise<{ close(): Promise<void> }> {
           engagement: { application: engagementApplication },
           // FIX-PLAT-009: the staff reads of platform records, on the request pool, as the bootstrap
           platformRecords: { reads: createPlatformRecordReads({ database }) },
+          // FIX-PLAT-010: the feature flag administration, as the bootstrap (no flag declared)
+          featureFlags: composeFeatureFlagRoutes({
+            database,
+            catalog: composeFlagCatalog([]),
+            staffGrants: application.staffGrants,
+          }),
+          // G-PLAT-EVT-REDELIVER-1: the operator's event redelivery requests (the worker delivers)
+          eventRedeliveries: {
+            redeliveries: createEventRedeliveries({
+              database,
+              markerWindow: CONSUMER_MARKER_WINDOW,
+            }),
+          },
           // FIX-OPS-002 Part 1: the Operations routes, as the bootstrap (no escalation reason)
           operations: {
             application: composeOperationsApplication({
