@@ -23,6 +23,8 @@ import { type TechnicianProfile, loadTechnicianContext } from '../lib/context';
 import { type OwnerRefusal, ownerAllows } from '../lib/owner';
 import { toUtcInput, whenUtc } from '../lib/time';
 import { isExpiredAnswer, useLoad } from '../lib/use-load';
+import type { AbandonStage } from '../lib/telemetry/abandonment';
+import { useHoldsUnsent } from '../lib/telemetry/use-holds-unsent';
 import { StateView } from './state-view';
 
 /** What the last save attempt came to; the screen never claims more than the code proves. */
@@ -311,6 +313,26 @@ export function saveRefusal(
   };
 }
 
+/**
+ * FIX-TECH-019 Part 2 D-4: what the availability screen holds unsent: windows that differ from what
+ * Fixora holds, while the editor is ready (a save in flight or waiting for an answer was sent).
+ */
+export function unsentStage(
+  editor: Editor,
+  view: AvailabilityView | undefined,
+  draft: readonly DraftRow[],
+): AbandonStage | undefined {
+  if (editor.phase !== 'ready' || view === undefined) return undefined;
+  const held = draftOf(view);
+  const same =
+    held.length === draft.length &&
+    held.every((row, i) => {
+      const other: DraftRow | undefined = draft[i];
+      return row.start === other?.start && row.end === other.end;
+    });
+  return same ? undefined : 'entry_unsent';
+}
+
 /** One technician's editor: read, edit, send with a stored key, pending until the server confirms. */
 export function AvailabilityEditor({
   technicianId,
@@ -336,6 +358,8 @@ export function AvailabilityEditor({
   const viewRef = useRef<AvailabilityView | undefined>(undefined);
   const focusRef = useRef<HTMLElement>(null);
   const route = '/availability';
+  // FIX-TECH-019 Part 2: the screen's one holdsUnsent signal
+  useHoldsUnsent(route, unsentStage(editor, view, draft));
 
   const adopt = useCallback((next: AvailabilityView) => {
     viewRef.current = next;

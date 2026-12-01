@@ -27,6 +27,8 @@ import { findWorkOrder } from '../lib/findings';
 import { type ReadGate, createReadGate } from '../lib/read-gate';
 import { ROUTES, evidencePath, scopePath } from '../lib/routes';
 import { isExpiredAnswer } from '../lib/use-load';
+import type { AbandonStage } from '../lib/telemetry/abandonment';
+import { useHoldsUnsent } from '../lib/telemetry/use-holds-unsent';
 import { StateView } from './state-view';
 
 /**
@@ -455,6 +457,17 @@ export function CompletionBody(props: CompletionBodyProps) {
   );
 }
 
+/**
+ * FIX-TECH-019 Part 2 D-4: what the completion screen holds unsent: the in-place confirmation open
+ * (nothing is sent until Yes).
+ */
+export function unsentStage(
+  screen: Screen,
+  confirming: Confirming | undefined,
+): AbandonStage | undefined {
+  return screen.phase === 'ready' && confirming !== undefined ? 'confirm_open' : undefined;
+}
+
 /** The completion of one job: find its work order, read the statement, complete through a confirm. */
 export function CompletionScreen({ requestId }: { readonly requestId: string }) {
   const { api, session, reporter } = useServices();
@@ -499,6 +512,8 @@ export function CompletionScreen({ requestId }: { readonly requestId: string }) 
   const confirmRef = useRef<HTMLHeadingElement>(null);
   const openRef = useRef<HTMLButtonElement>(null);
   const route = '/jobs/[requestId]/complete';
+  // FIX-TECH-019 Part 2: the screen's one holdsUnsent signal
+  useHoldsUnsent(route, unsentStage(screen, confirming));
 
   useEffect(() => {
     mounted.current = true;

@@ -35,6 +35,8 @@ import {
 import { ROUTES } from '../lib/routes';
 import { isExpiredAnswer } from '../lib/use-load';
 import { OfferCard, when } from './job-offers';
+import type { AbandonStage } from '../lib/telemetry/abandonment';
+import { useHoldsUnsent } from '../lib/telemetry/use-holds-unsent';
 import { StateView } from './state-view';
 
 /** The detail screen's whole state: a function of what the server said, plus what is in flight. */
@@ -534,6 +536,11 @@ export function loadedStep(
   return { stored, step: onLoadStep(stored, offer.state) };
 }
 
+/** FIX-TECH-019 Part 2 D-4: what the offer screen holds unsent: the decline confirmation open. */
+export function unsentStage(detail: Detail): AbandonStage | undefined {
+  return detail.phase === 'ready' && detail.confirmingDecline ? 'confirm_open' : undefined;
+}
+
 /** The offer detail: read on load, answer through the server, reconcile a stored intent (plan D6). */
 export function JobOfferDetailScreen({ offerId }: { readonly offerId: string }) {
   const { api, session, reporter } = useServices();
@@ -552,6 +559,8 @@ export function JobOfferDetailScreen({ offerId }: { readonly offerId: string }) 
   const focusRef = useRef<HTMLElement>(null);
   const [attempt, setAttempt] = useState(0);
   const route = '/offers/[offerId]';
+  // FIX-TECH-019 Part 2: the screen's one holdsUnsent signal
+  useHoldsUnsent(route, unsentStage(detail));
 
   const show = useCallback((next: Detail) => {
     if (live.current) setDetail(next);

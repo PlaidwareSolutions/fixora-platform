@@ -4,6 +4,7 @@ import type { ViewState } from '../../components/state-view';
 import type { CompletionSettled } from '../completion';
 import type { Problem } from '../evidence';
 import type { LocalStateRejection } from '../pwa/local-state';
+import { ABANDON_STAGES } from './abandonment';
 import { SERVER_CODES_BY_OPERATION } from './server-codes';
 
 /**
@@ -103,6 +104,8 @@ export const REPORT_CODES: ReadonlySet<string> = new Set<string>([
   ...PWA_CODES,
   ...LOCAL_STATE,
   ...FIELD_CODES,
+  // FIX-TECH-019 Part 2 D-2: the abandonment stages (reserved to `workflow_abandoned`)
+  ...ABANDON_STAGES,
 ]);
 
 const SERVER_CODES: ReadonlySet<string> = new Set(Object.values(SERVER_CODES_BY_OPERATION).flat());

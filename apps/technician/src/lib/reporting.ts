@@ -1,6 +1,6 @@
 import { OPERATIONS, isUuid } from '@fixora/api-client';
 
-import { TELEMETRY_EVENTS, eventOf } from './telemetry/events';
+import { RESERVED_CODES, TELEMETRY_EVENTS, eventOf } from './telemetry/events';
 import { UNMATCHED_ROUTE, routeTemplate } from './telemetry/route-template';
 import { REPORT_CODES, REPORT_STATES, isServerCode } from './telemetry/vocabulary';
 
@@ -105,6 +105,10 @@ export function createReporter(sink: ReportSink, stamp?: () => ReportStamp): Cli
         for (const field of OPTIONAL) {
           if (out[field] !== undefined && !entry.fields.includes(field)) return;
         }
+        // Part 2 D-2: an event with a closed code list carries one of them; a reserved code no other
+        const listed = entry.codes;
+        if (listed !== undefined && (out.code === undefined || !listed.includes(out.code))) return;
+        if (listed === undefined && out.code !== undefined && RESERVED_CODES.has(out.code)) return;
         // review M-1: a server code must be one the contract declares for the named operation
         const { code } = out;
         if (code !== undefined && !REPORT_CODES.has(code) && !isServerCode(code, out.operation)) {

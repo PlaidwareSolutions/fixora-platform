@@ -287,4 +287,58 @@ describe('the event catalog against the source (D-3)', () => {
     }
     expect(checked).toBeGreaterThan(8);
   });
+
+  it('every form screen sets the one holdsUnsent signal with its own route template, and every Forget it releases it (Part 2 R7, T-TS-10)', () => {
+    const screens: Readonly<Record<string, string>> = {
+      'components/findings.tsx': '/jobs/[requestId]/findings',
+      'components/scope.tsx': '/jobs/[requestId]/scope',
+      'components/scope-change.tsx': '/jobs/[requestId]/scope-change',
+      'components/evidence.tsx': '/jobs/[requestId]/evidence',
+      'components/parts.tsx': '/jobs/[requestId]/parts',
+      'components/completion.tsx': '/jobs/[requestId]/complete',
+      'components/visit-time.tsx': '/jobs/[requestId]/visit-time',
+      'components/availability.tsx': '/availability',
+      'components/job-offer-detail.tsx': '/offers/[offerId]',
+      'components/appointment-detail.tsx': '/schedule/[appointmentId]',
+    };
+    const callers = files.filter((file) => /\buseHoldsUnsent\(/.test(readFileSync(file, 'utf8')));
+    expect(callers.map(where).sort()).toEqual(
+      [...Object.keys(screens), 'lib/telemetry/use-holds-unsent.ts'].sort(),
+    );
+    for (const [file, template] of Object.entries(screens)) {
+      const text = readFileSync(join(SRC, file), 'utf8');
+      const calls = [...text.matchAll(/\buseHoldsUnsent\(\s*([^,]+),/g)].map((m) => m[1]?.trim());
+      expect(calls, file).toHaveLength(1);
+      const argument = calls[0] ?? '';
+      const route =
+        argument === 'route'
+          ? /\bconst route = '([^']+)'/.exec(text)?.[1]
+          : /^'([^']+)'$/.exec(argument)?.[1];
+      expect(route, file).toBe(template);
+    }
+    // the four screens whose Forget it puts the sent words back (plan F4) release the signal there
+    for (const file of [
+      'components/findings.tsx',
+      'components/scope.tsx',
+      'components/scope-change.tsx',
+      'components/parts.tsx',
+    ]) {
+      const text = readFileSync(join(SRC, file), 'utf8');
+      // review fix round minor 1: the release binds to the draft, so the call passes it as revision
+      const call = /\buseHoldsUnsent\(([\s\S]*?)\);/.exec(text)?.[1] ?? '';
+      const parts = call
+        .split(/,(?![^(]*\))/)
+        .map((part) => part.trim())
+        .filter(Boolean);
+      expect(parts, file).toHaveLength(3);
+      expect(parts[2], file).toBe('draft');
+      const handler = /\n {4}forget: \(\) => \{\n([\s\S]*?)\n {4}\},/.exec(text)?.[1] ?? '';
+      expect(handler, file).toMatch(/^\s*(?:\/\/.*\n\s*)*unsent\.release\(\);/);
+    }
+    // and only the tracker reports the event
+    const reporters = files.filter((file) =>
+      /name:\s*'workflow_abandoned'/.test(readFileSync(file, 'utf8')),
+    );
+    expect(reporters.map(where)).toEqual(['lib/telemetry/abandonment.ts']);
+  });
 });
