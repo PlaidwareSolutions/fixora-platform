@@ -6,6 +6,7 @@ import { describe, expect, it } from 'vitest';
 import {
   CREDENTIAL_REVIEW_PERMISSION,
   DIAGNOSIS_REVIEW_PERMISSION,
+  DISPATCH_EXCEPTION_PERMISSION,
   OPERATIONS_ENTRY_PERMISSIONS,
 } from './access';
 
@@ -188,5 +189,97 @@ describe('the credential review screens: the navigation key (FIX-OPSW-007 D-1)',
     for (const cell of statements(allSql, 'identity.household_role_permissions')) {
       expect(cell).not.toContain(permission);
     }
+  });
+});
+
+describe('the dispatch screens: permissions and operations (FIX-OPSW-006 D-1, F9)', () => {
+  const KEYS = [
+    'dispatch.exception.read',
+    'dispatch.match',
+    'dispatch.escalate',
+    'dispatch.assign',
+    'work-order.staff-read',
+  ];
+
+  it('the navigation key is one of the dispatch keys', () => {
+    expect(KEYS).toContain(DISPATCH_EXCEPTION_PERMISSION);
+  });
+
+  it.each(KEYS)(
+    // OD-W8-03 B, built by FIX-ID-009's 0102: ops_agent holds the four dispatch keys, not work-order.staff-read
+    '%s is declared with no resource type, granted to platform_admin (and the dispatch keys to ops_agent) only, and in no household role cell',
+    (key) => {
+      const permission = `'${key}'`;
+      const declared = statements(allSql, 'identity.permissions').filter((s) =>
+        s.includes(permission),
+      );
+      expect(declared).toHaveLength(1);
+      expect(declared[0]).toMatch(new RegExp(`\\(${permission}, NULL, false\\)`));
+      const grants = statements(allSql, 'identity.role_permissions').filter((s) =>
+        s.includes(permission),
+      );
+      expect(grants.length).toBeGreaterThan(0);
+      const agentGrants = grants.filter((s) => s.includes("r.key = 'ops_agent'"));
+      expect(agentGrants, key).toHaveLength(key === 'work-order.staff-read' ? 0 : 1);
+      for (const grant of grants.filter((s) => !agentGrants.includes(s))) {
+        // every role named in a grant that carries the key, where the key is granted with that role
+        const roles = [...grant.matchAll(/r\.key\s*=\s*'([a-z_]+)'/g)].map((m) => m[1]);
+        expect(roles.length, key).toBeGreaterThan(0);
+        // the key is granted only within the platform_admin clause of the statement
+        const clauses = grant.split(/\bOR\b/);
+        for (const clause of clauses.filter((c) => c.includes(permission))) {
+          expect(clause, key).toContain("r.key = 'platform_admin'");
+        }
+      }
+      for (const cell of statements(allSql, 'identity.household_role_permissions')) {
+        expect(cell).not.toContain(permission);
+      }
+    },
+  );
+
+  it('the nine operations exist in the contract with the paths and methods the screens call', () => {
+    const contract = readFileSync(join(ROOT, 'contracts', 'api', 'openapi.yaml'), 'utf8');
+    const base = '/api/v1/manage';
+    const expected: [string, string, string][] = [
+      ['listOpenDispatchExceptions', 'get', `${base}/dispatch-exceptions:`],
+      ['getMatchCandidates', 'get', `${base}/service-requests/{requestId}/candidates:`],
+      [
+        'listWorkOrdersForServiceRequestAsStaff',
+        'get',
+        `${base}/service-requests/{requestId}/work-orders:`,
+      ],
+      ['startMatching', 'post', `${base}/service-requests/{requestId}/start-matching:`],
+      [
+        'generateMatchCandidates',
+        'post',
+        `${base}/service-requests/{requestId}/generate-candidates:`,
+      ],
+      ['offerJob', 'post', `${base}/service-requests/{requestId}/offer:`],
+      ['escalateManualDispatch', 'post', `${base}/service-requests/{requestId}/escalate:`],
+      ['assignTechnician', 'post', `${base}/service-requests/{requestId}/assign:`],
+      ['takeOverServiceRequest', 'post', `${base}/service-requests/{requestId}/take-over:`],
+    ];
+    for (const [id, method, path] of expected) {
+      const at = contract.indexOf(`  ${path}\n    ${method}:\n      operationId: ${id}\n`);
+      expect(at, id).toBeGreaterThan(-1);
+    }
+  });
+
+  it('each operation states the permission the seed test above covers', () => {
+    const contract = readFileSync(join(ROOT, 'contracts', 'api', 'openapi.yaml'), 'utf8');
+    const permissionOf = (id: string): string | undefined => {
+      const from = contract.indexOf(`operationId: ${id}\n`);
+      const description = contract.slice(from, from + 1500);
+      return /Permission ([a-z][a-z.-]*[a-z])/.exec(description)?.[1];
+    };
+    expect(permissionOf('listOpenDispatchExceptions')).toBe('dispatch.exception.read');
+    expect(permissionOf('getMatchCandidates')).toBe('dispatch.exception.read');
+    expect(permissionOf('startMatching')).toBe('dispatch.match');
+    expect(permissionOf('generateMatchCandidates')).toBe('dispatch.match');
+    expect(permissionOf('offerJob')).toBe('dispatch.match');
+    expect(permissionOf('escalateManualDispatch')).toBe('dispatch.escalate');
+    expect(permissionOf('assignTechnician')).toBe('dispatch.assign');
+    expect(permissionOf('takeOverServiceRequest')).toBe('dispatch.assign');
+    expect(permissionOf('listWorkOrdersForServiceRequestAsStaff')).toBe('work-order.staff-read');
   });
 });

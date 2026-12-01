@@ -36,6 +36,17 @@ export const FORWARDED_OPERATION_IDS = Object.freeze([
   'suspendTechnician',
   'recordBackgroundCheck',
   'overrideEligibilityBlock',
+  // FIX-OPSW-006: the dispatch exception list and workbench (Marketplace Fulfillment and Service
+  // Execution staff routes)
+  'listOpenDispatchExceptions',
+  'getMatchCandidates',
+  'listWorkOrdersForServiceRequestAsStaff',
+  'startMatching',
+  'generateMatchCandidates',
+  'offerJob',
+  'escalateManualDispatch',
+  'assignTechnician',
+  'takeOverServiceRequest',
 ] as const satisfies readonly OperationId[]);
 
 /** Method and contract path of each forwarded operation, from the generated operation table. */

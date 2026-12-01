@@ -672,3 +672,26 @@ Raised by `docs/implementation/FIX-OPS-003-plan.md` (2026-11-30). No founder, le
 - **Gap.** An execution answer that is not exactly known (a timeout, a lost reply, an answer to another call) leaves the action `EXECUTING` and flags it for a person (section 17). Asking the owning domain again by the action's operation id, and what a person does with an action that stays unresolved, are not built.
 - **What would close it.** FIX-OPS-002 Part 2 (the port contract: `REFUSED` and `FAILED` mean nothing was committed; a repeat call with the same idempotency key answers the first result) and FIX-OPS-004 (a job that re-asks and opens a case).
 - **Placeholder (fails closed).** The action stays `EXECUTING`, never `SUCCEEDED`, `FAILED` or `REJECTED` on a guess.
+
+## 11. Raised at planning: FIX-OPSW-006 (dispatch exception workbench, Part 1)
+
+### G-OPSW-006-1 No list of escalation and takeover reason codes (owner list, lead mechanics; raised by `docs/implementation/FIX-OPSW-006-plan.md`, D-6; links G-OPSW-007-1)
+
+- **Question.** `escalateManualDispatch` and `takeOverServiceRequest` each take a `reason_code`. Fulfillment accepts any opaque upper-case code (`isCode`, `^[A-Z][A-Z0-9_]{0,63}$`); no list is defined anywhere (the runbook names one example for the takeover). Which codes may staff use for each?
+- **Why.** The code is recorded with the decision and audited; without a list two dispatchers can record the same cause under different codes.
+- **Blocks.** Nothing at build. Consistent reporting on dispatch decisions before invited users.
+- **Options.** (A) A governed list per command (configuration, not code), read by the screen and checked by the server. (B) As built: typed, pattern-checked.
+- **Engineering recommendation.** A, with the list named by the owner.
+- **Placeholder (as built, fails closed to the server's check).** B: the dispatcher types the code; the screen checks the pattern only and says no list is approved.
+
+### G-OPSW-006-2 No staff read of one service request; the exception list is the only source of state and version (lead; raised by the FIX-OPSW-006 plan, F1, F2)
+
+- **Gap.** No staff route reads one service request. `listOpenDispatchExceptions` returns a capped page of requests (the server's cap, 50 today) with no paging, and never lists `MATCHING`, an `OFFERING` request with a live offer, or an `ASSIGNED` or `SCHEDULED` request whose technician is still available. A request the list does not show has no state or version on the screen, so no action is offered for it (for example a takeover a person decides on while the technician is still active, or a request past the first 50). After a command on the screen, the request state and version the command returned stand in only while the list cannot show the request (`MATCHING`, or `OFFERING` with a live offer); any later successful read that lists the request, or that does not list a `MANUAL_DISPATCH` answer (a state the list holds unless it is full, the server capping it), drops it, and the takeover is never offered from such an answer (it needs the listed version), so after an assignment the screen shows the result and no takeover (plan D-3, D-8, section 9.7).
+- **What would close it.** A Fulfillment staff read of one request (state, version, live assignment), or paging on the list; a server change, recorded in Fulfillment.
+- **Placeholder.** The screen says the request is not listed and offers nothing; the staff script stays its path (OD-W8-27 A).
+
+### G-OPSW-006-3 No staff read of a request's assignment, offers or visits (lead; raised by the FIX-OPSW-006 plan, F6)
+
+- **Gap.** No staff route states who is assigned to a request, its open offer or whether a visit is under way, so the screen cannot say before a takeover whom it affects or that it will be refused.
+- **Placeholder.** The takeover's statement says it is refused while a visit is under way; the server's `VISIT_UNDER_WAY` refusal is shown with the runbook's instruction (OD-FUL-008-01 is the founder item for that case).
+

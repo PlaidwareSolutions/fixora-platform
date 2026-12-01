@@ -156,3 +156,10 @@ dl {
 dd {
   margin: 0;
 }
+/* FIX-OPSW-006 review N-5: an invalid field's own error, in text, not colour alone */
+.field-error {
+  color: var(--text);
+  border-left: 3px solid var(--accent);
+  padding-left: 0.5rem;
+  margin: 0.25rem 0;
+}

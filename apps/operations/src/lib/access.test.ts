@@ -7,6 +7,7 @@ import {
   NAVIGATION,
   CREDENTIAL_REVIEW_PERMISSION,
   DIAGNOSIS_REVIEW_PERMISSION,
+  DISPATCH_EXCEPTION_PERMISSION,
   OPERATIONS_ENTRY_PERMISSIONS,
   accessFromResult,
   decideContext,
@@ -249,12 +250,36 @@ describe('navigationFor (AC-07; founder round 32: each surface by its own key)',
     expect(paths([])).toEqual([]);
   });
 
-  it('has the home, the AI review queue and (FIX-OPSW-007) the credential review queue: no other queue or case entry', () => {
-    expect(NAVIGATION.map((e) => e.path)).toEqual(['/ops', '/ops/ai-review', '/ops/credentials']);
+  it('has the home, the AI review queue, (FIX-OPSW-007) the credential review queue and (FIX-OPSW-006) the dispatch exceptions: no other queue or case entry', () => {
+    expect(NAVIGATION.map((e) => e.path)).toEqual([
+      '/ops',
+      '/ops/ai-review',
+      '/ops/credentials',
+      '/ops/dispatch',
+    ]);
     expect(NAVIGATION.map((e) => e.permission)).toEqual([
       OPERATIONS_ENTRY_PERMISSIONS,
       DIAGNOSIS_REVIEW_PERMISSION,
       CREDENTIAL_REVIEW_PERMISSION,
+      DISPATCH_EXCEPTION_PERMISSION,
     ]);
+  });
+
+  it('shows the dispatch exceptions only when the server list holds dispatch.exception.read (FIX-OPSW-006 D-1)', () => {
+    expect(DISPATCH_EXCEPTION_PERMISSION).toBe('dispatch.exception.read');
+    expect(paths([CREDENTIAL_REVIEW_PERMISSION, DISPATCH_EXCEPTION_PERMISSION])).toEqual([
+      '/ops',
+      '/ops/credentials',
+      '/ops/dispatch',
+    ]);
+    // another dispatch key, or an entry key alone, does not show it
+    for (const key of ['dispatch.assign', 'dispatch.match', 'dispatch.escalate', 'work-order.staff-read']) {
+      expect(paths([CREDENTIAL_REVIEW_PERMISSION, key]), key).toEqual(['/ops', '/ops/credentials']);
+    }
+  });
+
+  it('the dispatch key alone does not admit to the shell (founder round 32 names the two review keys)', () => {
+    expect(OPERATIONS_ENTRY_PERMISSIONS).not.toContain(DISPATCH_EXCEPTION_PERMISSION);
+    expect(paths([DISPATCH_EXCEPTION_PERMISSION])).toEqual(['/ops/dispatch']);
   });
 });
