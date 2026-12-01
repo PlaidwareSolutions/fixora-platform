@@ -30,8 +30,8 @@ import {
   newStaff,
   running,
   withContext,
-} from '../commands/application.test-support.js';
-import { ERASURE_CONSUMERS } from '../events/consumers.js';
+} from './application.test-support.js';
+import { ERASURE_CONSUMERS } from './consumers.js';
 import { ERASURE_HARD_DELETE_ACTOR } from './erasure-pass.js';
 
 const APPLIED = { outcome: 'applied', result: 'applied' };

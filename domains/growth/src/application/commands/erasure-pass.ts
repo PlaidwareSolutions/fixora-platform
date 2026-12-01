@@ -1,8 +1,8 @@
 import type { Transaction } from '@fixora/platform-database';
 import { activeRetentionClass, windowParams } from '@fixora/platform-retention';
 
-import { systemActorOf, type GrowthRuntime } from '../commands/runtime.js';
-import { intentFields } from '../events/consumers.js';
+import { systemActorOf, type GrowthRuntime } from './runtime.js';
+import { intentFields } from './consumers.js';
 
 /**
  * ADR-0017 phase 3 for Growth (FIX-GROW-004 Part A plan D-7, D-8): for each tombstone CLEARED and

@@ -24,7 +24,7 @@ import {
   newStaff,
   running,
   withContext,
-} from '../commands/application.test-support.js';
+} from './application.test-support.js';
 import { CONTACT_CONSUMERS } from './consumers.js';
 
 /**

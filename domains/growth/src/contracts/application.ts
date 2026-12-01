@@ -47,16 +47,16 @@ import {
   type SegmentCommandResult,
   createSegmentCommand,
 } from '../application/commands/segment-commands.js';
-import { createContactConsumers, createErasureConsumers } from '../application/events/consumers.js';
+import { createContactConsumers, createErasureConsumers } from '../application/commands/consumers.js';
 import {
   type ErasurePassResult,
   runErasureHardDeletePass,
-} from '../application/jobs/erasure-pass.js';
+} from '../application/commands/erasure-pass.js';
 import {
   type GrowthJobSettings,
   createEvaluateCampaignAudienceJob,
   createProcessCampaignRecipientsJob,
-} from '../application/jobs/jobs.js';
+} from '../application/commands/jobs.js';
 import type { AudienceCandidatesPort, GrowthPorts } from '../application/ports/ports.js';
 import { type GrowthQueries, createGrowthQueries } from '../application/queries/queries.js';
 import {
@@ -86,9 +86,9 @@ export {
   ACCOUNT_SOURCE_DOMAIN,
   CONTACT_CONSUMERS,
   ERASURE_CONSUMERS,
-} from '../application/events/consumers.js';
-export { ERASURE_HARD_DELETE_ACTOR, resweepHorizonMs } from '../application/jobs/erasure-pass.js';
-export type { ErasurePassResult } from '../application/jobs/erasure-pass.js';
+} from '../application/commands/consumers.js';
+export { ERASURE_HARD_DELETE_ACTOR, resweepHorizonMs } from '../application/commands/erasure-pass.js';
+export type { ErasurePassResult } from '../application/commands/erasure-pass.js';
 export {
   DEFAULT_GROWTH_JOB_SETTINGS,
   EVALUATE_AUDIENCE_JOB,
@@ -97,13 +97,13 @@ export {
   PROCESS_RECIPIENTS_JOB_NAME,
   derivedOperationId,
   validateGrowthJobSettings,
-} from '../application/jobs/jobs.js';
-export type { GrowthJobSettings } from '../application/jobs/jobs.js';
+} from '../application/commands/jobs.js';
+export type { GrowthJobSettings } from '../application/commands/jobs.js';
 export {
   GROWTH_AGGREGATE_OPERATION_CLASS_ID,
   GROWTH_AGGREGATE_OPERATION_RETENTION,
   createGrowthAggregateOperationRetention,
-} from '../application/jobs/retention.js';
+} from '../application/commands/retention.js';
 export { RUN_FAILURE_CODES, RUN_FAILED_ACTION } from '../application/commands/campaign-commands.js';
 export type { RunFailureCode } from '../application/commands/campaign-commands.js';
 export { GROWTH_EVENT_ERRORS } from '../domain/errors/growth-event-errors.js';

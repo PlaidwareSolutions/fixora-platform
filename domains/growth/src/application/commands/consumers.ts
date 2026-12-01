@@ -16,8 +16,8 @@ import {
   suppressOnContactEvent,
 } from '../../domain/state-machines/recipient-operations.js';
 import { isRecord, isUuid } from '../../domain/value-objects/checks.js';
-import { saveAndAudit } from '../commands/recipient-commands.js';
-import { type GrowthRuntime, type SystemActor, systemActorOf } from '../commands/runtime.js';
+import { saveAndAudit } from './recipient-commands.js';
+import { type GrowthRuntime, type SystemActor, systemActorOf } from './runtime.js';
 
 /**
  * The Growth consumers (FIX-GROW-004 Part A plan D-5 to D-7; specification section 10; ADR-0017).

@@ -12,7 +12,7 @@ import {
   suppressOnContactEvent,
   CONTACT_EVENT_REASONS,
 } from '../../domain/state-machines/recipient-operations.js';
-import { contracts } from '../commands/application.test-support.js';
+import { contracts } from './application.test-support.js';
 import {
   EVENT_OF_RECORD,
   NO_EVENT,

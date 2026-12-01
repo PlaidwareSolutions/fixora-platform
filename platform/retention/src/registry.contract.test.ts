@@ -1198,6 +1198,13 @@ describe('the real retention registry (FD-14 statement 8)', () => {
         'FD-14 statement 8',
         'ECOSYSTEM_AGGREGATE_OPERATION_RETENTION',
       ],
+      // FIX-GROW-004 D-14 (FIX-GROW-001 section 6): activated with its expiry operation
+      [
+        'growth-aggregate-operation',
+        { days: 30 },
+        'FD-14 statement 8',
+        'GROWTH_AGGREGATE_OPERATION_RETENTION',
+      ],
     ]);
     expect(exportDecision).not.toBe('');
     for (const entry of active) {
@@ -1340,7 +1347,8 @@ describe('the real retention registry (FD-14 statement 8)', () => {
         'operations-runbook-reference',
         'operations-case-signal',
       ].map((id): [string, unknown] => [id, expect.stringContaining('OD-W8-12') as unknown]), // G-SUP-DEL-1: the documents wait for OD-W3-09, every other supply record for OD-SUP-RET-01
-      // FIX-GROW-001 D-17: every growth record waits for OD-W9-21; the key for FIX-GROW-004 (FIX-GROW-002 D-13)
+      // FIX-GROW-001 D-17: every growth record waits for OD-W9-21 (the key class active since
+      // FIX-GROW-004 D-14, which added the tombstones)
       ...[
         'growth-audience-definition',
         'growth-segment',
@@ -1353,8 +1361,8 @@ describe('the real retention registry (FD-14 statement 8)', () => {
         'growth-campaign-recipient',
         'growth-attribution',
         'growth-lifecycle-state',
+        'growth-erasure-intent',
       ].map((id): [string, unknown] => [id, expect.stringContaining('OD-W9-21') as unknown]),
-      ['growth-aggregate-operation', expect.stringContaining('FIX-GROW-004')],
       // FIX-INT-001 D-15: every intelligence record waits for OD-W9-21; the key for FIX-INT-002
       ...[
         'intelligence-event-projection',

@@ -26,7 +26,7 @@ import {
   staff,
   validated,
   withContext,
-} from '../commands/application.test-support.js';
+} from './application.test-support.js';
 
 /**
  * FIX-GROW-004 Part A (plan section 3, D-1 to D-4; AC-1, AC-2) on a real PostgreSQL: each of the six

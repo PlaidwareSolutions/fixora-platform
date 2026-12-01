@@ -20,7 +20,7 @@ import { GROWTH_REQUEST_INVALID } from '../../domain/errors/growth-application-e
 import { isRecord, isUuid } from '../../domain/value-objects/checks.js';
 import { GROWTH_DOMAIN, growthLogContext } from '../../domain/value-objects/log-context.js';
 import type { OperationAggregate } from '../../domain/value-objects/vocabulary.js';
-import { type EventFacts, type EventRecord, publishRecord } from '../events/growth-events.js';
+import { type EventFacts, type EventRecord, publishRecord } from './growth-events.js';
 import type { GrowthPorts } from '../ports/ports.js';
 
 /**

@@ -25,7 +25,7 @@ import {
   newStaff,
   running,
   withContext,
-} from '../commands/application.test-support.js';
+} from './application.test-support.js';
 import type { AudienceCandidate, AudienceCandidatesPort } from '../ports/ports.js';
 import { EVALUATE_AUDIENCE_JOB, PROCESS_RECIPIENTS_JOB, derivedOperationId } from './jobs.js';
 
