@@ -35,6 +35,8 @@ export default defineConfig({
         /(tech|ful)-\d+-.*\.spec\.ts$/,
         /ho-01[89]-.*\.spec\.ts$/,
         /ho-01[124]-.*-live\.spec\.ts$/,
+        // FIX-HO-020: the service screens' accessibility and telemetry journey (its visit needs them)
+        /ho-020-.*-live\.spec\.ts$/,
         /con-009-.*-live\.spec\.ts$/,
         // FIX-SVC-008 Part B: the technician's "Fitted to" on the parts screen
         /svc-008-.*\.spec\.ts$/,
@@ -69,6 +71,8 @@ export default defineConfig({
       testMatch: [
         /(tech|ful)-\d+-.*\.spec\.ts$/,
         /ho-01[124]-.*-live\.spec\.ts$/,
+        // FIX-HO-020: the service screens' accessibility and telemetry journey (its visit needs them)
+        /ho-020-.*-live\.spec\.ts$/,
         /con-009-.*-live\.spec\.ts$/,
         // FIX-SVC-008 Part B: the parts screen's "Fitted to" (unmocked journey and mocked states)
         /svc-008-.*\.spec\.ts$/,

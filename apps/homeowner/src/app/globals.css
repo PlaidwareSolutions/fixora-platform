@@ -183,3 +183,51 @@ button.secondary {
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
+
+/* FIX-HO-020 (accessibility baseline, plan D-2 A3; precedent FIX-TECH-019): touch targets of at least
+   44 x 44 CSS px at phone width for the stand-alone links (the header navigation, a link alone in its
+   paragraph, list item or table cell), the disclosure summaries and the selects; buttons and inputs already have
+   it above. `:only-child` ignores text nodes, so a link that ends a sentence as its paragraph's only element
+   (the sign-in page's "Create an account" link, the records page's no-homes link) also gets the box and does
+   not wrap across lines; that is cosmetic and kept (plan G-HO-020-6). */
+header.shell a,
+p > a:only-child,
+li > a:only-child,
+th > a:only-child,
+td > a:only-child {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  min-width: 44px;
+}
+/* the summary keeps its disclosure marker (a list item), and its 44 px from the line */
+summary {
+  display: list-item;
+  min-height: 44px;
+  line-height: 44px;
+}
+select {
+  font: inherit;
+  min-height: 44px;
+}
+/* a date field's focus moves through its inner day, month and year parts and its calendar button;
+   on that button Chromium matches neither :focus nor :focus-visible on the field, so the ring is
+   drawn whenever the focus is anywhere inside the field */
+input[type='date']:focus-within,
+input[type='time']:focus-within {
+  outline: 3px solid var(--accent);
+  outline-offset: 2px;
+}
+
+/* FIX-HO-020 (plan D-2 A9): nothing animates today; this guard keeps a later transition or animation
+   still for a person who asked the system for reduced motion */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0s !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0s !important;
+    scroll-behavior: auto !important;
+  }
+}

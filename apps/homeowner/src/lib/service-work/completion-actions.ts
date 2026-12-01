@@ -90,8 +90,15 @@ export function sendAction(
 }
 
 export type ActionResult =
-  /** The server's 200: this action was recorded. */
-  | { readonly kind: 'recorded'; readonly action: CompletionAction['kind'] }
+  /**
+   * The server's 200: this action was recorded. FIX-HO-020: with the correlation id of the command
+   * the server answered (the `service_signed_off` event carries it; never the statement).
+   */
+  | {
+      readonly kind: 'recorded';
+      readonly action: CompletionAction['kind'];
+      readonly correlationId?: string;
+    }
   /** A 409 (a stale version, or the work order moved): nothing was recorded; the page re-reads. */
   | { readonly kind: 'conflict' }
   /** ADR-0014 decision 2: a recent sign-in is needed (or the session ended); sign in, then confirm again. */
@@ -110,7 +117,7 @@ export function settleAction(
   outcome: CommandOutcome<unknown>,
   action: CompletionAction['kind'],
 ): ActionResult {
-  if (outcome.ok) return { kind: 'recorded', action };
+  if (outcome.ok) return { kind: 'recorded', action, correlationId: outcome.intent.correlationId };
   const code = outcome.failure.kind === 'api' ? outcome.failure.code : undefined;
   if (code === 'SERVICE_SIGNOFF_STATEMENT_NOT_APPROVED') return { kind: 'not_approved' };
   switch (outcome.state) {
