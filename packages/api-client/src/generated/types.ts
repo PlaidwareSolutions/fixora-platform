@@ -2780,6 +2780,72 @@ export type PaymentCommandResponse = {
   readonly result?: "APPLIED" | "ALREADY_APPLIED" | "RECONCILIATION" | "RESOLVED" | "WAITING";
 };
 
+/** A staff release of one payout (OD-W6-07 option A): the version read and a reason recorded in the audit only. No amount: the payout amount is fixed. */
+export type ReleasePayoutRequest = {
+  readonly expected_version: number;
+  readonly reason: string;
+};
+
+/** A payout (FIX-COM-003; FIX-COM-002 Part 3): the payee company, the amounts of the fee split and the state. Never a provider reference. */
+export type PayoutResponse = {
+  readonly id: string;
+  readonly payment_id: string;
+  readonly payment_capture_id: string;
+  readonly payee_organization_id: string;
+  readonly payee_share: Money;
+  readonly processing_fee: Money;
+  readonly amount: Money;
+  readonly state: "NOT_ELIGIBLE" | "ELIGIBLE" | "HOLD" | "RELEASE_PENDING" | "RELEASED" | "PAID" | "FAILED";
+  readonly version: number;
+  readonly state_changed_at: string;
+  readonly created_at: string;
+};
+
+/** An evaluation of payout eligibility (OD-W6-07 option A): eligible or not, every reason it is not in a fixed order, and the commerce.payout-release version it used (null when none is active). */
+export type PayoutEligibility = {
+  readonly eligible: boolean;
+  readonly reasons: ReadonlyArray<"RELEASE_RULE_UNCONFIGURED" | "PAYMENT_RECORDS_UNKNOWN" | "PAYMENT_NOT_CAPTURED" | "REFUND_RECORDED" | "DISPUTE_RECORDED" | "WORK_COMPLETION_UNKNOWN" | "WORK_NOT_COMPLETED" | "REVIEW_PERIOD_NOT_ELAPSED" | "SIGNOFF_UNKNOWN" | "SIGNOFF_MISSING" | "CLAIM_STATUS_UNKNOWN" | "CLAIM_OPEN" | "RISK_HOLD_UNKNOWN" | "RISK_HOLD_ACTIVE" | "PAYEE_STATUS_UNKNOWN" | "PAYEE_NOT_ACTIVE">;
+  readonly rule: {
+    readonly policy_name: string;
+    readonly policy_version: number;
+  } | null;
+};
+
+/** What a payout command answers: the payout as it now is, the evaluation, and for a release the request it recorded (WAITING until the call is applied after the commit). */
+export type PayoutCommandResponse = {
+  readonly payout: PayoutResponse;
+  readonly eligibility?: PayoutEligibility;
+  readonly request?: {
+    readonly operation_id: string;
+    readonly status: "WAITING";
+  };
+};
+
+/** One release request of a payout (FIX-COM-002 Part 3, P3-D7): when it was asked, how it was resolved (APPLIED or RECONCILIATION; null while open) and its reconciliation item, if any. */
+export type PayoutReleaseRequestStatus = {
+  readonly operation_id: string;
+  readonly asked_at: string;
+  readonly resolution: "APPLIED" | "RECONCILIATION" | null;
+  readonly resolved_at: string | null;
+  readonly reconciliation_item_id: string | null;
+};
+
+/** A payout as staff see it (FIX-COM-002 Part 3, P3-D11): the payout with every release request, its resolution and its reconciliation item. Never a provider reference. */
+export type StaffPayoutResponse = {
+  readonly id: string;
+  readonly payment_id: string;
+  readonly payment_capture_id: string;
+  readonly payee_organization_id: string;
+  readonly payee_share: Money;
+  readonly processing_fee: Money;
+  readonly amount: Money;
+  readonly state: "NOT_ELIGIBLE" | "ELIGIBLE" | "HOLD" | "RELEASE_PENDING" | "RELEASED" | "PAID" | "FAILED";
+  readonly version: number;
+  readonly state_changed_at: string;
+  readonly created_at: string;
+  readonly release_requests: readonly PayoutReleaseRequestStatus[];
+};
+
 /** The newest payment of a work order the caller's request created, or null. */
 export type PaymentStatusResponse = {
   readonly work_order_id: string;
@@ -4280,6 +4346,24 @@ export interface OperationTypes {
     readonly query: undefined;
     readonly body: RefundPaymentRequest;
     readonly data: PaymentCommandResponse;
+  };
+  readonly getPayoutAsStaff: {
+    readonly params: { readonly payoutId: string; };
+    readonly query: undefined;
+    readonly body: undefined;
+    readonly data: StaffPayoutResponse;
+  };
+  readonly evaluatePayoutEligibility: {
+    readonly params: { readonly payoutId: string; };
+    readonly query: undefined;
+    readonly body: PaymentVersionRequest;
+    readonly data: PayoutCommandResponse;
+  };
+  readonly releasePayout: {
+    readonly params: { readonly payoutId: string; };
+    readonly query: undefined;
+    readonly body: ReleasePayoutRequest;
+    readonly data: PayoutCommandResponse;
   };
   readonly listPendingScopeChanges: {
     readonly params: undefined;

@@ -88,6 +88,7 @@ import {
   createCommercePolicyAdapter,
   createOrganizationMembershipAdapter,
   createPaymentPartiesAdapter,
+  createPayoutRiskAdapter,
 } from './composition/commerce.js';
 import {
   PROVISIONAL_CLOSE_REASONS,
@@ -555,6 +556,10 @@ export async function startApi(options: ApiBootstrapOptions): Promise<void> {
       }),
       memberships: createOrganizationMembershipAdapter(identityFacade),
       policy: createCommercePolicyAdapter(trustRiskFacade),
+      // FIX-COM-002 Part 3 (OD-W6-07 A): the payee's risk hold, Trust & Risk's block read
+      riskHolds: createPayoutRiskAdapter(
+        createEligibilityBlockStateReader({ database: decisionDatabase, logger }),
+      ),
     });
     // FIX-ENG-002 (ADR-0011 S2, P1; plan D-5, D-8, D-14): the Engagement application. Its
     // ContactFacts port reads Customer & Identity's facade on the decision pool, so every send reads

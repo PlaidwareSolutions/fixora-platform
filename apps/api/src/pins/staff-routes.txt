@@ -36,6 +36,7 @@ declineFeatureFlagRollout
 declineRoleChange
 escalateManualDispatch
 escalateOpsCase
+evaluatePayoutEligibility
 executeOpsManualAction
 findUsersByEmail
 generateMatchCandidates
@@ -55,6 +56,7 @@ getOpsCaseManualActions
 getOpsCaseSlaStatus
 getOverrideHistory
 getPaymentAsStaff
+getPayoutAsStaff
 getPolicyDecision
 getPolicyVersion
 getRejectionPath
@@ -111,6 +113,7 @@ refundPayment
 reinstateUser
 rejectCredential
 rejectTechnician
+releasePayout
 releaseRetentionHold
 renameCommunity
 renameServiceRegion
