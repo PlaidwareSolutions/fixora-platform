@@ -1,6 +1,6 @@
 # FIX-COM-005 - Commerce: authorization, policy, audit and failure tests
 
-**Status:** READY
+**Status:** IN PROGRESS
 **Wave:** 6 - Commerce
 **Sequence:** 09 of 15 (approved 2026-11-23; see `docs/execution/wave-6/execution-sequence.md`). Before any screen (the Wave 4 and 5 convention).
 **Priority:** P0
