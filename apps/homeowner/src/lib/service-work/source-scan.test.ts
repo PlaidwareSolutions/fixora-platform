@@ -249,7 +249,7 @@ describe('FIX-HO-011 source scans', () => {
     for (const f of files) expect(code(f).includes('reporter.report'), f).toBe(false);
   });
 
-  it('FIX-HO-020 D-6: the only telemetry here is the service funnel: a literal event name and, at most, the answered command correlation id', () => {
+  it('FIX-HO-020 D-6: the only telemetry here is the service funnel: a literal event name and, on every server-confirmed event, the answered command correlation id', () => {
     const allowed = new Set([
       'scope_change_viewed',
       'scope_change_approved',
@@ -282,6 +282,9 @@ describe('FIX-HO-011 source scans', () => {
           .slice(1)
           .join(',')
           .trim();
+        // a server-confirmed event always carries it (AC-2); only the view has none
+        const viewOnly = args.includes("'scope_change_viewed'");
+        expect(second === '', `${f}: funnel(${args}) correlation id`).toBe(viewOnly);
         if (second !== '') {
           expect(
             /^(outcome\.intent\.correlationId|result\.correlationId|answer\.correlationId)$/.test(
