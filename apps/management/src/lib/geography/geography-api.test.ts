@@ -1,9 +1,6 @@
-import { createApiClient } from '@fixora/api-client';
-import { createDraftStore } from '@fixora/staff-shell';
 import { describe, expect, it } from 'vitest';
 
-import type { CommandDeps } from '../commands/command-api';
-import { scriptedProvider, testServices } from '../test-services';
+import { json, keyOf, ok, problem, setup } from '../test-api';
 import {
   closeServiceRegion,
   openServiceRegion,
@@ -19,25 +16,10 @@ import {
  * recording `fetch` that answers with the API's envelopes (FIX-MGMT-002 D-2): the path, method, body
  * and `Idempotency-Key` the server would receive.
  */
-const KEY = '55555555-5555-4555-8555-555555555555';
-const META = { request_id: KEY, correlation_id: KEY };
 const MARKET = '10000000-0000-4000-8000-000000000001';
 const REGION = '20000000-0000-4000-8000-000000000001';
 const COMMUNITY = '30000000-0000-4000-8000-000000000001';
 const BASE = 'https://api.example.test/api/v1/manage';
-
-interface Seen {
-  readonly method: string;
-  readonly url: string;
-  readonly headers: Record<string, string>;
-  readonly body: unknown;
-}
-
-const json = (status: number, body: unknown): Response =>
-  new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
-const ok = (data: unknown): Response => json(200, { data, meta: META });
-const problem = (status: number, code: string, details: Record<string, unknown> = {}): Response =>
-  json(status, { error: { code, message: 'SERVER PROSE', retryable: false, details } });
 
 const region = (overrides: Record<string, unknown> = {}) => ({
   service_region_id: REGION,
@@ -50,40 +32,6 @@ const region = (overrides: Record<string, unknown> = {}) => ({
   updated_at: '2026-11-20T10:00:00.000Z',
   ...overrides,
 });
-
-async function setup(responses: Response[]) {
-  const parts = testServices(scriptedProvider());
-  await parts.session.restore();
-  const seen: Seen[] = [];
-  const api = createApiClient({
-    baseUrl: 'https://api.example.test',
-    client: { app: 'management-web', version: 't', buildId: 't' },
-    credential: () => 'credential.for.test',
-    fetch: (url, init) => {
-      seen.push({
-        method: init?.method ?? 'GET',
-        url: typeof url === 'string' ? url : url instanceof URL ? url.href : url.url,
-        headers: (init?.headers ?? {}) as Record<string, string>,
-        body: typeof init?.body === 'string' ? (JSON.parse(init.body) as unknown) : undefined,
-      });
-      const next = responses.shift();
-      if (next === undefined) throw new Error('no scripted response');
-      return Promise.resolve(next);
-    },
-  });
-  const deps: CommandDeps = {
-    api,
-    session: parts.session,
-    drafts: createDraftStore(() => 1),
-    sleep: () => Promise.resolve(),
-  };
-  return { deps, seen };
-}
-
-const keyOf = (seen: Seen | undefined): string | undefined =>
-  Object.entries(seen?.headers ?? {}).find(
-    ([name]) => name.toLowerCase() === 'idempotency-key',
-  )?.[1];
 
 describe('the geography calls (FIX-MGMT-002 D-2)', () => {
   it('reads the markets with a GET and no key', async () => {

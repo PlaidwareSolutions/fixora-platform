@@ -1,6 +1,6 @@
 # FIX-RISK-011 - Trust & Risk: fraud signals
 
-**Status:** READY
+**Status:** DONE
 **Wave:** 6 - Commerce
 **Sequence:** 10 of 15 (approved 2026-11-23; see `docs/execution/wave-6/execution-sequence.md`). After FIX-COM-004, whose `PAYMENT_CAPTURED` it consumes; may run beside the client lanes.
 **Priority:** P1
@@ -72,9 +72,9 @@ Set by the plan, following the specification and the FIX-RISK-006 record.
 
 ## Acceptance Criteria
 
-- [ ] Each signal kind is recorded once per source event; duplicate delivery records nothing new.
-- [ ] No signal causes any hold, block or refusal.
-- [ ] Reads are staff-only and audited with a count.
+- [x] Each signal kind is recorded once per source event; duplicate delivery records nothing new.
+- [x] No signal causes any hold, block or refusal.
+- [x] Reads are staff-only and audited with a count.
 
 ## Tests
 

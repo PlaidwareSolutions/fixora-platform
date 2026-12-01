@@ -87,6 +87,8 @@ operations:
     - ListComplaints
     # Amendment 2026-11-27 (FIX-RISK-009)
     - ListClaims
+    # Amendment 2026-12-01 (FIX-RISK-011)
+    - GetFraudSignals
   # Section 16
   jobs:
     - PolicyEffectiveDateActivation
@@ -113,7 +115,8 @@ publishes:
   - TRUST_RISK_DELETION_CLEARED
   - TRUST_RISK_DELETION_REOPENED
 # Section 10. One is consumed from FIX-RISK-006 on: SAFETY_ESCALATED, by the consumer
-# trust-risk.safety-escalated, which records a risk finding. The others are each published by a
+# trust-risk.safety-escalated, which records a risk finding. PAYMENT_CAPTURED is consumed from
+# FIX-RISK-011 on, with the two payment failures, by the three fraud signal consumers. The others are each published by a
 # later wave, whose requirement adds the consumer (FIX-RISK-004 decision D13), and USER_REGISTERED is
 # not consumed because registration is not risk-screened in Wave 1 (ADR-0011 OD-0011-1, founder
 # decision 2026-11-02). The list stays equal to the specification section, as the workspace
@@ -130,6 +133,9 @@ consumes:
   - HOME_WAITLIST_DELETION_REQUESTED
   # Amendment 2026-11-12 (FIX-ID-006 Part B, ADR-0017): the account erasure intent of Customer & Identity
   - ACCOUNT_ERASURE_REQUESTED
+  # Amendment 2026-12-01 (FIX-RISK-011): the Commerce payment failures beside PAYMENT_CAPTURED (record only)
+  - PAYMENT_AUTHORIZATION_FAILED
+  - PAYMENT_CAPTURE_FAILED
 # Section 11, verbatim. Targets are not resolved to package names here: no package-level dependency
 # between domains exists in FIX-REPO-004 (see domains/README.md).
 sync_dependencies:

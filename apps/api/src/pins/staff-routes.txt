@@ -43,6 +43,7 @@ getComplaint
 getCredentialEvidence
 getDiagnosticEvidence
 getEligibilityBlocks
+getFraudSignals
 getIncident
 getMatchCandidates
 getNotificationDeliveryStatus

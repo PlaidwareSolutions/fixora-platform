@@ -24,6 +24,7 @@ import type { OverrideHistoryResult } from './get-override-history.js';
 import type { ClaimDetail } from './get-claim.js';
 import type { ClaimListResult } from './list-claims.js';
 import type { IncidentListResult } from './list-incidents.js';
+import type { FraudSignalListResult } from './get-fraud-signals.js';
 import type { ComplaintListResult } from './list-complaints.js';
 import type { RiskQueueResult } from './list-risk-queue.js';
 import type { ListPoliciesResult } from './list-policies.js';
@@ -643,6 +644,40 @@ export interface ClaimListResponse {
 export function claimListResponse(result: ClaimListResult): ClaimListResponse {
   return Object.freeze({
     claims: Object.freeze(result.claims.map(claimResponse)),
+    truncated: result.truncated,
+  });
+}
+
+/** One fraud signal (FIX-RISK-011 D-9): identifiers, the closed kind and the detection instant. */
+export interface FraudSignalResponse {
+  readonly fraud_signal_id: string;
+  readonly kind: string;
+  readonly work_order_id: string;
+  readonly payment_id: string;
+  readonly source_event_id: string;
+  readonly detected_at: string;
+}
+
+/** The fraud signals of one work order, newest first (FIX-RISK-011 D-9). */
+export interface FraudSignalListResponse {
+  readonly signals: readonly FraudSignalResponse[];
+  readonly truncated: boolean;
+}
+
+export function fraudSignalListResponse(result: FraudSignalListResult): FraudSignalListResponse {
+  return Object.freeze({
+    signals: Object.freeze(
+      result.signals.map((signal) =>
+        Object.freeze({
+          fraud_signal_id: signal.id,
+          kind: signal.kind,
+          work_order_id: signal.workOrderId,
+          payment_id: signal.paymentId,
+          source_event_id: signal.sourceEventId,
+          detected_at: signal.detectedAt.toISOString(),
+        }),
+      ),
+    ),
     truncated: result.truncated,
   });
 }

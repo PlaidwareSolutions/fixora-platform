@@ -53,7 +53,7 @@ export interface SystemActorRegistry {
  * `version`; no entry is ever removed or changed.
  */
 export const SYSTEM_ACTORS: SystemActorRegistry = Object.freeze({
-  version: 34,
+  version: 35,
   entries: Object.freeze([
     Object.freeze({
       key: 'anonymous',
@@ -804,6 +804,17 @@ export const SYSTEM_ACTORS: SystemActorRegistry = Object.freeze({
       since: 34,
       description:
         "The Operations case intake of SAFETY_ESCALATED v1 (Diagnosis & AI) (FIX-OPS-004 Part A1, plan D-2, D-10; OD-W8-14 A): opens a SAFETY case about the diagnostic case in its kind's queue, or links the signal to the working case of that kind about that subject; the actor of the case, its signal record, its audit row and its OPS_CASE_CREATED. It assigns no person and reads no other schema.",
+    }),
+    // FIX-RISK-011 (plan D-7): version 35, the Trust & Risk payment consumers (the lead confirms the
+    // number at merge)
+    Object.freeze({
+      key: 'trust-risk.fraud-signals',
+      actor_id: '0a5d412b-b917-448a-9bf9-72d172c24801',
+      kind: 'consumer',
+      owner: 'FIX-RISK-011',
+      since: 35,
+      description:
+        'The Trust & Risk consumers of the Commerce payment events PAYMENT_AUTHORIZATION_FAILED, PAYMENT_CAPTURE_FAILED and PAYMENT_CAPTURED v1 (FIX-RISK-011 D-6, D-7; Trust & Risk specification sections 10 and 16; OD-W6-22 option A): records each event as a payment fact and runs RiskSignalEvaluation, recording the closed fraud signals it derives and their audit rows; publishes no event, and no hold, block, refusal or call to another domain follows a signal (invariant 6).',
     }),
   ]),
 });

@@ -797,6 +797,37 @@ export const RETENTION_CLASSES: RetentionRegistry = Object.freeze([
       blockedBy: 'OD-W6-14 periods (counsel with a CPA; FD-14 follow-up F-3)',
     }),
   ),
+  // FIX-RISK-011 (plan D-10): the Commerce payment facts Trust & Risk consumed and the fraud signals
+  // derived from them are kept, deferred, until counsel and a CPA name a period for payment records
+  // (OD-W6-14)
+  ...(
+    [
+      [
+        'risk-payment-fact',
+        'risk.payment_facts',
+        'CONFIDENTIAL',
+        'The Commerce payment facts Trust & Risk consumed (an authorization failure, a declined capture, a capture): a closed kind, work order and payment references, the source event and its instant, the recording system actor; no amount, provider reference or payer.',
+      ],
+      [
+        'risk-fraud-signal',
+        'risk.fraud_signals',
+        'RESTRICTED',
+        'Fraud signals derived from those facts (OD-W6-22 option A, record only): a closed kind, work order and payment references, the source event, the detection instant and the recording system actor; no number, threshold, free text or card data.',
+      ],
+    ] as const
+  ).map(([id, table, classification, description]) =>
+    Object.freeze({
+      id,
+      owner: '@fixora/domain-trust-risk',
+      table,
+      classification,
+      description,
+      status: 'deferred' as const,
+      reason:
+        'How long payment records are kept is OD-W6-14 (counsel with a CPA; FD-14 follow-up F-3; Trust & Risk invariant 5: risk evidence is preserved according to retention and legal policy). Until then every row is kept, never purged automatically, nothing is deleted by a retention job and the schema refuses DELETE. Account erasure removes nothing here: a row holds references, closed codes, instants and a system actor id, and no personal content (FD-14 statements 2 and 3). Activated, with a window and an ADR-0017 deletion path, by one reviewed registry change.',
+      blockedBy: 'OD-W6-14 periods (counsel with a CPA; FD-14 follow-up F-3)',
+    }),
+  ),
   // FIX-COM-006 (plan D-12; ADR-0019 PC-10): the provider-call record is a financial record, deferred
   // like the Commerce records it backs until OD-W6-14 names a period
   ...(

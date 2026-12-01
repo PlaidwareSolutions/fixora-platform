@@ -1,14 +1,12 @@
 'use client';
 
-import { type ReactNode, useState } from 'react';
+import { useState } from 'react';
 
 import { isDisplayName } from '../../lib/geography/bodies';
-import type { CommandDeps } from '../../lib/commands/command-api';
 import { useDraft } from '../../lib/commands/use-draft';
-import { type ActionReportNames, useAction } from '../../lib/commands/use-action';
+import type { ActionReportNames } from '../../lib/commands/use-action';
 import { coverageChange, parseZips, zipText } from '../../lib/geography/coverage';
 import {
-  type GeographyResult,
   MARKETS_SCOPE,
   closeServiceRegion,
   openServiceRegion,
@@ -20,7 +18,12 @@ import {
 import type { GeographyRefusal } from '../../lib/geography/refusals';
 import { timeZoneOptions } from '../../lib/geography/time-zones';
 import type { Community, Market, ServiceRegion } from '../../lib/geography/use-markets';
-import { ActionPanel } from '../common/action-panel';
+import {
+  Command as CommonCommand,
+  type FormContext as CommonFormContext,
+  type Outcome as CommonOutcome,
+  applied,
+} from '../common/command';
 import { ZipList } from './zip-list';
 
 /**
@@ -37,78 +40,14 @@ export const MARKET_REPORTS: ActionReportNames = Object.freeze({
   route: '/manage/markets',
 });
 
-/** What the screen shows after a command: the server's answer, or its refusal. */
-export type Outcome =
-  | { readonly kind: 'done'; readonly title: string; readonly detail: ReactNode }
-  | { readonly kind: 'refused'; readonly refusal: GeographyRefusal };
+export type Outcome = CommonOutcome<GeographyRefusal>;
+export type FormContext = CommonFormContext<GeographyRefusal>;
 
-export interface FormContext {
-  readonly deps: CommandDeps;
-  /** The screen's own reason to switch actions off. */
-  readonly blocked: 'stale' | 'reading' | undefined;
-  readonly onOutcome: (outcome: Outcome) => void;
-  /** Read the markets again (after a success and after a refusal that says the record changed). */
-  readonly refresh: () => void;
-  /** A refusal that replaces the screen (the second factor). */
-  readonly onBlock: (refusal: GeographyRefusal) => void;
-}
-
-const applied = (replayed: boolean): string =>
-  replayed ? ' This request had already been applied; nothing was applied twice.' : '';
-
-/** One confirmed command: the panel, the statement, the fields, the outcome. */
-function Command<T>({
-  context,
-  id,
-  reportAs,
-  title,
-  statement,
-  valid,
-  level,
-  send,
-  done,
-  children,
-}: {
-  readonly level?: 3 | 4;
-  readonly context: FormContext;
-  readonly id: string;
-  /** The closed action name reported; never an id. */
-  readonly reportAs: string;
-  readonly title: string;
-  readonly statement: ReactNode;
-  readonly valid: boolean;
-  readonly send: () => Promise<GeographyResult<T>>;
-  /** The server's answer on screen; runs once, then the markets are read again. */
-  readonly done: (data: T, replayed: boolean) => Omit<Extract<Outcome, { kind: 'done' }>, 'kind'>;
-  readonly children?: ReactNode;
-}) {
-  const action = useAction<GeographyRefusal>(MARKET_REPORTS);
-  return (
-    <ActionPanel
-      id={id}
-      title={title}
-      statement={statement}
-      valid={valid}
-      level={level}
-      blocked={context.blocked}
-      action={action}
-      onConfirm={() => {
-        void action.run(reportAs, send, {
-          onOk: (data, replayed) => {
-            context.onOutcome({ kind: 'done', ...done(data, replayed) });
-            context.refresh();
-          },
-          onRefusal: (refusal) => {
-            context.onOutcome({ kind: 'refused', refusal });
-            if (refusal.effect === 'second_factor') context.onBlock(refusal);
-            else if (refusal.effect === 'refetch') context.refresh();
-          },
-        });
-      }}
-    >
-      {children}
-    </ActionPanel>
-  );
+/** One confirmed geography command (the common `Command` with this screen's report names). */
+function Command<T>(
+  props: Omit<Parameters<typeof CommonCommand<T, GeographyRefusal>>[0], 'reports'>,
+) {
+  return <CommonCommand<T, GeographyRefusal> {...props} reports={MARKET_REPORTS} />;
 }
 
 function NameField({

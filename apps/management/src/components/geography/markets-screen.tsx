@@ -1,11 +1,12 @@
 'use client';
 
 import { StateView } from '@fixora/staff-shell';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useState } from 'react';
 
 import { GEOGRAPHY_MANAGE_PERMISSION, holds } from '../../lib/access';
 import { useServices } from '../../lib/app-context';
 import { useCommandDeps } from '../../lib/commands/use-command-deps';
+import { useReadWhenActionsReturn } from '../../lib/commands/use-screen-read';
 import { WAITLIST_DEMAND } from '../../lib/geography/demand';
 import { type GeographyRefusal, geographyCopy } from '../../lib/geography/refusals';
 import { type Market, type ServiceRegion, useMarkets } from '../../lib/geography/use-markets';
@@ -177,13 +178,7 @@ export function MarketsScreen() {
     reporter.report({ kind: 'funnel', name: 'markets_opened', route: '/manage/markets' });
   }, [reporter]);
 
-  // specification section 11: when actions come back (online again, or the access re-check answers
-  // after a failure), the current versions are read before any edit is offered
-  const allowedBefore = useRef(shell.actionsAllowed);
-  useEffect(() => {
-    if (shell.actionsAllowed && !allowedBefore.current) refresh();
-    allowedBefore.current = shell.actionsAllowed;
-  }, [shell.actionsAllowed, refresh]);
+  useReadWhenActionsReturn(shell.actionsAllowed, refresh);
 
   const listRefusal =
     state.phase === 'failed' ? state.refusal : state.phase === 'ready' ? state.stale : undefined;
@@ -262,9 +257,9 @@ export function MarketsScreen() {
           reference={state.refusal.reference}
         />
       ) : null}
-      {state.phase === 'ready' && state.markets.length === 0 ? <p>No markets.</p> : null}
+      {state.phase === 'ready' && state.data.markets.length === 0 ? <p>No markets.</p> : null}
       {state.phase === 'ready'
-        ? state.markets.map((market) => (
+        ? state.data.markets.map((market) => (
             <MarketView
               key={market.market_id}
               context={context}
