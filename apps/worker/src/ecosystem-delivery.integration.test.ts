@@ -16,6 +16,7 @@ import {
   createDatabaseTestAdmin,
 } from '@fixora/platform-database/testing';
 import { findRepositoryRoot, loadEventContracts } from '@fixora/platform-events';
+import { defineEventConsumer } from '@fixora/platform-idempotency';
 import { createKeyring } from '@fixora/platform-integrations';
 import {
   type ScriptedPartner,
@@ -46,11 +47,13 @@ import { createConsumerRouter } from './consumers.js';
  * `fixora-worker` composes them: the activation event of an entitled partner, appended through the
  * real outbox in the command's transaction and published by the dispatcher to BullMQ, is consumed
  * by the Ecosystem delivery consumer through the real runner and router, which creates one PENDING
- * delivery; the same event published again creates nothing more. The integration lane (its own
- * scheduler, plan D-13) then attempts it against the scripted partner, which is DOWN (every answer
- * slower than the deadline): RETRYING, then FAILED_FINAL at the attempt cap, with
- * WEBHOOK_DELIVERY_FAILED and one attention item (OD-W10-14 A). While the lane waits on the
- * partner, another partner's event is consumed without delay: no consumer calls a partner.
+ * delivery; the same event published again (its BullMQ job removed) is a `duplicate` by the consumer
+ * marker. The integration lane (its own scheduler, plan D-13) then attempts it against the scripted
+ * partner, which is DOWN: the first call hangs far longer than any consumer takes, cut only by the
+ * lane's deadline; then every answer is a timeout: RETRYING, then FAILED_FINAL at the attempt cap,
+ * with WEBHOOK_DELIVERY_FAILED and one attention item (OD-W10-14 A). While that first call is in
+ * flight, a different consumer (a stand-in core consumer) completes on the same runner, whose
+ * concurrency is 1: no consumer calls a partner, so none waits on one.
  */
 function required(name: string): string {
   const value = process.env[name];
@@ -63,7 +66,8 @@ const IDENTITY = {
   environment: 'development' as const,
 };
 const SETTINGS = {
-  concurrency: 2,
+  // one job at a time: a consumer holding a partner call would hold up every other consumer
+  concurrency: 1,
   maxAttempts: 2,
   backoffBaseMs: 50,
   backoffMaxMs: 100,
@@ -71,9 +75,12 @@ const SETTINGS = {
   jobRetentionMs: 60_000,
 };
 const SECRET = 'eco004-worker-secret-0123456789abcdef-0123456789';
-const DEADLINE_MS = 400;
-/** Slower than the deadline: the partner is down for this suite. */
-const DOWN_MS = 1_500;
+/** The lane's deadline on one partner call: far longer than any consumer takes. */
+const DEADLINE_MS = 8_000;
+/** The down partner's first answer: it hangs past the deadline, which cuts it. */
+const HANG_MS = 20_000;
+/** A stand-in core consumer on the same runner (not an Ecosystem delivery consumer). */
+const PROBE = 'core.eco004-probe';
 const LANE = { intervalMs: 100, runBoundMs: 20_000, pageSize: 50 };
 const RETRY = { maxAttempts: 3, backoffMs: [100, 100] };
 const DELIVERY_JOBS = new Set<string>([
@@ -263,7 +270,7 @@ describe('FIX-ECO-004: Ecosystem deliveries through the real router, Redis and t
     return { partnerId, integrationId };
   }
 
-  test('AC-2 to AC-4: one delivery per event, RETRYING then FAILED_FINAL with the fallback, and another consumer not delayed', async () => {
+  test('AC-2 to AC-4: one delivery per event, RETRYING then FAILED_FINAL with the fallback, and a different consumer completes while a partner call is in flight', async () => {
     if (connection === undefined || harness === undefined) throw new Error('not initialised');
     const ecosystem = createEcosystemWorker({
       database: db(),
@@ -278,10 +285,20 @@ describe('FIX-ECO-004: Ecosystem deliveries through the real router, Redis and t
         settings: { DELIVER_WEBHOOK: LANE, WEBHOOK_DELIVERY_RETRY: LANE },
       },
     });
+    const probed = new Map<string, number>();
+    const probe = defineEventConsumer({
+      name: PROBE,
+      eventType: 'fixora.ecosystem.partner_created',
+      versions: [1],
+      handle: (_tx, event) => {
+        probed.set(String((event.payload as { partner_id?: unknown }).partner_id), Date.now());
+        return Promise.resolve('applied' as const);
+      },
+    });
     const router = createConsumerRouter({
       database: db(),
       contracts,
-      consumers: ecosystem.consumers,
+      consumers: [...ecosystem.consumers, probe],
       logger,
       telemetry: NOOP_TELEMETRY,
       statementTimeoutMs: SETTINGS.jobTimeoutMs,
@@ -329,13 +346,11 @@ describe('FIX-ECO-004: Ecosystem deliveries through the real router, Redis and t
       );
 
     const down = await activatedPartner();
-    // the partner is down: every attempt outlives the deadline (AMBIGUOUS, never success)
+    // the partner is down: the first call hangs (cut by the deadline: AMBIGUOUS), then timeouts
     partner.script(
       'deliver',
-      // both partners' deliveries, every attempt
-      ...Array.from({ length: 2 * RETRY.maxAttempts }, () =>
-        answer.slow(DOWN_MS, answer.success(200)),
-      ),
+      answer.slow(HANG_MS, answer.success(200)),
+      ...Array.from({ length: RETRY.maxAttempts - 1 }, () => answer.timeout()),
     );
     const callsBefore = partner.calls.deliver;
     const controller = new AbortController();
@@ -353,12 +368,17 @@ describe('FIX-ECO-004: Ecosystem deliveries through the real router, Redis and t
         [eventId],
       );
       expect(published?.id).toBe(eventId);
-      const keys = await harness.remainingKeys();
-      if (keys.length > 0) await connection.client.del(...keys);
       const [row] = await ta().rows<Record<string, unknown>>(
         `SELECT * FROM platform.outbox_events WHERE id = $1`,
         [eventId],
       );
+      // only the finished job is removed, so BullMQ takes the same job id again
+      const queue = harness.createQueue(publisher.queueNameFor(String(row?.event_type)), {
+        connection: connection.client,
+        prefix: harness.prefix,
+      });
+      const finished = (await queue.getJob(eventId)) as { remove(): Promise<void> } | undefined;
+      await finished?.remove();
       await publisher.publish({
         event_id: eventId,
         event_type: String(row?.event_type),
@@ -382,19 +402,28 @@ describe('FIX-ECO-004: Ecosystem deliveries through the real router, Redis and t
               r.message === 'event consumer' &&
               r.event_id === eventId &&
               r.consumer === DELIVERY_CONSUMERS.INTEGRATION_ACTIVATED &&
-              r.outcome !== 'applied',
+              r.outcome === 'duplicate',
           ),
         ),
       );
       expect(await deliveriesOf(down.partnerId)).toHaveLength(1);
 
-      // while the lane waits on the partner that is down, another partner's event is consumed at once
+      // while the lane's first call hangs, a different consumer completes on the same runner
       await until(() => Promise.resolve(partner.calls.deliver > callsBefore));
-      const other = await activatedPartner();
-      const published2 = Date.now();
+      const other = await tx((t) =>
+        app.commands.createPartner(t, {
+          actor: staff,
+          operationId: op(),
+          partnerKey: `p-${randomUUID().slice(0, 12)}`,
+          displayName: 'Another Partner',
+        }),
+      );
       expect((await dispatcher.tick()).published).toBeGreaterThanOrEqual(1);
-      await until(async () => (await deliveriesOf(other.partnerId)).length === 1, DOWN_MS);
-      expect(Date.now() - published2).toBeLessThan(DOWN_MS);
+      await until(() => Promise.resolve(probed.has(other.aggregateId)), DEADLINE_MS);
+      // the call is still in flight: its attempt is not recorded yet
+      expect(await deliveriesOf(down.partnerId)).toMatchObject([
+        { state: 'PENDING', attempts_made: 0 },
+      ]);
 
       // the down partner's delivery: RETRYING, then FAILED_FINAL at the cap, with the fallback
       await until(

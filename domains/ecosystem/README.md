@@ -71,7 +71,7 @@ No partner adapter is composed in the worker on `main`, so a delivery or probe t
 | Integration                                                  | `integrations`, `webhook_endpoints`, `integration_credential_refs`  | `version`; every child write bumps it          |
 | PartnerEntitlement                                           | `partner_entitlements`                                              | `version`                                      |
 | WebhookDelivery                                              | `webhook_deliveries`                                                | `version`; one delivery per event per endpoint |
-| AttentionItem (FIX-ECO-004)                                  | `attention_items`                                                   | append only; one per kind and subject          |
+| AttentionItem (FIX-ECO-004)                                  | `attention_items`                                                   | append only; one per kind, subject and reason |
 | ExternalIdentifier, ExternalCatalogReference, SyncCheckpoint | `external_identifiers`, `external_catalog_refs`, `sync_checkpoints` | the sync time only moves forward               |
 
 ## Rules the schema holds

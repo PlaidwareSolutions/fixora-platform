@@ -28,12 +28,14 @@ import {
   composeEcosystemApplication,
   createEcosystemWorker,
 } from '../../contracts/application.js';
+import { attentionItemRepository } from '../../infrastructure/repositories/attention-item-repository.js';
 import {
   appRejection,
   freshLabel,
   freshVariable,
   useTestDatabase,
 } from '../../infrastructure/repositories/ecosystem.test-support.js';
+import { webhookDeliveryRepository } from '../../infrastructure/repositories/webhook-delivery-repository.js';
 
 /**
  * FIX-ECO-004 against a real PostgreSQL with the scripted partner of FIX-ECO-006 (plan section 9):
@@ -748,7 +750,8 @@ describe('FIX-ECO-004: events, deliveries and jobs against PostgreSQL', () => {
     const p = await pending();
     const bare = createEcosystemWorker({ database: db(), outbox, logger, secrets, clock: now });
     const result = await runOn(bare, ECOSYSTEM_JOBS.DELIVER_WEBHOOK.name);
-    expect((result.summary as Record<string, number>).deferred).toBeGreaterThanOrEqual(1);
+    // with no adapter composed the job reads no delivery at all (OD-W10-16 A: nothing to page past)
+    expect(result.summary).toEqual({ scanned: 0, failed: 0 });
     const [delivery] = await deliveriesOf(p.activation.event_id);
     expect(delivery).toMatchObject({ state: 'PENDING', attempts_made: 0 });
     // tidy: the next suite run of DeliverWebhook acknowledges it
@@ -861,5 +864,177 @@ describe('FIX-ECO-004: events, deliveries and jobs against PostgreSQL', () => {
     ).catch((error: unknown) => error);
     expect(refused).toBeDefined();
     expect(await attentionOf(p.deliveryId)).toHaveLength(1);
+  });
+
+  // OD-W10-16 A: one integration's backlog never starves another ---------------------------------
+
+  /** PENDING deliveries of one world's endpoint beyond its first, written as the consumer writes them. */
+  async function backlog(w: Awaited<ReturnType<typeof pending>>, count: number) {
+    for (let i = 0; i < count; i += 1) {
+      await inTx((t) =>
+        webhookDeliveryRepository.createDeliveryForEvent(t, {
+          partnerId: w.partnerId,
+          integrationId: w.integrationId,
+          webhookEndpointId: w.endpointId,
+          partnerEntitlementId: w.entitlements.INTEGRATION_ACTIVATED ?? '',
+          eventType: 'INTEGRATION_ACTIVATED',
+          sourceEventId: randomUUID(),
+          subjectIntegrationId: w.integrationId,
+          sourceOccurredAt: clock,
+        }),
+      );
+    }
+  }
+  /** Other integrations with due rows in this state (earlier tests' leftovers). */
+  const dueIntegrations = async (state: string): Promise<number> => {
+    const [row] = await rows<{ n: string }>(
+      `SELECT count(DISTINCT integration_id)::text AS n FROM ecosystem.webhook_deliveries
+       WHERE state = $1`,
+      [state],
+    );
+    return Number(row?.n ?? '0');
+  };
+  /** An adapter whose partner is down for the integrations in `down`, and answers 200 otherwise. */
+  function partnerDownFor(down: Set<string>) {
+    const sent: string[] = [];
+    const adapter = {
+      ...partner,
+      adapterKey: partner.adapterKey,
+      inboundVerifier: partner.inboundVerifier,
+      testConnection: partner.testConnection.bind(partner),
+      fetchCatalogPage: partner.fetchCatalogPage.bind(partner),
+      deliver: (request: Parameters<ScriptedPartner['deliver']>[0]) => {
+        const body = JSON.parse(new TextDecoder().decode(request.body)) as {
+          delivery_id: string;
+          data: { integration_id: string };
+        };
+        sent.push(body.delivery_id);
+        return Promise.resolve(
+          down.has(body.data.integration_id)
+            ? ({ kind: 'NOT_DELIVERED', reason: 'CONNECT_FAILED' } as const)
+            : ({ kind: 'ACKNOWLEDGED', status: 200 } as const),
+        );
+      },
+    };
+    return { adapter, sent };
+  }
+  const laneWith = (adapter: object, pageSize: number, perIntegration: number) =>
+    createEcosystemWorker({
+      database: db(),
+      outbox,
+      logger,
+      adapters: [adapter as ScriptedPartner],
+      secrets,
+      partnerCallTimeoutMs: 200,
+      clock: now,
+      jobs: {
+        delivery: { maxAttempts: 10, backoffMs: [60_000] },
+        integrationsInParallel: 1,
+        settings: {
+          DELIVER_WEBHOOK: { intervalMs: 15_000, runBoundMs: 60_000, pageSize, perIntegration },
+          WEBHOOK_DELIVERY_RETRY: {
+            intervalMs: 30_000,
+            runBoundMs: 60_000,
+            pageSize,
+            perIntegration,
+          },
+        },
+      },
+    });
+  const stateOf = async (deliveryId: string) =>
+    (
+      await rows<{ state: string }>(
+        `SELECT state FROM ecosystem.webhook_deliveries WHERE id = $1`,
+        [deliveryId],
+      )
+    )[0]?.state;
+
+  test('OD-W10-16 A: a down partner with more due rows than a page holds starves no other integration (DeliverWebhook, WebhookDeliveryRetry)', async () => {
+    const down = await pending();
+    const pageSize = (await dueIntegrations('PENDING')) + 2;
+    const retryLeftovers = await dueIntegrations('RETRYING');
+    // more due rows than either page holds, all older than the other integrations' rows
+    await backlog(down, Math.max(pageSize, retryLeftovers + 3) + 1);
+    const total = Math.max(pageSize, retryLeftovers + 3) + 2;
+    const other = await pending();
+    const { adapter, sent } = partnerDownFor(new Set([down.integrationId]));
+    const start = clock;
+    try {
+      // DeliverWebhook: the other integration's delivery goes out in the first run
+      await runOn(laneWith(adapter, pageSize, 1), ECOSYSTEM_JOBS.DELIVER_WEBHOOK.name);
+      expect(await stateOf(other.deliveryId)).toBe('ACKNOWLEDGED');
+      // one row of the down integration, not the page: the rest wait for later runs
+      const downRows = await rows<{ state: string; n: string }>(
+        `SELECT state, count(*)::text AS n FROM ecosystem.webhook_deliveries
+         WHERE integration_id = $1 GROUP BY state ORDER BY state`,
+        [down.integrationId],
+      );
+      expect(downRows).toEqual([
+        { state: 'PENDING', n: String(total - 1) },
+        { state: 'RETRYING', n: '1' },
+      ]);
+
+      // WebhookDeliveryRetry: every down row RETRYING first, then a later one of a third integration
+      await runOn(laneWith(adapter, 1000, 1000), ECOSYSTEM_JOBS.DELIVER_WEBHOOK.name);
+      clock = new Date(start.getTime() + 1_000);
+      const third = await pending();
+      const once = partnerDownFor(new Set([third.integrationId]));
+      await runOn(laneWith(once.adapter, 1000, 1000), ECOSYSTEM_JOBS.DELIVER_WEBHOOK.name);
+      expect(await stateOf(third.deliveryId)).toBe('RETRYING');
+      clock = new Date(start.getTime() + 61_000);
+      const retryPage = await dueIntegrations('RETRYING');
+      expect(total).toBeGreaterThan(retryPage);
+      const before = sent.length;
+      await runOn(laneWith(adapter, retryPage, 1), ECOSYSTEM_JOBS.WEBHOOK_DELIVERY_RETRY.name);
+      expect(await stateOf(third.deliveryId)).toBe('ACKNOWLEDGED');
+      expect(sent.slice(before).filter((id) => id === third.deliveryId)).toHaveLength(1);
+      clock = start;
+      await settle(third);
+    } finally {
+      clock = start;
+    }
+    // tidy: the revocations end every row of the three before sending at their next attempt
+    await settle(down);
+    await settle(other);
+  });
+
+  test('OD-W10-16 A: rows of an integration whose adapter is not composed are never read (D-11)', async () => {
+    const deferred = await pending();
+    const read = (adapterKeys: readonly string[]) =>
+      inTx((t) =>
+        webhookDeliveryRepository.listDueDeliveries(t, {
+          state: 'PENDING',
+          now: clock,
+          limit: 1000,
+          perIntegration: 1000,
+          adapterKeys,
+        }),
+      );
+    expect((await read(['scripted-partner'])).map((d) => d.id)).toContain(deferred.deliveryId);
+    expect((await read(['another-partner'])).map((d) => d.id)).not.toContain(deferred.deliveryId);
+    expect(await read([])).toEqual([]);
+    await settle(deferred);
+  });
+
+  test('D-14: one open item per kind, subject and reason: a second reason on one integration is raised too', async () => {
+    const w = await world();
+    const raise = (reasonCode: string) =>
+      inTx((t) =>
+        attentionItemRepository.raiseAttentionItem(t, {
+          kind: 'INTEGRATION_SYNC_FAILED',
+          partnerId: w.partnerId,
+          integrationId: w.integrationId,
+          subjectId: w.integrationId,
+          reasonCode,
+          raisedAt: clock,
+        }),
+      );
+    expect((await raise('CREDENTIAL_UNRESOLVED')).raised).toBe(true);
+    expect((await raise('SIGNING_REFERENCE_MISSING')).raised).toBe(true);
+    expect((await raise('CREDENTIAL_UNRESOLVED')).raised).toBe(false);
+    expect((await attentionOf(w.integrationId)).map((i) => i.reason_code).sort()).toEqual([
+      'CREDENTIAL_UNRESOLVED',
+      'SIGNING_REFERENCE_MISSING',
+    ]);
   });
 });

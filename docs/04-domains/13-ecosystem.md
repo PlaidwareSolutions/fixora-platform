@@ -412,7 +412,7 @@ Proposed with the FIX-ECO-004 plan (`docs/implementation/FIX-ECO-004-plan.md`, d
   - `CatalogSync` reads one page of each catalogue feed staff synced before.
   - `ExternalIdentifierReconciliation` finds a subject mapped by more than one external id of one source.
   - No job moves an integration (OD-W10-11 A). A finding is an attention item.
-- **Section 19, Ops fallback (OD-W10-14 A).** Each item needing a person is one row of `ecosystem.attention_items`: a delivery that ended `FAILED_FINAL`, or a job finding. A row holds a closed kind, a closed reason code and ids only. There is at most one row per kind and subject, and the table is append only. The staff list and the resolution are FIX-ECO-005's.
+- **Section 19, Ops fallback (OD-W10-14 A).** Each item needing a person is one row of `ecosystem.attention_items`: a delivery that ended `FAILED_FINAL`, or a job finding. A row holds a closed kind, a closed reason code and ids only. There is at most one open row per kind, subject and reason (one item per subject and reason), and the table is append only. The staff list and the resolution are FIX-ECO-005's.
 - **Persistence (section 12), expand only.**
   - `webhook_deliveries` gains these columns:
     - `attempts_made`, `last_attempted_at` and `next_attempt_at`: the next attempt time is set exactly while the delivery is `RETRYING`.

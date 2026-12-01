@@ -15,6 +15,7 @@ import {
 } from '../../contracts/events.js';
 import type {
   EntitlementRepository,
+  Integration,
   IntegrationRepository,
   WebhookDeliveryRepository,
 } from '../../domain/aggregates/model.js';
@@ -63,14 +64,14 @@ export const ECOSYSTEM_DELIVERIES_COUNTER = defineCounter({
   labels: ['consumer', 'effect'],
 });
 
-/** The consumer names; each is also the registered system actor key (registry version 37). */
+/** The consumer names; each is also the registered system actor key (registry version 38, placeholder). */
 export const DELIVERY_CONSUMERS = Object.freeze({
   INTEGRATION_ACTIVATED: 'ecosystem.deliver-integration-activated',
   INTEGRATION_DEGRADED: 'ecosystem.deliver-integration-degraded',
   INTEGRATION_DISABLED: 'ecosystem.deliver-integration-disabled',
 } as const);
 
-/** At most this many operating integrations of one partner are read per event. */
+/** The page size of the read of one partner's operating integrations; every page is read. */
 export const PARTNER_INTEGRATIONS_LIMIT = 100;
 
 interface HealthFact {
@@ -109,11 +110,18 @@ export async function createDeliveriesForEvent(
     lock: 'share',
   });
   if (entitlement === undefined) return { effect: 'skipped', created: 0 };
-  // 3. every unretired endpoint of every operating integration of the same partner
-  const integrations = await runtime.integrations.listOperatingIntegrations(tx, {
-    partnerId: fact.partnerId,
-    limit: PARTNER_INTEGRATIONS_LIMIT,
-  });
+  // 3. every unretired endpoint of every operating integration of the same partner, every page
+  const integrations: Integration[] = [];
+  for (;;) {
+    const last = integrations.at(-1);
+    const page = await runtime.integrations.listOperatingIntegrations(tx, {
+      partnerId: fact.partnerId,
+      limit: PARTNER_INTEGRATIONS_LIMIT,
+      ...(last === undefined ? {} : { after: { createdAt: last.createdAt, id: last.id } }),
+    });
+    integrations.push(...page);
+    if (page.length < PARTNER_INTEGRATIONS_LIMIT) break;
+  }
   let created = 0;
   for (const integration of integrations) {
     if (integration.partnerId !== fact.partnerId) {

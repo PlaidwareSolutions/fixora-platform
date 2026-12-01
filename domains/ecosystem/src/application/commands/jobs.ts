@@ -34,7 +34,10 @@ import { type EcosystemRuntime, type SystemActor, isResolvable } from './runtime
  *   source raises `SUBJECT_MAPPED_TWICE` (D-16).
  *
  * An integration whose adapter is not composed (none is on `main`, OD-W10-03 A) is counted
- * `deferred` and nothing is written for it. Every item holds closed codes and ids only (D-14).
+ * `deferred` and nothing is written for it; the delivery jobs do not read its deliveries at all, and
+ * read the others fairly per integration (`perIntegration` rows each), so neither a deferred
+ * integration's rows nor a down partner's backlog can fill a run's page and starve another
+ * integration (OD-W10-16 A). Every item holds closed codes and ids only (D-14).
  */
 
 export const ECOSYSTEM_JOBS = Object.freeze({
@@ -62,6 +65,8 @@ export interface EcosystemJobSetting {
   readonly runBoundMs: number;
   /** Rows one run reads; a bound on a run, not a business value. */
   readonly pageSize: number;
+  /** The delivery jobs only: rows one run reads of one integration (OD-W10-16 A fairness). */
+  readonly perIntegration?: number;
 }
 
 /**
@@ -73,8 +78,13 @@ export const ECOSYSTEM_JOB_SETTINGS = Object.freeze({
   integrationsInParallel: 4,
   perIntegrationConcurrency: 1,
   jobs: Object.freeze({
-    DELIVER_WEBHOOK: { intervalMs: 15_000, runBoundMs: 120_000, pageSize: 100 },
-    WEBHOOK_DELIVERY_RETRY: { intervalMs: 30_000, runBoundMs: 120_000, pageSize: 100 },
+    DELIVER_WEBHOOK: { intervalMs: 15_000, runBoundMs: 120_000, pageSize: 100, perIntegration: 10 },
+    WEBHOOK_DELIVERY_RETRY: {
+      intervalMs: 30_000,
+      runBoundMs: 120_000,
+      pageSize: 100,
+      perIntegration: 10,
+    },
     PARTNER_HEALTH_CHECK: { intervalMs: 900_000, runBoundMs: 120_000, pageSize: 100 },
     INTEGRATION_SYNC: { intervalMs: 900_000, runBoundMs: 60_000, pageSize: 100 },
     CATALOG_SYNC: { intervalMs: 3_600_000, runBoundMs: 300_000, pageSize: 100 },
@@ -166,7 +176,7 @@ const result = (counts: Counts, interrupted: boolean): JobRunResult =>
     summary: { ...counts },
   });
 
-/** Raises an item once per kind and subject, with its audit row, in its own transaction. */
+/** Raises an item once per kind, subject and reason, with its audit row, in its own transaction. */
 async function raise(
   deps: EcosystemJobDeps,
   actor: SystemActor,
@@ -219,6 +229,8 @@ function deliveryJob(deps: EcosystemJobDeps, key: 'DELIVER_WEBHOOK' | 'WEBHOOK_D
           state,
           now: runtime.clock(),
           limit: setting.pageSize,
+          perIntegration: setting.perIntegration ?? setting.pageSize,
+          adapterKeys: runtime.adapterKeys,
         }),
       );
       const interrupted = await runPerIntegration(

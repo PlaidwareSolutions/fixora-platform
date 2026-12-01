@@ -238,7 +238,7 @@ describe('FIX-ECO-001 AC-1 to AC-4, AC-6: the ecosystem schema', () => {
       // FIX-ECO-004: the due attempts and the open attention items
       "webhook_deliveries_due_idx ON ecosystem.webhook_deliveries USING btree (next_attempt_at) WHERE (state = 'RETRYING'::text)",
       "webhook_deliveries_pending_idx ON ecosystem.webhook_deliveries USING btree (created_at) WHERE (state = 'PENDING'::text)",
-      'attention_items_open_key ON ecosystem.attention_items USING btree (kind, subject_id)',
+      'attention_items_open_key ON ecosystem.attention_items USING btree (kind, subject_id, reason_code)',
       'attention_items USING btree (raised_at)',
     ]) {
       expect(

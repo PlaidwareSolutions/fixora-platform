@@ -18,7 +18,11 @@ import {
   integrationConfiguredEvent,
   webhookDeliveryFailedEvent,
 } from './ecosystem-events.js';
-import { createDeliveriesForEvent, type DeliveryConsumerRuntime } from './delivery-consumers.js';
+import {
+  type DeliveryConsumerRuntime,
+  PARTNER_INTEGRATIONS_LIMIT,
+  createDeliveriesForEvent,
+} from './delivery-consumers.js';
 import { runPerIntegration } from './jobs.js';
 import { createOutboxTransitionSink } from './outbox-sink.js';
 import { assertPartnerBody, partnerWebhookBody, partnerWebhookBytes } from './partner-webhook.js';
@@ -376,5 +380,93 @@ describe('the delivery consumer reads the entitlement FOR SHARE (plan D-8; FIX-E
     const result = await createDeliveriesForEvent(runtime, TX, 'INTEGRATION_DEGRADED', event);
     expect(result).toEqual({ effect: 'skipped', created: 0 });
     expect(reads).toEqual([[TX, partnerId, 'INTEGRATION_DEGRADED', { lock: 'share' }]]);
+  });
+});
+
+describe("the delivery consumer reads every page of the partner's integrations (review round 1, item 5)", () => {
+  test('a partner with more operating integrations than a page gets a delivery on each of them', async () => {
+    const partnerId = randomUUID();
+    const total = PARTNER_INTEGRATIONS_LIMIT * 2 + 3;
+    const all = Array.from({ length: total }, (_, i) => ({
+      id: randomUUID(),
+      partnerId,
+      createdAt: new Date(at.getTime() + i),
+    }));
+    const pages: unknown[] = [];
+    const created: string[] = [];
+    const runtime = {
+      integrations: {
+        loadIntegration: () => Promise.resolve(all[0]),
+        listOperatingIntegrations: (
+          _tx: unknown,
+          query: { limit: number; after?: { createdAt: Date; id: string } },
+        ) => {
+          pages.push(query.after?.id ?? null);
+          const start =
+            query.after === undefined ? 0 : all.findIndex((i) => i.id === query.after?.id) + 1;
+          return Promise.resolve(all.slice(start, start + query.limit));
+        },
+        listWebhookEndpoints: (_tx: unknown, integrationId: string) =>
+          Promise.resolve([{ id: `endpoint-${integrationId}`, retiredAt: null }]),
+      },
+      entitlements: {
+        findCurrentEntitlement: () =>
+          Promise.resolve({
+            id: randomUUID(),
+            partnerId,
+            entitlementKey: 'INTEGRATION_DEGRADED',
+            revokedAt: null,
+            revokedByUserId: null,
+          }),
+      },
+      deliveries: {
+        createDeliveryForEvent: (_tx: unknown, input: { integrationId: string }) => {
+          created.push(input.integrationId);
+          return Promise.resolve({ created: true });
+        },
+      },
+    } as unknown as DeliveryConsumerRuntime;
+    const event = {
+      event_id: randomUUID(),
+      event_type: 'INTEGRATION_DEGRADED',
+      occurred_at: at.toISOString(),
+      payload: { partner_id: partnerId, integration_id: all[0]?.id },
+    } as never;
+    const result = await createDeliveriesForEvent(runtime, TX, 'INTEGRATION_DEGRADED', event);
+    expect(result).toEqual({ effect: 'applied', created: total });
+    expect(created).toEqual(all.map((i) => i.id));
+    expect(pages).toHaveLength(3);
+  });
+});
+
+describe('the delivery consumer never calls a partner (invariant 4; plan D-13)', () => {
+  const source = readFileSync(
+    fileURLToPath(new URL('./delivery-consumers.ts', import.meta.url)),
+    'utf8',
+  );
+  // comments and string literals out: a consumer name such as `ecosystem.deliver-...` is not a call
+  const code = source.replace(/\/\*[\s\S]*?\*\/|\/\/.*$/gm, '');
+  const bare = code.replace(/'[^'\n]*'/g, "''");
+
+  test('it imports no partner port, adapter, partner call or delivery runner', () => {
+    const imported = [...code.matchAll(/from '([^']+)'/g)].map((match) => match[1]);
+    expect(imported.sort()).toEqual([
+      '../../contracts/events.js',
+      '../../domain/aggregates/model.js',
+      '../../domain/state-machines/invariant-rules.js',
+      '../../domain/value-objects/checks.js',
+      '../../domain/value-objects/vocabulary.js',
+      '@fixora/event-types',
+      '@fixora/platform-database',
+      '@fixora/platform-idempotency',
+      '@fixora/platform-observability',
+      '@fixora/shared-types',
+    ]);
+  });
+
+  test('its runtime holds no adapter and its code names no partner call', () => {
+    expect(bare).not.toMatch(
+      /\b(adapter|PartnerPort|deliver|testConnection|fetchCatalogPage|attemptDelivery)\b/,
+    );
   });
 });

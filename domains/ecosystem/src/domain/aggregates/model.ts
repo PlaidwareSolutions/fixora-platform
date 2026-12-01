@@ -190,11 +190,15 @@ export interface IntegrationRepository {
   ): Promise<readonly Integration[] | undefined>;
   /**
    * FIX-ECO-004: every operating (`ACTIVE`, `DEGRADED`) integration, optionally of one partner,
-   * oldest first, at most `limit`.
+   * oldest first, at most `limit`, after the `after` integration of a previous page when given.
    */
   listOperatingIntegrations(
     tx: Transaction,
-    query: { readonly partnerId?: string; readonly limit: number },
+    query: {
+      readonly partnerId?: string;
+      readonly limit: number;
+      readonly after?: { readonly createdAt: Date; readonly id: string };
+    },
   ): Promise<readonly Integration[]>;
   /** FIX-ECO-002 D-5: stores the last test's outcome under the version the command read. */
   recordIntegrationTest(
@@ -348,12 +352,20 @@ export interface WebhookDeliveryRepository {
     attemptedAt: Date,
   ): Promise<WebhookDelivery>;
   /**
-   * FIX-ECO-004: deliveries due for an attempt, oldest first: every `PENDING` one, or the
-   * `RETRYING` ones whose retry is due at `now`.
+   * FIX-ECO-004: deliveries due for an attempt: `PENDING` ones, or the `RETRYING` ones whose retry is
+   * due at `now`, of integrations whose adapter is one of `adapterKeys` (D-11), fair per integration
+   * (OD-W10-16 A): at most `perIntegration` rows of each, every integration's first row before any
+   * integration's second, oldest first, at most `limit` in all.
    */
   listDueDeliveries(
     tx: Transaction,
-    query: { readonly state: DueDeliveryState; readonly now: Date; readonly limit: number },
+    query: {
+      readonly state: DueDeliveryState;
+      readonly now: Date;
+      readonly limit: number;
+      readonly perIntegration: number;
+      readonly adapterKeys: readonly string[];
+    },
   ): Promise<readonly WebhookDelivery[]>;
 }
 
@@ -537,7 +549,7 @@ export interface NewAttentionItem {
 
 export interface AttentionItemRepository {
   /**
-   * Raises the item once per kind and subject: a second raise writes nothing and returns the open
+   * Raises the item once per kind, subject and reason: a second raise writes nothing and returns the open
    * item with `raised: false`; the transaction stays usable.
    */
   raiseAttentionItem(

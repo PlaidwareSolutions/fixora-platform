@@ -230,19 +230,49 @@ export function createWebhookDeliveryRepository(): WebhookDeliveryRepository {
         'limit',
         'a positive integer',
       );
-      const { rows } =
+      assertThat(
+        typeof query.perIntegration === 'number' &&
+          Number.isSafeInteger(query.perIntegration) &&
+          query.perIntegration >= 1,
+        operation,
+        'perIntegration',
+        'a positive integer',
+      );
+      assertThat(
+        Array.isArray(query.adapterKeys) &&
+          query.adapterKeys.every((key) => typeof key === 'string' && key !== ''),
+        operation,
+        'adapterKeys',
+        'a list of adapter labels',
+      );
+      // nothing can be attempted without a composed adapter (D-11): such rows are never read
+      if (query.adapterKeys.length === 0) return Object.freeze([]);
+      // OD-W10-16 A: fair per integration. Every due integration's first `perIntegration` rows only,
+      // ranked so each integration's first row comes before anyone's second; a backlog of one
+      // integration (a partner down, or many events) cannot fill the page and starve another.
+      const due =
         query.state === 'PENDING'
-          ? await tx.query<DeliveryRow>(
-              `SELECT ${COLUMNS} FROM ecosystem.webhook_deliveries
-               WHERE state = $2 ORDER BY created_at, id LIMIT $1`,
-              [query.limit, query.state],
-            )
-          : await tx.query<DeliveryRow>(
-              `SELECT ${COLUMNS} FROM ecosystem.webhook_deliveries
-               WHERE state = $3 AND next_attempt_at <= $2
-               ORDER BY next_attempt_at, id LIMIT $1`,
-              [query.limit, query.now, query.state],
-            );
+          ? { condition: '', order: 'd.created_at, d.id', outer: 'created_at, id' }
+          : {
+              condition: ' AND d.next_attempt_at <= $5',
+              order: 'd.next_attempt_at, d.id',
+              outer: 'next_attempt_at, id',
+            };
+      const { rows } = await tx.query<DeliveryRow>(
+        `SELECT ${COLUMNS} FROM (
+           SELECT d.*, ROW_NUMBER() OVER (PARTITION BY d.integration_id ORDER BY ${due.order})
+                    AS integration_rank
+           FROM ecosystem.webhook_deliveries d
+           JOIN ecosystem.integrations i ON i.id = d.integration_id
+           WHERE d.state = $1 AND i.adapter_key = ANY($2::text[])${due.condition}
+         ) due
+         WHERE integration_rank <= $3
+         ORDER BY integration_rank, ${due.outer}
+         LIMIT $4`,
+        query.state === 'PENDING'
+          ? [query.state, [...query.adapterKeys], query.perIntegration, query.limit]
+          : [query.state, [...query.adapterKeys], query.perIntegration, query.limit, query.now],
+      );
       return Object.freeze(rows.map(toDelivery));
     },
   });

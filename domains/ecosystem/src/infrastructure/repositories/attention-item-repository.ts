@@ -9,7 +9,7 @@ import { assertTransaction, write } from './sql.js';
 
 /**
  * The AttentionItem repository (FIX-ECO-004 plan D-14; OD-W10-14 A): an item needing a person, one
- * per kind and subject (`attention_items_open_key`), append only. `raiseAttentionItem` inserts with
+ * per kind, subject and reason (`attention_items_open_key`), append only. `raiseAttentionItem` inserts with
  * `ON CONFLICT DO NOTHING`, so a job that finds the same thing on every run raises it once and its
  * transaction stays usable. Closed kinds and reason codes, ids only: no address, no partner wording,
  * no person. The staff list and the resolution are FIX-ECO-005's (plan D-15).
@@ -63,7 +63,7 @@ export function createAttentionItemRepository(): AttentionItemRepository {
           `INSERT INTO ecosystem.attention_items
              (id, kind, partner_id, integration_id, subject_id, reason_code, raised_at)
            VALUES ($1, $2, $3, $4, $5, $6, $7)
-           ON CONFLICT (kind, subject_id) DO NOTHING
+           ON CONFLICT (kind, subject_id, reason_code) DO NOTHING
            RETURNING ${COLUMNS}`,
           [
             randomUUID(),
@@ -79,8 +79,8 @@ export function createAttentionItemRepository(): AttentionItemRepository {
       if (inserted !== undefined) return Object.freeze({ item: toItem(inserted), raised: true });
       const open = (
         await tx.query<AttentionRow>(
-          `SELECT ${COLUMNS} FROM ecosystem.attention_items WHERE kind = $1 AND subject_id = $2`,
-          [input.kind, input.subjectId],
+          `SELECT ${COLUMNS} FROM ecosystem.attention_items WHERE kind = $1 AND subject_id = $2 AND reason_code = $3`,
+          [input.kind, input.subjectId, input.reasonCode],
         )
       ).rows[0];
       if (open === undefined) throw new Error(`${operation}: the open item cannot be read`);

@@ -393,6 +393,7 @@ function ecosystemRuntime(
     operations: operationRepository,
     attention: attentionItemRepository,
     adapter: (adapterKey: string) => adapters.get(adapterKey),
+    adapterKeys: Object.freeze([...adapters.keys()]),
     // only `INTEGRATION_SECRET_*` names are ever resolvable here (FIX-ECO-002 plan D-9)
     secrets: Object.freeze(
       Object.fromEntries(

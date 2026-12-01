@@ -1,4 +1,4 @@
--- 0115_ecosystem-deliveries-and-attention.sql (FIX-ECO-004)
+-- 0117_ecosystem-deliveries-and-attention.sql (FIX-ECO-004)
 -- owner: ecosystem
 --
 -- Expand-only changes the Ecosystem delivery consumer and jobs need (FIX-ECO-004 plan decisions
@@ -16,7 +16,7 @@
 --    partner is never told about another partner's integration. Both are fixed once written.
 -- 3. ecosystem.attention_items: the OD-W10-14 A flag of an item needing a person (a delivery that
 --    ended FAILED_FINAL, a health check, sync or reconciliation finding). Closed kinds and reason
---    codes, ids only; at most one open item per kind and subject; append only. The staff list and the
+--    codes, ids only; at most one open item per kind, subject and reason; append only. The staff list and the
 --    resolution are FIX-ECO-005's (plan D-15).
 
 ALTER TABLE ecosystem.partner_entitlements
@@ -117,8 +117,10 @@ CREATE TABLE ecosystem.attention_items (
     REFERENCES ecosystem.integrations (id, partner_id)
 );
 
--- one item per kind and subject while it is open (no resolution exists yet: every item is open)
-CREATE UNIQUE INDEX attention_items_open_key ON ecosystem.attention_items (kind, subject_id);
+-- one item per kind, subject and reason while it is open (no resolution exists yet: every item is
+-- open; FIX-ECO-005 makes this index partial, WHERE resolved_at IS NULL, when it adds resolution)
+CREATE UNIQUE INDEX attention_items_open_key
+  ON ecosystem.attention_items (kind, subject_id, reason_code);
 CREATE INDEX attention_items_raised_idx ON ecosystem.attention_items (raised_at);
 
 CREATE TRIGGER attention_items_append_only
