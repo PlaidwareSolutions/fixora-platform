@@ -133,8 +133,8 @@ describe('the geography calls (FIX-MGMT-002 D-2)', () => {
 
   it('a time zone change alone sends the zone only', async () => {
     const { deps, seen } = await setup([ok({})]);
-    await updateMarket(deps, MARKET, 4, { timeZone: 'America/Chicago' });
-    expect(seen[0]?.body).toEqual({ expected_version: 4, time_zone: 'America/Chicago' });
+    await updateMarket(deps, MARKET, 4, { timeZone: 'America/Phoenix' });
+    expect(seen[0]?.body).toEqual({ expected_version: 4, time_zone: 'America/Phoenix' });
   });
 
   it('a retry of the same body reuses the key; an edited body gets a new one', async () => {

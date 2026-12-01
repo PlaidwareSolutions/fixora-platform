@@ -83,7 +83,7 @@ test.describe('the markets screen (FIX-MGMT-002)', () => {
     await page.getByLabel('Time zone of market "Fixture market"').selectOption('America/Denver');
     const marketStatement = await review(page, `market-${MARKET_ID}`);
     await expect(marketStatement).toContainText('"Fixture market" to "Renamed market"');
-    await expect(marketStatement).toContainText('from America/Chicago to America/Denver');
+    await expect(marketStatement).toContainText('from America/Phoenix to America/Denver');
     await confirm(page, `market-${MARKET_ID}`);
     await expect(page.getByTestId('outcome')).toContainText('The market was saved');
     await expect(page.getByRole('heading', { level: 2, name: 'Renamed market' })).toBeVisible();

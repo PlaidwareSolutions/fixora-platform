@@ -91,3 +91,5 @@ No blocker. Major 1 (the completion record was not in the reviewed commit) was a
 | Nits | No nested live region; one screen-level stale notice instead of one per panel; heading levels without skips | axe on the screen |
 
 Counts after the round: management unit 225 of 225; the whole management browser suite 37 of 37.
+
+CI on the first ready head failed `scripts/market-time-zone-source.test.mjs` (FIX-HOME-006 AC-02: no source outside the seed and tests names the launch time zone): the browser stub and spec used it as fixture data. They now use another zone; `node --test scripts/*.test.mjs` 302 of 302 and `markets.spec.ts` 9 of 9 after the change.

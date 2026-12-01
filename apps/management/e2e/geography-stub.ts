@@ -121,7 +121,7 @@ export function fixtureMarkets(): StubMarket[] {
       display_name: 'Fixture market',
       country_code: 'US',
       jurisdiction_code: 'US-TX',
-      time_zone: 'America/Chicago',
+      time_zone: 'America/Phoenix',
       status: 'ACTIVE',
       version: 2,
       updated_at: AT,
