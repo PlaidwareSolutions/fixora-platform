@@ -22,6 +22,7 @@ contact-address.set
 contractor.agreement.accept
 contractor.create
 contractor.job-report.read
+contractor.payout-report.read
 contractor.read
 contractor.update
 credential.evidence.upload
