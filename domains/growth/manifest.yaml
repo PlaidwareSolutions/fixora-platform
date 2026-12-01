@@ -80,6 +80,14 @@ consumes:
   - TECHNICIAN_AVAILABILITY_CHANGED
   - WORK_COMPLETED
   - REVIEW_SUBMITTED
+  # Amendment 2026-12-01 (FIX-GROW-004 Part A plan D-5, D-7): suppression on a person's consent or
+  # preference event (specification section 17) and the ADR-0017 erasure participant
+  - CONSENT_WITHDRAWN
+  - COMMUNICATION_PREFERENCE_CHANGED
+  - USER_DELETION_DUE
+  - ACCOUNT_ERASURE_REQUESTED
+  - TRUST_RISK_DELETION_CLEARED
+  - TRUST_RISK_DELETION_VETOED
 # Section 11, verbatim. Targets are not resolved to package names here: no package-level dependency
 # between domains exists in FIX-REPO-004 (see domains/README.md).
 sync_dependencies:

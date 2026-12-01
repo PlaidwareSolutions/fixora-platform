@@ -11,8 +11,11 @@
  */
 import { type AuditEventInput, recordAuditEvent } from '@fixora/platform-audit';
 import type { Database, Transaction } from '@fixora/platform-database';
-import type { SystemActorRegistry } from '@fixora/platform-events';
+import { SYSTEM_ACTORS, type SystemActorRegistry } from '@fixora/platform-events';
+import type { EventConsumer } from '@fixora/platform-idempotency';
 import { type Logger, NOOP_TELEMETRY, type Telemetry } from '@fixora/platform-observability';
+import type { Outbox } from '@fixora/platform-outbox';
+import type { ScheduledJob } from '@fixora/platform-scheduler';
 
 import {
   type CampaignCommandResult,
@@ -44,14 +47,29 @@ import {
   type SegmentCommandResult,
   createSegmentCommand,
 } from '../application/commands/segment-commands.js';
-import type { GrowthPorts } from '../application/ports/ports.js';
+import {
+  createContactConsumers,
+  createErasureConsumers,
+} from '../application/events/consumers.js';
+import {
+  type ErasurePassResult,
+  runErasureHardDeletePass,
+} from '../application/jobs/erasure-pass.js';
+import {
+  type GrowthJobSettings,
+  createEvaluateCampaignAudienceJob,
+  createProcessCampaignRecipientsJob,
+} from '../application/jobs/jobs.js';
+import type { AudienceCandidatesPort, GrowthPorts } from '../application/ports/ports.js';
 import { type GrowthQueries, createGrowthQueries } from '../application/queries/queries.js';
 import {
   attributionRepository,
   audienceRepository,
   campaignRepository,
   campaignRunRepository,
+  erasureRepository,
   lifecycleRepository,
+  operationRepository,
   recipientRepository,
 } from '../infrastructure/repositories/repositories.js';
 
@@ -67,7 +85,48 @@ export { GROWTH_APPLICATION_ERRORS } from '../domain/errors/growth-application-e
 export { GROWTH_ERRORS } from '../domain/errors/growth-errors.js';
 export { GROWTH_RULE_ERRORS } from '../domain/errors/growth-rule-errors.js';
 export { FREQUENCY_POLICY_NAME } from '../application/ports/ports.js';
+export {
+  ACCOUNT_SOURCE_DOMAIN,
+  CONTACT_CONSUMERS,
+  ERASURE_CONSUMERS,
+} from '../application/events/consumers.js';
+export { ERASURE_HARD_DELETE_ACTOR, resweepHorizonMs } from '../application/jobs/erasure-pass.js';
+export type { ErasurePassResult } from '../application/jobs/erasure-pass.js';
+export {
+  DEFAULT_GROWTH_JOB_SETTINGS,
+  EVALUATE_AUDIENCE_JOB,
+  EVALUATE_AUDIENCE_JOB_NAME,
+  PROCESS_RECIPIENTS_JOB,
+  PROCESS_RECIPIENTS_JOB_NAME,
+  derivedOperationId,
+  validateGrowthJobSettings,
+} from '../application/jobs/jobs.js';
+export type { GrowthJobSettings } from '../application/jobs/jobs.js';
+export {
+  GROWTH_AGGREGATE_OPERATION_CLASS_ID,
+  GROWTH_AGGREGATE_OPERATION_RETENTION,
+  createGrowthAggregateOperationRetention,
+} from '../application/jobs/retention.js';
+export { RUN_FAILURE_CODES, RUN_FAILED_ACTION } from '../application/commands/campaign-commands.js';
+export type { RunFailureCode } from '../application/commands/campaign-commands.js';
+export { GROWTH_EVENT_ERRORS } from '../domain/errors/growth-event-errors.js';
+export {
+  composeGrowthPorts,
+  createCampaignStaffGrantsAdapter,
+  createFrequencyPolicyAdapter,
+  createMarketingContactAdapter,
+  createPropertyRegionAdapter,
+} from '../application/ports/adapters.js';
 export type {
+  CampaignStaffGrantChecks,
+  ContactFactsSource,
+  GrowthPortSources,
+  PolicyEvaluator,
+  PropertyRegionSources,
+} from '../application/ports/adapters.js';
+export type {
+  AudienceCandidate,
+  AudienceCandidatesPort,
   CampaignStaffGrants,
   EquipmentAndServicePort,
   FrequencyPolicyAnswer,
@@ -118,6 +177,11 @@ export interface GrowthApplicationDeps {
   readonly logger: Logger;
   readonly telemetry?: Telemetry;
   readonly ports: GrowthPorts;
+  /**
+   * FIX-GROW-004 D-3: the transactional outbox; every event is appended in the transaction of its
+   * state change. Required: a composition without it is refused.
+   */
+  readonly outbox: Outbox;
   /**
    * G-GROW-003-1: the consent-read freshness bound. NOT DECIDED: every composition on `main` omits
    * it, so no send is requested. A test suite passes one to prove the recheck.
@@ -178,8 +242,19 @@ function requirePorts(ports: unknown): GrowthPorts {
   return ports as GrowthPorts;
 }
 
-export function composeGrowthApplication(deps: GrowthApplicationDeps): GrowthApplication {
+function requireOutbox(outbox: unknown): Outbox {
+  if (typeof (outbox as Partial<Outbox> | undefined)?.append !== 'function') {
+    throw new TypeError(
+      'composeGrowthApplication: outbox is required (FIX-GROW-004 D-3): events are written in the transaction of their state change',
+    );
+  }
+  return outbox as Outbox;
+}
+
+/** The runtime the commands, the worker's consumers and its jobs share (FIX-GROW-004 D-12). */
+function composeGrowthRuntime(deps: GrowthApplicationDeps): GrowthRuntime {
   const ports = requirePorts(deps.ports);
+  const outbox = requireOutbox(deps.outbox);
   const telemetry = deps.telemetry ?? NOOP_TELEMETRY;
   const registry = deps.systemActors;
   const runtime: GrowthRuntime = Object.freeze({
@@ -190,8 +265,11 @@ export function composeGrowthApplication(deps: GrowthApplicationDeps): GrowthApp
       recipients: recipientRepository,
       attributions: attributionRepository,
       lifecycle: lifecycleRepository,
+      erasures: erasureRepository,
+      operations: operationRepository,
     }),
     ports,
+    outbox,
     consentFreshness: deps.consentFreshness,
     attributionPolicy: deps.attributionPolicy,
     logger: deps.logger.child({ domain: 'growth' }),
@@ -199,7 +277,13 @@ export function composeGrowthApplication(deps: GrowthApplicationDeps): GrowthApp
     audit: (tx: Transaction, input: AuditEventInput) =>
       recordAuditEvent(tx, input, registry === undefined ? {} : { registry }),
     clock: deps.clock ?? (() => new Date()),
+    systemActors: registry ?? SYSTEM_ACTORS,
   });
+  return runtime;
+}
+
+export function composeGrowthApplication(deps: GrowthApplicationDeps): GrowthApplication {
+  const runtime = composeGrowthRuntime(deps);
   return Object.freeze({
     commands: Object.freeze({
       createCampaign: (tx: Transaction, input: CreateCampaignInput) =>
@@ -228,5 +312,48 @@ export function composeGrowthApplication(deps: GrowthApplicationDeps): GrowthApp
         updateLifecycleStateCommand(runtime, tx, input),
     }),
     queries: createGrowthQueries(runtime, deps.database),
+  });
+}
+
+export interface GrowthWorkerOptions extends Omit<GrowthApplicationDeps, 'database'> {
+  /** The worker's database: the jobs' and the pass's transactions. */
+  readonly database: Pick<Database, 'transaction'>;
+  /** Validated engineering settings of the two jobs (`validateGrowthJobSettings`). */
+  readonly jobs: GrowthJobSettings;
+  /** FIX-GROW-004 D-9: no composition on `main` passes one (no provider operation exists). */
+  readonly audienceCandidates?: AudienceCandidatesPort;
+}
+
+export interface GrowthWorker {
+  /** The two contact consumers (D-5). */
+  readonly consumers: readonly EventConsumer[];
+  /** The four erasure consumers (D-7). */
+  readonly erasureConsumers: readonly EventConsumer[];
+  readonly evaluateCampaignAudienceJob: ScheduledJob;
+  readonly processCampaignRecipientsJob: ScheduledJob;
+  /** ADR-0017 phase 3, exposed and not scheduled (D-7; the runbook's step 2). */
+  readonly runErasureHardDeletePass: (options: {
+    readonly batchSize: number;
+  }) => Promise<ErasurePassResult>;
+}
+
+/** The Growth side of `fixora-worker` (FIX-GROW-004 D-10, D-13) over one runtime. */
+export function createGrowthWorker(options: GrowthWorkerOptions): GrowthWorker {
+  const runtime = composeGrowthRuntime({ ...options, database: options.database as Database });
+  const jobDeps = {
+    runtime,
+    database: options.database,
+    settings: options.jobs,
+    ...(options.audienceCandidates === undefined
+      ? {}
+      : { audienceCandidates: options.audienceCandidates }),
+  };
+  return Object.freeze({
+    consumers: createContactConsumers(runtime),
+    erasureConsumers: createErasureConsumers(runtime),
+    evaluateCampaignAudienceJob: createEvaluateCampaignAudienceJob(jobDeps),
+    processCampaignRecipientsJob: createProcessCampaignRecipientsJob(jobDeps),
+    runErasureHardDeletePass: (pass: { readonly batchSize: number }) =>
+      runErasureHardDeletePass(runtime, options.database, pass),
   });
 }

@@ -1,0 +1,52 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:fixora:events:growth:campaign_send_requested:v1",
+  "title": "fixora.growth.campaign_send_requested payload, version 1",
+  "description": "Growth asks Engagement to deliver the campaign's message to one person (RequestCampaignSend: ELIGIBLE -> SEND_REQUESTED), written in the same transaction as the move, one per recipient, keyed by campaign_recipient_id (the interface agreed with FIX-ENG-007 on 2026-12-01, I-1). Engagement picks its template from campaign_type and resolves consent, preference and address itself, rechecking them at delivery; property_id is a reference Engagement ignores. CONFIDENTIAL: it names the person. Registered by FIX-GROW-004 Part A (plan section 3). Identifiers, closed codes and instants only: never a contact address, a consent or preference snapshot, a channel, a template, wording, a locale, quiet hours, a frequency figure, a segment value or a display name (Growth specification invariant 1 and section 18; Canonical Event Catalog section 20).",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "campaign_recipient_id",
+    "campaign_id",
+    "campaign_run_id",
+    "recipient_user_id",
+    "property_id",
+    "campaign_type",
+    "requested_at"
+  ],
+  "properties": {
+    "campaign_recipient_id": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "campaign_id": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "campaign_run_id": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "recipient_user_id": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "property_id": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "format": "uuid"
+    },
+    "campaign_type": {
+      "type": "string",
+      "enum": [
+        "SEASONAL_MAINTENANCE_REMINDER"
+      ]
+    },
+    "requested_at": {
+      "type": "string",
+      "format": "date-time"
+    }
+  }
+}

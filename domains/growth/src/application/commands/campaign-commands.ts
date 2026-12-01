@@ -34,14 +34,19 @@ import { type CampaignView, toCampaignView } from '../queries/dto.js';
 import {
   type CommandResult,
   type GrowthRuntime,
+  type SystemActor,
   type UserActor,
   auditChange,
   isReason,
   observed,
+  publish,
   requestInvalid,
   requireExpectedVersion,
   userActor,
 } from './runtime.js';
+
+/** FIX-GROW-004 D-2: the record a creation hands the event writer (a creation is not a machine move). */
+const CREATION_RECORD = Object.freeze({ aggregate: 'Campaign', operation: 'createCampaign' });
 
 /**
  * The campaign commands of FIX-GROW-002 (specification section 7; plan D-2 to D-8, D-14). Each
@@ -50,7 +55,9 @@ import {
  * version (FIX-API-004), applies the FIX-GROW-003 operation (which evaluates the founder-decided
  * rules: OD-W9-04, OD-W9-06, OD-W9-07, invariant 6), saves the minted change under the version it
  * read, records what the step decided, and audits with the reason, all in the caller's transaction.
- * A refusal writes nothing. No event is written here: FIX-GROW-004 adds the outbox rows.
+ * A refusal writes nothing. Since FIX-GROW-004 Part A (D-2) every save hands its record to the event
+ * writer in the same transaction: `CAMPAIGN_CREATED`, `CAMPAIGN_SCHEDULED` and `CAMPAIGN_RUN_STARTED`
+ * are appended to the outbox; a validation, pause or completion announces none (section 9 names none).
  */
 
 export type CampaignCommandResult = CommandResult<CampaignView>;
@@ -171,6 +178,8 @@ export function createCampaignCommand(
       displayName: input.displayName as string,
       createdByUserId: actor.userId,
     });
+    // FIX-GROW-004 D-2: CAMPAIGN_CREATED in this transaction
+    await publish(runtime, tx, actor, CREATION_RECORD, { campaign: created });
     await auditChange(runtime, tx, {
       actor,
       action: 'growth.campaign.created',
@@ -297,6 +306,7 @@ export function validateCampaignCommand(
       campaignVersionId: contents.version.id,
       validatedByUserId: target.actor.userId,
     });
+    await publish(runtime, tx, target.actor, move.transition, { campaign: saved });
     await auditChange(runtime, tx, {
       actor: target.actor,
       action: 'growth.campaign.validated',
@@ -396,11 +406,17 @@ export function scheduleCampaignCommand(
       campaignVersionId: version.id,
       scheduledFor,
     });
-    await campaigns.recordApproval(tx, {
+    const approval = await campaigns.recordApproval(tx, {
       campaignId: campaign.id,
       version: campaignVersion,
       campaignVersionId: version.id,
       approvedByUserId: target.actor.userId,
+    });
+    // FIX-GROW-004 D-2: CAMPAIGN_SCHEDULED with the run and the approval as recorded
+    await publish(runtime, tx, target.actor, move.transition, {
+      campaign: saved,
+      run,
+      approvedAt: approval.approvedAt,
     });
     await auditChange(runtime, tx, {
       actor: target.actor,
@@ -458,11 +474,13 @@ export function startCampaignRunCommand(
     const run = await runOf(runtime, tx, campaign.id, decisions.approvedVersionId);
     const move = startCampaignRun(campaign, run, decisions.approvedVersionId);
     const saved = await save(runtime, tx, move);
-    await runtime.repositories.runs.recordRunStarted(tx, {
+    const started = await runtime.repositories.runs.recordRunStarted(tx, {
       id: run.id,
       version: run.version,
       at: runtime.clock(),
     });
+    // FIX-GROW-004 D-2: CAMPAIGN_RUN_STARTED with the start as recorded
+    await publish(runtime, tx, target.actor, move.transition, { campaign: saved, run: started });
     await auditChange(runtime, tx, {
       actor: target.actor,
       action: 'growth.campaign.run_started',
@@ -495,6 +513,7 @@ export function pauseCampaignCommand(
     const campaign = await loadForCommand(runtime, tx, target.campaignId, target.expectedVersion);
     const move = pauseCampaign(campaign, 'STAFF');
     const saved = await save(runtime, tx, move);
+    await publish(runtime, tx, target.actor, move.transition, { campaign: saved });
     await auditChange(runtime, tx, {
       actor: target.actor,
       action: 'growth.campaign.paused',
@@ -502,6 +521,67 @@ export function pauseCampaignCommand(
       reason: target.reason,
       before: stateVersion(campaign),
       after: { ...stateVersion(saved), pause_cause: 'STAFF' },
+    });
+    return {
+      outcome: 'changed',
+      aggregateId: campaign.id,
+      data: await campaignView(runtime, tx, campaign.id),
+    };
+  });
+}
+
+/** FIX-GROW-004 D-10: why a job paused a run (OD-W9-24 A); closed codes, never free text. */
+export const RUN_FAILURE_CODES = Object.freeze([
+  'AUDIENCE_SOURCE_UNAVAILABLE',
+  'AUDIENCE_SOURCE_REFUSED',
+  'AUDIENCE_UNREADABLE',
+  'STEP_CONTRACT_FAULT',
+] as const);
+export type RunFailureCode = (typeof RUN_FAILURE_CODES)[number];
+
+/** The audit action of a run a job paused (OD-W9-24 A: what the named engineer reads). */
+export const RUN_FAILED_ACTION = 'growth.campaign.run_failed';
+
+/**
+ * `PauseCampaign`'s system path (FIX-GROW-004 D-10; OD-W9-24 A placeholder: "a campaign run that
+ * fails stops (`PAUSED`), sends nothing more, and records an audit row"): `RUNNING -> PAUSED` with
+ * cause `RUN_FAILED`, by a registered job actor, in its own transaction, saved under the version it
+ * read. No route reaches it; no staff reason exists, so the closed failure code is the audit reason.
+ * A campaign no longer `RUNNING` answers `unchanged` (a pause or completion got there first).
+ */
+export function pauseCampaignOnRunFailure(
+  runtime: GrowthRuntime,
+  tx: Transaction,
+  input: { readonly actor: SystemActor; readonly campaignId: string; readonly code: RunFailureCode },
+): Promise<CampaignCommandResult> {
+  const name = 'PauseCampaign';
+  return observed(runtime, name, { type: 'Campaign', id: input.campaignId }, async () => {
+    if (input.actor.type !== 'system' || !isUuid(input.actor.actorId)) {
+      throw new TypeError(`${name}: the run-failure pause is a registered system actor's`);
+    }
+    if (!(RUN_FAILURE_CODES as readonly string[]).includes(input.code)) {
+      throw new TypeError(`${name}: a closed run-failure code is required`);
+    }
+    if (!isUuid(input.campaignId)) throw requestInvalid(['campaign_id']);
+    const campaign = await runtime.repositories.campaigns.loadCampaign(tx, input.campaignId);
+    if (campaign === undefined) throw new AppError(GROWTH_CAMPAIGN_NOT_FOUND);
+    if (campaign.state !== 'RUNNING') {
+      return {
+        outcome: 'unchanged',
+        aggregateId: campaign.id,
+        data: await campaignView(runtime, tx, campaign.id),
+      };
+    }
+    const move = pauseCampaign(campaign, 'RUN_FAILED');
+    const saved = await save(runtime, tx, move);
+    await publish(runtime, tx, input.actor, move.transition, { campaign: saved });
+    await auditChange(runtime, tx, {
+      actor: input.actor,
+      action: RUN_FAILED_ACTION,
+      resource: { type: 'campaign', id: campaign.id },
+      reason: input.code,
+      before: stateVersion(campaign),
+      after: { ...stateVersion(saved), pause_cause: 'RUN_FAILED', failure_code: input.code },
     });
     return {
       outcome: 'changed',
@@ -530,6 +610,7 @@ export function completeCampaignCommand(
     const run = open ?? (await runOf(runtime, tx, campaign.id, decisions.approvedVersionId));
     const move = completeCampaign(campaign, run);
     const saved = await save(runtime, tx, move);
+    await publish(runtime, tx, target.actor, move.transition, { campaign: saved });
     await runtime.repositories.runs.recordRunEnded(tx, {
       id: run.id,
       version: run.version,

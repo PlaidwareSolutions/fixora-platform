@@ -40,6 +40,7 @@ import {
   auditChange,
   growthActor,
   observed,
+  publish,
   requestInvalid,
 } from './runtime.js';
 
@@ -113,15 +114,26 @@ function readRecipientInput(
   };
 }
 
-async function saveAndAudit(
+/**
+ * Saves the minted move by compare-and-set, appends its event in the same transaction (FIX-GROW-004
+ * D-2: `CAMPAIGN_RECIPIENT_ELIGIBLE`, `_SUPPRESSED` or `CAMPAIGN_SEND_REQUESTED`; none for an
+ * ineligible one) and audits it. Shared by the recipient commands and the FIX-GROW-004 consumers.
+ */
+export async function saveAndAudit(
   runtime: GrowthRuntime,
   tx: Transaction,
   actor: GrowthActor,
   before: CampaignRecipient,
   move: RecipientMove,
   extra: Readonly<Record<string, unknown>>,
+  context: { readonly run: CampaignRun; readonly campaign?: Campaign },
 ): Promise<CampaignRecipient> {
   const saved = await runtime.repositories.recipients.saveRecipientState(tx, move.change);
+  await publish(runtime, tx, actor, move.transition, {
+    recipient: saved,
+    run: context.run,
+    ...(context.campaign === undefined ? {} : { campaign: context.campaign }),
+  });
   await auditChange(runtime, tx, {
     actor,
     // the FIX-GROW-003 operation name in the audit action's snake case (`suppress_recipient`)
@@ -203,9 +215,15 @@ export function evaluateRecipientCommand(
         contact,
         frequency: frequency?.decision,
       });
-      const saved = await saveAndAudit(runtime, tx, actor, recipient, move, {
-        frequency_policy: frequency?.record ?? null,
-      });
+      const saved = await saveAndAudit(
+        runtime,
+        tx,
+        actor,
+        recipient,
+        move,
+        { frequency_policy: frequency?.record ?? null },
+        context,
+      );
       return { outcome: 'changed', aggregateId: recipientId, data: toRecipientStatus(saved) };
     },
   );
@@ -229,8 +247,9 @@ const isStale = (error: unknown): boolean =>
  * (G-GROW-003-1) the send is refused (`GROWTH_SEND_NOT_PERMITTED`, `CONSENT_FRESHNESS_UNDECIDED`)
  * and the recipient stays `ELIGIBLE`. A send request commits only while the campaign is `RUNNING`
  * (the repository's share lock on the campaign row, FIX-GROW-003 D-7). Growth never calls a
- * delivery provider and renders nothing (invariant 1): the request is a state, and FIX-GROW-004
- * writes its event.
+ * delivery provider and renders nothing (invariant 1): the request is a state and its
+ * `CAMPAIGN_SEND_REQUESTED` event, written in the same transaction (FIX-GROW-004 D-4), which
+ * Engagement consumes.
  */
 export function requestCampaignSendCommand(
   runtime: GrowthRuntime,
@@ -281,9 +300,16 @@ export function requestCampaignSendCommand(
             },
             clock(),
           );
-          const saved = await saveAndAudit(runtime, tx, actor, recipient, move, {
-            frequency_policy: frequency.record,
-          });
+          // FIX-GROW-004 D-4: CAMPAIGN_SEND_REQUESTED commits with the move or not at all
+          const saved = await saveAndAudit(
+            runtime,
+            tx,
+            actor,
+            recipient,
+            move,
+            { frequency_policy: frequency.record },
+            context,
+          );
           return { outcome: 'changed', aggregateId: recipientId, data: toRecipientStatus(saved) };
         } catch (error) {
           if (isStale(error) && attempt < CONTACT_READ_ATTEMPTS) continue;
@@ -337,9 +363,17 @@ export function recordCampaignConversionCommand(
         },
         runtime.attributionPolicy,
       );
-      const saved = await saveAndAudit(runtime, tx, actor, recipient, move, {
-        source_event_type: input.sourceEventType,
-      });
+      const run = await runtime.repositories.runs.loadRun(tx, recipient.campaignRunId);
+      if (run === undefined) throw new AppError(GROWTH_CAMPAIGN_RUN_NOT_FOUND);
+      const saved = await saveAndAudit(
+        runtime,
+        tx,
+        actor,
+        recipient,
+        move,
+        { source_event_type: input.sourceEventType },
+        { run },
+      );
       return { outcome: 'changed', aggregateId: recipientId, data: toRecipientStatus(saved) };
     },
   );

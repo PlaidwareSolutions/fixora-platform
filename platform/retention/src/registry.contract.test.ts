@@ -777,7 +777,7 @@ describe('the real retention registry (FD-14 statement 8)', () => {
         'operations.ops_case_signals',
         'INTERNAL',
       ],
-      // FIX-GROW-001 D-17: every growth table, deferred (OD-W9-21; the key class until FIX-GROW-004, FIX-GROW-002 D-13)
+      // FIX-GROW-001 D-17: every growth table, deferred (OD-W9-21); the key class active since FIX-GROW-004 D-14
       [
         'growth-audience-definition',
         'deferred',
@@ -845,10 +845,18 @@ describe('the real retention registry (FD-14 statement 8)', () => {
       ],
       [
         'growth-aggregate-operation',
-        'deferred',
+        'active',
         '@fixora/domain-growth',
         'growth.aggregate_operations',
         'INTERNAL',
+      ],
+      // FIX-GROW-004 D-14: the erasure tombstones, deferred; the key class active
+      [
+        'growth-erasure-intent',
+        'deferred',
+        '@fixora/domain-growth',
+        'growth.erasure_intents',
+        'CONFIDENTIAL',
       ],
       // FIX-INT-001 D-15: every intelligence table, deferred (OD-W9-21; the key class until FIX-INT-002)
       [

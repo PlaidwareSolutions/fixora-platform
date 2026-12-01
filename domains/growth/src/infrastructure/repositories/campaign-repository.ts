@@ -547,6 +547,24 @@ export function createCampaignRepository(): CampaignRepository {
         complete: rows.length > 0 && known.length === rows.length,
       });
     },
+
+    async listCampaignsInState(tx: Transaction, state, limit) {
+      const operation = 'listCampaignsInState';
+      assertTransaction(tx, operation);
+      assertThat(isCampaignState(state), operation, 'state', 'a campaign state');
+      assertThat(
+        Number.isSafeInteger(limit) && limit >= 1 && limit <= 500,
+        operation,
+        'limit',
+        'an integer from 1 to 500',
+      );
+      const { rows } = await tx.query<CampaignRow>(
+        `SELECT ${CAMPAIGN_COLUMNS} FROM growth.campaigns
+         WHERE state = $1 ORDER BY state_changed_at, id LIMIT $2`,
+        [state, limit],
+      );
+      return Object.freeze(rows.map(toCampaign));
+    },
   });
 }
 

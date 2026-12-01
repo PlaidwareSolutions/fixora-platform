@@ -1,7 +1,9 @@
 import type { AuditEventInput } from '@fixora/platform-audit';
 import { type Transaction, VERSION_CONFLICT } from '@fixora/platform-database';
 import { AppError, isAppError } from '@fixora/platform-errors';
+import type { SystemActorRegistry } from '@fixora/platform-events';
 import { type Counter, type Logger, defineCounter } from '@fixora/platform-observability';
+import type { Outbox } from '@fixora/platform-outbox';
 import type { JsonValue } from '@fixora/shared-types';
 
 import type {
@@ -9,13 +11,16 @@ import type {
   AudienceRepository,
   CampaignRepository,
   CampaignRunRepository,
+  ErasureRepository,
   LifecycleRepository,
+  OperationRepository,
   RecipientRepository,
 } from '../../domain/aggregates/model.js';
 import { GROWTH_REQUEST_INVALID } from '../../domain/errors/growth-application-errors.js';
 import { isRecord, isUuid } from '../../domain/value-objects/checks.js';
 import { GROWTH_DOMAIN, growthLogContext } from '../../domain/value-objects/log-context.js';
 import type { OperationAggregate } from '../../domain/value-objects/vocabulary.js';
+import { type EventFacts, type EventRecord, publishRecord } from '../events/growth-events.js';
 import type { GrowthPorts } from '../ports/ports.js';
 
 /**
@@ -64,11 +69,17 @@ export interface GrowthRepositories {
   readonly recipients: RecipientRepository;
   readonly attributions: AttributionRepository;
   readonly lifecycle: LifecycleRepository;
+  /** FIX-GROW-004 D-7: the erasure tombstones and the deletion of a person's records. */
+  readonly erasures: ErasureRepository;
+  /** FIX-GROW-004 D-10: the jobs' idempotency keys (`growth.aggregate_operations`). */
+  readonly operations: OperationRepository;
 }
 
 export interface GrowthRuntime {
   readonly repositories: GrowthRepositories;
   readonly ports: GrowthPorts;
+  /** FIX-GROW-004 D-3: the transactional outbox every event is appended to, in the change's transaction. */
+  readonly outbox: Outbox;
   /**
    * G-GROW-003-1 (lead item): how old the live consent read may be when a send is requested. NOT
    * DECIDED: every composition on `main` passes `undefined`, so no send is requested and the
@@ -81,6 +92,15 @@ export interface GrowthRuntime {
   readonly counter: Counter;
   readonly audit: (tx: Transaction, input: AuditEventInput) => Promise<unknown>;
   readonly clock: () => Date;
+  /** FIX-GROW-004 D-12: the registry the consumers and jobs take their actor ids from. */
+  readonly systemActors: SystemActorRegistry;
+}
+
+/** A registered system actor's id by key (ADR-0012 R4); an unregistered key is a `TypeError`. */
+export function systemActorOf(runtime: GrowthRuntime, key: string): SystemActor {
+  const entry = runtime.systemActors.entries.find((e) => e.key === key);
+  if (entry === undefined) throw new TypeError(`${key}: no registered system actor`);
+  return Object.freeze({ type: 'system', actorId: entry.actor_id });
 }
 
 export interface CommandResult<D> {
@@ -136,6 +156,20 @@ export function isReason(value: unknown): value is string {
 }
 
 type AuditValue = JsonValue;
+
+/**
+ * FIX-GROW-004 D-2: appends the event the record announces (or none, by the one table), in the
+ * caller's transaction. Never caught: a refused append rolls the state change back.
+ */
+export function publish(
+  runtime: GrowthRuntime,
+  tx: Transaction,
+  actor: GrowthActor,
+  record: EventRecord,
+  facts: EventFacts,
+): Promise<void> {
+  return publishRecord(runtime.outbox, tx, record, actorRef(actor), facts);
+}
 
 /** The audit row of a change (D-14): the actor, the action, the record, before and after, the reason. */
 export async function auditChange(

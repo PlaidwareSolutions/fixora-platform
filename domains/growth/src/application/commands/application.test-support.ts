@@ -1,13 +1,21 @@
 import { randomUUID } from 'node:crypto';
+import { dirname } from 'node:path';
+import { fileURLToPath } from 'node:url';
 
 import type { Database, Transaction } from '@fixora/platform-database';
-import { SYSTEM_ACTORS, type SystemActorRegistry } from '@fixora/platform-events';
+import {
+  SYSTEM_ACTORS,
+  type SystemActorRegistry,
+  findRepositoryRoot,
+  loadEventContracts,
+} from '@fixora/platform-events';
 import {
   type MemorySink,
   createLogger,
   createMemorySink,
   runWithContext,
 } from '@fixora/platform-observability';
+import { type Outbox, createOutbox } from '@fixora/platform-outbox';
 
 import {
   type GrowthApplication,
@@ -47,6 +55,16 @@ export const TEST_REGISTRY: SystemActorRegistry = Object.freeze({
     }),
   ]),
 });
+
+/** The registered event contracts, read from the repository (FIX-GROW-004 suites). */
+const root = findRepositoryRoot(dirname(fileURLToPath(import.meta.url)));
+if (root === undefined) throw new Error('no repository root');
+export const contracts = loadEventContracts({ repositoryRoot: root });
+
+/** The real outbox over the registered contracts and the test registry (FIX-GROW-004 D-3). */
+export function testOutbox(): Outbox {
+  return createOutbox({ contracts, registry: TEST_REGISTRY });
+}
 
 /** A test freshness bound: a test policy, never the G-GROW-003-1 value. */
 export const TEST_FRESHNESS = Object.freeze({
@@ -126,12 +144,13 @@ export interface Harness {
   readonly app: GrowthApplication;
   readonly scripted: ScriptedPorts;
   readonly sink: MemorySink;
+  readonly outbox: Outbox;
 }
 
 export function composeFor(
   database: Database,
   options: Partial<
-    Pick<GrowthApplicationDeps, 'consentFreshness' | 'attributionPolicy' | 'clock'>
+    Pick<GrowthApplicationDeps, 'consentFreshness' | 'attributionPolicy' | 'clock' | 'outbox'>
   > = {},
 ): Harness {
   const scripted = new ScriptedPorts();
@@ -141,14 +160,16 @@ export function composeFor(
     sink,
     level: 'debug',
   });
+  const outbox = options.outbox ?? testOutbox();
   const app = composeGrowthApplication({
     database,
     logger,
     ports: scripted.ports,
     systemActors: TEST_REGISTRY,
     ...options,
+    outbox,
   });
-  return { app, scripted, sink };
+  return { app, scripted, sink, outbox };
 }
 
 /** A unit of work with the correlation an audit row needs (a request's, in production). */

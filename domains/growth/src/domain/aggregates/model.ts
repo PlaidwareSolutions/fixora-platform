@@ -255,6 +255,12 @@ export interface CampaignRepository {
    * definition's and each of its segments'.
    */
   listVersionDrafters(tx: Transaction, campaignVersionId: string): Promise<VersionDrafters>;
+  /** FIX-GROW-004 D-10: up to `limit` campaigns in the state, oldest state change first. */
+  listCampaignsInState(
+    tx: Transaction,
+    state: CampaignState,
+    limit: number,
+  ): Promise<readonly Campaign[]>;
 }
 
 // campaign run aggregate (decision D-10) -------------------------------------------------------
@@ -362,6 +368,15 @@ export interface RecipientRepository {
   /** `GROWTH_WRITE_CONFLICT` when the recipient is no longer in `expectedState`. */
   saveRecipientState(tx: Transaction, change: RecipientStateChange): Promise<CampaignRecipient>;
   /** FIX-GROW-002 `GetCampaignRun`: how many recipients of the run hold each state. */
+  /**
+   * FIX-GROW-004 D-5: up to `limit` recipients of the user still `CANDIDATE` or `ELIGIBLE`, in every
+   * run, oldest first.
+   */
+  listPendingRecipientsOfUser(
+    tx: Transaction,
+    recipientUserId: string,
+    limit: number,
+  ): Promise<readonly CampaignRecipient[]>;
   countRecipientsByState(
     tx: Transaction,
     campaignRunId: string,
@@ -440,4 +455,78 @@ export interface OperationRepository {
     aggregate: { readonly type: OperationAggregate; readonly id: string },
     operationId: string,
   ): Promise<string | undefined>;
+  /** FIX-GROW-004 D-14: deletes up to `limit` keys recorded at or before `cutoff`; the count. */
+  expireOperations(tx: Transaction, cutoff: Date, limit: number): Promise<number>;
+  /** FIX-GROW-004 D-14: the oldest key recorded at or before `cutoff`, or `null`. */
+  oldestOverdueOperation(tx: Transaction, cutoff: Date): Promise<Date | null>;
+}
+
+// erasure intent (FIX-GROW-004 D-7; ADR-0017) ---------------------------------------------------
+
+export type ErasurePhase = 'REQUESTED' | 'CLEARED' | 'VETOED' | 'DELETED';
+
+/** The Growth tombstone of a user's account erasure (`growth.erasure_intents`). */
+export interface ErasureIntent {
+  readonly id: string;
+  readonly userId: string;
+  /** The Customer & Identity deletion intent this one follows; `null` until it is known. */
+  readonly accountIntentId: string | null;
+  readonly generation: number;
+  readonly phase: ErasurePhase;
+  readonly requestedAt: Date;
+  readonly erasableFrom: Date | null;
+  readonly decidedAt: Date | null;
+  readonly deletedAt: Date | null;
+  readonly version: number;
+}
+
+export interface ErasureIntentChange {
+  readonly id: string;
+  readonly version: number;
+  readonly phase: ErasurePhase;
+  readonly accountIntentId: string | null;
+  readonly generation: number;
+  readonly requestedAt: Date;
+  readonly erasableFrom: Date | null;
+  readonly decidedAt: Date | null;
+  readonly deletedAt: Date | null;
+}
+
+export interface ErasedRecordCounts {
+  readonly attributions: number;
+  readonly recipients: number;
+  readonly lifecycleStates: number;
+}
+
+export interface ErasureRepository {
+  findIntentByAccountIntent(
+    tx: Transaction,
+    accountIntentId: string,
+  ): Promise<ErasureIntent | undefined>;
+  /** Inserts the open intent of the user, or returns the one that exists (`created: false`). */
+  openIntent(
+    tx: Transaction,
+    input: {
+      readonly userId: string;
+      readonly accountIntentId: string | null;
+      readonly generation: number;
+      readonly requestedAt: Date;
+    },
+  ): Promise<{ readonly created: boolean; readonly intent: ErasureIntent }>;
+  /** Writes the given fields under the version (compare and bump); the guard decides the move. */
+  saveIntent(tx: Transaction, change: ErasureIntentChange): Promise<ErasureIntent>;
+  /** Locks and re-reads one intent (`FOR UPDATE`). */
+  lockIntent(tx: Transaction, id: string): Promise<ErasureIntent | undefined>;
+  /** Whether the user has any erasure intent, in any phase: no recipient is created for them. */
+  hasErasureIntent(tx: Transaction, userId: string): Promise<boolean>;
+  /** DELETED intents erased at or after `since` (the re-sweep horizon), newest first. */
+  listRecentlyErased(
+    tx: Transaction,
+    since: Date,
+    limit: number,
+  ): Promise<readonly ErasureIntent[]>;
+  /** Up to `limit` cleared intents whose window ended at or before `asOf`, oldest window first. */
+  listErasable(tx: Transaction, asOf: Date, limit: number): Promise<readonly ErasureIntent[]>;
+  /** Deletes the user's attributions, campaign recipients and lifecycle state; the counts. */
+  deleteUserRecords(tx: Transaction, userId: string): Promise<ErasedRecordCounts>;
 }

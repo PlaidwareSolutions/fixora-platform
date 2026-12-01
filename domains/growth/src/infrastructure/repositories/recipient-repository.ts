@@ -171,6 +171,25 @@ export function createRecipientRepository(): RecipientRepository {
       return Object.freeze(rows.map(toRecipient));
     },
 
+    async listPendingRecipientsOfUser(tx: Transaction, recipientUserId, limit) {
+      const operation = 'listPendingRecipientsOfUser';
+      assertTransaction(tx, operation);
+      assertThat(isUuid(recipientUserId), operation, 'recipientUserId', 'a lowercase uuid');
+      assertThat(
+        Number.isSafeInteger(limit) && limit >= 1 && limit <= MAX_PAGE,
+        operation,
+        'limit',
+        `an integer from 1 to ${String(MAX_PAGE)}`,
+      );
+      const { rows } = await tx.query<RecipientRow>(
+        `SELECT ${COLUMNS} FROM growth.campaign_recipients
+         WHERE recipient_user_id = $1 AND state IN ('CANDIDATE', 'ELIGIBLE')
+         ORDER BY created_at, id LIMIT $2`,
+        [recipientUserId, limit],
+      );
+      return Object.freeze(rows.map(toRecipient));
+    },
+
     async saveRecipientState(tx: Transaction, change) {
       const operation = 'saveRecipientState';
       assertTransaction(tx, operation);
