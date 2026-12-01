@@ -1,4 +1,4 @@
--- 0113_identity-ecosystem-permissions.sql (FIX-ECO-002)
+-- 0114_identity-ecosystem-permissions.sql (FIX-ECO-002)
 -- owner: customer-identity
 --
 -- The permissions Ecosystem Platform declares for its staff routes under /api/v1/manage/partners and

@@ -4,6 +4,7 @@ import type { Transaction } from '@fixora/platform-database';
 import { findRepositoryRoot, loadEventContracts } from '@fixora/platform-events';
 import { createLogger, createMemorySink, runWithContext } from '@fixora/platform-observability';
 import { createOutbox } from '@fixora/platform-outbox';
+import { readOutboxEvents } from '@fixora/platform-outbox/testing';
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 
 import {
@@ -56,6 +57,21 @@ const KINDS: readonly ManualActionKindDeclaration[] = Object.freeze([
     targetType: 'ELIGIBILITY_BLOCK',
     duty: 'ELIGIBILITY_OVERRIDE',
   },
+  // FIX-OPS-005 D-7: a second-person duty and a money duty, each with a port
+  {
+    kind: 'TEST_ROLE_CHANGE',
+    owningDomain: 'customer-identity',
+    operation: 'assignStaffRole',
+    targetType: 'USER',
+    duty: 'STAFF_ROLE_CHANGE',
+  },
+  {
+    kind: 'TEST_MONEY',
+    owningDomain: 'commerce',
+    operation: 'issueRefund',
+    targetType: 'PAYMENT',
+    duty: 'MONEY',
+  },
   {
     kind: 'TEST_NO_PORT',
     owningDomain: 'service-execution',
@@ -101,6 +117,8 @@ describe('FIX-OPS-002 Part 2: manual-action commands', () => {
         TEST_TAKEOVER: port('TEST_TAKEOVER'),
         TEST_CONFIRM: port('TEST_CONFIRM'),
         TEST_OVERRIDE: port('TEST_OVERRIDE'),
+        TEST_ROLE_CHANGE: port('TEST_ROLE_CHANGE'),
+        TEST_MONEY: port('TEST_MONEY'),
       },
       manualActionPortTimeoutMs: 200,
     });
@@ -586,5 +604,101 @@ describe('FIX-OPS-002 Part 2: manual-action commands', () => {
     expect(invalid.details).toEqual({
       fields: ['execution_operation_id', 'expected_version', 'manual_action_id'],
     });
+  });
+
+  // ---- FIX-OPS-005 D-7: the invariant battery (specification section 6, OD-W8-04) ------------------
+
+  /**
+   * What a refused step could have written (review M3): the action and its case, every audit row of
+   * the actors, and every outbox row of the action and of its case.
+   */
+  const traceOf = async (actionId: string, actorIds: readonly string[]) => {
+    const row = await loadAction(actionId);
+    const served =
+      row?.opsCaseId === null || row?.opsCaseId === undefined
+        ? undefined
+        : await run((tx) => opsCaseRepository.loadCase(tx, row.opsCaseId ?? ''));
+    const audits: string[] = [];
+    for (const id of actorIds) {
+      for (const r of await auditsOf(id)) audits.push(`${r.action}:${r.resource_id ?? ''}`);
+    }
+    const outbox: string[] = [];
+    for (const id of [actionId, row?.opsCaseId ?? '']) {
+      if (id === '') continue;
+      for (const e of await readOutboxEvents(db(), { aggregateId: id })) outbox.push(e.event_type);
+    }
+    return JSON.stringify({
+      action: [row?.state, row?.version],
+      case: [served?.state, served?.version],
+      audits: audits.sort(),
+      outbox: outbox.sort(),
+    });
+  };
+
+  test('FIX-OPS-005 invariant 3 (OD-W8-04): a second-person duty cannot be authorized by its proposer; refused with its code, nothing written; another person can', async () => {
+    const proposer = user();
+    const proposed = await propose(proposer, {
+      actionKind: 'TEST_ROLE_CHANGE',
+      targetType: 'USER',
+    });
+    const id = proposed.manual_action.id;
+    const before = await traceOf(id, [proposer.userId]);
+    await expect(
+      run((tx) =>
+        app.commands.authorizeManualAction(tx, {
+          actor: proposer,
+          actionId: id,
+          expectedVersion: proposed.manual_action.version,
+          signedInRecently: true,
+        }),
+      ),
+    ).rejects.toMatchObject({ code: 'OPERATIONS_SECOND_PERSON_REQUIRED' });
+    expect(await traceOf(id, [proposer.userId])).toBe(before);
+    const second = user();
+    const done = await run((tx) =>
+      app.commands.authorizeManualAction(tx, {
+        actor: second,
+        actionId: id,
+        expectedVersion: proposed.manual_action.version,
+        signedInRecently: true,
+      }),
+    );
+    expect(done.data.manual_action).toMatchObject({
+      state: 'AUTHORIZED',
+      authorized_by_user_id: second.userId,
+    });
+  });
+
+  test('FIX-OPS-005 (OD-W8-04): money with no named amount is refused to everyone, nothing written', async () => {
+    const proposer = user();
+    const proposed = await propose(proposer, { actionKind: 'TEST_MONEY', targetType: 'PAYMENT' });
+    const id = proposed.manual_action.id;
+    const other = user();
+    const before = await traceOf(id, [proposer.userId, other.userId]);
+    for (const actor of [proposer, other]) {
+      await expect(
+        run((tx) =>
+          app.commands.authorizeManualAction(tx, {
+            actor,
+            actionId: id,
+            expectedVersion: proposed.manual_action.version,
+            signedInRecently: true,
+          }),
+        ),
+      ).rejects.toMatchObject({ code: 'OPERATIONS_MONEY_AMOUNT_UNNAMED' });
+    }
+    expect(await traceOf(id, [proposer.userId, other.userId])).toBe(before);
+  });
+
+  test('FIX-OPS-005 invariant 6: an action that was never authorized cannot be executed; refused, never calls, nothing written', async () => {
+    const actor = user();
+    const proposed = await propose(actor);
+    const id = proposed.manual_action.id;
+    const before = await traceOf(id, [actor.userId]);
+    await expect(claim(actor, id, proposed.manual_action.version)).rejects.toMatchObject({
+      code: 'OPERATIONS_MANUAL_ACTION_MOVE_NOT_ALLOWED',
+    });
+    expect(callsFor(proposed.manual_action.target_id)).toEqual([]);
+    expect(await traceOf(id, [actor.userId])).toBe(before);
   });
 });

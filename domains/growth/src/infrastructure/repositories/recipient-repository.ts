@@ -8,6 +8,9 @@ import {
   GROWTH_CAMPAIGN_RECIPIENT_NOT_FOUND,
   GROWTH_WRITE_CONFLICT,
 } from '../../domain/errors/growth-errors.js';
+import { GROWTH_SEND_NOT_PERMITTED } from '../../domain/errors/growth-rule-errors.js';
+import { isMintedChange } from '../../domain/state-machines/changes.js';
+import { SENDING_CAMPAIGN_STATE } from '../../domain/state-machines/transitions.js';
 import { assertThat, isCode, isDate, isRecord, isUuid } from '../../domain/value-objects/checks.js';
 import {
   type RecipientState,
@@ -25,9 +28,12 @@ import { assertTransaction, write } from './sql.js';
  * of one run never serialize on the run's version during fan-out; a move to the state already
  * held is refused (review m-3). The consent-read instant is written once: a later move passes
  * null or the same instant, and a different one is refused by `campaign_recipients_consent_fixed`
- * as `GROWTH_WRITE_CONFLICT` (review m-2). Which moves are legal is
- * FIX-GROW-003's; the schema holds the evidence shape (a reason exactly for a refusal; the
- * consent-read instant for a send request and after).
+ * as `GROWTH_WRITE_CONFLICT` (review m-2). A state is saved only from a change a FIX-GROW-003
+ * operation minted (its decision D-2), so which moves are legal is the machine's; the schema holds
+ * the evidence shape (a reason exactly for a refusal; the consent-read instant for a send request
+ * and after). A send request is saved only while the campaign is `RUNNING`, read under a share lock
+ * on the campaign row (FIX-GROW-003 decision D-7): once a pause commits, no send request commits
+ * after it, and a pause in flight is waited for and then refuses the send request.
  */
 
 const COLUMNS =
@@ -63,6 +69,27 @@ const toRecipient = (row: RecipientRow): CampaignRecipient =>
 const SELECT_SQL = `SELECT ${COLUMNS} FROM growth.campaign_recipients WHERE id = $1`;
 /** The largest page a caller may ask for: an engineering bound, not a product rule. */
 const MAX_PAGE = 500;
+
+/**
+ * FIX-GROW-003 decision D-7 ("`PAUSED` stops further send requests in the same transaction that
+ * pauses"): the campaign row is share-locked and its state read in this transaction. A pause that
+ * committed is seen; a pause in flight holds the row and is waited for, and its committed state is
+ * then read (READ COMMITTED re-reads a locked row's latest version). An unknown recipient falls
+ * through to the not-found answer of the save.
+ */
+async function assertCampaignSending(tx: Transaction, recipientId: string): Promise<void> {
+  const { rows } = await tx.query<{ readonly state: string } & QueryRow>(
+    `SELECT c.state FROM growth.campaign_recipients r
+       JOIN growth.campaign_runs u ON u.id = r.campaign_run_id
+       JOIN growth.campaigns c ON c.id = u.campaign_id
+     WHERE r.id = $1 FOR SHARE OF c`,
+    [recipientId],
+  );
+  const campaign = rows[0];
+  if (campaign !== undefined && campaign.state !== SENDING_CAMPAIGN_STATE) {
+    throw new AppError(GROWTH_SEND_NOT_PERMITTED, { details: { reason: 'CAMPAIGN_NOT_RUNNING' } });
+  }
+}
 
 export function createRecipientRepository(): RecipientRepository {
   return Object.freeze<RecipientRepository>({
@@ -148,6 +175,13 @@ export function createRecipientRepository(): RecipientRepository {
       const operation = 'saveRecipientState';
       assertTransaction(tx, operation);
       assertThat(isRecord(change), operation, 'change', 'an object');
+      // FIX-GROW-003 D-2: only a change a state-machine operation returned, unchanged
+      assertThat(
+        isMintedChange(change),
+        operation,
+        'change',
+        'a change minted by a recipient operation',
+      );
       assertThat(isUuid(change.id), operation, 'id', 'a lowercase uuid');
       assertThat(
         isRecipientState(change.expectedState),
@@ -176,6 +210,7 @@ export function createRecipientRepository(): RecipientRepository {
         'consentCheckedAt',
         'a valid Date or null',
       );
+      if (change.state === 'SEND_REQUESTED') await assertCampaignSending(tx, change.id);
       const row = (
         await write<RecipientRow>(
           tx,

@@ -50,6 +50,8 @@ const COMMERCE_TABLES = [
   ['commerce.provider_event_facts', 'commerce-provider-event-fact'],
   ['commerce.provider_event_fact_amounts', 'commerce-provider-event-fact-amount'],
   ['commerce.reconciliation_item_operations', 'commerce-reconciliation-item-operation'],
+  ['commerce.provider_event_fact_sweeps', 'commerce-provider-event-fact-sweep'],
+  ['commerce.provider_call_read_attempts', 'commerce-provider-call-read-attempt'],
   ['commerce.aggregate_operations', 'commerce-aggregate-operation'],
 ] as const;
 

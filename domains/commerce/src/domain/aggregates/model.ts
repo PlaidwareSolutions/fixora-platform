@@ -523,13 +523,68 @@ export interface ProviderEventFact {
   readonly amount: Money | null;
   readonly echoedOperationId: string | null;
   readonly ask:
-    | { readonly kind: 'RECORDED'; readonly operationId: string }
+    | {
+        readonly kind: 'RECORDED';
+        readonly operationId: string;
+        /**
+         * FIX-COM-004 Part 3 (plan P3-D3; migration 0113): whether the provider echoed this
+         * operation id in the webhook. `null` on a row written before the column (none in any
+         * environment); the recorder always writes it.
+         */
+        readonly echoed?: boolean | null;
+      }
     | { readonly kind: 'HELD' }
     | { readonly kind: 'NONE' };
   readonly needsConfirmation: boolean;
   readonly disposition: ProviderEventDisposition;
   readonly reconciliationItemId: string | null;
   readonly recordedAt: Date;
+}
+
+/**
+ * FIX-COM-004 Part 3 (plan P3-D4, P3-D5, P3-D8; migration 0113): what the provider sweep concluded
+ * about one kept fact, written once. `restored` is `null` when nothing could be rebuilt (no receipt,
+ * or the sweep failed on the fact).
+ */
+export const FACT_SWEEP_OUTCOMES = Object.freeze([
+  'APPLIED',
+  'ALREADY_APPLIED',
+  'RECONCILIATION',
+  'KEPT_WITH_ITEM',
+  'AWAITING_PERSON',
+  'SETTLEMENT_CHECKED',
+] as const);
+export type FactSweepOutcome = (typeof FACT_SWEEP_OUTCOMES)[number];
+export const FACT_AWAITING_REASONS = Object.freeze([
+  'STILL_HELD',
+  'DISPUTE',
+  'NO_INTENT',
+  'NO_RECEIPT',
+  'SWEEP_FAILED',
+] as const);
+export type FactAwaitingReason = (typeof FACT_AWAITING_REASONS)[number];
+export type FactSettlement = 'SETTLED' | 'NOT_OPEN' | 'NONE';
+
+export interface ProviderEventFactSweep {
+  readonly providerEventId: string;
+  readonly restored: {
+    readonly askKind: 'RECORDED' | 'HELD' | 'NONE';
+    readonly operationId: string | null;
+    readonly needsConfirmation: boolean;
+  } | null;
+  readonly settlement: FactSettlement | null;
+  readonly outcome: FactSweepOutcome;
+  readonly reason: FactAwaitingReason | null;
+  readonly reconciliationItemId: string | null;
+  readonly sweptAt: Date;
+}
+
+/** A kept fact with its event, for the provider sweep. */
+export interface SweepFact {
+  readonly event: ProviderEvent;
+  readonly fact: ProviderEventFact;
+  /** True once the sweep wrote its record of this fact. */
+  readonly swept: boolean;
 }
 
 export interface ProviderEventRepository {
@@ -552,6 +607,28 @@ export interface ProviderEventRepository {
     tx: Transaction,
     providerEventId: string,
   ): Promise<ProviderEventFact | undefined>;
+  /**
+   * FIX-COM-004 Part 3 (P3-D4): the kept facts the provider sweep has not concluded, `HELD` ones at
+   * once and the others once recorded before `recordedBefore`, by the provider's `occurred_at` then
+   * the event row id (P2-D9), up to `limit`.
+   */
+  listSweepFacts(
+    tx: Transaction,
+    input: { readonly recordedBefore: Date; readonly limit: number },
+  ): Promise<readonly SweepFact[]>;
+  /** One kept fact with its event; `lock` holds the fact row for the rest of the transaction. */
+  loadSweepFact(
+    tx: Transaction,
+    providerEventId: string,
+    options?: { readonly lock?: boolean },
+  ): Promise<SweepFact | undefined>;
+  /** Written once per fact (`COMMERCE_WRITE_CONFLICT` twice); never changed. */
+  recordFactSweep(tx: Transaction, input: ProviderEventFactSweep): Promise<ProviderEventFactSweep>;
+  /** P3-D5 (G-COM-004-9): the facts that await a person, oldest first, up to `limit`. */
+  listFactsAwaitingPerson(
+    tx: Transaction,
+    input: { readonly limit: number },
+  ): Promise<readonly ProviderEventFactSweep[]>;
 }
 
 // customer payment profile reference ------------------------------------------------------------
@@ -609,6 +686,20 @@ export type IntentCommand =
   'AuthorizePayment' | 'AdjustAuthorization' | 'CapturePayment' | 'RefundPayment';
 export type IntentProviderOperation = 'authorize' | 'adjustAuthorization' | 'capture' | 'refund';
 export type IntentResolution = 'APPLIED' | 'RECONCILIATION';
+
+/**
+ * FIX-COM-004 Part 3 (P3-D6; migration 0113): what one examination of an unknown call found.
+ * `UNRESOLVED` and `READ_FAILED` count toward the attempt limit; the others conclude it.
+ */
+export const READ_ATTEMPT_OUTCOMES = Object.freeze([
+  'RESOLVED',
+  'UNRESOLVED',
+  'READ_FAILED',
+  'NOT_OPEN',
+  'NOT_RECORDED',
+  'NOT_RESOLVABLE',
+] as const);
+export type ReadAttemptOutcome = (typeof READ_ATTEMPT_OUTCOMES)[number];
 
 /** The fee policy version a capture took (Commerce section 14; OD-W6-05: no rate in code). */
 export interface IntentFeePolicy {
@@ -672,6 +763,45 @@ export interface IntentRepository {
     tx: Transaction,
     input: { readonly askedBefore: Date; readonly limit: number },
   ): Promise<readonly ProviderCallIntent[]>;
+  /**
+   * FIX-COM-004 Part 3 (P3-D6): unresolved intents that already hold an item, asked before
+   * `askedBefore`, whose call the provider sweep has neither concluded (a terminal examination)
+   * nor read `maxAttempts` times, the last examination before `lastBefore`; oldest first.
+   */
+  listReadCandidates(
+    tx: Transaction,
+    input: {
+      readonly askedBefore: Date;
+      readonly lastBefore: Date;
+      readonly maxAttempts: number;
+      readonly limit: number;
+    },
+  ): Promise<readonly ProviderCallIntent[]>;
+  /**
+   * Claims the next examination of the intent's call before it is read (review M-1): appended as
+   * `STARTED` only while the call has no concluding examination, fewer than `maxAttempts` claims and
+   * none at or after `lastBefore`; `undefined` otherwise. The caller holds the intent's lock and
+   * commits the claim before any read, so a claim counts whatever follows.
+   */
+  claimReadAttempt(
+    tx: Transaction,
+    input: {
+      readonly operationId: string;
+      readonly maxAttempts: number;
+      readonly lastBefore: Date;
+      readonly attemptedAt: Date;
+    },
+  ): Promise<{ readonly attempt: number } | undefined>;
+  /** Appends what a claimed examination found (`FINISHED`), once per claim. */
+  recordReadOutcome(
+    tx: Transaction,
+    input: {
+      readonly operationId: string;
+      readonly attempt: number;
+      readonly outcome: ReadAttemptOutcome;
+      readonly recordedAt: Date;
+    },
+  ): Promise<void>;
   /** Links the open item once; `linked` is false when one was linked already (it is kept). */
   linkReconciliationItem(
     tx: Transaction,

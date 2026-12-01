@@ -88,9 +88,13 @@ export interface NewCampaign {
   readonly displayName: string;
 }
 
-/** A state save at the version the caller read; which moves are legal is FIX-GROW-003's. */
+/**
+ * A state save at the version and from the state the caller read (FIX-GROW-003 review m-2); only a
+ * change a FIX-GROW-003 operation minted is saved.
+ */
 export interface CampaignStateChange {
   readonly id: string;
+  readonly expectedState: CampaignState;
   readonly state: CampaignState;
   readonly version: number;
 }

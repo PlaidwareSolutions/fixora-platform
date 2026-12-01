@@ -1,4 +1,4 @@
--- 0114_ecosystem-application-columns.sql (FIX-ECO-002)
+-- 0115_ecosystem-application-columns.sql (FIX-ECO-002)
 -- owner: ecosystem
 --
 -- Two expand-only changes the Ecosystem commands need (FIX-ECO-002 plan decisions D-5 and D-14).

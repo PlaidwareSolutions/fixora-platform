@@ -99,6 +99,7 @@ Set by the plan. Each key rule is broken by hand once and the named test must fa
 - FIX-RISK-004: "a version that fails repeatedly ... An `OpsCase` arrives with Operations (Wave 8)" (`docs/requirements/wave-1/FIX-RISK-004.md`).
 - FIX-ID-006: "Failed or overdue requests appear in the job failure list for staff; an Operations case arrives in Wave 8" (`docs/requirements/wave-2/FIX-ID-006.md`).
 - FIX-COM-004: "The Operations consumer of `PAYMENT_CAPTURE_FAILED` (Wave 8)" (`docs/requirements/wave-6/FIX-COM-004.md`): Part B.
+- FIX-OPS-005 (2026-12-01): Part A2 and Part B extend FIX-OPS-005's battery in their own pull requests: each new Operations route a row of `apps/api/src/operations-matrix.integration.test.ts` (its inventory fails on an unlisted route), each new consumer the duplicate and out-of-order cases of `case-intake.integration.test.ts` (or its own suite), each new audit action a line of `audit-inventory.test.ts` (`docs/implementation/FIX-OPS-005-plan.md`).
 
 ## Open Decisions
 
