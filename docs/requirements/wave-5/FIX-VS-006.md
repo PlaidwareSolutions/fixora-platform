@@ -1,6 +1,6 @@
 # FIX-VS-006 - Scope change approval end-to-end Vertical Slice
 
-**Status:** READY
+**Status:** IN PROGRESS
 **Wave:** 5 - Service Execution / Scope Change
 **Sequence:** 23 of 23 (approved 2026-11-16; see `docs/execution/wave-5/execution-sequence.md`). Two parts, as FIX-VS-005. The payment-adjustment half of the roadmap gate is Wave 6 evidence unless W5-C6 decides otherwise.
 **Priority:** P0

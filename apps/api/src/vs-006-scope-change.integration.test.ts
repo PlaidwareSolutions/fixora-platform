@@ -683,6 +683,33 @@ describe('FIX-VS-006 part 1: scope change approval end to end (server side)', ()
       'SELECT actor_id::text, correlation_id, after_summary AS after FROM platform.audit_events WHERE resource_id = $1 AND action = $2 ORDER BY occurred_at',
       [workOrderId, action],
     );
+  /**
+   * The append-only refusal of the history tables (migrations 0053 and 0065): the platform's
+   * constraint error whose driver cause is SQLSTATE 23514 on the table's `_append_only` constraint.
+   */
+  const appendOnlyRefusal = (error: unknown): boolean => {
+    const e = error as { code?: unknown; cause?: { sqlstate?: unknown; constraint?: unknown } };
+    return (
+      e.code === 'DATABASE_CONSTRAINT_VIOLATION' &&
+      e.cause?.sqlstate === '23514' &&
+      typeof e.cause.constraint === 'string' &&
+      /^scope_version(s|_price_lines)_append_only$/.test(e.cause.constraint)
+    );
+  };
+  /** The scope versions of a work order with their prices and price lines, as stored. */
+  const versionsOf = async (workOrderId: string): Promise<string> =>
+    JSON.stringify(
+      await sql(
+        `SELECT v.id, v.version_number, v.based_on_scope_version_id, v.work_description,
+                p.total_minor::text AS total_minor, p.currency,
+                (SELECT json_agg(json_build_array(l.line_kind, l.amount_minor::text, l.currency) ORDER BY l.line_kind)
+                   FROM service.scope_version_price_lines l WHERE l.scope_version_id = v.id) AS lines
+           FROM service.scope_versions v
+           LEFT JOIN service.scope_version_prices p ON p.scope_version_id = v.id
+          WHERE v.work_order_id = $1 ORDER BY v.version_number`,
+        [workOrderId],
+      ),
+    );
   /** Every page of a staff list, through its keyset cursor. */
   async function staffList(
     step: string,
@@ -736,19 +763,32 @@ describe('FIX-VS-006 part 1: scope change approval end to end (server side)', ()
     const isHeld = new Promise<void>((resolve) => {
       held = resolve;
     });
+    let holderPid = 0;
     const holder = inTx(async (tx) => {
+      const [me] = (await tx.query<{ pid: number }>('SELECT pg_backend_pid() AS pid')).rows;
+      holderPid = me?.pid ?? 0;
       await tx.query('SELECT 1 FROM service.work_orders WHERE id = $1 FOR NO KEY UPDATE', [
         workOrderId,
       ]);
       held();
       await released;
     });
-    await isHeld;
+    // a holder that fails rejects here at once instead of leaving the suite waiting
+    await Promise.race([isHeld, holder]);
     const racing = race();
     try {
       await until('both decisions to wait on the work order row', async () => {
+        // only sessions in the holder's own blocking chain (the first waiter waits on the holder,
+        // the second on the first waiter's tuple lock): the worker child cannot be counted
         const [row] = await sql<{ n: number }>(
-          "SELECT count(*)::int AS n FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock' AND query LIKE 'UPDATE service.work_orders%'",
+          `WITH RECURSIVE chain(pid) AS (
+             SELECT a.pid FROM pg_stat_activity a WHERE $1::int = ANY(pg_blocking_pids(a.pid))
+             UNION
+             SELECT a.pid FROM pg_stat_activity a JOIN chain c ON c.pid = ANY(pg_blocking_pids(a.pid))
+           )
+           SELECT count(*)::int AS n FROM pg_stat_activity a JOIN chain c ON c.pid = a.pid
+            WHERE a.wait_event_type = 'Lock' AND a.query LIKE 'UPDATE service.work_orders%'`,
+          [String(holderPid)],
         );
         return row?.n === 2;
       });
@@ -954,12 +994,7 @@ describe('FIX-VS-006 part 1: scope change approval end to end (server side)', ()
     );
     expect(await fingerprint(job.workOrderId)).toBe(before);
     ({ change, v2 } = await requestChange('approval', job));
-    v2Before = JSON.stringify(
-      await sql(
-        'SELECT id, version_number, based_on_scope_version_id, work_description FROM service.scope_versions WHERE work_order_id = $1 ORDER BY version_number',
-        [job.workOrderId],
-      ),
-    );
+    v2Before = await versionsOf(job.workOrderId);
     // OD-W5-06: one pending change per work order
     const afterRequest = await fingerprint(job.workOrderId);
     refused(
@@ -1398,32 +1433,22 @@ describe('FIX-VS-006 part 1: scope change approval end to end (server side)', ()
       });
     }
     // invariant 2: the approved change names V2, which is exactly as proposed; the store refuses an edit
-    expect(
-      JSON.stringify(
-        await sql(
-          'SELECT id, version_number, based_on_scope_version_id, work_description FROM service.scope_versions WHERE work_order_id = $1 ORDER BY version_number',
-          [job.workOrderId],
-        ),
-      ),
-    ).toBe(v2Before);
+    expect(await versionsOf(job.workOrderId)).toBe(v2Before);
     expect(
       await sql<{ proposed: string; base: string }>(
         'SELECT proposed_scope_version_id::text AS proposed, base_scope_version_id::text AS base FROM service.scope_changes WHERE id = $1',
         [change.id],
       ),
     ).toEqual([{ proposed: v2, base: job.v1 }]);
-    await expect(
-      sql("UPDATE service.scope_versions SET work_description = 'edited' WHERE id = $1", [v2]),
-    ).rejects.toThrow();
-    await expect(sql('DELETE FROM service.scope_versions WHERE id = $1', [v2])).rejects.toThrow();
-    expect(
-      JSON.stringify(
-        await sql(
-          'SELECT id, version_number, based_on_scope_version_id, work_description FROM service.scope_versions WHERE work_order_id = $1 ORDER BY version_number',
-          [job.workOrderId],
-        ),
-      ),
-    ).toBe(v2Before);
+    // the migration-0053 trigger: SQLSTATE 23514 (check_violation), constraint scope_versions_append_only
+    for (const statement of [
+      "UPDATE service.scope_versions SET work_description = 'edited' WHERE id = $1",
+      'DELETE FROM service.scope_versions WHERE id = $1',
+      'UPDATE service.scope_version_price_lines SET amount_minor = 1 WHERE scope_version_id = $1',
+    ]) {
+      await expect(sql(statement, [v2])).rejects.toSatisfy(appendOnlyRefusal);
+    }
+    expect(await versionsOf(job.workOrderId)).toBe(v2Before);
   });
 
   test('2h. the audit trail and the event Commerce consumes in Wave 6: one audit row per request and decision naming its actor and hop; SCOPE_CHANGE_APPROVED v2 by the homeowner, delivered by the real worker to Commerce, which applies nothing', async () => {
@@ -1617,6 +1642,23 @@ describe('FIX-VS-006 part 1: scope change approval end to end (server side)', ()
         'SERVICE_WRITE_NOT_ALLOWED_IN_STATE',
       );
     }
+    refused(
+      await act(
+        'technician records a part after the rejection',
+        t2(),
+        'recordInstalledPart',
+        'POST',
+        `${tech2()}/parts`,
+        {
+          expected_version: job2.version,
+          description: 'Tailpiece (fixture part)',
+          quantity: 1,
+          installed_at: new Date().toISOString(),
+        },
+      ),
+      409,
+      'SERVICE_WRITE_NOT_ALLOWED_IN_STATE',
+    );
     const tries = [];
     for (const who of [techActor(colleagueOf(job2.technicianId)), homeowner1(), engineer()]) {
       tries.push(
@@ -1649,6 +1691,26 @@ describe('FIX-VS-006 part 1: scope change approval end to end (server side)', ()
       choice: 'RESUME',
       confirmed_at: null,
     });
+    // a recorded path is not a confirmed one: work still waits for the person
+    const recordedState = await fingerprint(job2.workOrderId);
+    refused(
+      await act(
+        'technician records work under the confirmed scope before the person confirms the path',
+        t2(),
+        'recordWorkTask',
+        'POST',
+        `${tech2()}/tasks`,
+        {
+          expected_version: job2.version,
+          scope_version_id: job2.v1,
+          description: 'Replaced the tailpiece.',
+          completed_at: new Date().toISOString(),
+        },
+      ),
+      409,
+      'SERVICE_WRITE_NOT_ALLOWED_IN_STATE',
+    );
+    expect(await fingerprint(job2.workOrderId)).toBe(recordedState);
   });
 
   test('3c. the rejection path reaches a person (G-TECH-009-1, OD-W5-02 option A): listed for the named engineer only; only staff confirm; the work resumes on the last approved scope, audited', async () => {
