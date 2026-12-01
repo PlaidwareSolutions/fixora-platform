@@ -7,7 +7,7 @@ export const HISTORY_WORDS = Object.freeze({
   navLabel: 'History',
   pageHeading: 'Service history',
   pageIntro:
-    "The completed work you booked through Fixora for this home, newest first. Each visit shows your technician's record, which is separate from any preliminary result of a diagnosis.",
+    'The completed work you booked through Fixora for this home, newest first. Each visit shows the record of the work done, which is separate from any preliminary result of a diagnosis.',
   empty:
     'No completed work is recorded for this home yet. Completed work you booked through Fixora appears here.',
   completed: 'Completed',
@@ -27,9 +27,9 @@ export const HISTORY_WORDS = Object.freeze({
   recorded: 'Recorded',
   confirmedByTechnician: 'Confirmed by your technician',
   otherSource: 'Other source',
-  correctedOne: 'One earlier record of this visit was corrected by your technician.',
+  correctedOne: 'One earlier record of this visit was later corrected.',
   correctedMany: (count: number) =>
-    `${String(count)} earlier records of this visit were corrected by your technician.`,
+    `${String(count)} earlier records of this visit were later corrected.`,
   seeWork: 'See the completed work',
   showOlder: 'Show older work',
   unreadable: 'Fixora answered in a form this app could not read, so the history is not shown.',

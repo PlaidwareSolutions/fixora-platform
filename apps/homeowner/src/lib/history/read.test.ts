@@ -110,9 +110,7 @@ describe('FIX-HO-015 D-12: labels and what is listed', () => {
     expect(correctedCount(entry)).toBe(1);
     expect(correctedSentence(0)).toBeNull();
     expect(correctedSentence(1)).toBe(HISTORY_WORDS.correctedOne);
-    expect(correctedSentence(3)).toBe(
-      '3 earlier records of this visit were corrected by your technician.',
-    );
+    expect(correctedSentence(3)).toBe('3 earlier records of this visit were later corrected.');
   });
 
   it('D-14: the list says it is empty only when the server says no page follows', () => {

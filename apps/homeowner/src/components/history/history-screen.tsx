@@ -8,6 +8,7 @@ import { Suspense, useEffect, useState } from 'react';
 import { useServices } from '../../lib/app-context';
 import { type HistoryView, loadServiceHistory } from '../../lib/history/load';
 import { HISTORY_WORDS } from '../../lib/history/words';
+import { statesEmpty } from '../../lib/history/read';
 import { useRevalidatingLoad } from '../../lib/property-dashboard/use-revalidating-load';
 import { chooseView, pickerItems } from '../../lib/property-dashboard/views';
 import { ROUTES } from '../../lib/routes';
@@ -27,7 +28,12 @@ import { HistoryList, HistoryStale, HistoryUnreadable } from './history-view';
 /** D-17: one funnel event per shown list, its state a closed code; no id, trade or text. */
 function useViewedReport(view: HistoryView | undefined): void {
   const { reporter } = useServices();
-  const state = view?.kind !== 'list' ? undefined : view.entries.length === 0 ? 'empty' : 'entries';
+  const state =
+    view?.kind !== 'list'
+      ? undefined
+      : statesEmpty(view.entries.length, view.more)
+        ? 'empty'
+        : 'entries';
   useEffect(() => {
     if (state === undefined) return;
     reporter.report({

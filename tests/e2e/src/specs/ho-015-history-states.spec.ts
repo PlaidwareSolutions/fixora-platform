@@ -173,7 +173,7 @@ test('AC-1: the server entries with their trade, the technician text and provena
     await expect(label).toHaveText('Confirmed by your technician');
   }
   await expect(item.getByTestId('history-corrected')).toHaveText(
-    'One earlier record of this visit was corrected by your technician.',
+    'One earlier record of this visit was later corrected.',
   );
   await expect(item.getByTestId('history-work-link')).toHaveAttribute(
     'href',

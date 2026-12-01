@@ -83,8 +83,8 @@ export function HistoryEntryView({
         <h2 id={headingId}>
           {HISTORY_WORDS.completed} <time dateTime={entry.completedAt}>{completed}</time>
         </h2>
-        <p data-testid="history-trade">{tradeLabel(entry.tradeCode)}</p>
         <Provenance sourceType={entry.sourceType} />
+        <p data-testid="history-trade">{tradeLabel(entry.tradeCode)}</p>
         <h3 id={`${headingId}-findings`}>{HISTORY_WORDS.findingsHeading}</h3>
         {findings.length === 0 ? (
           <p>{HISTORY_WORDS.noFindings}</p>
