@@ -1,6 +1,6 @@
 # FIX-PLAT-010 - Feature flag store and governed write path
 
-**Status:** IN PROGRESS
+**Status:** DONE
 **Wave:** 9 - Growth + Intelligence
 **Sequence:** unnumbered row (`-`) before sequence 13 (approved, founder round 27 (2026-11-28); see `docs/execution/wave-9/execution-sequence.md`). Starts early in lane C (depends only on merged work) and precedes FIX-MGMT-006.
 **Priority:** P1
