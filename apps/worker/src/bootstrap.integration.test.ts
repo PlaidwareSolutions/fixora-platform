@@ -390,6 +390,8 @@ describe('fixora-worker bootstrap against real services', () => {
           'engagement-retry-delivery',
           // FIX-COM-004 D-7: ReconcilePayments part 1 (record-only)
           'commerce-reconcile-payments',
+          // FIX-COM-004 Part 3 (P3-D11): the trigger of the provider sweep on the payments queue
+          'commerce-reconcile-provider-facts',
           // FIX-EVT-003B: the redispatch sweep; G-PLAT-EVT-REDELIVER-1 D-4: the operator's redelivery
           'event-redispatch',
           'event-redelivery',
@@ -471,6 +473,9 @@ describe('fixora-worker bootstrap against real services', () => {
         'commerce-provider-event-fact',
         'commerce-provider-event-fact-amount',
         'commerce-reconciliation-item-operation',
+        // FIX-COM-004 Part 3 (migration 0111)
+        'commerce-provider-event-fact-sweep',
+        'commerce-provider-call-read-attempt',
         'commerce-aggregate-operation',
         // FIX-ENG-001 D-13: every engagement table, deferred (OD-W7-14)
         'engagement-message-template',

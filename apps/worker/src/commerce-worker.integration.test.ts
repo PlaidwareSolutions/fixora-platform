@@ -16,10 +16,22 @@ import {
   runWithContext,
 } from '@fixora/platform-observability';
 import { createOutbox } from '@fixora/platform-outbox';
-import { EVENT_DISPATCH_JOB, type EventJob } from '@fixora/platform-queues';
+import {
+  EVENT_DISPATCH_JOB,
+  type EventJob,
+  createEventJobWorker,
+  createQueueConnection,
+} from '@fixora/platform-queues';
+import { createTestQueueHarness } from '@fixora/platform-queues/testing';
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 
-import { createCommerceWorker } from './commerce-worker.js';
+import {
+  PAYMENTS_QUEUE,
+  PAYMENTS_RUNNER_SETTINGS,
+  RECONCILE_PROVIDER_FACTS_JOB,
+  createCommerceWorker,
+  reconcileProviderFactsJobId,
+} from './commerce-worker.js';
 import { createConsumerRouter } from './consumers.js';
 
 /**
@@ -311,5 +323,138 @@ describe('FIX-COM-004 Part 1: the Commerce consumers and the sweep in fixora-wor
       boundReached: () => false,
     });
     expect(ran).toEqual({ outcome: 'succeeded', summary: { examined: 0 } });
+  });
+
+  test('Part 3 (P3-D11): the trigger adds one payments job per slot; a failing queue is a failed run', async () => {
+    const added: [string, string][] = [];
+    const at = new Date('2026-12-01T10:02:30.000Z');
+    const trigger = createCommerceWorker({
+      database: db(),
+      logger,
+      telemetry: NOOP_TELEMETRY,
+      outbox,
+      clock: () => at,
+    }).reconcileProviderFactsTrigger(async (name, jobId) => {
+      await Promise.resolve();
+      added.push([name, jobId]);
+    });
+    expect(trigger).toMatchObject({
+      name: 'commerce-reconcile-provider-facts',
+      intervalMs: 5 * 60 * 1000,
+    });
+    const context = {
+      signal: new AbortController().signal,
+      correlationId: randomUUID(),
+      runBoundMs: trigger.runBoundMs,
+      boundReached: () => false,
+    };
+    expect(await trigger.run(context)).toEqual({ outcome: 'succeeded', summary: { enqueued: 1 } });
+    expect(added).toEqual([
+      [
+        'commerce.reconcile-provider-facts',
+        `commerce.reconcile-provider-facts.${String(Date.parse('2026-12-01T10:00:00.000Z'))}`,
+      ],
+    ]);
+    // the same slot, the same id: the queue adds nothing for a repeated trigger
+    expect(reconcileProviderFactsJobId(new Date('2026-12-01T10:04:59.999Z'))).toBe(added[0]?.[1]);
+    expect(reconcileProviderFactsJobId(new Date('2026-12-01T10:05:00.000Z'))).not.toBe(
+      added[0]?.[1],
+    );
+    expect(added[0]?.[1]).not.toContain(':');
+    const failing = worker().reconcileProviderFactsTrigger(() =>
+      Promise.reject(new Error('queue down')),
+    );
+    expect(await failing.run(context)).toEqual({
+      outcome: 'failed',
+      summary: { enqueued: 0, error_code: 'INTERNAL' },
+    });
+  });
+
+  test('Part 3 (P3-D11): the payments runner runs the sweep with no provider and refuses another job', async () => {
+    sink.clear();
+    const runner = worker().paymentsRunner;
+    await runner.process({
+      id: 'x',
+      name: RECONCILE_PROVIDER_FACTS_JOB,
+      data: {},
+      attempt: 1,
+      final: true,
+    });
+    expect(
+      sink.records.find((r) => r.message === 'commerce reconcile-provider-facts run'),
+    ).toMatchObject({ facts: 0, intents: 0, provider_composed: false, interrupted: false });
+    await expect(
+      runner.process({ id: 'y', name: 'other', data: {}, attempt: 1, final: true }),
+    ).rejects.toThrow(TypeError);
+    await runner.onExhausted(
+      { id: 'y', name: 'other', data: {}, attempt: 1, final: true },
+      new TypeError('x'),
+    );
+    expect(
+      sink.records.find(
+        (r) => r.message === 'commerce payments job failed; the next slot runs again',
+      ),
+    ).toMatchObject({ job_name: 'other', error_code: 'INTERNAL' });
+  });
+
+  test('Part 3 (P3-D11): through Redis, two triggers in one slot give one payments job and one sweep', async () => {
+    const redisUrl = process.env.REDIS_URL;
+    if (redisUrl === undefined || redisUrl === '') throw new Error('REDIS_URL must be set');
+    const connection = createQueueConnection({
+      config: { REDIS_URL: new SecretValue(redisUrl) },
+      logger,
+    });
+    const harness = createTestQueueHarness({
+      connection,
+      environment: 'development',
+      logger,
+      run: `com004p3-${randomUUID().slice(0, 8)}`,
+    });
+    try {
+      sink.clear();
+      const queue = harness.createQueue(PAYMENTS_QUEUE, {
+        connection: connection.client,
+        prefix: harness.prefix,
+      });
+      const composed = worker();
+      const trigger = composed.reconcileProviderFactsTrigger(async (name, jobId) => {
+        await queue.add(name, {}, { jobId });
+      });
+      const context = {
+        signal: new AbortController().signal,
+        correlationId: randomUUID(),
+        runBoundMs: trigger.runBoundMs,
+        boundReached: () => false,
+      };
+      await trigger.run(context);
+      await trigger.run(context);
+      expect(await harness.counts(PAYMENTS_QUEUE)).toMatchObject({ waiting: 1 });
+      const controller = new AbortController();
+      const runner = createEventJobWorker({
+        connection,
+        environment: 'development',
+        logger,
+        settings: PAYMENTS_RUNNER_SETTINGS,
+        queue: PAYMENTS_QUEUE,
+        prefix: harness.prefix,
+        process: (job) => composed.paymentsRunner.process(job),
+        onExhausted: (job, error) => composed.paymentsRunner.onExhausted(job, error),
+      });
+      const running = runner.run(controller.signal);
+      const ran = () =>
+        sink.records.filter((r) => r.message === 'commerce reconcile-provider-facts run');
+      const deadline = Date.now() + 10_000;
+      while (ran().length === 0 && Date.now() < deadline) {
+        await new Promise((resolve) => setTimeout(resolve, 50));
+      }
+      controller.abort();
+      await running;
+      expect(ran()).toHaveLength(1);
+      expect(await harness.counts(PAYMENTS_QUEUE)).toMatchObject({ waiting: 0, completed: 1 });
+      await queue.close();
+    } finally {
+      await harness.close();
+      await connection.close();
+    }
   });
 });
