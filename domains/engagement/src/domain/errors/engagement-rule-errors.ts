@@ -57,23 +57,13 @@ export const ENGAGEMENT_DELIVERY_NOT_PERMITTED = defineError({
     'details.reason is one of SUPPRESSED, CONSENT_NOT_GRANTED, PREFERENCE_NOT_ENABLED, QUIET_HOURS_UNCONFIGURED.',
 });
 
-/**
- * OD-ENG-001-01 (decision D-11): no feedback content may be stored until the founder names the
- * questions, so no review can be submitted yet. The schema refuses as well.
- */
-export const ENGAGEMENT_REVIEW_SUBMISSION_UNDECIDED = defineError({
-  code: 'ENGAGEMENT_REVIEW_SUBMISSION_UNDECIDED',
-  category: 'CONFLICT',
-  status: 409,
-  retryable: false,
-  message: 'Feedback cannot be submitted yet.',
-  owner: OWNER,
-});
+// FIX-HO-014 Part 4: ENGAGEMENT_REVIEW_SUBMISSION_UNDECIDED (OD-ENG-001-01's placeholder refusal,
+// never published on a route) is retired: founder round 34 named the questions, so a review can be
+// submitted; a second submission is ENGAGEMENT_INVALID_STATE_TRANSITION.
 
 export const ENGAGEMENT_RULE_ERRORS = Object.freeze([
   ENGAGEMENT_INVALID_STATE_TRANSITION,
   ENGAGEMENT_PRECONDITION_NOT_MET,
   ENGAGEMENT_TEMPLATE_VERSION_MISMATCH,
   ENGAGEMENT_DELIVERY_NOT_PERMITTED,
-  ENGAGEMENT_REVIEW_SUBMISSION_UNDECIDED,
 ]);

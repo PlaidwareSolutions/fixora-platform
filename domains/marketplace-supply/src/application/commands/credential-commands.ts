@@ -40,6 +40,7 @@ import {
   isText,
 } from '../../domain/value-objects/checks.js';
 import { evidenceObjectKey } from '../../domain/value-objects/evidence-key.js';
+import { CREDENTIAL_REJECTION_REASONS } from '../../domain/value-objects/staff-reasons.js';
 import {
   credentialRejectedEvent,
   credentialSubmittedEvent,
@@ -460,7 +461,7 @@ export const rejectCredential = (runtime: SupplyRuntime, tx: Transaction, input:
       decider: replay
         ? { userId: actor.userId, contractorIds: null }
         : await deciderFor(runtime, actor),
-      reasonCode: replay ? 'REPLAY' : readReasonCode(body),
+      reasonCode: replay ? 'REPLAY' : readReasonCode(body, CREDENTIAL_REJECTION_REASONS),
     }),
   });
 

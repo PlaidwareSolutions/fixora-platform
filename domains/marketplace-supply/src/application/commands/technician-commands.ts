@@ -22,6 +22,11 @@ import {
   technicianTarget,
 } from '../../domain/state-machines/transitions.js';
 import { isDate } from '../../domain/value-objects/checks.js';
+import {
+  PAYMENT_READINESS_REASONS,
+  TECHNICIAN_REJECTION_REASONS,
+  TECHNICIAN_SUSPENSION_REASONS,
+} from '../../domain/value-objects/staff-reasons.js';
 import type { TechnicianStatus } from '../../domain/value-objects/vocabulary.js';
 import { PAYMENT_MANUAL_POLICY_NAME, PAYMENT_MANUAL_POLICY_VERSION } from '../ports/step-gate.js';
 import { type TechnicianView, toTechnicianViewOf } from '../queries/dto.js';
@@ -342,7 +347,7 @@ export function confirmPaymentReadiness(
       allowed: WITH_REASON,
     },
     ({ body, actor }) => {
-      const reasonCode = readReasonCode(body);
+      const reasonCode = readReasonCode(body, PAYMENT_READINESS_REASONS);
       return {
         command: async (aggregate) => {
           if (aggregate === undefined) return { operation: 'confirmPaymentReadiness', gate: null };
@@ -442,7 +447,7 @@ export function rejectTechnician(
       allowed: WITH_REASON,
     },
     ({ body, actor }) => {
-      const reasonCode = readReasonCode(body);
+      const reasonCode = readReasonCode(body, TECHNICIAN_REJECTION_REASONS);
       return {
         command: async (aggregate) => ({
           operation: 'rejectTechnician',
@@ -507,6 +512,7 @@ function reasoned(
   name: string,
   operation: 'suspendTechnician' | 'deactivateTechnician',
   action: string,
+  reasons: readonly string[] | undefined,
   event?: (
     context: EventContext,
     saved: Technician,
@@ -524,7 +530,7 @@ function reasoned(
       input,
       { name, operation, action, allowed: WITH_REASON },
       ({ body, actor }) => {
-        const reasonCode = readReasonCode(body);
+        const reasonCode = readReasonCode(body, reasons);
         return {
           command: () => Promise.resolve({ operation, actorUserId: actor.userId, reasonCode }),
           ...(event === undefined ? {} : { event }),
@@ -538,6 +544,7 @@ export const suspendTechnician = reasoned(
   'SuspendTechnician',
   'suspendTechnician',
   'technician.suspend',
+  TECHNICIAN_SUSPENSION_REASONS,
   technicianSuspendedEvent,
 );
 /** `DeactivateTechnician`: the contractor administrator or staff, a reason. */
@@ -545,6 +552,7 @@ export const deactivateTechnician = reasoned(
   'DeactivateTechnician',
   'deactivateTechnician',
   'technician.deactivate',
+  undefined,
 );
 
 // replace commands ----------------------------------------------------------------------------------

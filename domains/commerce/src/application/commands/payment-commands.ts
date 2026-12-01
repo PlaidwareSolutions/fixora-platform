@@ -445,7 +445,7 @@ export interface RefundPaymentInput extends PaymentCommandInput {
 
 const MAX_REASON_LENGTH = 500;
 
-function reasonText(value: unknown): string {
+export function reasonText(value: unknown): string {
   if (
     typeof value !== 'string' ||
     value.trim() === '' ||

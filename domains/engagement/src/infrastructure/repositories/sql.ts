@@ -51,6 +51,8 @@ export const CONFLICT_CONSTRAINTS: ReadonlySet<string> = new Set([
   'suppressions_pkey',
   'reviews_pkey',
   'reviews_submitted_fixed',
+  // FIX-HO-014 P4-2: answers already written with the submission
+  'reviews_answers_fixed',
 ]);
 
 /** Constraints whose violation has its own typed conflict rather than the generic one. */

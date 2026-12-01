@@ -4,7 +4,9 @@ import type { MatchingResponse } from '@fixora/api-client';
 import type { ReactNode } from 'react';
 
 import { useServices } from '../../lib/app-context';
-import { CODE_PATTERN, UUID } from '../../lib/dispatch/bodies';
+import { UUID } from '../../lib/dispatch/bodies';
+import { DISPATCH_ESCALATION_REASONS, TAKEOVER_REASONS, isListed } from '../../lib/reason-codes';
+import { ReasonSelect } from '../reason-select';
 import {
   type DispatchDeps,
   type DispatchResult,
@@ -138,50 +140,6 @@ function Decision<T extends { readonly request: AnsweredRequest }>({
     >
       {children}
     </ActionPanel>
-  );
-}
-
-/**
- * A typed reason code (G-OPSW-006-1). No `maxLength` (review N-D): a pasted code that is too long is
- * shown whole with the error below, never cut silently into another code; the pattern check
- * (`CODE_PATTERN`, at most 64 characters) keeps it from being sent.
- */
-function ReasonCodeField({
-  id,
-  value,
-  onChange,
-}: {
-  readonly id: string;
-  readonly value: string;
-  readonly onChange: (value: string) => void;
-}) {
-  const invalid = value !== '' && !CODE_PATTERN.test(value);
-  return (
-    <>
-      <label htmlFor={id}>Reason code (capital letters, digits, underscore)</label>
-      <input
-        id={id}
-        value={value}
-        autoComplete="off"
-        spellCheck={false}
-        aria-invalid={invalid}
-        aria-describedby={invalid ? `${id}-error ${id}-hint` : `${id}-hint`}
-        onChange={(event) => {
-          onChange(event.target.value);
-        }}
-      />
-      {invalid ? (
-        <p id={`${id}-error`} className="field-error" data-testid={`${id}-error`}>
-          Not a reason code: start with a capital letter, then use only capital letters, digits and
-          underscores, at most 64 characters. Nothing is sent until it is one.
-        </p>
-      ) : null}
-      <p id={`${id}-hint`} className="hint">
-        No list of reason codes is approved yet (G-OPSW-006-1): type the code your lead gave you. It
-        is a closed code, never free text, and it is recorded and audited with the action; never
-        type a name or an address here.
-      </p>
-    </>
   );
 }
 
@@ -319,12 +277,17 @@ export function DispatchDecision({
           id="escalate"
           reportAs="escalate"
           title="Escalate to manual dispatch"
-          statement="This moves the request to manual dispatch with the reason code you typed, and withdraws every open offer. A person then assigns a technician."
-          valid={CODE_PATTERN.test(reason)}
+          statement="This moves the request to manual dispatch with the reason you chose, and withdraws every open offer. A person then assigns a technician."
+          valid={isListed(DISPATCH_ESCALATION_REASONS, reason)}
           send={() => escalate(deps, scope, requestId, reason)}
           done={() => 'The request is in manual dispatch.'}
         >
-          <ReasonCodeField id="escalate-reason" value={reason} onChange={setReason} />
+          <ReasonSelect
+            id="escalate-reason"
+            value={reason}
+            options={DISPATCH_ESCALATION_REASONS}
+            onChange={setReason}
+          />
         </Decision>
       );
     case 'assign':
@@ -336,14 +299,19 @@ export function DispatchDecision({
           id="take-over"
           reportAs="take_over"
           title="Take over the request"
-          statement={`This takes the request back from its technician at version ${String(version)}: open offers are withdrawn, the live assignment ends, every visit not yet under way is cancelled, and the request goes back to manual dispatch, with the reason code you typed recorded and audited. It needs a sign-in within the last 15 minutes, and the server refuses it while a visit is under way. It cannot be undone: the ended assignment stays ended; the request is assigned again, not restored.`}
-          valid={CODE_PATTERN.test(reason)}
+          statement={`This takes the request back from its technician at version ${String(version)}: open offers are withdrawn, the live assignment ends, every visit not yet under way is cancelled, and the request goes back to manual dispatch, with the reason you chose recorded and audited. It needs a sign-in within the last 15 minutes, and the server refuses it while a visit is under way. It cannot be undone: the ended assignment stays ended; the request is assigned again, not restored.`}
+          valid={isListed(TAKEOVER_REASONS, reason)}
           send={() => takeOver(deps, scope, requestId, version, reason)}
           done={(data) =>
             `The request was taken over: assignment ${shortRef(data.ended_assignment.id)} ended and ${String(data.cancelled_appointment_ids.length)} visit(s) cancelled; the request is ${requestStateLabel(data.request.state).toLowerCase()}. Assign another technician below.`
           }
         >
-          <ReasonCodeField id="take-over-reason" value={reason} onChange={setReason} />
+          <ReasonSelect
+            id="take-over-reason"
+            value={reason}
+            options={TAKEOVER_REASONS}
+            onChange={setReason}
+          />
         </Decision>
       );
   }

@@ -237,7 +237,7 @@ describe('FIX-SUP-004: Marketplace Supply events through the outbox', () => {
           ...base,
           operationId: newOperation(),
           actor: user(staff),
-          body: { expected_version: v, reason_code: 'FIXTURE_MANUAL' },
+          body: { expected_version: v, reason_code: 'PAYEE_DETAILS_VERIFIED' },
         }),
       ),
     );
@@ -382,7 +382,7 @@ describe('FIX-SUP-004: Marketplace Supply events through the outbox', () => {
         actor: user(staff),
         operationId: newOperation(),
         credentialId: second.id,
-        body: { expected_version: startedSecond.data.version, reason_code: 'FIXTURE_UNREADABLE' },
+        body: { expected_version: startedSecond.data.version, reason_code: 'DOCUMENT_UNREADABLE' },
       }),
     );
     const rejected = (await readOutboxEvents(db(), { aggregateId: second.id })).find((row) =>
@@ -390,7 +390,7 @@ describe('FIX-SUP-004: Marketplace Supply events through the outbox', () => {
     );
     expect(rejected?.payload_json).toMatchObject({
       status: 'REJECTED',
-      reason_code: 'FIXTURE_UNREADABLE',
+      reason_code: 'DOCUMENT_UNREADABLE',
     });
     const credentialText = JSON.stringify([
       ...(await readOutboxEvents(db(), { aggregateId: first.id })),
@@ -425,7 +425,7 @@ describe('FIX-SUP-004: Marketplace Supply events through the outbox', () => {
         ...base,
         operationId: newOperation(),
         actor: user(staff),
-        body: { expected_version: activated.data.version, reason_code: 'FIXTURE_HOLD' },
+        body: { expected_version: activated.data.version, reason_code: 'CREDENTIAL_EXPIRED' },
       }),
     );
     const decisions = await readOutboxEvents(db(), { aggregateId: technician.id });
@@ -440,7 +440,7 @@ describe('FIX-SUP-004: Marketplace Supply events through the outbox', () => {
       contractor_id: contractorId,
       previous_status: 'ACTIVE',
       status: 'SUSPENDED',
-      reason_code: 'FIXTURE_HOLD',
+      reason_code: 'CREDENTIAL_EXPIRED',
       technician_version: suspended.data.version,
     });
     // every row names a correlation id and carries the producer
