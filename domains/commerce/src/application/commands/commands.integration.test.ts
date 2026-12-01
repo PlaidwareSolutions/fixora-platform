@@ -9,7 +9,11 @@ import * as testing from '@fixora/platform-database/testing';
 import type { Transaction } from '@fixora/platform-database';
 import { readAuditEvents } from '@fixora/platform-audit/testing';
 import { runWithContext } from '@fixora/platform-observability';
-import { callPaymentProvider } from '@fixora/platform-payments';
+import {
+  callPaymentProvider,
+  readPaymentCall,
+  registerPaymentProviders,
+} from '@fixora/platform-payments';
 import {
   type ScriptedPaymentProvider,
   createScriptedPaymentProvider,
@@ -909,6 +913,135 @@ describe('FIX-COM-002 Part 1: the payment commands', () => {
       expect(await app.providerCalls.advance(followUpOf(asked))).toMatchObject({ kind: 'APPLIED' });
       expect(fake.scripts.authorize.callCount).toBe(1);
       expect((await paymentOf(payment.id)).state).toBe('AUTHORIZED');
+    });
+
+    // FIX-COM-002 P3-7: two advances of one ask overlap (the after-commit step and a replayed key)
+    describe('two overlapping advances: a sent call is never closed as not sent (P3-7)', () => {
+      const deferred = <T = void>() => {
+        let resolve: (value: T) => void = () => undefined;
+        const promise = new Promise<T>((r) => {
+          resolve = r;
+        });
+        return { promise, resolve };
+      };
+      /** The same scripted provider, its `capture` paused once entered until `gate` opens. */
+      const paused = (entered: () => void, gate: Promise<void>) =>
+        registerPaymentProviders({
+          gateway: {
+            ...fake.gateway,
+            capture: async (input, context) => {
+              entered();
+              await gate;
+              return fake.gateway.capture(input, context);
+            },
+          },
+          payouts: fake.payouts,
+        });
+      /** A capture asked and committed; its after-commit advance is left to the test. */
+      async function askCapture(job: Job) {
+        const paymentId = await authorized(job);
+        world.policies.set('commerce.platform-fee', {
+          version: 1,
+          values: { feeRateBps: TEST_FEE_BPS },
+        });
+        const before = await paymentOf(paymentId);
+        const asked = await inTx((tx) =>
+          app.commands.capturePayment(tx, {
+            actor: person(STAFF),
+            paymentId,
+            expectedVersion: before.version,
+          }),
+        );
+        const followUp = followUpOf(asked);
+        return { paymentId, followUp, operationId: followUp.operationId };
+      }
+      /**
+       * The work order as the approved-scope port answers it: the first read runs `first`; every
+       * later read answers `later` (the open view, or the work order cancelled).
+       */
+      function scopeReads(
+        job: Job,
+        first: (open: ApprovedScopeView) => Promise<ApprovedScopeView>,
+        later: 'OPEN' | 'CANCELLED',
+      ): void {
+        const open = world.scopes.get(job.workOrderId);
+        if (open === undefined) throw new Error('no scope');
+        let reads = 0;
+        const get = world.scopes.get.bind(world.scopes);
+        world.scopes.get = ((id: string) => {
+          if (id !== job.workOrderId) return get(id);
+          reads += 1;
+          if (reads === 1) return first(open);
+          return later === 'OPEN' ? open : { ...open, workOrderState: 'CANCELLED' };
+        }) as never;
+      }
+
+      test('A claims and sends while B finds the work order cancelled: B leaves the intent open and A applies its answer', async () => {
+        const job = seedJob(world);
+        const { paymentId, followUp, operationId } = await askCapture(job);
+        fake.scripts.capture.script(answer('SUCCEEDED', 'ch_1', job.price.amountMinor));
+        const bChecking = deferred();
+        const aSending = deferred();
+        const gate = deferred();
+        const sender = composeFor(db(), world, paused(aSending.resolve, gate.promise));
+        // B reads first; while it reads, A finds it chargeable, claims and sends; then B finds the
+        // work order cancelled, with A's call in flight
+        scopeReads(
+          job,
+          async (open) => {
+            bChecking.resolve();
+            await aSending.promise;
+            return { ...open, workOrderState: 'CANCELLED' };
+          },
+          'OPEN',
+        );
+        const a = (async () => {
+          await bChecking.promise;
+          return sender.providerCalls.advance(followUp);
+        })();
+        const b = await app.providerCalls.advance(followUp, { noResend: true });
+        expect(b).toEqual({ kind: 'WAITING', reason: 'IN_PROGRESS' });
+        expect(await intentOf(operationId)).toEqual([{ resolution: null }]);
+        expect(await itemsOf(paymentId)).toEqual([]);
+        gate.resolve();
+        expect(await a).toMatchObject({ kind: 'APPLIED' });
+        expect(fake.scripts.capture.callCount).toBe(1);
+        expect(await intentOf(operationId)).toEqual([{ resolution: 'APPLIED' }]);
+        expect(await itemsOf(paymentId)).toEqual([]);
+        expect((await paymentOf(paymentId)).state).toBe('CAPTURED');
+      });
+
+      test('B closes the intent while A is about to send: the claim sees it closed and nothing is sent', async () => {
+        const job = seedJob(world);
+        const { paymentId, followUp, operationId } = await askCapture(job);
+        fake.scripts.capture.script(answer('SUCCEEDED', 'ch_1', job.price.amountMinor));
+        const aChecking = deferred();
+        const b = (async () => {
+          await aChecking.promise;
+          return app.providerCalls.advance(followUp, { noResend: true });
+        })();
+        // A reads first and finds it chargeable, but only answers once B has closed the intent
+        scopeReads(
+          job,
+          async (open) => {
+            aChecking.resolve();
+            await b;
+            return open;
+          },
+          'CANCELLED',
+        );
+        const a = await app.providerCalls.advance(followUp);
+        expect(await b).toMatchObject({
+          kind: 'RECONCILIATION',
+          reconciliationKind: 'WORK_ORDER_NOT_CHARGEABLE',
+          resolved: true,
+        });
+        expect(a).toEqual({ kind: 'RESOLVED', resolution: 'RECONCILIATION' });
+        expect(fake.scripts.capture.callCount).toBe(0);
+        expect(await inTx((tx) => readPaymentCall(tx, operationId))).toBeUndefined();
+        expect(await itemsOf(paymentId)).toEqual([{ kind: 'WORK_ORDER_NOT_CHARGEABLE' }]);
+        expect((await paymentOf(paymentId)).state).toBe('CAPTURE_PENDING');
+      });
     });
 
     test('CreatePayment is refused for a cancelled work order, and nothing is written', async () => {
