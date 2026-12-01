@@ -1,0 +1,76 @@
+# FIX-PROD-006 - Plan and Implementation Record (Operational runbooks and escalation ownership)
+
+**Requirement:** `docs/requirements/wave-11/FIX-PROD-006.md` (Wave 11, sequence 03 of 9, P0; owner
+platform; OD-W11-19 adopted at A in founder round 28).
+**Branch:** `claude/project-thread-ro7bgx` (lane 6: unowned rows).
+**Review tier:** LIGHT (operating model section 13.3: documentation only; no code, contract,
+migration or configuration change). The review checklist of AC-3 is section 4.
+**Decision rule:** every decision is the recommended option (owner's standing rule of 2026-11-30 and
+of 2026-12-01). No founder, legal or commercial value is set: no escalation person, no support hours,
+no customer wording, no alert threshold. Nothing is created, spent or keyed.
+**Delivery in two parts.** Part 1 (this branch): ten of the eleven IDS section 57 runbooks written
+or pointed to, the index, and the gaps the writing found. Part 2: the payment provider outage
+runbook once FIX-COM-006 is DONE, and the escalation persons and support hours once FD-15 is answered
+(OD-W11-09). **The requirement is IN PROGRESS after Part 1 merges; DONE only with Part 2.** The drills
+(the runbooks' tests) are FIX-PROD-004's.
+
+## 1. What exists against IDS section 57
+
+| Runbook | Before | Part 1 |
+| --- | --- | --- |
+| PostgreSQL restore | `postgresql-restore.md` (Development, Staging) | Indexed; the Production restore drill stays FIX-PROD-001's |
+| PostgreSQL unavailable | none | `postgresql-unavailable.md` |
+| Redis unavailable | handed here by FIX-DATA-006 | `redis-unavailable.md` |
+| Worker queue backlog | none | `worker-queue-backlog.md` |
+| R2 upload failure | `r2-upload-failure.md` (every environment) | Indexed; unchanged |
+| AI provider outage | none | `ai-provider-outage.md` |
+| Payment provider outage | none | **Part 2**: FIX-COM-006 is IN PROGRESS; writing against an adapter not on `main` would describe code that may change |
+| Messaging provider outage | none | `messaging-provider-outage.md` (FIX-ENG-006 is DONE; email is the only channel, OD-W7-03) |
+| Authentication provider outage | none | `authentication-provider-outage.md` |
+| Cloudflare issue | none | `cloudflare-issue.md` |
+| Railway service outage | none | `railway-service-outage.md` |
+| Bad deployment rollback | `deploy/railway/README.md` Staging section | Indexed with the Production section FIX-DEP-008 wrote |
+
+The three erasure runbooks (account, diagnosis media, home waitlist) were not indexed; they are now.
+
+## 2. Decisions
+
+| ID | Topic | Adopted option | Rejected alternatives |
+| --- | --- | --- | --- |
+| P-1 | Template (OD-W11-19 A) | Header (owner, record, applies to, last drilled, escalation role and person), the **[owner]** marker sentence, Symptom, Detection (a table of signal and where, ending with the alert row), First five minutes, Steps, Verification, Customers | A free-form page per runbook (OD-W11-19 C) |
+| P-2 | Escalation (AC-2) | The role always (platform, diagnosis or engagement on-call); the person "not named (FD-15, OD-W11-09)" | Naming a person now (a founder value) |
+| P-3 | Alerts (OD-W11-22) | Every detection table ends with "Alert: none yet", naming the OD-W11-22 signal that would cover it; a missing signal or tool is a gap (section 3), not a promise | Inventing thresholds |
+| P-4 | Customers | Each customer-facing outage says what customers see and that **[owner]** decides whether and how they are told; a legal statement is worded with counsel (OD-W11-14). No wording is fixed | Draft customer wording (a commercial and legal value) |
+| P-5 | Repairs | Every repair goes through the owning domain's command, the audited staff script, or a repository tool; never a hand edit of a table, outbox or ledger row (business rule 1) | — |
+| P-6 | Production steps | Every live write in Production, every destructive step and every change to Cloudflare, Railway limits or secrets is **[owner]** | — |
+
+## 3. Gaps found (lead items, register section (f))
+
+| ID | Gap | Runbooks |
+| --- | --- | --- |
+| G-PROD-006-1 | The audited staff script (`scripts/staff/staff-call.mjs`) has no Production target, so the staff-driven repairs the runbooks name have no Production path yet | messaging, worker backlog |
+| G-PROD-006-2 | Re-driving a parked consumer job has a library function (`retryParked`) and no route or script | worker backlog |
+| G-PROD-006-3 | No gauge counts failed notifications, which OD-W11-22 names | messaging |
+| G-PROD-006-4 | The authentication provider adapter writes no log line of its own and no authentication metric exists | authentication |
+
+## 4. Review checklist (AC-3)
+
+- [x] No runbook tells anyone to edit a table, an outbox row or a ledger row by hand.
+- [x] No secret, token, password, connection string value or personal data; variables are named only.
+- [x] Every runbook names its detection signals, its **[owner]** steps and its escalation role, with
+      the person "not named (FD-15, OD-W11-09)".
+- [x] No founder, legal or commercial value (person, hours, threshold, customer wording) is set.
+- [x] Every command named exists on `main` and is read-only unless marked as a live write.
+
+## 5. Acceptance criteria
+
+| AC | Part 1 |
+| --- | --- |
+| AC-1 Every IDS section 57 runbook exists for Production and is indexed with its owner | Ten of eleven; payment in Part 2 |
+| AC-2 Detection, owner steps, escalation role; person named or "not named (FD-15)" | Met for each written runbook |
+| AC-3 No table edit, secret or personal data | Section 4 |
+
+## 6. Validation
+
+Documentation only: `pnpm run format:check`, the secrets scan and `node scripts/progress-metrics.mjs
+--check` on the branch; CI's docs checks on the head.
