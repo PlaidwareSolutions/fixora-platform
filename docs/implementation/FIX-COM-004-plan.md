@@ -458,6 +458,16 @@ The HIGH review requested changes; each item is fixed with a test, in the commit
 | m-8 | `restoreRecordedWebhookFact` accepted a `Database` | `assertTransaction` (a handle with `query` and no `transaction`), shared with `isPaymentCallInLease` | `restore.integration.test.ts` |
 | m-9 | No key from the examinations to the intent; the sweep's candidate read is an unbounded anti-join | Foreign key `provider_call_read_attempts.operation_id` to `provider_call_intents`. The anti-join of `listSweepFacts` over every kept fact is a follow-up (register G-COM-004-9): bounded once facts exist in volume, for example by a `swept` marker table read first or a partial index on unswept facts | `records-repository.integration.test.ts` (the key) |
 
+**Re-review (2026-12-01, approved, one last round):**
+
+| Item | Finding | Fix | Test |
+| --- | --- | --- | --- |
+| Re-review MINOR-1 | B-1 did not cover a call answered `NOT_APPLIED`: a confirmation arriving after that answer was applied, while the reverse order (held, then re-joined) gave a conflict | `contradictsRecordedAnswer`: a `NOT_APPLIED` answer (retryable or not) contradicts a `CONFIRMED` fact; a decline says nothing against it. Both orders now end the same: nothing applied, the intent resolved `RECONCILIATION`, the `PROVIDER_NOT_APPLIED` item and a `PROVIDER_ANSWER_CONFLICT` item open | `provider-sweep.integration.test.ts` (both orders) |
+| Re-review MINOR-2 | A conflict on an open intent that already holds an item reused that item and kept its kind | Chosen: an unlinked item of its own (`openUnlinkedItem`, naming the event, `RECONCILIATION_EXCEPTION_CREATED`), as for an intent already with a person; the intent is resolved `RECONCILIATION` on its existing item. Cheap and safe: the same path `onIntentWithPerson` and `answerOnResolvedIntent` already use | the same test (two items) |
+| Re-review NOTE 1 | No test proved the record-only advance on `NOT_OPEN` | Test: a call in flight past its lease is handed to a person by Part 1; the provider sweep claims its read and, before reading, the call's own answer arrives; the read is concluded `NOT_OPEN` without reaching the provider and the advance applies the answer (`AUTHORIZED`, intent `APPLIED`). `lapseTestPaymentCall`, a test-only helper of the payments testing entry, lapses the lease | `provider-sweep.integration.test.ts` |
+
+Break by hand (re-review): the `NOT_APPLIED` comparison removed, the conflict reusing the intent's item, and the advance on `NOT_OPEN` removed each fail the tests named above.
+
 **Break by hand (review):**
 
 | Guard broken | Failing test |

@@ -1079,10 +1079,9 @@ describe('FIX-COM-004 Part 3: the provider sweep (ReconcileProviderFacts)', () =
       await inTx((tx) => lapseTestPaymentCall(tx, operationId));
       // Part 1 hands the lapsed call to a person: an unknown item, the intent open
       await app.jobs.reconcilePayments({ now: new Date(world.now.getTime() + 11 * MINUTE) });
-      expect(await intentOf(operationId)).toMatchObject({
-        resolution: null,
-        reconciliation_item_id: expect.any(String),
-      });
+      const handed = await intentOf(operationId);
+      expect(handed?.resolution).toBeNull();
+      expect(handed?.reconciliation_item_id).not.toBeNull();
       // the provider sweep claims the read; before it reads, the call's own answer arrives
       let armed = false;
       let fired = false;
