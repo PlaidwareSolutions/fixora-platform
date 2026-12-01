@@ -261,6 +261,11 @@ describe('the forms (D-2)', () => {
     expect(noteValid(' x ')).toBe(true);
     expect(noteValid('x'.repeat(4000))).toBe(true);
     expect(noteValid('x'.repeat(4001))).toBe(false);
+    // the server's rule counts code points and refuses control characters but tab, LF and CR
+    expect(noteValid('😀'.repeat(4000))).toBe(true);
+    expect(noteValid('a\tb\r\nc')).toBe(true);
+    expect(noteValid('a\u000bb')).toBe(false);
+    expect(noteValid('a\u0000b')).toBe(false);
   });
 
   it('the note form is off for only whitespace, on for text, and shows the kept draft', () => {

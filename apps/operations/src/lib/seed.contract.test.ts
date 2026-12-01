@@ -360,6 +360,8 @@ describe('the case workspace: permissions, picker and operations (FIX-OPSW-010 D
     expect(grantedTo(OPS_CASE_READ_PERMISSION)).toEqual(picker);
     expect(grantedTo(OPS_CASE_ASSIGN_PERMISSION)).toEqual(picker);
     for (const role of picker) expect(ROLE_KINDS.get(role), role).toBe('staff');
+    // review L-5: the picker reads the staff list, so every picker role must hold user.read
+    for (const role of picker) expect(grantedTo(STAFF_USER_READ_PERMISSION), role).toContain(role);
   });
 
   it('the operations exist in the contract with the paths and methods the workspace calls', () => {

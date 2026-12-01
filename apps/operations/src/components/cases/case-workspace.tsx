@@ -241,6 +241,7 @@ export function CaseWorkspace({ caseId }: { readonly caseId: string }) {
           onClick={() => {
             shell.retryAccess?.();
             refresh();
+            if (offer.assign) staff.refresh();
           }}
         >
           Refresh
@@ -267,7 +268,11 @@ export function CaseWorkspace({ caseId }: { readonly caseId: string }) {
           ) : null}
           <CaseDetails view={view} userId={shell.userId} />
           <ShellContext.Provider value={{ ...shell, staleLists: actionsOff, readingAgain: busy }}>
+            {/* review M-1: a re-read that changes the version or the holder is a new set of panels, so a
+                confirmation started on what was read before is dropped and never sent at the new
+                version; typed drafts are in the draft store and stay */}
             <CaseActions
+              key={`${String(view.case.version)}:${view.current_assignment?.assignee_user_id ?? ''}`}
               offer={offer}
               context={context}
               staff={staff}

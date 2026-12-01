@@ -273,3 +273,41 @@ test('a queue row links to its case workspace', async ({ page }) => {
     '/ops/queues/00000700-0000-4000-8000-000000000000',
   );
 });
+
+test('a confirmation started before a re-read that changed the case is dropped, never sent (review M-1)', async ({
+  page,
+}) => {
+  const cs = new CaseStub();
+  cs.state = 'ASSIGNED';
+  cs.assignments = [
+    {
+      id: '00000990-0000-4000-8000-000000000000',
+      assignee_user_id: OTHER_ID,
+      assigned_by_user_id: OTHER_ID,
+      assigned_at: '2026-12-01T09:05:00.000Z',
+      ended_at: null,
+    },
+  ];
+  await enter(page, cs);
+  await panel(page, 'resolve').getByRole('button', { name: 'Review and confirm' }).click();
+  await expect(page.getByTestId('resolve-statement')).toBeVisible();
+  // someone hands the case to another person while the statement is shown
+  const held = cs.current();
+  if (held !== undefined) held.ended_at = '2026-12-01T09:20:00.000Z';
+  cs.assignments.push({
+    id: '00000991-0000-4000-8000-000000000000',
+    assignee_user_id: ADMIN_ID,
+    assigned_by_user_id: OTHER_ID,
+    assigned_at: '2026-12-01T09:20:00.000Z',
+    ended_at: null,
+  });
+  cs.version += 1;
+  await page.getByRole('button', { name: 'Refresh' }).click();
+  await expect(page.getByTestId('case-assignee')).toHaveText(ADMIN_ID.slice(0, 8));
+  await expect(page.getByTestId('resolve-statement')).toHaveCount(0);
+  await expect(
+    panel(page, 'resolve').getByRole('button', { name: 'Confirm: Resolve' }),
+  ).toHaveCount(0);
+  expect(posts(cs)).toHaveLength(0);
+  expect(cs.violations).toEqual([]);
+});

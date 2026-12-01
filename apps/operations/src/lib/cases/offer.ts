@@ -86,8 +86,17 @@ export function caseOffer(
   });
 }
 
-/** AddOpsCaseNoteRequest: 1 to 4000 characters with at least one that is not whitespace. */
+/**
+ * The server's note rule (`isNoteText`): 1 to 4000 code points, at least one that is not whitespace,
+ * and no control character but tab, line feed and carriage return.
+ */
 export const NOTE_MAX_LENGTH = 4000;
+// eslint-disable-next-line no-control-regex -- the server's own rule, matched here on purpose
+const FORBIDDEN_CONTROL = /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/;
 
-export const noteValid = (text: string): boolean =>
-  text.length >= 1 && text.length <= NOTE_MAX_LENGTH && text.trim().length > 0;
+export function noteValid(text: string): boolean {
+  const length = Array.from(text).length;
+  return (
+    length >= 1 && length <= NOTE_MAX_LENGTH && /\S/u.test(text) && !FORBIDDEN_CONTROL.test(text)
+  );
+}
