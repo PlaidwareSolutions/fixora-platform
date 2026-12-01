@@ -1,12 +1,25 @@
-import type { CustomerIdentityApplication } from '@fixora/domain-customer-identity/application';
+import { PAYMENT_STAFF_READ } from '@fixora/domain-commerce/application';
+import {
+  type CustomerIdentityApplication,
+  USER_FIND_BY_EMAIL,
+  USER_READ,
+} from '@fixora/domain-customer-identity/application';
 import { DISPATCH_ASSIGN } from '@fixora/domain-marketplace-fulfillment/application';
+import {
+  OPS_CASE_READ,
+  type SearchHit,
+  type SearchService,
+} from '@fixora/domain-operations/application';
 import {
   WORK_ORDER_ENDED_ASSIGNMENT_CLOSE,
   WORK_ORDER_REJECTION_PATH_CONFIRM,
+  WORK_ORDER_STAFF_READ,
 } from '@fixora/domain-service-execution/application';
+import { type PermissionDefinition, authorize } from '@fixora/platform-auth';
+import { isAppError } from '@fixora/platform-errors';
 import type { ServiceIdentity } from '@fixora/platform-observability';
 
-import type { RouteDefinition } from '../http/router.js';
+import type { ApiRequest, RouteDefinition } from '../http/router.js';
 import { apiRootRoute } from './api-root.js';
 import { type HealthRoutesOptions, healthRoutes } from './health.js';
 import { type HomeRoutesOptions, homeRoutes } from './home.js';
@@ -126,6 +139,97 @@ export const MANUAL_ACTION_OWNING_PERMISSIONS: ManualActionOwningPermissions = O
 });
 
 /**
+ * FIX-OPSW-003 D-3, D-4 (OD-W8-06 A, OD-W8-19 A): the search port of one request. Each kind is
+ * asked of its owning domain through that domain's own staff read, and only when the caller holds
+ * that read's key (asked of the authorizer now; a refusal skips the kind). A record the domain does
+ * not hold skips it too, so a search never answers what its caller could not open on its own route.
+ * Identifiers and status only. Held here because it reaches several domains' entries (ADR-0011 T1).
+ */
+export function operationalSearch(domains: ApiDomains): (request: ApiRequest) => SearchService {
+  const ops = domains.operations.application.queries;
+  const identity = domains.customerIdentity.queries;
+  const work = domains.serviceExecution.application.queries;
+  const payments = domains.commerce?.application.queries;
+  return (request) => {
+    const actor = request.actor;
+    if (actor?.kind !== 'user') {
+      throw new Error('the operational search was reached without a registered actor');
+    }
+    const user = Object.freeze({ type: 'user' as const, userId: actor.id });
+    const holds = async (permission: PermissionDefinition): Promise<boolean> => {
+      try {
+        await authorize(
+          { principal: request.principal, permission },
+          { authorizer: request.authorizer },
+        );
+        return true;
+      } catch (failure) {
+        if (isAppError(failure) && failure.code === 'AUTH_FORBIDDEN') return false;
+        throw failure;
+      }
+    };
+    /** One kind's lookup: null when the caller lacks the key or the domain holds no such record. */
+    const find = async (
+      permission: PermissionDefinition,
+      missing: readonly string[],
+      read: () => Promise<SearchHit>,
+    ): Promise<SearchHit | null> => {
+      if (!(await holds(permission))) return null;
+      try {
+        return await read();
+      } catch (failure) {
+        if (isAppError(failure) && missing.includes(failure.code)) return null;
+        throw failure;
+      }
+    };
+    const hit = (
+      kind: SearchHit['kind'],
+      id: string,
+      status: string,
+      serviceRequestId: string | null = null,
+    ): SearchHit => Object.freeze({ kind, id, status, serviceRequestId });
+    return Object.freeze<SearchService>({
+      byIdentifier: async (id) => {
+        const found = [
+          await find(OPS_CASE_READ.permission, ['OPERATIONS_CASE_NOT_FOUND'], async () => {
+            const c = await ops.getOpsCaseSlaStatus(id);
+            return hit('OPS_CASE', c.case_id, c.state);
+          }),
+          await find(USER_READ.permission, ['IDENTITY_USER_NOT_FOUND'], async () => {
+            const u = await identity.getUser({ actor: user, userId: id });
+            return hit('CUSTOMER', u.user_id, u.status);
+          }),
+          await find(
+            WORK_ORDER_STAFF_READ.permission,
+            ['SERVICE_WORK_ORDER_NOT_FOUND'],
+            async () => {
+              const w = await work.getWorkOrder({ kind: 'STAFF', userId: actor.id }, id);
+              return hit('WORK_ORDER', w.id, w.state, w.service_request_id);
+            },
+          ),
+          payments === undefined
+            ? null
+            : await find(
+                PAYMENT_STAFF_READ.permission,
+                ['COMMERCE_PAYMENT_NOT_FOUND', 'COMMERCE_ACTOR_NOT_PERMITTED'],
+                async () => {
+                  const p = await payments.getPaymentAsStaff(id);
+                  return hit('PAYMENT', p.id, p.state);
+                },
+              ),
+        ];
+        return found.filter((h): h is SearchHit => h !== null);
+      },
+      byEmail: async (email) => {
+        if (!(await holds(USER_FIND_BY_EMAIL.permission))) return null;
+        const answer = await identity.findUsersByEmail({ actor: user, body: { email } });
+        return answer.users.map((u) => hit('CUSTOMER', u.user_id, u.status));
+      },
+    });
+  };
+}
+
+/**
  * Every route the API composes, in one place: the bootstrap mounts them and the contract test
  * compares them with `contracts/api/openapi.yaml` (FIX-API-002), so the running API and the
  * published contract cannot drift apart. A domain module adds its routes here when its requirement
@@ -156,7 +260,11 @@ export function apiRoutes(
     ...platformRecordRoutes(domains.platformRecords),
     ...featureFlagRoutes(domains.featureFlags),
     ...eventRedeliveryRoutes(domains.eventRedeliveries),
-    ...operationsRoutes(domains.operations, MANUAL_ACTION_OWNING_PERMISSIONS),
+    ...operationsRoutes(
+      domains.operations,
+      MANUAL_ACTION_OWNING_PERMISSIONS,
+      operationalSearch(domains),
+    ),
     ...ecosystemRoutes(domains.ecosystem),
   ];
 }

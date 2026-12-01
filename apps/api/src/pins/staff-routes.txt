@@ -150,6 +150,7 @@ revokePartnerEntitlement
 revokeRole
 rotateIntegrationCredential
 routeHeldCaseToReview
+searchOperationalEntities
 startClaimRemediation
 startComplaintInvestigation
 startCredentialVerification

@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 
+import { runWithContext } from '@fixora/platform-observability';
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 
 import {
@@ -585,5 +586,107 @@ describe('FIX-OPS-002 Part 1: the Operations case and queue routes', () => {
     );
     expect(unknown.status).toBe(404);
     expect(unknown.code).toBe('OPERATIONS_CASE_NOT_FOUND');
+  });
+
+  test('FIX-OPSW-003 D-2 to D-6: the server decides the key, each kind needs its own read key, and the text is never echoed, logged or audited', async () => {
+    const opened = caseOf((await create(admin)).data);
+    const address = `needle-${randomUUID().slice(0, 8)}@example.test`;
+    const started = a();
+    await runWithContext({ correlation_id: randomUUID() }, () =>
+      started.database.transaction((tx) =>
+        started.application.commands.setContactAddress(tx, {
+          actor: { type: 'user', userId: nobodyId },
+          channel: 'email',
+          body: { address },
+        }),
+      ),
+    );
+    const search = (who: Principal, query: unknown) =>
+      call(who, 'searchOperationalEntities', 'POST', '/search', { query });
+    const results = (r: { data: Record<string, unknown> }) =>
+      r.data.results as { kind: string; id: string; status: string }[];
+    a().sink.clear();
+    const auditBefore = await auditCount(adminId);
+
+    // an identifier: the case, in any letter case; the customer the caller may read
+    const byCase = await search(admin, ` ${opened.id.toUpperCase()} `);
+    expect(byCase.status, JSON.stringify(byCase.body)).toBe(200);
+    expect(byCase.data).toEqual({
+      key: 'identifier',
+      results: [{ kind: 'OPS_CASE', id: opened.id, status: 'OPEN', service_request_id: null }],
+    });
+    const byUser = await search(opsAgent, nobodyId);
+    expect(results(byUser)).toEqual([
+      expect.objectContaining({ kind: 'CUSTOMER', id: nobodyId, status: 'ACTIVE' }),
+    ]);
+    expect(results(await search(admin, randomUUID()))).toEqual([]);
+
+    // an email: only with user.find-by-email (platform_admin holds it, ops_agent does not)
+    const byEmail = await search(admin, address);
+    expect(byEmail.status).toBe(200);
+    expect(byEmail.data.key).toBe('email');
+    expect(results(byEmail).map((r) => [r.kind, r.id])).toEqual([['CUSTOMER', nobodyId]]);
+    const agentEmail = await search(opsAgent, address);
+    expect([agentEmail.status, agentEmail.code]).toEqual([400, 'OPERATIONS_SEARCH_KEY_REFUSED']);
+    expect((agentEmail.body as { error: { details: unknown } }).error.details).toEqual({
+      key: 'email_not_permitted',
+    });
+
+    // any other text is refused, naming no more than the kind of refusal
+    for (const text of ['Pat Lee', '12 Main Street', opened.id.slice(0, 8), '+1 555 0100']) {
+      const refused = await search(admin, text);
+      expect([refused.status, refused.code], text).toEqual([400, 'OPERATIONS_SEARCH_KEY_REFUSED']);
+      expect((refused.body as { error: { details: unknown } }).error.details, text).toEqual({
+        key: 'unsupported',
+      });
+    }
+    for (const body of [{ query: '' }, { query: 7 }, { query: opened.id, kind: 'OPS_CASE' }]) {
+      const invalid = await call(admin, 'searchOperationalEntities', 'POST', '/search', body);
+      expect([invalid.status, invalid.code]).toEqual([400, 'OPERATIONS_REQUEST_INVALID']);
+    }
+    expect((await search(nobody, opened.id)).status).toBe(403);
+
+    // D-6: one audit row per accepted admin search (three), the key kind and counts only
+    expect(await auditCount(adminId)).toBe(auditBefore + 3);
+    const rows = await a().admin.rows<{ after_summary: Record<string, unknown> }>(
+      "SELECT after_summary FROM platform.audit_events WHERE actor_id = $1 AND action = 'operations.search.performed' ORDER BY occurred_at DESC LIMIT 3",
+      [adminId],
+    );
+    expect(rows.map((r) => r.after_summary.key_kind).sort()).toEqual([
+      'email',
+      'identifier',
+      'identifier',
+    ]);
+    const everything = JSON.stringify([
+      a().sink.records,
+      await a().admin.rows(
+        "SELECT after_summary, reason FROM platform.audit_events WHERE action LIKE 'operations.search%' OR action LIKE 'identity.%'",
+      ),
+    ]);
+    expect(everything).not.toContain(address);
+    expect(everything).not.toContain('Main Street');
+  });
+
+  test('FIX-OPSW-003 D-4: without a kind’s read key that kind is never looked up', async () => {
+    const link =
+      "FROM identity.roles r, identity.permissions p WHERE r.key = 'ops_agent' AND p.key = 'user.read'";
+    await a().admin.rows(
+      `DELETE FROM identity.role_permissions rp USING identity.roles r, identity.permissions p WHERE rp.role_id = r.id AND rp.permission_id = p.id AND r.key = 'ops_agent' AND p.key = 'user.read' RETURNING rp.role_id`,
+    );
+    try {
+      const answer = await call(opsAgent, 'searchOperationalEntities', 'POST', '/search', {
+        query: nobodyId,
+      });
+      expect(answer.status).toBe(200);
+      expect(answer.data.results).toEqual([]);
+    } finally {
+      await a().admin.rows(
+        `INSERT INTO identity.role_permissions (role_id, permission_id) SELECT r.id, p.id ${link} ON CONFLICT DO NOTHING RETURNING role_id`,
+      );
+    }
+    const restored = await call(opsAgent, 'searchOperationalEntities', 'POST', '/search', {
+      query: nobodyId,
+    });
+    expect((restored.data.results as unknown[]).length).toBe(1);
   });
 });

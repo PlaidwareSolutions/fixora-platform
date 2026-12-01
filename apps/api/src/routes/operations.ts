@@ -17,6 +17,7 @@ import {
   type OperationsPermission,
   QUEUE_PAGE_DEFAULT,
   QUEUE_PAGE_LIMIT,
+  type SearchService,
   TIMELINE_PAGE_LIMIT,
 } from '@fixora/domain-operations/application';
 import {
@@ -61,6 +62,12 @@ export interface OperationsRoutesOptions {
  * with no entry is refused.
  */
 export type ManualActionOwningPermissions = Readonly<Record<string, PermissionDefinition>>;
+
+/**
+ * FIX-OPSW-003 D-3 (OD-W8-19 A): the search port of one request, built by the composition module
+ * from each domain's own staff read and the caller's keys (`routes/index.ts`), for the same reason.
+ */
+export type OperationalSearchOf = (request: ApiRequest) => SearchService;
 
 /** Whether the session's sign-in is within the staff power-action window (ADR-0014 decision 2). */
 function signedInRecently(request: ApiRequest): boolean {
@@ -167,6 +174,7 @@ const accepted = (data: unknown): ApiResponse => ({ status: 202, data: data as J
 export function operationsRoutes(
   options: OperationsRoutesOptions,
   owningPermissions: ManualActionOwningPermissions,
+  searchOf: OperationalSearchOf,
 ): RouteDefinition[] {
   const { commands, queries } = options.application;
 
@@ -353,6 +361,25 @@ export function operationsRoutes(
           }),
         );
       },
+    }),
+    // FIX-OPSW-003 D-1 to D-6: one search by a key the server allows; POST so the text is never in a
+    // URL or a request log line. Each kind is answered only to a holder of its own read key (D-4).
+    defineRoute({
+      method: 'POST',
+      path: `${API_PREFIX}/manage/ops/search`,
+      operationId: 'searchOperationalEntities',
+      auth: 'authenticated',
+      body: 'json',
+      access: staffAccess(Object.freeze({ permission: OPS_CASE_READ.permission })),
+      errors: [REQUEST_INVALID, error('OPERATIONS_SEARCH_KEY_REFUSED')],
+      handle: async (request) =>
+        ok(
+          await queries.searchOperationalEntities(
+            actingUser(request),
+            request.body,
+            searchOf(request),
+          ),
+        ),
     }),
     route({
       method: 'POST',

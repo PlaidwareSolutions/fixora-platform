@@ -24323,6 +24323,66 @@ paths:
         - INTERNAL_UNEXPECTED
         - OPERATIONS_CASE_NOT_FOUND
         - OPERATIONS_REQUEST_INVALID
+  /api/v1/manage/ops/search:
+    post:
+      operationId: searchOperationalEntities
+      summary: 'Search operational records by an allowed key (staff)'
+      description: "SearchOperationalEntities (Operations specification section 8; FIX-OPSW-003; OD-W8-06 A, OD-W8-19 A). The server decides the key: a uuid is an identifier and is looked up as an Operations case, a customer (user), a work order and a payment; an exact email is looked up as a customer only for a caller holding user.find-by-email. Any other text (a name, an address, a phone, part of an identifier) is refused OPERATIONS_SEARCH_KEY_REFUSED with details.key unsupported, and an email from a caller without that key with details.key email_not_permitted. Each kind is answered only to a caller who holds that kind's own read key (ops-case.read, user.read, work-order.staff-read, payment.staff-read); a kind the caller may not read, or a record its domain does not hold, is simply absent. Identifiers and status only; the text is never echoed. Sent as POST so the text is never in a URL or a request log line; not idempotent-keyed (a read stores no answer). One audit row per accepted search naming the key kind and the hits per kind, never the text; Customer & Identity audits its own reads. Derived and never authoritative (Constitution section 25). Permission ops-case.read. A staff route: two sign-in factors and the staff session age; not a power action (OD-W8-24 A)."
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/OperationalSearchRequest'
+      responses:
+        '200':
+          description: 'OK.'
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - data
+                  - meta
+                additionalProperties: false
+                properties:
+                  data:
+                    $ref: '#/components/schemas/OperationalSearchResponse'
+                  meta:
+                    $ref: '#/components/schemas/ResponseMeta'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+      x-fixora-error-codes:
+        - API_ACTOR_NOT_REGISTERED
+        - API_BODY_INVALID_JSON
+        - API_BODY_TOO_LARGE
+        - API_REQUEST_TIMEOUT
+        - API_UNSUPPORTED_MEDIA_TYPE
+        - AUTH_AUTHORIZER_UNAVAILABLE
+        - AUTH_CREDENTIAL_EXPIRED
+        - AUTH_CREDENTIAL_INVALID
+        - AUTH_FORBIDDEN
+        - AUTH_MULTI_FACTOR_REQUIRED
+        - AUTH_PROVIDER_UNAVAILABLE
+        - AUTH_REQUIRED
+        - AUTH_SESSION_TOO_OLD
+        - DATABASE_COMMIT_UNKNOWN
+        - DATABASE_SERIALIZATION_FAILURE
+        - DATABASE_STATEMENT_FAILED
+        - DATABASE_UNAVAILABLE
+        - INTERNAL_UNEXPECTED
+        - OPERATIONS_REQUEST_INVALID
+        - OPERATIONS_SEARCH_KEY_REFUSED
   /api/v1/manage/ops/cases/{caseId}/manual-actions:
     get:
       operationId: getOpsCaseManualActions
@@ -36677,6 +36737,35 @@ components:
         opened_at: { type: string, format: date-time }
         measured_at: { type: string, format: date-time }
         age_seconds: { type: integer, minimum: 0 }
+    OperationalSearchRequest:
+      description: 'One search (FIX-OPSW-003 D-2): the text, 1 to 254 characters once trimmed. The server decides which key it is.'
+      type: object
+      required: [query]
+      additionalProperties: false
+      properties:
+        query: { type: string, minLength: 1, maxLength: 254 }
+    OperationalSearchResponse:
+      description: 'The records found (FIX-OPSW-003 D-5): kind, identifier and status only, never the text.'
+      type: object
+      required: [key, results]
+      additionalProperties: false
+      properties:
+        key: { type: string, enum: [identifier, email] }
+        results:
+          type: array
+          maxItems: 100
+          items:
+            type: object
+            required: [kind, id, status, service_request_id]
+            additionalProperties: false
+            properties:
+              kind: { type: string, enum: [OPS_CASE, CUSTOMER, WORK_ORDER, PAYMENT] }
+              id: { type: string, format: uuid }
+              status: { type: string, maxLength: 64 }
+              service_request_id:
+                type: [string, 'null']
+                format: uuid
+                description: "A work order's service request (to open the dispatch workbench); null for every other kind."
     OpsCaseTimelineResponse:
       type: object
       required: [case_id, subject_type, subject_id, entries, next_after]

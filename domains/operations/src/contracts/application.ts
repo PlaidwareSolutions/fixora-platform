@@ -83,6 +83,14 @@ import {
   listOpsQueueCases,
   listOpsQueues,
 } from '../application/queries/queries.js';
+import {
+  type OperationalSearchResult,
+  type SearchService,
+  classifySearchKey,
+  lookUp,
+  readSearchText,
+  recordSearch,
+} from '../application/queries/search.js';
 import type {
   ManualActionHistory,
   ManualActionView,
@@ -259,6 +267,15 @@ export {
   type QueueCaseOptions,
   type TimelineOptions,
 } from '../application/queries/queries.js';
+// FIX-OPSW-003: the search port the composition builds per request, and its answer
+export { SEARCH_HIT_KINDS, SEARCH_TEXT_MAX } from '../application/queries/search.js';
+export type {
+  OperationalSearchResult,
+  SearchHit,
+  SearchHitKind,
+  SearchHitView,
+  SearchService,
+} from '../application/queries/search.js';
 export type {
   ManualActionHistory,
   ManualActionView,
@@ -409,6 +426,15 @@ export interface OperationsApplication {
       caseId: string,
       options?: TimelineOptions,
     ) => Promise<UnifiedTimelinePage>;
+    /**
+     * FIX-OPSW-003 (D-2 to D-6): the key is checked first, the lookups run through the caller's
+     * `SearchService` (each domain in its own transaction), then one audit row without the text.
+     */
+    readonly searchOperationalEntities: (
+      viewer: unknown,
+      body: unknown,
+      service: SearchService,
+    ) => Promise<OperationalSearchResult>;
   };
 }
 
@@ -506,6 +532,12 @@ export function composeOperationsApplication(
       getManualAction: (actionId: string) => read((tx) => getManualAction(runtime, tx, actionId)),
       getUnifiedTimeline: (caseId: string, options?: TimelineOptions) =>
         read((tx) => getUnifiedTimeline(runtime, timelineRepository, tx, caseId, options)),
+      searchOperationalEntities: async (viewer: unknown, body: unknown, service: SearchService) => {
+        const actor = userActor(viewer, 'SearchOperationalEntities');
+        const key = classifySearchKey(readSearchText(body));
+        const hits = await lookUp(service, key);
+        return read((tx) => recordSearch(runtime, tx, actor, key, hits));
+      },
     }),
   });
 }

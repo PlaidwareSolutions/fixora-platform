@@ -311,6 +311,7 @@ revokeRole
 rotateIntegrationCredential
 routeHeldCaseToReview
 scheduleAppointment
+searchOperationalEntities
 setContactAddress
 setContractorServiceZones
 setMyAvailability
