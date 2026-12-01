@@ -86,9 +86,11 @@ import {
 import {
   createBullmqEventPublisher,
   createEventJobWorker,
+  createLoggedQueueFactory,
   createQueueConnection,
   REDIS_UNAVAILABLE,
   createQueueDepthReader,
+  queuePrefix,
   redisSection,
 } from '@fixora/platform-queues';
 import {
@@ -110,7 +112,11 @@ import {
 } from '@fixora/platform-storage';
 
 import { workerHealthSection, workerHealthSettingsFrom } from './config.js';
-import { createCommerceWorker } from './commerce-worker.js';
+import {
+  PAYMENTS_QUEUE,
+  PAYMENTS_RUNNER_SETTINGS,
+  createCommerceWorker,
+} from './commerce-worker.js';
 import { createConsumerRouter } from './consumers.js';
 import {
   accountDeletionSection,
@@ -239,7 +245,10 @@ export interface WorkerBootstrapOptions {
     readonly retentionHolds?: RetentionHoldPort;
     readonly fixtureDeletionRule?: FixtureDeletionRule;
   };
-  /** Test-only: a queue prefix replacing `fixora:{environment}:queue` for the consumer runner. */
+  /**
+   * Test-only: a queue prefix replacing `fixora:{environment}:queue` for the consumer runner and the
+   * `payments` queue (its producer and its runner).
+   */
   readonly consumerQueuePrefix?: string;
 }
 
@@ -448,6 +457,12 @@ export async function startWorker(options: WorkerBootstrapOptions): Promise<void
         environment: config.runtime.APP_ENV,
         logger,
       });
+      // FIX-COM-004 Part 3 (P3-D11; ADR-0019 PC-11): the `payments` queue the provider sweep's
+      // trigger adds to; its errors are logged, never printed raw
+      const paymentsQueue = createLoggedQueueFactory(logger)(PAYMENTS_QUEUE, {
+        connection: connection.client,
+        prefix: options.consumerQueuePrefix ?? queuePrefix(config.runtime.APP_ENV),
+      });
       // FIX-OBS-003: workflow health gauges, sampled at the dispatch poll interval whether or not a
       // tick succeeds, so a database outage still records the queue depth and logs the failed read
       const sampler = workflowHealthSampler({
@@ -614,7 +629,13 @@ export async function startWorker(options: WorkerBootstrapOptions): Promise<void
         });
         // FIX-COM-004 Part 1 (D-7, D-8, D-13): the Commerce consumers and the record-only
         // ReconcilePayments sweep over the worker's outbox; no payment provider is composed
-        const commerce = createCommerceWorker({ database, logger, telemetry, outbox });
+        const commerce = createCommerceWorker({
+          database,
+          logger,
+          telemetry,
+          outbox,
+          signal: options.signal,
+        });
         // FIX-ID-006 Part C: each contributing domain writes its own section of a requested export
         const exportSection =
           privacyExport === undefined
@@ -671,6 +692,19 @@ export async function startWorker(options: WorkerBootstrapOptions): Promise<void
           settings: consumerSettings,
           process: (job) => router.process(job),
           onExhausted: (job, error) => router.onExhausted(job, error),
+          ...(options.consumerQueuePrefix === undefined
+            ? {}
+            : { prefix: options.consumerQueuePrefix }),
+        });
+        // FIX-COM-004 Part 3 (P3-D11): the runner of the `payments` queue, one sweep at a time
+        const paymentsRunner = createEventJobWorker({
+          connection,
+          environment: config.runtime.APP_ENV,
+          logger,
+          settings: PAYMENTS_RUNNER_SETTINGS,
+          queue: PAYMENTS_QUEUE,
+          process: (job) => commerce.paymentsRunner.process(job),
+          onExhausted: (job, error) => commerce.paymentsRunner.onExhausted(job, error),
           ...(options.consumerQueuePrefix === undefined
             ? {}
             : { prefix: options.consumerQueuePrefix }),
@@ -735,6 +769,10 @@ export async function startWorker(options: WorkerBootstrapOptions): Promise<void
           engagement.retryDeliveryJob,
           // FIX-COM-004 D-7: ReconcilePayments part 1 (record-only; never calls a provider)
           commerce.reconcilePaymentsJob,
+          // FIX-COM-004 Part 3 (P3-D11): one `payments` queue job per slot for the provider sweep
+          commerce.reconcileProviderFactsTrigger(async (name, jobId) => {
+            await paymentsQueue.add(name, {}, { jobId });
+          }),
           redispatchJob,
           redeliveryJob,
         ];
@@ -816,6 +854,8 @@ export async function startWorker(options: WorkerBootstrapOptions): Promise<void
               { name: 'scheduler', run: () => scheduler.run(options.signal) },
               // FIX-ID-004 D8: Redis loss pauses it (BullMQ reconnects); readiness reports Redis
               { name: 'consumer-runner', run: () => consumerRunner.run(options.signal) },
+              // FIX-COM-004 Part 3 (P3-D11; ADR-0019 PC-11): the provider sweep's queue
+              { name: 'payments-runner', run: () => paymentsRunner.run(options.signal) },
             ],
             (name, error) => {
               loopFailed = true;
@@ -835,6 +875,7 @@ export async function startWorker(options: WorkerBootstrapOptions): Promise<void
         await policyHealth.drain();
         await engagementHealth.drain();
         await depth.close();
+        await paymentsQueue.close();
         await publisher.close();
       }
     } finally {

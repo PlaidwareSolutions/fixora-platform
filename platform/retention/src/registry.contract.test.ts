@@ -378,6 +378,20 @@ describe('the real retention registry (FD-14 statement 8)', () => {
         'INTERNAL',
       ],
       [
+        'commerce-provider-event-fact-sweep',
+        'deferred',
+        '@fixora/domain-commerce',
+        'commerce.provider_event_fact_sweeps',
+        'INTERNAL',
+      ],
+      [
+        'commerce-provider-call-read-attempt',
+        'deferred',
+        '@fixora/domain-commerce',
+        'commerce.provider_call_read_attempts',
+        'INTERNAL',
+      ],
+      [
         'commerce-aggregate-operation',
         'deferred',
         '@fixora/domain-commerce',
@@ -1206,6 +1220,8 @@ describe('the real retention registry (FD-14 statement 8)', () => {
         'commerce-provider-event-fact',
         'commerce-provider-event-fact-amount',
         'commerce-reconciliation-item-operation',
+        'commerce-provider-event-fact-sweep',
+        'commerce-provider-call-read-attempt',
       ].map((id): [string, unknown] => [id, expect.stringContaining('OD-W6-14') as unknown]),
       ['commerce-aggregate-operation', expect.stringContaining('FIX-COM-004')],
       // FIX-ENG-001 D-13: the engagement records wait for OD-W7-14's period (the key class is active since FIX-ENG-004)
