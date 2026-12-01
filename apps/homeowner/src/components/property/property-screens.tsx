@@ -18,6 +18,8 @@ import { Suspense, useEffect, useRef, useState } from 'react';
 
 import { useServices } from '../../lib/app-context';
 import { isExpiredAnswer } from '../../lib/commands';
+import { keptPropertySummary } from '../../lib/offline/kept-reads';
+import { useKeptRead, useRetainKept } from '../../lib/offline/use-kept-read';
 import { propertyStores } from '../../lib/property/stores';
 import { gatedRead } from '../../lib/property-dashboard/gated-read';
 import { attributeLabel, factDetail, historyView } from '../../lib/property-dashboard/fact-detail';
@@ -33,6 +35,7 @@ import { ROUTES } from '../../lib/routes';
 import { Protected } from '../protected';
 import { HistoryLink } from '../history/history-screen';
 import { EquipmentWarranties, RecordsLink } from '../records/records-screen';
+import { KeptReadPanel } from '../offline/kept-read-view';
 import { StateView } from '../state-view';
 import { FactHistory, FactList } from './fact-list';
 import {
@@ -168,11 +171,27 @@ function Twin({ propertyId }: { readonly propertyId: string }) {
     (cid) => api.call('getPropertyTwin', { params: { propertyId }, correlationId: cid }),
   );
   useDropOnRevoke(propertyId, state);
+  // FIX-HO-019 D-6: the summary kept on this device, while the server has not answered or cannot be reached
+  const kept = useKeptRead('property', propertyId, state, keptTwinSummary);
+  if (kept !== undefined && !waiting) {
+    return (
+      <>
+        <h1>Your home</h1>
+        <KeptReadPanel page={kept.page} mode={kept.mode} onRetry={retry} />
+        {kept.mode === 'checking' ? <StateView state="loading" /> : <BackToHomes />}
+      </>
+    );
+  }
   return (
     <Gate state={state} retry={retry} waiting={waiting}>
       {(twin) => <TwinView twin={twin} />}
     </Gate>
   );
+}
+
+/** FIX-HO-019 D-2: only the summary of the twin answer is kept (never its equipment or facts). */
+function keptTwinSummary(twin: PropertyTwinResponse, at: number) {
+  return keptPropertySummary(twin.property, at);
 }
 
 function TwinView({ twin }: { readonly twin: PropertyTwinResponse }) {
@@ -236,6 +255,7 @@ function PropertyList() {
     (cid) => api.call('listProperties', { correlationId: cid }),
     'list',
   );
+  useRetainKept(state);
   return (
     <Gate state={state} retry={retry}>
       {(data) => {
