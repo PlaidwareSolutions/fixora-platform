@@ -171,9 +171,10 @@ describe('the queue page (D-4 to D-7)', () => {
   });
 
   it('keeps the server’s order: no client sort (D-4)', () => {
-    const shuffled = [CASES[2], CASES[0], CASES[3], CASES[1]].filter(
-      (c): c is OpsCaseSummary => c !== undefined,
-    );
+    // newest first, as the server answers order=newest: a client sort by opened_at would reverse it
+    const shuffled = [CASES[2], CASES[0], CASES[3], CASES[1]]
+      .filter((c): c is OpsCaseSummary => c !== undefined)
+      .map((c, index) => ({ ...c, opened_at: `2026-11-2${String(9 - index)}T08:00:00.000Z` }));
     const markup = markupOf(
       <QueuePageBody page={{ ...PAGE, cases: shuffled }} now={NOW} take={undefined} />,
     );
