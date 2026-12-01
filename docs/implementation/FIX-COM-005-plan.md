@@ -24,7 +24,7 @@ FIX-COM-005 is **not** marked DONE by Part 1. The requirement is IN PROGRESS.
 
 | Source | Finding |
 | --- | --- |
-| Routes | `apps/api/src/routes/commerce.ts` declares **15** routes: six payer routes on the caller's own user resource (`createPayment`, `getPaymentStatus`, `getPayment`, `getRefund`, `authorizePayment` and `adjustAuthorization`, the last two with a sign-in within 15 minutes) and nine staff routes under `/manage` (`capturePayment`, `refundPayment`, `reconcilePayment`, `resolveReconciliationItem`, `evaluatePayoutEligibility`, `releasePayout`, `getPayoutAsStaff`, `getPaymentAsStaff`; every staff POST is a power action through `staffAccess(..., { powerAction: true })`). The provider webhook route (`/webhooks/payments/<provider>`) takes no actor: it is signature-verified and covered by the webhook suites |
+| Routes | `apps/api/src/routes/commerce.ts` declares **14** routes: six payer routes on the caller's own user resource (`createPayment`, `getPaymentStatus`, `getPayment`, `getRefund`, `authorizePayment` and `adjustAuthorization`, the last two with a sign-in within 15 minutes) and eight staff routes under `/manage` (`capturePayment`, `refundPayment`, `reconcilePayment`, `resolveReconciliationItem`, `evaluatePayoutEligibility`, `releasePayout`, `getPayoutAsStaff`, `getPaymentAsStaff`; every staff POST is a power action through `staffAccess(..., { powerAction: true })`). The provider webhook route (`/webhooks/payments/<provider>`) takes no actor: it is signature-verified and covered by the webhook suites |
 | Roles (ADR-0012, seeds proved by `authorization-matrix.integration.test.ts`) | `homeowner` holds `payment.read`, `payment.create`, `payment.authorize` on the caller's own user; each command narrows them to the request's creator (OD-W6-18 A). `platform_admin` holds the seven staff keys. `ops_agent` (staff, platform) holds no money key. `technician`, `contractor_admin` and the household roles hold none |
 | Commands and jobs | Nine routed commands and five queries; the after-commit advances (`providerCalls.advance`, `payoutCalls.advance`); the jobs `ReconcilePayments` (record-only sweep) and `ReconcileProviderFacts` (provider sweep); the webhook recorder; the consumers (`CLAIM_OPENED`, `CLAIM_CLOSED` v1 and v2, `WORK_COMPLETED`, `CUSTOMER_SIGNED_OFF`, the no-op ones, the erasure held report) |
 | Policies | `commerce.platform-fee` (capture), `commerce.refund` (refund), `commerce.payout-release` (evaluate and release), each declared with no version. Capture keeps the fee policy name and version on its intent, its audit row and the fee split; evaluate and release keep the rule's name and version on their audit rows and the release intent |
@@ -39,7 +39,7 @@ FIX-COM-005 is **not** marked DONE by Part 1. The requirement is IN PROGRESS.
 | --- | --- | --- | --- |
 | D-1 | Where the tests live | The HTTP matrix, the staff hardening, the HTTP fallback journey and the secret scan in `apps/api/src/commerce-matrix.integration.test.ts` (the only place with the real pipeline, the real Customer & Identity `Authorizer` and the migrated seeds). The provider failure battery, concurrency, policy evidence and the fallback audit proofs in `domains/commerce/src/application/commands/proofs.integration.test.ts` over real PostgreSQL with the scripted provider | (a) Extending `commerce-routes.integration.test.ts`: it is a Part 1 journey with shared state between tests, and a matrix needs fresh fixtures per row. (b) Extending `apps/api/src/authorization-matrix.integration.test.ts`: it proves the role-to-permission seeds, not routes against actors; it already pins the Commerce keys and stays the seed proof this matrix relies on |
 | D-2 | Actor kinds | **16**: anonymous; stranger (signed in, no role); **payer** (the request's creator); **co-owner** (another owner of the payer's household); **member** (household member); **other homeowner**; **tech** (the job's technician); **payee admin** (`contractor_admin` of the payee company); **other admin** (another company); **ops agent** (`ops_agent`, staff with no money key); **staff** (`platform_admin`, two factors, signed in now); **staff one factor**; **staff too old** (session past 8 hours); **staff stale** (two factors, signed in 20 minutes ago); **payer stale** (the payer signed in 20 minutes ago); **staff payee member** (`platform_admin` who also belongs to the payee company) | Fewer kinds (the payee-member and stale kinds are exactly the cells the hand-offs name) |
-| D-3 | Inventory | The matrix rows equal `commerceRoutes(stub)` exactly: operation id, permission key, method, and `/manage/` for staff rows. A 16th route without a row, or a row for a vanished route, fails | A count only |
+| D-3 | Inventory | The matrix rows equal `commerceRoutes(stub)` exactly: operation id, permission key, method, and `/manage/` for staff rows. A 15th route without a row, or a row for a vanished route, fails | A count only |
 | D-4 | Nothing written | A fingerprint of the fixture's own records, equal before and after each row's deny sweep: the work order's payments (state, version), their authorizations, captures, refunds, fee splits, intents, reconciliation items and `aggregate_operations`, the audit rows and outbox events naming the payment, and the provider call count of the scripted fake | Table-wide counts |
 | D-5 | Enumeration resistance | Within a row every 403 is one answer byte for byte (status, error block, content type, cache policy, replay header), equal to a stranger's answer on an unknown payment; on payer rows an unknown payment or work order answers the same. Staff are told `..._NOT_FOUND` for an unknown id (FIX-COM-002 D-20), so the unknown-id comparison is skipped on staff rows | Status-only checks |
 | D-6 | Allowed answers over HTTP | The harness composes the scripted provider and the real Trust & Risk with the Commerce policies declared and **no active version** (as every environment today), so an allowed call is either a success (create 201, reads 200, authorize and adjust 202, staff reads 200) or the **specified refusal after authorization passed** (capture and refund 409 `COMMERCE_POLICY_NOT_CONFIGURED`; evaluate and release 404 `COMMERCE_PAYOUT_NOT_FOUND`, because no payout can exist over HTTP while nothing creates one, G-COM-002-6; reconcile and resolve the command's own answer on the fixture). The money paths with active test versions and seeded payouts are proved at the domain level (D-8 to D-11) | Activating fixture versions in the HTTP harness (a second copy of what the domain suites prove, through four Trust & Risk lifecycle steps per policy) |
@@ -63,14 +63,15 @@ Every actor kind meets every route. The row names who is allowed and what an all
 | `createPayment` | `payment.create` | payer, payer stale | 201 |
 | `getPaymentStatus`, `getPayment` | `payment.read` | payer, payer stale | 200 |
 | `getRefund` | `payment.read` | payer, payer stale | 404 `COMMERCE_REFUND_NOT_FOUND` (no refund without a refund policy version) |
-| `authorizePayment`, `adjustAuthorization` | `payment.authorize` (+ recent sign-in) | payer | 202 / the command's answer on the fixture |
+| `authorizePayment` | `payment.authorize` (+ recent sign-in) | payer | 202 |
+| `adjustAuthorization` | `payment.authorize` (+ recent sign-in) | payer | 409 `COMMERCE_PRECONDITION_NOT_MET` (no approved scope change on the fixture) |
 | `capturePayment`, `refundPayment` | `payment.capture`, `payment.refund` (power) | staff, staff payee member | 409 `COMMERCE_POLICY_NOT_CONFIGURED` |
-| `reconcilePayment` | `payment.reconcile` (power) | staff, staff payee member | the command's answer for a `READ` |
+| `reconcilePayment` | `payment.reconcile` (power) | staff, staff payee member | 202 (a `READ` of an unknown authorization; the payee check guards `CONFIRM`, proved in the D-11 journey) |
 | `resolveReconciliationItem` | `payment.reconcile` (power) | staff | 404 `COMMERCE_RECONCILIATION_ITEM_NOT_FOUND` (unknown item) |
 | `evaluatePayoutEligibility`, `releasePayout` | `payout.evaluate`, `payout.release` (power) | staff, staff payee member | 404 `COMMERCE_PAYOUT_NOT_FOUND` |
 | `getPaymentAsStaff`, `getPayoutAsStaff` | `payment.staff-read` | staff, staff stale, staff payee member | 200 / 404 `COMMERCE_PAYOUT_NOT_FOUND` |
 
-The exact allowed answers are fixed by the suite after the first run and recorded in section 9.
+Observed on the first run and fixed in the suite: every cell of the table holds (section 9). A stale sign-in on a recent-sign-in row is refused before authorization (401 `AUTH_RECENT_SIGN_IN_REQUIRED`) whoever the caller is.
 
 ## 4. Coverage: requirement case to test (existing or new)
 
@@ -126,7 +127,7 @@ The exact allowed answers are fixed by the suite after the first run and recorde
 
 | Criterion | Test |
 | --- | --- |
-| The matrix passes for every route; every refusal returns the non-participant answer where required | M (15 routes x 16 kinds, the inventory, the one-answer rule) |
+| The matrix passes for every route; every refusal returns the non-participant answer where required | M (14 routes x 16 kinds, the inventory, the one-answer rule) |
 | No retry, replay or concurrent request creates a second authorization, capture, refund or payout | CC, PF concurrency (D-9), the replay rows of 4.2, the "second advance calls nothing" assertion of every D-8 cell |
 | An unknown outcome is never reported as success in the API, the event stream or the audit | PF D-8 cells (no success fact, no success state, the advance's kind is never `APPLIED`); M fallback journey (the answer stays pending until the person confirms) |
 | Each exception kind is resolved by the fallback through commands only | PF fallback tests and M fallback journey; dispute in Part 2 |
@@ -136,16 +137,45 @@ The exact allowed answers are fixed by the suite after the first run and recorde
 
 ## 6. Findings and the small fixes the tests force
 
-Filled in as the battery runs. A fix is its own commit, named for what it fixes.
+| ID | Finding | What was done |
+| --- | --- | --- |
+| F-1 | **Real gap, fixed.** `RefundPayment` evaluated `commerce.refund` and dropped the decision: the refund's audit row named no policy and no version (section 14; requirement "each decision records the policy name and version"). Capture, evaluate and release already kept theirs | Commit "FIX-COM-005 fix: a refund's audit row keeps its policy name and version (F-1)": the `payment.refund` row's `after` now carries `refund_policy_name` and `refund_policy_version`. Test: PF "capture keeps the fee policy name and version ...; refund on its audit row (F-1)" |
+| F-2 | **Real gap, fixed.** `reconcilePayment` answers 200 for a `CONFIRM` (its own contract description says "CONFIRM (200)"), but the contract declared only `202`, so every `CONFIRM` answer failed its response schema (`ResponseSchemaMismatch` in the harness, which checks every answer). No HTTP test had confirmed before | Commit "FIX-COM-005 fix: reconcilePayment declares the 200 its CONFIRM answers (F-2)": a `200` response with `PaymentCommandResponse` added to `contracts/api/openapi.yaml` (an addition, not a break), `contracts:generate` run (`openapi.json`, the API client's operations). Test: M "D-11 over HTTP ..." |
+| G-1 | **Gap, registered (G-COM-005-1), not fixed.** OD-W6-08 option A says every money action carries a reason; `CapturePayment` takes none, so `payment.capture` is audited with the person, before, after and the fee version but no reason | A required `reason` changes the published request (a breaking contract change) and every capture call site; registered for the lead before FIX-OPSW-008 and before any fee version is activated |
+| O-1 | Observation, by design. A call the provider did not take (`PROVIDER_UNAVAILABLE`) on adjust, capture or refund is re-sent by a later default advance under the **same** operation id (the provider's idempotency key, ADR-0019 PC-1); the replay path (`afterReplay`, `noResend`) and the sweeps never re-send, and only a person's `READ` does (FIX-COM-002 D-4). The D-8 cells assert the replay path sends nothing | Asserted as built |
+| O-2 | Observation, as placed by OD-COM-002-03 (placeholder B). A staff member who belongs to the payee company passes authorization on capture, refund, evaluate and `READ`; `CONFIRM`, `ResolveReconciliationItem` and `ReleasePayout` refuse them with the non-participant answer | Asserted as built (matrix rows and the D-11 journey); the owner's answer to OD-COM-002-03 covers capture and refund |
+| O-3 | Observation. Of the five steps only authorize, capture and release have a declined path; a declined refund stays `REQUESTED` and a declined raise keeps the earlier hold (OD-COM-003-03). Disputes, payout creation and `RetryFailedPayout` are Part 2 (section 0) | Recorded |
+| O-4 | Observation. OD-W6-08's "named engineer" is a role holder; the repository names no person (it is public). Who holds `platform_admin` in each environment is the owner's record | Recorded |
 
 ## 7. Break-by-hand table
 
-Filled in after the build.
+Each rule was broken once in the source by a script, the named test run on PostgreSQL 16, the file restored with `git checkout` (and the Commerce package rebuilt where the API suite reads its build); the tree was clean afterwards. 7 of 7 failed as they must.
+
+| # | Rule broken | Named test that failed |
+| --- | --- | --- |
+| B1 | The refund's audit row drops its policy version (F-1) | PF "capture keeps the fee policy name and version ...; refund on its audit row (F-1)" |
+| B2 | Any version label passes (`v?[0-9]*`: `v0`, empty, `v01`) | PF "a decision whose version is "v0" / "" / "v01" refuses capture, refund and evaluation" |
+| B3 | A decision about another policy is accepted | PF "a decision about another policy refuses ..." (strengthened during the break: the other policy's values would pass as a fee rate, so only the name check refuses) |
+| B4 | Staff POSTs are not power actions (no recent sign-in) | M "capturePayment (payment.capture): 16 actor kinds" (the staff stale and payer stale cells) |
+| B5 | A member of the payee company may resolve a reconciliation item | M "resolveReconciliationItem (payment.reconcile): 16 actor kinds" |
+| B6 | A command's non-participant refusal is no longer mapped to the Authorizer's deny | M "createPayment (payment.create): 16 actor kinds" |
+| B7 | The authorize audit row carries the payment method reference | M "D-12: no audit row, outbox event or log line holds ..." |
 
 ## 8. Open items registered
 
-Filled in after the build (`docs/execution/wave-6/founder-decisions-needed.md`).
+In `docs/execution/wave-6/founder-decisions-needed.md`: **G-COM-005-1** (a capture records no reason; lead item under OD-W6-08 option A). Part 2's cases (section 0) wait on G-COM-002-6, G-COM-002-8, OD-COM-003-03 and G-COM-004-7, all registered already. Nothing else is open; no founder, legal or commercial value was invented (every policy value in the suites is a test value).
 
 ## 9. Completion record (Part 1)
 
-Filled in after the build.
+**Deliverable:** test evidence plus F-1 (source) and F-2 (contract). No route, event, permission, screen or migration added; no ADR.
+
+| Suite | File | Tests |
+| --- | --- | ---: |
+| HTTP matrix: 14 routes x 16 actor kinds (224 cells), the inventory, the D-11 fallback journey as the named person, the D-12 secret scan | `apps/api/src/commerce-matrix.integration.test.ts` | 18 |
+| Failure battery (16 new cells of D-8), concurrency (D-9: capture, refund, payout release, each with a raced advance), policy evidence (D-10: name and version kept, six placeholder labels, another policy's decision, a version changing between authorization and capture), fallback audits (D-11: unknown payment, mismatch, failed payout release, refund request) | `domains/commerce/src/application/commands/proofs.integration.test.ts` | 33 |
+
+Test support: `World.decisionOverrides` in `application.test-support.ts` (the stand-in's decision may name a placeholder version or another policy).
+
+**Suites run (2026-12-01, PostgreSQL and Redis local, one at a time):** Commerce unit 563 passed, Commerce integration 282 passed (17 files), payments unit 72, payments integration 36, `apps/api` unit 1497, `apps/api` integration files touched or adjacent (`commerce-matrix` 18; `commerce-routes`, `payments-webhook-commerce`, `payments-webhook` 18), `tests/architecture` 287, `platform/api-contract` 77; `contracts:validate` OK (346 operations, artefacts current, baseline compared). Build of platform, domains, packages, then apps: OK. Prettier clean on the changed files. No migration, so no `db:validate`.
+
+**Acceptance criteria (Part 1):** the matrix passes for every route with the one non-participant answer (met); no retry, replay or concurrent request creates a second authorization, capture, refund or payout (met for every built step; payout creation is Part 2); an unknown outcome is never reported as success in the API, the handed-over events or the audit (met, D-8); each exception kind that exists is resolved by the fallback through commands only (met for unknown payment, mismatch, failed payout release and refund request; dispute and a `FAILED` payout's retry are Part 2); no log line, event or audit row holds a card number, payment credential or provider secret (met, D-12); the money-action staff sign-in (met, D-7); the confirmer independence (met, D-7 and D-11). **FIX-COM-005 stays IN PROGRESS** until Part 2.
