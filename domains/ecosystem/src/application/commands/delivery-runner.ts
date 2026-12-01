@@ -272,7 +272,8 @@ async function record(
     return 'REFUSED_BEFORE_SEND';
   }
   // the attempt WAS made: recorded whatever happened since the gate (Constitution section 23)
-  const sent = delivery.state === 'RETRYING' ? resendDelivery(delivery) : dispatchDelivery(delivery);
+  const sent =
+    delivery.state === 'RETRYING' ? resendDelivery(delivery) : dispatchDelivery(delivery);
   const saved = await runtime.deliveries.saveDeliveryState(tx, sent.change);
   const now = runtime.clock();
   const counted = await runtime.deliveries.recordDeliveryAttempt(tx, saved.id, saved.version, now);

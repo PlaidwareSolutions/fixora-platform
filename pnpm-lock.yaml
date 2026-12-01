@@ -804,6 +804,9 @@ importers:
       '@fixora/platform-adapters':
         specifier: workspace:*
         version: link:../../platform/adapters
+      '@fixora/platform-integrations':
+        specifier: workspace:*
+        version: link:../../platform/integrations
       '@fixora/test-utils':
         specifier: workspace:*
         version: link:../../packages/test-utils

@@ -58,7 +58,8 @@ export interface DeliveryConsumerRuntime {
 export const ECOSYSTEM_DELIVERIES_COUNTER = defineCounter({
   name: 'ecosystem.deliveries.created',
   unit: '1',
-  description: 'Ecosystem webhook deliveries created by the delivery consumers, by consumer and effect.',
+  description:
+    'Ecosystem webhook deliveries created by the delivery consumers, by consumer and effect.',
   labels: ['consumer', 'effect'],
 });
 
@@ -100,7 +101,7 @@ export async function createDeliveriesForEvent(
   if (!isExposableEventKey(key)) throw new TypeError(`${String(key)} is never exposed`);
   const fact = healthFactOf(event);
   const subject = await runtime.integrations.loadIntegration(tx, fact.integrationId);
-  if (subject === undefined || subject.partnerId !== fact.partnerId) {
+  if (subject?.partnerId !== fact.partnerId) {
     throw new TypeError(`${event.event_type}: the integration is not the partner's`);
   }
   // 1. the current entitlement, read FOR SHARE in this transaction (OD-W10-12 A)
@@ -169,7 +170,9 @@ function consumerOf(
   });
 }
 
-export function createDeliveryConsumers(runtime: DeliveryConsumerRuntime): readonly EventConsumer[] {
+export function createDeliveryConsumers(
+  runtime: DeliveryConsumerRuntime,
+): readonly EventConsumer[] {
   return Object.freeze([
     consumerOf(runtime, 'INTEGRATION_ACTIVATED', INTEGRATION_ACTIVATED.eventType),
     consumerOf(runtime, 'INTEGRATION_DEGRADED', INTEGRATION_DEGRADED.eventType),

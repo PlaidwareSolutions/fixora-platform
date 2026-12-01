@@ -341,7 +341,8 @@ export function createIntegrationSyncJob(deps: EcosystemJobDeps): ScheduledJob {
           endpoint.retiredAt === null &&
           !current.some(
             (reference) =>
-              reference.purpose === 'OUTBOUND_SIGNING' && reference.webhookEndpointId === endpoint.id,
+              reference.purpose === 'OUTBOUND_SIGNING' &&
+              reference.webhookEndpointId === endpoint.id,
           ),
       );
       return unsigned ? 'SIGNING_REFERENCE_MISSING' : undefined;

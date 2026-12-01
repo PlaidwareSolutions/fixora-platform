@@ -218,7 +218,7 @@ export function createWebhookDeliveryRepository(): WebhookDeliveryRepository {
       assertTransaction(tx, operation);
       assertThat(isRecord(query), operation, 'query', 'an object');
       assertThat(
-        query.state === 'PENDING' || query.state === 'RETRYING',
+        (['PENDING', 'RETRYING'] as readonly unknown[]).includes(query.state),
         operation,
         'state',
         'PENDING or RETRYING',

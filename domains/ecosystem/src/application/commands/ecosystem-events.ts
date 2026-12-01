@@ -1,5 +1,4 @@
 import type {
-  ExposableEventKeyV1,
   ExternalCatalogSyncedPayloadV1,
   ExternalIdentifierMappedPayloadV1,
   IntegrationActivatedPayloadV1,
@@ -31,7 +30,10 @@ import type {
   Partner,
   WebhookDelivery,
 } from '../../domain/aggregates/model.js';
-import { DELIVERY_FINAL_REASONS, type TransitionRecord } from '../../domain/state-machines/common.js';
+import {
+  DELIVERY_FINAL_REASONS,
+  type TransitionRecord,
+} from '../../domain/state-machines/common.js';
 import { isExposableEventKey } from '../../domain/value-objects/vocabulary.js';
 import type { TransitionContext } from '../ports/transition-sink.js';
 
@@ -84,8 +86,10 @@ function assertMove(
   integration: Integration,
   to: Integration['state'],
 ): void {
-  if (record.aggregateId !== integration.id) refuse(identity, 'the record names another integration');
-  if (record.to !== to || integration.state !== to) refuse(identity, `the integration is not ${to}`);
+  if (record.aggregateId !== integration.id)
+    refuse(identity, 'the record names another integration');
+  if (record.to !== to || integration.state !== to)
+    refuse(identity, `the integration is not ${to}`);
 }
 
 const integrationAggregate = (i: Integration) => ({
@@ -250,7 +254,11 @@ export function webhookDeliveryFailedEvent(
     refuse(WEBHOOK_DELIVERY_FAILED, 'the delivery is not FAILED_FINAL');
   }
   const reason = record.finalReason;
-  if (reason === undefined || !DELIVERY_FINAL_REASONS.includes(reason) || record.escalate !== true) {
+  if (
+    reason === undefined ||
+    !DELIVERY_FINAL_REASONS.includes(reason) ||
+    record.escalate !== true
+  ) {
     refuse(WEBHOOK_DELIVERY_FAILED, 'the record carries no final reason or no escalation');
   }
   if (!isExposableEventKey(delivery.eventType)) {
@@ -260,7 +268,7 @@ export function webhookDeliveryFailedEvent(
     webhook_delivery_id: delivery.id,
     partner_id: delivery.partnerId,
     integration_id: delivery.integrationId,
-    event_type: delivery.eventType as ExposableEventKeyV1,
+    event_type: delivery.eventType,
     final_reason: reason,
     attempts_made: delivery.attemptsMade,
     escalate: true,

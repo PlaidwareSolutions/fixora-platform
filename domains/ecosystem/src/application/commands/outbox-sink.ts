@@ -125,7 +125,7 @@ export function createOutboxTransitionSink(options: {
     event: OutboxEventInput,
     context: TransitionContext,
   ): Promise<void> => {
-    const payload = event.payload as Readonly<Record<string, unknown>>;
+    const payload = event.payload;
     const { item, raised } = await readers.attention.raiseAttentionItem(tx, {
       kind: 'DELIVERY_FAILED_FINAL',
       partnerId: String(payload.partner_id),

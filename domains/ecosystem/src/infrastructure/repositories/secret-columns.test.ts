@@ -34,9 +34,11 @@ const addedSql = [added, deliveries]
 const deliveriesSql = readFileSync(`${migrations}${deliveries ?? 'missing'}`, 'utf8');
 
 /** Every `CREATE TABLE ecosystem.<t> ( ... );` body, comments removed. */
-const bodies = [...`${sql}\n${deliveriesSql}`.matchAll(/^CREATE TABLE (ecosystem\.[a-z_]+) \(\n([\s\S]*?)\n\);/gm)].map(
-  (m) => ({ table: m[1] ?? '', body: (m[2] ?? '').replace(/--.*$/gm, '') }),
-);
+const bodies = [
+  ...`${sql}\n${deliveriesSql}`.matchAll(
+    /^CREATE TABLE (ecosystem\.[a-z_]+) \(\n([\s\S]*?)\n\);/gm,
+  ),
+].map((m) => ({ table: m[1] ?? '', body: (m[2] ?? '').replace(/--.*$/gm, '') }));
 /** The first word and type of each column line (constraint lines start with CONSTRAINT or PRIMARY). */
 const columns = bodies.flatMap(({ table, body }) =>
   [...body.matchAll(/^ {2}([a-z_]+) ([a-z ]+?)(?: NOT NULL| PRIMARY| DEFAULT| CONSTRAINT|,|$)/gm)]

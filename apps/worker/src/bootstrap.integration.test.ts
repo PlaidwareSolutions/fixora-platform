@@ -328,6 +328,10 @@ describe('fixora-worker bootstrap against real services', () => {
         'marketplace-supply.erasure-held-report',
         // G-ECO-DEL-1 (reporting half): the Ecosystem held report of the ADR-0017 run
         'ecosystem.erasure-held-report',
+        // FIX-ECO-004 section 5: the three delivery consumers of the integration-health events
+        'ecosystem.deliver-integration-activated',
+        'ecosystem.deliver-integration-degraded',
+        'ecosystem.deliver-integration-disabled',
         // FIX-HOME-008 D-15: the five completed-work learning consumers
         'home-intelligence.service-requested',
         'home-intelligence.work-completed',
@@ -366,6 +370,27 @@ describe('fixora-worker bootstrap against real services', () => {
         sink.records.find((r) => r.message === 'fixora-worker scheduler running')?.jobs as string[]
       ).filter((name) => /maintenance|warrant/i.test(name)),
     ).toEqual([]);
+    // FIX-ECO-004 D-13 (OD-W10-16 A): the six Ecosystem jobs run on the integration lane only, never
+    // on the core scheduler
+    expect(
+      (
+        sink.records.find((r) => r.message === 'fixora-worker scheduler running')?.jobs as string[]
+      ).filter((name) => name.startsWith('ecosystem')),
+    ).toEqual([]);
+    expect(
+      sink.records.find((r) => r.message === 'fixora-worker integration lane running'),
+    ).toMatchObject({
+      jobs: [
+        'ecosystem-partner-health-check',
+        'ecosystem-integration-sync',
+        'ecosystem-catalog-sync',
+        'ecosystem-deliver-webhook',
+        'ecosystem-webhook-delivery-retry',
+        'ecosystem-external-identifier-reconciliation',
+      ],
+      integrations_in_parallel: 4,
+      per_integration_concurrency: 1,
+    });
     // FIX-SVC-004 D-11: no Service Execution job is scheduled in Wave 5
     expect(
       (

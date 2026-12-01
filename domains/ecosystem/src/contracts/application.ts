@@ -155,10 +155,7 @@ export {
   DELIVERY_CONSUMERS,
   ECOSYSTEM_DELIVERIES_COUNTER,
 } from '../application/commands/delivery-consumers.js';
-export {
-  ECOSYSTEM_JOBS,
-  ECOSYSTEM_JOB_SETTINGS,
-} from '../application/commands/jobs.js';
+export { ECOSYSTEM_JOBS, ECOSYSTEM_JOB_SETTINGS } from '../application/commands/jobs.js';
 export type { EcosystemJobKey, EcosystemJobSetting } from '../application/commands/jobs.js';
 export type { DeliveryAttemptSettings } from '../application/commands/delivery-runner.js';
 export {
@@ -413,7 +410,6 @@ function ecosystemRuntime(
 }
 
 export function composeEcosystemApplication(deps: EcosystemApplicationDeps): EcosystemApplication {
-  const telemetry = deps.telemetry ?? NOOP_TELEMETRY;
   const audit = (tx: Transaction, input: AuditEventInput) =>
     recordAuditEvent(
       tx,

@@ -299,7 +299,12 @@ describe('FIX-ECO-001 AC-1 to AC-4, AC-6: the ecosystem schema', () => {
   });
 
   test('each entity table refuses TRUNCATE with its own named guard (D-17)', async () => {
-    const appendOnly = ['partners', 'partner_organizations', 'webhook_endpoints', 'attention_items'];
+    const appendOnly = [
+      'partners',
+      'partner_organizations',
+      'webhook_endpoints',
+      'attention_items',
+    ];
     for (const table of TABLES.filter((t) => t !== 'aggregate_operations')) {
       const truncated = await refusal(
         inTx((tx) => tx.query(`TRUNCATE ecosystem.${table} CASCADE`)),

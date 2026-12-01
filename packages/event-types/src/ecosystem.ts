@@ -57,10 +57,7 @@ export interface ExternalCatalogSyncedPayloadV1 {
 
 /** The keys a delivery may carry (FIX-ECO-004 plan D-4). */
 export type ExposableEventKeyV1 =
-  | 'INTEGRATION_ACTIVATED'
-  | 'INTEGRATION_DEGRADED'
-  | 'INTEGRATION_DISABLED'
-  | 'WEBHOOK_TEST';
+  'INTEGRATION_ACTIVATED' | 'INTEGRATION_DEGRADED' | 'INTEGRATION_DISABLED' | 'WEBHOOK_TEST';
 
 export interface WebhookDeliveryFailedPayloadV1 {
   readonly webhook_delivery_id: string;

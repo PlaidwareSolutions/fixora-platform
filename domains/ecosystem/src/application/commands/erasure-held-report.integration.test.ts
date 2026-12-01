@@ -104,9 +104,15 @@ const request = (intentId: string, userId: string, generation = 1) =>
 /** FIX-ECO-004: the worker's other ports, unused by the held report (it opens nothing itself). */
 const WORKER_PORTS = {
   database: { transaction: () => Promise.reject(new Error('the held report opens nothing')) },
-  outbox: { append: () => Promise.reject(new Error('the held report appends nothing')) } as unknown as Outbox,
+  outbox: {
+    append: () => Promise.reject(new Error('the held report appends nothing')),
+  } as unknown as Outbox,
   logger: createLogger({
-    identity: { service_name: 'fixora-worker', service_version: 'test', environment: 'development' },
+    identity: {
+      service_name: 'fixora-worker',
+      service_version: 'test',
+      environment: 'development',
+    },
     sink: createMemorySink(),
   }),
 };
@@ -331,7 +337,10 @@ describe('G-ECO-DEL-1: the Ecosystem held report against PostgreSQL', () => {
       version: SYSTEM_ACTORS.version,
       entries: [...SYSTEM_ACTORS.entries.filter((e) => e.key !== ACTOR.key), injected],
     };
-    const [withRegistry] = createEcosystemWorker({ ...WORKER_PORTS, systemActors: registry }).consumers;
+    const [withRegistry] = createEcosystemWorker({
+      ...WORKER_PORTS,
+      systemActors: registry,
+    }).consumers;
     const userId = newId();
     expect(await deliver(request(newId(), userId), withRegistry)).toEqual({
       outcome: 'applied',
