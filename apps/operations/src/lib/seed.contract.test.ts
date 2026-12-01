@@ -221,6 +221,8 @@ describe('the dispatch screens: permissions and operations (FIX-OPSW-006 D-1, F9
       expect(grants.length).toBeGreaterThan(0);
       const agentGrants = grants.filter((s) => s.includes("r.key = 'ops_agent'"));
       expect(agentGrants, key).toHaveLength(key === 'work-order.staff-read' ? 0 : 1);
+      // the ops_agent statement names that role and no other (review of train 4)
+      for (const grant of agentGrants) expect(rolesOf(grant), key).toEqual(['ops_agent']);
       for (const grant of grants.filter((s) => !agentGrants.includes(s))) {
         // every role named in a grant that carries the key, where the key is granted with that role
         const roles = [...grant.matchAll(/r\.key\s*=\s*'([a-z_]+)'/g)].map((m) => m[1]);
