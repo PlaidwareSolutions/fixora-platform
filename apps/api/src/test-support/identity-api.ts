@@ -415,6 +415,14 @@ export interface IdentityApi {
   /** FIX-ECO-002: the Ecosystem application the staff routes run (the suite's ports, if any). */
   readonly ecosystem: { readonly application: EcosystemApplication };
   /**
+   * FIX-VS-008 Part 1 (plan D-2): the Service Execution application the routes run, so a suite can
+   * run a staff command no route reaches yet (`RecordServiceOutcome`: OD-SVC-002-03 placeholder B)
+   * as its own staff actor, over the same outbox. Test-only; no deployable exposes it.
+   */
+  readonly serviceExecution: {
+    readonly application: ReturnType<typeof composeServiceApplication>;
+  };
+  /**
    * FIX-CON-009: the job report's three owner reads, as the bootstrap composes them; `fail` makes
    * one of them reject while set (`undefined`: the real read), for the no-partial-report rule.
    */
@@ -1418,6 +1426,7 @@ export async function startIdentityApi(
     diagnosis,
     engagement,
     ecosystem: { application: ecosystemApplication },
+    serviceExecution: { application: serviceExecution.application },
     jobReport: {
       fail(source: 'supply' | 'fulfillment' | 'service', error: Error | undefined) {
         jobReportFailure[source] = error;
