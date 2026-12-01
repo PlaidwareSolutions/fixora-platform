@@ -285,3 +285,16 @@ Rules for P-a:
 - Its retention class is registered (deferred until a period is named), and its staff read is a declared, audited query.
 
 The first and only use is Service Execution's `service.refused_completions` (FIX-SVC-007 plan D-4 to D-7): a `CompleteWork` refused with `SERVICE_COMPLETION_CONDITIONS_UNCONFIGURED`. Any further use needs its own dated note here.
+
+## Amendment 2026-12-01: the manual-action execution (FIX-OPS-002 Part 2)
+
+*Amendment, 2026-12-01 (FIX-OPS-002 Part 2; OD-W8-17 A, adopted by the lead in founder round 23; recorded by engineering).* **S3 exception: the manual-action execution.** Besides `EvaluatePolicy`, Operations may declare a `kind: command` port to an owning domain's existing staff command, one port per declared manual-action kind (Operations specification invariant 2: "Manual actions invoke owning-domain operations"), when all of the following hold:
+
+- The port is declared in `domains/operations/manifest.yaml` and the pair (provider, operation) is on the validator's allowlist **for the consumer `operations` only** (`PORT_COMMAND_ALLOWLIST` in `scripts/validate-workspace.mjs`); no other domain may declare it. The first three: Marketplace Fulfillment `TakeOverServiceRequest`, Service Execution `ConfirmRejectionPath` and `CloseWorkOrderAfterAssignmentEnded`.
+- The call is never made inside an Operations transaction. The execute command saves the action `AUTHORIZED -> EXECUTING` with a fresh `execution_operation_id` and commits; the call runs afterwards (the route's after-commit step), holding no connection (P1), and its answer is recorded in a transaction of its own. Two executions cannot both call: the second meets `EXECUTING` or a stale version.
+- Unlike S3's provider command, the call IS half of a business effect (the owning domain's command), so it is not idempotent per attempt but **per action**: the owning command takes the stored `execution_operation_id` as its operation id and answers a repeat of the same id without a second effect. The id is never derived from the HTTP idempotency key; an HTTP replay answers the stored claim and calls nothing.
+- The owning command runs in its own domain's transaction (T1), through its own application, with its own rules and audit; the executor is its actor. The route also authorises the owning route's permission for the executor, so Operations never lets a person run a command they could not run on its owning route.
+- S6 is read strictly: only an exact answer of the owning domain moves the action out of `EXECUTING` (`APPLIED` to `SUCCEEDED`; a refusal with a stable client error, raised before anything committed, to `REJECTED`). A timeout, a rejection of unknown effect or a malformed answer leaves it `EXECUTING` and is logged for a person (Operations specification section 17: "Provider/network ambiguity never becomes assumed success"). Reconciliation of such an action is G-OPS-003-3.
+- The port graph stays acyclic (S4): no domain declares a port to Operations, and neither Marketplace Fulfillment nor Service Execution reaches Operations by a port.
+
+Any further kind needs its own manifest entry and allowlist line, in the pull request that declares it.

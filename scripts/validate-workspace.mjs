@@ -329,11 +329,27 @@ const MANIFEST_SHAPE = Object.freeze({
  * operation, kind }`, in the consumer's vocabulary (S2). The provider is an approved domain other
  * than the declaring one, and the operation is one of the provider manifest's queries (`kind:
  * query`) or commands (`kind: command`). A synchronous command is allowed only on this list, which
- * cites ADR-0011 S3: in Wave 1 it holds Trust & Risk `EvaluatePolicy` alone. That Trust & Risk
+ * cites ADR-0011 S3: in Wave 1 it holds Trust & Risk `EvaluatePolicy` alone; the S3 manual-action
+ * amendment (2026-12-01, FIX-OPS-002 Part 2) adds three owning-domain staff commands that only
+ * Operations (`consumer`) may declare. That Trust & Risk
  * declares no port, and that the declared port graph is acyclic (S4), are `ARCH_DOMAIN_CYCLE`'s.
  */
 export const PORT_COMMAND_ALLOWLIST = Object.freeze([
   Object.freeze({ provider: 'trust-risk', operation: 'EvaluatePolicy', adr: 'ADR-0011 S3' }),
+  // ADR-0011 amendment 2026-12-01 (FIX-OPS-002 Part 2): the manual-action execution, Operations
+  // only, each the one owning-domain staff command of a declared manual-action kind (OD-W8-17 A)
+  ...[
+    ['marketplace-fulfillment', 'TakeOverServiceRequest'],
+    ['service-execution', 'ConfirmRejectionPath'],
+    ['service-execution', 'CloseWorkOrderAfterAssignmentEnded'],
+  ].map(([provider, operation]) =>
+    Object.freeze({
+      consumer: 'operations',
+      provider,
+      operation,
+      adr: 'ADR-0011 S3 manual-action amendment',
+    }),
+  ),
 ]);
 export const PORT_KINDS = Object.freeze(['query', 'command']);
 const PORT_KEYS = Object.freeze(['port', 'provider', 'operation', 'kind']);
@@ -1014,7 +1030,10 @@ function validateDomainPorts(manifests, fail) {
       if (
         kind === 'command' &&
         !PORT_COMMAND_ALLOWLIST.some(
-          (allowed) => allowed.provider === provider && allowed.operation === operation,
+          (allowed) =>
+            allowed.provider === provider &&
+            allowed.operation === operation &&
+            (allowed.consumer === undefined || allowed.consumer === dir),
         )
       ) {
         portFail(

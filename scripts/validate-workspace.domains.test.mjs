@@ -631,12 +631,38 @@ describe('FIX-REPO-004 domain package skeletons and manifests', () => {
   const port = (provider, operation, kind, name = 'FixturePort') =>
     `ports:\n  - port: ${name}\n    provider: ${provider}\n    operation: ${operation}\n    kind: ${kind}\n`;
 
-  test('the kind: command allowlist cites ADR-0011 and holds Trust & Risk EvaluatePolicy alone', () => {
+  test('the kind: command allowlist cites ADR-0011: EvaluatePolicy for any domain, the manual-action commands for Operations only', () => {
     assert.deepEqual(
-      PORT_COMMAND_ALLOWLIST.map((entry) => [entry.provider, entry.operation, entry.adr]),
-      [['trust-risk', 'EvaluatePolicy', 'ADR-0011 S3']],
+      PORT_COMMAND_ALLOWLIST.map((entry) => [
+        entry.consumer ?? '*',
+        entry.provider,
+        entry.operation,
+        entry.adr,
+      ]),
+      [
+        ['*', 'trust-risk', 'EvaluatePolicy', 'ADR-0011 S3'],
+        [
+          'operations',
+          'marketplace-fulfillment',
+          'TakeOverServiceRequest',
+          'ADR-0011 S3 manual-action amendment',
+        ],
+        [
+          'operations',
+          'service-execution',
+          'ConfirmRejectionPath',
+          'ADR-0011 S3 manual-action amendment',
+        ],
+        [
+          'operations',
+          'service-execution',
+          'CloseWorkOrderAfterAssignmentEnded',
+          'ADR-0011 S3 manual-action amendment',
+        ],
+      ],
     );
     assert.ok(Object.isFrozen(PORT_COMMAND_ALLOWLIST));
+    assert.ok(PORT_COMMAND_ALLOWLIST.every((entry) => Object.isFrozen(entry)));
   });
 
   test('the committed Home Intelligence manifest declares its consent port, and it is accepted', () => {
@@ -689,6 +715,22 @@ describe('FIX-REPO-004 domain package skeletons and manifests', () => {
   test('a kind: command port off the allowlist is refused', () => {
     const result = validateWorkspace(
       fixture(withPorts(port(identity.dir, 'DoFixture', 'command'))),
+    );
+    assert.deepEqual(codes(result), ['REPO_DOMAIN_MANIFEST_PORT']);
+    assert.match(result.findings[0].message, /not on the ADR-0011 S3 allowlist/);
+  });
+
+  test('a manual-action command port declared by a domain other than Operations is refused (consumer-scoped)', () => {
+    const result = validateWorkspace(
+      fixture(
+        withPorts(port('marketplace-fulfillment', 'TakeOverServiceRequest', 'command'), {
+          'marketplace-fulfillment': {
+            commands: ['TakeOverServiceRequest'],
+            queries: ['GetFixture'],
+            jobs: [],
+          },
+        }),
+      ),
     );
     assert.deepEqual(codes(result), ['REPO_DOMAIN_MANIFEST_PORT']);
     assert.match(result.findings[0].message, /not on the ADR-0011 S3 allowlist/);

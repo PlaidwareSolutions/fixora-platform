@@ -194,3 +194,110 @@ On the branch head, local PostgreSQL 16 (`fixora_test_ops002`), Redis database 1
 ## 10. Completion
 
 Part 1 built. Review tier HIGH (staff authority, RESTRICTED note text on a read, a Customer & Identity permission migration). DONE only by the reconciliation after merge to `main`, and only once Part 2 lands (G-OPS-002-1). The migration numbers `0100` and `0101` are the lane's reservation; the lead renumbers at merge (file names and header lines only; the domain sources name the queue migration by its slug). After merge, the two migrations apply on Development and Staging before the API starts; no Railway variable, event or provider is added. Owner actions: none; the owner is asked for the escalation reasons (OD-OPS-002-01).
+
+---
+
+# Part 2: manual actions and their ports (2026-12-01)
+
+**Branch:** `claude/project-thread-fid5kg`, cut from `main` at `2fc62d22` (FIX-OPS-003 and FIX-OPS-004 Part A1 merged). Review tier HIGH: staff authority (three permission keys, a power action, the owning-permission check), a synchronous cross-domain command (an ADR-0011 amendment), a Customer & Identity permission migration.
+**Decisions that bind:** OD-W8-03 B, OD-W8-04 B, OD-W8-17 A, OD-W8-24 A (round 23 and the lead's adoptions); FIX-OPS-003 D-6 to D-10, D-14 (the machine, the duty check, the answer classes). Owner standing rule of 2026-11-30 and 2026-12-01: engineering's recommended option adopted and reported.
+**Migration:** `identity-operations-manual-action-permissions` (owner `customer-identity`), numbered `0105` on this branch; renumbered to the next free number on `main` before merge (the coordinator dropped reserved blocks on 2026-12-01).
+
+## 11. Facts read in code (`main` at `2fc62d22`)
+
+| Item | Finding |
+| --- | --- |
+| Machine | `manual-action-machine.ts`: `proposeAction`, `authorizeAction` (the duty check with `signedInRecently`), `startExecution` (answers the one `OwningDomainCall`), `executionAnswerStep`, `record*`; every operation re-checks the kind, record type and case state |
+| Kinds | `MANUAL_ACTION_KINDS` empty; `ManualActionKindDeclaration` names domain, operation, record type, duty |
+| Schema | `operations.manual_actions` holds kind, target, reason and the steps; no column for further input; `execution_operation_id` unique |
+| Owning commands | Fulfillment `takeOverServiceRequest` (operation id, reason, a required expected version; idempotent by its operation record); Service Execution `confirmRejectionPath` and `closeWorkOrderAfterAssignmentEnded` (operation id, optional expected version; the close checks its own reason list); `assignTechnician`, the credential decisions and `overrideEligibilityBlock` need further input |
+| Owning routes | the takeover: `dispatch.assign`, a power action; the confirm: `work-order.rejection-path.confirm`; the close: `work-order.ended-assignment.close` |
+| Synchronous commands | ADR-0011 S3 allows `EvaluatePolicy` only; the validator's `PORT_COMMAND_ALLOWLIST` is provider-wide |
+| After-commit | the pipeline runs `afterCommit` hooks after the response, only for an applied result, never on a replay (FIX-COM-002's provider call uses it) |
+
+## 12. Decision list (Part 2)
+
+| ID | Decision | Adopted | Rejected alternative |
+| --- | --- | --- | --- |
+| D-19 | Scope | The three commands, three kinds with ports, three routes, three keys; the requirement completes with this part, the remaining kinds a later row (G-OPS-002-4) | Holding the row until every OD-W8-17 kind exists (needs a migration and a screen) |
+| D-20 | A proposal and the case version (FIX-OPS-001 hand-off; FIX-OPS-003 D-14) | Every proposal serves a case: the route is `POST /cases/{caseId}/manual-actions` with the case's `expected_version`; the command compares it, then saves the case at that version with its state unchanged (the version moves) before inserting the action, in one transaction. A proposal on a moved case is `VERSION_CONFLICT` and writes nothing | A proposal without a case (no anchor for the version; no history read finds it) |
+| D-21 | The kinds (OD-W8-17 A) | `DISPATCH_TAKEOVER` (Fulfillment `takeOverServiceRequest`, `SERVICE_REQUEST`), `REJECTION_PATH_CONFIRM` (Service Execution `confirmRejectionPath`, `WORK_ORDER`), `WORK_ORDER_STAFF_CLOSE` (Service Execution `closeWorkOrderAfterAssignmentEnded`, `WORK_ORDER`; the proposal's reason is the close reason, checked by Service Execution); each duty `STANDARD` (one person with a recorded reason). The others wait for a recorded-input column (G-OPS-002-4) | Declaring every listed kind with input passed at execution (the authorizer would not see what runs) |
+| D-22 | A kind with no port | `composeOperationsApplication` takes `manualActionPorts` by kind; the usable kinds are the declared kinds with a port; a port for an undeclared kind, or a port that is not a function, is a `TypeError` at composition. A kind without a port is `OPERATIONS_MANUAL_ACTION_KIND_UNKNOWN` at every step | A refusing port (a proposal could be made and never run) |
+| D-23 | The claim before the call | `ExecuteManualAction` saves `AUTHORIZED -> EXECUTING` with a fresh `execution_operation_id` and audits it, in the route's transaction, and answers the call; the route makes the call in `afterCommit`, so no port runs before the claim committed and no connection is held while it runs (ADR-0011 P1). The route answers `202` with the action `EXECUTING`. A replay of the same key answers the stored `202` and calls nothing (no `afterReplay`). The ports call each owning application in its own transaction on the request pool, the operation id = `execution_operation_id`. The takeover's expected version is read from Fulfillment's own query just before the call (the proposal fixes the request, not a version of it); a change in between is Fulfillment's `VERSION_CONFLICT`, a refusal | Calling the port in the request transaction (half of a business effect inside another domain's rollback); a stored target version (an expand migration for one kind; the takeover's own state rules already decide) |
+| D-24 | The answer (FIX-OPS-003 D-9, D-10; section 17) | The port answers `APPLIED` when the owning command returned, `REFUSED` (outcome = the owning code) when it threw a non-retryable 4xx `AppError` inside its transaction, and rethrows anything else. `completeManualActionExecution` waits at most `MANUAL_ACTION_PORT_TIMEOUT_MS` (10 s, a technical setting, ADR-0011 P3), then records the step `executionAnswerStep` names in a transaction of its own with an audit row; an unresolved answer writes nothing, counts `unresolved` and logs at error level for a person (G-OPS-003-3). Before calling, it reads the action by its operation id in a short transaction of its own and calls only while it is `EXECUTING`, with the kind, target and reason the stored row holds (the review's M1: a late or repeated completion never calls). It never throws. No adapter answers `FAILED` | Treating a 5xx as `FAILED` (the commit may have happened) |
+| D-25 | Keys (ADR-0012 R11, R16, R17) | `ops-manual-action.propose`, `.authorize`, `.execute`; platform keys, no resource type, no R18 mark; `platform_admin` only (G-OPS-002-5) | `ops_agent` now (widens a role without the owner) |
+| D-26 | The owning permission (invariant 5) | The execute route also authorises the kind's owning route permission (`MANUAL_ACTION_OWNING_PERMISSIONS`, held in the composition module `routes/index.ts` and passed to the route module so that it reaches only Operations' entry (ADR-0011 T1; the ports are composed in `bootstrap.ts` for the same reason): `dispatch.assign`, `work-order.rejection-path.confirm`, `work-order.ended-assignment.close`) in its `resource` step, before any transaction: first its own key (a caller without it learns nothing of the action), then reads the action's kind (`getManualAction`, its own read transaction), then the owning key. A test holds the map equal to the declared kinds | Trusting the Operations key alone (an agent could run a command its role cannot) |
+| D-27 | `signedInRecently` | The authorize route computes it from the session with the platform's recent-authentication rule (15 minutes, clock skew), fail closed; the command passes only an exact `true` | A body field |
+| D-28 | Power actions (OD-W8-24 A) | `executeOpsManualAction` is a staff power action (added to `POWER_ACTIONS`); propose and authorize are not (they change nothing outside Operations; the duty check reads the sign-in itself for the duties that need it) | Every manual-action route a power action |
+
+ADR-0011 is amended in this change (the S3 manual-action exception; consumer-scoped allowlist, `scripts/validate-workspace.mjs`), and the specification by a dated note (2026-12-01). The manifest declares the three ports. No event is published (the requirement; G-OPS-004-2).
+
+## 13. Routes (Part 2)
+
+| Method and path | Operation | Key | Versioned | Power |
+| --- | --- | --- | --- | --- |
+| POST `/cases/{caseId}/manual-actions` | `proposeOpsManualAction` | `ops-manual-action.propose` | the case | no |
+| POST `/manual-actions/{actionId}/authorization` | `authorizeOpsManualAction` | `ops-manual-action.authorize` | the action | no |
+| POST `/manual-actions/{actionId}/execution` | `executeOpsManualAction` (202) | `ops-manual-action.execute` and the kind's owning key | the action | yes |
+
+## 14. Acceptance criteria mapped to tests (Part 2)
+
+| Criterion | Test |
+| --- | --- |
+| Every command in scope exists, in the contract with its permission and codes, under `/manage` | `apps/api` `api.contract.test`, `staff-routes.test` (pins, `POWER_ACTIONS`), `routes/operations.test` |
+| A manual action can only call its declared port; a kind with no port is refused | `manual-action-commands.integration` ("a kind calls only its own port"; "a kind with no port ... is refused"; composition errors); `invariants.test` (the literal kinds) |
+| A port refusal leaves the action `REJECTED`, a timeout `EXECUTING`, the owning record unchanged | `manual-action-commands.integration` (refusal, `FAILED`, timeout, thrown error, malformed answers); `apps/api` `operations-manual-actions.integration` (the real takeover port refusing an unknown request: `REJECTED`, nothing in Fulfillment) |
+| The claim before the call; a second execution never calls | `manual-action-commands.integration` (no call until the claim committed; a second execution refused); the API replay test |
+| A proposal on a moved case writes nothing (D-20) | `manual-action-commands.integration` |
+| Separation of duties with `signedInRecently` | `manual-action-commands.integration` (an override duty: only an exact `true`) |
+| Owning permission and power action | `operations-manual-actions.integration` (D-26 403 with nothing written; D-28 stale sign-in) |
+| Keys seeded | `authorization-matrix.integration` (the platform_admin list); the customer-identity seed census |
+| The ports are Operations-only commands | `scripts/validate-workspace.domains.test.mjs` (the allowlist; another domain declaring one is refused) |
+
+## 15. Open decisions and gaps (Part 2)
+
+G-OPS-002-4 (kinds needing input), G-OPS-002-5 (`ops_agent` and the keys); G-OPS-002-1 closed; G-OPS-003-3 narrowed; G-OPS-004-2 unchanged (register section 14). Owner-only values: none named.
+
+## 16. Review (HIGH, independent reviewer, 2026-12-01)
+
+No blocker. Checked and held: the order of the execute's checks (its own key, the read, the owning key, all before any transaction, after the staff factor, age and power checks); the owning routes are staff routes with no resource scope, so the execute is at least as strict as each; the claim before the call (hooks collected per attempt, reset on a serialization retry, run only for an applied result); each owning command dedupes on the operation id; a 4xx escapes only after its transaction rolled back; logs carry the kind and code only; the ADR amendment is consumer-scoped and enforced.
+
+| Finding | Resolution |
+| --- | --- |
+| M1: the completion called the port before checking the action was still `EXECUTING`, and trusted the call object | Fixed: the stored claim is read first (D-24); a second completion calls nothing; a forged call object runs the stored target (`manual-action-commands.integration`) |
+| M2: a claim that commits but whose call never runs (deadline or process stop) stays `EXECUTING` with no log | Recorded under G-OPS-003-3 (register section 14): found only by reading actions `EXECUTING` longer than the port timeout; no `afterReplay` (it would allow a second call) |
+| Minor 1: the real adapters were barely tested | `apps/api` `bootstrap-manual-actions.test` (each command once, in its own transaction, with the operation id and the version read; a non-retryable 4xx is `REFUSED`; a retryable 409, a 503 and a non-`AppError` are rethrown) |
+| Minor 2: the takeover's version read was not a declared port | `DispatchTakeoverRequestRead` (`GetServiceRequest`, a query) declared in the manifest |
+| Minor 3: a timed-out call may still hold a connection while the recording transaction opens another | Accepted and recorded: bounded by the port timeout and the pool; the recording transaction is one read and at most one write |
+| Minor 4: the audit rows did not name the target | `target_id` added to the `proposed` and `execution-started` rows (the requirement's audit line names the target; an opaque id) |
+| Nits: `signedInRecently` reads the wall clock; the takeover's version is read at the call | Kept: the platform rule reads the wall clock and STANDARD duties ignore it; D-23 records the second |
+
+## 17. Break-by-hand record (Part 2)
+
+Each rule broken once by a one-edit mutation, the named suite run (local PostgreSQL 16, `fixora_test`), the file restored. **5 of 5 caught.**
+
+| # | Rule broken | Suite that failed |
+| --- | --- | --- |
+| P1 | The validator's consumer scope removed (any domain may declare the three commands) | `scripts/validate-workspace.domains.test.mjs` (another consumer refused) |
+| P2 | The authorize passes `Boolean(signedInRecently)` instead of an exact `true` | `manual-action-commands.integration` (override duty) |
+| P3 | The owning map names the confirm key for the staff close | `apps/api` `routes/operations.test` (D-26 map) |
+| P4 | The completion's stored-state check reduced to "the action exists" | `manual-action-commands.integration` (a second completion calls nothing) |
+| P5 | The adapter's refusal ignores `retryable` | `apps/api` `bootstrap-manual-actions.test` (a retryable 409 rethrown) |
+
+## 18. Validation (Part 2, real numbers)
+
+| Check | Result |
+| --- | --- |
+| `turbo run lint typecheck test` filtered to `domain-operations`, `api`, `worker`, `api-client`, `domain-customer-identity` | all tasks successful: `domain-operations` 358, `api` 1395, `worker` 102, `api-client` 39, `domain-customer-identity` 217 |
+| `pnpm format:check`; `node --test scripts/*.test.mjs`; `architecture-tests` unit and `test:architecture` | pass; 304 passed; 251 passed (the port-graph pin lists the four new edges) and 36 passed (ARCH_ROUTE_SINGLE_APPLICATION: first CI run caught the route and port modules reaching three domains; moved to composition modules) |
+| `db:validate`; `contracts:validate`; `events:validate`; `check-planning-docs.mjs`; `validate-workspace.mjs` | OK 105 migrations; OK 309 operations, generated artefacts current; OK 184 event types, unchanged; OK; OK |
+| Domain integration `manual-action-commands.integration` | 15 passed |
+| `apps/api` integration `operations-manual-actions.integration` | 6 passed |
+| Customer & Identity `seeds.integration` | passed (pins updated with `FIXORA_UPDATE_PINS=1`) |
+| Not run locally | the repository-wide integration and browser suites (CI is the gate); PostgreSQL 18 |
+
+**Count pins:** API routes and published operations +3; staff routes +3; `POWER_ACTIONS` +1 (`executeOpsManualAction`); permission keys +3 and role-permission links +3 (`platform_admin`); tables unchanged; one migration.
+
+## 19. Completion
+
+FIX-OPS-002 completes with this part (D-19; the remaining kinds are G-OPS-002-4). After merge, the permission migration applies on Development and Staging before the API starts; no variable, event or provider is added. Live use waits for OD-W8-13. Owner actions: none required; G-OPS-002-5 asks whether `ops_agent` holds the keys.

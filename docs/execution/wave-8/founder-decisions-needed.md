@@ -633,6 +633,7 @@ Raised by `docs/implementation/FIX-OPS-002-plan.md` (2026-11-30).
 - **Gap.** FIX-OPS-002 depends on FIX-OPS-003 (the `ManualAction` machine, where `REJECTED` may be reached from, and the OD-W8-04 second-person check), which has no branch. Part 1 builds the case and queue commands and reads; `ProposeManualAction`, `AuthorizeManualAction`, `ExecuteManualAction`, the closed kinds of OD-W8-17 and one declared port per kind are Part 2, after FIX-OPS-003 merges.
 - **Blocks.** FIX-OPSW-011 (manual-action screen); the manual-action acceptance criteria of FIX-OPS-002.
 - **Placeholder (fails closed).** No manual action can be proposed; `GetManualActionHistory` answers an empty list.
+- **Closed by FIX-OPS-002 Part 2 (2026-12-01).** The three commands, three kinds with their ports, the routes and the keys are built (plan Part 2, D-19 to D-28); the remaining kinds are G-OPS-002-4.
 
 ### G-OPS-002-2 The case moves are interim until FIX-OPS-003 (lead; raised by the FIX-OPS-002 plan, D-4)
 
@@ -743,8 +744,25 @@ Raised by `docs/implementation/FIX-OPS-004-plan.md` (2026-11-30). No founder, le
 - **What would close it.** A Home Intelligence row adds an optional (or required) closed reason to the commands and their audit rows; FIX-MGMT-014 (one confirmation pattern) is the natural place to decide it for every Management command.
 - **Placeholder (as built).** The screen states what the change does and asks for confirmation; it asks for no reason, because one that is not recorded would mislead.
 
+## 14. Raised at planning: FIX-OPS-002 Part 2 (manual actions and their ports)
 
-## 14. Raised at planning: FIX-MGMT-003 (trade and skill configuration)
+Raised by `docs/implementation/FIX-OPS-002-plan.md` (Part 2, 2026-12-01). No founder, legal or commercial value is registered or named. G-OPS-004-2 is unchanged: the three manual-action events stay pending (the requirement publishes no event; FIX-OPS-004 attaches them). G-OPS-003-3 is narrowed: the port contract is built (a repeat of the same operation id is answered without a second effect; only a refusal raised before anything committed is `REJECTED`); the re-ask job and what a person does with an unresolved action remain. Two paths leave an action `EXECUTING` for that person: an unresolved answer (logged at error level and counted `unresolved`), and a claim that committed but whose call never ran (the request deadline fired, or the process stopped, between the commit and the after-commit step). The second is not logged; it is found only by reading actions `EXECUTING` for longer than the port timeout, which the re-ask job or a staff list must do. A replay of the execute answers the stored `202` and never calls again, by design (a second call could change an owning record the action already recorded as refused).
+
+### G-OPS-002-4 The manual-action kinds that need more than the record and the reason (lead; product mechanics; raised by the FIX-OPS-002 Part 2 plan, D-21)
+
+- **Gap.** OD-W8-17 A lists the dispatch assign (it names a technician), the credential decisions (a decision body) and the eligibility override (its scope and reason text) among the first kinds. `operations.manual_actions` records the kind, the record, the reason and the steps only, so a proposal cannot fix what those commands also need, and an authorizer could not see it.
+- **Options.** (A) An expand migration adding a recorded-input column (a closed, kind-specific JSON shape validated by the kind's declaration, shown as "what will change" at authorization, FIX-OPS-001 D-8), then one row per kind with its port. (B) Those actions stay on their owning routes and the staff script (no manual action).
+- **Engineering recommendation.** A, in a later Wave 8 row once the manual-action screen (FIX-OPSW-011) shows what will change.
+- **Placeholder (as built, fails closed).** Three kinds exist (the takeover, the rejection-path confirm, the stranded work-order close); every other kind is refused `OPERATIONS_MANUAL_ACTION_KIND_UNKNOWN`. The stranded-review hand-over (OD-OPSW-005-03 (b)) still waits for Diagnosis's command.
+
+### G-OPS-002-5 Whether `ops_agent` holds the manual-action keys (lead; authority; raised by the FIX-OPS-002 Part 2 plan, D-25)
+
+- **Gap.** OD-W8-03 B gives `ops_agent` "cases, queues, dispatch, credential reviews; no money, policy, role-change or account-closure action". The three manual-action keys are none of these by name, and the second-person duties apply to none of the three kinds.
+- **Options.** (A) `ops_agent` holds propose and authorize; execute stays `platform_admin` until the owner confirms. (B) `ops_agent` holds all three (the execute still needs the kind's owning key and a recent sign-in). (C) `platform_admin` only.
+- **Engineering recommendation.** B, since each kind's owning key already bounds what an agent can run; asked with the next owner batch because it widens a role's authority.
+- **Placeholder (as built, fails closed).** C: `platform_admin` only (migration `identity-operations-manual-action-permissions`).
+
+## 15. Raised at planning: FIX-MGMT-003 (trade and skill configuration)
 
 ### G-MGMT-003-1 Creating a trade or skill records no reason, and no retirement reason list exists (lead; raised by `docs/implementation/FIX-MGMT-003-plan.md`, D-7; specification section 17)
 
