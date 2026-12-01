@@ -1,7 +1,7 @@
 # FIX-MGMT-009 - Plan (Partner/integration administration)
 
 **Requirement:** `docs/requirements/wave-10/FIX-MGMT-009.md` (Wave 10, sequence 07 of 8, P1; owner platform; client Management).
-**State of this plan:** written before build, on `main` at `1146bcdf`, while FIX-ECO-002 and FIX-ECO-005 are being built (lane 5b). Sections 1 and 2 hold the decisions that do not depend on their final shape; section 3 lists the facts to verify against the merged FIX-ECO-002 and FIX-ECO-005 code before the first line of the screen is written. **The requirement stays READY until build starts; nothing here marks it IN PROGRESS or DONE.**
+**State of this plan:** written before build on `main` at `1146bcdf`; section 3 verified against `main` at `e55ffd0c` (FIX-ECO-002 #565, FIX-ECO-004 #580 and FIX-ECO-005 #587 merged) and Part 1 built on it (section 6). The requirement is IN PROGRESS: Part 1 (this screen) and Part 2 (the "send a test delivery" producer, section 5.1).
 **Review tier:** HIGH (operating model section 13.3: staff authority and secret handling; the requirement's Definition of Done names HIGH). `/security-review` before ready.
 **Decision rule:** every decision below is the recommended option (owner's standing rule of 2026-11-30 and 2026-12-01). No founder, legal or commercial value is set.
 **Binding:** rule R-1 (`apps/management/README.md`: built and proven on stubs; no administrator uses real data before FIX-SEC-005 Part 3 and OD-W8-13); OD-W10-03 A (scripted partner only), OD-W10-04 A (nothing about homeowners, homes or jobs leaves), OD-W10-06 A (credential by Railway variable name only), OD-W10-11 A (no automatic degrade), OD-W10-12 A (closed entitlement list, deny by default), OD-W10-13 A (audited script until this screen), OD-W10-14 A (items needing a person); OD-W8-20 A (no polling); OD-W8-26 A (analytics, axe, Chromium only).
@@ -37,16 +37,24 @@
 
 None of D-1 to D-14 is a Constitution section 31 trigger (no ADR): a client of existing routes.
 
-## 3. Facts to verify against merged FIX-ECO-002 and FIX-ECO-005 (before build)
+## 3. Facts verified against merged FIX-ECO-002, FIX-ECO-004 and FIX-ECO-005 (`main` at `e55ffd0c`)
 
-1. The exact route paths, operation ids and request bodies for partners, integrations, entitlements, endpoints and the items-needing-a-person list (requirement FIX-ECO-002 A-5, A-7).
-2. The permission keys, their holders (`platform_admin`; whether `ops_agent` holds any read) and which commands are staff power actions (`POWER_ACTIONS`).
-3. Which command bodies carry `reason` and `expected_version`; the conflict code and its `details`.
-4. The stable error codes per route, and the destination guard's refusal code.
-5. That no list or detail DTO carries a secret or a credential value (FIX-ECO-005 asserts it server-side; this screen asserts it client-side too).
-6. The closed entitlement key list and how the server exposes it (a query or a contract enum).
+| # | Fact | Verified | Effect on section 2 |
+| --- | --- | --- | --- |
+| 1 | Routes | 23 FIX-ECO-002 routes under `/api/v1/manage/partners` and `/api/v1/manage/integrations` plus FIX-ECO-005's `listAttentionItems` and `resolveAttentionItem` (`apps/api/src/routes/ecosystem.test.ts` PLAN). Lists are keyset paged (`limit` 1 to 50, `next_after`) | The screen calls 19 of them (`src/lib/server/forwarded-operations.ts`); it follows `next_after` up to 20 pages. Not called: `getPartner`, `mapExternalIdentifier`, `resolveExternalIdentifier`, `getCatalogReference`, `syncExternalCatalog`, `getWebhookDelivery` (not in the requirement's flow; the audited script keeps them) |
+| 2 | Keys | `ecosystem.partner.read` (partners, entitlements), `ecosystem.partner.create`, `ecosystem.entitlement.change`, `ecosystem.integration.read` (integration list and status), `ecosystem.integration.configure` (create, configure, test, endpoints, rotation), `ecosystem.integration.state.change` (activate, degrade, recover, disable), `ecosystem.attention-item.read`, `ecosystem.attention-item.resolve`; all `platform_admin` only (migrations 0115, 0123). Every mutation is a power action (FIX-ECO-002 D-3, `POWER_ACTIONS`) | D-1 page gate `ecosystem.partner.read`; each part and form shown by its key (D-4); D-11: every command, not a subset, shows the step-up |
+| 3 | Bodies | `expected_version` on every integration command, revoke and endpoint retire; none on create partner, create integration, grant, resolve. `reason_code` on degrade, recover, disable, grant, revoke; `resolution_code` on resolve. Conflict: `VERSION_CONFLICT` (base table: read again) | D-5 as planned |
+| 4 | Codes | Thirteen refusal ids over 18 `ECOSYSTEM_*`/`INTEGRATION_*` codes the 19 routes declare (`src/lib/ecosystem/refusals.ts`, held equal by `refusals.test.ts`). Destination guard: `INTEGRATION_ENDPOINT_REFUSED` (details `reason`) | D-8, D-12 as planned; the refusal title names the code (AC-4) |
+| 5 | No secret in a DTO | `IntegrationReference` carries purpose, endpoint and dates, never the variable name; `IntegrationWebhookEndpoint.url` is redacted to scheme and host | D-6: the screen cannot show "set/not set" per variable; it shows each reference by purpose. `secret-scan.test.ts` holds every response schema reached from the 19 operations free of secret-named fields |
+| 6 | Entitlement keys | No query; the contract enum of `GrantEntitlementRequest.entitlement_key` (eight keys) | D-7: `src/lib/ecosystem/entitlements.ts`, held equal to the enum by `ecosystem-api.test.ts` |
+| 7 | Integration machine | `domains/ecosystem/src/domain/state-machines/transitions.ts`: configure from DRAFT, FAILED, DISABLED (needs an unretired reference); test from CONFIGURED, FAILED (a pass stays TESTING, anything else FAILED); activate from TESTING on a stored pass; degrade from ACTIVE; recover from DEGRADED; disable from ACTIVE or DEGRADED | D-4 offers each command only in those states; endpoint and rotation commands in any state (the server decides) |
+| 8 | Credential reference | Added through `rotateIntegrationCredential` (`add`: purpose, endpoint for OUTBOUND_SIGNING only, `INTEGRATION_SECRET_*` variable name), not at configure | D-6: the reference form is the rotation form (add, retire, or both) |
+| 9 | `WEBHOOK_TEST` | FIX-ECO-004 D-5: admitted by migration 0121 and the exposable list, no producer and no route; the grant enum does not list it | Part 2 (section 5.1) |
 
-Each fact is recorded in a table here (as FIX-MGMT-002 section 1) when verified, and any change to section 2 is recorded beside its decision.
+Decisions changed by these facts:
+
+- **D-1:** no `?integration=` deep link. Every partner is shown with its integrations on one page (only the scripted partner exists, OD-W10-03 A), each partner with its own read, so nothing depends on a URL parameter.
+- **D-4:** two commands added that the journey needs: retire a webhook endpoint, and retire a credential reference (with or without adding one, one rotation).
 
 ## 4. Acceptance criteria to tests (planned)
 
@@ -63,10 +71,23 @@ Break-by-hand (planned): gate admits without the key; the secret scan allows a `
 
 ## 5. Open decisions and gaps
 
+### 5.1 Part 2: the "send a test delivery" producer (FIX-ECO-004 hand-off)
+
+The hand-off makes this screen the only producer of `WEBHOOK_TEST`, created "through an Ecosystem operation, never a table write, only under the partner's current `WEBHOOK_TEST` entitlement". No route or operation exists, and `WEBHOOK_TEST` is not in the grant enum, so no partner can hold the entitlement yet. Part 2 adds, in one pull request: the Ecosystem operation and its staff route (a power action, `ecosystem.integration.configure`), `WEBHOOK_TEST` in the grant enum, a domain specification section 7 amendment, and the button on this screen. The requirement's "API Contracts: no new route" is superseded for that one route by the hand-off.
+
+
 - OD-W10-11 (health threshold): unresolved; no automatic state shown.
 - OD-W10-13: the audited script stays the fallback; the README says the screen replaces it only after rule R-1 is lifted.
 - Carried: G-MGMT-001-3 (one browser), rule R-1.
 
 ## 6. Implementation record
 
-Not started.
+### Part 1 (this pull request)
+
+- `src/lib/ecosystem/`: `ecosystem-api.ts` (the 19 calls), `refusals.ts`, `codes.ts`, `entitlements.ts`, `use-partners.ts`; tests `ecosystem-api.test.ts`, `refusals.test.ts`, `secret-scan.test.ts`.
+- `src/components/ecosystem/`: `partners-screen.tsx`, `ecosystem-forms.tsx` on the shared `Command` and `ActionPanel` (no change to `src/lib/commands/` or `components/common/`).
+- `src/app/manage/partners/page.tsx`, the `PartnersOnly` gate, the navigation entry and home link, the forwarded operations, eight key-to-seed tests in `seed.contract.test.ts`.
+- `e2e/ecosystem-stub.ts` and `e2e/specs/partners.spec.ts`: 9 browser tests (axe; AC-1 full journey; AC-2 canary; AC-3 step-up with the same key; AC-4 refused destination; a refused move; offline; partner-only reader; the gate).
+- Results: unit 315 of 315 (Management app); browser 72 of 72 (whole Management suite, Chromium).
+- Break-by-hand: a refusal code removed (refusals test fails); a typed key added to the entitlement list (enum test fails); an endpoint id sent with an inbound reference (calls test fails); a forwarded operation removed (scan fails); a secret-scan pattern widened to `purpose` (scan fails, so it reads nested schemas); the page gate bound to the shell's entry key (browser gate test fails).
+

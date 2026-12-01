@@ -294,3 +294,74 @@ describe('the policy screens: permissions and operations (FIX-MGMT-004 D-1, D-3)
     expect(description).toContain(`Permission ${permission}`);
   });
 });
+
+describe('the partners screen: permissions and operations (FIX-MGMT-009 D-1, D-2)', () => {
+  const contract = readFileSync(join(ROOT, 'contracts', 'api', 'openapi.yaml'), 'utf8');
+
+  it.each([
+    'ecosystem.partner.read',
+    'ecosystem.partner.create',
+    'ecosystem.entitlement.change',
+    'ecosystem.integration.read',
+    'ecosystem.integration.configure',
+    'ecosystem.integration.state.change',
+    'ecosystem.attention-item.read',
+    'ecosystem.attention-item.resolve',
+  ])(
+    '%s is declared with no resource type, granted to platform_admin only, in no household cell',
+    (key) => {
+      const permission = `'${key}'`;
+      const declared = statements(allSql, 'identity.permissions').filter((s) =>
+        s.includes(permission),
+      );
+      expect(declared).toHaveLength(1);
+      expect(declared[0]).toMatch(new RegExp(`\\(${permission}, NULL, false\\)`));
+      const grants = statements(allSql, 'identity.role_permissions').filter((s) =>
+        s.includes(permission),
+      );
+      expect(grants.length).toBeGreaterThan(0);
+      for (const grant of grants) {
+        const clauses = [
+          ...grant.matchAll(/r\.key\s*=\s*'([a-z_]+)'\s*AND\s*p\.key\s*IN\s*\(([^)]*)\)/g),
+        ];
+        expect(clauses.length).toBeGreaterThan(0);
+        expect(clauses.filter((m) => (m[2] ?? '').includes(permission)).map((m) => m[1])).toEqual([
+          'platform_admin',
+        ]);
+      }
+      for (const cell of statements(allSql, 'identity.household_role_permissions')) {
+        expect(cell).not.toContain(permission);
+      }
+    },
+  );
+
+  it.each([
+    ['listPartners', 'ecosystem.partner.read'],
+    ['getPartnerEntitlements', 'ecosystem.partner.read'],
+    ['createPartner', 'ecosystem.partner.create'],
+    ['grantPartnerEntitlement', 'ecosystem.entitlement.change'],
+    ['revokePartnerEntitlement', 'ecosystem.entitlement.change'],
+    ['listIntegrations', 'ecosystem.integration.read'],
+    ['getIntegrationStatus', 'ecosystem.integration.read'],
+    ['createIntegration', 'ecosystem.integration.configure'],
+    ['configureIntegration', 'ecosystem.integration.configure'],
+    ['testIntegration', 'ecosystem.integration.configure'],
+    ['registerWebhookEndpoint', 'ecosystem.integration.configure'],
+    ['retireWebhookEndpoint', 'ecosystem.integration.configure'],
+    ['rotateIntegrationCredential', 'ecosystem.integration.configure'],
+    ['activateIntegration', 'ecosystem.integration.state.change'],
+    ['degradeIntegration', 'ecosystem.integration.state.change'],
+    ['recoverIntegration', 'ecosystem.integration.state.change'],
+    ['disableIntegration', 'ecosystem.integration.state.change'],
+    ['listAttentionItems', 'ecosystem.attention-item.read'],
+    ['resolveAttentionItem', 'ecosystem.attention-item.resolve'],
+  ])('%s needs %s, the key its form or read follows', (id, key) => {
+    const at = contract.indexOf(`      operationId: ${id}\n`);
+    expect(at, id).toBeGreaterThan(-1);
+    const description = contract.slice(
+      at,
+      contract.indexOf('\n', contract.indexOf('description:', at)),
+    );
+    expect(description).toContain(`Permission ${key}.`);
+  });
+});

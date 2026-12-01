@@ -36,6 +36,26 @@ export const FORWARDED_OPERATION_IDS = Object.freeze([
   'activatePolicyVersion',
   'retirePolicyVersion',
   'previewPolicy',
+  // FIX-MGMT-009: the partners screen (ecosystem-api.ts)
+  'listPartners',
+  'listIntegrations',
+  'listAttentionItems',
+  'getPartnerEntitlements',
+  'getIntegrationStatus',
+  'createPartner',
+  'grantPartnerEntitlement',
+  'revokePartnerEntitlement',
+  'createIntegration',
+  'configureIntegration',
+  'testIntegration',
+  'activateIntegration',
+  'degradeIntegration',
+  'recoverIntegration',
+  'disableIntegration',
+  'registerWebhookEndpoint',
+  'retireWebhookEndpoint',
+  'rotateIntegrationCredential',
+  'resolveAttentionItem',
 ] as const satisfies readonly OperationId[]);
 
 /** Method and contract path of each forwarded operation, from the generated operation table. */

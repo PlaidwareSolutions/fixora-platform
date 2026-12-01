@@ -75,6 +75,21 @@ export const POLICY_VERSION_CREATE_PERMISSION = 'policy-version.create';
 export const POLICY_DECISION_READ_PERMISSION = 'policy-decision.read';
 export const POLICY_PREVIEW_PERMISSION = 'policy.preview';
 
+/**
+ * The partners screen's keys (FIX-MGMT-009 D-1; FIX-ECO-002 plan section 6 and FIX-ECO-005, every
+ * one granted to `platform_admin` only). The page needs `ecosystem.partner.read`; the integrations,
+ * the items needing a person and each command are shown only when the server's list holds their key,
+ * and each route authorises again.
+ */
+export const ECOSYSTEM_PARTNER_READ_PERMISSION = 'ecosystem.partner.read';
+export const ECOSYSTEM_PARTNER_CREATE_PERMISSION = 'ecosystem.partner.create';
+export const ECOSYSTEM_ENTITLEMENT_CHANGE_PERMISSION = 'ecosystem.entitlement.change';
+export const ECOSYSTEM_INTEGRATION_READ_PERMISSION = 'ecosystem.integration.read';
+export const ECOSYSTEM_INTEGRATION_CONFIGURE_PERMISSION = 'ecosystem.integration.configure';
+export const ECOSYSTEM_INTEGRATION_STATE_PERMISSION = 'ecosystem.integration.state.change';
+export const ECOSYSTEM_ATTENTION_READ_PERMISSION = 'ecosystem.attention-item.read';
+export const ECOSYSTEM_ATTENTION_RESOLVE_PERMISSION = 'ecosystem.attention-item.resolve';
+
 export const NAVIGATION: readonly NavEntry[] = Object.freeze([
   Object.freeze({
     label: 'Management home',
@@ -95,6 +110,11 @@ export const NAVIGATION: readonly NavEntry[] = Object.freeze([
     label: 'Trades and skills',
     path: '/manage/trades',
     permission: TRADE_MANAGE_PERMISSION,
+  }),
+  Object.freeze({
+    label: 'Partners and integrations',
+    path: '/manage/partners',
+    permission: ECOSYSTEM_PARTNER_READ_PERMISSION,
   }),
 ]);
 

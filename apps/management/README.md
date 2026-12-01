@@ -142,6 +142,22 @@ back-dated start before sending), retire an active one or abandon one never acti
 version in force answers and records nothing; it cannot evaluate a draft (G-RISK-014-1), and its
 context is typed as JSON (G-MGMT-005-1). Record: `docs/implementation/FIX-MGMT-005-plan.md`.
 
+## The partners screen (FIX-MGMT-009 Part 1)
+
+`/manage/partners` (`ecosystem.partner.read`) shows every partner with its entitlements and, for a
+holder of `ecosystem.integration.read`, each integration's state, last connection test, webhook
+endpoints (scheme and host only, as the server returns them) and credential references (by purpose
+only). A holder of `ecosystem.attention-item.read` sees the open items needing a person (OD-W10-14 A).
+The commands are FIX-ECO-002's and FIX-ECO-005's routes, each offered only for the state the
+integration machine allows and to the holder of its key, each a staff power action with a statement
+and confirmation: create a partner or an integration, grant or revoke an entitlement (the closed list
+only), register or retire an endpoint, add or retire a credential reference, configure, test,
+activate, degrade, recover, disable, and resolve an item. No secret is entered, held or shown: a
+credential is the name of a Railway variable (OD-W10-06 A). Health is the recorded test result only;
+nothing changes state by itself (OD-W10-11). The screen replaces the audited script (OD-W10-13) only
+after rule R-1 is lifted. The "send a test delivery" action is Part 2. Record:
+`docs/implementation/FIX-MGMT-009-plan.md`.
+
 ## Pages hold no data
 
 Every component file under `src/app/` except the root layout is a client component, not async, with
