@@ -20,7 +20,8 @@ import { type Person, SupplyWorld } from './test-support/supply-world.js';
 /**
  * FIX-ENG-005 (plan D-1 to D-7, D-9, D-11; section 3): every Engagement route against every actor
  * kind over the real HTTP pipeline, PostgreSQL, the real Customer & Identity `Authorizer` with the
- * migrated seeds and the real `ContactFacts` adapter on the decision pool. One row per route (6);
+ * migrated seeds and the real `ContactFacts` adapter on the decision pool. One row per route (8, the
+ * two feedback routes of FIX-HO-014 Part 4 included);
  * the inventory holds the rows equal to the route table. Every kind meets every route: the row names
  * who is ALLOWED and what an allowed call shows; every other kind is DENIED (401 anonymous, the
  * staff session codes on the staff routes, otherwise the one non-participant block) and no denial
@@ -106,11 +107,20 @@ const CONSUMER = Object.freeze({
   type: 'system' as const,
   id: systemActorId('engagement.privacy-export-ready', SYSTEM_ACTORS),
 });
+/** FIX-HO-014 Part 4: the consumer of `CUSTOMER_SIGNED_OFF`, which runs `RequestReview`. */
+const REVIEW_REQUESTER = Object.freeze({
+  type: 'system' as const,
+  id: systemActorId('engagement.customer-signed-off', SYSTEM_ACTORS),
+});
 const BODY_NEEDLE = 'You have an update in Fixora. NEEDLE-matrix-wording-4b1f';
 
 interface Fixture {
   readonly notificationId: string;
   readonly version: number;
+  /** The recipient's feedback request for a signed-off work order (FIX-HO-014 Part 4). */
+  readonly workOrderId: string;
+  readonly reviewId: string;
+  readonly reviewVersion: number;
 }
 
 interface Row {
@@ -135,7 +145,7 @@ const answer = (r: CallResult) =>
     r.headers.get('idempotency-replayed'),
   ]);
 
-describe('FIX-ENG-005: the Engagement authorization matrix (6 routes x 12 actor kinds)', () => {
+describe('FIX-ENG-005: the Engagement authorization matrix (8 routes x 12 actor kinds)', () => {
   let api: IdentityApi | undefined;
   const a = (): IdentityApi => {
     if (api === undefined) throw new Error('api not started');
@@ -302,7 +312,23 @@ describe('FIX-ENG-005: the Engagement authorization matrix (6 routes x 12 actor 
     const id = await queuedFor(person('recipient').userId);
     const sent = await deliver(id);
     expect(sent.data.notification.state).toBe('DELIVERED');
-    return { notificationId: id, version: sent.data.notification.version };
+    const workOrderId = randomUUID();
+    const review = await run(() =>
+      a().faults.transaction((tx) =>
+        app().commands.requestReview(tx, {
+          actor: REVIEW_REQUESTER,
+          workOrderId,
+          requestedOfUserId: person('recipient').userId,
+        }),
+      ),
+    );
+    return {
+      notificationId: id,
+      version: sent.data.notification.version,
+      workOrderId,
+      reviewId: review.aggregateId,
+      reviewVersion: review.data.version,
+    };
   }
 
   const ownUnread = async (userId: string): Promise<number> => {
@@ -365,6 +391,40 @@ describe('FIX-ENG-005: the Engagement authorization matrix (6 routes x 12 actor 
       allow: ['recipient'],
       check: (_kind, got) =>
         Promise.resolve(got.status === 200 ? undefined : `status ${String(got.status)}`),
+    },
+    // FIX-HO-014 Part 4: only the person asked (the request's creator) reads or sends the feedback
+    {
+      operationId: 'getWorkOrderReview',
+      permission: 'review.read',
+      staff: false,
+      method: 'GET',
+      path: (f) => `/work-orders/${f.workOrderId}/review`,
+      allow: ['recipient'],
+      check: (_kind, got, f) =>
+        Promise.resolve(
+          got.status === 200 && got.data.id === f.reviewId && got.data.state === 'REQUESTED'
+            ? undefined
+            : `status ${String(got.status)}`,
+        ),
+    },
+    {
+      operationId: 'submitReview',
+      permission: 'review.submit',
+      staff: false,
+      method: 'POST',
+      path: (f) => `/reviews/${f.reviewId}/submit`,
+      body: (f) =>
+        Promise.resolve({
+          expected_version: f.reviewVersion,
+          answers: { would_book_again: 'YES' },
+        }),
+      allow: ['recipient'],
+      check: (_kind, got) =>
+        Promise.resolve(
+          got.status === 200 && got.data.state === 'SUBMITTED'
+            ? undefined
+            : `status ${String(got.status)}`,
+        ),
     },
     {
       operationId: 'createMessageTemplateVersion',
@@ -446,9 +506,9 @@ describe('FIX-ENG-005: the Engagement authorization matrix (6 routes x 12 actor 
     return reference;
   };
 
-  test('the inventory: the matrix covers exactly the 6 Engagement routes, each with the permission it declares; the staff rows are exactly the /manage ones, the power actions exactly the two writes', () => {
+  test('the inventory: the matrix covers exactly the 8 Engagement routes, each with the permission it declares; the staff rows are exactly the /manage ones, the power actions exactly the two writes', () => {
     const routes = engagementRoutes(stubEngagementRoutes());
-    expect(ROWS).toHaveLength(6);
+    expect(ROWS).toHaveLength(8);
     expect(new Map(ROWS.map((r) => [r.operationId, r.permission]))).toEqual(
       new Map(
         routes.map((r) => [
@@ -493,6 +553,18 @@ describe('FIX-ENG-005: the Engagement authorization matrix (6 routes x 12 actor 
           answer(await callRow(row, { ...f, notificationId: randomUUID() }, 'recipient')),
         );
       }
+      // P4-5: a work order with no request, and an unknown review, answer the same block
+      if (row.operationId === 'getWorkOrderReview' || row.operationId === 'submitReview') {
+        forbidden.add(
+          answer(
+            await callRow(
+              row,
+              { ...f, workOrderId: randomUUID(), reviewId: randomUUID() },
+              'recipient',
+            ),
+          ),
+        );
+      }
       if (forbidden.size > 0) {
         expect([...forbidden]).toEqual([await forbiddenAnswer()]);
         expect(JSON.parse([...forbidden][0] ?? '[]')).toEqual([
@@ -519,7 +591,7 @@ describe('FIX-ENG-005: the Engagement authorization matrix (6 routes x 12 actor 
     expect(executed.deny).toBe(ROWS.length * KINDS.length - allowed);
   });
 
-  test('a suspended recipient meets the one refusal on all three of their routes, and nothing is written', async () => {
+  test('a suspended recipient meets the one refusal on all five of their routes, and nothing is written', async () => {
     const f = await seed();
     const before = await fingerprint();
     const who = person('recipient');
@@ -531,11 +603,8 @@ describe('FIX-ENG-005: the Engagement authorization matrix (6 routes x 12 actor 
     } finally {
       await sql("UPDATE identity.users SET status = 'ACTIVE' WHERE id = $1", [who.userId]);
     }
-    expect(got).toEqual([
-      await forbiddenAnswer(),
-      await forbiddenAnswer(),
-      await forbiddenAnswer(),
-    ]);
+    const one = await forbiddenAnswer();
+    expect(got).toEqual(Array.from({ length: 5 }, () => one));
     expect(await fingerprint()).toBe(before);
   });
 

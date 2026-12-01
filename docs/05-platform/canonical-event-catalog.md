@@ -558,3 +558,9 @@ Recorded under founder round 31, OD-RISK-009-05 option A (`docs/01-business/foun
 
 - `CLAIM_CLOSED` (owner `trust-risk`) gains version 2: the version 1 payload with `outcome_code` and `policy_version_id` nullable and a required `closed_reason` (`DECIDED` with both codes, `WITHDRAWN_IN_ERROR` with neither); `CONFIDENTIAL`. Both versions are in `canonical-event-registry.yaml` and `contracts/events/registry.json`.
 - Section 26 applied in two deployments: first the consumer (Commerce's `commerce.claim-closed`) lists versions 1 and 2 while the producer still publishes version 1 (Part A); then the producer publishes version 2 for every close and version 1 is retired (Part B). Commerce keeps version 1 so that a version 1 event delivered or still undelivered at the switch is applied; dropping it is a later decision.
+
+# Amendment 2026-12-01: FIX-HO-014 Part 4 (`REVIEW_SUBMITTED` registered)
+
+Recorded under founder round 34, item 5 (OD-ENG-001-01; `docs/01-business/founder-decisions/founder-round-34.md`), with the plan `docs/implementation/FIX-HO-014-plan.md`, section 12 (P4-4). The tables above are unchanged and read together with this note.
+
+- `REVIEW_SUBMITTED` (owner `engagement`) is registered at version 1 (from `pending`): the review, its work order and the instant of submission, never an answer; `INTERNAL`.

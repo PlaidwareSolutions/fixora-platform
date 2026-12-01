@@ -3,6 +3,8 @@ import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 
 import {
   DELIVERY_CHANNELS,
+  FEEDBACK_QUESTIONS,
+  FEEDBACK_QUESTION_KEYS,
   NOTIFICATION_STATES,
   OPERATION_AGGREGATES,
   REVIEW_STATES,
@@ -79,7 +81,12 @@ describe('FIX-ENG-001 AC-1, AC-2, AC-4: the engagement schema', () => {
   test('no column stores a contact address, another channel, a score, content, a schedule, a period or a price (D-14)', async () => {
     const forbidden =
       /(^|_)(email|phone|sms|push|address|contact|device|token|msisdn|hash|rating|ratings|score|stars?|published|publication|moderat\w*|referral\w*|conversation\w*|answer\w*|variables?|payload|rendered|preview|scheduled|schedule|quiet|frequency|reminder|ttl|duration|window|deadline|expires|retention_days|retention_period|price|amount|payment|fee|cost|role|permission|membership|provider_name|vendor|technician_id|contractor_id)(_|$)/;
-    expect((await columnNames()).filter((name) => forbidden.test(name))).toEqual([]);
+    // FIX-HO-014 P4-2 (founder round 34, OD-ENG-001-01): exactly the five fixed-choice answer columns
+    // of the decided form are allowed; still no score, rating, free text or anything else
+    const FORM = FEEDBACK_QUESTION_KEYS.map((key) => `answer_${key}`);
+    expect(
+      (await columnNames()).filter((name) => forbidden.test(name) && !FORM.includes(name)),
+    ).toEqual([]);
   });
 
   test('a version column exists on the three roots and nowhere else (D-16)', async () => {
@@ -115,6 +122,10 @@ describe('FIX-ENG-001 AC-1, AC-2, AC-4: the engagement schema', () => {
     const pairs: readonly (readonly [string, readonly string[]])[] = [
       ['notifications_state_check', NOTIFICATION_STATES],
       ['reviews_state_check', REVIEW_STATES],
+      // FIX-HO-014 P4-2: each answer column holds exactly its question's codes
+      ...FEEDBACK_QUESTION_KEYS.map(
+        (key) => [`reviews_answer_${key}_check`, FEEDBACK_QUESTIONS[key]] as const,
+      ),
       ['message_templates_channel_check', DELIVERY_CHANNELS],
       ['template_versions_channel_check', DELIVERY_CHANNELS],
       ['notifications_channel_check', DELIVERY_CHANNELS],
@@ -248,6 +259,8 @@ describe('FIX-ENG-001 AC-1, AC-2, AC-4: the engagement schema', () => {
         'preference_projections.user_id',
         'suppressions.user_id',
         'reviews.requested_of_user_id',
+        // FIX-HO-014 P4-2 (the engagement-review-answers migration)
+        ...FEEDBACK_QUESTION_KEYS.map((key) => `reviews.answer_${key}`),
       ].sort(),
     );
     for (const row of columns) {
@@ -337,6 +350,8 @@ describe('FIX-ENG-001 AC-1, AC-2, AC-4: the engagement schema', () => {
         'state',
         'state_changed_at',
         'submitted_at',
+        // FIX-HO-014 P4-2: the five fixed-choice answers of founder round 34
+        ...FEEDBACK_QUESTION_KEYS.map((key) => `answer_${key}`),
         'version',
         'created_at',
         'updated_at',

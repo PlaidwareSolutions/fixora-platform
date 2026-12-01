@@ -1,0 +1,23 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:fixora:events:engagement:review_submitted:v1",
+  "title": "fixora.engagement.review_submitted payload, version 1",
+  "description": "The person asked submitted their private feedback to Fixora for one work order, once (SubmitReview; OD-W7-06 option A: no score, nothing published; OD-ENG-001-01, founder round 34: five optional fixed-choice answers). Registered by FIX-HO-014 Part 4 (plan section 12, P4-4). No answer travels: the feedback has no quality effect and nothing is shown to the technician. Identifiers and instants only: never a person's id, an answer, wording or free text (Engagement specification sections 9 and 18; Canonical Event Catalog section 20).",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["review_id", "work_order_id", "submitted_at"],
+  "properties": {
+    "review_id": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "work_order_id": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "submitted_at": {
+      "type": "string",
+      "format": "date-time"
+    }
+  }
+}

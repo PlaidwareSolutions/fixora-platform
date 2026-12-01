@@ -88,8 +88,8 @@ export async function getDeliveryStatus(
 }
 
 /**
- * `GetReview`: the person asked only. Built server-side and not routed: OD-ENG-001-01's placeholder
- * says nothing is shown to anyone until the founder names the questions (plan D-17).
+ * `GetReview`: the person asked only. Built server-side and not routed (FIX-ENG-002 D-17): the
+ * completion page reads by work order (`GetReviewForWorkOrder`, FIX-HO-014 P4-5).
  */
 export async function getReview(
   runtime: EngagementRuntime,
@@ -99,6 +99,23 @@ export async function getReview(
 ): Promise<ReviewDto> {
   const id = readId(reviewId, 'review_id');
   const review = await runtime.reviews.loadReview(tx, id);
+  if (review?.requestedOfUserId !== userId) throw notParticipant();
+  return toReviewDto(review);
+}
+
+/**
+ * `GetReviewForWorkOrder` (FIX-HO-014 P4-5; specification section 8 amendment): the acting person's
+ * own feedback request of one work order, with its answers. No request yet, and another person's,
+ * are the one non-participant answer, so a work order id tells a caller nothing.
+ */
+export async function getReviewForWorkOrder(
+  runtime: EngagementRuntime,
+  tx: Transaction,
+  userId: string,
+  workOrderId: unknown,
+): Promise<ReviewDto> {
+  const id = readId(workOrderId, 'work_order_id');
+  const review = await runtime.reviews.findReviewByWorkOrder(tx, id);
   if (review?.requestedOfUserId !== userId) throw notParticipant();
   return toReviewDto(review);
 }
