@@ -115,7 +115,7 @@ describe('invariant 2: consent, preference and suppression are checked immediate
     expect(sendStep(sendFacts(), at)).toMatchObject({ operation: 'requestSend' });
     expect(sendStep(sendFacts(), after(60)).operation).toBe('rereadContact');
     expect(sendStep(sendFacts({ consentFreshness: undefined }), at)).toEqual({
-      operation: 'suppressRecipient',
+      operation: 'holdSend',
       reason: 'CONSENT_FRESHNESS_UNDECIDED',
     });
   });

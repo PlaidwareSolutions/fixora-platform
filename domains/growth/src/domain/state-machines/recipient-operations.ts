@@ -150,7 +150,7 @@ function assertSendPermitted(
 /**
  * `RequestCampaignSend`: `ELIGIBLE -> SEND_REQUESTED` (invariant 2). The campaign is `RUNNING` and
  * its run open; the contact read is authoritative, permits, and is no older than the freshness
- * bound the caller passes (no bound: suppressed instead, decision D-8); the frequency decision
+ * bound the caller passes (no bound: refused, the recipient stays ELIGIBLE, review m-4); the frequency decision
  * permits. The change carries the instant of the read (`consent_checked_at`).
  */
 export function requestSend(
@@ -165,6 +165,9 @@ export function requestSend(
   assertThat(isDate(at), operation, 'at', 'a valid Date');
   assertSendPermitted(recipient, context, operation);
   const step = sendStep(facts, at);
+  if (step.operation === 'holdSend') {
+    throw new AppError(GROWTH_SEND_NOT_PERMITTED, { details: { reason: step.reason } });
+  }
   if (step.operation === 'rereadContact') throw precondition('CONSENT_READ_STALE');
   if (step.operation !== 'requestSend') throw precondition('NOT_ELIGIBLE');
   return move(recipient, operation, { consentCheckedAt: step.consentCheckedAt });

@@ -65,7 +65,7 @@ describe('FIX-GROW-003: states are saved only through the machines', () => {
     );
     current = await campaigns.saveCampaignState(
       tx,
-      approveCampaign(current, {
+      approveCampaign(current, version, version.id, {
         campaignVersionId: version.id,
         draftedByUserIds: [randomUUID()],
         approvedByUserId: randomUUID(),
@@ -107,6 +107,7 @@ describe('FIX-GROW-003: states are saved only through the machines', () => {
       inTx((tx) =>
         campaigns.saveCampaignState(tx, {
           id: campaign.id,
+          expectedState: 'RUNNING',
           state: 'COMPLETED',
           version: campaign.version,
         }),
@@ -119,6 +120,19 @@ describe('FIX-GROW-003: states are saved only through the machines', () => {
     ).toBeInstanceOf(TypeError);
     expect((await inTx((tx) => reload(tx, campaign.id))).state).toBe('RUNNING');
     expect((await inTx((tx) => campaigns.saveCampaignState(tx, minted))).state).toBe('PAUSED');
+  });
+
+  test('review m-2: a campaign save also compares the state read; a state moved around the version is a conflict', async () => {
+    const { campaign } = await inTx((tx) => runningCampaign(tx));
+    const decided = pauseCampaign(campaign, 'STAFF').change;
+    // a writer that bypassed the machine moved the state without bumping the version
+    await inTx((tx) =>
+      tx.query("UPDATE growth.campaigns SET state = 'COMPLETED' WHERE id = $1", [campaign.id]),
+    );
+    const refused = await appRejection(inTx((tx) => campaigns.saveCampaignState(tx, decided)));
+    expect(refused.code).toBe('GROWTH_WRITE_CONFLICT');
+    const after = await inTx((tx) => reload(tx, campaign.id));
+    expect(after).toMatchObject({ state: 'COMPLETED', version: campaign.version });
   });
 
   test('two campaign moves decided from the same read: the second is a VERSION_CONFLICT', async () => {

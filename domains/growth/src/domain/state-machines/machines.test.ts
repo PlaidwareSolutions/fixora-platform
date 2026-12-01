@@ -12,7 +12,6 @@ import {
   cancelCampaign,
   completeCampaign,
   pauseCampaign,
-  resumeCampaign,
   startCampaignRun,
   validateCampaign,
 } from './campaign-operations.js';
@@ -23,6 +22,7 @@ import {
   VERSION,
   approval,
   at,
+  campaignVersion,
   audienceRead,
   campaign,
   contents,
@@ -77,11 +77,10 @@ interface Moved {
 
 const CAMPAIGN_RUN: Record<CampaignOperation, (state: CampaignState) => Moved> = {
   validateCampaign: (s) => validateCampaign(campaign(s), contents(), SEGMENTS),
-  approveCampaign: (s) => approveCampaign(campaign(s), approval()),
+  approveCampaign: (s) => approveCampaign(campaign(s), campaignVersion(), VERSION, approval()),
   cancelCampaign: (s) => cancelCampaign(campaign(s)),
   startCampaignRun: (s) => startCampaignRun(campaign(s), run('fresh'), VERSION),
   pauseCampaign: (s) => pauseCampaign(campaign(s), 'STAFF'),
-  resumeCampaign: (s) => resumeCampaign(campaign(s), run('open')),
   completeCampaign: (s) => completeCampaign(campaign(s), run('open')),
 };
 
@@ -151,9 +150,7 @@ describe('section 5 as drawn, and the amendment of 2026-12-01', () => {
   });
 
   test('the amendment adds exactly the arrows of decisions D-3 and D-5', () => {
-    expect([...amendmentEdges('Campaign')].sort()).toEqual(
-      ['PAUSED>RUNNING', 'RUNNING>COMPLETED'].sort(),
-    );
+    expect([...amendmentEdges('Campaign')].sort()).toEqual(['RUNNING>COMPLETED']);
     expect([...amendmentEdges('Recipient')].sort()).toEqual(
       [
         'CANDIDATE>SUPPRESSED',
@@ -288,7 +285,7 @@ describe('every (state, operation) pair through the real operation', () => {
   });
 
   test('the case lists are complete (non-vacuity)', () => {
-    expect(campaignCases).toHaveLength(7 * 7);
+    expect(campaignCases).toHaveLength(7 * 6);
     expect(recipientCases).toHaveLength(8 * 7);
   });
 });

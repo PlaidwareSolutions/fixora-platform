@@ -4,6 +4,7 @@ import type {
   Campaign,
   CampaignRecipient,
   CampaignRun,
+  CampaignVersion,
   CampaignVersionContents,
   Segment,
 } from '../aggregates/model.js';
@@ -112,6 +113,10 @@ export function contents(
     suppressionRules: Object.freeze([]),
   });
 }
+
+/** The loaded campaign version of the fixtures (the one validated and approved). */
+export const campaignVersion = (overrides: Partial<CampaignVersion> = {}): CampaignVersion =>
+  Object.freeze({ ...contents().version, ...overrides });
 
 export function segment(attribute: string, value: string | null = randomUUID()): Segment {
   return Object.freeze({

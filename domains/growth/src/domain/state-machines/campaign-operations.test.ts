@@ -8,11 +8,11 @@ import {
   cancelCampaign,
   completeCampaign,
   pauseCampaign,
-  resumeCampaign,
   startCampaignRun,
   validateCampaign,
 } from './campaign-operations.js';
 import { isMintedChange } from './changes.js';
+import { CAMPAIGN_TRANSITIONS } from './transitions.js';
 import {
   APPROVER,
   AUDIENCE,
@@ -22,6 +22,7 @@ import {
   VERSION,
   approval,
   campaign,
+  campaignVersion,
   contents,
   run,
   segment,
@@ -46,7 +47,12 @@ function refusal(run: () => unknown): { code: string; details: unknown } {
 describe('validateCampaign: DRAFT -> VALIDATED', () => {
   test('a seasonal reminder with an audience, a staff trigger and allowed segments validates', () => {
     const moved = validateCampaign(campaign('DRAFT'), contents(), SEGMENTS);
-    expect(moved.change).toEqual({ id: campaign('DRAFT').id, state: 'VALIDATED', version: 3 });
+    expect(moved.change).toEqual({
+      id: campaign('DRAFT').id,
+      expectedState: 'DRAFT',
+      state: 'VALIDATED',
+      version: 3,
+    });
     expect(isMintedChange(moved.change)).toBe(true);
     expect(Object.isFrozen(moved.change)).toBe(true);
     expect(moved.transition).toMatchObject({
@@ -154,7 +160,7 @@ describe('validateCampaign: DRAFT -> VALIDATED', () => {
 
 describe('approveCampaign: the approval step, VALIDATED -> SCHEDULED (OD-W9-06)', () => {
   test('a second person approves; the record carries the approver and the version', () => {
-    const moved = approveCampaign(campaign('VALIDATED'), approval());
+    const moved = approveCampaign(campaign('VALIDATED'), campaignVersion(), VERSION, approval());
     expect(moved.change.state).toBe('SCHEDULED');
     expect(moved.transition).toMatchObject({
       operation: 'approveCampaign',
@@ -166,7 +172,14 @@ describe('approveCampaign: the approval step, VALIDATED -> SCHEDULED (OD-W9-06)'
   test('an approver who drafted any part of the version is GROWTH_APPROVER_IS_DRAFTER', () => {
     for (const approvedByUserId of [DRAFTER, SECOND_DRAFTER]) {
       expect(
-        refusal(() => approveCampaign(campaign('VALIDATED'), approval({ approvedByUserId }))).code,
+        refusal(() =>
+          approveCampaign(
+            campaign('VALIDATED'),
+            campaignVersion(),
+            VERSION,
+            approval({ approvedByUserId }),
+          ),
+        ).code,
       ).toBe('GROWTH_APPROVER_IS_DRAFTER');
     }
     // a sole drafter approving their own version: refused in every environment
@@ -174,6 +187,8 @@ describe('approveCampaign: the approval step, VALIDATED -> SCHEDULED (OD-W9-06)'
       refusal(() =>
         approveCampaign(
           campaign('VALIDATED'),
+          campaignVersion(),
+          VERSION,
           approval({ draftedByUserIds: [APPROVER], approvedByUserId: APPROVER }),
         ),
       ).code,
@@ -182,11 +197,82 @@ describe('approveCampaign: the approval step, VALIDATED -> SCHEDULED (OD-W9-06)'
 
   test('an approval without drafters, or with a malformed approver, is the caller’s error', () => {
     expect(() =>
-      approveCampaign(campaign('VALIDATED'), approval({ draftedByUserIds: [] })),
+      approveCampaign(
+        campaign('VALIDATED'),
+        campaignVersion(),
+        VERSION,
+        approval({ draftedByUserIds: [] }),
+      ),
     ).toThrow(TypeError);
     expect(() =>
-      approveCampaign(campaign('VALIDATED'), approval({ approvedByUserId: 'someone' })),
+      approveCampaign(
+        campaign('VALIDATED'),
+        campaignVersion(),
+        VERSION,
+        approval({ approvedByUserId: 'someone' }),
+      ),
     ).toThrow(TypeError);
+  });
+});
+
+describe('review M-1: the approval is tied to the validated version of this campaign', () => {
+  test('a version of another campaign is VERSION_NOT_OF_CAMPAIGN', () => {
+    expect(
+      refusal(() =>
+        approveCampaign(
+          campaign('VALIDATED'),
+          campaignVersion({ campaignId: randomUUID() }),
+          VERSION,
+          approval(),
+        ),
+      ),
+    ).toEqual({
+      code: 'GROWTH_PRECONDITION_NOT_MET',
+      details: { precondition: 'VERSION_NOT_OF_CAMPAIGN' },
+    });
+  });
+
+  test('a version other than the validated one is VERSION_NOT_VALIDATED', () => {
+    const other = randomUUID();
+    expect(
+      refusal(() =>
+        approveCampaign(
+          campaign('VALIDATED'),
+          campaignVersion({ id: other }),
+          VERSION,
+          approval({ campaignVersionId: other }),
+        ),
+      ),
+    ).toEqual({
+      code: 'GROWTH_PRECONDITION_NOT_MET',
+      details: { precondition: 'VERSION_NOT_VALIDATED' },
+    });
+  });
+
+  test('an approval naming a version other than the loaded one is the caller’s error', () => {
+    expect(() =>
+      approveCampaign(
+        campaign('VALIDATED'),
+        campaignVersion(),
+        VERSION,
+        approval({ campaignVersionId: randomUUID() }),
+      ),
+    ).toThrow(TypeError);
+  });
+
+  test('a run of another campaign is RUN_NOT_OF_CAMPAIGN', () => {
+    expect(
+      refusal(() =>
+        startCampaignRun(
+          campaign('SCHEDULED'),
+          run('fresh', { campaignId: randomUUID() }),
+          VERSION,
+        ),
+      ),
+    ).toEqual({
+      code: 'GROWTH_PRECONDITION_NOT_MET',
+      details: { precondition: 'RUN_NOT_OF_CAMPAIGN' },
+    });
   });
 });
 
@@ -207,9 +293,6 @@ describe('the run the campaign state carries (G-GROW-001-3; decision D-6)', () =
         details: { precondition: 'RUN_ALREADY_STARTED' },
       });
     }
-    expect(() =>
-      startCampaignRun(campaign('SCHEDULED'), run('fresh', { campaignId: randomUUID() }), VERSION),
-    ).toThrow(TypeError);
   });
 
   test('pauseCampaign: by staff or because the run failed (OD-W9-24); nothing else', () => {
@@ -220,15 +303,13 @@ describe('the run the campaign state carries (G-GROW-001-3; decision D-6)', () =
     expect(() => pauseCampaign(campaign('RUNNING'), 'AUTOMATION' as 'STAFF')).toThrow(TypeError);
   });
 
-  test('resumeCampaign and completeCampaign need the open run', () => {
-    expect(resumeCampaign(campaign('PAUSED'), run('open')).change.state).toBe('RUNNING');
+  test('completeCampaign needs the open run; a pause is final (review M-2: no resume)', () => {
     expect(completeCampaign(campaign('RUNNING'), run('open')).change.state).toBe('COMPLETED');
     expect(completeCampaign(campaign('PAUSED'), run('open')).change.state).toBe('COMPLETED');
+    expect(CAMPAIGN_TRANSITIONS.filter((t) => t.from === 'PAUSED').map((t) => t.to)).toEqual([
+      'COMPLETED',
+    ]);
     for (const kind of ['fresh', 'ended'] as const) {
-      expect(refusal(() => resumeCampaign(campaign('PAUSED'), run(kind)))).toEqual({
-        code: 'GROWTH_PRECONDITION_NOT_MET',
-        details: { precondition: 'RUN_NOT_OPEN' },
-      });
       expect(refusal(() => completeCampaign(campaign('RUNNING'), run(kind)))).toEqual({
         code: 'GROWTH_PRECONDITION_NOT_MET',
         details: { precondition: 'RUN_NOT_OPEN' },

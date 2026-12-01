@@ -32,7 +32,6 @@ export const CAMPAIGN_OPERATIONS = Object.freeze([
   'cancelCampaign',
   'startCampaignRun',
   'pauseCampaign',
-  'resumeCampaign',
   'completeCampaign',
 ] as const);
 export type CampaignOperation = (typeof CAMPAIGN_OPERATIONS)[number];
@@ -64,8 +63,7 @@ export const CAMPAIGN_TRANSITIONS: readonly Transition<CampaignState, CampaignOp
     row('RUNNING', 'pauseCampaign', 'PAUSED'),
     row('PAUSED', 'completeCampaign', 'COMPLETED'),
     row('SCHEDULED', 'cancelCampaign', 'CANCELLED'),
-    // the amendment of 2026-12-01 (decision D-3)
-    row('PAUSED', 'resumeCampaign', 'RUNNING'),
+    // the amendment of 2026-12-01 (decision D-3; review M-2: no resume, a pause is final)
     row('RUNNING', 'completeCampaign', 'COMPLETED'),
   ]);
 

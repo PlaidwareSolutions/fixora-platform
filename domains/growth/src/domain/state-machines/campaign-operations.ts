@@ -1,6 +1,7 @@
 import type {
   Campaign,
   CampaignStateChange,
+  CampaignVersion,
   CampaignVersionContents,
   Segment,
 } from '../aggregates/model.js';
@@ -12,6 +13,7 @@ import {
   type TransitionEvidence,
   type TransitionRecord,
   assertCampaign,
+  assertRun,
   assertRunOf,
   isOpenRun,
   moveTarget,
@@ -35,7 +37,7 @@ import { CAMPAIGN_MACHINE, type CampaignOperation } from './transitions.js';
  *
  * The campaign's state is the state of its one run (G-GROW-001-3, decision D-6): `startCampaignRun`
  * starts it, `pauseCampaign` stops further send requests (the repository refuses a send request
- * once the pause commits, decision D-7), `resumeCampaign` continues it and `completeCampaign` ends
+ * once the pause commits, decision D-7; a pause is final, review M-2) and `completeCampaign` ends
  * it. FIX-GROW-002 writes the run's start and end (`recordRunStarted`, `recordRunEnded`) in the
  * same transaction as the move.
  */
@@ -52,7 +54,12 @@ function move(
 ): CampaignMove {
   const to = moveTarget(CAMPAIGN_MACHINE, campaign.state, operation);
   return Object.freeze({
-    change: mintChange({ id: campaign.id, state: to, version: campaign.version }),
+    change: mintChange({
+      id: campaign.id,
+      expectedState: campaign.state,
+      state: to,
+      version: campaign.version,
+    }),
     transition: record(CAMPAIGN_MACHINE, operation, campaign, campaign.state, to, extra),
   });
 }
@@ -93,13 +100,42 @@ export function validateCampaign(
 
 /**
  * `ScheduleCampaign` is the approval step (OD-W9-06; decision D-4): `VALIDATED -> SCHEDULED`,
- * carrying the approver, refused when the approver wrote any part of the version.
+ * carrying the approver, refused when the approver wrote any part of the version. The approval is
+ * tied to the validated content (review M-1): the version approved is the loaded `version`, it
+ * belongs to this campaign (`VERSION_NOT_OF_CAMPAIGN`), and it is the version `validateCampaign`
+ * validated, whose id the caller passes from what it recorded at validation
+ * (`VERSION_NOT_VALIDATED`; recording it is FIX-GROW-002's, G-GROW-003-3).
  */
-export function approveCampaign(campaign: Campaign, approval: CampaignApproval): CampaignMove {
+export function approveCampaign(
+  campaign: Campaign,
+  version: CampaignVersion,
+  validatedCampaignVersionId: string,
+  approval: CampaignApproval,
+): CampaignMove {
   const operation = 'approveCampaign';
   assertCampaign(campaign, operation);
   moveTarget(CAMPAIGN_MACHINE, campaign.state, operation);
+  assertThat(
+    isRecord(version) && isUuid(version.id) && isUuid(version.campaignId),
+    operation,
+    'version',
+    'a loaded campaign version',
+  );
+  assertThat(
+    isUuid(validatedCampaignVersionId),
+    operation,
+    'validatedCampaignVersionId',
+    'a lowercase uuid',
+  );
   assertSecondPersonApproval(approval, operation);
+  assertThat(
+    approval.campaignVersionId === version.id,
+    operation,
+    'approval.campaignVersionId',
+    'the loaded version',
+  );
+  if (version.campaignId !== campaign.id) throw precondition('VERSION_NOT_OF_CAMPAIGN');
+  if (version.id !== validatedCampaignVersionId) throw precondition('VERSION_NOT_VALIDATED');
   return move(campaign, operation, {
     campaignVersionId: approval.campaignVersionId,
     approvedByUserId: approval.approvedByUserId,
@@ -113,8 +149,9 @@ export function cancelCampaign(campaign: Campaign): CampaignMove {
 }
 
 /**
- * `StartCampaignRun`: `SCHEDULED -> RUNNING`. The run is the campaign's own, has not started, and
- * runs exactly the version the second person approved.
+ * `StartCampaignRun`: `SCHEDULED -> RUNNING`. The run is the campaign's own (`RUN_NOT_OF_CAMPAIGN`),
+ * has not started, and runs exactly the version the second person approved
+ * (`RUN_VERSION_NOT_APPROVED`; the approved id is what FIX-GROW-002 recorded at approval).
  */
 export function startCampaignRun(
   campaign: Campaign,
@@ -124,13 +161,15 @@ export function startCampaignRun(
   const operation = 'startCampaignRun';
   assertCampaign(campaign, operation);
   moveTarget(CAMPAIGN_MACHINE, campaign.state, operation);
-  const own = assertRunOf(campaign, run, operation);
+  assertRun(run, operation);
+  const own = run;
   assertThat(
     isUuid(approvedCampaignVersionId),
     operation,
     'approvedCampaignVersionId',
     'a lowercase uuid',
   );
+  if (own.campaignId !== campaign.id) throw precondition('RUN_NOT_OF_CAMPAIGN');
   if (own.campaignVersionId !== approvedCampaignVersionId) {
     throw precondition('RUN_VERSION_NOT_APPROVED');
   }
@@ -154,16 +193,6 @@ export function pauseCampaign(campaign: Campaign, cause: PauseCause): CampaignMo
     'a pause cause',
   );
   return move(campaign, operation, { pauseCause: cause });
-}
-
-/** `PAUSED -> RUNNING` (amendment, decision D-3): the same run continues; its version is unchanged. */
-export function resumeCampaign(campaign: Campaign, run: unknown): CampaignMove {
-  const operation = 'resumeCampaign';
-  assertCampaign(campaign, operation);
-  moveTarget(CAMPAIGN_MACHINE, campaign.state, operation);
-  const own = assertRunOf(campaign, run, operation);
-  if (!isOpenRun(own)) throw precondition('RUN_NOT_OPEN');
-  return move(campaign, operation, { campaignRunId: own.id });
 }
 
 /** `RUNNING -> COMPLETED` (amendment) or `PAUSED -> COMPLETED`: the open run ends. */

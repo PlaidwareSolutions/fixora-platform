@@ -162,7 +162,12 @@ describe('FIX-GROW-001: the run and recipient repositories', () => {
     await inTx((tx) =>
       campaignRepository.saveCampaignState(
         tx,
-        testChange({ id: campaign.id, state: 'RUNNING', version: campaign.version }),
+        testChange({
+          id: campaign.id,
+          expectedState: 'DRAFT',
+          state: 'RUNNING',
+          version: campaign.version,
+        }),
       ),
     );
     const { recipient } = await inTx((tx) =>

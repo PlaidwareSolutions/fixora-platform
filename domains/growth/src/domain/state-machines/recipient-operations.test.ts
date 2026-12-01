@@ -198,7 +198,7 @@ describe('invariant 2: requestSend, ELIGIBLE -> SEND_REQUESTED, with the read wh
     expect(moved.transition.consentCheckedAt).toEqual(before(2));
   });
 
-  test('the freshness bound is an input: absent or malformed suppresses (CONSENT_FRESHNESS_UNDECIDED)', () => {
+  test('review m-4: the freshness bound is an input; absent or malformed refuses the send and the recipient stays ELIGIBLE', () => {
     for (const consentFreshness of [
       undefined,
       null,
@@ -208,15 +208,26 @@ describe('invariant 2: requestSend, ELIGIBLE -> SEND_REQUESTED, with the read wh
       { ...FRESHNESS, maxReadAgeMs: '300000' },
       { ...FRESHNESS, policyVersion: 0 },
     ]) {
-      expect(sendStep(sendFacts({ consentFreshness }), at)).toEqual({
-        operation: 'suppressRecipient',
+      const facts = sendFacts({ consentFreshness });
+      expect(sendStep(facts, at)).toEqual({
+        operation: 'holdSend',
         reason: 'CONSENT_FRESHNESS_UNDECIDED',
       });
-      expect(
-        refusal(() =>
-          requestSend(recipient('ELIGIBLE'), running, sendFacts({ consentFreshness }), at),
-        ).code,
-      ).toBe('GROWTH_PRECONDITION_NOT_MET');
+      const refused = {
+        code: 'GROWTH_SEND_NOT_PERMITTED',
+        details: { reason: 'CONSENT_FRESHNESS_UNDECIDED' },
+      };
+      expect(refusal(() => requestSend(recipient('ELIGIBLE'), running, facts, at))).toEqual(
+        refused,
+      );
+      expect(refusal(() => sendDecision(recipient('ELIGIBLE'), running, facts, at))).toEqual(
+        refused,
+      );
+      // no terminal SUPPRESSED either
+      expect(refusal(() => suppressRecipient(recipient('ELIGIBLE'), facts, at))).toEqual({
+        code: 'GROWTH_PRECONDITION_NOT_MET',
+        details: { precondition: 'NOT_SUPPRESSED' },
+      });
     }
   });
 
@@ -239,6 +250,10 @@ describe('invariant 2: requestSend, ELIGIBLE -> SEND_REQUESTED, with the read wh
       [{ contact: contactRead({ marketingConsent: 'NOT_GRANTED' }) }, 'CONSENT_NOT_GRANTED'],
       [{ contact: contactRead({ suppressed: true }) }, 'SUPPRESSION_LISTED'],
       [{ frequency: undefined }, 'FREQUENCY_POLICY_UNDECIDED'],
+      [
+        { contact: contactRead({ origin: 'MODEL_OUTPUT' }), consentFreshness: undefined },
+        'CONSENT_SOURCE_NOT_AUTHORITATIVE',
+      ],
     ] as const) {
       expect(
         suppressRecipient(recipient('ELIGIBLE'), sendFacts(overrides), at).change,

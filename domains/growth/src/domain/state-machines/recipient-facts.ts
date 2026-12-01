@@ -30,7 +30,6 @@ export const SUPPRESSION_REASONS = Object.freeze([
   'CONSENT_NOT_GRANTED',
   'PREFERENCE_OPTED_OUT',
   'SUPPRESSION_LISTED',
-  'CONSENT_FRESHNESS_UNDECIDED',
   'FREQUENCY_POLICY_UNDECIDED',
   'FREQUENCY_DECISION_UNKNOWN',
   'FREQUENCY_LIMIT_REACHED',
@@ -191,12 +190,14 @@ export type SendStep =
   | { readonly operation: 'requestSend'; readonly consentCheckedAt: Date }
   | { readonly operation: 'suppressRecipient'; readonly reason: SuppressionReason }
   /** The read is older than the bound or later than `at`: read again; nothing is written. */
-  | { readonly operation: 'rereadContact' };
+  | { readonly operation: 'rereadContact' }
+  /** No freshness bound is decided (review m-4): nothing is sent and nothing moves. */
+  | { readonly operation: 'holdSend'; readonly reason: 'CONSENT_FRESHNESS_UNDECIDED' };
 
 /**
  * The recheck immediately before a send request (invariant 2; Constitution section 24; decision
  * D-8). `at` is the command's instant. A failed or unknown contact read suppresses; an undecided
- * freshness bound suppresses; a read older than the bound (or dated after `at`) is read again; a
+ * freshness bound holds the send (the recipient stays `ELIGIBLE`, review m-4); a read older than the bound (or dated after `at`) is read again; a
  * refusing read or frequency decision suppresses; otherwise the send is requested with the instant
  * of the read.
  */
@@ -209,7 +210,7 @@ export function sendStep(facts: SendFacts, at: Date): SendStep {
   }
   const freshness = readConsentFreshness(f.consentFreshness);
   if (freshness === undefined) {
-    return Object.freeze({ operation: 'suppressRecipient', reason: 'CONSENT_FRESHNESS_UNDECIDED' });
+    return Object.freeze({ operation: 'holdSend', reason: 'CONSENT_FRESHNESS_UNDECIDED' });
   }
   const readAt = (f.contact as ContactRead).readAt;
   const age = at.getTime() - readAt.getTime();

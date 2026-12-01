@@ -40,7 +40,7 @@ describe('the plan tables and the code', () => {
   });
 
   test('the tables hold the planned number of rows, independent of the plan file', () => {
-    expect(CAMPAIGN_TRANSITIONS).toHaveLength(8);
+    expect(CAMPAIGN_TRANSITIONS).toHaveLength(7);
     expect(RECIPIENT_TRANSITIONS).toHaveLength(8);
   });
 });

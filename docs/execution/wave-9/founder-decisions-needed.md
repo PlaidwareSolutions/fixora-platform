@@ -325,19 +325,26 @@ Carried from earlier registers and relevant here (references only, section 3): O
 - **Question.** The specification gives `Campaign` and `Recipient` machines but none for `CampaignRun`. Is a run's progress the campaign's state, or does a run need its own machine?
 - **Blocks.** FIX-GROW-003 (the run rules). Not FIX-GROW-001.
 - **Placeholder (fails closed).** A run stores only `scheduled_for`, `started_at` and `ended_at`, each written once; no run state is stored. FIX-GROW-003 reads the campaign's state (`RUNNING`, `PAUSED`, `COMPLETED`), and OD-W9-24's "a failed run stops (`PAUSED`)" as the campaign's state, or proposes a run machine by amendment.
-- **FIX-GROW-003 (2026-12-01), proposed for the lead to ratify.** The first reading is adopted: no run machine; the campaign's `RUNNING`, `PAUSED`, `COMPLETED` are the state of its one run, with `PAUSED -> RUNNING` (resume) and `RUNNING -> COMPLETED` added by the dated amendment of `10-growth.md` (plan D-3, D-6).
+- **FIX-GROW-003 (2026-12-01), proposed for the lead to ratify.** The first reading is adopted: no run machine; the campaign's `RUNNING`, `PAUSED`, `COMPLETED` are the state of its one run, with `RUNNING -> COMPLETED` added by the dated amendment of `10-growth.md` (plan D-3, D-6). After review (M-2) a pause is final: no resume (G-GROW-003-2).
 
 ### G-GROW-003-1 The consent-read freshness bound (lead item; raised by the FIX-GROW-003 plan, section 6)
 
 - **Question.** Invariant 2 checks consent, preference and suppression "immediately before" a promotional send. How old may the live read be when the send is requested, and which governed policy or configuration holds that bound? No source names it.
 - **Blocks.** Any send request (FIX-GROW-002 `RequestCampaignSend`). Not FIX-GROW-003, which takes the bound as an input.
-- **Placeholder (fails closed).** No bound is passed, so every recipient reaching the send recheck is `SUPPRESSED` with reason `CONSENT_FRESHNESS_UNDECIDED`. No number is proposed.
+- **Placeholder (fails closed).** No bound is passed, so no send is requested: the send request is refused (`GROWTH_SEND_NOT_PERMITTED`, `CONSENT_FRESHNESS_UNDECIDED`) and the recipient stays `ELIGIBLE` (review m-4). No number is proposed.
 
-### G-GROW-003-2 Whether resuming a paused campaign needs the second person (lead item; raised by the FIX-GROW-003 plan, section 6)
+### G-GROW-003-2 Resuming a paused campaign (lead item; raised by the FIX-GROW-003 review, M-2)
 
-- **Question.** The amendment adds `PAUSED -> RUNNING` (`ResumeCampaign`). OD-W9-06 puts a second person on each campaign send; does resuming a paused run need one too?
-- **Blocks.** FIX-GROW-002 `ResumeCampaign`. Not FIX-GROW-003.
-- **Placeholder (fails closed).** The stricter reading: a staff member other than the one who paused, and other than the drafters, resumes.
+- **Question.** May a paused campaign resume its run (`PAUSED -> RUNNING`)? If so, may a campaign that OD-W9-24 paused because its run failed (`RUN_FAILED`) resume, or only one a staff member paused; and who resumes (OD-W9-06 puts a second person on each campaign send)?
+- **Why.** Without a resume, the recipients not yet sent are reached only by a new campaign, whose new run creates new recipients; a resume continues the same run and sends to no one twice.
+- **Blocks.** A `ResumeCampaign` command. Not FIX-GROW-003 or FIX-GROW-002's other commands.
+- **Placeholder (fails closed).** No resume: `PAUSED` leads only to `COMPLETED` (the machine has no `PAUSED -> RUNNING` row).
+
+### G-GROW-003-3 Recording the validated and the approved version (lead item; raised by the FIX-GROW-003 review, M-1)
+
+- **Question.** The approval must be tied to the content validated: `approveCampaign` refuses a version of another campaign (`VERSION_NOT_OF_CAMPAIGN`) or any version but the validated one (`VERSION_NOT_VALIDATED`), and `startCampaignRun` refuses a run of another campaign (`RUN_NOT_OF_CAMPAIGN`) or of any version but the approved one (`RUN_VERSION_NOT_APPROVED`). The rules take the validated and the approved version ids as inputs, but `growth.campaigns` has no column that remembers them, and a version stays editable between validation and the first run.
+- **Blocks.** FIX-GROW-002 `ValidateCampaign`, `ScheduleCampaign`, `StartCampaignRun`. Not FIX-GROW-003.
+- **Placeholder (fails closed).** FIX-GROW-002 records the validated version id at validation and the approved version id (with the approver, G-GROW-001-1) at approval, by expand migration with its commands, and freezes the content from validation: either a version guard that refuses edits once validated, or the run created at approval so the FIX-GROW-001 `*_run_started` guards freeze it then. Until recorded, no campaign can be validated or scheduled through a command (no permission is seeded, OD-W9-06).
 
 ## 3. Carried from earlier registers (references only; each stays open where it is)
 

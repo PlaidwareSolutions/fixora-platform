@@ -35,7 +35,7 @@ export interface TransitionRecord {
   readonly campaignVersionId?: string;
   /** `approveCampaign`: the second person (OD-W9-06; decision D-4). */
   readonly approvedByUserId?: string;
-  /** `startCampaignRun`, `resumeCampaign`, `completeCampaign`: the run the campaign state carries. */
+  /** `startCampaignRun`, `completeCampaign`: the run the campaign state carries. */
   readonly campaignRunId?: string;
   /** `pauseCampaign`: why (OD-W9-24 A). */
   readonly pauseCause?: PauseCause;
@@ -66,6 +66,9 @@ export const PRECONDITIONS = Object.freeze([
   'AUDIENCE_MISSING',
   'TRIGGER_MISSING',
   'SEGMENTS_MISSING',
+  'VERSION_NOT_OF_CAMPAIGN',
+  'VERSION_NOT_VALIDATED',
+  'RUN_NOT_OF_CAMPAIGN',
   'RUN_VERSION_NOT_APPROVED',
   'RUN_ALREADY_STARTED',
   'RUN_NOT_OPEN',

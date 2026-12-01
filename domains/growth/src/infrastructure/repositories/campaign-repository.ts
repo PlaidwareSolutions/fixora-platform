@@ -13,6 +13,7 @@ import type {
 import {
   GROWTH_CAMPAIGN_NOT_FOUND,
   GROWTH_CAMPAIGN_VERSION_NOT_FOUND,
+  GROWTH_WRITE_CONFLICT,
 } from '../../domain/errors/growth-errors.js';
 import { isMintedChange } from '../../domain/state-machines/changes.js';
 import {
@@ -125,7 +126,7 @@ const SELECT_SQL = `SELECT ${CAMPAIGN_COLUMNS} FROM growth.campaigns WHERE id = 
 const SAVE_SQL = `UPDATE growth.campaigns SET
   state_changed_at = CASE WHEN state IS DISTINCT FROM $2 THEN now() ELSE state_changed_at END,
   state = $2, updated_at = now(), version = version + 1
-  WHERE id = $1 AND version = $3 RETURNING version`;
+  WHERE id = $1 AND version = $3 AND state = $4 RETURNING version`;
 const SELECT_VERSION_SQL = 'SELECT version FROM growth.campaigns WHERE id = $1';
 const SELECT_CAMPAIGN_VERSION_SQL = `SELECT ${VERSION_COLUMNS} FROM growth.campaign_versions WHERE id = $1`;
 
@@ -229,14 +230,22 @@ export function createCampaignRepository(): CampaignRepository {
         'a change minted by a campaign operation',
       );
       assertThat(isUuid(change.id), operation, 'id', 'a lowercase uuid');
+      assertThat(
+        isCampaignState(change.expectedState),
+        operation,
+        'expectedState',
+        'a campaign state',
+      );
       assertThat(isCampaignState(change.state), operation, 'state', 'a campaign state');
       assertThat(isVersionNumber(change.version), operation, 'version', 'a positive integer');
       await saveVersioned(tx, {
         id: change.id,
         updateSql: SAVE_SQL,
-        updateParams: [change.id, change.state, change.version],
+        updateParams: [change.id, change.state, change.version, change.expectedState],
         currentVersionSql: SELECT_VERSION_SQL,
         notFound: GROWTH_CAMPAIGN_NOT_FOUND,
+        // review m-2: at the version read but no longer in the state read
+        notApplied: GROWTH_WRITE_CONFLICT,
       });
       const row = (await tx.query<CampaignRow>(SELECT_SQL, [change.id])).rows[0];
       if (row === undefined) throw new Error(`${operation}: the saved row cannot be read`);
