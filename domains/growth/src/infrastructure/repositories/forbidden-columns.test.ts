@@ -28,8 +28,20 @@ const sql = readFileSync(`${migrations}${file ?? 'missing'}`, 'utf8');
 const bodies = [...sql.matchAll(/^CREATE TABLE (growth\.[a-z_]+) \(\n([\s\S]*?)\n\);/gm)].map(
   (m) => ({ table: m[1] ?? '', body: (m[2] ?? '').replace(/--.*$/gm, '') }),
 );
+/**
+ * FIX-GROW-002 D-4, D-5: the columns the `_growth-campaign-approval.sql` expand migration adds, one
+ * `ALTER TABLE growth.<t> ADD COLUMN <name> <type>;` per line.
+ */
+const approval = readdirSync(migrations).find((name) =>
+  name.endsWith('_growth-campaign-approval.sql'),
+);
+const added = [
+  ...readFileSync(`${migrations}${approval ?? 'missing'}`, 'utf8').matchAll(
+    /^ALTER TABLE growth\.([a-z_]+) ADD COLUMN ([a-z_]+) ([a-z ]+);$/gm,
+  ),
+].map((m) => ({ table: m[1] ?? '', name: m[2] ?? '', type: m[3] ?? '' }));
 /** The first word and type of each column line (constraint lines start with CONSTRAINT or PRIMARY). */
-const columns = bodies.flatMap(({ table, body }) =>
+const created = bodies.flatMap(({ table, body }) =>
   [...body.matchAll(/^ {2}([a-z_]+) ([a-z ]+?)(?: NOT NULL| PRIMARY| DEFAULT| CONSTRAINT|,|$)/gm)]
     .filter((m) => m[1] !== undefined)
     .map((m) => ({
@@ -38,10 +50,12 @@ const columns = bodies.flatMap(({ table, body }) =>
       type: (m[2] ?? '').trim(),
     })),
 );
+const columns = [...created, ...added];
 
 describe('FIX-GROW-001 D-16 (static): exactly the pinned columns; no contact, consent, money, content or score column', () => {
   test('the scan reads every column of the twelve tables', () => {
     expect(bodies).toHaveLength(12);
+    expect(added).toHaveLength(10);
     expect(columns.length).toBeGreaterThanOrEqual(70);
     expect(columns.some((c) => c.name === 'recipient_user_id' && c.type === 'uuid')).toBe(true);
   });

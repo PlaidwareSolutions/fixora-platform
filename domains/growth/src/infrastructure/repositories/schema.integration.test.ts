@@ -132,11 +132,22 @@ describe('FIX-GROW-001 AC-1, AC-3, AC-4: the growth schema', () => {
       )
       .map((c) => `${c.table_name}.${c.column_name}`)
       .sort();
+    // FIX-GROW-002 D-4, D-5: the staff users who drafted, validated and approved, by reference, and
+    // the decided versions, held to this campaign by the approval guard (a foreign key back to
+    // campaign_versions would close a reference cycle)
     expect(bare).toEqual([
       'attributions.source_event_id',
+      'audience_definitions.created_by_user_id',
       'campaign_recipients.property_id',
       'campaign_recipients.recipient_user_id',
+      'campaign_versions.created_by_user_id',
+      'campaigns.approved_by_user_id',
+      'campaigns.approved_version_id',
+      'campaigns.created_by_user_id',
+      'campaigns.validated_by_user_id',
+      'campaigns.validated_version_id',
       'lifecycle_states.user_id',
+      'segments.created_by_user_id',
     ]);
   });
 

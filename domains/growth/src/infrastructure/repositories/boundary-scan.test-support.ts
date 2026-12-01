@@ -42,8 +42,9 @@ export function boundaryFindings(source: string): string[] {
   return found;
 }
 
-/** The packages every source may import: the runtime dependencies of the package. */
-const ALLOWED = /^@fixora\/(platform-database|platform-errors|shared-types)$/;
+/** The packages every source may import: the runtime dependencies of the package (FIX-GROW-002 adds audit, auth, events and observability). */
+const ALLOWED =
+  /^@fixora\/(platform-audit|platform-auth|platform-database|platform-errors|platform-events|platform-observability|shared-types)$/;
 
 /**
  * A static (`from '...'`), side-effect (`import '...'`) or dynamic (`import('...')`) import, with a

@@ -3948,6 +3948,143 @@ export type WebhookDeliveryResponse = {
   readonly created_at: string;
 };
 
+/** A new campaign draft: the type (only SEASONAL_MAINTENANCE_REMINDER is decided, OD-W9-04), a display name and the reason kept in the audit history. */
+export type CreateCampaignRequest = {
+  readonly campaign_type: string;
+  readonly display_name: string;
+  readonly reason: string;
+};
+
+/** A new version of a draft campaign at the version the client read (FIX-API-004), naming its audience definition. */
+export type CreateCampaignVersionRequest = {
+  readonly audience_definition_id: string;
+  readonly expected_version: number;
+  readonly reason: string;
+};
+
+/** Validate one version of the campaign at the version the client read (FIX-API-004). */
+export type ValidateCampaignRequest = {
+  readonly campaign_version_id: string;
+  readonly expected_version: number;
+  readonly reason: string;
+};
+
+/** Approve the validated version and schedule its run for the instant the staff member picks (RFC 3339), at the version the client read. */
+export type ScheduleCampaignRequest = {
+  readonly campaign_version_id: string;
+  readonly scheduled_for: string;
+  readonly expected_version: number;
+  readonly reason: string;
+};
+
+/** A staff command on a campaign at the version the client read (FIX-API-004), with its reason. */
+export type CampaignCommandRequest = {
+  readonly expected_version: number;
+  readonly reason: string;
+};
+
+/** One criterion of the closed allowlist (OD-W9-07): an existing audience definition, or the display name of a new one (exactly one). The value is a code or a uuid reference; MARKETING_CONSENT takes none. */
+export type CreateSegmentRequest = {
+  readonly audience_definition_id?: string;
+  readonly audience_display_name?: string;
+  readonly attribute: string;
+  readonly attribute_value?: string;
+  readonly reason: string;
+};
+
+/** A version of a campaign. */
+export type GrowthCampaignVersionResponse = {
+  readonly id: string;
+  readonly version_number: number;
+  readonly audience_definition_id: string | null;
+  readonly trigger_type: string | null;
+  readonly created_at: string;
+};
+
+/** A run of a campaign version. */
+export type GrowthCampaignRunResponse = {
+  readonly id: string;
+  readonly campaign_id: string;
+  readonly campaign_version_id: string;
+  readonly scheduled_for: string;
+  readonly started_at: string | null;
+  readonly ended_at: string | null;
+  readonly version: number;
+};
+
+/** A campaign with its versions, runs and recorded decisions; staff users by reference (OD-W9-06). */
+export type GrowthCampaignResponse = {
+  readonly id: string;
+  readonly campaign_type: string;
+  readonly display_name: string;
+  readonly state: string;
+  readonly state_changed_at: string;
+  readonly version: number;
+  readonly created_at: string;
+  readonly updated_at: string;
+  readonly created_by_user_id: string | null;
+  readonly validated_version_id: string | null;
+  readonly validated_by_user_id: string | null;
+  readonly validated_at: string | null;
+  readonly approved_version_id: string | null;
+  readonly approved_by_user_id: string | null;
+  readonly approved_at: string | null;
+  readonly versions: readonly GrowthCampaignVersionResponse[];
+  readonly runs: readonly GrowthCampaignRunResponse[];
+};
+
+/** A campaign run and its recipient counts by state. */
+export type GrowthCampaignRunStatusResponse = {
+  readonly id: string;
+  readonly campaign_id: string;
+  readonly campaign_version_id: string;
+  readonly scheduled_for: string;
+  readonly started_at: string | null;
+  readonly ended_at: string | null;
+  readonly version: number;
+  readonly recipient_counts: Readonly<Record<string, unknown>>;
+};
+
+/** A recipient's status: never the person, the property or a contact detail. */
+export type GrowthRecipientStatusResponse = {
+  readonly id: string;
+  readonly campaign_run_id: string;
+  readonly state: string;
+  readonly state_changed_at: string;
+  readonly reason_code: string | null;
+  readonly consent_checked_at: string | null;
+};
+
+/** An observed event linked to a recipient, as a fact (OD-W9-10). */
+export type GrowthAttributionResponse = {
+  readonly id: string;
+  readonly source_event_id: string;
+  readonly source_event_type: string;
+  readonly occurred_at: string;
+};
+
+/** A recipient's linked events. */
+export type GrowthAttributionListResponse = {
+  readonly campaign_recipient_id: string;
+  readonly attributions: readonly GrowthAttributionResponse[];
+};
+
+/** A segment of an audience definition. */
+export type GrowthSegmentResponse = {
+  readonly id: string;
+  readonly audience_definition_id: string;
+  readonly attribute: string;
+  readonly attribute_value: string | null;
+  readonly created_at: string;
+};
+
+/** A person's lifecycle state (OD-W9-26 A). */
+export type GrowthLifecycleStateResponse = {
+  readonly user_id: string;
+  readonly state: string;
+  readonly state_changed_at: string;
+};
+
 /** The path parameters, request body and success `data` type of every operation, by operation id. */
 export interface OperationTypes {
   readonly getApiRoot: {
@@ -4477,6 +4614,90 @@ export interface OperationTypes {
     readonly query: { readonly work_order_id: string; };
     readonly body: undefined;
     readonly data: FraudSignalListResponse;
+  };
+  readonly getCampaignRecipientStatus: {
+    readonly params: { readonly campaignRecipientId: string; };
+    readonly query: undefined;
+    readonly body: undefined;
+    readonly data: GrowthRecipientStatusResponse;
+  };
+  readonly getCampaignAttributions: {
+    readonly params: { readonly campaignRecipientId: string; };
+    readonly query: undefined;
+    readonly body: undefined;
+    readonly data: GrowthAttributionListResponse;
+  };
+  readonly getCampaignRun: {
+    readonly params: { readonly campaignRunId: string; };
+    readonly query: undefined;
+    readonly body: undefined;
+    readonly data: GrowthCampaignRunStatusResponse;
+  };
+  readonly createCampaign: {
+    readonly params: undefined;
+    readonly query: undefined;
+    readonly body: CreateCampaignRequest;
+    readonly data: GrowthCampaignResponse;
+  };
+  readonly getCampaign: {
+    readonly params: { readonly campaignId: string; };
+    readonly query: undefined;
+    readonly body: undefined;
+    readonly data: GrowthCampaignResponse;
+  };
+  readonly completeCampaign: {
+    readonly params: { readonly campaignId: string; };
+    readonly query: undefined;
+    readonly body: CampaignCommandRequest;
+    readonly data: GrowthCampaignResponse;
+  };
+  readonly pauseCampaign: {
+    readonly params: { readonly campaignId: string; };
+    readonly query: undefined;
+    readonly body: CampaignCommandRequest;
+    readonly data: GrowthCampaignResponse;
+  };
+  readonly startCampaignRun: {
+    readonly params: { readonly campaignId: string; };
+    readonly query: undefined;
+    readonly body: CampaignCommandRequest;
+    readonly data: GrowthCampaignResponse;
+  };
+  readonly scheduleCampaign: {
+    readonly params: { readonly campaignId: string; };
+    readonly query: undefined;
+    readonly body: ScheduleCampaignRequest;
+    readonly data: GrowthCampaignResponse;
+  };
+  readonly validateCampaign: {
+    readonly params: { readonly campaignId: string; };
+    readonly query: undefined;
+    readonly body: ValidateCampaignRequest;
+    readonly data: GrowthCampaignResponse;
+  };
+  readonly createCampaignVersion: {
+    readonly params: { readonly campaignId: string; };
+    readonly query: undefined;
+    readonly body: CreateCampaignVersionRequest;
+    readonly data: GrowthCampaignResponse;
+  };
+  readonly getLifecycleState: {
+    readonly params: { readonly userId: string; };
+    readonly query: undefined;
+    readonly body: undefined;
+    readonly data: GrowthLifecycleStateResponse;
+  };
+  readonly createSegment: {
+    readonly params: undefined;
+    readonly query: undefined;
+    readonly body: CreateSegmentRequest;
+    readonly data: GrowthSegmentResponse;
+  };
+  readonly getSegment: {
+    readonly params: { readonly segmentId: string; };
+    readonly query: undefined;
+    readonly body: undefined;
+    readonly data: GrowthSegmentResponse;
   };
   readonly listIncidents: {
     readonly params: undefined;
