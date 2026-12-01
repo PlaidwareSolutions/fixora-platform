@@ -2,6 +2,7 @@ import { describe, expect, test } from 'vitest';
 
 import {
   NOTIFICATION_STATES,
+  NO_FEEDBACK_ANSWERS,
   REVIEW_STATES,
   REVIEW_STATES_NOT_APPLICABLE,
   type NotificationState,
@@ -227,11 +228,12 @@ describe('every (state, operation) pair is driven through the real operation', (
     expect({ legal, refused }).toEqual({ legal: 8, refused: 48 });
   });
 
-  test('Review: 2 states x 1 operation; the one row is checked, then refused until OD-ENG-001-01', () => {
-    expect(outcome(() => submitReview(review('REQUESTED')))).toBe(
-      'ENGAGEMENT_REVIEW_SUBMISSION_UNDECIDED',
+  test('Review: 2 states x 1 operation; the one row moves REQUESTED to SUBMITTED (FIX-HO-014 Part 4), SUBMITTED is terminal', () => {
+    const at = new Date('2026-12-01T10:00:00.000Z');
+    expect(submitReview(review('REQUESTED'), NO_FEEDBACK_ANSWERS, at).change.state).toBe(
+      'SUBMITTED',
     );
-    expect(outcome(() => submitReview(review('SUBMITTED')))).toBe(
+    expect(outcome(() => submitReview(review('SUBMITTED'), NO_FEEDBACK_ANSWERS, at))).toBe(
       'ENGAGEMENT_INVALID_STATE_TRANSITION',
     );
   });

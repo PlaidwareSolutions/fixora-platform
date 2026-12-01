@@ -1355,7 +1355,11 @@
       "owner": "commerce",
       "version": 1,
       "classification": "business_fact",
-      "status": "pending"
+      "status": "registered",
+      "payload_schema": "commerce/payout_eligible.v1.schema.json",
+      "examples": "commerce/payout_eligible.v1.examples.json",
+      "pii_classification": "CONFIDENTIAL",
+      "retention_class": "delivered-outbox-event"
     },
     {
       "constant": "PAYOUT_HELD",
@@ -1363,7 +1367,11 @@
       "owner": "commerce",
       "version": 1,
       "classification": "business_fact",
-      "status": "pending"
+      "status": "registered",
+      "payload_schema": "commerce/payout_held.v1.schema.json",
+      "examples": "commerce/payout_held.v1.examples.json",
+      "pii_classification": "CONFIDENTIAL",
+      "retention_class": "delivered-outbox-event"
     },
     {
       "constant": "PAYOUT_RELEASED",
@@ -1371,7 +1379,11 @@
       "owner": "commerce",
       "version": 1,
       "classification": "business_fact",
-      "status": "pending"
+      "status": "registered",
+      "payload_schema": "commerce/payout_released.v1.schema.json",
+      "examples": "commerce/payout_released.v1.examples.json",
+      "pii_classification": "CONFIDENTIAL",
+      "retention_class": "delivered-outbox-event"
     },
     {
       "constant": "PAYOUT_PAID",
@@ -1387,7 +1399,11 @@
       "owner": "commerce",
       "version": 1,
       "classification": "business_fact",
-      "status": "pending"
+      "status": "registered",
+      "payload_schema": "commerce/payout_failed.v1.schema.json",
+      "examples": "commerce/payout_failed.v1.examples.json",
+      "pii_classification": "CONFIDENTIAL",
+      "retention_class": "delivered-outbox-event"
     },
     {
       "constant": "RECONCILIATION_EXCEPTION_CREATED",
@@ -1695,7 +1711,11 @@
       "owner": "engagement",
       "version": 1,
       "classification": "business_fact",
-      "status": "pending"
+      "status": "registered",
+      "payload_schema": "engagement/review_submitted.v1.schema.json",
+      "examples": "engagement/review_submitted.v1.examples.json",
+      "pii_classification": "INTERNAL",
+      "retention_class": "delivered-outbox-event"
     },
     {
       "constant": "REFERRAL_CREATED",

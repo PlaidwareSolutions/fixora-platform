@@ -251,6 +251,21 @@
     {
       "modules": [
         {
+          "path": "domains/commerce/src/policies/payout-release.ts",
+          "sha256": "11680326a836520580e5ab7b0c34b3adafcf687c4dfd168710e94b90ed62a090"
+        }
+      ],
+      "name": "commerce.payout-release",
+      "owner": "commerce",
+      "parameters": {
+        "requireCustomerSignoff": "boolean",
+        "reviewPeriodSeconds": "integer"
+      },
+      "reasons": ["RULE_SET", "VALUES_INVALID"]
+    },
+    {
+      "modules": [
+        {
           "path": "domains/commerce/src/policies/platform-fee.ts",
           "sha256": "015b0bc9d701ed3214e1db795ff9dd813b5a0440898383fd1fcbdf9f5309b014"
         }

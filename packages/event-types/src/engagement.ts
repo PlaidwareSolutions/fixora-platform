@@ -69,3 +69,14 @@ export interface ReviewRequestedPayloadV1 {
   readonly work_order_id: string;
   readonly requested_at: string;
 }
+
+/**
+ * FIX-HO-014 Part 4 (plan P4-4): the private feedback was submitted, once. No answer travels: the
+ * feedback has no quality effect and nothing is shown to the technician (OD-W7-06 option A; founder
+ * round 34, OD-ENG-001-01).
+ */
+export interface ReviewSubmittedPayloadV1 {
+  readonly review_id: string;
+  readonly work_order_id: string;
+  readonly submitted_at: string;
+}

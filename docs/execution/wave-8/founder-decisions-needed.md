@@ -802,3 +802,11 @@ Raised by `docs/implementation/FIX-OPS-002-plan.md` (Part 2, 2026-12-01). No fou
 - **Gap.** `createPolicyVersion` accepts no reason; the version is audited with its author. The later transitions (approve, activate, retire) take a reason; creating a draft does not.
 - **What would close it.** A reason on create, decided with G-MGMT-002-1 and G-MGMT-003-1 in FIX-MGMT-014 (one confirmation pattern), then a Trust & Risk row.
 - **Placeholder (as built).** The screen states exactly what the draft holds and that it decides nothing until validated, approved by a second person and activated; it asks for no reason.
+
+## 17. Raised at planning: FIX-MGMT-005 (policy validate, approve, activate, retire)
+
+### G-MGMT-005-1 The simulation's context is typed as JSON (lead; raised by `docs/implementation/FIX-MGMT-005-plan.md`, D-7; OD-W8-21)
+
+- **Gap.** `previewPolicy` needs a context matching the policy's context schema, and no route serves that schema (`listPolicies` carries the parameter kinds only). The simulation therefore takes the context as a JSON object, which the server checks against the schema (`POLICY_CONTEXT_INVALID` names the violation); nothing is recorded.
+- **What would close it.** An additive context-schema field on `listPolicies` (Trust & Risk) and context fields generated from it, as FIX-MGMT-004 did for values.
+- **Placeholder (as built).** The JSON object, checked locally for shape and by the server for content.

@@ -174,6 +174,27 @@ describe('FIX-HO-011 source scans', () => {
     expect(decision).toContain("'rejectScopeChange'");
   });
 
+  it('FIX-HO-014 Part 4 (P4-9): the feedback is read and sent only from its one module, through the command book, never offline; no answer is logged, reported or stored', () => {
+    for (const f of files) {
+      if (!f.endsWith('lib/service-work/feedback.ts'))
+        expect(/getWorkOrderReview|submitReview/.test(code(f)), f).toBe(false);
+    }
+    const feedback = code(resolve(SRC, 'lib/service-work/feedback.ts'));
+    expect(feedback).toContain("'getWorkOrderReview'");
+    expect(feedback).toContain("'submitReview'");
+    expect(feedback).toContain('expected_version: request.version');
+    expect(feedback).toMatch(/if \(!deps\.online\(\)\) return \{ kind: 'offline' \}/);
+    const section = code(resolve(SRC, 'components/service-work/feedback-section.tsx'));
+    expect(section).toContain('useCommandBook(retry)');
+    expect(section).toContain('sendFeedback(');
+    expect(section).not.toMatch(/<textarea|type="text"|defaultChecked/);
+    for (const t of [feedback, section]) {
+      expect(
+        /reporter|useReporter|report\(|console\.|analytics|localStorage|sessionStorage/.test(t),
+      ).toBe(false);
+    }
+  });
+
   it('FIX-HO-012 D-2: the answer controls are offered only from the server statement, never from a state word', () => {
     const view = code(resolve(SRC, 'components/service-work/scope-change-view.tsx'));
     expect(view).toMatch(/\{canApprove \? \(/);

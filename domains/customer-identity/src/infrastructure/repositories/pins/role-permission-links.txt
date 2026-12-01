@@ -37,6 +37,8 @@ homeowner payment.read
 homeowner permission.list
 homeowner property-access.list
 homeowner property.list
+homeowner review.read
+homeowner review.submit
 homeowner serviceability.check
 homeowner terms.accept
 homeowner waitlist.join
@@ -123,6 +125,8 @@ platform_admin payment.capture
 platform_admin payment.reconcile
 platform_admin payment.refund
 platform_admin payment.staff-read
+platform_admin payout.evaluate
+platform_admin payout.release
 platform_admin policy-decision.read
 platform_admin policy-version.activate
 platform_admin policy-version.approve

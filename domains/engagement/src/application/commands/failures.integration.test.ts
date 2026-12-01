@@ -20,7 +20,11 @@ import {
 } from '../../infrastructure/repositories/engagement.test-support.js';
 import { notificationRepository } from '../../infrastructure/repositories/notification-repository.js';
 import { preferenceProjectionRepository } from '../../infrastructure/repositories/preference-projection-repository.js';
-import { NOTICE_CONSUMERS, PREFERENCE_CHANGED_CONSUMER } from './consumers.js';
+import {
+  NOTICE_CONSUMERS,
+  PREFERENCE_CHANGED_CONSUMER,
+  REVIEW_REQUEST_CONSUMER,
+} from './consumers.js';
 import {
   decideFailedNotificationCommand,
   retryNotificationCommand,
@@ -1128,6 +1132,20 @@ describe('FIX-ENG-005: the Engagement failure battery', () => {
               decided_at: '2026-11-25T12:00:00.000Z',
             }),
           };
+        case REVIEW_REQUEST_CONSUMER:
+          owners.set(record, request);
+          owners.set(request, user);
+          return {
+            users: [user],
+            event: envelope(T.CUSTOMER_SIGNED_OFF, {
+              customer_signoff_id: newId(),
+              work_order_id: record,
+              technician_completion_id: newId(),
+              signed_off_by_user_id: newId(),
+              recorded_for_homeowner: false,
+              signed_off_at: '2026-11-25T12:00:00.000Z',
+            }),
+          };
         default:
           throw new Error(`no scenario for ${name}`);
       }
@@ -1136,17 +1154,18 @@ describe('FIX-ENG-005: the Engagement failure battery', () => {
     const CONSUMERS = [
       ...Object.values(NOTICE_CONSUMERS),
       PREFERENCE_CHANGED_CONSUMER,
+      REVIEW_REQUEST_CONSUMER,
       PRIVACY_EXPORT_CONSUMER,
       ...Object.values(ERASURE_CONSUMERS),
     ];
 
-    test('the battery covers every consumer the worker composes (12), and nothing else', () => {
+    test('the battery covers every consumer the worker composes (13), and nothing else', () => {
       expect([...CONSUMERS].sort()).toEqual(
         all()
           .map((c) => c.name)
           .sort(),
       );
-      expect(CONSUMERS).toHaveLength(12);
+      expect(CONSUMERS).toHaveLength(13);
     });
 
     test.each(CONSUMERS)(

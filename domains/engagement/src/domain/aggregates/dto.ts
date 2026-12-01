@@ -1,5 +1,6 @@
 import type { DeliveryOutcomeStep } from '../state-machines/notification-operations.js';
 import { catalogueEntry } from '../value-objects/catalogue.js';
+import type { FeedbackAnswers } from '../value-objects/vocabulary.js';
 import type {
   DeliveryAttempt,
   InboxEntry,
@@ -166,11 +167,17 @@ export const toSuppressionDto = (s: Suppression): SuppressionDto =>
     effective_at: s.effectiveAt.toISOString(),
   });
 
+/**
+ * A review as the person asked reads it (FIX-HO-014 P4-5): never the person's id; the five answers
+ * of their own submission (`null` when unanswered or not yet submitted).
+ */
 export interface ReviewDto {
   readonly id: string;
   readonly work_order_id: string;
   readonly state: string;
   readonly requested_at: string;
+  readonly submitted_at: string | null;
+  readonly answers: FeedbackAnswers;
   readonly version: number;
 }
 
@@ -180,5 +187,7 @@ export const toReviewDto = (r: Review): ReviewDto =>
     work_order_id: r.workOrderId,
     state: r.state,
     requested_at: r.requestedAt.toISOString(),
+    submitted_at: r.submittedAt === null ? null : r.submittedAt.toISOString(),
+    answers: Object.freeze({ ...r.answers }),
     version: r.version,
   });

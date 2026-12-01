@@ -4,6 +4,7 @@ import type {
   NotificationFailedPayloadV1,
   NotificationSentPayloadV1,
   ReviewRequestedPayloadV1,
+  ReviewSubmittedPayloadV1,
   SuppressionCreatedPayloadV1,
 } from '@fixora/event-types';
 import type { OutboxEventInput } from '@fixora/platform-outbox';
@@ -17,6 +18,7 @@ import {
   NOTIFICATION_FAILED,
   NOTIFICATION_SENT,
   REVIEW_REQUESTED,
+  REVIEW_SUBMITTED,
   SUPPRESSION_CREATED,
 } from '../../contracts/events.js';
 import type {
@@ -246,6 +248,25 @@ export function reviewRequestedEvent(context: EventContext, r: Review): OutboxEv
     REVIEW_REQUESTED,
     { type: ENGAGEMENT_EVENT_AGGREGATES.review, id: r.id },
     r.requestedAt,
+    payload,
+  );
+}
+
+/** FIX-HO-014 P4-4: the submission, once; identifiers and the instant only, never an answer. */
+export function reviewSubmittedEvent(context: EventContext, r: Review): OutboxEventInput {
+  if (r.state !== 'SUBMITTED' || r.submittedAt === null) {
+    refuse(REVIEW_SUBMITTED, 'the review is not recorded SUBMITTED');
+  }
+  const payload: ReviewSubmittedPayloadV1 = {
+    review_id: r.id,
+    work_order_id: r.workOrderId,
+    submitted_at: iso(r.submittedAt),
+  };
+  return envelope(
+    context,
+    REVIEW_SUBMITTED,
+    { type: ENGAGEMENT_EVENT_AGGREGATES.review, id: r.id },
+    r.submittedAt,
     payload,
   );
 }
