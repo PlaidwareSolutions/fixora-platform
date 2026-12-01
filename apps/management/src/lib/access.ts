@@ -73,6 +73,7 @@ export const TRADE_MANAGE_PERMISSION = 'trade.manage';
 export const POLICY_VERSION_READ_PERMISSION = MANAGEMENT_ENTRY_PERMISSION;
 export const POLICY_VERSION_CREATE_PERMISSION = 'policy-version.create';
 export const POLICY_DECISION_READ_PERMISSION = 'policy-decision.read';
+export const POLICY_PREVIEW_PERMISSION = 'policy.preview';
 
 export const NAVIGATION: readonly NavEntry[] = Object.freeze([
   Object.freeze({

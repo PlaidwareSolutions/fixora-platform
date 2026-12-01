@@ -4,7 +4,13 @@ import { join } from 'node:path';
 import type { ApiFailure } from '@fixora/api-client';
 import { describe, expect, it } from 'vitest';
 
-import { POLICY_CODES, SCOPE_REASONS, policyCopy, policyRefusalOf } from './refusals';
+import {
+  POLICY_CODES,
+  SCOPE_REASONS,
+  policyCopy,
+  policyRefusalCopy,
+  policyRefusalOf,
+} from './refusals';
 
 const ROOT = join(import.meta.dirname, '..', '..', '..', '..', '..');
 const contract = readFileSync(join(ROOT, 'contracts', 'api', 'openapi.yaml'), 'utf8');
@@ -19,6 +25,12 @@ const ROUTES = [
   'getPolicyVersion',
   'createPolicyVersion',
   'getPolicyDecision',
+  // FIX-MGMT-005
+  'validatePolicyVersion',
+  'approvePolicyVersion',
+  'activatePolicyVersion',
+  'retirePolicyVersion',
+  'previewPolicy',
 ] as const;
 
 function codesOf(operationId: string): string[] {
@@ -39,7 +51,7 @@ const api = (code: string, details: Record<string, unknown> = {}): ApiFailure =>
 });
 
 describe('the policy refusals (FIX-MGMT-004 D-6)', () => {
-  it('maps every Trust & Risk code the five routes declare, and no other', () => {
+  it('maps every Trust & Risk and policy code the ten routes declare, and no other', () => {
     const declared = [
       ...new Set(
         ROUTES.flatMap(codesOf).filter((c) => c.startsWith('RISK_') || c.startsWith('POLICY_')),
@@ -89,5 +101,51 @@ describe('the policy refusals (FIX-MGMT-004 D-6)', () => {
       expect(copy.title.length, id).toBeGreaterThan(0);
       expect(copy.body).not.toContain('SERVER PROSE');
     }
+  });
+
+  it('a lifecycle refusal explains itself from the closed detail values only (FIX-MGMT-005 D-6)', () => {
+    const separation = policyRefusalOf(
+      api('POLICY_APPROVAL_SEPARATION_REQUIRED', { reason: 'self-approval-environment' }),
+    );
+    expect(separation).toMatchObject({ id: 'separation_required', effect: 'keep' });
+    expect(policyRefusalCopy(separation).body).toMatch(/^You created this version/);
+    expect(
+      policyRefusalOf(api('POLICY_APPROVAL_SEPARATION_REQUIRED', { reason: 'ANYTHING' })).because,
+    ).toBeUndefined();
+    for (const inherited of ['constructor', 'toString', '__proto__', 'hasOwnProperty']) {
+      expect(
+        policyRefusalOf(api('POLICY_APPROVAL_SEPARATION_REQUIRED', { reason: inherited })).because,
+        inherited,
+      ).toBeUndefined();
+    }
+    expect(
+      policyRefusalOf(api('POLICY_EFFECTIVE_WINDOW_INVALID', { reason: 'back-dated' })).because,
+    ).toMatch(/never back-dated/);
+    expect(
+      policyRefusalOf(api('POLICY_CONTEXT_INVALID', { violation: 'missing-property' })).because,
+    ).toMatch(/lacks a property/);
+    expect(
+      policyRefusalOf(api('RISK_TRANSITION_REASON_REQUIRED', { reason: 'too-long' })).because,
+    ).toMatch(/1,000/);
+  });
+
+  it('a scope conflict names only well-formed version labels', () => {
+    const conflict = policyRefusalOf(
+      api('POLICY_SCOPE_CONFLICT', {
+        rule: 'exclusive-scope',
+        versions: ['v1', '<b>x</b>', 3, 'v12'],
+      }),
+    );
+    expect(conflict.because).toMatch(/In conflict: v1, v12\.$/);
+    expect(
+      policyRefusalOf(api('POLICY_SCOPE_CONFLICT', { rule: 'exclusive-scope' })).because,
+    ).not.toMatch(/In conflict/);
+  });
+
+  it('a stale step reads the versions again; a self-approval does not', () => {
+    expect(policyRefusalOf(api('POLICY_VERSION_TRANSITION_INVALID')).effect).toBe('refetch');
+    expect(policyRefusalOf(api('POLICY_VERSION_IMMUTABLE')).effect).toBe('refetch');
+    expect(policyRefusalOf(api('VERSION_CONFLICT')).effect).toBe('refetch');
+    expect(policyRefusalOf(api('POLICY_APPROVAL_SEPARATION_REQUIRED')).effect).toBe('keep');
   });
 });
