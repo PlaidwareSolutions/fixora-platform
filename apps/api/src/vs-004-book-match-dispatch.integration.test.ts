@@ -1595,7 +1595,7 @@ describe('FIX-VS-004 part 1: Book + Match + Dispatch end to end (server side)', 
       'suspendTechnician',
       'POST',
       `/manage/technicians/${technicianId}/suspend`,
-      { expected_version: got.data.version, reason_code: 'POLICY_VIOLATION' },
+      { expected_version: got.data.version, reason_code: 'CREDENTIAL_EXPIRED' },
     );
   }
 
@@ -1801,7 +1801,7 @@ describe('FIX-VS-004 part 1: Book + Match + Dispatch end to end (server side)', 
         'escalateManualDispatch',
         'POST',
         `/manage/service-requests/${flagged.requestId}/escalate`,
-        { reason_code: 'ASSIGNED_TECHNICIAN_SUSPENDED' },
+        { reason_code: 'NO_ELIGIBLE_TECHNICIAN' },
       ),
       409,
       'FULFILLMENT_INVALID_STATE_TRANSITION',

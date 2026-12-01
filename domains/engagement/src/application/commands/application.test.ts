@@ -180,13 +180,15 @@ describe('errors, permissions and the sink (plan sections 5 and 6, D-14)', () =>
     }
   });
 
-  test('five permission keys, none resource-typed, owned by engagement', () => {
+  test('seven permission keys (the two review keys: FIX-HO-014 Part 4), none resource-typed, owned by engagement', () => {
     expect(ENGAGEMENT_PERMISSIONS.map((p) => p.permission.key)).toEqual([
       'notification.read',
       'notification.mark-read',
       'message-template.version.create',
       'suppression.create',
       'notification.delivery-status.read',
+      'review.read',
+      'review.submit',
     ]);
     for (const p of ENGAGEMENT_PERMISSIONS) {
       expect(p.resourceType).toBeNull();

@@ -2,7 +2,7 @@
  * @fixora/domain-commerce - domain event contract (`contracts/events.ts`).
  *
  * The "./events" entry point of the exports map. FIX-COM-004 Part 1 (plan D-4, section 4) registers
- * eight of the seventeen events of specification section 9 at version 1; their payload schemas are
+ * eight of the seventeen events (twelve since FIX-COM-002 Part 3, which adds four payout events) of specification section 9 at version 1; their payload schemas are
  * `contracts/events/commerce/<fact>.v1.schema.json` and the types below mirror them. The other seven
  * non-membership events stay `pending` for Part 2 (disputes and payouts, which nothing produces
  * yet); the two membership events are out of Wave 6 (W6-C7).
@@ -36,6 +36,11 @@ export const PAYMENT_CAPTURE_FAILED = identity('PAYMENT_CAPTURE_FAILED');
 export const REFUND_REQUESTED = identity('REFUND_REQUESTED');
 export const REFUND_COMPLETED = identity('REFUND_COMPLETED');
 export const RECONCILIATION_EXCEPTION_CREATED = identity('RECONCILIATION_EXCEPTION_CREATED');
+// FIX-COM-002 Part 3 (plan P3-D9): the payout events whose producers exist; PAYOUT_PAID stays pending
+export const PAYOUT_ELIGIBLE = identity('PAYOUT_ELIGIBLE');
+export const PAYOUT_HELD = identity('PAYOUT_HELD');
+export const PAYOUT_RELEASED = identity('PAYOUT_RELEASED');
+export const PAYOUT_FAILED = identity('PAYOUT_FAILED');
 
 /** The events Part 1 publishes, in specification section 9 order. */
 export const COMMERCE_PUBLISHED_EVENTS: readonly CommerceEventIdentity[] = Object.freeze([
@@ -46,6 +51,10 @@ export const COMMERCE_PUBLISHED_EVENTS: readonly CommerceEventIdentity[] = Objec
   PAYMENT_CAPTURE_FAILED,
   REFUND_REQUESTED,
   REFUND_COMPLETED,
+  PAYOUT_ELIGIBLE,
+  PAYOUT_HELD,
+  PAYOUT_RELEASED,
+  PAYOUT_FAILED,
   RECONCILIATION_EXCEPTION_CREATED,
 ]);
 
@@ -113,6 +122,22 @@ export interface ReconciliationExceptionCreatedPayloadV1 {
   /** Signed: provider-reported minus Fixora-recorded; zero when the mismatch is not an amount. */
   readonly difference: WireAmount;
 }
+
+/**
+ * The four payout events (FIX-COM-002 Part 3, P3-D9): one payload shape, the payout as saved by the
+ * move. Never a provider or payee reference, a fee or a reason.
+ */
+export interface PayoutEventPayloadV1<State extends string> {
+  readonly payout_id: string;
+  readonly payment_id: string;
+  readonly payee_organization_id: string;
+  readonly amount: WireAmount;
+  readonly payout_state: State;
+}
+export type PayoutEligiblePayloadV1 = PayoutEventPayloadV1<'ELIGIBLE'>;
+export type PayoutHeldPayloadV1 = PayoutEventPayloadV1<'HOLD'>;
+export type PayoutReleasedPayloadV1 = PayoutEventPayloadV1<'RELEASED'>;
+export type PayoutFailedPayloadV1 = PayoutEventPayloadV1<'FAILED'>;
 
 /** The consumed event types (specification section 10), as `fixora.<owner>.<constant>`. */
 export const COMMERCE_CONSUMED_EVENT_TYPES = Object.freeze({

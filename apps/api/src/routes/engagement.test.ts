@@ -4,14 +4,16 @@ import { stubEngagementRoutes } from '../test-support/domains.js';
 import { engagementRoutes } from './engagement.js';
 
 /**
- * FIX-ENG-002 plan sections 4 and 6, D-10, D-20: the six routes, their permission keys, the
+ * FIX-ENG-002 plan sections 4 and 6, D-10, D-20, and FIX-HO-014 plan P4-6: the eight routes, their
+ * permission keys, the
  * recipient routes checked on the caller's own user resource, the staff routes under `/manage`, the
- * POSTs idempotent with the bounded serialization retry and mark-read versioned.
+ * POSTs idempotent with the bounded serialization retry, mark-read and the feedback submission
+ * versioned.
  */
 describe('the Engagement route table', () => {
   const routes = engagementRoutes(stubEngagementRoutes());
 
-  test('six routes, each with its permission', () => {
+  test('eight routes, each with its permission', () => {
     expect(routes.map((r) => [r.method, r.path, r.operationId, r.access?.permission.key])).toEqual([
       ['GET', '/api/v1/notifications', 'listNotifications', 'notification.read'],
       [
@@ -26,6 +28,8 @@ describe('the Engagement route table', () => {
         'markNotificationRead',
         'notification.mark-read',
       ],
+      ['GET', '/api/v1/work-orders/:workOrderId/review', 'getWorkOrderReview', 'review.read'],
+      ['POST', '/api/v1/reviews/:reviewId/submit', 'submitReview', 'review.submit'],
       [
         'POST',
         '/api/v1/manage/message-template-versions',
@@ -53,12 +57,12 @@ describe('the Engagement route table', () => {
     }
   });
 
-  test('every POST is idempotent with the bounded retry; only mark-read is versioned; the two staff writes are power actions', () => {
+  test('every POST is idempotent with the bounded retry; only mark-read and the feedback submission are versioned; the two staff writes are power actions', () => {
     for (const route of routes.filter((r) => r.method === 'POST')) {
       expect(route.idempotency, route.operationId).toBe('required');
       expect(route.serializationRetries, route.operationId).toBe(2);
       expect(route.concurrency === 'expected-version', route.operationId).toBe(
-        route.operationId === 'markNotificationRead',
+        ['markNotificationRead', 'submitReview'].includes(route.operationId),
       );
     }
     const recent = routes

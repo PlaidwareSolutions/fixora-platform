@@ -4,10 +4,11 @@ import type {
   Review,
   TemplateVersion,
 } from '../aggregates/model.js';
-import type {
-  DeliveryChannel,
-  NotificationState,
-  ReviewState,
+import {
+  type DeliveryChannel,
+  NO_FEEDBACK_ANSWERS,
+  type NotificationState,
+  type ReviewState,
 } from '../value-objects/vocabulary.js';
 import type { ConsentFact, DeliveryFacts, PreferenceFact } from './delivery-rules.js';
 
@@ -145,6 +146,7 @@ export function review(state: ReviewState = 'REQUESTED'): Review {
     state,
     stateChangedAt: T0,
     submittedAt: null,
+    answers: NO_FEEDBACK_ANSWERS,
     version: 2,
     createdAt: T0,
     updatedAt: T0,

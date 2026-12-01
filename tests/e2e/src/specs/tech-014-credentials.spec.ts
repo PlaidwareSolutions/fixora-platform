@@ -188,7 +188,7 @@ test.describe.serial('FIX-TECH-014: credential alerts against the real server', 
     data(
       await api(company.staff, 'POST', `/manage/technicians/${suspended.technicianId}/suspend`, {
         expected_version: before.version,
-        reason_code: 'POLICY_VIOLATION',
+        reason_code: 'SAFETY_INCIDENT_UNDER_REVIEW',
       }),
       200,
       'suspendTechnician',

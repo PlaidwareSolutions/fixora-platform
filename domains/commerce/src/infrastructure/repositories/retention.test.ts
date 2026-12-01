@@ -26,16 +26,18 @@ const files = readdirSync(migrations).filter(
     // FIX-COM-004 Part 2: the fact a webhook carried (migration 0092)
     name.endsWith('_commerce-provider-event-facts.sql') ||
     // FIX-COM-004 Part 3: the provider sweep's records (migration 0113)
-    name.endsWith('_commerce-provider-fact-sweep.sql'),
+    name.endsWith('_commerce-provider-fact-sweep.sql') ||
+    // FIX-COM-002 Part 3: the payee references and the payout release intents (migration 0117)
+    name.endsWith('_commerce-payout-release.sql'),
 );
 const sql = files.map((file) => readFileSync(`${migrations}${file}`, 'utf8')).join('\n');
 const tables = [...sql.matchAll(/^CREATE TABLE (commerce\.[a-z_]+) \(/gm)].map((m) => m[1] ?? '');
 const commerce = RETENTION_CLASSES.filter((entry) => entry.table.startsWith('commerce.'));
 
 describe('FIX-COM-001 D-14: one deferred retention class per commerce table', () => {
-  test('the five commerce migrations create the twenty-two tables', () => {
-    expect(files).toHaveLength(5);
-    expect(tables).toHaveLength(22);
+  test('the six commerce migrations create the twenty-four tables', () => {
+    expect(files).toHaveLength(6);
+    expect(tables).toHaveLength(24);
   });
 
   test('every table has exactly one class, and every commerce class names a table of the migration', () => {

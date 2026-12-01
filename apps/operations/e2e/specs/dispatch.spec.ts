@@ -140,15 +140,13 @@ test('the dispatch legs (AC-1): start matching, generate, read candidates, offer
   await confirm(page, 'offer');
   await decided(page, 'An offer was sent');
   // the offer is not answered: the dispatcher pulls the request to a person
-  await panel(page, 'escalate')
-    .getByLabel(/Reason code/)
-    .fill('FIXTURE_ESCALATION');
+  await panel(page, 'escalate').getByLabel('Reason').selectOption('NO_ELIGIBLE_TECHNICIAN');
   await confirm(page, 'escalate');
   await decided(page, 'manual dispatch');
   await expect(page.getByTestId('request-state')).toHaveText(
     'Waiting for a person (manual dispatch)',
   );
-  await expect(page.getByTestId('request-reason')).toHaveText('FIXTURE_ESCALATION');
+  await expect(page.getByTestId('request-reason')).toHaveText('NO_ELIGIBLE_TECHNICIAN');
   await panel(page, 'assign')
     .getByLabel('Technician', { exact: true })
     .selectOption(technicianId(2));
@@ -173,7 +171,7 @@ test('the dispatch legs (AC-1): start matching, generate, read candidates, offer
     {},
     {},
     {},
-    { reason_code: 'FIXTURE_ESCALATION' },
+    { reason_code: 'NO_ELIGIBLE_TECHNICIAN' },
     { assignee_technician_id: technicianId(2) },
   ]);
   expect(new Set(posts(ds).map((r) => r.key)).size).toBe(posts(ds).length);
@@ -204,7 +202,7 @@ test('the takeover (AC-1): a request whose technician can no longer serve it is 
   await expect(page.getByTestId('request-state')).toHaveText('Scheduled');
   const takeOver = panel(page, 'take-over');
   await expect(takeOver.getByRole('button', { name: 'Review and confirm' })).toBeDisabled();
-  await takeOver.getByLabel(/Reason code/).fill('FIXTURE_TECHNICIAN_UNAVAILABLE');
+  await takeOver.getByLabel('Reason').selectOption('TECHNICIAN_UNAVAILABLE');
   await takeOver.getByRole('button', { name: 'Review and confirm' }).click();
   await expect(page.getByTestId('take-over-statement')).toContainText('cannot be undone');
   await expect(page.getByTestId('take-over-statement')).toContainText('15 minutes');
@@ -223,7 +221,7 @@ test('the takeover (AC-1): a request whose technician can no longer serve it is 
   await confirm(page, 'assign');
   await decided(page, 'is assigned');
   expect(posts(ds).map((r) => r.body)).toEqual([
-    { expected_version: 7, reason_code: 'FIXTURE_TECHNICIAN_UNAVAILABLE' },
+    { expected_version: 7, reason_code: 'TECHNICIAN_UNAVAILABLE' },
     { assignee_technician_id: technicianId(2) },
   ]);
   expect(ds.find(requestId(1))?.assignment?.technician_id).toBe(technicianId(2));
@@ -245,9 +243,7 @@ test('a takeover without a fresh sign-in (AC-2): the server’s refusal asks for
     }),
   ];
   await enter(page, ds, workbench(1));
-  await panel(page, 'take-over')
-    .getByLabel(/Reason code/)
-    .fill('FIXTURE_TECHNICIAN_UNAVAILABLE');
+  await panel(page, 'take-over').getByLabel('Reason').selectOption('TECHNICIAN_UNAVAILABLE');
   await confirm(page, 'take-over');
   // the gate shows the sign-in form in place with the notice of the power action
   await expect(page.locator('[data-state="recent_sign_in_required"]')).toBeVisible();
@@ -258,7 +254,7 @@ test('a takeover without a fresh sign-in (AC-2): the server’s refusal asks for
   await expect(page.locator('[data-state="recent_sign_in_required"]')).toHaveCount(0);
   const again = panel(page, 'take-over');
   // what was typed is kept above the gate (amendment A-43)
-  await expect(again.getByLabel(/Reason code/)).toHaveValue('FIXTURE_TECHNICIAN_UNAVAILABLE');
+  await expect(again.getByLabel('Reason')).toHaveValue('TECHNICIAN_UNAVAILABLE');
   await confirm(page, 'take-over');
   await decided(page, 'taken over');
   const sent = ds.requestsTo(/\/take-over$/);
@@ -282,9 +278,7 @@ test('a version conflict (AC-3): the request is read again and its current state
   const record = ds.find(requestId(1));
   if (record !== undefined) record.version = 8;
   const reads = listReads(ds);
-  await panel(page, 'take-over')
-    .getByLabel(/Reason code/)
-    .fill('FIXTURE_TECHNICIAN_UNAVAILABLE');
+  await panel(page, 'take-over').getByLabel('Reason').selectOption('TECHNICIAN_UNAVAILABLE');
   await confirm(page, 'take-over');
   await expect(refusal(page)).toHaveAttribute('data-refusal', 'conflict');
   await expect.poll(() => listReads(ds)).toBeGreaterThan(reads);
@@ -297,8 +291,8 @@ test('a version conflict (AC-3): the request is read again and its current state
   await decided(page, 'taken over');
   const sent = ds.requestsTo(/\/take-over$/);
   expect(sent.map((r) => r.body)).toEqual([
-    { expected_version: 7, reason_code: 'FIXTURE_TECHNICIAN_UNAVAILABLE' },
-    { expected_version: 8, reason_code: 'FIXTURE_TECHNICIAN_UNAVAILABLE' },
+    { expected_version: 7, reason_code: 'TECHNICIAN_UNAVAILABLE' },
+    { expected_version: 8, reason_code: 'TECHNICIAN_UNAVAILABLE' },
   ]);
   expect(sent[0]?.key).not.toBe(sent[1]?.key);
   noViolations(ds);
@@ -313,9 +307,7 @@ test('a visit under way: the takeover is refused, nothing changes, and the scree
     serviceRequest(1, { state: 'SCHEDULED', flagged: true, version: 3, visitUnderWay: true }),
   ];
   await enter(page, ds, workbench(1));
-  await panel(page, 'take-over')
-    .getByLabel(/Reason code/)
-    .fill('FIXTURE_TECHNICIAN_UNAVAILABLE');
+  await panel(page, 'take-over').getByLabel('Reason').selectOption('TECHNICIAN_UNAVAILABLE');
   await confirm(page, 'take-over');
   await expect(refusal(page)).toHaveAttribute('data-refusal', 'visit_under_way');
   await expect(refusal(page)).toContainText('record it for your lead');
@@ -369,7 +361,8 @@ test('nothing is sent until Confirm, Go back sends nothing, and an invalid code 
   await expect(page.getByTestId('offer-statement')).toContainText('one at a time');
   await offer.getByRole('button', { name: 'Go back' }).click();
   const escalate = panel(page, 'escalate');
-  await escalate.getByLabel(/Reason code/).fill('not a code');
+  // no reason from the approved list is chosen yet
+  await expect(escalate.getByLabel('Reason')).toHaveValue('');
   await expect(escalate.getByRole('button', { name: 'Review and confirm' })).toBeDisabled();
   expect(posts(ds)).toHaveLength(0);
   await axe(page);
@@ -466,9 +459,7 @@ test('review I-1: a later read that contradicts the server’s answer drops it; 
   await expect(panel(page, 'escalate')).toBeVisible();
 
   // escalate: MANUAL_DISPATCH, listed; then another person assigns it elsewhere
-  await panel(page, 'escalate')
-    .getByLabel(/Reason code/)
-    .fill('FIXTURE_ESCALATION');
+  await panel(page, 'escalate').getByLabel('Reason').selectOption('NO_ELIGIBLE_TECHNICIAN');
   await confirm(page, 'escalate');
   await decided(page, 'manual dispatch');
   await expect(panel(page, 'assign')).toBeVisible();
@@ -498,7 +489,7 @@ test('review N-2: an open confirmation closes when the version it names changes'
   ds.serviceRequests = [serviceRequest(1, { state: 'SCHEDULED', flagged: true, version: 7 })];
   await enter(page, ds, workbench(1));
   const takeOver = panel(page, 'take-over');
-  await takeOver.getByLabel(/Reason code/).fill('FIXTURE_TECHNICIAN_UNAVAILABLE');
+  await takeOver.getByLabel('Reason').selectOption('TECHNICIAN_UNAVAILABLE');
   await takeOver.getByRole('button', { name: 'Review and confirm' }).click();
   await expect(page.getByTestId('take-over-statement')).toContainText('version 7');
   const record = ds.find(requestId(1));

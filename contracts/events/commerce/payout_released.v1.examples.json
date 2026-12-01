@@ -1,0 +1,30 @@
+[
+  {
+    "event_id": "6c0e5a1d-2b3f-4c4d-8e5f-00000015aaa3",
+    "event_type": "fixora.commerce.payout_released",
+    "event_version": 1,
+    "aggregate_type": "Payout",
+    "aggregate_id": "6c0e5a1d-2b3f-4c4d-8e5f-000000150001",
+    "occurred_at": "2026-12-01T16:00:01.000Z",
+    "recorded_at": "2026-12-01T16:00:01.040Z",
+    "actor_type": "system",
+    "actor_id": "b2a30da1-30d7-4ba0-bdf2-5978b6237203",
+    "market_id": null,
+    "correlation_id": "6c0e5a1d-2b3f-4c4d-8e5f-00000015a203",
+    "causation_id": null,
+    "payload": {
+      "payout_id": "6c0e5a1d-2b3f-4c4d-8e5f-000000150001",
+      "payment_id": "6c0e5a1d-2b3f-4c4d-8e5f-000000140001",
+      "payee_organization_id": "6c0e5a1d-2b3f-4c4d-8e5f-000000150301",
+      "amount": {
+        "amount_minor": 9120,
+        "currency": "USD"
+      },
+      "payout_state": "RELEASED"
+    },
+    "metadata": {
+      "producer": "commerce",
+      "schema": "fixora.commerce.payout_released.v1"
+    }
+  }
+]

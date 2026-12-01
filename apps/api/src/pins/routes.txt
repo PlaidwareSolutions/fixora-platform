@@ -83,6 +83,7 @@ disableIntegration
 disputePropertyFact
 escalateManualDispatch
 escalateOpsCase
+evaluatePayoutEligibility
 executeOpsManualAction
 findUsersByEmail
 generateMatchCandidates
@@ -142,6 +143,7 @@ getPartnerEntitlements
 getPayment
 getPaymentAsStaff
 getPaymentStatus
+getPayoutAsStaff
 getPermissions
 getPolicyDecision
 getPolicyVersion
@@ -176,6 +178,7 @@ getWebhookDelivery
 getWorkOrder
 getWorkOrderAsStaff
 getWorkOrderAsTechnician
+getWorkOrderReview
 grantConsent
 grantPartnerEntitlement
 grantPropertyAccess
@@ -275,6 +278,7 @@ reinstateUser
 rejectCredential
 rejectScopeChange
 rejectTechnician
+releasePayout
 releaseRetentionHold
 removeOrganizationMember
 renameCommunity
@@ -320,6 +324,7 @@ startWork
 submitClaimForReview
 submitContractorCredential
 submitDiagnosticCase
+submitReview
 submitTechnicianCredential
 submitTechnicianProfile
 supersedePropertyFact
