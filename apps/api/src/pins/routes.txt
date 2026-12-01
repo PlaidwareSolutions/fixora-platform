@@ -267,6 +267,7 @@ rescheduleAppointmentAsHomeowner
 rescheduleAppointmentAsTechnician
 resolveComplaint
 resolveOpsCase
+resolveReconciliationItem
 retirePolicyVersion
 retireSkill
 retireTrade

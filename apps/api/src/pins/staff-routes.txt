@@ -110,6 +110,7 @@ renameCommunity
 renameServiceRegion
 resolveComplaint
 resolveOpsCase
+resolveReconciliationItem
 retirePolicyVersion
 retireSkill
 retireTrade
