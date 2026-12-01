@@ -1,4 +1,4 @@
--- 0114_identity-ops-agent-manual-action-permissions.sql (founder round 34, G-OPS-002-5 option B)
+-- 0113_identity-ops-agent-manual-action-permissions.sql (founder round 34, G-OPS-002-5 option B)
 -- owner: customer-identity
 --
 -- Grants `ops_agent` the three Operations manual-action permissions that migration 0105 gave to
