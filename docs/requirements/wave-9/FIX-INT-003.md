@@ -1,6 +1,6 @@
 # FIX-INT-003 - Intelligence Platform: state-machine and invariant enforcement
 
-**Status:** READY
+**Status:** DONE
 **Wave:** 9 - Growth + Intelligence
 **Sequence:** 05 of 16 (approved, founder round 27 (2026-11-28); see `docs/execution/wave-9/execution-sequence.md`).
 **Priority:** P0

@@ -14,6 +14,7 @@ import {
 } from './intelligence.test-support.js';
 import { metricRepository as metrics } from './metric-repository.js';
 import { projectionRepository as projections } from './projection-repository.js';
+import { testChange } from '../../domain/state-machines/minted.test-support.js';
 
 /**
  * AC-2 of FIX-INT-001: the MetricDefinition and MetricValue aggregates against a real PostgreSQL
@@ -232,11 +233,15 @@ describe('FIX-INT-001: the metric repository', () => {
     );
     expect(raw.constraint).toBe('metric_values_not_rebuilding');
     await inTx((tx) =>
-      projections.saveProjectionState(tx, {
-        id: projection.id,
-        expectedVersion: projection.version,
-        state: 'REBUILDING',
-      }),
+      projections.saveProjectionState(
+        tx,
+        testChange({
+          id: projection.id,
+          expectedVersion: projection.version,
+          expectedState: projection.state,
+          state: 'REBUILDING',
+        }),
+      ),
     );
     expect(await inTx((tx) => metrics.clearMetricValues(tx, projection.id))).toEqual({
       deleted: 1,
@@ -320,11 +325,15 @@ describe('FIX-INT-001: the metric repository', () => {
     );
     expect(isolation.constraint).toBe('metric_value_sources_read_committed');
     await inTx((tx) =>
-      projections.saveProjectionState(tx, {
-        id: projection.id,
-        expectedVersion: projection.version,
-        state: 'REBUILDING',
-      }),
+      projections.saveProjectionState(
+        tx,
+        testChange({
+          id: projection.id,
+          expectedVersion: projection.version,
+          expectedState: projection.state,
+          state: 'REBUILDING',
+        }),
+      ),
     );
     await inTx(add);
     expect(

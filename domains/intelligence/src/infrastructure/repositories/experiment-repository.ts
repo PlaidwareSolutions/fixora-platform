@@ -8,7 +8,11 @@ import type {
   ExperimentAssignment,
   ExperimentRepository,
 } from '../../domain/aggregates/model.js';
-import { INTELLIGENCE_EXPERIMENT_NOT_FOUND } from '../../domain/errors/intelligence-errors.js';
+import {
+  INTELLIGENCE_EXPERIMENT_NOT_FOUND,
+  INTELLIGENCE_WRITE_CONFLICT,
+} from '../../domain/errors/intelligence-errors.js';
+import { isMintedChange } from '../../domain/state-machines/changes.js';
 import {
   assertThat,
   isCode,
@@ -26,7 +30,8 @@ import { assertTransaction, insertOne, saveVersioned, write } from './sql.js';
  * subject is assigned only while its experiment is `RUNNING`, so no assignment exists while
  * OD-W9-11 A stands. An assignment is recorded once per experiment version and subject: a second
  * assignment returns the first (invariant 4). Which variant a subject gets is FIX-INT-003's pure
- * rule; which variants an experiment offers is lead item G-INT-001-2. Assignments are person-linked
+ * rule (`assignmentFor`); which variants an experiment offers is lead item G-INT-001-2. A state is
+ * saved only from a change a FIX-INT-003 operation minted (its decision D-2). Assignments are person-linked
  * and deleted by the erasure path FIX-INT-004 builds over `deleteAssignmentsOfSubject`.
  */
 
@@ -111,12 +116,25 @@ export function createExperimentRepository(): ExperimentRepository {
       const operation = 'saveExperimentState';
       assertTransaction(tx, operation);
       assertThat(isRecord(change), operation, 'change', 'an object');
+      // FIX-INT-003 D-2: only a change a state-machine operation returned, unchanged
+      assertThat(
+        isMintedChange(change),
+        operation,
+        'change',
+        'a change minted by an experiment operation',
+      );
       assertThat(isUuid(change.id), operation, 'id', 'a lowercase uuid');
       assertThat(
         isVersionNumber(change.expectedVersion),
         operation,
         'expectedVersion',
         'a positive integer',
+      );
+      assertThat(
+        isExperimentState(change.expectedState),
+        operation,
+        'expectedState',
+        'an experiment state',
       );
       assertThat(isExperimentState(change.state), operation, 'state', 'an experiment state');
       const current = (await tx.query<ExperimentRow>(SELECT_SQL, [change.id])).rows[0];
@@ -132,10 +150,12 @@ export function createExperimentRepository(): ExperimentRepository {
         id: change.id,
         updateSql: `UPDATE intelligence.experiments SET state = $2, state_changed_at = now(),
           updated_at = now(), version = version + 1
-          WHERE id = $1 AND version = $3 RETURNING version`,
-        updateParams: [change.id, change.state, change.expectedVersion],
+          WHERE id = $1 AND version = $3 AND state = $4 RETURNING version`,
+        updateParams: [change.id, change.state, change.expectedVersion, change.expectedState],
         currentVersionSql: 'SELECT version FROM intelligence.experiments WHERE id = $1',
         notFound: INTELLIGENCE_EXPERIMENT_NOT_FOUND,
+        // FIX-INT-003 D-2: at the version read but no longer in the state read
+        notApplied: INTELLIGENCE_WRITE_CONFLICT,
       });
       const row = (await tx.query<ExperimentRow>(SELECT_SQL, [change.id])).rows[0];
       if (row === undefined) throw new Error(`${operation}: the saved row cannot be read`);
