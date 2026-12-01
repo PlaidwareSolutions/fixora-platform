@@ -1,7 +1,7 @@
 # FIXORA
 # Claude-Led Engineering Operating Model
 
-**Status:** Accepted 2026-10-31; amended 2026-10-31 (delegated merges, section 2 step 8 and section 6); amended 2026-10-31 (plan decisions delegated, section 2 steps 3 and 8, sections 6 and 9); amended 2026-11-01 (infrastructure inside an approved budget and setup merged under the delegated rule, section 2 step 8; owner instruction in the Claude Code session of that day, recorded on PR #118); amended 2026-11-01 (live Now status, section 2 step 2 and section 7); amended 2026-11-01 (risk-tiered review depth, sections 3 and 5; owner request in the Claude Code session of that day; takes effect when the owner approves and merges its PR); amended 2026-11-01 (batched and tool-assisted reconciliation, sections 7 and 8; takes effect when the owner approves and merges its PR); amended 2026-11-01 (a failed smoke check after a deployable merge stops new work, section 2 step 9 and section 7; owner decision OD-DEP-007-07 recorded in `docs/implementation/FIX-DEP-007-plan.md`; takes effect when the owner approves and merges its PR); amended 2026-11-29 (the completing pull request marks its own requirement DONE and no reconciliation follows, sections 2, 5, 7, 8 and 9; owner decision recorded in `docs/01-business/founder-decisions/owner-decision-2026-11-29-done-in-completing-pr.md`; takes effect when the owner merges its PR). The product owner approved the handover recommendations, this model included, in the Claude Code session of 2026-10-31; the approval is recorded on PR #63. Material changes go through a PR and the same approval.
+**Status:** Accepted 2026-10-31; amended 2026-10-31 (delegated merges, section 2 step 8 and section 6); amended 2026-10-31 (plan decisions delegated, section 2 steps 3 and 8, sections 6 and 9); amended 2026-11-01 (infrastructure inside an approved budget and setup merged under the delegated rule, section 2 step 8; owner instruction in the Claude Code session of that day, recorded on PR #118); amended 2026-11-01 (live Now status, section 2 step 2 and section 7); amended 2026-11-01 (risk-tiered review depth, sections 3 and 5; owner request in the Claude Code session of that day; takes effect when the owner approves and merges its PR); amended 2026-11-01 (batched and tool-assisted reconciliation, sections 7 and 8; takes effect when the owner approves and merges its PR); amended 2026-11-01 (a failed smoke check after a deployable merge stops new work, section 2 step 9 and section 7; owner decision OD-DEP-007-07 recorded in `docs/implementation/FIX-DEP-007-plan.md`; takes effect when the owner approves and merges its PR); amended 2026-11-29 (the completing pull request marks its own requirement DONE and no reconciliation follows, sections 2, 5, 7, 8 and 9; owner decision recorded in `docs/01-business/founder-decisions/owner-decision-2026-11-29-done-in-completing-pr.md`; takes effect when the owner merges its PR); amended 2026-12-01 (parallel threads in a Claude project, CI as the integration and browser gate, three review tiers, whole-requirement sizing and a daily narrative refresh, new section 13, which wins over sections 1 to 12 where they differ; owner decision recorded in `docs/01-business/founder-decisions/owner-decision-2026-12-01-parallel-threads-and-tiered-gates.md`). The product owner approved the handover recommendations, this model included, in the Claude Code session of 2026-10-31; the approval is recorded on PR #63. Material changes go through a PR and the same approval.
 **Relationship to authority:** this document **supplements** the Claude Engineering Operating Manual (`claude-engineering-operating-manual.md`) and sits below it in the `CLAUDE.md` hierarchy. It adds a delivery workflow; it never overrides the Architecture Constitution, the Operating Manual, the Repository and Workspace Specification, requirement files or the execution sequence. Where this document and the Operating Manual differ, the Operating Manual wins and this document is corrected.
 **Purpose:** let Claude Code own routine engineering end to end, in VS Code, with the product owner approving only material decisions and merges.
 
@@ -152,3 +152,45 @@ Use a subagent when it buys independence or parallelism: the fresh-context revie
 # 12. Adoption
 
 The owner approves this model by comment on its PR. On approval the status line above changes to `Accepted <date>` in a follow-up commit, and `CLAUDE.md` gains one line pointing here under Process. Material changes to this document go through the same PR-and-approval path.
+
+# 13. Parallel threads (amended 2026-12-01)
+
+Owner decision: `docs/01-business/founder-decisions/owner-decision-2026-12-01-parallel-threads-and-tiered-gates.md`. Where this section and sections 1 to 12 differ, this section wins.
+
+## 13.1 Roles
+
+| Role | Held by | Does |
+| --- | --- | --- |
+| Coordinator | the project's coordinator session | keeps the lane board; starts and stops threads; reserves migration numbers and system-actor registry versions in expected merge order; merges one pull request at a time; waits for `main`'s CI and confirms the deployment before the next merge; batches owner questions once a day; the only editor of the progress report narrative |
+| Lane thread | one thread per lane | plans, builds, runs the local checks of 13.2, opens a draft pull request, marks it ready, fixes CI and review findings, reports "ready to merge" to the coordinator |
+| Owner | the founder | answers the daily question batch; decisions reserved by section 6 and the owner decision above |
+
+At most five build threads run at once. One thread owns each client application (`apps/homeowner`, `apps/technician`, `apps/contractor`, `apps/operations`, `apps/management`) and each domain package at a time. `apps/api` composition is shared: a thread merges `main` in before marking its pull request ready.
+
+## 13.2 Gates
+
+- **Local (thread):** the affected lint, typecheck and unit checks (`pnpm turbo run lint typecheck test --affected` or an explicit `--filter`), plus `pnpm format:check`. Integration and browser suites run where the container can run them, otherwise in CI.
+- **Pull request CI:** draft pull requests do not run CI. A ready pull request may run affected suites only; any doubt about scope runs everything.
+- **`main` CI:** always the full run, never cancelled by a later merge. A red `main` stops merges until it is fixed or reverted (revert first).
+- **Trains:** only for branches that must land together (a shared migration, a stacked dependency).
+
+## 13.3 Review tiers (replaces the two tiers of section 3)
+
+| Tier | Applies to | Plan | Review |
+| --- | --- | --- | --- |
+| HIGH | authorization, audit, money, staff reads of personal data, CI or deployment controls, migrations that change existing data, external providers | full plan file | independent reviewer, fix rounds until no blocker or major, each new rule broken by hand once |
+| STANDARD | new domain commands, routes, consumers, screens | short plan file | one independent review pass; blockers and majors fixed |
+| LIGHT | copy, tests only, documentation, behavior-preserving refactors | none | self-review |
+
+When in doubt the tier is the higher one.
+
+## 13.4 Collisions
+
+1. Migration numbers stay gapless. A branch whose reserved number is overtaken renumbers its unmerged migration before merging; applied migrations never change.
+2. Generated files (contracts, count pins) are regenerated after merging `main`, never merged by hand.
+3. Registers are cited by id, never by section number.
+
+## 13.5 Sizing and reporting
+
+- A requirement merges whole; later work is a new row. Rows already split keep their parts.
+- The completing pull request sets DONE and runs `node scripts/reconcile.mjs --sync --pr <N>` (section 7 as amended 2026-11-29). The narrative cells are refreshed by the coordinator once a day in a documentation pull request while requirements complete.
