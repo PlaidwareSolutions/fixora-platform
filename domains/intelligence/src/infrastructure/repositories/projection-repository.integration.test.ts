@@ -14,6 +14,7 @@ import {
   useTestDatabase,
 } from './intelligence.test-support.js';
 import { projectionRepository as projections } from './projection-repository.js';
+import { testChange } from '../../domain/state-machines/minted.test-support.js';
 
 /**
  * AC-2 of FIX-INT-001: the EventProjection aggregate and its analytics facts against a real
@@ -63,32 +64,51 @@ describe('FIX-INT-001: the projection repository', () => {
   test('a state move is a compare-and-set; a stale caller is VERSION_CONFLICT and a no-op move is refused', async () => {
     const created = await inTx((tx) => projectionIn(tx, 'PENDING'));
     const current = await inTx((tx) =>
-      projections.saveProjectionState(tx, {
-        id: created.id,
-        expectedVersion: 1,
-        state: 'CURRENT',
-      }),
+      projections.saveProjectionState(
+        tx,
+        testChange({
+          id: created.id,
+          expectedVersion: 1,
+          expectedState: created.state,
+          state: 'CURRENT',
+        }),
+      ),
     );
     expect(current).toMatchObject({ state: 'CURRENT', version: 2 });
     const stale = await appRejection(
       inTx((tx) =>
-        projections.saveProjectionState(tx, { id: created.id, expectedVersion: 1, state: 'STALE' }),
+        projections.saveProjectionState(
+          tx,
+          testChange({
+            id: created.id,
+            expectedVersion: 1,
+            expectedState: created.state,
+            state: 'STALE',
+          }),
+        ),
       ),
     );
     expect(stale.code).toBe('VERSION_CONFLICT');
     await expect(
       inTx((tx) =>
-        projections.saveProjectionState(tx, {
-          id: created.id,
-          expectedVersion: 2,
-          state: 'CURRENT',
-        }),
+        projections.saveProjectionState(
+          tx,
+          testChange({
+            id: created.id,
+            expectedVersion: 2,
+            expectedState: created.state,
+            state: 'CURRENT',
+          }),
+        ),
       ),
     ).rejects.toThrow(/^saveProjectionState: state must be a state other than the current one/);
     expect(await inTx((tx) => projections.loadProjection(tx, created.id))).toEqual(current);
     const missing = await appRejection(
       inTx((tx) =>
-        projections.saveProjectionState(tx, { id: newId(), expectedVersion: 1, state: 'STALE' }),
+        projections.saveProjectionState(
+          tx,
+          testChange({ id: newId(), expectedVersion: 1, expectedState: 'PENDING', state: 'STALE' }),
+        ),
       ),
     );
     expect(missing.code).toBe('INTELLIGENCE_EVENT_PROJECTION_NOT_FOUND');
@@ -159,11 +179,15 @@ describe('FIX-INT-001: the projection repository', () => {
     );
     expect(half.constraint).toBe('event_projections_source_check');
     const rebuilding = await inTx((tx) =>
-      projections.saveProjectionState(tx, {
-        id: projection.id,
-        expectedVersion: advanced.version,
-        state: 'REBUILDING',
-      }),
+      projections.saveProjectionState(
+        tx,
+        testChange({
+          id: projection.id,
+          expectedVersion: advanced.version,
+          expectedState: projection.state,
+          state: 'REBUILDING',
+        }),
+      ),
     );
     expect(rebuilding).toMatchObject({
       state: 'REBUILDING',
@@ -242,11 +266,15 @@ describe('FIX-INT-001: the projection repository', () => {
     const missing = await appRejection(inTx((tx) => projections.clearFacts(tx, newId())));
     expect(missing.code).toBe('INTELLIGENCE_EVENT_PROJECTION_NOT_FOUND');
     const rebuilding = await inTx((tx) =>
-      projections.saveProjectionState(tx, {
-        id: projection.id,
-        expectedVersion: projection.version,
-        state: 'REBUILDING',
-      }),
+      projections.saveProjectionState(
+        tx,
+        testChange({
+          id: projection.id,
+          expectedVersion: projection.version,
+          expectedState: projection.state,
+          state: 'REBUILDING',
+        }),
+      ),
     );
     expect(await inTx((tx) => projections.clearFacts(tx, rebuilding.id))).toEqual({ deleted: 1 });
     expect(await inTx((tx) => projections.listFacts(tx, rebuilding.id, 10))).toEqual([]);
@@ -272,11 +300,15 @@ describe('FIX-INT-001: the projection repository', () => {
     const moved = deferred();
     const release = deferred();
     const finish = db().transaction(async (tx) => {
-      await projections.saveProjectionState(tx, {
-        id: projection.id,
-        expectedVersion: projection.version,
-        state: 'CURRENT',
-      });
+      await projections.saveProjectionState(
+        tx,
+        testChange({
+          id: projection.id,
+          expectedVersion: projection.version,
+          expectedState: projection.state,
+          state: 'CURRENT',
+        }),
+      );
       moved.resolve();
       await release.promise;
     });

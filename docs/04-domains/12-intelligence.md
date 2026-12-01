@@ -344,3 +344,19 @@ Recorded under the owner's standing delegation for specification amendments (202
 - **Section 6, invariant 6.** Facts and metric values are deleted by a rebuild only while their projection is `REBUILDING`; entering `REBUILDING` clears the projection's watermark, which otherwise never moves to an earlier instant. A committed metric value gains a source only during a rebuild. The guards assume READ COMMITTED, the platform's isolation level, and refuse any other (plan D-5, D-8; review m-1, m-5).
 - **Section 18 (OD-W9-14, OD-W9-15).** No column holds media, a transcript, free text, contact data, an address, a location or a household; every text column is a code or a closed list. A count is per market or service region only, and no minimum group size is stored: whether a count may be shown is FIX-INT-002's query once the owner names the minimum (plan D-14, D-24). A metric that needs distinct households is lead item G-INT-001-1.
 - **Retention (OD-W9-21).** Every `intelligence` table is a deferred retention class. The person-linked tables (`model_evaluations`, `experiment_assignments`) admit row DELETE for FIX-INT-004's consent-withdrawal and erasure paths. Facts and metric value sources are pseudonymous (each names a canonical event that names a person in its producer's records): they are classified `CONFIDENTIAL` and the same paths delete them by source event, keeping metric values as de-identified counts (review M-1). Erasure is not activated for real users before these paths exist (`docs/runbooks/account-erasure.md`; plan D-15).
+
+# Amendment 2026-12-01: FIX-INT-003 (state machine readings, proposed)
+
+Proposed under the owner's standing delegation for specification amendments (2026-11-03) when FIX-INT-003 was planned (`docs/implementation/FIX-INT-003-plan.md`, decisions D-3 to D-6), for the lead to ratify at review. The text above is unchanged and reads together with this note. It resolves one ambiguity of the section 5 drawing by the fail-closed reading the requirement itself states, and adds no state, command, query or event.
+
+- **Section 5, `Projection`, the indented branch.** The second line (`-> STALE -> REBUILDING -> CURRENT`) is indented under the arrow after `PENDING`, so by its column it branches from `PENDING`, and by its syntax it continues from `CURRENT`. Adopted: it continues from `CURRENT` (the requirement's own reading, "`CURRENT -> STALE -> REBUILDING -> CURRENT`"). Read from `PENDING` alone, a current projection could never become stale, against the rule that a stale projection is marked `STALE`. `PENDING -> STALE` is not admitted: a projection never built has served nothing that could go stale, so it stays `PENDING` until its first build completes. The arrow this note adds:
+
+```text
+Projection:
+CURRENT -> STALE
+```
+
+- **Section 5, `Projection`, completion (invariant 6).** `PENDING -> CURRENT` and `REBUILDING -> CURRENT` happen only when the build is complete: the projection's watermark is exactly the newest source event read in the same transaction (or both are empty). An unknown source head never completes a build. A projection that is not `CURRENT` is never served as current.
+- **Section 5, `Experiment`.** The chain as drawn and nothing more: no resume from `PAUSED`, no completion straight from `RUNNING`, no ending a `DRAFT`. Whether any of them is wanted is lead item G-INT-003-1. While OD-W9-11 A stands, the edge into `RUNNING` is refused for every experiment, since every subject is a real person.
+- **Section 5, `Forecast`.** Not built (OD-W9-16 A): no table, state, operation or test exists for it.
+- **Section 6, invariant 4.** The variant is a pure function of the experiment key and version, the subject and the experiment's variant list with its split, which is an input (lead item G-INT-001-2); no default split exists. Determinism per version holds while that version's variant list is fixed.
