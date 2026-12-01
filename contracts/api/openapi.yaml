@@ -7342,7 +7342,7 @@ paths:
     get:
       operationId: listPolicies
       summary: 'List the policies'
-      description: 'ListPolicies (FIX-RISK-005): every policy declared in code or registered, by name in byte order, with its owner and the v<n> of its ACTIVE versions; never a value. Permission policy-version.read (platform_admin in Wave 1).'
+      description: 'ListPolicies (FIX-RISK-005): every policy declared in code or registered, by name in byte order, with its owner, the v<n> of its ACTIVE versions and (FIX-MGMT-004) its declared parameters and their kinds; never a value. Permission policy-version.read (platform_admin in Wave 1).'
       security:
         - bearerAuth: []
       responses:
@@ -27653,6 +27653,7 @@ components:
               - declared
               - registered
               - active_versions
+              - parameters
             additionalProperties: false
             properties:
               name:
@@ -27668,6 +27669,19 @@ components:
                 items:
                   type: string
                   pattern: '^v[1-9][0-9]*$'
+              parameters:
+                description: "FIX-MGMT-004 D-2: each declared parameter's kind by name, from the policy's code definition (structure, never a value); null for a registered policy this deployable does not declare."
+                type:
+                  - object
+                  - 'null'
+                additionalProperties:
+                  type: string
+                  enum:
+                    - number
+                    - integer
+                    - boolean
+                    - string
+                    - string-list
     PolicySubjectReference:
       description: "A reference to another domain's aggregate by internal identifier."
       type: object

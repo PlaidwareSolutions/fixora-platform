@@ -241,6 +241,7 @@ describe('FIX-RISK-002 queries against a real PostgreSQL', () => {
         declared: true,
         registered: true,
         activeVersions: ['v1'],
+        parameters: { limit: 'integer' },
       },
       {
         name: `${prefix}.ab`,
@@ -248,6 +249,7 @@ describe('FIX-RISK-002 queries against a real PostgreSQL', () => {
         declared: true,
         registered: true,
         activeVersions: [],
+        parameters: { limit: 'integer' },
       },
       {
         name: `${prefix}.zz`,
@@ -255,9 +257,12 @@ describe('FIX-RISK-002 queries against a real PostgreSQL', () => {
         declared: true,
         registered: false,
         activeVersions: [],
+        parameters: { limit: 'integer' },
       },
     ]);
     expect(policies.some((item) => !item.declared && item.registered)).toBe(true);
+    // a registered policy this deployable does not declare has no parameters to author
+    for (const item of policies.filter((p) => !p.declared)) expect(item.parameters).toBeNull();
   });
 
   test('ListPolicyVersions lists every version of a policy by number, in every state, without values', async () => {
