@@ -24,19 +24,24 @@ function repo(files) {
 
 describe('findingsFrom', () => {
   test('a whole conflict is three findings', () => {
-    assert.deepEqual(findingsFrom([`a.md:3:${OURS}`, `a.md:5:${SEP}`, `a.md:7:${THEIRS}`]), [
-      { path: 'a.md', line: 3 },
-      { path: 'a.md', line: 5 },
-      { path: 'a.md', line: 7 },
-    ]);
+    assert.deepEqual(
+      findingsFrom([`a.md\x003\x00${OURS}`, `a.md\x005\x00${SEP}`, `a.md\x007\x00${THEIRS}`]),
+      [
+        { path: 'a.md', line: 3 },
+        { path: 'a.md', line: 5 },
+        { path: 'a.md', line: 7 },
+      ],
+    );
   });
 
   test('a separator alone is a heading underline, not a finding', () => {
-    assert.deepEqual(findingsFrom([`a.md:2:${SEP}`]), []);
+    assert.deepEqual(findingsFrom([`a.md\x002\x00${SEP}`]), []);
   });
 
-  test('a lone side marker is a finding; paths with colons parse', () => {
-    assert.deepEqual(findingsFrom([`dir/x:y.ts:9:${THEIRS}`]), [{ path: 'dir/x:y.ts', line: 9 }]);
+  test('a lone side marker is a finding; paths with colons and digits parse', () => {
+    assert.deepEqual(findingsFrom([`dir/x:1:y.ts\x009\x00${THEIRS}`]), [
+      { path: 'dir/x:1:y.ts', line: 9 },
+    ]);
   });
 });
 
@@ -53,6 +58,22 @@ describe('scan and main', () => {
       { path: 'conflict.md', line: 6 },
     ]);
     assert.equal(main(['--root', dir]), 1);
+  });
+
+  test('CRLF files, unlabelled markers and odd file names are found; binary files are skipped', () => {
+    const dir = repo({
+      'crlf.md': `a\r\n${'<'.repeat(7)}\r\nmine\r\n${SEP}\r\ntheirs\r\n${'>'.repeat(7)} b\r\n`,
+      'x:1:y.md': `${OURS}\n${SEP}\n${THEIRS}\n`,
+      'blob.bin': `\u0000binary\n${OURS}\n`,
+    });
+    assert.deepEqual(scan(dir).findings, [
+      { path: 'crlf.md', line: 2 },
+      { path: 'crlf.md', line: 4 },
+      { path: 'crlf.md', line: 6 },
+      { path: 'x:1:y.md', line: 1 },
+      { path: 'x:1:y.md', line: 2 },
+      { path: 'x:1:y.md', line: 3 },
+    ]);
   });
 
   test('a clean repository passes', () => {

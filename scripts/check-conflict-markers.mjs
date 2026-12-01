@@ -17,21 +17,27 @@ import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 
-/** `git grep` pattern for the three marker lines; binary files are skipped (-I). */
-export const MARKER_PATTERN = '^(<{7}|>{7})( |$)|^={7}$';
+/**
+ * `git grep -E` pattern for the three marker lines. `[[:space:]]` also matches the carriage return
+ * of a CRLF file (POSIX ERE has no `\r`). Binary files (git's own heuristic, which includes UTF-16
+ * and files marked `binary` in .gitattributes) are skipped (-I), as git's merge does not write
+ * markers into them either.
+ */
+export const MARKER_PATTERN = '^(<{7}|>{7})([[:space:]]|$)|^={7}[[:space:]]?$';
 
-const SIDE = /^(<{7}|>{7})( |$)/;
+const SIDE = /^(<{7}|>{7})(\s|$)/;
 
 /**
- * Findings from `git grep -n` output lines (`path:line:text`). A separator line counts only in a
+ * Findings from `git grep -z -n` output records (`path NUL line NUL text`; with -z the path is
+ * neither quoted nor escaped, and may itself contain colons). A separator line counts only in a
  * file that also carries a side marker.
  */
-export function findingsFrom(lines) {
+export function findingsFrom(records) {
   const byFile = new Map();
-  for (const raw of lines) {
-    const match = /^(.*?):(\d+):(.*)$/.exec(raw);
-    if (!match) continue;
-    const [, path, line, text] = match;
+  for (const record of records) {
+    const [path, line, ...rest] = record.split('\0');
+    if (path === undefined || !/^\d+$/.test(line ?? '')) continue;
+    const text = rest.join('\0');
     const entries = byFile.get(path) ?? [];
     entries.push({ path, line: Number(line), side: SIDE.test(text) });
     byFile.set(path, entries);
@@ -51,7 +57,7 @@ export function findingsFrom(lines) {
 export function scan(root, run = execFileSync) {
   let out;
   try {
-    out = run('git', ['-C', root, 'grep', '-n', '-I', '-E', MARKER_PATTERN], {
+    out = run('git', ['-C', root, 'grep', '-z', '-n', '-I', '-E', MARKER_PATTERN], {
       encoding: 'utf8',
       maxBuffer: 64 * 1024 * 1024,
       stdio: ['ignore', 'pipe', 'pipe'],
