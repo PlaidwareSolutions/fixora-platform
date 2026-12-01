@@ -42,6 +42,7 @@ closeServiceRegion
 closeUserAccount
 closeWithSafetyGuidance
 closeWorkOrderAfterAssignmentEnded
+completeCampaign
 completeHumanReview
 completeWork
 concludeHeldCaseWithResult
@@ -56,6 +57,8 @@ confirmScope
 confirmScopeV2
 correctMaintenanceRecord
 correctWarranty
+createCampaign
+createCampaignVersion
 createContractor
 createDiagnosticCase
 createEligibilityBlock
@@ -67,6 +70,7 @@ createPartner
 createPayment
 createPolicyVersion
 createProperty
+createSegment
 createServiceRequest
 createSkill
 createSuppression
@@ -94,6 +98,10 @@ getApiRoot
 getAppointment
 getAssignment
 getBookingOffer
+getCampaign
+getCampaignAttributions
+getCampaignRecipientStatus
+getCampaignRun
 getCaptureRequirements
 getCatalogReference
 getClaim
@@ -128,6 +136,7 @@ getInstalledPartsAsTechnician
 getIntakeQuestions
 getIntegrationStatus
 getJobOffer
+getLifecycleState
 getMatchCandidates
 getMyAvailability
 getMyCredentialStatus
@@ -159,6 +168,7 @@ getRejectionPath
 getRetentionHolds
 getScopeHistory
 getScopeHistoryAsTechnician
+getSegment
 getServiceOutcome
 getServiceRequest
 getServiceZoneOptions
@@ -253,6 +263,7 @@ openIncident
 openServiceRegion
 overrideEligibilityBlock
 overrideTechnicianAvailability
+pauseCampaign
 placeRetentionHold
 previewPolicy
 proposeComplaintResolution
@@ -314,11 +325,13 @@ revokeRole
 rotateIntegrationCredential
 routeHeldCaseToReview
 scheduleAppointment
+scheduleCampaign
 setContactAddress
 setContractorServiceZones
 setMyAvailability
 setTechnicianAvailability
 setTechnicianServiceZones
+startCampaignRun
 startClaimRemediation
 startComplaintInvestigation
 startCredentialVerification
@@ -344,6 +357,7 @@ updateMarket
 updateOperationalLocation
 updatePropertyAddress
 updateServiceRegionCoverage
+validateCampaign
 validatePolicyVersion
 verifyCredential
 withdrawClaim
