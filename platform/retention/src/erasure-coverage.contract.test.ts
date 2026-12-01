@@ -45,7 +45,8 @@ type Coverage =
   /**
    * No participant or held report yet: the reason names the registered gap. No domain was exempt
    * after the second train (2026-12) until FIX-GROW-001 gave Growth its tables (2026-12-01, empty
-   * until FIX-GROW-002 writes them); FIX-GROW-004's participant ends that exemption.
+   * until FIX-GROW-002 writes them); FIX-GROW-004's participant ends that exemption. FIX-INT-001 did
+   * the same for Intelligence (2026-12-01); FIX-INT-004's participant ends it.
    */
   | { readonly role: 'exempt'; readonly reason: string };
 
@@ -70,7 +71,13 @@ const COVERAGE: Readonly<Record<string, Coverage>> = Object.freeze({
     reason:
       'FIX-GROW-004 builds the Growth erasure participant (USER_DELETION_DUE; ADR-0017); until it is merged the runbook forbids activating erasure for real users',
   },
-  intelligence: { role: 'no-tables' },
+  // FIX-INT-001 (2026-12-01, plan D-15): the intelligence tables exist and are empty; the ADR-0017
+  // participant that erases person-linked rows is FIX-INT-004's (USER_DELETION_DUE, OD-W9-21)
+  intelligence: {
+    role: 'exempt',
+    reason:
+      'FIX-INT-004 builds the Intelligence erasure participant (USER_DELETION_DUE; ADR-0017) and the OD-W9-14 withdrawal deletion (CONSENT_WITHDRAWN); until it is merged the runbook forbids activating erasure for real users',
+  },
 });
 
 /** The `consumes:` list of a domain manifest (a top-level YAML sequence of bare names). */
