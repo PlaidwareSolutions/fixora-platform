@@ -1,10 +1,10 @@
 import { randomUUID } from 'node:crypto';
+import { readFileSync } from 'node:fs';
 
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 
-import { MANUAL_ACTION_OWNING_PERMISSIONS } from './routes/index.js';
-import { operationsRoutes } from './routes/operations.js';
-import { stubOperationsRoutes } from './test-support/domains.js';
+import { apiRoutes } from './routes/index.js';
+import { stubApiDomains } from './test-support/domains.js';
 import {
   type CallResult,
   type IdentityApi,
@@ -130,6 +130,8 @@ describe('FIX-OPS-005: the Operations authorization matrix (14 routes x 13 actor
   };
   let world: SupplyWorld;
   let people: Record<Kind, Person | undefined>;
+  /** The technician row the takeover targets are assigned to (a real Supply row). */
+  let technicianId = '';
   const executed = { allow: 0, deny: 0 };
   const sql = <R extends Record<string, unknown>>(
     text: string,
@@ -217,13 +219,13 @@ describe('FIX-OPS-005: the Operations authorization matrix (14 routes x 13 actor
     );
     return { ...f, caseVersion: done.version };
   }
-  async function proposed(): Promise<Fixture> {
+  async function proposed(targetId: string = randomUUID()): Promise<Fixture> {
     const f = await openCase();
     const made = ok(
       await call('proposeOpsManualAction', 'POST', `/cases/${f.caseId}/manual-actions`, admin(), {
         action_kind: 'DISPATCH_TAKEOVER',
         target_type: 'SERVICE_REQUEST',
-        target_id: randomUUID(),
+        target_id: targetId,
         reason_code: 'CUSTOMER_REQUEST',
         expected_version: f.caseVersion,
       }),
@@ -237,8 +239,8 @@ describe('FIX-OPS-005: the Operations authorization matrix (14 routes x 13 actor
       actionVersion: actionOf(made).version,
     };
   }
-  async function authorized(): Promise<Fixture> {
-    const f = await proposed();
+  async function authorized(targetId?: string): Promise<Fixture> {
+    const f = await proposed(targetId);
     const done = ok(
       await call(
         'authorizeOpsManualAction',
@@ -268,10 +270,10 @@ describe('FIX-OPS-005: the Operations authorization matrix (14 routes x 13 actor
       tables.push(`${t}:${row?.h ?? ''}`);
     }
     const [audit] = await sql<{ n: string }>(
-      "SELECT count(*)::text AS n FROM platform.audit_events WHERE action LIKE 'operations.%' OR action LIKE 'fulfillment.%' OR action LIKE 'service.%' OR action LIKE 'work-order.%'",
+      'SELECT count(*)::text AS n FROM platform.audit_events',
     );
     const [outbox] = await sql<{ n: string }>(
-      "SELECT count(*)::text AS n FROM platform.outbox_events WHERE event_type LIKE 'fixora.operations.%' OR event_type LIKE 'fixora.fulfillment.%' OR event_type LIKE 'fixora.service.%'",
+      'SELECT count(*)::text AS n FROM platform.outbox_events',
     );
     return JSON.stringify({ tables, audit: audit?.n, outbox: outbox?.n });
   }
@@ -301,6 +303,11 @@ describe('FIX-OPS-005: the Operations authorization matrix (14 routes x 13 actor
     world = new SupplyWorld(a());
     await world.start();
     const company = await world.company();
+    technicianId = randomUUID();
+    await sql(
+      "INSERT INTO supply.technicians (id, contractor_id, user_id, status) VALUES ($1, $2, $3, 'ACTIVE')",
+      [technicianId, company.id, company.tech.userId],
+    );
     const homeowner = await world.user();
     const noRole = await world.user();
     await sql('UPDATE identity.role_assignments SET revoked_at = now() WHERE user_id = $1', [
@@ -526,7 +533,12 @@ describe('FIX-OPS-005: the Operations authorization matrix (14 routes x 13 actor
   };
 
   test('the inventory: the matrix covers exactly the 14 Operations routes, each with the key it declares; every route is a staff route and the only power action is the execute', () => {
-    const routes = operationsRoutes(stubOperationsRoutes(), MANUAL_ACTION_OWNING_PERMISSIONS);
+    // every route the API serves under the Operations prefix, whichever module declares it
+    const routes = apiRoutes(
+      { service_name: 'fixora-api', service_version: 'matrix', environment: 'development' },
+      { checks: [], checkTimeoutMs: 100, draining: () => false },
+      stubApiDomains(),
+    ).filter((r) => r.path.startsWith(BASE));
     expect(ROWS).toHaveLength(14);
     expect(new Map(ROWS.map((r) => [r.operationId, r.permission]))).toEqual(
       new Map(
@@ -538,13 +550,75 @@ describe('FIX-OPS-005: the Operations authorization matrix (14 routes x 13 actor
     );
     for (const route of routes) {
       const row = ROWS.find((r) => r.operationId === route.operationId);
-      expect(route.path.startsWith('/api/v1/manage/'), route.operationId).toBe(true);
+      const access = route.access as { requiredFactors?: string; sessionAge?: string };
+      expect([access.requiredFactors, access.sessionAge], route.operationId).toEqual([
+        'multi',
+        'staff',
+      ]);
       expect(route.method, route.operationId).toBe(row?.method);
       expect(
         (route.access as { recentAuthentication?: boolean }).recentAuthentication === true,
         route.operationId,
       ).toBe(POWER.has(route.operationId));
     }
+  });
+
+  test('every seeded role is a kind of the matrix: the role set equals the Customer & Identity seed pins', () => {
+    const pins = readFileSync(
+      new URL(
+        '../../../domains/customer-identity/src/infrastructure/repositories/pins/role-permission-links.txt',
+        import.meta.url,
+      ),
+      'utf8',
+    );
+    const seeded = new Set(
+      pins
+        .split('\n')
+        .map((line) => line.split(' ')[0])
+        .filter((first): first is string => (first ?? '').length > 0),
+    );
+    // the kind holding each role (the session faults repeat the staff roles)
+    const covered = new Map<string, Kind>([
+      ['homeowner', 'homeowner'],
+      ['technician', 'technician'],
+      ['contractor_admin', 'contractorAdmin'],
+      ['ops_agent', 'agent'],
+      ['platform_admin', 'admin'],
+    ]);
+    expect([...seeded].sort()).toEqual([...covered.keys()].sort());
+    for (const kind of covered.values()) expect(KINDS).toContain(kind);
+  });
+
+  test('D-6, D-7 over HTTP on a real kind: a target type the kind does not declare and a proposal without a reason are refused with their codes, logged, nothing written', async () => {
+    const f = await openCase();
+    const before = await fingerprint();
+    const cases: [Record<string, unknown>, string][] = [
+      [
+        { target_type: 'WORK_ORDER', reason_code: 'CUSTOMER_REQUEST' },
+        'OPERATIONS_MANUAL_ACTION_TARGET_NOT_ALLOWED',
+      ],
+      [{ target_type: 'SERVICE_REQUEST' }, 'OPERATIONS_REQUEST_INVALID'],
+    ];
+    for (const [fields, code] of cases) {
+      const correlation = randomUUID();
+      const got = await call(
+        'proposeOpsManualAction',
+        'POST',
+        `/cases/${f.caseId}/manual-actions`,
+        admin(),
+        {
+          action_kind: 'DISPATCH_TAKEOVER',
+          target_id: randomUUID(),
+          expected_version: f.caseVersion,
+          ...fields,
+        },
+        correlation,
+      );
+      expect(got.code, JSON.stringify(got.body)).toBe(code);
+      const line = requestLines(a().sink).find((l) => l.correlation_id === correlation);
+      expect(line?.error_code).toBe(code);
+    }
+    expect(await fingerprint()).toBe(before);
   });
 
   for (const row of ROWS) {
@@ -601,6 +675,8 @@ describe('FIX-OPS-005: the Operations authorization matrix (14 routes x 13 actor
         if (got.status !== row.status) {
           mismatches.push(`ALLOW ${kind}: ${String(got.status)} ${JSON.stringify(got.body)}`);
         }
+        // the execute finishes after its answer: let it settle before the next fingerprint
+        if (row.operationId === 'executeOpsManualAction') await settledOrStill(fresh.actionId);
         executed.allow += 1;
       }
       expect(mismatches).toEqual([]);
@@ -673,7 +749,7 @@ describe('FIX-OPS-005: the Operations authorization matrix (14 routes x 13 actor
     });
     try {
       expect((await execute(f)).status).toBe(202);
-      await new Promise((resolve) => setTimeout(resolve, 1_000));
+      await until(() => logged('operations manual action answer not recorded') > notRecorded);
     } finally {
       a().faults.onStatement(undefined);
     }
@@ -705,15 +781,18 @@ describe('FIX-OPS-005: the Operations authorization matrix (14 routes x 13 actor
     const f = await authorized();
     const owning = await fingerprintOf(['fulfillment', 'service']);
     const awaiting = logged('operations manual action awaits reconciliation');
+    const failed = logged('operations manual action port failed');
     a().operationsPorts.override('DISPATCH_TAKEOVER', () => new Promise(() => undefined));
     try {
       expect((await execute(f)).status).toBe(202);
-      await new Promise((resolve) => setTimeout(resolve, PORT_TIMEOUT_MS + 700));
+      await until(() => logged('operations manual action awaits reconciliation') > awaiting);
     } finally {
       a().operationsPorts.override('DISPATCH_TAKEOVER', undefined);
     }
     expect((await actionRow(f.actionId))?.state).toBe('EXECUTING');
     expect(logged('operations manual action awaits reconciliation')).toBe(awaiting + 1);
+    // a timeout is not a failure of the port: no port-failed line
+    expect(logged('operations manual action port failed')).toBe(failed);
     expect(await fingerprintOf(['fulfillment', 'service'])).toBe(owning);
   });
 
@@ -721,17 +800,148 @@ describe('FIX-OPS-005: the Operations authorization matrix (14 routes x 13 actor
     const f = await authorized();
     const owning = await fingerprintOf(['fulfillment', 'service']);
     const awaiting = logged('operations manual action awaits reconciliation');
+    const failed = logged('operations manual action port failed');
     a().operationsPorts.override('DISPATCH_TAKEOVER', () =>
       Promise.reject(failure('DATABASE_UNAVAILABLE')),
     );
     try {
       expect((await execute(f)).status).toBe(202);
-      expect((await settledOrStill(f.actionId, 1_000))?.state).toBe('EXECUTING');
+      await until(() => logged('operations manual action awaits reconciliation') > awaiting);
     } finally {
       a().operationsPorts.override('DISPATCH_TAKEOVER', undefined);
     }
+    expect((await actionRow(f.actionId))?.state).toBe('EXECUTING');
     expect(logged('operations manual action awaits reconciliation')).toBe(awaiting + 1);
+    expect(logged('operations manual action port failed')).toBe(failed + 1);
     expect(await fingerprintOf(['fulfillment', 'service'])).toBe(owning);
+  });
+
+  /** Polls until the condition holds, or fails after a few seconds. */
+  async function until(condition: () => boolean, ms = 5_000): Promise<void> {
+    const end = Date.now() + ms;
+    while (!condition()) {
+      if (Date.now() > end) throw new Error('the condition never held');
+      await new Promise((resolve) => setTimeout(resolve, 25));
+    }
+  }
+
+  // ---- M1 of the review: a real request the takeover can change -------------------------------
+
+  /** A Fulfillment request the takeover accepts: SCHEDULED, assigned, its appointment confirmed. */
+  let targets = 0;
+  async function takeoverTarget(): Promise<string> {
+    const requestId = randomUUID();
+    const candidateId = randomUUID();
+    const assignmentId = randomUUID();
+    await sql(
+      `INSERT INTO fulfillment.service_requests
+         (id, requested_at, requester_user_id, property_id, diagnostic_case_id, trade_code, postal_code, state)
+       VALUES ($1, now(), $2, $3, $4, 'PLUMBING', '77406', 'SCHEDULED')`,
+      [requestId, person('homeowner').userId, randomUUID(), randomUUID()],
+    );
+    await sql(
+      `INSERT INTO fulfillment.match_candidates (id, service_request_id, technician_id, eligibility_result, eligibility_evaluated_at)
+       VALUES ($1, $2, $3, 'ELIGIBLE', now() - interval '1 minute')`,
+      [candidateId, requestId, technicianId],
+    );
+    await sql(
+      `INSERT INTO fulfillment.assignments (id, match_candidate_id, service_request_id, technician_id, assigned_at)
+       VALUES ($1, $2, $3, $4, now())`,
+      [assignmentId, candidateId, requestId, technicianId],
+    );
+    await sql(
+      `INSERT INTO fulfillment.appointments
+         (id, service_request_id, assignment_id, technician_id, state, window_starts_at, window_ends_at)
+       VALUES ($1, $2, $3, $4, 'CONFIRMED', now() + $5::int * interval '1 day', now() + $5::int * interval '1 day' + interval '2 hours')`,
+      // each target its own day: one technician's confirmed windows may not overlap
+      [randomUUID(), requestId, assignmentId, technicianId, String((targets += 1))],
+    );
+    return requestId;
+  }
+  /** The request and everything of Fulfillment's about it, byte for byte. */
+  async function requestTrace(requestId: string): Promise<string> {
+    const parts: string[] = [];
+    for (const [table, column] of [
+      ['service_requests', 'id'],
+      ['assignments', 'service_request_id'],
+      ['appointments', 'service_request_id'],
+    ] as const) {
+      const [row] = await sql<{ h: string }>(
+        `SELECT coalesce(string_agg(x::text, '|' ORDER BY x::text), '') AS h FROM fulfillment.${table} x WHERE x.${column} = $1`,
+        [requestId],
+      );
+      parts.push(row?.h ?? '');
+    }
+    return parts.join(';');
+  }
+  const requestState = async (requestId: string) =>
+    (
+      await sql<{ state: string; version: number }>(
+        'SELECT state, version FROM fulfillment.service_requests WHERE id = $1',
+        [requestId],
+      )
+    )[0];
+
+  test('the real port, success: the takeover runs through its declared command once; the action is SUCCEEDED and the request moved as that command moves it', async () => {
+    const requestId = await takeoverTarget();
+    const before = await requestState(requestId);
+    const f = await authorized(requestId);
+    expect((await execute(f)).status).toBe(202);
+    expect((await settledOrStill(f.actionId))?.state).toBe('SUCCEEDED');
+    const after = await requestState(requestId);
+    expect(after?.state).not.toBe(before?.state);
+    expect(after?.version).toBe((before?.version ?? 0) + 1);
+    // the same move the owning route makes: the assignment ended by the staff takeover
+    const [ended] = await sql<{ end_reason: string | null }>(
+      'SELECT end_reason FROM fulfillment.assignments WHERE service_request_id = $1',
+      [requestId],
+    );
+    expect(ended?.end_reason).toBe('STAFF_TAKEOVER');
+    // the owning command recorded its own operation under the action's execution id
+    const [op] = await sql<{ n: string }>(
+      'SELECT count(*)::text AS n FROM operations.manual_actions m WHERE m.id = $1 AND m.execution_operation_id IS NOT NULL',
+      [f.actionId],
+    );
+    expect(op?.n).toBe('1');
+  });
+
+  test('the real port, a failure inside the owning transaction: the request is byte for byte unchanged and the action stays EXECUTING', async () => {
+    const requestId = await takeoverTarget();
+    const before = await requestTrace(requestId);
+    const f = await authorized(requestId);
+    const awaiting = logged('operations manual action awaits reconciliation');
+    a().faults.onStatement((statement) => {
+      if (/^UPDATE fulfillment\./i.test(statement)) throw failure();
+    });
+    try {
+      expect((await execute(f)).status).toBe(202);
+      await until(() => logged('operations manual action awaits reconciliation') > awaiting);
+    } finally {
+      a().faults.onStatement(undefined);
+    }
+    expect((await actionRow(f.actionId))?.state).toBe('EXECUTING');
+    expect(await requestTrace(requestId)).toBe(before);
+  });
+
+  test('D-9 (b) on a real target: the owning command commits once while the action stays EXECUTING for a person (the unresolved case)', async () => {
+    const requestId = await takeoverTarget();
+    const before = await requestState(requestId);
+    const f = await authorized(requestId);
+    const notRecorded = logged('operations manual action answer not recorded');
+    let claimed = false;
+    a().faults.onStatement((statement) => {
+      if (!/^UPDATE operations\.manual_actions/i.test(statement)) return;
+      if (claimed) throw failure();
+      claimed = true;
+    });
+    try {
+      expect((await execute(f)).status).toBe(202);
+      await until(() => logged('operations manual action answer not recorded') > notRecorded);
+    } finally {
+      a().faults.onStatement(undefined);
+    }
+    expect((await actionRow(f.actionId))?.state).toBe('EXECUTING');
+    expect((await requestState(requestId))?.version).toBe((before?.version ?? 0) + 1);
   });
 
   test('the real port: the owning refusal leaves the action REJECTED and the owning record unchanged', async () => {
@@ -764,6 +974,7 @@ describe('FIX-OPS-005: the Operations authorization matrix (14 routes x 13 actor
         'operations.manual-action.execution-started',
         'operations.manual-action.proposed',
         'operations.manual-action.rejected',
+        'operations.manual-action.succeeded',
       ].sort(),
     );
     const SAFE_KEY =

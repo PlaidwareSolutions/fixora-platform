@@ -46,6 +46,12 @@ function sources(dir: string): string[] {
 }
 
 /** The audit actions a source writes: `action: '...'` literals, state commands and the finishing template. */
+/** `action:` properties that are not audit actions (a parameter passed on, a type). */
+const NOT_AUDIT = new Set(['input.action']);
+/** A property declared in a type (`action: string;`, `action: ManualAction`), not a value. */
+const TYPE_ANNOTATION = /^(?:string|[A-Z][A-Za-z]*)(?:;|\)|\s*\{|$)/;
+const unknown = new Set<string>();
+
 function writtenActions(): Set<string> {
   const actions = new Set<string>();
   for (const file of sources(SOURCE)) {
@@ -65,6 +71,18 @@ function writtenActions(): Set<string> {
     if (/\baction:\s*ACCOUNT_ERASURE_HELD_ACTION\b/.test(text)) {
       actions.add(ACCOUNT_ERASURE_HELD_ACTION);
     }
+    // review minor 6: any other way of naming an audit action in a value position is a finding
+    for (const line of text.split('\n')) {
+      const m = /^\s*action:\s*(.+?),?\s*$/.exec(line);
+      const value = m?.[1];
+      if (value === undefined || TYPE_ANNOTATION.test(value)) continue;
+      const known =
+        /^'[a-z][a-z0-9.-]+'$/.test(value) ||
+        value === 'ACCOUNT_ERASURE_HELD_ACTION' ||
+        value === '`operations.manual-action.${saved.state.toLowerCase()}`' ||
+        NOT_AUDIT.has(value);
+      if (!known) unknown.add(`${file}: action: ${value}`);
+    }
   }
   return actions;
 }
@@ -72,5 +90,6 @@ function writtenActions(): Set<string> {
 describe('FIX-OPS-005: the Operations audit inventory', () => {
   test('every audit action the sources write is listed, and every listed action is written', () => {
     expect([...writtenActions()].sort()).toEqual([...OPERATIONS_AUDIT_ACTIONS].sort());
+    expect([...unknown]).toEqual([]);
   });
 });

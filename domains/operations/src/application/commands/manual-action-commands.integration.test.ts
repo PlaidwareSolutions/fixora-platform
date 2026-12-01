@@ -4,6 +4,7 @@ import type { Transaction } from '@fixora/platform-database';
 import { findRepositoryRoot, loadEventContracts } from '@fixora/platform-events';
 import { createLogger, createMemorySink, runWithContext } from '@fixora/platform-observability';
 import { createOutbox } from '@fixora/platform-outbox';
+import { readOutboxEvents } from '@fixora/platform-outbox/testing';
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 
 import {
@@ -607,14 +608,31 @@ describe('FIX-OPS-002 Part 2: manual-action commands', () => {
 
   // ---- FIX-OPS-005 D-7: the invariant battery (specification section 6, OD-W8-04) ------------------
 
-  /** What a refused step could have written about the action: its row and its audit rows. */
+  /**
+   * What a refused step could have written (review M3): the action and its case, every audit row of
+   * the actors, and every outbox row of the action and of its case.
+   */
   const traceOf = async (actionId: string, actorIds: readonly string[]) => {
     const row = await loadAction(actionId);
+    const served =
+      row?.opsCaseId === null || row?.opsCaseId === undefined
+        ? undefined
+        : await run((tx) => opsCaseRepository.loadCase(tx, row.opsCaseId ?? ''));
     const audits: string[] = [];
     for (const id of actorIds) {
-      for (const r of await auditsOf(id)) if (r.resource_id === actionId) audits.push(r.action);
+      for (const r of await auditsOf(id)) audits.push(`${r.action}:${r.resource_id ?? ''}`);
     }
-    return JSON.stringify({ state: row?.state, version: row?.version, audits: audits.sort() });
+    const outbox: string[] = [];
+    for (const id of [actionId, row?.opsCaseId ?? '']) {
+      if (id === '') continue;
+      for (const e of await readOutboxEvents(db(), { aggregateId: id })) outbox.push(e.event_type);
+    }
+    return JSON.stringify({
+      action: [row?.state, row?.version],
+      case: [served?.state, served?.version],
+      audits: audits.sort(),
+      outbox: outbox.sort(),
+    });
   };
 
   test('FIX-OPS-005 invariant 3 (OD-W8-04): a second-person duty cannot be authorized by its proposer; refused with its code, nothing written; another person can', async () => {

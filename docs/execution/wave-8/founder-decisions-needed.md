@@ -756,6 +756,13 @@ Raised by `docs/implementation/FIX-OPS-002-plan.md` (Part 2, 2026-12-01). No fou
 - **Engineering recommendation.** A, in a later Wave 8 row once the manual-action screen (FIX-OPSW-011) shows what will change.
 - **Placeholder (as built, fails closed).** Three kinds exist (the takeover, the rejection-path confirm, the stranded work-order close); every other kind is refused `OPERATIONS_MANUAL_ACTION_KIND_UNKNOWN`. The stranded-review hand-over (OD-OPSW-005-03 (b)) still waits for Diagnosis's command.
 
+### G-OPS-005-1 "Refused and audited": a refusal is logged, not audited (lead; requirement wording; raised by the FIX-OPS-005 plan, D-6)
+
+- **Gap.** FIX-OPS-005 step 2 says each invariant refusal is "refused and audited", and specification section 15 lists "policy-driven blocks". The platform rule since FIX-PLAT-005 (and FIX-ID-005 G13, FIX-SVC-005 D-7) is that an audit row records a change; a refusal changes nothing and writes none.
+- **Options.** (A) As built: a refusal writes no audit row and is recorded in the request log with its stable code (no body text); the battery asserts both. (B) An audit row per refused privileged command (a platform change across every domain, not an Operations one).
+- **Engineering recommendation.** A, the house rule; B would be a platform requirement of its own.
+- **Placeholder (as built).** A. Recorded as a deviation from the requirement's wording for the owner.
+
 ### G-OPS-002-5 Whether `ops_agent` holds the manual-action keys (lead; authority; raised by the FIX-OPS-002 Part 2 plan, D-25)
 
 - **Gap.** OD-W8-03 B gives `ops_agent` "cases, queues, dispatch, credential reviews; no money, policy, role-change or account-closure action". The three manual-action keys are none of these by name, and the second-person duties apply to none of the three kinds.
