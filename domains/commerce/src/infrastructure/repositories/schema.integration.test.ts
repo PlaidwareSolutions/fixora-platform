@@ -640,6 +640,7 @@ describe('FIX-COM-001 AC-1 to AC-4, AC-6: the commerce schema', () => {
       provider_call_read_attempts: [
         'operation_id',
         'attempt',
+        'phase',
         'outcome',
         'attempted_at',
         'created_at',

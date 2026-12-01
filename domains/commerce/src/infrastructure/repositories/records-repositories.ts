@@ -673,13 +673,26 @@ export function createProviderEventRepository(): ProviderEventRepository {
       const operation = 'loadSweepFact';
       assertTransaction(tx, operation);
       assertThat(isUuid(providerEventId), operation, 'providerEventId', 'a lowercase uuid');
-      const lock = options.lock === true ? ' FOR UPDATE OF f' : '';
+      const lock = options.lock === true;
       const row = (
-        await tx.query<SweepFactRow>(`${SWEEP_FACT_SELECT} WHERE f.provider_event_id = $1${lock}`, [
-          providerEventId,
-        ])
+        await tx.query<SweepFactRow>(
+          `${SWEEP_FACT_SELECT} WHERE f.provider_event_id = $1${lock ? ' FOR UPDATE OF f' : ''}`,
+          [providerEventId],
+        )
       ).rows[0];
-      return row === undefined ? undefined : toSweepFact(row);
+      if (row === undefined) return undefined;
+      if (!lock || row.swept) return toSweepFact(row);
+      // review m-7: under READ COMMITTED a row lock that waited re-checks the locked fact only, not
+      // the joined sweep record; a statement of its own, after the lock, sees a sweep another run
+      // committed while this one waited
+      const swept =
+        (
+          await tx.query<{ swept: boolean } & QueryRow>(
+            'SELECT EXISTS (SELECT 1 FROM commerce.provider_event_fact_sweeps WHERE provider_event_id = $1) AS swept',
+            [providerEventId],
+          )
+        ).rows[0]?.swept === true;
+      return toSweepFact(swept ? { ...row, swept } : row);
     },
 
     async recordFactSweep(tx: Transaction, input) {

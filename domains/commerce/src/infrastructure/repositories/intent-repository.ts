@@ -256,9 +256,10 @@ export function createIntentRepository(): IntentRepository {
                 WHERE r.operation_id = i.operation_id
                   AND r.outcome IN ('RESOLVED', 'NOT_OPEN', 'NOT_RECORDED', 'NOT_RESOLVABLE'))
              AND (SELECT count(*) FROM commerce.provider_call_read_attempts r
-                   WHERE r.operation_id = i.operation_id) < $3
+                   WHERE r.operation_id = i.operation_id AND r.phase = 'STARTED') < $3
              AND COALESCE((SELECT max(r.attempted_at) FROM commerce.provider_call_read_attempts r
-                   WHERE r.operation_id = i.operation_id), '-infinity'::timestamptz) < $2
+                   WHERE r.operation_id = i.operation_id AND r.phase = 'STARTED'),
+                   '-infinity'::timestamptz) < $2
            ORDER BY i.asked_at, i.operation_id
            LIMIT $4`,
         [input.askedBefore, input.lastBefore, input.maxAttempts, input.limit],
@@ -266,28 +267,73 @@ export function createIntentRepository(): IntentRepository {
       return Object.freeze(rows.map(toIntent));
     },
 
-    async recordReadAttempt(tx: Transaction, input) {
-      const operation = 'recordReadAttempt';
+    async claimReadAttempt(tx: Transaction, input) {
+      const operation = 'claimReadAttempt';
       assertTransaction(tx, operation);
       assertThat(isRecord(input), operation, 'input', 'an object');
       assertThat(isUuid(input.operationId), operation, 'operationId', 'a lowercase uuid');
+      assertThat(
+        Number.isSafeInteger(input.maxAttempts) &&
+          input.maxAttempts >= 1 &&
+          input.maxAttempts <= 100,
+        operation,
+        'maxAttempts',
+        'an integer from 1 to 100',
+      );
+      assertThat(isDate(input.lastBefore), operation, 'lastBefore', 'a valid Date');
+      assertThat(isDate(input.attemptedAt), operation, 'attemptedAt', 'a valid Date');
+      // review M-1: the limit and the spacing are checked and the claim appended in one statement,
+      // under the intent's lock the caller holds; HAVING without GROUP BY yields one row or none
+      const { rows } = await write<{ attempt: number } & QueryRow>(
+        tx,
+        `INSERT INTO commerce.provider_call_read_attempts
+           (operation_id, attempt, phase, outcome, attempted_at)
+         SELECT $1, COALESCE(max(r.attempt), 0) + 1, 'STARTED', NULL, $4
+           FROM commerce.provider_call_read_attempts r
+          WHERE r.operation_id = $1 AND r.phase = 'STARTED'
+         HAVING count(*) < $2
+            AND COALESCE(max(r.attempted_at), '-infinity'::timestamptz) < $3
+            AND NOT EXISTS (
+              SELECT 1 FROM commerce.provider_call_read_attempts t
+               WHERE t.operation_id = $1
+                 AND t.outcome IN ('RESOLVED', 'NOT_OPEN', 'NOT_RECORDED', 'NOT_RESOLVABLE'))
+         RETURNING attempt`,
+        [input.operationId, input.maxAttempts, input.lastBefore, input.attemptedAt],
+      );
+      const row = rows[0];
+      return row === undefined ? undefined : Object.freeze({ attempt: row.attempt });
+    },
+
+    async recordReadOutcome(tx: Transaction, input) {
+      const operation = 'recordReadOutcome';
+      assertTransaction(tx, operation);
+      assertThat(isRecord(input), operation, 'input', 'an object');
+      assertThat(isUuid(input.operationId), operation, 'operationId', 'a lowercase uuid');
+      assertThat(
+        Number.isSafeInteger(input.attempt) && input.attempt >= 1,
+        operation,
+        'attempt',
+        'a positive integer',
+      );
       assertThat(
         (READ_ATTEMPT_OUTCOMES as readonly unknown[]).includes(input.outcome),
         operation,
         'outcome',
         'a read attempt outcome',
       );
-      assertThat(isDate(input.attemptedAt), operation, 'attemptedAt', 'a valid Date');
-      const row = await insertOne<{ attempt: number } & QueryRow>(
+      assertThat(isDate(input.recordedAt), operation, 'recordedAt', 'a valid Date');
+      // only a claimed attempt is finished; a second outcome is a key conflict
+      await insertOne<{ attempt: number } & QueryRow>(
         tx,
         operation,
-        `INSERT INTO commerce.provider_call_read_attempts (operation_id, attempt, outcome, attempted_at)
-         SELECT $1, COALESCE(max(attempt), 0) + 1, $2, $3
-           FROM commerce.provider_call_read_attempts WHERE operation_id = $1
+        `INSERT INTO commerce.provider_call_read_attempts
+           (operation_id, attempt, phase, outcome, attempted_at)
+         SELECT operation_id, attempt, 'FINISHED', $3, $4
+           FROM commerce.provider_call_read_attempts
+          WHERE operation_id = $1 AND attempt = $2 AND phase = 'STARTED'
          RETURNING attempt`,
-        [input.operationId, input.outcome, input.attemptedAt],
+        [input.operationId, input.attempt, input.outcome, input.recordedAt],
       );
-      return Object.freeze({ attempt: row.attempt });
     },
 
     async linkReconciliationItem(tx: Transaction, operationId, reconciliationItemId) {

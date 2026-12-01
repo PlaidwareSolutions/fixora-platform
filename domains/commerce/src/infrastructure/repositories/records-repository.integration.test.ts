@@ -1,3 +1,4 @@
+import { basisPoints } from '@fixora/money';
 import * as testing from '@fixora/platform-database/testing';
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 
@@ -338,35 +339,118 @@ describe('FIX-COM-001: the record repositories', () => {
     });
   });
 
-  describe('the examinations of unknown calls (FIX-COM-004 Part 3, P3-D6; migration 0113)', () => {
-    test('numbered from one per operation, append only, a closed outcome', async () => {
+  describe('the examinations of unknown calls (FIX-COM-004 Part 3, P3-D6, review M-1; migration 0113)', () => {
+    /** A capture intent of a fresh payment (the attempts' foreign key). */
+    const intentOf = async (): Promise<string> => {
+      const payment = await inTx((tx) => createPayment(tx));
       const operationId = newId();
-      const record = (outcome: 'UNRESOLVED' | 'READ_FAILED' | 'RESOLVED') =>
-        inTx((tx) =>
-          intentRepository.recordReadAttempt(tx, { operationId, outcome, attemptedAt: later(5) }),
-        );
-      expect(await record('UNRESOLVED')).toEqual({ attempt: 1 });
-      expect(await record('READ_FAILED')).toEqual({ attempt: 2 });
-      expect(await record('RESOLVED')).toEqual({ attempt: 3 });
-      // another operation starts at one
+      await inTx((tx) =>
+        intentRepository.recordIntent(tx, {
+          operationId,
+          paymentId: payment.id,
+          command: 'CapturePayment',
+          amount: usd(12_550n),
+          paymentAuthorizationId: newId(),
+          feePolicy: {
+            policyName: 'commerce.platform-fee',
+            policyVersion: 1,
+            rate: basisPoints(1_000),
+          },
+          askedByUserId: newId(),
+          askedAt: at,
+        }),
+      );
+      return operationId;
+    };
+    const claim = (operationId: string, attemptedAt: Date, lastBefore: Date, maxAttempts = 3) =>
+      inTx((tx) =>
+        intentRepository.claimReadAttempt(tx, {
+          operationId,
+          maxAttempts,
+          lastBefore,
+          attemptedAt,
+        }),
+      );
+    const finish = (operationId: string, attempt: number, outcome: 'UNRESOLVED' | 'RESOLVED') =>
+      inTx((tx) =>
+        intentRepository.recordReadOutcome(tx, {
+          operationId,
+          attempt,
+          outcome,
+          recordedAt: later(9),
+        }),
+      );
+
+    test('claimed before the read, numbered from one, limited and spaced; a claim counts whatever follows', async () => {
+      const operationId = await intentOf();
+      expect(await claim(operationId, later(5), later(100))).toEqual({ attempt: 1 });
+      // the spacing: the last claim is not before lastBefore
+      expect(await claim(operationId, later(6), later(5))).toBeUndefined();
+      // a claim with no outcome (a crash after the read) still counts
+      expect(await claim(operationId, later(7), later(100))).toEqual({ attempt: 2 });
+      await finish(operationId, 2, 'UNRESOLVED');
+      expect(await claim(operationId, later(8), later(100))).toEqual({ attempt: 3 });
+      // the limit
+      expect(await claim(operationId, later(9), later(100))).toBeUndefined();
+      // another operation starts at one; a concluding outcome ends the examinations
+      const other = await intentOf();
+      expect(await claim(other, later(5), later(100))).toEqual({ attempt: 1 });
+      await finish(other, 1, 'RESOLVED');
+      expect(await claim(other, later(6), later(100))).toBeUndefined();
       expect(
-        await inTx((tx) =>
-          intentRepository.recordReadAttempt(tx, {
-            operationId: newId(),
-            outcome: 'NOT_OPEN',
-            attemptedAt: later(5),
-          }),
-        ),
-      ).toEqual({ attempt: 1 });
+        (
+          await raw(
+            'SELECT attempt, phase, outcome FROM commerce.provider_call_read_attempts WHERE operation_id = $1 ORDER BY attempt, phase DESC',
+            [other],
+          )
+        ).rows,
+      ).toEqual([
+        { attempt: 1, phase: 'STARTED', outcome: null },
+        { attempt: 1, phase: 'FINISHED', outcome: 'RESOLVED' },
+      ]);
+    });
+
+    test('an outcome only for a claimed attempt and once; the schema keeps the shape, the intent key and append only', async () => {
+      const operationId = await intentOf();
+      await expect(finish(operationId, 1, 'UNRESOLVED')).rejects.toThrow(
+        /the inserted row cannot be read/,
+      );
+      await claim(operationId, later(5), later(100));
+      await finish(operationId, 1, 'UNRESOLVED');
+      expect(await refusal(finish(operationId, 1, 'RESOLVED'))).toEqual({
+        code: 'COMMERCE_WRITE_CONFLICT',
+        constraint: 'provider_call_read_attempts_pkey',
+      });
       await expect(
         inTx((tx) =>
-          intentRepository.recordReadAttempt(tx, {
+          intentRepository.recordReadOutcome(tx, {
             operationId,
+            attempt: 1,
             outcome: 'SENT' as never,
-            attemptedAt: later(5),
+            recordedAt: later(5),
           }),
         ),
       ).rejects.toThrow(TypeError);
+      expect(
+        constraintOf(
+          await rejection(
+            raw(
+              "INSERT INTO commerce.provider_call_read_attempts (operation_id, attempt, phase, outcome, attempted_at) VALUES ($1, 9, 'STARTED', 'RESOLVED', now())",
+              [operationId],
+            ),
+          ),
+        ),
+      ).toBe('provider_call_read_attempts_outcome_shape_check');
+      expect(
+        constraintOf(
+          await rejection(
+            raw(
+              "INSERT INTO commerce.provider_call_read_attempts (operation_id, attempt, phase, outcome, attempted_at) VALUES ($1, 1, 'STARTED', NULL, now())",
+              [newId()],
+            ),
+          ),
+        ),
+      ).toBe('provider_call_read_attempts_operation_id_fkey');
       for (const sql of [
         "UPDATE commerce.provider_call_read_attempts SET outcome = 'RESOLVED' WHERE operation_id = $1",
         'DELETE FROM commerce.provider_call_read_attempts WHERE operation_id = $1',

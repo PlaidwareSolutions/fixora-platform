@@ -56,9 +56,11 @@ import { type CommerceRuntime, requireDatabase } from './runtime.js';
  *
  * **B. Unknown calls** (only with a provider composed; none is, OD-W6-17): an intent already with a
  * person whose call is unknown or lapsed is read with `resolvePaymentCall`, outside any transaction.
- * A call not recorded, settled or within its lease is never sent and never read. A read that settles
- * the call is applied through the record-only advance: a read-settled fact always needs a person
- * (PC-5a B), so it becomes a confirmation on the intent's item; nothing moves.
+ * Each read is claimed and committed before it is made (review M-1). A call not recorded, settled
+ * or within its lease is never sent and never read. A call settled by the read (or settled before
+ * it) goes through the record-only advance: a read-settled fact always needs a person (PC-5a B), so
+ * the intent's existing item stays open for that person's `CONFIRM` and nothing moves; a call's own
+ * late answer, which needs no person, is applied as its advance would apply it.
  *
  * Every write is under the fact's or the intent's row lock and written once, so two runs at once
  * (two worker replicas) do the work once. Nothing is retried blindly and nothing is corrected
@@ -141,6 +143,16 @@ async function sweep(
   let interrupted = false;
   let facts = 0;
   let intents = 0;
+  if (run.shouldStop?.() === true) {
+    // review m-5: a run asked to stop before it began (the worker closing) does nothing
+    return Object.freeze({
+      facts,
+      intents,
+      outcomes: Object.freeze(outcomes),
+      providerComposed: runtime.providers !== undefined,
+      interrupted: true,
+    });
+  }
 
   const candidates = await database.transaction((tx) =>
     runtime.providerEvents.listSweepFacts(tx, {
@@ -155,14 +167,19 @@ async function sweep(
     }
     facts += 1;
     try {
-      count(`fact_${await sweepFact(runtime, candidate.event.id, now, margin)}`);
+      let result: string;
+      try {
+        result = await sweepFact(runtime, candidate.event.id, now, margin);
+      } catch (error) {
+        if (!isWriteConflict(error)) throw error;
+        // review m-6, as the advance does (Part 1): another writer moved the payment meanwhile, so
+        // the fact is read and decided once more; a second conflict is a failure handed to a person
+        count('fact_conflict_retried');
+        result = await sweepFact(runtime, candidate.event.id, now, margin);
+      }
+      count(`fact_${result}`);
     } catch (error) {
       codes.add(isAppError(error) ? error.code : 'INTERNAL');
-      if (isWriteConflict(error)) {
-        // another writer moved the payment meanwhile: the next run tries again
-        count('fact_conflict');
-        continue;
-      }
       count('fact_failed');
       // engineering limit, one failed attempt (the Part 1 review MAJOR-2 precedent): the fact is
       // handed to a person so it cannot head every oldest-first batch
@@ -192,7 +209,7 @@ async function sweep(
       intents += 1;
       try {
         count(
-          `read_${(await readUnknownCall(runtime, providers, intent.operationId)).toLowerCase()}`,
+          `read_${(await readUnknownCall(runtime, providers, intent.operationId, now)).toLowerCase()}`,
         );
       } catch (error) {
         codes.add(isAppError(error) ? error.code : 'INTERNAL');
@@ -416,22 +433,55 @@ async function handToPerson(
 
 // pass B: unknown calls -------------------------------------------------------------------------
 
-/** One unknown call: its record read, a bound read outside any transaction, one examination row. */
+/**
+ * One unknown call (review M-1): under the intent's lock the attempt is claimed (`STARTED`, the limit
+ * and the spacing checked in the same statement) and committed BEFORE the provider is read, so two
+ * runs at once read once and a crash after the read still counts it; the read runs outside any
+ * transaction; what it found is appended (`FINISHED`). A call never recorded or already settled is
+ * concluded without a read. Settled (by this read, or before it: a crash after an earlier read, or
+ * the call's own late answer), the call is applied through the record-only advance: a read-settled
+ * fact needs a person (PC-5a B), so the intent's item stays open for that person's `CONFIRM` and
+ * nothing moves; the call's own answer, which needs no person, is applied as its advance would.
+ */
 async function readUnknownCall(
   runtime: CommerceRuntime,
   providers: RegisteredPaymentProviders,
   operationId: string,
-): Promise<ReadAttemptOutcome | 'IN_LEASE'> {
+  now: Date,
+): Promise<ReadAttemptOutcome | 'IN_LEASE' | 'NOT_DUE' | 'GONE'> {
   const database = requireDatabase(runtime);
-  const seen = await database.transaction(async (tx) => {
+  const claimed = await database.transaction(async (tx) => {
+    const intent = await runtime.intents.lockIntent(tx, operationId);
+    if (intent?.resolution !== null) return { kind: 'GONE' } as const;
+    if (await isPaymentCallInLease(tx, operationId)) return { kind: 'IN_LEASE' } as const;
+    const claim = await runtime.intents.claimReadAttempt(tx, {
+      operationId,
+      maxAttempts: RECONCILE_PROVIDER_FACTS_SETTINGS.readAttempts,
+      lastBefore: new Date(now.getTime() - RECONCILE_PROVIDER_FACTS_SETTINGS.readSpacingMs),
+      attemptedAt: now,
+    });
+    if (claim === undefined) return { kind: 'NOT_DUE' } as const;
     const recorded = await readPaymentCall(tx, operationId);
-    if (recorded === undefined) return 'NOT_RECORDED' as const; // never sent: a person's READ sends
-    if (await isPaymentCallInLease(tx, operationId)) return 'IN_LEASE' as const;
-    return recorded.status === 'UNKNOWN' ? ('OPEN' as const) : ('NOT_OPEN' as const);
+    if (recorded?.status !== 'UNKNOWN') {
+      // never sent (a person's READ sends it), or settled already: no read
+      const outcome: ReadAttemptOutcome = recorded === undefined ? 'NOT_RECORDED' : 'NOT_OPEN';
+      await runtime.intents.recordReadOutcome(tx, {
+        operationId,
+        attempt: claim.attempt,
+        outcome,
+        recordedAt: runtime.clock(),
+      });
+      return { kind: 'CONCLUDED', outcome } as const;
+    }
+    return { kind: 'CLAIMED', attempt: claim.attempt } as const;
   });
-  if (seen === 'IN_LEASE') return 'IN_LEASE';
-  let outcome: ReadAttemptOutcome = seen === 'OPEN' ? 'UNRESOLVED' : seen;
-  if (seen === 'OPEN') {
+  if (claimed.kind === 'GONE' || claimed.kind === 'IN_LEASE' || claimed.kind === 'NOT_DUE') {
+    return claimed.kind;
+  }
+  let outcome: ReadAttemptOutcome;
+  if (claimed.kind === 'CONCLUDED') {
+    outcome = claimed.outcome;
+  } else {
     outsideAnyTransaction('resolvePaymentCall');
     try {
       const resolved = await resolvePaymentCall(database, providers, operationId, {
@@ -447,23 +497,23 @@ async function readUnknownCall(
               ? 'NOT_RESOLVABLE'
               : 'UNRESOLVED';
     } catch (error) {
-      // a read the provider could not answer settles nothing (ADR-0019 PC-5); a defect throws
+      // a read the provider could not answer settles nothing (ADR-0019 PC-5); a defect throws, and
+      // its claim still counts toward the limit
       if (!isProviderFailure(error)) throw error;
       outcome = 'READ_FAILED';
     }
+    const attempt = claimed.attempt;
+    const found = outcome;
+    await database.transaction((tx) =>
+      runtime.intents.recordReadOutcome(tx, {
+        operationId,
+        attempt,
+        outcome: found,
+        recordedAt: runtime.clock(),
+      }),
+    );
   }
-  await database.transaction(async (tx) => {
-    const intent = await runtime.intents.lockIntent(tx, operationId);
-    if (intent === undefined) throw new Error('reconcileProviderFacts: the intent vanished');
-    await runtime.intents.recordReadAttempt(tx, {
-      operationId,
-      outcome,
-      attemptedAt: runtime.clock(),
-    });
-  });
-  if (outcome === 'RESOLVED') {
-    // the record now holds a read-settled fact, which always needs a person (PC-5a B): the
-    // record-only advance opens the confirmation on the intent's item; nothing is applied or sent
+  if (outcome === 'RESOLVED' || outcome === 'NOT_OPEN') {
     await advancePaymentIntent(runtime, operationId, { recordOnly: true, actor: RUN.actor });
   }
   return outcome;

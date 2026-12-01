@@ -777,15 +777,31 @@ export interface IntentRepository {
       readonly limit: number;
     },
   ): Promise<readonly ProviderCallIntent[]>;
-  /** Appends the next examination of the intent's call; the caller holds the intent's lock. */
-  recordReadAttempt(
+  /**
+   * Claims the next examination of the intent's call before it is read (review M-1): appended as
+   * `STARTED` only while the call has no concluding examination, fewer than `maxAttempts` claims and
+   * none at or after `lastBefore`; `undefined` otherwise. The caller holds the intent's lock and
+   * commits the claim before any read, so a claim counts whatever follows.
+   */
+  claimReadAttempt(
     tx: Transaction,
     input: {
       readonly operationId: string;
-      readonly outcome: ReadAttemptOutcome;
+      readonly maxAttempts: number;
+      readonly lastBefore: Date;
       readonly attemptedAt: Date;
     },
-  ): Promise<{ readonly attempt: number }>;
+  ): Promise<{ readonly attempt: number } | undefined>;
+  /** Appends what a claimed examination found (`FINISHED`), once per claim. */
+  recordReadOutcome(
+    tx: Transaction,
+    input: {
+      readonly operationId: string;
+      readonly attempt: number;
+      readonly outcome: ReadAttemptOutcome;
+      readonly recordedAt: Date;
+    },
+  ): Promise<void>;
   /** Links the open item once; `linked` is false when one was linked already (it is kept). */
   linkReconciliationItem(
     tx: Transaction,

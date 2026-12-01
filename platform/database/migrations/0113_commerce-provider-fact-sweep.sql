@@ -22,8 +22,10 @@
 -- or joined. The kept fact itself never changes (P2-D2). Ids, codes and instants only.
 --
 -- commerce.provider_call_read_attempts: each examination of an unknown call by the provider sweep
--- (plan P3-D6): the provider-call intent's operation id, the attempt number, what it found. Ids,
--- codes and instants only.
+-- (plan P3-D6; review M-1): a STARTED row claims the attempt under the intent's lock and commits
+-- BEFORE the provider is read, so the attempt limit and the spacing hold across concurrent runs and
+-- a crash after the read still counts the read; a FINISHED row then records what it found (an
+-- append-only follow-up of the same attempt). Ids, codes and instants only.
 --
 -- Retention: two deferred classes (commerce-provider-event-fact-sweep,
 -- commerce-provider-call-read-attempt), blocked by OD-W6-14 like every commerce record; the schema
@@ -85,17 +87,22 @@ CREATE TRIGGER provider_event_fact_sweeps_no_truncate
 COMMENT ON TABLE commerce.provider_event_fact_sweeps IS 'INTERNAL: what the provider sweep (ReconcileProviderFacts) concluded about one kept provider fact, written once: the restored ask, the recomputed person flag, the settlement, the outcome and its item or reason (ids, codes and instants; append only).';
 
 CREATE TABLE commerce.provider_call_read_attempts (
-  -- the provider-call intent's operation id (same schema, by reference: the intent is the owner)
-  operation_id uuid NOT NULL,
+  -- the provider-call intent's operation id (same schema; the intent is the owner)
+  operation_id uuid NOT NULL REFERENCES commerce.provider_call_intents (operation_id),
   attempt integer NOT NULL CONSTRAINT provider_call_read_attempts_attempt_check
     CHECK (attempt >= 1),
-  outcome text NOT NULL CONSTRAINT provider_call_read_attempts_outcome_check
+  -- STARTED claims the attempt before the read; FINISHED records its outcome afterwards
+  phase text NOT NULL CONSTRAINT provider_call_read_attempts_phase_check
+    CHECK (phase IN ('STARTED', 'FINISHED')),
+  outcome text CONSTRAINT provider_call_read_attempts_outcome_check
     CHECK (outcome IN ('RESOLVED', 'UNRESOLVED', 'READ_FAILED', 'NOT_OPEN', 'NOT_RECORDED',
       'NOT_RESOLVABLE')),
   attempted_at timestamptz NOT NULL CONSTRAINT provider_call_read_attempts_attempted_at_check
     CHECK (isfinite(attempted_at)),
   created_at timestamptz NOT NULL DEFAULT now(),
-  PRIMARY KEY (operation_id, attempt)
+  PRIMARY KEY (operation_id, attempt, phase),
+  CONSTRAINT provider_call_read_attempts_outcome_shape_check
+    CHECK ((phase = 'STARTED') = (outcome IS NULL))
 );
 
 CREATE TRIGGER provider_call_read_attempts_append_only

@@ -1,15 +1,22 @@
 import { randomUUID } from 'node:crypto';
 
 import type { Money } from '@fixora/money';
-import { PROVIDER_OUTCOME_UNKNOWN, PROVIDER_UNAVAILABLE } from '@fixora/platform-adapters';
+import {
+  NEVER_CANCELLED,
+  PROVIDER_OUTCOME_UNKNOWN,
+  PROVIDER_UNAVAILABLE,
+} from '@fixora/platform-adapters';
 import { readAuditEvents } from '@fixora/platform-audit/testing';
 import * as testing from '@fixora/platform-database/testing';
-import type { Transaction } from '@fixora/platform-database';
+import type { Database, Transaction } from '@fixora/platform-database';
+import { AppError } from '@fixora/platform-errors';
 import { runWithContext } from '@fixora/platform-observability';
 import {
   type PaymentFactSubject,
   readPaymentCall,
   readPaymentWebhook,
+  callPaymentProvider,
+  resolvePaymentCall,
 } from '@fixora/platform-payments';
 import {
   type ScriptedPaymentProvider,
@@ -29,7 +36,13 @@ import type {
 } from '../../contracts/application.js';
 import { useTestDatabase } from '../../infrastructure/repositories/commerce.test-support.js';
 import { COMMERCE_SYSTEM_ACTORS } from './actors.js';
-import { RECONCILE_PROVIDER_FACTS_SETTINGS } from './provider-sweep.js';
+import { COMMERCE_WRITE_CONFLICT } from '../../domain/errors/commerce-errors.js';
+import { intentRepository } from '../../infrastructure/repositories/intent-repository.js';
+import { providerEventRepository } from '../../infrastructure/repositories/records-repositories.js';
+import {
+  RECONCILE_PROVIDER_FACTS_SETTINGS,
+  reconcileProviderFactsSweep,
+} from './provider-sweep.js';
 import {
   type Job,
   type World,
@@ -39,6 +52,7 @@ import {
   followUpOf,
   newWorld,
   person,
+  runtimeFor,
   seedJob,
   seedProfile,
   usd,
@@ -146,9 +160,16 @@ describe('FIX-COM-004 Part 3: the provider sweep (ReconcileProviderFacts)', () =
     )[0];
   const attemptsOf = (operationId: string) =>
     rows<{ attempt: number; outcome: string }>(
-      'SELECT attempt, outcome FROM commerce.provider_call_read_attempts WHERE operation_id = $1 ORDER BY attempt',
+      "SELECT attempt, outcome FROM commerce.provider_call_read_attempts WHERE operation_id = $1 AND phase = 'FINISHED' ORDER BY attempt",
       [operationId],
     );
+  const claimsOf = async (operationId: string) =>
+    (
+      await rows<{ attempt: number }>(
+        "SELECT attempt FROM commerce.provider_call_read_attempts WHERE operation_id = $1 AND phase = 'STARTED' ORDER BY attempt",
+        [operationId],
+      )
+    ).map((r) => r.attempt);
   const stateOf = async (paymentId: string) =>
     (
       await rows<{ state: string }>('SELECT state FROM commerce.payments WHERE id = $1', [
@@ -535,5 +556,383 @@ describe('FIX-COM-004 Part 3: the provider sweep (ReconcileProviderFacts)', () =
       await bare.jobs.reconcileProviderFacts({ now: new Date(world.now.getTime() + 11 * MINUTE) }),
     ).toMatchObject({ intents: 0, providerComposed: false });
     expect(await attemptsOf(operationId)).toEqual([]);
+  });
+
+  /** The authorization sent and answered at the provider; Commerce never applied it (a crash). */
+  const sendAuthorization = (job: Job, operationId: string) =>
+    callPaymentProvider(
+      db(),
+      fake.providers,
+      {
+        operation: 'authorize',
+        input: {
+          operationId,
+          customerReference: `cus_${job.payerUserId.slice(0, 8)}`,
+          paymentMethodReference: 'pm_test_1',
+          amount: job.price,
+        },
+      },
+      { correlationId: 'test', cancellation: NEVER_CANCELLED },
+    );
+  const reference = (prefix: string) => `${prefix}_${randomUUID().slice(0, 8)}`;
+
+  test('review B-1: a held fact contradicting the call answer Commerce never applied is a conflict; nothing moves (PC-9)', async () => {
+    const job = seedJob(world);
+    const { paymentId, operationId } = await authorizeAsked(job);
+    const ref = reference('pi');
+    const eventId = `evt_${randomUUID()}`;
+    expect(
+      await deliver(eventId, {
+        subject: 'AUTHORIZATION',
+        outcome: 'CONFIRMED',
+        providerReference: ref,
+        amount: job.price,
+      }),
+    ).toMatchObject({ disposition: 'HELD' });
+    fake.scripts.authorize.script(answer('DECLINED', ref, null));
+    await sendAuthorization(job, operationId);
+    const sent = sends();
+    expect((await sweepLater(1)).outcomes).toMatchObject({ fact_reconciliation: 1 });
+    expect(await sweptOf(eventId)).toMatchObject({
+      restored_ask_kind: 'RECORDED',
+      restored_operation_id: operationId,
+      needs_confirmation: false,
+      outcome: 'RECONCILIATION',
+    });
+    expect(await itemsOf(paymentId)).toEqual([
+      expect.objectContaining({ kind: 'PROVIDER_ANSWER_CONFLICT', status: 'OPEN' }),
+    ]);
+    expect(await stateOf(paymentId)).toBe('AUTHORIZATION_PENDING');
+    expect(await intentOf(operationId)).toMatchObject({ resolution: 'RECONCILIATION' });
+    expect(appended.filter((e) => e.event_type === 'fixora.commerce.payment_authorized')).toEqual(
+      [],
+    );
+    expect(sends()).toBe(sent);
+  });
+
+  test('review B-1: a held fact agreeing with the unapplied answer is applied', async () => {
+    const job = seedJob(world);
+    const { paymentId, operationId } = await authorizeAsked(job);
+    const ref = reference('pi');
+    const eventId = `evt_${randomUUID()}`;
+    await deliver(eventId, {
+      subject: 'AUTHORIZATION',
+      outcome: 'CONFIRMED',
+      providerReference: ref,
+      amount: job.price,
+    });
+    fake.scripts.authorize.script(answer('SUCCEEDED', ref, job.price.amountMinor));
+    await sendAuthorization(job, operationId);
+    expect((await sweepLater(1)).outcomes).toMatchObject({ fact_applied: 1 });
+    expect(await stateOf(paymentId)).toBe('AUTHORIZED');
+    expect(await itemsOf(paymentId)).toEqual([]);
+  });
+
+  test('review m-3 (PC-5a B): a held fact that settles a lost answer waits for a person; nothing moves', async () => {
+    const job = seedJob(world);
+    const { paymentId, operationId } = await authorizeAsked(job);
+    const eventId = `evt_${randomUUID()}`;
+    await deliver(eventId, {
+      subject: 'AUTHORIZATION',
+      outcome: 'CONFIRMED',
+      providerReference: reference('pi'),
+      amount: job.price,
+      operationId,
+    });
+    fake.scripts.authorize.script(scriptedFailure(PROVIDER_OUTCOME_UNKNOWN, 'authorize'));
+    await sendAuthorization(job, operationId);
+    expect((await sweepLater(1)).outcomes).toMatchObject({ fact_reconciliation: 1 });
+    expect(await sweptOf(eventId)).toMatchObject({
+      restored_ask_kind: 'RECORDED',
+      needs_confirmation: true,
+      settlement: 'SETTLED',
+      outcome: 'RECONCILIATION',
+    });
+    expect((await inTx((tx) => readPaymentCall(tx, operationId)))?.status).toBe('SUCCEEDED');
+    expect(await itemsOf(paymentId)).toEqual([
+      expect.objectContaining({ kind: 'CONFIRMATION_REQUIRED', status: 'OPEN' }),
+    ]);
+    expect(await stateOf(paymentId)).toBe('AUTHORIZATION_PENDING');
+    expect(await intentOf(operationId)).toMatchObject({ resolution: null });
+  });
+
+  /** A fact Commerce kept before the echo flag existed (`ask_operation_echoed` NULL), with its receipt. */
+  async function legacyFact(input: {
+    readonly subject: 'CAPTURE' | 'AUTHORIZATION';
+    readonly reference: string;
+    readonly operationId: string;
+    readonly paymentId: string;
+    readonly amount: Money;
+  }): Promise<string> {
+    const eventId = `evt_${randomUUID()}`;
+    await inTx(async (tx) => {
+      await recordTestWebhookReceipt(tx, fake.providers.provider, eventId);
+      const event = await providerEventRepository.recordProviderEvent(tx, {
+        provider: fake.providers.provider,
+        providerEventId: eventId,
+        eventKind: `${input.subject}_CONFIRMED`,
+        providerObjectReference: input.reference,
+        paymentId: input.paymentId,
+        occurredAt: EVENT_TIME,
+        receivedAt: world.now,
+      });
+      await providerEventRepository.recordProviderEventFact(tx, {
+        providerEventId: event.id,
+        subject: input.subject,
+        outcome: 'CONFIRMED',
+        amount: input.amount,
+        echoedOperationId: null,
+        ask: { kind: 'RECORDED', operationId: input.operationId, echoed: null },
+        needsConfirmation: false,
+        disposition: 'ALREADY_APPLIED',
+        reconciliationItemId: null,
+        recordedAt: world.now,
+      });
+    });
+    return eventId;
+  }
+
+  test('review M-2 (PC-7 condition 2): a fact joined by reference re-joins by reference only', async () => {
+    // two calls hold the same provider reference: a join by reference is ambiguous (HELD), a join
+    // by the operation id would pick one; the fact was not joined by an echoed id
+    const ref = reference('pi');
+    const first = seedJob(world);
+    const { asked } = await authorizeAsked(first);
+    fake.scripts.authorize.script(answer('SUCCEEDED', ref, first.price.amountMinor));
+    await app.providerCalls.advance(followUpOf(asked));
+    const recorded = `evt_${randomUUID()}`;
+    expect(
+      await deliver(recorded, {
+        subject: 'AUTHORIZATION',
+        outcome: 'CONFIRMED',
+        providerReference: ref,
+        amount: first.price,
+      }),
+    ).toMatchObject({ disposition: 'ALREADY_APPLIED' });
+    const second = seedJob(world);
+    const other = await authorizeAsked(second);
+    fake.scripts.authorize.script(answer('SUCCEEDED', ref, second.price.amountMinor));
+    await app.providerCalls.advance(followUpOf(other.asked));
+    // the same, kept before the flag existed (NULL): an authorization with a reference is not
+    // read as echoed
+    const legacy = await legacyFact({
+      subject: 'AUTHORIZATION',
+      reference: ref,
+      operationId: followUpOf(asked).operationId,
+      paymentId: other.paymentId,
+      amount: first.price,
+    });
+    await sweepLater(11);
+    expect(await sweptOf(recorded)).toMatchObject({
+      restored_ask_kind: 'HELD',
+      outcome: 'SETTLEMENT_CHECKED',
+    });
+    expect(await sweptOf(legacy)).toMatchObject({ restored_ask_kind: 'HELD' });
+  });
+
+  test('review M-2 (PC-7 condition 2): a capture kept before the flag (NULL) re-joins by its operation id', async () => {
+    const job = seedJob(world);
+    const paymentId = await authorized(job);
+    const asked = await captureAsked(paymentId);
+    const operationId = followUpOf(asked).operationId;
+    const ref = reference('ch');
+    fake.scripts.capture.script(answer('SUCCEEDED', ref, job.price.amountMinor));
+    await app.providerCalls.advance(followUpOf(asked));
+    const legacy = await legacyFact({
+      subject: 'CAPTURE',
+      reference: ref,
+      operationId,
+      paymentId,
+      amount: job.price,
+    });
+    await sweepLater(11);
+    expect(await sweptOf(legacy)).toMatchObject({
+      restored_ask_kind: 'RECORDED',
+      restored_operation_id: operationId,
+      outcome: 'SETTLEMENT_CHECKED',
+    });
+  });
+
+  test('review m-1 (T1): the sweep refuses to run inside a transaction', async () => {
+    await expect(
+      inTx(() => app.jobs.reconcileProviderFacts({ now: new Date(world.now.getTime()) })),
+    ).rejects.toThrow(/runs outside any transaction/);
+  });
+
+  /** The test runtime, with the database or the fact repository wrapped. */
+  const wrappedRuntime = (over: {
+    readonly database?: Database;
+    readonly providerEvents?: typeof providerEventRepository;
+  }) => ({ ...runtimeFor(db(), world, fake.providers), ...over });
+
+  test('review m-2: a fact that joins after the settlement step looked at it is left for the next run', async () => {
+    const job = seedJob(world);
+    const { paymentId, operationId } = await authorizeAsked(job);
+    const eventId = `evt_${randomUUID()}`;
+    const ref = reference('pi');
+    await deliver(eventId, {
+      subject: 'AUTHORIZATION',
+      outcome: 'CONFIRMED',
+      providerReference: ref,
+      amount: job.price,
+      operationId,
+    });
+    // the call completes between the fact's first restore (HELD) and its decision
+    let armed = false;
+    let fired = false;
+    const real = db();
+    const database: Database = Object.freeze({
+      ...real,
+      transaction: async <T>(work: (tx: Transaction) => Promise<T>): Promise<T> => {
+        if (armed && !fired) {
+          fired = true;
+          fake.scripts.authorize.script(answer('SUCCEEDED', ref, job.price.amountMinor));
+          await sendAuthorization(job, operationId);
+        }
+        return real.transaction(work);
+      },
+    });
+    const providerEvents = {
+      ...providerEventRepository,
+      loadSweepFact: (
+        tx: Transaction,
+        id: string,
+        options?: { readonly lock?: boolean },
+      ): ReturnType<typeof providerEventRepository.loadSweepFact> => {
+        if (options?.lock !== true) armed = true;
+        return providerEventRepository.loadSweepFact(tx, id, options);
+      },
+    };
+    const summary = await reconcileProviderFactsSweep(
+      wrappedRuntime({ database, providerEvents }),
+      { now: new Date(world.now.getTime() + MINUTE) },
+    );
+    expect(fired).toBe(true);
+    expect(summary.outcomes).toMatchObject({ fact_joined_late: 1 });
+    expect(await sweptOf(eventId)).toBeUndefined();
+    // the next run settles it first, then applies it
+    expect((await sweepLater(2)).outcomes).toMatchObject({ fact_applied: 1 });
+    expect(await sweptOf(eventId)).toMatchObject({ settlement: 'NOT_OPEN', outcome: 'APPLIED' });
+    expect(await stateOf(paymentId)).toBe('AUTHORIZED');
+  });
+
+  test('review m-6: a write conflict is decided once more, then handed to a person', async () => {
+    const eventId = `evt_${randomUUID()}`;
+    await deliver(eventId, {
+      subject: 'DISPUTE',
+      outcome: 'CONFIRMED',
+      providerReference: reference('dp'),
+      amount: usd(100n),
+    });
+    let conflicts = 0;
+    const providerEvents = {
+      ...providerEventRepository,
+      recordFactSweep: (
+        tx: Transaction,
+        record: Parameters<typeof providerEventRepository.recordFactSweep>[1],
+      ): ReturnType<typeof providerEventRepository.recordFactSweep> => {
+        if (record.reason !== 'SWEEP_FAILED') {
+          conflicts += 1;
+          return Promise.reject(new AppError(COMMERCE_WRITE_CONFLICT));
+        }
+        return providerEventRepository.recordFactSweep(tx, record);
+      },
+    };
+    const summary = await reconcileProviderFactsSweep(wrappedRuntime({ providerEvents }), {
+      now: new Date(world.now.getTime() + 11 * MINUTE),
+    });
+    expect(conflicts).toBe(2);
+    expect(summary.outcomes).toEqual({
+      fact_conflict_retried: 1,
+      fact_failed: 1,
+      fact_awaiting_sweep_failed: 1,
+    });
+    expect(await sweptOf(eventId)).toMatchObject({
+      outcome: 'AWAITING_PERSON',
+      awaiting_code: 'SWEEP_FAILED',
+    });
+  });
+
+  test('review m-7: two runs at once sweep a fact once, with no conflict', async () => {
+    const eventId = `evt_${randomUUID()}`;
+    await deliver(eventId, {
+      subject: 'REFUND',
+      outcome: 'CONFIRMED',
+      providerReference: reference('re'),
+      amount: usd(100n),
+    });
+    const [a, b] = await Promise.all([sweepLater(11), sweepLater(11)]);
+    const all = { ...a.outcomes };
+    for (const [key, n] of Object.entries(b.outcomes)) all[key] = (all[key] ?? 0) + n;
+    expect(all.fact_awaiting_still_held).toBe(1);
+    expect(all.fact_conflict_retried).toBeUndefined();
+    expect(all.fact_failed).toBeUndefined();
+    expect(await sweptOf(eventId)).toMatchObject({ awaiting_code: 'STILL_HELD' });
+  });
+
+  test('review M-1: two runs at once read an unknown call once; the claim counts', async () => {
+    const job = seedJob(world);
+    const { operationId } = await lostCapture(job);
+    fake.scripts.getPaymentStatus.script(
+      scriptedFailure(PROVIDER_UNAVAILABLE, 'getPaymentStatus'),
+      scriptedFailure(PROVIDER_UNAVAILABLE, 'getPaymentStatus'),
+    );
+    await Promise.all([sweepLater(11), sweepLater(11)]);
+    expect(fake.scripts.getPaymentStatus.callCount).toBe(1);
+    expect(await claimsOf(operationId)).toEqual([1]);
+    expect(await attemptsOf(operationId)).toEqual([{ attempt: 1, outcome: 'READ_FAILED' }]);
+  });
+
+  test('review m-4: a call settled after a claimed read whose outcome was lost is concluded NOT_OPEN and advanced', async () => {
+    const job = seedJob(world);
+    const { paymentId, operationId } = await lostCapture(job);
+    const spacing = RECONCILE_PROVIDER_FACTS_SETTINGS.readSpacingMs / MINUTE;
+    // a run claimed the read and read the call, then stopped before recording what it found
+    expect(
+      await inTx((tx) =>
+        intentRepository.claimReadAttempt(tx, {
+          operationId,
+          maxAttempts: 3,
+          lastBefore: new Date(world.now.getTime() + 11 * MINUTE),
+          attemptedAt: new Date(world.now.getTime() + 11 * MINUTE),
+        }),
+      ),
+    ).toEqual({ attempt: 1 });
+    fake.scripts.getPaymentStatus.script(
+      succeed({
+        found: true,
+        subject: 'CAPTURE',
+        status: 'SUCCEEDED',
+        providerReference: 'ch_1',
+        amount: job.price,
+        occurredAt: ANSWER_TIME,
+      }),
+    );
+    expect(
+      await resolvePaymentCall(db(), fake.providers, operationId, {
+        correlationId: 'test',
+        cancellation: NEVER_CANCELLED,
+      }),
+    ).toMatchObject({ kind: 'RESOLVED' });
+    // within the spacing of that claim: not read again
+    expect((await sweepLater(12)).intents).toBe(0);
+    expect((await sweepLater(12 + spacing)).outcomes).toMatchObject({ read_not_open: 1 });
+    expect(await claimsOf(operationId)).toEqual([1, 2]);
+    expect(await attemptsOf(operationId)).toEqual([{ attempt: 2, outcome: 'NOT_OPEN' }]);
+    // only the one read before the lost outcome reached the provider for this call
+    expect(
+      fake
+        .sentInputs('getPaymentStatus')
+        .filter((input) => (input as { operationId?: string }).operationId === operationId),
+    ).toHaveLength(1);
+    // the record-only advance: a read-settled fact needs a person, the item stays open
+    expect(await stateOf(paymentId)).toBe('CAPTURE_PENDING');
+    expect(await intentOf(operationId)).toMatchObject({ resolution: null });
+    expect(await itemsOf(paymentId)).toEqual([
+      expect.objectContaining({ kind: 'PROVIDER_OUTCOME_UNKNOWN', status: 'OPEN' }),
+    ]);
+    // concluded: never examined again
+    await sweepLater(20 + 3 * spacing);
+    expect(await claimsOf(operationId)).toEqual([1, 2]);
   });
 });
