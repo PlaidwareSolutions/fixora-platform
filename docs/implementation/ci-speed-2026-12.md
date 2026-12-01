@@ -88,7 +88,19 @@ sharded task therefore runs in two calls: its direct dependencies (read from `--
 
 ## 3. Timing
 
-Recorded on the pull request from its own runs (full scope, because it changes the workflow).
+First run of the new layout: run 46600236290 (pull request #539, full scope, because it changes the
+workflow), against run 46586539092 (section 1).
+
+| Job or part | Before | After | Suites |
+| --- | --- | --- | --- |
+| static | 3m36s | 2m10s | unchanged |
+| integration, API half 1 / half 2 | (8.4 min of suites inside 15m44s) | 3m49s / 3m50s | 50 / 49 files |
+| integration, rest (with restore drill) | | 8m44s | every other package |
+| browser parts 1 / 2 / 3 / 4 | 22m12s | 5m14s / 7m02s / 7m15s / 6m36s | 191 / 173 + 106 / 241 / 233 tests |
+| **whole run (to `checks`)** | **22m19s** | **8m52s** | 838 + 106 browser tests, 99 API files |
+
+The `rest` integration part is now the critical path. Under the `affected` scope it runs only the
+changed packages, so a typical domain pull request should finish closer to the browser parts.
 
 ## 4. Not done
 
