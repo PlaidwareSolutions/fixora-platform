@@ -66,4 +66,51 @@ No ADR: no technology, deployable, vendor or boundary change; the new Service Ex
 | OD-W6-20 | Note: built by FIX-TECH-013 as status only (D-2); an amount for a technician needs a decision that makes a technician a payee and a schema and contract change |
 | G-COM-002-6 | Note: until a payout is created, `/earnings` shows "No payout recorded yet" for every completed job |
 
-<!-- Section 5 (implementation record) is written when the build is complete. -->
+## 5. Implementation record (2026-12-01, branch `local/tech013`, not pushed)
+
+**Status:** IN PROGRESS (section 0): built and tested against seeded payouts; DONE only when FIX-COM-002, 004 and 005 are DONE and a pull request confirms the read against a created payout.
+
+### 5.1 Built
+
+| Area | What |
+| --- | --- |
+| Identity | `0122_identity-technician-earnings-permission.sql`: `technician.self.earnings.read` (organization), granted to `technician` only; pins updated |
+| Service Execution | `createServiceExecutionCompletedWork` / `completedWorkOfTechnicians` (public entry, contract test, 5 integration tests); spec amendment appended |
+| Commerce | `TechnicianWorkPort`, `PayoutRepository.listPayoutStatusesForWorkOrders` (no amount column selected; payee filter in SQL), `queries.getTechnicianEarnings`, `TECHNICIAN_EARNINGS_READ`, `EARNINGS_JOB_LIMIT = 50`; spec amendment appended; 7 integration tests |
+| API | `createTechnicianWorkAdapter` (Supply `ACTIVE` rows of the path's company, Service Execution completions); `GET /api/v1/technician/contractors/{contractorId}/earnings` (`getMyEarnings`, `sessionAge: 'technician'`); OpenAPI entry (`TechnicianEarningsResponse`, `additionalProperties: false`, no amount field) and generated client; route pins, Commerce and authorization matrix rows; 5 integration tests |
+| E2E composition | `apps/api/src/test-support/e2e-server.ts` now composes Commerce over the bootstrap's ports (no provider, no Commerce policy version, so every payment command fails closed as in the bootstrap); before this the E2E API served no Commerce route |
+| Technician app | `/earnings` (`EarningsScreen`, one panel per profile), `lib/earnings.ts` (`PAYOUT_STATUS_COPY`, `earningsDisplay`, `watchConnectivity`), nav link, route template, server codes, PWA non-critical page; source scans (one read, one button, no write, storage or amount) |
+| Browser | `tech-013-earnings-states.spec.ts` (mocked, contract-checked: every status, none, a failed re-read made stale then cleared, first-read error, refusal drops the list, 50 bound, empty, 360 px) and `tech-013-earnings.spec.ts` (unmocked: my completed job with no payout recorded, another company's and an unknown path refused, offline then reconnect); both match the `technician` project, so `scripts/ci-suites.mjs` needs no change (CI parts 3 and 4) |
+
+### 5.2 Deltas from the plan
+
+- An unknown payout status is not exercised in the browser: the contract check refuses a status outside the published enum, so its fallback words and code are held by the component tests only.
+- The E2E composition change above (not foreseen in section 3; needed for the unmocked journey).
+
+### 5.3 Checks
+
+| Check | Result |
+| --- | --- |
+| `db:validate` | OK, 122 migrations (0001..0122) |
+| Commerce unit / contract / integration | 564 / 5 / 293 passed |
+| Service Execution unit / integration | 403 / 313 passed |
+| Customer & Identity unit (pins) | 217 passed |
+| `apps/api` unit / contract | 1504 / 7 passed |
+| `apps/api` integration: `technician-earnings`, `commerce-matrix`, `authorization-matrix` | 31 passed |
+| `apps/technician` unit | 1702 passed, 1 todo |
+| `tests/architecture` | 251 passed |
+| `platform/api-contract` tests; `contracts:validate` | 77 passed; OK, 347 operations, generated artefacts current |
+| Browser, `technician` project, `tech-013` | 9 passed (local Chromium) |
+| Prettier on every changed file | clean |
+
+### 5.4 Broken by hand (each restored after)
+
+| Guard broken | Caught by |
+| --- | --- |
+| Payee filter removed from `PAYOUT_STATUSES_SQL` (another company's payout) | Commerce `earnings.integration.test.ts`: "another company's payout on my work order is never listed" |
+| An amount field added to each payout of the answer | Commerce `earnings.integration.test.ts`: "D-2: status only; no amount ... at any level" |
+| Adapter's company filter removed (another company's or colleague's jobs) | `apps/api` `technician-earnings.integration.test.ts`: 2 tests |
+| Adapter's `ACTIVE` filter removed (suspended technician) | the same suite: "refused alike: ... a suspended technician ..." |
+| `earningsDisplay` returns current when offline or after a failed re-read | `lib/earnings.test.ts`: 2 tests (D-11) |
+| A "Request payout" button added to the panel | `source-scan.test.ts`: "no payout action and nothing kept on the device" |
+

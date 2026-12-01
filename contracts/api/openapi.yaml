@@ -35060,8 +35060,7 @@ components:
                   properties:
                     status:
                       type: string
-                      enum:
-                        [NOT_ELIGIBLE, ELIGIBLE, HOLD, RELEASE_PENDING, RELEASED, PAID, FAILED]
+                      enum: [NOT_ELIGIBLE, ELIGIBLE, HOLD, RELEASE_PENDING, RELEASED, PAID, FAILED]
                     status_changed_at: { type: string, format: date-time }
     StaffPaymentResponse:
       description: 'A payment as staff see it (FIX-COM-002 D-20): the payer view with the payer and payee ids, the fee split with its policy version, every provider call the payment asked for and its reconciliation items. Never a provider reference, token or card field.'
