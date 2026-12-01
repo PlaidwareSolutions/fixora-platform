@@ -14,8 +14,8 @@ import {
  * FIX-INT-002 over the real pipeline, PostgreSQL and the real Customer & Identity `Authorizer`
  * (plan section 5):
  *
- * - Authorization (D-10, D-11): anonymous 401; a registered user with no role, a homeowner and an
- *   `ops_agent` 403 on all six routes; a `platform_admin` with one factor kind refused everywhere and
+ * - Authorization (D-10, D-11): anonymous 401; a registered user with no role, a homeowner, an
+ *   `ops_agent`, a technician and a contractor admin (partner) 403 on all six routes; a `platform_admin` with one factor kind refused everywhere and
  *   one with an old sign-in refused on DefineMetric only (the power action); none writes anything.
  * - DefineMetric: version 1 from the catalogue, 201, audited; an idempotent replay; a stale
  *   expected version is `VERSION_CONFLICT`; the catalogue holds no version 2 (409 up to date).
@@ -33,6 +33,21 @@ async function assignRole(api: IdentityApi, userId: string, roleKey: string): Pr
     "INSERT INTO identity.role_assignments (user_id, role_id, scope_type) SELECT $1, r.id, 'platform' FROM identity.roles r WHERE r.key = $2 AND NOT EXISTS (SELECT 1 FROM identity.role_assignments x WHERE x.user_id = $1 AND x.role_id = r.id AND x.revoked_at IS NULL) RETURNING id",
     [userId, roleKey],
   );
+}
+
+/** A partner member (`technician` or `contractor_admin`): a membership first, then the role (ADR-0012 R8). */
+async function partnerMember(api: IdentityApi, roleKey: string): Promise<Principal> {
+  const member = await activeUser(api);
+  const organizationId = randomUUID();
+  await api.admin.rows(
+    'INSERT INTO identity.organization_memberships (organization_id, user_id) VALUES ($1, $2) RETURNING id',
+    [organizationId, member.userId],
+  );
+  await api.admin.rows(
+    "INSERT INTO identity.role_assignments (user_id, role_id, scope_type, scope_id) SELECT $1, id, 'organization', $2 FROM identity.roles WHERE key = $3 RETURNING id",
+    [member.userId, organizationId, roleKey],
+  );
+  return member.principal;
 }
 
 /** A projection in `state`, by SQL (FIX-INT-004 creates them; no route does). */
@@ -87,6 +102,8 @@ describe('FIX-INT-002 the Intelligence staff routes (as the bootstrap composes t
   let nobody: Principal;
   let homeowner: Principal;
   let opsAgent: Principal;
+  let technician: Principal;
+  let contractorAdmin: Principal;
 
   const get = (principal: Principal | undefined, operationId: string, path: string) =>
     a().call({
@@ -164,6 +181,8 @@ describe('FIX-INT-002 the Intelligence staff routes (as the bootstrap composes t
     const agent = await activeUser(a());
     opsAgent = agent.principal;
     await assignRole(a(), agent.userId, 'ops_agent');
+    technician = await partnerMember(a(), 'technician');
+    contractorAdmin = await partnerMember(a(), 'contractor_admin');
     // the real Customer & Identity Authorizer over the seeded permissions (the migration of FIX-INT-002)
     a().authorizer.useReal();
   });
@@ -182,7 +201,7 @@ describe('FIX-INT-002 the Intelligence staff routes (as the bootstrap composes t
     () => get(principal, 'getModelEvaluation', `${BASE}/model-evaluations/${randomUUID()}`),
   ];
 
-  test('anonymous, no role, homeowner and ops_agent are refused on all six routes, and nothing is written', async () => {
+  test('anonymous, no role, homeowner, ops_agent, technician and contractor_admin (partner) are refused on all six routes, and nothing is written', async () => {
     const target = await projection(a(), 'CURRENT');
     const before = await counts();
     for (const [principal, status, code] of [
@@ -190,6 +209,8 @@ describe('FIX-INT-002 the Intelligence staff routes (as the bootstrap composes t
       [nobody, 403, 'AUTH_FORBIDDEN'],
       [homeowner, 403, 'AUTH_FORBIDDEN'],
       [opsAgent, 403, 'AUTH_FORBIDDEN'],
+      [technician, 403, 'AUTH_FORBIDDEN'],
+      [contractorAdmin, 403, 'AUTH_FORBIDDEN'],
     ] as const) {
       const label = principal === undefined ? 'anonymous' : principal.subject;
       for (const call of everyRoute(principal, target.key)) {
@@ -291,7 +312,7 @@ describe('FIX-INT-002 the Intelligence staff routes (as the bootstrap composes t
     );
     expect(dashboard.data).toMatchObject({ state: 'CURRENT', served_as_current: true });
     expect(dashboard.data.values).toEqual([expect.objectContaining({ value: withheld })]);
-    expect(JSON.stringify([metric.body, geo.body, dashboard.body])).not.toContain('500');
+    expect(JSON.stringify([metric.body, geo.body, dashboard.body])).not.toContain('"numerator":');
     const bad = await get(
       admin,
       'getAnalyticsMetric',
@@ -427,6 +448,41 @@ describe('FIX-INT-002 the small-group boundary over HTTP (a suite-composed minim
       { status: 'WITHHELD', reason: 'BELOW_MINIMUM_GROUP_SIZE' },
       { status: 'WITHHELD', reason: 'BELOW_MINIMUM_GROUP_SIZE' },
       { status: 'WITHHELD', reason: 'PROJECTION_NOT_CURRENT' },
+    ]);
+  });
+
+  test('geo density: a region at N is shown, a region below N is withheld, a market-only value is not listed (review minor 5)', async () => {
+    const defined = await a().call({
+      operationId: 'defineAnalyticsMetric',
+      method: 'POST',
+      path: `${BASE}/metrics/MANUAL_DISPATCHES/versions`,
+      body: { reason: 'listed' },
+      principal: admin,
+    });
+    expect(defined.status, JSON.stringify(defined.body)).toBe(201);
+    const current = await projection(a(), 'CURRENT');
+    const atN = randomUUID();
+    const belowN = randomUUID();
+    const shared = { metricKey: 'MANUAL_DISPATCHES', projectionId: current.id };
+    await value(a(), { ...shared, numerator: 5, hour: 2, serviceRegionId: atN });
+    await value(a(), { ...shared, numerator: 4, hour: 1, serviceRegionId: belowN });
+    await value(a(), { ...shared, numerator: 40, hour: 3 });
+    const geo = await a().call({
+      operationId: 'getAnalyticsGeoDensity',
+      method: 'GET',
+      path: `${BASE}/metrics/MANUAL_DISPATCHES/geo-density`,
+      principal: admin,
+    });
+    expect(geo.status, JSON.stringify(geo.body)).toBe(200);
+    expect(geo.data).toMatchObject({ level: 'SERVICE_REGION', minimum_group_size: 5 });
+    expect(
+      (geo.data.regions as { service_region_id: string; value: unknown }[]).map((r) => [
+        r.service_region_id,
+        r.value,
+      ]),
+    ).toEqual([
+      [atN, { status: 'SHOWN', numerator: 5, denominator: null }],
+      [belowN, { status: 'WITHHELD', reason: 'BELOW_MINIMUM_GROUP_SIZE' }],
     ]);
   });
 });

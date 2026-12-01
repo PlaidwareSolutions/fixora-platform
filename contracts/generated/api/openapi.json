@@ -34509,7 +34509,7 @@
       "get": {
         "operationId": "getModelEvaluation",
         "summary": "Read a model evaluation (staff, administrators only)",
-        "description": "GetModelEvaluation (FIX-INT-002 D-6; OD-W9-14): one model evaluation as structured fields only: the diagnostic case it evaluates, when consent was checked, the AI prediction (closed codes, a confidence from 0 to 1, the model, prompt and rule version ids) and the codes and instants of the human review, the technician confirmation and the final outcome, each null until recorded. Never the person the case is about, no source event id, no media, no free text. Every read is audited. An unknown id is 404 INTELLIGENCE_MODEL_EVALUATION_NOT_FOUND. Read only. Staff route: two factors and the staff session. Permission analytics-evaluation.read (platform_admin only).",
+        "description": "GetModelEvaluation (FIX-INT-002 D-6; OD-W9-14): one model evaluation as structured fields only: when consent was checked, the AI prediction (closed codes, a confidence from 0 to 1, the model, prompt and rule version ids) and the codes and instants of the human review, the technician confirmation and the final outcome, each null until recorded. Never the person, the diagnostic case id, a source event id, media or free text. Every read is audited. No route lists evaluations (a later Management row adds the list). An unknown id is 404 INTELLIGENCE_MODEL_EVALUATION_NOT_FOUND. Read only. Staff route: two factors and the staff session. Permission analytics-evaluation.read (platform_admin only).",
         "security": [
           {
             "bearerAuth": []
@@ -50129,7 +50129,7 @@
         }
       },
       "AnalyticsDisplayedValue": {
-        "description": "A value as a staff read shows it (FIX-INT-002 D-6; OD-W9-15). status SHOWN carries numerator and denominator (null for a count) and no reason; status WITHHELD carries only its reason, never a count.",
+        "description": "A value as a staff read shows it (FIX-INT-002 D-6; OD-W9-15). status SHOWN carries numerator and denominator (null for a count) and no reason; status WITHHELD carries only its reason: no numerator, no denominator, no value. One flat object because the response checker implements no oneOf; the domain tests hold the two shapes apart.",
         "type": "object",
         "required": [
           "status"
@@ -50145,14 +50145,16 @@
           },
           "numerator": {
             "type": "integer",
-            "minimum": 0
+            "minimum": 0,
+            "description": "SHOWN only. A WITHHELD value carries no numerator, no denominator and no other count or value."
           },
           "denominator": {
             "type": [
               "integer",
               "null"
             ],
-            "minimum": 1
+            "minimum": 1,
+            "description": "SHOWN only (null for a count). A WITHHELD value carries no denominator."
           },
           "reason": {
             "type": "string",
@@ -50160,7 +50162,8 @@
               "MINIMUM_GROUP_SIZE_UNDECIDED",
               "BELOW_MINIMUM_GROUP_SIZE",
               "PROJECTION_NOT_CURRENT"
-            ]
+            ],
+            "description": "WITHHELD only: why the value is withheld. A SHOWN value carries no reason."
           }
         }
       },
@@ -50671,11 +50674,10 @@
         }
       },
       "ModelEvaluationResponse": {
-        "description": "GetModelEvaluation (FIX-INT-002 D-6; OD-W9-14): structured fields only; never the person the case is about, no source event id, no media, no free text.",
+        "description": "GetModelEvaluation (FIX-INT-002 D-6; OD-W9-14): structured fields only; never the person, the diagnostic case id (a join key to one household's case), a source event id, media or free text.",
         "type": "object",
         "required": [
           "id",
-          "diagnostic_case_id",
           "consent_checked_at",
           "prediction",
           "human_review",
@@ -50687,10 +50689,6 @@
         "additionalProperties": false,
         "properties": {
           "id": {
-            "type": "string",
-            "format": "uuid"
-          },
-          "diagnostic_case_id": {
             "type": "string",
             "format": "uuid"
           },

@@ -56,12 +56,12 @@ All under `/api/v1/manage/analytics`, staff session rules (two factor kinds, sta
 | D-3 | Metric catalogue (OD-W9-13 A) | Five event-count metrics in code, version 1, values only: `SAFETY_ESCALATIONS` (count of `diagnosis_ai.safety_escalated`), `HUMAN_REVIEW_RATE` (`human_review_requested` / `ai_analysis_completed`), `MANUAL_DISPATCHES` (count of `marketplace_fulfillment.manual_dispatch_required`), `JOB_OFFER_ACCEPTANCE_RATE` (`job_accepted` / `job_offered`), `BOOKING_CONVERSION_RATE` (`service_requested` / `diagnostic_result_ready`). Every event is in the registry (`metric-catalog.test.ts`). No household metric (G-INT-001-1), no backlog gauge (FIX-OBS-003's), no payload-derived metric, no money | Metrics from payload fields; repeat or referral rates | FIX-INT-004 computes them |
 | D-4 | DefineMetric | The definition is the catalogue's, never the request's (closed body: `expected_version`, `reason`). `expected_version` is the newest defined version, absent only for the first; a missing or stale one is `VERSION_CONFLICT` (`details.current_version`); no later catalogue version is `INTELLIGENCE_METRIC_UP_TO_DATE`. The repository numbers the version; a mismatch is `INTELLIGENCE_WRITE_CONFLICT`. A staff **power action** (OD-INT-002-01, told under OD-W8-24 A) | Definitions taken from the body | |
 | D-5 | RebuildProjection | Under the version read: `CURRENT -> STALE -> REBUILDING` (`markStale`, then `startRebuild`) or `STALE -> REBUILDING`, then `clearFacts` and `clearMetricValues`, in one transaction, audited; `PENDING` and `REBUILDING` are the machine's refusal. Not a power action (re-derives the same content) | A separate MarkStale route | FIX-INT-004's rebuild job completes it |
-| D-6 | Suppression and consent | `MINIMUM_GROUP_SIZE = null`: every value is `WITHHELD` (`MINIMUM_GROUP_SIZE_UNDECIDED`). Once named, a value is shown only when each of its counts reaches N (a ratio: both terms), else `BELOW_MINIMUM_GROUP_SIZE`. `RecordModelEvaluation` (system, no route) reads the consent live before every write; no reader, a throw or another answer is `UNVERIFIED`, `NOT_GRANTED` refused; the API binds none | Showing counts above an assumed N | The row recording N changes one constant (G-INT-002-1) |
+| D-6 | Suppression and consent | `MINIMUM_GROUP_SIZE = null`: every value is `WITHHELD` (`MINIMUM_GROUP_SIZE_UNDECIDED`). The primary rule built for later: a value is shown only when each of its counts reaches N (a ratio: both terms), else `BELOW_MINIMUM_GROUP_SIZE`. Naming N alone is **not sufficient** (review M-2): complement (9 of 10 at N = 5 reveals a group of 1) and differencing (a market total minus the shown regions reveals a withheld region) need complement and secondary suppression, which is OD-INT-002-02; until it is answered everything stays withheld. `RecordModelEvaluation` (system, no route) reads the consent live before every write; no reader, a throw or another answer is `UNVERIFIED`, `NOT_GRANTED` refused; the API binds none | Showing counts above an assumed N | The row recording N changes one constant, only after G-INT-002-1 and OD-INT-002-02 are answered |
 | D-7 | Non-current projections | A value whose projection fails `servedAsCurrent` is withheld `PROJECTION_NOT_CURRENT`; the dashboard lists values only while `CURRENT` and states `served_as_current` | Serving stale values with a flag | |
 | D-8 | DTOs | Purpose-built, snake case, ISO instants; every count a `{status, ...}` value; reads carry `minimum_group_size` and `has_more`; one page, newest period first | Persistence rows | |
-| D-9 | No person, no free text | No DTO carries `subject_user_id`, source event ids, media, text, contact data, an address or anything below a service region; `intelligence-contract.test.ts` walks every published answer schema (forbidden names; every string uuid, date-time, enum or pattern) | | |
+| D-9 | No person, no free text | No DTO carries `subject_user_id`, the diagnostic case id (a direct join key to one household's case; review M-1), source event ids, media, text, contact data, an address or anything below a service region; `intelligence-contract.test.ts` walks every published answer schema (forbidden names; every string uuid, date-time, enum or pattern) | | |
 | D-10 | Authorization | Four keys, `platform_admin` only (OD-W9-06 shape), seeded by `0114` (owner Customer & Identity, R11); `ops_agent` holds none (forbidden prefix `analytics`); the evaluation read has its own key (person-adjacent data) | One key for all | |
-| D-11 | Reasons and audit | A reason (1 to 1000 characters, no control character) on both commands, kept in the audit row only; every GetModelEvaluation read is audited; logs carry no id | | |
+| D-11 | Reasons and audit | A reason (1 to 1000 characters, no control character) on both commands, kept in the audit row only; every GetModelEvaluation read is audited; a log line carries the operation and the Intelligence aggregate id only, never a user, subject, case, reason or source event id (the log-needle test) | | |
 | D-12 | Errors | Owner FIX-INT-002: `INTELLIGENCE_REQUEST_INVALID` (400, `details.fields`), `INTELLIGENCE_METRIC_NOT_IN_CATALOG` (404), `INTELLIGENCE_METRIC_UP_TO_DATE` (409), `INTELLIGENCE_EVALUATION_CONSENT_NOT_GRANTED` (422 POLICY, `details.reason`) | | |
 | D-13 | Boundary | The application layer may import `platform-audit`, `platform-auth`, `platform-observability` (`boundary.test.ts`, with a probe); no other domain | | |
 | D-14 | Domain operation keys | FIX-INT-002 writes none (HTTP idempotency covers the staff commands), so the key class `intelligence-aggregate-operation` is activated by FIX-INT-004 with the first consumer that writes one; the registry blocker, its pin, the README and the repository comment say so | Activating a job over a table nothing writes | FIX-INT-004 |
@@ -86,13 +86,16 @@ All under `/api/v1/manage/analytics`, staff session rules (two factor kinds, sta
 | OD-W9-16 A | No forecasts | Not built |
 | **OD-INT-002-01 (new)** | DefineMetric a power action | Adopted A under OD-W8-24 A, founder told |
 | **G-INT-002-1 (new, lead item)** | Event counts versus households for N | Every count withheld |
+| **OD-INT-002-02 (new, owner; ask)** | Complement and secondary (differencing) suppression before any value is shown | Every count withheld (N null) |
 
 Registered in `docs/execution/wave-9/founder-decisions-needed.md` section 6.
 
 ## 7. Hand-offs
 
+- **FIX-INT-004 (rebuild race):** every writer of facts or metric values locks the projection `FOR SHARE` (or writes under its version) in its transaction, so a fact cannot land after a rebuild's delete and survive into the rebuilt content (review minor 6).
+- **GetModelEvaluation** returns one evaluation by id only; no route lists evaluations yet (a later Management row adds the list). The DTO carries no diagnostic case id (review M-1).
 - **FIX-INT-004:** compose `RecordModelEvaluation` in the worker with a consent reader once OD-W9-14 is answered; complete rebuilds (`completeRebuild` at the source head); compute values for the D-3 catalogue; activate `intelligence-aggregate-operation` with the first consumer that writes a key (D-14).
-- **The row that records N:** change `MINIMUM_GROUP_SIZE` and its pin in `apps/api/src/composition/intelligence.test.ts`; answer G-INT-002-1 first.
+- **The row that records N:** change `MINIMUM_GROUP_SIZE` and its pin in `apps/api/src/composition/intelligence.test.ts`; answer G-INT-002-1 and OD-INT-002-02 first (complement and secondary suppression are not built).
 - **The lead:** renumber `0114`; tell the founder OD-INT-002-01.
 
 ## 8. Break-by-hand record
@@ -137,3 +140,36 @@ Run on 2026-12-01 in the builder worktree, Node 24.21.0, PostgreSQL 16 (`fixora_
 | `node scripts/engineering-control/check-planning-docs.mjs` | OK (250 files) |
 | `pnpm format:check` | all files pass |
 | Break-by-hand | 11 of 11 (section 8); tree restored |
+
+## 10. Review record (tier STANDARD)
+
+Independent review on 2026-12-01 of head `75b4faac`: approve with fixes, no blocker. Every ruling applied in one fix-round commit (no migration change, nothing renumbered, `main` not merged).
+
+| Finding | Ruling | Applied |
+| --- | --- | --- |
+| M-1 GetModelEvaluation returned `diagnostic_case_id`, a direct join key to one household's case | Drop it | Removed from `ModelEvaluationView`, `evaluationView`, `ModelEvaluationResponse` (artefacts regenerated); `case` added to the contract walk's forbidden names; the application suite asserts the case id is absent. No route lists evaluations yet (a later Management row adds the list) |
+| M-2 "Each count reaches N" is not sufficient once N is named (complement, differencing) | Register and reword, no code | OD-INT-002-02 (owner; ask) in the register, section 6, placeholder: everything stays withheld; D-6, both specification amendments and the `suppression.ts` comment reworded |
+| m-1 The flattened displayed value does not say a WITHHELD value carries no count | Describe it; keep the flat object (`response-schema.ts` has no `oneOf`) | Field descriptions in `AnalyticsDisplayedValue` |
+| m-2 The walk let an untyped node or an array without items pass | Flag both, with a probe | `intelligence-contract.test.ts` (new probe test) |
+| m-3 The log needle covered DefineMetric only | Add RecordModelEvaluation and GetModelEvaluation with a needle subject, case and reason | Application suite: no user, subject, case, reason or source event id in any log line (the Intelligence aggregate id is the log context by design; D-11 reworded) |
+| m-4 The negative loop missed partner actors | Add them | Technician and contractor admin (organization-scoped, with membership) refused 403 on all six routes |
+| m-5 No geo-density region below N | Add it | Second API suite: a region at N shown, one below N withheld, a market-only value not listed |
+| m-6 A FIX-INT-004 writer could land a fact after a rebuild's delete | Hand-off | Section 7 and `FIX-INT-004.md` "Hand-offs carried in": writers lock the projection `FOR SHARE` or write under its version |
+| m-7 D-14 not carried into FIX-INT-004 | Add it (D-14 upheld) | `FIX-INT-004.md` "Hand-offs carried in" |
+| m-8 Status | Stays IN PROGRESS; the lead sets DONE in the pull request | Unchanged |
+
+Found while applying: the routes suite's "no count is published" check searched the body for `500`, which a random id or instant can contain (it failed once on this run); it now checks that no `"numerator":` key is published at all.
+
+Gates after the round:
+
+| Gate | Result |
+| --- | --- |
+| `domains/intelligence` lint, typecheck | clean |
+| `domains/intelligence` unit / contract / integration | 20 files, 185 tests / 4 tests / 7 files, 63 tests passed |
+| `apps/api` lint, typecheck | clean |
+| `apps/api` unit | 72 files, 1452 tests passed |
+| `apps/api` integration (`intelligence-routes`, `authorization-matrix`) | 2 files, 15 tests passed (`intelligence-routes`: 8) |
+| `pnpm run contracts:validate` | OK, 324 operations, artefacts current, baseline compared |
+| `pnpm format:check` | all files pass |
+| `node scripts/engineering-control/check-planning-docs.mjs` | OK (250 files) |
+| `scripts/validate-workspace.domains.test.mjs` (the manifest transcription) | 29 of 29 passed |

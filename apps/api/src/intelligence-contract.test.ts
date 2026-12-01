@@ -25,9 +25,12 @@ const OPERATIONS = [
   ['get', '/api/v1/manage/analytics/model-evaluations/{evaluationId}', '200'],
 ] as const;
 
-/** Property names no Intelligence answer may carry (a fragment of the name is enough). */
+/**
+ * Property names no Intelligence answer may carry (a fragment of the name is enough). `case`: a
+ * diagnostic case id is a direct join key to one household's case (review M-1).
+ */
 const FORBIDDEN =
-  /media|photo|image|video|audio|file|attachment|note|text|comment|description|message|email|phone|contact|address|street|postcode|postal|zip|latitude|longitude|coordinate|geo_point|community|subject|user_id|person|name|source_event/i;
+  /media|photo|image|video|audio|file|attachment|note|text|comment|description|message|email|phone|contact|address|street|postcode|postal|zip|latitude|longitude|coordinate|geo_point|community|subject|user_id|person|name|source_event|case/i;
 
 function deref(schema: unknown): Record<string, unknown> {
   if (!isRecord(schema)) throw new TypeError('not a schema');
@@ -45,7 +48,10 @@ function typesOf(schema: Record<string, unknown>): string[] {
   return Array.isArray(type) ? type.map(String) : typeof type === 'string' ? [type] : [];
 }
 
-/** Every finding of one schema tree: a forbidden property or an unconstrained string. */
+/**
+ * Every finding of one schema tree: a forbidden property, an unconstrained string, an open object,
+ * a node with no type and no composition (it would admit anything), or an array without items.
+ */
 function findings(schema: unknown, at: string, out: string[], seen: Set<unknown>): void {
   const node = deref(schema);
   if (seen.has(node)) return;
@@ -59,6 +65,10 @@ function findings(schema: unknown, at: string, out: string[], seen: Set<unknown>
     }
   }
   const types = typesOf(node);
+  const composed = ['oneOf', 'anyOf', 'allOf'].some((branch) => Array.isArray(node[branch]));
+  if (types.length === 0 && !composed) out.push(`${at}: an untyped node`);
+  if (types.includes('array') && node.items === undefined)
+    out.push(`${at}: an array without items`);
   if (types.includes('object') && node.additionalProperties !== false) {
     out.push(`${at}: an open object`);
   }
@@ -117,6 +127,29 @@ describe('FIX-INT-002 the published Intelligence answers', () => {
       'probe.notes: a forbidden property',
       'probe.notes: an unconstrained string',
       'probe.subject_user_id: a forbidden property',
+    ]);
+  });
+
+  test('the walk finds an untyped node, an array without items and a case id (the check is live)', () => {
+    const out: string[] = [];
+    findings(
+      {
+        type: 'object',
+        additionalProperties: false,
+        properties: {
+          anything: {},
+          codes: { type: 'array' },
+          diagnostic_case_id: { type: 'string', format: 'uuid' },
+        },
+      },
+      'probe',
+      out,
+      new Set(),
+    );
+    expect(out).toEqual([
+      'probe.anything: an untyped node',
+      'probe.codes: an array without items',
+      'probe.diagnostic_case_id: a forbidden property',
     ]);
   });
 });

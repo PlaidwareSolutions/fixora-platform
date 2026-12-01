@@ -94,10 +94,12 @@ export interface EvaluationStageView {
   readonly recorded_at: string;
 }
 
-/** GetModelEvaluation: structured fields only (OD-W9-14); no person, no source event id. */
+/**
+ * GetModelEvaluation: structured fields only (OD-W9-14); no person, no source event id and no
+ * diagnostic case id (a direct join key to one household's case; review M-1, plan D-9).
+ */
 export interface ModelEvaluationView {
   readonly id: string;
-  readonly diagnostic_case_id: string;
   readonly consent_checked_at: string;
   readonly prediction: {
     readonly outcome: string;

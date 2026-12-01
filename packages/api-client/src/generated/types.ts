@@ -3589,7 +3589,7 @@ export type RebuildAnalyticsProjectionRequest = {
   readonly reason: string;
 };
 
-/** A value as a staff read shows it (FIX-INT-002 D-6; OD-W9-15). status SHOWN carries numerator and denominator (null for a count) and no reason; status WITHHELD carries only its reason, never a count. */
+/** A value as a staff read shows it (FIX-INT-002 D-6; OD-W9-15). status SHOWN carries numerator and denominator (null for a count) and no reason; status WITHHELD carries only its reason: no numerator, no denominator, no value. One flat object because the response checker implements no oneOf; the domain tests hold the two shapes apart. */
 export type AnalyticsDisplayedValue = {
   readonly status: "SHOWN" | "WITHHELD";
   readonly numerator?: number;
@@ -3710,10 +3710,9 @@ export type AnalyticsEvaluationStage = {
   readonly recorded_at: string;
 } | null;
 
-/** GetModelEvaluation (FIX-INT-002 D-6; OD-W9-14): structured fields only; never the person the case is about, no source event id, no media, no free text. */
+/** GetModelEvaluation (FIX-INT-002 D-6; OD-W9-14): structured fields only; never the person, the diagnostic case id (a join key to one household's case), a source event id, media or free text. */
 export type ModelEvaluationResponse = {
   readonly id: string;
-  readonly diagnostic_case_id: string;
   readonly consent_checked_at: string;
   readonly prediction: {
     readonly outcome: AnalyticsCode;

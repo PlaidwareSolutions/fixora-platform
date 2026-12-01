@@ -318,7 +318,6 @@ function evaluationView(evaluation: ModelEvaluation): ModelEvaluationView {
   const p = evaluation.prediction;
   return Object.freeze({
     id: evaluation.id,
-    diagnostic_case_id: evaluation.diagnosticCaseId,
     consent_checked_at: iso(evaluation.consentCheckedAt),
     prediction: Object.freeze({
       outcome: p.outcome,

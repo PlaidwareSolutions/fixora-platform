@@ -16,6 +16,7 @@ import { metricRepository } from '../../infrastructure/repositories/metric-repos
 import { projectionRepository } from '../../infrastructure/repositories/projection-repository.js';
 import { evaluationRepository } from '../../infrastructure/repositories/evaluation-repository.js';
 import {
+  NEEDLE_CASE,
   NEEDLE_USER,
   appRejection,
   at,
@@ -527,13 +528,14 @@ describe('FIX-INT-002: Intelligence commands and queries', () => {
       );
       expect(view).toMatchObject({
         id: opened.data.evaluation_id,
-        diagnostic_case_id: input.diagnosticCaseId,
         consent_checked_at: clockAt.toISOString(),
         human_review: { code: 'CONFIRMED', recorded_at: later(5).toISOString() },
         technician_confirmation: null,
       });
       const text = JSON.stringify(view);
       expect(text).not.toContain(input.subjectUserId);
+      expect(text).not.toContain(input.diagnosticCaseId);
+      expect(view).not.toHaveProperty('diagnostic_case_id');
       expect(text).not.toContain(input.prediction.sourceEventId);
       expect(text).not.toContain(review.value.sourceEventId);
       const audits = await auditsOf(viewer.userId);
@@ -547,12 +549,37 @@ describe('FIX-INT-002: Intelligence commands and queries', () => {
     });
   });
 
-  test('no log line carries a user id or a subject (specification section 19)', async () => {
+  test('no log line carries a user id, a subject, a case or a reason (specification section 19; review minor 3)', async () => {
+    const NEEDLE_SUBJECT = '7e3a0c11-5d1f-4c6b-9a2e-0000005ab1ec';
+    const NEEDLE_REASON = 'needle-reason-7e3a0c11';
     const actor = user(NEEDLE_USER);
-    await appRejection(define(main, actor, 'SAFETY_ESCALATIONS', { reason: 'again' }));
-    await define(main, actor, 'JOB_OFFER_ACCEPTANCE_RATE', { reason: 'list' });
+    await appRejection(define(main, actor, 'SAFETY_ESCALATIONS', { reason: NEEDLE_REASON }));
+    await define(main, actor, 'JOB_OFFER_ACCEPTANCE_RATE', { reason: NEEDLE_REASON });
+    // RecordModelEvaluation, refused (no reader) and written (granted), then GetModelEvaluation
+    const p = newPrediction({ diagnosticCaseId: NEEDLE_CASE, subjectUserId: NEEDLE_SUBJECT });
+    const input = {
+      stage: 'AI_PREDICTION' as const,
+      diagnosticCaseId: p.diagnosticCaseId,
+      subjectUserId: p.subjectUserId,
+      prediction: p.prediction,
+    };
+    await appRejection(run((tx) => main.commands.recordModelEvaluation(tx, input)));
+    consent = () => Promise.resolve('GRANTED');
+    const opened = await run((tx) => named.commands.recordModelEvaluation(tx, input));
+    consent = undefined;
+    await ctx(() => main.queries.getModelEvaluation(actor, opened.data.evaluation_id));
     const lines = JSON.stringify(sink.records);
     expect(lines).toContain('intelligence operation');
-    expect(lines).not.toContain(NEEDLE_USER);
+    // the Intelligence aggregate id is the log context by design; nothing that names a person is
+    expect(lines).toContain(opened.data.evaluation_id);
+    for (const needle of [
+      NEEDLE_USER,
+      NEEDLE_SUBJECT,
+      NEEDLE_CASE,
+      NEEDLE_REASON,
+      p.prediction.sourceEventId,
+    ]) {
+      expect(lines, needle).not.toContain(needle);
+    }
   });
 });

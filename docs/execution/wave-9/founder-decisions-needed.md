@@ -416,6 +416,14 @@ Registered by `docs/implementation/FIX-INT-002-plan.md` (section 6). Neither cha
 - **Options.** (A) DefineMetric is a power action; RebuildProjection is not. (B) Both. (C) Neither.
 - **Engineering recommendation.** A (built). **Placeholder:** A.
 
+### OD-INT-002-02 Complement and secondary suppression before any count is shown (owner; privacy mechanics; ask, with OD-W9-15)
+
+- **Question.** Once the minimum group size N is named, is "each count a value is made of reaches N" enough, or must complement and secondary suppression also be applied before any value is shown?
+- **Why.** The primary rule alone leaks small groups. Complement: a ratio of 9 of 10 at N = 5 is shown (both terms reach 5) and reveals a group of 1 (the 10 - 9 who did not). Differencing: a market total minus the shown service regions of that market reveals a withheld region's count. Both were raised by the FIX-INT-002 review (M-2).
+- **Blocks.** Showing any count once N is named.
+- **Options.** (A) Require both: a ratio is shown only when its complement also reaches N, and a withheld cell forces enough related cells withheld that no total reveals it. (B) Complement only. (C) Neither (the primary rule alone).
+- **Engineering recommendation.** A. **Placeholder (fails closed):** everything stays withheld (`MINIMUM_GROUP_SIZE` is `null`); naming N alone does not show a value until this is answered.
+
 ### G-INT-002-1 Event counts and the minimum group size (lead item; raised by the FIX-INT-002 plan, section 6)
 
 - **Question.** OD-W9-15's minimum N is about groups of people (households). Every Intelligence value is a count of canonical events per market or service region (FIX-INT-001 D-6; G-INT-001-1): one household can raise several events, so an event count of N can be fewer than N households. When the owner names N, is it applied to event counts as they are, or does a metric need a distinct-household count first?
