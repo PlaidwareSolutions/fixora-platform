@@ -172,6 +172,11 @@ export interface CampaignChildWrite<T> {
 export interface CampaignRepository {
   createCampaign(tx: Transaction, input: NewCampaign): Promise<Campaign>;
   loadCampaign(tx: Transaction, id: string): Promise<Campaign | undefined>;
+  /**
+   * FIX-GROW-002 review m-3: the campaign read under a `FOR SHARE` row lock held to the end of the
+   * caller's transaction, so a pause or completion (which updates the row) waits for it.
+   */
+  lockCampaignForShare(tx: Transaction, id: string): Promise<Campaign | undefined>;
   saveCampaignState(tx: Transaction, change: CampaignStateChange): Promise<Campaign>;
   /** The next version number of the campaign, taken under its compare-and-set. */
   createVersion(

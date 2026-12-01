@@ -8,20 +8,27 @@ import type {
   CampaignVersionContents,
   Segment,
 } from '../../domain/aggregates/model.js';
-import { GROWTH_LIFECYCLE_RULE_UNDECIDED } from '../../domain/errors/growth-application-errors.js';
+import {
+  GROWTH_CAMPAIGN_NOT_RUNNING,
+  GROWTH_LIFECYCLE_RULE_UNDECIDED,
+} from '../../domain/errors/growth-application-errors.js';
 import {
   GROWTH_CAMPAIGN_NOT_FOUND,
   GROWTH_CAMPAIGN_RECIPIENT_NOT_FOUND,
   GROWTH_CAMPAIGN_RUN_NOT_FOUND,
   GROWTH_CAMPAIGN_VERSION_NOT_FOUND,
 } from '../../domain/errors/growth-errors.js';
-import { GROWTH_PRECONDITION_NOT_MET } from '../../domain/errors/growth-rule-errors.js';
+import {
+  GROWTH_PRECONDITION_NOT_MET,
+  GROWTH_SEND_NOT_PERMITTED,
+} from '../../domain/errors/growth-rule-errors.js';
 import {
   type RecipientMove,
   evaluateRecipient,
   recordConversion,
   sendDecision,
 } from '../../domain/state-machines/recipient-operations.js';
+import { readConsentFreshness } from '../../domain/state-machines/recipient-facts.js';
 import { isCode, isUuid } from '../../domain/value-objects/checks.js';
 import { isLifecycleStateName } from '../../domain/value-objects/vocabulary.js';
 import { type RecipientStatusView, toRecipientStatus } from '../queries/dto.js';
@@ -67,7 +74,12 @@ async function loadRecipient(
   return recipient;
 }
 
-/** The run, campaign, version and audience a recipient is decided against. */
+/**
+ * The run, campaign, version and audience a recipient is decided against. The campaign row is
+ * share-locked here, before any port read (review m-3): a pause or completion waits for this
+ * transaction, so the campaign state the decision reads holds until it commits, however long the
+ * port reads take.
+ */
 async function loadContext(
   runtime: GrowthRuntime,
   tx: Transaction,
@@ -76,7 +88,7 @@ async function loadContext(
   const { runs, campaigns, audiences } = runtime.repositories;
   const run = await runs.loadRun(tx, recipient.campaignRunId);
   if (run === undefined) throw new AppError(GROWTH_CAMPAIGN_RUN_NOT_FOUND);
-  const campaign = await campaigns.loadCampaign(tx, run.campaignId);
+  const campaign = await campaigns.lockCampaignForShare(tx, run.campaignId);
   if (campaign === undefined) throw new AppError(GROWTH_CAMPAIGN_NOT_FOUND);
   const contents = await campaigns.loadVersionContents(tx, run.campaignVersionId);
   if (contents === undefined) throw new AppError(GROWTH_CAMPAIGN_VERSION_NOT_FOUND);
@@ -163,6 +175,12 @@ export function evaluateRecipientCommand(
         };
       }
       const context = await loadContext(runtime, tx, recipient);
+      // review m-7: only a running campaign decides anybody; nothing is read through a port first
+      if (context.campaign.state !== 'RUNNING') {
+        throw new AppError(GROWTH_CAMPAIGN_NOT_RUNNING, {
+          details: { state: context.campaign.state },
+        });
+      }
       const { ports, clock } = runtime;
       const audience = await readAudience(
         ports,
@@ -233,6 +251,13 @@ export function requestCampaignSendCommand(
           aggregateId: recipientId,
           data: toRecipientStatus(recipient),
         };
+      }
+      // review m-7: with no freshness bound (G-GROW-003-1) no send can be requested, so the ports
+      // are not read at all; the recipient stays ELIGIBLE
+      if (readConsentFreshness(runtime.consentFreshness) === undefined) {
+        throw new AppError(GROWTH_SEND_NOT_PERMITTED, {
+          details: { reason: 'CONSENT_FRESHNESS_UNDECIDED' },
+        });
       }
       const context = await loadContext(runtime, tx, recipient);
       const { ports, clock } = runtime;

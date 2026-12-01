@@ -24,9 +24,9 @@ describe('FIX-GROW-001: every repository method refuses a call outside a transac
       'operationRepository',
       'recipientRepository',
     ]);
-    // 33 FIX-GROW-001 methods, plus the five FIX-GROW-002 adds (decisions, validation, approval,
-    // drafters and recipient counts)
-    expect(entries).toHaveLength(38);
+    // 33 FIX-GROW-001 methods, plus the six FIX-GROW-002 adds (decisions, validation, approval,
+    // drafters, recipient counts and the campaign share lock of review m-3)
+    expect(entries).toHaveLength(39);
   });
 
   test.each(entries)('$name', async ({ call }) => {

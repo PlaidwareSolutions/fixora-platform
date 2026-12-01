@@ -26,6 +26,7 @@ import {
   job,
   newStaff,
   running,
+  scheduled,
   staff,
   withContext,
 } from './application.test-support.js';
@@ -80,6 +81,33 @@ describe('FIX-GROW-002: the recipient commands', () => {
     );
 
   describe('EvaluateRecipient', () => {
+    test('review m-7: a campaign that is not RUNNING decides nobody; no port is read', async () => {
+      const r = await recipientOf(await scheduled(h.app, inTx, people));
+      h.scripted.calls.length = 0;
+      const error = await appRejection(evaluate(r.id));
+      expect(error.code).toBe('GROWTH_CAMPAIGN_NOT_RUNNING');
+      expect(error.details).toEqual({ state: 'SCHEDULED' });
+      expect(h.scripted.calls).toEqual([]);
+      expect((await h.app.queries.getRecipientStatus(r.id)).state).toBe('CANDIDATE');
+    });
+
+    test('review m-7: a paused campaign decides nobody', async () => {
+      const run = await running(h.app, inTx, people);
+      const r = await recipientOf(run);
+      await inTx((tx) =>
+        h.app.commands.pauseCampaign(tx, {
+          actor: staff(people.approver),
+          campaignId: run.campaignId,
+          expectedVersion: run.version,
+          reason: REASON,
+        }),
+      );
+      h.scripted.calls.length = 0;
+      expect((await appRejection(evaluate(r.id))).code).toBe('GROWTH_CAMPAIGN_NOT_RUNNING');
+      expect(h.scripted.calls).toEqual([]);
+      expect((await h.app.queries.getRecipientStatus(r.id)).state).toBe('CANDIDATE');
+    });
+
     test('OD-W9-05 undecided: a reachable recipient is SUPPRESSED, frequency policy undecided', async () => {
       const r = await recipientOf(await running(h.app, inTx, people));
       h.scripted.frequency = UNDECIDED;
@@ -245,6 +273,9 @@ describe('FIX-GROW-002: the recipient commands', () => {
       const { r } = await eligible();
       const error = await appRejection(send(r.id));
       expect(error.code).toBe('GROWTH_SEND_NOT_PERMITTED');
+      expect(error.details).toEqual({ reason: 'CONSENT_FRESHNESS_UNDECIDED' });
+      // review m-7: refused before any port read
+      expect(h.scripted.calls).toEqual([]);
       expect((await h.app.queries.getRecipientStatus(r.id)).state).toBe('ELIGIBLE');
     });
 
@@ -278,6 +309,37 @@ describe('FIX-GROW-002: the recipient commands', () => {
         state: 'SUPPRESSED',
         reason_code: 'CONSENT_UNKNOWN',
       });
+    });
+
+    test('review m-3: a pause started during the port reads waits for the send request to commit', async () => {
+      setUp({ consentFreshness: TEST_FRESHNESS });
+      const { run, r } = await eligible();
+      let pause: Promise<unknown> | undefined;
+      let pauseSettled = false;
+      h.scripted.onContactRead = () => {
+        h.scripted.onContactRead = undefined;
+        pause = inTx((tx) =>
+          h.app.commands.pauseCampaign(tx, {
+            actor: staff(people.approver),
+            campaignId: run.campaignId,
+            expectedVersion: run.version,
+            reason: REASON,
+          }),
+        ).finally(() => {
+          pauseSettled = true;
+        });
+      };
+      // the pause gets every chance to run while the send's port reads are in flight
+      h.scripted.frequency = new Promise((resolve) => {
+        setTimeout(() => {
+          resolve(PERMIT);
+        }, 300);
+      });
+      const result = await send(r.id);
+      expect(pauseSettled).toBe(false);
+      expect(result.data.state).toBe('SEND_REQUESTED');
+      await pause;
+      expect((await h.app.queries.getCampaign(run.campaignId)).state).toBe('PAUSED');
     });
 
     test('no send is requested once the campaign is paused', async () => {

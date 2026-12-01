@@ -65,7 +65,8 @@ export const PERMIT: FrequencyPolicyAnswer = Object.freeze({
 export const DENY: FrequencyPolicyAnswer = Object.freeze({ ...PERMIT, decision: 'DENY' });
 export const UNDECIDED: FrequencyPolicyAnswer = Object.freeze({ kind: 'UNDECIDED' });
 
-type Answer<T> = T | Error;
+/** A scripted answer: a value, a failure, or a value that arrives later (a slow port). */
+type Answer<T> = T | Error | Promise<T>;
 const settle = <T>(answer: Answer<T>): Promise<T> =>
   answer instanceof Error ? Promise.reject(answer) : Promise.resolve(answer);
 
@@ -173,7 +174,8 @@ export function newStaff(scripted: ScriptedPorts): Staff {
 }
 
 export const REASON = 'Autumn reminder agreed in the weekly planning call';
-export const SCHEDULED_FOR = '2026-12-10T09:00:00Z';
+/** A run date a week ahead of now: a past date is refused (review nit). */
+export const SCHEDULED_FOR = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString();
 
 export interface Drafted {
   readonly campaignId: string;

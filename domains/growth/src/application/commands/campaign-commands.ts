@@ -355,6 +355,10 @@ export function scheduleCampaignCommand(
     if (scheduledFor === undefined) invalid.push('scheduled_for');
     const target = readTarget(input, name, invalid);
     if (scheduledFor === undefined) throw requestInvalid(['scheduled_for']);
+    // a run is scheduled for the future: a date already past is refused before anything is read
+    if (scheduledFor.getTime() <= runtime.clock().getTime()) {
+      throw requestInvalid(['scheduled_for']);
+    }
     const { campaigns, runs } = runtime.repositories;
     const campaign = await loadForCommand(runtime, tx, target.campaignId, target.expectedVersion);
     const version = await campaigns.loadVersion(tx, input.campaignVersionId as string);

@@ -31,8 +31,8 @@ commands, the system recipient commands, the six queries and the ports (Customer
 contact facts and staff grants, Home Intelligence property region, Trust & Risk frequency
 policy). `@fixora/domain-growth/application` is the composition-root entry; `apps/api` composes
 the port adapters and serves fourteen staff routes under `/api/v1/manage/growth`. Migration
-`0118_growth-campaign-approval.sql` records who drafted, validated and approved, and freezes a
-version from validation; `0119_identity-growth-campaign-permissions.sql` seeds the four
+`0117_growth-campaign-approval.sql` records who drafted, validated and approved, and freezes a
+version from validation; `0118_identity-growth-campaign-permissions.sql` seeds the four
 `campaign.*` permissions to `platform_admin` only. A second staff member approves each campaign
 (OD-W9-06). Every unknown fact suppresses the recipient; with no frequency policy, every
 recipient is suppressed, and with no consent-read freshness bound no send is requested. The plan

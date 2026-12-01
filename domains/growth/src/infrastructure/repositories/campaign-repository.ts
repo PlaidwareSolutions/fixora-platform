@@ -281,6 +281,13 @@ export function createCampaignRepository(): CampaignRepository {
       return row === undefined ? undefined : toCampaign(row);
     },
 
+    async lockCampaignForShare(tx: Transaction, id) {
+      assertTransaction(tx, 'lockCampaignForShare');
+      assertThat(isUuid(id), 'lockCampaignForShare', 'id', 'a lowercase uuid');
+      const row = (await tx.query<CampaignRow>(`${SELECT_SQL} FOR SHARE`, [id])).rows[0];
+      return row === undefined ? undefined : toCampaign(row);
+    },
+
     async saveCampaignState(tx: Transaction, change) {
       const operation = 'saveCampaignState';
       assertTransaction(tx, operation);

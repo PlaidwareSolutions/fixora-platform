@@ -51,6 +51,19 @@ export const GROWTH_DRAFTER_UNKNOWN = defineError({
   owner: OWNER,
 });
 
+/**
+ * Review m-7: a recipient is evaluated only while its campaign is `RUNNING` (a scheduled, paused or
+ * completed campaign decides nobody). `details.state`: the campaign's state. Nothing is read or written.
+ */
+export const GROWTH_CAMPAIGN_NOT_RUNNING = defineError({
+  code: 'GROWTH_CAMPAIGN_NOT_RUNNING',
+  category: 'CONFLICT',
+  status: 409,
+  retryable: false,
+  message: 'The campaign is not running.',
+  owner: OWNER,
+});
+
 /** D-8 (the FIX-PLAT-010 D-16 rule): the approver no longer holds `campaign.approve`. */
 export const GROWTH_APPROVER_INELIGIBLE = defineError({
   code: 'GROWTH_APPROVER_INELIGIBLE',
@@ -91,5 +104,6 @@ export const GROWTH_APPLICATION_ERRORS = Object.freeze([
   GROWTH_DRAFTER_UNKNOWN,
   GROWTH_APPROVER_INELIGIBLE,
   GROWTH_PROPOSER_INELIGIBLE,
+  GROWTH_CAMPAIGN_NOT_RUNNING,
   GROWTH_LIFECYCLE_RULE_UNDECIDED,
 ]);

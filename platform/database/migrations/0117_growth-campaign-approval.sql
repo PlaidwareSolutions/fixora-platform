@@ -1,4 +1,4 @@
--- 0118_growth-campaign-approval.sql (FIX-GROW-002)
+-- 0117_growth-campaign-approval.sql (FIX-GROW-002)
 -- owner: growth
 --
 -- Who drafted, which version was validated and who approved it (FIX-GROW-002 plan D-4 to D-6;
@@ -99,7 +99,9 @@ BEGIN
     PERFORM growth.require_read_committed(TG_TABLE_NAME);
     SELECT v.audience_definition_id INTO audience
       FROM growth.campaign_versions v WHERE v.id = NEW.approved_version_id;
+    -- a version with no audience has no audience or segment drafter to prove: unknown, refused
     IF NEW.created_by_user_id IS NULL
+      OR audience IS NULL
       OR EXISTS (SELECT 1 FROM growth.campaign_versions v
         WHERE v.id = NEW.approved_version_id AND v.created_by_user_id IS NULL)
       OR EXISTS (SELECT 1 FROM growth.audience_definitions a

@@ -286,7 +286,7 @@ describe('FIX-GROW-002: the campaign and segment commands', () => {
         expect.objectContaining({
           id: s.runId,
           campaign_version_id: s.versionId,
-          scheduled_for: '2026-12-10T09:00:00.000Z',
+          scheduled_for: SCHEDULED_FOR,
           started_at: null,
         }),
       ]);
@@ -417,6 +417,28 @@ describe('FIX-GROW-002: the campaign and segment commands', () => {
       );
       expect(error.details).toEqual({ fields: ['scheduled_for'] });
       expect(h.scripted.calls).toEqual([]);
+    });
+
+    test('a date already past is refused before anything is read (review nit)', async () => {
+      const v = await validated(h.app, inTx, people);
+      h.scripted.calls.length = 0;
+      const error = await appRejection(
+        inTx((tx) =>
+          h.app.commands.scheduleCampaign(tx, {
+            actor: staff(people.approver),
+            campaignId: v.campaignId,
+            expectedVersion: v.version,
+            reason: REASON,
+            campaignVersionId: v.versionId,
+            scheduledFor: new Date(Date.now() - 60_000).toISOString(),
+            campaignRunId: randomUUID(),
+          }),
+        ),
+      );
+      expect(error.code).toBe('GROWTH_REQUEST_INVALID');
+      expect(error.details).toEqual({ fields: ['scheduled_for'] });
+      expect(h.scripted.calls).toEqual([]);
+      expect((await h.app.queries.getCampaign(v.campaignId)).state).toBe('VALIDATED');
     });
   });
 

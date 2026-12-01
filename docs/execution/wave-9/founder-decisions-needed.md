@@ -313,7 +313,7 @@ Carried from earlier registers and relevant here (references only, section 3): O
 - **Blocks.** FIX-GROW-002 (the approval command). Not FIX-GROW-001.
 - **Placeholder (fails closed).** No drafter or approver column exists in `growth`; FIX-GROW-002 adds them, or an approval record, by expand migration with the approval design. Until then no campaign can be approved (no permission is seeded, the OD-W9-06 placeholder).
 - **FIX-GROW-003 (2026-12-01).** The approval step is `ScheduleCampaign` itself (`VALIDATED -> SCHEDULED`, no new state): the pure rule takes the version's drafters and the approver as inputs and refuses an approver who drafted (`GROWTH_APPROVER_IS_DRAFTER`), and the run must run the approved version (`docs/implementation/FIX-GROW-003-plan.md` D-4). No column was needed for the rule; recording drafter and approver stays FIX-GROW-002's.
-- **FIX-GROW-002 (2026-12-01): recorded.** The expand migration `0118_growth-campaign-approval.sql` (number provisional) adds `created_by_user_id` to campaigns, versions, audience definitions and segments, and the validator and the approver to `growth.campaigns`, each written once; the commands always write them. `ScheduleCampaign` refuses an approver who drafted any part of the version or validated it (`GROWTH_APPROVER_IS_DRAFTER`), and a version with a part whose drafter is unknown (`GROWTH_DRAFTER_UNKNOWN`); the schema checks the approver is not the validator again (`docs/implementation/FIX-GROW-002-plan.md` D-4, D-5). The four permissions are seeded to `platform_admin` only (D-9).
+- **FIX-GROW-002 (2026-12-01): recorded.** The expand migration `0117_growth-campaign-approval.sql` (number provisional) adds `created_by_user_id` to campaigns, versions, audience definitions and segments, and the validator and the approver to `growth.campaigns`, each written once; the commands always write them. `ScheduleCampaign` refuses an approver who drafted any part of the version or validated it (`GROWTH_APPROVER_IS_DRAFTER`), and a version with a part whose drafter is unknown (`GROWTH_DRAFTER_UNKNOWN`); the schema checks the approver is not the validator again (`docs/implementation/FIX-GROW-002-plan.md` D-4, D-5). The four permissions are seeded to `platform_admin` only (D-9).
 
 ### G-GROW-001-2 Which Engagement message a campaign version uses (lead item; raised by the FIX-GROW-001 plan, section 5)
 
@@ -333,6 +333,7 @@ Carried from earlier registers and relevant here (references only, section 3): O
 - **Question.** Invariant 2 checks consent, preference and suppression "immediately before" a promotional send. How old may the live read be when the send is requested, and which governed policy or configuration holds that bound? No source names it.
 - **Blocks.** Any send request (FIX-GROW-002 `RequestCampaignSend`). Not FIX-GROW-003, which takes the bound as an input.
 - **Placeholder (fails closed).** No bound is passed, so no send is requested: the send request is refused (`GROWTH_SEND_NOT_PERMITTED`, `CONSENT_FRESHNESS_UNDECIDED`) and the recipient stays `ELIGIBLE` (review m-4). No number is proposed.
+- **FIX-GROW-002 (2026-12-01, review m-3, m-7).** With no bound, `RequestCampaignSend` is refused before any port is read. Once a bound is named, the send request share-locks the campaign row before its port reads, so no pause or completion commits between the read and the decision, and the read age is measured against the clock read inside the transaction after the reads.
 
 ### G-GROW-003-2 Resuming a paused campaign (lead item; raised by the FIX-GROW-003 review, M-2)
 
@@ -364,6 +365,12 @@ Carried from earlier registers and relevant here (references only, section 3): O
 - **Question.** OD-W9-05 is deferred: no Trust & Risk definition `growth.promotional-frequency` is declared, and the Growth job actor that will evaluate it (FIX-GROW-004) is not in Trust & Risk's `EVALUATE_SYSTEM_ACTOR_KEYS`.
 - **Blocks.** Any `ELIGIBLE` recipient. Not FIX-GROW-002.
 - **Placeholder (fails closed).** The adapter reads `POLICY_NOT_DECLARED` and `POLICY_UNRESOLVED` (`NO_ACTIVE_VERSION`) as undecided: every recipient is `SUPPRESSED` (`FREQUENCY_POLICY_UNDECIDED`). A `review` answer, an actor Trust & Risk refuses or any fault is unknown and suppresses too (`FREQUENCY_DECISION_UNKNOWN`). FIX-GROW-004 declares the definition (no values) and registers its actor key; the founder's values arrive as an active version.
+
+### G-GROW-002-4 A validated campaign that cannot be approved (lead item; raised by the FIX-GROW-002 review, m-6)
+
+- **Question.** A `VALIDATED` campaign whose approval keeps failing (no eligible second person, the proposer lost `campaign.draft`, a drafter unknown) has no way out: section 5 has no `VALIDATED -> DRAFT` or `VALIDATED -> CANCELLED` arrow, and a validated version is frozen (G-GROW-003-3). Should staff be able to send it back to draft or cancel it, and who may?
+- **Blocks.** Nothing in FIX-GROW-002; the Management screen (FIX-MGMT-010) will show such a campaign with no action.
+- **Placeholder (fails closed).** The campaign stays `VALIDATED` and sends nothing; staff create a new campaign. An edge needs a dated amendment of section 5 and a command.
 
 ## 3. Carried from earlier registers (references only; each stays open where it is)
 
