@@ -122,11 +122,14 @@ export type CallOutcome =
 const CLAIMS = new WeakSet<object>();
 const DISPATCHED = new WeakSet<object>();
 
+/** A transaction handle: it runs statements and is not a `Database` (FIX-COM-004 Part 3 review m-8). */
 function isTransaction(value: unknown): value is Transaction {
-  return isRecord(value) && typeof value.query === 'function';
+  return (
+    isRecord(value) && typeof value.query === 'function' && typeof value.transaction !== 'function'
+  );
 }
 
-function assertTransaction(tx: unknown, where: string): asserts tx is Transaction {
+export function assertTransaction(tx: unknown, where: string): asserts tx is Transaction {
   if (!isTransaction(tx)) throw new TypeError(`${where}: tx must be a Transaction`);
 }
 
@@ -598,6 +601,10 @@ export async function resolvePaymentCall(
   if (typeof operationId !== 'string' || !UUID.test(operationId)) {
     throw new TypeError('resolvePaymentCall: operationId must be a lower-case uuid');
   }
+  // FIX-COM-004 Part 3 review m-1: a bound read is a provider call (PC-4, ADR-0011 T1)
+  if (isInsideTransaction()) {
+    throw new TypeError("resolvePaymentCall: must not run inside a caller's transaction");
+  }
   const row = await database.transaction(async (tx) => {
     const found = (await tx.query<CallRow>(READ_CALL_SQL, [operationId])).rows[0];
     if (found === undefined) {
@@ -672,4 +679,19 @@ export async function readPaymentCall(
   }
   const row = (await tx.query<CallRow>(READ_CALL_SQL, [operationId])).rows[0];
   return row === undefined ? undefined : resultOf(tx, row, null);
+}
+
+/**
+ * FIX-COM-004 Part 3 (plan P3-D7; G-COM-004-4): true only for a call recorded `IN_FLIGHT` whose
+ * lease has not lapsed on the database clock. `readPaymentCall` answers such a call `UNKNOWN` like
+ * one whose caller crashed; the owning domain asks this first, so a call still within its lease is
+ * waited for rather than handed to a person. A read; it changes nothing.
+ */
+export async function isPaymentCallInLease(tx: Transaction, operationId: string): Promise<boolean> {
+  assertTransaction(tx, 'isPaymentCallInLease');
+  if (typeof operationId !== 'string' || !UUID.test(operationId)) {
+    throw new TypeError('isPaymentCallInLease: operationId must be a lower-case uuid');
+  }
+  const row = (await tx.query<CallRow>(READ_CALL_SQL, [operationId])).rows[0];
+  return row?.state === 'IN_FLIGHT' && !row.lease_lapsed;
 }

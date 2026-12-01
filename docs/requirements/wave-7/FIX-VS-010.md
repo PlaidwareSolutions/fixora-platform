@@ -1,6 +1,6 @@
 # FIX-VS-010 - Transactional engagement/notifications
 
-**Status:** READY
+**Status:** IN PROGRESS
 **Wave:** 7 - Completion / Digital Twin Learning / Engagement
 **Sequence:** 18 of 19 (approved 2026-11-23; see `docs/execution/wave-7/execution-sequence.md`). Two parts: CI, then browsers and Staging with a forced-failure run.
 **Priority:** P0

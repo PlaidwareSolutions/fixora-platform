@@ -73,6 +73,6 @@ describe('the FIX-DATA-003 transaction error definitions (S-6)', () => {
       ...TRANSACTION_ERRORS,
     ]);
     expect(catalog.get('DATABASE_COMMIT_UNKNOWN')).toBe(DATABASE_COMMIT_UNKNOWN);
-    expect(catalog.codes).toHaveLength(12);
+    expect(catalog.codes).toHaveLength(13); // FIX-DEP-008: DATABASE_MIGRATION_AHEAD
   });
 });

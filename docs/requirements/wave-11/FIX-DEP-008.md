@@ -1,6 +1,6 @@
 # FIX-DEP-008 - Production promotion/rollback process
 
-**Status:** READY
+**Status:** IN PROGRESS (Part 1 of 2, the written half, on branch `claude/project-thread-ro7bgx`; plan `docs/implementation/FIX-DEP-008-plan.md`)
 **Wave:** 11 - Production Hardening / Controlled Paid Pilot
 **Sequence:** 02 of 9 (approved, founder round 28 (2026-11-28); see `docs/execution/wave-11/execution-sequence.md`). The written half may start in group 1; the first Production promotion waits for FIX-DEP-003 Part 2 and the owner's approval.
 **Priority:** P0

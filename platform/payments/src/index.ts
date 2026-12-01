@@ -75,6 +75,7 @@ export {
   COMPLETION_ATTEMPTS,
   PAYMENT_CALL_LEASE_SECONDS,
   callPaymentProvider,
+  isPaymentCallInLease,
   paymentCallFingerprint,
   readPaymentCall,
   resolvePaymentCall,
@@ -91,8 +92,13 @@ export {
   PAYMENT_WEBHOOK_OUTCOMES,
   heldOperationIdOf,
   readPaymentWebhook,
+  restoreRecordedWebhookFact,
   settleCallFromWebhook,
   settleFromRecordedEvent,
 } from './webhook-facts.js';
-export type { PaymentWebhookFact, WebhookSettlementOutcome } from './webhook-facts.js';
+export type {
+  PaymentWebhookFact,
+  RecordedWebhookFact,
+  WebhookSettlementOutcome,
+} from './webhook-facts.js';
 export { PAYMENT_CALLS_TABLE, PAYMENT_CALL_AMOUNTS_TABLE } from './sql.js';

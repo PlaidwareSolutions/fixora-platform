@@ -53,7 +53,7 @@ export interface SystemActorRegistry {
  * `version`; no entry is ever removed or changed.
  */
 export const SYSTEM_ACTORS: SystemActorRegistry = Object.freeze({
-  version: 35,
+  version: 36,
   entries: Object.freeze([
     Object.freeze({
       key: 'anonymous',
@@ -815,6 +815,17 @@ export const SYSTEM_ACTORS: SystemActorRegistry = Object.freeze({
       since: 35,
       description:
         'The Trust & Risk consumers of the Commerce payment events PAYMENT_AUTHORIZATION_FAILED, PAYMENT_CAPTURE_FAILED and PAYMENT_CAPTURED v1 (FIX-RISK-011 D-6, D-7; Trust & Risk specification sections 10 and 16; OD-W6-22 option A): records each event as a payment fact and runs RiskSignalEvaluation, recording the closed fraud signals it derives and their audit rows; publishes no event, and no hold, block, refusal or call to another domain follows a signal (invariant 6).',
+    }),
+    // FIX-COM-004 Part 3 (P3-D10): version 36 (a provisional number; renumbered by the merge
+    // queue if another lane takes 36 first)
+    Object.freeze({
+      key: 'commerce.reconcile-provider-facts',
+      actor_id: '47f88ef3-577f-4faf-8981-19e190267a87',
+      kind: 'job',
+      owner: 'FIX-COM-004',
+      since: 36,
+      description:
+        'The provider-calling half of the Commerce ReconcilePayments sweep on the payments queue of fixora-worker (FIX-COM-004 Part 3; ADR-0019 PC-5, PC-7 as amended 2026-12-01, PC-11): restores kept payment webhook facts, settles a lost answer again, re-joins held facts, hands the rest to a person, and reads an unknown call; never sends one. The actor of the audit rows, Commerce events and reconciliation items it writes.',
     }),
   ]),
 });

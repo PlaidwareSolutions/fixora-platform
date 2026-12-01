@@ -9,7 +9,7 @@ import { readAuditEvents } from '@fixora/platform-audit/testing';
 import * as testing from '@fixora/platform-database/testing';
 import type { Transaction } from '@fixora/platform-database';
 import { runWithContext } from '@fixora/platform-observability';
-import { callPaymentProvider } from '@fixora/platform-payments';
+import { callPaymentProvider, registerPaymentProviders } from '@fixora/platform-payments';
 import {
   type ScriptedPaymentProvider,
   createScriptedPaymentProvider,
@@ -332,5 +332,57 @@ describe('FIX-COM-004 Part 1: the ReconcilePayments sweep (record-only)', () => 
     }
     expect((await intentRow(good))?.reconciliation_item_id).toEqual(expect.any(String));
     expect(calls()).toBe(0);
+  });
+
+  test('G-COM-004-4: a call still in flight within its lease is waiting, never an item', async () => {
+    const job = seedJob(world);
+    const { operationId } = await askedAuthorization(job);
+    // a provider that answers only when released: the call is claimed and in flight meanwhile
+    let release: () => void = () => undefined;
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    let reached: () => void = () => undefined;
+    const inFlight = new Promise<void>((resolve) => {
+      reached = resolve;
+    });
+    fake.scripts.authorize.script(answer('SUCCEEDED', 'pi_1', job.price.amountMinor));
+    const slow = registerPaymentProviders({
+      gateway: {
+        ...fake.gateway,
+        provider: fake.gateway.provider,
+        authorize: async (input, context) => {
+          reached();
+          await gate;
+          return fake.gateway.authorize(input, context);
+        },
+      },
+      payouts: fake.payouts,
+    });
+    const sending = callPaymentProvider(
+      db(),
+      slow,
+      {
+        operation: 'authorize',
+        input: {
+          operationId,
+          customerReference: `cus_${job.payerUserId.slice(0, 8)}`,
+          paymentMethodReference: 'pm_test_1',
+          amount: job.price,
+        },
+      },
+      { correlationId: 'test', cancellation: NEVER_CANCELLED },
+    );
+    try {
+      await inFlight;
+      expect(await sweepLater(11)).toMatchObject({ examined: 1, outcomes: { waiting: 1 } });
+      expect((await intentRow(operationId))?.reconciliation_item_id).toBeNull();
+    } finally {
+      release();
+      await sending;
+    }
+    // answered: the next run applies it from its record
+    expect(await sweepLater(12)).toMatchObject({ outcomes: { applied: 1 } });
+    expect(calls()).toBe(1);
   });
 });
