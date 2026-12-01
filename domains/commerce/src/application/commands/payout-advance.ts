@@ -1,0 +1,346 @@
+import { type Money, money, subtract } from '@fixora/money';
+import { NEVER_CANCELLED } from '@fixora/platform-adapters';
+import type { Transaction } from '@fixora/platform-database';
+import { AppError } from '@fixora/platform-errors';
+import { getContext, runWithContext } from '@fixora/platform-observability';
+import {
+  type CallOutcome,
+  type PaymentCallRequest,
+  type PaymentProviderFact,
+  callPaymentProvider,
+  readPaymentCall,
+} from '@fixora/platform-payments';
+
+import type { Payout, PayoutReleaseIntent } from '../../domain/aggregates/model.js';
+import { COMMERCE_WRITE_CONFLICT } from '../../domain/errors/commerce-errors.js';
+import {
+  confirmPayoutRelease,
+  evaluatePayoutEligibility,
+  failPayoutRelease,
+} from '../../domain/state-machines/payout-operations.js';
+import type { CommerceEventActor, CommerceFact } from '../ports/ports.js';
+import { PROVIDER_ANSWER_ACTOR } from './actors.js';
+import {
+  type AdvanceOutcome,
+  type ReconciliationKind,
+  asksReconciliation,
+  isWriteConflict,
+} from './advance.js';
+import { type PayoutRuntime, eligibilityFactsOf, releaseRuleOf } from './payout-commands.js';
+import { handOver, requireDatabase, requireProviders } from './runtime.js';
+
+/**
+ * The advance of a payout release intent (FIX-COM-002 plan P3-D7; ADR-0019 PC-3, PC-4, PC-8; T1):
+ * what runs once a person's `ReleasePayout` committed, outside any transaction. Idempotent and
+ * re-runnable (the route's after-commit step, a replayed key):
+ *
+ * 1. the intent is read in a transaction of its own; a resolved one answers its resolution;
+ * 2. immediately before a call is SENT (none recorded yet, or a re-send of one the provider did not
+ *    take), the release rule and the eligibility facts are read again (PR #579 HIGH review, finding
+ *    1): no longer eligible, or unreadable, sends nothing and opens one item for a person;
+ *    `createPayout` is then called through `callPaymentProvider` with the request rebuilt identically from
+ *    the intent, so a repeated advance never sends a second request (an answered call replays its
+ *    record, PC-8); a replayed key's advance never re-sends a call the provider did not take;
+ * 3. the outcome is applied in a NEW transaction under the intent's lock: a confirmed or declined
+ *    fact that needs no person runs `confirmPayoutRelease` or `failPayoutRelease` with Fixora's
+ *    clock and the intent's id as `askedUnder`; everything else opens ONE reconciliation item that
+ *    names the payout and its payment. Nothing is retried, and nothing releases on its own.
+ */
+
+export interface PayoutAdvanceOptions {
+  /** A replayed key (Part 1 review round 2, A): a call the provider did not take is never re-sent. */
+  readonly noResend?: boolean;
+  /** The actor of what the advance writes; `commerce.provider-answer` by default (P3-D13). */
+  readonly actor?: CommerceEventActor;
+}
+
+function differenceOf(intent: PayoutReleaseIntent, fact: PaymentProviderFact | null): Money {
+  const reported = fact?.amount ?? null;
+  if (reported?.currency !== intent.amount.currency) return money(0n, intent.amount.currency);
+  return subtract(reported, intent.amount);
+}
+
+/** One item per intent (Part 1 D-5): an intent already holding one keeps it. */
+async function openItem(
+  runtime: PayoutRuntime,
+  tx: Transaction,
+  intent: PayoutReleaseIntent,
+  payout: Payout,
+  kind: ReconciliationKind,
+  options: {
+    readonly resolve: boolean;
+    readonly actor: CommerceEventActor;
+    readonly fact?: PaymentProviderFact | null;
+  },
+): Promise<AdvanceOutcome> {
+  let itemId = intent.reconciliationItemId;
+  const facts: CommerceFact[] = [];
+  if (itemId === null) {
+    const item = await runtime.reconciliation.createReconciliationItem(tx, {
+      id: runtime.newId(),
+      kind,
+      paymentId: payout.paymentId,
+      payoutId: payout.id,
+      difference: differenceOf(intent, options.fact ?? null),
+      detectedAt: runtime.clock(),
+    });
+    const link = await runtime.releaseIntents.linkReleaseItem(tx, intent.operationId, item.id);
+    // the intent is read FOR UPDATE first, so another writer linking meanwhile is a defect
+    if (!link.linked) throw new AppError(COMMERCE_WRITE_CONFLICT);
+    // PR #579 HIGH review, finding 2: the item names its operation, so ResolveReconciliationItem
+    // finds the release intent and refuses to close the item while that intent is open
+    await runtime.reconciliation.recordItemOperation(tx, item.id, intent.operationId);
+    itemId = item.id;
+    facts.push({ kind: 'RECONCILIATION_ITEM_OPENED', reconciliationItemId: item.id });
+  }
+  if (options.resolve) {
+    await runtime.releaseIntents.resolveReleaseIntent(tx, intent.operationId, {
+      resolution: 'RECONCILIATION',
+      resolvedAt: runtime.clock(),
+    });
+  }
+  await handOver(runtime, tx, 'ReleasePayout', [], options.actor, facts);
+  return Object.freeze({
+    kind: 'RECONCILIATION',
+    reconciliationKind: kind,
+    reconciliationItemId: itemId,
+    resolved: options.resolve,
+  });
+}
+
+async function applyPayoutOutcome(
+  runtime: PayoutRuntime,
+  tx: Transaction,
+  operationId: string,
+  outcome: CallOutcome,
+  actor: CommerceEventActor,
+): Promise<AdvanceOutcome> {
+  const intent = await runtime.releaseIntents.lockReleaseIntent(tx, operationId);
+  if (intent === undefined) throw new Error('payout advance: the intent vanished');
+  // a later answer about a resolved intent reaches a person only (G-COM-002-8)
+  if (intent.resolution !== null) {
+    return Object.freeze({ kind: 'RESOLVED', resolution: intent.resolution });
+  }
+  const payout = await runtime.payoutRecords.loadPayout(tx, intent.payoutId);
+  if (payout === undefined) throw new Error('payout advance: the intent names no payout');
+  const item = (kind: ReconciliationKind, resolve: boolean, fact?: PaymentProviderFact | null) =>
+    openItem(runtime, tx, intent, payout, kind, { resolve, actor, fact: fact ?? null });
+  if (outcome.kind === 'MISMATCH') return item('PROVIDER_CALL_MISMATCH', true);
+  if (outcome.kind === 'IN_PROGRESS')
+    return Object.freeze({ kind: 'WAITING', reason: 'IN_PROGRESS' });
+  if (outcome.kind === 'RECONCILE') {
+    return item(
+      'PROVIDER_OUTCOME_UNKNOWN',
+      false,
+      outcome.result.status === 'UNKNOWN' ? outcome.result.fact : null,
+    );
+  }
+  if (outcome.conflict) return item('PROVIDER_ANSWER_CONFLICT', true);
+  const result = outcome.result;
+  switch (result.status) {
+    case 'PENDING':
+      return Object.freeze({ kind: 'WAITING', reason: 'PENDING' });
+    case 'NOT_APPLIED':
+      // not taken, or refused: a person decides what follows; nothing is sent again here
+      return item('PROVIDER_NOT_APPLIED', true);
+    case 'UNKNOWN':
+      return item('PROVIDER_OUTCOME_UNKNOWN', false, result.fact);
+    case 'SUCCEEDED':
+    case 'DECLINED':
+      break;
+  }
+  const fact = result.fact;
+  if (fact === null) throw new Error('payout advance: a money call answered without a fact');
+  // ADR-0019 PC-5a option B: a fact that settles a lost answer waits for a person
+  if (fact.needsConfirmation) return item('CONFIRMATION_REQUIRED', false, fact);
+  // the rule takes the fact with how it reached Commerce (review C6): the call's own answer here; a
+  // fact from an event or a read always needs a person and stopped above
+  const evidence = {
+    evidence: fact,
+    source: {
+      kind: 'PROVIDER_RESPONSE' as const,
+      operationId: fact.origin.kind === 'PROVIDER_RESPONSE' ? fact.origin.operationId : operationId,
+    },
+  };
+  let applied;
+  try {
+    applied =
+      fact.outcome === 'DECLINED'
+        ? failPayoutRelease(payout, { fact: evidence, askedUnder: intent.operationId })
+        : confirmPayoutRelease(payout, { fact: evidence, askedUnder: intent.operationId });
+  } catch (error) {
+    if (isWriteConflict(error)) throw error;
+    // the FIX-COM-003 hand-off: a refusal on a provider path records the fact for a person
+    if (asksReconciliation(error)) return item('PROVIDER_FACT_REFUSED', true, fact);
+    throw error;
+  }
+  await runtime.releaseIntents.resolveReleaseIntent(tx, operationId, {
+    resolution: 'APPLIED',
+    resolvedAt: runtime.clock(),
+  });
+  if (applied.outcome === 'ALREADY_APPLIED') return Object.freeze({ kind: 'ALREADY_APPLIED' });
+  const saved = await runtime.payoutRecords.savePayout(tx, applied.change);
+  await handOver(runtime, tx, 'ReleasePayout', applied.transitions, actor);
+  // FIX-COM-004 D-6: an answer applied with nobody confirming it is audited under the system actor
+  await runtime.audit(tx, {
+    actor: { type: actor.type, id: actor.id },
+    action: 'payout.provider-answer.apply',
+    resource: { type: 'payout', id: payout.id },
+    before: { state: payout.state, version: payout.version },
+    after: { state: saved.state, version: saved.version, operation_id: operationId },
+  });
+  return Object.freeze({ kind: 'APPLIED', transitions: applied.transitions });
+}
+
+/** The release's call, rebuilt identically from the intent (PC-3), or its resolution. */
+async function prepare(
+  runtime: PayoutRuntime,
+  tx: Transaction,
+  operationId: string,
+): Promise<
+  | { readonly kind: 'RESOLVED'; readonly resolution: 'APPLIED' | 'RECONCILIATION' }
+  | { readonly kind: 'CALL'; readonly request: PaymentCallRequest; readonly provider: string }
+> {
+  const intent = await runtime.releaseIntents.loadReleaseIntent(tx, operationId);
+  if (intent === undefined) throw new TypeError('advancePayoutRelease: no intent under this id');
+  if (intent.resolution !== null) return { kind: 'RESOLVED', resolution: intent.resolution };
+  const reference = await runtime.payeeReferences.loadPayeeReferenceById(
+    tx,
+    intent.payeeProviderReferenceId,
+  );
+  if (reference === undefined)
+    throw new Error('advancePayoutRelease: the payee reference vanished');
+  return {
+    kind: 'CALL',
+    provider: intent.provider,
+    request: {
+      operation: 'createPayout',
+      input: {
+        operationId,
+        payeeReference: reference.providerPayeeReference,
+        amount: intent.amount,
+      },
+    },
+  };
+}
+
+/**
+ * PR #579 HIGH review, finding 1 (ADR-0019 PC-5a, PC-9; as the payment advance's chargeability
+ * check): immediately before a call is SENT (none recorded yet, or a re-send of one the provider did
+ * not take), the release rule and the eligibility facts are read again, outside the send. A claim,
+ * a dispute, a refund or a risk hold that appeared after the release committed (an after-commit step
+ * that never ran, then a replayed key) sends nothing: the intent is handed to a person and closed
+ * (`PROVIDER_CALL_NOT_SENT`). A read that fails sends nothing and leaves the intent open with its
+ * item (fail closed). A call already recorded sends nothing here, so its answer is still applied.
+ */
+async function withholdIfNotEligible(
+  runtime: PayoutRuntime,
+  operationId: string,
+  actor: CommerceEventActor,
+): Promise<AdvanceOutcome | undefined> {
+  const database = requireDatabase(runtime);
+  const recorded = await database.transaction((tx) => readPaymentCall(tx, operationId));
+  const sends = recorded === undefined || (recorded.status === 'NOT_APPLIED' && recorded.retryable);
+  if (!sends) return undefined;
+  let state: 'ELIGIBLE' | 'NOT_ELIGIBLE' | 'UNKNOWN';
+  try {
+    state = await database.transaction(async (tx) => {
+      const intent = await runtime.releaseIntents.loadReleaseIntent(tx, operationId);
+      if (intent === undefined) throw new Error('payout advance: the intent vanished');
+      const payout = await runtime.payoutRecords.loadPayout(tx, intent.payoutId);
+      if (payout === undefined) throw new Error('payout advance: the intent names no payout');
+      // the rule is read for the person whose release asked, as the release itself read it
+      const rule = await releaseRuleOf(runtime, payout, {
+        type: 'user',
+        userId: intent.askedByUserId,
+      });
+      const facts = await eligibilityFactsOf(runtime, tx, payout);
+      return evaluatePayoutEligibility(payout, facts, rule, runtime.clock()).eligible
+        ? 'ELIGIBLE'
+        : 'NOT_ELIGIBLE';
+    });
+  } catch {
+    state = 'UNKNOWN';
+  }
+  if (state === 'ELIGIBLE') return undefined;
+  return database.transaction(async (tx) => {
+    const intent = await runtime.releaseIntents.lockReleaseIntent(tx, operationId);
+    if (intent === undefined) throw new Error('payout advance: the intent vanished');
+    if (intent.resolution !== null) {
+      return Object.freeze({ kind: 'RESOLVED' as const, resolution: intent.resolution });
+    }
+    const payout = await runtime.payoutRecords.loadPayout(tx, intent.payoutId);
+    if (payout === undefined) throw new Error('payout advance: the intent names no payout');
+    return openItem(runtime, tx, intent, payout, 'PROVIDER_CALL_NOT_SENT', {
+      resolve: state === 'NOT_ELIGIBLE',
+      actor,
+    });
+  });
+}
+
+/**
+ * `advancePayoutRelease` (P3-D7). Must run outside any transaction (`callPaymentProvider` refuses
+ * inside one). A write conflict re-reads and re-runs the rule once, then hands the fact to a person.
+ */
+export async function advancePayoutRelease(
+  runtime: PayoutRuntime,
+  operationId: string,
+  options: PayoutAdvanceOptions = {},
+): Promise<AdvanceOutcome> {
+  if (getContext() !== undefined) return advanceInContext(runtime, operationId, options);
+  return runWithContext({ correlation_id: runtime.newId() }, () =>
+    advanceInContext(runtime, operationId, options),
+  );
+}
+
+async function advanceInContext(
+  runtime: PayoutRuntime,
+  operationId: string,
+  options: PayoutAdvanceOptions,
+): Promise<AdvanceOutcome> {
+  const database = requireDatabase(runtime);
+  const providers = requireProviders(runtime);
+  const actor = options.actor ?? PROVIDER_ANSWER_ACTOR;
+  const prepared = await database.transaction((tx) => prepare(runtime, tx, operationId));
+  if (prepared.kind === 'RESOLVED') return Object.freeze(prepared);
+  if (prepared.provider !== providers.provider) {
+    throw new TypeError('advancePayoutRelease: the composed provider is not the payout provider');
+  }
+  let outcome: CallOutcome;
+  const recorded =
+    options.noResend === true
+      ? await database.transaction((tx) => readPaymentCall(tx, operationId))
+      : undefined;
+  if (recorded?.status === 'NOT_APPLIED') {
+    // the replay path never re-sends: the record answers
+    outcome = Object.freeze({ kind: 'RESULT', result: recorded, replayed: true, conflict: false });
+  } else {
+    const context = {
+      correlationId: getContext()?.correlation_id ?? operationId,
+      cancellation: NEVER_CANCELLED,
+    };
+    const withheld = await withholdIfNotEligible(runtime, operationId, actor);
+    if (withheld !== undefined) return withheld;
+    outcome = await callPaymentProvider(database, providers, prepared.request, context);
+  }
+  const settled = outcome;
+  for (let attempt = 0; attempt < 2; attempt += 1) {
+    try {
+      return await database.transaction((tx) =>
+        applyPayoutOutcome(runtime, tx, operationId, settled, actor),
+      );
+    } catch (error) {
+      if (!isWriteConflict(error)) throw error;
+    }
+  }
+  return database.transaction(async (tx) => {
+    const intent = await runtime.releaseIntents.lockReleaseIntent(tx, operationId);
+    if (intent === undefined) throw new Error('payout advance: the intent vanished');
+    if (intent.resolution !== null) {
+      return Object.freeze({ kind: 'RESOLVED' as const, resolution: intent.resolution });
+    }
+    const payout = await runtime.payoutRecords.loadPayout(tx, intent.payoutId);
+    if (payout === undefined) throw new Error('payout advance: the intent names no payout');
+    return openItem(runtime, tx, intent, payout, 'APPLY_CONFLICT', { resolve: false, actor });
+  });
+}
