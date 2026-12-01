@@ -11,6 +11,7 @@ import {
 import { SecretValue } from '@fixora/platform-config';
 import {
   type Database,
+  type Transaction,
   createDatabase,
   databaseSection,
   isInsideTransaction,
@@ -100,6 +101,13 @@ describe('FIX-COM-006 provider-call record against a real PostgreSQL', () => {
       applyBundledMigrations: true,
       tables: BUNDLED_MIGRATION_TABLES,
       functions: BUNDLED_MIGRATION_FUNCTIONS,
+      // FIX-COM-002 P3-7: a stand-in for a calling domain's intent row, locked by `beforeSend`
+      probeTables: [
+        {
+          name: 'platform.p37_probe_intent',
+          columns: 'operation_id uuid PRIMARY KEY, resolved boolean NOT NULL DEFAULT false',
+        },
+      ],
     });
     await admin.assertDedicated();
     await admin.tearDown();
@@ -318,6 +326,98 @@ describe('FIX-COM-006 provider-call record against a real PostgreSQL', () => {
     expect(replay).toMatchObject({ kind: 'RESULT', replayed: true });
     expect(checks).toBe(1);
     expect(fake.scripts.capture.callCount).toBe(1);
+  });
+
+  test('ADR-0019 PC-4 amendment: beforeSend gets a read-only handle, sealed once it returns', async () => {
+    const fake = createScriptedPaymentProvider();
+    fake.scripts.capture.script(answer('ch_8', 100n));
+    for (const sql of [
+      "UPDATE platform.p37_probe_intent SET resolved = true WHERE operation_id = '00000000-0000-0000-0000-000000000000'",
+      'WITH gone AS (DELETE FROM platform.p37_probe_intent RETURNING 1) SELECT * FROM gone',
+      'SELECT 1 INTO platform.p37_copy',
+    ]) {
+      const call = capture(USD(100n));
+      const refused = callPaymentProvider(db(), fake.providers, call, CONTEXT, {
+        beforeSend: async (tx) => {
+          await tx.query(sql);
+        },
+      });
+      await expect(refused).rejects.toThrow('beforeSend: only a SELECT may run in the claim');
+      expect(await row(call.input.operationId)).toBeUndefined();
+    }
+    let kept: Transaction | undefined;
+    const call = capture(USD(100n));
+    await callPaymentProvider(db(), fake.providers, call, CONTEXT, {
+      beforeSend: async (tx) => {
+        await tx.query('SELECT 1');
+        kept = tx;
+      },
+    });
+    await expect(kept?.query('SELECT 1')).rejects.toThrow('beforeSend: the claim handle is sealed');
+    expect(fake.scripts.capture.callCount).toBe(1);
+  });
+
+  test('FIX-COM-002 P3-7: a claim whose beforeSend waits on the domain row lock, closed meanwhile, rolls back and sends nothing', async () => {
+    const fake = createScriptedPaymentProvider();
+    fake.scripts.capture.script(answer('ch_9', 100n));
+    const call = capture(USD(100n));
+    const operationId = call.input.operationId;
+    await adm().rows('INSERT INTO platform.p37_probe_intent (operation_id) VALUES ($1)', [
+      operationId,
+    ]);
+    const closed = new Error('the intent was closed before the send');
+    let seen: boolean | undefined;
+    const beforeSend = async (tx: Transaction): Promise<void> => {
+      const locked = await tx.query<{ resolved: boolean }>(
+        'SELECT resolved FROM platform.p37_probe_intent WHERE operation_id = $1 FOR UPDATE',
+        [operationId],
+      );
+      seen = locked.rows[0]?.resolved;
+      if (seen !== false) throw closed;
+    };
+    // a second connection holds the domain row's lock; the claim (started outside that
+    // transaction) blocks on it; the second connection then closes the intent and commits
+    let locked: () => void = () => undefined;
+    let close: () => void = () => undefined;
+    const isLocked = new Promise<void>((resolve) => {
+      locked = resolve;
+    });
+    const closing = new Promise<void>((resolve) => {
+      close = resolve;
+    });
+    const holder = db().transaction(async (other) => {
+      await other.query(
+        'SELECT resolved FROM platform.p37_probe_intent WHERE operation_id = $1 FOR UPDATE',
+        [operationId],
+      );
+      locked();
+      await closing;
+      await other.query(
+        'UPDATE platform.p37_probe_intent SET resolved = true WHERE operation_id = $1',
+        [operationId],
+      );
+    });
+    await isLocked;
+    const claim = callPaymentProvider(db(), fake.providers, call, CONTEXT, { beforeSend }).catch(
+      (error: unknown) => error,
+    );
+    for (let tries = 0; ; tries += 1) {
+      const waiting = await adm().rows<{ n: number }>(
+        "SELECT count(*)::int AS n FROM pg_stat_activity WHERE wait_event_type = 'Lock' AND query LIKE 'SELECT resolved FROM platform.p37_probe_intent%'",
+      );
+      if (waiting[0]?.n === 1) break;
+      if (tries > 500) throw new Error('the claim never waited on the domain row');
+      await new Promise((resolve) => setTimeout(resolve, 10));
+    }
+    // the claim's row is written but not committed: nobody else sees it yet
+    expect(await row(operationId)).toBeUndefined();
+    close();
+    await holder;
+    expect(await claim).toBe(closed);
+    expect(seen).toBe(true);
+    expect(await row(operationId)).toBeUndefined();
+    expect(await amounts(operationId)).toEqual([]);
+    expect(fake.scripts.capture.callCount).toBe(0);
   });
 
   test('after PROVIDER_UNAVAILABLE the same operation id is claimed again as attempt 2 (PC-3)', async () => {

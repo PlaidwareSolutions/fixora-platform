@@ -7,7 +7,13 @@ import {
   isProviderFailure,
   isProviderLabel,
 } from '@fixora/platform-adapters';
-import { type Database, type Transaction, isInsideTransaction } from '@fixora/platform-database';
+import {
+  type Database,
+  type QueryParam,
+  type QueryRow,
+  type Transaction,
+  isInsideTransaction,
+} from '@fixora/platform-database';
 import { isWebhookProvider } from '@fixora/platform-webhooks';
 import { isAppError } from '@fixora/platform-errors';
 import { isRecord } from '@fixora/shared-types';
@@ -104,14 +110,51 @@ export type ClaimOutcome =
 /**
  * Options of `callPaymentProvider`. `beforeSend` runs inside the claim's transaction, only when the
  * claim will be dispatched (a new id, or the next attempt of a call the provider did not take), after
- * the claim's row is written and before it commits. It may read and lock the calling domain's own
- * row (it writes nothing: ADR-0011 T1 is unchanged) and throws to withhold the send: the claim is
+ * the claim's row is written and before it commits. It receives a read-only handle (a plain SELECT
+ * only, sealed once it returns): it may read and lock the calling domain's own row and writes
+ * nothing (ADR-0011 T1 is unchanged); it calls no provider. It throws to withhold the send: the claim is
  * rolled back, nothing is recorded or sent, and the error reaches the caller. Because the claim and
  * that check commit together, a domain that closes its ask under the same lock either sees the
  * claim (and leaves the ask open for the call's answer) or makes the check throw (FIX-COM-002 P3-7).
  */
 export interface PaymentCallOptions {
   readonly beforeSend?: (tx: Transaction) => Promise<void>;
+}
+
+/** A statement `beforeSend` may run: a plain SELECT (a row lock included), never `SELECT ... INTO`. */
+const READ_ONLY_SQL = /^\s*SELECT\b/i;
+const SELECT_INTO_SQL = /\bINTO\b/i;
+
+/**
+ * ADR-0019 PC-4 amendment (2026-12-01): the handle `beforeSend` receives. It runs only a plain
+ * SELECT on the claim's transaction (reading and locking rows), so the hook writes nothing; a
+ * data-modifying statement, a `WITH` (which may hide one) or `SELECT ... INTO` is refused before it
+ * reaches the connection, and the handle is sealed once the hook returns.
+ */
+function readOnlyHandle(tx: Transaction): {
+  readonly handle: Transaction;
+  readonly seal: () => void;
+} {
+  let sealed = false;
+  const handle: Transaction = Object.freeze({
+    query<Row extends QueryRow = QueryRow>(sql: string, params?: readonly QueryParam[]) {
+      if (sealed) {
+        return Promise.reject(new TypeError('beforeSend: the claim handle is sealed'));
+      }
+      if (typeof sql !== 'string' || !READ_ONLY_SQL.test(sql) || SELECT_INTO_SQL.test(sql)) {
+        return Promise.reject(
+          new TypeError('beforeSend: only a SELECT may run in the claim; it writes nothing'),
+        );
+      }
+      return tx.query<Row>(sql, params);
+    },
+  });
+  return {
+    handle,
+    seal: () => {
+      sealed = true;
+    },
+  };
 }
 
 /** What `callPaymentProvider` returns: the recorded result, or why nothing was sent. */
@@ -559,7 +602,14 @@ export async function callPaymentProvider(
     const outcome = await claimPaymentCall(tx, { provider: providers.provider, call });
     // advance race (FIX-COM-002 P3-7): the caller's last word before a send, in the claim's own
     // transaction; a throw rolls the claim back, so nothing is recorded and nothing is sent
-    if (outcome.kind === 'DISPATCH' && beforeSend !== undefined) await beforeSend(tx);
+    if (outcome.kind === 'DISPATCH' && beforeSend !== undefined) {
+      const narrowed = readOnlyHandle(tx);
+      try {
+        await beforeSend(narrowed.handle);
+      } finally {
+        narrowed.seal();
+      }
+    }
     return outcome;
   });
   if (claimed.kind === 'RECORDED') {
