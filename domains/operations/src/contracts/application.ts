@@ -76,6 +76,7 @@ import {
   getManualActionHistory,
   getOpsCase,
   getOpsCaseSlaStatus,
+  type QueueCaseOptions,
   listOpsQueueCases,
   listOpsQueues,
 } from '../application/queries/queries.js';
@@ -231,7 +232,11 @@ export { OPERATIONS_ERRORS } from '../domain/errors/operations-errors.js';
 // FIX-OPS-003 D-13: the refusals of the machines, invariants and the separation-of-duties check
 export { OPERATIONS_RULE_ERRORS } from '../domain/errors/operations-rule-errors.js';
 export { CASE_KINDS, ESCALATION_REASONS } from '../domain/value-objects/catalogue.js';
-export { QUEUE_PAGE_DEFAULT, QUEUE_PAGE_LIMIT } from '../application/queries/queries.js';
+export {
+  QUEUE_PAGE_DEFAULT,
+  QUEUE_PAGE_LIMIT,
+  type QueueCaseOptions,
+} from '../application/queries/queries.js';
 export type {
   ManualActionHistory,
   ManualActionView,
@@ -332,8 +337,16 @@ export interface OperationsApplication {
   readonly completeManualActionExecution: (call: ManualActionCall) => Promise<ExecutionCompletion>;
   /** Each query runs in its own transaction on the composition database. */
   readonly queries: {
-    readonly listOpsQueues: () => Promise<{ readonly queues: readonly OpsQueueView[] }>;
-    readonly listOpsQueueCases: (queueId: string, limit?: number) => Promise<OpsQueueCasePage>;
+    /** FIX-OPSW-002 D-2: the viewer's own count per queue. */
+    readonly listOpsQueues: (
+      viewer: unknown,
+    ) => Promise<{ readonly queues: readonly OpsQueueView[] }>;
+    /** FIX-OPSW-002 D-1: `assignee: 'me'` reads the viewer, never the request. */
+    readonly listOpsQueueCases: (
+      viewer: unknown,
+      queueId: string,
+      options?: QueueCaseOptions,
+    ) => Promise<OpsQueueCasePage>;
     /** Audited: the viewer is recorded (the case carries RESTRICTED note text). */
     readonly getOpsCase: (viewer: unknown, caseId: string) => Promise<OpsCaseView>;
     readonly getOpsCaseSlaStatus: (caseId: string) => Promise<OpsCaseSlaStatus>;
@@ -417,9 +430,14 @@ export function composeOperationsApplication(
       return completeManualActionExecution(runtime, deps.database, call);
     },
     queries: Object.freeze({
-      listOpsQueues: () => read((tx) => listOpsQueues(runtime, tx)),
-      listOpsQueueCases: (queueId: string, limit?: number) =>
-        read((tx) => listOpsQueueCases(runtime, tx, queueId, limit)),
+      listOpsQueues: (viewer: unknown) => {
+        const actor = userActor(viewer, 'ListOpsQueues');
+        return read((tx) => listOpsQueues(runtime, tx, actor));
+      },
+      listOpsQueueCases: (viewer: unknown, queueId: string, options?: QueueCaseOptions) => {
+        const actor = userActor(viewer, 'ListOpsQueueCases');
+        return read((tx) => listOpsQueueCases(runtime, tx, actor, queueId, options));
+      },
       getOpsCase: (viewer: unknown, caseId: string) => {
         const actor = viewerOf(viewer);
         return read((tx) => getOpsCase(runtime, tx, actor, caseId));

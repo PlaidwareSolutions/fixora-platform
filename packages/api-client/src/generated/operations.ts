@@ -1562,7 +1562,7 @@ export const OPERATIONS = {
     method: "GET",
     path: "/api/v1/manage/ops/queues/{queueId}/cases",
     pathParams: ["queueId"],
-    queryParams: ["limit"],
+    queryParams: ["limit", "state", "assignee", "order"],
     security: ["bearerAuth"],
     idempotent: false,
     versioned: false,

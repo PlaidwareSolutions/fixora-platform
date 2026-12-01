@@ -3504,13 +3504,14 @@ export type OpsCaseViewResponse = {
   }>;
 };
 
-/** Every Operations queue with its count of cases that are not CLOSED and the opened_at of the oldest (age only, OD-W8-05 B). */
+/** Every Operations queue with its count of cases that are not CLOSED and the opened_at of the oldest (age only, OD-W8-05 B), and the caller's own count (FIX-OPSW-002 D-2). */
 export type OpsQueueListResponse = {
   readonly queues: ReadonlyArray<{
     readonly id: string;
     readonly queue_key: string;
     readonly open_case_count: number;
     readonly oldest_opened_at: string | null;
+    readonly my_case_count: number;
   }>;
 };
 
@@ -4247,7 +4248,7 @@ export interface OperationTypes {
   };
   readonly listOpsQueueCases: {
     readonly params: { readonly queueId: string; };
-    readonly query: { readonly limit?: number; };
+    readonly query: { readonly limit?: number; readonly state?: "OPEN" | "ASSIGNED" | "IN_PROGRESS" | "WAITING_EXTERNAL" | "WAITING_CUSTOMER" | "RESOLVED" | "ESCALATED"; readonly assignee?: "me" | "unassigned"; readonly order?: "oldest" | "newest"; };
     readonly body: undefined;
     readonly data: OpsQueueCasePageResponse;
   };
