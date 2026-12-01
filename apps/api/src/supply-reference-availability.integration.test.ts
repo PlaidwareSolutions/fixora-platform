@@ -388,7 +388,7 @@ describe('FIX-SUP-006: reference data, the post-review skill change and the tech
         staff,
         'rejectTechnician',
         `/manage/technicians/${toReject.id}/reject`,
-        { expected_version: toReject.version, reason_code: 'FIXTURE_REASON' },
+        { expected_version: toReject.version, reason_code: 'REQUIREMENTS_NOT_MET' },
       );
       expect([rejected.status, rejected.data.status]).toEqual([200, 'REJECTED']);
       const companyI = await world.company();
@@ -445,7 +445,7 @@ describe('FIX-SUP-006: reference data, the post-review skill change and the tech
         staff,
         'suspendTechnician',
         `/manage/technicians/${approved.id}/suspend`,
-        { expected_version: approved.version, reason_code: 'FIXTURE_REASON' },
+        { expected_version: approved.version, reason_code: 'CREDENTIAL_EXPIRED' },
       );
       expect([suspended.status, suspended.data.status]).toEqual([200, 'SUSPENDED']);
       const path = `/technicians/${approved.id}/my-availability`;

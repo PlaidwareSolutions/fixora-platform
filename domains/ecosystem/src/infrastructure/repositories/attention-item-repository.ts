@@ -10,12 +10,12 @@ import { assertListPage, assertTransaction, write } from './sql.js';
 /**
  * The AttentionItem repository (FIX-ECO-004 plan D-14; OD-W10-14 A): an item needing a person, at
  * most one OPEN item per kind, subject and reason (`attention_items_open_key`, partial on
- * `resolved_at IS NULL` since FIX-ECO-005 migration 0120). `raiseAttentionItem` inserts with an
+ * `resolved_at IS NULL` since FIX-ECO-005 migration 0122). `raiseAttentionItem` inserts with an
  * unnamed `ON CONFLICT DO NOTHING`, so a job that finds the same thing on every run raises it once
  * while it is open and its transaction stays usable; once resolved it can be raised again. The
  * conflict target is left unnamed on purpose: it matches the open key whether it is the full index
- * of 0119 or the partial index of 0120. Deploy order: 0120 runs before this code (the list and the
- * resolution read its columns); the FIX-ECO-004 code keeps working after 0120 because its target
+ * of 0121 or the partial index of 0122. Deploy order: 0122 runs before this code (the list and the
+ * resolution read its columns); the FIX-ECO-004 code keeps working after 0122 because its target
  * is unnamed too. Closed kinds and reason codes, ids only: no address, no partner wording, no person
  * but the resolving staff user's id. The staff list and the one resolution write are FIX-ECO-005's
  * (plan D-3, D-7, D-8).

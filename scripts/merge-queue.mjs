@@ -10,10 +10,13 @@
  *
  *   - `main` red (the newest CI run on main's current commit did not succeed): pause; nothing merges
  *     onto a red `main` (the fix or revert is merged by hand, operating model 13.2).
- *   - the head entry is a draft, targets another branch, comes from a fork, conflicts with `main`, its
+ *   - the head entry is a draft, targets another branch, comes from a fork, its
  *     CI failed on its current head, or no CI started on it for 30 minutes: eject it (remove the
  *     label, comment why) and look at the next entry. So does a refusal to update or merge that is
  *     not a race (head or main moved) or a transient error (5xx, rate limit), which wait instead.
+ *   - the head entry conflicts with `main`: if the progress report is the only conflicted file, merge
+ *     `main` in and resolve it with `main`'s reconcile (merge-queue-resolve.mjs), push, and wait
+ *     for that CI run; any other conflict, or a report reconcile refuses, ejects it;
  *   - the head entry is behind `main`: merge `main` into it (update-branch), which starts its CI on
  *     exactly the tree that would land;
  *   - its CI passed on a head that contains `main`, and `main`'s own CI passed on that same `main`
@@ -33,6 +36,8 @@
 import { appendFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+
+import { resolveReportConflict } from './merge-queue-resolve.mjs';
 
 export const QUEUE_LABEL = 'queue';
 export const BASE_BRANCH = 'main';
@@ -95,10 +100,8 @@ export function decide(state) {
   if (!head.sameRepo)
     return step('eject', 'it comes from a fork; the queue merges branches of this repository only');
   if (head.mergeableState === 'dirty') {
-    return step(
-      'eject',
-      'it conflicts with main; merge main in, resolve, then add the label again',
-    );
+    // a conflict only in the progress report is resolved by the queue (merge-queue-resolve.mjs)
+    return step('resolve', 'it conflicts with main');
   }
   if (head.mergeableState === 'unknown' || head.mergeableState === null || head.behindBy === null) {
     return step('wait', 'GitHub is still computing mergeability', { retry: true });
@@ -215,6 +218,7 @@ export async function readState(client, now = Date.now()) {
       mergeableState: pull.mergeable_state ?? null,
       behindBy: typeof compare.behind_by === 'number' ? compare.behind_by : null,
       headSha: pull.head.sha,
+      headRef: pull.head.ref,
       ci: await commitCi(get, pull.head.sha, 'pull_request'),
     });
   }
@@ -273,7 +277,11 @@ const message = (res) => `${String(res.status)}: ${String(res.body?.message ?? '
  */
 export async function advance(
   client,
-  { read = readState, sleep = (ms) => new Promise((done) => setTimeout(done, ms)) } = {},
+  {
+    read = readState,
+    sleep = (ms) => new Promise((done) => setTimeout(done, ms)),
+    resolveConflict = () => ({ resolved: false, reason: 'no resolver configured' }),
+  } = {},
 ) {
   const log = [];
   let retries = 0;
@@ -290,6 +298,26 @@ export async function advance(
     }
     if (action.type === 'eject') {
       if (!(await eject(client, action.number, action.reason))) {
+        log.push(`could not remove the label from #${String(action.number)}; stopping`);
+        return log;
+      }
+      continue;
+    }
+    if (action.type === 'resolve') {
+      const entry = state.entries.find((e) => e.number === action.number);
+      const outcome = resolveConflict({ entry, mainSha: state.mainSha });
+      if (outcome.resolved) {
+        log.push(
+          `resolved the progress-report conflict of #${String(action.number)} and pushed the merge`,
+        );
+        return log;
+      }
+      if (outcome.retry) {
+        log.push(`resolve #${String(action.number)}: ${outcome.reason}; retry on the next run`);
+        return log;
+      }
+      const reason = `it conflicts with main and ${outcome.reason}; merge main in, resolve, then add the label again`;
+      if (!(await eject(client, action.number, reason))) {
         log.push(`could not remove the label from #${String(action.number)}; stopping`);
         return log;
       }
@@ -369,7 +397,10 @@ export async function main(env = process.env) {
     console.error('merge-queue: GITHUB_REPOSITORY is missing or malformed');
     return 2;
   }
-  const log = await advance(gitHub({ token, repository }));
+  const log = await advance(gitHub({ token, repository }), {
+    resolveConflict: ({ entry, mainSha }) =>
+      resolveReportConflict({ repo: process.cwd(), repository, token, entry, mainSha }),
+  });
   for (const line of log) console.log(`merge-queue ${line}`);
   if (typeof env.GITHUB_STEP_SUMMARY === 'string' && env.GITHUB_STEP_SUMMARY !== '') {
     appendFileSync(env.GITHUB_STEP_SUMMARY, `${log.map((line) => `- ${line}`).join('\n')}\n`);

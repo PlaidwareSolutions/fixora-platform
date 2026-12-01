@@ -19169,7 +19169,7 @@
       "post": {
         "operationId": "rejectCredential",
         "summary": "Reject a credential",
-        "description": "RejectCredential (staff): invariant 4 and a reason code. Permission credential.reject, a staff route.",
+        "description": "RejectCredential (staff): invariant 4 and a reason code. Permission credential.reject, a staff route. The reason_code is one of the approved list (founder round 34 item 4): DOCUMENT_UNREADABLE, DOCUMENT_EXPIRED, NAME_MISMATCH, WRONG_DOCUMENT_TYPE, NOT_VERIFIABLE_WITH_ISSUER; any other code is refused 400 SUPPLY_REQUEST_INVALID.",
         "security": [
           {
             "bearerAuth": []
@@ -20899,7 +20899,7 @@
       "post": {
         "operationId": "confirmPaymentReadiness",
         "summary": "Record the manual payment-readiness confirmation",
-        "description": "ConfirmPaymentReadiness (staff): until Commerce exists, a person with authority records the confirmation (actor, reason code, time) that satisfies PAYMENT_PENDING (founder round 8, W3-C5). Permission technician.payment-readiness.confirm, a staff route.",
+        "description": "ConfirmPaymentReadiness (staff): until Commerce exists, a person with authority records the confirmation (actor, reason code, time) that satisfies PAYMENT_PENDING (founder round 8, W3-C5). Permission technician.payment-readiness.confirm, a staff route. The reason_code is PAYEE_DETAILS_VERIFIED, the only approved code (founder round 34 item 4); any other code is refused 400 SUPPLY_REQUEST_INVALID.",
         "security": [
           {
             "bearerAuth": []
@@ -21023,7 +21023,7 @@
       "post": {
         "operationId": "rejectTechnician",
         "summary": "Reject a technician in review",
-        "description": "RejectTechnician (staff): invariant 4 and a reason code. Permission technician.reject, a staff route.",
+        "description": "RejectTechnician (staff): invariant 4 and a reason code. Permission technician.reject, a staff route. The reason_code is one of the approved list (founder round 34 item 4): REQUIREMENTS_NOT_MET, BACKGROUND_CHECK_NOT_CLEARED, APPLICATION_INCOMPLETE, OUTSIDE_LAUNCH_AREA; any other code is refused 400 SUPPLY_REQUEST_INVALID.",
         "security": [
           {
             "bearerAuth": []
@@ -21291,7 +21291,7 @@
       "post": {
         "operationId": "suspendTechnician",
         "summary": "Suspend a technician",
-        "description": "SuspendTechnician (staff): manual, with a reason code (OD-W3-13: no threshold suspends anyone). A suspension ends only in termination until OD-SUP-003-02. Permission technician.suspend, a staff route.",
+        "description": "SuspendTechnician (staff): manual, with a reason code (OD-W3-13: no threshold suspends anyone). A suspension ends only in termination until OD-SUP-003-02. Permission technician.suspend, a staff route. The reason_code is one of the approved list (founder round 34 item 4): CREDENTIAL_EXPIRED, INSURANCE_LAPSED, SAFETY_INCIDENT_UNDER_REVIEW, COMPLAINT_UNDER_REVIEW, CONTRACTOR_REQUEST; any other code is refused 400 SUPPLY_REQUEST_INVALID.",
         "security": [
           {
             "bearerAuth": []
@@ -23236,7 +23236,7 @@
       "post": {
         "operationId": "escalateManualDispatch",
         "summary": "Escalate to manual dispatch",
-        "description": "EscalateManualDispatch: MATCHING or OFFERING to MANUAL_DISPATCH; open offers are withdrawn. Permission dispatch.escalate.",
+        "description": "EscalateManualDispatch: MATCHING or OFFERING to MANUAL_DISPATCH; open offers are withdrawn. Permission dispatch.escalate. A person's reason_code is one of the approved list (founder round 34 item 4): NO_ELIGIBLE_TECHNICIAN, TECHNICIAN_UNRESPONSIVE, CUSTOMER_SCHEDULING_CONFLICT, OUTSIDE_SERVICE_AREA, SAFETY_CONCERN; any other code is refused 400 FULFILLMENT_REQUEST_INVALID.",
         "security": [
           {
             "bearerAuth": []
@@ -26369,7 +26369,7 @@
       "post": {
         "operationId": "takeOverServiceRequest",
         "summary": "Take over an assigned or scheduled request (staff)",
-        "description": "TakeOverServiceRequest (FIX-FUL-008; founder round 17, GAP-2): staff move an ASSIGNED or SCHEDULED request back to MANUAL_DISPATCH under the version they read. In one transaction the open offers are withdrawn, the live assignment ends with the end reason STAFF_TAKEOVER, every UNSCHEDULED, SCHEDULED or CONFIRMED visit is cancelled, and the actor and the closed reason code are audited; MANUAL_DISPATCH_REQUIRED names the ended assignment. A visit already EN_ROUTE or ARRIVED refuses with 409 FULFILLMENT_PRECONDITION_NOT_MET (VISIT_UNDER_WAY) and writes nothing; a stale expected_version is 409 VERSION_CONFLICT. assignTechnician then assigns another technician under the same eligibility check. Permission dispatch.assign; a staff power action (a sign-in within 15 minutes).",
+        "description": "TakeOverServiceRequest (FIX-FUL-008; founder round 17, GAP-2): staff move an ASSIGNED or SCHEDULED request back to MANUAL_DISPATCH under the version they read. In one transaction the open offers are withdrawn, the live assignment ends with the end reason STAFF_TAKEOVER, every UNSCHEDULED, SCHEDULED or CONFIRMED visit is cancelled, and the actor and the closed reason code are audited; MANUAL_DISPATCH_REQUIRED names the ended assignment. A visit already EN_ROUTE or ARRIVED refuses with 409 FULFILLMENT_PRECONDITION_NOT_MET (VISIT_UNDER_WAY) and writes nothing; a stale expected_version is 409 VERSION_CONFLICT. assignTechnician then assigns another technician under the same eligibility check. Permission dispatch.assign; a staff power action (a sign-in within 15 minutes). The reason_code is one of the approved list (founder round 34 item 4): ASSIGNED_TECHNICIAN_SUSPENDED, TECHNICIAN_UNAVAILABLE, TECHNICIAN_DECLINED_LATE, CUSTOMER_REQUEST, SCHEDULE_AT_RISK, SAFETY_CONCERN; any other code is refused 400 FULFILLMENT_REQUEST_INVALID.",
         "security": [
           {
             "bearerAuth": []
@@ -31485,6 +31485,205 @@
           "DATABASE_UNAVAILABLE",
           "ENGAGEMENT_IDEMPOTENCY_MISMATCH",
           "ENGAGEMENT_REQUEST_INVALID",
+          "EXPECTED_VERSION_INVALID",
+          "EXPECTED_VERSION_REQUIRED",
+          "IDEMPOTENCY_KEY_INVALID",
+          "IDEMPOTENCY_KEY_REQUIRED",
+          "IDEMPOTENCY_KEY_REUSED",
+          "IDEMPOTENCY_REQUEST_IN_PROGRESS",
+          "INTERNAL_UNEXPECTED",
+          "VERSION_CONFLICT"
+        ]
+      }
+    },
+    "/api/v1/work-orders/{workOrderId}/review": {
+      "get": {
+        "operationId": "getWorkOrderReview",
+        "summary": "Get my feedback request for a work order",
+        "description": "GetReviewForWorkOrder (Engagement amendment of 2026-12-01; FIX-HO-014 Part 4): the private feedback request of one signed-off work order, to the person it asks (the person who created the service request), with that person's answers once submitted. Feedback goes to Fixora only: no score, never published, never shown to the technician (OD-W7-06, OD-ENG-001-01). Another person's request and a work order with no request are refused alike, exactly as AUTH_FORBIDDEN. Permission review.read on the caller's own user resource.",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "workOrderId",
+            "in": "path",
+            "required": true,
+            "description": "The work order id.",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data",
+                    "meta"
+                  ],
+                  "additionalProperties": false,
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/ReviewResponse"
+                    },
+                    "meta": {
+                      "$ref": "#/components/schemas/ResponseMeta"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        },
+        "x-fixora-error-codes": [
+          "API_ACTOR_NOT_REGISTERED",
+          "API_REQUEST_TIMEOUT",
+          "AUTH_AUTHORIZER_UNAVAILABLE",
+          "AUTH_CREDENTIAL_EXPIRED",
+          "AUTH_CREDENTIAL_INVALID",
+          "AUTH_FORBIDDEN",
+          "AUTH_MULTI_FACTOR_REQUIRED",
+          "AUTH_PROVIDER_UNAVAILABLE",
+          "AUTH_REQUIRED",
+          "AUTH_SESSION_TOO_OLD",
+          "DATABASE_COMMIT_UNKNOWN",
+          "DATABASE_SERIALIZATION_FAILURE",
+          "DATABASE_STATEMENT_FAILED",
+          "DATABASE_UNAVAILABLE",
+          "ENGAGEMENT_REQUEST_INVALID",
+          "INTERNAL_UNEXPECTED"
+        ]
+      }
+    },
+    "/api/v1/reviews/{reviewId}/submit": {
+      "post": {
+        "operationId": "submitReview",
+        "summary": "Send my feedback",
+        "description": "SubmitReview (Engagement specification section 7; FIX-HO-014 Part 4): the person asked sends their private feedback once, answering any of the five fixed-choice questions (founder round 34, OD-ENG-001-01); a question left out is not answered. No free text and no score can be stored. A second submission is refused 409 (ENGAGEMENT_INVALID_STATE_TRANSITION) and changes nothing; nothing moderates or edits it (OD-ENG-003-02 option C). Another person's request and an unknown one are refused alike, exactly as AUTH_FORBIDDEN. Permission review.submit on the caller's own user resource.",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "reviewId",
+            "in": "path",
+            "required": true,
+            "description": "The review id.",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "description": "The client key of this mutation (FIX-API-003): a retry with the same key and body within 30 days (FD-14 statement 8) replays the stored result; another body is refused 409; after 30 days the key is forgotten and a retry is a new request.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SubmitReviewRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data",
+                    "meta"
+                  ],
+                  "additionalProperties": false,
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/ReviewResponse"
+                    },
+                    "meta": {
+                      "$ref": "#/components/schemas/ResponseMeta"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        },
+        "x-fixora-error-codes": [
+          "API_ACTOR_NOT_REGISTERED",
+          "API_BODY_INVALID_JSON",
+          "API_BODY_TOO_LARGE",
+          "API_REQUEST_TIMEOUT",
+          "API_UNSUPPORTED_MEDIA_TYPE",
+          "AUTH_AUTHORIZER_UNAVAILABLE",
+          "AUTH_CREDENTIAL_EXPIRED",
+          "AUTH_CREDENTIAL_INVALID",
+          "AUTH_FORBIDDEN",
+          "AUTH_MULTI_FACTOR_REQUIRED",
+          "AUTH_PROVIDER_UNAVAILABLE",
+          "AUTH_REQUIRED",
+          "AUTH_SESSION_TOO_OLD",
+          "DATABASE_COMMIT_UNKNOWN",
+          "DATABASE_SERIALIZATION_FAILURE",
+          "DATABASE_STATEMENT_FAILED",
+          "DATABASE_UNAVAILABLE",
+          "ENGAGEMENT_IDEMPOTENCY_MISMATCH",
+          "ENGAGEMENT_INVALID_STATE_TRANSITION",
+          "ENGAGEMENT_REQUEST_INVALID",
+          "ENGAGEMENT_WRITE_CONFLICT",
           "EXPECTED_VERSION_INVALID",
           "EXPECTED_VERSION_REQUIRED",
           "IDEMPOTENCY_KEY_INVALID",
@@ -52096,6 +52295,188 @@
               "version": {
                 "type": "integer",
                 "minimum": 1
+              }
+            }
+          }
+        }
+      },
+      "FeedbackAnswers": {
+        "description": "The five fixed-choice questions of the private feedback form (founder round 34, OD-ENG-001-01), in the founder's order: arrived_in_window 'Did the technician arrive in the scheduled window?'; work_explained 'Was the work explained clearly before it started?'; problem_fixed 'Is the problem fixed?'; area_left_clean 'Was the work area left clean?'; would_book_again 'Would you book us again?'. Every answer is optional; null is not answered.",
+        "type": "object",
+        "required": [
+          "arrived_in_window",
+          "work_explained",
+          "problem_fixed",
+          "area_left_clean",
+          "would_book_again"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "arrived_in_window": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "enum": [
+              "YES",
+              "NO",
+              null
+            ]
+          },
+          "work_explained": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "enum": [
+              "YES",
+              "PARTLY",
+              "NO",
+              null
+            ]
+          },
+          "problem_fixed": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "enum": [
+              "YES",
+              "PARTLY",
+              "NO",
+              "TOO_EARLY_TO_TELL",
+              null
+            ]
+          },
+          "area_left_clean": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "enum": [
+              "YES",
+              "NO",
+              null
+            ]
+          },
+          "would_book_again": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "enum": [
+              "YES",
+              "MAYBE",
+              "NO",
+              null
+            ]
+          }
+        }
+      },
+      "ReviewResponse": {
+        "description": "The caller's private feedback request for one work order: REQUESTED until sent, then SUBMITTED (terminal) with the answers given.",
+        "type": "object",
+        "required": [
+          "id",
+          "work_order_id",
+          "state",
+          "requested_at",
+          "submitted_at",
+          "answers",
+          "version"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "work_order_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "state": {
+            "type": "string",
+            "enum": [
+              "REQUESTED",
+              "SUBMITTED"
+            ]
+          },
+          "requested_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "submitted_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "answers": {
+            "$ref": "#/components/schemas/FeedbackAnswers"
+          },
+          "version": {
+            "type": "integer",
+            "minimum": 1
+          }
+        }
+      },
+      "SubmitReviewRequest": {
+        "description": "The feedback at the version the client read (FIX-API-004). answers holds only the questions answered, each with one of its codes; an empty object answers none. An unknown question, null or another value is refused 400.",
+        "type": "object",
+        "required": [
+          "expected_version",
+          "answers"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "expected_version": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "answers": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "arrived_in_window": {
+                "type": "string",
+                "enum": [
+                  "YES",
+                  "NO"
+                ]
+              },
+              "work_explained": {
+                "type": "string",
+                "enum": [
+                  "YES",
+                  "PARTLY",
+                  "NO"
+                ]
+              },
+              "problem_fixed": {
+                "type": "string",
+                "enum": [
+                  "YES",
+                  "PARTLY",
+                  "NO",
+                  "TOO_EARLY_TO_TELL"
+                ]
+              },
+              "area_left_clean": {
+                "type": "string",
+                "enum": [
+                  "YES",
+                  "NO"
+                ]
+              },
+              "would_book_again": {
+                "type": "string",
+                "enum": [
+                  "YES",
+                  "MAYBE",
+                  "NO"
+                ]
               }
             }
           }

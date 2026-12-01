@@ -241,7 +241,7 @@ test.describe.serial('FIX-TECH-007 Record findings on the real server', () => {
     data(
       await api(staff, 'POST', `/manage/technicians/${job.technicianId}/suspend`, {
         expected_version: row.version,
-        reason_code: 'POLICY_VIOLATION',
+        reason_code: 'SAFETY_INCIDENT_UNDER_REVIEW',
       }),
       200,
       'suspendTechnician',

@@ -280,7 +280,11 @@ describe('createOutboxDispatcher', () => {
     });
     const controller = new AbortController();
     const running = dispatcher.run(controller.signal, 5);
-    await new Promise((resolve) => setTimeout(resolve, 40));
+    // Wait for the second tick rather than a fixed time: a slow runner can fit only one tick in 40 ms
+    const deadline = Date.now() + 5_000;
+    while (attempt < 2 && Date.now() < deadline) {
+      await new Promise((resolve) => setTimeout(resolve, 5));
+    }
     controller.abort();
     await running;
     expect(attempt).toBeGreaterThanOrEqual(2);

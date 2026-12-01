@@ -97,6 +97,7 @@ import {
   getDeliveryStatus,
   getNotifications,
   getReview,
+  getReviewForWorkOrder,
   getUnreadNotificationCount,
 } from '../application/queries/queries.js';
 import { erasureRepository } from '../infrastructure/repositories/erasure-repository.js';
@@ -113,9 +114,17 @@ export {
   NOTIFICATION_DELIVERY_STATUS_READ,
   NOTIFICATION_MARK_READ,
   NOTIFICATION_READ,
+  REVIEW_READ,
+  REVIEW_SUBMIT,
   SUPPRESSION_CREATE,
   type EngagementPermission,
 } from '../application/commands/permissions.js';
+export {
+  FEEDBACK_QUESTIONS,
+  FEEDBACK_QUESTION_KEYS,
+  type FeedbackAnswers,
+  type FeedbackQuestion,
+} from '../domain/value-objects/vocabulary.js';
 export { ENGAGEMENT_APPLICATION_ERRORS } from '../domain/errors/engagement-application-errors.js';
 export { ENGAGEMENT_ERRORS } from '../domain/errors/engagement-errors.js';
 export { ENGAGEMENT_RULE_ERRORS } from '../domain/errors/engagement-rule-errors.js';
@@ -134,6 +143,7 @@ export {
   CONSUMER_NEEDS_PERSON_ACTION,
   NOTICE_CONSUMERS,
   PREFERENCE_CHANGED_CONSUMER,
+  REVIEW_REQUEST_CONSUMER,
 } from '../application/commands/consumers.js';
 export {
   ACCOUNT_SOURCE_DOMAIN,
@@ -160,7 +170,6 @@ export {
   EVENT_OF_RECORD,
   NEEDS_PERSON_ACTION,
   NO_EVENT,
-  UNDECIDED,
 } from '../application/commands/outbox-sink.js';
 export {
   PRIVACY_EXPORT_CONSUMER,
@@ -277,7 +286,7 @@ export interface EngagementApplication {
     readonly createTemplateVersion: Command<TemplateVersionInput, TemplateVersionDto>;
     readonly createSuppression: Command<SuppressionInput, SuppressionDto>;
     readonly requestReview: Command<RequestReviewInput, ReviewDto>;
-    readonly submitReview: (tx: Transaction, input: SubmitReviewInput) => Promise<never>;
+    readonly submitReview: Command<SubmitReviewInput, ReviewDto>;
   };
   /** Each query runs in its own transaction on the composition database. */
   readonly queries: {
@@ -290,6 +299,8 @@ export interface EngagementApplication {
     ) => Promise<{ readonly unread_count: number }>;
     readonly getDeliveryStatus: (notificationId: string) => Promise<DeliveryStatusDto>;
     readonly getReview: (userId: string, reviewId: string) => Promise<ReviewDto>;
+    /** FIX-HO-014 P4-5: the acting person's own feedback request of one work order. */
+    readonly getReviewForWorkOrder: (userId: string, workOrderId: string) => Promise<ReviewDto>;
   };
   /**
    * Plan D-7, the in-app channel: `SendMessage` in one transaction, then, once it committed and only
@@ -412,6 +423,8 @@ export function composeEngagementApplication(
       read((tx) => getUnreadNotificationCount(runtime, tx, userId)),
     getDeliveryStatus: (id) => read((tx) => getDeliveryStatus(runtime, tx, id)),
     getReview: (userId, reviewId) => read((tx) => getReview(runtime, tx, userId, reviewId)),
+    getReviewForWorkOrder: (userId, workOrderId) =>
+      read((tx) => getReviewForWorkOrder(runtime, tx, userId, workOrderId)),
   });
   // the in-app channel's answer follows the commit of the move into SENT (FIX-ENG-003 m1): the inbox
   // now holds the notice; a failure here leaves SENT with an open attempt (the stale-SENT check)

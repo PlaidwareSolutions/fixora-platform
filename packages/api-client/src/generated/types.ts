@@ -3429,6 +3429,38 @@ export type MarkNotificationReadResponse = {
   };
 };
 
+/** The five fixed-choice questions of the private feedback form (founder round 34, OD-ENG-001-01), in the founder's order: arrived_in_window 'Did the technician arrive in the scheduled window?'; work_explained 'Was the work explained clearly before it started?'; problem_fixed 'Is the problem fixed?'; area_left_clean 'Was the work area left clean?'; would_book_again 'Would you book us again?'. Every answer is optional; null is not answered. */
+export type FeedbackAnswers = {
+  readonly arrived_in_window: "YES" | "NO" | null;
+  readonly work_explained: "YES" | "PARTLY" | "NO" | null;
+  readonly problem_fixed: "YES" | "PARTLY" | "NO" | "TOO_EARLY_TO_TELL" | null;
+  readonly area_left_clean: "YES" | "NO" | null;
+  readonly would_book_again: "YES" | "MAYBE" | "NO" | null;
+};
+
+/** The caller's private feedback request for one work order: REQUESTED until sent, then SUBMITTED (terminal) with the answers given. */
+export type ReviewResponse = {
+  readonly id: string;
+  readonly work_order_id: string;
+  readonly state: "REQUESTED" | "SUBMITTED";
+  readonly requested_at: string;
+  readonly submitted_at: string | null;
+  readonly answers: FeedbackAnswers;
+  readonly version: number;
+};
+
+/** The feedback at the version the client read (FIX-API-004). answers holds only the questions answered, each with one of its codes; an empty object answers none. An unknown question, null or another value is refused 400. */
+export type SubmitReviewRequest = {
+  readonly expected_version: number;
+  readonly answers: {
+    readonly arrived_in_window?: "YES" | "NO";
+    readonly work_explained?: "YES" | "PARTLY" | "NO";
+    readonly problem_fixed?: "YES" | "PARTLY" | "NO" | "TOO_EARLY_TO_TELL";
+    readonly area_left_clean?: "YES" | "NO";
+    readonly would_book_again?: "YES" | "MAYBE" | "NO";
+  };
+};
+
 /** A new version of a catalogue template (OD-W7-18 option A): the notification type's template key and a channel its catalogue entry names, one-line subject, body. */
 export type CreateMessageTemplateVersionRequest = {
   readonly template_key: string;
@@ -5513,6 +5545,12 @@ export interface OperationTypes {
     readonly body: undefined;
     readonly data: UserAccountResponse;
   };
+  readonly submitReview: {
+    readonly params: { readonly reviewId: string; };
+    readonly query: undefined;
+    readonly body: SubmitReviewRequest;
+    readonly data: ReviewResponse;
+  };
   readonly createServiceRequest: {
     readonly params: undefined;
     readonly query: undefined;
@@ -5926,6 +5964,12 @@ export interface OperationTypes {
     readonly query: undefined;
     readonly body: CreatePaymentRequest;
     readonly data: PaymentCommandResponse;
+  };
+  readonly getWorkOrderReview: {
+    readonly params: { readonly workOrderId: string; };
+    readonly query: undefined;
+    readonly body: undefined;
+    readonly data: ReviewResponse;
   };
   readonly getCurrentScope: {
     readonly params: { readonly workOrderId: string; };

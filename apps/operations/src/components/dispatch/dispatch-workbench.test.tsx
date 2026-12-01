@@ -150,18 +150,19 @@ describe('the takeover (D-8; AC-2)', () => {
       dispatchWorkbench({ entry: exception({ state: 'SCHEDULED', version: 7 }) }),
     );
     expect(has(markup, 'take-over')).toBe(true);
-    // the statement is shown only after "Review and confirm"; the form asks for a closed code
-    expect(markup).toContain('No list of reason codes is approved yet (G-OPSW-006-1)');
+    // the statement is shown only after "Review and confirm"; the form offers the approved list
+    expect(markup).toContain('<select id="take-over-reason"');
+    expect(markup).toContain('value="SCHEDULE_AT_RISK"');
     expect(markup).not.toContain('data-testid="take-over-statement"');
-    // a typed code is required: the button is disabled while the field is empty
+    // a reason is required: the button is disabled while none is chosen
     expect(enabledConfirms(markup)).toBe(0);
   });
 });
 
-describe('reason codes (review N-5)', () => {
-  it('a code that is too long or malformed is shown whole, never cut, with its own visible error tied to the field (review N-5, N-D)', () => {
+describe('reason codes (founder round 34 item 4)', () => {
+  it('offers only the approved list; a stored value outside it chooses nothing and keeps the action off', () => {
     const { services } = testServices(scriptedProvider(), CONFIGURED);
-    services.drafts.set('dispatch-test:escalate-reason', `A${'B'.repeat(70)}`);
+    services.drafts.set('dispatch-test:escalate-reason', 'TYPED_BEFORE_THE_LIST');
     const deps = { drafts: services.drafts } as unknown as DispatchDeps;
     const markup = render(
       services,
@@ -181,15 +182,18 @@ describe('reason codes (review N-5)', () => {
         />
       </ShellContext.Provider>,
     );
-    expect(markup).not.toContain('maxLength');
-    expect(markup).toContain(`value="A${'B'.repeat(70)}"`);
-    expect(markup).toContain('data-testid="escalate-reason-error"');
-    expect(markup).toContain('aria-describedby="escalate-reason-error escalate-reason-hint"');
-    expect(markup).toContain('aria-invalid="true"');
-    // a valid or empty field shows no error
-    expect(body(dispatchWorkbench({ entry: exception({ state: 'MATCHING' }) }))).not.toContain(
-      'escalate-reason-error',
-    );
+    expect(markup).toContain('<select id="escalate-reason"');
+    for (const code of [
+      'NO_ELIGIBLE_TECHNICIAN',
+      'TECHNICIAN_UNRESPONSIVE',
+      'CUSTOMER_SCHEDULING_CONFLICT',
+      'OUTSIDE_SERVICE_AREA',
+      'SAFETY_CONCERN',
+    ]) {
+      expect(markup).toContain(`value="${code}"`);
+    }
+    expect(markup).not.toContain('TYPED_BEFORE_THE_LIST');
+    expect(markup).not.toContain('No list of reason codes is approved yet');
   });
 });
 

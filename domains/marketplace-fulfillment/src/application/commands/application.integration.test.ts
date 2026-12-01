@@ -564,7 +564,7 @@ describe('FIX-FUL-002 Part A: requests, candidates and serial offers', () => {
         actor: user(staff),
         operationId: randomUUID(),
         requestId: id,
-        reasonCode: 'OPERATOR_DECISION',
+        reasonCode: 'TECHNICIAN_UNRESPONSIVE',
       }),
     );
     expect(result.data.request.state).toBe('MANUAL_DISPATCH');
@@ -583,6 +583,17 @@ describe('FIX-FUL-002 Part A: requests, candidates and serial offers', () => {
           operationId: randomUUID(),
           requestId: id,
           reasonCode: 'not a code',
+        }),
+      ),
+    ).rejects.toMatchObject({ code: 'FULFILLMENT_REQUEST_INVALID' });
+    // founder round 34 item 4 (G-OPSW-006-1 A): a person records only a code of the approved list
+    await expect(
+      inTx((tx) =>
+        h.app.commands.escalateManualDispatch(tx, {
+          actor: user(staff),
+          operationId: randomUUID(),
+          requestId: id,
+          reasonCode: 'OPERATOR_DECISION',
         }),
       ),
     ).rejects.toMatchObject({ code: 'FULFILLMENT_REQUEST_INVALID' });

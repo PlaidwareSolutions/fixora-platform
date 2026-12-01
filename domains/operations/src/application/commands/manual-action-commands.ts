@@ -178,6 +178,20 @@ export function proposeManualActionCommand(
     if (!isUuid(input.targetId)) invalid.push('target_id');
     // an empty or malformed reason is the machine's OPERATIONS_MANUAL_ACTION_REASON_REQUIRED
     if (typeof input.reasonCode !== 'string') invalid.push('reason_code');
+    // founder round 34 item 4: a kind whose owning command takes a closed list is checked here,
+    // so no person authorizes an action the owning domain would refuse for its reason
+    const listed =
+      typeof input.actionKind === 'string' &&
+      Object.hasOwn(runtime.manualActionReasons, input.actionKind)
+        ? runtime.manualActionReasons[input.actionKind]
+        : undefined;
+    if (
+      listed !== undefined &&
+      typeof input.reasonCode === 'string' &&
+      !listed.includes(input.reasonCode)
+    ) {
+      invalid.push('reason_code');
+    }
     if (invalid.length > 0 || actionId === undefined) throw requestInvalid(invalid);
     const current = await loadCase(runtime, tx, input.caseId as string);
     requireExpectedVersion(current.version, input.expectedVersion as number);

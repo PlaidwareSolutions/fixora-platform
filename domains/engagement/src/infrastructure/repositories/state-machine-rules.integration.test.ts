@@ -16,6 +16,7 @@ import {
   scheduleRetry,
 } from '../../domain/state-machines/notification-operations.js';
 import { submitReview } from '../../domain/state-machines/review-operations.js';
+import { NO_FEEDBACK_ANSWERS } from '../../domain/value-objects/vocabulary.js';
 import {
   createNotification,
   later,
@@ -264,7 +265,7 @@ describe('FIX-ENG-003: the rules over the repositories', () => {
     }
   });
 
-  test('a review request is never submitted: the rule refuses and the row stays REQUESTED (OD-ENG-001-01)', async () => {
+  test('a review request is submitted once through the rule; a second submission is refused and writes nothing (FIX-HO-014 Part 4)', async () => {
     const created = await inTx((tx) =>
       reviewRepository.createReview(tx, {
         workOrderId: newId(),
@@ -272,14 +273,21 @@ describe('FIX-ENG-003: the rules over the repositories', () => {
         requestedAt: later(0),
       }),
     );
+    const answers = { ...NO_FEEDBACK_ANSWERS, area_left_clean: 'YES' as const };
+    const submitted = await inTx(async (tx) => {
+      const r = await reviewRepository.loadReview(tx, created.id);
+      if (r === undefined) throw new Error('missing');
+      return reviewRepository.saveReview(tx, submitReview(r, answers, later(5)).change);
+    });
+    expect(submitted).toMatchObject({ state: 'SUBMITTED', answers, version: 2 });
     const refused = await refusal(
       inTx(async (tx) => {
         const r = await reviewRepository.loadReview(tx, created.id);
         if (r === undefined) throw new Error('missing');
-        return submitReview(r);
+        return submitReview(r, NO_FEEDBACK_ANSWERS, later(6));
       }),
     );
-    expect(refused.code).toBe('ENGAGEMENT_REVIEW_SUBMISSION_UNDECIDED');
-    expect(await inTx((tx) => reviewRepository.loadReview(tx, created.id))).toEqual(created);
+    expect(refused.code).toBe('ENGAGEMENT_INVALID_STATE_TRANSITION');
+    expect(await inTx((tx) => reviewRepository.loadReview(tx, created.id))).toEqual(submitted);
   });
 });

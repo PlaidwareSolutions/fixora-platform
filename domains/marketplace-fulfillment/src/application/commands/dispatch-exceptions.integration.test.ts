@@ -59,7 +59,7 @@ describe('ListOpenDispatchExceptions (F3)', () => {
         actor: { type: 'user', userId: randomUUID() },
         operationId: randomUUID(),
         requestId: manual.id,
-        reasonCode: 'OPERATOR_DECISION',
+        reasonCode: 'TECHNICIAN_UNRESPONSIVE',
       }),
     );
     const list = await app().queries.listOpenDispatchExceptions();

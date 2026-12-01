@@ -31,7 +31,7 @@ Nothing stops the work. **No ADR:** no technology, vendor, deployable or boundar
 | invariants | 1 the port only; 3 one delivery per event per endpoint, the same delivery id on every attempt; 4 no partner call in a consumer or a core job, the integration lane apart (D-13); 5 no secret or variable name in a payload, record, log or audit row; 6 entitlement current at creation (read `FOR SHARE`) and at every attempt |
 | authorization | No route. Consumers and jobs act as their own registered system actors (ADR-0012 R4) |
 | policy | No policy evaluated: the retry count, backoff and timeout are FIX-ECO-006's named engineering settings; the OD-W10-11 hook stays closed |
-| persistence owner | `ecosystem`; migration `0119_ecosystem-deliveries-and-attention.sql` (placeholder number) |
+| persistence owner | `ecosystem`; migration `0121_ecosystem-deliveries-and-attention.sql` (placeholder number) |
 | sync dependencies | The partner adapter (`PartnerPort`), the secret environment (names only), DNS for the destination guard |
 | published events | The eight (section 3) |
 | consumed events | The three integration-health events, delivered to entitled partners (section 4) |
@@ -114,7 +114,7 @@ All run in `fixora-worker`'s **integration lane** (D-13), as their own system ac
 | D-16 | `IntegrationSync` and `ExternalIdentifierReconciliation` readings | No partner port method lists identifiers (FIX-ECO-006 D-2) and OD-W10-03 A allows no real partner, so: `IntegrationSync` reconciles an integration's composition with the runtime (Fixora side); `ExternalIdentifierReconciliation` finds a Fixora subject claimed by two external ids of one source. Neither calls a partner nor moves a state. Recorded in the specification amendment | A new port method (changes FIX-ECO-006's package; no partner feeds it); inert jobs |
 | D-17 | System actors | Registry version 36 -> **38 (placeholder; FIX-ECO-002 holds 37 and migrations 0115 and 0116 on the stack)**: nine entries, the three consumers of section 5 and six jobs (`ecosystem.deliver-webhook`, `.webhook-delivery-retry`, `.partner-health-check`, `.integration-sync`, `.catalog-sync`, `.external-identifier-reconciliation`) | One shared actor |
 | D-18 | Adapters in the worker | The same rule as the API (FIX-ECO-002 D-17): the worker composes **no** adapter on `main`; `createEcosystemWorker` accepts `adapters` for tests and for FIX-VS-012 Part 2. Secrets: only the process's `INTEGRATION_SECRET_*` variables, by name | Composing the scripted partner on Staging here |
-| D-19 | Migration | One expand migration, placeholder `0119_ecosystem-deliveries-and-attention.sql`: `WEBHOOK_TEST` on both checks (drop and re-add, a superset), the delivery columns of D-7 and D-9 (identity guard extended to fix `subject_integration_id` and `source_occurred_at`), `attention_items` with its guard. Nothing rewritten or backfilled | Two migrations |
+| D-19 | Migration | One expand migration, placeholder `0121_ecosystem-deliveries-and-attention.sql`: `WEBHOOK_TEST` on both checks (drop and re-add, a superset), the delivery columns of D-7 and D-9 (identity guard extended to fix `subject_integration_id` and `source_occurred_at`), `attention_items` with its guard. Nothing rewritten or backfilled | Two migrations |
 | D-20 | Specification, manifest | A dated amendment (2026-12-01) to sections 3, 9, 10, 16, 20 records this; the manifest's `consumes` gains the three health events (each own events, amendment-commented) | |
 
 None of these is a Constitution section 31 trigger. No ADR.
@@ -152,11 +152,11 @@ Each key rule is broken by hand once (section 11).
 - **FIX-MGMT-009:** the "send a test delivery" action producing `WEBHOOK_TEST` (D-5); showing attention items.
 - **FIX-VS-012 Part 1/2:** compose the scripted partner in the worker (`adapters`) and the outbound keyring variables; prove a health event delivery and the forced outage end to end.
 - **The OD-W10-11 value's requirement:** an automatic health move from `PartnerHealthCheck` results.
-- **The merge step:** renumber `0119` and registry version 38 to the next free values.
+- **The merge step:** renumbered at the final merges with `main`: the migration to `0121` and the system actors to registry version 39 (main took `0117` to `0120` and version 38).
 
 ## 11. Completion record
 
-Built on `local/eco004` (2026-12-01). Placeholders for the merge step: migration `0119_ecosystem-deliveries-and-attention.sql`, system-actor registry version 38.
+Built on `local/eco004` (2026-12-01). Placeholders for the merge step: migration `0121_ecosystem-deliveries-and-attention.sql`, system-actor registry version 38.
 
 **Each key rule broken by hand once** (restored after each run; the named test failed every time):
 
