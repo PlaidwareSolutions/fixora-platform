@@ -1,4 +1,4 @@
--- 0122_identity-technician-earnings-permission.sql (FIX-TECH-013)
+-- 0124_identity-technician-earnings-permission.sql (FIX-TECH-013)
 -- owner: customer-identity
 --
 -- The permission Commerce declares for the technician's own earnings read, `GetTechnicianEarnings`

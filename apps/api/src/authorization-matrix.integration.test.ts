@@ -131,7 +131,7 @@ const ROLE_MATRIX: Readonly<Record<string, readonly string[]>> = Object.freeze({
     'technician.self.availability.set',
     // FIX-TECH-014 (0080): the technician's own credential status
     'technician.self.credentials.read',
-    // FIX-TECH-013 (0122): the payout status of the technician's own completed jobs
+    // FIX-TECH-013 (0124): the payout status of the technician's own completed jobs
     'technician.self.earnings.read',
   ],
   // FIX-ID-009 D-2 (founder round 23, OD-W8-03 B): dispatch and credential reviews only; the case
