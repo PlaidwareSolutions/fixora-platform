@@ -183,6 +183,59 @@ the draft form from an earlier policy version, which then goes through the whole
 coverage replace, the list it took away can be put back as a new replace; a role is revoked. Record:
 `docs/implementation/FIX-MGMT-014-plan.md`.
 
+## Analytics catalogue (FIX-MGMT-015)
+
+Every report goes through the redacting reporter (`@fixora/staff-shell`, `createReporter`): a kind,
+a closed name, the route pattern, a closed state and, on an error, the correlation id; never an id,
+a name, an email address, a reason or a session value (the reporter drops any other field). No
+vendor is chosen, so the sink sends nothing outside development (OD-W8-26 A). Actor and action
+accountability (specification section 15) is the server's: every change and every reveal writes an
+audit row naming the account that acted, and the correlation id on an error report joins it to the
+server's logs. The source scan (`report-catalog.test.ts`) holds every report name and action name in
+the source to this table.
+
+| Name                           | Kind   | Route                                     | When                                                                 | State                           |
+| ------------------------------ | ------ | ----------------------------------------- | -------------------------------------------------------------------- | ------------------------------- |
+| `access_denied`                | error  | first path segment                        | the gate refused the person (shell)                                  | the refusal                     |
+| `access_check_failed`          | error  | first path segment                        | the gate could not ask the server (shell)                            | the failure                     |
+| `sign_in_failed`               | error  | first path segment                        | a sign-in step was refused (shell)                                   | the failure                     |
+| `session_limit_reached`        | error  | first path segment                        | the server ended a staff session for its age (shell)                 |                                 |
+| `markets_opened`               | funnel | `/manage/markets`                         | the markets screen opened                                            |                                 |
+| `markets_load_failed`          | error  | `/manage/markets`                         | its read failed                                                      | the refusal                     |
+| `market_configuration_changed` | funnel | `/manage/markets`                         | a geography command succeeded                                        | `<action>:ok`                   |
+| `market_action`                | error  | `/manage/markets`                         | a geography command was refused or failed                            | `<action>:refused` or `:failed` |
+| `trades_opened`                | funnel | `/manage/trades`                          | the trades screen opened                                             |                                 |
+| `trades_load_failed`           | error  | `/manage/trades`                          | its read failed                                                      | the refusal                     |
+| `trade_configuration_changed`  | funnel | `/manage/trades`                          | a trade command succeeded                                            | `<action>:ok`                   |
+| `trade_action`                 | error  | `/manage/trades`                          | a trade command was refused or failed                                | `<action>:refused` or `:failed` |
+| `policies_opened`              | funnel | `/manage/policies`                        | the policies screen opened                                           |                                 |
+| `policies_load_failed`         | error  | `/manage/policies`                        | its read failed                                                      | the refusal                     |
+| `policy_opened`                | funnel | `/manage/policies/[policy]`               | a policy opened                                                      |                                 |
+| `policy_versions_load_failed`  | error  | `/manage/policies/[policy]`               | its read failed                                                      | the refusal                     |
+| `policy_decision_load_failed`  | error  | `/manage/policies/[policy]`               | the decision lookup failed                                           | the refusal                     |
+| `policy_version_changed`       | funnel | `/manage/policies/[policy]`               | a draft or lifecycle step succeeded                                  | `<action>:ok`                   |
+| `policy_action`                | error  | `/manage/policies/[policy]`               | a draft or step was refused or failed                                | `<action>:refused` or `:failed` |
+| `access_opened`                | funnel | `/manage/access`                          | the access screen opened                                             |                                 |
+| `access_read`                  | error  | `/manage/access`                          | its read failed                                                      | the refusal                     |
+| `account_opened`               | funnel | `/manage/access/[user]`                   | an account opened                                                    |                                 |
+| `account_read`                 | error  | `/manage/access/[user]`                   | its read failed                                                      | the refusal                     |
+| `access_changed`               | funnel | `/manage/access`, `/manage/access/[user]` | an access command succeeded (section 15 `privileged_access_changed`) | `<action>:ok`                   |
+| `access_action`                | error  | `/manage/access`, `/manage/access/[user]` | an access command was refused or failed                              | `<action>:refused` or `:failed` |
+| `audit_history_viewed`         | funnel | `/manage/audit`                           | the audit history opened (section 15)                                |                                 |
+| `audit_load_failed`            | error  | `/manage/audit`                           | its read failed                                                      | the refusal                     |
+| `audit_row_revealed`           | funnel | `/manage/audit`                           | a reveal succeeded                                                   | `<action>:ok`                   |
+| `audit_action`                 | error  | `/manage/audit`                           | a reveal was refused or failed                                       | `<action>:refused` or `:failed` |
+
+The actions (`<action>` in a state): `update_market`, `rename_service_region`,
+`open_service_region`, `close_service_region`, `replace_coverage`, `reapply_coverage`,
+`rename_community`; `create_trade`, `create_skill`, `retire_trade`, `retire_skill`;
+`create_policy_version`, `validate_policy_version`, `approve_policy_version`,
+`activate_policy_version`, `retire_policy_version`, `abandon_policy_version`; `suspend_user`,
+`reinstate_user`, `close_user`, `assign_role`, `revoke_role`, `propose_role_assignment`,
+`propose_role_revocation`, `approve_role_change`, `decline_role_change`,
+`reveal_contact_details`; `reveal_audit_row`. Section 15's `flag_changed`, the AI rollout events
+and `partner_integration_changed` belong to screens Management does not have yet.
+
 ## Pages hold no data
 
 Every component file under `src/app/` except the root layout is a client component, not async, with
