@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { readFileSync } from 'node:fs';
 import {
   type AuthenticationFacts,
   type AuthorizationResource,
@@ -119,6 +120,8 @@ describe('G-ID-009-3: a staff-kind grant needs a staff session on the non-staff 
     api = await startIdentityApi({ sessions: SESSIONS });
     world = new SupplyWorld(a());
     await world.start();
+    // the subject is the real Customer & Identity authoriser behind the real pipeline, never a fake
+    expect(a().authorizer.real).toBe(true);
     companyA = await world.company();
     companyB = await world.company();
     technicianA = (await world.invite(companyA)).id;
@@ -136,6 +139,10 @@ describe('G-ID-009-3: a staff-kind grant needs a staff session on the non-staff 
   });
 
   test('the six reads are composed outside /manage, are not staff routes, and use the two shared keys', () => {
+    const pinned = readFileSync(new URL('./pins/staff-routes.txt', import.meta.url), 'utf8')
+      .split('\n')
+      .map((line) => line.trim());
+    for (const [operationId] of SIX_READS) expect(pinned, operationId).not.toContain(operationId);
     for (const [operationId] of SIX_READS) {
       const route = ROUTES.find((candidate) => candidate.operationId === operationId);
       expect(route, operationId).toBeDefined();
