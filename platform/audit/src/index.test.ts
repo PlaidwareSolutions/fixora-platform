@@ -16,7 +16,7 @@ const readJson = (file: string): Record<string, unknown> => {
 };
 
 describe('the package contract', () => {
-  test('the root entry exposes exactly the write function, its statement, the bounds and the one staff read (FIX-PLAT-009)', () => {
+  test('the root entry exposes exactly the write function, its statement, the bounds and the staff reads (FIX-PLAT-009, FIX-MGMT-013)', () => {
     expect(Object.keys(entry).sort()).toEqual([
       'AUDIT_READ_COLUMNS',
       'INSERT_AUDIT_EVENT_SQL',
@@ -26,16 +26,24 @@ describe('the package contract', () => {
       'MAX_AUDIT_SUMMARY_BYTES',
       'MAX_AUDIT_TYPE_LENGTH',
       'PLATFORM_READ_PAGE_LIMIT',
+      'REVEAL_AUDIT_TEXT_SQL',
       'listAuditEventPage',
       'recordAuditEvent',
+      'revealAuditEventText',
     ]);
   });
 
-  test('is append-only: no update or delete function and no transaction management; the one read is the staff page (FIX-PLAT-009)', () => {
+  test('is append-only: no update or delete function and no transaction management; the reads are the staff page and the per-row reveal (FIX-PLAT-009, FIX-MGMT-013)', () => {
     const names = Object.keys(entry)
       .filter(
         (name) =>
-          !['listAuditEventPage', 'AUDIT_READ_COLUMNS', 'PLATFORM_READ_PAGE_LIMIT'].includes(name),
+          ![
+            'listAuditEventPage',
+            'AUDIT_READ_COLUMNS',
+            'PLATFORM_READ_PAGE_LIMIT',
+            'revealAuditEventText',
+            'REVEAL_AUDIT_TEXT_SQL',
+          ].includes(name),
       )
       .join(' ')
       .toLowerCase();
