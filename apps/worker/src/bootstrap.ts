@@ -24,7 +24,10 @@ import {
   createServiceFulfillmentPort,
   createServiceWorker,
 } from '@fixora/domain-service-execution/application';
-import { ENGAGEMENT_AGGREGATE_OPERATION_RETENTION } from '@fixora/domain-engagement/application';
+import {
+  ENGAGEMENT_AGGREGATE_OPERATION_RETENTION,
+  createEngagementWorkflowHealthSampler,
+} from '@fixora/domain-engagement/application';
 import { createEcosystemWorker } from '@fixora/domain-ecosystem/application';
 import {
   createOperationsCaseIntake,
@@ -92,6 +95,7 @@ import {
   retentionExpirySection,
   retentionExpirySettingsFrom,
 } from '@fixora/platform-retention';
+import { CONSUMER_MARKER_WINDOW } from '@fixora/platform-idempotency';
 import { createScheduler } from '@fixora/platform-scheduler';
 import {
   createPrivacyExportStorage,
@@ -118,6 +122,7 @@ import {
   redeliveryHorizonMs,
 } from './event-consumer-config.js';
 import { EVENT_REDISPATCH_SETTINGS, createRedispatchJob } from './redispatch.js';
+import { createRedeliveryJob, redeliverySettingsFor } from './redelivery.js';
 import {
   createExportCleanupJob,
   privacyExportIncomplete,
@@ -449,6 +454,15 @@ export async function startWorker(options: WorkerBootstrapOptions): Promise<void
         run: () => samplePolicyHealth({ database, logger, telemetry }),
         logger,
       });
+      // G-ENG-005-3: Engagement's notices waiting for a person (FAILED_FINAL, NEEDS_PERSON), read
+      // from its own tables on the same interval (OD-W7-19 option A's second leg); the counts are
+      // cumulative until a resolution record exists (G-ENG-005-1), so their rise is the signal
+      const sampleEngagementHealth = createEngagementWorkflowHealthSampler({ logger, telemetry });
+      const engagementHealth = singleFlightSampler({
+        name: 'engagement-health',
+        run: () => sampleEngagementHealth(database),
+        logger,
+      });
       try {
         const dispatcher = createOutboxDispatcher({
           database,
@@ -660,6 +674,19 @@ export async function startWorker(options: WorkerBootstrapOptions): Promise<void
           settings: EVENT_REDISPATCH_SETTINGS,
           maxAgeMs: MARKER_WINDOW_MS - redeliveryHorizonMs(settings, consumerSettings),
         });
+        // G-PLAT-EVT-REDELIVER-1 (plan D-4): delivers an operator's requested event to the one named
+        // consumer only, in this process, through the router; never publishes, never re-marks
+        // review M-2: the run bound and lease cover at least one consumer timeout
+        const redeliverySettings = redeliverySettingsFor(consumerSettings.jobTimeoutMs);
+        const redeliveryJob = createRedeliveryJob({
+          database,
+          router,
+          consumers: eventConsumers,
+          logger,
+          telemetry,
+          settings: redeliverySettings,
+          markerWindow: CONSUMER_MARKER_WINDOW,
+        });
         // the one list of scheduled jobs: the scheduler runs it and the start-up line names it
         const scheduledJobs = [
           retentionJob,
@@ -697,6 +724,7 @@ export async function startWorker(options: WorkerBootstrapOptions): Promise<void
           // FIX-COM-004 D-7: ReconcilePayments part 1 (record-only; never calls a provider)
           commerce.reconcilePaymentsJob,
           redispatchJob,
+          redeliveryJob,
         ];
         const scheduler = createScheduler({
           database,
@@ -727,9 +755,11 @@ export async function startWorker(options: WorkerBootstrapOptions): Promise<void
         let health: WorkerHealthServer | undefined;
         sampler.sample();
         policyHealth.sample();
+        engagementHealth.sample();
         const sampling = setInterval(() => {
           sampler.sample();
           policyHealth.sample(); // FIX-RISK-002 D19
+          engagementHealth.sample(); // G-ENG-005-3
         }, settings.pollIntervalMs);
         try {
           if (healthSettings !== undefined) {
@@ -757,6 +787,9 @@ export async function startWorker(options: WorkerBootstrapOptions): Promise<void
             run_bound_ms: retentionSettings.runBoundMs,
             policy_interval_ms: policyJobSettings.intervalMs, // FIX-RISK-004 D9
             policy_run_bound_ms: policyJobSettings.runBoundMs,
+            // G-PLAT-EVT-REDELIVER-1 re-review m-d: derived from EVENT_CONSUMER_JOB_TIMEOUT_MS
+            redelivery_interval_ms: redeliverySettings.intervalMs,
+            redelivery_run_bound_ms: redeliverySettings.runBoundMs,
           });
           // FIX-DATA-007 D8: side by side; neither loop's failure stops the other, and both must
           // end (the scheduler after releasing its lease) before any handle closes
@@ -786,6 +819,7 @@ export async function startWorker(options: WorkerBootstrapOptions): Promise<void
       } finally {
         await sampler.drain(); // a sample still reading must finish before its handles close
         await policyHealth.drain();
+        await engagementHealth.drain();
         await depth.close();
         await publisher.close();
       }

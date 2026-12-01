@@ -27,7 +27,13 @@ import {
   createMemorySink,
   runWithContext,
 } from '@fixora/platform-observability';
-import { createOutbox, createOutboxDispatcher, recordJobFailure } from '@fixora/platform-outbox';
+import {
+  createOutbox,
+  createOutboxDispatcher,
+  readEventRedelivery,
+  recordJobFailure,
+  requestEventRedelivery,
+} from '@fixora/platform-outbox';
 import {
   type EventQueuePublisher,
   type QueueConnection,
@@ -40,6 +46,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, test } from 'vitest'
 
 import { createConsumerRouter } from './consumers.js';
 import { MARKER_WINDOW_MS } from './event-consumer-config.js';
+import { EVENT_REDELIVERY_SETTINGS, createRedeliveryJob } from './redelivery.js';
 import { EVENT_REDISPATCH_JOB_NAME, createRedispatchJob } from './redispatch.js';
 
 /**
@@ -290,6 +297,7 @@ describe('FIX-EVT-003B redispatch sweep against real PostgreSQL and Redis', () =
     return {
       bull,
       spy,
+      router,
       published,
       dispatch: () => dispatcher.tick(),
       sweep,
@@ -581,13 +589,16 @@ describe('FIX-EVT-003B redispatch sweep against real PostgreSQL and Redis', () =
   });
 
   /*
-   * G-PLAT-EVT-REDELIVER-1 (Wave 8 register; FIX-RISK-009 withdrawal review A-M1): PINS TODAY'S
-   * BEHAVIOUR, not a wanted one. A worker that once refused CLAIM_CLOSED version 2 left an open
-   * EVENT_CONTRACT_VIOLATION record for commerce.claim-closed; a later worker that reads versions 1
-   * and 2 does not deliver the event: the sweep counts the consumer as not owed and settles the row.
-   * Whoever builds the remedy (re-delivery of one event to one consumer) must change this test.
+   * G-PLAT-EVT-REDELIVER-1 (Wave 8 register; FIX-RISK-009 withdrawal review A-M1; plan D-9). A worker
+   * that once refused CLAIM_CLOSED version 2 left an open EVENT_CONTRACT_VIOLATION record for
+   * commerce.claim-closed. The sweep is unchanged: a later worker that reads versions 1 and 2 still
+   * does not redispatch the event (the open record means the consumer is not owed it) and settles the
+   * row, and no later sweep looks at it again. The supported path is the operator's redelivery
+   * command (requestEventRedelivery, then the worker's event-redelivery job): it delivers the stored
+   * envelope to that one consumer, resolves its record and reads DELIVERED, without the sweep and
+   * without Redis.
    */
-  test("G-PLAT-EVT-REDELIVER-1 (today's behaviour): an open EVENT_CONTRACT_VIOLATION record makes a [1, 2] worker's sweep settle a CLAIM_CLOSED v2 row without delivery", async () => {
+  test('G-PLAT-EVT-REDELIVER-1: the sweep still settles a CLAIM_CLOSED v2 row with an open EVENT_CONTRACT_VIOLATION record without delivery; the redelivery command delivers it to that consumer only', async () => {
     const applied: string[] = [];
     const claimClosed = defineEventConsumer({
       name: 'commerce.claim-closed',
@@ -654,6 +665,43 @@ describe('FIX-EVT-003B redispatch sweep against real PostgreSQL and Redis', () =
       expect((await run.sweep().run(run.context())).outcome).toBe('succeeded');
       expect(run.published).toEqual([]);
       expect(applied).toEqual([]);
+
+      // the supported path: the operator's request, then the worker's redelivery job
+      const requested = await db().transaction((tx) =>
+        requestEventRedelivery(tx, {
+          eventId: envelope.event_id,
+          consumer: 'commerce.claim-closed',
+          requestedByUserId: randomUUID(),
+          now: new Date(),
+          markerWindow: { years: 0, days: 30 },
+        }),
+      );
+      if (requested.outcome !== 'requested') throw new Error('the request was refused');
+      const redelivery = createRedeliveryJob({
+        database: db(),
+        router: run.router,
+        consumers: [claimClosed],
+        logger,
+        telemetry: NOOP_TELEMETRY,
+        settings: EVENT_REDELIVERY_SETTINGS,
+        markerWindow: { years: 0, days: 30 },
+      });
+      expect((await redelivery.run(run.context())).outcome).toBe('succeeded');
+      expect(applied).toEqual([envelope.event_id]);
+      expect(await markers(envelope.event_id)).toHaveLength(1);
+      expect(
+        await ta().rows<{ status: string }>(
+          'SELECT status FROM platform.job_failures WHERE job_type = $1 AND job_id = $2',
+          ['event-consumer:commerce.claim-closed', envelope.event_id],
+        ),
+      ).toEqual([{ status: 'resolved' }]);
+      expect(
+        await db().transaction((tx) => readEventRedelivery(tx, requested.redelivery.id)),
+      ).toMatchObject({ status: 'DELIVERED' });
+      // nothing went through Redis, and the sweep still sends nothing
+      expect(run.published).toEqual([]);
+      expect((await run.sweep().run(run.context())).outcome).toBe('succeeded');
+      expect(run.published).toEqual([]);
     } finally {
       await run.stop();
     }

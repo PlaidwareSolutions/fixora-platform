@@ -49,6 +49,7 @@ import {
   createErrorCatalog,
 } from '@fixora/platform-errors';
 import { IDEMPOTENCY_ERRORS, IDEMPOTENCY_KEY_HEADER } from '@fixora/platform-idempotency';
+import { EVENT_REDELIVERY_ERRORS } from '@fixora/platform-outbox';
 import { POLICY_ERRORS } from '@fixora/platform-policy';
 import { SECURITY_ERRORS } from '@fixora/platform-security';
 import { isRecord } from '@fixora/shared-types';
@@ -125,6 +126,8 @@ const CATALOG = createErrorCatalog([
   ...POLICY_ERRORS,
   // FIX-PLAT-009: the staff reads of platform records
   ...PLATFORM_RECORD_ERRORS,
+  // G-PLAT-EVT-REDELIVER-1: the operator's event redelivery (the outbox package owns the codes)
+  ...EVENT_REDELIVERY_ERRORS,
   // FIX-OPS-002 Part 1: the Operations case and queue routes
   ...OPERATIONS_ERRORS,
   ...OPERATIONS_APPLICATION_ERRORS,
@@ -143,8 +146,11 @@ function declaredStatuses(document: unknown, method: string, path: string): stri
 }
 
 describe('the API and its OpenAPI contract', () => {
+  // read once: the contract is large, and each test reads the same file (a per-test read timed out
+  // under a loaded CI runner)
+  const contract = loadApiContract({ repositoryRoot, baseline: false });
+
   test('declare the same operations, with the same authentication', () => {
-    const contract = loadApiContract({ repositoryRoot, baseline: false });
     const declared = ROUTES.map((route) => ({
       operationId: route.operationId,
       method: route.method,
@@ -179,7 +185,6 @@ describe('the API and its OpenAPI contract', () => {
   });
 
   test('each operation publishes exactly the codes its route can answer, each in the composed catalog and answered with a declared status (FIX-ID-002 D13)', () => {
-    const contract = loadApiContract({ repositoryRoot, baseline: false });
     const byId = new Map(
       contract.operations.map((operation) => [operation.operationId, operation]),
     );
@@ -227,7 +232,6 @@ describe('the API and its OpenAPI contract', () => {
   });
 
   test('every Trust & Risk operation declares 401 and 403, and 404 when its request can name a missing resource (FIX-RISK-005 AC; reading R-2)', () => {
-    const contract = loadApiContract({ repositoryRoot, baseline: false });
     const risk = ROUTES.filter((route) => route.access?.permission.owner === 'trust-risk');
     // FIX-RISK-007: +3 (openIncident, getIncident, listIncidents)
     // FIX-RISK-008: +8 (openComplaint, five steps, getComplaint, listComplaints)
@@ -282,8 +286,8 @@ describe('the Home Intelligence negative responses in the contract', () => {
   };
 
   test('every Home operation publishes the authorization failures; property routes the hidden 404; commands the 409s; the waitlist its own', () => {
-    // FIX-HOME-009 adds six (plan D-14)
-    expect(HOME).toHaveLength(33);
+    // FIX-HOME-009 adds six (plan D-14); FIX-HO-015 adds the history read (plan D-2)
+    expect(HOME).toHaveLength(34);
     for (const route of HOME) {
       const path = route.path.replace(/:([A-Za-z0-9_]+)/g, '{$1}');
       expectPublished(route.operationId, path, route.method, [
@@ -306,7 +310,8 @@ describe('the Home Intelligence negative responses in the contract', () => {
         }
       }
     }
-    expect(HOME.filter((route) => route.path.includes(':propertyId'))).toHaveLength(19);
+    // FIX-HO-015: the history read is the twentieth property route
+    expect(HOME.filter((route) => route.path.includes(':propertyId'))).toHaveLength(20);
     // FIX-HOME-009 D-5: a correction publishes its predecessor's refusals
     for (const [operationId, path] of [
       ['correctWarranty', '/api/v1/properties/{propertyId}/warranties/{warrantyId}/correction'],

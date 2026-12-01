@@ -2958,6 +2958,7 @@ The earlier allowance to place Contractor Portal or Management Console inside `o
 
 Recorded under the owner's standing delegation for specification amendments (2026-11-03) and correction W10-C8 (founder round 24, 2026-11-27; outline G-10). The text above is unchanged and reads together with this note. The `ecosystem` list is built as: `partners`, `partner_organizations`, `integrations`, `integration_credential_refs` (in place of `integration_credentials`: the table holds a reference to a secret, never the credential, OD-W10-06 A), `external_identifiers`, `webhook_endpoints`, `webhook_deliveries`, `partner_entitlements`, `external_catalog_refs`, `sync_checkpoints` (added: the `SyncCheckpoint` entity of the Ecosystem specification section 3) and `aggregate_operations` (the domain's idempotency keys, as in every domain schema). Migration `0094_ecosystem-foundation.sql`, number allotted by the lead at merge.
 
+<<<<<<< HEAD
 # Amendment 2026-12-01: the Production release order and the bad-deployment rollback (FIX-DEP-008)
 
 Recorded under the owner's standing delegation for specification amendments (2026-11-03) and correction W11-C10 (founder round 28, 2026-11-28; outline section 11, wording closed at planning). The text above is unchanged and reads together with this note.
@@ -2966,3 +2967,8 @@ Recorded under the owner's standing delegation for specification amendments (202
 - **Section 36, Development and Staging.** They release every green `main` commit with no approval step and one database login (OD-DEP-002-03, OD-DEP-002-02; the recorded deviation OD-DEP-007-03).
 - **Section 37, Production.** Migrations run as the migration login, which owns the schemas; the application login holds data privileges only and cannot run DDL (OD-W11-23 A). An older build never starts against a newer ledger, so a rollback across a migration is a roll-forward.
 - **Section 57, "Bad deployment rollback".** The runbook is `deploy/railway/README.md`, section "Production promotion and rollback (FIX-DEP-008)", owner platform.
+=======
+# Amendment 2026-12-01: the `growth` table list (FIX-GROW-001)
+
+Recorded under the owner's standing delegation for specification amendments (2026-11-03) and the decisions of founder round 27 (2026-11-28). The text above is unchanged and reads together with this note. The `growth` list is built as: `campaigns`, `campaign_versions`, `audience_definitions`, `segments`, `campaign_triggers`, `eligibility_rules`, `suppression_rules`, `campaign_runs`, `campaign_recipients`, `attributions`, `lifecycle_states` and `aggregate_operations` (the domain's idempotency keys, as in every domain schema). `offers` and `promotions` are not created (OD-W9-08 A: no monetary offer), and no experiment table is created (OD-W9-11 A). Migration `0108_growth-foundation.sql`, number allotted by the lead at merge.
+>>>>>>> origin/main

@@ -27,6 +27,25 @@ export type AuditEventListResponse = {
   readonly next_after: string | null;
 };
 
+/** The event, the consumer and the reason of a redelivery request (G-PLAT-EVT-REDELIVER-1). The reason is kept in the audit row only. */
+export type RequestEventRedeliveryRequest = {
+  readonly event_id: string;
+  readonly consumer: string;
+  readonly reason: string;
+};
+
+/** One redelivery request and its outcome (G-PLAT-EVT-REDELIVER-1): identifiers, codes and times only. */
+export type EventRedeliveryResponse = {
+  readonly redelivery_id: string;
+  readonly event_id: string;
+  readonly consumer: string;
+  readonly requested_by_user_id: string;
+  readonly requested_at: string;
+  readonly status: "REQUESTED" | "DELIVERED" | "ALREADY_APPLIED" | "FAILED" | "REFUSED";
+  readonly outcome_code: string | null;
+  readonly completed_at: string | null;
+};
+
 /** One page of persistent job and delivery failures, newest last failure first (FIX-PLAT-009). Identifiers, codes, counts and times only. */
 export type JobFailureListResponse = {
   readonly job_failures: ReadonlyArray<{
@@ -894,6 +913,57 @@ export type MaintenanceRecordListResponse = {
   readonly next_after: string | null;
 };
 
+/** One page of a property's completed work that the caller booked, newest first (FIX-HO-015). No price, estimate, payment or evidence. */
+export type ServiceHistoryListResponse = {
+  readonly property_id: string;
+  readonly entries: readonly ServiceHistoryEntryResponse[];
+  readonly next_after: string | null;
+};
+
+/** One completed work order of the property (a projection: Service Execution remains the authority), with its request's trade and its technician records. */
+export type ServiceHistoryEntryResponse = {
+  readonly work_order_id: string;
+  readonly service_request_id: string;
+  readonly completed_at: string;
+  readonly source_type: "TECHNICIAN_CONFIRMED";
+  readonly trade_code: string | null;
+  readonly findings: readonly ServiceHistoryFindingResponse[];
+  readonly installed_parts: readonly ServiceHistoryPartResponse[];
+  readonly outcomes: readonly ServiceHistoryOutcomeResponse[];
+};
+
+/** A technician finding of the work order: its reference from the projection and, for a current finding, the technician's text as Service Execution returns it to the request's creator. */
+export type ServiceHistoryFindingResponse = {
+  readonly finding_id: string;
+  readonly observed_at: string;
+  readonly source_type: "TECHNICIAN_CONFIRMED";
+  readonly status: "CURRENT" | "SUPERSEDED";
+  readonly superseded_by_finding_id: string | null;
+  readonly description: string | null;
+};
+
+/** A part installed by the technician: its reference, quantity and instant from the projection and, for a current part, its description as Service Execution returns it to the request's creator. No make, model, serial number or price. */
+export type ServiceHistoryPartResponse = {
+  readonly installed_part_id: string;
+  readonly work_task_id: string | null;
+  readonly quantity: number;
+  readonly installed_at: string;
+  readonly source_type: "TECHNICIAN_CONFIRMED";
+  readonly status: "CURRENT" | "SUPERSEDED";
+  readonly superseded_by_installed_part_id: string | null;
+  readonly description: string | null;
+};
+
+/** A service outcome of the work order: its closed code and instant from the projection and, for the current outcome, its summary as Service Execution returns it to the request's creator. */
+export type ServiceHistoryOutcomeResponse = {
+  readonly service_outcome_id: string;
+  readonly outcome_code: string;
+  readonly recorded_at: string;
+  readonly status: "CURRENT" | "SUPERSEDED";
+  readonly superseded_by_outcome_id: string | null;
+  readonly summary: string | null;
+};
+
 /** What a fact is about: the property, one of its systems or one of its equipment items. */
 export type FactSubject = {
   readonly type: "property" | "system" | "equipment";
@@ -1120,6 +1190,7 @@ export type PolicyListResponse = {
     readonly declared: boolean;
     readonly registered: boolean;
     readonly active_versions: readonly string[];
+    readonly parameters: Readonly<Record<string, unknown>> | null;
   }>;
 };
 
@@ -3936,6 +4007,18 @@ export interface OperationTypes {
     readonly body: undefined;
     readonly data: EndedAssignmentWorkOrderListResponse;
   };
+  readonly requestEventRedelivery: {
+    readonly params: undefined;
+    readonly query: undefined;
+    readonly body: RequestEventRedeliveryRequest;
+    readonly data: EventRedeliveryResponse;
+  };
+  readonly getEventRedelivery: {
+    readonly params: { readonly redeliveryId: string; };
+    readonly query: undefined;
+    readonly body: undefined;
+    readonly data: EventRedeliveryResponse;
+  };
   readonly getFraudSignals: {
     readonly params: undefined;
     readonly query: { readonly work_order_id: string; };
@@ -4817,6 +4900,12 @@ export interface OperationTypes {
     readonly query: undefined;
     readonly body: RecordMaintenanceRequest;
     readonly data: MaintenanceRecordResponse;
+  };
+  readonly listServiceHistory: {
+    readonly params: { readonly propertyId: string; };
+    readonly query: { readonly after?: string; };
+    readonly body: undefined;
+    readonly data: ServiceHistoryListResponse;
   };
   readonly addPropertySystem: {
     readonly params: { readonly propertyId: string; };

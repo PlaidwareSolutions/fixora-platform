@@ -508,6 +508,7 @@ Registered by `docs/implementation/FIX-PLAT-009-plan.md` (section 4). Neither ch
 - **Mitigation today.** No payout reads a hold yet: `openClaimHoldsOf` and `loadClaimHold` of Commerce's consumed-fact repository have no production caller (`domains/commerce/src/infrastructure/repositories/consumed-fact-repository.ts:162,175`, declared in `domain/aggregates/model.ts:741-742`; searched across `domains`, `apps` and `platform`, tests excluded). The withdrawal ships the consumer first (Part A) and the producer later (Part B, `docs/runbooks/claim-withdrawal.md`), so the version case does not arise if the runbook is followed.
 - **Remedy (owed work).** An operator command that, for ONE event id and ONE named consumer, resolves that consumer's failure record and re-delivers the stored envelope to that consumer only (under `consumeOnce`, so an applied event stays applied), audited with the operator, the event id and the consumer, and not through the sweep. Its builder changes the pinning test `redispatch.integration.test.ts` ("G-PLAT-EVT-REDELIVER-1 (today's behaviour) ...").
 - **Blocks.** Live payouts (any payout that reads a claim hold), and every other consumer whose missed effect matters.
+- **Built (2026-12-01, `docs/implementation/G-PLAT-EVT-REDELIVER-1-plan.md`, lead-adopted D-1 to D-10; HIGH review pending).** The remedy is delivered as an audited operator command: `POST /api/v1/manage/event-redeliveries` (`requestEventRedelivery`; permission `event.redeliver`, platform_admin only, a staff power action; idempotent) records a request for ONE event id and ONE consumer name in `platform.event_redeliveries` after checking that the outbox row exists, is published, is inside the consumer marker window less one hour and has no pending request for that consumer, with an audit row `event.redelivery.request` naming the operator, the event, the consumer and the reason. The worker's scheduled job `event-redelivery` delivers the stored envelope to that consumer only, in the worker process, through the router's `consumeOnce` path (never the sweep, never Redis), and writes the outcome: `DELIVERED` or `ALREADY_APPLIED` (both resolve the consumer's failure record; an open `event-redispatch` expiry record is resolved once every reader of the version has applied the event), `FAILED` with the consumer's code (its record reopened), or `REFUSED` (`EVENT_REDELIVERY_CONSUMER_UNKNOWN`, `EVENT_CONTRACT_VIOLATION`, `EVENT_REDELIVERY_EXPIRED`, `EVENT_REDELIVERY_EVENT_NOT_FOUND`). `GET /api/v1/manage/event-redeliveries/{redeliveryId}` (`getEventRedelivery`, `job-failure.read`, audited `event.redelivery.read`) reads the outcome. The sweep is unchanged; the pinning test now names the command as the supported path. Runbook: `docs/runbooks/event-redelivery.md`. **Remaining gap:** an event published at or before the 30-day marker window less one hour ago cannot be redelivered safely by this command (an earlier application could no longer be recognised, and the delivered outbox row itself expires 30 days after delivery); a person decides those case by case. The retention period of the request records is not decided (class `event-redelivery-request`, deferred; nothing is purged).
 
 ## 6. Raised at planning: FIX-SUP-007 (reviewer reads and trade and skill retirement)
 
@@ -532,6 +533,8 @@ Registered by `docs/implementation/FIX-PLAT-009-plan.md` (section 4). Neither ch
 ## 7. Raised at planning: FIX-OPSW-007 (credential review workbench, Part 1)
 
 ### G-OPSW-007-1 No list of Supply decision reason codes (owner list, lead mechanics; raised by `docs/implementation/FIX-OPSW-007-plan.md`, D-7; links OD-W3-02)
+
+**Decided 2026-12-01 (owner, round 34): option A with provisional lists the owner may edit** (`docs/01-business/founder-decisions/founder-round-34.md`, item 4).
 
 - **Question.** Rejecting a credential, confirming payment readiness, rejecting a technician and suspending one each take a `reason_code`. Supply accepts any opaque upper-case code (`readReasonCode`); no list is defined anywhere. Which codes may staff use for each decision?
 - **Why.** A free code is recorded with every decision and audited; without a list two reviewers can record the same cause under different codes, and a mistyped code cannot be corrected.
@@ -621,6 +624,8 @@ Raised by `docs/implementation/FIX-OPS-002-plan.md` (2026-11-30).
 
 ### OD-OPS-002-01 The closed list of escalation reasons (owner; product wording and codes; raised by the FIX-OPS-002 plan, D-13)
 
+**Decided 2026-12-01 (owner, round 34): option B, a provisional list the owner may edit** (`docs/01-business/founder-decisions/founder-round-34.md`, item 4).
+
 - **Question.** When a staff member escalates an Operations case, which reasons may they record? `operations.ops_escalations.reason_code` is a closed code with no list (FIX-OPS-001 D-6).
 - **Why.** A list of reason codes is the founder's, as the staff-close reasons were (founder round 21, "Not decided here"; OD-SVC-003-03 round 25). An escalation reason is shown to staff and recorded in the audit history.
 - **Blocks.** `EscalateOpsCase` (built, refusing every reason); FIX-OPSW-010's escalate control.
@@ -679,6 +684,8 @@ Raised by `docs/implementation/FIX-OPS-003-plan.md` (2026-11-30). No founder, le
 ## 11. Raised at planning: FIX-OPSW-006 (dispatch exception workbench, Part 1)
 
 ### G-OPSW-006-1 No list of escalation and takeover reason codes (owner list, lead mechanics; raised by `docs/implementation/FIX-OPSW-006-plan.md`, D-6; links G-OPSW-007-1)
+
+**Decided 2026-12-01 (owner, round 34): option A with provisional lists the owner may edit** (`docs/01-business/founder-decisions/founder-round-34.md`, item 4).
 
 - **Question.** `escalateManualDispatch` and `takeOverServiceRequest` each take a `reason_code`. Fulfillment accepts any opaque upper-case code (`isCode`, `^[A-Z][A-Z0-9_]{0,63}$`); no list is defined anywhere (the runbook names one example for the takeover). Which codes may staff use for each?
 - **Why.** The code is recorded with the decision and audited; without a list two dispatchers can record the same cause under different codes.
@@ -757,6 +764,8 @@ Raised by `docs/implementation/FIX-OPS-002-plan.md` (Part 2, 2026-12-01). No fou
 
 ### G-OPS-002-5 Whether `ops_agent` holds the manual-action keys (lead; authority; raised by the FIX-OPS-002 Part 2 plan, D-25)
 
+**Decided 2026-12-01 (owner, round 34): option B** (`docs/01-business/founder-decisions/founder-round-34.md`). `ops_agent` holds propose, authorize and execute; execute still needs the kind's owning key and a recent sign-in.
+
 - **Gap.** OD-W8-03 B gives `ops_agent` "cases, queues, dispatch, credential reviews; no money, policy, role-change or account-closure action". The three manual-action keys are none of these by name, and the second-person duties apply to none of the three kinds.
 - **Options.** (A) `ops_agent` holds propose and authorize; execute stays `platform_admin` until the owner confirms. (B) `ops_agent` holds all three (the execute still needs the kind's owning key and a recent sign-in). (C) `platform_admin` only.
 - **Engineering recommendation.** B, since each kind's owning key already bounds what an agent can run; asked with the next owner batch because it widens a role's authority.
@@ -769,3 +778,11 @@ Raised by `docs/implementation/FIX-OPS-002-plan.md` (Part 2, 2026-12-01). No fou
 - **Gap.** `createTrade` and `createSkill` accept no reason; each is audited with the actor. `retireTrade` and `retireSkill` take a `reason_code` that the server checks only against the code pattern (`^[A-Z][A-Z0-9_]{0,63}$`): no closed list of retirement reasons is approved.
 - **What would close it.** A closed reason list for retirement (and, if wanted, a reason on create) decided with FIX-MGMT-014 (one confirmation pattern for every Management command), then a Marketplace Supply row enforcing it.
 - **Placeholder (as built).** Create states the exact code and asks for confirmation, with no reason. Retire asks for a typed reason code, checked against the pattern on the screen and again by the server, and shown back in the confirmation; no list is offered.
+
+## 16. Raised at planning: FIX-MGMT-004 (policy version management)
+
+### G-MGMT-004-1 Creating a policy version records no reason (lead; raised by `docs/implementation/FIX-MGMT-004-plan.md`, D-9; specification section 17)
+
+- **Gap.** `createPolicyVersion` accepts no reason; the version is audited with its author. The later transitions (approve, activate, retire) take a reason; creating a draft does not.
+- **What would close it.** A reason on create, decided with G-MGMT-002-1 and G-MGMT-003-1 in FIX-MGMT-014 (one confirmation pattern), then a Trust & Risk row.
+- **Placeholder (as built).** The screen states exactly what the draft holds and that it decides nothing until validated, approved by a second person and activated; it asks for no reason.

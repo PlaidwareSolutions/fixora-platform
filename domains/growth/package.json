@@ -2,7 +2,7 @@
   "name": "@fixora/domain-growth",
   "version": "0.0.0",
   "private": true,
-  "description": "Growth & Demand Orchestration domain module of the fixora-api modular monolith (owning PostgreSQL schema `growth`). A logical module, never a separate deployable.",
+  "description": "Growth & Demand Orchestration domain module of the fixora-api modular monolith (owning PostgreSQL schema `growth`). A logical module, never a separate deployable. FIX-GROW-001 holds the schema foundation: aggregates and domain-private repositories; commands, queries, state machines, events and jobs arrive with FIX-GROW-002 to 004.",
   "type": "module",
   "exports": {
     ".": {
@@ -20,12 +20,26 @@
   "scripts": {
     "build": "tsc -p tsconfig.build.json",
     "typecheck": "tsc -p tsconfig.json --noEmit",
-    "lint": "eslint ."
+    "lint": "eslint .",
+    "test": "vitest run",
+    "test:contract": "vitest run --config vitest.contract.config.ts",
+    "test:integration": "vitest run --config vitest.integration.config.ts"
   },
   "devDependencies": {
     "@fixora/eslint-config": "workspace:*",
+    "@fixora/platform-config": "workspace:*",
+    "@fixora/platform-observability": "workspace:*",
+    "@fixora/platform-retention": "workspace:*",
+    "@fixora/test-utils": "workspace:*",
     "@fixora/tsconfig": "workspace:*",
+    "@types/node": "catalog:",
     "eslint": "catalog:",
-    "typescript": "catalog:"
+    "typescript": "catalog:",
+    "vitest": "catalog:"
+  },
+  "dependencies": {
+    "@fixora/platform-database": "workspace:*",
+    "@fixora/platform-errors": "workspace:*",
+    "@fixora/shared-types": "workspace:*"
   }
 }

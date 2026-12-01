@@ -44,6 +44,7 @@ import {
   defineRoute,
 } from '../http/router.js';
 import { staffAccess } from '../http/staff-access.js';
+import type { ServiceHistoryText } from './service-history-types.js';
 
 /**
  * The Home Intelligence routes (FIX-HOME-002 decisions D2, D4, D5 and D11; the plan's section 1.2.1
@@ -276,6 +277,12 @@ export interface HomeRoutesOptions {
   readonly application: HomeIntelligenceApplication;
   /** Built by the bootstrap over the Customer & Identity facade's `getPropertyAccess` (D11). */
   readonly propertyAccess: PropertyAccessLookup;
+  /**
+   * FIX-HO-015 (plan D-4, D-5, D-7): built by the bootstrap over the Marketplace Fulfillment and
+   * Service Execution reads (`composeServiceHistoryText`, ADR-0011 R1, S4): the trade and the text of
+   * a service-history page, which Home's projection does not store.
+   */
+  readonly serviceHistoryText: ServiceHistoryText;
 }
 
 /**
@@ -283,7 +290,7 @@ export interface HomeRoutesOptions {
  * queries and the property-access lookup on their own read transactions.
  */
 export function homeRoutes(options: HomeRoutesOptions): RouteDefinition[] {
-  const { application, propertyAccess } = options;
+  const { application, propertyAccess, serviceHistoryText } = options;
   const { commands, queries } = application;
   const propertyId = (request: ApiRequest): string => pathId(request, 'propertyId', 'property_id');
   const onProperty = (request: ApiRequest) => ({
@@ -472,6 +479,7 @@ export function homeRoutes(options: HomeRoutesOptions): RouteDefinition[] {
         ),
     }),
     ...recordRoutes(application, onProperty, propertyId),
+    serviceHistoryRoute(application, serviceHistoryText, propertyId),
     ...geographyRoutes(application),
   ];
 }
@@ -584,6 +592,40 @@ function recordRoutes(
         ),
     }),
   ];
+}
+
+/**
+ * The FIX-HO-015 route (plan D-2 to D-9; requirement amendment A-1): the completed work of a
+ * property. `property.read` on the property is authorised in the pipeline (ADR-0011 S5) through
+ * `visibleProperty`, so a property the caller may not read answers exactly like an unknown one (404).
+ * The handler passes the principal's own user id to `ListServiceHistory`, which returns only the
+ * entries whose request that user created (OD-W7-09 placeholder C, enforced in the query; the route
+ * neither widens nor repeats it). The trade and text are composed from their owners by the bootstrap's
+ * `serviceHistoryText`, never read from Home's tables (FIX-HOME-008 hand-off H-2). No price, estimate,
+ * payment or evidence field exists in the answer (W7-C10; OD-W7-09).
+ */
+function serviceHistoryRoute(
+  application: HomeIntelligenceApplication,
+  text: ServiceHistoryText,
+  propertyId: (request: ApiRequest) => string,
+): RouteDefinition {
+  const { queries } = application;
+  return route({
+    method: 'GET',
+    path: '/properties/:propertyId/service-history',
+    operationId: 'listServiceHistory',
+    access: access(PROPERTY_READ, visibleProperty),
+    errors: [...READ_ERRORS, ...text.errors],
+    handle: async (request) => {
+      const userId = actingUser(request).userId;
+      const page = await queries.listServiceHistory(
+        propertyId(request),
+        userId,
+        request.query.get('after') ?? undefined,
+      );
+      return ok(await text.compose(page, userId));
+    },
+  });
 }
 
 /**

@@ -5,6 +5,7 @@ import { useRouter } from 'next/navigation';
 import type { ReactNode } from 'react';
 
 import { useServices, useSessionStatus } from '../lib/app-context';
+import { HISTORY_WORDS } from '../lib/history/words';
 import { recordScreensShown } from '../lib/records/release';
 import { RECORD_WORDS } from '../lib/records/words';
 import { ROUTES } from '../lib/routes';
@@ -45,6 +46,12 @@ export function AppShell({ children }: { readonly children: ReactNode }) {
               // FIX-HO-016 D-17: not in a production build (D-2)
               <li>
                 <Link href={ROUTES.maintenance}>{RECORD_WORDS.navLabel}</Link>
+              </li>
+            ) : null}
+            {signedIn ? (
+              // FIX-HO-015 D-10: the service history of a home
+              <li>
+                <Link href={ROUTES.history}>{HISTORY_WORDS.navLabel}</Link>
               </li>
             ) : null}
             {signedIn ? (

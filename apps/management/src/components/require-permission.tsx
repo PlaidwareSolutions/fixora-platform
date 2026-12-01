@@ -4,7 +4,12 @@ import type { ReactNode } from 'react';
 
 import { StateView } from '@fixora/staff-shell';
 
-import { GEOGRAPHY_READ_PERMISSION, TRADE_MANAGE_PERMISSION, holds } from '../lib/access';
+import {
+  GEOGRAPHY_READ_PERMISSION,
+  POLICY_VERSION_READ_PERMISSION,
+  TRADE_MANAGE_PERMISSION,
+  holds,
+} from '../lib/access';
 import { useShell } from '../lib/shell-context';
 
 /** The words of a page the person's list does not allow; they name no screen. */
@@ -41,4 +46,11 @@ export function GeographyOnly({ children }: { readonly children: ReactNode }) {
 /** The trades page's gate: `trade.manage`. */
 export function TradesOnly({ children }: { readonly children: ReactNode }) {
   return <RequirePermission permission={TRADE_MANAGE_PERMISSION}>{children}</RequirePermission>;
+}
+
+/** The policy pages' gate: `policy-version.read`. */
+export function PoliciesOnly({ children }: { readonly children: ReactNode }) {
+  return (
+    <RequirePermission permission={POLICY_VERSION_READ_PERMISSION}>{children}</RequirePermission>
+  );
 }

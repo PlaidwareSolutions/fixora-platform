@@ -105,6 +105,10 @@ and never stops the worker. The declared code policies (`src/policy-definitions.
 Wave 1, the same list as the API's) pass through `createDeclaredPolicies` before anything opens,
 so an invalid entry stops the process (D7; ADR-0010 PE-17), and the start line counts them
 (`declared_policies`).
+Since G-ENG-005-3 it also samples Engagement's notices waiting for a person,
+`engagement.notification.failed_final` and `engagement.notification.needs_person` with their
+`.oldest_age`, by `channel` (`createEngagementWorkflowHealthSampler` of
+`@fixora/domain-engagement/application`, over Engagement's own tables), the same way.
 The table of metrics and the convention later domains follow are in the observability package README.
 
 ## Consumer runner (FIX-ID-004)
@@ -145,6 +149,30 @@ is settled once nothing is owed. A row older than 30 days less the redelivery ho
 `failed` and changes nothing. Log line `event redispatched` (event id, type, consumer, correlation
 id; never the payload); metrics `events.redispatch.redispatched`, `events.redispatch.expired`.
 A row is deleted by the retention job 30 days after publication whether or not it was settled.
+
+### Scheduled work: operator redelivery of one event to one consumer (G-PLAT-EVT-REDELIVER-1)
+
+The sweep never resends an event to a consumer with an open failure record or past its cutoff. An
+operator asks for that through the API (`requestEventRedelivery`, recorded in
+`platform.event_redeliveries`); the scheduler job `event-redelivery` (run bound max(10 s, twice
+`EVENT_CONSUMER_JOB_TIMEOUT_MS`), interval max(15 s, bound + 5 s), pages of 20; no variable of its own)
+reads the pending requests oldest first, loads the stored envelope, re-checks its age (from the earlier
+of when the event was recorded and published, against the consumer marker window less one hour; no
+limit while the marker class is deferred) and calls the router's `redeliver(envelope, consumer)`, which validates the envelope and runs only that consumer
+through the same `consumeOnce` path, here, without Redis, bounded by the consumer job timeout
+(`FAILED` / `EVENT_CONSUMER_TIMEOUT`). One request's error never stops the others: a database failure
+that can pass (`DATABASE_UNAVAILABLE`, `DATABASE_SERIALIZATION_FAILURE`,
+`DATABASE_COMMIT_UNKNOWN`) leaves it pending for the next run; before delivery any other database error
+finishes it `FAILED` with its code and an unreadable stored row `REFUSED` /
+`EVENT_REDELIVERY_UNREADABLE`; after delivery the delivery's outcome is kept. Outcomes, each written to the request:
+`DELIVERED`, `ALREADY_APPLIED` (both resolve the consumer's record; an open `event-redispatch` expiry
+record is resolved once every reader of the version applied the event), `FAILED` with the code (the
+record reopened at attempt 1) or `REFUSED` (`EVENT_REDELIVERY_CONSUMER_UNKNOWN`,
+`EVENT_CONTRACT_VIOLATION`, `EVENT_REDELIVERY_EXPIRED`, `EVENT_REDELIVERY_EVENT_NOT_FOUND`,
+`EVENT_REDELIVERY_UNREADABLE`). A failed
+request is never retried by the job. Log line `event redelivery` (request and event ids, consumer,
+correlation id, outcome, code; never the payload or the reason); metric
+`events.redelivery.outcomes`. Runbook: `docs/runbooks/event-redelivery.md`.
 
 ## What is deliberately not here
 

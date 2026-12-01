@@ -8807,6 +8807,103 @@
         ]
       }
     },
+    "/api/v1/properties/{propertyId}/service-history": {
+      "get": {
+        "operationId": "listServiceHistory",
+        "summary": "A property's completed work, as its history",
+        "description": "ListServiceHistory (FIX-HOME-008 D-10; route FIX-HO-015 amendment A-1): one page of the completed work of the property, newest first, from Home Intelligence's service-history projection. Only the entries whose service request the caller created are returned (OD-W7-09 placeholder C, enforced in the query): another household member and a later owner see none. The trade of each entry is read from Marketplace Fulfillment, and the text of each current finding, installed part and outcome from Service Execution, which answers only the request's creator for completed work; a record whose text the owner does not return (superseded, or not visible) carries null. Every finding and part is labelled with its source (TECHNICIAN_CONFIRMED). No price, estimate, payment, evidence or actor field exists. Permission property.read; a property the caller may not read answers 404 HOME_PROPERTY_NOT_FOUND, exactly as an unknown one.",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "propertyId",
+            "in": "path",
+            "required": true,
+            "description": "The property id.",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "after",
+            "in": "query",
+            "required": false,
+            "description": "The `next_after` of the previous page: a work order of this property listed to the caller. Any other value is refused with HOME_REQUEST_INVALID.",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The page.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data",
+                    "meta"
+                  ],
+                  "additionalProperties": false,
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/ServiceHistoryListResponse"
+                    },
+                    "meta": {
+                      "$ref": "#/components/schemas/ResponseMeta"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        },
+        "x-fixora-error-codes": [
+          "API_ACTOR_NOT_REGISTERED",
+          "API_REQUEST_TIMEOUT",
+          "AUTH_AUTHORIZER_UNAVAILABLE",
+          "AUTH_CREDENTIAL_EXPIRED",
+          "AUTH_CREDENTIAL_INVALID",
+          "AUTH_FORBIDDEN",
+          "AUTH_MULTI_FACTOR_REQUIRED",
+          "AUTH_PROVIDER_UNAVAILABLE",
+          "AUTH_REQUIRED",
+          "AUTH_SESSION_TOO_OLD",
+          "DATABASE_COMMIT_UNKNOWN",
+          "DATABASE_SERIALIZATION_FAILURE",
+          "DATABASE_STATEMENT_FAILED",
+          "DATABASE_UNAVAILABLE",
+          "HOME_PROPERTY_NOT_FOUND",
+          "HOME_REQUEST_INVALID",
+          "INTERNAL_UNEXPECTED",
+          "SERVICE_PORT_UNAVAILABLE"
+        ]
+      }
+    },
     "/api/v1/serviceability": {
       "get": {
         "operationId": "checkServiceability",
@@ -10039,7 +10136,7 @@
       "get": {
         "operationId": "listPolicies",
         "summary": "List the policies",
-        "description": "ListPolicies (FIX-RISK-005): every policy declared in code or registered, by name in byte order, with its owner and the v<n> of its ACTIVE versions; never a value. Permission policy-version.read (platform_admin in Wave 1).",
+        "description": "ListPolicies (FIX-RISK-005): every policy declared in code or registered, by name in byte order, with its owner, the v<n> of its ACTIVE versions and (FIX-MGMT-004) its declared parameters and their kinds; never a value. Permission policy-version.read (platform_admin in Wave 1).",
         "security": [
           {
             "bearerAuth": []
@@ -31340,6 +31437,197 @@
         ]
       }
     },
+    "/api/v1/manage/event-redeliveries": {
+      "post": {
+        "operationId": "requestEventRedelivery",
+        "summary": "Ask for one published event to be re-delivered to one named consumer (staff, administrators only)",
+        "description": "RequestEventRedelivery (G-PLAT-EVT-REDELIVER-1, plan D-1 to D-6): records a request that the worker deliver the stored envelope of ONE published outbox event to ONE named consumer, under consumeOnce (an event the consumer already applied stays applied), without the redispatch sweep and without the queue. Refused when the event id names no outbox row (404), when the row is not published yet (409 EVENT_REDELIVERY_NOT_PUBLISHED: it belongs to the dispatcher), when it was recorded (or published, if earlier) at or before the 30-day consumer marker window less one hour ago (409 EVENT_REDELIVERY_EXPIRED: an earlier application could no longer be recognised; a person decides) and when a request for the same event and consumer is pending (409 EVENT_REDELIVERY_PENDING). The consumer is checked for its shape only: the worker refuses a consumer it does not register for the event type (EVENT_REDELIVERY_CONSUMER_UNKNOWN) or a stored envelope that fails its contract or a version the consumer does not read (EVENT_CONTRACT_VIOLATION), or a stored row it cannot read (EVENT_REDELIVERY_UNREADABLE), and writes the outcome (DELIVERED, ALREADY_APPLIED, FAILED with the consumer's code, or REFUSED) on the request, which getEventRedelivery reads. Answered 202 with the request (status REQUESTED). The request and its audit row (event.redelivery.request: the operator, the request, the event, the consumer and the reason) commit together; the reason is kept in the audit row only and must not hold personal data. Permission event.redeliver (platform_admin only); a staff power action (two factors, a sign-in within 15 minutes).",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "description": "The client key of this mutation (FIX-API-003): a retry with the same key and body within 30 days (FD-14 statement 8) replays the stored result; another body is refused 409; after 30 days the key is forgotten and a retry is a new request.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RequestEventRedeliveryRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "202": {
+            "description": "Requested; the worker delivers it and writes the outcome.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data",
+                    "meta"
+                  ],
+                  "additionalProperties": false,
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/EventRedeliveryResponse"
+                    },
+                    "meta": {
+                      "$ref": "#/components/schemas/ResponseMeta"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        },
+        "x-fixora-error-codes": [
+          "API_ACTOR_NOT_REGISTERED",
+          "API_BODY_INVALID_JSON",
+          "API_BODY_TOO_LARGE",
+          "API_REQUEST_TIMEOUT",
+          "API_UNSUPPORTED_MEDIA_TYPE",
+          "AUTH_AUTHORIZER_UNAVAILABLE",
+          "AUTH_CREDENTIAL_EXPIRED",
+          "AUTH_CREDENTIAL_INVALID",
+          "AUTH_FORBIDDEN",
+          "AUTH_MULTI_FACTOR_REQUIRED",
+          "AUTH_PROVIDER_UNAVAILABLE",
+          "AUTH_RECENT_SIGN_IN_REQUIRED",
+          "AUTH_REQUIRED",
+          "AUTH_SESSION_TOO_OLD",
+          "DATABASE_COMMIT_UNKNOWN",
+          "DATABASE_SERIALIZATION_FAILURE",
+          "DATABASE_STATEMENT_FAILED",
+          "DATABASE_UNAVAILABLE",
+          "EVENT_REDELIVERY_EVENT_NOT_FOUND",
+          "EVENT_REDELIVERY_EXPIRED",
+          "EVENT_REDELIVERY_NOT_PUBLISHED",
+          "EVENT_REDELIVERY_PENDING",
+          "EVENT_REDELIVERY_REQUEST_INVALID",
+          "IDEMPOTENCY_KEY_INVALID",
+          "IDEMPOTENCY_KEY_REQUIRED",
+          "IDEMPOTENCY_KEY_REUSED",
+          "IDEMPOTENCY_REQUEST_IN_PROGRESS",
+          "INTERNAL_UNEXPECTED"
+        ]
+      }
+    },
+    "/api/v1/manage/event-redeliveries/{redeliveryId}": {
+      "get": {
+        "operationId": "getEventRedelivery",
+        "summary": "Read one event redelivery request and its outcome (staff, administrators only)",
+        "description": "GetEventRedelivery (G-PLAT-EVT-REDELIVER-1, plan D-8): the request, its status (REQUESTED until the worker has run it; then DELIVERED, ALREADY_APPLIED, FAILED or REFUSED) and the outcome code of a FAILED or REFUSED request; identifiers, codes and times only, never the reason. Each read writes one audit row (event.redelivery.read). Permission job-failure.read (platform_admin only), the same people who read the failure records.",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "redeliveryId",
+            "in": "path",
+            "required": true,
+            "description": "The redelivery request id (redelivery_id of requestEventRedelivery).",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The request.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data",
+                    "meta"
+                  ],
+                  "additionalProperties": false,
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/EventRedeliveryResponse"
+                    },
+                    "meta": {
+                      "$ref": "#/components/schemas/ResponseMeta"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        },
+        "x-fixora-error-codes": [
+          "API_ACTOR_NOT_REGISTERED",
+          "API_REQUEST_TIMEOUT",
+          "AUTH_AUTHORIZER_UNAVAILABLE",
+          "AUTH_CREDENTIAL_EXPIRED",
+          "AUTH_CREDENTIAL_INVALID",
+          "AUTH_FORBIDDEN",
+          "AUTH_MULTI_FACTOR_REQUIRED",
+          "AUTH_PROVIDER_UNAVAILABLE",
+          "AUTH_REQUIRED",
+          "AUTH_SESSION_TOO_OLD",
+          "DATABASE_COMMIT_UNKNOWN",
+          "DATABASE_SERIALIZATION_FAILURE",
+          "DATABASE_STATEMENT_FAILED",
+          "DATABASE_UNAVAILABLE",
+          "EVENT_REDELIVERY_NOT_FOUND",
+          "INTERNAL_UNEXPECTED"
+        ]
+      }
+    },
     "/api/v1/manage/message-template-versions": {
       "post": {
         "operationId": "createMessageTemplateVersion",
@@ -33359,6 +33647,95 @@
               "null"
             ],
             "format": "uuid"
+          }
+        }
+      },
+      "RequestEventRedeliveryRequest": {
+        "description": "The event, the consumer and the reason of a redelivery request (G-PLAT-EVT-REDELIVER-1). The reason is kept in the audit row only.",
+        "type": "object",
+        "required": [
+          "event_id",
+          "consumer",
+          "reason"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "event_id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "The outbox event id (the job_id of its consumer failure record)."
+          },
+          "consumer": {
+            "type": "string",
+            "maxLength": 100,
+            "pattern": "^[a-z][a-z0-9_-]*(\\.[a-z][a-z0-9_-]*)+$",
+            "description": "The consumer name, for example commerce.claim-closed (the job_type of its failure record without event-consumer:)."
+          },
+          "reason": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 500,
+            "description": "Why the event is redelivered, for the audit row; no personal data."
+          }
+        }
+      },
+      "EventRedeliveryResponse": {
+        "description": "One redelivery request and its outcome (G-PLAT-EVT-REDELIVER-1): identifiers, codes and times only.",
+        "type": "object",
+        "required": [
+          "redelivery_id",
+          "event_id",
+          "consumer",
+          "requested_by_user_id",
+          "requested_at",
+          "status",
+          "outcome_code",
+          "completed_at"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "redelivery_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "event_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "consumer": {
+            "type": "string"
+          },
+          "requested_by_user_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "requested_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "REQUESTED",
+              "DELIVERED",
+              "ALREADY_APPLIED",
+              "FAILED",
+              "REFUSED"
+            ]
+          },
+          "outcome_code": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The stable code of a FAILED or REFUSED request; null otherwise."
+          },
+          "completed_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
           }
         }
       },
@@ -36939,6 +37316,260 @@
           }
         }
       },
+      "ServiceHistoryListResponse": {
+        "description": "One page of a property's completed work that the caller booked, newest first (FIX-HO-015). No price, estimate, payment or evidence.",
+        "type": "object",
+        "required": [
+          "property_id",
+          "entries",
+          "next_after"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "property_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "entries": {
+            "type": "array",
+            "maxItems": 50,
+            "items": {
+              "$ref": "#/components/schemas/ServiceHistoryEntryResponse"
+            }
+          },
+          "next_after": {
+            "description": "The work order to pass as `after` for the next page, or null on the last page.",
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          }
+        }
+      },
+      "ServiceHistoryEntryResponse": {
+        "description": "One completed work order of the property (a projection: Service Execution remains the authority), with its request's trade and its technician records.",
+        "type": "object",
+        "required": [
+          "work_order_id",
+          "service_request_id",
+          "completed_at",
+          "source_type",
+          "trade_code",
+          "findings",
+          "installed_parts",
+          "outcomes"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "work_order_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "service_request_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "completed_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "source_type": {
+            "description": "TECHNICIAN_CONFIRMED: the completion was recorded by the technician.",
+            "type": "string",
+            "enum": [
+              "TECHNICIAN_CONFIRMED"
+            ]
+          },
+          "trade_code": {
+            "description": "The trade of the entry's service request, read from Marketplace Fulfillment; null when Fulfillment holds no such request.",
+            "type": [
+              "string",
+              "null"
+            ],
+            "pattern": "^[A-Z][A-Z0-9_]{0,63}$"
+          },
+          "findings": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ServiceHistoryFindingResponse"
+            }
+          },
+          "installed_parts": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ServiceHistoryPartResponse"
+            }
+          },
+          "outcomes": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ServiceHistoryOutcomeResponse"
+            }
+          }
+        }
+      },
+      "ServiceHistoryFindingResponse": {
+        "description": "A technician finding of the work order: its reference from the projection and, for a current finding, the technician's text as Service Execution returns it to the request's creator.",
+        "type": "object",
+        "required": [
+          "finding_id",
+          "observed_at",
+          "source_type",
+          "status",
+          "superseded_by_finding_id",
+          "description"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "finding_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "observed_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "source_type": {
+            "type": "string",
+            "enum": [
+              "TECHNICIAN_CONFIRMED"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "CURRENT",
+              "SUPERSEDED"
+            ]
+          },
+          "superseded_by_finding_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "description": {
+            "description": "The technician's text, or null when Service Execution returns none for this finding (superseded, or not visible to the caller).",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      },
+      "ServiceHistoryPartResponse": {
+        "description": "A part installed by the technician: its reference, quantity and instant from the projection and, for a current part, its description as Service Execution returns it to the request's creator. No make, model, serial number or price.",
+        "type": "object",
+        "required": [
+          "installed_part_id",
+          "work_task_id",
+          "quantity",
+          "installed_at",
+          "source_type",
+          "status",
+          "superseded_by_installed_part_id",
+          "description"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "installed_part_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "work_task_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "quantity": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "installed_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "source_type": {
+            "type": "string",
+            "enum": [
+              "TECHNICIAN_CONFIRMED"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "CURRENT",
+              "SUPERSEDED"
+            ]
+          },
+          "superseded_by_installed_part_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "description": {
+            "description": "The technician's text, or null when Service Execution returns none for this part (superseded, or not visible to the caller).",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      },
+      "ServiceHistoryOutcomeResponse": {
+        "description": "A service outcome of the work order: its closed code and instant from the projection and, for the current outcome, its summary as Service Execution returns it to the request's creator.",
+        "type": "object",
+        "required": [
+          "service_outcome_id",
+          "outcome_code",
+          "recorded_at",
+          "status",
+          "superseded_by_outcome_id",
+          "summary"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "service_outcome_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "outcome_code": {
+            "type": "string",
+            "pattern": "^[A-Z][A-Z0-9_]{0,63}$"
+          },
+          "recorded_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "CURRENT",
+              "SUPERSEDED"
+            ]
+          },
+          "superseded_by_outcome_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "summary": {
+            "description": "The summary recorded with the outcome, or null when none was recorded or Service Execution returns none for this outcome.",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      },
       "FactSubject": {
         "description": "What a fact is about: the property, one of its systems or one of its equipment items.",
         "type": "object",
@@ -37861,7 +38492,8 @@
                 "owner",
                 "declared",
                 "registered",
-                "active_versions"
+                "active_versions",
+                "parameters"
               ],
               "additionalProperties": false,
               "properties": {
@@ -37882,6 +38514,23 @@
                   "items": {
                     "type": "string",
                     "pattern": "^v[1-9][0-9]*$"
+                  }
+                },
+                "parameters": {
+                  "description": "FIX-MGMT-004 D-2: each declared parameter's kind by name, from the policy's code definition (structure, never a value); null for a registered policy this deployable does not declare.",
+                  "type": [
+                    "object",
+                    "null"
+                  ],
+                  "additionalProperties": {
+                    "type": "string",
+                    "enum": [
+                      "number",
+                      "integer",
+                      "boolean",
+                      "string",
+                      "string-list"
+                    ]
                   }
                 }
               }

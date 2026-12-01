@@ -317,6 +317,8 @@ Carried from earlier registers and relevant here (references only, section 3): O
 
 ### OD-ENG-001-01 The private feedback questions and their answers (founder; raised by the FIX-ENG-001 plan; completes OD-W7-06 option A)
 
+**Decided 2026-12-01 (founder, round 34)** (`docs/01-business/founder-decisions/founder-round-34.md`): five optional fixed-choice questions, no star score, no free text; the questions and answers are listed in the record.
+
 - **Question.** OD-W7-06 option A (round 19) decided private feedback to Fixora after a job and that "the founder names the feedback questions before the form is used". Which questions does the form ask, and what kind of answer does each take (a fixed choice from a list the founder names, a yes or no, free text, and how long)? No star score is allowed (round 19).
 - **Why.** The `engagement.reviews` table (FIX-ENG-001) records that feedback was requested for a job and when it was submitted; the answers need columns whose shape depends on the questions. Engineering proposes no question and no answer type.
 - **Blocks.** Recording any feedback content: `SubmitReview` in FIX-ENG-002 and the feedback part of FIX-HO-014. Not FIX-ENG-001.
@@ -350,6 +352,8 @@ Carried from earlier registers and relevant here (references only, section 3): O
 - **Placeholder until decided (fails closed).** C: the withheld notice stays `QUEUED` and nothing is sent; the unresolved notice stays `SENT`, flagged `NEEDS_PERSON`; no arrow is added.
 
 ### OD-ENG-003-02 Does private feedback pass abuse moderation before staff read it (founder with OD-ENG-001-01; raised by the FIX-ENG-003 plan)
+
+**Decided 2026-12-01 (founder, round 34): option C** (`docs/01-business/founder-decisions/founder-round-34.md`). Fixed-choice answers only; no moderation; `SUBMITTED` stays terminal.
 
 - **Question.** Specification section 5 draws `SUBMITTED -> MODERATED/PUBLISHED where applicable`; round 19 rules out publishing. Section 11 names Trust & Risk moderation for complaints and abuse. Must private feedback be moderated before Fixora staff read it, and by whom?
 - **Why.** FIX-ENG-001 handed the question to FIX-ENG-003. It depends on the form: if every answer is a fixed choice (OD-ENG-001-01), nothing can carry abuse and moderation is moot; free text can.
@@ -404,6 +408,7 @@ Carried from earlier registers and relevant here (references only, section 3): O
 - **Options.** (A) As built until Wave 8: the audit rows and the runbook queries. (B) An acknowledgement command and a staff list of flagged notices with their reasons (a contract change, its own row). (C) Fold it into the OD-W5-02 option B surface.
 - **Engineering recommendation.** C before invited users; A for the internal alpha.
 - **Placeholder until decided (fails closed).** A: a flagged notice stays as it is, nothing is resent by hand, the reasons are read from the audit rows.
+- **Follow-up (G-ENG-005-3).** When a resolution record exists, `notificationRepository.readNotificationHealth` excludes resolved notices, so the `engagement.notification.*` gauges become a backlog that can clear instead of cumulative counts.
 
 ### G-ENG-005-2 Engagement's system commands accept any registered system actor (lead; raised by the FIX-ENG-005 plan, 2026-11-27)
 
@@ -415,6 +420,8 @@ Carried from earlier registers and relevant here (references only, section 3): O
 - **Placeholder until decided (fails closed).** A, as built.
 
 ### G-ENG-005-3 No workflow health metric counts failed notifications (lead; raised by the FIX-ENG-005 review, 2026-11-27; OD-W7-19 option A)
+
+**Decided and built 2026-12-01 (lead, option B, the engineering recommendation, under the owner's instruction of 2026-12-01 to proceed on recommended options; branch `gap/G-ENG-005-3-failed-notification-gauge`, plan `docs/implementation/G-ENG-005-3-plan.md`; closed when that branch merges).** `fixora-worker` samples four Engagement gauges at the dispatch poll interval, by the FIX-OBS-003 D6 convention: `engagement.notification.failed_final` and `engagement.notification.needs_person` (count), each with its `.oldest_age` (ms), labelled by `channel` only (`IN_APP`, `EMAIL`; every channel set, zero included). The read is Engagement's own (`notificationRepository.readNotificationHealth`, one statement over `engagement.notifications` and `engagement.delivery_attempts`, through `sampleEngagementWorkflowHealth` on `@fixora/domain-engagement/application`); a failed read is logged by its code only. No threshold (a governed value when chosen). **The counts are cumulative** (review MAJOR 1): `FAILED_FINAL` is terminal, an unmapped answer is a dead end, no command records a resolution (G-ENG-005-1) and Engagement's notification retention is deferred, so neither backlog can clear and `.oldest_age` is in effect the age of the first such notice ever; the signal for OD-W7-19 option A and FIX-VS-010's forced-failure run is the count rising (its rate or the delta between samples), not its level. Not counted: a stale `SENT` notice, a withheld first send, a consumer's `needs-person` row (already in `jobs.failures.open`). The text below is the question as raised.
 
 - **Question.** OD-W7-19 option A's second leg is "the existing workflow health metrics (FIX-OBS-003) for a growing failed-notification count". FIX-OBS-003 built the gauges of the outbox backlog, the open `platform.job_failures` rows and the queue depth, and the convention a domain follows for its own backlog (`<domain>.<aggregate>.<state>` count and oldest age, FIX-OBS-003 D6), but no Engagement gauge exists: a `FAILED_FINAL` notice raises none of those gauges (it parks no outbox row and opens no job failure). Should Engagement sample a `FAILED_FINAL` (and `NEEDS_PERSON`) count by that convention?
 - **Why.** Without it the growing count is read only from the runbook's queries; FIX-ENG-005 tests the first leg (nothing moves or resends a `FAILED_FINAL` notice) and not this one.
