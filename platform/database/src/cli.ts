@@ -14,13 +14,14 @@ import {
   serviceIdentityFrom,
 } from '@fixora/platform-observability';
 
-import { databaseSection } from './config.js';
+import { databaseSection, migrationDatabaseSection } from './config.js';
 import type { Driver } from './driver.js';
 import { DATABASE_UNAVAILABLE } from './errors.js';
 import { formatMigrationFinding, formatVersion } from './migrations/findings.js';
 import { runMigrations } from './migrations/runner.js';
 import { validateMigrationSet } from './migrations/validate.js';
 import { createPgDriver } from './pg-driver.js';
+import { leastPrivilegeStatements } from './roles.js';
 
 /**
  * The command-line entry behind the root commands (FIX-DATA-002 approved decisions S-10, S-11,
@@ -28,7 +29,10 @@ import { createPgDriver } from './pg-driver.js';
  * [--plan]` for `pnpm db:migrate`. Validation is static and needs no configuration; a migration
  * run loads the runtime section plus the `database` section through `@fixora/platform-config`,
  * writes JSON log lines to standard output through `@fixora/platform-observability`, and reveals
- * `DATABASE_URL` only to the driver. Exit codes: 0 success or no-op, 1 failure, 2 usage.
+ * `DATABASE_URL` only to the driver. Since FIX-DEP-008 (D-2) a migration run connects with
+ * `DATABASE_MIGRATION_URL` (the migration login) when it is set, and in Production refuses to run
+ * without it or with the application login's URL; `node dist/cli.js roles` prints the two Production
+ * logins and their grants and connects to nothing. Exit codes: 0 success or no-op, 1 failure, 2 usage.
  * Internal to the package; nothing here is exported from the entry point (S-18).
  */
 export const USAGE = [
@@ -36,6 +40,8 @@ export const USAGE = [
   '  validate          static validation of platform/database/migrations (no database needed)',
   '  migrate           apply pending migrations to the database named by DATABASE_URL',
   '  migrate --plan    connected check: report drift and pending migrations, apply nothing',
+  '  roles --database <name> --migrator <role> --app <role>',
+  '                    print the two Production logins and their grants (FIX-DEP-008); connects to nothing',
 ];
 
 export interface CliIo {
@@ -56,8 +62,9 @@ export interface CliIo {
 }
 
 interface Parsed {
-  readonly command: 'validate' | 'migrate';
+  readonly command: 'validate' | 'migrate' | 'roles';
   readonly plan: boolean;
+  readonly roles?: { readonly database: string; readonly migrator: string; readonly app: string };
 }
 
 function parse(argv: readonly string[], io: CliIo): Parsed | null {
@@ -65,7 +72,12 @@ function parse(argv: readonly string[], io: CliIo): Parsed | null {
   try {
     parsed = parseArgs({
       args: [...argv],
-      options: { plan: { type: 'boolean', default: false } },
+      options: {
+        plan: { type: 'boolean', default: false },
+        database: { type: 'string' },
+        migrator: { type: 'string' },
+        app: { type: 'string' },
+      },
       allowPositionals: true,
       strict: true,
     });
@@ -75,7 +87,26 @@ function parse(argv: readonly string[], io: CliIo): Parsed | null {
     return null;
   }
   const [command, ...rest] = parsed.positionals;
-  if ((command !== 'validate' && command !== 'migrate') || rest.length > 0) {
+  if ((command !== 'validate' && command !== 'migrate' && command !== 'roles') || rest.length > 0) {
+    for (const line of USAGE) io.stderr(line);
+    return null;
+  }
+  const { database, migrator, app } = parsed.values;
+  if (command === 'roles') {
+    if (
+      parsed.values.plan ||
+      database === undefined ||
+      migrator === undefined ||
+      app === undefined
+    ) {
+      io.stderr('fixora-database: roles needs --database, --migrator and --app, and no --plan');
+      for (const line of USAGE) io.stderr(line);
+      return null;
+    }
+    return { command, plan: false, roles: { database, migrator, app } };
+  }
+  if (database !== undefined || migrator !== undefined || app !== undefined) {
+    io.stderr('fixora-database: --database, --migrator and --app apply to roles only');
     for (const line of USAGE) io.stderr(line);
     return null;
   }
@@ -109,10 +140,76 @@ async function validate(io: CliIo): Promise<number> {
   return 0;
 }
 
+/**
+ * FIX-DEP-008 D-2: prints the statements of `leastPrivilegeStatements` for the owner to run once as
+ * the database's administrator. Connects to nothing and reads no configuration; a name that is not
+ * a plain lower-case identifier, or one role for both logins, is a usage error.
+ */
+function roles(io: CliIo, names: NonNullable<Parsed['roles']>): number {
+  let statements: readonly string[];
+  try {
+    statements = leastPrivilegeStatements(names);
+  } catch (error) {
+    io.stderr(`fixora-database: ${error instanceof TypeError ? error.message : 'invalid names'}`);
+    return 2;
+  }
+  io.stdout('-- FIX-DEP-008 D-2: the Production migration and application logins.');
+  io.stdout(
+    '-- Run once, as the database administrator, on the empty Production database, before the',
+  );
+  io.stdout(
+    '-- first release, in one transaction: psql -v ON_ERROR_STOP=1 --single-transaction -f <file>',
+  );
+  io.stdout('-- Then set each password with \\password <role>; never write a password here.');
+  for (const statement of statements) io.stdout(`${statement};`);
+  return 0;
+}
+
+/** Whether two connection URLs name the same login (review finding 4: compare the user, not the text). */
+function sameLogin(a: string, b: string): boolean {
+  if (a === b) return true;
+  try {
+    return decodeURIComponent(new URL(a).username) === decodeURIComponent(new URL(b).username);
+  } catch {
+    return true; // unparseable: fail closed
+  }
+}
+
+/**
+ * The URL `db:migrate` connects with (FIX-DEP-008 D-2): the migration login's when set; in
+ * Production it must be set and differ from the application login's, or the run is refused before
+ * any connection.
+ */
+function migrationUrl(
+  io: CliIo,
+  appEnv: string,
+  databaseUrl: string,
+  migrationDatabaseUrl: string | undefined,
+): string | null {
+  if (appEnv === 'production') {
+    if (migrationDatabaseUrl === undefined) {
+      io.stderr(
+        'db:migrate: production migrates with the migration login only: DATABASE_MIGRATION_URL is not set (FIX-DEP-008 D-2)',
+      );
+      return null;
+    }
+    if (sameLogin(migrationDatabaseUrl, databaseUrl)) {
+      io.stderr(
+        'db:migrate: DATABASE_MIGRATION_URL names the same login as DATABASE_URL; production needs the migration login (FIX-DEP-008 D-2)',
+      );
+      return null;
+    }
+  }
+  return migrationDatabaseUrl ?? databaseUrl;
+}
+
 async function migrate(io: CliIo, plan: boolean): Promise<number> {
   let loaded;
   try {
-    loaded = loadServerConfig({ source: io.env, sections: [databaseSection] });
+    loaded = loadServerConfig({
+      source: io.env,
+      sections: [databaseSection, migrationDatabaseSection],
+    });
   } catch (error) {
     if (error instanceof ConfigError) {
       // Value-free by construction: findings name keys and expected shapes, never a value.
@@ -127,8 +224,15 @@ async function migrate(io: CliIo, plan: boolean): Promise<number> {
     sink: io.sink ?? createStdoutSink(),
   });
   const log = logger.child({ component: 'platform-database' });
+  const connectionUrl = migrationUrl(
+    io,
+    config.runtime.APP_ENV,
+    config.database.DATABASE_URL.reveal(),
+    config.migrationDatabase.DATABASE_MIGRATION_URL?.reveal(),
+  );
+  if (connectionUrl === null) return 1;
   const createDriver = io.createDriver ?? createPgDriver;
-  const driver = createDriver(config.database.DATABASE_URL.reveal(), (error) => {
+  const driver = createDriver(connectionUrl, (error) => {
     log.warn(
       'database idle connection failed',
       describeError(new AppError(DATABASE_UNAVAILABLE, { cause: error })),
@@ -164,6 +268,7 @@ async function migrate(io: CliIo, plan: boolean): Promise<number> {
 export async function runCli(argv: readonly string[], io: CliIo): Promise<number> {
   const parsed = parse(argv, io);
   if (parsed === null) return 2;
+  if (parsed.command === 'roles' && parsed.roles !== undefined) return roles(io, parsed.roles);
   return parsed.command === 'validate' ? validate(io) : migrate(io, parsed.plan);
 }
 

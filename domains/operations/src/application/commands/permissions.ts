@@ -61,8 +61,9 @@ export const OPS_CASE_CLOSE = declare({
   description: 'Close a resolved Operations case (staff; CloseOpsCase).',
 });
 
-// FIX-OPS-002 Part 2 (plan D-25): the manual-action keys, `platform_admin` only (seeded by
-// `identity-operations-manual-action-permissions`; G-OPS-002-5 for `ops_agent`). Holding one of
+// FIX-OPS-002 Part 2 (plan D-25): the manual-action keys, held by `platform_admin` (seeded by
+// `identity-operations-manual-action-permissions`) and `ops_agent` (founder round 34, G-OPS-002-5
+// option B; `identity-ops-agent-manual-action-permissions`). Holding one of
 // these never grants the owning domain's own key: the execute route also authorises the kind's
 // owning permission (D-26).
 export const OPS_MANUAL_ACTION_PROPOSE = declare({

@@ -352,7 +352,7 @@ export function composeOperationsApplication(
     !reasons.every((r: unknown) => typeof r === 'string' && /^[A-Z][A-Z0-9_]{0,63}$/.test(r))
   ) {
     throw new TypeError(
-      'composeOperationsApplication: escalationReasons must be a list of upper-case codes ([] while OD-OPS-002-01 is open)',
+      'composeOperationsApplication: escalationReasons must be a list of upper-case codes (ESCALATION_REASONS on main, OD-OPS-002-01)',
     );
   }
   const outbox = requireOutbox(deps.outbox, 'composeOperationsApplication');

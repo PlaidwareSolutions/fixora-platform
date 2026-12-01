@@ -432,8 +432,13 @@ export async function startWorker(options: WorkerBootstrapOptions): Promise<void
   try {
     try {
       await database.assertSchemas();
-      // FIX-DEP-007 D4: never dispatch against a ledger missing a migration this build carries
-      await database.awaitMigrations({ ...MIGRATION_GATE, signal: options.signal });
+      // FIX-DEP-007 D4: never dispatch against a ledger missing a migration this build carries;
+      // FIX-DEP-008 D-3: in Production never against a ledger ahead of it either
+      await database.awaitMigrations({
+        ...MIGRATION_GATE,
+        signal: options.signal,
+        refuseAhead: config.runtime.APP_ENV === 'production',
+      });
       decisionDatabase = (options.createDatabase ?? createDatabase)({
         config: config.database,
         logger,

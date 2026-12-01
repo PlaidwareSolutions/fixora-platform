@@ -75,6 +75,21 @@ export const DATABASE_MIGRATION_PENDING = defineError({
   owner: 'FIX-DEP-007',
 });
 
+/**
+ * The migration gate in Production (FIX-DEP-008, decision D-3; OD-W11-23 A, finding M5): the ledger
+ * holds a version this build does not carry, so the build is older than the database. Nothing was
+ * started and nothing was changed; a rollback across a migration is a roll-forward, never the older
+ * build. `details.ahead_versions` lists the extra versions (`0005` style) and nothing else.
+ */
+export const DATABASE_MIGRATION_AHEAD = defineError({
+  code: 'DATABASE_MIGRATION_AHEAD',
+  category: 'INTERNAL',
+  status: 503,
+  retryable: false,
+  message: 'The database holds migrations this build does not carry.',
+  owner: 'FIX-DEP-008',
+});
+
 /** Every migration error definition, for a bootstrap's or tool's catalog composition. */
 export const MIGRATION_ERRORS = Object.freeze([
   DATABASE_MIGRATION_INVALID,
@@ -82,4 +97,5 @@ export const MIGRATION_ERRORS = Object.freeze([
   DATABASE_MIGRATION_LOCKED,
   DATABASE_MIGRATION_FAILED,
   DATABASE_MIGRATION_PENDING,
+  DATABASE_MIGRATION_AHEAD,
 ] as const);

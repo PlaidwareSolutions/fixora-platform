@@ -301,10 +301,14 @@ export async function startApi(options: ApiBootstrapOptions): Promise<void> {
   let started = false;
   try {
     // FIX-DEP-007 D4: the migration gate with no wait, a fail-closed check that the pre-deploy
-    // release step (`db:migrate`) ran: the API never serves a build ahead of the ledger
-    const verification = database
-      .assertSchemas()
-      .then(() => database.awaitMigrations({ waitMs: 0 }));
+    // release step (`db:migrate`) ran: the API never serves a build ahead of the ledger;
+    // FIX-DEP-008 D-3: in Production never a build behind it either
+    const verification = database.assertSchemas().then(() =>
+      database.awaitMigrations({
+        waitMs: 0,
+        refuseAhead: config.runtime.APP_ENV === 'production',
+      }),
+    );
     verification.catch(() => undefined); // its failure is reported through the race below, or not at all once aborted
     const verified = await Promise.race([
       verification.then(() => true),
