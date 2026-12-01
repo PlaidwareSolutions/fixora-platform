@@ -124,7 +124,7 @@ None of these is a Constitution section 31 trigger. No ADR. Specification amendm
 - API: the route and the four successors in `routes/ecosystem.ts`; the route-table test (30 routes), the power-action list and the pins; the authorization matrix grows to 30 rows; `ecosystem-test-delivery.integration.test.ts` proves the delivery's columns, the fresh source event, the audit row, no event and no version, the replay, each refusal writing nothing, the lane sending the partner contract with `WEBHOOK_TEST`, and version 1 never answering the key.
 - Contract: the route, the successors, four V2 schemas, the retired descriptions; the generated client.
 - Management: the screen calls the successors and `sendTestDelivery`; `SendTestDeliveryForm`; the refusal `delivery_not_permitted`; the source scans accept operation ids with digits; the stub serves version 2 only, so a version 1 call is a violation.
-- Results: Ecosystem unit 329 of 329; API unit 1,513 of 1,513; API integration: matrix and battery 666 of 666, test-delivery suite 5 of 5 (after the review); Management unit 347 of 347; Management browser 75 of 75 (Chromium).
+- Results: Ecosystem unit 329 of 329; API unit 1,513 of 1,513; API integration: matrix and battery 666 of 666, test-delivery suite 5 of 5 (after the review); Management unit 370 of 370 and browser 83 of 83 (Chromium; after merging FIX-MGMT-012).
 - Break-by-hand: the not-operating check removed from the command (the refusals case fails); the version 1 key filter emptied in the routes (the retired-in-place case fails); the entitlement gate removed from the screen's test button (both Part 2 browser tests fail). Each restored and green.
 
 ### Independent review (HIGH) of Part 2 and what changed
