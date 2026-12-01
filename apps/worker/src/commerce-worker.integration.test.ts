@@ -386,6 +386,26 @@ describe('FIX-COM-004 Part 1: the Commerce consumers and the sweep in fixora-wor
     await expect(
       runner.process({ id: 'y', name: 'other', data: {}, attempt: 1, final: true }),
     ).rejects.toThrow(TypeError);
+    // review m-5: the worker closing stops the sweep (here before it begins)
+    const stopping = new AbortController();
+    stopping.abort();
+    sink.clear();
+    await createCommerceWorker({
+      database: db(),
+      logger,
+      telemetry: NOOP_TELEMETRY,
+      outbox,
+      signal: stopping.signal,
+    }).paymentsRunner.process({
+      id: 'z',
+      name: RECONCILE_PROVIDER_FACTS_JOB,
+      data: {},
+      attempt: 1,
+      final: true,
+    });
+    expect(
+      sink.records.find((r) => r.message === 'commerce reconcile-provider-facts run'),
+    ).toMatchObject({ facts: 0, interrupted: true });
     await runner.onExhausted(
       { id: 'y', name: 'other', data: {}, attempt: 1, final: true },
       new TypeError('x'),

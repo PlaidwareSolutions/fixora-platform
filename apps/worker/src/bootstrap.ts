@@ -629,7 +629,13 @@ export async function startWorker(options: WorkerBootstrapOptions): Promise<void
         });
         // FIX-COM-004 Part 1 (D-7, D-8, D-13): the Commerce consumers and the record-only
         // ReconcilePayments sweep over the worker's outbox; no payment provider is composed
-        const commerce = createCommerceWorker({ database, logger, telemetry, outbox });
+        const commerce = createCommerceWorker({
+          database,
+          logger,
+          telemetry,
+          outbox,
+          signal: options.signal,
+        });
         // FIX-ID-006 Part C: each contributing domain writes its own section of a requested export
         const exportSection =
           privacyExport === undefined

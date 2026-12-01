@@ -90,6 +90,11 @@ export function createCommerceWorker(deps: {
   readonly telemetry: Telemetry;
   readonly outbox: Outbox;
   readonly clock?: () => Date;
+  /**
+   * The worker's stop signal (review m-5): the payments runner's sweep stops between facts and
+   * between intents once it aborts, as the scheduler's jobs do.
+   */
+  readonly signal?: AbortSignal;
 }): CommerceWorker {
   const commerce = composeCommerceApplication({
     database: deps.database,
@@ -166,7 +171,9 @@ export function createCommerceWorker(deps: {
       }
       const started = Date.now();
       const summary = await commerce.jobs.reconcileProviderFacts({
-        shouldStop: () => Date.now() - started >= RECONCILE_PROVIDER_FACTS_SETTINGS.runBoundMs,
+        shouldStop: () =>
+          deps.signal?.aborted === true ||
+          Date.now() - started >= RECONCILE_PROVIDER_FACTS_SETTINGS.runBoundMs,
       });
       // P3-D12: counts only, never an id
       deps.logger.info('commerce reconcile-provider-facts run', {
