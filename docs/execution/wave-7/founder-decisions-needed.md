@@ -315,6 +315,15 @@ Carried from earlier registers and relevant here (references only, section 3): O
 - **Engineering recommendation.** A before invited homeowners.
 - **Placeholder until decided.** Generated placeholders (a white "F" on the app's accent colour) in `apps/homeowner/public/icons/`, replaceable file for file.
 
+### OD-HO-019-01 How long the homeowner app may keep reads on the device (founder; raised by FIX-HO-019, 2026-12-01; FD-14 F-4)
+
+- **Question.** OD-W7-20 A lets the homeowner app keep the property summary and the service history text for offline viewing, cleared at sign-out. How long may a kept copy stay on a device whose person stays signed in?
+- **Why.** FD-14 F-4 (retention of data stored on devices) is the founder's; the requirement says a cached read never outlives the session that fetched it.
+- **Blocks.** Nothing (FIX-HO-019 ships on the placeholder).
+- **Options.** (A) The session's own bound (today 30 days from confirmation at most). (B) A shorter window the founder names. (C) Only while the app is open (nothing survives closing it).
+- **Engineering recommendation.** None on the number; A is what the requirement already allows.
+- **Placeholder until decided (fails closed).** A as a bound, never a chosen window: deleted at sign-out, a person change, the end of the session, a 403 or 404, the home leaving the person's list or a new build, and never shown after the confirmed time plus the session length (`KEEP_AT_MOST_MS`, `apps/homeowner/src/lib/offline/kept-reads.ts`).
+
 ### OD-ENG-001-01 The private feedback questions and their answers (founder; raised by the FIX-ENG-001 plan; completes OD-W7-06 option A)
 
 - **Question.** OD-W7-06 option A (round 19) decided private feedback to Fixora after a job and that "the founder names the feedback questions before the form is used". Which questions does the form ask, and what kind of answer does each take (a fixed choice from a list the founder names, a yes or no, free text, and how long)? No star score is allowed (round 19).

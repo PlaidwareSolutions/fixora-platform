@@ -86,4 +86,53 @@ An offline mutation queue; push notifications; persisted drafts; keeping the equ
 
 ## 8. Completion record
 
-(Filled at delivery.)
+### 8.1 What was built
+
+| Area | Files |
+| --- | --- |
+| Kept reads: builders, record check, store (Cache Storage), size bound, race guard, `retain`, `forget`, `clear` | `apps/homeowner/src/lib/offline/kept-reads.ts` |
+| When a kept read is shown, written, forgotten (pure) | `lib/offline/kept-state.ts` |
+| Screen hook (read on mount, write from fresh answers for the mounted person, forget on 403/404, `kept_read_shown`); `useRetainKept` on the two home lists | `lib/offline/use-kept-read.ts` |
+| Clearing on sign-out, person change, `signed_out`, `session_expired` | `lib/offline/wire.ts`, wired in `lib/app-context.tsx` (`AppServices.kept`) |
+| Network transition reports | `lib/offline/network.ts`, started in `AppProviders` |
+| Critical and other mutations, classified | `lib/offline/mutations.ts` |
+| Kept-read panel | `components/offline/kept-read-view.tsx` |
+| Screens | `components/property/property-screens.tsx` (`Twin`, `PropertyList`), `components/history/history-screen.tsx` (`HistoryScreen`, `ChooseHome`) |
+| Worker: kept-read fallback on `/property` and `/history`, index of kept homes, escaping, record check, `keepUntil` | `lib/pwa/sw-script.ts` (`KEPT_CACHE`, `KEPT_PATH`, `KEPT_VERSION` live here so the worker and the page share them) |
+| Reporting names (3 funnel) | `lib/reporting.ts` (count pinned at 48) |
+| Browser spec; `pwa` project now matches `ho-01[89]-*` and `chromium` ignores them | `tests/e2e/src/specs/ho-019-offline.spec.ts`, `tests/e2e/src/playwright.config.ts` |
+| Docs | this record; `apps/homeowner/README.md`; Homeowner App Specification amendment of 2026-12-01 (section 11); register entry OD-HO-019-01; stale "placeholder B" comments in `history-screen.tsx`, `history/load.ts`, `sw-script.ts` corrected |
+
+No server, contract, generated file, migration, event, dependency or configuration changed.
+
+### 8.2 Deviations from the plan
+
+- D-6: after the server has answered once on a screen, a later load of the same home ("Show older work", a retry) shows its own loading state, not the kept copy (a list flipping to the kept copy and back would read as a change). The kept copy is still shown if that load then fails and nothing is held in memory.
+- D-6: the in-page panel replaces only the summary area on `/property?property=`; the equipment and facts of the dashboard are not kept and show nothing until the server answers (D-2).
+
+### 8.3 Rules broken by hand (each restored afterwards; the tree was clean after each)
+
+| Rule broken | Named test | Result |
+| --- | --- | --- |
+| Worker: `keepUntil` not checked | `sw-script.test.ts` T-SW-K4 | failed |
+| Worker: kept text not escaped | T-SW-K3 | failed |
+| Worker: kept reads on any path | T-SW-K7 | failed |
+| `wireKeptReads`: the `onSignOut` cleanup removed | `wire.test.ts` T-WI-2 | failed |
+| `wireKeptReads`: the session-end subscription removed | T-WI-4 | failed |
+| Store: the guard after the write removed | `kept-reads.test.ts` T-KR-9 | failed |
+| Store: `clear` made a no-op | T-KR-11 | failed |
+| A third kind (`equipment`) accepted | T-KR-4 | failed |
+| Written from data already marked stale | `kept-state.test.ts` T-KS-5 | failed |
+| The last-confirmed line removed from the panel | `kept-read-view.test.tsx` T-KV-1 | failed |
+| `submitCommand` treating `offline` as committed | `mutations.test.ts` T-MU-4 (every critical operation) | failed |
+| `approveScopeChange` dropped from the critical list | T-MU-1 | failed |
+| Browser: `wireKeptReads` not called in `app-context.tsx` (rebuilt) | `ho-019-offline.spec.ts` "... sign-out deletes them" (the `/__kept/` keys after sign-out) | failed |
+
+### 8.4 Validation (2026-12-01)
+
+- `turbo run lint typecheck test --filter=./apps/homeowner`: pass; 131 files, 1067 tests (75 new: 66 in `lib/offline` and `components/offline`, 9 worker tests T-SW-K1 to K9). Lint: 0 errors, 1 warning that was there before (`diagnose-views.tsx`).
+- `turbo run lint typecheck --filter=@fixora/e2e-tests`: pass.
+- Playwright, locally (Chromium 1243 under the 1.64 runner's expected 1248 path; CI uses its own install): `--project=pwa --project=chromium ho-002 ho-003 ho-015 ho-018 ho-019`: 52 passed (the new spec's 2, FIX-HO-018's 18 with the worker, and the property and history screens' mocked and live specs).
+- `prettier --check` on every touched file: clean.
+- `tests/architecture` `vitest run src`: 39 files, 287 tests, pass.
+- `node --test "scripts/**/*.test.mjs"`: 1534 tests, 1531 pass, 1 skipped, 2 fail: the Railway spend `--write` refusal test (file permissions in this sandbox only), and `progress-metrics.test.mjs` "the committed report agrees with a fresh computation" with `MERGED_COMMIT_WITHOUT_DONE_STATUS FIX-HO-019` (this branch's commits name the requirement while its status stays READY: the builder does not set the status; the lane lead sets DONE and runs `node scripts/reconcile.mjs --sync` in the completing pull request, owner decision 2026-11-29).

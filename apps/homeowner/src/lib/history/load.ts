@@ -8,7 +8,7 @@ import { type HistoryEntry, parseHistoryPage } from './read';
  * by the source scan. The property is read first for its time zone (the instants are shown in it,
  * FIX-HO-003 D5), then the history from its first page up to `pages` pages, following `next_after`,
  * on every load: "Show older work" raises `pages`, a new load key, so every page shown is read
- * afresh. Nothing is cached or stored (OD-W7-20 placeholder B).
+ * afresh. This read stores nothing; FIX-HO-019 keeps the text the screen showed (`lib/offline/kept-reads.ts`, OD-W7-20 A).
  */
 export type HistoryView =
   | {

@@ -24,7 +24,7 @@ import { HistoryList, HistoryStale, HistoryUnreadable } from './history-view';
  * The service-history screen (FIX-HO-015 plan D-10 to D-18): `/history?property=` for one home, the
  * home picker without one. The list is the server's read (D-11): component state only, refetched on
  * return, `online` and retry, dropped on 403, 404 and sign-out; nothing is cached or stored
- * (OD-W7-20 placeholder B). The client holds no rule: who sees which entry is the server's
+ * (FIX-HO-019 keeps only the display text of the list on the device, `lib/offline/kept-reads.ts`, under OD-W7-20 A). The client holds no rule: who sees which entry is the server's
  * (OD-W7-09 placeholder C, in the query), and the screen shows what it answers.
  */
 

@@ -5,7 +5,7 @@ import { type BuildIdentity, workerIdentityDocument } from './identity';
  * no library. Its whole job is the install and update lifecycle, one versioned cache of Next's
  * content-hashed build files, and a static offline page for a failed navigation.
  *
- * What it does (Client Experience Standard section 10, OD-W7-20 placeholder B "app shell only"):
+ * What it does (Client Experience Standard section 10, OD-W7-20 option A; this worker caches no data read):
  *
  * - `/_next/static/**` (same origin, GET, a 200 basic response that does not say `no-store`):
  *   cache-first, in a cache named after this build; the files are content-hashed build output and
