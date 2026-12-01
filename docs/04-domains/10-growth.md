@@ -363,3 +363,24 @@ Recorded under the owner's standing delegation for specification amendments (202
 - **Section 6, invariant 4 in storage.** A campaign version that has a run accepts no change to its audience, trigger or rules: the schema refuses it (`*_run_started`) and serializes a run start against a concurrent version edit. The guards assume READ COMMITTED, the platform's isolation level, and refuse a write made at any other level (plan D-26, review m-1).
 - **Section 5, a run.** No `CampaignRun` state machine exists; a run holds only its scheduled date, its start and its end (lead item G-GROW-001-3).
 - **Retention (OD-W9-21).** Every `growth` table is a deferred retention class; the erasure participant is FIX-GROW-004's, and erasure is not activated for real users before it (`docs/runbooks/account-erasure.md`).
+
+# Amendment 2026-12-01: FIX-GROW-003 (state machine edges, the approval step, the run)
+
+Proposed under the owner's standing delegation for specification amendments (2026-11-03) when FIX-GROW-003 was planned (`docs/implementation/FIX-GROW-003-plan.md`, decisions D-3 to D-8, as amended by its review record), for the lead to ratify at review. The text above is unchanged and reads together with this note. These are engineering readings of the drawing in section 5; the lead may overturn them; this note is not a founder decision. It adds no state, no column and no event.
+
+- **Section 5, `Campaign`.** The drawing is read as drawn: `DRAFT -> VALIDATED -> SCHEDULED -> RUNNING -> PAUSED -> COMPLETED`, and `SCHEDULED -> CANCELLED` (the backslash sits under `SCHEDULED`). One arrow is added: `RUNNING -> COMPLETED`, so a run that ends normally completes without passing through a pause it never had. A pause is final: `PAUSED` leads only to `COMPLETED`, and no campaign resumes (whether one may, after which kind of pause and by whom, is lead item G-GROW-003-2). Nothing leaves `COMPLETED` or `CANCELLED`; a draft or validated campaign is not cancelled (it sends nothing).
+- **Section 5, the approval step (OD-W9-06; outline section 9).** No state is added between `VALIDATED` and `SCHEDULED`: `ScheduleCampaign` is the approval. It carries the approver and the version approved, which must be a version of the same campaign and the version that was validated, and is refused when the approver wrote any part of that version (founder round 27: a second staff member approves each campaign send, in every environment). The run started must be the campaign's own and run the approved version. Who drafted, which version was validated and which approved is recorded by FIX-GROW-002 (lead items G-GROW-001-1 and G-GROW-003-3).
+- **Section 5, a run (lead item G-GROW-001-3).** No `CampaignRun` state machine exists. The campaign's `RUNNING`, `PAUSED` and `COMPLETED` are the state of its one run: `StartCampaignRun` starts it, `PauseCampaign` stops further send requests (OD-W9-24: a failed run pauses), and completing ends it. A next season's reminder is a new campaign.
+- **Section 5, `Recipient`.** The second line of the drawing (`-> SUPPRESSED / INELIGIBLE / FAILED`) starts under `CANDIDATE` but in the syntax that continues from `CONVERTED`; it is read as follows. `SUPPRESSED` and `INELIGIBLE` are entered from `CANDIDATE` (the evaluation); `SUPPRESSED` is also entered from `ELIGIBLE` (the recheck immediately before a send, invariant 2); `FAILED` is entered only from `SEND_REQUESTED` (Engagement refused or failed the send). Nothing leaves `CONVERTED`, `SUPPRESSED`, `INELIGIBLE` or `FAILED`. An unknown or failed consent or eligibility read is `SUPPRESSED`, never `ELIGIBLE` (section 17). `SENT -> CONVERTED` is refused until the attribution rule is decided (OD-W9-10).
+- **Section 6, invariant 2.** A send is requested only while the campaign is `RUNNING`, from a consent, preference and suppression read no older than a governed bound; no bound is decided, so until one is named no send is requested and the recipient stays `ELIGIBLE` (fail closed, lead item G-GROW-003-1). Once a pause commits, no send request commits after it.
+
+```text
+Campaign:
+RUNNING -> COMPLETED
+
+Recipient:
+CANDIDATE -> SUPPRESSED
+CANDIDATE -> INELIGIBLE
+ELIGIBLE -> SUPPRESSED
+SEND_REQUESTED -> FAILED
+```
