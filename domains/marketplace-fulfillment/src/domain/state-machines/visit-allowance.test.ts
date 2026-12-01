@@ -139,7 +139,8 @@ describe('FIX-FUL-007: the visit allowance asks the commands own rules', () => {
     expect(checked).toBe(8 * 8 * 2 * 2 * 2 * 2 * 2 * 2 * 16 * 4);
     // not vacuous: every action is listed somewhere and refused somewhere
     expect(listed).toBeGreaterThan(0);
-  });
+    // 131072 generated checks: about half a second alone, past the 5 s default beside a full run
+  }, 30_000);
 
   test('each action is offered in exactly the states its command accepts (the table rows), for a party holding every permission', () => {
     const offered = (side: VisitSide) =>
