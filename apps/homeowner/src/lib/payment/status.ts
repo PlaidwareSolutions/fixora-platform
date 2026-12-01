@@ -126,12 +126,15 @@ export const PAYMENT_POLL = Object.freeze({ waitingMs: 5_000, movingMs: 60_000 }
 /**
  * D-11: how long until the page reads again, or undefined for no timer. A waiting provider request
  * is read every 5 s; a payment that can still move (or no payment while the work can move) every
- * 60 s; `CREATED`, `AUTH_FAILED` and `REFUNDED` wait for the person (or nobody).
+ * 60 s; `CREATED`, `AUTH_FAILED` and `REFUNDED` wait for the person (or nobody). After a send whose
+ * answer was lost (`unsettled`, review round 2026-12-01 MAJOR-1) a `CREATED` payment, or no payment
+ * yet, is read every 5 s too: the send may have reached Fixora, and the page must update by itself.
  */
-export function refreshDelay(data: ServicePayment): number | undefined {
+export function refreshDelay(data: ServicePayment, unsettled = false): number | undefined {
   if (data.kind === 'none') return PAYMENT_POLL.movingMs;
   if (data.kind !== 'payment') return undefined;
   const payment = data.payment;
+  if (unsettled && (payment === null || payment.state === 'CREATED')) return PAYMENT_POLL.waitingMs;
   if (payment === null) return data.workMoves ? PAYMENT_POLL.movingMs : undefined;
   if (payment.waiting) return PAYMENT_POLL.waitingMs;
   return MOVING.has(payment.state) ? PAYMENT_POLL.movingMs : undefined;

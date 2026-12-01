@@ -13,6 +13,7 @@ import {
   WEB_ORIGIN,
   checkMockedAnswer,
   expect,
+  mintPrincipal,
   renewPrincipal,
   takeContractViolations,
   test,
@@ -387,7 +388,7 @@ test('AC-1 (stub), rule 1: create, the fixture entry, the authorization: the 202
     expect(text).not.toContain(secret);
 });
 
-test('AC-2, D-8: a double tap creates once and authorizes once; a lost answer is sent again with the same key', async ({
+test('AC-2, D-8, review MAJOR-1 and MINOR-3: a double tap creates once and authorizes once; a lost answer is "could not confirm", re-read, and the person\'s resend carries the same reference and key, with no second card entry', async ({
   page,
   signInAs,
 }) => {
@@ -397,17 +398,64 @@ test('AC-2, D-8: a double tap creates once and authorizes once; a lost answer is
   await tapTwice(page, 'payment-start');
   await expect(page.getByTestId('payment-entry')).toBeVisible();
   expect(posts(stub, '/payments')).toHaveLength(1);
+  await expect.poll(() => stub.reads).toBeGreaterThanOrEqual(2);
+  const readsBefore = stub.reads;
   await tapTwice(page, 'payment-entry-fixture');
-  await expect(page.getByTestId('payment-notice')).toHaveAttribute('data-notice', 'offline');
+  await expect(page.getByTestId('payment-notice')).toHaveAttribute('data-notice', 'unsettled');
+  await expect(page.getByTestId('payment-notice')).toContainText(
+    'Do not enter your card again until this page updates',
+  );
+  await expect(page.locator('main')).not.toContainText(/nothing was sent/i);
   // the client's bounded resends of one lost send: one key, never a loop
   const lost = posts(stub, '/authorize');
   expect(lost.length).toBeGreaterThanOrEqual(1);
   expect(lost.length).toBeLessThanOrEqual(3);
   expect(new Set(lost.map((s) => s.key)).size).toBe(1);
+  // the page reads Fixora again by itself (it may have reached Fixora); here it did not
+  await expect.poll(() => stub.reads).toBeGreaterThan(readsBefore);
   await expect(page.getByTestId('payment-status-title')).toHaveText('Not authorized yet');
   // nothing is resent by itself
   await page.waitForTimeout(2_000);
   expect(posts(stub, '/authorize')).toHaveLength(lost.length);
+  // the offer resends what was entered: no card entry opens, the same reference and key go out
+  await expect(page.getByTestId('payment-start')).toHaveText('Send the authorization again');
+  await page.getByTestId('payment-start').click();
+  await expect(page.getByTestId('payment-notice')).toHaveAttribute('data-notice', 'sent');
+  const all = posts(stub, '/authorize');
+  expect(all.length).toBe(lost.length + 1);
+  expect(new Set(all.map((s) => s.key)).size).toBe(1);
+  expect(new Set(all.map((s) => JSON.stringify(s.body))).size).toBe(1);
+  await expect(page.getByTestId('payment-status-title')).toHaveText(
+    'Waiting for the card provider',
+  );
+});
+
+test('review MAJOR-1: a lost answer whose send reached Fixora: the page keeps reading by itself (no reconnect, no tap) and shows what Fixora then holds', async ({
+  page,
+  signInAs,
+}) => {
+  await signInAs('homeowner');
+  const stub = await install(page, { payment: created(PAY), authorize: ['abort'] });
+  await page.goto(PAGE);
+  await enterCard(page);
+  await expect(page.getByTestId('payment-notice')).toHaveAttribute('data-notice', 'unsettled');
+  await expect(page.getByTestId('payment-status-title')).toHaveText('Not authorized yet');
+  const sends = posts(stub, '/authorize').length;
+  // the server commits the authorization after the browser lost its answer
+  stub.payment = {
+    ...created(PAY),
+    state: 'AUTHORIZATION_PENDING',
+    version: 2,
+    requests: ['WAITING'],
+  };
+  await expect(page.getByTestId('payment-status-title')).toHaveText(
+    'Waiting for the card provider',
+    { timeout: 15_000 },
+  );
+  await expect(page.getByTestId('payment-notice')).toHaveCount(0);
+  await expect(page.getByTestId('payment-start')).toHaveCount(0);
+  await expect(page.locator('main')).not.toContainText(/nothing was sent/i);
+  expect(posts(stub, '/authorize')).toHaveLength(sends);
 });
 
 test('AC-3: a decline shows nothing charged, the contact and a new card; the retry creates a new payment', async ({
@@ -563,8 +611,11 @@ test('AC-5: no card data in any request, header, address, console line or storag
     ].join('\n');
     expect(cardShaped(seen), seen).toBe(false);
     expect(/cvc|cvv|card_?number|security.?code|exp_(month|year)/i.test(seen), seen).toBe(false);
-    // the provider's return words never leave the page
-    if (url.origin === API_ORIGIN) expect(seen).not.toMatch(/redirect_status|secret/);
+    // the provider's return words never leave the page: not to the API, and not to the web origin
+    // in a Referer (review MAJOR-2: the payment page sends no referrer at all)
+    expect(seen).not.toMatch(/redirect_status|secret/);
+    const referer = (await request.allHeaders()).referer;
+    if (referer !== undefined) expect(new URL(referer).pathname, url.pathname).not.toBe(PAGE);
     // the opaque reference goes only to the authorization
     if (!url.pathname.endsWith('/authorize')) expect(seen).not.toContain(reference);
   }
@@ -600,6 +651,24 @@ test('D-7, rule 1: a provider return saying "succeeded" is removed from the addr
   await expect(page).toHaveURL(`${WEB_ORIGIN}${PAGE}`);
   await expect(page.locator('main')).not.toContainText(/succeeded|authorized\b(?! yet)/i);
   expect(stub.reads).toBeGreaterThanOrEqual(1);
+  expect(stub.sent.filter((s) => s.method === 'POST')).toEqual([]);
+});
+
+test('review MAJOR-2: signed out, a provider return is remembered by its path alone; after sign-in the page opens with no query, and its page answer sends no referrer', async ({
+  page,
+}) => {
+  const stub = await install(page, { payment: created(PAY) });
+  const response = await page.goto(
+    `${PAGE}?redirect_status=succeeded&payment_intent_client_secret=pi_1_secret_2`,
+  );
+  expect(response?.headers()['referrer-policy']).toBe('no-referrer');
+  await expect(page).toHaveURL(/\/sign-in$/);
+  expect(await page.evaluate(() => sessionStorage.getItem('fixora.destination'))).toBe(PAGE);
+  const principal = await mintPrincipal('homeowner');
+  await page.getByLabel('Test sign-in token (development only)').fill(principal.token);
+  await page.getByRole('button', { name: 'Sign in' }).click();
+  await expect(page).toHaveURL(`${WEB_ORIGIN}${PAGE}`);
+  await expect(page.getByTestId('payment-status-title')).toHaveText('Not authorized yet');
   expect(stub.sent.filter((s) => s.method === 'POST')).toEqual([]);
 });
 

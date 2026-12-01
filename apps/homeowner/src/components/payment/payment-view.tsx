@@ -99,7 +99,8 @@ export function StatusSection({
         }
       : STATUS_COPY[copyKey(payment)];
   const raised = payment !== null && payment.holds.length > 1;
-  const hold = payment?.holds.at(-1);
+  // MINOR-7: a hold is shown only while it is a hold; once the card was charged, the charge is shown
+  const hold = payment !== null && payment.capture === null ? payment.holds.at(-1) : undefined;
   return (
     <section data-testid="payment-status" data-key={key} aria-labelledby="payment-status-heading">
       <div aria-live="polite">
@@ -170,11 +171,14 @@ const OFFER_WORDS: Readonly<Record<Exclude<Offer, 'none'>, string>> = Object.fre
 /** The one offer the server's state allows, with what it does. */
 export function OfferSection({
   offer,
+  resend = false,
   busy,
   onStart,
   startButton,
 }: {
   readonly offer: Offer;
+  /** After an unsettled authorization: the same entered reference is sent again, no card entry. */
+  readonly resend?: boolean;
   readonly busy: boolean;
   readonly onStart: () => void;
   readonly startButton?: Ref<HTMLButtonElement>;
@@ -183,10 +187,16 @@ export function OfferSection({
   return (
     <section data-testid="payment-offer" aria-labelledby="payment-offer-heading">
       <h2 id="payment-offer-heading">Authorize your card</h2>
-      <p>
-        Your card is entered on the card provider&apos;s own page, never in this app. The card
-        provider then holds the total above on your card. A hold is not a charge.
-      </p>
+      {resend ? (
+        <p>
+          Fixora sends the authorization you already made once more. Do not enter your card again.
+        </p>
+      ) : (
+        <p>
+          Your card is entered on the card provider&apos;s own page, never in this app. The card
+          provider then holds the total above on your card. A hold is not a charge.
+        </p>
+      )}
       <button
         type="button"
         data-testid="payment-start"
@@ -195,7 +205,7 @@ export function OfferSection({
         onClick={onStart}
         ref={startButton}
       >
-        {OFFER_WORDS[offer]}
+        {resend ? COMMAND_WORDS.resendKept : OFFER_WORDS[offer]}
       </button>
     </section>
   );
@@ -207,6 +217,11 @@ export type Notice =
   | { readonly kind: 'refused' }
   | { readonly kind: 'not_available' }
   | { readonly kind: 'offline' }
+  | {
+      readonly kind: 'unsettled';
+      readonly step: 'create' | 'authorize';
+      readonly reference?: string;
+    }
   | { readonly kind: 'cancelled' }
   | { readonly kind: 'returned' }
   | undefined;
@@ -226,15 +241,26 @@ export function NoticeView({ notice }: { readonly notice: Notice }) {
               ? COMMAND_WORDS.notAvailable
               : notice.kind === 'offline'
                 ? COMMAND_WORDS.offline
-                : notice.kind === 'cancelled'
-                  ? COMMAND_WORDS.cancelled
-                  : RETURN_WORDS;
+                : notice.kind === 'unsettled'
+                  ? notice.step === 'authorize'
+                    ? COMMAND_WORDS.unsettledAuthorize
+                    : COMMAND_WORDS.unsettledCreate
+                  : notice.kind === 'cancelled'
+                    ? COMMAND_WORDS.cancelled
+                    : RETURN_WORDS;
   return (
     <div aria-live="polite" data-testid="payment-notice-region">
       {words === undefined || notice === undefined ? null : (
         <p data-testid="payment-notice" data-notice={notice.kind}>
           {words}{' '}
-          {notice.kind === 'not_available' || notice.kind === 'refused' ? <Support /> : null}
+          {notice.kind === 'unsettled' && notice.reference !== undefined ? (
+            <>Reference: {notice.reference}. </>
+          ) : null}
+          {notice.kind === 'not_available' ||
+          notice.kind === 'refused' ||
+          notice.kind === 'unsettled' ? (
+            <Support />
+          ) : null}
         </p>
       )}
     </div>

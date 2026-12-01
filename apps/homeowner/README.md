@@ -398,15 +398,20 @@ raised hold, the charge, refunds). Linked from the request page under the work c
 - **Server truth only:** the status comes from `getPaymentStatus` and `getPayment`; the 202 of
   `authorizePayment` is shown as "asked the card provider", never as authorized. A return from the
   provider's page (any query on the address) is removed from the address and only makes the page
-  read Fixora again (`src/lib/payment/provider-return.ts`).
+  read Fixora again (`src/lib/payment/provider-return.ts`). The query is never remembered for after
+  sign-in (`keepsQuery` in `src/lib/routes.ts`, used by `Protected`) and the page is served
+  `Referrer-Policy: no-referrer` (the proxy), so it never leaves in a `Referer` either.
 - **No card data:** the card is entered only on the provider's page or fields; this app receives an
-  opaque payment-method reference, kept in memory for its one send. Today the entry is a
-  development fixture with no card field (`src/lib/payment/entry.ts`); staging and production say card
-  entry is not available. The Stripe wiring is hand-off H-2 of the plan.
+  opaque payment-method reference, kept in memory for its send and the person's resend of it. Today
+  the entry is a development fixture with no card field (`src/lib/payment/entry.ts`); staging and
+  production offer nothing and say card entry is not available. The Stripe wiring is hand-off H-2 of the plan.
 - **Sent once, never offline:** `src/lib/payment/commands.ts` is the only caller of `createPayment`
   and `authorizePayment`, through the command book (one idempotency key per step and payload); both
-  are critical mutations; the page is a critical page; the service worker stores no page.
-- **Not for release (OD-W6-12):** every payment sentence is marked; production shows none of it.
+  are critical mutations; the page is a critical page; the service worker stores no page. Only the
+  offline pre-check says "nothing was sent"; a lost answer is "could not confirm", the page reads
+  Fixora again (every 5 s while unchanged), and the resend reuses the entered reference and its key.
+- **Not for release (OD-W6-12):** every payment sentence is marked, client-held placeholder copy;
+  production shows none of it, not even the request page's link.
 - **Money:** `src/lib/payment/money.ts` is the only module that reads or formats an amount
   (`@fixora/money`, ADR-0018 M-16); no amount is computed.
 - **Tests:** `src/lib/payment/*.test.ts`, `src/components/payment/*.test.tsx`,

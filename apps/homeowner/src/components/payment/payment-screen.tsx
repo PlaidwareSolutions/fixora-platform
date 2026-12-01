@@ -10,9 +10,11 @@ import { useCommandBook } from '../../lib/onboarding-property/use-command-book';
 import {
   type CommandResult,
   type Target,
+  type Unsettled,
   attemptAuthorize,
   attemptCreate,
   createdTarget,
+  stillUnsettled,
 } from '../../lib/payment/commands';
 import { type EntryResult, entryKindFor, isMethodReference } from '../../lib/payment/entry';
 import { usePaymentFunnel } from '../../lib/payment/funnel';
@@ -22,8 +24,8 @@ import { offerOf, paymentWordingShown, refreshDelay } from '../../lib/payment/st
 import { useRevalidatingLoad } from '../../lib/property-dashboard/use-revalidating-load';
 import { ROUTES } from '../../lib/routes';
 import { Protected } from '../protected';
-import { StateView, type ViewState } from '../state-view';
-import { PaymentEntry } from './payment-entry';
+import { StateView } from '../state-view';
+import { EntryUnavailable, PaymentEntry } from './payment-entry';
 import {
   type Notice,
   NoticeView,
@@ -62,9 +64,7 @@ function PaymentScreen({ requestId }: { readonly requestId: string }) {
       ? { kind: 'returned' }
       : undefined,
   );
-  const [failure, setFailure] = useState<
-    { readonly state: ViewState; readonly reference?: string } | undefined
-  >(undefined);
+  const [unsettled, setUnsettled] = useState<Unsettled | undefined>(undefined);
   // the payment the card entry is open for (in memory only)
   const [entering, setEntering] = useState<Target | undefined>(undefined);
   // after a stale sign-in: the entered reference, kept in memory to send once more (ADR-0014)
@@ -75,6 +75,14 @@ function PaymentScreen({ requestId }: { readonly requestId: string }) {
   const startButton = useRef<HTMLButtonElement>(null);
   const wasEntering = useRef(false);
   const entryKind = entryKindFor(settings.appEnv);
+
+  // MAJOR-1: an unsettled send is live while the read still shows what it showed before the send;
+  // any change the server reads back settles it (its notice goes with it)
+  const live =
+    unsettled !== undefined && state.phase === 'success' && stillUnsettled(state.data, unsettled)
+      ? unsettled
+      : undefined;
+  const shownNotice = notice?.kind === 'unsettled' && live === undefined ? undefined : notice;
 
   // D-7: a return from the provider's page is the browser's word: removed from the address, never
   // read; the page's own read (this mount's load) is what it shows
@@ -105,7 +113,7 @@ function PaymentScreen({ requestId }: { readonly requestId: string }) {
 
   const delay =
     state.phase === 'success' && !busy && entering === undefined && stepUp === undefined
-      ? refreshDelay(state.data)
+      ? refreshDelay(state.data, live !== undefined)
       : undefined;
   useEffect(() => {
     if (delay === undefined) return;
@@ -139,26 +147,35 @@ function PaymentScreen({ requestId }: { readonly requestId: string }) {
   const deps = { api, online: () => navigator.onLine, run: commands.run };
 
   /** Every answer but the 202/201 is shown here; none of them is ever a payment result. */
-  function settle(result: CommandResult): void {
+  function settle(result: CommandResult, sent: Unsettled): void {
+    setUnsettled(undefined);
     if (result.kind === 'conflict') setNotice({ kind: 'conflict' });
     else if (result.kind === 'refused') setNotice({ kind: 'refused' });
     else if (result.kind === 'not_available') setNotice({ kind: 'not_available' });
     else if (result.kind === 'offline') setNotice({ kind: 'offline' });
-    else if (result.kind === 'failed') {
-      setFailure({
-        state: result.state,
+    else if (result.kind === 'unsettled') {
+      // MAJOR-1: it may have reached Fixora: never "nothing was sent"; read Fixora again now
+      setUnsettled(sent);
+      setNotice({
+        kind: 'unsettled',
+        step: sent.step,
         ...(result.reference === undefined ? {} : { reference: result.reference }),
       });
+      retry();
     }
   }
 
   async function start(): Promise<void> {
     // D-8: a second tap in the same tick, or while a send is in flight, sends nothing
-    if (sending.current || data.kind !== 'payment') return;
+    if (sending.current || data.kind !== 'payment' || entryKind === 'unavailable') return;
     const offer = offerOf(data);
     if (offer === 'none') return;
+    // MINOR-3: after an unsettled authorization the same reference is sent again (the same key)
+    if (live?.step === 'authorize') {
+      void send(live.target, live.reference);
+      return;
+    }
     setNotice(undefined);
-    setFailure(undefined);
     if (offer === 'authorize' && data.payment !== null) {
       setEntering({ paymentId: data.payment.id, version: data.payment.version });
       return;
@@ -174,9 +191,10 @@ function PaymentScreen({ requestId }: { readonly requestId: string }) {
       return;
     }
     if (result.kind !== 'accepted') {
-      settle(result);
+      settle(result, { step: 'create', after });
       return;
     }
+    setUnsettled(undefined);
     const target = createdTarget(result.data, data.workOrderId);
     if (target === undefined) {
       // an answer this app cannot read whole: show what Fixora holds, never a guess
@@ -192,7 +210,6 @@ function PaymentScreen({ requestId }: { readonly requestId: string }) {
     sending.current = true;
     setBusy(true);
     setNotice(undefined);
-    setFailure(undefined);
     const result = await attemptAuthorize(deps, target, reference);
     sending.current = false;
     setBusy(false);
@@ -205,11 +222,12 @@ function PaymentScreen({ requestId }: { readonly requestId: string }) {
     setEntering(undefined);
     if (result.kind === 'accepted') {
       // the 202: recorded and asked, NOT authorized; the page reads what Fixora holds
+      setUnsettled(undefined);
       setNotice({ kind: 'sent' });
       retry();
       return;
     }
-    settle(result);
+    settle(result, { step: 'authorize', target, reference });
   }
 
   function entered(result: EntryResult): void {
@@ -233,13 +251,7 @@ function PaymentScreen({ requestId }: { readonly requestId: string }) {
           }}
         />
       )}
-      <NoticeView notice={notice} />
-      {failure === undefined ? null : (
-        <StateView
-          state={failure.state}
-          {...(failure.reference === undefined ? {} : { reference: failure.reference })}
-        />
-      )}
+      <NoticeView notice={shownNotice} />
       {data.kind === 'inactive' ? <PaymentInactive requestId={requestId} /> : null}
       {data.kind === 'none' ? <PaymentNoWorkOrder /> : null}
       {data.kind === 'unreadable' ? <PaymentUnreadable onRetry={retry} /> : null}
@@ -248,9 +260,13 @@ function PaymentScreen({ requestId }: { readonly requestId: string }) {
           <NotForRelease />
           <ScopeSection scope={data.scope} />
           <StatusSection payment={data.payment} stale={state.stale} onRetry={retry} />
-          {entering === undefined ? (
+          {entering === undefined && entryKind === 'unavailable' && offerOf(data) !== 'none' ? (
+            // MINOR-4: no card entry here, so nothing is offered and nothing is sent
+            <EntryUnavailable />
+          ) : entering === undefined ? (
             <OfferSection
-              offer={stepUp === undefined ? offerOf(data) : 'none'}
+              offer={stepUp === undefined && entryKind !== 'unavailable' ? offerOf(data) : 'none'}
+              resend={live?.step === 'authorize'}
               busy={busy || commands.pending !== undefined}
               onStart={() => {
                 void start();

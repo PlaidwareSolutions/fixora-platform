@@ -19,8 +19,11 @@ import {
   createdTarget,
   sendAuthorize,
   settleCommand,
+  stillUnsettled,
 } from './commands';
 import { PAY, WO, paymentBody } from './fixtures.test-support';
+import type { ServicePayment } from './load';
+import { type PaymentView, parsePayment } from './read';
 
 const C = '22222222-2222-4222-8222-222222222222';
 const REF = 'fixture-method-0b7f6a4e-3c1d-4e2f-9a8b-7c6d5e4f3a2b';
@@ -119,7 +122,7 @@ describe('FIX-HO-013 AC-2, D-8: a double submission or a retry authorizes once (
     expect(createPayload(null)).not.toBe(createPayload(PAY));
   });
 
-  it('a lost answer, then the person sending again: the same Idempotency-Key both times', async () => {
+  it("MINOR-3: a lost answer, then the screen's resend of the SAME entered reference: the same Idempotency-Key both times", async () => {
     const { deps, sent } = await book([
       failure(503, 'DATABASE_UNAVAILABLE'),
       failure(503, 'DATABASE_UNAVAILABLE'),
@@ -127,13 +130,28 @@ describe('FIX-HO-013 AC-2, D-8: a double submission or a retry authorizes once (
       accepted({}),
     ]);
     const first = await attemptAuthorize(deps, target, REF);
-    expect(first.kind).toBe('failed');
-    const second = await attemptAuthorize(deps, target, REF);
+    expect(first.kind).toBe('unsettled');
+    // what the screen keeps after an unsettled send, and what its resend sends (payment-screen.tsx)
+    const unsettled = { step: 'authorize', target, reference: REF } as const;
+    const second = await attemptAuthorize(deps, unsettled.target, unsettled.reference);
     expect(second.kind).toBe('accepted');
     const keys = new Set(sent.map((s) => s.input.idempotencyKey));
     expect(keys.size).toBe(1);
+    expect(new Set(sent.map((s) => JSON.stringify(s.input.body))).size).toBe(1);
     // bounded: three attempts by the client, then only the person's own send (never a loop)
     expect(sent).toHaveLength(4);
+  });
+
+  it('MINOR-3: a NEW card entry after a lost answer would be a new key, which is why the screen keeps the reference', async () => {
+    const { deps, sent } = await book([
+      failure(503, 'DATABASE_UNAVAILABLE'),
+      failure(503, 'DATABASE_UNAVAILABLE'),
+      failure(503, 'DATABASE_UNAVAILABLE'),
+      accepted({}),
+    ]);
+    await attemptAuthorize(deps, target, REF);
+    await attemptAuthorize(deps, target, `${REF}-other`);
+    expect(new Set(sent.map((s) => s.input.idempotencyKey)).size).toBe(2);
   });
 
   it('offline: nothing is sent and the result is offline, never done', async () => {
@@ -192,5 +210,61 @@ describe('FIX-HO-013 D-8, D-9, D-10: every answer, settled from the server only'
     expect(createdTarget({ payment: paymentBody({ workOrderId: PAY }) }, WO)).toBeUndefined();
     expect(createdTarget({ payment: paymentBody({ state: 'AUTHORIZED' }) }, WO)).toBeUndefined();
     expect(createdTarget({}, WO)).toBeUndefined();
+  });
+});
+
+describe('FIX-HO-013 review round 2026-12-01 MAJOR-1: a sent but unsettled answer is never "nothing was sent"', () => {
+  const lost = (kind: 'network' | 'timeout') =>
+    ({ ok: false, failure: { kind, correlationId: C } }) as const satisfies ApiResult<never>;
+
+  it('a network error after the send, a timeout and an unreadable failure are each "unsettled", never "offline"', async () => {
+    for (const answer of [lost('network'), lost('timeout'), failure(500, 'INTERNAL_ERROR')]) {
+      const { deps, sent } = await book([answer, answer, answer]);
+      const result = await attemptAuthorize(deps, target, REF);
+      expect(result.kind, JSON.stringify(answer)).toBe('unsettled');
+      expect(sent.length).toBeGreaterThanOrEqual(1);
+      const creating = await book([answer, answer, answer]);
+      expect((await attemptCreate(creating.deps, WO, null)).kind).toBe('unsettled');
+    }
+  });
+
+  it('only the pre-send offline check says nothing was sent; the unsettled words never do, and say not to enter the card again', () => {
+    expect(COMMAND_WORDS.offline).toContain('nothing was sent');
+    for (const words of [COMMAND_WORDS.unsettledAuthorize, COMMAND_WORDS.unsettledCreate]) {
+      expect(words).not.toMatch(/nothing was sent|not sent/i);
+      expect(words).toContain('could not confirm');
+      expect(words).not.toMatch(/\bauthorized\b(?! twice)|charged/i);
+    }
+    expect(COMMAND_WORDS.unsettledAuthorize).toContain(
+      'Do not enter your card again until this page updates',
+    );
+  });
+
+  const view = (o: Parameters<typeof paymentBody>[0]): PaymentView => {
+    const answer = parsePayment(paymentBody(o), PAY, WO);
+    if (answer.kind !== 'payment') throw new Error('fixture unreadable');
+    return answer.view;
+  };
+  const data = (payment: PaymentView | null): ServicePayment => ({
+    kind: 'payment',
+    workOrderId: WO,
+    workMoves: true,
+    scope: null,
+    payment,
+  });
+
+  it('stays unsettled while the read still shows what it showed before the send; settles on any change', () => {
+    const authorize = { step: 'authorize', target, reference: REF } as const;
+    expect(stillUnsettled(data(view({})), authorize)).toBe(true);
+    expect(stillUnsettled(data(view({ state: 'AUTHORIZATION_PENDING' })), authorize)).toBe(false);
+    expect(stillUnsettled(data({ ...view({}), id: WO }), authorize)).toBe(false);
+    expect(stillUnsettled(data({ ...view({}), version: 3 }), authorize)).toBe(false);
+    expect(stillUnsettled(data(null), authorize)).toBe(false);
+    expect(stillUnsettled({ kind: 'none' }, authorize)).toBe(false);
+    const create = { step: 'create', after: null } as const;
+    expect(stillUnsettled(data(null), create)).toBe(true);
+    expect(stillUnsettled(data(view({})), create)).toBe(false);
+    const again = { step: 'create', after: PAY } as const;
+    expect(stillUnsettled(data(view({ state: 'AUTH_FAILED' })), again)).toBe(true);
   });
 });

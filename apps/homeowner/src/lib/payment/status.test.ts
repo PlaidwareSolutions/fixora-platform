@@ -111,6 +111,13 @@ describe('FIX-HO-013 D-11: the server is read again while the payment can move',
     expect(refreshDelay({ kind: 'none' })).toBe(PAYMENT_POLL.movingMs);
     expect(refreshDelay({ kind: 'inactive' })).toBeUndefined();
   });
+
+  it('review round 2026-12-01 MAJOR-1: after an unsettled send a CREATED payment (or none yet) is read every 5 s', () => {
+    expect(refreshDelay(data(view({ state: 'CREATED' })), true)).toBe(PAYMENT_POLL.waitingMs);
+    expect(refreshDelay(data(null, true, false), true)).toBe(PAYMENT_POLL.waitingMs);
+    expect(refreshDelay(data(view({ state: 'AUTH_FAILED' })), true)).toBeUndefined();
+    expect(refreshDelay(data(view({ state: 'CREATED' })), false)).toBeUndefined();
+  });
 });
 
 describe('FIX-HO-013 D-4 (OD-W6-12 placeholder): wording only in test environments', () => {

@@ -1,6 +1,7 @@
 import type { ApiClient, ApiResult, CommandOutcome, Intent } from '@fixora/api-client';
 
 import type { ViewState } from '../../components/state-view';
+import type { ServicePayment } from './load';
 
 /**
  * The payer's two commands (FIX-HO-013 D-5, D-8, D-9, D-10): the ONE module that sends
@@ -90,9 +91,14 @@ export type CommandResult =
   | { readonly kind: 'refused' }
   /** No payment can be taken now (no provider, no entry, no price or no payee): a person can help. */
   | { readonly kind: 'not_available' }
-  /** No connection: nothing was sent, or the answer was lost; never shown as done. */
+  /** The device was offline before the send: nothing was sent (the only "nothing was sent" answer). */
   | { readonly kind: 'offline' }
-  | { readonly kind: 'failed'; readonly state: ViewState; readonly reference?: string };
+  /**
+   * Sent, but not settled: the answer was lost (a network error after the send, a timeout) or was a
+   * failure this app cannot read as a decision. The request may have reached Fixora, so the page
+   * reads Fixora again and never says that nothing was sent; the person's own resend reuses the key.
+   */
+  | { readonly kind: 'unsettled'; readonly state: ViewState; readonly reference?: string };
 
 /** The server's refusals that mean "payment cannot be taken in this app now" (D-10). */
 const NOT_AVAILABLE: ReadonlySet<string> = new Set([
@@ -114,10 +120,9 @@ export function settleCommand(outcome: CommandOutcome<unknown>): CommandResult {
       return { kind: 'conflict' };
     case 'forbidden':
       return { kind: 'refused' };
-    case 'offline':
-      return { kind: 'offline' };
     default:
-      return { kind: 'failed', state: outcome.state, reference: outcome.failure.correlationId };
+      // `offline` here is a network error AFTER the send (the pre-check is `attempt*`'s): unsettled
+      return { kind: 'unsettled', state: outcome.state, reference: outcome.failure.correlationId };
   }
 }
 
@@ -161,6 +166,29 @@ export async function attemptAuthorize(
   return settleCommand(outcome);
 }
 
+/**
+ * A send whose answer was lost or unreadable (review round 2026-12-01, MAJOR-1, MINOR-3): it may have
+ * reached Fixora. The page reads Fixora again (and every 5 s while it still shows the same thing),
+ * and an authorization's entered reference stays in memory so the person's own resend is the same
+ * payload, hence the same `Idempotency-Key`, never a second card entry.
+ */
+export type Unsettled =
+  | { readonly step: 'create'; readonly after: string | null }
+  | { readonly step: 'authorize'; readonly target: Target; readonly reference: string };
+
+/** Whether the server's read still shows what it showed before the unsettled send. */
+export function stillUnsettled(data: ServicePayment, unsettled: Unsettled): boolean {
+  if (data.kind !== 'payment') return false;
+  const payment = data.payment;
+  if (unsettled.step === 'create') return payment === null || payment.id === unsettled.after;
+  return (
+    payment !== null &&
+    payment.id === unsettled.target.paymentId &&
+    payment.version === unsettled.target.version &&
+    payment.state === 'CREATED'
+  );
+}
+
 /** What the page says after a command (presentation; placeholder wording, OD-W6-12). */
 export const COMMAND_WORDS = Object.freeze({
   sent: 'Fixora recorded your authorization and asked the card provider. Nothing is confirmed until the card provider answers; this page shows its answer once Fixora has it.',
@@ -171,6 +199,11 @@ export const COMMAND_WORDS = Object.freeze({
     'Payment cannot be taken in this app now. Nothing was charged. Fixora support can help.',
   offline:
     'This needs a connection, and nothing was sent. Connect, then try again; it is never authorized twice.',
+  unsettledAuthorize:
+    'Fixora could not confirm whether your authorization arrived. Do not enter your card again until this page updates: it is reading what Fixora holds now. If it still shows no authorization, send the same authorization again; it is never authorized twice.',
+  unsettledCreate:
+    'Fixora could not confirm whether the payment was set up. This page is reading what Fixora holds now; check it, then try again.',
+  resendKept: 'Send the authorization again',
   cancelled: 'Card entry was closed. Nothing was sent.',
   stepUpHeading: 'Sign in again to continue',
   stepUp:

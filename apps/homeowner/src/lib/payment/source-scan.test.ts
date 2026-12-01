@@ -157,6 +157,29 @@ describe('FIX-HO-013 source scans', () => {
     expect(funnel).toMatch(/useCallback\(\(\) =>/);
   });
 
+  it('review round 2026-12-01 MAJOR-1, MINOR-3: an unsettled send re-reads Fixora, polls while unchanged and resends the same reference', () => {
+    const screen = named('components/payment/payment-screen.tsx');
+    const start = screen.indexOf("else if (result.kind === 'unsettled') {");
+    const branch = start < 0 ? '' : screen.slice(start, screen.indexOf('retry();', start) + 8);
+    expect(branch).toContain('setUnsettled(sent);');
+    expect(branch).toContain('retry();');
+    expect(screen).toContain('refreshDelay(state.data, live !== undefined)');
+    expect(screen).toContain('void send(live.target, live.reference);');
+    // "nothing was sent" is the offline pre-check's alone
+    const commands = named('lib/payment/commands.ts');
+    expect(commands.match(/return \{ kind: 'offline' \}/g)).toHaveLength(2);
+  });
+
+  it('review round 2026-12-01 MINOR-4: where there is no card entry, nothing is offered or sent', () => {
+    const screen = named('components/payment/payment-screen.tsx');
+    expect(screen).toMatch(
+      /if \(sending\.current \|\| data\.kind !== 'payment' \|\| entryKind === 'unavailable'\) return;/,
+    );
+    expect(screen).toContain(
+      "stepUp === undefined && entryKind !== 'unavailable' ? offerOf(data) : 'none'",
+    );
+  });
+
   it('D-12: the page writes no kept read for offline viewing', () => {
     for (const f of files) expect(/kept\b|useKeptRead|KEPT_/.test(code(f)), f).toBe(false);
   });
