@@ -1298,6 +1298,9 @@ describe('FIX-COM-004 Part 2: the provider webhook recorder (ProcessProviderWebh
       amount: usd(job.price.amountMinor + 1n),
     });
     expect(outcome).toMatchObject({ disposition: 'RECONCILIATION' });
+    expect(await itemsOf(paymentId)).toEqual([
+      expect.objectContaining({ kind: 'PROVIDER_ANSWER_CONFLICT', status: 'OPEN' }),
+    ]);
     expect(await stateOf(paymentId)).toBe('AUTHORIZATION_PENDING');
   });
 

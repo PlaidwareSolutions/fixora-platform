@@ -853,7 +853,7 @@ describe('FIX-COM-004 Part 3: the provider sweep (ReconcileProviderFacts)', () =
     });
   });
 
-  test('review m-7: two runs at once sweep a fact once, with no conflict', async () => {
+  test('review m-7: a run that waited on the fact lock sees the sweep the other run committed', async () => {
     const eventId = `evt_${randomUUID()}`;
     await deliver(eventId, {
       subject: 'REFUND',
@@ -861,12 +861,60 @@ describe('FIX-COM-004 Part 3: the provider sweep (ReconcileProviderFacts)', () =
       providerReference: reference('re'),
       amount: usd(100n),
     });
-    const [a, b] = await Promise.all([sweepLater(11), sweepLater(11)]);
-    const all = { ...a.outcomes };
-    for (const [key, n] of Object.entries(b.outcomes)) all[key] = (all[key] ?? 0) + n;
-    expect(all.fact_awaiting_still_held).toBe(1);
-    expect(all.fact_conflict_retried).toBeUndefined();
-    expect(all.fact_failed).toBeUndefined();
+    const now = new Date(world.now.getTime() + 11 * MINUTE);
+    // run A writes the sweep record and holds its transaction (and the fact's lock) open
+    let release: () => void = () => undefined;
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    let written: () => void = () => undefined;
+    const wrote = new Promise<void>((resolve) => {
+      written = resolve;
+    });
+    const holding = {
+      ...providerEventRepository,
+      recordFactSweep: async (
+        tx: Transaction,
+        record: Parameters<typeof providerEventRepository.recordFactSweep>[1],
+      ) => {
+        const result = await providerEventRepository.recordFactSweep(tx, record);
+        written();
+        await gate;
+        return result;
+      },
+    };
+    // run B lists the fact before A commits, then waits on the lock
+    let locking: () => void = () => undefined;
+    const waits = new Promise<void>((resolve) => {
+      locking = resolve;
+    });
+    const waiting = {
+      ...providerEventRepository,
+      listSweepFacts: async (
+        tx: Transaction,
+        input: Parameters<typeof providerEventRepository.listSweepFacts>[1],
+      ) => {
+        const listed = await providerEventRepository.listSweepFacts(tx, input);
+        return listed.filter((kept) => kept.event.providerEventId === eventId);
+      },
+      loadSweepFact: (
+        tx: Transaction,
+        id: string,
+        options?: { readonly lock?: boolean },
+      ): ReturnType<typeof providerEventRepository.loadSweepFact> => {
+        if (options?.lock === true) locking();
+        return providerEventRepository.loadSweepFact(tx, id, options);
+      },
+    };
+    const runA = reconcileProviderFactsSweep(wrappedRuntime({ providerEvents: holding }), { now });
+    await wrote;
+    const runB = reconcileProviderFactsSweep(wrappedRuntime({ providerEvents: waiting }), { now });
+    await waits;
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    release();
+    const [a, b] = await Promise.all([runA, runB]);
+    expect(a.outcomes).toMatchObject({ fact_awaiting_still_held: 1 });
+    expect(b.outcomes).toEqual({ fact_already_swept: 1 });
     expect(await sweptOf(eventId)).toMatchObject({ awaiting_code: 'STILL_HELD' });
   });
 
