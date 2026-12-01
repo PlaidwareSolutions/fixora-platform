@@ -816,8 +816,7 @@ export const SYSTEM_ACTORS: SystemActorRegistry = Object.freeze({
       description:
         'The Trust & Risk consumers of the Commerce payment events PAYMENT_AUTHORIZATION_FAILED, PAYMENT_CAPTURE_FAILED and PAYMENT_CAPTURED v1 (FIX-RISK-011 D-6, D-7; Trust & Risk specification sections 10 and 16; OD-W6-22 option A): records each event as a payment fact and runs RiskSignalEvaluation, recording the closed fraud signals it derives and their audit rows; publishes no event, and no hold, block, refusal or call to another domain follows a signal (invariant 6).',
     }),
-    // FIX-ECO-002 (plan D-11): version 36, the Ecosystem inbound webhook recorder (the lead confirms
-    // the number at merge)
+    // FIX-ECO-002 (plan D-11): version 36, the Ecosystem inbound webhook recorder
     Object.freeze({
       key: 'ecosystem.inbound-webhook',
       actor_id: '4dc07935-a5e9-4431-a8a8-cdd3f1b3ee96',

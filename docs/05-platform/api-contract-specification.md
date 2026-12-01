@@ -653,6 +653,15 @@ Recorded under the delegated authority of the engineering lead for spec amendmen
 
 - **Section 18, Management API Surface.** `CredentialEvidenceReadResponse` (`getCredentialEvidence`) gains a required `typed_detail` object of five required, nullable fields: `license_number`, `issuing_authority`, `jurisdiction`, `carrier_name`, `policy_number` (RESTRICTED; `null` where the credential kind carries none, and every field `null` while the credential has no confirmed document). No other response gains them. Additive response change: no route, permission or error code is added.
 
+# Amendment 2026-12-01: FIX-PLAT-010 (the feature flag routes)
+
+Recorded under the delegated authority of the engineering lead for spec amendments, under founder round 27 (OD-W9-01 A; OD-W9-18 A as adopted, with the founder's second person). The text above is unchanged and reads together with this note (`docs/implementation/FIX-PLAT-010-plan.md`, D-10, D-12).
+
+- **Section 18, `GET /api/v1/manage/feature-flags`.** Built as `listFeatureFlags`: permission `feature-flag.read` (`platform_admin` only), the staff session rules; every flag declared in code, in key order, with its current version (0 when it has no state), rules and open rollout (`open_rollouts`, at most one).
+- **Section 18, `POST /api/v1/manage/feature-flags/{id}/rollouts`.** Built as `proposeFeatureFlagRollout` with `{id}` the flag key (`{flagKey}`; a flag has no other identifier): permission `feature-flag.propose`, a staff power action, idempotent; a change (the full rule list) or a rollback, with `expected_version` (absent only for a flag with no state) and a reason. Nothing resolves differently until a second person approves.
+- **Section 18, new routes `POST /api/v1/manage/feature-flags/{flagKey}/rollouts/{rolloutId}/approve` and `/decline`.** `approveFeatureFlagRollout` (permission `feature-flag.decide`, a staff power action; never the proposer; applies the rollout as the next version) and `declineFeatureFlagRollout` (permission `feature-flag.decide`; the proposer may withdraw), named as the staff role change's approve and decline.
+- **Error codes.** `FEATURE_FLAG_REQUEST_INVALID` (400), `FEATURE_FLAG_REASON_REQUIRED` (422), `FEATURE_FLAG_NOT_DECLARED` (404), `FEATURE_FLAG_ROLLOUT_NOT_FOUND` (404), `FEATURE_FLAG_ROLLOUT_ALREADY_PROPOSED` (409), `FEATURE_FLAG_SECOND_PERSON_REQUIRED` (409), `FEATURE_FLAG_TRANSITION_NOT_ALLOWED` (409), `FEATURE_FLAG_PROPOSER_INELIGIBLE` (409: at approval the proposer no longer holds `feature-flag.propose`), `FEATURE_FLAG_APPROVER_INELIGIBLE` (409: the approver's `feature-flag.decide` grant ended during the request); a stale version is `VERSION_CONFLICT` (409, `details.current_version`).
+
 # Amendment 2026-12-01: FIX-ECO-002 (the Ecosystem staff routes)
 
 Recorded under the delegated authority of the engineering lead for spec amendments; the text above is unchanged and reads together with this note (`docs/implementation/FIX-ECO-002-plan.md`, decisions D-2, D-3, D-7; Ecosystem specification, amendment of the same date).

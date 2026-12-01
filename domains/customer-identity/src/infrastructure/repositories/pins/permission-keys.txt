@@ -48,7 +48,11 @@ ecosystem.integration.state.change
 ecosystem.partner.create
 ecosystem.partner.read
 equipment.write
+event.redeliver
 fact.dispute
+feature-flag.decide
+feature-flag.propose
+feature-flag.read
 geography.manage
 geography.read
 household-invitation.accept

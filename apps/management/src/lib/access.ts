@@ -64,6 +64,16 @@ export const GEOGRAPHY_MANAGE_PERMISSION = 'geography.manage';
  */
 export const TRADE_MANAGE_PERMISSION = 'trade.manage';
 
+/**
+ * The policy screens' keys (FIX-MGMT-004 D-1; migration 0020, `platform_admin` only): the list, the
+ * versions and a version's values need `policy-version.read` (also the shell's entry key); the create
+ * form is shown only to a holder of `policy-version.create`; the decision lookup only to a holder of
+ * `policy-decision.read`. Each route authorises again.
+ */
+export const POLICY_VERSION_READ_PERMISSION = MANAGEMENT_ENTRY_PERMISSION;
+export const POLICY_VERSION_CREATE_PERMISSION = 'policy-version.create';
+export const POLICY_DECISION_READ_PERMISSION = 'policy-decision.read';
+
 export const NAVIGATION: readonly NavEntry[] = Object.freeze([
   Object.freeze({
     label: 'Management home',
@@ -74,6 +84,11 @@ export const NAVIGATION: readonly NavEntry[] = Object.freeze([
     label: 'Markets',
     path: '/manage/markets',
     permission: GEOGRAPHY_READ_PERMISSION,
+  }),
+  Object.freeze({
+    label: 'Policies',
+    path: '/manage/policies',
+    permission: MANAGEMENT_ENTRY_PERMISSION,
   }),
   Object.freeze({
     label: 'Trades and skills',

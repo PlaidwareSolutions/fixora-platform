@@ -2,7 +2,12 @@
 
 import Link from 'next/link';
 
-import { GEOGRAPHY_READ_PERMISSION, TRADE_MANAGE_PERMISSION, holds } from '../lib/access';
+import {
+  GEOGRAPHY_READ_PERMISSION,
+  POLICY_VERSION_READ_PERMISSION,
+  TRADE_MANAGE_PERMISSION,
+  holds,
+} from '../lib/access';
 import { useShell } from '../lib/shell-context';
 
 /**
@@ -13,14 +18,20 @@ export function ManagementHome() {
   const { permissions } = useShell();
   const markets = holds(permissions, GEOGRAPHY_READ_PERMISSION);
   const trades = holds(permissions, TRADE_MANAGE_PERMISSION);
+  const policies = holds(permissions, POLICY_VERSION_READ_PERMISSION);
   return (
     <>
       <h1>Management</h1>
-      {markets || trades ? (
+      {markets || trades || policies ? (
         <ul>
           {markets ? (
             <li>
               <Link href="/manage/markets">Markets, service regions and communities</Link>
+            </li>
+          ) : null}
+          {policies ? (
+            <li>
+              <Link href="/manage/policies">Policies and their versions</Link>
             </li>
           ) : null}
           {trades ? (

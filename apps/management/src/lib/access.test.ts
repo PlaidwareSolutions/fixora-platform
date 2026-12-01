@@ -205,22 +205,26 @@ describe('nextAccess keeps the last grant for a failure of the server or network
 
 describe('navigationFor (AC-07)', () => {
   it('shows an entry only when the server list holds its permission', () => {
-    expect(navigationFor([MANAGEMENT_ENTRY_PERMISSION]).map((e) => e.path)).toEqual(['/manage']);
+    expect(navigationFor([MANAGEMENT_ENTRY_PERMISSION]).map((e) => e.path)).toEqual([
+      '/manage',
+      '/manage/policies',
+    ]);
     expect(
       navigationFor([MANAGEMENT_ENTRY_PERMISSION, GEOGRAPHY_READ_PERMISSION]).map((e) => e.path),
-    ).toEqual(['/manage', '/manage/markets']);
+    ).toEqual(['/manage', '/manage/markets', '/manage/policies']);
     expect(navigationFor(['geography.manage']).map((e) => e.path)).toEqual([]);
     expect(
       navigationFor([MANAGEMENT_ENTRY_PERMISSION, TRADE_MANAGE_PERMISSION]).map((e) => e.path),
-    ).toEqual(['/manage', '/manage/trades']);
+    ).toEqual(['/manage', '/manage/policies', '/manage/trades']);
     expect(navigationFor(['account.read'])).toEqual([]);
     expect(navigationFor([])).toEqual([]);
   });
 
-  it('has the home and one entry per built screen (FIX-MGMT-001 D7; FIX-MGMT-002 D-1; FIX-MGMT-003 D-1)', () => {
+  it('has the home and one entry per built screen (FIX-MGMT-001 D7; FIX-MGMT-002 D-1; FIX-MGMT-003 D-1; FIX-MGMT-004 D-1)', () => {
     expect(NAVIGATION.map((e) => [e.path, e.permission])).toEqual([
       ['/manage', MANAGEMENT_ENTRY_PERMISSION],
       ['/manage/markets', 'geography.read'],
+      ['/manage/policies', 'policy-version.read'],
       ['/manage/trades', 'trade.manage'],
     ]);
   });

@@ -78,6 +78,8 @@ import {
   type SystemActorRegistry,
   loadEventContracts,
 } from '@fixora/platform-events';
+import type { FlagDefinition } from '@fixora/platform-feature-flags';
+import { CONSUMER_MARKER_WINDOW } from '@fixora/platform-idempotency';
 import { createOutbox } from '@fixora/platform-outbox';
 import {
   type MemorySink,
@@ -99,6 +101,7 @@ import {
   createStepGateAdapter,
 } from '../composition/supply.js';
 import { composeTechnicianBrief } from '../composition/technician-brief.js';
+import { composeServiceHistoryText } from '../composition/service-history.js';
 import { composeWorkOrderEquipment } from '../composition/work-order-equipment.js';
 import {
   createDiagnosisBookingReader,
@@ -116,6 +119,8 @@ import {
 import { createServiceExecutionWorkOrderCounts } from '@fixora/domain-service-execution';
 import { composeOrganizationConfirmation } from '../composition/organization.js';
 import { composeContractorJobReport } from '../composition/contractor-job-report.js';
+import { composeFeatureFlagRoutes, composeFlagCatalog } from '../composition/feature-flags.js';
+import { createEventRedeliveries } from '../composition/event-redeliveries.js';
 import { createPlatformRecordReads } from '../composition/platform-records.js';
 import type { SoleHolderQuery } from '../composition/trust-risk.js';
 import { createWaitlistConsentAdapter } from '../composition/waitlist-consent.js';
@@ -505,6 +510,8 @@ export interface IdentityApi {
 const POOL = 120;
 
 export interface StartIdentityApiOptions {
+  /** FIX-PLAT-010: the flags the harness declares; none by default, as `FLAG_DEFINITIONS`. */
+  readonly flagDefinitions?: readonly FlagDefinition[];
   /** FIX-OPS-002 D-13: the escalation reasons a suite composes; none by default (OD-OPS-002-01). */
   readonly operationsEscalationReasons?: readonly string[];
   /**
@@ -1193,6 +1200,19 @@ export async function startIdentityApi(
         ecosystem: { application: ecosystemApplication },
         // FIX-PLAT-009: the staff reads of platform records over the fault harness, as the bootstrap
         platformRecords: { reads: createPlatformRecordReads({ database: faults }) },
+        // FIX-PLAT-010: the feature flag administration over the harness's database, as the bootstrap
+        featureFlags: composeFeatureFlagRoutes({
+          database: faults,
+          catalog: composeFlagCatalog(options.flagDefinitions ?? []),
+          staffGrants: application.staffGrants,
+        }),
+        // G-PLAT-EVT-REDELIVER-1: the operator's event redelivery requests (the worker delivers)
+        eventRedeliveries: {
+          redeliveries: createEventRedeliveries({
+            database: faults,
+            markerWindow: CONSUMER_MARKER_WINDOW,
+          }),
+        },
         // FIX-OPS-002 Part 1: the Operations routes over the harness's database; the escalation
         // reasons are the suite's (none by default, as the bootstrap: OD-OPS-002-01)
         operations: {
@@ -1276,7 +1296,16 @@ export async function startIdentityApi(
         diagnosis: { ...diagnosis, telemetry: riskTelemetry },
         customerIdentity: application,
         organization: { application, organizations },
-        homeIntelligence: { application: home, propertyAccess: composition.propertyAccess },
+        homeIntelligence: {
+          application: home,
+          propertyAccess: composition.propertyAccess,
+          // FIX-HO-015: the production composition over the harness's Fulfillment and Service
+          // Execution applications, as the bootstrap
+          serviceHistoryText: composeServiceHistoryText({
+            requests: serviceFulfillment.queries,
+            workOrders: serviceExecution.application.queries,
+          }),
+        },
         trustRisk: {
           application: risk,
           geography: lookup,

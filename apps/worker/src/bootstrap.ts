@@ -24,7 +24,10 @@ import {
   createServiceFulfillmentPort,
   createServiceWorker,
 } from '@fixora/domain-service-execution/application';
-import { ENGAGEMENT_AGGREGATE_OPERATION_RETENTION } from '@fixora/domain-engagement/application';
+import {
+  ENGAGEMENT_AGGREGATE_OPERATION_RETENTION,
+  createEngagementWorkflowHealthSampler,
+} from '@fixora/domain-engagement/application';
 import {
   ECOSYSTEM_AGGREGATE_OPERATION_RETENTION,
   createEcosystemWorker,
@@ -62,6 +65,8 @@ import {
   databaseSection,
 } from '@fixora/platform-database';
 import { findRepositoryRoot, loadEventContracts } from '@fixora/platform-events';
+import { type FlagDefinition, createFlagCatalog } from '@fixora/platform-feature-flags';
+import { createPostgresFlagSource } from '@fixora/platform-feature-flags/store';
 import {
   type LogSink,
   type TelemetryExporter,
@@ -95,6 +100,7 @@ import {
   retentionExpirySection,
   retentionExpirySettingsFrom,
 } from '@fixora/platform-retention';
+import { CONSUMER_MARKER_WINDOW } from '@fixora/platform-idempotency';
 import { createScheduler } from '@fixora/platform-scheduler';
 import {
   createPrivacyExportStorage,
@@ -121,6 +127,7 @@ import {
   redeliveryHorizonMs,
 } from './event-consumer-config.js';
 import { EVENT_REDISPATCH_SETTINGS, createRedispatchJob } from './redispatch.js';
+import { createRedeliveryJob, redeliverySettingsFor } from './redelivery.js';
 import {
   createExportCleanupJob,
   privacyExportIncomplete,
@@ -131,6 +138,7 @@ import {
   policyEffectiveDateSection,
   policyEffectiveDateSettingsFrom,
 } from './policy-effective-date-config.js';
+import { FLAG_DEFINITIONS } from './flag-definitions.js';
 import { FULFILLMENT_POLICY_DEFINITIONS } from './fulfillment-policy-definitions.js';
 import { POLICY_DEFINITIONS } from './policy-definitions.js';
 import { SERVICE_POLICY_DEFINITIONS } from './service-policy-definitions.js';
@@ -215,6 +223,11 @@ export interface WorkerBootstrapOptions {
    * passes it: a test passes an invalid entry, which is refused before anything opens.
    */
   readonly policyDefinitions?: readonly DeclaredPolicyEntry[];
+  /**
+   * The declared feature flags (FIX-PLAT-010 D-5); `FLAG_DEFINITIONS` by default. `main.ts` never
+   * passes it: a test passes an invalid entry, which is refused before anything opens.
+   */
+  readonly flagDefinitions?: readonly FlagDefinition[];
   /**
    * The repository root holding `contracts/events`, which the outbox of the Trust & Risk
    * effective-date job validates against (FIX-RISK-004 D10); found from this module's own path by
@@ -334,6 +347,8 @@ export async function startWorker(options: WorkerBootstrapOptions): Promise<void
       ...COMMERCE_POLICY_DEFINITIONS,
     ],
   );
+  // FIX-PLAT-010 D-5: the declared flags, checked before anything opens; only these hold a state
+  const flagCatalog = createFlagCatalog(options.flagDefinitions ?? FLAG_DEFINITIONS);
   // FIX-RISK-004 D9, D10: the effective-date job's settings and the outbox it appends through,
   // over the event contracts loaded and validated once, before anything opens
   const policyJobSettings = policyEffectiveDateSettingsFrom(config.policy_effective_date);
@@ -419,6 +434,13 @@ export async function startWorker(options: WorkerBootstrapOptions): Promise<void
       logger.error('fixora-worker failed to start', describeError(error));
       throw error;
     }
+    // FIX-PLAT-010 D-4: the PostgreSQL flag source on the decision pool, cached reads, off when the
+    // store cannot be read. No consumer or job resolves a flag yet (none is declared); one that gates
+    // a code path receives this source
+    const flagSource = createPostgresFlagSource({
+      database: decisionDatabase,
+      catalog: flagCatalog,
+    });
     const connection = createQueueConnection({ config: config.redis, logger });
     try {
       const publisher = createBullmqEventPublisher({
@@ -447,6 +469,15 @@ export async function startWorker(options: WorkerBootstrapOptions): Promise<void
       const policyHealth = singleFlightSampler({
         name: 'policy-health',
         run: () => samplePolicyHealth({ database, logger, telemetry }),
+        logger,
+      });
+      // G-ENG-005-3: Engagement's notices waiting for a person (FAILED_FINAL, NEEDS_PERSON), read
+      // from its own tables on the same interval (OD-W7-19 option A's second leg); the counts are
+      // cumulative until a resolution record exists (G-ENG-005-1), so their rise is the signal
+      const sampleEngagementHealth = createEngagementWorkflowHealthSampler({ logger, telemetry });
+      const engagementHealth = singleFlightSampler({
+        name: 'engagement-health',
+        run: () => sampleEngagementHealth(database),
         logger,
       });
       try {
@@ -660,6 +691,19 @@ export async function startWorker(options: WorkerBootstrapOptions): Promise<void
           settings: EVENT_REDISPATCH_SETTINGS,
           maxAgeMs: MARKER_WINDOW_MS - redeliveryHorizonMs(settings, consumerSettings),
         });
+        // G-PLAT-EVT-REDELIVER-1 (plan D-4): delivers an operator's requested event to the one named
+        // consumer only, in this process, through the router; never publishes, never re-marks
+        // review M-2: the run bound and lease cover at least one consumer timeout
+        const redeliverySettings = redeliverySettingsFor(consumerSettings.jobTimeoutMs);
+        const redeliveryJob = createRedeliveryJob({
+          database,
+          router,
+          consumers: eventConsumers,
+          logger,
+          telemetry,
+          settings: redeliverySettings,
+          markerWindow: CONSUMER_MARKER_WINDOW,
+        });
         // the one list of scheduled jobs: the scheduler runs it and the start-up line names it
         const scheduledJobs = [
           retentionJob,
@@ -697,6 +741,7 @@ export async function startWorker(options: WorkerBootstrapOptions): Promise<void
           // FIX-COM-004 D-7: ReconcilePayments part 1 (record-only; never calls a provider)
           commerce.reconcilePaymentsJob,
           redispatchJob,
+          redeliveryJob,
         ];
         const scheduler = createScheduler({
           database,
@@ -712,6 +757,8 @@ export async function startWorker(options: WorkerBootstrapOptions): Promise<void
           backoff_max_ms: settings.backoffMaxMs,
           publish_timeout_ms: settings.publishTimeoutMs,
           declared_policies: declaredPolicies.names.length, // FIX-RISK-002 D7
+          declared_flags: flagCatalog.flags.length, // FIX-PLAT-010 D-5
+          flag_source: flagSource.name, // FIX-PLAT-010 D-4
           fulfillment_matching: matchingMode.wired, // FIX-FUL-009 D-2: the switch, at every start
         });
         logger.info('fixora-worker consumer runner running', {
@@ -727,9 +774,11 @@ export async function startWorker(options: WorkerBootstrapOptions): Promise<void
         let health: WorkerHealthServer | undefined;
         sampler.sample();
         policyHealth.sample();
+        engagementHealth.sample();
         const sampling = setInterval(() => {
           sampler.sample();
           policyHealth.sample(); // FIX-RISK-002 D19
+          engagementHealth.sample(); // G-ENG-005-3
         }, settings.pollIntervalMs);
         try {
           if (healthSettings !== undefined) {
@@ -757,6 +806,9 @@ export async function startWorker(options: WorkerBootstrapOptions): Promise<void
             run_bound_ms: retentionSettings.runBoundMs,
             policy_interval_ms: policyJobSettings.intervalMs, // FIX-RISK-004 D9
             policy_run_bound_ms: policyJobSettings.runBoundMs,
+            // G-PLAT-EVT-REDELIVER-1 re-review m-d: derived from EVENT_CONSUMER_JOB_TIMEOUT_MS
+            redelivery_interval_ms: redeliverySettings.intervalMs,
+            redelivery_run_bound_ms: redeliverySettings.runBoundMs,
           });
           // FIX-DATA-007 D8: side by side; neither loop's failure stops the other, and both must
           // end (the scheduler after releasing its lease) before any handle closes
@@ -786,6 +838,7 @@ export async function startWorker(options: WorkerBootstrapOptions): Promise<void
       } finally {
         await sampler.drain(); // a sample still reading must finish before its handles close
         await policyHealth.drain();
+        await engagementHealth.drain();
         await depth.close();
         await publisher.close();
       }

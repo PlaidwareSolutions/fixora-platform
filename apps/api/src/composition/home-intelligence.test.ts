@@ -57,7 +57,7 @@ describe('composeHomeIntelligence', () => {
     });
     // FIX-HOME-009 adds recordWarranty and recordMaintenanceCompletion
     expect(Object.keys(application.commands)).toHaveLength(20);
-    // FIX-HOME-008 adds listServiceHistory (no route yet; FIX-HO-015 amendment A-1); FIX-HOME-009
+    // FIX-HOME-008 adds listServiceHistory (its route is FIX-HO-015 listServiceHistory); FIX-HOME-009
     // adds listWarranties and listMaintenanceRecords
     // FIX-SVC-008 adds listEquipmentForTechnician (D-11)
     expect(Object.keys(application.queries)).toHaveLength(15);

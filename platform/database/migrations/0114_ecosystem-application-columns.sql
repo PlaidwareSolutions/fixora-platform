@@ -1,9 +1,8 @@
--- 0111_ecosystem-application-columns.sql (FIX-ECO-002)
+-- 0114_ecosystem-application-columns.sql (FIX-ECO-002)
 -- owner: ecosystem
 --
 -- Two expand-only changes the Ecosystem commands need (FIX-ECO-002 plan decisions D-5 and D-14).
--- The file number is provisional: the lead renumbers it at merge (a file rename and this header line
--- only; code and tests name it by its slug, `_ecosystem-application-columns.sql`). Nothing existing
+-- Code and tests name it by its slug, `_ecosystem-application-columns.sql`. Nothing existing
 -- is rewritten, no row is backfilled, no retention class changes (both tables keep theirs). No
 -- column holds a secret, a payload or a partner's wording. Only SQL valid on PostgreSQL 16 and 18.
 --

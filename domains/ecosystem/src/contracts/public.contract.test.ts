@@ -80,5 +80,5 @@ describe('FIX-ECO-001 public contract surface (AC-5, AC-6)', () => {
       'createEcosystemAggregateOperationRetention',
       'createEcosystemWorker',
     ]);
-  });
+  }, 30_000); // the first import of the application entry loads its whole graph (slow under a full run)
 });

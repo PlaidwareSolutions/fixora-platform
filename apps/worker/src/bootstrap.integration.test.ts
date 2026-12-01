@@ -98,7 +98,8 @@ const SOURCE = (): Record<string, string> => ({
   EVENT_CONSUMER_MAX_ATTEMPTS: '3',
   EVENT_CONSUMER_BACKOFF_BASE_MS: '100',
   EVENT_CONSUMER_BACKOFF_MAX_MS: '200',
-  EVENT_CONSUMER_JOB_TIMEOUT_MS: '5000',
+  // above 5 s, so the redelivery job's derived bound (twice this) differs from its 10 s floor
+  EVENT_CONSUMER_JOB_TIMEOUT_MS: '6000',
   EVENT_CONSUMER_JOB_RETENTION_MS: '60000',
   ACCOUNT_DELETION_INTERVAL_MS: '86400000',
   ACCOUNT_DELETION_RUN_BOUND_MS: '60000',
@@ -252,6 +253,11 @@ describe('fixora-worker bootstrap against real services', () => {
       ),
     );
     expect([...gauges].sort()).toEqual([
+      // G-ENG-005-3: Engagement's notices waiting for a person, over the real engagement schema
+      'engagement.notification.failed_final',
+      'engagement.notification.failed_final.oldest_age',
+      'engagement.notification.needs_person',
+      'engagement.notification.needs_person.oldest_age',
       'jobs.failures.open',
       'outbox.backlog.oldest_age',
       'outbox.backlog.parked',
@@ -264,6 +270,15 @@ describe('fixora-worker bootstrap against real services', () => {
       'trust_risk.risk_findings.open', // FIX-RISK-006 D-11, per severity of the scale
     ]);
     expect(messages).not.toContain('trust-risk policy health sample failed');
+    expect(messages).not.toContain('engagement workflow health sample failed');
+    // G-ENG-005-3 D-2: both channels, zero included, on the empty schema
+    expect(
+      exporter.records.flatMap((r) =>
+        r.kind === 'metric' && r.name === 'engagement.notification.failed_final'
+          ? [`${String(r.labels.channel)}=${String(r.value)}`]
+          : [],
+      ),
+    ).toEqual(expect.arrayContaining(['IN_APP=0', 'EMAIL=0']));
     expect(messages).not.toContain('fixora-worker sample failed');
     expect(messages).toContain('database migrations current');
     expect(messages).toContain('fixora-worker started: outbox dispatcher running');
@@ -375,8 +390,16 @@ describe('fixora-worker bootstrap against real services', () => {
           'engagement-retry-delivery',
           // FIX-COM-004 D-7: ReconcilePayments part 1 (record-only)
           'commerce-reconcile-payments',
+          // FIX-EVT-003B: the redispatch sweep; G-PLAT-EVT-REDELIVER-1 D-4: the operator's redelivery
+          'event-redispatch',
+          'event-redelivery',
         ]) as string[],
       },
+    );
+    // G-PLAT-EVT-REDELIVER-1 re-review m-d: the redelivery job's bound and interval are derived
+    // from the configured consumer job timeout (6 s): bound 12 s, interval 17 s
+    expect(sink.records.find((r) => r.message === 'fixora-worker scheduler running')).toMatchObject(
+      { redelivery_run_bound_ms: 12_000, redelivery_interval_ms: 17_000 },
     );
     // FIX-ID-006 Part C activation: with no export key set, no export consumer or job is composed
     const defaultConsumers = sink.records.find(
@@ -477,6 +500,8 @@ describe('fixora-worker bootstrap against real services', () => {
         // FIX-COM-006 D-12: the provider-call record of ADR-0019, deferred (OD-W6-14)
         'payment-provider-call',
         'payment-provider-call-amount',
+        // G-PLAT-EVT-REDELIVER-1 (plan D-2): the operator's redelivery requests, deferred (no period)
+        'event-redelivery-request',
         // FIX-HOME-008 D-12: the service-history projections, deferred (OD-W7-14 period)
         'home-service-request-link',
         'home-service-history-entry',
@@ -513,6 +538,19 @@ describe('fixora-worker bootstrap against real services', () => {
         'operations-sla',
         'operations-runbook-reference',
         'operations-case-signal',
+        // FIX-GROW-001 D-17: every growth table, deferred (OD-W9-21; the key class until FIX-GROW-002)
+        'growth-audience-definition',
+        'growth-segment',
+        'growth-campaign',
+        'growth-campaign-version',
+        'growth-campaign-trigger',
+        'growth-eligibility-rule',
+        'growth-suppression-rule',
+        'growth-campaign-run',
+        'growth-campaign-recipient',
+        'growth-attribution',
+        'growth-lifecycle-state',
+        'growth-aggregate-operation',
         // G-SUP-DEL-1 (found 2026-11-29): every other supply table, deferred (OD-W3-09, OD-SUP-RET-01)
         'supply-trade',
         'supply-skill',

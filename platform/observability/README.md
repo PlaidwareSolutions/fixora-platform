@@ -281,6 +281,16 @@ source):
 | `retention.rows.expired`                          | counter   | `1`  | `data_class`               | `@fixora/platform-retention` (FIX-DATA-007): rows deleted by each committed expiry batch                                                                                   |
 | `retention.class.failures`                        | counter   | `1`  | `data_class`, `error_code` | `@fixora/platform-retention`: a class whose batch failed and rolled back in a run                                                                                          |
 | `retention.overdue.oldest_age`                    | gauge     | `ms` | `data_class`               | `@fixora/platform-retention`: how long the oldest row still past its window has been due, 0 when none, after each class's run                                              |
+| `engagement.notification.failed_final`            | gauge     | `1`  | `channel`                  | Engagement (G-ENG-005-3): notices in `FAILED_FINAL`; cumulative (see below), every channel set, zero included                                                              |
+| `engagement.notification.failed_final.oldest_age` | gauge     | `ms` | `channel`                  | Engagement: age of the oldest `FAILED_FINAL` notice since its state change, 0 when none                                                                                    |
+| `engagement.notification.needs_person`            | gauge     | `1`  | `channel`                  | Engagement: `SENT` notices whose latest attempt holds an answer that can never be mapped (`UNKNOWN` or outside the vocabulary)                                             |
+| `engagement.notification.needs_person.oldest_age` | gauge     | `ms` | `channel`                  | Engagement: age of the oldest such answer, 0 when none                                                                                                                     |
+
+The four `engagement.notification.*` gauges are **cumulative** today: `FAILED_FINAL` is terminal, an
+unmapped answer is a dead end, no command records a resolution (G-ENG-005-1) and Engagement's
+notification retention is deferred, so neither backlog can clear. Read the count's **rise** (its
+rate or the delta between samples) as the signal; the level and `.oldest_age` (in effect the age of
+the first such notice ever) say nothing on their own until resolved notices leave the read.
 
 The convention every domain follows for its own workflow health (the Operations domain
 specification asks each for state-machine backlog, command failures, event lag and business

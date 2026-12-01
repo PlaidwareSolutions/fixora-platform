@@ -43,8 +43,9 @@ type Coverage =
   /** Owns no table in the retention registry. */
   | { readonly role: 'no-tables' }
   /**
-   * No participant or held report yet: the reason names the registered gap. No domain is exempt
-   * since the second train (2026-12): every domain with a table reports or takes part.
+   * No participant or held report yet: the reason names the registered gap. No domain was exempt
+   * after the second train (2026-12) until FIX-GROW-001 gave Growth its tables (2026-12-01, empty
+   * until FIX-GROW-002 writes them); FIX-GROW-004's participant ends that exemption.
    */
   | { readonly role: 'exempt'; readonly reason: string };
 
@@ -62,7 +63,13 @@ const COVERAGE: Readonly<Record<string, Coverage>> = Object.freeze({
   'marketplace-fulfillment': { role: 'held-report' },
   'marketplace-supply': { role: 'held-report' },
   operations: { role: 'held-report' },
-  growth: { role: 'no-tables' },
+  // FIX-GROW-001 (2026-12-01, plan D-17): the growth tables exist and are empty; the ADR-0017
+  // participant that erases person-linked rows is FIX-GROW-004's (amendment A-2, OD-W9-21)
+  growth: {
+    role: 'exempt',
+    reason:
+      'FIX-GROW-004 builds the Growth erasure participant (USER_DELETION_DUE; ADR-0017); until it is merged the runbook forbids activating erasure for real users',
+  },
   intelligence: { role: 'no-tables' },
 });
 

@@ -2,6 +2,7 @@ activateIntegration
 activatePolicyVersion
 activateTechnician
 addOpsCaseNote
+approveFeatureFlagRollout
 approvePolicyVersion
 approveRoleChange
 approveTechnician
@@ -35,6 +36,7 @@ createSuppression
 createTrade
 createWorkOrder
 decideClaim
+declineFeatureFlagRollout
 declineRoleChange
 degradeIntegration
 disableIntegration
@@ -50,6 +52,7 @@ getComplaint
 getCredentialEvidence
 getDiagnosticEvidence
 getEligibilityBlocks
+getEventRedelivery
 getFraudSignals
 getIncident
 getIntegrationStatus
@@ -76,6 +79,7 @@ listAuditEvents
 listClaims
 listComplaints
 listEndedAssignmentWorkOrders
+listFeatureFlags
 listHeldCases
 listHumanReviewQueue
 listIncidents
@@ -111,6 +115,7 @@ overrideTechnicianAvailability
 placeRetentionHold
 previewPolicy
 proposeComplaintResolution
+proposeFeatureFlagRollout
 proposeOpsManualAction
 proposeRoleChange
 reconcilePayment
@@ -126,6 +131,7 @@ rejectTechnician
 releaseRetentionHold
 renameCommunity
 renameServiceRegion
+requestEventRedelivery
 resolveComplaint
 resolveExternalIdentifier
 resolveOpsCase

@@ -119,6 +119,17 @@ sent and shown back in full before "Confirm", because it can never be corrected 
 commands are power actions: the recent sign-in refusal opens the sign-in in place, keeps what was typed
 and sends the same request again after. Record: `docs/implementation/FIX-MGMT-003-plan.md`.
 
+## The policy screens (FIX-MGMT-004)
+
+`/manage/policies` lists every declared or registered policy with its owner and the versions in force
+(`listPolicies`) and, for a holder of `policy-decision.read`, looks up one recorded decision
+(`getPolicyDecision`). `/manage/policies/{policyName}` shows the policy's versions in every state with
+scope and window (`listPolicyVersions`), a version's values on request (`getPolicyVersion`), and, for a
+holder of `policy-version.create`, a draft form generated from the policy's declared parameters
+(`listPolicies` `parameters`; OD-W8-21 A, no free JSON) with the scope, the optional window and the
+governed placeholder ("not decided yet"). No control edits a version. Validating, approving,
+activating and retiring are FIX-MGMT-005. Record: `docs/implementation/FIX-MGMT-004-plan.md`.
+
 ## Pages hold no data
 
 Every component file under `src/app/` except the root layout is a client component, not async, with
