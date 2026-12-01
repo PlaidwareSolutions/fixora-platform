@@ -4,8 +4,8 @@ import { useEffect, useRef, useState } from 'react';
 
 import { useServices } from '../app-context';
 import type { DataState } from '../property-dashboard/revalidating-load';
-import { type KeptDeps, loadKept, retainListed, settleKept } from './kept-controller';
-import { type KeptKind, type KeptPage, ownerTag } from './kept-reads';
+import { type KeptDeps, keptDeps, loadKept, retainListed, settleKept } from './kept-controller';
+import type { KeptKind, KeptPage } from './kept-reads';
 import { type KeptMode, keptMode } from './kept-state';
 
 /**
@@ -18,22 +18,7 @@ import { type KeptMode, keptMode } from './kept-state';
 function useKeptDeps(): KeptDeps {
   const { kept, session, provider } = useServices();
   // the person this screen was mounted for (a person change remounts it under `Protected`)
-  const [deps] = useState<KeptDeps>(() => {
-    const bound = session.bind();
-    return {
-      kept,
-      current: () => bound.current() && session.getState().status === 'signed_in',
-      owner: () => {
-        let subject: string | undefined;
-        try {
-          subject = provider.subject?.();
-        } catch {
-          subject = undefined;
-        }
-        return ownerTag(subject);
-      },
-    };
-  });
+  const [deps] = useState<KeptDeps>(() => keptDeps(kept, session, provider));
   return deps;
 }
 

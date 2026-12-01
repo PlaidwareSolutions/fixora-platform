@@ -549,4 +549,19 @@ describe('the offline fallback with kept reads (FIX-HO-019)', () => {
     await sw.dispatch('activate');
     expect(sw.stores.has(KEPT_CACHE)).toBe(false);
   });
+
+  it('T-SW-K10 a record with no owner tag or a malformed one is deleted and not shown (review m-d)', async () => {
+    const summary = keptPropertySummary(property, NOW);
+    for (const owner of [undefined, 'not-a-tag', 'A'.repeat(64), 'a'.repeat(63), 42]) {
+      const { sw, cache } = keptWorker([
+        {
+          key: keptPath('property', HOME),
+          body: JSON.stringify({ ...summary, ...(owner === undefined ? {} : { owner }), v: 1 }),
+        },
+      ]);
+      const { html } = await open(sw, `/property?property=${HOME}`);
+      expect(html, String(owner)).not.toContain('Test Lane');
+      expect(cache.entries.size, String(owner)).toBe(0);
+    }
+  });
 });
