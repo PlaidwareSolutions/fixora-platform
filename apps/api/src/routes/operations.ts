@@ -1,4 +1,3 @@
-import { DISPATCH_ASSIGN } from '@fixora/domain-marketplace-fulfillment/application';
 import {
   OPERATIONS_APPLICATION_ERRORS,
   OPERATIONS_ERRORS,
@@ -19,10 +18,6 @@ import {
   QUEUE_PAGE_DEFAULT,
   QUEUE_PAGE_LIMIT,
 } from '@fixora/domain-operations/application';
-import {
-  WORK_ORDER_ENDED_ASSIGNMENT_CLOSE,
-  WORK_ORDER_REJECTION_PATH_CONFIRM,
-} from '@fixora/domain-service-execution/application';
 import {
   type PermissionDefinition,
   authorize,
@@ -57,17 +52,14 @@ export interface OperationsRoutesOptions {
 }
 
 /**
- * FIX-OPS-002 Part 2 (plan D-26): the permission of each kind's owning staff route. Executing a
- * manual action needs the executor to hold it as well as `ops-manual-action.execute`, so Operations
- * never lets a person run an owning command they could not run on its own route (invariant 5).
- * Every declared kind has one (`routes/operations.test.ts`).
+ * FIX-OPS-002 Part 2 (plan D-26): the permission of each kind's owning staff route, by kind.
+ * Executing a manual action needs the executor to hold it as well as `ops-manual-action.execute`,
+ * so Operations never lets a person run an owning command they could not run on its own route
+ * (invariant 5). The composition module (`routes/index.ts`) supplies it, because naming the owning
+ * domains' keys here would make this module reach their application entries (ADR-0011 T1). A kind
+ * with no entry is refused.
  */
-export const MANUAL_ACTION_OWNING_PERMISSIONS: Readonly<Record<string, PermissionDefinition>> =
-  Object.freeze({
-    DISPATCH_TAKEOVER: DISPATCH_ASSIGN.permission,
-    REJECTION_PATH_CONFIRM: WORK_ORDER_REJECTION_PATH_CONFIRM.permission,
-    WORK_ORDER_STAFF_CLOSE: WORK_ORDER_ENDED_ASSIGNMENT_CLOSE.permission,
-  });
+export type ManualActionOwningPermissions = Readonly<Record<string, PermissionDefinition>>;
 
 /** Whether the session's sign-in is within the staff power-action window (ADR-0014 decision 2). */
 function signedInRecently(request: ApiRequest): boolean {
@@ -163,7 +155,10 @@ const ok = (data: unknown): ApiResponse => ({ status: 200, data: data as JsonVal
 const created = (data: unknown): ApiResponse => ({ status: 201, data: data as JsonValue });
 const accepted = (data: unknown): ApiResponse => ({ status: 202, data: data as JsonValue });
 
-export function operationsRoutes(options: OperationsRoutesOptions): RouteDefinition[] {
+export function operationsRoutes(
+  options: OperationsRoutesOptions,
+  owningPermissions: ManualActionOwningPermissions,
+): RouteDefinition[] {
   const { commands, queries } = options.application;
 
   function route(input: {
@@ -488,7 +483,7 @@ export function operationsRoutes(options: OperationsRoutesOptions): RouteDefinit
         const action = await queries.getManualAction(
           pathId(request, 'actionId', 'manual_action_id'),
         );
-        const owning = MANUAL_ACTION_OWNING_PERMISSIONS[action.action_kind];
+        const owning = owningPermissions[action.action_kind];
         if (owning === undefined)
           throw new AppError(error('OPERATIONS_MANUAL_ACTION_KIND_UNKNOWN'));
         await authorize(

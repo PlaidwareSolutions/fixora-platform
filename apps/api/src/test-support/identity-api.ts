@@ -151,7 +151,7 @@ import {
   type ManualActionPorts,
   composeOperationsApplication,
 } from '@fixora/domain-operations/application';
-import { createManualActionPorts } from '../composition/operations-manual-actions.js';
+import { createManualActionPorts } from '../bootstrap.js';
 import type { RegisteredPaymentProviders } from '@fixora/platform-payments';
 import {
   COMMERCE_DECIDED_VALUE_POLICIES,

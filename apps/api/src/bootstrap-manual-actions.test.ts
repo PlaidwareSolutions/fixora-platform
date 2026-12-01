@@ -2,7 +2,7 @@ import type { ManualActionCall } from '@fixora/domain-operations/application';
 import { AppError, defineError } from '@fixora/platform-errors';
 import { describe, expect, test } from 'vitest';
 
-import { type ManualActionOwners, createManualActionPorts } from './operations-manual-actions.js';
+import { type ManualActionOwners, createManualActionPorts } from './bootstrap.js';
 
 /**
  * FIX-OPS-002 Part 2 plan D-23, D-24: each adapter calls exactly its owning command, in a

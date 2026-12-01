@@ -2,14 +2,15 @@ import { MANUAL_ACTION_KINDS } from '@fixora/domain-operations/application';
 import { describe, expect, test } from 'vitest';
 
 import { stubOperationsRoutes } from '../test-support/domains.js';
-import { MANUAL_ACTION_OWNING_PERMISSIONS, operationsRoutes } from './operations.js';
+import { MANUAL_ACTION_OWNING_PERMISSIONS } from './index.js';
+import { operationsRoutes } from './operations.js';
 
 /**
  * FIX-OPS-002 plan section 3, D-6, D-7, D-10, D-14 and Part 2 D-25 to D-28: which key each Operations
  * route authorises, which is a power action, and which commands are idempotent and versioned. A
  * route moved onto another key fails here by name.
  */
-const routes = operationsRoutes(stubOperationsRoutes());
+const routes = operationsRoutes(stubOperationsRoutes(), MANUAL_ACTION_OWNING_PERMISSIONS);
 
 const EXPECTED: Record<string, { key: string; versioned: boolean; power?: boolean }> = {
   listOpsQueues: { key: 'ops-queue.read', versioned: false },

@@ -38,7 +38,7 @@ import {
   createServiceExecutionWorkOrderCounts,
 } from '@fixora/domain-service-execution';
 import { composeServiceApplication } from '@fixora/domain-service-execution/application';
-import { createManualActionPorts } from '../composition/operations-manual-actions.js';
+import { createManualActionPorts } from '../bootstrap.js';
 import {
   ESCALATION_REASONS,
   composeOperationsApplication,
