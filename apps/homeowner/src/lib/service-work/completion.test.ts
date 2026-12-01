@@ -49,8 +49,34 @@ describe('FIX-HO-014 D-4: the completed-work allowlist', () => {
           },
         ],
         outcome: { summary: 'The trap was replaced.', recordedAt: '2030-03-01T15:30:00.000Z' },
+        actions: { version: 3, canSignOff: false, canReport: false },
       },
     });
+  });
+
+  it("H-6, H-8: the version and the two statements are the server's, copied as stated; anything else is unreadable", () => {
+    const read = (o: unknown) => parse(findings([]), parts([]), o);
+    const both = read(outcome(undefined, { can_sign_off: true, can_report_problem: true }));
+    expect(both.kind === 'completed' && both.view.actions).toEqual({
+      version: 3,
+      canSignOff: true,
+      canReport: true,
+    });
+    const concernOnly = read(outcome(undefined, { can_report_problem: true }));
+    expect(concernOnly.kind === 'completed' && concernOnly.view.actions).toEqual({
+      version: 3,
+      canSignOff: false,
+      canReport: true,
+    });
+    for (const broken of [
+      { ...outcome(undefined), can_report_problem: undefined },
+      { ...outcome(undefined), can_report_problem: 'true' },
+      { ...outcome(undefined), can_sign_off: 1 },
+      { ...outcome(undefined), work_order_version: 0 },
+      { ...outcome(undefined), work_order_version: 2.5 },
+      { ...outcome(undefined), work_order_version: '3' },
+    ])
+      expect(read(broken), JSON.stringify(broken)).toEqual({ kind: 'unreadable' });
   });
 
   it('shows only the rows nothing supersedes (a correction replaces what it names)', () => {

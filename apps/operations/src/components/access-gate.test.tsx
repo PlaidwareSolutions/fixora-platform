@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 
-import { OPERATIONS_ENTRY_PERMISSION, accessFromResult } from '../lib/access';
+import { DIAGNOSIS_REVIEW_PERMISSION, accessFromResult } from '../lib/access';
 import { type GateOutcome, type ScreenState, gate } from '@fixora/staff-shell';
 import { CONFIGURED, render, scriptedProvider, testServices } from '../lib/test-services';
 import { GateView } from '@fixora/staff-shell';
@@ -25,7 +25,7 @@ const screen = (
 
 describe('GateView: the shell is shown for the shell outcome only', () => {
   it('shows the frame, the navigation from the permission list, and sign-out (AC-07, AC-13)', () => {
-    const markup = view({ kind: 'shell', permissions: [OPERATIONS_ENTRY_PERMISSION] });
+    const markup = view({ kind: 'shell', permissions: [DIAGNOSIS_REVIEW_PERMISSION] });
     expect(markup).toContain(SECRET);
     expect(markup).toContain('href="#main"');
     expect(markup).toContain('<main id="main">');
@@ -117,7 +117,7 @@ describe('GateView: denials (AC-02, AC-03, AC-05, AC-06)', () => {
     expect(markup).toContain('You do not have access');
     expect(markup).not.toContain('Try again');
     expect(markup).not.toContain('Email me a code');
-    expect(markup).not.toContain(OPERATIONS_ENTRY_PERMISSION);
+    expect(markup).not.toContain(DIAGNOSIS_REVIEW_PERMISSION);
   });
 
   it('not registered and restricted each have their own words', () => {

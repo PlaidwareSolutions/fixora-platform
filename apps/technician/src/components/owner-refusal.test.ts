@@ -13,7 +13,11 @@ import { type Flow, stepRefusal } from './profile-onboarding';
  */
 const A = '44444444-4444-4444-8444-444444444444';
 const B = '45555555-4444-4444-8444-444444444444';
-const session = { withRenewal: <T>(call: () => Promise<T>) => call() };
+const session = {
+  withRenewal: <T>(call: () => Promise<T>) => call(),
+  // a binding that never goes stale (G-CMD-RETRY-PERSON-1: the gate takes a bound session)
+  current: () => true,
+};
 const api = (answer: ApiResult<unknown>) => ({ call: () => Promise.resolve(answer) }) as never;
 const naming = (userId: string): ApiResult<unknown> => ({
   ok: true,

@@ -634,7 +634,7 @@ describe('FIX-TECH-008 scope source scans', () => {
     expect(code(join(SRC, 'lib/job-intents.ts'))).not.toMatch(/price|amount|total|currency|money/i);
     // the confirmation body is the version, the words and the stored price, nothing else
     const lib = code(join(SRC, 'lib/scope.ts'));
-    const confirm = /api\.call\('confirmScopeV2', \{[\s\S]*?\n {8}\}\);/.exec(lib)?.[0] ?? '';
+    const confirm = /api\.call\('confirmScopeV2', \{[\s\S]*?\n\s*\}\);/.exec(lib)?.[0] ?? '';
     expect(confirm).not.toBe('');
     expect(confirm).toMatch(
       /body: \{\s*expected_version: body\.expected_version,\s*work_description: body\.work_description,\s*price: body\.price,\s*\}/,
@@ -782,13 +782,13 @@ describe('FIX-TECH-009 scope-change source scans', () => {
 
   it('FIX-TECH-021 D-8: the request body is the version, the words and the stored price; the path body its choice', () => {
     const lib = code(join(SRC, 'lib/scope-change.ts'));
-    const request = /api\.call\('requestScopeChangeV2', \{[\s\S]*?\n {8}\}\);/.exec(lib)?.[0] ?? '';
+    const request = /api\.call\('requestScopeChangeV2', \{[\s\S]*?\n\s*\}\);/.exec(lib)?.[0] ?? '';
     expect(request).not.toBe('');
     expect(request).toMatch(
       /body: \{\s*expected_version: body\.expected_version,\s*work_description: body\.work_description,\s*price: body\.price,\s*\}/,
     );
     const path =
-      /api\.call\('recordRejectionPathChoice', \{[\s\S]*?\n {10}\}\);/.exec(lib)?.[0] ?? '';
+      /api\.call\('recordRejectionPathChoice', \{[\s\S]*?\n\s*\}\);/.exec(lib)?.[0] ?? '';
     expect(path).not.toBe('');
     expect(path).toMatch(
       /body: \{ expected_version: body\.expected_version, choice: body\.choice \}/,
@@ -932,7 +932,7 @@ describe('FIX-TECH-011 parts source scans', () => {
       );
     }
     const lib = code(join(SRC, 'lib/parts.ts'));
-    const send = /api\.call\('recordInstalledPart', \{[\s\S]*?\n {10}\}\)/.exec(lib)?.[0] ?? '';
+    const send = /api\.call\('recordInstalledPart', \{[\s\S]*?\n\s*\}\)/.exec(lib)?.[0] ?? '';
     expect(send).not.toBe('');
     expect(send).toMatch(
       /body: \{\s*expected_version: body\.expected_version,\s*description: body\.description,\s*quantity: body\.quantity,\s*installed_at: body\.installed_at,\s*manufacturer: body\.manufacturer,\s*model_number: body\.model_number,\s*serial_number: body\.serial_number,\s*supersedes_installed_part_id: body\.supersedes_installed_part_id,\s*\.\.\.\(body\.equipment_id === null \? \{\} : \{ equipment_id: body\.equipment_id \}\),\s*\}/,
@@ -1237,7 +1237,7 @@ describe('FIX-TECH-012 completion source scans', () => {
     expect(run.indexOf('isOnline()')).toBeGreaterThan(-1);
     expect(run.indexOf('isOnline()')).toBeLessThan(run.indexOf('sendCompletion('));
     expect(text).toMatch(/abortRef\.current\?\.abort\(\);/);
-    expect(run).toMatch(/sendCompletion\(api, session, attempt, controller\.signal\)/);
+    expect(run).toMatch(/sendCompletion\(api, bound, attempt, controller\.signal\)/);
     const after = run.slice(run.indexOf('sendCompletion('));
     expect(after.indexOf('if (!live()) return;')).toBeGreaterThan(-1);
     expect(after.indexOf('if (!live()) return;')).toBeLessThan(after.indexOf('settleCompletion('));
@@ -1575,7 +1575,7 @@ describe('FIX-TECH-OWNER-BIND: the action and offer intent stores are bound to t
     };
     for (const [name, send] of Object.entries(sends)) {
       const text = code(join(SRC, name));
-      const check = text.search(/ownerAllows\(\s*api,\s*session,\s*intent\.ownerId/);
+      const check = text.search(/ownerAllows\(\s*api,\s*bound,\s*intent\.ownerId/);
       const same = text.indexOf('if (gate === undefined) return;');
       const first = text.search(send);
       expect(check, name).toBeGreaterThan(-1);
@@ -1639,7 +1639,7 @@ describe('FIX-TECH-OWNER-BIND: the action and offer intent stores are bound to t
       // one gate per screen, on the stored entry's own owner, with the shared refusal
       expect(text.match(/const gate = await ownerAllows\(/g), name).toHaveLength(1);
       expect(text, name).toMatch(
-        /const gate = await ownerAllows\(\s*api,\s*session,\s*intent\.ownerId,\s*createCorrelation\(\)\.correlationId,\s*refusal,\s*\);\s*if \(gate === undefined\) return;/,
+        /const gate = await ownerAllows\(\s*api,\s*bound,\s*intent\.ownerId,\s*createCorrelation\(\)\.correlationId,\s*refusal,\s*\);\s*if \(gate === undefined\) return;/,
       );
       expect(text, name).toMatch(/const refusal = jobSendRefusal\(\{/);
       const gate = text.search(/const gate = await ownerAllows\(/);
@@ -1682,5 +1682,174 @@ describe('FIX-TECH-OWNER-BIND: the action and offer intent stores are bound to t
     const context = code(join(SRC, 'lib/app-context.tsx'));
     expect(context).toMatch(/clearActionIntentsOnSignOut\(session\);/);
     expect(context).toMatch(/clearOfferIntentsOnSignOut\(session\);/);
+  });
+});
+
+describe('G-CMD-RETRY-PERSON-1: every send is bound to the person of its mounted screen, tap or round', () => {
+  const rel = (file: string): string => relative(SRC, file).split(sep).join('/');
+  const HELPERS: Record<string, number> = {
+    'lib/appointment-actions.ts': 3,
+    'lib/availability.ts': 1,
+    'lib/completion.ts': 1,
+    'lib/evidence.ts': 2,
+    'lib/findings.ts': 2,
+    'lib/offer-actions.ts': 2,
+    'lib/parts.ts': 1,
+    'lib/profile-onboarding.ts': 1,
+    'lib/scope-change.ts': 1,
+    'lib/scope.ts': 1,
+    'lib/visit-time.ts': 1,
+  };
+  const MOUNT_BOUND = [
+    'components/appointment-detail.tsx',
+    'components/availability.tsx',
+    'components/completion.tsx',
+    'components/evidence.tsx',
+    'components/findings.tsx',
+    'components/job-offer-detail.tsx',
+    'components/parts.tsx',
+    'components/profile-onboarding.tsx',
+    'components/scope-change.tsx',
+    'components/scope.tsx',
+    'components/visit-time.tsx',
+  ];
+
+  it('runBound is the one command runner: one runCommand in the app, on one binding, asked before every retry', () => {
+    const calls = files.flatMap((file) =>
+      [...code(file).matchAll(/\brunCommand\b(?:<[^>]*>)?\(/g)].map(() => rel(file)),
+    );
+    expect(calls).toEqual(['lib/owner.ts']);
+    const owner = code(join(SRC, 'lib/owner.ts'));
+    const body = /export function runBound<Data>\([\s\S]*?\n\}/.exec(owner)?.[0] ?? '';
+    expect(body).toMatch(/const run = boundOf\(session\);\s*if \(!run\.current\(\)\) \{/);
+    expect(body).toMatch(/run\.withRenewal\(\(\) => call\(next\), isExpiredAnswer\)/);
+    expect(body).toMatch(/stillCurrent: run\.current,/);
+    expect(owner).toMatch(
+      /export type SendSession = Pick<SessionController, 'withRenewal' \| 'bind'> \| BoundSession;/,
+    );
+  });
+
+  it('every send helper sends through runBound on a SendSession (bind required), never on its own withRenewal', () => {
+    for (const [name, count] of Object.entries(HELPERS)) {
+      const text = code(join(SRC, name));
+      expect(text.match(/\brunBound<\w+>\(\s*session,/g), name).toHaveLength(count);
+      expect(text, name).not.toMatch(/withRenewal|runCommand/);
+      expect(text, name).toMatch(/type Renewal = SendSession;/);
+    }
+  });
+
+  it("no session facade without bind: the only withRenewal object literals are the owner gate's", () => {
+    for (const file of files) {
+      if (rel(file) === 'lib/owner.ts') continue;
+      expect(code(file), rel(file)).not.toMatch(/\bwithRenewal:/);
+    }
+    const owner = code(join(SRC, 'lib/owner.ts'));
+    const gate = /export async function ownerAllows\([\s\S]*?\n\}/.exec(owner)?.[0] ?? '';
+    expect(gate).toMatch(/session: SendSession,/);
+    const bind = gate.indexOf('const run = boundOf(session);');
+    const check = gate.indexOf('await checkOwner(');
+    expect(bind).toBeGreaterThan(-1);
+    expect(check).toBeGreaterThan(bind);
+    expect(gate.slice(bind, check)).toMatch(/if \(!run\.current\(\)\) return undefined;/);
+    expect(gate.slice(check)).toMatch(/^[^\n]*\n\s*if \(!run\.current\(\)\) return undefined;/);
+    expect(gate).toMatch(/const bound: BoundSession = \{/);
+    expect(gate).toMatch(/return run\.withRenewal\(async \(\) => \{/);
+    expect(gate).toMatch(/checkOwner\(api, run, ownerId,/);
+    expect(gate).toMatch(/stopped: \(\) => \{\s*if \(!run\.current\(\)\) return true;/);
+    expect(gate).not.toMatch(/\bsession\.withRenewal\b/);
+  });
+
+  it('each Protected screen binds once at mount and sends only on that binding', () => {
+    const binders = files.filter((file) => /\buseMountBinding\(\)/.test(code(file))).map(rel);
+    expect(binders.sort()).toEqual([...MOUNT_BOUND, 'lib/app-context.tsx'].sort());
+    const hook = code(join(SRC, 'lib/app-context.tsx'));
+    expect(hook).toMatch(
+      /export function useMountBinding\(\): BoundSession \{\s*const \{ session \} = useServices\(\);\s*const \[bound\] = useState\(\(\) => session\.bind\(\)\);\s*return bound;\s*\}/,
+    );
+    for (const name of MOUNT_BOUND) {
+      const text = code(join(SRC, name));
+      expect(text.match(/const bound = useMountBinding\(\);/g), name).toHaveLength(1);
+      // no send on the raw session: the gate, completion and evidence take the binding
+      expect(text, name).not.toMatch(/ownerAllows\(\s*api,\s*session\b/);
+      expect(text, name).not.toMatch(
+        /\b(send[A-Z]\w*|requestSlot|attachPhoto)\(\s*api,\s*session\b/,
+      );
+    }
+    expect(code(join(SRC, 'components/completion.tsx'))).toMatch(
+      /mounted\.current && !controller\.signal\.aborted && bound\.current\(\)/,
+    );
+    expect(code(join(SRC, 'components/evidence.tsx'))).toMatch(
+      /mounted\.current && !controller\.signal\.aborted && bound\.current\(\)/,
+    );
+    const offer = code(join(SRC, 'components/job-offer-detail.tsx'));
+    expect(offer).toMatch(
+      /const again = await loadOffer\(api, offer\.id, createCorrelation\(\)\.correlationId\);\s*if \(!bound\.current\(\)\) return;/,
+    );
+  });
+
+  it('plan section 0.2: every holder of a mount binding is rendered only inside the epoch-keyed Protected tree', () => {
+    // who imports whom, by relative path
+    const importers = new Map<string, string[]>();
+    for (const file of files) {
+      const from = rel(file);
+      for (const m of code(file).matchAll(/from '(\.{1,2}\/[^']+)'/g)) {
+        const target = rel(resolve(join(file, '..'), m[1] ?? ''));
+        for (const ext of ['.tsx', '.ts']) {
+          const key = `${target}${ext}`;
+          importers.set(key, [...(importers.get(key) ?? []), from]);
+        }
+      }
+    }
+    for (const name of MOUNT_BOUND) {
+      const seen = new Set<string>();
+      const queue = [name];
+      const pages: string[] = [];
+      while (queue.length > 0) {
+        const next = queue.pop() ?? '';
+        if (seen.has(next)) continue;
+        seen.add(next);
+        if (/^app\/.*page\.tsx$/.test(next)) pages.push(next);
+        else queue.push(...(importers.get(next) ?? []));
+      }
+      expect(pages.length, name).toBeGreaterThan(0);
+      for (const page of pages) {
+        expect(code(join(SRC, page)), `${name} via ${page}`).toMatch(/<Protected>/);
+      }
+    }
+    // the page outside Protected binds per tap, never at mount
+    const invitation = code(join(SRC, 'components/invitation-acceptance.tsx'));
+    expect(invitation).not.toMatch(/useMountBinding/);
+    const accept = /const accept = useCallback\([\s\S]*?\n {2}\}, \[/.exec(invitation)?.[0] ?? '';
+    expect(accept.match(/const bound = session\.bind\(\);/g)).toHaveLength(1);
+    expect(accept.match(/runBound\(\s*bound,/g)).toHaveLength(2);
+    expect(accept).toMatch(/setAccepting\(false\);\s*if \(!bound\.current\(\)\) return;/);
+    // review minor 1: nothing is reported once stale
+    expect(accept).toMatch(
+      /if \(!bound\.current\(\)\) return registered;\s*reporter\.report\(\{ kind: 'funnel', name: 'invitation_registered'/,
+    );
+    expect(accept).toMatch(/if \(bound\.current\(\)\) intent\.current = kept\(outcome\);/);
+    expect(accept).toMatch(/if \(bound\.current\(\)\) registration\.current = kept\(registered\);/);
+    // Protected keys its screen on the epoch and renders it only while signed in or expired
+    const guard = code(join(SRC, 'components/protected.tsx'));
+    expect(guard).toMatch(/const view = protectedView\(state, mountBase\);/);
+    expect(guard).toMatch(/<div key=\{view\.key\} data-mount-id=\{view\.key\}>/);
+    const view = code(join(SRC, 'lib/protected-view.ts'));
+    expect(view).toMatch(/key: `\$\{base\}-\$\{String\(state\.epoch \?\? 0\)\}`/);
+  });
+
+  it('hole 1: the replayer binds per round and compares the person through the binding only', () => {
+    const replay = code(join(SRC, 'lib/offline-replay.ts'));
+    const run = /async function run\(\)[\s\S]*?\n {2}\}\n/.exec(replay)?.[0] ?? '';
+    const bind = run.indexOf('const round = session.bind();');
+    expect(bind).toBeGreaterThan(-1);
+    expect(run.indexOf('await owner(guarded, round)')).toBeGreaterThan(bind);
+    expect(run).toMatch(
+      /const same = \(\): boolean => round\.current\(\) && session\.getState\(\)\.status === 'signed_in';/,
+    );
+    expect(run).not.toMatch(/epoch/);
+    expect(run).toMatch(/sendFinding\(\s*guarded,\s*round,/);
+    expect(replay).toMatch(
+      /if \(!round\.current\(\)\) return undefined;\s*const answer = await round\.withRenewal\(/,
+    );
   });
 });

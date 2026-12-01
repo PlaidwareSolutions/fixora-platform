@@ -9,6 +9,7 @@ import {
   COMPLAINT_WORK_ORDER_UNKNOWN,
   CLAIM_DECIDE,
   CLAIM_DECISION_SEPARATION_REQUIRED,
+  CLAIM_WITHDRAWAL_SEPARATION_REQUIRED,
   CLAIM_EVIDENCE_ALREADY_RECORDED,
   CLAIM_EVIDENCE_REFERENCE_UNKNOWN,
   CLAIM_INCIDENT_MISMATCH,
@@ -479,7 +480,7 @@ export function trustRiskRoutes(options: TrustRiskRoutesOptions): RouteDefinitio
     RISK_WRITE_REJECTED,
   ]);
 
-  /** FIX-RISK-009 D-15: the eight claim routes; staff only, not power actions. */
+  /** FIX-RISK-009 D-15: the claim routes (nine since the withdrawal); staff only. */
   function claimRoutes(): RouteDefinition[] {
     const claimId = (request: ApiRequest): string =>
       requests.id(request.params.claimId, 'claim_id');
@@ -622,6 +623,34 @@ export function trustRiskRoutes(options: TrustRiskRoutesOptions): RouteDefinitio
       }),
       step('remediation', 'startClaimRemediation', 'startClaimRemediation'),
       step('close', 'closeClaim', 'closeClaim'),
+      route({
+        method: 'POST',
+        path: '/claims/:claimId/withdrawal',
+        operationId: 'withdrawClaim',
+        // founder round 25 (OD-RISK-009-04 option A); lead ruling OQ-WD-1: the progress key
+        permission: CLAIM_PROGRESS,
+        versioned: true,
+        // lead ruling OQ-WD-2 (round 25 item 3, "decide or close a claim"): a withdrawal closes the
+        // claim and releases its payout hold, so it needs a sign-in within 15 minutes everywhere
+        powerAction: true,
+        errors: [...CLAIM_STEP_ERRORS, CLAIM_WITHDRAWAL_SEPARATION_REQUIRED],
+        handle: async (request) => {
+          const id = claimId(request);
+          // no reason text (lead ruling OQ-WD-3): the body admits `expected_version` only
+          requests.claimStep(request.body);
+          return ok(
+            await commands.withdrawClaim(transactionOf(request), {
+              claimId: id,
+              expectedVersion: expectedVersionOf(request),
+              // round 25: the configured APP_ENV decides whether the opener may withdraw; never a
+              // request field
+              environment,
+              operationId: crypto.randomUUID(),
+              actor: actingUser(request),
+            }),
+          );
+        },
+      }),
       route({
         method: 'GET',
         path: '/claims/:claimId',

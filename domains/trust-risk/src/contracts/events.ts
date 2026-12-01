@@ -112,12 +112,28 @@ export const CLAIM_DECIDED = Object.freeze({
   version: 1,
 } as const);
 
-/** A claim was closed after its remediation (FIX-RISK-009 decision D-8); Commerce releases its hold. */
+/**
+ * A claim was closed (FIX-RISK-009 decision D-8); Commerce releases its hold. Published at version 2
+ * since the withdrawal (founder round 31, OD-RISK-009-05 option A; withdrawal plan Part B): version
+ * 1 plus a required `closed_reason` (`DECIDED` after remediation, `WITHDRAWN_IN_ERROR` for a claim
+ * withdrawn as opened in error) with the two codes nullable. Version 1 stays registered so events
+ * already delivered still validate, and is no longer published (`RETIRED_TRUST_RISK_EVENTS`);
+ * Commerce reads both (Part A).
+ */
 export const CLAIM_CLOSED = Object.freeze({
   constant: 'CLAIM_CLOSED',
   eventType: 'fixora.trust_risk.claim_closed',
-  version: 1,
+  version: 2,
 } as const);
+
+/** The versions registered but no longer published: `CLAIM_CLOSED` version 1 (withdrawal Part B). */
+export const RETIRED_TRUST_RISK_EVENTS = Object.freeze([
+  Object.freeze({
+    constant: 'CLAIM_CLOSED',
+    eventType: 'fixora.trust_risk.claim_closed',
+    version: 1,
+  } as const),
+]);
 
 /** The `producer` and registry owner of every Trust & Risk event. */
 export const TRUST_RISK_PRODUCER = 'trust-risk';
@@ -299,3 +315,27 @@ export interface ClaimClosedPayloadV1 {
   readonly policy_version_id: string;
   readonly status: 'CLOSED';
 }
+
+/**
+ * The payload of `fixora.trust_risk.claim_closed` version 2 (OD-RISK-009-05 option A): a decided
+ * close carries both codes, a withdrawal neither.
+ */
+export type ClaimClosedPayloadV2 =
+  | {
+      readonly claim_id: string;
+      readonly work_order_id: string;
+      readonly service_request_id: string;
+      readonly outcome_code: string;
+      readonly policy_version_id: string;
+      readonly closed_reason: 'DECIDED';
+      readonly status: 'CLOSED';
+    }
+  | {
+      readonly claim_id: string;
+      readonly work_order_id: string;
+      readonly service_request_id: string;
+      readonly outcome_code: null;
+      readonly policy_version_id: null;
+      readonly closed_reason: 'WITHDRAWN_IN_ERROR';
+      readonly status: 'CLOSED';
+    };

@@ -8,15 +8,23 @@
 
 ## Status of this row (lead ruling, session A, 2026-11-29)
 
-IN PROGRESS. **Part 1 is this build:** every operation the app can hold today appears in the Sync Center. Acceptance criteria 2 and 3 are met; criterion 1 is met for everything the app can hold today and waits on FIX-TECH-016 Parts 3 and 4 for the rest: evidence metadata with photos (OD-TECH-016-01), non-authoritative notes (G-TECH-016-1) and completion-checklist progress (G-TECH-016-2). Nothing in this plan marks the row DONE; the lead decides at reconciliation.
+IN PROGRESS. **Part 1 is this build:** every operation the app can hold today appears in the Sync Center. Acceptance criteria 2 and 3 are built; criterion 1 is built for everything the app can hold today. Nothing in this plan marks the row DONE; the lead decides at reconciliation.
+
+**Update 2026-11-30 (founder round 31 and lead rulings).** The rest of criterion 1 no longer waits on an open question for the alpha; each kind is a deferral with a revisit point:
+
+- **Evidence metadata with photos:** OD-TECH-016-01 decided, option A for the alpha (founder round 31, 2026-11-29): "Photos are added only while online; nothing of a photo is kept on a technician's device. To be asked again, with counsel, before the paid pilot." The "pending upload" part of criterion 1 is empty by decision.
+- **Non-authoritative notes (G-TECH-016-1):** lead ruling (session A, 2026-11-30): no notes queue for the alpha; no Service Execution note record exists and none is added now; the offline allowlist stays `service.record_finding` only. Revisit together with OD-TECH-016-01 before the paid pilot.
+- **Completion-checklist progress (G-TECH-016-2):** lead ruling (session A, 2026-11-30): no checklist-progress queue for the alpha; it stays tied to G-TECH-012-2 (the founder's list of checklist items), which is not answered. Revisit when G-TECH-012-2 is answered.
+
+The two lead rulings are product mechanics under the owner's adopt-and-report rule, not owner decisions, and may be reopened; both gaps stay registered, marked "ruled for the alpha: nothing queued". The per-criterion status is in the requirement's Parts section.
 
 ## 0. What is left to FIX-TECH-016 Parts 3 and 4 (lead ruling, session A, 2026-11-29)
 
-FIX-TECH-016 Parts 3 and 4 are not built and FIX-TECH-016 stays IN PROGRESS. The Sync Center lists **only what actually exists on the device or in this tab's memory**:
+FIX-TECH-016 Parts 3 and 4 are not built and FIX-TECH-016 stays IN PROGRESS. Since 2026-11-30 they are not built for the alpha by decision and ruling (the update above). The Sync Center lists **only what actually exists on the device or in this tab's memory**:
 
 - **Listed:** findings queued offline (`service.record_finding`, the one allowlisted type), the unresolved sends every screen already keeps as "not confirmed" (seven stores, section 1.1 F4), and the answers of replays this tab received (conflicts, refusals, confirmations; memory only).
-- **Left to Part 3 (OD-TECH-016-01, founder, privacy):** photos or evidence metadata waiting on the device. Nothing of a photo is kept on the device, so the Sync Center has no "pending upload" row, no upload progress, no retry of an upload and no count of photos. The requirement's "pending upload" is therefore empty by construction, and the screen never draws a placeholder row or a "photos: 0" line for it.
-- **Left to Part 4 (G-TECH-016-1, G-TECH-016-2):** notes and completion-checklist progress. No such type is queued, so none is listed and no placeholder is drawn.
+- **Left to Part 3 (OD-TECH-016-01, founder, privacy; decided option A for the alpha, ask again with counsel before the paid pilot):** photos or evidence metadata waiting on the device. Nothing of a photo is kept on the device, so the Sync Center has no "pending upload" row, no upload progress, no retry of an upload and no count of photos. The requirement's "pending upload" is therefore empty by construction, and the screen never draws a placeholder row or a "photos: 0" line for it.
+- **Left to Part 4 (G-TECH-016-1, G-TECH-016-2; ruled for the alpha: nothing queued, 2026-11-30):** notes and completion-checklist progress. No such type is queued, so none is listed and no placeholder is drawn.
 - **Fails closed:** the Sync Center reads the queue through `OfflineQueue.list`, which returns only allowlisted, well-formed entries (FIX-TECH-016 D-1); an entry of any other type is never returned, so a later type cannot appear here until its part adds it to the allowlist and its own sender. When Part 3 or 4 adds a type, it adds its row here (hand-off, section 8).
 
 ## 1. Understanding
@@ -127,6 +135,8 @@ FIX-TECH-016 Parts 3 and 4 (section 0); the service worker and update behaviour 
 | H-1 | When an allowlisted type is added (FIX-TECH-016 Part 3 or 4), it adds its rows to the Sync Center (words, last try, review) and its source-scan exception; until then the scans pin that no photo, upload, evidence, note or checklist word appears in the Sync Center files | FIX-TECH-016 Parts 3 and 4 (note in `FIX-TECH-016.md`) |
 | H-2 | The update strategy must not drop the replay log or the queue while a person reviews them (Client Experience Standard section 11: "migrate or safely reject incompatible pending local state"); a reload drops the log by design (memory only) | FIX-TECH-015 |
 | H-3 | Field observability names `sync_center_viewed`, `sync_send_now`, `sync_review_reapply`, `sync_answer_removed` (route only) | FIX-TECH-019 |
+
+**Hand-off note (2026-11-30).** The "pending upload" part of criterion 1 is empty by decision (OD-TECH-016-01 option A for the alpha, founder round 31). Notes and checklist progress are ruled nothing-to-queue (G-TECH-016-1, G-TECH-016-2, lead, 2026-11-30). When any of these is revisited (OD-TECH-016-01 and G-TECH-016-1 before the paid pilot; G-TECH-016-2 when G-TECH-012-2 is answered) and a type is added to the queue, the Sync Center gets its row then. H-1 stays as written.
 
 ## 9. Review fix round (independent HIGH review of `ea5c73e1`: no blocker, one MAJOR, six MINORs)
 

@@ -8378,7 +8378,7 @@ paths:
     post:
       operationId: closeClaim
       summary: 'Close a claim'
-      description: "CloseClaim (FIX-RISK-009): moves a claim from REMEDIATION to CLOSED at the version the client read. Audited; publishes CLAIM_CLOSED, on which Commerce releases the claim's payout hold. Needs a sign-in within 15 minutes in every environment (OD-RISK-009-03). Staff only. Permission risk.claim.progress."
+      description: "CloseClaim (FIX-RISK-009): moves a claim from REMEDIATION to CLOSED at the version the client read. Audited; publishes CLAIM_CLOSED (version 2, closed_reason DECIDED), on which Commerce releases the claim's payout hold. Needs a sign-in within 15 minutes in every environment (OD-RISK-009-03). Staff only. Permission risk.claim.progress."
       security:
         - bearerAuth: []
       parameters:
@@ -8448,6 +8448,96 @@ paths:
         - AUTH_SESSION_TOO_OLD
         - CLAIM_NOT_FOUND
         - CLAIM_TRANSITION_INVALID
+        - DATABASE_COMMIT_UNKNOWN
+        - DATABASE_SERIALIZATION_FAILURE
+        - DATABASE_STATEMENT_FAILED
+        - DATABASE_UNAVAILABLE
+        - EXPECTED_VERSION_INVALID
+        - EXPECTED_VERSION_REQUIRED
+        - IDEMPOTENCY_KEY_INVALID
+        - IDEMPOTENCY_KEY_REQUIRED
+        - IDEMPOTENCY_KEY_REUSED
+        - IDEMPOTENCY_REQUEST_IN_PROGRESS
+        - INTERNAL_UNEXPECTED
+        - RISK_ACTOR_NOT_PERMITTED
+        - RISK_REQUEST_INVALID
+        - RISK_WRITE_REJECTED
+        - VERSION_CONFLICT
+  /api/v1/manage/claims/{claimId}/withdrawal:
+    post:
+      operationId: withdrawClaim
+      summary: 'Withdraw a claim opened in error'
+      description: "WithdrawClaim (FIX-RISK-009 withdrawal; founder round 25, OD-RISK-009-04 option A): a claim opened in error (a mis-keyed work order, a duplicate) moves from OPEN or EVIDENCE_GATHERING straight to CLOSED at the version the client read, with no outcome. A claim in REVIEW or later is refused (CLAIM_TRANSITION_INVALID). In Production the person who opened the claim may not withdraw it (CLAIM_WITHDRAWAL_SEPARATION_REQUIRED; the configured environment decides, never the request). No reason text is taken: the fixed reason is WITHDRAWN_IN_ERROR. Audited; publishes CLAIM_CLOSED version 2 with closed_reason WITHDRAWN_IN_ERROR, on which Commerce releases the claim's payout hold. Needs a sign-in within 15 minutes in every environment. Staff only. Permission risk.claim.progress."
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: claimId
+          in: path
+          required: true
+          description: The claim id.
+          schema:
+            type: string
+            format: uuid
+        - name: Idempotency-Key
+          in: header
+          required: true
+          description: 'The client key of this mutation (FIX-API-003): a retry with the same key and body within 30 days (FD-14 statement 8) replays the stored result; another body is refused 409; after 30 days the key is forgotten and a retry is a new request.'
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ClaimStepRequest'
+      responses:
+        '200':
+          description: 'Withdrawn.'
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - data
+                  - meta
+                additionalProperties: false
+                properties:
+                  data:
+                    $ref: '#/components/schemas/ClaimResponse'
+                  meta:
+                    $ref: '#/components/schemas/ResponseMeta'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+      x-fixora-error-codes:
+        - API_ACTOR_NOT_REGISTERED
+        - API_BODY_INVALID_JSON
+        - API_BODY_TOO_LARGE
+        - API_REQUEST_TIMEOUT
+        - API_UNSUPPORTED_MEDIA_TYPE
+        - AUTH_AUTHORIZER_UNAVAILABLE
+        - AUTH_CREDENTIAL_EXPIRED
+        - AUTH_CREDENTIAL_INVALID
+        - AUTH_FORBIDDEN
+        - AUTH_MULTI_FACTOR_REQUIRED
+        - AUTH_PROVIDER_UNAVAILABLE
+        - AUTH_RECENT_SIGN_IN_REQUIRED
+        - AUTH_REQUIRED
+        - AUTH_SESSION_TOO_OLD
+        - CLAIM_NOT_FOUND
+        - CLAIM_TRANSITION_INVALID
+        - CLAIM_WITHDRAWAL_SEPARATION_REQUIRED
         - DATABASE_COMMIT_UNKNOWN
         - DATABASE_SERIALIZATION_FAILURE
         - DATABASE_STATEMENT_FAILED
@@ -19858,7 +19948,7 @@ paths:
     get:
       operationId: getServiceOutcome
       summary: 'Get the service outcome'
-      description: "GetServiceOutcome: the outcome nothing supersedes, or null. FIX-HO-014 D-2 (OD-W7-09 placeholder C): of the household, only the request's creator reads it; any other household viewer answers 403 AUTH_FORBIDDEN, as a caller who may not view the property. FIX-HO-014 Part 2: it also states the work order's version and whether the caller may sign off now (can_sign_off; the sign-off command's own steps and its independence check, asked after the read; a failed read of the technician while a sign-off is possible is SERVICE_PORT_UNAVAILABLE). Permission work-order.read."
+      description: "GetServiceOutcome: the outcome nothing supersedes, or null. FIX-HO-014 D-2 (OD-W7-09 placeholder C): of the household, only the request's creator reads it; any other household viewer answers 403 AUTH_FORBIDDEN, as a caller who may not view the property. FIX-HO-014 Part 2: it also states the work order's version and whether the caller may sign off now (can_sign_off; the sign-off command's own steps and its independence check, asked after the read; a failed read of the technician while a sign-off is possible is SERVICE_PORT_UNAVAILABLE). FIX-HO-014 hand-off H-8: it also states whether the caller may report a problem now (can_report_problem; RecordCustomerConcern's state rule and the same independence check; a failed read of the technician while a statement is possible is SERVICE_PORT_UNAVAILABLE). Permission work-order.read."
       security:
         - bearerAuth: []
       parameters:
@@ -21992,6 +22082,828 @@ paths:
         - ENGAGEMENT_NOTIFICATION_NOT_FOUND
         - ENGAGEMENT_REQUEST_INVALID
         - INTERNAL_UNEXPECTED
+  /api/v1/manage/ops/queues:
+    get:
+      operationId: listOpsQueues
+      summary: 'List the Operations queues (staff)'
+      description: 'ListOpsQueues (Operations specification section 8; FIX-OPS-002 D-2): every queue, one per case kind (OD-W8-15 A), with its count of cases that are not CLOSED and the opened_at of the oldest of them (OD-W8-05 B: age only, no target). Permission ops-queue.read. A staff route: two sign-in factors and the staff session age; not a power action (OD-W8-24 A).'
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: 'OK.'
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - data
+                  - meta
+                additionalProperties: false
+                properties:
+                  data:
+                    $ref: '#/components/schemas/OpsQueueListResponse'
+                  meta:
+                    $ref: '#/components/schemas/ResponseMeta'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+      x-fixora-error-codes:
+        - API_ACTOR_NOT_REGISTERED
+        - API_REQUEST_TIMEOUT
+        - AUTH_AUTHORIZER_UNAVAILABLE
+        - AUTH_CREDENTIAL_EXPIRED
+        - AUTH_CREDENTIAL_INVALID
+        - AUTH_FORBIDDEN
+        - AUTH_MULTI_FACTOR_REQUIRED
+        - AUTH_PROVIDER_UNAVAILABLE
+        - AUTH_REQUIRED
+        - AUTH_SESSION_TOO_OLD
+        - DATABASE_COMMIT_UNKNOWN
+        - DATABASE_SERIALIZATION_FAILURE
+        - DATABASE_STATEMENT_FAILED
+        - DATABASE_UNAVAILABLE
+        - INTERNAL_UNEXPECTED
+        - OPERATIONS_REQUEST_INVALID
+  /api/v1/manage/ops/queues/{queueId}/cases:
+    get:
+      operationId: listOpsQueueCases
+      summary: "List a queue's open cases (staff)"
+      description: "ListOpsQueues, one queue's page (FIX-OPS-002 D-2): the queue's cases that are not CLOSED, oldest first, with has_more. No other query parameter is accepted. Permission ops-queue.read. A staff route: two sign-in factors and the staff session age; not a power action (OD-W8-24 A)."
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: queueId
+          in: path
+          required: true
+          description: 'The queue id.'
+          schema:
+            type: string
+            format: uuid
+        - name: limit
+          in: query
+          required: false
+          description: 'The page size, 1 to 100; 50 when absent. Another value is refused 400.'
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+      responses:
+        '200':
+          description: 'OK.'
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - data
+                  - meta
+                additionalProperties: false
+                properties:
+                  data:
+                    $ref: '#/components/schemas/OpsQueueCasePageResponse'
+                  meta:
+                    $ref: '#/components/schemas/ResponseMeta'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+      x-fixora-error-codes:
+        - API_ACTOR_NOT_REGISTERED
+        - API_REQUEST_TIMEOUT
+        - AUTH_AUTHORIZER_UNAVAILABLE
+        - AUTH_CREDENTIAL_EXPIRED
+        - AUTH_CREDENTIAL_INVALID
+        - AUTH_FORBIDDEN
+        - AUTH_MULTI_FACTOR_REQUIRED
+        - AUTH_PROVIDER_UNAVAILABLE
+        - AUTH_REQUIRED
+        - AUTH_SESSION_TOO_OLD
+        - DATABASE_COMMIT_UNKNOWN
+        - DATABASE_SERIALIZATION_FAILURE
+        - DATABASE_STATEMENT_FAILED
+        - DATABASE_UNAVAILABLE
+        - INTERNAL_UNEXPECTED
+        - OPERATIONS_QUEUE_NOT_FOUND
+        - OPERATIONS_REQUEST_INVALID
+  /api/v1/manage/ops/cases:
+    post:
+      operationId: createOpsCase
+      summary: 'Open an Operations case (staff)'
+      description: "CreateOpsCase (Operations specification section 7; FIX-OPS-002 D-3, D-5, D-9): opens a case OPEN in its kind's queue about a record of another domain, by reference only (invariant 1). One case per subject and kind while it is not CLOSED (OD-W8-14 A): another is refused 409 OPERATIONS_CASE_DUPLICATE naming the open case. Permission ops-case.create. A staff route: two sign-in factors and the staff session age; not a power action (OD-W8-24 A)."
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: Idempotency-Key
+          in: header
+          required: true
+          description: 'The client key of this mutation (FIX-API-003): a retry with the same key and body within 30 days (FD-14 statement 8) replays the stored result; another body is refused 409; after 30 days the key is forgotten and a retry is a new request.'
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateOpsCaseRequest'
+      responses:
+        '201':
+          description: 'Created.'
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - data
+                  - meta
+                additionalProperties: false
+                properties:
+                  data:
+                    $ref: '#/components/schemas/OpsCaseCommandResponse'
+                  meta:
+                    $ref: '#/components/schemas/ResponseMeta'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+      x-fixora-error-codes:
+        - API_ACTOR_NOT_REGISTERED
+        - API_BODY_INVALID_JSON
+        - API_BODY_TOO_LARGE
+        - API_REQUEST_TIMEOUT
+        - API_UNSUPPORTED_MEDIA_TYPE
+        - AUTH_AUTHORIZER_UNAVAILABLE
+        - AUTH_CREDENTIAL_EXPIRED
+        - AUTH_CREDENTIAL_INVALID
+        - AUTH_FORBIDDEN
+        - AUTH_MULTI_FACTOR_REQUIRED
+        - AUTH_PROVIDER_UNAVAILABLE
+        - AUTH_REQUIRED
+        - AUTH_SESSION_TOO_OLD
+        - DATABASE_COMMIT_UNKNOWN
+        - DATABASE_SERIALIZATION_FAILURE
+        - DATABASE_STATEMENT_FAILED
+        - DATABASE_UNAVAILABLE
+        - IDEMPOTENCY_KEY_INVALID
+        - IDEMPOTENCY_KEY_REQUIRED
+        - IDEMPOTENCY_KEY_REUSED
+        - IDEMPOTENCY_REQUEST_IN_PROGRESS
+        - INTERNAL_UNEXPECTED
+        - OPERATIONS_CASE_DUPLICATE
+        - OPERATIONS_CASE_KIND_UNKNOWN
+        - OPERATIONS_REQUEST_INVALID
+        - OPERATIONS_SUBJECT_TYPE_NOT_ALLOWED
+        - OPERATIONS_WRITE_CONFLICT
+        - OPERATIONS_WRITE_REJECTED
+  /api/v1/manage/ops/cases/{caseId}:
+    get:
+      operationId: getOpsCase
+      summary: 'Read an Operations case (staff)'
+      description: 'GetOpsCase (Operations specification section 8; FIX-OPS-002 D-15): the case, its current assignment, its assignment history, its escalations and its internal notes. Notes are staff only and never shown to customers (OD-W8-07 A); every read is recorded in the audit history with the number of notes shown, never their text. Permission ops-case.read. A staff route: two sign-in factors and the staff session age; not a power action (OD-W8-24 A).'
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: caseId
+          in: path
+          required: true
+          description: 'The case id.'
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: 'OK.'
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - data
+                  - meta
+                additionalProperties: false
+                properties:
+                  data:
+                    $ref: '#/components/schemas/OpsCaseViewResponse'
+                  meta:
+                    $ref: '#/components/schemas/ResponseMeta'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+      x-fixora-error-codes:
+        - API_ACTOR_NOT_REGISTERED
+        - API_REQUEST_TIMEOUT
+        - AUTH_AUTHORIZER_UNAVAILABLE
+        - AUTH_CREDENTIAL_EXPIRED
+        - AUTH_CREDENTIAL_INVALID
+        - AUTH_FORBIDDEN
+        - AUTH_MULTI_FACTOR_REQUIRED
+        - AUTH_PROVIDER_UNAVAILABLE
+        - AUTH_REQUIRED
+        - AUTH_SESSION_TOO_OLD
+        - DATABASE_COMMIT_UNKNOWN
+        - DATABASE_SERIALIZATION_FAILURE
+        - DATABASE_STATEMENT_FAILED
+        - DATABASE_UNAVAILABLE
+        - INTERNAL_UNEXPECTED
+        - OPERATIONS_CASE_NOT_FOUND
+        - OPERATIONS_REQUEST_INVALID
+  /api/v1/manage/ops/cases/{caseId}/sla-status:
+    get:
+      operationId: getOpsCaseSlaStatus
+      summary: "Read a case's age (staff)"
+      description: "GetSLAStatus (Operations specification section 8) under OD-W8-05 B: the case's age from opened_at, measured now. No SLA target exists and none is returned. Permission ops-case.read. A staff route: two sign-in factors and the staff session age; not a power action (OD-W8-24 A)."
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: caseId
+          in: path
+          required: true
+          description: 'The case id.'
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: 'OK.'
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - data
+                  - meta
+                additionalProperties: false
+                properties:
+                  data:
+                    $ref: '#/components/schemas/OpsCaseSlaStatusResponse'
+                  meta:
+                    $ref: '#/components/schemas/ResponseMeta'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+      x-fixora-error-codes:
+        - API_ACTOR_NOT_REGISTERED
+        - API_REQUEST_TIMEOUT
+        - AUTH_AUTHORIZER_UNAVAILABLE
+        - AUTH_CREDENTIAL_EXPIRED
+        - AUTH_CREDENTIAL_INVALID
+        - AUTH_FORBIDDEN
+        - AUTH_MULTI_FACTOR_REQUIRED
+        - AUTH_PROVIDER_UNAVAILABLE
+        - AUTH_REQUIRED
+        - AUTH_SESSION_TOO_OLD
+        - DATABASE_COMMIT_UNKNOWN
+        - DATABASE_SERIALIZATION_FAILURE
+        - DATABASE_STATEMENT_FAILED
+        - DATABASE_UNAVAILABLE
+        - INTERNAL_UNEXPECTED
+        - OPERATIONS_CASE_NOT_FOUND
+        - OPERATIONS_REQUEST_INVALID
+  /api/v1/manage/ops/cases/{caseId}/manual-actions:
+    get:
+      operationId: getOpsCaseManualActions
+      summary: "Read a case's manual actions (staff)"
+      description: 'GetManualActionHistory (Operations specification section 8): the manual actions recorded for the case, oldest first. No manual action can be proposed until FIX-OPS-002 Part 2 (G-OPS-002-1), so the list is empty today. Permission ops-case.read. A staff route: two sign-in factors and the staff session age; not a power action (OD-W8-24 A).'
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: caseId
+          in: path
+          required: true
+          description: 'The case id.'
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: 'OK.'
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - data
+                  - meta
+                additionalProperties: false
+                properties:
+                  data:
+                    $ref: '#/components/schemas/OpsManualActionHistoryResponse'
+                  meta:
+                    $ref: '#/components/schemas/ResponseMeta'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+      x-fixora-error-codes:
+        - API_ACTOR_NOT_REGISTERED
+        - API_REQUEST_TIMEOUT
+        - AUTH_AUTHORIZER_UNAVAILABLE
+        - AUTH_CREDENTIAL_EXPIRED
+        - AUTH_CREDENTIAL_INVALID
+        - AUTH_FORBIDDEN
+        - AUTH_MULTI_FACTOR_REQUIRED
+        - AUTH_PROVIDER_UNAVAILABLE
+        - AUTH_REQUIRED
+        - AUTH_SESSION_TOO_OLD
+        - DATABASE_COMMIT_UNKNOWN
+        - DATABASE_SERIALIZATION_FAILURE
+        - DATABASE_STATEMENT_FAILED
+        - DATABASE_UNAVAILABLE
+        - INTERNAL_UNEXPECTED
+        - OPERATIONS_CASE_NOT_FOUND
+        - OPERATIONS_REQUEST_INVALID
+  /api/v1/manage/ops/cases/{caseId}/assignment:
+    post:
+      operationId: assignOpsCase
+      summary: 'Assign or take an Operations case (staff)'
+      description: 'AssignOpsCase (Operations specification section 7; FIX-OPS-002 D-4, D-8, D-14): assigns the case to a person, or to the caller (a take). OPEN moves to ASSIGNED; in another open state it is a reassignment with the state unchanged. The assignee gains no permission from it (invariant 5). Assigning the current assignee again is refused 409. Permission ops-case.assign. A staff route: two sign-in factors and the staff session age; not a power action (OD-W8-24 A).'
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: caseId
+          in: path
+          required: true
+          description: 'The case id.'
+          schema:
+            type: string
+            format: uuid
+        - name: Idempotency-Key
+          in: header
+          required: true
+          description: 'The client key of this mutation (FIX-API-003): a retry with the same key and body within 30 days (FD-14 statement 8) replays the stored result; another body is refused 409; after 30 days the key is forgotten and a retry is a new request.'
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AssignOpsCaseRequest'
+      responses:
+        '200':
+          description: 'OK.'
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - data
+                  - meta
+                additionalProperties: false
+                properties:
+                  data:
+                    $ref: '#/components/schemas/OpsCaseCommandResponse'
+                  meta:
+                    $ref: '#/components/schemas/ResponseMeta'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+      x-fixora-error-codes:
+        - API_ACTOR_NOT_REGISTERED
+        - API_BODY_INVALID_JSON
+        - API_BODY_TOO_LARGE
+        - API_REQUEST_TIMEOUT
+        - API_UNSUPPORTED_MEDIA_TYPE
+        - AUTH_AUTHORIZER_UNAVAILABLE
+        - AUTH_CREDENTIAL_EXPIRED
+        - AUTH_CREDENTIAL_INVALID
+        - AUTH_FORBIDDEN
+        - AUTH_MULTI_FACTOR_REQUIRED
+        - AUTH_PROVIDER_UNAVAILABLE
+        - AUTH_REQUIRED
+        - AUTH_SESSION_TOO_OLD
+        - DATABASE_COMMIT_UNKNOWN
+        - DATABASE_SERIALIZATION_FAILURE
+        - DATABASE_STATEMENT_FAILED
+        - DATABASE_UNAVAILABLE
+        - EXPECTED_VERSION_INVALID
+        - EXPECTED_VERSION_REQUIRED
+        - IDEMPOTENCY_KEY_INVALID
+        - IDEMPOTENCY_KEY_REQUIRED
+        - IDEMPOTENCY_KEY_REUSED
+        - IDEMPOTENCY_REQUEST_IN_PROGRESS
+        - INTERNAL_UNEXPECTED
+        - OPERATIONS_CASE_ALREADY_ASSIGNED
+        - OPERATIONS_CASE_MOVE_NOT_ALLOWED
+        - OPERATIONS_CASE_NOT_FOUND
+        - OPERATIONS_REQUEST_INVALID
+        - OPERATIONS_WRITE_CONFLICT
+        - OPERATIONS_WRITE_REJECTED
+        - VERSION_CONFLICT
+  /api/v1/manage/ops/cases/{caseId}/escalations:
+    post:
+      operationId: escalateOpsCase
+      summary: 'Escalate an Operations case (staff)'
+      description: "EscalateOpsCase (Operations specification section 7; FIX-OPS-002 D-4, D-13): records an escalation with a reason code and moves the case to ESCALATED. The reason is one of the owner's closed list; no list exists yet (OD-OPS-002-01), so every escalation is refused 400 OPERATIONS_ESCALATION_REASON_UNKNOWN and nothing is written. Permission ops-case.escalate. A staff route: two sign-in factors and the staff session age; not a power action (OD-W8-24 A)."
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: caseId
+          in: path
+          required: true
+          description: 'The case id.'
+          schema:
+            type: string
+            format: uuid
+        - name: Idempotency-Key
+          in: header
+          required: true
+          description: 'The client key of this mutation (FIX-API-003): a retry with the same key and body within 30 days (FD-14 statement 8) replays the stored result; another body is refused 409; after 30 days the key is forgotten and a retry is a new request.'
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/EscalateOpsCaseRequest'
+      responses:
+        '200':
+          description: 'OK.'
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - data
+                  - meta
+                additionalProperties: false
+                properties:
+                  data:
+                    $ref: '#/components/schemas/OpsCaseCommandResponse'
+                  meta:
+                    $ref: '#/components/schemas/ResponseMeta'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+      x-fixora-error-codes:
+        - API_ACTOR_NOT_REGISTERED
+        - API_BODY_INVALID_JSON
+        - API_BODY_TOO_LARGE
+        - API_REQUEST_TIMEOUT
+        - API_UNSUPPORTED_MEDIA_TYPE
+        - AUTH_AUTHORIZER_UNAVAILABLE
+        - AUTH_CREDENTIAL_EXPIRED
+        - AUTH_CREDENTIAL_INVALID
+        - AUTH_FORBIDDEN
+        - AUTH_MULTI_FACTOR_REQUIRED
+        - AUTH_PROVIDER_UNAVAILABLE
+        - AUTH_REQUIRED
+        - AUTH_SESSION_TOO_OLD
+        - DATABASE_COMMIT_UNKNOWN
+        - DATABASE_SERIALIZATION_FAILURE
+        - DATABASE_STATEMENT_FAILED
+        - DATABASE_UNAVAILABLE
+        - EXPECTED_VERSION_INVALID
+        - EXPECTED_VERSION_REQUIRED
+        - IDEMPOTENCY_KEY_INVALID
+        - IDEMPOTENCY_KEY_REQUIRED
+        - IDEMPOTENCY_KEY_REUSED
+        - IDEMPOTENCY_REQUEST_IN_PROGRESS
+        - INTERNAL_UNEXPECTED
+        - OPERATIONS_CASE_MOVE_NOT_ALLOWED
+        - OPERATIONS_CASE_NOT_FOUND
+        - OPERATIONS_ESCALATION_REASON_UNKNOWN
+        - OPERATIONS_REQUEST_INVALID
+        - OPERATIONS_WRITE_CONFLICT
+        - OPERATIONS_WRITE_REJECTED
+        - VERSION_CONFLICT
+  /api/v1/manage/ops/cases/{caseId}/notes:
+    post:
+      operationId: addOpsCaseNote
+      summary: 'Add an internal note to an Operations case (staff)'
+      description: "AddInternalNote (Operations specification section 7; OD-W8-07 A): free text, staff only, never shown to customers, append only (a correction is a later note). Refused on a CLOSED case. The note's text is never logged or audited. Permission ops-case.note.add. A staff route: two sign-in factors and the staff session age; not a power action (OD-W8-24 A)."
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: caseId
+          in: path
+          required: true
+          description: 'The case id.'
+          schema:
+            type: string
+            format: uuid
+        - name: Idempotency-Key
+          in: header
+          required: true
+          description: 'The client key of this mutation (FIX-API-003): a retry with the same key and body within 30 days (FD-14 statement 8) replays the stored result; another body is refused 409; after 30 days the key is forgotten and a retry is a new request.'
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AddOpsCaseNoteRequest'
+      responses:
+        '200':
+          description: 'OK.'
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - data
+                  - meta
+                additionalProperties: false
+                properties:
+                  data:
+                    $ref: '#/components/schemas/OpsCaseCommandResponse'
+                  meta:
+                    $ref: '#/components/schemas/ResponseMeta'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+      x-fixora-error-codes:
+        - API_ACTOR_NOT_REGISTERED
+        - API_BODY_INVALID_JSON
+        - API_BODY_TOO_LARGE
+        - API_REQUEST_TIMEOUT
+        - API_UNSUPPORTED_MEDIA_TYPE
+        - AUTH_AUTHORIZER_UNAVAILABLE
+        - AUTH_CREDENTIAL_EXPIRED
+        - AUTH_CREDENTIAL_INVALID
+        - AUTH_FORBIDDEN
+        - AUTH_MULTI_FACTOR_REQUIRED
+        - AUTH_PROVIDER_UNAVAILABLE
+        - AUTH_REQUIRED
+        - AUTH_SESSION_TOO_OLD
+        - DATABASE_COMMIT_UNKNOWN
+        - DATABASE_SERIALIZATION_FAILURE
+        - DATABASE_STATEMENT_FAILED
+        - DATABASE_UNAVAILABLE
+        - EXPECTED_VERSION_INVALID
+        - EXPECTED_VERSION_REQUIRED
+        - IDEMPOTENCY_KEY_INVALID
+        - IDEMPOTENCY_KEY_REQUIRED
+        - IDEMPOTENCY_KEY_REUSED
+        - IDEMPOTENCY_REQUEST_IN_PROGRESS
+        - INTERNAL_UNEXPECTED
+        - OPERATIONS_CASE_MOVE_NOT_ALLOWED
+        - OPERATIONS_CASE_NOT_FOUND
+        - OPERATIONS_REQUEST_INVALID
+        - OPERATIONS_WRITE_CONFLICT
+        - OPERATIONS_WRITE_REJECTED
+        - VERSION_CONFLICT
+  /api/v1/manage/ops/cases/{caseId}/resolution:
+    post:
+      operationId: resolveOpsCase
+      summary: 'Resolve an Operations case (staff)'
+      description: 'ResolveOpsCase (Operations specification section 7; FIX-OPS-002 D-4): moves a case someone took (not OPEN) to RESOLVED. Permission ops-case.resolve. A staff route: two sign-in factors and the staff session age; not a power action (OD-W8-24 A).'
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: caseId
+          in: path
+          required: true
+          description: 'The case id.'
+          schema:
+            type: string
+            format: uuid
+        - name: Idempotency-Key
+          in: header
+          required: true
+          description: 'The client key of this mutation (FIX-API-003): a retry with the same key and body within 30 days (FD-14 statement 8) replays the stored result; another body is refused 409; after 30 days the key is forgotten and a retry is a new request.'
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/OpsCaseVersionRequest'
+      responses:
+        '200':
+          description: 'OK.'
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - data
+                  - meta
+                additionalProperties: false
+                properties:
+                  data:
+                    $ref: '#/components/schemas/OpsCaseCommandResponse'
+                  meta:
+                    $ref: '#/components/schemas/ResponseMeta'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+      x-fixora-error-codes:
+        - API_ACTOR_NOT_REGISTERED
+        - API_BODY_INVALID_JSON
+        - API_BODY_TOO_LARGE
+        - API_REQUEST_TIMEOUT
+        - API_UNSUPPORTED_MEDIA_TYPE
+        - AUTH_AUTHORIZER_UNAVAILABLE
+        - AUTH_CREDENTIAL_EXPIRED
+        - AUTH_CREDENTIAL_INVALID
+        - AUTH_FORBIDDEN
+        - AUTH_MULTI_FACTOR_REQUIRED
+        - AUTH_PROVIDER_UNAVAILABLE
+        - AUTH_REQUIRED
+        - AUTH_SESSION_TOO_OLD
+        - DATABASE_COMMIT_UNKNOWN
+        - DATABASE_SERIALIZATION_FAILURE
+        - DATABASE_STATEMENT_FAILED
+        - DATABASE_UNAVAILABLE
+        - EXPECTED_VERSION_INVALID
+        - EXPECTED_VERSION_REQUIRED
+        - IDEMPOTENCY_KEY_INVALID
+        - IDEMPOTENCY_KEY_REQUIRED
+        - IDEMPOTENCY_KEY_REUSED
+        - IDEMPOTENCY_REQUEST_IN_PROGRESS
+        - INTERNAL_UNEXPECTED
+        - OPERATIONS_CASE_MOVE_NOT_ALLOWED
+        - OPERATIONS_CASE_NOT_FOUND
+        - OPERATIONS_CASE_NOT_TAKEN
+        - OPERATIONS_REQUEST_INVALID
+        - OPERATIONS_WRITE_CONFLICT
+        - OPERATIONS_WRITE_REJECTED
+        - VERSION_CONFLICT
+  /api/v1/manage/ops/cases/{caseId}/closure:
+    post:
+      operationId: closeOpsCase
+      summary: 'Close a resolved Operations case (staff)'
+      description: 'CloseOpsCase (Operations specification section 7): RESOLVED moves to CLOSED; a CLOSED case takes no further command. Permission ops-case.close. A staff route: two sign-in factors and the staff session age; not a power action (OD-W8-24 A).'
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: caseId
+          in: path
+          required: true
+          description: 'The case id.'
+          schema:
+            type: string
+            format: uuid
+        - name: Idempotency-Key
+          in: header
+          required: true
+          description: 'The client key of this mutation (FIX-API-003): a retry with the same key and body within 30 days (FD-14 statement 8) replays the stored result; another body is refused 409; after 30 days the key is forgotten and a retry is a new request.'
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/OpsCaseVersionRequest'
+      responses:
+        '200':
+          description: 'OK.'
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - data
+                  - meta
+                additionalProperties: false
+                properties:
+                  data:
+                    $ref: '#/components/schemas/OpsCaseCommandResponse'
+                  meta:
+                    $ref: '#/components/schemas/ResponseMeta'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+      x-fixora-error-codes:
+        - API_ACTOR_NOT_REGISTERED
+        - API_BODY_INVALID_JSON
+        - API_BODY_TOO_LARGE
+        - API_REQUEST_TIMEOUT
+        - API_UNSUPPORTED_MEDIA_TYPE
+        - AUTH_AUTHORIZER_UNAVAILABLE
+        - AUTH_CREDENTIAL_EXPIRED
+        - AUTH_CREDENTIAL_INVALID
+        - AUTH_FORBIDDEN
+        - AUTH_MULTI_FACTOR_REQUIRED
+        - AUTH_PROVIDER_UNAVAILABLE
+        - AUTH_REQUIRED
+        - AUTH_SESSION_TOO_OLD
+        - DATABASE_COMMIT_UNKNOWN
+        - DATABASE_SERIALIZATION_FAILURE
+        - DATABASE_STATEMENT_FAILED
+        - DATABASE_UNAVAILABLE
+        - EXPECTED_VERSION_INVALID
+        - EXPECTED_VERSION_REQUIRED
+        - IDEMPOTENCY_KEY_INVALID
+        - IDEMPOTENCY_KEY_REQUIRED
+        - IDEMPOTENCY_KEY_REUSED
+        - IDEMPOTENCY_REQUEST_IN_PROGRESS
+        - INTERNAL_UNEXPECTED
+        - OPERATIONS_CASE_MOVE_NOT_ALLOWED
+        - OPERATIONS_CASE_NOT_FOUND
+        - OPERATIONS_REQUEST_INVALID
+        - OPERATIONS_WRITE_CONFLICT
+        - OPERATIONS_WRITE_REJECTED
+        - VERSION_CONFLICT
 components:
   securitySchemes:
     bearerAuth:
@@ -25596,7 +26508,7 @@ components:
           pattern: '^[A-Z][A-Z0-9_]{0,63}$'
           maxLength: 64
     ClaimResponse:
-      description: 'A claim (FIX-RISK-009): references to the work order, its service request and an optional incident, the status, the outcome code and the v<n> label of the trust-risk.claim-outcomes version that listed it (both null before the decision) and instants. No free text, operation or actor.'
+      description: 'A claim (FIX-RISK-009): references to the work order, its service request and an optional incident, the status, the outcome code and the v<n> label of the trust-risk.claim-outcomes version that listed it (both null before the decision, and on a claim withdrawn as opened in error, which is CLOSED with neither) and instants. No free text, operation or actor.'
       type: object
       required:
         - claim_id
@@ -30140,14 +31052,15 @@ components:
                   minimum: { type: integer, minimum: 1 }
                   verified_count: { type: integer, minimum: 0 }
     ServiceOutcomeViewResponse:
-      description: "The outcome nothing supersedes, or null while none is recorded; the work order's version (the expected_version a sign-off sends back) and whether the caller may sign off now (FIX-HO-014 Part 2: the request's creator only, by the command's own steps; false for every other viewer and wherever no sign-off statement is served, OD-W7-13)."
+      description: "The outcome nothing supersedes, or null while none is recorded; the work order's version (the expected_version a sign-off or a statement of a problem sends back), whether the caller may sign off now (FIX-HO-014 Part 2: the request's creator only, by the command's own steps; false for every other viewer and wherever no sign-off statement is served, OD-W7-13) and whether the caller may report a problem now (FIX-HO-014 hand-off H-8: RecordCustomerConcern's own steps, the request's creator only, independent of the technician, in COMPLETED and CUSTOMER_REVIEW; false for every other viewer)."
       type: object
-      required: [work_order_id, outcome, work_order_version, can_sign_off]
+      required: [work_order_id, outcome, work_order_version, can_sign_off, can_report_problem]
       additionalProperties: false
       properties:
         work_order_id: { type: string, format: uuid }
         work_order_version: { type: integer, minimum: 1 }
         can_sign_off: { type: boolean }
+        can_report_problem: { type: boolean }
         outcome:
           type: [object, 'null']
           required: [id, work_order_id, outcome_code, summary, recorded_at, supersedes_outcome_id]
@@ -30409,6 +31322,255 @@ components:
               outcome: { type: [string, 'null'] }
               outcome_recorded_at: { type: [string, 'null'], format: date-time }
         awaiting: { type: [string, 'null'], enum: [AWAIT_ANSWER, NEEDS_PERSON, null] }
+    CreateOpsCaseRequest:
+      description: 'A new Operations case (FIX-OPS-002 D-3): a case kind of the closed catalogue and a record of another domain by reference. The subject type must be one the kind allows.'
+      type: object
+      required: [case_kind, subject_type, subject_id]
+      additionalProperties: false
+      properties:
+        case_kind:
+          type: string
+          enum:
+            [DISPATCH, CREDENTIAL, SERVICE_RECOVERY, NOTIFICATION_FAILURE, SAFETY, COMPLAINT_CLAIM]
+        subject_type:
+          type: string
+          enum:
+            [
+              CLAIM,
+              COMPLAINT,
+              DIAGNOSTIC_CASE,
+              NOTIFICATION,
+              SERVICE_REQUEST,
+              TECHNICIAN,
+              WORK_ORDER,
+            ]
+        subject_id: { type: string, format: uuid }
+    AssignOpsCaseRequest:
+      description: "Assign the case at the version the client read (FIX-API-004); the caller's own id is a take."
+      type: object
+      required: [assignee_user_id, expected_version]
+      additionalProperties: false
+      properties:
+        assignee_user_id: { type: string, format: uuid }
+        expected_version: { type: integer, minimum: 1 }
+    EscalateOpsCaseRequest:
+      description: "Escalate the case at the version the client read, with a reason code of the owner's closed list (none exists yet: OD-OPS-002-01)."
+      type: object
+      required: [reason_code, expected_version]
+      additionalProperties: false
+      properties:
+        reason_code: { type: string, pattern: '^[A-Z][A-Z0-9_]{0,63}$' }
+        expected_version: { type: integer, minimum: 1 }
+    AddOpsCaseNoteRequest:
+      description: 'An internal note at the case version the client read: free text of 1 to 4000 characters with at least one that is not whitespace (staff only, OD-W8-07 A).'
+      type: object
+      required: [body_text, expected_version]
+      additionalProperties: false
+      properties:
+        body_text: { type: string, minLength: 1, maxLength: 4000 }
+        expected_version: { type: integer, minimum: 1 }
+    OpsCaseVersionRequest:
+      description: 'A case command at the version the client read (FIX-API-004).'
+      type: object
+      required: [expected_version]
+      additionalProperties: false
+      properties:
+        expected_version: { type: integer, minimum: 1 }
+    OpsCaseSummary:
+      description: 'An Operations case: its kind, the record it is about (a reference), its queue, state and version.'
+      type: object
+      required:
+        [
+          id,
+          case_kind,
+          subject_type,
+          subject_id,
+          ops_queue_id,
+          state,
+          state_changed_at,
+          opened_at,
+          version,
+        ]
+      additionalProperties: false
+      properties:
+        id: { type: string, format: uuid }
+        case_kind: { type: string }
+        subject_type: { type: string }
+        subject_id: { type: string, format: uuid }
+        ops_queue_id: { type: [string, 'null'], format: uuid }
+        state:
+          type: string
+          enum:
+            [
+              OPEN,
+              ASSIGNED,
+              IN_PROGRESS,
+              WAITING_EXTERNAL,
+              WAITING_CUSTOMER,
+              RESOLVED,
+              CLOSED,
+              ESCALATED,
+            ]
+        state_changed_at: { type: string, format: date-time }
+        opened_at: { type: string, format: date-time }
+        version: { type: integer, minimum: 1 }
+    OpsCaseCommandResponse:
+      description: 'The case after the command, and the id of the assignment, escalation or note it wrote.'
+      type: object
+      required: [case]
+      additionalProperties: false
+      properties:
+        case: { $ref: '#/components/schemas/OpsCaseSummary' }
+        assignment_id: { type: string, format: uuid }
+        escalation_id: { type: string, format: uuid }
+        note_id: { type: string, format: uuid }
+    OpsAssignmentView:
+      description: 'An assignment of a case: who holds it, who assigned it, when it started and ended.'
+      type: object
+      required: [id, assignee_user_id, assigned_by_user_id, assigned_at, ended_at]
+      additionalProperties: false
+      properties:
+        id: { type: string, format: uuid }
+        assignee_user_id: { type: string, format: uuid }
+        assigned_by_user_id: { type: string, format: uuid }
+        assigned_at: { type: string, format: date-time }
+        ended_at: { type: [string, 'null'], format: date-time }
+    OpsCaseViewResponse:
+      description: 'An Operations case for staff: the case, its current assignment, assignment history, escalations and internal notes (staff only, OD-W8-07 A).'
+      type: object
+      required: [case, current_assignment, assignments, escalations, notes]
+      additionalProperties: false
+      properties:
+        case: { $ref: '#/components/schemas/OpsCaseSummary' }
+        current_assignment:
+          description: 'The assignment that has not ended, or null.'
+          type: [object, 'null']
+          required: [id, assignee_user_id, assigned_by_user_id, assigned_at, ended_at]
+          additionalProperties: false
+          properties:
+            id: { type: string, format: uuid }
+            assignee_user_id: { type: string, format: uuid }
+            assigned_by_user_id: { type: string, format: uuid }
+            assigned_at: { type: string, format: date-time }
+            ended_at: { type: 'null' }
+        assignments:
+          type: array
+          items: { $ref: '#/components/schemas/OpsAssignmentView' }
+        escalations:
+          type: array
+          items:
+            type: object
+            required: [id, escalated_by_user_id, reason_code, escalated_at]
+            additionalProperties: false
+            properties:
+              id: { type: string, format: uuid }
+              escalated_by_user_id: { type: string, format: uuid }
+              reason_code: { type: string }
+              escalated_at: { type: string, format: date-time }
+        notes:
+          type: array
+          items:
+            type: object
+            required: [id, author_user_id, body_text, written_at]
+            additionalProperties: false
+            properties:
+              id: { type: string, format: uuid }
+              author_user_id: { type: string, format: uuid }
+              body_text: { type: string }
+              written_at: { type: string, format: date-time }
+    OpsQueueListResponse:
+      description: 'Every Operations queue with its count of cases that are not CLOSED and the opened_at of the oldest (age only, OD-W8-05 B).'
+      type: object
+      required: [queues]
+      additionalProperties: false
+      properties:
+        queues:
+          type: array
+          items:
+            type: object
+            required: [id, queue_key, open_case_count, oldest_opened_at]
+            additionalProperties: false
+            properties:
+              id: { type: string, format: uuid }
+              queue_key: { type: string }
+              open_case_count: { type: integer, minimum: 0 }
+              oldest_opened_at: { type: [string, 'null'], format: date-time }
+    OpsQueueCasePageResponse:
+      description: "One queue's cases that are not CLOSED, oldest first."
+      type: object
+      required: [queue, cases, has_more]
+      additionalProperties: false
+      properties:
+        queue:
+          type: object
+          required: [id, queue_key]
+          additionalProperties: false
+          properties:
+            id: { type: string, format: uuid }
+            queue_key: { type: string }
+        cases:
+          type: array
+          items: { $ref: '#/components/schemas/OpsCaseSummary' }
+        has_more: { type: boolean }
+    OpsCaseSlaStatusResponse:
+      description: "A case's age under OD-W8-05 B: from opened_at to measured_at, in whole seconds. No target exists."
+      type: object
+      required: [case_id, state, opened_at, measured_at, age_seconds]
+      additionalProperties: false
+      properties:
+        case_id: { type: string, format: uuid }
+        state: { type: string }
+        opened_at: { type: string, format: date-time }
+        measured_at: { type: string, format: date-time }
+        age_seconds: { type: integer, minimum: 0 }
+    OpsManualActionHistoryResponse:
+      description: 'The manual actions recorded for a case, oldest first (empty until FIX-OPS-002 Part 2).'
+      type: object
+      required: [case_id, manual_actions]
+      additionalProperties: false
+      properties:
+        case_id: { type: string, format: uuid }
+        manual_actions:
+          type: array
+          items:
+            type: object
+            required:
+              [
+                id,
+                action_kind,
+                target_type,
+                target_id,
+                reason_code,
+                state,
+                proposed_by_user_id,
+                proposed_at,
+                authorized_by_user_id,
+                authorized_at,
+                execution_started_at,
+                outcome_code,
+                finished_at,
+                version,
+              ]
+            additionalProperties: false
+            properties:
+              id: { type: string, format: uuid }
+              action_kind: { type: string }
+              target_type: { type: string }
+              target_id: { type: string, format: uuid }
+              reason_code: { type: string }
+              state:
+                {
+                  type: string,
+                  enum: [PROPOSED, AUTHORIZED, EXECUTING, SUCCEEDED, FAILED, REJECTED],
+                }
+              proposed_by_user_id: { type: string, format: uuid }
+              proposed_at: { type: string, format: date-time }
+              authorized_by_user_id: { type: [string, 'null'], format: uuid }
+              authorized_at: { type: [string, 'null'], format: date-time }
+              execution_started_at: { type: [string, 'null'], format: date-time }
+              outcome_code: { type: [string, 'null'] }
+              finished_at: { type: [string, 'null'], format: date-time }
+              version: { type: integer, minimum: 1 }
   responses:
     BadRequest:
       description: The request is malformed or fails validation (VALIDATION codes).

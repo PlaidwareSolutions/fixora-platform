@@ -454,6 +454,11 @@ describe('FIX-SVC-002 review M4: completion behind the real completion evidence 
     // a member and a stranger are refused, a stale version conflicts, the work order stays
     // COMPLETED at the next version, nothing reaches the outbox, and staff read the statement
     const reportedVersion = data(done).work_order?.version ?? 0;
+    // H-8: the creator's read states the statement may be recorded now, at the version it sends back
+    const offered = await read('getServiceOutcome', '/outcome', owner.principal);
+    expect(offered.body).toMatchObject({
+      data: { work_order_version: reportedVersion, can_report_problem: true },
+    });
     const concern = (principal: Principal, expected: number) =>
       call('recordCustomerConcern', `/work-orders/${id}/concerns`, principal, {
         expected_version: expected,
@@ -557,7 +562,8 @@ describe('FIX-SVC-002 review M4: completion behind the real completion evidence 
       ),
     ).toEqual([{ recorded_for_homeowner: 'false', signer: owner.userId }]);
     const after = await read('getServiceOutcome', '/outcome', owner.principal);
-    expect(after.body).toMatchObject({ data: { can_sign_off: false } });
+    // H-8: in CUSTOMER_REVIEW the creator may still report a problem, never sign off again
+    expect(after.body).toMatchObject({ data: { can_sign_off: false, can_report_problem: true } });
     // FIX-SVC-007 D-4: the shortfall and the completion recorded nothing more
     expect(await refusedRecords()).toHaveLength(2);
   });

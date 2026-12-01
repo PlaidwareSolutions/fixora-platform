@@ -28,6 +28,7 @@ import { createCreateManualOverride } from './create-manual-override.js';
 import { createCreatePolicyVersion } from './create-policy-version.js';
 import {
   createCloseClaim,
+  createWithdrawClaim,
   createDecideClaim,
   createOpenClaim,
   createRecordClaimEvidence,
@@ -266,6 +267,7 @@ export function operations(observability: Observed, options: OperationOptions) {
       outbox: options.outbox ?? repositoryOutbox(),
     }),
     closeClaim: createCloseClaim({ ...base, outbox: options.outbox ?? repositoryOutbox() }),
+    withdrawClaim: createWithdrawClaim({ ...base, outbox: options.outbox ?? repositoryOutbox() }),
     getClaim: createGetClaim(base),
     listClaims: createListClaims(base),
   };

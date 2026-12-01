@@ -71,12 +71,14 @@ import {
   type DecideClaimInput,
   type OpenClaimInput,
   type RecordClaimEvidenceInput,
+  type WithdrawClaimInput,
   createCloseClaim,
   createDecideClaim,
   createOpenClaim,
   createRecordClaimEvidence,
   createStartClaimRemediation,
   createSubmitClaimForReview,
+  createWithdrawClaim,
 } from '../application/commands/claim-commands.js';
 import {
   CLAIM_DECIDE,
@@ -216,6 +218,7 @@ export {
   COMPLAINT_TRANSITION_INVALID,
   COMPLAINT_WORK_ORDER_UNKNOWN,
   CLAIM_DECISION_SEPARATION_REQUIRED,
+  CLAIM_WITHDRAWAL_SEPARATION_REQUIRED,
   CLAIM_EVIDENCE_ALREADY_RECORDED,
   CLAIM_EVIDENCE_REFERENCE_UNKNOWN,
   CLAIM_INCIDENT_MISMATCH,
@@ -444,6 +447,8 @@ export interface TrustRiskCommands {
   readonly decideClaim: Command<DecideClaimCommand, ClaimResponse>;
   readonly startClaimRemediation: Command<ClaimStepCommand, ClaimResponse>;
   readonly closeClaim: Command<ClaimStepCommand, ClaimResponse>;
+  /** Withdraws a claim opened in error from OPEN or EVIDENCE_GATHERING (OD-RISK-009-04). */
+  readonly withdrawClaim: Command<WithdrawClaimCommand, ClaimResponse>;
 }
 
 /** The input of `openComplaint`: the route's facts and body, the request's internal user. */
@@ -469,6 +474,11 @@ export interface ClaimStepCommand extends Omit<ClaimStepInput, 'actor'> {
 }
 
 export interface DecideClaimCommand extends Omit<DecideClaimInput, 'actor'> {
+  readonly actor: TrustRiskUserActor;
+}
+
+/** The input of `withdrawClaim` (founder round 25, OD-RISK-009-04): the route passes `environment`. */
+export interface WithdrawClaimCommand extends Omit<WithdrawClaimInput, 'actor'> {
   readonly actor: TrustRiskUserActor;
 }
 
@@ -683,6 +693,7 @@ export function createTrustRiskApplication(
   const decideClaim = createDecideClaim({ ...shared, outbox });
   const startClaimRemediation = createStartClaimRemediation({ ...shared, outbox });
   const closeClaim = createCloseClaim({ ...shared, outbox });
+  const withdrawClaim = createWithdrawClaim({ ...shared, outbox });
   const getClaim = createGetClaim(shared);
   const listClaims = createListClaims(shared);
   const getEligibilityBlocks = createGetEligibilityBlocks(shared);
@@ -737,6 +748,7 @@ export function createTrustRiskApplication(
     startClaimRemediation: async (tx, input) =>
       claimCommandResponse(await startClaimRemediation.handle(tx, input)),
     closeClaim: async (tx, input) => claimCommandResponse(await closeClaim.handle(tx, input)),
+    withdrawClaim: async (tx, input) => claimCommandResponse(await withdrawClaim.handle(tx, input)),
   };
   const queries: TrustRiskQueries = {
     listPolicies: () =>
@@ -957,6 +969,7 @@ export const TRUST_RISK_OPERATION_PERMISSIONS = Object.freeze({
   decideClaim: CLAIM_DECIDE,
   startClaimRemediation: CLAIM_PROGRESS,
   closeClaim: CLAIM_PROGRESS,
+  withdrawClaim: CLAIM_PROGRESS,
   getClaim: CLAIM_READ,
   listClaims: CLAIM_READ,
   // FIX-RISK-014 D-7, D-9

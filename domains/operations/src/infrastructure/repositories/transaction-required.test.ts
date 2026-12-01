@@ -22,7 +22,8 @@ describe('FIX-OPS-001: every repository method refuses a call outside a transact
       'runbookReferenceRepository',
       'slaRepository',
     ]);
-    expect(entries).toHaveLength(13 + 6 + 4 + 5 + 1);
+    // FIX-OPS-002 D-2, D-5: lockCaseSubject, listOpenCasesForQueue, openCaseCountsByQueue
+    expect(entries).toHaveLength(16 + 6 + 4 + 5 + 1);
   });
 
   test.each(entries)('$name', async ({ call }) => {

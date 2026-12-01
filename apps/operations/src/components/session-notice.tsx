@@ -5,11 +5,14 @@ import { useNotice, useServices } from '@fixora/staff-shell';
 /**
  * Shown after a sign-out the provider could not confirm (offline, or the provider was down): this
  * device is signed out, but the provider's own session may still be live. FIX-SEC-004: also shown
- * after the server ended a staff session for its age (`staff_session_limit`).
+ * after the server ended a staff session for its age (`staff_session_limit`). FIX-OPSW-007 D-10 (the
+ * FIX-MGMT-001 D10 precedent): shown when a power action needs a fresh sign-in
+ * (`recent_sign_in_required`); it is dismissed by the next sign-in or sign-out (`app-context.tsx`).
  */
 export function SessionNotice() {
   const raised = useNotice('provider_session_may_be_live');
   const limit = useNotice('staff_session_limit');
+  const recent = useNotice('recent_sign_in_required');
   const { notices } = useServices();
   return (
     <>
@@ -28,6 +31,15 @@ export function SessionNotice() {
           >
             Dismiss
           </button>
+        </section>
+      ) : null}
+      {recent && !limit ? (
+        <section className="state" role="status" data-state="recent_sign_in_required">
+          <h2>Sign in again to confirm it is you</h2>
+          <p>
+            This change needs a sign-in from the last 15 minutes. Sign in again, then confirm the
+            change once more. What you had typed is kept.
+          </p>
         </section>
       ) : null}
       {raised ? (

@@ -167,6 +167,31 @@ export interface OpsCaseRepository {
     input: NewInternalNote,
   ): Promise<CaseChildWrite<InternalNote>>;
   listNotes(tx: Transaction, caseId: string): Promise<readonly InternalNote[]>;
+  /**
+   * FIX-OPS-002 D-5: serializes the creates of one (kind, subject type, subject id) until the
+   * caller's transaction ends (a transaction-scoped advisory lock), so the one-case-per-subject
+   * check cannot race. Reads and writes no row.
+   */
+  lockCaseSubject(
+    tx: Transaction,
+    caseKind: string,
+    subjectType: string,
+    subjectId: string,
+  ): Promise<void>;
+  /** FIX-OPS-002 D-2: a queue's cases that are not CLOSED, oldest first, at most `limit`. */
+  listOpenCasesForQueue(
+    tx: Transaction,
+    queueId: string,
+    limit: number,
+  ): Promise<readonly OpsCase[]>;
+  /** FIX-OPS-002 D-2: per queue holding any, the count and oldest `opened_at` of cases not CLOSED. */
+  openCaseCountsByQueue(tx: Transaction): Promise<readonly QueueOpenCases[]>;
+}
+
+export interface QueueOpenCases {
+  readonly opsQueueId: string;
+  readonly openCaseCount: number;
+  readonly oldestOpenedAt: Date;
 }
 
 // ManualAction aggregate (decision D-8) ----------------------------------------------------------

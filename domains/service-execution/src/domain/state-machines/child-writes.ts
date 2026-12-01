@@ -718,6 +718,21 @@ export function prepareCustomerConcern(
   });
 }
 
+/**
+ * FIX-HO-014 hand-off H-8: whether `RecordCustomerConcern` would be accepted now for this work order,
+ * by THE SAME state rule `prepareCustomerConcern` runs (`requireChildWriteState(..., 'customerConcern')`,
+ * review lesson 7), so the page offers "report a problem" exactly where the command accepts it. Only
+ * the state is stated here; the actor steps (the request's creator, independent of the technician),
+ * the version, the text bound and the route's recent sign-in stay the caller's and the command's.
+ */
+export function customerConcernOptions(workOrder: WorkOrder): { readonly canReport: boolean } {
+  assertWorkOrder(workOrder, 'customerConcernOptions');
+  const canReport = accepts(() => {
+    requireChildWriteState(workOrder, 'customerConcern');
+  }, SERVICE_WRITE_NOT_ALLOWED_IN_STATE.code);
+  return Object.freeze({ canReport });
+}
+
 /** The refusals that mean "not now" to `customerSignoffOptions`; anything else is a defect. */
 const SIGNOFF_REFUSALS: readonly string[] = Object.freeze([
   SERVICE_WRITE_NOT_ALLOWED_IN_STATE.code,

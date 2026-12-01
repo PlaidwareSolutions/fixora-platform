@@ -15,6 +15,10 @@ import { createIntentBook } from './intent-book';
 export function useCommandBook(refetch?: () => void) {
   const { session } = useServices();
   const book = useRef(createIntentBook());
+  // G-CMD-RETRY-PERSON-1: the commands of this mounted screen go out for the person it was mounted
+  // for (a person change remounts it under `Protected`); a multi-step action or a kept intent never
+  // goes out for someone else, and after a sign-out this mount sends nothing more
+  const [owner] = useState(() => session.bind());
   const reload = useRef(refetch);
   useEffect(() => {
     reload.current = refetch;
@@ -29,7 +33,7 @@ export function useCommandBook(refetch?: () => void) {
       setPending(step);
       const known = book.current.intentFor(step, payload);
       const outcome = await submitCommand({
-        session,
+        session: owner,
         send,
         ...(known === undefined ? {} : { intent: known }),
         refetch: () => {
@@ -40,7 +44,7 @@ export function useCommandBook(refetch?: () => void) {
       setPending(undefined);
       return outcome;
     },
-    [session],
+    [owner],
   );
   return { pending, run };
 }

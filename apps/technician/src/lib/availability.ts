@@ -1,16 +1,14 @@
-import {
-  type ApiClient,
-  type ApiResult,
-  type CommandOutcome,
-  type Intent,
-  type RunCommandOptions,
-  type SetAvailabilityRequest,
-  type TechnicianResponse,
-  classifyFailure,
-  runCommand,
+import type {
+  ApiClient,
+  ApiResult,
+  CommandOutcome,
+  Intent,
+  RunCommandOptions,
+  SetAvailabilityRequest,
+  TechnicianResponse,
 } from '@fixora/api-client';
-import type { SessionController } from '@fixora/auth-client';
 
+import { type SendSession, runBound } from './owner';
 import type { ActionIntent } from './action-intents';
 import { parseUtcInput, toUtcInput } from './time';
 
@@ -34,7 +32,7 @@ export const AVAILABILITY_OPERATIONS = Object.freeze([
 export const MAX_WINDOWS = 200;
 
 type Caller = Pick<ApiClient, 'call'>;
-type Renewal = Pick<SessionController, 'withRenewal'>;
+type Renewal = SendSession;
 
 export interface AvailabilityView {
   readonly technicianId: string;
@@ -128,9 +126,6 @@ export function bodyOf(
   return { expected_version: version, windows: list };
 }
 
-const sessionExpired = (answer: ApiResult<unknown>): boolean =>
-  !answer.ok && classifyFailure(answer.failure) === 'session_expired';
-
 /** The send of one stored intent: the stored body goes out unchanged, with the stored key, on every retry. */
 export function sendAvailability(
   api: Caller,
@@ -144,23 +139,20 @@ export function sendAvailability(
     correlationId: intent.correlationId,
   };
   const body = bodyOf(intent.payload);
-  return runCommand<TechnicianResponse>(
+  return runBound<TechnicianResponse>(
+    session,
     (next) =>
       body === undefined
         ? Promise.resolve({
             ok: false as const,
             failure: { kind: 'malformed' as const, status: 0, correlationId: next.correlationId },
           })
-        : session.withRenewal(
-            () =>
-              api.call('setMyAvailability', {
-                params: { technicianId },
-                body,
-                idempotencyKey: next.idempotencyKey,
-                correlationId: next.correlationId,
-              }),
-            sessionExpired,
-          ),
+        : api.call('setMyAvailability', {
+            params: { technicianId },
+            body,
+            idempotencyKey: next.idempotencyKey,
+            correlationId: next.correlationId,
+          }),
     { ...options, intent: key },
   );
 }

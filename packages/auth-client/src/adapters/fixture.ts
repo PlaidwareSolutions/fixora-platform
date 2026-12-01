@@ -18,6 +18,18 @@ import {
 
 export const FIXTURE_SESSION_KEY = 'fixora.fixture-session';
 const FIXTURE_TOKEN = /^fixture-[A-Za-z0-9-]{8,128}$/;
+/**
+ * The person of a fixture token (FIX-AUTH-CLIENT-RENEWAL-SUBJECT): the E2E control server mints
+ * `fixture-<uuid>` and renews it as `fixture-<uuid>-<8 hex>`, keeping the uuid, so a renewal and an
+ * in-place sign-in of the same person compare as the same. Any other shape names nobody, and the
+ * session controller fails closed. A comparison value only, never authority: the API verifies the token.
+ */
+const FIXTURE_PERSON =
+  /^fixture-([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})(?:-[0-9a-f]{8})?$/;
+
+export function fixtureSubject(token: string | undefined): string | undefined {
+  return token === undefined ? undefined : FIXTURE_PERSON.exec(token)?.[1];
+}
 
 export function isFixtureToken(value: unknown): value is string {
   return typeof value === 'string' && FIXTURE_TOKEN.test(value);
@@ -63,6 +75,7 @@ export function createFixtureSignInProvider(storage: KeyValueStorage | undefined
       }
       return Promise.resolve({ kind: 'signed_in' });
     },
+    subject: () => fixtureSubject(token),
     credential() {
       return Promise.resolve(token);
     },

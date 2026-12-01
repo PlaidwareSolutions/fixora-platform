@@ -25,6 +25,10 @@ import {
   PENDING_TRANSITION_SINK as COMMERCE_PENDING_SINK,
   composeCommerceApplication,
 } from '@fixora/domain-commerce/application';
+import {
+  ESCALATION_REASONS,
+  composeOperationsApplication,
+} from '@fixora/domain-operations/application';
 import { createDeclaredPolicies } from '@fixora/domain-trust-risk';
 import { createTrustRiskApplication } from '@fixora/domain-trust-risk/application';
 import type { Database } from '@fixora/platform-database';
@@ -163,6 +167,21 @@ export function stubCommerceRoutes(): NonNullable<ApiDomains['commerce']> {
   });
 }
 
+/** FIX-OPS-002: the Operations routes over a refusing database and no escalation reason (fail closed). */
+export function stubOperationsRoutes(): ApiDomains['operations'] {
+  const logger = createLogger({
+    identity: { service_name: 'fixora-api', service_version: 'test', environment: 'development' },
+    sink: createMemorySink(),
+  });
+  return Object.freeze({
+    application: composeOperationsApplication({
+      logger,
+      database: NO_DATABASE,
+      escalationReasons: ESCALATION_REASONS,
+    }),
+  });
+}
+
 export function stubApiDomains(): ApiDomains {
   const logger = createLogger({
     identity: {
@@ -189,6 +208,7 @@ export function stubApiDomains(): ApiDomains {
       readJobReport: () => Promise.reject(new Error('the route-table stub reads no report')),
     }),
     commerce: stubCommerceRoutes(),
+    operations: stubOperationsRoutes(),
     // FIX-PLAT-009: the route-table stub reads no platform record
     platformRecords: Object.freeze({
       reads: Object.freeze({

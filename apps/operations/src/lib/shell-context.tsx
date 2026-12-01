@@ -10,12 +10,19 @@ import type { KeptDenial } from './access';
  * access re-ask could not be answered, in which case the screens disable their actions.
  */
 export interface ShellState {
+  /**
+   * The server's permission list of the signed-in person (founder round 32): which surfaces the
+   * navigation, the home and the page gate show. Presentation only (ADR-0012 R19). Unset means none.
+   */
+  readonly permissions?: readonly string[] | undefined;
   readonly userId?: string | undefined;
   readonly degraded?: KeptDenial | undefined;
   /** Asks the server for access again (the gate's retry); shown with the degraded notice. */
   readonly retryAccess?: (() => void) | undefined;
   /** A list re-read failed and the lists shown may be out of date: actions are switched off. */
   readonly staleLists?: boolean | undefined;
+  /** A read is in flight (FIX-OPSW-007 D-3): actions wait for its answer, with no notice. */
+  readonly readingAgain?: boolean | undefined;
 }
 
 export const ShellContext = createContext<ShellState>({});

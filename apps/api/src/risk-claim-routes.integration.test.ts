@@ -573,4 +573,77 @@ describe('founder round 25: the Production rules over the real pipeline', () => 
       a().authorizer.useReal();
     }
   });
+
+  /*
+   * The withdrawal plan, Part B (founder round 25, OD-RISK-009-04 option A; round 31, OD-RISK-009-05
+   * option A), on the production composition: the opener is refused, another staff member withdraws
+   * a claim opened in error from OPEN or EVIDENCE_GATHERING; CLAIM_CLOSED version 2 is published.
+   */
+  test('withdrawal: in Production the opener is CLAIM_WITHDRAWAL_SEPARATION_REQUIRED and nothing is written; another staff member withdraws', async () => {
+    const withdraw = (principal: Principal, id: string, version: number) =>
+      a().call({
+        operationId: 'withdrawClaim',
+        method: 'POST',
+        path: `${PATH}/${id}/withdrawal`,
+        principal,
+        body: { expected_version: version },
+      });
+    const opened = await a().call({
+      operationId: 'openClaim',
+      method: 'POST',
+      path: PATH,
+      principal: opener,
+      body: { work_order_id: workOrderId },
+    });
+    expect(opened.status).toBe(201);
+    const id = opened.data.claim_id as string;
+    const before = await counts(a());
+    const self = await withdraw(opener, id, 1);
+    expect([self.status, self.code]).toEqual([409, 'CLAIM_WITHDRAWAL_SEPARATION_REQUIRED']);
+    expect(await counts(a())).toEqual(before);
+    const stale = await withdraw(decider, id, 2);
+    expect([stale.status, stale.code]).toEqual([409, 'VERSION_CONFLICT']);
+    expect(await counts(a())).toEqual(before);
+    const withdrawn = await withdraw(decider, id, 1);
+    expect([withdrawn.status, withdrawn.data.status, withdrawn.data.outcome_code]).toEqual([
+      200,
+      'CLOSED',
+      null,
+    ]);
+    const events = await a().admin.rows<{
+      event_type: string;
+      event_version: number;
+      payload_json: Record<string, unknown>;
+    }>(
+      'SELECT event_type, event_version, payload_json FROM platform.outbox_events WHERE aggregate_id = $1 ORDER BY recorded_at, id',
+      [id],
+    );
+    expect(events.map((e) => [e.event_type, e.event_version])).toEqual([
+      ['fixora.trust_risk.claim_opened', 1],
+      ['fixora.trust_risk.claim_closed', 2],
+    ]);
+    expect(events[1]?.payload_json).toMatchObject({
+      closed_reason: 'WITHDRAWN_IN_ERROR',
+      outcome_code: null,
+      policy_version_id: null,
+    });
+    expect((await auditRows(a(), id)).map((entry) => entry.action)).toEqual([
+      'risk.claim.open',
+      'risk.claim.withdraw',
+    ]);
+  });
+
+  test('withdrawal: a claim in REVIEW is CLAIM_TRANSITION_INVALID and nothing is written', async () => {
+    const id = await toReview(a(), opener, workOrderId);
+    const before = await counts(a());
+    const refused = await a().call({
+      operationId: 'withdrawClaim',
+      method: 'POST',
+      path: `${PATH}/${id}/withdrawal`,
+      principal: decider,
+      body: { expected_version: 3 },
+    });
+    expect([refused.status, refused.code]).toEqual([409, 'CLAIM_TRANSITION_INVALID']);
+    expect(await counts(a())).toEqual(before);
+  });
 });

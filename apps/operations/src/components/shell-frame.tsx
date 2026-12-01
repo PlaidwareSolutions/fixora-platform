@@ -59,7 +59,7 @@ export function ShellFrame({
             )}
           </p>
         )}
-        <ShellContext.Provider value={{ userId, degraded, retryAccess: onRetry }}>
+        <ShellContext.Provider value={{ permissions, userId, degraded, retryAccess: onRetry }}>
           {children}
         </ShellContext.Provider>
       </main>

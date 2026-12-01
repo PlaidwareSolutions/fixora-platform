@@ -6,9 +6,19 @@ import { assertValidEvent, findRepositoryRoot, validateEvent } from '@fixora/pla
 import type { OutboxEventInput } from '@fixora/platform-outbox';
 import { describe, expect, test } from 'vitest';
 
-import { CLAIM_CLOSED, CLAIM_DECIDED, CLAIM_OPENED } from '../../contracts/events.js';
+import {
+  CLAIM_CLOSED,
+  CLAIM_DECIDED,
+  CLAIM_OPENED,
+  RETIRED_TRUST_RISK_EVENTS,
+} from '../../contracts/events.js';
 import type { ClaimAggregate } from '../../domain/aggregates/claim.js';
-import { claimClosedEvent, claimDecidedEvent, claimOpenedEvent } from './claim-events.js';
+import {
+  claimClosedEvent,
+  claimDecidedEvent,
+  claimOpenedEvent,
+  claimWithdrawnEvent,
+} from './claim-events.js';
 import { repositoryEventContracts } from './operations.test-support.js';
 
 /*
@@ -264,8 +274,11 @@ describe('FIX-RISK-009 withdrawal: CLAIM_CLOSED version 2', () => {
     expect(validateEvent(contracts, { ...asV1, payload }).ok).toBe(true);
   });
 
-  test('Part A: the producer still publishes version 1 (Part B moves it)', () => {
-    expect(CLAIM_CLOSED.version).toBe(1);
+  test('Part B: the producer publishes version 2; version 1 is retired (registered, not published)', () => {
+    expect(CLAIM_CLOSED.version).toBe(2);
+    expect(RETIRED_TRUST_RISK_EVENTS).toEqual([
+      { constant: 'CLAIM_CLOSED', eventType: 'fixora.trust_risk.claim_closed', version: 1 },
+    ]);
   });
 });
 
@@ -317,6 +330,60 @@ describe('FIX-RISK-009 the producers', () => {
       envelopeOf(claimClosedEvent(closed, actor, DECIDED_AT)),
     );
     expect(end.payload).toMatchObject({ status: 'CLOSED', outcome_code: 'TEST_OUTCOME_A' });
+  });
+
+  test('withdrawal Part B: a decided close is version 2 DECIDED with both codes', () => {
+    const closed = claim({ status: 'CLOSED', outcome, version: 6 });
+    const actor = { type: 'user' as const, id: DECIDER };
+    const event = assertValidEvent(
+      contracts,
+      envelopeOf(claimClosedEvent(closed, actor, DECIDED_AT)),
+    );
+    expect([event.event_version, event.actor_id, event.occurred_at]).toEqual([
+      2,
+      DECIDER,
+      DECIDED_AT.toISOString(),
+    ]);
+    expect(event.payload).toEqual({
+      claim_id: closed.id,
+      work_order_id: closed.workOrderId,
+      service_request_id: closed.serviceRequestId,
+      outcome_code: 'TEST_OUTCOME_A',
+      policy_version_id: outcome.policyVersionId,
+      closed_reason: 'DECIDED',
+      status: 'CLOSED',
+    });
+  });
+
+  test('withdrawal Part B: a withdrawn claim is version 2 WITHDRAWN_IN_ERROR with neither code', () => {
+    const withdrawn = claim({ status: 'CLOSED', outcome: null, version: 2 });
+    const actor = { type: 'user' as const, id: DECIDER };
+    const event = assertValidEvent(
+      contracts,
+      envelopeOf(claimWithdrawnEvent(withdrawn, actor, DECIDED_AT)),
+    );
+    expect([event.event_version, event.actor_id, event.occurred_at]).toEqual([
+      2,
+      DECIDER,
+      DECIDED_AT.toISOString(),
+    ]);
+    expect(event.payload).toEqual({
+      claim_id: withdrawn.id,
+      work_order_id: withdrawn.workOrderId,
+      service_request_id: withdrawn.serviceRequestId,
+      outcome_code: null,
+      policy_version_id: null,
+      closed_reason: 'WITHDRAWN_IN_ERROR',
+      status: 'CLOSED',
+    });
+  });
+
+  test('withdrawal Part B: a withdrawal event for a decided or not-closed claim is a programming error', () => {
+    const actor = { type: 'user' as const, id: DECIDER };
+    expect(() =>
+      claimWithdrawnEvent(claim({ status: 'CLOSED', outcome }), actor, DECIDED_AT),
+    ).toThrow();
+    expect(() => claimWithdrawnEvent(claim({ status: 'OPEN' }), actor, DECIDED_AT)).toThrow();
   });
 
   test('a decision or close event without an outcome is a programming error, never an event', () => {

@@ -26,10 +26,15 @@ const expired: ApiResult<never> = {
   },
 };
 
-function world(after: string | null) {
+function world(after: string | null, providerAfter?: string) {
   /** Who the server names: A until the renewal, then `after` ('' = no person, null = an outage). */
   let current: string | null = A;
   let restores = 0;
+  /**
+   * Who the provider names: the same person throughout (as the deployed adapters do), unless
+   * `providerAfter` says the renewal signed in someone the provider names differently.
+   */
+  let subject = 'provider-subject';
   const provider = {
     name: 'test',
     methods: ['email_code'],
@@ -38,12 +43,16 @@ function world(after: string | null) {
     restore: () => {
       // the first restore is the page load (A); the next is the renewal inside withRenewal
       restores += 1;
-      if (restores > 1) current = after;
+      if (restores > 1) {
+        current = after;
+        if (providerAfter !== undefined) subject = providerAfter;
+      }
       return Promise.resolve('signed_in');
     },
     signIn: () => Promise.resolve({ kind: 'signed_in' }),
     signOut: () => Promise.resolve(),
     credential: () => Promise.resolve('token'),
+    subject: () => subject,
   } as unknown as SignInProvider;
   const session = createSessionController({ provider });
   const sends: number[] = [];
@@ -102,6 +111,22 @@ async function gateOf(w: ReturnType<typeof world>) {
 }
 
 describe('G-OWNER-BIND-1: no retry under another person after a renewal', () => {
+  it('the PROVIDER names another person after the renewal (FIX-AUTH-CLIENT-RENEWAL-SUBJECT): the session controller drops the retry itself, the screens start afresh, the gate is not reached', async () => {
+    const w = world(B, 'provider-subject-b');
+    const gate = await gateOf(w);
+    const readsBefore = w.reads.length;
+    const answer = await w.send(gate.session);
+    expect(answer.ok).toBe(false);
+    expect(w.sends).toEqual([1]);
+    expect(w.session.getState()).toEqual({ status: 'signed_in', epoch: 1 });
+    expect(w.reads.length).toBe(readsBefore); // no owner re-read: nothing was about to be resent
+    // G-CMD-RETRY-PERSON-1 (plan D-10): the binding is stale, so the screen uses nothing of the
+    // answer; no refusal runs (the epoch has moved: the screen is being remounted)
+    expect(gate.current()).toBe(false);
+    expect(gate.stopped()).toBe(true);
+    expect(w.refused).toEqual([]);
+  });
+
   it('the same person after the renewal: the retry goes out once', async () => {
     const w = world(A);
     const gate = await gateOf(w);

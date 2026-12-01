@@ -3,12 +3,55 @@ import {
   type ApiFailure,
   type ApiResult,
   type ClientState,
+  type CommandOutcome,
+  type Intent,
+  type RunCommandOptions,
   classifyFailure,
   createCorrelation,
+  createIntent,
+  runCommand,
 } from '@fixora/api-client';
-import type { SessionController } from '@fixora/auth-client';
+import type { BoundSession, SessionController } from '@fixora/auth-client';
 
 import { isExpiredAnswer } from './use-load';
+
+/**
+ * G-CMD-RETRY-PERSON-1 (FIX-TECH-CMD-RETRY-PERSON plan section 0): what a send is given. Either the
+ * session controller (bound here for this one submission; `bind` is required, there is no unbound
+ * form) or a `BoundSession` already bound to a mounted screen, a tap or a replay round, used as is.
+ */
+export type SendSession = Pick<SessionController, 'withRenewal' | 'bind'> | BoundSession;
+
+/** The binding a send runs on: a `BoundSession` as is, otherwise the controller bound now. */
+export function boundOf(session: SendSession): BoundSession {
+  return 'current' in session ? session : session.bind();
+}
+
+/**
+ * The one command runner of the technician app: every attempt goes through ONE binding, a stale
+ * binding answers `aborted` before the first attempt with nothing sent, and `runCommand` asks the
+ * binding again before every retry (`stillCurrent`), so no attempt goes out under another person.
+ */
+export function runBound<Data>(
+  session: SendSession,
+  call: (intent: Intent) => Promise<ApiResult<Data>>,
+  options: RunCommandOptions = {},
+): Promise<CommandOutcome<Data>> {
+  const run = boundOf(session);
+  if (!run.current()) {
+    const intent = options.intent ?? createIntent(options.generateId);
+    return Promise.resolve({
+      ok: false,
+      state: 'aborted',
+      failure: { kind: 'aborted', correlationId: intent.correlationId },
+      intent,
+    });
+  }
+  return runCommand<Data>((next) => run.withRenewal(() => call(next), isExpiredAnswer), {
+    ...options,
+    stillCurrent: run.current,
+  });
+}
 
 /**
  * The OWNER of this device's unresolved sends (FIX-TECH-OWNER-BIND; FIX-TECH-007 review M1): the
@@ -73,15 +116,20 @@ export interface OwnerRefusal {
 /** A send of a stored key that the owner check let through (`ownerAllows`). */
 export interface OwnerGate {
   /**
-   * The session to send with: its renewal is owner-bound (G-OWNER-BIND-1). When the session
-   * expires during the send and is renewed, the owner is read again BEFORE the retry; on another
-   * person or no answer the retry is dropped (no request) and every later attempt of this send too.
+   * The session to send with: the screen's binding (G-CMD-RETRY-PERSON-1), with an owner-bound
+   * renewal (G-OWNER-BIND-1). When the session expires during the send and is renewed, the owner is
+   * read again BEFORE the retry; on another person or no answer the retry is dropped (no request)
+   * and every later attempt of this send too.
    */
-  readonly session: Pick<SessionController, 'withRenewal'>;
+  readonly session: BoundSession;
+  /** G-CMD-RETRY-PERSON-1: `false` once the person may have changed since the binding. */
+  readonly current: () => boolean;
   /**
-   * Called right after the send and before its answer is used: `true` when a retry was dropped, in
-   * which case the matching refusal has run (another person: the screen reads again for them, the
-   * entry kept until their read deletes it; no answer: the ordinary error) and the caller returns.
+   * Called right after the send and before its answer is used: `true` when the binding went stale
+   * (no refusal runs: the screen is being unmounted or remounted, and nothing of the answer may be
+   * used), or when a retry was dropped, in which case the matching refusal has run (another person:
+   * the screen reads again for them, the entry kept until their read deletes it; no answer: the
+   * ordinary error). Either way the caller returns.
    */
   readonly stopped: () => boolean;
 }
@@ -100,22 +148,27 @@ const DROPPED: ApiResult<never> = Object.freeze({
  */
 export async function ownerAllows(
   api: Pick<ApiClient, 'call'>,
-  session: Pick<SessionController, 'withRenewal'>,
+  session: SendSession,
   ownerId: string,
   correlationId: string,
   refuse: OwnerRefusal,
 ): Promise<OwnerGate | undefined> {
+  // G-CMD-RETRY-PERSON-1: the owner read, its re-check and the send share ONE binding (the screen's
+  // mount binding); once it is stale nothing is read or sent and no refusal runs
+  const run = boundOf(session);
+  if (!run.current()) return undefined;
   // second review MAJ-1: whether the owner read itself was renewed (its call made twice): a renewal
   // may have signed in someone else, so a failure after it is a failure after a renewal
   let ownerReads = 0;
   const counted: Pick<SessionController, 'withRenewal'> = {
     withRenewal: <T>(call: () => Promise<T>, isExpired: (answer: T) => boolean): Promise<T> =>
-      session.withRenewal(() => {
+      run.withRenewal(() => {
         ownerReads += 1;
         return call();
       }, isExpired),
   };
   const who = await checkOwner(api, counted, ownerId, correlationId);
+  if (!run.current()) return undefined;
   if (who.kind === 'other') refuse.other(who.ownerId);
   if (who.kind === 'failed') {
     if (ownerReads > 1) (refuse.failedAfterRenewal ?? refuse.failed)(who.failure);
@@ -123,15 +176,15 @@ export async function ownerAllows(
   }
   if (who.kind !== 'same') return undefined;
   let stop: Exclude<OwnerCheck, { kind: 'same' }> | undefined;
-  const bound: Pick<SessionController, 'withRenewal'> = {
+  const bound: BoundSession = {
     withRenewal: <T>(call: () => Promise<T>, isExpired: (answer: T) => boolean): Promise<T> => {
       let renewed = false;
-      return session.withRenewal(async () => {
+      return run.withRenewal(async () => {
         if (stop !== undefined) return DROPPED as unknown as T;
         if (renewed) {
           // the session was renewed: whoever it now belongs to is read before anything is resent
           // its own correlation id: the re-check is a separate request from the gate's read
-          const again = await checkOwner(api, session, ownerId, createCorrelation().correlationId);
+          const again = await checkOwner(api, run, ownerId, createCorrelation().correlationId);
           if (again.kind !== 'same') {
             stop = again;
             return DROPPED as unknown as T;
@@ -141,10 +194,14 @@ export async function ownerAllows(
         return call();
       }, isExpired);
     },
+    current: run.current,
   };
   return {
     session: bound,
+    current: run.current,
     stopped: () => {
+      // G-CMD-RETRY-PERSON-1: the person may have changed: nothing of the answer is used
+      if (!run.current()) return true;
       if (stop === undefined) return false;
       if (stop.kind === 'other') refuse.other(stop.ownerId);
       else (refuse.failedAfterRenewal ?? refuse.failed)(stop.failure);

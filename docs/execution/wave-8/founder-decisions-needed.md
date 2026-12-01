@@ -528,3 +528,85 @@ Registered by `docs/implementation/FIX-PLAT-009-plan.md` (section 4). Neither ch
 - **Options.** (A) Yes: retirement is "kept for history" and the result is immutable; only new results are refused. (B) No: refuse booking and matching for a retired trade.
 - **Engineering recommendation.** A.
 - **Placeholder (as built).** A: `techniciansForTrade` is unchanged.
+
+## 7. Raised at planning: FIX-OPSW-007 (credential review workbench, Part 1)
+
+### G-OPSW-007-1 No list of Supply decision reason codes (owner list, lead mechanics; raised by `docs/implementation/FIX-OPSW-007-plan.md`, D-7; links OD-W3-02)
+
+- **Question.** Rejecting a credential, confirming payment readiness, rejecting a technician and suspending one each take a `reason_code`. Supply accepts any opaque upper-case code (`readReasonCode`); no list is defined anywhere. Which codes may staff use for each decision?
+- **Why.** A free code is recorded with every decision and audited; without a list two reviewers can record the same cause under different codes, and a mistyped code cannot be corrected.
+- **Blocks.** Nothing at build. Consistent reporting on decisions before invited technicians.
+- **Options.** (A) A governed list per decision (configuration, not code), read by the screen and checked by the server. (B) As built: typed, pattern-checked.
+- **Engineering recommendation.** A, with the list named by the owner.
+- **Placeholder (as built, fails closed to the server's check).** B: the reviewer types the code; the screen checks the pattern only and says no list is approved.
+
+### G-OPSW-007-2 No staff read lists active or suspended technicians, or states a background check outside the queue (lead; raised by the FIX-OPSW-007 plan, F8)
+
+- **Gap.** `listTechnicianActivationReview` lists `IDENTITY_PENDING` to `APPROVED` only, and no staff read lists `ACTIVE` or `SUSPENDED` technicians across companies; `background_check_recorded` is only on the queue's items. Suspending an active technician, or clearing an active technician's block, needs the technician's identifier.
+- **What would close it.** The search of FIX-OPSW-004 (OD-W8-19), or a Supply staff read of one technician's review facts.
+- **Placeholder.** The workbench opens by identifier (a deep link or the queue's "Open a technician" field); the background check is shown only as the server's answer to a record.
+
+### G-OPSW-007-3 Legs of the staff script not on the credential screen in Part 1 (lead; raised by the FIX-OPSW-007 plan, D-9, section 4; OD-W8-27 A)
+
+- **Gap.** The onboarding legs "Create the company" (`createContractor`) and "Invite its first administrator" (`inviteToOrganization`, a one-time link) are company administration, not credential review, and the staff block creation (`createEligibilityBlock`, FIX-RISK-014) is not in FIX-OPSW-007's flow. None is on the screen.
+- **Placeholder.** The audited staff script stays their path (OD-W8-27 A: the script stays for every leg without a live screen); which requirement builds them is the lead's.
+
+## 9. Raised at planning: FIX-OPS-002 (Operations command and query layer, Part 1)
+
+Raised by `docs/implementation/FIX-OPS-002-plan.md` (2026-11-30).
+
+### OD-OPS-002-01 The closed list of escalation reasons (owner; product wording and codes; raised by the FIX-OPS-002 plan, D-13)
+
+- **Question.** When a staff member escalates an Operations case, which reasons may they record? `operations.ops_escalations.reason_code` is a closed code with no list (FIX-OPS-001 D-6).
+- **Why.** A list of reason codes is the founder's, as the staff-close reasons were (founder round 21, "Not decided here"; OD-SVC-003-03 round 25). An escalation reason is shown to staff and recorded in the audit history.
+- **Blocks.** `EscalateOpsCase` (built, refusing every reason); FIX-OPSW-010's escalate control.
+- **Options.** (A) The founder names a short list now (for example one code per kind of help needed). (B) A provisional list the founder confirms later, as round 25 did for the close reasons. (C) No escalation in the pilot; staff reassign instead.
+- **Engineering recommendation.** None on the codes (the founder's list). Mechanism: the list is passed to the command by the composition (as Service Execution's close reasons), so naming it is a one-line change with no migration.
+- **Placeholder until decided (fails closed).** No escalation reason exists: every escalation is refused with `OPERATIONS_ESCALATION_REASON_UNKNOWN` and writes nothing.
+
+### G-OPS-002-1 The manual-action half of FIX-OPS-002 waits for FIX-OPS-003 (lead; raised by the FIX-OPS-002 plan, D-1)
+
+- **Gap.** FIX-OPS-002 depends on FIX-OPS-003 (the `ManualAction` machine, where `REJECTED` may be reached from, and the OD-W8-04 second-person check), which has no branch. Part 1 builds the case and queue commands and reads; `ProposeManualAction`, `AuthorizeManualAction`, `ExecuteManualAction`, the closed kinds of OD-W8-17 and one declared port per kind are Part 2, after FIX-OPS-003 merges.
+- **Blocks.** FIX-OPSW-011 (manual-action screen); the manual-action acceptance criteria of FIX-OPS-002.
+- **Placeholder (fails closed).** No manual action can be proposed; `GetManualActionHistory` answers an empty list.
+
+### G-OPS-002-2 The case moves are interim until FIX-OPS-003 (lead; raised by the FIX-OPS-002 plan, D-4)
+
+- **Gap.** The case commands need moves that the section 5 drawing leaves implicit (from where `ESCALATED` is reached; resolving a case that is not waiting). Part 1 uses the drawn arrows and a small interim set recorded in the dated specification amendment of 2026-11-30; FIX-OPS-003 confirms or replaces them when it reads the drawing.
+- **Placeholder (fails closed).** Only the moves of the amendment; no command moves a case to `IN_PROGRESS` or a waiting state.
+- **For FIX-OPS-003 to decide (HIGH review of the Part 1 build, 2026-11-30).** (a) A case nobody took can reach `RESOLVED` through `OPEN -> ESCALATED -> RESOLVED`, although resolve refuses `OPEN`; it cannot happen today because every escalation is refused (OD-OPS-002-01), and FIX-OPS-003 decides whether resolving an escalated case needs a current assignment. (b) Resolve and close never end the current assignment, so a `CLOSED` case keeps one; FIX-OPS-003 decides whether closing (or resolving) ends it.
+
+- **Addressed by FIX-OPS-003 (plan D-2 to D-5; closes when that branch merges).** The machine replaces the interim moves; (a) is refused (`OPERATIONS_CASE_NOT_TAKEN`: resolving needs a current assignment); (b) is kept as built (the drawing does not speak of assignments; the last holder stays recorded and gains nothing).
+
+### G-OPS-002-3 An assignee is not checked to be staff (lead; raised by the FIX-OPS-002 plan, D-8)
+
+- **Gap.** `AssignOpsCase` records any user id as the assignee: Customer & Identity has no read another domain may use to ask whether a person holds a staff key. Invariant 5 holds (an assignment grants nothing; every command authorizes its own caller), but a case can be assigned to someone who cannot act on it.
+- **Options.** (A) The staff screen picks the assignee from FIX-ID-009's staff read, and a later row adds a Customer & Identity facade read the command checks. (B) Leave as is.
+- **Engineering recommendation.** A.
+- **Placeholder.** As built: no check; the assignee gains nothing.
+
+## 10. Raised at planning: FIX-OPS-003 (Operations state machines and invariants)
+
+Raised by `docs/implementation/FIX-OPS-003-plan.md` (2026-11-30). No founder, legal or commercial value is registered: the money amount stays under OD-W8-04 and the kinds under OD-W8-17.
+
+### G-OPS-003-1 The reading of the `\-> ESCALATED` branch (lead; ratification; raised by the FIX-OPS-003 plan, D-2)
+
+- **Gap.** In specification section 5 the branch's backslash sits under `RESOLVED`, so a column reading gives `RESOLVED -> ESCALATED`. The plan does not adopt it (escalation asks for help with open work) and the dated amendment of 2026-11-30 reads the branch as escalation from `OPEN`, `ASSIGNED`, `IN_PROGRESS`, `WAITING_EXTERNAL` and `WAITING_CUSTOMER`, as FIX-OPS-002's interim moves did.
+- **Options.** (A) Ratify the amendment's reading. (B) The literal reading (a resolved case can be escalated; reopening would then be implied, which is FIX-OPS-004's).
+- **Engineering recommendation.** A.
+- **Placeholder (as built).** A: never from `RESOLVED`, `CLOSED` or `ESCALATED`.
+- **Lead-ratified 2026-11-30: option A** (the reading as built, matching FIX-OPS-002's interim moves); reversible by a dated amendment. Not an owner decision.
+- **Also lead-ratified 2026-11-30 (FIX-OPS-003 plan D-8, under OD-W8-04):** while the money amount slot is empty, a money kind is refused at authorization for every authorizer; no second-person rule for money is applied. Reversible by a dated amendment. Not an owner decision; the amount stays the owner's under OD-W8-04.
+
+### G-OPS-003-2 No arrow or column for a person declining a proposal (lead; product mechanics; raised by the FIX-OPS-003 plan, D-6)
+
+- **Gap.** The drawing reaches `REJECTED` only from `EXECUTING` (the owning domain refused). A staff member who declines a proposal has no arrow, and `operations.manual_actions` has no column naming who declined.
+- **Options.** (A) With the manual-action screen (FIX-OPSW-011) or FIX-OPS-002 Part 2: `PROPOSED -> REJECTED` (and perhaps `AUTHORIZED -> REJECTED`) by a dated amendment, with an expand migration for the person and time. (B) No decline: an unwanted proposal stays `PROPOSED`.
+- **Engineering recommendation.** A, when the screen that offers it is built.
+- **Placeholder (as built, fails closed).** B: a proposal nobody authorizes stays `PROPOSED`; nothing runs without an authorization.
+
+### G-OPS-003-3 No reconciliation arrow for an action whose answer is unknown (lead; raised by the FIX-OPS-003 plan, D-9)
+
+- **Gap.** An execution answer that is not exactly known (a timeout, a lost reply, an answer to another call) leaves the action `EXECUTING` and flags it for a person (section 17). Asking the owning domain again by the action's operation id, and what a person does with an action that stays unresolved, are not built.
+- **What would close it.** FIX-OPS-002 Part 2 (the port contract: `REFUSED` and `FAILED` mean nothing was committed; a repeat call with the same idempotency key answers the first result) and FIX-OPS-004 (a job that re-asks and opens a case).
+- **Placeholder (fails closed).** The action stays `EXECUTING`, never `SUCCEEDED`, `FAILED` or `REJECTED` on a guess.

@@ -38,7 +38,11 @@ const outage: ApiResult<unknown> = {
     correlationId: 'ref-500',
   },
 };
-const session = { withRenewal: <T>(call: () => Promise<T>) => call() };
+const session = {
+  withRenewal: <T>(call: () => Promise<T>) => call(),
+  // a binding that never goes stale (G-CMD-RETRY-PERSON-1: the gate takes a bound session)
+  current: () => true,
+};
 
 describe('FIX-TECH-OWNER-BIND review MINOR-2: loadOwner is the server word or a failure, never a guess', () => {
   it('names the person the self read names, through getOrganizationMemberships only', async () => {

@@ -4,7 +4,9 @@ import type { CommandOutcome, Intent } from '@fixora/api-client';
  * One `Idempotency-Key` per submission (FIX-HO-002 D6, D12): a step that failed keeps its intent so
  * a retry with an unchanged payload reuses the key; a changed payload gets a new key (so an edited
  * value never meets a 409 `IDEMPOTENCY_KEY_REUSED`); a success drops it. Several steps of one
- * action (grant then join, leave then withdraw) are separate steps with separate keys.
+ * action (grant then join, leave then withdraw) are separate steps with separate keys. A run that
+ * ended `aborted` (G-CMD-RETRY-PERSON-1: the person may have changed, nothing more was sent) drops
+ * its intent too, so no later run, for whoever is signed in then, sends that key and body again.
  */
 export interface IntentBook {
   /** The intent to reuse for this step and payload, if an earlier attempt of it failed. */
@@ -12,7 +14,7 @@ export interface IntentBook {
   record(
     step: string,
     payload: string,
-    outcome: Pick<CommandOutcome<unknown>, 'ok' | 'intent'>,
+    outcome: Pick<CommandOutcome<unknown>, 'ok' | 'intent'> & { readonly state?: string },
   ): void;
   clear(): void;
 }
@@ -25,7 +27,7 @@ export function createIntentBook(): IntentBook {
       return known?.payload === payload ? known.intent : undefined;
     },
     record(step, payload, outcome) {
-      if (outcome.ok) failed.delete(step);
+      if (outcome.ok || outcome.state === 'aborted') failed.delete(step);
       else failed.set(step, { payload, intent: outcome.intent });
     },
     clear() {

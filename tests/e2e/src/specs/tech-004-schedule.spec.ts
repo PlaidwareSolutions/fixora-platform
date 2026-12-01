@@ -9,6 +9,12 @@ import {
   takeContractViolations,
   test,
 } from '../harness/index.js';
+import {
+  pageErrors,
+  pastTheWait,
+  signOutThenSignInB,
+  unavailableWithWait,
+} from '../harness/person-change.js';
 
 /**
  * FIX-TECH-004 in the browser: the schedule, the appointment detail, the technician-side
@@ -1017,4 +1023,33 @@ test('responsive: a narrow screen has no horizontal scroll on the three screens'
     );
     expect(overflow, path).toBeLessThanOrEqual(0);
   }
+});
+
+test.describe('G-CMD-RETRY-PERSON-1: a send is never retried under another person (FIX-TECH-CMD-RETRY-PERSON)', () => {
+  test('the availability save answers 503 with a wait, then A signs out and B signs in during it: exactly ONE save POST, no page error, nothing of A kept', async ({
+    page,
+    signInAs,
+  }) => {
+    const errors = pageErrors(page);
+    await signInAs('homeowner');
+    const posts = recordPosts(page);
+    const held = [{ starts_at: '2030-01-05T15:00:00Z', ends_at: '2030-01-05T19:00:00Z' }];
+    await mock(page, {
+      availabilityGet: (route) => answer(route, 200, heldAvailability(4, held)),
+      availabilitySet: (route) => unavailableWithWait(route, TECHNICIAN_WEB_ORIGIN),
+    });
+    await page.goto('/availability');
+    await page.getByTestId('add-window').click();
+    await page.getByLabel('Window 2 starts (UTC)').fill('2030-01-06T15:00');
+    await page.getByLabel('Window 2 ends (UTC)').fill('2030-01-06T19:00');
+    await page.getByTestId('save').click();
+    await expect.poll(() => posts.length).toBe(1);
+    const startedAt = Date.now();
+    await signOutThenSignInB(page);
+    await pastTheWait(page, startedAt);
+    expect(posts.filter((p) => p.path.includes('availability'))).toHaveLength(1);
+    expect(errors).toEqual([]);
+    expect(await storedIntents(page)).toBeNull();
+    await expect(page.getByTestId('save-notice')).toHaveCount(0);
+  });
 });

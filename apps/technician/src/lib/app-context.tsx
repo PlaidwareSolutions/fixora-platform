@@ -2,6 +2,7 @@
 
 import { type ApiClient, createApiClient } from '@fixora/api-client';
 import {
+  type BoundSession,
   type DestinationStore,
   type SessionController,
   type SessionState,
@@ -195,6 +196,19 @@ export function useServices(): AppServices {
   const services = useContext(AppContext);
   if (services === null) throw new Error('useServices outside AppProviders');
   return services;
+}
+
+/**
+ * G-CMD-RETRY-PERSON-1 (FIX-TECH-CMD-RETRY-PERSON plan section 0): the ONE binding of a mounted
+ * screen. Taken once, at mount; every send of the screen (its owner gate, its helpers, its loops)
+ * goes through it. Only for screens rendered inside `Protected`, whose children are keyed by the
+ * session epoch: every generation move (a person-changing arrival, any sign-out) unmounts or
+ * remounts them, so a new mount binds the new person (plan section 0.2).
+ */
+export function useMountBinding(): BoundSession {
+  const { session } = useServices();
+  const [bound] = useState(() => session.bind());
+  return bound;
 }
 
 /** The session status; `restoring` during the server render and until the provider answers. */

@@ -2,7 +2,7 @@
 
 **Status:** IN PROGRESS (Part 1: the no-location, no-ETA behaviour pinned; the rest waits on OD-W4-05 and OD-W4-06)
 **Wave:** 5 - Service Execution / Scope Change
-**Sequence:** 20 of 23 (approved 2026-11-16; see `docs/execution/wave-5/execution-sequence.md`). Inherits the open Wave 4 location and ETA decisions (OD-W4-05, OD-W4-06).
+**Sequence:** 20 of 23 (approved 2026-11-16; see `docs/execution/wave-5/execution-sequence.md`). Inherits the Wave 4 location and ETA decisions (OD-W4-05, OD-W4-06), decided option A for the alpha in founder round 31 (2026-11-29) and to be decided again before the invited beta.
 **Priority:** P1
 **Owner:** platform
 **Participating domains:** Marketplace Fulfillment through the API
@@ -73,10 +73,18 @@ Offline behaviour, realtime behaviour (polling or SSE through FIX-API-006), acce
 
 Set by `docs/implementation/FIX-TECH-018-plan.md` (section 0.1, lead ruling of 2026-11-29). This requirement **stays IN PROGRESS after the Part 1 merge**; nothing in Part 1 marks it DONE.
 
-- **Part 1 (branch `req/FIX-TECH-018-location-eta-permissions`):** the no-location, no-ETA behaviour pinned (OD-W4-05 and OD-W4-06 option A, fail closed). The app requests no location permission, reads no position, sends no coordinates, offers no arrival estimate and promises no location in its words; the en-route and arrival taps work with the browser's geolocation permission not granted, granted, or revoked. Source scans, unit tests and an unmocked browser spec hold it.
-- **The rest (gated on OD-W4-05 and OD-W4-06, founder; to the owner in the next question round):** whatever the founder decides. If location or an arrival estimate is allowed, the behaviour of Primary Flow steps 1 and 3 is built then (plan section 6). If the founder decides there is never location and never an estimate, the requirement is closed as built.
+- **Part 1 (branch `req/FIX-TECH-018-location-eta-permissions`):** the no-location, no-ETA behaviour pinned (OD-W4-05 and OD-W4-06 option A, fail closed when built; decided option A for the alpha by founder round 31). The app requests no location permission, reads no position, sends no coordinates, offers no arrival estimate and promises no location in its words; the en-route and arrival taps work with the browser's geolocation permission not granted, granted, or revoked. Source scans, unit tests and an unmocked browser spec hold it.
+- **The rest (Primary Flow steps 1 and 3): not built for the alpha.** OD-W4-05 and OD-W4-06 are decided, option A for both, for the alpha (founder round 31, 2026-11-29), so there is no location to ask for and no arrival estimate to offer. **Ask again:** "To be decided again before the invited beta." If that later answer allows location or an arrival estimate, steps 1 and 3 are built then (plan section 6).
 
-**Where the criteria stand once Part 1 merges.** Met: "With location disallowed, no permission request and no coordinates are sent" and "Denial and revocation leave the en-route and arrival taps working". Open: "Where allowed, location stops on arrival", which cannot be met while OD-W4-05 and OD-W4-06 are open. **The requirement therefore stays IN PROGRESS.**
+**Decisions of 2026-11-29 (recorded 2026-11-30).** OD-W4-05 and OD-W4-06, founder round 31 (2026-11-29), owner decision: "option A for both, for the alpha. No location is captured and no ETA is shown; en route and arrival are taps. To be decided again before the invited beta." (`docs/01-business/founder-decisions/founder-round-31.md`). Part 1's fail-closed behaviour is now the decided behaviour for the alpha.
+
+**Where the criteria stand once Part 1 merges** (restated 2026-11-30 after founder round 31; each criterion has exactly one status; this is not a statement that the requirement is complete, and its status is decided by the lead at reconciliation):
+
+- **"With location disallowed, no permission request and no coordinates are sent":** built (evidence: unit and scans `apps/technician/src/lib/location-eta.test.ts`; unmocked `tests/e2e/src/specs/tech-018-location-eta.spec.ts`; plan sections 3 and 8.2 B1 to B3).
+- **"Denial and revocation leave the en-route and arrival taps working":** built (evidence: unmocked `tech-018-location-eta.spec.ts`, its "not granted", "granted" and "granted, then revoked" journeys; plan section 3).
+- **"Where allowed, location stops on arrival":** not applicable under OD-W4-05 option A (founder round 31) for the alpha: location is never allowed, so nothing is sent and nothing has to stop; revisit when OD-W4-05 is decided again before the invited beta.
+
+The third criterion is a deferral for the alpha with a named revisit point, not a met criterion. **The requirement stays IN PROGRESS.**
 
 ## Acceptance Criteria
 
@@ -95,7 +103,7 @@ Set by the plan. Each key rule is broken by hand once and the named test must fa
 
 ## Open Decisions
 
-Carried OD-W4-05, OD-W4-06.
+Carried OD-W4-05, OD-W4-06: decided option A for both, for the alpha (founder round 31, 2026-11-29); to be decided again before the invited beta. Their register is `docs/execution/wave-4/founder-decisions-needed.md`.
 
 Register: `docs/execution/wave-5/founder-decisions-needed.md`. No value here is invented.
 

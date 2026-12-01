@@ -9,7 +9,7 @@ import {
 import Link from 'next/link';
 import { type ReactNode, type Ref, useCallback, useEffect, useRef, useState } from 'react';
 
-import { useServices } from '../lib/app-context';
+import { useMountBinding, useServices } from '../lib/app-context';
 import { isRequestId } from '../lib/brief';
 import {
   type CompletionAttempt,
@@ -458,6 +458,8 @@ export function CompletionBody(props: CompletionBodyProps) {
 /** The completion of one job: find its work order, read the statement, complete through a confirm. */
 export function CompletionScreen({ requestId }: { readonly requestId: string }) {
   const { api, session, reporter } = useServices();
+  // G-CMD-RETRY-PERSON-1: the screen's ONE binding, taken at mount (plan section 0)
+  const bound = useMountBinding();
   const valid = isRequestId(requestId);
   const [screen, setScreen] = useState<Screen>({ phase: 'loading' });
   const [confirming, setConfirming] = useState<Confirming | undefined>(undefined);
@@ -533,14 +535,15 @@ export function CompletionScreen({ requestId }: { readonly requestId: string }) 
       busyRef.current = true;
       const controller = new AbortController();
       abortRef.current = controller;
-      const live = (): boolean => mounted.current && !controller.signal.aborted;
+      // G-CMD-RETRY-PERSON-1: and still the person the screen was bound to (asked after every await)
+      const live = (): boolean => mounted.current && !controller.signal.aborted && bound.current();
       setSending(true);
       setAnswer(undefined);
       setNotice(undefined);
       let settled: CompletionSettled | undefined;
       try {
         sentRef.current = true;
-        const outcome = await sendCompletion(api, session, attempt, controller.signal);
+        const outcome = await sendCompletion(api, bound, attempt, controller.signal);
         // a send already received may still complete at Fixora; nothing is reported after leaving
         if (!live()) return;
         settled = settleCompletion(outcome, attempt.workOrderId);
@@ -567,7 +570,7 @@ export function CompletionScreen({ requestId }: { readonly requestId: string }) 
         }
       }
     },
-    [api, session, reporter, reread, hold, setFocus],
+    [api, bound, reporter, reread, hold, setFocus],
   );
 
   useEffect(() => {

@@ -1,0 +1,32 @@
+'use client';
+
+import Link from 'next/link';
+
+import { CREDENTIAL_REVIEW_PERMISSION, DIAGNOSIS_REVIEW_PERMISSION, holdsAny } from '../lib/access';
+import { useShell } from '../lib/shell-context';
+
+/**
+ * The Operations home's content (founder round 32): the gate admits a holder of either surface's key,
+ * so the home links only the queues the server's permission list allows and names no other
+ * (presentation only, ADR-0012 R19; each route still authorises its own call). The text is a
+ * placeholder marked not for release.
+ */
+export function OperationsHome() {
+  const { permissions = [] } = useShell();
+  return (
+    <>
+      <h1>Operations</h1>
+      {holdsAny(permissions, DIAGNOSIS_REVIEW_PERMISSION) ? (
+        <p>
+          <Link href="/ops/ai-review">AI review queue</Link>
+        </p>
+      ) : null}
+      {holdsAny(permissions, CREDENTIAL_REVIEW_PERMISSION) ? (
+        <p>
+          <Link href="/ops/credentials">Credential review queue</Link>
+        </p>
+      ) : null}
+      <p>Other queues and cases are not available yet. (Placeholder text, not for release.)</p>
+    </>
+  );
+}

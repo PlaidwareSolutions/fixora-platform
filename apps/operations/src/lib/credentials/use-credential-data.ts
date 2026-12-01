@@ -1,0 +1,283 @@
+'use client';
+
+import type {
+  EligibilityBlockResponse,
+  OverrideHistoryEntry,
+  SupplyCredentialResponse,
+  TechnicianActivationReviewResponse,
+  TechnicianEligibilityResponse,
+  TechnicianResponse,
+} from '@fixora/api-client';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+
+import { useServices } from '../app-context';
+import { useReviewDeps } from '../review/use-review-data';
+import {
+  type CredentialDeps,
+  type CredentialResult,
+  type QueueStatus,
+  readBlocks,
+  readContractorCredentials,
+  readEligibility,
+  readOverrideHistory,
+  readQueue,
+  readTechnician,
+  readTechnicianCredentials,
+} from './credential-api';
+import type { CredentialRefusal } from './refusals';
+
+/**
+ * The reads of the credential review screens (FIX-OPSW-007 D-3). Read when the screen opens, when
+ * the tab becomes visible again, when the browser comes back online and on a refresh; there is no
+ * timer. A failed re-read keeps what is shown and says so (`stale`), and actions are switched off
+ * until a read answers again. While the browser is offline actions are off too, and coming back
+ * online reads again before they return (specification section 11, amendment A-43). Nothing is
+ * cached anywhere else.
+ */
+
+export const useCredentialDeps = (): CredentialDeps | undefined => useReviewDeps();
+
+function useRefreshTriggers(refresh: () => void): boolean {
+  const [offline, setOffline] = useState(
+    () => typeof navigator !== 'undefined' && !navigator.onLine,
+  );
+  useEffect(() => {
+    const onVisible = (): void => {
+      if (document.visibilityState === 'visible') refresh();
+    };
+    const onOnline = (): void => {
+      setOffline(false);
+      refresh();
+    };
+    const onOffline = (): void => {
+      setOffline(true);
+    };
+    document.addEventListener('visibilitychange', onVisible);
+    window.addEventListener('online', onOnline);
+    window.addEventListener('offline', onOffline);
+    return () => {
+      document.removeEventListener('visibilitychange', onVisible);
+      window.removeEventListener('online', onOnline);
+      window.removeEventListener('offline', onOffline);
+    };
+  }, [refresh]);
+  return offline;
+}
+
+export type Loaded<T> =
+  | { readonly phase: 'loading' }
+  | { readonly phase: 'ready'; readonly data: T; readonly stale?: CredentialRefusal }
+  | { readonly phase: 'failed'; readonly refusal: CredentialRefusal };
+
+export interface ReadState<T> {
+  readonly state: Loaded<T>;
+  readonly refresh: () => void;
+  /** A read is in flight. */
+  readonly busy: boolean;
+  readonly offline: boolean;
+}
+
+/** One read that may be repeated; the latest answer wins, a failure after a success is `stale`. */
+function useRead<T>(
+  deps: CredentialDeps | undefined,
+  read: ((deps: CredentialDeps) => Promise<CredentialResult<T>>) | undefined,
+  reportRoute: string,
+): ReadState<T> {
+  const { reporter } = useServices();
+  const [state, setState] = useState<Loaded<T>>({ phase: 'loading' });
+  const [tick, setTick] = useState(0);
+  const [answered, setAnswered] = useState(-1);
+  const latest = useRef(0);
+  const refresh = useCallback(() => {
+    setTick((value) => value + 1);
+  }, []);
+  const offline = useRefreshTriggers(refresh);
+
+  useEffect(() => {
+    if (deps === undefined || read === undefined) return;
+    const run = ++latest.current;
+    void read(deps).then((result) => {
+      if (run !== latest.current) return;
+      setAnswered(tick);
+      if (result.ok) {
+        setState({ phase: 'ready', data: result.data });
+        return;
+      }
+      const { refusal } = result;
+      reporter.report({
+        kind: 'error',
+        name: 'credential_load_failed',
+        route: reportRoute,
+        state: refusal.id,
+        correlationId: refusal.reference,
+      });
+      setState((previous) =>
+        previous.phase === 'ready'
+          ? { phase: 'ready', data: previous.data, stale: refusal }
+          : { phase: 'failed', refusal },
+      );
+    });
+  }, [deps, read, tick, reporter, reportRoute]);
+
+  return { state, refresh, busy: deps !== undefined && answered !== tick, offline };
+}
+
+// the queue ------------------------------------------------------------------------------------------
+
+export interface QueuePage {
+  readonly items: TechnicianActivationReviewResponse['items'];
+  readonly nextAfter: string | null;
+}
+
+/**
+ * The review queue: the first page for the chosen status, then further pages appended on request
+ * ("Show more"). A refresh starts again from the first page, so nothing shown is older than the read.
+ */
+export function useQueue(status: QueueStatus | undefined): ReadState<QueuePage> & {
+  readonly more: () => void;
+  readonly moreBusy: boolean;
+  readonly moreRefusal: CredentialRefusal | undefined;
+} {
+  const deps = useCredentialDeps();
+  const read = useCallback(
+    (d: CredentialDeps) =>
+      readQueue(d, { status }).then((result): CredentialResult<QueuePage> =>
+        result.ok
+          ? {
+              ok: true,
+              replayed: false,
+              data: { items: result.data.items, nextAfter: result.data.next_after },
+            }
+          : result,
+      ),
+    [status],
+  );
+  const base = useRead(deps, read, '/ops/credentials');
+  // the pages appended to one first page; a new first page (a refresh) drops them
+  const first = base.state.phase === 'ready' ? base.state.data : undefined;
+  const [extra, setExtra] = useState<
+    { readonly of: QueuePage; readonly page: QueuePage } | undefined
+  >(undefined);
+  const [moreBusy, setMoreBusy] = useState(false);
+  const [moreRefusal, setMoreRefusal] = useState<
+    { readonly of: QueuePage; readonly refusal: CredentialRefusal } | undefined
+  >(undefined);
+  const appended = extra !== undefined && extra.of === first ? extra.page : undefined;
+
+  const shown: Loaded<QueuePage> = useMemo(
+    () =>
+      base.state.phase === 'ready' && appended !== undefined
+        ? {
+            ...base.state,
+            data: {
+              items: [...base.state.data.items, ...appended.items],
+              nextAfter: appended.nextAfter,
+            },
+          }
+        : base.state,
+    [base.state, appended],
+  );
+
+  const more = useCallback(() => {
+    if (deps === undefined || first === undefined || shown.phase !== 'ready') return;
+    const after = shown.data.nextAfter;
+    if (after === null) return;
+    setMoreBusy(true);
+    setMoreRefusal(undefined);
+    void readQueue(deps, { after, status }).then((result) => {
+      setMoreBusy(false);
+      if (!result.ok) {
+        setMoreRefusal({ of: first, refusal: result.refusal });
+        return;
+      }
+      setExtra((previous) => ({
+        of: first,
+        page: {
+          items: [...(previous?.of === first ? previous.page.items : []), ...result.data.items],
+          nextAfter: result.data.next_after,
+        },
+      }));
+    });
+  }, [deps, first, shown, status]);
+
+  return {
+    ...base,
+    state: shown,
+    more,
+    moreBusy,
+    moreRefusal:
+      moreRefusal !== undefined && moreRefusal.of === first ? moreRefusal.refusal : undefined,
+  };
+}
+
+// the workbench --------------------------------------------------------------------------------------
+
+export interface WorkbenchData {
+  readonly technician: TechnicianResponse;
+  readonly technicianCredentials: readonly SupplyCredentialResponse[];
+  readonly companyCredentials: readonly SupplyCredentialResponse[];
+  readonly eligibility: TechnicianEligibilityResponse;
+  readonly blocks: {
+    readonly technician: readonly EligibilityBlockResponse[];
+    readonly contractor: readonly EligibilityBlockResponse[];
+  };
+  readonly history: {
+    readonly technician: readonly OverrideHistoryEntry[];
+    readonly contractor: readonly OverrideHistoryEntry[];
+  };
+}
+
+/** Every read of one technician's workbench, all or nothing (D-3). */
+export async function readWorkbench(
+  deps: CredentialDeps,
+  technicianId: string,
+): Promise<CredentialResult<WorkbenchData>> {
+  const technician = await readTechnician(deps, technicianId);
+  if (!technician.ok) return technician;
+  const contractorId = technician.data.contractor_id;
+  const [credentials, company, eligibility, blocksT, blocksC, historyT, historyC] =
+    await Promise.all([
+      readTechnicianCredentials(deps, technicianId),
+      readContractorCredentials(deps, contractorId),
+      readEligibility(deps, technicianId),
+      readBlocks(deps, 'technician', technicianId),
+      readBlocks(deps, 'contractor', contractorId),
+      readOverrideHistory(deps, 'technician', technicianId),
+      readOverrideHistory(deps, 'contractor', contractorId),
+    ]);
+  // the first refusal wins, in a fixed order, so the screen names one cause
+  if (!credentials.ok) return credentials;
+  if (!company.ok) return company;
+  if (!eligibility.ok) return eligibility;
+  if (!blocksT.ok) return blocksT;
+  if (!blocksC.ok) return blocksC;
+  if (!historyT.ok) return historyT;
+  if (!historyC.ok) return historyC;
+  return {
+    ok: true,
+    replayed: false,
+    data: {
+      technician: technician.data,
+      technicianCredentials: credentials.data.credentials,
+      companyCredentials: company.data.credentials,
+      eligibility: eligibility.data,
+      blocks: { technician: blocksT.data.blocks, contractor: blocksC.data.blocks },
+      history: { technician: historyT.data.overrides, contractor: historyC.data.overrides },
+    },
+  };
+}
+
+export function useWorkbench(technicianId: string | undefined): ReadState<WorkbenchData> {
+  const deps = useCredentialDeps();
+  const read = useCallback(
+    (d: CredentialDeps) =>
+      technicianId === undefined
+        ? Promise.resolve<CredentialResult<WorkbenchData>>({
+            ok: false,
+            refusal: { id: 'technician_not_found', effect: 'keep', reference: '' },
+          })
+        : readWorkbench(d, technicianId),
+    [technicianId],
+  );
+  return useRead(deps, read, '/ops/credentials');
+}

@@ -144,6 +144,9 @@ function world(after: string | null, expireFirst: boolean) {
     signIn: () => Promise.resolve({ kind: 'signed_in' }),
     signOut: () => Promise.resolve(),
     credential: () => Promise.resolve('token'),
+    // the provider names the same person throughout (as the deployed adapters do); only the
+    // server's answer changes, which is the case the owner gate exists for
+    subject: () => 'provider-subject',
   } as unknown as SignInProvider;
   const session = createSessionController({ provider });
   const sent: Sent[] = [];
@@ -200,7 +203,11 @@ const naming = (userId: string | null) => ({
           },
     ),
 });
-const plain = { withRenewal: <T>(call: () => Promise<T>) => call() };
+const plain = {
+  withRenewal: <T>(call: () => Promise<T>) => call(),
+  // a binding that never goes stale (G-CMD-RETRY-PERSON-1: the gate takes a bound session)
+  current: () => true,
+};
 
 describe('G-OWNER-BIND-2: the job-intent refusal at the gate (before any send)', () => {
   it('another person: nothing allowed; the outcome is dropped, the screen loads and reads again', async () => {
@@ -244,6 +251,9 @@ describe('G-OWNER-BIND-2 second review MAJ-1: a renewal inside the owner read be
       signIn: () => Promise.resolve({ kind: 'signed_in' }),
       signOut: () => Promise.resolve(),
       credential: () => Promise.resolve('token'),
+      // the provider names the same person throughout (as the deployed adapters do); only the
+      // server's answer changes, which is the case the owner gate exists for
+      subject: () => 'provider-subject',
     } as unknown as SignInProvider;
     const session = createSessionController({ provider });
     let reads = 0;

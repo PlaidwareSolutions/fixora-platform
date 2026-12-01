@@ -1,9 +1,9 @@
 import { describe, expect, it } from 'vitest';
 
-import { createFixtureSignInProvider } from './adapters/fixture.js';
+import { createFixtureSignInProvider, fixtureSubject } from './adapters/fixture.js';
 import { DESTINATION_KEY, createDestinationStore, isSafePath } from './destination.js';
 import type { SignInProvider } from './port.js';
-import { createSessionController } from './session.js';
+import { SessionChangedError, createSessionController } from './session.js';
 
 function memoryStorage(): Map<string, string> & {
   getItem(k: string): string | null;
@@ -180,6 +180,8 @@ describe('session renewal (FIX-HO-001 review 2)', () => {
         return Promise.resolve(restores.shift() ?? 'signed_out');
       },
       signIn: () => Promise.resolve({ kind: 'signed_in' }),
+      // the same named person throughout: these tests are about the renewal mechanics
+      subject: () => 'user-a',
       credential: () => Promise.resolve('c'),
       signOut: () => Promise.resolve(),
     };
@@ -294,22 +296,446 @@ describe('a different person signing in over an expired session (FIX-HO-001 revi
     expect(controller.getState()).toEqual({ status: 'signed_in', epoch: 1 });
   });
 
-  it('keeps the screen when the same person signs in again, or the provider cannot tell', async () => {
-    for (const people of [
-      ['user-a', 'user-a'],
-      [undefined, 'user-b'],
-      ['user-a', undefined],
-    ]) {
-      const controller = createSessionController({ provider: withPeople(people) });
+  it('keeps the screen only when the provider names the same person on both sides (fail closed, FIX-AUTH-CLIENT-RENEWAL-SUBJECT)', async () => {
+    const cases: [(string | undefined)[], boolean][] = [
+      [['user-a', 'user-a'], false],
+      [['user-a', 'user-b'], true],
+      [[undefined, 'user-b'], true],
+      [['user-a', undefined], true],
+      [[undefined, undefined], true],
+    ];
+    for (const [people, changed] of cases) {
+      const storage = memoryStorage();
+      const destinations = createDestinationStore(storage);
+      const controller = createSessionController({ provider: withPeople(people), destinations });
       await controller.restore();
       let cleaned = 0;
       controller.onSignOut(() => {
         cleaned += 1;
       });
+      destinations.remember('/households/a');
       controller.markExpired();
       await controller.signIn(request);
-      expect(cleaned).toBe(0);
-      expect(controller.getState()).toEqual({ status: 'signed_in' });
+      expect(cleaned, String(people)).toBe(changed ? 1 : 0);
+      expect(destinations.take() === undefined, String(people)).toBe(changed);
+      expect(controller.getState(), String(people)).toEqual(
+        changed ? { status: 'signed_in', epoch: 1 } : { status: 'signed_in' },
+      );
     }
+  });
+});
+
+describe('one comparison for every way into signed_in (FIX-AUTH-CLIENT-RENEWAL-SUBJECT)', () => {
+  type Answer = 'ok' | 'expired';
+  const expired = (answer: Answer) => answer === 'expired';
+  const request = { method: 'email_code', step: 'confirm', code: '1' } as const;
+
+  /**
+   * A provider whose subject is set by each restore and sign-in from `people` in order; a restore
+   * answers `signed_in` unless `restores` says otherwise. `gate` holds a restore until released.
+   */
+  function scripted(people: (string | undefined)[]) {
+    let current: string | undefined;
+    const calls = { restore: 0 };
+    let hold: Promise<void> | undefined;
+    const value: SignInProvider = {
+      name: 'scripted',
+      methods: ['email_code'],
+      oauthProviders: [],
+      contentSecurityOrigins: { connect: [], frame: [], script: [] },
+      restore: async () => {
+        calls.restore += 1;
+        if (hold !== undefined) await hold;
+        current = people.shift();
+        return 'signed_in';
+      },
+      signIn: () => {
+        current = people.shift();
+        return Promise.resolve({ kind: 'signed_in' });
+      },
+      subject: () => current,
+      credential: () => Promise.resolve('c'),
+      signOut: () => Promise.resolve(),
+    };
+    return {
+      value,
+      calls,
+      holdNext(): () => void {
+        let release = (): void => undefined;
+        hold = new Promise<void>((resolve) => {
+          release = () => {
+            hold = undefined;
+            resolve();
+          };
+        });
+        return release;
+      },
+    };
+  }
+
+  async function signedIn(people: (string | undefined)[]) {
+    const provider = scripted(people);
+    const storage = memoryStorage();
+    const destinations = createDestinationStore(storage);
+    const controller = createSessionController({ provider: provider.value, destinations });
+    await controller.restore();
+    provider.calls.restore = 0;
+    const counts = { cleaned: 0 };
+    controller.onSignOut(() => {
+      counts.cleaned += 1;
+    });
+    return { controller, destinations, counts, provider };
+  }
+
+  function sender(answers: Answer[]) {
+    const sent = { count: 0 };
+    const call = () => {
+      sent.count += 1;
+      return Promise.resolve<Answer>(answers.shift() ?? 'expired');
+    };
+    return { sent, call };
+  }
+
+  it('a renewal that signs in another person: ONE send, the first answer, still signed in, cleanups once, the deep link gone, a new epoch', async () => {
+    const { controller, destinations, counts } = await signedIn(['user-a', 'user-b']);
+    destinations.remember('/jobs/1');
+    const { sent, call } = sender(['expired', 'ok']);
+    expect(await controller.withRenewal(call, expired)).toBe('expired');
+    expect(sent.count).toBe(1);
+    expect(counts.cleaned).toBe(1);
+    expect(destinations.take()).toBeUndefined();
+    expect(controller.getState()).toEqual({ status: 'signed_in', epoch: 1 });
+  });
+
+  it('a renewal that cannot name the person on either side fails closed the same way', async () => {
+    for (const people of [
+      ['user-a', undefined],
+      [undefined, 'user-b'],
+      [undefined, undefined],
+    ]) {
+      const { controller, counts } = await signedIn(people);
+      const { sent, call } = sender(['expired', 'ok']);
+      expect(await controller.withRenewal(call, expired), String(people)).toBe('expired');
+      expect(sent.count, String(people)).toBe(1);
+      expect(counts.cleaned, String(people)).toBe(1);
+      expect(controller.getState(), String(people)).toEqual({ status: 'signed_in', epoch: 1 });
+    }
+  });
+
+  it('a renewal of the same named person resends once and keeps the screen', async () => {
+    const { controller, counts } = await signedIn(['user-a', 'user-a']);
+    const { sent, call } = sender(['expired', 'ok']);
+    expect(await controller.withRenewal(call, expired)).toBe('ok');
+    expect(sent.count).toBe(2);
+    expect(counts.cleaned).toBe(0);
+    expect(controller.getState()).toEqual({ status: 'signed_in' });
+  });
+
+  it('concurrent calls share one renewal to another person: one restore, one cleanup, one epoch, no resend', async () => {
+    const { controller, counts, provider } = await signedIn(['user-a', 'user-b']);
+    const first = sender(['expired', 'ok']);
+    const second = sender(['expired', 'ok']);
+    const answers = await Promise.all([
+      controller.withRenewal(first.call, expired),
+      controller.withRenewal(second.call, expired),
+    ]);
+    expect(answers).toEqual(['expired', 'expired']);
+    expect(first.sent.count + second.sent.count).toBe(2);
+    expect(provider.calls.restore).toBe(1);
+    expect(counts.cleaned).toBe(1);
+    expect(controller.getState()).toEqual({ status: 'signed_in', epoch: 1 });
+  });
+
+  it('a sign-out while the renewal is answered wins: no resend, no new epoch, signed out', async () => {
+    const { controller, counts, provider } = await signedIn(['user-a', 'user-b']);
+    const release = provider.holdNext();
+    const { sent, call } = sender(['expired', 'ok']);
+    const pending = controller.withRenewal(call, expired);
+    await Promise.resolve();
+    await controller.signOut();
+    release();
+    expect(await pending).toBe('expired');
+    expect(sent.count).toBe(1);
+    expect(counts.cleaned).toBe(1); // the sign-out's own run
+    expect(controller.getState()).toEqual({ status: 'signed_out', signedOutByUser: true });
+  });
+
+  it('a restore while someone is held compares too; the first restore of a page load never does', async () => {
+    for (const [people, changed] of [
+      [['user-a', 'user-b'], true],
+      [['user-a', undefined], true],
+      [['user-a', 'user-a'], false],
+    ] as const) {
+      const { controller, counts } = await signedIn([...people]);
+      await controller.restore();
+      expect(counts.cleaned, String(people)).toBe(changed ? 1 : 0);
+      expect(controller.getState(), String(people)).toEqual(
+        changed ? { status: 'signed_in', epoch: 1 } : { status: 'signed_in' },
+      );
+    }
+    const boot = createSessionController({ provider: scripted([undefined]).value });
+    let cleaned = 0;
+    boot.onSignOut(() => {
+      cleaned += 1;
+    });
+    expect(await boot.restore()).toEqual({ status: 'signed_in' });
+    expect(cleaned).toBe(0);
+  });
+
+  it('a sign-in on a held, signed-in session (attach, step-up) compares too (lead ruling Q1)', async () => {
+    const changed = await signedIn(['user-a', 'user-b']);
+    await changed.controller.signIn(request);
+    expect(changed.counts.cleaned).toBe(1);
+    expect(changed.controller.getState()).toEqual({ status: 'signed_in', epoch: 1 });
+    const same = await signedIn(['user-a', 'user-a']);
+    await same.controller.signIn(request);
+    expect(same.counts.cleaned).toBe(0);
+    expect(same.controller.getState()).toEqual({ status: 'signed_in' });
+  });
+
+  it('after a change to an unnamed person the next arrival fails closed again, until a named person is seen twice', async () => {
+    const { controller, counts } = await signedIn(['user-a', undefined, 'user-b', 'user-b']);
+    const run = () => controller.withRenewal(sender(['expired', 'ok']).call, expired);
+    await run(); // a to unknown
+    await run(); // unknown to b
+    expect(counts.cleaned).toBe(2);
+    expect(controller.getState()).toEqual({ status: 'signed_in', epoch: 2 });
+    expect(await run()).toBe('ok'); // b to b
+    expect(counts.cleaned).toBe(2);
+  });
+
+  it('after a sign-out the next person is the first again: no extra cleanup, no new epoch', async () => {
+    const { controller, counts } = await signedIn(['user-a', 'user-b']);
+    await controller.signOut();
+    expect(counts.cleaned).toBe(1);
+    await controller.signIn(request);
+    expect(counts.cleaned).toBe(1);
+    expect(controller.getState()).toEqual({ status: 'signed_in' });
+  });
+
+  // review MAJOR 1: the resend is bound to the person the call was SENT as, not the current one
+  it('a late "expired" answer after another call already renewed to B is never resent as B', async () => {
+    const { controller, counts, provider } = await signedIn(['user-a', 'user-b', 'user-b']);
+    let releaseY = (): void => undefined;
+    const yHeld = new Promise<void>((resolve) => {
+      releaseY = resolve;
+    });
+    let ySent = 0;
+    const y = controller.withRenewal(async (): Promise<Answer> => {
+      ySent += 1;
+      if (ySent === 1) await yHeld; // in flight as A until after X's renewal settled
+      return 'expired';
+    }, expired);
+    const x = sender(['expired', 'ok']);
+    expect(await controller.withRenewal(x.call, expired)).toBe('expired'); // R1 found B
+    expect(controller.getState()).toEqual({ status: 'signed_in', epoch: 1 });
+    releaseY();
+    expect(await y).toBe('expired');
+    expect(ySent).toBe(1); // A's body never went out under B's session
+    expect(x.sent.count).toBe(1);
+    expect(provider.calls.restore).toBe(1); // no second renewal for the late answer
+    expect(counts.cleaned).toBe(1);
+    expect(controller.getState()).toEqual({ status: 'signed_in', epoch: 1 }); // not marked expired
+  });
+
+  it("A signs out and B signs in while the renewal is pending: A's call is not resent, B is not asked to sign in", async () => {
+    // boot names A; B's sign-in names B; the pending renewal's restore then also names B
+    const { controller, counts, provider } = await signedIn(['user-a', 'user-b', 'user-b']);
+    const release = provider.holdNext();
+    const { sent, call } = sender(['expired', 'ok']);
+    const pending = controller.withRenewal(call, expired);
+    await Promise.resolve();
+    expect(provider.calls.restore).toBe(1); // the renewal is pending at the provider
+    await controller.signOut();
+    await controller.signIn(request); // B, the first arrival after the sign-out
+    release();
+    expect(await pending).toBe('expired');
+    expect(sent.count).toBe(1);
+    expect(counts.cleaned).toBe(1); // the sign-out's own run
+    expect(controller.getState()).toEqual({ status: 'signed_in' });
+  });
+
+  it('a person-changing sign-in on the held session while the renewal is pending: no resend, one cleanup, one epoch', async () => {
+    const { controller, counts, provider } = await signedIn(['user-a', 'user-b', 'user-b']);
+    const release = provider.holdNext();
+    const { sent, call } = sender(['expired', 'ok']);
+    const pending = controller.withRenewal(call, expired);
+    await Promise.resolve();
+    expect(provider.calls.restore).toBe(1); // the renewal is pending at the provider
+    await controller.signIn(request); // B on A's held session: changed
+    release();
+    expect(await pending).toBe('expired');
+    expect(sent.count).toBe(1);
+    expect(counts.cleaned).toBe(1);
+    expect(controller.getState()).toEqual({ status: 'signed_in', epoch: 1 });
+  });
+
+  it('second review m1: a call sent AFTER a person change that joins the renewal started before it gets one fresh renewal and its resend', async () => {
+    // boot names A; B's sign-in on the held session; the pending renewal R1; the fresh renewal R2
+    const { controller, counts, provider } = await signedIn([
+      'user-a',
+      'user-b',
+      'user-b',
+      'user-b',
+    ]);
+    const release = provider.holdNext();
+    const x = sender(['expired', 'ok']);
+    const pendingX = controller.withRenewal(x.call, expired); // sent as A; starts R1
+    await Promise.resolve();
+    expect(provider.calls.restore).toBe(1);
+    await controller.signIn(request); // B on A's held session: changed, the generation moves
+    const z = sender(['expired', 'ok']);
+    const pendingZ = controller.withRenewal(z.call, expired); // sent as B; joins R1
+    await Promise.resolve();
+    release();
+    expect(await pendingX).toBe('expired');
+    expect(x.sent.count).toBe(1); // A's call never resent
+    expect(await pendingZ).toBe('ok');
+    expect(z.sent.count).toBe(2); // B's own call renewed afresh and resent once
+    expect(provider.calls.restore).toBe(2);
+    expect(counts.cleaned).toBe(1);
+    expect(controller.getState()).toEqual({ status: 'signed_in', epoch: 1 });
+  });
+});
+
+describe('bind(): a run of calls bound to the person signed in when it started (G-CMD-RETRY-PERSON-1)', () => {
+  type Answer = 'ok' | 'expired';
+  const expired = (answer: Answer) => answer === 'expired';
+  const request = { method: 'email_code', step: 'confirm', code: '1' } as const;
+
+  function people(list: (string | undefined)[]) {
+    let current: string | undefined;
+    const value: SignInProvider = {
+      name: 'scripted',
+      methods: ['email_code'],
+      oauthProviders: [],
+      contentSecurityOrigins: { connect: [], frame: [], script: [] },
+      restore: () => {
+        current = list.shift();
+        return Promise.resolve('signed_in');
+      },
+      signIn: () => {
+        current = list.shift();
+        return Promise.resolve({ kind: 'signed_in' });
+      },
+      subject: () => current,
+      credential: () => Promise.resolve('c'),
+      signOut: () => Promise.resolve(),
+    };
+    return value;
+  }
+  const once = (answers: Answer[]) => {
+    const sent = { count: 0 };
+    return {
+      sent,
+      call: () => {
+        sent.count += 1;
+        return Promise.resolve<Answer>(answers.shift() ?? 'expired');
+      },
+    };
+  };
+
+  it('stays current through a same-person renewal, and its calls resend once as usual', async () => {
+    const controller = createSessionController({ provider: people(['user-a', 'user-a']) });
+    await controller.restore();
+    const bound = controller.bind();
+    const c = once(['expired', 'ok']);
+    expect(await bound.withRenewal(c.call, expired)).toBe('ok');
+    expect(c.sent.count).toBe(2);
+    expect(bound.current()).toBe(true);
+  });
+
+  it("is no longer current after another call's renewal found another person: its next call is refused without a request", async () => {
+    const controller = createSessionController({ provider: people(['user-a', 'user-b']) });
+    await controller.restore();
+    const bound = controller.bind();
+    await controller.withRenewal(once(['expired']).call, expired); // another call: A to B
+    expect(bound.current()).toBe(false);
+    const c = once(['ok']);
+    await expect(bound.withRenewal(c.call, expired)).rejects.toBeInstanceOf(SessionChangedError);
+    expect(c.sent.count).toBe(0);
+  });
+
+  it('is no longer current after a sign-out, even when the same person signs in again', async () => {
+    const controller = createSessionController({ provider: people(['user-a', 'user-a']) });
+    await controller.restore();
+    const bound = controller.bind();
+    await controller.signOut();
+    await controller.signIn(request);
+    expect(bound.current()).toBe(false);
+  });
+
+  it('a person-changing sign-in on the held session ends it too; a later bind is current again', async () => {
+    const controller = createSessionController({ provider: people(['user-a', 'user-b']) });
+    await controller.restore();
+    const bound = controller.bind();
+    await controller.signIn(request);
+    expect(bound.current()).toBe(false);
+    expect(controller.bind().current()).toBe(true);
+  });
+
+  it('an expiry and the same person signing in again in place keeps it current', async () => {
+    const controller = createSessionController({ provider: people(['user-a', 'user-a']) });
+    await controller.restore();
+    const bound = controller.bind();
+    controller.markExpired();
+    await controller.signIn(request);
+    expect(bound.current()).toBe(true);
+  });
+});
+
+describe('the fixture adapter names its person by the minted uuid (FIX-AUTH-CLIENT-RENEWAL-SUBJECT)', () => {
+  const UUID = '0b6f7c2e-4d1a-4c3b-9e8f-1a2b3c4d5e6f';
+  type Answer = 'ok' | 'expired';
+
+  it('is the uuid of a minted or renewed token, the same for both, and nobody for any other shape', () => {
+    expect(fixtureSubject(`fixture-${UUID}`)).toBe(UUID);
+    expect(fixtureSubject(`fixture-${UUID}-a1b2c3d4`)).toBe(UUID);
+    expect(fixtureSubject(TOKEN)).toBeUndefined();
+    expect(fixtureSubject(`fixture-${UUID}-a1b2c3d4-ffffffff`)).toBeUndefined();
+    expect(fixtureSubject(undefined)).toBeUndefined();
+  });
+
+  it('the same person signing in again in place keeps the screen; another minted person does not', async () => {
+    for (const [next, changed] of [
+      [`fixture-${UUID}-a1b2c3d4`, false],
+      ['fixture-11111111-2222-4333-8444-555555555555', true],
+    ] as const) {
+      const storage = memoryStorage();
+      const controller = createSessionController({
+        provider: createFixtureSignInProvider(storage),
+      });
+      await controller.restore();
+      await controller.signIn({ method: 'fixture', token: `fixture-${UUID}` });
+      let cleaned = 0;
+      controller.onSignOut(() => {
+        cleaned += 1;
+      });
+      controller.markExpired();
+      await controller.signIn({ method: 'fixture', token: next });
+      expect(cleaned, next).toBe(changed ? 1 : 0);
+      expect(controller.getState(), next).toEqual(
+        changed ? { status: 'signed_in', epoch: 1 } : { status: 'signed_in' },
+      );
+    }
+  });
+
+  it('a fixture renewal is the same person (the tab keeps the token): it resends once', async () => {
+    const storage = memoryStorage();
+    const controller = createSessionController({ provider: createFixtureSignInProvider(storage) });
+    await controller.restore();
+    await controller.signIn({ method: 'fixture', token: `fixture-${UUID}` });
+    const answers: Answer[] = ['expired', 'ok'];
+    let sent = 0;
+    const answer = await controller.withRenewal(
+      () => {
+        sent += 1;
+        return Promise.resolve<Answer>(answers.shift() ?? 'expired');
+      },
+      (a) => a === 'expired',
+    );
+    expect(answer).toBe('ok');
+    expect(sent).toBe(2);
+    expect(controller.getState()).toEqual({ status: 'signed_in' });
   });
 });

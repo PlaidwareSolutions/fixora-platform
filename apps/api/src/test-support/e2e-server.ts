@@ -39,6 +39,10 @@ import {
 } from '@fixora/domain-service-execution';
 import { composeServiceApplication } from '@fixora/domain-service-execution/application';
 import {
+  ESCALATION_REASONS,
+  composeOperationsApplication,
+} from '@fixora/domain-operations/application';
+import {
   composeEngagementApplication,
   createEngagementContactFactsAdapter,
 } from '../composition/engagement.js';
@@ -114,6 +118,7 @@ import {
   createServiceFulfillmentAdapter,
   createServicePolicyAdapter,
   createServiceTechnicianAdapter,
+  interimSignoffStatementVersion,
 } from '../composition/service-execution.js';
 import { composeTechnicianBrief } from '../composition/technician-brief.js';
 import { composeWorkOrderEquipment } from '../composition/work-order-equipment.js';
@@ -303,7 +308,12 @@ function createMintingProvider(): MintingProvider {
     renew(token: string, overrides?: FactOverrides) {
       const record = credentials.get(token);
       if (record === undefined) return undefined;
-      const next = `fixture-${randomUUID()}`;
+      // the renewed token keeps the minted uuid (FIX-AUTH-CLIENT-RENEWAL-SUBJECT): the browser's
+      // fixture adapter names the person by it, so the same person renews as the same subject
+      const stem = /^fixture-([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})/.exec(
+        token,
+      )?.[1];
+      const next = `fixture-${stem ?? randomUUID()}-${randomUUID().slice(0, 8)}`;
       credentials.set(next, {
         subject: record.subject,
         authentication: factsFor(profiles.get(record.subject) ?? 'homeowner', overrides),
@@ -865,6 +875,14 @@ export async function startE2eApi(): Promise<{ close(): Promise<void> }> {
           engagement: { application: engagementApplication },
           // FIX-PLAT-009: the staff reads of platform records, on the request pool, as the bootstrap
           platformRecords: { reads: createPlatformRecordReads({ database }) },
+          // FIX-OPS-002 Part 1: the Operations routes, as the bootstrap (no escalation reason)
+          operations: {
+            application: composeOperationsApplication({
+              database,
+              logger,
+              escalationReasons: ESCALATION_REASONS,
+            }),
+          },
           // FIX-CON-009: the job report, three owner reads on the decision pool, as the bootstrap
           contractorJobReport: {
             contractorExists: (contractorId) => fulfillmentSupply.contractorExists(contractorId),
@@ -902,6 +920,9 @@ export async function startE2eApi(): Promise<{ close(): Promise<void> }> {
               // FIX-TECH-012: the production completion policy adapter over the real Trust & Risk
               // facade, as the bootstrap; no version is active until a spec activates a FIXTURE one
               policy: createServicePolicyAdapter(trustRiskFacade),
+              // FIX-HO-014 H-6: as the bootstrap, the interim sign-off statement version this
+              // environment serves (development: served; production would read null, OD-W7-13)
+              signoffStatementVersion: interimSignoffStatementVersion(IDENTITY.environment),
             }),
             requestProperty: async (serviceRequestId) =>
               (await fulfillment.lookups.requestFacts(serviceRequestId))?.propertyId,

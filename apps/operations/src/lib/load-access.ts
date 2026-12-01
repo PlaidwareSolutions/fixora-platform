@@ -8,6 +8,7 @@ import type { SessionController } from '@fixora/auth-client';
 
 import {
   type AccessState,
+  DIAGNOSIS_REVIEW_PERMISSION,
   MULTI_FACTOR_CODE,
   SESSION_TOO_OLD_CODE,
   accessFromResult,
@@ -39,8 +40,13 @@ export function isExpiredAnswer(answer: ApiResult<unknown>): boolean {
 /**
  * FIX-SEC-004 D7 (FIX-OPSW-001 hand-off H-10): `GET /me` cannot say whether the session has a second
  * factor or is past the staff limit (it is open to every status and declares neither rule), so a
- * person the context admits is admitted only once the first staff-only read, the review queue (which
- * declares both), also passes. Its data is discarded here; the queue screen reads it again.
+ * person the context admits is admitted only once a first staff-only read (which declares both) also
+ * passes. Its data is discarded here; the queue screen reads it again.
+ *
+ * Founder round 32: the read is one the person's own key allows. A holder of `diagnostic.review.read`
+ * is checked with the AI review queue as before (whatever else they hold); a person admitted by
+ * `credential.review.read` alone is checked with the credential review queue (one entry), so no
+ * diagnosis read is ever sent for them.
  */
 export async function loadAccess(
   api: ApiClient,
@@ -53,7 +59,13 @@ export async function loadAccess(
   const decided = accessFromResult(context);
   if (decided.phase !== 'granted') return decided;
   const staffRead = await session.withRenewal(
-    () => api.call('listHumanReviewQueue', { correlationId: createCorrelation().correlationId }),
+    () =>
+      decided.permissions.includes(DIAGNOSIS_REVIEW_PERMISSION)
+        ? api.call('listHumanReviewQueue', { correlationId: createCorrelation().correlationId })
+        : api.call('listTechnicianActivationReview', {
+            query: { limit: 1 },
+            correlationId: createCorrelation().correlationId,
+          }),
     isExpiredAnswer,
   );
   return staffRead.ok ? decided : accessFromResult(staffRead);

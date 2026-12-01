@@ -12,7 +12,9 @@ Created by **FIX-REPO-002** as a buildable Next.js skeleton; **FIX-OPSW-001** gi
 door: an access gate that admits only a signed-in staff account the server approves, and the shell
 every later Operations screen sits inside. Record: `docs/implementation/FIX-OPSW-001-plan.md`.
 **FIX-OPSW-005** adds the AI review queue and workbench (`/ops/ai-review`, `/ops/ai-review/{reviewId}`).
-Record: `docs/implementation/FIX-OPSW-005-plan.md`.
+Record: `docs/implementation/FIX-OPSW-005-plan.md`. **FIX-OPSW-007** Part 1 adds the credential review queue
+and workbench (`/ops/credentials`, `/ops/credentials/{technicianId}`). Record:
+`docs/implementation/FIX-OPSW-007-plan.md`.
 
 > **Rule R-1: this application must not go live and no staff member may use real data in it until
 > FIX-SEC-005 is complete (it took over FIX-SEC-004 Part 4, W8-C3), the live proof (AC-14) is recorded
@@ -45,16 +47,19 @@ session state and the server's answer to `getCurrentUserContext` (`GET /api/v1/m
 | `signed_out`                                                      | the person signed out                                                                                             |
 | `session_expired`                                                 | the API refused the credential and one renewal failed; the shell is removed                                       |
 | `provider_unavailable`                                            | the sign-in service cannot answer                                                                                 |
-| `forbidden`                                                       | the server's permission list lacks the entry permission (a homeowner, for example), or 403                        |
+| `forbidden`                                                       | the server's permission list holds neither entry permission (a homeowner, for example), or 403                    |
 | `not_registered`                                                  | the server knows no user for this sign-in                                                                         |
 | `account_restricted`                                              | account status other than `ACTIVE`                                                                                |
 | `second_factor_required`                                          | the server answers `AUTH_MULTI_FACTOR_REQUIRED` (its own screen, with enrolment or the code; not "sign in again") |
 | `unavailable`, `offline`, `timeout`, `rate_limited`, `unexpected` | the server or network failed; retry, and the correlation id as the support reference                              |
-| the shell                                                         | signed in, registered, `ACTIVE`, and the entry permission is in the server's list                                 |
+| the shell                                                         | signed in, registered, `ACTIVE`, and either entry permission is in the server's list                              |
 
 **Admission is two reads (FIX-SEC-004 D7, FIX-OPSW-001 hand-off H-10).** `GET /me` cannot say whether the
-session has a second factor or is within the staff 8 hours, so after it grants, the gate also reads the
-review queue (`listHumanReviewQueue`, a staff route that declares both rules) and discards the data. Its
+session has a second factor or is within the staff 8 hours, so after it grants, the gate also makes one
+staff-only read that declares both rules and discards the data: the AI review queue
+(`listHumanReviewQueue`) for a holder of `diagnostic.review.read`, otherwise the credential review queue
+(`listTechnicianActivationReview`, one entry) for a person admitted by `credential.review.read` alone, so
+no diagnosis read is sent for them. Its
 `AUTH_MULTI_FACTOR_REQUIRED` opens the second-factor screen; its `AUTH_SESSION_TOO_OLD` (from any call,
 `@fixora/staff-shell` `session-limit.ts`) signs the person out at the provider, drops what was typed and says that the
 8-hour staff session ended, so the next sign-in is a new provider session.
@@ -73,11 +78,19 @@ screens. The key, the recovery codes and the codes are held in component state o
 the support path of the runbook. The staff form uses the provider's login-only email send: it never creates a
 provider user, and an unknown address gets the same answer as a known one (FIX-OPSW-001 M-1).
 
-The entry permission (`src/lib/access.ts`) is `diagnostic.review.read`, the reviewer key of the
-permission seed (migration 0024; a reviewer is a `platform_admin` in Wave 2, ADR-0012 R12). It is used
-for presentation only; the server authorises every later call. `src/lib/seed.contract.test.ts` ties it
-to the seed. The app holds no role name. The shell re-asks the server when the tab becomes visible, when
-the browser comes back online, for a different person and on retry.
+**The entry rule (founder round 32).** A person enters the shell when the server's list holds either
+`diagnostic.review.read` (the reviewer key of the permission seed, migration 0024) or
+`credential.review.read` (migration 0091); `OPERATIONS_ENTRY_PERMISSIONS` in `src/lib/access.ts`. Each
+surface stays gated by its own key: the "AI review" entry and the `/ops/ai-review` pages need
+`diagnostic.review.read`; the "Credential review" entry and the `/ops/credentials` pages need
+`credential.review.read`. The home links only the surfaces the list allows and names no other. A person
+who types the address of a surface their list does not allow gets the refusal state ("You do not have
+access to this page", `src/components/require-permission.tsx`) and the screen is not mounted, so none of
+its reads is sent. All of this is presentation only (ADR-0012 R19); the server authorises every call.
+`src/lib/seed.contract.test.ts` ties both keys to the seed (declared, staff roles only, in no household
+cell). The app holds no role name. The shell re-asks the server when the tab becomes visible, when the
+browser comes back online, for a different person and on retry. Record:
+`docs/implementation/FIX-OPSW-entry-rule-plan.md`.
 
 ## The AI review queue and workbench (FIX-OPSW-005)
 
@@ -108,6 +121,35 @@ access is refused for the person. The last access grant is kept when a re-ask en
 
 Not available to a reviewer through any route yet: the model output, the property context, the approved lists,
 a single-review read, reassignment. A review whose named reviewer is gone cannot be finished by this screen (plan M-8).
+
+## The credential review queue and workbench (FIX-OPSW-007 Part 1)
+
+`/ops/credentials` lists the technicians a staff step is open for (`listTechnicianActivationReview`, paged
+with "Show more", filtered by status), and opens any technician by identifier (an active one is in no
+list, G-OPSW-007-2). `/ops/credentials/{technicianId}` reads the technician, its own and its company's
+credentials, the eligibility answer, and the blocks and override history of the technician and of its
+company, all or nothing. Nineteen Supply and Trust & Risk operations are called, only from
+`src/lib/credentials/credential-api.ts`, with the review screens' mechanics (one `Idempotency-Key` per
+submission, the expected version the last read returned, renewal once).
+
+What is offered is `technicianOffer` and `credentialOffer` in `src/lib/credentials/offer.ts`, a
+presentation copy of Supply's transition table that `offer.test.ts` holds to the domain's file: the four
+steps, payment readiness, approve and reject, activate and suspend, start verification, verify and reject a
+credential, the background check (refused while no provider is chosen), and the clear of an active block.
+Every decision states its effect before "Confirm"; the server decides each one and every refusal has its
+own text (`src/lib/credentials/refusals.ts`), the independence refusals included. Reason codes are typed
+(no list is approved, G-OPSW-007-1).
+
+The documents and the typed licence or policy detail (OD-SUP-007-01 A) are read on a click only (the
+server audits every read), held in component state, and dropped at the earliest link expiry; links are
+offered only at `PUBLIC_EVIDENCE_ORIGIN`, as downloads. The typed values appear in one component and never in
+a report, an address, a log or storage (`src/lib/source-scan.test.ts`).
+
+Clearing a block (`overrideEligibilityBlock`) is a staff power action: when the server answers
+`AUTH_RECENT_SIGN_IN_REQUIRED` the app raises the "sign in again to confirm it is you" notice and the gate
+shows the sign-in form in place (the FIX-MGMT-001 D10 precedent); what was typed is kept and the same request
+is sent again after the sign-in. The link to an operations case is Part 2 (FIX-OPS-002) and is shown as not
+available (`src/lib/credentials/case-link.ts`). Rule R-1 applies: on stubs only.
 
 ## Configuration
 
@@ -187,9 +229,11 @@ second factor, and the email send is login-only. The test provider is refused ou
 Everything below is owned by later requirements and must not be added ahead of them:
 
 - Every other queue, the case workspace, search and the other journeys of the specification (later
-  requirements); the AI review queue and workbench are FIX-OPSW-005.
-- A step-up screen for power actions (no power action is called from this app yet) and a recovery-code
-  screen for a lost authenticator (the runbook's support path stands in).
+  requirements); the AI review queue and workbench are FIX-OPSW-005, the credential review queue and
+  workbench FIX-OPSW-007.
+- A step-up screen of its own for power actions (FIX-OPSW-007's block clear uses the shared notice and the
+  gate's sign-in form) and a recovery-code screen for a lost authenticator (the runbook's support path
+  stands in).
 - Staff provisioning, search, notifications, analytics beyond the reporter.
 - Design tokens and UI components (`@fixora/design-system`, `@fixora/ui`, client requirements).
 - The startup call that loads this client's configuration and its delivery to the browser. Typed
@@ -225,6 +269,8 @@ real-shaped stubs served by HTTP servers inside the Playwright worker, which the
 `e2e/specs/session-transport.spec.ts` proves the transport (AC-11, AC-12).
 Root `pnpm test:e2e` builds and runs it with the shared harness's suites. The review journeys use a stateful,
 real-shaped stub of the Diagnosis routes (`e2e/review-stub.ts`) that checks the bearer, the `Idempotency-Key`
-and the closed set of body fields, run with axe (WCAG 2.2 AA rules) on every data screen. The stubs prove this
+and the closed set of body fields, run with axe (WCAG 2.2 AA rules) on every data screen. The credential
+journeys (`e2e/specs/credentials.spec.ts`) use `e2e/credential-stub.ts`, a stateful stub of the Supply and
+Trust & Risk staff routes held to the same checks plus the query. The stubs prove this
 app, not the provider or the API; `apps/api/src/ops-review-chain.integration.test.ts` drives the same chain
 against the real pipeline and the real `Authorizer`. Observability: reports go to the browser console in development and nowhere when deployed.

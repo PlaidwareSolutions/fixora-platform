@@ -41,7 +41,37 @@ function hits(pattern: RegExp): string[] {
   ).map(({ path }) => path);
 }
 
+/** The synthetic test records (each `fixtures.ts` under lib), imported by tests only (scanned below). */
+const notFixture = (path: string): boolean => !/(^|\/)fixtures\.ts$/.test(path);
+
 describe('source scans', () => {
+  it.each([
+    ['ops/ai-review', 'DiagnosisReviewOnly', 'CredentialReviewOnly'],
+    ['ops/credentials', 'CredentialReviewOnly', 'DiagnosisReviewOnly'],
+  ])(
+    'every page under app/%s wraps its whole screen in %s, and never in the other gate (founder round 32)',
+    (dir, gate, other) => {
+      const pages = PAGES.filter(
+        ({ path }) => path.startsWith(`app/${dir}/`) && path.endsWith('/page.tsx'),
+      );
+      expect(pages.length).toBeGreaterThanOrEqual(2);
+      for (const { path, text } of pages) {
+        const code = text.replace(/\/\*[\s\S]*?\*\//g, '');
+        expect(code, path).toContain(`import { ${gate} } from`);
+        expect(code, path).toContain("components/require-permission'");
+        // the component returns exactly one gate element with the screen inside it
+        expect(code, path).toMatch(
+          new RegExp(`return \\(\\s*<${gate}>[\\s\\S]*</${gate}>\\s*\\);`),
+        );
+        expect(code, path).not.toContain(other);
+      }
+    },
+  );
+
+  it('no application module imports the test fixtures', () => {
+    expect(hits(/from '\.{1,2}\/(?:[a-z-]+\/)*fixtures'/)).toEqual([]);
+  });
+
   it('finds the sources it is meant to scan', () => {
     expect(SOURCES.length).toBeGreaterThan(10);
   });
@@ -78,14 +108,37 @@ describe('source scans', () => {
     expect(loose).toEqual([]);
   });
 
-  it('calls exactly the nine operations of the shell and the review screens, only from lib/ (AC-11; the admission check reads the queue, FIX-SEC-004 D7)', () => {
+  it('calls exactly the operations of the shell, the review screens and (FIX-OPSW-007) the credential review screens, only from lib/ (AC-11; the admission check reads the queue, FIX-SEC-004 D7)', () => {
     const calls = SOURCES.flatMap(({ path, text }) =>
       [...text.matchAll(/\.call\(\s*'([A-Za-z]+)'/g)].map((m) => `${path}:${m[1] ?? ''}`),
     ).sort();
+    const credentials = [
+      'activateTechnician',
+      'approveTechnician',
+      'confirmOnboardingStep',
+      'confirmPaymentReadiness',
+      'getCredentialEvidence',
+      'getEligibilityBlocks',
+      'getOverrideHistory',
+      'getTechnician',
+      'getTechnicianEligibility',
+      'listContractorCredentials',
+      'listTechnicianActivationReview',
+      'listTechnicianCredentials',
+      'overrideEligibilityBlock',
+      'recordBackgroundCheck',
+      'rejectCredential',
+      'rejectTechnician',
+      'startCredentialVerification',
+      'suspendTechnician',
+      'verifyCredential',
+    ].map((operation) => `lib/credentials/credential-api.ts:${operation}`);
     expect(calls).toEqual(
       [
         'lib/load-access.ts:getCurrentUserContext',
         'lib/load-access.ts:listHumanReviewQueue',
+        // founder round 32: a credential-only person's admission read is the credential queue
+        'lib/load-access.ts:listTechnicianActivationReview',
         'lib/review/review-api.ts:closeWithSafetyGuidance',
         'lib/review/review-api.ts:completeHumanReview',
         'lib/review/review-api.ts:concludeHeldCaseWithResult',
@@ -94,18 +147,38 @@ describe('source scans', () => {
         'lib/review/review-api.ts:listHumanReviewQueue',
         'lib/review/review-api.ts:routeHeldCaseToReview',
         'lib/review/review-api.ts:startHumanReview',
+        ...credentials,
       ].sort(),
     );
   });
 
-  it('keeps an evidence link out of every file but the evidence panel (AC-04, AC-15)', () => {
-    expect(hits(/read_url/)).toEqual(['components/review/evidence-panel.tsx']);
-    // and the panel keeps it in component state: no storage, no address, no log, no report
-    const panel = SOURCES.find(({ path }) => path === 'components/review/evidence-panel.tsx');
-    expect(panel?.text).toBeDefined();
-    expect(/reporter|report\(|history\.|location\.|navigator\./.test(panel?.text ?? '')).toBe(
-      false,
-    );
+  it('keeps an evidence link out of every file but the two evidence components (AC-04, AC-15; FIX-OPSW-007 AC-3)', () => {
+    const holders = [
+      'components/credentials/credential-evidence.tsx',
+      'components/review/evidence-panel.tsx',
+    ];
+    expect(
+      hits(/read_url/)
+        .filter(notFixture)
+        .sort(),
+    ).toEqual(holders);
+    // and each keeps it in component state: no storage, no address, no log, no report
+    for (const holder of holders) {
+      const text = SOURCES.find(({ path }) => path === holder)?.text;
+      expect(text, holder).toBeDefined();
+      expect(
+        /reporter|report\(|history\.|location\.|navigator\.|Storage/.test(text ?? ''),
+        holder,
+      ).toBe(false);
+    }
+  });
+
+  it('keeps the typed licence and policy detail in the credential evidence component only (OD-SUP-007-01 A; FIX-OPSW-007 D-6)', () => {
+    expect(
+      hits(
+        /license_number|policy_number|carrier_name|issuing_authority|jurisdiction|typed_detail/,
+      ).filter(notFixture),
+    ).toEqual(['components/credentials/credential-evidence.tsx']);
   });
 
   it('reports no id, code, note, link or guidance reference (AC-15)', () => {
@@ -113,8 +186,9 @@ describe('source scans', () => {
     expect(reporting.length).toBeGreaterThan(0);
     for (const { path, text } of reporting) {
       for (const call of text.matchAll(/reporter\.report\(\{[\s\S]*?\}\);/g)) {
-        expect(call[0], path).not.toMatch(
-          /review_id|reviewId|caseId|case_id|entry\.|notes|guidance|code[^r]|read_url|assets/,
+        // the route literal ('/ops/credentials') is a path, not data
+        expect(call[0].replace(/'\/ops[a-z/-]*'/g, "''"), path).not.toMatch(
+          /review_id|reviewId|caseId|case_id|entry\.|notes|guidance|code[^r]|read_url|assets|technician|credential[^_]|blockId|reason[^_]|typed/,
         );
       }
     }
@@ -127,7 +201,7 @@ describe('source scans', () => {
   });
 
   it('puts no credential, token or session value in a URL, a log or a template string', () => {
-    expect(hits(/console\.(log|debug|warn|error)/)).toEqual([]);
+    expect(hits(/console\.(log|debug|warn|error|info|table|dir|trace)\b/)).toEqual([]);
     expect(hits(/\?(token|session|jwt|code)=/i)).toEqual([]);
     expect(
       hits(/router\.(push|replace)|window\.location\.(href|assign|replace)|location\.search/),

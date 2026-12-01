@@ -9,6 +9,7 @@ import {
   mintPrincipal,
   renewPrincipal,
   restoreProvider,
+  WEB_ORIGIN,
   test,
 } from '../harness/index.js';
 
@@ -159,6 +160,115 @@ test('AC-08: an expired credential mid-flow is renewed in place, the screen stay
   await restoreProvider();
   await page.getByRole('button', { name: 'Try again' }).click();
   await expect(page.getByTestId('household-role')).toHaveText('owner');
+});
+
+// FIX-HO-001 review 16 end to end: two known, different subjects over the expired panel. This path was
+// already covered by the earlier controller rule (it passes with the old session.ts too); the state
+// below is the one only the FIX-AUTH-CLIENT-RENEWAL-SUBJECT rule covers.
+test('review 16: a DIFFERENT person signing in over the expired panel starts the screen afresh (the mount changes)', async ({
+  page,
+}) => {
+  const first = await mintPrincipal('homeowner');
+  await signInThroughScreen(page, first.token);
+  await expect(page).toHaveURL(/\/onboarding\/terms$/);
+  await page.getByRole('button', { name: 'Accept and continue' }).click();
+  await expect(page).toHaveURL(/\/onboarding\/household$/);
+  const mounted = await page.locator('[data-mount-id]').getAttribute('data-mount-id');
+  await expirePrincipal(first);
+  await page.getByRole('button', { name: 'Create my household' }).click();
+  const panel = page.getByRole('region', { name: 'Your session has ended' });
+  await expect(panel).toBeVisible();
+
+  // another person, minted afresh (another uuid): the controller names them differently
+  const second = await mintPrincipal('homeowner');
+  await panel.getByLabel('Test sign-in token (development only)').fill(second.token);
+  await panel.getByRole('button', { name: 'Sign in' }).click();
+  await expect(panel).toHaveCount(0);
+  await expect
+    .poll(() => page.locator('[data-mount-id]').first().getAttribute('data-mount-id'))
+    .not.toBe(mounted);
+});
+
+test("FIX-AUTH-CLIENT-RENEWAL-SUBJECT: a renewal that finds ANOTHER person in the tab never resends the first person's household creation (one POST), starts the screen afresh and asks nobody to sign in", async ({
+  page,
+}) => {
+  const first = await mintPrincipal('homeowner');
+  const posts: string[] = [];
+  page.on('request', (request) => {
+    if (request.method() === 'POST' && request.url() === `${API_ORIGIN}/api/v1/households`)
+      posts.push(request.url());
+  });
+  await signInThroughScreen(page, first.token);
+  await expect(page).toHaveURL(/\/onboarding\/terms$/);
+  await page.getByRole('button', { name: 'Accept and continue' }).click();
+  await expect(page).toHaveURL(/\/onboarding\/household$/);
+  const mounted = await page.locator('[data-mount-id]').first().getAttribute('data-mount-id');
+  const second = await mintPrincipal('homeowner');
+  await expirePrincipal(first);
+  // the tab now holds another person's token (another uuid), which the renewal reads; the earlier
+  // controller resent A's household creation under it (two POSTs)
+  await page.evaluate(
+    ([key, value]) => {
+      sessionStorage.setItem(key, value);
+    },
+    [FIXTURE_SESSION_KEY, second.token] as const,
+  );
+  await page.getByRole('button', { name: 'Create my household' }).click();
+  await expect
+    .poll(() => page.locator('[data-mount-id]').first().getAttribute('data-mount-id'))
+    .not.toBe(mounted);
+  await page.waitForTimeout(1_500);
+  expect(posts).toHaveLength(1);
+  await expect(page.getByRole('region', { name: 'Your session has ended' })).toHaveCount(0);
+});
+
+test("G-CMD-RETRY-PERSON-1: a 503, then A signs out and B signs in during the wait: A's household creation is never retried under B (exactly one POST)", async ({
+  page,
+}) => {
+  // review MINOR 1: the run must end by the runner's own check (aborted), not by a rejected send
+  const pageErrors: string[] = [];
+  page.on('pageerror', (error) => pageErrors.push(error.message));
+  const posts: string[] = [];
+  let first = true;
+  await page.route(`${API_ORIGIN}/api/v1/households`, async (route) => {
+    if (route.request().method() !== 'POST') return route.continue();
+    posts.push(route.request().headers().authorization ?? '');
+    if (!first) return route.continue();
+    first = false;
+    // the server asks for a wait long enough to change the person in the meantime
+    return route.fulfill({
+      status: 503,
+      contentType: 'application/json',
+      headers: {
+        'access-control-allow-origin': WEB_ORIGIN,
+        'access-control-expose-headers': 'x-correlation-id, retry-after',
+        'retry-after': '6',
+        'x-correlation-id': route.request().headers()['x-correlation-id'] ?? 'c',
+      },
+      body: JSON.stringify({
+        error: { code: 'SERVICE_UNAVAILABLE', message: 'x', retryable: true, details: {} },
+      }),
+    });
+  });
+  const a = await mintPrincipal('homeowner');
+  await signInThroughScreen(page, a.token);
+  await expect(page).toHaveURL(/\/onboarding\/terms$/);
+  await page.getByRole('button', { name: 'Accept and continue' }).click();
+  await expect(page).toHaveURL(/\/onboarding\/household$/);
+  await page.getByRole('button', { name: 'Create my household' }).click();
+  await expect.poll(() => posts.length).toBe(1);
+  const startedAt = Date.now();
+  // within the wait, without a page load (the run's closure stays alive): A signs out, B signs in
+  await page.getByRole('button', { name: 'Sign out' }).click();
+  await expect(page).toHaveURL(/\/$/);
+  const b = await mintPrincipal('homeowner');
+  await page.getByRole('link', { name: 'Sign in' }).first().click();
+  await page.getByLabel('Test sign-in token (development only)').fill(b.token);
+  await page.getByRole('button', { name: 'Sign in' }).click();
+  await expect(page).toHaveURL(/\/onboarding\/terms$/);
+  await page.waitForTimeout(Math.max(0, 8_000 - (Date.now() - startedAt)));
+  expect(posts).toHaveLength(1); // the earlier runner sent attempt 2 under B's token
+  expect(pageErrors).toEqual([]);
 });
 
 test('AC-12: sign-out ends the session, clears the tab, and back navigation shows nothing protected', async ({

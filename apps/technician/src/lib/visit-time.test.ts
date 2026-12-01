@@ -53,7 +53,11 @@ function scripted(...answers: ApiResult<unknown>[]) {
     } as never,
   };
 }
-const session = { withRenewal: <T>(run: () => Promise<T>) => run() } as never;
+const session = {
+  withRenewal: <T>(run: () => Promise<T>) => run(),
+  // G-CMD-RETRY-PERSON-1: a binding that never goes stale (the helpers take a bound session)
+  current: () => true,
+} as never;
 const confirmed: AppointmentCommandResponse = {
   appointment: {
     id: 'p1',

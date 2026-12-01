@@ -4,7 +4,7 @@ import { type ClientState, classifyFailure, createCorrelation } from '@fixora/ap
 import Link from 'next/link';
 import { type ReactNode, type Ref, useCallback, useEffect, useRef, useState } from 'react';
 
-import { useServices } from '../lib/app-context';
+import { useMountBinding, useServices } from '../lib/app-context';
 import { isRequestId } from '../lib/brief';
 import { isOnline } from '../lib/connectivity';
 import {
@@ -742,6 +742,8 @@ export function EvidenceBody(props: EvidenceBodyProps) {
 /** The photos of one job: find its work order, read the evidence, add one photo at a time. */
 export function EvidenceScreen({ requestId }: { readonly requestId: string }) {
   const { api, session, reporter, settings } = useServices();
+  // G-CMD-RETRY-PERSON-1: the screen's ONE binding, taken at mount (plan section 0)
+  const bound = useMountBinding();
   const valid = isRequestId(requestId);
   const [screen, setScreen] = useState<Screen>({ phase: 'loading' });
   const [attempt, setAttempt] = useState<Attempt | undefined>(undefined);
@@ -816,7 +818,8 @@ export function EvidenceScreen({ requestId }: { readonly requestId: string }) {
       const controller = new AbortController();
       abortRef.current = controller;
       /** Review m3: still on the screen; no step starts and nothing is reported after leaving. */
-      const live = (): boolean => mounted.current && !controller.signal.aborted;
+      // G-CMD-RETRY-PERSON-1: and still the person the screen was bound to (asked after every await)
+      const live = (): boolean => mounted.current && !controller.signal.aborted && bound.current();
       const recovering = start.failed !== undefined;
       let current: Attempt = start;
       try {
@@ -834,7 +837,7 @@ export function EvidenceScreen({ requestId }: { readonly requestId: string }) {
               contentType: current.contentType,
               sizeBytes: current.sizeBytes,
             };
-            const asked = await requestSlot(api, session, view.workOrderId, facts);
+            const asked = await requestSlot(api, bound, view.workOrderId, facts);
             if (!live()) return;
             const failed = problemOf(asked);
             if (failed !== undefined || !asked.ok) {
@@ -894,7 +897,7 @@ export function EvidenceScreen({ requestId }: { readonly requestId: string }) {
           const evidenceId = current.evidenceId;
           if (evidenceId === null || !live()) break;
           setPhase('attaching');
-          const attached = await attachPhoto(api, session, view.workOrderId, evidenceId);
+          const attached = await attachPhoto(api, bound, view.workOrderId, evidenceId);
           // an attach already sent may still complete at Fixora; nothing is reported after leaving
           if (!live()) return;
           const failed = problemOf(attached);
@@ -945,7 +948,7 @@ export function EvidenceScreen({ requestId }: { readonly requestId: string }) {
         }
       }
     },
-    [api, session, reporter, focusSoon, reread],
+    [api, bound, reporter, focusSoon, reread],
   );
 
   useEffect(() => {

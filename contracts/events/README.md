@@ -215,7 +215,7 @@ Trust & Risk `./events` entry. All three are **`CONFIDENTIAL`** with retention c
 policy version), a status and, once decided, an outcome code that is a member of the approved list of
 a `trust-risk.claim-outcomes` policy version (OD-W6-16), and they tie a damage or injury claim to a
 work order. No description, category, amount, party id, media or evidence content. The producers are
-Trust & Risk's `OpenClaim`, `DecideClaim` and `CloseClaim`, called only by staff. Consumers:
+Trust & Risk's `OpenClaim`, `DecideClaim`, `CloseClaim` and (since the withdrawal) `WithdrawClaim`, called only by staff. Consumers:
 Marketplace Supply's `supply.claim-opened` (records nothing, FIX-RISK-009 D-13) and, later,
 Commerce's payout hold (FIX-COM-004).
 
@@ -225,10 +225,11 @@ nullable and a required `closed_reason`: `DECIDED` carries both codes, `WITHDRAW
 withdrawn from `OPEN` or `EVIDENCE_GATHERING`, founder round 25, OD-RISK-009-04) carries neither (a
 `oneOf` refuses any other pairing). `CONFIDENTIAL`, `delivered-outbox-event`. Commerce's
 `commerce.claim-closed` reads versions 1 and 2 through one handler (it reads only the three ids). The
-withdrawal plan's Part A registers version 2 and moves the consumer only; the producer keeps publishing
-version 1 until Part B, which is deployed only after Part A's worker is live (a worker that does not
-list a version records it as a contract violation and its sweep settles the row). From Part B on,
-version 1 is retired: no longer published, still registered so delivered events validate.
+withdrawal plan's Part A registered version 2 and moved the consumer; Part B publishes version 2 for
+every close (`CloseClaim` with `DECIDED`, `WithdrawClaim` with `WITHDRAWN_IN_ERROR`) and is deployed
+only after Part A's worker is live (a worker that does not list a version records it as a contract
+violation and its sweep settles the row; `docs/runbooks/claim-withdrawal.md`). Version 1 is retired:
+no longer published (`RETIRED_TRUST_RISK_EVENTS`), still registered so delivered events validate.
 
 ## Registry metadata: `pii_classification` and `retention_class`
 

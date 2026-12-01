@@ -27,6 +27,8 @@ export interface ApiAnswer {
 export interface ApiRequestView {
   readonly method: string;
   readonly path: string;
+  /** The query string's parameters (FIX-OPSW-007: the block and history reads name their subject there). */
+  readonly query: Readonly<Record<string, string>>;
   readonly headers: Record<string, string>;
   readonly body: unknown;
 }
@@ -173,7 +175,9 @@ let options: StaffSessionStubOptions | undefined;
 async function apiHandler(request: IncomingMessage, response: ServerResponse): Promise<void> {
   const stubs = current;
   const method = request.method ?? 'GET';
-  const path = new URL(request.url ?? '/', 'http://stub').pathname;
+  const url = new URL(request.url ?? '/', 'http://stub');
+  const path = url.pathname;
+  const query = Object.fromEntries(url.searchParams);
   const body = await readJson(request);
   if (stubs === undefined) {
     send(response, 503, { error: { code: 'API_NOT_READY', message: 'x', retryable: true } });
@@ -201,7 +205,7 @@ async function apiHandler(request: IncomingMessage, response: ServerResponse): P
       return;
     }
   }
-  const answer = stubs.handler?.({ method, path, headers: headersOf(request), body });
+  const answer = stubs.handler?.({ method, path, query, headers: headersOf(request), body });
   if (answer !== undefined) {
     if (answer.delayMs !== undefined) await new Promise((r) => setTimeout(r, answer.delayMs));
     send(response, answer.status, answer.body, answer.headers);

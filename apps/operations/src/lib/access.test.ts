@@ -5,7 +5,9 @@ import { describe, expect, it } from 'vitest';
 import {
   MULTI_FACTOR_CODE,
   NAVIGATION,
-  OPERATIONS_ENTRY_PERMISSION,
+  CREDENTIAL_REVIEW_PERMISSION,
+  DIAGNOSIS_REVIEW_PERMISSION,
+  OPERATIONS_ENTRY_PERMISSIONS,
   accessFromResult,
   decideContext,
   navigationFor,
@@ -18,7 +20,7 @@ const STAFF = {
   account_status: 'ACTIVE',
   version: 1,
   households: [],
-  permissions: [OPERATIONS_ENTRY_PERMISSION, 'diagnostic.evidence.read'],
+  permissions: [DIAGNOSIS_REVIEW_PERMISSION, 'diagnostic.evidence.read'],
 };
 const HOMEOWNER = {
   registered: true,
@@ -32,8 +34,34 @@ describe('decideContext (AC-02, AC-03, AC-07)', () => {
     const decision = decideContext(STAFF);
     expect(decision).toMatchObject({ phase: 'granted' });
     expect(decision.phase === 'granted' && decision.permissions).toContain(
-      OPERATIONS_ENTRY_PERMISSION,
+      DIAGNOSIS_REVIEW_PERMISSION,
     );
+  });
+
+  it('admits either surface key alone, and both (founder round 32)', () => {
+    expect(OPERATIONS_ENTRY_PERMISSIONS).toEqual([
+      DIAGNOSIS_REVIEW_PERMISSION,
+      CREDENTIAL_REVIEW_PERMISSION,
+    ]);
+    for (const permissions of [
+      [DIAGNOSIS_REVIEW_PERMISSION],
+      [CREDENTIAL_REVIEW_PERMISSION],
+      [CREDENTIAL_REVIEW_PERMISSION, DIAGNOSIS_REVIEW_PERMISSION],
+    ]) {
+      expect(decideContext({ ...STAFF, permissions })).toMatchObject({
+        phase: 'granted',
+        permissions,
+      });
+    }
+  });
+
+  it('denies a staff account holding neither surface key, whatever else it holds', () => {
+    expect(
+      decideContext({
+        ...STAFF,
+        permissions: ['diagnostic.evidence.read', 'credential.verify', 'policy-version.read'],
+      }),
+    ).toEqual({ phase: 'denied', state: 'forbidden' });
   });
 
   it('denies a homeowner (no entry permission) as forbidden, whatever else they hold', () => {
@@ -49,7 +77,7 @@ describe('decideContext (AC-02, AC-03, AC-07)', () => {
 
   it('denies an unregistered principal, even one that lists the permission', () => {
     expect(
-      decideContext({ registered: false, permissions: [OPERATIONS_ENTRY_PERMISSION] }),
+      decideContext({ registered: false, permissions: [DIAGNOSIS_REVIEW_PERMISSION] }),
     ).toEqual({ phase: 'denied', state: 'not_registered' });
   });
 
@@ -74,7 +102,7 @@ describe('decideContext (AC-02, AC-03, AC-07)', () => {
     { ...STAFF, account_status: undefined },
     { ...STAFF, permissions: undefined },
     { ...STAFF, permissions: 'diagnostic.review.read' },
-    { ...STAFF, permissions: [OPERATIONS_ENTRY_PERMISSION, 7] },
+    { ...STAFF, permissions: [DIAGNOSIS_REVIEW_PERMISSION, 7] },
   ])('denies a malformed answer as unexpected (%j)', (data) => {
     expect(decideContext(data)).toEqual({ phase: 'denied', state: 'unexpected' });
   });
@@ -163,7 +191,7 @@ describe('decideContext carries the server user id for "mine" (FIX-OPSW-005 D3)'
     const without = { ...STAFF, user_id: undefined };
     expect(decideContext(without)).toEqual({
       phase: 'granted',
-      permissions: [OPERATIONS_ENTRY_PERMISSION, 'diagnostic.evidence.read'],
+      permissions: [DIAGNOSIS_REVIEW_PERMISSION, 'diagnostic.evidence.read'],
     });
   });
 });
@@ -200,17 +228,33 @@ describe('nextAccess keeps the last grant for a failure of the server or network
   });
 });
 
-describe('navigationFor (AC-07)', () => {
-  it('shows an entry only when the server list holds its permission', () => {
-    expect(navigationFor([OPERATIONS_ENTRY_PERMISSION]).map((e) => e.path)).toEqual([
-      '/ops',
-      '/ops/ai-review',
-    ]);
-    expect(navigationFor(['account.read'])).toEqual([]);
-    expect(navigationFor([])).toEqual([]);
+describe('navigationFor (AC-07; founder round 32: each surface by its own key)', () => {
+  const paths = (permissions: string[]) => navigationFor(permissions).map((e) => e.path);
+
+  it('a diagnosis reviewer sees the home and AI review, not credential review', () => {
+    expect(paths([DIAGNOSIS_REVIEW_PERMISSION])).toEqual(['/ops', '/ops/ai-review']);
   });
 
-  it('has the home and the AI review queue in Wave 2: no other queue or case entry', () => {
-    expect(NAVIGATION.map((e) => e.path)).toEqual(['/ops', '/ops/ai-review']);
+  it('a credential reviewer sees the home and credential review, not AI review', () => {
+    expect(paths([CREDENTIAL_REVIEW_PERMISSION])).toEqual(['/ops', '/ops/credentials']);
+  });
+
+  it('a holder of both sees both, and a holder of neither sees nothing', () => {
+    expect(paths([DIAGNOSIS_REVIEW_PERMISSION, CREDENTIAL_REVIEW_PERMISSION])).toEqual([
+      '/ops',
+      '/ops/ai-review',
+      '/ops/credentials',
+    ]);
+    expect(paths(['account.read'])).toEqual([]);
+    expect(paths([])).toEqual([]);
+  });
+
+  it('has the home, the AI review queue and (FIX-OPSW-007) the credential review queue: no other queue or case entry', () => {
+    expect(NAVIGATION.map((e) => e.path)).toEqual(['/ops', '/ops/ai-review', '/ops/credentials']);
+    expect(NAVIGATION.map((e) => e.permission)).toEqual([
+      OPERATIONS_ENTRY_PERMISSIONS,
+      DIAGNOSIS_REVIEW_PERMISSION,
+      CREDENTIAL_REVIEW_PERMISSION,
+    ]);
   });
 });
