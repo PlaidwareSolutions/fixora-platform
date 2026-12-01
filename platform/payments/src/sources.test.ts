@@ -92,6 +92,45 @@ describe('provider facts are created only by the payments package (PC-7)', () =>
   });
 });
 
+/**
+ * FIX-COM-004 Part 3 (ADR-0019 PC-7 amendment of 2026-12-01, condition 4): a fact rebuilt from a
+ * stored webhook record has exactly one production caller, Commerce's provider sweep; and the
+ * receipt it checks (condition 1) is the one `receiveOnce` of `@fixora/platform-idempotency` writes,
+ * held equal by text because this package cannot depend on that one.
+ */
+const RESTORE = /\brestoreRecordedWebhookFact\b/;
+const RESTORE_CALLER = 'domains/commerce/src/application/commands/provider-sweep.ts';
+
+describe('the restore of a recorded webhook fact (PC-7 amendment)', () => {
+  test('condition 4: one production caller outside the package, the Commerce provider sweep', () => {
+    const callers = sources.filter(
+      (path) =>
+        RESTORE.test(stripComments(text(path))) && !path.startsWith('platform/payments/src/'),
+    );
+    expect(callers).toEqual([RESTORE_CALLER]);
+    // the caller names it once: one call site
+    expect(
+      stripComments(text(RESTORE_CALLER)).match(/\brestoreRecordedWebhookFact\(/g),
+    ).toHaveLength(1);
+  });
+
+  test('condition 1: the receipt read names the table, operation prefix and status receiveOnce writes', () => {
+    const idempotency = text('platform/idempotency/src/sql.ts');
+    const ours = readFileSync(`${own}sql.ts`, 'utf8');
+    const prefixOf = (source: string, name: string): string | undefined =>
+      new RegExp(`${name} = '([^']*)'`).exec(source)?.[1];
+    expect(prefixOf(ours, 'WEBHOOK_RECEIPT_OPERATION_PREFIX')).toBe(
+      prefixOf(idempotency, 'WEBHOOK_OPERATION_PREFIX'),
+    );
+    expect(idempotency).toMatch(
+      /INSERT INTO platform\.idempotency_records \(operation, idempotency_key, request_hash, status\) VALUES \(\$1, \$2, \$3, 'completed'\)/,
+    );
+    expect(ours).toMatch(
+      /FROM platform\.idempotency_records WHERE operation = \$1 AND idempotency_key = \$2 AND status = 'completed'/,
+    );
+  });
+});
+
 /** Review C2 and C5: who may register providers, call them, read them and normalise their webhooks. */
 const callersOf = (pattern: RegExp): string[] =>
   sources.filter(
@@ -100,7 +139,7 @@ const callersOf = (pattern: RegExp): string[] =>
 const COMPOSITION = /^apps\/[a-z-]+\/src\/(composition\/[^/]+\.ts|bootstrap\.ts|main\.ts)$/;
 const REGISTER = /\bregisterPaymentProviders\b/;
 const PROVIDER_CALLS =
-  /\b(callPaymentProvider|resolvePaymentCall|observeProviderFact|readPayeeStatus|readPaymentCall|rejoinPaymentFact)\b/;
+  /\b(callPaymentProvider|resolvePaymentCall|observeProviderFact|readPayeeStatus|readPaymentCall|rejoinPaymentFact|isPaymentCallInLease|restoreRecordedWebhookFact|settleFromRecordedEvent)\b/;
 const STEPS =
   /\b(claimPaymentCall|dispatchPaymentCall|completePaymentCall|readBoundStatus|joinAsk)\b/;
 const VERIFY = /\bverifyDelivery\b/;

@@ -288,6 +288,6 @@ describe('G-COM-DEL-1: the Commerce held report in fixora-worker', () => {
     const schema = (await commerceTables()).map((table) => `commerce.${table}`).sort();
     const report = commerceHeldReport(RETENTION_CLASSES, { intentId: randomUUID(), generation: 1 });
     expect(report.tables.map((t) => t.table).sort()).toEqual(schema);
-    expect(schema).toHaveLength(20);
+    expect(schema).toHaveLength(22); // FIX-COM-004 Part 3: the sweep records and the read attempts
   });
 });

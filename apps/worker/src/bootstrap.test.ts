@@ -166,7 +166,9 @@ describe('startWorker', () => {
     expect(error).toBeInstanceOf(AppError);
     expect((error as AppError).code).toBe('DATABASE_MIGRATION_PENDING');
     expect(fake.calls).toEqual(['assertSchemas', 'awaitMigrations', 'close']);
-    expect(fake.gateOptions).toEqual([{ ...MIGRATION_GATE, signal: controller.signal }]);
+    expect(fake.gateOptions).toEqual([
+      { ...MIGRATION_GATE, signal: controller.signal, refuseAhead: false },
+    ]);
     expect(MIGRATION_GATE).toEqual({ waitMs: 240_000, intervalMs: 5_000 });
     expect(ticks).toBe(0);
     expect(listening).toBe(false);

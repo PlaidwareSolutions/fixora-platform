@@ -666,11 +666,19 @@
       "description": "The Trust & Risk consumers of the Commerce payment events PAYMENT_AUTHORIZATION_FAILED, PAYMENT_CAPTURE_FAILED and PAYMENT_CAPTURED v1 (FIX-RISK-011 D-6, D-7; Trust & Risk specification sections 10 and 16; OD-W6-22 option A): records each event as a payment fact and runs RiskSignalEvaluation, recording the closed fraud signals it derives and their audit rows; publishes no event, and no hold, block, refusal or call to another domain follows a signal (invariant 6)."
     },
     {
+      "key": "commerce.reconcile-provider-facts",
+      "actor_id": "47f88ef3-577f-4faf-8981-19e190267a87",
+      "kind": "job",
+      "owner": "FIX-COM-004",
+      "since": 36,
+      "description": "The provider-calling half of the Commerce ReconcilePayments sweep on the payments queue of fixora-worker (FIX-COM-004 Part 3; ADR-0019 PC-5, PC-7 as amended 2026-12-01, PC-11): restores kept payment webhook facts, settles a lost answer again, re-joins held facts, hands the rest to a person, and reads an unknown call; never sends one. The actor of the audit rows, Commerce events and reconciliation items it writes."
+    },
+    {
       "key": "ecosystem.inbound-webhook",
       "actor_id": "4dc07935-a5e9-4431-a8a8-cdd3f1b3ee96",
       "kind": "webhook",
       "owner": "FIX-ECO-002",
-      "since": 36,
+      "since": 37,
       "description": "The Ecosystem recorder of verified partner webhooks, RecordInboundWebhook (FIX-ECO-002 plan D-11; OD-W10-10 A): in the receipt's transaction, applies a verified inbound event to ecosystem state only (an external identifier's source version or a catalogue reference) and writes its ecosystem.inbound-webhook.recorded audit row; stores no payload, publishes no event and calls no other domain."
     },
     {

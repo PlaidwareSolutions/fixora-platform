@@ -518,7 +518,7 @@ describe('FIX-ECO-002: the Ecosystem commands and queries against PostgreSQL', (
     expect(endpoint?.url).toBe('https://hooks.acme-partner.com/…');
     expect(JSON.stringify(registered)).not.toContain(PATH_TOKEN);
     expect(JSON.stringify(await status(ids.integrationId))).not.toContain(PATH_TOKEN);
-    // 0114: before any retirement, a retirement time is a finite instant
+    // 0116: before any retirement, a retirement time is a finite instant
     const infinite = await refusal(
       rowsOf(`UPDATE ecosystem.webhook_endpoints SET retired_at = 'infinity' WHERE id = $1`, [
         endpoint?.id ?? '',

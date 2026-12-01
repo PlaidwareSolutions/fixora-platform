@@ -16,6 +16,16 @@ arrive with FIX-GROW-003 (state machines and invariants), FIX-GROW-002 (commands
 FIX-GROW-004 (events, consumers, jobs and the erasure participant). The plan and its decision list
 are in `docs/implementation/FIX-GROW-001-plan.md`.
 
+**FIX-GROW-003 (state machines and invariants).** `src/domain/state-machines/` holds the
+`Campaign` and `CampaignRecipient` transition tables of specification section 5 and its dated
+amendment, one pure operation per move, and invariants 1 to 6 as pure rules. A state is saved only
+from a change an operation minted: `saveCampaignState` and `saveRecipientState` refuse anything
+else. A send request is saved only while the campaign is `RUNNING`, so no send request commits
+after a pause. Uncertain consent or eligibility facts suppress, never make a recipient eligible.
+The rules take every policy value (frequency decision, consent-read freshness bound, attribution
+rule, economics rules) as an input and fail closed without it. The plan is
+`docs/implementation/FIX-GROW-003-plan.md`.
+
 ## Aggregates
 
 | Aggregate          | Tables                                                                                          | Concurrency                                      |
@@ -64,9 +74,11 @@ are in `docs/implementation/FIX-GROW-001-plan.md`.
 ## Tests
 
 - `pnpm test` runs the unit and contract tests:
+  - the state machines against specification section 5 and its amendment, every operation and
+    invariant rule, and the source scans of FIX-GROW-003
   - vocabularies against the specification and the register
   - checks and errors
   - the static column scan and the boundary scan
   - retention and transaction checks
-- `pnpm test:integration` runs the schema, campaign, audience, run and recipient, and attribution
-  and lifecycle suites. Set `DATABASE_URL` to the dedicated test database first.
+- `pnpm test:integration` runs the schema, campaign, audience, run and recipient, attribution and
+  lifecycle, and state-save suites. Set `DATABASE_URL` to the dedicated test database first.
