@@ -41,7 +41,14 @@ Server-only and framework-neutral: it wires nothing.
 - **Gates** a process start on the migration ledger (`awaitMigrations()`, FIX-DEP-007): resolves
   once `platform.schema_versions` holds every migration bundled with the build, waits a bounded,
   abortable time while one is pending, then fails with `DATABASE_MIGRATION_PENDING`. Read-only:
-  no lock, no write (see "The migration gate" below).
+  no lock, no write (see "The migration gate" below). With `refuseAhead` (the bootstraps set it when
+  `APP_ENV=production`, FIX-DEP-008 D-3) a ledger holding a version the build does not carry fails
+  with `DATABASE_MIGRATION_AHEAD` instead of a warning.
+- **Splits the Production logins** (`db:roles`, FIX-DEP-008 D-2): prints, never runs, the statements
+  that create a migration login owning the schemas and an application login with data privileges
+  only (default privileges cover what the migration login creates later); `db:migrate` connects with
+  `DATABASE_MIGRATION_URL` when it is set and, in Production, refuses to run without it or with the
+  application login's URL. Proved against PostgreSQL by `src/least-privilege.integration.test.ts`.
 - **Validates** the migration set statically (`db:validate`, FIX-DATA-002): file names, unique and
   contiguous versions, readable non-empty files, checksums, approved `CREATE SCHEMA` targets, no
   `public` target, the closed forbidden and destructive statement sets, and conservative schema
