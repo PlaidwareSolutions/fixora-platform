@@ -181,6 +181,8 @@ test.describe('the audit history (FIX-MGMT-013)', () => {
     await expect(statement).toContainText('sign-in from the last 15 minutes');
     await confirm(page, id);
     const shown = entry(page, ROLE_ROW).getByTestId('revealed');
+    await expect(shown.getByRole('heading', { name: 'What this entry recorded' })).toBeFocused();
+    await expect(shown).not.toHaveAttribute('role', 'status');
     await expect(shown).toContainText(SECRET_REASON);
     await expect(shown).toContainText(SECRET_SUMMARY);
     await expect(shown).toContainText('SUSPENDED');
@@ -203,6 +205,14 @@ test.describe('the audit history (FIX-MGMT-013)', () => {
     await expect(page.getByText(SECRET_REASON)).toHaveCount(0);
     await expect(panel(page, id)).toBeVisible();
     await expect(page.locator(`#${id}-reason`)).toHaveValue('');
+
+    // the reveal's own entry is listed under "Audit reveals", naming the entry and not its text
+    await page.getByLabel('Area').selectOption('audit_event');
+    await page.getByRole('button', { name: 'Show the history' }).click();
+    await expect(entries(page)).toHaveCount(1);
+    await expect(entries(page).first()).toContainText('audit-event.reveal');
+    await expect(entries(page).first()).toContainText('a reason, the state after');
+    await expect(page.getByText(SECRET_REASON)).toHaveCount(0);
     expect(as.violations).toEqual([]);
   });
 

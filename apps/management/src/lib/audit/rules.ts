@@ -64,7 +64,19 @@ export const isUuid = (value: string): boolean => UUID.test(value);
 export function instantOf(local: string): string | undefined {
   if (!LOCAL.test(local)) return undefined;
   const date = new Date(local);
-  return Number.isFinite(date.getTime()) ? date.toISOString() : undefined;
+  if (!Number.isFinite(date.getTime())) return undefined;
+  // a date that rolls over (30 February, 24:00) is refused, not moved to another day
+  const [year, month, day, hour, minute] = local.split(/[-T:]/).map(Number);
+  if (
+    date.getFullYear() !== year ||
+    date.getMonth() + 1 !== month ||
+    date.getDate() !== day ||
+    date.getHours() !== hour ||
+    date.getMinutes() !== minute
+  ) {
+    return undefined;
+  }
+  return date.toISOString();
 }
 
 export type AuditFilterField = 'actorId' | 'fromLocal' | 'beforeLocal';

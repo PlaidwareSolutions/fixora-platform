@@ -168,6 +168,7 @@ export class AuditStub {
   permissions: readonly string[] = [...READ_KEYS, 'audit-event.reveal'];
   /** The page size of the list (the server's is 50). */
   pageSize = 50;
+  private revealCount = 0;
 
   requestsTo(pattern: RegExp): Recorded[] {
     return this.requests.filter((r) => pattern.test(`${r.method} ${r.path}`));
@@ -267,6 +268,8 @@ export class AuditStub {
   private reveal(auditId: string, body: unknown): ApiAnswer {
     if (!this.permissions.includes('audit-event.reveal')) return err(403, 'AUTH_FORBIDDEN');
     if (!this.recentSignIn) return err(401, 'AUTH_RECENT_SIGN_IN_REQUIRED');
+    // the server's order: a malformed id, then the body, then an id that names no row
+    if (!UUID.test(auditId)) return err(404, 'PLATFORM_RECORD_NOT_FOUND');
     const fields: string[] = [];
     if (typeof body !== 'object' || body === null || Array.isArray(body)) fields.push('reason');
     const record = (body ?? {}) as Record<string, unknown>;
@@ -284,15 +287,26 @@ export class AuditStub {
       this.violations.push(`POST reveal: refused body ${fields.join(',')}`);
       return err(422, 'PLATFORM_RECORD_REASON_REQUIRED', { fields: [...new Set(fields)].sort() });
     }
-    const row = UUID.test(auditId)
-      ? this.rows.find((r) => r.audit_id === auditId.toLowerCase())
-      : undefined;
+    const row = this.rows.find((r) => r.audit_id === auditId.toLowerCase());
     if (row === undefined) return err(404, 'PLATFORM_RECORD_NOT_FOUND');
     const shown: string[] = [];
     if (row.reason !== null) shown.push('reason');
     if (row.before_summary !== null) shown.push('before_summary');
     if (row.after_summary !== null) shown.push('after_summary');
     this.written.push({ action: 'audit-event.reveal', reason, after: { revealed: shown } });
+    // the reveal's own row is listed like any other (area "audit_event"), without the text shown
+    this.rows.push({
+      audit_id: `95000000-0000-4000-8000-${String(++this.revealCount).padStart(12, '0')}`,
+      actor_type: 'user',
+      actor_id: ME_ID,
+      action: 'audit-event.reveal',
+      resource_type: 'audit_event',
+      resource_id: row.audit_id,
+      occurred_at: new Date().toISOString(),
+      reason,
+      before_summary: null,
+      after_summary: { revealed: shown },
+    });
     return ok({
       audit_id: row.audit_id,
       reason: row.reason,

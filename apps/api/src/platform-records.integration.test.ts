@@ -305,7 +305,9 @@ describe('FIX-PLAT-009 the staff reads of platform records', () => {
     const before = await allReadRows();
     for (const [query, fields] of [
       ['?actor_id=someone', ['actor_id']],
-      ['?resource_type=work_order', ['resource_id', 'resource_type']],
+      // FIX-MGMT-013 D-2: a type alone is an area; an id without its type is still refused
+      [`?resource_id=${subject}`, ['resource_id', 'resource_type']],
+      ['?resource_type=Work', ['resource_type']],
       [
         '?occurred_from=2026-02-01T00:00:00Z&occurred_before=2026-01-01T00:00:00Z',
         ['occurred_before', 'occurred_from'],

@@ -66,6 +66,9 @@ describe('the filter (D-2)', () => {
     ).toHaveProperty('beforeLocal');
     expect(filterOf(draft({ actorId: 'x' }))).toBeUndefined();
     expect(instantOf('not a time')).toBeUndefined();
+    expect(instantOf('2026-02-30T10:00')).toBeUndefined();
+    expect(instantOf('2026-01-01T24:00')).toBeUndefined();
+    expect(instantOf('2028-02-29T10:00')).toBe(new Date('2028-02-29T10:00').toISOString());
   });
 
   it('offers every area the requirement names, and "every area" first', () => {

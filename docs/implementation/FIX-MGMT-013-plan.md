@@ -52,7 +52,7 @@ Server: `platform/audit/src/reveal.ts` (new), `read.ts` (area), the root exports
 
 Client: `src/lib/audit/rules.ts`, `audit-api.ts`, `refusals.ts`; `src/components/audit/audit-screen.tsx`; the page; `src/lib/access.ts` (`AUDIT_READ_PERMISSION`, the navigation entry), `require-permission.tsx` (`AuditOnly`), the home link; `forwarded-operations.ts` (two operations); the source scan.
 
-Local evidence: `apps/management` typecheck and lint clean, unit 335/335, `next build`, browser 77/77 (`audit.spec.ts` 6/6); `apps/api` unit 1509/1509 and lint clean; `platform/audit` unit 40/40; `customer-identity` unit 217/217; contract validate and generate current; `db:validate` 124 migrations; architecture 36/36; scripts 362/362. The integration tests run in CI.
+Local evidence: `apps/management` typecheck and lint clean, unit 335/335, `next build`, browser 77/77 (`audit.spec.ts` 6/6, re-run after the review fixes); `apps/api` unit 1509/1509 and lint clean; `platform/audit` unit 40/40; `customer-identity` unit 217/217; contract validate and generate current; `db:validate` 124 migrations; architecture 36/36; scripts 362/362. The integration tests run in CI.
 
 **Break by hand (each run, then reverted):**
 
@@ -66,4 +66,24 @@ Local evidence: `apps/management` typecheck and lint clean, unit 335/335, `next 
 
 ## 6. Review
 
-To be recorded after the `/security-review` and the independent HIGH review.
+`/security-review` (separate reader, read only): no finding. It checked the following:
+- the route's ordering (the session, second-factor and recent sign-in rules, then authorization, then the handler and its transaction);
+- that a failed audit write returns no text;
+- that the reveal's audit row, error bodies, logs, URLs, reports, the draft store and browser storage never carry the text;
+- rendering (text nodes only; links built from uuids only);
+- SQL binding and the path id;
+- the backend-for-frontend matcher for the new template;
+- that the area relaxation returns no new column or row.
+
+Independent HIGH review (separate reviewer, read only): CHANGES REQUIRED on one blocker. Findings and what was done:
+
+| # | Severity | Finding | Done |
+| --- | --- | --- | --- |
+| B1 | blocker | An existing FIX-PLAT-009 integration case still expected `?resource_type=work_order` alone to be refused, which D-2 now accepts (CI only) | Fixed: the case is `?resource_id=` alone (still refused) and `?resource_type=Work` (off grammar) |
+| m1 | minor | The stub checked the reveal's body before its id; the server refuses a malformed id first | Fixed: the server's order (malformed id, body, unknown row) |
+| m2 | minor | The stub never listed its own reveal rows, so "Audit reveals" was untested | Fixed: each reveal adds an `audit_event` row; the browser test lists it and finds no text |
+| m3 | minor | The route module's header still described two GET routes only | Fixed |
+| m4 | minor | The revealed text sat in a live region and could be read aloud at once | Fixed: a labelled section, focus moved to its heading; asserted in the browser test |
+| m5 | minor | "Show older entries" had no guard against an answer of an earlier list | Fixed: a generation counter drops answers of an older read |
+| m6 | minor | `instantOf` let 30 February roll over | Fixed: the typed parts must survive the round trip; unit cases |
+| m7 | minor | The completion record was not yet in the diff | Fixed: status DONE, ledger row and reconciliation in the completing commit |

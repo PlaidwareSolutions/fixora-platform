@@ -3,7 +3,7 @@
 import type { AuditEventListResponse, RevealedAuditEventResponse } from '@fixora/api-client';
 import { StateView } from '@fixora/staff-shell';
 import Link from 'next/link';
-import { type SyntheticEvent, useCallback, useEffect, useState } from 'react';
+import { type SyntheticEvent, useCallback, useEffect, useRef, useState } from 'react';
 
 import { holds } from '../../lib/access';
 import { useServices } from '../../lib/app-context';
@@ -86,9 +86,18 @@ function Revealed({
   readonly data: RevealedAuditEventResponse;
   readonly onHide: () => void;
 }) {
+  // focus moves to the heading, so the text is read when the person goes on, not announced at once
+  // from a live region (it can be long and hold personal details)
+  const heading = useRef<HTMLHeadingElement>(null);
+  useEffect(() => {
+    heading.current?.focus();
+  }, []);
+  const headingId = `revealed-${data.audit_id}`;
   return (
-    <section className="notice-box" role="status" data-testid="revealed">
-      <h4>What this entry recorded</h4>
+    <section className="notice-box" aria-labelledby={headingId} data-testid="revealed">
+      <h4 id={headingId} ref={heading} tabIndex={-1}>
+        What this entry recorded
+      </h4>
       <dl>
         <dt>Reason</dt>
         <dd>{data.reason ?? 'none recorded'}</dd>
@@ -289,21 +298,25 @@ function AuditList({
     },
     [onBlock],
   );
+  // each first-page read starts a new generation: an answer of an older one (a first page or a
+  // "show older entries" still in flight when the filter was applied again) is dropped
+  const generation = useRef(0);
   useEffect(() => {
     if (deps === undefined) return;
-    let live = true;
+    const mine = ++generation.current;
     void readAuditEvents(deps, filter, undefined).then((result) => {
-      if (live) show(result, undefined);
+      if (mine === generation.current) show(result, undefined);
     });
     return () => {
-      live = false;
+      generation.current += 1;
     };
   }, [deps, filter, show]);
   const more = (after: string): void => {
     if (deps === undefined) return;
+    const mine = generation.current;
     setBusy(true);
     void readAuditEvents(deps, filter, after).then((result) => {
-      show(result, after);
+      if (mine === generation.current) show(result, after);
     });
   };
   return (

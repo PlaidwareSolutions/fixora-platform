@@ -21,9 +21,13 @@ import { staffAccess } from '../http/staff-access.js';
  * `identity-platform-record-read-permissions`); `ops_agent` and every other role hold neither. Both
  * declare the staff session rules (two factor kinds, the staff session age) and are not power
  * actions. The query is closed: every parameter is exact and shaped (uuids, codes, instants), an
- * unknown or repeated parameter is refused, and nothing is read or written for a refused query. No
- * route here writes, edits or deletes an audit row or a job failure: each read writes only its own
- * audit row (the composition module).
+ * unknown or repeated parameter is refused, and nothing is read or written for a refused query.
+ *
+ * Since FIX-MGMT-013 (D-4, D-5; founder round 31, OD-PLAT-009-01 A) a third route, the POST
+ * `revealAuditEvent`, shows one audit row's reason and summaries: its own permission
+ * (`audit-event.reveal`, `platform_admin` only), a staff power action with a reason. No route here
+ * edits or deletes an audit row or a job failure: each read and each reveal writes only its own
+ * audit row (the composition module), and a reveal's row never copies the text it showed.
  */
 
 const OWNER = 'FIX-PLAT-009';
