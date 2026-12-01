@@ -20,7 +20,7 @@ import {
  * - every route is refused (403) to a user with no role, and (staff rules) to an administrator signed
  *   in with one factor;
  * - an `ops_agent` (OD-W8-03 B; its eight links seeded by FIX-ID-009's 0102, lead ruling of
- *   2026-11-30) works a case end to end and is refused the money and manual-action routes;
+ *   2026-11-30) works a case end to end and is refused the manual-action and risk write routes;
  * - escalation is refused while no reason list exists (OD-OPS-002-01);
  * - an idempotent replay returns the stored answer and opens no second case;
  * - a note's text never reaches an audit row.
@@ -302,7 +302,7 @@ describe('FIX-OPS-002 Part 1: the Operations case and queue routes', () => {
     expect(await caseRow(id)).toEqual({ state: 'OPEN', version: 1 });
   });
 
-  test('OD-W8-03 B (FIX-ID-009 0102): an ops_agent works a case end to end and is refused the money and manual-action routes', async () => {
+  test('OD-W8-03 B (FIX-ID-009 0102): an ops_agent works a case end to end and is refused the manual-action and risk write routes', async () => {
     const queues = await call(opsAgent, 'listOpsQueues', 'GET', '/queues');
     expect(queues.status, JSON.stringify(queues.body)).toBe(200);
     const created = await create(opsAgent);
@@ -361,20 +361,11 @@ describe('FIX-OPS-002 Part 1: the Operations case and queue routes', () => {
     expect(caseOf(closed.data)).toMatchObject({ state: 'CLOSED', version: 6 });
     expect(await auditCount(opsAgentId)).toBeGreaterThanOrEqual(6);
 
-    // money and manual-action routes (no key of the 22): refused by the Authorizer, nothing written
+    // manual-action and risk write routes (no key of the 22): refused by the Authorizer, nothing
+    // written. The payment routes are not mounted in this harness (no Commerce application); that
+    // ops_agent holds no payment key is proved by the seeds exact set and the authorization matrix
     const before = await auditCount(opsAgentId);
     for (const [operationId, path, body] of [
-      [
-        'capturePayment',
-        `/api/v1/manage/payments/${randomUUID()}/capture`,
-        { expected_version: 1 },
-      ],
-      ['refundPayment', `/api/v1/manage/payments/${randomUUID()}/refunds`, { expected_version: 1 }],
-      [
-        'reconcilePayment',
-        `/api/v1/manage/payments/${randomUUID()}/reconcile`,
-        { expected_version: 1 },
-      ],
       [
         'closeWorkOrderAfterAssignmentEnded',
         `/api/v1/manage/work-orders/${randomUUID()}/close-after-assignment-ended`,
