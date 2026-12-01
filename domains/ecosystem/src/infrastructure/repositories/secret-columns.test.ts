@@ -28,7 +28,11 @@ const added = readdirSync(migrations).find((name) =>
 const deliveries = readdirSync(migrations).find((name) =>
   name.endsWith('_ecosystem-deliveries-and-attention.sql'),
 );
-const addedSql = [added, deliveries]
+/** FIX-ECO-005 (D-3): the expand migration of the attention item's resolution. */
+const resolution = readdirSync(migrations).find((name) =>
+  name.endsWith('_ecosystem-attention-resolution.sql'),
+);
+const addedSql = [added, deliveries, resolution]
   .map((name) => readFileSync(`${migrations}${name ?? 'missing'}`, 'utf8').replace(/--.*$/gm, ''))
   .join('\n');
 const deliveriesSql = readFileSync(`${migrations}${deliveries ?? 'missing'}`, 'utf8');
@@ -62,8 +66,8 @@ describe('FIX-ECO-001 AC-3 (static): no column is named or typed to hold a secre
     expect(columns.length).toBeGreaterThanOrEqual(70);
     expect(columns.some((c) => c.name === 'variable_name' && c.type === 'text')).toBe(true);
     expect(columns.some((c) => c.name === 'url' && c.type === 'text')).toBe(true);
-    // FIX-ECO-002 added three columns, FIX-ECO-004 five
-    expect(addedColumns).toHaveLength(8);
+    // FIX-ECO-002 added three columns, FIX-ECO-004 five, FIX-ECO-005 three
+    expect(addedColumns).toHaveLength(11);
   });
 
   test('the migration declares exactly the pinned columns and types, and nothing else (review D1)', () => {

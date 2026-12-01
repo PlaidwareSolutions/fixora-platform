@@ -1,4 +1,6 @@
 import {
+  ECOSYSTEM_ATTENTION_ITEM_READ,
+  ECOSYSTEM_ATTENTION_ITEM_RESOLVE,
   ECOSYSTEM_ENTITLEMENT_CHANGE,
   ECOSYSTEM_ERRORS,
   ECOSYSTEM_EXTERNAL_IDENTIFIER_MAP,
@@ -553,6 +555,50 @@ export function ecosystemRoutes(options: EcosystemRoutesOptions): RouteDefinitio
             pathId(request, 'deliveryId', 'delivery_id'),
           ),
         ),
+    }),
+
+    // ---- the OD-W10-14 fallback (FIX-ECO-005 plan section 4, D-1 to D-8) -----------------------
+    // The literal `attention-items` segment is matched before `:integrationId` (the router's most
+    // specific pattern first).
+    route({
+      method: 'GET',
+      path: '/integrations/attention-items',
+      operationId: 'listAttentionItems',
+      permission: ECOSYSTEM_ATTENTION_ITEM_READ,
+      errors: [REQUEST_INVALID],
+      handle: async (request) => {
+        const state = request.query.get('state') ?? undefined;
+        if (state !== undefined && state !== 'OPEN' && state !== 'RESOLVED') {
+          throw requestInvalid(['state']);
+        }
+        return ok(
+          await queries.listAttentionItems({
+            ...page(request),
+            ...(state === undefined ? {} : { state }),
+          }),
+        );
+      },
+    }),
+    route({
+      method: 'POST',
+      path: '/integrations/attention-items/:attentionItemId/resolve',
+      operationId: 'resolveAttentionItem',
+      permission: ECOSYSTEM_ATTENTION_ITEM_RESOLVE,
+      errors: [
+        ...WRITE,
+        error('ECOSYSTEM_ATTENTION_ITEM_NOT_FOUND'),
+        error('ECOSYSTEM_ATTENTION_ITEM_RESOLVED'),
+      ],
+      handle: async (request) => {
+        const body = readBody(request.body, ['resolution_code']);
+        return answered(
+          await commands.resolveAttentionItem(transactionOf(request), {
+            actor: actingUser(request),
+            attentionItemId: pathId(request, 'attentionItemId', 'attention_item_id'),
+            resolutionCode: body.resolution_code,
+          }),
+        );
+      },
     }),
   ];
 }

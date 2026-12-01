@@ -53,6 +53,17 @@ export const ECOSYSTEM_EXTERNAL_IDENTIFIER_MAP = declare({
   description: "Map a partner system's identifier to the partner or its organization (staff).",
 });
 
+/** FIX-ECO-005 plan D-2 (OD-W10-14 A): seeded by `identity-ecosystem-attention-permissions`. */
+export const ECOSYSTEM_ATTENTION_ITEM_READ = declare({
+  key: 'ecosystem.attention-item.read',
+  description: 'List the integration items needing a person, open or resolved (staff).',
+});
+export const ECOSYSTEM_ATTENTION_ITEM_RESOLVE = declare({
+  key: 'ecosystem.attention-item.resolve',
+  description:
+    'Record that a person resolved an integration item; moves no delivery or integration (staff).',
+});
+
 export const ECOSYSTEM_PERMISSIONS: readonly EcosystemPermission[] = Object.freeze([
   ECOSYSTEM_PARTNER_CREATE,
   ECOSYSTEM_PARTNER_READ,
@@ -61,4 +72,6 @@ export const ECOSYSTEM_PERMISSIONS: readonly EcosystemPermission[] = Object.free
   ECOSYSTEM_INTEGRATION_STATE_CHANGE,
   ECOSYSTEM_ENTITLEMENT_CHANGE,
   ECOSYSTEM_EXTERNAL_IDENTIFIER_MAP,
+  ECOSYSTEM_ATTENTION_ITEM_READ,
+  ECOSYSTEM_ATTENTION_ITEM_RESOLVE,
 ]);
