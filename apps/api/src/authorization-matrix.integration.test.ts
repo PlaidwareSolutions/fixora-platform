@@ -344,6 +344,10 @@ const ROLE_MATRIX: Readonly<Record<string, readonly string[]>> = Object.freeze({
     'ecosystem.integration.state.change',
     'ecosystem.entitlement.change',
     'ecosystem.external-identifier.map',
+    // FIX-ECO-005 (the identity-ecosystem-attention-permissions migration): the attention list and
+    // its resolution, platform_admin only
+    'ecosystem.attention-item.read',
+    'ecosystem.attention-item.resolve',
   ],
 });
 

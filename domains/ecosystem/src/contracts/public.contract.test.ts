@@ -77,14 +77,18 @@ describe('FIX-ECO-001 public contract surface (AC-5, AC-6)', () => {
     const application = await import('./application.js');
     // FIX-ECO-002: the command and query composition, its permissions, error lists, retention
     // operation, inbound recorder names and the transition sink join the worker composition;
-    // FIX-ECO-004 adds the outbox writer, the delivery consumers, the jobs and the partner contract
+    // FIX-ECO-004 adds the outbox writer, the delivery consumers, the jobs and the partner contract;
+    // FIX-ECO-005 the attention resolution's audit action and its two permissions
     expect(Object.keys(application).sort()).toEqual([
       'ACCOUNT_ERASURE_HELD_ACTION',
       'ACCOUNT_ERASURE_HELD_REPORT',
       'ATTENTION_RAISED_ACTION',
+      'ATTENTION_RESOLVED_ACTION',
       'DELIVERY_CONSUMERS',
       'ECOSYSTEM_AGGREGATE_OPERATION_CLASS_ID',
       'ECOSYSTEM_AGGREGATE_OPERATION_RETENTION',
+      'ECOSYSTEM_ATTENTION_ITEM_READ',
+      'ECOSYSTEM_ATTENTION_ITEM_RESOLVE',
       'ECOSYSTEM_DELIVERIES_COUNTER',
       'ECOSYSTEM_ENTITLEMENT_CHANGE',
       'ECOSYSTEM_ERRORS',

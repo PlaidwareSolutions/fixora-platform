@@ -40,6 +40,8 @@ dispatch.assign
 dispatch.escalate
 dispatch.exception.read
 dispatch.match
+ecosystem.attention-item.read
+ecosystem.attention-item.resolve
 ecosystem.entitlement.change
 ecosystem.external-identifier.map
 ecosystem.integration.configure

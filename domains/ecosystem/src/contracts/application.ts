@@ -32,6 +32,10 @@ import {
   ECOSYSTEM_DELIVERIES_COUNTER,
   createDeliveryConsumers,
 } from '../application/commands/delivery-consumers.js';
+import {
+  type ResolveAttentionItemInput,
+  resolveAttentionItemCommand,
+} from '../application/commands/attention-commands.js';
 import { createEcosystemConsumers } from '../application/commands/erasure-held-report.js';
 import { type EcosystemJobDeps, createEcosystemJobs } from '../application/commands/jobs.js';
 import {
@@ -75,6 +79,7 @@ import {
 import { createOutboxTransitionSink } from '../application/commands/outbox-sink.js';
 import type { TransitionSink } from '../application/ports/transition-sink.js';
 import type {
+  AttentionItemDto,
   CatalogReferenceDto,
   CatalogSyncDto,
   EntitlementDto,
@@ -94,6 +99,7 @@ import {
   getPartner,
   getPartnerEntitlements,
   getWebhookDelivery,
+  listAttentionItems,
   listIntegrations,
   listPartners,
   resolveExternalIdentifier,
@@ -122,7 +128,11 @@ export {
   ECOSYSTEM_AGGREGATE_OPERATION_RETENTION,
   createEcosystemAggregateOperationRetention,
 } from '../application/commands/retention.js';
+export { ATTENTION_RESOLVED_ACTION } from '../application/commands/attention-commands.js';
+export type { ResolveAttentionItemInput } from '../application/commands/attention-commands.js';
 export {
+  ECOSYSTEM_ATTENTION_ITEM_READ,
+  ECOSYSTEM_ATTENTION_ITEM_RESOLVE,
   ECOSYSTEM_ENTITLEMENT_CHANGE,
   ECOSYSTEM_EXTERNAL_IDENTIFIER_MAP,
   ECOSYSTEM_INTEGRATION_CONFIGURE,
@@ -171,6 +181,7 @@ export { ECOSYSTEM_RULE_ERRORS } from '../domain/errors/ecosystem-rule-errors.js
 export { INTEGRATION_APPLICATION_ERRORS } from '../domain/errors/integration-errors.js';
 export type { CommandResult } from '../application/commands/runtime.js';
 export type {
+  AttentionItemDto,
   CatalogReferenceDto,
   CatalogSyncDto,
   EntitlementDto,
@@ -301,6 +312,8 @@ export interface EcosystemApplication {
     readonly retireWebhookEndpoint: Command<RetireEndpointInput, IntegrationStatusDto>;
     readonly rotateIntegrationCredential: Command<RotateCredentialInput, IntegrationStatusDto>;
     readonly syncExternalCatalog: Command<SyncCatalogInput, CatalogSyncDto>;
+    /** FIX-ECO-005 (OD-W10-14 A): records a resolution; moves nothing else. */
+    readonly resolveAttentionItem: Command<ResolveAttentionItemInput, AttentionItemDto>;
   };
   /** Each query runs in its own transaction on the composition database. */
   readonly queries: {
@@ -326,6 +339,10 @@ export interface EcosystemApplication {
       integrationId: string,
       deliveryId: string,
     ) => Promise<WebhookDeliveryDto>;
+    /** FIX-ECO-005 (OD-W10-14 A): the items needing a person, `OPEN` by default. */
+    readonly listAttentionItems: (
+      page: PageRequest & { readonly state?: unknown },
+    ) => Promise<PageDto<AttentionItemDto>>;
   };
   /**
    * `RecordInboundWebhook` for one partner ingress (plan D-11): the recorder the FIX-ECO-006 route
@@ -436,6 +453,7 @@ export function composeEcosystemApplication(deps: EcosystemApplicationDeps): Eco
     rotateIntegrationCredential: (tx, input) =>
       rotateIntegrationCredentialCommand(runtime, tx, input),
     syncExternalCatalog: (tx, input) => syncExternalCatalogCommand(runtime, tx, input),
+    resolveAttentionItem: (tx, input) => resolveAttentionItemCommand(runtime, tx, input),
   });
   const read = <T>(work: (tx: Transaction) => Promise<T>): Promise<T> => {
     if (deps.database === undefined) {
@@ -455,6 +473,7 @@ export function composeEcosystemApplication(deps: EcosystemApplicationDeps): Eco
     getIntegrationStatus: (id) => read((tx) => getIntegrationStatus(runtime, tx, id)),
     getWebhookDelivery: (integrationId, deliveryId) =>
       read((tx) => getWebhookDelivery(runtime, tx, integrationId, deliveryId)),
+    listAttentionItems: (page) => read((tx) => listAttentionItems(runtime, tx, page)),
   });
   const application: EcosystemApplication = {
     commands,

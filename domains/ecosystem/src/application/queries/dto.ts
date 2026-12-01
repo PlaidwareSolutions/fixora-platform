@@ -1,4 +1,5 @@
 import type {
+  AttentionItem,
   CredentialReference,
   ExternalCatalogReference,
   ExternalIdentifier,
@@ -14,6 +15,7 @@ import {
   credentialReferenceView,
 } from '../../domain/state-machines/invariant-rules.js';
 import type {
+  AttentionKind,
   CredentialPurpose,
   EntitlementKey,
   ExternalSubjectType,
@@ -299,6 +301,40 @@ export const toWebhookDeliveryDto = (delivery: WebhookDelivery): WebhookDelivery
       created_at: iso(delivery.createdAt),
     },
     'WebhookDeliveryDto',
+  );
+
+/**
+ * FIX-ECO-005 plan section 4 (OD-W10-14 A): an item needing a person. Ids, closed kinds and codes,
+ * instants only; the resolving staff user's id is not returned (as on an entitlement).
+ */
+export interface AttentionItemDto {
+  readonly id: string;
+  readonly kind: AttentionKind;
+  readonly partner_id: string;
+  readonly integration_id: string | null;
+  readonly subject_id: string;
+  readonly reason_code: string;
+  readonly raised_at: string;
+  readonly state: 'OPEN' | 'RESOLVED';
+  readonly resolved_at: string | null;
+  readonly resolution_code: string | null;
+}
+
+export const toAttentionItemDto = (item: AttentionItem): AttentionItemDto =>
+  checked(
+    {
+      id: item.id,
+      kind: item.kind,
+      partner_id: item.partnerId,
+      integration_id: item.integrationId,
+      subject_id: item.subjectId,
+      reason_code: item.reasonCode,
+      raised_at: iso(item.raisedAt),
+      state: item.resolvedAt === null ? 'OPEN' : 'RESOLVED',
+      resolved_at: isoOrNull(item.resolvedAt),
+      resolution_code: item.resolutionCode,
+    },
+    'AttentionItemDto',
   );
 
 export interface PageDto<T> {
