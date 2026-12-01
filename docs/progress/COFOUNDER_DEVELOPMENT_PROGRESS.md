@@ -26,7 +26,7 @@ awaiting_merge: none
 blocked: none
 next: none
 next_step: Development paused for a hand-over (owner, 2026-11-30). FIX-ID-009 (#506) merged and reconciled on 2026-12-01 (UTC). Waiting: train 4 (reviewed, not merged)
-last_completed: FIX-OPSW-011
+last_completed: FIX-OPSW-010
 rollbacks: 427a869ec3833c5981a8010d9432c8e111137dc1=de8292010eeb003f5c446c702cd220c02ba2a430
 not_implementation: 183592ba000c37bb0a0a563e48b871869acfd92d
 -->
