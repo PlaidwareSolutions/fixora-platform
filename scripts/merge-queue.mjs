@@ -6,20 +6,22 @@
  *
  * A lane queues a ready pull request by adding the `queue` label. Each run of
  * `.github/workflows/merge-queue.yml` advances the queue by at most one step, one pull request at a
- * time, oldest label first:
+ * time, oldest label first. A commit's CI state is the newest run of `ci.yml` for that exact commit.
  *
- *   - `main` red (its newest finished, not cancelled, CI push run did not succeed): pause; nothing
- *     merges onto a red `main` (the fix or revert is merged by hand, operating model 13.2).
- *   - the head entry is a draft, targets another branch, comes from a fork, conflicts with `main`, or
- *     its required `checks` failed on its current head: eject it (remove the label, comment why) and
- *     look at the next entry;
+ *   - `main` red (the newest CI run on main's current commit did not succeed): pause; nothing merges
+ *     onto a red `main` (the fix or revert is merged by hand, operating model 13.2).
+ *   - the head entry is a draft, targets another branch, comes from a fork, conflicts with `main`, its
+ *     CI failed on its current head, or no CI started on it for 30 minutes: eject it (remove the
+ *     label, comment why) and look at the next entry. So does a refusal to update or merge that is
+ *     not a race (head or main moved) or a transient error (5xx, rate limit), which wait instead.
  *   - the head entry is behind `main`: merge `main` into it (update-branch), which starts its CI on
  *     exactly the tree that would land;
- *   - its `checks` passed on a head that contains `main`: merge it (merge commit, pinned to that
- *     head), so `main` only ever receives a tree CI has already passed. A duplicate migration
- *     version fails `pnpm db:validate` in that run, so the later of two clashing branches is ejected
- *     and renumbers;
- *   - otherwise (CI running, GitHub still computing mergeability): wait for the next event.
+ *   - its CI passed on a head that contains `main`, and `main`'s own CI passed on that same `main`
+ *     commit (re-read just before the call): merge it (merge commit, pinned to that head). A
+ *     duplicate migration version fails `pnpm db:validate` on the updated branch, so the later of
+ *     two clashing branches is ejected and renumbers;
+ *   - otherwise (CI running, mergeability still computing after a few re-reads): wait for the next
+ *     event.
  *
  * Every step is idempotent: a run that repeats one already done finds the new state and does the
  * next one, and the workflow runs one at a time. Calls use MERGE_QUEUE_TOKEN (a fine-grained token
@@ -34,22 +36,28 @@ import { fileURLToPath } from 'node:url';
 
 export const QUEUE_LABEL = 'queue';
 export const BASE_BRANCH = 'main';
-export const REQUIRED_CHECK = 'checks';
+/** The workflow whose run on a commit decides it (its `checks` job is the required status). */
+export const CI_WORKFLOW = 'ci.yml';
 /** The most ejections one run makes before it stops (a guard, not a limit lanes should meet). */
 export const MAX_STEPS = 10;
+/** An entry whose head has had no CI run for this long is ejected rather than waited on forever. */
+export const NO_CI_TIMEOUT_MS = 30 * 60 * 1000;
+/** Re-reads within one run while GitHub is still computing mergeability, and the pause between. */
+export const MERGEABILITY_RETRIES = 3;
+export const MERGEABILITY_PAUSE_MS = 15 * 1000;
 
 /**
- * The state of the `checks` check run on a commit: `success`, `failure` (failed, cancelled, skipped,
- * timed out or anything else that is final and not success), `pending` (queued or running) or
- * `none` (no run yet). The newest run by start time wins.
+ * The state of a commit from its CI workflow runs: the newest run (highest id; a re-run keeps its id
+ * and goes back to queued) decides. `pending` while it is queued or running, `success`, `failure`
+ * for any other final conclusion (failed, cancelled, skipped, timed out), `none` when there is no
+ * run. A draft's run (work jobs skipped, `checks` red) is superseded by the run that marking it
+ * ready starts, so it never decides a ready pull request.
  */
-export function checkState(runs) {
+export function ciState(runs) {
   if (!Array.isArray(runs) || runs.length === 0) return 'none';
-  const latest = [...runs].sort((a, b) =>
-    String(b.started_at ?? '').localeCompare(String(a.started_at ?? '')),
-  )[0];
-  if (latest.status !== 'completed') return 'pending';
-  return latest.conclusion === 'success' ? 'success' : 'failure';
+  const newest = [...runs].sort((a, b) => Number(b.id) - Number(a.id))[0];
+  if (newest.status !== 'completed') return 'pending';
+  return newest.conclusion === 'success' ? 'success' : 'failure';
 }
 
 /** Entries in queue order: the time the label was (last) added, then the pull request number. */
@@ -60,20 +68,30 @@ export function queueOrder(entries) {
 }
 
 /**
- * The one step to take now. `state` is `{ mainRed, entries }`; each entry is
- * `{ number, queuedAt, draft, baseRef, sameRepo, mergeableState, behindBy, headSha, checks }`.
- * Returns `{ type: 'idle' | 'paused' | 'wait' | 'eject' | 'update' | 'merge', number?, headSha?, reason? }`.
+ * The one step to take now. `state` is `{ main, entries, now }`: `main` is the CI state of main's
+ * current commit; each entry is `{ number, queuedAt, updatedAt, draft, baseRef, sameRepo,
+ * mergeableState, behindBy, headSha, ci }`. Returns `{ type: 'idle' | 'paused' | 'wait' | 'eject' |
+ * 'update' | 'merge', number?, headSha?, reason?, retry? }`.
  */
 export function decide(state) {
   const entries = queueOrder(state.entries ?? []);
   if (entries.length === 0) return { type: 'idle' };
-  if (state.mainRed) {
-    return { type: 'paused', reason: `main is red; the queue waits until it is fixed or reverted` };
+  if (state.main === 'failure') {
+    return {
+      type: 'paused',
+      reason: "main's newest commit failed CI; the queue waits until it is fixed or reverted",
+    };
   }
   const head = entries[0];
-  const step = (type, reason) => ({ type, number: head.number, headSha: head.headSha, reason });
+  const step = (type, reason, extra = {}) => ({
+    type,
+    number: head.number,
+    headSha: head.headSha,
+    reason,
+    ...extra,
+  });
   if (head.draft) return step('eject', 'it is a draft; mark it ready, then add the label again');
-  if (head.baseRef !== BASE_BRANCH) return step('eject', `it targets ${head.baseRef}, not main`);
+  if (head.baseRef !== BASE_BRANCH) return step('eject', 'it does not target main');
   if (!head.sameRepo)
     return step('eject', 'it comes from a fork; the queue merges branches of this repository only');
   if (head.mergeableState === 'dirty') {
@@ -83,24 +101,31 @@ export function decide(state) {
     );
   }
   if (head.mergeableState === 'unknown' || head.mergeableState === null || head.behindBy === null) {
-    return step('wait', 'GitHub is still computing mergeability');
+    return step('wait', 'GitHub is still computing mergeability', { retry: true });
   }
-  if (head.behindBy > 0)
+  if (head.behindBy > 0 || head.mergeableState === 'behind') {
     return step('update', `it is ${String(head.behindBy)} commit(s) behind main`);
-  if (head.checks === 'failure') {
+  }
+  if (head.ci === 'failure') {
     return step(
       'eject',
-      `its required \`${REQUIRED_CHECK}\` failed on its current head (with main merged in)`,
+      'its CI run failed on its current head (with main merged in); fix it, or re-run the failed jobs if the failure is not this branch, then add the label again',
     );
   }
-  if (head.checks !== 'success')
-    return step(
-      'wait',
-      `its \`${REQUIRED_CHECK}\` is ${head.checks === 'none' ? 'not started' : 'running'}`,
-    );
+  if (head.ci === 'none') {
+    const quietFor = Number(state.now) - Date.parse(head.updatedAt);
+    if (quietFor > NO_CI_TIMEOUT_MS) {
+      return step('eject', 'no CI run started on its current head within 30 minutes');
+    }
+    return step('wait', 'its CI run has not started');
+  }
+  if (head.ci !== 'success') return step('wait', 'its CI run is in progress');
+  if (state.main !== 'success') {
+    return step('wait', "main's own CI run on its newest commit has not passed yet");
+  }
   // anything else branch protection still requires (an unresolved review conversation) makes the
   // merge call fail, and that refusal ejects it with GitHub's own message
-  return step('merge', 'up to date with main and green');
+  return step('merge', 'up to date with a green main, and its own CI passed');
 }
 
 /** A minimal GitHub REST client over fetch; `request` returns `{ status, body }` and never throws on 4xx. */
@@ -133,8 +158,8 @@ export function gitHub({ token, repository, fetchImpl = fetch, api = 'https://ap
   return { request, get };
 }
 
-/** Every page of a list endpoint (100 a page, explicit page numbers). */
-async function allPages(get, path, pick = (body) => body) {
+/** Every page of a list endpoint (100 a page, explicit page numbers, at most 20 pages). */
+export async function allPages(get, path, pick = (body) => body) {
   const items = [];
   for (let page = 1; page <= 20; page += 1) {
     const sep = path.includes('?') ? '&' : '?';
@@ -145,79 +170,137 @@ async function allPages(get, path, pick = (body) => body) {
   return items;
 }
 
+/** The CI state of one commit, from the runs of the CI workflow for that exact commit. */
+async function commitCi(get, sha, event) {
+  const body = await get(
+    `actions/workflows/${CI_WORKFLOW}/runs?head_sha=${sha}&event=${event}&per_page=100`,
+  );
+  return ciState(body.workflow_runs);
+}
+
 /** Reads the queue and `main` from GitHub into the shape `decide` takes. */
-export async function readState(client) {
+export async function readState(client, now = Date.now()) {
   const { get } = client;
   const pulls = await allPages(get, `pulls?state=open&base=${BASE_BRANCH}`);
   const queued = pulls.filter((pull) => (pull.labels ?? []).some((l) => l.name === QUEUE_LABEL));
-  const main = await get(`branches/${BASE_BRANCH}`);
-  const mainSha = main.commit.sha;
-  const runs = await get(
-    `actions/workflows/ci.yml/runs?branch=${BASE_BRANCH}&event=push&per_page=10`,
-  );
-  // a main run GitHub dropped while a newer one queued ends `cancelled`; it says nothing about main
-  const newestDone = (runs.workflow_runs ?? []).find(
-    (run) => run.status === 'completed' && run.conclusion !== 'cancelled',
-  );
-  const mainRed = newestDone !== undefined && newestDone.conclusion !== 'success';
+  const mainSha = (await get(`branches/${BASE_BRANCH}`)).commit.sha;
+  const main = queued.length === 0 ? 'none' : await commitCi(get, mainSha, 'push');
   const entries = [];
   for (const listed of queued) {
     const pull = await get(`pulls/${String(listed.number)}`);
     const events = await allPages(get, `issues/${String(pull.number)}/events`);
     const labeled = events.filter((e) => e.event === 'labeled' && e.label?.name === QUEUE_LABEL);
     const queuedAt = labeled.at(-1)?.created_at ?? pull.created_at;
-    const compare = await get(`compare/${mainSha}...${pull.head.sha}`);
-    const checks = await get(
-      `commits/${pull.head.sha}/check-runs?check_name=${REQUIRED_CHECK}&filter=latest&per_page=100`,
-    );
+    const compare = await get(`compare/${mainSha}...${pull.head.sha}?per_page=1`);
     entries.push({
       number: pull.number,
       queuedAt,
+      updatedAt: pull.updated_at,
       draft: pull.draft === true,
       baseRef: pull.base.ref,
       sameRepo: pull.head.repo?.full_name === pull.base.repo.full_name,
       mergeableState: pull.mergeable_state ?? null,
       behindBy: typeof compare.behind_by === 'number' ? compare.behind_by : null,
       headSha: pull.head.sha,
-      checks: checkState(checks.check_runs),
+      ci: await commitCi(get, pull.head.sha, 'pull_request'),
     });
   }
-  return { mainRed, mainSha, newestMainRun: newestDone?.html_url, entries };
+  return { main, mainSha, now, entries };
 }
 
 const FOOTER = '\n\n---\n_Posted by the merge queue workflow (`scripts/merge-queue.mjs`)._';
 
-/** Removes the label and comments why. */
+/** A refusal worth retrying on a later run rather than ejecting for: server errors and rate limits. */
+export function isTransient(res) {
+  return (
+    res.status >= 500 ||
+    res.status === 429 ||
+    (res.status === 403 && /rate limit/i.test(String(res.body?.message ?? '')))
+  );
+}
+
+/** A merge refusal that only means main or the head moved: the next run updates and retries. */
+export function isMovedRefusal(res) {
+  if (res.status === 409) return true;
+  return (
+    res.status === 405 &&
+    /base branch was modified|not up to date|behind/i.test(String(res.body?.message ?? ''))
+  );
+}
+
+/** Removes the label and comments why; false when the label could not be removed. */
 async function eject(client, number, reason) {
-  await client.request('DELETE', `issues/${String(number)}/labels/${QUEUE_LABEL}`);
+  const res = await client.request('DELETE', `issues/${String(number)}/labels/${QUEUE_LABEL}`);
+  if (res.status !== 200 && res.status !== 404) return false;
   await client.request('POST', `issues/${String(number)}/comments`, {
     body: `Merge queue: removed from the queue because ${reason}.${FOOTER}`,
   });
+  return true;
 }
 
-/** Advances the queue by one step (plus any ejections before it); returns the log lines. */
-export async function advance(client, read = readState) {
+const message = (res) => `${String(res.status)}: ${String(res.body?.message ?? 'no message')}`;
+
+/**
+ * Advances the queue by one step (plus any ejections before it); returns the log lines. `read`
+ * reads the state, `sleep` pauses between re-reads while mergeability is being computed.
+ */
+export async function advance(
+  client,
+  { read = readState, sleep = (ms) => new Promise((done) => setTimeout(done, ms)) } = {},
+) {
   const log = [];
-  for (let i = 0; i < MAX_STEPS; i += 1) {
+  let retries = 0;
+  for (let i = 0; i < MAX_STEPS + MERGEABILITY_RETRIES; i += 1) {
     const state = await read(client);
     const action = decide(state);
     log.push(
       `${action.type}${action.number ? ` #${String(action.number)}` : ''}: ${action.reason ?? 'queue empty'}`,
     );
+    if (action.type === 'wait' && action.retry && retries < MERGEABILITY_RETRIES) {
+      retries += 1;
+      await sleep(MERGEABILITY_PAUSE_MS);
+      continue;
+    }
     if (action.type === 'eject') {
-      await eject(client, action.number, action.reason);
+      if (!(await eject(client, action.number, action.reason))) {
+        log.push(`could not remove the label from #${String(action.number)}; stopping`);
+        return log;
+      }
       continue;
     }
     if (action.type === 'update') {
       const res = await client.request('PUT', `pulls/${String(action.number)}/update-branch`, {
         expected_head_sha: action.headSha,
       });
-      // 422 with a moved head: another push won the race; the next event decides again
-      if (res.status >= 300)
-        log.push(`update-branch: ${String(res.status)} ${res.body?.message ?? ''}`);
-      return log;
+      if (res.status < 300 || isTransient(res)) {
+        if (res.status >= 300) log.push(`update-branch: ${message(res)}; retry on the next run`);
+        return log;
+      }
+      // a moved head lost a race with a push; anything else would fail the same way every run
+      const pull = await client.get(`pulls/${String(action.number)}`);
+      if (pull.head.sha !== action.headSha) {
+        log.push(`update-branch: ${message(res)}; the head moved, retry on the next run`);
+        return log;
+      }
+      if (
+        !(await eject(
+          client,
+          action.number,
+          `GitHub refused to merge main into it (${message(res)})`,
+        ))
+      ) {
+        log.push(`could not remove the label from #${String(action.number)}; stopping`);
+        return log;
+      }
+      continue;
     }
     if (action.type === 'merge') {
+      // main must still be the commit the entry was tested on and whose own run passed
+      const mainNow = (await client.get(`branches/${BASE_BRANCH}`)).commit.sha;
+      if (mainNow !== state.mainSha) {
+        log.push('main moved since the read; retry on the next run');
+        return log;
+      }
       const res = await client.request('PUT', `pulls/${String(action.number)}/merge`, {
         merge_method: 'merge',
         sha: action.headSha,
@@ -226,16 +309,14 @@ export async function advance(client, read = readState) {
         await client.request('DELETE', `issues/${String(action.number)}/labels/${QUEUE_LABEL}`);
         return log;
       }
-      // 409: the head moved since it was read; the next event sees the new head
-      if (res.status === 409) {
-        log.push(`merge: 409 ${res.body?.message ?? ''}`);
+      if (isMovedRefusal(res) || isTransient(res)) {
+        log.push(`merge: ${message(res)}; retry on the next run`);
         return log;
       }
-      await eject(
-        client,
-        action.number,
-        `GitHub refused the merge (${String(res.status)}: ${res.body?.message ?? 'no message'})`,
-      );
+      if (!(await eject(client, action.number, `GitHub refused the merge (${message(res)})`))) {
+        log.push(`could not remove the label from #${String(action.number)}; stopping`);
+        return log;
+      }
       continue;
     }
     return log;

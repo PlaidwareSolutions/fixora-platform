@@ -3,60 +3,79 @@ import assert from 'node:assert/strict';
 import { describe, test } from 'node:test';
 
 import {
+  MERGEABILITY_RETRIES,
+  NO_CI_TIMEOUT_MS,
   QUEUE_LABEL,
   advance,
-  checkState,
+  allPages,
+  ciState,
   decide,
   gitHub,
+  isMovedRefusal,
+  isTransient,
   main,
   queueOrder,
   readState,
 } from './merge-queue.mjs';
 
+const NOW = Date.parse('2026-12-01T12:00:00Z');
+const MAIN = 'm'.repeat(40);
+const HEAD = 'h'.repeat(40);
+
 const ready = (over = {}) => ({
   number: 10,
   queuedAt: '2026-12-01T10:00:00Z',
+  updatedAt: '2026-12-01T11:59:00Z',
   draft: false,
   baseRef: 'main',
   sameRepo: true,
   mergeableState: 'clean',
   behindBy: 0,
-  headSha: 'h'.repeat(40),
-  checks: 'success',
+  headSha: HEAD,
+  ci: 'success',
+  ...over,
+});
+const state = (entries, over = {}) => ({
+  main: 'success',
+  mainSha: MAIN,
+  now: NOW,
+  entries,
   ...over,
 });
 
-describe('checkState', () => {
+describe('ciState', () => {
   test('none, pending, success, and every other final conclusion is a failure', () => {
-    assert.equal(checkState([]), 'none');
-    assert.equal(checkState(undefined), 'none');
-    assert.equal(checkState([{ status: 'in_progress' }]), 'pending');
-    assert.equal(checkState([{ status: 'queued' }]), 'pending');
-    assert.equal(checkState([{ status: 'completed', conclusion: 'success' }]), 'success');
+    assert.equal(ciState([]), 'none');
+    assert.equal(ciState(undefined), 'none');
+    assert.equal(ciState([{ id: 1, status: 'in_progress' }]), 'pending');
+    assert.equal(ciState([{ id: 1, status: 'queued' }]), 'pending');
+    assert.equal(ciState([{ id: 1, status: 'completed', conclusion: 'success' }]), 'success');
     for (const conclusion of ['failure', 'cancelled', 'skipped', 'timed_out', 'neutral', null]) {
       assert.equal(
-        checkState([{ status: 'completed', conclusion }]),
+        ciState([{ id: 1, status: 'completed', conclusion }]),
         'failure',
         String(conclusion),
       );
     }
   });
 
-  test('the newest run wins', () => {
-    const runs = [
-      { status: 'completed', conclusion: 'failure', started_at: '2026-12-01T10:00:00Z' },
-      { status: 'completed', conclusion: 'success', started_at: '2026-12-01T11:00:00Z' },
-    ];
-    assert.equal(checkState(runs), 'success');
-    assert.equal(checkState(runs.reverse()), 'success');
+  test('the newest run decides: a draft run is superseded by the queued ready run', () => {
+    const draftRun = { id: 100, status: 'completed', conclusion: 'failure' };
+    const readyRun = { id: 101, status: 'queued' };
+    assert.equal(ciState([draftRun, readyRun]), 'pending');
+    assert.equal(ciState([readyRun, draftRun]), 'pending');
+    assert.equal(
+      ciState([draftRun, { id: 101, status: 'completed', conclusion: 'success' }]),
+      'success',
+    );
   });
 });
 
 describe('decide', () => {
   test('an empty queue is idle; a red main pauses a non-empty one', () => {
-    assert.equal(decide({ mainRed: false, entries: [] }).type, 'idle');
-    assert.equal(decide({ mainRed: true, entries: [] }).type, 'idle');
-    assert.equal(decide({ mainRed: true, entries: [ready()] }).type, 'paused');
+    assert.equal(decide(state([])).type, 'idle');
+    assert.equal(decide(state([], { main: 'failure' })).type, 'idle');
+    assert.equal(decide(state([ready()], { main: 'failure' })).type, 'paused');
   });
 
   test('the oldest label goes first, then the lower number', () => {
@@ -67,165 +86,285 @@ describe('decide', () => {
     ]).map((e) => e.number);
     assert.deepEqual(order, [9, 2, 3]);
     assert.equal(
-      decide({
-        entries: [ready({ number: 5, queuedAt: 'b' }), ready({ number: 6, queuedAt: 'a' })],
-      }).number,
+      decide(state([ready({ number: 5, queuedAt: 'b' }), ready({ number: 6, queuedAt: 'a' })]))
+        .number,
       6,
     );
   });
 
-  test('up to date with main and green merges, pinned to the head it judged', () => {
-    const action = decide({ mainRed: false, entries: [ready()] });
-    assert.deepEqual([action.type, action.number, action.headSha], ['merge', 10, 'h'.repeat(40)]);
-    assert.equal(decide({ entries: [ready({ mergeableState: 'unstable' })] }).type, 'merge');
-  });
-
-  test('behind main is updated first, whatever its checks say', () => {
-    for (const checks of ['success', 'failure', 'pending', 'none']) {
-      assert.equal(decide({ entries: [ready({ behindBy: 2, checks })] }).type, 'update', checks);
+  test('up to date with a green main and green itself merges, pinned to the head it judged', () => {
+    const action = decide(state([ready()]));
+    assert.deepEqual([action.type, action.number, action.headSha], ['merge', 10, HEAD]);
+    for (const mergeableState of ['unstable', 'blocked', 'has_hooks']) {
+      assert.equal(decide(state([ready({ mergeableState })])).type, 'merge', mergeableState);
     }
   });
 
-  test('a green check on a head behind main never merges', () => {
-    assert.notEqual(decide({ entries: [ready({ behindBy: 1 })] }).type, 'merge');
+  test("main's own run still running or not started: update may go on, merge waits", () => {
+    for (const main of ['pending', 'none']) {
+      assert.equal(decide(state([ready()], { main })).type, 'wait', main);
+      assert.equal(decide(state([ready({ behindBy: 1 })], { main })).type, 'update', main);
+    }
   });
 
-  test('running or missing checks, or unknown mergeability, wait', () => {
-    assert.equal(decide({ entries: [ready({ checks: 'pending' })] }).type, 'wait');
-    assert.equal(decide({ entries: [ready({ checks: 'none' })] }).type, 'wait');
-    assert.equal(decide({ entries: [ready({ mergeableState: 'unknown' })] }).type, 'wait');
-    assert.equal(decide({ entries: [ready({ mergeableState: null })] }).type, 'wait');
-    assert.equal(decide({ entries: [ready({ behindBy: null })] }).type, 'wait');
+  test('behind main is updated first, whatever its CI says', () => {
+    for (const ci of ['success', 'failure', 'pending', 'none']) {
+      assert.equal(decide(state([ready({ behindBy: 2, ci })])).type, 'update', ci);
+    }
+    assert.equal(decide(state([ready({ mergeableState: 'behind' })])).type, 'update');
   });
 
-  test('draft, another base, a fork, a conflict or failed checks eject', () => {
+  test('a green run on a head behind main never merges', () => {
+    assert.notEqual(decide(state([ready({ behindBy: 1 })])).type, 'merge');
+  });
+
+  test('running CI, or unknown mergeability (retryable), waits', () => {
+    assert.equal(decide(state([ready({ ci: 'pending' })])).type, 'wait');
+    for (const over of [
+      { mergeableState: 'unknown' },
+      { mergeableState: null },
+      { behindBy: null },
+    ]) {
+      const action = decide(state([ready(over)]));
+      assert.deepEqual([action.type, action.retry], ['wait', true], JSON.stringify(over));
+    }
+  });
+
+  test('no CI run waits for 30 minutes after the last update, then ejects', () => {
+    const at = (ms) => new Date(NOW - ms).toISOString();
+    assert.equal(decide(state([ready({ ci: 'none', updatedAt: at(60_000) })])).type, 'wait');
+    assert.equal(
+      decide(state([ready({ ci: 'none', updatedAt: at(NO_CI_TIMEOUT_MS + 1000) })])).type,
+      'eject',
+    );
+  });
+
+  test('draft, another base, a fork, a conflict or failed CI eject', () => {
     for (const over of [
       { draft: true },
       { baseRef: 'release' },
       { sameRepo: false },
       { mergeableState: 'dirty' },
-      { checks: 'failure' },
+      { ci: 'failure' },
     ]) {
-      const action = decide({ entries: [ready(over)] });
+      const action = decide(state([ready(over)]));
       assert.equal(action.type, 'eject', JSON.stringify(over));
       assert.ok(action.reason.length > 0);
     }
   });
 });
 
-/** A fake client: records calls; `responses` maps "METHOD path" to a status. */
-function fakeClient(responses = {}) {
+describe('refusals', () => {
+  const res = (status, message) => ({ status, body: { message } });
+  test('server errors and rate limits are transient; other 4xx are not', () => {
+    assert.ok(isTransient(res(502)));
+    assert.ok(isTransient(res(429)));
+    assert.ok(isTransient(res(403, 'API rate limit exceeded')));
+    assert.ok(!isTransient(res(403, 'Resource not accessible by personal access token')));
+    assert.ok(!isTransient(res(422, 'merge conflict')));
+  });
+  test('a moved head or base waits; a permanent 405 does not', () => {
+    assert.ok(isMovedRefusal(res(409, 'Head branch was modified')));
+    assert.ok(
+      isMovedRefusal(res(405, 'Base branch was modified. Review and try the merge again.')),
+    );
+    assert.ok(isMovedRefusal(res(405, 'Head branch is not up to date with the base branch')));
+    assert.ok(!isMovedRefusal(res(405, 'All comments must be resolved')));
+  });
+});
+
+/** A fake client: records calls; `responses` maps "METHOD path" to a status or {status, message}. */
+function fakeClient(responses = {}, gets = {}) {
   const calls = [];
   return {
     calls,
     request: async (method, path, body) => {
       calls.push([method, path, body]);
-      return { status: responses[`${method} ${path}`] ?? 200, body: { message: 'm' } };
+      const r = responses[`${method} ${path}`] ?? 200;
+      const [status, message] = typeof r === 'number' ? [r, 'm'] : [r.status, r.message];
+      return { status, body: { message } };
+    },
+    get: async (path) => {
+      calls.push(['GET', path]);
+      if (path === 'branches/main') return gets[path] ?? { commit: { sha: MAIN } };
+      if (path in gets) return gets[path];
+      throw new Error(`unexpected GET ${path}`);
     },
   };
 }
 
-/** A reader over a mutable list: entries leave it when their label is removed. */
-function reader(client, entries, mainRed = false) {
-  return async () => {
+/** A reader over a fixed list: entries leave it when their label is removed. */
+function reader(entries, over = {}) {
+  return async (client) => {
     const removed = new Set(
       client.calls
         .filter(([m, p]) => m === 'DELETE' && p.endsWith(`/labels/${QUEUE_LABEL}`))
         .map(([, p]) => Number(p.split('/')[1])),
     );
-    return { mainRed, entries: entries.filter((e) => !removed.has(e.number)) };
+    return state(
+      entries.filter((e) => !removed.has(e.number)),
+      over,
+    );
   };
 }
+const writes = (client) => client.calls.filter(([m]) => m !== 'GET').map(([m, p]) => `${m} ${p}`);
+const noSleep = () => Promise.resolve();
 
 describe('advance', () => {
   test('ejects failed entries with a comment, then merges the next green one and unlabels it', async () => {
     const client = fakeClient();
     const entries = [
-      ready({ number: 1, queuedAt: 'a', checks: 'failure' }),
+      ready({ number: 1, queuedAt: 'a', ci: 'failure' }),
       ready({ number: 2, queuedAt: 'b' }),
     ];
-    await advance(client, reader(client, entries));
-    const calls = client.calls.map(([m, p]) => `${m} ${p}`);
-    assert.deepEqual(calls, [
+    await advance(client, { read: reader(entries), sleep: noSleep });
+    assert.deepEqual(writes(client), [
       'DELETE issues/1/labels/queue',
       'POST issues/1/comments',
       'PUT pulls/2/merge',
       'DELETE issues/2/labels/queue',
     ]);
-    assert.match(client.calls[1][2].body, /removed from the queue/);
-    assert.deepEqual(client.calls[2][2], { merge_method: 'merge', sha: 'h'.repeat(40) });
+    const comment = client.calls.find(([m]) => m === 'POST')[2].body;
+    assert.match(comment, /removed from the queue/);
+    assert.deepEqual(client.calls.find(([, p]) => p === 'pulls/2/merge')[2], {
+      merge_method: 'merge',
+      sha: HEAD,
+    });
+  });
+
+  test('does not merge when main moved after the read', async () => {
+    const client = fakeClient({}, { 'branches/main': { commit: { sha: 'n'.repeat(40) } } });
+    await advance(client, { read: reader([ready()]), sleep: noSleep });
+    assert.deepEqual(writes(client), []);
   });
 
   test('updates a branch behind main and stops', async () => {
     const client = fakeClient();
-    await advance(client, reader(client, [ready({ behindBy: 3 })]));
+    await advance(client, { read: reader([ready({ behindBy: 3 })]), sleep: noSleep });
     assert.deepEqual(client.calls, [
-      ['PUT', 'pulls/10/update-branch', { expected_head_sha: 'h'.repeat(40) }],
+      ['PUT', 'pulls/10/update-branch', { expected_head_sha: HEAD }],
     ]);
   });
 
-  test('a merge refused because the head moved (409) keeps the entry; any other refusal ejects it', async () => {
-    const moved = fakeClient({ 'PUT pulls/10/merge': 409 });
-    await advance(moved, reader(moved, [ready()]));
-    assert.deepEqual(
-      moved.calls.map(([m, p]) => `${m} ${p}`),
-      ['PUT pulls/10/merge'],
-    );
+  test('a refused update: transient or a moved head waits; otherwise it ejects', async () => {
+    const transient = fakeClient({ 'PUT pulls/10/update-branch': 503 });
+    await advance(transient, { read: reader([ready({ behindBy: 1 })]), sleep: noSleep });
+    assert.deepEqual(writes(transient), ['PUT pulls/10/update-branch']);
 
-    const refused = fakeClient({ 'PUT pulls/10/merge': 405 });
-    await advance(refused, reader(refused, [ready()]));
-    assert.deepEqual(
-      refused.calls.map(([m, p]) => `${m} ${p}`),
-      ['PUT pulls/10/merge', 'DELETE issues/10/labels/queue', 'POST issues/10/comments'],
+    const moved = fakeClient(
+      { 'PUT pulls/10/update-branch': 422 },
+      { 'pulls/10': { head: { sha: 'x'.repeat(40) } } },
     );
-    assert.match(refused.calls[2][2].body, /405/);
+    await advance(moved, { read: reader([ready({ behindBy: 1 })]), sleep: noSleep });
+    assert.deepEqual(writes(moved), ['PUT pulls/10/update-branch']);
+
+    const stuck = fakeClient(
+      {
+        'PUT pulls/10/update-branch': {
+          status: 403,
+          message: 'refusing to allow a token to update a workflow',
+        },
+      },
+      { 'pulls/10': { head: { sha: HEAD } } },
+    );
+    await advance(stuck, { read: reader([ready({ behindBy: 1 })]), sleep: noSleep });
+    assert.deepEqual(writes(stuck), [
+      'PUT pulls/10/update-branch',
+      'DELETE issues/10/labels/queue',
+      'POST issues/10/comments',
+    ]);
+    assert.match(stuck.calls.at(-1)[2].body, /workflow/);
+  });
+
+  test('a merge refused because something moved, or transiently, keeps the entry', async () => {
+    for (const r of [409, 502, 429, { status: 405, message: 'Base branch was modified.' }]) {
+      const client = fakeClient({ 'PUT pulls/10/merge': r });
+      await advance(client, { read: reader([ready()]), sleep: noSleep });
+      assert.deepEqual(writes(client), ['PUT pulls/10/merge'], JSON.stringify(r));
+    }
+  });
+
+  test('any other merge refusal ejects with GitHub’s message', async () => {
+    const client = fakeClient({
+      'PUT pulls/10/merge': { status: 405, message: 'All comments must be resolved' },
+    });
+    await advance(client, { read: reader([ready()]), sleep: noSleep });
+    assert.deepEqual(writes(client), [
+      'PUT pulls/10/merge',
+      'DELETE issues/10/labels/queue',
+      'POST issues/10/comments',
+    ]);
+    assert.match(client.calls.at(-1)[2].body, /405: All comments must be resolved/);
+  });
+
+  test('a label that cannot be removed stops the run without commenting', async () => {
+    const client = fakeClient({ 'DELETE issues/10/labels/queue': 403 });
+    const log = await advance(client, { read: reader([ready({ ci: 'failure' })]), sleep: noSleep });
+    assert.deepEqual(writes(client), ['DELETE issues/10/labels/queue']);
+    assert.match(log.at(-1), /could not remove/);
+  });
+
+  test('unknown mergeability is re-read a few times within the run, then left for the next', async () => {
+    let reads = 0;
+    let sleeps = 0;
+    const client = fakeClient();
+    await advance(client, {
+      read: async () => {
+        reads += 1;
+        return state([ready({ mergeableState: 'unknown' })]);
+      },
+      sleep: async () => {
+        sleeps += 1;
+      },
+    });
+    assert.equal(sleeps, MERGEABILITY_RETRIES);
+    assert.equal(reads, MERGEABILITY_RETRIES + 1);
+    assert.deepEqual(writes(client), []);
   });
 
   test('a red main, a wait or an empty queue does nothing', async () => {
-    for (const [entries, red] of [
-      [[ready()], true],
-      [[ready({ checks: 'pending' })], false],
-      [[], false],
+    for (const [entries, over] of [
+      [[ready()], { main: 'failure' }],
+      [[ready({ ci: 'pending' })], {}],
+      [[], {}],
     ]) {
       const client = fakeClient();
-      await advance(client, reader(client, entries, red));
-      assert.deepEqual(client.calls, []);
+      await advance(client, { read: reader(entries, over), sleep: noSleep });
+      assert.deepEqual(writes(client), []);
     }
   });
 });
 
 describe('readState', () => {
-  const sha = 'm'.repeat(40);
-  const head = 'h'.repeat(40);
   const routes = (over = {}) => ({
     'pulls?state=open&base=main&per_page=100&page=1': [
       { number: 7, labels: [{ name: 'queue' }] },
       { number: 8, labels: [{ name: 'other' }] },
     ],
-    'branches/main': { commit: { sha } },
-    'actions/workflows/ci.yml/runs?branch=main&event=push&per_page=10': {
-      workflow_runs: [
-        { status: 'in_progress' },
-        { status: 'completed', conclusion: 'cancelled' },
-        { status: 'completed', conclusion: 'success' },
-      ],
+    'branches/main': { commit: { sha: MAIN } },
+    [`actions/workflows/ci.yml/runs?head_sha=${MAIN}&event=push&per_page=100`]: {
+      workflow_runs: [{ id: 5, status: 'completed', conclusion: 'success' }],
     },
     'pulls/7': {
       number: 7,
       draft: false,
       created_at: '2026-12-01T08:00:00Z',
+      updated_at: '2026-12-01T11:00:00Z',
       mergeable_state: 'clean',
       base: { ref: 'main', repo: { full_name: 'o/r' } },
-      head: { sha: head, repo: { full_name: 'o/r' } },
+      head: { sha: HEAD, repo: { full_name: 'o/r' } },
     },
     'issues/7/events?per_page=100&page=1': [
       { event: 'labeled', label: { name: 'queue' }, created_at: '2026-12-01T09:00:00Z' },
       { event: 'labeled', label: { name: 'queue' }, created_at: '2026-12-01T10:00:00Z' },
       { event: 'labeled', label: { name: 'x' }, created_at: '2026-12-01T11:00:00Z' },
     ],
-    [`compare/${sha}...${head}`]: { behind_by: 0 },
-    [`commits/${head}/check-runs?check_name=checks&filter=latest&per_page=100`]: {
-      check_runs: [{ status: 'completed', conclusion: 'success' }],
+    [`compare/${MAIN}...${HEAD}?per_page=1`]: { behind_by: 0 },
+    [`actions/workflows/ci.yml/runs?head_sha=${HEAD}&event=pull_request&per_page=100`]: {
+      workflow_runs: [
+        { id: 1, status: 'completed', conclusion: 'failure' },
+        { id: 2, status: 'completed', conclusion: 'success' },
+      ],
     },
     ...over,
   });
@@ -236,44 +375,62 @@ describe('readState', () => {
     },
   });
 
-  test('reads only labelled pull requests, the last label time, and ignores a cancelled main run', async () => {
-    const state = await readState(client(routes()));
-    assert.equal(state.mainRed, false);
-    assert.deepEqual(state.entries, [
+  test('reads only labelled pull requests, the last label time, and CI by exact commit', async () => {
+    const read = await readState(client(routes()), NOW);
+    assert.equal(read.main, 'success');
+    assert.deepEqual(read.entries, [
       {
         number: 7,
         queuedAt: '2026-12-01T10:00:00Z',
+        updatedAt: '2026-12-01T11:00:00Z',
         draft: false,
         baseRef: 'main',
         sameRepo: true,
         mergeableState: 'clean',
         behindBy: 0,
-        headSha: head,
-        checks: 'success',
+        headSha: HEAD,
+        ci: 'success',
       },
     ]);
-    assert.equal(decide(state).type, 'merge');
+    assert.equal(decide(read).type, 'merge');
   });
 
-  test('a failed main run is red; a fork is not the same repository', async () => {
-    const state = await readState(
+  test("main's failed run is red; a fork is not the same repository", async () => {
+    const read = await readState(
       client(
         routes({
-          'actions/workflows/ci.yml/runs?branch=main&event=push&per_page=10': {
-            workflow_runs: [{ status: 'completed', conclusion: 'failure' }],
+          [`actions/workflows/ci.yml/runs?head_sha=${MAIN}&event=push&per_page=100`]: {
+            workflow_runs: [{ id: 5, status: 'completed', conclusion: 'failure' }],
           },
           'pulls/7': {
             number: 7,
             created_at: '2026-12-01T08:00:00Z',
             base: { ref: 'main', repo: { full_name: 'o/r' } },
-            head: { sha: head, repo: { full_name: 'fork/r' } },
+            head: { sha: HEAD, repo: { full_name: 'fork/r' } },
           },
         }),
       ),
+      NOW,
     );
-    assert.equal(state.mainRed, true);
-    assert.equal(state.entries[0].sameRepo, false);
-    assert.equal(state.entries[0].mergeableState, null);
+    assert.equal(read.main, 'failure');
+    assert.equal(read.entries[0].sameRepo, false);
+    assert.equal(read.entries[0].mergeableState, null);
+  });
+
+  test('allPages follows full pages and stops at a short one', async () => {
+    const asked = [];
+    const get = async (path) => {
+      asked.push(path);
+      const page = Number(/page=(\d+)$/.exec(path)[1]);
+      return Array.from({ length: page < 3 ? 100 : 7 }, (_, i) => page * 1000 + i);
+    };
+    const items = await allPages(get, 'pulls?state=open');
+    assert.equal(items.length, 207);
+    assert.deepEqual(asked, [
+      'pulls?state=open&per_page=100&page=1',
+      'pulls?state=open&per_page=100&page=2',
+      'pulls?state=open&per_page=100&page=3',
+    ]);
   });
 });
 
