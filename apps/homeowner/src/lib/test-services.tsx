@@ -5,6 +5,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 
 import { AppContext, type AppServices } from './app-context';
 import { createNoticeStore } from './notices';
+import { createKeptReads } from './offline/kept-reads';
 import { createInstallController } from './pwa/install-controller';
 import { createUpdateController } from './pwa/update-controller';
 import { type ClientReport, createReporter } from './reporting';
@@ -52,6 +53,7 @@ export function testServices(provider: SignInProvider = scriptedProvider()) {
       updates: createUpdateController({ report: () => undefined }),
       install: createInstallController({ report: () => undefined }),
     },
+    kept: createKeptReads({ caches: undefined, origin: 'http://localhost' }),
   } as unknown as AppServices;
   return { services, session, reports };
 }
