@@ -7,6 +7,7 @@ account.register
 appointment.cancel
 appointment.reschedule
 audit-event.read
+audit-event.reveal
 background-check.record
 campaign.approve
 campaign.draft

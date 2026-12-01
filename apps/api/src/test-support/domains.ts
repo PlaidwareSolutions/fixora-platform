@@ -274,6 +274,8 @@ export function stubApiDomains(): ApiDomains {
           Promise.reject(new Error('the route-table stub reads no audit event')),
         listJobFailures: () =>
           Promise.reject(new Error('the route-table stub reads no job failure')),
+        revealAuditEvent: () =>
+          Promise.reject(new Error('the route-table stub reveals no audit event')),
       }),
     }),
     customerIdentity,
