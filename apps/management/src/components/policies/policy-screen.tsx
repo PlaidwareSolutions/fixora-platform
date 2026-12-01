@@ -7,6 +7,7 @@ import { useEffect, useMemo, useState } from 'react';
 
 import {
   GEOGRAPHY_READ_PERMISSION,
+  POLICY_PREVIEW_PERMISSION,
   POLICY_VERSION_CREATE_PERMISSION,
   holds,
 } from '../../lib/access';
@@ -14,6 +15,7 @@ import { useServices } from '../../lib/app-context';
 import { useCommandDeps } from '../../lib/commands/use-command-deps';
 import { useReadWhenActionsReturn } from '../../lib/commands/use-screen-read';
 import { readMarkets } from '../../lib/geography/geography-api';
+import { STEP_PERMISSION, stepsFor } from '../../lib/policies/lifecycle';
 import { readVersion } from '../../lib/policies/policies-api';
 import { type PolicyRefusal, policyCopy } from '../../lib/policies/refusals';
 import { scopeText } from '../../lib/policies/scope';
@@ -30,14 +32,17 @@ import type { Outcome } from '../common/command';
 import { NotForRealData } from '../common/not-for-real-data';
 import { RefusalNotice } from '../common/refusal-notice';
 import { OutcomeView } from './outcome-view';
+import { LifecycleStepForm } from './lifecycle-forms';
+import { PreviewPanel } from './preview-panel';
 import { type FormContext, type ScopeOptions, VersionForm } from './version-form';
 
 /**
  * `/manage/policies/{policyName}` (FIX-MGMT-004): the policy's versions in every state with scope and
  * window (`listPolicyVersions`), one version's values on request (`getPolicyVersion`), and the draft
  * form for a holder of `policy-version.create` when the service declares the policy. No control
- * changes an existing version: none exists (journey 1, "no silent in-place mutation"). Validating,
- * approving, activating and retiring are FIX-MGMT-005.
+ * changes an existing version's content: none exists (journey 1, "no silent in-place mutation").
+ * FIX-MGMT-005 adds each version's lifecycle steps (validate, approve, activate, retire, abandon) for
+ * the holder of each step's permission, and the simulation of the version in force.
  */
 
 const STATE: Readonly<Record<string, string>> = Object.freeze({
@@ -177,6 +182,64 @@ function VersionRow({
   );
 }
 
+const STATE_ORDER = ['DRAFT', 'VALIDATED', 'APPROVED', 'ACTIVE'] as const;
+
+/** Each version that can still move, with the steps this person may take on it (FIX-MGMT-005 D-3). */
+function LifecycleSection({
+  context,
+  policyName,
+  versions,
+  names,
+  permissions,
+}: {
+  readonly context: FormContext;
+  readonly policyName: string;
+  readonly versions: readonly VersionSummary[];
+  readonly names: ReadonlyMap<string, string>;
+  readonly permissions: readonly string[] | undefined;
+}) {
+  const movable = versions
+    .map((version) => ({
+      version,
+      steps: stepsFor(version.state).filter((step) => holds(permissions, STEP_PERMISSION[step])),
+    }))
+    .filter(({ steps }) => steps.length > 0)
+    .sort(
+      (a, b) =>
+        STATE_ORDER.indexOf(a.version.state as (typeof STATE_ORDER)[number]) -
+        STATE_ORDER.indexOf(b.version.state as (typeof STATE_ORDER)[number]),
+    );
+  if (movable.length === 0) return null;
+  return (
+    <section aria-labelledby="lifecycle-heading" data-testid="lifecycle">
+      <h2 id="lifecycle-heading">Move a version on</h2>
+      <p className="notice">
+        A version goes from draft to validated, approved by someone other than its author, and
+        active; an active version is retired, and one never active can be abandoned. Each step
+        states what it changes before you confirm it.
+      </p>
+      {movable.map(({ version, steps }) => (
+        <section key={version.policy_version_id} data-lifecycle={version.policy_version}>
+          <h3>
+            {version.policy_version} ({STATE[version.state] ?? version.state})
+          </h3>
+          {steps.map((step) => (
+            <LifecycleStepForm
+              key={step}
+              step={step}
+              context={context}
+              policyName={policyName}
+              version={version}
+              versions={versions}
+              names={names}
+            />
+          ))}
+        </section>
+      ))}
+    </section>
+  );
+}
+
 export function PolicyScreen({ policyName }: { readonly policyName: string }) {
   const deps = useCommandDeps();
   const shell = useShell();
@@ -273,7 +336,7 @@ export function PolicyScreen({ policyName }: { readonly policyName: string }) {
           id={state.stale.id}
           copy={{
             title: 'The versions could not be read again',
-            body: 'What is shown may be out of date, so creating is switched off until a read succeeds.',
+            body: 'What is shown may be out of date, so creating, every step and the simulation are switched off until a read succeeds.',
           }}
           reference={state.stale.reference}
         />
@@ -315,6 +378,18 @@ export function PolicyScreen({ policyName }: { readonly policyName: string }) {
               </tbody>
             </table>
           )}
+          {context === undefined ? null : (
+            <LifecycleSection
+              context={context}
+              policyName={policyName}
+              versions={state.data.versions.versions}
+              names={options.names}
+              permissions={shell.permissions}
+            />
+          )}
+          {context !== undefined && holds(shell.permissions, POLICY_PREVIEW_PERMISSION) ? (
+            <PreviewPanel context={context} policyName={policyName} />
+          ) : null}
           {parameters === undefined ? (
             <p className="notice" data-testid="not-authorable">
               {state.data.policy !== undefined &&
