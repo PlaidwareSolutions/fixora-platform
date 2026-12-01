@@ -14,7 +14,9 @@ function files(dir: string): string[] {
   return readdirSync(dir).flatMap((name) => {
     const path = join(dir, name);
     if (statSync(path).isDirectory()) return files(path);
-    return /\.(ts|tsx)$/.test(name) && !/\.test\.tsx?$/.test(name) && name !== 'test-services.tsx'
+    return /\.(ts|tsx)$/.test(name) &&
+      !/\.test\.tsx?$/.test(name) &&
+      !['test-services.tsx', 'test-api.ts'].includes(name)
       ? [path]
       : [];
   });
@@ -78,7 +80,7 @@ describe('source scans', () => {
     expect(loose).toEqual([]);
   });
 
-  it('calls exactly the operations of the shell and the built screens, only from lib/ (FIX-MGMT-001 section 3.3; FIX-MGMT-002 D-2)', () => {
+  it('calls exactly the operations of the shell and the built screens, only from lib/ (FIX-MGMT-001 section 3.3; FIX-MGMT-002 D-2; FIX-MGMT-003 D-2)', () => {
     const calls = SOURCES.flatMap(({ path, text }) =>
       [...text.matchAll(/\.call\(\s*'([A-Za-z]+)'/g)].map((m) => `${path}:${m[1] ?? ''}`),
     ).sort();
@@ -95,6 +97,12 @@ describe('source scans', () => {
         'lib/geography/geography-api.ts:openServiceRegion',
         'lib/geography/geography-api.ts:closeServiceRegion',
         'lib/geography/geography-api.ts:renameCommunity',
+        // FIX-MGMT-003: the trades screen
+        'lib/trades/trades-api.ts:listTradesWithSkills',
+        'lib/trades/trades-api.ts:createTrade',
+        'lib/trades/trades-api.ts:createSkill',
+        'lib/trades/trades-api.ts:retireTrade',
+        'lib/trades/trades-api.ts:retireSkill',
       ].sort(),
     );
   });

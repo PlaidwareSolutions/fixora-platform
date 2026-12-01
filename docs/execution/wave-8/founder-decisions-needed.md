@@ -769,3 +769,11 @@ Raised by `docs/implementation/FIX-OPS-002-plan.md` (Part 2, 2026-12-01). No fou
 - **Options.** (A) `ops_agent` holds propose and authorize; execute stays `platform_admin` until the owner confirms. (B) `ops_agent` holds all three (the execute still needs the kind's owning key and a recent sign-in). (C) `platform_admin` only.
 - **Engineering recommendation.** B, since each kind's owning key already bounds what an agent can run; asked with the next owner batch because it widens a role's authority.
 - **Placeholder (as built, fails closed).** C: `platform_admin` only (migration `identity-operations-manual-action-permissions`).
+
+## 15. Raised at planning: FIX-MGMT-003 (trade and skill configuration)
+
+### G-MGMT-003-1 Creating a trade or skill records no reason, and no retirement reason list exists (lead; raised by `docs/implementation/FIX-MGMT-003-plan.md`, D-7; specification section 17)
+
+- **Gap.** `createTrade` and `createSkill` accept no reason; each is audited with the actor. `retireTrade` and `retireSkill` take a `reason_code` that the server checks only against the code pattern (`^[A-Z][A-Z0-9_]{0,63}$`): no closed list of retirement reasons is approved.
+- **What would close it.** A closed reason list for retirement (and, if wanted, a reason on create) decided with FIX-MGMT-014 (one confirmation pattern for every Management command), then a Marketplace Supply row enforcing it.
+- **Placeholder (as built).** Create states the exact code and asks for confirmation, with no reason. Retire asks for a typed reason code, checked against the pattern on the screen and again by the server, and shown back in the confirmation; no list is offered.

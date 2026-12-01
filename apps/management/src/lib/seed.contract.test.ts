@@ -177,3 +177,52 @@ describe('the markets screen: permissions and operations (FIX-MGMT-002 D-1, D-2)
     expect(description).toContain(`Permission ${permission}`);
   });
 });
+
+describe('the trades screen: permission and operations (FIX-MGMT-003 D-1, D-2)', () => {
+  const contract = readFileSync(join(ROOT, 'contracts', 'api', 'openapi.yaml'), 'utf8');
+
+  it('trade.manage is declared with no resource type, granted to platform_admin only, in no household cell', () => {
+    const permission = "'trade.manage'";
+    const declared = statements(allSql, 'identity.permissions').filter((s) =>
+      s.includes(permission),
+    );
+    expect(declared).toHaveLength(1);
+    expect(declared[0]).toMatch(new RegExp(`\\(${permission}, NULL, false\\)`));
+    const grants = statements(allSql, 'identity.role_permissions').filter((s) =>
+      s.includes(permission),
+    );
+    expect(grants.length).toBeGreaterThan(0);
+    // 0058 grants several roles in one statement: each `r.key = ... AND p.key IN (...)` clause
+    // that names the key must name platform_admin
+    for (const grant of grants) {
+      const clauses = [
+        ...grant.matchAll(/r\.key\s*=\s*'([a-z_]+)'\s*AND\s*p\.key\s*IN\s*\(([^)]*)\)/g),
+      ];
+      expect(clauses.length).toBeGreaterThan(0);
+      expect(clauses.filter((m) => (m[2] ?? '').includes(permission)).map((m) => m[1])).toEqual([
+        'platform_admin',
+      ]);
+    }
+    for (const cell of statements(allSql, 'identity.household_role_permissions')) {
+      expect(cell).not.toContain(permission);
+    }
+  });
+
+  it.each([
+    ['listTradesWithSkills', 'get', '/api/v1/manage/trades:'],
+    ['createTrade', 'post', '/api/v1/manage/trades:'],
+    ['createSkill', 'post', '/api/v1/manage/trades/{tradeId}/skills:'],
+    ['retireTrade', 'post', '/api/v1/manage/trades/{tradeId}/retire:'],
+    ['retireSkill', 'post', '/api/v1/manage/skills/{skillId}/retire:'],
+  ])('%s is a %s of %s needing trade.manage', (id, method, path) => {
+    const at = contract.indexOf(`    ${method}:\n      operationId: ${id}\n`);
+    expect(at, id).toBeGreaterThan(-1);
+    const head = contract.lastIndexOf('\n  /api/', at);
+    expect(contract.slice(head + 1, contract.indexOf('\n', head + 1))).toBe(`  ${path}`);
+    const description = contract.slice(
+      at,
+      contract.indexOf('\n', contract.indexOf('description:', at)),
+    );
+    expect(description).toContain('Permission trade.manage');
+  });
+});
