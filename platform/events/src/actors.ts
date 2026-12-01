@@ -53,7 +53,7 @@ export interface SystemActorRegistry {
  * `version`; no entry is ever removed or changed.
  */
 export const SYSTEM_ACTORS: SystemActorRegistry = Object.freeze({
-  version: 36,
+  version: 37,
   entries: Object.freeze([
     Object.freeze({
       key: 'anonymous',
@@ -816,14 +816,25 @@ export const SYSTEM_ACTORS: SystemActorRegistry = Object.freeze({
       description:
         'The Trust & Risk consumers of the Commerce payment events PAYMENT_AUTHORIZATION_FAILED, PAYMENT_CAPTURE_FAILED and PAYMENT_CAPTURED v1 (FIX-RISK-011 D-6, D-7; Trust & Risk specification sections 10 and 16; OD-W6-22 option A): records each event as a payment fact and runs RiskSignalEvaluation, recording the closed fraud signals it derives and their audit rows; publishes no event, and no hold, block, refusal or call to another domain follows a signal (invariant 6).',
     }),
-    // FIX-HO-014 Part 4 (plan P4-1): version 36, the feedback request after sign-off (the lead
+    // FIX-COM-004 Part 3 (P3-D10): version 36 (a provisional number; renumbered by the merge
+    // queue if another lane takes 36 first)
+    Object.freeze({
+      key: 'commerce.reconcile-provider-facts',
+      actor_id: '47f88ef3-577f-4faf-8981-19e190267a87',
+      kind: 'job',
+      owner: 'FIX-COM-004',
+      since: 36,
+      description:
+        'The provider-calling half of the Commerce ReconcilePayments sweep on the payments queue of fixora-worker (FIX-COM-004 Part 3; ADR-0019 PC-5, PC-7 as amended 2026-12-01, PC-11): restores kept payment webhook facts, settles a lost answer again, re-joins held facts, hands the rest to a person, and reads an unknown call; never sends one. The actor of the audit rows, Commerce events and reconciliation items it writes.',
+    }),
+    // FIX-HO-014 Part 4 (plan P4-1): version 37, the feedback request after sign-off (the lead
     // confirms the number at merge)
     Object.freeze({
       key: 'engagement.customer-signed-off',
       actor_id: '69f0913a-8de7-4f13-afdf-5e22d6068cc8',
       kind: 'consumer',
       owner: 'FIX-HO-014',
-      since: 36,
+      since: 37,
       description:
         "The Engagement consumer of CUSTOMER_SIGNED_OFF v1 (FIX-HO-014 Part 4, plan P4-1; OD-W7-06 option A, one request after sign-off): runs RequestReview once per work order for the work order's request creator, read through Service Execution and Marketplace Fulfillment on the decision pool; writes only the engagement review row, its audit row and its REVIEW_REQUESTED outbox event.",
     }),
