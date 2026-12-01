@@ -214,7 +214,7 @@ These go to counsel as one package, like the counsel brief of 2026-11 (`docs/01-
 
 ### OD-W6-17 Payment and payout provider: criteria and process (founder; new data processor and possible spend; precedent OD-W2-01 and ADR-0016)
 
-**Criteria 12 to 14 adopted 2026-12-01 (founder, round 34)** (`docs/01-business/founder-decisions/founder-round-34.md`); engineering prepares the evidence table now (public pages, sources and dates, no ranking, no account, no spend). The pick stays open.
+**Criteria 12 to 14 adopted 2026-12-01 (founder, round 34)** (`docs/01-business/founder-decisions/founder-round-34.md`); engineering prepares the evidence table now (public pages, sources and dates, no ranking, no account, no spend). The pick stays open. **Evidence table prepared 2026-12-01:** `docs/01-business/founder-decisions/payment-provider-evidence-2026-12.md` (Stripe Connect, Adyen for Platforms, PayPal multiparty, Finix; candidate list for the founder to confirm; no ranking).
 
 **Process decided 2026-11-23 (founder, round 18).** The provider is chosen from an evidence table against the criteria above; no provider is chosen. The placeholder stands until the founder picks and the ADR is accepted.
 
