@@ -377,6 +377,40 @@ describe('derived visuals fail closed with stable codes', () => {
     ]);
   });
 
+  test('a completing pull request\'s "completed by pull request #N on DATE" is dated evidence', () => {
+    // Owner decision of 2026-11-29: the completing pull request writes its own DONE row before
+    // its merge exists, so the row names the pull request and the date it set DONE, never a merge.
+    const completed = ROW_003.replace('merged via pull request #2', 'completed by pull request #2');
+    const result = parseReport(
+      makeReport({ sections: { waveDetail: ledger(ROW_001, completed, ROW_002, ROW_004) } }),
+    );
+    assert.deepEqual(result.findings, []);
+    assert.deepEqual(
+      result.model.visuals.timeline.merges.map((merge) => [
+        merge.id,
+        merge.pullRequest,
+        merge.date,
+      ]),
+      [
+        ['FIX-REPO-001', 1, '2026-09-27'],
+        ['FIX-REPO-003', 2, '2026-09-28'],
+      ],
+    );
+    // Both forms in one row are two dated entries, which stays ambiguous.
+    const both = completed.replace(
+      'implementation record',
+      'merged via pull request #2 on 2026-09-28; implementation record',
+    );
+    expectCodes({ sections: { waveDetail: ledger(ROW_001, both, ROW_002, ROW_004) } }, [
+      'SITE_EVIDENCE_DATE_INVALID',
+    ]);
+    // A wording that is neither form is no evidence.
+    const vague = ROW_003.replace('merged via pull request #2 on 2026-09-28', 'completed by #2');
+    expectCodes({ sections: { waveDetail: ledger(ROW_001, vague, ROW_002, ROW_004) } }, [
+      'SITE_EVIDENCE_DATE_MISSING',
+    ]);
+  });
+
   test('a non-DONE row with a dated pull request is ignored, same-day merges share a step', () => {
     const dated002 = ROW_002.replace(
       'next in sequence',

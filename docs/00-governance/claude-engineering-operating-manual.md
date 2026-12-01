@@ -363,11 +363,31 @@ commit for that requirement (its subject begins with the requirement ID, section
 from `main`. Merge-commit messages are not evidence. No subjective percentages; progress is merged
 requirements over total requirements.
 
+Amended 2026-11-29 (owner decision,
+`docs/01-business/founder-decisions/owner-decision-2026-11-29-done-in-completing-pr.md`; design in
+`docs/implementation/done-in-completing-pr-plan.md`). The pull request that completes a requirement
+sets its status to `DONE` in its own diff, so the requirement is DONE on `main` exactly when that
+pull request merges. `scripts/progress-metrics.mjs` evaluates the commit it checks: the requirement
+file in that tree reads `**Status:** DONE` and an implementation commit is reachable from that
+commit. On `main` this is the rule above word for word; on a pull request it is what the merge will
+make true. A requirement the change makes DONE must also read exactly `**Status:** DONE` (a Part
+stays `IN PROGRESS`) and have an implementation commit that changes something outside `docs/`, and
+every DONE requirement has its plan record `docs/implementation/<ID>-plan.md`. The lifecycle becomes
+`NOT STARTED -> IN PROGRESS -> DONE (in the completing pull request, true on main at its merge)`;
+`IMPLEMENTED / AWAITING MERGE` now only names a DONE status without a reachable implementation
+commit, which fails the check.
+
 ## Branch rule
 
 The copy on `main` is the authoritative founder view of merged progress. A requirement branch may
 update the report only for its own requirement, to `IN PROGRESS` or `IMPLEMENTED / AWAITING MERGE`,
 and must state the branch it describes. **A feature branch never marks itself DONE.**
+
+Amended 2026-11-29 (owner decision of that day): the branch that **completes** its requirement
+marks it DONE, in the same pull request, and edits the report as "Completing pull request" below
+sets out. A branch that does not complete its requirement (a Part, a fix, a plan) still never marks
+it DONE. Earlier text, superseded for completing pull requests: "A feature branch never marks itself
+DONE."
 
 ## Triggers
 
@@ -383,7 +403,75 @@ Consider and, where affected, update the report when:
 
 Record the outcome in the completion report line `Progress report:`.
 
+## Completing pull request (since 2026-11-29)
+
+Owner decision of 2026-11-29: a pull request may mark its own requirement DONE, instead of a
+separate reconciliation after merge. The requirement is DONE on `main` exactly when the pull
+request that carries its DONE status merges to `main`.
+
+**The pull request number.** The ledger row names the pull request that **merges to `main`**: the
+requirement's own pull request when it merges directly, the batch pull request when several
+requirement branches are merged into one batch branch and that batch merges. The requirement's own
+pull request may also be named in the evidence text. After the merge the check compares the number
+with the merge that set DONE on `main`'s first-parent history (`PROGRESS_COMPLETION_PR_MISMATCH`).
+Squash merges are not cross-checked: the repository merges with merge commits.
+
+**A single completing pull request**, after implementation, review fixes and the plan's completion
+record:
+
+1. `git fetch origin && git merge origin/main`;
+2. set the requirement file to exactly `**Status:** DONE`;
+3. `node scripts/reconcile.mjs --sync --pr <N>` with the pull request's own number: it sets the
+   requirement's ledger rows to `DONE` with `completed by pull request #N on <today, UTC>` (other
+   evidence text is kept) and writes every computed part of the report (the claims block, the
+   "As of `main` commit" and "Last updated" rows, the counts of the wave rows of sections 3 and 5);
+4. `node scripts/progress-metrics.mjs --check` and `pnpm progress-site:build`, commit, push;
+5. immediately before merging, the lead's merge tooling checks out the pull request with current
+   `main` merged in and calls `node scripts/pre-merge-check.mjs`. Exit 0: the report is current for
+   that merge. Exit 1: `main` moved since CI ran in a way that changes the report (or the merge has
+   findings of its own); run `node scripts/reconcile.mjs --sync`, push, and merge only after CI
+   passes on that head. Exit 2: a conflict is still in the report. The merge tooling must call it;
+   one completing merge at a time.
+
+**A batch**: each requirement branch follows steps 1 to 4 on its own branch (with its own number);
+the batch assembler merges the branches into the batch branch, opens the batch pull request #B, then
+runs `node scripts/reconcile.mjs --sync --pr <B>` once, which rewrites the rows of every requirement
+the batch makes DONE to `completed by pull request #B on <today>`, commits, pushes, and follows
+step 5 before merging #B. A lead merges batch members only through the batch pull request, never
+individually: a member merged directly would conflict with the batch.
+
+**What is checked.** CI runs the check in `pnpm test` on every pull request and on `main`. A
+requirement the change makes DONE needs the bare status, a plan record, an implementation commit
+among the change's own commits that touches something outside `docs/`, and a ledger row in the new
+form. Its date is the day `--sync --pr` wrote the row (the pull request's own date): it must be a
+real calendar date, not in the future, and not after the merge that set DONE on `main`; a merge
+days later is fine. The merge commit and date are derived from git history
+(`node scripts/progress-metrics.mjs`, `completions` in `--json`), never written by hand.
+`main_sha` is the `main` commit the computed values were last synchronised from; it must be on both
+the checked history and `main` and may never move back past the sync point of the comparison
+point. When the report conflicts after `git merge origin/main`, `--sync` resolves a conflict that
+lies only in computed lines, or in ledger rows where one side made the row DONE and the other left
+it as it was at the merge base, and refuses any other with its line number.
+
+**When `main` is red on the report.** A finding that `main`'s own state also has is reported on a
+pull request as inherited: it fails only the push run on `main`, and `--sync` prints it and is
+never blocked by it. Drift in the computed lines is repaired by the next `--sync`. Findings that
+`--sync` cannot repair (`PROGRESS_COMPLETION_PR_MISMATCH`, `PROGRESS_LEDGER_DATE_INVALID`,
+`DONE_WITHOUT_PLAN_RECORD`, `MERGED_COMMIT_WITHOUT_DONE_STATUS` and the other evidence
+discrepancies) are repaired by session A (the lead) in a direct fix pull request the same day.
+Every lead checks `main`'s last push run before starting a completing merge.
+
+**Narrative cells.** The section 1 snapshot prose, "Prepared on", "Last completed requirement",
+section 4, section 9 prose, the change-log entry and Appendix E are not required in each completing
+pull request. **Default until the owner answers plan question Q1, not a decision:** the engineering
+lead refreshes them in a batched documents-only pull request at least once a day while requirements
+are completing (the manifest form of `scripts/reconcile.mjs`); nothing in CI depends on them and
+none is dropped.
+
 ## Post-merge freshness rule
+
+Superseded on 2026-11-29 by "Completing pull request" above for every requirement completed after
+that date; kept as the record of the earlier process.
 
 Immediately after a requirement PR is merged and **before implementation of the next requirement
 begins**, on a branch created from the updated `main`:
@@ -452,8 +540,11 @@ deployment. That section is derived and non-authoritative: it shows GitHub facts
 requirement lifecycle status, and it does not alter the rule that DONE means merged to `main` and
 recorded in this report. Between a merge and its reconciliation it is expected to read "main is N
 commits ahead of the report"; after the reconciliation merge is published it reads "Report matches
-main". The website may also derive visual summaries (a sequence board, a delivery timeline) only
+main". Since 2026-11-29 the report on `main` is current at every merge, and the
+SHA the section compares is the last synchronisation point, so the section now reads "main is N commits past the report's last synchronisation", which is
+not a pending reconciliation. The website may also derive visual summaries (a sequence board, a delivery timeline) only
 from this report's own tables and claims block; every plotted value traces to a report row and the
 build fails rather than approximates. The current wave ledger (section 6) therefore keeps the
 complete sequence table with a `merged via pull request #N on YYYY-MM-DD` evidence entry for every
-DONE requirement.
+DONE requirement. Since 2026-11-29 a requirement completed in its own pull request carries
+`completed by pull request #N on YYYY-MM-DD` instead; exactly one of the two per DONE row.
