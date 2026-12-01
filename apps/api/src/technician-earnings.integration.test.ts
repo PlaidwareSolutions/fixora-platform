@@ -123,7 +123,9 @@ describe('FIX-TECH-013: GET /api/v1/technician/contractors/{contractorId}/earnin
     expect(data.jobs.map((j) => j.work_order_id)).toEqual([newer, older]);
     expect(data.jobs.every((j) => j.payouts.length === 0)).toBe(true);
     // status only, never an amount (OD-W6-20 A)
-    expect(withoutIds(JSON.stringify(got.data))).not.toMatch(/amount|minor|currency|fee|share|payee|payment/i);
+    expect(withoutIds(JSON.stringify(got.data))).not.toMatch(
+      /amount|minor|currency|fee|share|payee|payment/i,
+    );
     expect(got.headers.get('cache-control')).toBe('no-store');
   });
 

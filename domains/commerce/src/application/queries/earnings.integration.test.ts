@@ -206,7 +206,9 @@ describe('FIX-TECH-013: GetTechnicianEarnings', () => {
     for (const payout of answer.jobs[0]?.payouts ?? []) {
       expect(Object.keys(payout).sort()).toEqual(['status', 'status_changed_at']);
     }
-    expect(withoutIds(JSON.stringify(answer))).not.toMatch(/amount|minor|USD|fee|share|po_|payment|payee/i);
+    expect(withoutIds(JSON.stringify(answer))).not.toMatch(
+      /amount|minor|USD|fee|share|po_|payment|payee/i,
+    );
   });
 
   test("another company's payout on my work order is never listed; another technician's job is never mine", async () => {
