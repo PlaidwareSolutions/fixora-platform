@@ -72,6 +72,7 @@ import {
   userActor,
 } from '../application/commands/runtime.js';
 import {
+  getManualAction,
   getManualActionHistory,
   getOpsCase,
   getOpsCaseSlaStatus,
@@ -80,6 +81,7 @@ import {
 } from '../application/queries/queries.js';
 import type {
   ManualActionHistory,
+  ManualActionView,
   OpsCaseSlaStatus,
   OpsCaseView,
   OpsQueueCasePage,
@@ -336,6 +338,8 @@ export interface OperationsApplication {
     readonly getOpsCase: (viewer: unknown, caseId: string) => Promise<OpsCaseView>;
     readonly getOpsCaseSlaStatus: (caseId: string) => Promise<OpsCaseSlaStatus>;
     readonly getManualActionHistory: (caseId: string) => Promise<ManualActionHistory>;
+    /** FIX-OPS-002 Part 2 (D-26): one action, read by the execute route before its transaction. */
+    readonly getManualAction: (actionId: string) => Promise<ManualActionView>;
   };
 }
 
@@ -424,6 +428,7 @@ export function composeOperationsApplication(
         read((tx) => getOpsCaseSlaStatus(runtime, tx, caseId)),
       getManualActionHistory: (caseId: string) =>
         read((tx) => getManualActionHistory(runtime, tx, caseId)),
+      getManualAction: (actionId: string) => read((tx) => getManualAction(runtime, tx, actionId)),
     }),
   });
 }

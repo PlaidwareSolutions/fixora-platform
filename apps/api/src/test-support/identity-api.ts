@@ -148,8 +148,10 @@ import {
 import type { EngagementApplication } from '@fixora/domain-engagement/application';
 import {
   ESCALATION_REASONS,
+  type ManualActionPorts,
   composeOperationsApplication,
 } from '@fixora/domain-operations/application';
+import { createManualActionPorts } from '../composition/operations-manual-actions.js';
 import type { RegisteredPaymentProviders } from '@fixora/platform-payments';
 import {
   COMMERCE_DECIDED_VALUE_POLICIES,
@@ -498,6 +500,11 @@ const POOL = 120;
 export interface StartIdentityApiOptions {
   /** FIX-OPS-002 D-13: the escalation reasons a suite composes; none by default (OD-OPS-002-01). */
   readonly operationsEscalationReasons?: readonly string[];
+  /**
+   * FIX-OPS-002 Part 2: the Operations manual-action ports; the real adapters over the harness's
+   * Fulfillment and Service Execution applications by default, as the bootstrap.
+   */
+  readonly operationsManualActionPorts?: ManualActionPorts;
   /** The request deadline; 10 seconds by default (a deadline test shortens it). */
   readonly requestTimeoutMs?: number;
   /** FIX-HOME-006: the request pool's settings; the driver default when absent. */
@@ -1168,6 +1175,14 @@ export async function startIdentityApi(
             database: faults,
             logger,
             escalationReasons: options.operationsEscalationReasons ?? ESCALATION_REASONS,
+            // FIX-OPS-002 Part 2: the manual-action ports, as the bootstrap unless the suite fakes them
+            manualActionPorts:
+              options.operationsManualActionPorts ??
+              createManualActionPorts({
+                database: faults,
+                fulfillment: serviceFulfillment,
+                serviceExecution: serviceExecution.application,
+              }),
             // FIX-OPS-004 D-12: the case events through the harness's outbox
             outbox,
           }),

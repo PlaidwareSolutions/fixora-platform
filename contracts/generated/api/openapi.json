@@ -31997,6 +31997,128 @@
           "OPERATIONS_CASE_NOT_FOUND",
           "OPERATIONS_REQUEST_INVALID"
         ]
+      },
+      "post": {
+        "operationId": "proposeOpsManualAction",
+        "summary": "Propose a manual action on an Operations case (staff)",
+        "description": "ProposeManualAction (Operations specification section 7; FIX-OPS-002 Part 2 D-19 to D-22; OD-W8-17 A): records one declared kind, its owning-domain record and a reason on a working case, PROPOSED, and claims the case version. Permission ops-manual-action.propose. A staff route: two sign-in factors and the staff session age; not a power action (OD-W8-24 A).",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "caseId",
+            "in": "path",
+            "required": true,
+            "description": "The case id.",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "description": "The client key of this mutation (FIX-API-003): a retry with the same key and body within 30 days (FD-14 statement 8) replays the stored result; another body is refused 409; after 30 days the key is forgotten and a retry is a new request.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ProposeOpsManualActionRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Proposed.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data",
+                    "meta"
+                  ],
+                  "additionalProperties": false,
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/OpsManualActionCommandResponse"
+                    },
+                    "meta": {
+                      "$ref": "#/components/schemas/ResponseMeta"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        },
+        "x-fixora-error-codes": [
+          "API_ACTOR_NOT_REGISTERED",
+          "API_BODY_INVALID_JSON",
+          "API_BODY_TOO_LARGE",
+          "API_REQUEST_TIMEOUT",
+          "API_UNSUPPORTED_MEDIA_TYPE",
+          "AUTH_AUTHORIZER_UNAVAILABLE",
+          "AUTH_CREDENTIAL_EXPIRED",
+          "AUTH_CREDENTIAL_INVALID",
+          "AUTH_FORBIDDEN",
+          "AUTH_MULTI_FACTOR_REQUIRED",
+          "AUTH_PROVIDER_UNAVAILABLE",
+          "AUTH_REQUIRED",
+          "AUTH_SESSION_TOO_OLD",
+          "DATABASE_COMMIT_UNKNOWN",
+          "DATABASE_SERIALIZATION_FAILURE",
+          "DATABASE_STATEMENT_FAILED",
+          "DATABASE_UNAVAILABLE",
+          "EXPECTED_VERSION_INVALID",
+          "EXPECTED_VERSION_REQUIRED",
+          "IDEMPOTENCY_KEY_INVALID",
+          "IDEMPOTENCY_KEY_REQUIRED",
+          "IDEMPOTENCY_KEY_REUSED",
+          "IDEMPOTENCY_REQUEST_IN_PROGRESS",
+          "INTERNAL_UNEXPECTED",
+          "OPERATIONS_CASE_NOT_FOUND",
+          "OPERATIONS_MANUAL_ACTION_CASE_NOT_OPEN",
+          "OPERATIONS_MANUAL_ACTION_KIND_UNKNOWN",
+          "OPERATIONS_MANUAL_ACTION_REASON_REQUIRED",
+          "OPERATIONS_MANUAL_ACTION_TARGET_NOT_ALLOWED",
+          "OPERATIONS_REQUEST_INVALID",
+          "OPERATIONS_WRITE_CONFLICT",
+          "OPERATIONS_WRITE_REJECTED",
+          "VERSION_CONFLICT"
+        ]
       }
     },
     "/api/v1/manage/ops/cases/{caseId}/assignment": {
@@ -32600,6 +32722,263 @@
           "INTERNAL_UNEXPECTED",
           "OPERATIONS_CASE_MOVE_NOT_ALLOWED",
           "OPERATIONS_CASE_NOT_FOUND",
+          "OPERATIONS_REQUEST_INVALID",
+          "OPERATIONS_WRITE_CONFLICT",
+          "OPERATIONS_WRITE_REJECTED",
+          "VERSION_CONFLICT"
+        ]
+      }
+    },
+    "/api/v1/manage/ops/manual-actions/{actionId}/authorization": {
+      "post": {
+        "operationId": "authorizeOpsManualAction",
+        "summary": "Authorize a proposed manual action (staff)",
+        "description": "AuthorizeManualAction (FIX-OPS-002 Part 2 D-27; FIX-OPS-003 D-7): PROPOSED moves to AUTHORIZED under the kind's separation-of-duties rule (OD-W8-04 B); the sign-in recency the rule reads comes from the session. Permission ops-manual-action.authorize. A staff route; not a power action.",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "actionId",
+            "in": "path",
+            "required": true,
+            "description": "The manual action id.",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "description": "The client key of this mutation (FIX-API-003): a retry with the same key and body within 30 days (FD-14 statement 8) replays the stored result; another body is refused 409; after 30 days the key is forgotten and a retry is a new request.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/OpsManualActionVersionRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data",
+                    "meta"
+                  ],
+                  "additionalProperties": false,
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/OpsManualActionCommandResponse"
+                    },
+                    "meta": {
+                      "$ref": "#/components/schemas/ResponseMeta"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "422": {
+            "$ref": "#/components/responses/UnprocessableEntity"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        },
+        "x-fixora-error-codes": [
+          "API_ACTOR_NOT_REGISTERED",
+          "API_BODY_INVALID_JSON",
+          "API_BODY_TOO_LARGE",
+          "API_REQUEST_TIMEOUT",
+          "API_UNSUPPORTED_MEDIA_TYPE",
+          "AUTH_AUTHORIZER_UNAVAILABLE",
+          "AUTH_CREDENTIAL_EXPIRED",
+          "AUTH_CREDENTIAL_INVALID",
+          "AUTH_FORBIDDEN",
+          "AUTH_MULTI_FACTOR_REQUIRED",
+          "AUTH_PROVIDER_UNAVAILABLE",
+          "AUTH_REQUIRED",
+          "AUTH_SESSION_TOO_OLD",
+          "DATABASE_COMMIT_UNKNOWN",
+          "DATABASE_SERIALIZATION_FAILURE",
+          "DATABASE_STATEMENT_FAILED",
+          "DATABASE_UNAVAILABLE",
+          "EXPECTED_VERSION_INVALID",
+          "EXPECTED_VERSION_REQUIRED",
+          "IDEMPOTENCY_KEY_INVALID",
+          "IDEMPOTENCY_KEY_REQUIRED",
+          "IDEMPOTENCY_KEY_REUSED",
+          "IDEMPOTENCY_REQUEST_IN_PROGRESS",
+          "INTERNAL_UNEXPECTED",
+          "OPERATIONS_FRESH_SIGN_IN_REQUIRED",
+          "OPERATIONS_MANUAL_ACTION_CASE_NOT_OPEN",
+          "OPERATIONS_MANUAL_ACTION_KIND_UNKNOWN",
+          "OPERATIONS_MANUAL_ACTION_MOVE_NOT_ALLOWED",
+          "OPERATIONS_MANUAL_ACTION_NOT_FOUND",
+          "OPERATIONS_MANUAL_ACTION_REASON_REQUIRED",
+          "OPERATIONS_MANUAL_ACTION_TARGET_NOT_ALLOWED",
+          "OPERATIONS_MONEY_AMOUNT_UNNAMED",
+          "OPERATIONS_REQUEST_INVALID",
+          "OPERATIONS_SECOND_PERSON_REQUIRED",
+          "OPERATIONS_WRITE_CONFLICT",
+          "OPERATIONS_WRITE_REJECTED",
+          "VERSION_CONFLICT"
+        ]
+      }
+    },
+    "/api/v1/manage/ops/manual-actions/{actionId}/execution": {
+      "post": {
+        "operationId": "executeOpsManualAction",
+        "summary": "Execute an authorized manual action (staff)",
+        "description": "ExecuteManualAction (FIX-OPS-002 Part 2 D-23 to D-26, D-28): AUTHORIZED moves to EXECUTING and is saved before the one owning-domain command is called; the call runs after the answer, and its result moves the action to SUCCEEDED, REJECTED or FAILED; an unknown result leaves it EXECUTING for a person. Permission ops-manual-action.execute and the kind's owning permission. A staff power action (a sign-in within 15 minutes, OD-W8-24 A).",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "actionId",
+            "in": "path",
+            "required": true,
+            "description": "The manual action id.",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "description": "The client key of this mutation (FIX-API-003): a retry with the same key and body within 30 days (FD-14 statement 8) replays the stored result; another body is refused 409; after 30 days the key is forgotten and a retry is a new request.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/OpsManualActionVersionRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "202": {
+            "description": "Accepted: the action is EXECUTING; read the cases manual-action history for its result.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data",
+                    "meta"
+                  ],
+                  "additionalProperties": false,
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/OpsManualActionCommandResponse"
+                    },
+                    "meta": {
+                      "$ref": "#/components/schemas/ResponseMeta"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        },
+        "x-fixora-error-codes": [
+          "API_ACTOR_NOT_REGISTERED",
+          "API_BODY_INVALID_JSON",
+          "API_BODY_TOO_LARGE",
+          "API_REQUEST_TIMEOUT",
+          "API_UNSUPPORTED_MEDIA_TYPE",
+          "AUTH_AUTHORIZER_UNAVAILABLE",
+          "AUTH_CREDENTIAL_EXPIRED",
+          "AUTH_CREDENTIAL_INVALID",
+          "AUTH_FORBIDDEN",
+          "AUTH_MULTI_FACTOR_REQUIRED",
+          "AUTH_PROVIDER_UNAVAILABLE",
+          "AUTH_RECENT_SIGN_IN_REQUIRED",
+          "AUTH_REQUIRED",
+          "AUTH_SESSION_TOO_OLD",
+          "DATABASE_COMMIT_UNKNOWN",
+          "DATABASE_SERIALIZATION_FAILURE",
+          "DATABASE_STATEMENT_FAILED",
+          "DATABASE_UNAVAILABLE",
+          "EXPECTED_VERSION_INVALID",
+          "EXPECTED_VERSION_REQUIRED",
+          "IDEMPOTENCY_KEY_INVALID",
+          "IDEMPOTENCY_KEY_REQUIRED",
+          "IDEMPOTENCY_KEY_REUSED",
+          "IDEMPOTENCY_REQUEST_IN_PROGRESS",
+          "INTERNAL_UNEXPECTED",
+          "OPERATIONS_MANUAL_ACTION_CASE_NOT_OPEN",
+          "OPERATIONS_MANUAL_ACTION_KIND_UNKNOWN",
+          "OPERATIONS_MANUAL_ACTION_MOVE_NOT_ALLOWED",
+          "OPERATIONS_MANUAL_ACTION_NOT_FOUND",
+          "OPERATIONS_MANUAL_ACTION_REASON_REQUIRED",
+          "OPERATIONS_MANUAL_ACTION_TARGET_NOT_ALLOWED",
           "OPERATIONS_REQUEST_INVALID",
           "OPERATIONS_WRITE_CONFLICT",
           "OPERATIONS_WRITE_REJECTED",
@@ -47157,7 +47536,7 @@
         }
       },
       "OpsManualActionHistoryResponse": {
-        "description": "The manual actions recorded for a case, oldest first (empty until FIX-OPS-002 Part 2).",
+        "description": "The manual actions recorded for a case, oldest first.",
         "type": "object",
         "required": [
           "case_id",
@@ -47172,101 +47551,177 @@
           "manual_actions": {
             "type": "array",
             "items": {
-              "type": "object",
-              "required": [
-                "id",
-                "action_kind",
-                "target_type",
-                "target_id",
-                "reason_code",
-                "state",
-                "proposed_by_user_id",
-                "proposed_at",
-                "authorized_by_user_id",
-                "authorized_at",
-                "execution_started_at",
-                "outcome_code",
-                "finished_at",
-                "version"
-              ],
-              "additionalProperties": false,
-              "properties": {
-                "id": {
-                  "type": "string",
-                  "format": "uuid"
-                },
-                "action_kind": {
-                  "type": "string"
-                },
-                "target_type": {
-                  "type": "string"
-                },
-                "target_id": {
-                  "type": "string",
-                  "format": "uuid"
-                },
-                "reason_code": {
-                  "type": "string"
-                },
-                "state": {
-                  "type": "string",
-                  "enum": [
-                    "PROPOSED",
-                    "AUTHORIZED",
-                    "EXECUTING",
-                    "SUCCEEDED",
-                    "FAILED",
-                    "REJECTED"
-                  ]
-                },
-                "proposed_by_user_id": {
-                  "type": "string",
-                  "format": "uuid"
-                },
-                "proposed_at": {
-                  "type": "string",
-                  "format": "date-time"
-                },
-                "authorized_by_user_id": {
-                  "type": [
-                    "string",
-                    "null"
-                  ],
-                  "format": "uuid"
-                },
-                "authorized_at": {
-                  "type": [
-                    "string",
-                    "null"
-                  ],
-                  "format": "date-time"
-                },
-                "execution_started_at": {
-                  "type": [
-                    "string",
-                    "null"
-                  ],
-                  "format": "date-time"
-                },
-                "outcome_code": {
-                  "type": [
-                    "string",
-                    "null"
-                  ]
-                },
-                "finished_at": {
-                  "type": [
-                    "string",
-                    "null"
-                  ],
-                  "format": "date-time"
-                },
-                "version": {
-                  "type": "integer",
-                  "minimum": 1
-                }
-              }
+              "$ref": "#/components/schemas/OpsManualActionView"
             }
+          }
+        }
+      },
+      "OpsManualActionView": {
+        "description": "A manual action: the declared kind, the record of the owning domain it changes (a reference), the recorded reason, who proposed and authorized it, when it started and finished, and the owning domain's outcome code (FIX-OPS-002 Part 2).",
+        "type": "object",
+        "required": [
+          "id",
+          "action_kind",
+          "target_type",
+          "target_id",
+          "reason_code",
+          "state",
+          "proposed_by_user_id",
+          "proposed_at",
+          "authorized_by_user_id",
+          "authorized_at",
+          "execution_started_at",
+          "outcome_code",
+          "finished_at",
+          "version"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "action_kind": {
+            "type": "string"
+          },
+          "target_type": {
+            "type": "string"
+          },
+          "target_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "reason_code": {
+            "type": "string"
+          },
+          "state": {
+            "type": "string",
+            "enum": [
+              "PROPOSED",
+              "AUTHORIZED",
+              "EXECUTING",
+              "SUCCEEDED",
+              "FAILED",
+              "REJECTED"
+            ]
+          },
+          "proposed_by_user_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "proposed_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "authorized_by_user_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "authorized_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "execution_started_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "outcome_code": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "finished_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "version": {
+            "type": "integer",
+            "minimum": 1
+          }
+        }
+      },
+      "ProposeOpsManualActionRequest": {
+        "description": "A manual action proposed on a working case at the case version the client read (FIX-API-004; FIX-OPS-002 D-20): one declared kind, the record of its owning domain it changes, and a reason code (OD-W8-17 A).",
+        "type": "object",
+        "required": [
+          "action_kind",
+          "target_type",
+          "target_id",
+          "reason_code",
+          "expected_version"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "action_kind": {
+            "type": "string",
+            "enum": [
+              "DISPATCH_TAKEOVER",
+              "REJECTION_PATH_CONFIRM",
+              "WORK_ORDER_STAFF_CLOSE"
+            ]
+          },
+          "target_type": {
+            "type": "string",
+            "enum": [
+              "SERVICE_REQUEST",
+              "WORK_ORDER"
+            ]
+          },
+          "target_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "reason_code": {
+            "type": "string",
+            "pattern": "^[A-Z][A-Z0-9_]{0,63}$"
+          },
+          "expected_version": {
+            "type": "integer",
+            "minimum": 1
+          }
+        }
+      },
+      "OpsManualActionVersionRequest": {
+        "description": "A manual-action command at the action version the client read (FIX-API-004).",
+        "type": "object",
+        "required": [
+          "expected_version"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "expected_version": {
+            "type": "integer",
+            "minimum": 1
+          }
+        }
+      },
+      "OpsManualActionCommandResponse": {
+        "description": "The manual action after the command, and the case it serves.",
+        "type": "object",
+        "required": [
+          "manual_action",
+          "case"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "manual_action": {
+            "$ref": "#/components/schemas/OpsManualActionView"
+          },
+          "case": {
+            "$ref": "#/components/schemas/OpsCaseSummary"
           }
         }
       }

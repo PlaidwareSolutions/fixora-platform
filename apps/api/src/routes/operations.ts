@@ -1,3 +1,4 @@
+import { DISPATCH_ASSIGN } from '@fixora/domain-marketplace-fulfillment/application';
 import {
   OPERATIONS_APPLICATION_ERRORS,
   OPERATIONS_ERRORS,
@@ -9,12 +10,24 @@ import {
   OPS_CASE_NOTE_ADD,
   OPS_CASE_READ,
   OPS_CASE_RESOLVE,
+  OPS_MANUAL_ACTION_AUTHORIZE,
+  OPS_MANUAL_ACTION_EXECUTE,
+  OPS_MANUAL_ACTION_PROPOSE,
   OPS_QUEUE_READ,
   type OperationsApplication,
   type OperationsPermission,
   QUEUE_PAGE_DEFAULT,
   QUEUE_PAGE_LIMIT,
 } from '@fixora/domain-operations/application';
+import {
+  WORK_ORDER_ENDED_ASSIGNMENT_CLOSE,
+  WORK_ORDER_REJECTION_PATH_CONFIRM,
+} from '@fixora/domain-service-execution/application';
+import {
+  type PermissionDefinition,
+  authorize,
+  requireRecentAuthentication,
+} from '@fixora/platform-auth';
 import { VERSION_CONFLICT } from '@fixora/platform-database';
 import { AppError, type ErrorDefinition } from '@fixora/platform-errors';
 import type { JsonValue } from '@fixora/shared-types';
@@ -41,6 +54,32 @@ import { staffAccess } from '../http/staff-access.js';
  */
 export interface OperationsRoutesOptions {
   readonly application: OperationsApplication;
+}
+
+/**
+ * FIX-OPS-002 Part 2 (plan D-26): the permission of each kind's owning staff route. Executing a
+ * manual action needs the executor to hold it as well as `ops-manual-action.execute`, so Operations
+ * never lets a person run an owning command they could not run on its own route (invariant 5).
+ * Every declared kind has one (`routes/operations.test.ts`).
+ */
+export const MANUAL_ACTION_OWNING_PERMISSIONS: Readonly<Record<string, PermissionDefinition>> =
+  Object.freeze({
+    DISPATCH_TAKEOVER: DISPATCH_ASSIGN.permission,
+    REJECTION_PATH_CONFIRM: WORK_ORDER_REJECTION_PATH_CONFIRM.permission,
+    WORK_ORDER_STAFF_CLOSE: WORK_ORDER_ENDED_ASSIGNMENT_CLOSE.permission,
+  });
+
+/** Whether the session's sign-in is within the staff power-action window (ADR-0014 decision 2). */
+function signedInRecently(request: ApiRequest): boolean {
+  const principal = request.principal;
+  if (principal.kind !== 'authenticated') return false;
+  try {
+    requireRecentAuthentication(principal, { now: new Date() });
+    return true;
+  } catch {
+    // fail closed: a stale, untimed or unreadable sign-in is not recent
+    return false;
+  }
 }
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
@@ -122,6 +161,7 @@ function expectedVersionOf(request: ApiRequest): number {
 
 const ok = (data: unknown): ApiResponse => ({ status: 200, data: data as JsonValue });
 const created = (data: unknown): ApiResponse => ({ status: 201, data: data as JsonValue });
+const accepted = (data: unknown): ApiResponse => ({ status: 202, data: data as JsonValue });
 
 export function operationsRoutes(options: OperationsRoutesOptions): RouteDefinition[] {
   const { commands, queries } = options.application;
@@ -132,6 +172,10 @@ export function operationsRoutes(options: OperationsRoutesOptions): RouteDefinit
     readonly operationId: string;
     readonly permission: OperationsPermission;
     readonly versioned?: boolean;
+    /** OD-W8-24 A: a sign-in within 15 minutes (the execute route only). */
+    readonly power?: boolean;
+    /** Runs before any transaction (the execute route's owning-permission check, D-26). */
+    readonly resource?: (request: ApiRequest) => Promise<undefined>;
     readonly errors: readonly ErrorDefinition[];
     readonly handle: (request: ApiRequest) => Promise<ApiResponse>;
   }): RouteDefinition {
@@ -148,12 +192,36 @@ export function operationsRoutes(options: OperationsRoutesOptions): RouteDefinit
             ...(input.versioned === true ? { concurrency: 'expected-version' as const } : {}),
           }
         : {}),
-      // D-7: no route here is a staff power action
-      access: staffAccess(Object.freeze({ permission: input.permission.permission })),
+      // D-7: no case route is a staff power action; Part 2 D-28: the manual-action execute is
+      access: staffAccess(
+        Object.freeze({
+          permission: input.permission.permission,
+          ...(input.resource === undefined ? {} : { resource: input.resource }),
+        }),
+        { powerAction: input.power === true },
+      ),
       errors: input.errors,
       handle: input.handle,
     });
   }
+
+  /** FIX-OPS-003 D-13: the machine's refusals of a kind, record type, reason or closed case. */
+  const MANUAL_ACTION_RULE_ERRORS = [
+    error('OPERATIONS_MANUAL_ACTION_KIND_UNKNOWN'),
+    error('OPERATIONS_MANUAL_ACTION_TARGET_NOT_ALLOWED'),
+    error('OPERATIONS_MANUAL_ACTION_REASON_REQUIRED'),
+    error('OPERATIONS_MANUAL_ACTION_CASE_NOT_OPEN'),
+  ];
+  /** The errors every command on an existing manual action may answer. */
+  const actionCommandErrors = [
+    REQUEST_INVALID,
+    error('OPERATIONS_MANUAL_ACTION_NOT_FOUND'),
+    VERSION_CONFLICT,
+    error('OPERATIONS_MANUAL_ACTION_MOVE_NOT_ALLOWED'),
+    ...MANUAL_ACTION_RULE_ERRORS,
+    WRITE_CONFLICT,
+    WRITE_REJECTED,
+  ];
 
   /** The errors every command on an existing case may answer. */
   const caseCommandErrors = (...extra: readonly ErrorDefinition[]) => [
@@ -340,6 +408,109 @@ export function operationsRoutes(options: OperationsRoutesOptions): RouteDefinit
           expectedVersion: expectedVersionOf(request),
         });
         return ok(result.data);
+      },
+    }),
+    // ---- FIX-OPS-002 Part 2: manual actions (plan D-19 to D-28) ---------------------------------
+    route({
+      method: 'POST',
+      path: '/cases/:caseId/manual-actions',
+      operationId: 'proposeOpsManualAction',
+      permission: OPS_MANUAL_ACTION_PROPOSE,
+      versioned: true,
+      errors: [
+        REQUEST_INVALID,
+        CASE_NOT_FOUND,
+        VERSION_CONFLICT,
+        ...MANUAL_ACTION_RULE_ERRORS,
+        WRITE_CONFLICT,
+        WRITE_REJECTED,
+      ],
+      handle: async (request) => {
+        const body = readBody(request.body, [
+          'action_kind',
+          'target_type',
+          'target_id',
+          'reason_code',
+          'expected_version',
+        ]);
+        const result = await commands.proposeManualAction(transactionOf(request), {
+          actor: actingUser(request),
+          caseId: pathId(request, 'caseId', 'case_id'),
+          expectedVersion: expectedVersionOf(request),
+          actionId: crypto.randomUUID(),
+          actionKind: body.action_kind,
+          targetType: body.target_type,
+          targetId: body.target_id,
+          reasonCode: body.reason_code,
+        });
+        return created(result.data);
+      },
+    }),
+    route({
+      method: 'POST',
+      path: '/manual-actions/:actionId/authorization',
+      operationId: 'authorizeOpsManualAction',
+      permission: OPS_MANUAL_ACTION_AUTHORIZE,
+      versioned: true,
+      errors: [
+        ...actionCommandErrors,
+        error('OPERATIONS_SECOND_PERSON_REQUIRED'),
+        error('OPERATIONS_FRESH_SIGN_IN_REQUIRED'),
+        error('OPERATIONS_MONEY_AMOUNT_UNNAMED'),
+      ],
+      handle: async (request) => {
+        readBody(request.body, ['expected_version']);
+        const result = await commands.authorizeManualAction(transactionOf(request), {
+          actor: actingUser(request),
+          actionId: pathId(request, 'actionId', 'manual_action_id'),
+          expectedVersion: expectedVersionOf(request),
+          // FIX-OPS-003 D-7: computed here from the session, never a body field
+          signedInRecently: signedInRecently(request),
+        });
+        return ok(result.data);
+      },
+    }),
+    route({
+      method: 'POST',
+      path: '/manual-actions/:actionId/execution',
+      operationId: 'executeOpsManualAction',
+      permission: OPS_MANUAL_ACTION_EXECUTE,
+      versioned: true,
+      // OD-W8-24 A: executing changes another domain's record on a person's say: a power action
+      power: true,
+      // D-26: the executor also holds the kind's owning permission, checked before any transaction
+      resource: async (request) => {
+        const action = await queries.getManualAction(
+          pathId(request, 'actionId', 'manual_action_id'),
+        );
+        const owning = MANUAL_ACTION_OWNING_PERMISSIONS[action.action_kind];
+        if (owning === undefined) throw new AppError(error('OPERATIONS_MANUAL_ACTION_KIND_UNKNOWN'));
+        await authorize(
+          { principal: request.principal, permission: owning },
+          { authorizer: request.authorizer },
+        );
+        return undefined;
+      },
+      errors: actionCommandErrors,
+      handle: async (request) => {
+        readBody(request.body, ['expected_version']);
+        const result = await commands.executeManualAction(transactionOf(request), {
+          actor: actingUser(request),
+          actionId: pathId(request, 'actionId', 'manual_action_id'),
+          expectedVersion: expectedVersionOf(request),
+          executionOperationId: crypto.randomUUID(),
+        });
+        // D-24: the claim is saved; the one owning-domain call runs after it commits, outside any
+        // transaction, and its answer is recorded in a transaction of its own. A replay of this
+        // key answers the stored 202 and calls nothing (no afterReplay: never a second call)
+        const call = result.call;
+        if (request.afterCommit === undefined) {
+          throw new Error('the manual-action execute route was reached without afterCommit');
+        }
+        request.afterCommit(async () => {
+          await options.application.completeManualActionExecution(call);
+        });
+        return accepted(result.data);
       },
     }),
   ];

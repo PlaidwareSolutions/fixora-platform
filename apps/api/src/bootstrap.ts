@@ -111,6 +111,7 @@ import {
   createStepGateAdapter,
 } from './composition/supply.js';
 import { createIncidentWorkOrderReader } from './composition/incident-work-order.js';
+import { createManualActionPorts } from './composition/operations-manual-actions.js';
 import { createBlockSubjectReader } from './composition/block-subject.js';
 import { composeOverrideScope } from './composition/override-scope.js';
 import { composeTrustRisk } from './composition/trust-risk.js';
@@ -603,6 +604,14 @@ export async function startApi(options: ApiBootstrapOptions): Promise<void> {
               escalationReasons: ESCALATION_REASONS,
               // FIX-OPS-004 D-8, D-12: the case events through the process's outbox
               outbox,
+              // FIX-OPS-002 Part 2 (plan D-23; ADR-0011 S3 manual-action amendment): one port per
+              // declared kind over the owning applications on the request pool, called only from
+              // the execute route's after-commit step, when no connection is held (P1)
+              manualActionPorts: createManualActionPorts({
+                database,
+                fulfillment,
+                serviceExecution,
+              }),
             }),
           },
           // FIX-CON-009 (plan D-2; ADR-0011 S2, P1): the job report, three owner reads on the
