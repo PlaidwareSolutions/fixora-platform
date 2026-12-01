@@ -14,6 +14,7 @@ import { ENGAGEMENT_PERMISSIONS } from '@fixora/domain-engagement/application';
 import { COMMERCE_PERMISSIONS } from '@fixora/domain-commerce/application';
 import { ECOSYSTEM_PERMISSIONS } from '@fixora/domain-ecosystem/application';
 import { OPERATIONS_PERMISSIONS } from '@fixora/domain-operations/application';
+import { GROWTH_PERMISSIONS } from '@fixora/domain-growth/application';
 import { PERMISSION_TABLE as TRUST_RISK_PERMISSIONS } from '@fixora/domain-trust-risk/application';
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 
@@ -261,6 +262,9 @@ const ROLE_MATRIX: Readonly<Record<string, readonly string[]>> = Object.freeze({
     // audit events and job failures, platform_admin only (OD-W8-08 A)
     'audit-event.read',
     'job-failure.read',
+    // FIX-MGMT-013 (the identity-audit-event-reveal-permission migration): the per-row reveal of an
+    // audit row's reason and summaries, platform_admin only (OD-PLAT-009-01 A)
+    'audit-event.reveal',
     // FIX-PLAT-010 (the identity-feature-flag-permissions migration): the flag list, the proposal and
     // the second person's decision, platform_admin only (OD-W9-18 A; ops_agent holds none)
     'feature-flag.read',
@@ -337,6 +341,12 @@ const ROLE_MATRIX: Readonly<Record<string, readonly string[]>> = Object.freeze({
     'ops-manual-action.propose',
     'ops-manual-action.authorize',
     'ops-manual-action.execute',
+    // FIX-GROW-002 (identity-growth-campaign-permissions; OD-W9-06, founder round 27): the campaign
+    // keys, platform_admin only; ops_agent holds none
+    'campaign.read',
+    'campaign.draft',
+    'campaign.approve',
+    'campaign.run',
     // FIX-ECO-002 (the identity-ecosystem-permissions migration): the Ecosystem staff keys,
     // platform_admin only
     'ecosystem.partner.create',
@@ -428,6 +438,7 @@ const DECLARED = new Map<string, string | null>(
     ...FEATURE_FLAG_PERMISSIONS,
     ...EVENT_REDELIVERY_PERMISSIONS,
     ...OPERATIONS_PERMISSIONS,
+    ...GROWTH_PERMISSIONS,
     // FIX-ECO-002: the seven Ecosystem keys
     ...ECOSYSTEM_PERMISSIONS,
   ].map((declared) => [declared.permission.key, declared.resourceType]),

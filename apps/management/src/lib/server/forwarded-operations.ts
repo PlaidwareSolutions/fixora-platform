@@ -72,6 +72,9 @@ export const FORWARDED_OPERATION_IDS = Object.freeze([
   'suspendUser',
   'reinstateUser',
   'closeUserAccount',
+  // FIX-MGMT-013: the audit history (audit-api.ts)
+  'listAuditEvents',
+  'revealAuditEvent',
 ] as const satisfies readonly OperationId[]);
 
 /** Method and contract path of each forwarded operation, from the generated operation table. */
