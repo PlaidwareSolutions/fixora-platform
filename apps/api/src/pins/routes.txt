@@ -208,6 +208,7 @@ listRefusedCompletions
 listRiskQueue
 listRoleAssignments
 listRoleChangeRequests
+listServiceHistory
 listTechnicianActivationReview
 listTechnicianCredentials
 listTechnicianPropertyEquipment

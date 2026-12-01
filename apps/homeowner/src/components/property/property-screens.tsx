@@ -31,6 +31,7 @@ import {
 } from '../../lib/property-dashboard/views';
 import { ROUTES } from '../../lib/routes';
 import { Protected } from '../protected';
+import { HistoryLink } from '../history/history-screen';
 import { EquipmentWarranties, RecordsLink } from '../records/records-screen';
 import { StateView } from '../state-view';
 import { FactHistory, FactList } from './fact-list';
@@ -196,6 +197,7 @@ function TwinView({ twin }: { readonly twin: PropertyTwinResponse }) {
         <Link href={ROUTES.diagnoseFor(property.property_id)}>Start a diagnosis for this home</Link>
       </p>
       <RecordsLink propertyId={property.property_id} />
+      <HistoryLink propertyId={property.property_id} />
       {empty ? (
         <EmptyTwin addHref={ROUTES.propertyOnboardEquipment(property.property_id)} />
       ) : (

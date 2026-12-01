@@ -1,4 +1,4 @@
--- 0108_platform-event-redeliveries.sql (G-PLAT-EVT-REDELIVER-1)
+-- 0109_platform-event-redeliveries.sql (G-PLAT-EVT-REDELIVER-1)
 -- owner: platform
 --
 -- The operator's audited re-delivery of ONE published event to ONE named consumer (plan

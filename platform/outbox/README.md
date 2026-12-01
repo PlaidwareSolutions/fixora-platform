@@ -159,7 +159,7 @@ have an open `platform.job_failures` row. The sweep itself is in `apps/worker`.
 
 ## Operator redelivery (G-PLAT-EVT-REDELIVER-1)
 
-The package owns `platform.event_redeliveries` (migration `0108`, provisional): one row per request to
+The package owns `platform.event_redeliveries` (migration `0109`): one row per request to
 re-deliver ONE published event to ONE named consumer. `requestEventRedelivery(tx, { eventId, consumer,
 requestedByUserId, now, markerWindow })` checks the outbox row (exists, published, published before the
 marker window less `EVENT_REDELIVERY_MARGIN_MS`, see `redeliveryDeadline`) and inserts the request

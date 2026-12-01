@@ -1,4 +1,4 @@
--- 0109_identity-event-redeliver-permission.sql (G-PLAT-EVT-REDELIVER-1)
+-- 0110_identity-event-redeliver-permission.sql (G-PLAT-EVT-REDELIVER-1)
 -- owner: customer-identity
 --
 -- The permission of the operator's audited event re-delivery (plan

@@ -1,6 +1,6 @@
 # FIX-HO-015 - Service history
 
-**Status:** READY
+**Status:** DONE
 **Wave:** 7 - Completion / Digital Twin Learning / Engagement
 **Sequence:** 11 of 19 (approved 2026-11-23; see `docs/execution/wave-7/execution-sequence.md`).
 **Priority:** P1
