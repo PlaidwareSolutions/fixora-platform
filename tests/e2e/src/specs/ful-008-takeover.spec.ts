@@ -92,7 +92,7 @@ test.describe
     data(
       await api(staff, 'POST', `/manage/technicians/${visit.technicianId}/suspend`, {
         expected_version: technician.version,
-        reason_code: 'POLICY_VIOLATION',
+        reason_code: 'SAFETY_INCIDENT_UNDER_REVIEW',
       }),
       200,
       'suspendTechnician',
