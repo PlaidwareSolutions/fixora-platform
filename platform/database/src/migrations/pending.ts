@@ -4,7 +4,11 @@ import { type Logger, describeError } from '@fixora/platform-observability';
 import type { Driver, DriverConnection } from '../driver.js';
 import { DATABASE_UNAVAILABLE } from '../errors.js';
 import { elapsedMs, now as performanceNow } from '../timing.js';
-import { DATABASE_MIGRATION_INVALID, DATABASE_MIGRATION_PENDING } from './errors.js';
+import {
+  DATABASE_MIGRATION_AHEAD,
+  DATABASE_MIGRATION_INVALID,
+  DATABASE_MIGRATION_PENDING,
+} from './errors.js';
 import { defaultMigrationsDirectory, readMigrationDirectory } from './files.js';
 import { findingToJson, formatVersion } from './findings.js';
 import { type LedgerRow, ledgerExists, readLedger } from './ledger.js';
@@ -18,8 +22,9 @@ import { type LedgerRow, ledgerExists, readLedger } from './ledger.js';
  * is pending it re-reads the ledger at a fixed interval until `waitMs` has passed, then rejects
  * with `DATABASE_MIGRATION_PENDING`; aborting `signal` ends the wait at once with the same error
  * and no further read. A ledger ahead of the build (an older build after a migration) passes with
- * one warning naming the extra versions: that tolerance holds for Development and Staging, and its
- * acceptance for Production is FIX-DEP-008's (finding M5). Checksum drift stays the runner's
+ * one warning naming the extra versions: that tolerance holds for Development and Staging; with
+ * `refuseAhead` (Production, FIX-DEP-008 D-3, OD-W11-23 A, finding M5) it rejects at once with
+ * `DATABASE_MIGRATION_AHEAD` instead, so an older build never starts there. Checksum drift stays the runner's
  * (`DATABASE_MIGRATION_DRIFT`). One line `database migrations current` names the ledger's and the
  * build's highest versions when the gate passes; the Staging smoke check reads it (D5 check 6).
  * Internal to the package: the bootstraps reach it as `Database.awaitMigrations`.
@@ -31,6 +36,11 @@ export interface AwaitMigrationsOptions {
   readonly intervalMs?: number;
   /** Aborting it ends the wait at once with `DATABASE_MIGRATION_PENDING`. */
   readonly signal?: AbortSignal;
+  /**
+   * FIX-DEP-008 D-3: reject a ledger ahead of the build with `DATABASE_MIGRATION_AHEAD` instead of
+   * warning. The bootstraps set it in Production only; `false` by default.
+   */
+  readonly refuseAhead?: boolean;
 }
 
 /** The engineering default between two ledger reads (D4: 5 s). */
@@ -61,7 +71,11 @@ function defaultSleep(ms: number, signal: AbortSignal | undefined): Promise<void
   });
 }
 
-function checkOptions(input: AwaitMigrationsOptions): { waitMs: number; intervalMs: number } {
+function checkOptions(input: AwaitMigrationsOptions): {
+  waitMs: number;
+  intervalMs: number;
+  refuseAhead: boolean;
+} {
   const candidate: unknown = input; // a caller outside TypeScript may pass anything
   if (typeof candidate !== 'object' || candidate === null) {
     throw new TypeError('awaitMigrations needs an options object');
@@ -79,7 +93,11 @@ function checkOptions(input: AwaitMigrationsOptions): { waitMs: number; interval
   if (signal !== undefined && !(signal instanceof AbortSignal)) {
     throw new TypeError('awaitMigrations: signal must be an AbortSignal');
   }
-  return { waitMs, intervalMs };
+  const refuseAhead: unknown = options.refuseAhead ?? false;
+  if (typeof refuseAhead !== 'boolean') {
+    throw new TypeError('awaitMigrations: refuseAhead must be a boolean');
+  }
+  return { waitMs, intervalMs, refuseAhead };
 }
 
 const highest = (versions: readonly number[]): number =>
@@ -125,7 +143,7 @@ export async function awaitMigrations(
   options: AwaitMigrationsOptions,
   seams: MigrationGateSeams = {},
 ): Promise<void> {
-  const { waitMs, intervalMs } = checkOptions(options);
+  const { waitMs, intervalMs, refuseAhead } = checkOptions(options);
   const { signal } = options;
   // a function, not a narrowed property read: the signal can abort during any await below
   const isAborted = (): boolean => signal?.aborted === true;
@@ -181,6 +199,21 @@ export async function awaitMigrations(
     if (pending.length === 0) {
       const known = new Set(bundled);
       const ahead = applied.filter((version) => !known.has(version)).sort((a, b) => a - b);
+      if (ahead.length > 0 && refuseAhead) {
+        const aheadVersions = ahead.map(formatVersion);
+        const failure = new AppError(DATABASE_MIGRATION_AHEAD, {
+          details: { ahead_versions: aheadVersions },
+        });
+        log.error('database ledger is ahead of this build; not starting', {
+          operation: 'database.migrate.gate',
+          result: 'ahead-refused',
+          ledger_version: formatVersion(ledgerVersion),
+          bundled_version: formatVersion(bundledVersion),
+          ahead_versions: aheadVersions,
+          ...describeError(failure),
+        });
+        throw failure;
+      }
       if (ahead.length > 0) {
         log.warn('database ledger is ahead of this build; continuing', {
           operation: 'database.migrate.gate',

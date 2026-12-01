@@ -10,7 +10,8 @@
  * driver, standalone query, repository or fake. FIX-DATA-002's migration runner and ledger are
  * reached through the package's `db:migrate` and `db:validate` scripts (`src/cli.ts`), never
  * through this entry point; only their error definitions are exported here. FIX-DEP-007 adds the
- * read-only migration gate `Database.awaitMigrations` and its error `DATABASE_MIGRATION_PENDING`.
+ * read-only migration gate `Database.awaitMigrations` and its errors `DATABASE_MIGRATION_PENDING` and
+ * (FIX-DEP-008) `DATABASE_MIGRATION_AHEAD`.
  */
 export { databaseSection } from './config.js';
 export type { DatabaseConfig } from './config.js';
@@ -28,6 +29,7 @@ export {
   DATABASE_UNAVAILABLE,
 } from './errors.js';
 export {
+  DATABASE_MIGRATION_AHEAD,
   DATABASE_MIGRATION_DRIFT,
   DATABASE_MIGRATION_FAILED,
   DATABASE_MIGRATION_INVALID,
