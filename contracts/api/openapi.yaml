@@ -6386,6 +6386,75 @@ paths:
         - IDEMPOTENCY_KEY_REUSED
         - IDEMPOTENCY_REQUEST_IN_PROGRESS
         - INTERNAL_UNEXPECTED
+  /api/v1/properties/{propertyId}/service-history:
+    get:
+      operationId: listServiceHistory
+      summary: "A property's completed work, as its history"
+      description: "ListServiceHistory (FIX-HOME-008 D-10; route FIX-HO-015 amendment A-1): one page of the completed work of the property, newest first, from Home Intelligence's service-history projection. Only the entries whose service request the caller created are returned (OD-W7-09 placeholder C, enforced in the query): another household member and a later owner see none. The trade of each entry is read from Marketplace Fulfillment, and the text of each current finding, installed part and outcome from Service Execution, which answers only the request's creator for completed work; a record whose text the owner does not return (superseded, or not visible) carries null. Every finding and part is labelled with its source (TECHNICIAN_CONFIRMED). No price, estimate, payment, evidence or actor field exists. Permission property.read; a property the caller may not read answers 404 HOME_PROPERTY_NOT_FOUND, exactly as an unknown one."
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: propertyId
+          in: path
+          required: true
+          description: The property id.
+          schema:
+            type: string
+            format: uuid
+        - name: after
+          in: query
+          required: false
+          description: 'The `next_after` of the previous page: a work order of this property listed to the caller. Any other value is refused with HOME_REQUEST_INVALID.'
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: The page.
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - data
+                  - meta
+                additionalProperties: false
+                properties:
+                  data:
+                    $ref: '#/components/schemas/ServiceHistoryListResponse'
+                  meta:
+                    $ref: '#/components/schemas/ResponseMeta'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+      x-fixora-error-codes:
+        - API_ACTOR_NOT_REGISTERED
+        - API_REQUEST_TIMEOUT
+        - AUTH_AUTHORIZER_UNAVAILABLE
+        - AUTH_CREDENTIAL_EXPIRED
+        - AUTH_CREDENTIAL_INVALID
+        - AUTH_FORBIDDEN
+        - AUTH_MULTI_FACTOR_REQUIRED
+        - AUTH_PROVIDER_UNAVAILABLE
+        - AUTH_REQUIRED
+        - AUTH_SESSION_TOO_OLD
+        - DATABASE_COMMIT_UNKNOWN
+        - DATABASE_SERIALIZATION_FAILURE
+        - DATABASE_STATEMENT_FAILED
+        - DATABASE_UNAVAILABLE
+        - HOME_PROPERTY_NOT_FOUND
+        - HOME_REQUEST_INVALID
+        - INTERNAL_UNEXPECTED
+        - SERVICE_PORT_UNAVAILABLE
   /api/v1/serviceability:
     get:
       operationId: checkServiceability
@@ -26706,6 +26775,195 @@ components:
             - string
             - 'null'
           format: uuid
+    ServiceHistoryListResponse:
+      description: "One page of a property's completed work that the caller booked, newest first (FIX-HO-015). No price, estimate, payment or evidence."
+      type: object
+      required:
+        - property_id
+        - entries
+        - next_after
+      additionalProperties: false
+      properties:
+        property_id:
+          type: string
+          format: uuid
+        entries:
+          type: array
+          maxItems: 50
+          items:
+            $ref: '#/components/schemas/ServiceHistoryEntryResponse'
+        next_after:
+          description: 'The work order to pass as `after` for the next page, or null on the last page.'
+          type:
+            - string
+            - 'null'
+          format: uuid
+    ServiceHistoryEntryResponse:
+      description: "One completed work order of the property (a projection: Service Execution remains the authority), with its request's trade and its technician records."
+      type: object
+      required:
+        - work_order_id
+        - service_request_id
+        - completed_at
+        - source_type
+        - trade_code
+        - findings
+        - installed_parts
+        - outcomes
+      additionalProperties: false
+      properties:
+        work_order_id:
+          type: string
+          format: uuid
+        service_request_id:
+          type: string
+          format: uuid
+        completed_at:
+          type: string
+          format: date-time
+        source_type:
+          description: 'TECHNICIAN_CONFIRMED: the completion was recorded by the technician.'
+          type: string
+          enum:
+            - TECHNICIAN_CONFIRMED
+        trade_code:
+          description: "The trade of the entry's service request, read from Marketplace Fulfillment; null when Fulfillment holds no such request."
+          type:
+            - string
+            - 'null'
+          pattern: '^[A-Z][A-Z0-9_]{0,63}$'
+        findings:
+          type: array
+          items:
+            $ref: '#/components/schemas/ServiceHistoryFindingResponse'
+        installed_parts:
+          type: array
+          items:
+            $ref: '#/components/schemas/ServiceHistoryPartResponse'
+        outcomes:
+          type: array
+          items:
+            $ref: '#/components/schemas/ServiceHistoryOutcomeResponse'
+    ServiceHistoryFindingResponse:
+      description: "A technician finding of the work order: its reference from the projection and, for a current finding, the technician's text as Service Execution returns it to the request's creator."
+      type: object
+      required:
+        - finding_id
+        - observed_at
+        - source_type
+        - status
+        - superseded_by_finding_id
+        - description
+      additionalProperties: false
+      properties:
+        finding_id:
+          type: string
+          format: uuid
+        observed_at:
+          type: string
+          format: date-time
+        source_type:
+          type: string
+          enum:
+            - TECHNICIAN_CONFIRMED
+        status:
+          type: string
+          enum:
+            - CURRENT
+            - SUPERSEDED
+        superseded_by_finding_id:
+          type:
+            - string
+            - 'null'
+          format: uuid
+        description:
+          description: "The technician's text, or null when Service Execution returns none for this finding (superseded, or not visible to the caller)."
+          type:
+            - string
+            - 'null'
+    ServiceHistoryPartResponse:
+      description: "A part installed by the technician: its reference, quantity and instant from the projection and, for a current part, its description as Service Execution returns it to the request's creator. No make, model, serial number or price."
+      type: object
+      required:
+        - installed_part_id
+        - work_task_id
+        - quantity
+        - installed_at
+        - source_type
+        - status
+        - superseded_by_installed_part_id
+        - description
+      additionalProperties: false
+      properties:
+        installed_part_id:
+          type: string
+          format: uuid
+        work_task_id:
+          type:
+            - string
+            - 'null'
+          format: uuid
+        quantity:
+          type: integer
+          minimum: 1
+        installed_at:
+          type: string
+          format: date-time
+        source_type:
+          type: string
+          enum:
+            - TECHNICIAN_CONFIRMED
+        status:
+          type: string
+          enum:
+            - CURRENT
+            - SUPERSEDED
+        superseded_by_installed_part_id:
+          type:
+            - string
+            - 'null'
+          format: uuid
+        description:
+          description: "The technician's text, or null when Service Execution returns none for this part (superseded, or not visible to the caller)."
+          type:
+            - string
+            - 'null'
+    ServiceHistoryOutcomeResponse:
+      description: "A service outcome of the work order: its closed code and instant from the projection and, for the current outcome, its summary as Service Execution returns it to the request's creator."
+      type: object
+      required:
+        - service_outcome_id
+        - outcome_code
+        - recorded_at
+        - status
+        - superseded_by_outcome_id
+        - summary
+      additionalProperties: false
+      properties:
+        service_outcome_id:
+          type: string
+          format: uuid
+        outcome_code:
+          type: string
+          pattern: '^[A-Z][A-Z0-9_]{0,63}$'
+        recorded_at:
+          type: string
+          format: date-time
+        status:
+          type: string
+          enum:
+            - CURRENT
+            - SUPERSEDED
+        superseded_by_outcome_id:
+          type:
+            - string
+            - 'null'
+          format: uuid
+        summary:
+          description: 'The summary recorded with the outcome, or null when none was recorded or Service Execution returns none for this outcome.'
+          type:
+            - string
+            - 'null'
     FactSubject:
       description: 'What a fact is about: the property, one of its systems or one of its equipment items.'
       type: object

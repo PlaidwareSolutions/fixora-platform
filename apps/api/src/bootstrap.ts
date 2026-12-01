@@ -106,6 +106,7 @@ import {
 } from './composition/diagnosis.js';
 import { composeHomeIntelligence } from './composition/home-intelligence.js';
 import { composeTechnicianBrief } from './composition/technician-brief.js';
+import { composeServiceHistoryText } from './composition/service-history.js';
 import { composeWorkOrderEquipment } from './composition/work-order-equipment.js';
 import {
   composeSupply,
@@ -571,6 +572,14 @@ export async function startApi(options: ApiBootstrapOptions): Promise<void> {
           homeIntelligence: {
             application: homeIntelligence,
             propertyAccess: customerIdentity.propertyAccess,
+            // FIX-HO-015 (plan D-4, D-5, D-7; ADR-0011 R1, S4): the trade of each history entry from
+            // Fulfillment's request read and the creator's text from Service Execution's household
+            // reads, by the ids the entry carries; a GET holds no transaction, so both run on their
+            // own short transactions on the request pool (P1)
+            serviceHistoryText: composeServiceHistoryText({
+              requests: fulfillment.queries,
+              workOrders: serviceExecution.queries,
+            }),
           },
           trustRisk: {
             application: trustRisk,

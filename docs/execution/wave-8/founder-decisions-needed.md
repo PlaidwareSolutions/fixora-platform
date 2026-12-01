@@ -533,6 +533,8 @@ Registered by `docs/implementation/FIX-PLAT-009-plan.md` (section 4). Neither ch
 
 ### G-OPSW-007-1 No list of Supply decision reason codes (owner list, lead mechanics; raised by `docs/implementation/FIX-OPSW-007-plan.md`, D-7; links OD-W3-02)
 
+**Decided 2026-12-01 (owner, round 34): option A with provisional lists the owner may edit** (`docs/01-business/founder-decisions/founder-round-34.md`, item 4).
+
 - **Question.** Rejecting a credential, confirming payment readiness, rejecting a technician and suspending one each take a `reason_code`. Supply accepts any opaque upper-case code (`readReasonCode`); no list is defined anywhere. Which codes may staff use for each decision?
 - **Why.** A free code is recorded with every decision and audited; without a list two reviewers can record the same cause under different codes, and a mistyped code cannot be corrected.
 - **Blocks.** Nothing at build. Consistent reporting on decisions before invited technicians.
@@ -621,6 +623,8 @@ Raised by `docs/implementation/FIX-OPS-002-plan.md` (2026-11-30).
 
 ### OD-OPS-002-01 The closed list of escalation reasons (owner; product wording and codes; raised by the FIX-OPS-002 plan, D-13)
 
+**Decided 2026-12-01 (owner, round 34): option B, a provisional list the owner may edit** (`docs/01-business/founder-decisions/founder-round-34.md`, item 4).
+
 - **Question.** When a staff member escalates an Operations case, which reasons may they record? `operations.ops_escalations.reason_code` is a closed code with no list (FIX-OPS-001 D-6).
 - **Why.** A list of reason codes is the founder's, as the staff-close reasons were (founder round 21, "Not decided here"; OD-SVC-003-03 round 25). An escalation reason is shown to staff and recorded in the audit history.
 - **Blocks.** `EscalateOpsCase` (built, refusing every reason); FIX-OPSW-010's escalate control.
@@ -679,6 +683,8 @@ Raised by `docs/implementation/FIX-OPS-003-plan.md` (2026-11-30). No founder, le
 ## 11. Raised at planning: FIX-OPSW-006 (dispatch exception workbench, Part 1)
 
 ### G-OPSW-006-1 No list of escalation and takeover reason codes (owner list, lead mechanics; raised by `docs/implementation/FIX-OPSW-006-plan.md`, D-6; links G-OPSW-007-1)
+
+**Decided 2026-12-01 (owner, round 34): option A with provisional lists the owner may edit** (`docs/01-business/founder-decisions/founder-round-34.md`, item 4).
 
 - **Question.** `escalateManualDispatch` and `takeOverServiceRequest` each take a `reason_code`. Fulfillment accepts any opaque upper-case code (`isCode`, `^[A-Z][A-Z0-9_]{0,63}$`); no list is defined anywhere (the runbook names one example for the takeover). Which codes may staff use for each?
 - **Why.** The code is recorded with the decision and audited; without a list two dispatchers can record the same cause under different codes.
@@ -756,6 +762,8 @@ Raised by `docs/implementation/FIX-OPS-002-plan.md` (Part 2, 2026-12-01). No fou
 - **Placeholder (as built, fails closed).** Three kinds exist (the takeover, the rejection-path confirm, the stranded work-order close); every other kind is refused `OPERATIONS_MANUAL_ACTION_KIND_UNKNOWN`. The stranded-review hand-over (OD-OPSW-005-03 (b)) still waits for Diagnosis's command.
 
 ### G-OPS-002-5 Whether `ops_agent` holds the manual-action keys (lead; authority; raised by the FIX-OPS-002 Part 2 plan, D-25)
+
+**Decided 2026-12-01 (owner, round 34): option B** (`docs/01-business/founder-decisions/founder-round-34.md`). `ops_agent` holds propose, authorize and execute; execute still needs the kind's owning key and a recent sign-in.
 
 - **Gap.** OD-W8-03 B gives `ops_agent` "cases, queues, dispatch, credential reviews; no money, policy, role-change or account-closure action". The three manual-action keys are none of these by name, and the second-person duties apply to none of the three kinds.
 - **Options.** (A) `ops_agent` holds propose and authorize; execute stays `platform_admin` until the owner confirms. (B) `ops_agent` holds all three (the execute still needs the kind's owning key and a recent sign-in). (C) `platform_admin` only.
