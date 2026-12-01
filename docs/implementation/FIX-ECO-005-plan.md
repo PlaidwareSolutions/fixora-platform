@@ -140,4 +140,33 @@ Each key rule is broken by hand once (section 9).
 
 ## 9. Completion record
 
-Filled in when the build ends.
+Migration placeholders: `0118_ecosystem-attention-resolution.sql` (resolution columns, the
+resolve-once guard, the no-delete trigger, the partial open key, the open-list index) and
+`0119_identity-ecosystem-attention-permissions.sql` (`ecosystem.attention-item.read` and
+`ecosystem.attention-item.resolve`, held by platform_admin). No system actor; the registry is
+unchanged at 38. Both numbers are renumbered at merge if `main` has moved.
+
+Rules broken by hand, each failing its named test and then restored:
+
+| Break | Change | Test that failed |
+| --- | --- | --- |
+| key | resolve route given the read key | matrix inventory and the resolve refusal cells |
+| power | resolve route not a power action | inventory and the no-recent-sign-in refusal |
+| partial | open key not partial | D-4 (a new item after a resolution) |
+| guard | guard trigger disabled | D-3 (resolved once) |
+| cas | compare-and-set removed | second resolution and concurrent resolution |
+| audit | audit row skipped | "an open item ... audits it" |
+| policy | `policyName` set | OD-W10-11 test |
+| entkey | consumer uses the activation key for every event | revocation and "one key never covers another" |
+| leak (api) | variable name logged | api secret battery |
+| leak (worker) | variable name logged | worker secret battery |
+| deadline | deadline times ten | slow partner |
+| noflag | wrong attention kind on FAILED_FINAL | api "partner down during a homeowner journey" |
+
+Checks: lint, format:check, typecheck, contracts:validate, events:validate and db:validate pass;
+the architecture suite passes (36); turbo test passes 45 of 45 tasks; the integration suites
+pass (ecosystem 107, api 587 in 7 files, worker 14 in 3 files).
+
+Open: the OD-W10-11 value stays an unnamed placeholder with no automatic transition; OD-0012-3;
+hand-offs to FIX-MGMT-009 and FIX-VS-012; deploy order for the `ON CONFLICT` inference (0118
+before the new code, which infers either index).
