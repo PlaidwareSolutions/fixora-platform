@@ -79,7 +79,7 @@ completed; otherwise `null`); with the match run again against the call records 
 flag recomputed from the row it joins, never copied; with the webhook as its origin; and from one
 production caller, the Commerce provider sweep (`src/sources.test.ts`). A record no recorder could
 have written is a `TypeError` before any read. `settleFromRecordedEvent` then runs the settlement
-of a lost answer again from it, idempotently. `isPaymentCallInLease(tx, operationId)` is true only
+of a lost answer again from it, idempotently. Both `settleFromRecordedEvent` and `resolvePaymentCall` refuse to run inside a caller's transaction (ADR-0011 T1), as `callPaymentProvider` does. `isPaymentCallInLease(tx, operationId)` is true only
 for a call recorded `IN_FLIGHT` within its lease (G-COM-004-4): the owning domain asks it before
 reading an unknown record as a lost answer. `recordTestWebhookReceipt` (testing entry) writes the
 receipt the API pipeline commits, for suites only.
