@@ -65,6 +65,8 @@ describe('the contractor funnel (FIX-CON-001 D-10)', () => {
       'insurance_recorded',
       'insurance_document_uploaded',
       'job_report_viewed',
+      'payout_report_viewed',
+      'payout_report_exported',
     ]);
   });
 
