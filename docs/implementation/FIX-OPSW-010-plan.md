@@ -113,3 +113,12 @@ Delivered in one pull request, client only.
 | 8 | a refusal that says the case changed does not read again | browser |
 | 9 | the picker includes the current holder | app unit |
 | 10 | an escalation reason outside the server's list | contract |
+| 11 | the actions are not remounted when a re-read changes the case (review M-1) | browser |
+
+### 8.5 Reviews
+
+- **Independent review (HIGH).** No high finding.
+  - **M-1 (fixed).** A confirmation open across a re-read was sent at the new version, so a case changed by someone else in between could be resolved or reassigned without a conflict. The action panels are now keyed by the version and the holder, so such a confirmation is dropped (drafts stay in the store). A browser test covers it (break 11).
+  - **Fixed lows.** L-1: Confirm is also off while the form is not valid. L-2: the note rule is the server's `isNoteText` (code points; no control character but tab, line feed and carriage return). L-4: Refresh also reads the staff list again, and the hint says it holds the first 50 of each role. L-5: the seed test also requires `user.read` for each picker role.
+  - **Accepted lows.** L-3: a `keep` refusal (`write_rejected`, `reason_unknown`, `forbidden`) does not read the case again; D-2's "reads the case again when the server answers" means an accepted command or a refusal that says the case changed. L-4: the staff list is read again on every return to the tab, and each read writes one Identity audit row (OD-W8-06 A); an on-demand read is a later refinement. L-6: the D-7 test checks the schemas by reference, which is how the contract is written today. L-7 and L-8: the offline rule is proven in the browser; a second panel's confirmation during another send is caught by the version and shown as a conflict.
+- **Security review.** No findings: the `listUsers` forward is still authorised by `user.read` and audited by the API; note text is only in the request body; reports carry closed names only; no browser storage; no unsafe HTML.
