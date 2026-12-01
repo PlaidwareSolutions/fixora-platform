@@ -1,8 +1,9 @@
 /**
  * The optional effective window of a new version (FIX-MGMT-004 D-5): a start and an end typed in the
- * browser's local time (`datetime-local`) and sent as UTC instants. An end needs a start and may not
- * be before it (the route's rule). A start in the past is not refused here: a draft is not in force,
- * and activation refuses a back-dated window (ADR-0010 PE-16, FIX-MGMT-005).
+ * browser's local time (`datetime-local`) and sent as UTC instants. An end needs a start and must be
+ * after it, and a start may not be in the past: the requirement allows no back-dating (ADR-0010
+ * PE-16), and activation refuses a window that is (`end-not-after-start`, back-dated), so the form
+ * refuses what could never be activated as shown.
  */
 
 export interface WindowText {
@@ -31,10 +32,17 @@ function instantOf(local: string): string | undefined {
   return Number.isNaN(at.getTime()) ? undefined : at.toISOString();
 }
 
-export function windowOf(window: WindowText): WindowParsed {
+export function windowOf(window: WindowText, now: number = Date.now()): WindowParsed {
   const from = window.from === '' ? null : instantOf(window.from);
   if (from === undefined) {
     return { ok: false, field: 'effective_from', problem: 'Enter a date and time.' };
+  }
+  if (from !== null && Date.parse(from) < now) {
+    return {
+      ok: false,
+      field: 'effective_from',
+      problem: 'The start is in the past. A version is never back-dated.',
+    };
   }
   const to = window.to === '' ? null : instantOf(window.to);
   if (to === undefined)
@@ -42,8 +50,8 @@ export function windowOf(window: WindowText): WindowParsed {
   if (to !== null && from === null) {
     return { ok: false, field: 'effective_to', problem: 'An end needs a start.' };
   }
-  if (to !== null && from !== null && Date.parse(to) < Date.parse(from)) {
-    return { ok: false, field: 'effective_to', problem: 'The end is before the start.' };
+  if (to !== null && from !== null && Date.parse(to) <= Date.parse(from)) {
+    return { ok: false, field: 'effective_to', problem: 'The end must be after the start.' };
   }
   return { ok: true, from, to };
 }

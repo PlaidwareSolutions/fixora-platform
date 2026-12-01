@@ -18,6 +18,17 @@ export type VersionSummary = PolicyVersionListResponse['versions'][number];
  * The parameters a version can be authored with: the declared kinds, or `undefined` when the policy is
  * not declared here or names a kind this screen does not know (fail closed: no form is offered).
  */
+/**
+ * Why a policy cannot be authored here: the service does not declare it, or it declares a parameter
+ * kind this client does not know (fails closed). `undefined` when it can be authored.
+ */
+export function notAuthorableReason(
+  policy: PolicySummary,
+): 'not_declared' | 'unknown_kind' | undefined {
+  if (!policy.declared || policy.parameters === null) return 'not_declared';
+  return authorableParameters(policy) === undefined ? 'unknown_kind' : undefined;
+}
+
 export function authorableParameters(
   policy: PolicySummary,
 ): Readonly<Record<string, ParameterKind>> | undefined {

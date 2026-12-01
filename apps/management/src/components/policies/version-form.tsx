@@ -54,7 +54,16 @@ export interface ScopeOptions {
   readonly markets: readonly RegionOption[] | undefined;
   readonly regions: readonly RegionOption[] | undefined;
   readonly names: ReadonlyMap<string, string>;
+  /** Why markets and regions are absent: not permitted, still reading, or the read failed. */
+  readonly markets_state: 'not_permitted' | 'reading' | 'failed' | 'ready';
 }
+
+const MARKETS_NOTICE = Object.freeze({
+  not_permitted: 'Markets and regions are offered only to a person who can read them.',
+  reading: 'Reading the markets and regions.',
+  failed:
+    'The markets and regions could not be read just now, so they are not offered. Refresh to try again.',
+});
 
 const SCOPE_LABEL: Readonly<Record<ScopeKind, string>> = Object.freeze({
   global: 'Global (everywhere)',
@@ -280,14 +289,33 @@ export function VersionForm({
   };
 
   const scopeId = `${id}-scope`;
+  const scopeProblem = !scope.ok && (country !== '' || state !== '' || node !== '');
+  const describedBy = (...ids: readonly (string | false)[]): string | undefined => {
+    const kept = ids.filter((one): one is string => one !== false);
+    return kept.length === 0 ? undefined : kept.join(' ');
+  };
+  const fromProblem = !window.ok && window.field === 'effective_from';
+  const toProblem = !window.ok && window.field === 'effective_to';
+  const fromDescribedBy = describedBy(
+    fromProblem && `${id}-from-problem`,
+    marked('effective_from') && `${id}-from-server`,
+  );
+  const toDescribedBy = describedBy(
+    toProblem && `${id}-to-problem`,
+    marked('effective_to') && `${id}-to-server`,
+  );
+  const clearScopeMark = (): void => {
+    if (refused?.id === 'scope_invalid' || marked('scope')) setRefused(undefined);
+  };
   const marketChoices = scopeKind === 'market' ? options.markets : options.regions;
   const statement: ReactNode =
     scope.ok && window.ok && values !== undefined ? (
       <>
         <p>
           This creates a new <strong>draft</strong> version of <code>{policyName}</code>. A draft
-          decides nothing: it is in force only after it is validated, approved by a second person
-          and activated. No existing version is changed.
+          decides nothing: it is in force only after it is validated, approved by someone other than
+          its author (in Development a sole administrator may approve with a recorded reason) and
+          activated. No existing version is changed.
         </p>
         <dl>
           <dt>Scope</dt>
@@ -353,6 +381,7 @@ export function VersionForm({
           onChange={(event) => {
             setKind(event.target.value);
             setNode('');
+            clearScopeMark();
           }}
         >
           {(['global', 'country', 'state', 'market', 'service_region'] as const)
@@ -373,10 +402,13 @@ export function VersionForm({
             <input
               id={`${scopeId}-country`}
               value={country}
+              aria-invalid={scopeProblem || undefined}
+              aria-describedby={scopeProblem ? `${scopeId}-problem` : undefined}
               autoComplete="off"
               spellCheck={false}
               onChange={(event) => {
                 setCountry(event.target.value);
+                clearScopeMark();
               }}
             />
           </>
@@ -387,10 +419,13 @@ export function VersionForm({
             <input
               id={`${scopeId}-state`}
               value={state}
+              aria-invalid={scopeProblem || undefined}
+              aria-describedby={scopeProblem ? `${scopeId}-problem` : undefined}
               autoComplete="off"
               spellCheck={false}
               onChange={(event) => {
                 setState(event.target.value);
+                clearScopeMark();
               }}
             />
           </>
@@ -406,6 +441,7 @@ export function VersionForm({
               value={node}
               onChange={(event) => {
                 setNode(event.target.value);
+                clearScopeMark();
               }}
             >
               <option value="">Choose one</option>
@@ -417,17 +453,19 @@ export function VersionForm({
             </select>
           </>
         ) : null}
-        {!scope.ok && (country !== '' || state !== '' || node !== '') ? (
-          <p className="field-error">{scope.problem}</p>
+        {scopeProblem ? (
+          <p className="field-error" id={`${scopeId}-problem`}>
+            {scope.problem}
+          </p>
         ) : null}
         {scopeServer === undefined ? null : (
           <ServerMark id={`${scopeId}-server`} text={scopeServer} />
         )}
-        {options.markets === undefined ? (
-          <p className="notice">
-            Markets and regions are offered only to a person who can read them.
+        {options.markets_state === 'ready' ? null : (
+          <p className="notice" data-testid="markets-notice">
+            {MARKETS_NOTICE[options.markets_state]}
           </p>
-        ) : null}
+        )}
       </fieldset>
       <fieldset>
         <legend>Values</legend>
@@ -460,10 +498,17 @@ export function VersionForm({
           id={`${id}-from`}
           type="datetime-local"
           value={from}
+          aria-invalid={fromDescribedBy === undefined ? undefined : true}
+          aria-describedby={fromDescribedBy}
           onChange={(event) => {
             setFrom(event.target.value);
           }}
         />
+        {!window.ok && window.field === 'effective_from' ? (
+          <p className="field-error" id={`${id}-from-problem`}>
+            {window.problem}
+          </p>
+        ) : null}
         {marked('effective_from') ? (
           <ServerMark id={`${id}-from-server`} text="The server did not accept this start." />
         ) : null}
@@ -472,11 +517,17 @@ export function VersionForm({
           id={`${id}-to`}
           type="datetime-local"
           value={to}
+          aria-invalid={toDescribedBy === undefined ? undefined : true}
+          aria-describedby={toDescribedBy}
           onChange={(event) => {
             setTo(event.target.value);
           }}
         />
-        {!window.ok ? <p className="field-error">{window.problem}</p> : null}
+        {!window.ok && window.field === 'effective_to' ? (
+          <p className="field-error" id={`${id}-to-problem`}>
+            {window.problem}
+          </p>
+        ) : null}
         {marked('effective_to') ? (
           <ServerMark id={`${id}-to-server`} text="The server did not accept this end." />
         ) : null}

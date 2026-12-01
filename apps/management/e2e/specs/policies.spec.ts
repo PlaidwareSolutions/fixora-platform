@@ -209,6 +209,32 @@ test.describe('the policy screens (FIX-MGMT-004)', () => {
     expect(ps.policy(VETO)?.versions).toHaveLength(1);
   });
 
+  test('a start in the past or an end not after the start is refused before anything is sent (no back-dating)', async ({
+    page,
+  }) => {
+    const ps = new PoliciesStub();
+    await enter(page, ps, at(VETO));
+    await ready(page, VETO);
+    await page.getByLabel('Value of vetoWindowHours').fill('48');
+    const from = page.getByLabel('From');
+    await from.fill('2020-01-01T09:00');
+    await expect(
+      page.getByText('The start is in the past. A version is never back-dated.'),
+    ).toBeVisible();
+    await expect(from).toHaveAttribute('aria-invalid', 'true');
+    await expect(from).toHaveAccessibleDescription(
+      'The start is in the past. A version is never back-dated.',
+    );
+    await expect(panel(page).getByRole('button', { name: 'Review and confirm' })).toBeDisabled();
+    await from.fill('2099-01-01T09:00');
+    await page.getByLabel('Until').fill('2099-01-01T09:00');
+    await expect(page.getByLabel('Until')).toHaveAccessibleDescription(
+      'The end must be after the start.',
+    );
+    await expect(panel(page).getByRole('button', { name: 'Review and confirm' })).toBeDisabled();
+    expect(posts(ps)).toEqual([]);
+  });
+
   test('a policy the service does not declare offers no form', async ({ page }) => {
     const ps = new PoliciesStub();
     await enter(page, ps, at(LEGACY));

@@ -49,7 +49,7 @@ describe('the policy refusals (FIX-MGMT-004 D-6)', () => {
     expect(Object.keys(POLICY_CODES).sort()).toEqual(declared.sort());
   });
 
-  it('the scope reasons are the domain set and the route reason', () => {
+  it('every scope reason the client names is one the domain or the route declares (an unnamed reason shows the generic text)', () => {
     for (const reason of SCOPE_REASONS) expect(errors, reason).toContain(reason);
   });
 

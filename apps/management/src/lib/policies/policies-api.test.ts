@@ -80,6 +80,15 @@ describe('the policy calls (FIX-MGMT-004 D-3)', () => {
     expect(keyOf(seen[0])).not.toBe(keyOf(seen[1]));
   });
 
+  it('a second identical draft after a success gets a new key, not the first one replayed', async () => {
+    const { deps, seen } = await setup([ok(created, 201), ok(created, 201)]);
+    const version = { scope: {}, values: { limit: 1 }, effectiveFrom: null, effectiveTo: null };
+    await createVersion(deps, NAME, version);
+    await createVersion(deps, NAME, version);
+    expect(seen[0]?.body).toEqual(seen[1]?.body);
+    expect(keyOf(seen[0])).not.toBe(keyOf(seen[1]));
+  });
+
   it('a refused body keeps its key for a retry of the same body; a changed body gets a new one', async () => {
     const { deps, seen } = await setup([
       problem(400, 'RISK_REQUEST_INVALID', { fields: ['values'] }),

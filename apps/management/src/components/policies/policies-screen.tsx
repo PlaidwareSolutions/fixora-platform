@@ -8,7 +8,7 @@ import { POLICY_DECISION_READ_PERMISSION, holds } from '../../lib/access';
 import { useServices } from '../../lib/app-context';
 import { useReadWhenActionsReturn } from '../../lib/commands/use-screen-read';
 import { policyCopy } from '../../lib/policies/refusals';
-import { authorableParameters, usePolicies } from '../../lib/policies/use-policies';
+import { notAuthorableReason, usePolicies } from '../../lib/policies/use-policies';
 import { useShell } from '../../lib/shell-context';
 import { NotForRealData } from '../common/not-for-real-data';
 import { RefusalNotice } from '../common/refusal-notice';
@@ -22,6 +22,12 @@ import { DecisionLookup } from './decision-lookup';
  */
 
 export const policyHref = (name: string): string => `/manage/policies/${encodeURIComponent(name)}`;
+
+const AUTHORING_TEXT = Object.freeze({
+  not_declared: 'Not declared by the service: history only',
+  unknown_kind: 'Uses a parameter kind this screen cannot author: history only',
+  authorable: 'Can be authored',
+});
 
 export function PoliciesScreen() {
   const shell = useShell();
@@ -44,7 +50,8 @@ export function PoliciesScreen() {
       <NotForRealData />
       <p className="notice" data-testid="policy-not-config">
         A policy decides what the service allows. A new version is a draft until it is validated,
-        approved by a second person and activated; no version is ever changed in place.
+        approved by someone other than its author (in Development a sole administrator may approve
+        with a recorded reason) and activated; no version is ever changed in place.
       </p>
       <p>
         <button type="button" onClick={refresh} disabled={reading}>
@@ -91,11 +98,7 @@ export function PoliciesScreen() {
                 <td>
                   {policy.active_versions.length === 0 ? 'none' : policy.active_versions.join(', ')}
                 </td>
-                <td>
-                  {authorableParameters(policy) === undefined
-                    ? 'Not declared by the service: history only'
-                    : 'Can be authored'}
-                </td>
+                <td>{AUTHORING_TEXT[notAuthorableReason(policy) ?? 'authorable']}</td>
               </tr>
             ))}
           </tbody>

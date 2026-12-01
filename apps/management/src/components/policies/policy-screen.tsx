@@ -20,6 +20,7 @@ import { scopeText } from '../../lib/policies/scope';
 import {
   type VersionSummary,
   authorableParameters,
+  notAuthorableReason,
   usePolicy,
 } from '../../lib/policies/use-policies';
 import { valueText } from '../../lib/policies/values';
@@ -48,18 +49,25 @@ const STATE: Readonly<Record<string, string>> = Object.freeze({
 });
 
 /** Markets and regions for the scope choice and for naming stored scopes; a read only. */
-function useScopeOptions(canRead: boolean): ScopeOptions {
+function useScopeOptions(canRead: boolean, attempt: number): ScopeOptions {
   const deps = useCommandDeps();
   const [options, setOptions] = useState<ScopeOptions>({
     markets: undefined,
     regions: undefined,
     names: new Map(),
+    markets_state: 'reading',
   });
   useEffect(() => {
     if (!canRead || deps === undefined) return;
     let live = true;
     void readMarkets(deps).then((result) => {
-      if (!live || !result.ok) return;
+      if (!live) return;
+      if (!result.ok) {
+        setOptions((now) =>
+          now.markets === undefined ? { ...now, markets_state: 'failed' } : now,
+        );
+        return;
+      }
       const names = new Map<string, string>();
       const markets = result.data.markets.map((market) => {
         names.set(market.market_id, market.display_name);
@@ -74,13 +82,13 @@ function useScopeOptions(canRead: boolean): ScopeOptions {
           };
         }),
       );
-      setOptions({ markets, regions, names });
+      setOptions({ markets, regions, names, markets_state: 'ready' });
     });
     return () => {
       live = false;
     };
-  }, [canRead, deps]);
-  return options;
+  }, [canRead, deps, attempt]);
+  return canRead ? options : { ...options, markets_state: 'not_permitted' };
 }
 
 function VersionValues({ versionId }: { readonly versionId: string }) {
@@ -176,7 +184,11 @@ export function PolicyScreen({ policyName }: { readonly policyName: string }) {
   const { state, refresh, reading } = usePolicy(policyName);
   const [outcome, setOutcome] = useState<Outcome<PolicyRefusal> | undefined>(undefined);
   const [blocked, setBlocked] = useState<PolicyRefusal | undefined>(undefined);
-  const options = useScopeOptions(holds(shell.permissions, GEOGRAPHY_READ_PERMISSION));
+  const [marketsAttempt, setMarketsAttempt] = useState(0);
+  const options = useScopeOptions(
+    holds(shell.permissions, GEOGRAPHY_READ_PERMISSION),
+    marketsAttempt,
+  );
 
   useEffect(() => {
     reporter.report({ kind: 'funnel', name: 'policy_opened', route: '/manage/policies/[policy]' });
@@ -236,7 +248,14 @@ export function PolicyScreen({ policyName }: { readonly policyName: string }) {
       </h1>
       <NotForRealData />
       <p>
-        <button type="button" onClick={refresh} disabled={reading}>
+        <button
+          type="button"
+          onClick={() => {
+            if (options.markets_state === 'failed') setMarketsAttempt((n) => n + 1);
+            refresh();
+          }}
+          disabled={reading}
+        >
           Read the versions again
         </button>
       </p>
@@ -298,7 +317,10 @@ export function PolicyScreen({ policyName }: { readonly policyName: string }) {
           )}
           {parameters === undefined ? (
             <p className="notice" data-testid="not-authorable">
-              No new version can be created here: the service does not declare this policy.
+              {state.data.policy !== undefined &&
+              notAuthorableReason(state.data.policy) === 'unknown_kind'
+                ? 'No new version can be created here: the policy uses a parameter kind this screen cannot author.'
+                : 'No new version can be created here: the service does not declare this policy.'}
             </p>
           ) : canCreate && context !== undefined ? (
             <VersionForm

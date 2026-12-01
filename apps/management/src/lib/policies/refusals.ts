@@ -88,7 +88,7 @@ export function policyRefusalOf(failure: ApiFailure): PolicyRefusal {
 const OWN_COPY: Readonly<Record<PolicyRefusalId, RefusalCopy>> = Object.freeze({
   request_invalid: {
     title: 'The server did not accept part of the version',
-    body: 'The fields it named are marked below. What you typed is kept. Nothing was written.',
+    body: 'Any field it named is marked below. What you typed is kept. Nothing was written.',
   },
   scope_invalid: {
     title: 'The server did not accept the scope',
@@ -96,7 +96,7 @@ const OWN_COPY: Readonly<Record<PolicyRefusalId, RefusalCopy>> = Object.freeze({
   },
   not_declared: {
     title: 'This policy is not declared by the service',
-    body: 'A version can be created only for a policy the service declares in code. Nothing was written. The policies were read again.',
+    body: 'A version can be created only for a policy the service declares in code. Nothing was written.',
   },
   actor_not_permitted: {
     title: 'Your account may not author policy versions',
@@ -112,7 +112,7 @@ const OWN_COPY: Readonly<Record<PolicyRefusalId, RefusalCopy>> = Object.freeze({
   },
   version_not_found: {
     title: 'That version was not found',
-    body: 'The versions were read again.',
+    body: 'Check the link, or open the policy again from the list.',
   },
   decision_not_found: {
     title: 'No decision with that identifier can be shown',
