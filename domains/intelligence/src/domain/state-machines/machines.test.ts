@@ -40,7 +40,7 @@ import {
  *  - every (state, operation) pair is driven through the REAL operation with inputs that satisfy
  *    every other rule, so a refusal can only be the table's (or, for the one gated edge, the
  *    OD-W9-11 gate's);
- *  - every (from, to) state pair is asserted legal or refused;
+ *  - every (from, to) state pair is legal exactly when the parsed specification draws it;
  *  - the `Forecast` drawing exists and no machine is built for it (OD-W9-16 A).
  */
 
@@ -225,13 +225,17 @@ describe('every (state, operation) pair through the real operation', () => {
   });
 });
 
-describe('every (from, to) state pair is legal exactly when a row moves it', () => {
-  test.each(MACHINES.map((m) => [m.aggregate, m] as const))('%s', (_name, machine) => {
+describe('every (from, to) state pair is legal exactly when the amended specification draws it', () => {
+  // independent of the table: the expectation comes from the parsed specification text
+  test.each([
+    ['Projection', PROJECTION_MACHINE],
+    ['Experiment', EXPERIMENT_MACHINE],
+  ] as const)('%s', (name, machine) => {
     const m = machine as MachineDefinition<string, string>;
+    const drawn = new Set(amendedSpecificationEdges(name));
     for (const from of m.states) {
       for (const to of m.states) {
-        const listed = m.transitions.some((t) => t.from === from && t.to === to);
-        expect(isLegalMove(m, from, to), `${from}>${to}`).toBe(listed);
+        expect(isLegalMove(m, from, to), `${from}>${to}`).toBe(drawn.has(`${from}>${to}`));
       }
     }
     expect(isLegalMove(PROJECTION_MACHINE, 'PENDING', 'STALE')).toBe(false);

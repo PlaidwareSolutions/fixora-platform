@@ -361,7 +361,7 @@ Carried from earlier registers and relevant here (references only, section 3): O
 
 ### G-INT-003-1 How an experiment ends other than by pause (lead item; raised by the FIX-INT-003 plan, section 6)
 
-- **Question.** Section 5 draws `DRAFT -> RUNNING -> PAUSED -> COMPLETED` only. May a paused experiment resume, may a running one complete without a pause, and may a draft that will never run be closed?
+- **Question.** Section 5 draws `DRAFT -> RUNNING -> PAUSED -> COMPLETED` only. May a paused experiment resume, may a running one complete without a pause, and may a draft that will never run be closed? Likewise for projections: the only way out of `PENDING` is `completeBuild` (no abandoning or rebuilding a projection that never completed its first build).
 - **Blocks.** Nothing while OD-W9-11 A stands (no experiment can run). The first founder-approved experiment.
 - **Placeholder (fails closed).** The chain as drawn: a pause is final and leads only to `COMPLETED`; a draft stays `DRAFT`. No edge is added by engineering (the FIX-GROW-003 review M-2 lesson).
 

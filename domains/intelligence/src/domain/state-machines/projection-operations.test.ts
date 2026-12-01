@@ -110,6 +110,12 @@ describe('invariant 6: a build or rebuild becomes CURRENT only when complete', (
         operation(projection(state, { eventId: IDS.headEvent, occurredAt: later(4) }), HEAD),
       ),
     ).toEqual(incomplete('WATERMARK_NOT_AT_HEAD'));
+    // review m-1: the head's instant but another event (events of one instant have no order)
+    expect(
+      refusal(() =>
+        operation(projection(state, { eventId: IDS.olderEvent, occurredAt: later(5) }), HEAD),
+      ),
+    ).toEqual(incomplete('WATERMARK_NOT_AT_HEAD'));
     // an empty source but something applied
     expect(refusal(() => operation(projection(state), EMPTY_HEAD))).toEqual(
       incomplete('WATERMARK_NOT_AT_HEAD'),
