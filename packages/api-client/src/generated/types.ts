@@ -604,6 +604,15 @@ export type RoleChangeRequestResponse = {
   readonly version: number;
 };
 
+/** The role catalog (FIX-MGMT-012 D-2), by key. */
+export type StaffRoleListResponse = {
+  readonly roles: ReadonlyArray<{
+    readonly role_key: string;
+    readonly role_kind: "customer" | "partner" | "staff";
+    readonly scope_type: "platform" | "market" | "organization";
+  }>;
+};
+
 /** One keyset page of role change requests. */
 export type RoleChangeRequestPageResponse = {
   readonly role_change_requests: readonly RoleChangeRequestResponse[];
@@ -4948,6 +4957,12 @@ export interface OperationTypes {
     readonly query: undefined;
     readonly body: DecideRoleChangeRequest;
     readonly data: RoleChangeRequestResponse;
+  };
+  readonly listRoles: {
+    readonly params: undefined;
+    readonly query: undefined;
+    readonly body: undefined;
+    readonly data: StaffRoleListResponse;
   };
   readonly renameServiceRegion: {
     readonly params: { readonly serviceRegionId: string; };

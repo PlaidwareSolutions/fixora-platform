@@ -209,6 +209,8 @@ describe('FIX-ID-005 authorisation through the API with the real Authorizer', ()
     revealUserContactDetails: () => ({ reason: 'Probe' }),
     listRoleAssignments: () => undefined,
     listRoleChangeRequests: () => undefined,
+    // FIX-MGMT-012: the role catalog
+    listRoles: () => undefined,
     proposeRoleChange: (_h, target) => ({
       kind: 'assign',
       user_id: target.userId,
