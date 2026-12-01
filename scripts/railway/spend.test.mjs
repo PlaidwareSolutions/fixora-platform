@@ -509,6 +509,16 @@ describe('main', () => {
     assert.equal(production.code, 2, production.output);
     assert.match(production.output, /no valid monitored budget/);
     assert.deepEqual(fake.calls, []);
+    // review m-2: once Production has a budget, it never overwrites the test environments' block
+    const budgeted = JSON.parse(
+      readFileSync(join(repoRoot, 'deploy/railway/production.json'), 'utf8'),
+    );
+    budgeted.budget = { monthlyDollars: 100, enforcement: 'monitored' };
+    const report = writeTemp(reportFixture());
+    const written = run(['--write', report], { manifest: budgeted, fake });
+    assert.equal(written.code, 2, written.output);
+    assert.match(written.output, /--write is refused for Production/);
+    assert.equal(readFileSync(report, 'utf8'), reportFixture());
     assert.equal(run(['--bogus']).code, 2);
     assert.equal(run(['extra']).code, 2);
     // A later --now wins over the one run() passes.

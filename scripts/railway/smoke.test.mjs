@@ -313,6 +313,7 @@ function world(options = {}) {
     main(argv, {
       out: (line) => lines.push(line),
       root: repoRoot,
+      ...(options.manifests === undefined ? {} : { manifests: options.manifests }),
       gh,
       railway,
       railwayConfig: configPath,
@@ -654,6 +655,31 @@ describe('smoke.mjs and Production (FIX-DEP-003; hand-off H-1 of FIX-DEP-008 D-4
     assert.deepEqual(w.calls.fetch, []);
     assert.deepEqual(w.sleeps, []);
     assert.match(w.lines.at(-1), /environment=production .*result=REFUSED/);
+  });
+
+  test('each half of the Production guard refuses on its own (review nit 6)', async () => {
+    const manifest = JSON.parse(
+      readFileSync(join(repoRoot, 'deploy/railway/production.json'), 'utf8'),
+    );
+    const ids = structuredClone(manifest);
+    for (const service of ids.services) service.region = 'us-east4-eqdc4a';
+    ids.budget = { monthlyDollars: 100, enforcement: 'monitored' };
+    ids.recovery = { ...ids.recovery, providerBackups: 'daily', pitr: true };
+    const decided = structuredClone(ids);
+    decided.workspace.id = 'ws';
+    decided.project.id = 'prj';
+    decided.environment.id = 'env';
+    decided.budget = null;
+    for (const [label, railway, pattern] of [
+      ['only the IDs unset', ids, /workspace ID, project ID, environment ID are not set/],
+      ['only the budget unset', decided, /Production manifest's budget are not set/],
+    ]) {
+      const w = world({ manifests: { railway } });
+      assert.equal(await w.run(['--environment', 'production', '--sha', SHA]), 2, label);
+      assert.match(w.text(), pattern, label);
+      assert.deepEqual(w.calls.gh, [], label);
+      assert.deepEqual(w.calls.railway, [], label);
+    }
   });
 });
 

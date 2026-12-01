@@ -1474,6 +1474,18 @@ const PRODUCTION_NO_STORAGE = Object.freeze([
 export const PRODUCTION_MIGRATION_SEALED = 'DATABASE_MIGRATION_URL';
 
 /**
+ * The only sealed names a Production service may list while every adapter is off (FIX-DEP-003 D-5,
+ * review M-1): the API's migration login, and the web clients' public sign-in token name (exempt from
+ * the template rule, inert while `PUBLIC_AUTH_PROVIDER` is `none`). Every other service seals nothing.
+ */
+export const PRODUCTION_SEALED_ALLOWED = Object.freeze({
+  'fixora-api': Object.freeze([PRODUCTION_MIGRATION_SEALED]),
+  'homeowner-web': Object.freeze(['PUBLIC_AUTH_PROVIDER_PUBLIC_TOKEN']),
+  'technician-web': Object.freeze(['PUBLIC_AUTH_PROVIDER_PUBLIC_TOKEN']),
+  'contractor-web': Object.freeze(['PUBLIC_AUTH_PROVIDER_PUBLIC_TOKEN']),
+});
+
+/**
  * `RAILWAY_PRODUCTION` (FIX-DEP-003 D-5): the rules a Production manifest meets beyond every other
  * rule. Every adapter starts off (`PRODUCTION_ADAPTERS_OFF`), no service holds a storage key, and
  * `fixora-api` seals the migration login (FIX-DEP-008 D-2). Empty for any other environment.
@@ -1499,6 +1511,17 @@ export function checkProduction(manifest) {
       if (Object.hasOwn(variables, key)) {
         fail(
           `${key} is set: Production has no object store until the owner's R2 exists (OD-W11-03)`,
+        );
+      }
+    }
+    // review M-1: a sealed name is set by the owner in the dashboard and read by `verify` by presence
+    // only, so an adapter or storage key moved into `sealedVariables` would escape every rule above.
+    // Production seals only the names it needs while every adapter is off (FIX-PROD-008 widens it).
+    const allowedSealed = PRODUCTION_SEALED_ALLOWED[service?.name] ?? [];
+    for (const name of sealedNamesOf(service)) {
+      if (!allowedSealed.includes(name)) {
+        fail(
+          `seals ${name}: Production seals only ${allowedSealed.length > 0 ? allowedSealed.join(', ') : 'nothing'} on this service until an adapter is switched on (FIX-PROD-008)`,
         );
       }
     }

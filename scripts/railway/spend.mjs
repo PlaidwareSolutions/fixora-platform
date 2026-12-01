@@ -532,6 +532,13 @@ export function main(
     if (shared && spend.status !== 'not-provisioned') printProjects(reads, out);
     printSpend(spend, shared ? [] : reads[0].services, out);
     if (parsed.values.write !== undefined) {
+      // review m-2: the report has one hosting-spend block, the test environments' shared budget;
+      // Production's own budget never overwrites it (a block of its own comes with FIX-DEP-003 Part 2)
+      if (manifest?.environment?.name === 'production') {
+        throw new Refusal(
+          "--write is refused for Production: the report holds the test environments' budget only",
+        );
+      }
       const path = resolve(base, parsed.values.write);
       let text;
       try {

@@ -3760,6 +3760,31 @@ describe('deploy/railway/production.json (FIX-DEP-003)', () => {
       (m) => (byName(m, 'fixora-api').sealedVariables = []),
       'RAILWAY_PRODUCTION fixora-api',
     ],
+    // review M-1: an adapter or storage key moved into sealedVariables escapes no rule
+    ...[
+      ['fixora-api', 'AUTH_PROVIDER'],
+      ['fixora-api', 'EMAIL_PROVIDER'],
+      ['fixora-worker', 'EMAIL_PROVIDER'],
+      ['fixora-worker', 'FULFILLMENT_MATCHING_ENABLED'],
+      ['fixora-ai-worker', 'DIAGNOSIS_PROCESSING'],
+      ['fixora-ai-worker', 'DIAGNOSIS_AI_PROVIDER'],
+      ['fixora-api', 'R2_ACCOUNT_ID'],
+      ['fixora-api', 'R2_BUCKET'],
+      ['fixora-api', 'R2_ACCESS_KEY'],
+      ['fixora-api', 'R2_SECRET_KEY'],
+      ['fixora-api', 'STORAGE_SIGNED_URL_TTL_SECONDS'],
+      ['homeowner-web', 'PUBLIC_AUTH_PROVIDER'],
+      ['homeowner-web', 'PUBLIC_STORAGE_ORIGIN'],
+      ['homeowner-web', 'PUBLIC_API_BASE_URL'],
+    ].map(([service, key]) => [
+      `${key} sealed on ${service}`,
+      (m) => {
+        const target = byName(m, service);
+        if (target.variables) delete target.variables[key];
+        target.sealedVariables = [...(target.sealedVariables ?? []), key];
+      },
+      `RAILWAY_PRODUCTION ${service}`,
+    ]),
     [
       'an API origin while the API has no Production host',
       (m) => (byName(m, 'homeowner-web').variables.PUBLIC_API_BASE_URL = 'https://api.example.com'),

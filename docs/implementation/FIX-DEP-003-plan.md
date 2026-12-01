@@ -28,7 +28,7 @@ DONE only with Part 2.**
 | F5 | The edge baseline admits `development` and `staging` only, by decision D1 of FIX-SEC-002, and its own tests refuse `production` | `platform/security/src/edge-baseline.ts` `EDGE_ENVIRONMENTS`; `edge-baseline.test.ts` | This row does not widen the security baseline; Production binds nothing until FIX-SEC-002 covers it (D-7, H-2) |
 | F6 | Cloudflare zone-wide writes need `dedicatedNonProduction: true` | `scripts/cloudflare/apply.mjs` (D5 of FIX-DEP-004) | A Production zone cannot take the TLS settings until that rule is amended under the owner's zone decision (H-3) |
 | F7 | The web clients' template keys are all required by the rules; `PUBLIC_API_BASE_URL` and `PUBLIC_TECHNICIAN_APP_ORIGIN` name another role's host; `PUBLIC_STORAGE_ORIGIN` names the R2 account | `serviceKeys`; the apps' `.env.example` | With no Production host and no R2, those keys have no value to hold (D-6) |
-| F8 | Every adapter has an off value: `AUTH_PROVIDER` `unselected` (the default), `PUBLIC_AUTH_PROVIDER` `none`, `EMAIL_PROVIDER` `none`, `DIAGNOSIS_AI_PROVIDER` `none`, `DIAGNOSIS_PROCESSING` `off`, `FULFILLMENT_MATCHING_ENABLED` `false`; storage is off while the five storage keys are absent | `platform/auth-stytch/src/config.ts`, the apps' public configs, `platform/storage/src/optional-config.ts` | AC-4 is enforceable in the manifest (D-5) |
+| F8 | Every adapter has an off value: `AUTH_PROVIDER` `unselected` (the default), `PUBLIC_AUTH_PROVIDER` `none`, `EMAIL_PROVIDER` `none`, `DIAGNOSIS_AI_PROVIDER` `none`, `DIAGNOSIS_PROCESSING` `off`, `FULFILLMENT_MATCHING_ENABLED` `false`; storage is off while the five storage keys are absent; the rule refuses the three plain storage keys in `variables` and, after review M-1, every storage and adapter key in `sealedVariables` | `platform/auth-stytch/src/config.ts`, the apps' public configs, `platform/storage/src/optional-config.ts` | AC-4 is enforceable in the manifest (D-5) |
 | F9 | `db:migrate` requires `DATABASE_MIGRATION_URL` in Production (FIX-DEP-008 D-2) | `platform/database/src/cli.ts` | The Production API seals it (D-5) |
 
 ## 2. Decisions
@@ -53,6 +53,9 @@ DONE only with Part 2.**
 | H-2 | FIX-SEC-002 (security owner) | The edge baseline names Production, with Production's thresholds, before any Production host is bound (`EDGE_ENVIRONMENTS`, decision D1) |
 | H-3 | FIX-DEP-003 Part 2 with OD-W11-04 | Zone-wide writes on a Production zone (`dedicatedNonProduction: false`) need FIX-DEP-004 D5 amended under the owner's zone decision |
 | H-4 | OD-W11-05 | The Production recovery posture amends `RAILWAY_RECOVERY`; until then Production cannot be applied |
+| H-5 | FIX-DEP-003 Part 2 | `verify` reports a sealed name absent only through a `SEALED_SELECTORS` entry; `DATABASE_MIGRATION_URL` has none, so its live presence is checked at the sealing session and an always-on Production selector is added before the first `apply` (review m-3) |
+| H-6 | OD-W11-03 | The Railway workspace: the rules compare project and environment, not the workspace, so Production may sit in the shared client workspace or in Fixora's own; that is OD-W11-03's question, and a spend readout block of Production's own comes with it (`spend.mjs --write` refuses Production meanwhile) (review m-2, m-4) |
+| H-7 | FIX-PROD-008 | Email: `RAILWAY_EMAIL_BUDGET` (ADR-0020) sums every environment's sending limits against one provider account, Production included. Production sends nothing while `EMAIL_PROVIDER` is `none`; whether it gets its own provider account is decided when email is switched on there (review m-4) |
 
 ## 4. Tests and break-by-hand
 
@@ -79,6 +82,9 @@ Each new rule broken by hand, the named tests then failing (2026-12-01):
 | B8 | r2.mjs location refusal removed | 1 |
 | B9 | a `null` Production budget is a finding | 1 |
 | B10 | `dedicatedNonProduction: true` passes for Production | 1 |
+| B11 | Production sealed-name allow-list removed (review M-1) | 14 |
+| B12 | `spend.mjs --write` Production refusal removed | 2 (spend.test.mjs) |
+| B13 | the smoke guard's IDs half removed | 2 (smoke.test.mjs) |
 
 ## 5. Acceptance criteria
 
@@ -95,3 +101,17 @@ Each new rule broken by hand, the named tests then failing (2026-12-01):
 `spend.test.mjs` "a report that cannot be written", which fails only because the container runs as
 root), `pnpm run format:check`, `pnpm run secrets:scan`, `pnpm run test:architecture`, and
 `node scripts/progress-metrics.mjs --check`; CI on the head.
+
+## 7. Review record
+
+Independent HIGH review of `9cfb7ec3` (2026-12-01): no fail-open live-call path; no regression to
+Development or Staging. One major and four minors, all fixed in the fix round:
+
+| Finding | Fix |
+| --- | --- |
+| M-1 an adapter or storage key moved into `sealedVariables` escaped `RAILWAY_PRODUCTION` (`verify` reads sealed names by presence only) | `PRODUCTION_SEALED_ALLOWED`: only `DATABASE_MIGRATION_URL` on the API and `PUBLIC_AUTH_PROVIDER_PUBLIC_TOKEN` on the three public web clients; fourteen new violation tests; broken by hand (B11) |
+| m-2 `spend.mjs --write` for Production would overwrite the test environments' block | refused for Production, tested (B12) |
+| m-3 no live check of `DATABASE_MIGRATION_URL` | hand-off H-5 |
+| m-4 the workspace and the email account are shared implicitly | hand-offs H-6, H-7 |
+| m-5 stale environment lists in both READMEs | updated |
+| nits: the smoke guard's halves; plan F8 | a test per half; F8 reworded |
