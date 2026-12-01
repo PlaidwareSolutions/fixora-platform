@@ -18,6 +18,7 @@ import {
   integrationConfiguredEvent,
   webhookDeliveryFailedEvent,
 } from './ecosystem-events.js';
+import { createDeliveriesForEvent, type DeliveryConsumerRuntime } from './delivery-consumers.js';
 import { runPerIntegration } from './jobs.js';
 import { createOutboxTransitionSink } from './outbox-sink.js';
 import { assertPartnerBody, partnerWebhookBody, partnerWebhookBytes } from './partner-webhook.js';
@@ -344,5 +345,36 @@ describe('the partner contract file matches the builder (plan D-6)', () => {
       expect(() => {
         assertPartnerBody(example);
       }).not.toThrow();
+  });
+});
+
+describe('the delivery consumer reads the entitlement FOR SHARE (plan D-8; FIX-ECO-001 hand-off)', () => {
+  test("the current entitlement is read with { lock: 'share' } in the consumer's transaction; none: nothing created", async () => {
+    const partnerId = randomUUID();
+    const integrationId = randomUUID();
+    const reads: unknown[][] = [];
+    const runtime = {
+      integrations: {
+        loadIntegration: () => Promise.resolve({ id: integrationId, partnerId }),
+        listOperatingIntegrations: () => Promise.reject(new Error('not reached')),
+        listWebhookEndpoints: () => Promise.reject(new Error('not reached')),
+      },
+      entitlements: {
+        findCurrentEntitlement: (...args: unknown[]) => {
+          reads.push(args);
+          return Promise.resolve(undefined);
+        },
+      },
+      deliveries: { createDeliveryForEvent: () => Promise.reject(new Error('not reached')) },
+    } as unknown as DeliveryConsumerRuntime;
+    const event = {
+      event_id: randomUUID(),
+      event_type: 'INTEGRATION_DEGRADED',
+      occurred_at: at.toISOString(),
+      payload: { partner_id: partnerId, integration_id: integrationId },
+    } as never;
+    const result = await createDeliveriesForEvent(runtime, TX, 'INTEGRATION_DEGRADED', event);
+    expect(result).toEqual({ effect: 'skipped', created: 0 });
+    expect(reads).toEqual([[TX, partnerId, 'INTEGRATION_DEGRADED', { lock: 'share' }]]);
   });
 });

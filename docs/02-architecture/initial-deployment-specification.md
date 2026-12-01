@@ -2961,3 +2961,7 @@ Recorded under the owner's standing delegation for specification amendments (202
 # Amendment 2026-12-01: the `growth` table list (FIX-GROW-001)
 
 Recorded under the owner's standing delegation for specification amendments (2026-11-03) and the decisions of founder round 27 (2026-11-28). The text above is unchanged and reads together with this note. The `growth` list is built as: `campaigns`, `campaign_versions`, `audience_definitions`, `segments`, `campaign_triggers`, `eligibility_rules`, `suppression_rules`, `campaign_runs`, `campaign_recipients`, `attributions`, `lifecycle_states` and `aggregate_operations` (the domain's idempotency keys, as in every domain schema). `offers` and `promotions` are not created (OD-W9-08 A: no monetary offer), and no experiment table is created (OD-W9-11 A). Migration `0108_growth-foundation.sql`, number allotted by the lead at merge.
+
+# Amendment 2026-12-01: the `ecosystem` table list (FIX-ECO-004)
+
+Recorded under the owner's standing delegation for specification amendments (2026-11-03), with the FIX-ECO-004 plan (`docs/implementation/FIX-ECO-004-plan.md`, decision D-14). The text above is unchanged and reads together with this note. The `ecosystem` list gains `attention_items`: an item needing a person, under OD-W10-14 A. Migration `0115_ecosystem-deliveries-and-attention.sql`; its number is a placeholder that the lead allots at merge. The six Ecosystem jobs run on an integration lane of their own inside `fixora-worker` (OD-W10-16 A), so no new deployable or queue is added.

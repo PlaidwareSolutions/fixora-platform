@@ -574,7 +574,7 @@ describe('FIX-ECO-004: events, deliveries and jobs against PostgreSQL', () => {
     await settle(w);
   });
 
-  test('AC-2: an unentitled, revoked or never-exposed event is never delivered', async () => {
+  test('AC-3: an unentitled, revoked or never-exposed event is never delivered', async () => {
     const unentitled = await world();
     await consume(DELIVERY_CONSUMERS.INTEGRATION_ACTIVATED, unentitled.activation);
     expect(await deliveriesOf(unentitled.activation.event_id)).toEqual([]);
@@ -603,7 +603,7 @@ describe('FIX-ECO-004: events, deliveries and jobs against PostgreSQL', () => {
     expect(await deliveriesOf(configuredOnly.activation.event_id)).toEqual([]);
   });
 
-  test("AC-2: an event goes only to its own partner's endpoints, never to another entitled partner", async () => {
+  test("AC-3: an event goes only to its own partner's endpoints, never to another entitled partner", async () => {
     const own = await world({ entitled: ['INTEGRATION_ACTIVATED'] });
     const other = await world({ entitled: ['INTEGRATION_ACTIVATED'] });
     await consume(DELIVERY_CONSUMERS.INTEGRATION_ACTIVATED, own.activation);
@@ -625,7 +625,7 @@ describe('FIX-ECO-004: events, deliveries and jobs against PostgreSQL', () => {
     return { ...w, deliveryId: delivery.id };
   }
 
-  test('AC-3: DeliverWebhook acknowledges on a 2xx; a replayed run calls the partner no more', async () => {
+  test('AC-2: DeliverWebhook acknowledges on a 2xx; a replayed run calls the partner no more', async () => {
     const p = await pending();
     partner.script('deliver', answer.success(204));
     const before = partner.calls.deliver;

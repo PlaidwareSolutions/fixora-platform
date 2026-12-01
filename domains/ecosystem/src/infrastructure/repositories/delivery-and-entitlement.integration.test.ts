@@ -332,4 +332,45 @@ describe('FIX-ECO-001: entitlements and webhook deliveries', () => {
     }
     expect((await inTx((tx) => deliveries.loadDelivery(tx, delivery.id)))?.state).toBe('SENT');
   });
+
+  test("FIX-ECO-004 D-8: a read with { lock: 'share' } makes a concurrent revocation wait for the reader's commit", async () => {
+    const partner = await inTx((tx) => createPartner(tx));
+    const granted = await inTx((tx) =>
+      entitlements.grantEntitlement(tx, {
+        partnerId: partner.id,
+        entitlementKey: 'INTEGRATION_DISABLED',
+        grantedByUserId: newId(),
+        grantReasonCode: 'SCRIPTED_TEST',
+        grantedAt: at,
+      }),
+    );
+    const revoke = (): Promise<unknown> =>
+      inTx(async (tx) => {
+        await tx.query(`SET LOCAL lock_timeout = '300ms'`);
+        return entitlements.revokeEntitlement(tx, {
+          id: granted.id,
+          version: 1,
+          revokedByUserId: newId(),
+          revokeReasonCode: 'SCRIPTED_TEST_DONE',
+          revokedAt: later(5),
+        });
+      });
+    // while the reader holds the row FOR SHARE, the revocation cannot take it (lock_not_available)
+    const blocked = await inTx(async (tx) => {
+      const current = await entitlements.findCurrentEntitlement(
+        tx,
+        partner.id,
+        'INTEGRATION_DISABLED',
+        { lock: 'share' },
+      );
+      expect(current?.id).toBe(granted.id);
+      return revoke().then(
+        () => undefined,
+        (error: unknown) => error,
+      );
+    });
+    expect(blocked).toMatchObject({ cause: { cause: { sqlstate: '55P03' } } });
+    // once the reader has committed, the same revocation goes through
+    await expect(revoke()).resolves.toMatchObject({ version: 2 });
+  });
 });

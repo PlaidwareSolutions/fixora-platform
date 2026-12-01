@@ -41,11 +41,27 @@ command checks its actor, version and operation id (`ecosystem.aggregate_operati
 only through the FIX-ECO-003 operations, and writes its rows, its audit row and its transition
 records in one transaction. The connection test goes through the FIX-ECO-006 partner port before
 any write and is stored as `PASSED`, `REFUSED` or `AMBIGUOUS`; only a stored pass activates.
-Transition records go to a pending seam until FIX-ECO-004 writes the outbox. No partner adapter is
+Transition records went to a pending seam until FIX-ECO-004 wrote the outbox. No partner adapter is
 composed in `fixora-api` on `main`. Migrations `identity-ecosystem-permissions` (seven
 `platform_admin` keys) and `ecosystem-application-columns` (the last test, endpoint retirement); the
 `ecosystem-aggregate-operation` retention class is active (30 days). Plan:
 `docs/implementation/FIX-ECO-002-plan.md`.
+
+**FIX-ECO-004 (events, consumers, jobs).** This requirement adds four things.
+
+- **The eight events.** The events of specification section 9 are registered at version 1 and written through the transactional outbox in the transaction of their state change (`createOutboxTransitionSink`). The composition refuses to start without an outbox.
+- **Three delivery consumers.** One per integration-health event (`INTEGRATION_ACTIVATED`, `INTEGRATION_DEGRADED` and `INTEGRATION_DISABLED`). Each creates one `PENDING` delivery per endpoint of the event's own partner, only under the partner's current entitlement, which it reads `FOR SHARE`. A consumer never calls a partner.
+- **Six jobs on an integration lane of their own in `fixora-worker`.** `DeliverWebhook`, `WebhookDeliveryRetry`, `PartnerHealthCheck`, `IntegrationSync`, `CatalogSync` and `ExternalIdentifierReconciliation`. They run one unit at a time per integration and at most four integrations at once.
+- **The OD-W10-14 fallback.** Every `FAILED_FINAL` and every job finding becomes one row in `ecosystem.attention_items`, holding closed codes and ids only.
+
+The partner body is the partner webhook contract version 1 (`contracts/schemas/partner-webhooks/`). It is rebuilt from the delivery's typed columns on every attempt, so no payload is stored. Migration `ecosystem-deliveries-and-attention` adds the following:
+
+- the attempt counter;
+- the body's source columns;
+- the attention table;
+- the test event type `WEBHOOK_TEST`.
+
+No partner adapter is composed in the worker on `main`, so a delivery or probe there is deferred. Plan: `docs/implementation/FIX-ECO-004-plan.md`.
 
 ## Aggregates
 
@@ -55,6 +71,7 @@ composed in `fixora-api` on `main`. Migrations `identity-ecosystem-permissions` 
 | Integration                                                  | `integrations`, `webhook_endpoints`, `integration_credential_refs`  | `version`; every child write bumps it          |
 | PartnerEntitlement                                           | `partner_entitlements`                                              | `version`                                      |
 | WebhookDelivery                                              | `webhook_deliveries`                                                | `version`; one delivery per event per endpoint |
+| AttentionItem (FIX-ECO-004)                                  | `attention_items`                                                   | append only; one per kind and subject          |
 | ExternalIdentifier, ExternalCatalogReference, SyncCheckpoint | `external_identifiers`, `external_catalog_refs`, `sync_checkpoints` | the sync time only moves forward               |
 
 ## Rules the schema holds
