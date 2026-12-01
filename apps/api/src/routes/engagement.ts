@@ -9,6 +9,8 @@ import {
   NOTIFICATION_DELIVERY_STATUS_READ,
   NOTIFICATION_MARK_READ,
   NOTIFICATION_READ,
+  REVIEW_READ,
+  REVIEW_SUBMIT,
   SUPPRESSION_CREATE,
 } from '@fixora/domain-engagement/application';
 import { VERSION_CONFLICT } from '@fixora/platform-database';
@@ -36,7 +38,9 @@ import { staffAccess } from '../http/staff-access.js';
  * (FIX-API-004). The actor is `request.actor`, never a body field. A command's non-participant
  * refusal answers exactly as the Authorizer's `AUTH_FORBIDDEN`, so another person's notice, an
  * unknown one and one not yet delivered are indistinguishable (the requirement's acceptance
- * criterion). The commands FIX-ENG-004's consumers, jobs and channels run have no route.
+ * criterion). The commands FIX-ENG-004's consumers, jobs and channels run have no route. FIX-HO-014
+ * Part 4 adds the private feedback of the person asked: their review of a work order and its one
+ * submission (`expected_version`; another person's review and none at all answer alike).
  */
 export interface EngagementRoutesOptions {
   readonly application: EngagementApplication;
@@ -220,7 +224,52 @@ export function engagementRoutes(options: EngagementRoutesOptions): RouteDefinit
       },
     }),
 
-    // ---- staff (platform administrators; plan D-10) ---------------------------------------------
+    // ---- the private feedback of the person asked (FIX-HO-014 Part 4, plan P4-6) ----------------
+    route({
+      method: 'GET',
+      path: '/work-orders/:workOrderId/review',
+      operationId: 'getWorkOrderReview',
+      permission: REVIEW_READ,
+      audience: 'recipient',
+      errors: [REQUEST_INVALID],
+      handle: async (request) =>
+        ok(
+          await queries.getReviewForWorkOrder(
+            actingUser(request).userId,
+            pathId(request, 'workOrderId', 'work_order_id'),
+          ),
+        ),
+    }),
+    route({
+      method: 'POST',
+      path: '/reviews/:reviewId/submit',
+      operationId: 'submitReview',
+      permission: REVIEW_SUBMIT,
+      audience: 'recipient',
+      versioned: true,
+      errors: [
+        REQUEST_INVALID,
+        VERSION_CONFLICT,
+        error('ENGAGEMENT_IDEMPOTENCY_MISMATCH'),
+        error('ENGAGEMENT_INVALID_STATE_TRANSITION'),
+        error('ENGAGEMENT_WRITE_CONFLICT'),
+      ],
+      handle: async (request) => {
+        const body = readBody(request.body, ['expected_version', 'answers']);
+        const result = await commands.submitReview(transactionOf(request), {
+          actor: actingUser(request),
+          operationId: crypto.randomUUID(),
+          reviewId: pathId(request, 'reviewId', 'review_id'),
+          ...(request.expectedVersion === undefined
+            ? {}
+            : { expectedVersion: request.expectedVersion }),
+          answers: body.answers,
+        });
+        return ok(result.data);
+      },
+    }),
+
+    // ---- staff (platform administrators; plan D-10)---------------------------------------------
     route({
       method: 'POST',
       path: '/manage/message-template-versions',

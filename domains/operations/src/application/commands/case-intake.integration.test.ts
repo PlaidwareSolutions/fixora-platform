@@ -352,6 +352,33 @@ describe('FIX-OPS-004 Part A1: the case intake against PostgreSQL', () => {
     expect((await signalsOf(first.id)).map((x) => x.eventId)).toEqual([later.event_id]);
   });
 
+  test.each(CASE_SIGNALS.map((d) => [d.consumer, d]))(
+    'FIX-OPS-005 D-8, %s: out of order, a signal older than the resolution opens a new case; both redelivered are skipped; one OPS_CASE_CREATED per case',
+    async (name, def) => {
+      const consumer = consumerOf(name);
+      const subjectId = newId();
+      const later = { ...signalFor(def, subjectId), occurred_at: '2026-11-30T12:00:00.000Z' };
+      const earlier = { ...signalFor(def, subjectId), occurred_at: '2026-11-30T09:00:00.000Z' };
+      const subjectType = def.subjectOf(later.payload)?.subjectType ?? '';
+      expect(await deliver(later, consumer)).toEqual({ outcome: 'applied', result: 'applied' });
+      const [first] = await casesAbout(subjectId, subjectType);
+      if (first === undefined) throw new Error('no case');
+      await takeAndResolve(first.id);
+      expect(await deliver(earlier, consumer)).toEqual({ outcome: 'applied', result: 'applied' });
+      expect(await deliver(earlier, consumer)).toEqual({ outcome: 'duplicate' });
+      expect(await handleAgain(later, consumer)).toBe('skipped');
+      expect(await handleAgain(earlier, consumer)).toBe('skipped');
+      const cases = await casesAbout(subjectId, subjectType);
+      expect(cases.map((c) => c.state)).toEqual(['RESOLVED', 'OPEN']);
+      for (const c of cases) {
+        const created = (await readOutboxEvents(db(), { aggregateId: c.id })).filter(
+          (e) => e.event_type === 'fixora.operations.ops_case_created',
+        );
+        expect(created, c.id).toHaveLength(1);
+      }
+    },
+  );
+
   test('D-7, D-9 concurrency: two signals about one subject delivered at once end with one working case, two signal records and one OPS_CASE_CREATED', async () => {
     const def = definition('operations.credential-expired');
     const consumer = consumerOf(def.consumer);
@@ -439,6 +466,7 @@ describe('FIX-OPS-004 Part A1: the case intake against PostgreSQL', () => {
         actions: manualActionRepository,
         escalationReasons: Object.freeze([]),
         manualActionKinds: Object.freeze([]),
+        manualActionReasons: Object.freeze({}),
         manualActionPorts: Object.freeze({}),
         manualActionPortTimeoutMs: 1000,
         logger,

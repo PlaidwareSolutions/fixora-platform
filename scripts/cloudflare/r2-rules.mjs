@@ -40,7 +40,10 @@ export const R2_CONFIG_DIR = 'deploy/cloudflare/r2';
 /** The R2 configuration of one environment. */
 export const r2ConfigPathOf = (environment) => `${R2_CONFIG_DIR}/${environment}.json`;
 
-/** The only environments an R2 configuration may target (D1); production is FIX-DEP-003's. */
+/**
+ * The environments an R2 configuration may target (D1; FIX-DEP-003 D-8 adds `production`: its own
+ * account, never a test environment's, and refused by `r2.mjs` while its account or location is unset).
+ */
 export const R2_ENVIRONMENTS = ENVIRONMENTS;
 
 /** Stable finding codes (D12); a finding never quotes a token, a key, a link or another bucket. */
@@ -222,8 +225,10 @@ export function bucketNameFindings(name, environment) {
       fail(`carries another environment's name ("${other}"); one bucket per environment (D2)`);
     }
   }
-  if (name.includes('prod')) {
-    fail('carries "prod" or "production"; production is FIX-DEP-003\'s and the owner\'s (D1)');
+  if (environment !== 'production' && name.includes('prod')) {
+    fail(
+      'carries "prod" or "production"; only Production\'s own bucket does (D1, FIX-DEP-003 D-8)',
+    );
   }
   return found;
 }
@@ -242,7 +247,9 @@ function checkBucket(config, fail) {
   for (const item of bucketNameFindings(bucket.name, config.environment)) {
     fail(item.code, item.subject, item.message);
   }
-  if (!LOCATION_HINTS.includes(bucket.locationHint)) {
+  // FIX-DEP-003 D-8: Production's location is null until the owner decides where it lives (OD-W11-03)
+  const unsetInProduction = config.environment === 'production' && bucket.locationHint === null;
+  if (!unsetInProduction && !LOCATION_HINTS.includes(bucket.locationHint)) {
     fail('R2_LOCATION', 'bucket.locationHint', `must be one of ${LOCATION_HINTS.join(', ')} (D8)`);
   }
   if (bucket.jurisdiction !== JURISDICTION) {
@@ -348,11 +355,7 @@ export function checkR2Config(config, { fileName } = {}) {
     return findings;
   }
   if (!R2_ENVIRONMENTS.includes(config.environment)) {
-    fail(
-      'R2_ENVIRONMENT',
-      'environment',
-      `must be ${R2_ENVIRONMENTS.join(' or ')}; production is FIX-DEP-003's and the owner's (D1)`,
-    );
+    fail('R2_ENVIRONMENT', 'environment', `must be ${R2_ENVIRONMENTS.join(' or ')} (D1)`);
   } else if (fileName !== undefined && fileName !== `${config.environment}.json`) {
     fail('R2_ENVIRONMENT', 'environment', `the file is not named ${config.environment}.json`);
   }
@@ -393,6 +396,25 @@ export function checkR2Set(entries) {
           'R2_ENVIRONMENT',
           files.join(', '),
           `each declares ${environment}; one file per environment`,
+        ),
+      );
+    }
+  }
+  // FIX-DEP-003 D-8: Production's account is never the account of a test environment
+  const production = entries.filter(({ config }) => config?.environment === 'production');
+  for (const { fileName, config } of production) {
+    const account = config?.account?.id;
+    if (typeof account !== 'string') continue;
+    const shared = entries
+      .filter((entry) => entry.config?.environment !== 'production')
+      .filter((entry) => entry.config?.account?.id === account)
+      .map((entry) => entry.fileName);
+    if (shared.length > 0) {
+      findings.push(
+        finding(
+          'R2_ISOLATION',
+          [fileName, ...shared].join(', '),
+          'Production shares a Cloudflare account with a test environment; Production has its own (FIX-DEP-003 D-8)',
         ),
       );
     }

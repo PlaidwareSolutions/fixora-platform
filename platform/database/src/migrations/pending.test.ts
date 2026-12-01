@@ -269,6 +269,32 @@ describe('awaitMigrations (FIX-DEP-007 D4)', () => {
     });
   });
 
+  test('FIX-DEP-008 D-3: with refuseAhead a ledger ahead of the build rejects with DATABASE_MIGRATION_AHEAD', async () => {
+    const h = harness({ ledger: rows(1, 2, 3, 4, 5, 6, 7) });
+    const failure = await rejection(h.gate({ waitMs: 60_000, refuseAhead: true }, fakeClock()));
+    expect(failure.code).toBe('DATABASE_MIGRATION_AHEAD');
+    expect(failure.details).toEqual({ ahead_versions: ['0006', '0007'] });
+    expect(ledgerReads(h.driver)).toBe(1);
+    expect(h.records().find((r) => r.message === 'database migrations current')).toBeUndefined();
+    expect(h.records().find((r) => r.level === 'error')).toMatchObject({
+      message: 'database ledger is ahead of this build; not starting',
+      result: 'ahead-refused',
+      ahead_versions: ['0006', '0007'],
+      ledger_version: '0007',
+      bundled_version: '0005',
+    });
+  });
+
+  test('FIX-DEP-008 D-3: refuseAhead changes nothing for a current ledger, and must be a boolean', async () => {
+    const h = harness({ ledger: rows(1, 2, 3, 4, 5) });
+    await h.gate({ waitMs: 0, refuseAhead: true }, fakeClock());
+    expect(h.records().find((r) => r.message === 'database migrations current')).toBeDefined();
+    const bad = harness({ ledger: rows(1, 2, 3, 4, 5) });
+    await expect(
+      bad.gate({ waitMs: 0, refuseAhead: 'yes' as unknown as boolean }, fakeClock()),
+    ).rejects.toThrow(/refuseAhead must be a boolean/);
+  });
+
   test('an unreadable ledger is DATABASE_UNAVAILABLE and the connection is discarded', async () => {
     const h = harness({
       ledger: rows(1),

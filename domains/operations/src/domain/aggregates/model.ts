@@ -230,20 +230,38 @@ export interface OpsCaseRepository {
     subjectId: string,
   ): Promise<boolean>;
   listSignals(tx: Transaction, caseId: string): Promise<readonly OpsCaseSignal[]>;
-  /** FIX-OPS-002 D-2: a queue's cases that are not CLOSED, oldest first, at most `limit`. */
+  /**
+   * FIX-OPS-002 D-2: a queue's cases that are not CLOSED, oldest first, at most `limit`.
+   * FIX-OPSW-002 D-1: narrowed by `filter` (one state, a current assignee or none, newest first).
+   */
   listOpenCasesForQueue(
     tx: Transaction,
     queueId: string,
     limit: number,
+    filter?: QueueCaseFilter,
   ): Promise<readonly OpsCase[]>;
-  /** FIX-OPS-002 D-2: per queue holding any, the count and oldest `opened_at` of cases not CLOSED. */
-  openCaseCountsByQueue(tx: Transaction): Promise<readonly QueueOpenCases[]>;
+  /**
+   * FIX-OPS-002 D-2: per queue holding any, the count and oldest `opened_at` of cases not CLOSED.
+   * FIX-OPSW-002 D-2: with `userId`, also how many of them hold that user's current assignment.
+   */
+  openCaseCountsByQueue(tx: Transaction, userId?: string): Promise<readonly QueueOpenCases[]>;
+}
+
+/** FIX-OPSW-002 D-1: the server-side filter of a queue's page. Every field is optional. */
+export interface QueueCaseFilter {
+  /** One state other than CLOSED. */
+  readonly state?: string;
+  /** `{ userId }`: that user's current assignment; `'NONE'`: no current assignment. */
+  readonly assignee?: { readonly userId: string } | 'NONE';
+  readonly newestFirst?: boolean;
 }
 
 export interface QueueOpenCases {
   readonly opsQueueId: string;
   readonly openCaseCount: number;
   readonly oldestOpenedAt: Date;
+  /** FIX-OPSW-002 D-2: 0 when no `userId` was given. */
+  readonly myCaseCount: number;
 }
 
 // ManualAction aggregate (decision D-8) ----------------------------------------------------------

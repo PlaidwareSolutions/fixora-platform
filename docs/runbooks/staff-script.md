@@ -42,6 +42,17 @@ The script prints the request, reads `GET /api/v1/me` and prints the **actor** (
 - **Refusals you will meet.** `AUTH_MULTI_FACTOR_REQUIRED` (the session has one factor), `AUTH_SESSION_TOO_OLD` (the session is older than 8 hours: sign in again), `AUTH_RECENT_SIGN_IN_REQUIRED` (a power action, such as approving or activating a policy version or clearing a block, needs a sign-in within 15 minutes), `AUTH_FORBIDDEN` (no staff role), and the domain's own fail-closed codes.
 - **Bodies with personal data** go in a file (`--body-file`), not on the command line.
 
+**Reason codes (founder round 34 item 4).** These calls take only a code from the owner's approved list. The server refuses any other code with 400 (`FULFILLMENT_REQUEST_INVALID` or `SUPPLY_REQUEST_INVALID`, naming `reason_code`):
+
+- `escalateManualDispatch`: `NO_ELIGIBLE_TECHNICIAN`, `TECHNICIAN_UNRESPONSIVE`, `CUSTOMER_SCHEDULING_CONFLICT`, `OUTSIDE_SERVICE_AREA`, `SAFETY_CONCERN`.
+- `takeOverServiceRequest`: `ASSIGNED_TECHNICIAN_SUSPENDED`, `TECHNICIAN_UNAVAILABLE`, `TECHNICIAN_DECLINED_LATE`, `CUSTOMER_REQUEST`, `SCHEDULE_AT_RISK`, `SAFETY_CONCERN`.
+- `rejectCredential`: `DOCUMENT_UNREADABLE`, `DOCUMENT_EXPIRED`, `NAME_MISMATCH`, `WRONG_DOCUMENT_TYPE`, `NOT_VERIFIABLE_WITH_ISSUER`.
+- `confirmPaymentReadiness`: `PAYEE_DETAILS_VERIFIED`.
+- `rejectTechnician`: `REQUIREMENTS_NOT_MET`, `BACKGROUND_CHECK_NOT_CLEARED`, `APPLICATION_INCOMPLETE`, `OUTSIDE_LAUNCH_AREA`.
+- `suspendTechnician`: `CREDENTIAL_EXPIRED`, `INSURANCE_LAPSED`, `SAFETY_INCIDENT_UNDER_REVIEW`, `COMPLAINT_UNDER_REVIEW`, `CONTRACTOR_REQUEST`.
+
+The other reason-taking calls keep the pattern check only.
+
 ## The record
 
 Two JSON lines per call, in `~/.local/state/fixora-staff/audit-<environment>.jsonl` (private to your user; `--audit-file` names another path): an `intent` line written before the request leaves and an `outcome` line after it. Each has the time, environment, actor id, operation, path, the body's key names and SHA-256, the idempotency key and the correlation id; the outcome adds the status and the error code. If the intent cannot be written, nothing is sent. An intent with no outcome (the run was interrupted) means the outcome is unknown: repeat the call with that line's idempotency key. If the outcome cannot be written after sending, the script says so and prints the line; keep it with the run evidence. The record holds no session, no body value and no answer body. The body hash is unsalted, so treat the file as internal: a small body (a version number, a known id) can be recovered from its hash. The script cannot call `findUsersByEmail` or `revealUserContactDetails` today (FIX-ID-009; non-idempotent POSTs, which it refuses); their bodies, an email address or a reason, would otherwise be hashed unsalted here and could be guessed back (G-ID-009-2). Attach the lines of a run to its evidence, and use the correlation id to find the API log line, the audit row and the outbox row of each step.
@@ -61,7 +72,7 @@ The ids below come from the answers of earlier steps or from the contractor and 
 | Find the records | `listTechnicianCredentials`, `listContractorCredentials` | `technicianId`, `contractorId` |
 | Verify each record | `startCredentialVerification`, then `verifyCredential` | `credentialId`; body `{"expected_version": n}` |
 | Confirm the steps | `confirmOnboardingStep` | `technicianId`, `step` (`identity`, `documents`, `training`, `sandbox`); body `{"expected_version": n}` |
-| Confirm payment readiness | `confirmPaymentReadiness` | `technicianId`; body `{"expected_version": n, "reason_code": "..."}` |
+| Confirm payment readiness | `confirmPaymentReadiness` | `technicianId`; body `{"expected_version": n, "reason_code": "PAYEE_DETAILS_VERIFIED"}` (the approved list, founder round 34 item 4; any other code is refused 400 `SUPPLY_REQUEST_INVALID`) |
 | Approve, then activate | `approveTechnician`, `activateTechnician` | `technicianId`; body `{"expected_version": n}` |
 | Read eligibility | `getTechnicianEligibility` | `technicianId` |
 | Clear a block (a second staff member) | `overrideEligibilityBlock` | `blockId`; body `{"clear_reason_code": "MANUAL_STAFF_CLEAR", "reason": "..."}` |

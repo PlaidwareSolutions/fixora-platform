@@ -130,7 +130,7 @@ describe('FIX-SUP-006: reference data, the post-review skill change and the tech
       c.confirmPaymentReadiness(tx, {
         ...base(),
         actor: user(staff),
-        body: { expected_version: technician.version, reason_code: 'FIXTURE_MANUAL' },
+        body: { expected_version: technician.version, reason_code: 'PAYEE_DETAILS_VERIFIED' },
       }),
     );
     for (const step of ['training', 'sandbox'] as const) {
@@ -591,7 +591,10 @@ describe('FIX-SUP-006: reference data, the post-review skill change and the tech
           actor: user(staff),
           operationId: newOperation(),
           technicianId: rejected.technician.id,
-          body: { expected_version: rejected.technician.version, reason_code: 'FIXTURE_REASON' },
+          body: {
+            expected_version: rejected.technician.version,
+            reason_code: 'REQUIREMENTS_NOT_MET',
+          },
         }),
       );
       expect(done.data.status).toBe('REJECTED');
@@ -634,7 +637,10 @@ describe('FIX-SUP-006: reference data, the post-review skill change and the tech
           actor: user(staff),
           operationId: newOperation(),
           technicianId: approved.technician.id,
-          body: { expected_version: approved.technician.version, reason_code: 'FIXTURE_REASON' },
+          body: {
+            expected_version: approved.technician.version,
+            reason_code: 'CREDENTIAL_EXPIRED',
+          },
         }),
       );
       expect(suspended.data.status).toBe('SUSPENDED');

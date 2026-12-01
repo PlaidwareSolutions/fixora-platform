@@ -102,3 +102,13 @@ export const NAVIGATION: readonly NavEntry[] = Object.freeze([
 export function navigationFor(permissions: readonly string[]): readonly NavEntry[] {
   return sharedNavigationFor(NAVIGATION, permissions);
 }
+
+/**
+ * The key of the Operations queue screens (FIX-OPSW-002 D-8: `listOpsQueues` and
+ * `listOpsQueueCases`). Presentation only: it decides whether the home shows the queues and whether
+ * the queue page mounts; every call is authorised by its route. A contract test ties it to the seed.
+ */
+export const OPS_QUEUE_PERMISSION = 'ops-queue.read';
+
+/** The key of the "Take" action (FIX-OPSW-002 D-5: `assignOpsCase`). Presentation only, as above. */
+export const OPS_CASE_ASSIGN_PERMISSION = 'ops-case.assign';

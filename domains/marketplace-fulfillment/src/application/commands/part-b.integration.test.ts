@@ -365,7 +365,7 @@ describe('FIX-FUL-002 Part B: offers, assignment and appointments', () => {
           actor: SYSTEM_MATCHING(),
           operationId: randomUUID(),
           requestId: seeded.requestId,
-          reasonCode: 'TEST_ESCALATION',
+          reasonCode: 'NO_ELIGIBLE_TECHNICIAN',
         }),
       );
       return seeded;
@@ -921,7 +921,7 @@ describe('FIX-FUL-002 Part B: offers, assignment and appointments', () => {
           actor: SYSTEM_MATCHING(),
           operationId: randomUUID(),
           requestId: seeded.requestId,
-          reasonCode: 'TEST_ESCALATION',
+          reasonCode: 'NO_ELIGIBLE_TECHNICIAN',
         }),
       );
       const assign = (technicianId: string) =>
@@ -959,7 +959,7 @@ describe('FIX-FUL-002 Part B: offers, assignment and appointments', () => {
           actor: SYSTEM_MATCHING(),
           operationId: randomUUID(),
           requestId: seeded.requestId,
-          reasonCode: 'TEST_ESCALATION',
+          reasonCode: 'NO_ELIGIBLE_TECHNICIAN',
         }),
       );
       world.hooks.identity = () => Promise.reject(new Error('down'));

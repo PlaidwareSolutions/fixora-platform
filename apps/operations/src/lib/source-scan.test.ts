@@ -46,21 +46,24 @@ const notFixture = (path: string): boolean => !/(^|\/)fixtures\.ts$/.test(path);
 
 describe('source scans', () => {
   it.each([
-    ['ops/ai-review', 'DiagnosisReviewOnly'],
-    ['ops/credentials', 'CredentialReviewOnly'],
-    ['ops/dispatch', 'DispatchExceptionsOnly'],
-  ])(
+    ['ops/ai-review', 'DiagnosisReviewOnly', 2],
+    ['ops/credentials', 'CredentialReviewOnly', 2],
+    ['ops/dispatch', 'DispatchExceptionsOnly', 2],
+    // FIX-OPSW-002 D-8: one page so far (the case page is FIX-OPSW-010's)
+    ['ops/queues', 'QueuesOnly', 1],
+  ] as const)(
     'every page under app/%s wraps its whole screen in %s, and never in another gate (founder round 32)',
-    (dir, gate) => {
+    (dir, gate, least) => {
       const others = [
         'DiagnosisReviewOnly',
         'CredentialReviewOnly',
         'DispatchExceptionsOnly',
+        'QueuesOnly',
       ].filter((g) => g !== gate);
       const pages = PAGES.filter(
         ({ path }) => path.startsWith(`app/${dir}/`) && path.endsWith('/page.tsx'),
       );
-      expect(pages.length).toBeGreaterThanOrEqual(2);
+      expect(pages.length).toBeGreaterThanOrEqual(least);
       for (const { path, text } of pages) {
         const code = text.replace(/\/\*[\s\S]*?\*\//g, '');
         expect(code, path).toContain(`import { ${gate} } from`);
@@ -114,7 +117,7 @@ describe('source scans', () => {
     expect(loose).toEqual([]);
   });
 
-  it('calls exactly the operations of the shell, the review screens, (FIX-OPSW-007) the credential review screens and (FIX-OPSW-006) the dispatch screens, only from lib/ (AC-11; the admission check reads the queue, FIX-SEC-004 D7)', () => {
+  it('calls exactly the operations of the shell, the review screens, (FIX-OPSW-007) the credential review screens, (FIX-OPSW-006) the dispatch screens and (FIX-OPSW-002) the queue screens, only from lib/ (AC-11; the admission check reads the queue, FIX-SEC-004 D7)', () => {
     const calls = SOURCES.flatMap(({ path, text }) =>
       [...text.matchAll(/\.call\(\s*'([A-Za-z]+)'/g)].map((m) => `${path}:${m[1] ?? ''}`),
     ).sort();
@@ -139,6 +142,9 @@ describe('source scans', () => {
       'suspendTechnician',
       'verifyCredential',
     ].map((operation) => `lib/credentials/credential-api.ts:${operation}`);
+    const queues = ['assignOpsCase', 'listOpsQueueCases', 'listOpsQueues'].map(
+      (operation) => `lib/queues/queues-api.ts:${operation}`,
+    );
     const dispatch = [
       'assignTechnician',
       'escalateManualDispatch',
@@ -166,6 +172,7 @@ describe('source scans', () => {
         'lib/review/review-api.ts:startHumanReview',
         ...credentials,
         ...dispatch,
+        ...queues,
       ].sort(),
     );
   });

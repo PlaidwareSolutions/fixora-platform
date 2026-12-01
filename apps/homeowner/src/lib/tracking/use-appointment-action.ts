@@ -64,7 +64,7 @@ export function useAppointmentAction(appointmentId: string) {
             kind: 'funnel',
             name: step === 'reschedule' ? 'appointment_rescheduled' : 'appointment_cancelled',
             route: window.location.pathname,
-            state: 'confirmed',
+            correlationId: outcome.intent.correlationId,
           });
           return outcome.data.appointment.id;
         }

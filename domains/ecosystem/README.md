@@ -31,15 +31,50 @@ nothing and accepts no inbound event; a delivery is created and attempted only u
 entitlement. `saveIntegrationState` and `saveDeliveryState` accept only a change an operation
 minted. No migration, route, event or job (`docs/implementation/FIX-ECO-003-plan.md`).
 
+**FIX-ECO-002 (commands and queries).** `src/application/` holds the staff commands (create a
+partner, grant and revoke an entitlement, map an external identifier, create, configure, test,
+activate, degrade, recover and disable an integration, register and retire a webhook endpoint,
+rotate a credential reference, sync one catalogue page), the queries and the inbound recorder
+`RecordInboundWebhook`, composed by `composeEcosystemApplication` on the `./application` entry and
+served by `fixora-api` under `/api/v1/manage/partners` and `/api/v1/manage/integrations`. Every
+command checks its actor, version and operation id (`ecosystem.aggregate_operations`), moves state
+only through the FIX-ECO-003 operations, and writes its rows, its audit row and its transition
+records in one transaction. The connection test goes through the FIX-ECO-006 partner port before
+any write and is stored as `PASSED`, `REFUSED` or `AMBIGUOUS`; only a stored pass activates.
+Transition records went to a pending seam until FIX-ECO-004 wrote the outbox. No partner adapter is
+composed in `fixora-api` on `main`. Migrations `identity-ecosystem-permissions` (seven
+`platform_admin` keys) and `ecosystem-application-columns` (the last test, endpoint retirement); the
+`ecosystem-aggregate-operation` retention class is active (30 days). Plan:
+`docs/implementation/FIX-ECO-002-plan.md`.
+
+**FIX-ECO-004 (events, consumers, jobs).** This requirement adds four things.
+
+- **The eight events.** The events of specification section 9 are registered at version 1 and written through the transactional outbox in the transaction of their state change (`createOutboxTransitionSink`). The composition refuses to start without an outbox.
+- **Three delivery consumers.** One per integration-health event (`INTEGRATION_ACTIVATED`, `INTEGRATION_DEGRADED` and `INTEGRATION_DISABLED`). Each creates one `PENDING` delivery per endpoint of the event's own partner, only under the partner's current entitlement, which it reads `FOR SHARE`. A consumer never calls a partner.
+- **Six jobs on an integration lane of their own in `fixora-worker`.** `DeliverWebhook`, `WebhookDeliveryRetry`, `PartnerHealthCheck`, `IntegrationSync`, `CatalogSync` and `ExternalIdentifierReconciliation`. They run one unit at a time per integration and at most four integrations at once.
+- **The OD-W10-14 fallback.** Every `FAILED_FINAL` and every job finding becomes one row in `ecosystem.attention_items`, holding closed codes and ids only.
+
+The partner body is the partner webhook contract version 1 (`contracts/schemas/partner-webhooks/`). It is rebuilt from the delivery's typed columns on every attempt, so no payload is stored. Migration `ecosystem-deliveries-and-attention` adds the following:
+
+- the attempt counter;
+- the body's source columns;
+- the attention table;
+- the test event type `WEBHOOK_TEST`.
+
+No partner adapter is composed in the worker on `main`, so a delivery or probe there is deferred. Plan: `docs/implementation/FIX-ECO-004-plan.md`.
+
+**FIX-ECO-005 (authorization, policy, audit and failure tests).** Two staff routes complete the OD-W10-14 fallback: `GET /api/v1/manage/integrations/attention-items` (`ListAttentionItems`, key `ecosystem.attention-item.read`) and `POST .../attention-items/{id}/resolve` (`ResolveAttentionItem`, key `ecosystem.attention-item.resolve`, a power action). A resolution is written once, audited, and moves nothing else. Migration `ecosystem-attention-resolution` adds the three resolution columns, a guard that admits only that write, and makes the open key partial. Migration `identity-ecosystem-attention-permissions` seeds the two keys for `platform_admin`. The evidence is the authorization matrix (`apps/api/src/ecosystem-matrix.integration.test.ts`), the entitlement, secret and failure batteries, and the OD-W10-11 policy-version test. Plan: `docs/implementation/FIX-ECO-005-plan.md`.
+
 ## Aggregates
 
-| Aggregate                                                    | Tables                                                              | Concurrency                                    |
-| ------------------------------------------------------------ | ------------------------------------------------------------------- | ---------------------------------------------- |
-| Partner                                                      | `partners`, `partner_organizations`                                 | append only; no version                        |
-| Integration                                                  | `integrations`, `webhook_endpoints`, `integration_credential_refs`  | `version`; every child write bumps it          |
-| PartnerEntitlement                                           | `partner_entitlements`                                              | `version`                                      |
-| WebhookDelivery                                              | `webhook_deliveries`                                                | `version`; one delivery per event per endpoint |
-| ExternalIdentifier, ExternalCatalogReference, SyncCheckpoint | `external_identifiers`, `external_catalog_refs`, `sync_checkpoints` | the sync time only moves forward               |
+| Aggregate                                                    | Tables                                                              | Concurrency                                                            |
+| ------------------------------------------------------------ | ------------------------------------------------------------------- | ---------------------------------------------------------------------- |
+| Partner                                                      | `partners`, `partner_organizations`                                 | append only; no version                                                |
+| Integration                                                  | `integrations`, `webhook_endpoints`, `integration_credential_refs`  | `version`; every child write bumps it                                  |
+| PartnerEntitlement                                           | `partner_entitlements`                                              | `version`                                                              |
+| WebhookDelivery                                              | `webhook_deliveries`                                                | `version`; one delivery per event per endpoint                         |
+| AttentionItem (FIX-ECO-004, FIX-ECO-005)                     | `attention_items`                                                   | one open per kind, subject and reason; resolved once (compare-and-set) |
+| ExternalIdentifier, ExternalCatalogReference, SyncCheckpoint | `external_identifiers`, `external_catalog_refs`, `sync_checkpoints` | the sync time only moves forward                                       |
 
 ## Rules the schema holds
 
@@ -66,13 +101,15 @@ minted. No migration, route, event or job (`docs/implementation/FIX-ECO-003-plan
 - The public surface is the exports map only: `@fixora/domain-ecosystem` resolves to
   `src/contracts/public.ts` (the closed vocabularies) and `@fixora/domain-ecosystem/events` to
   `src/contracts/events.ts` (the consumed event type only; published events arrive with
-  FIX-ECO-004); `@fixora/domain-ecosystem/application` (the worker composition, importable only from
-  `apps/`). The `domain/`, `application/` and
+  FIX-ECO-004); `@fixora/domain-ecosystem/application` (the worker composition and, since
+  FIX-ECO-002, the staff application, importable only from `apps/`). The `domain/`, `application/` and
   `infrastructure/` layers are internal and cannot be imported by another package.
 - No dependency on another domain package. The repositories name only `ecosystem.*` tables and
   take the caller's `Transaction`; `boundary.test.ts` scans the SQL text and imports. The audit,
-  events, idempotency and retention packages are allowed in `src/application/` and
-  `src/contracts/application.ts` only.
+  events, idempotency and retention packages, and since FIX-ECO-002 the adapters, auth,
+  integrations and observability packages, are allowed in `src/application/` and
+  `src/contracts/application.ts` only. A partner is called only through the FIX-ECO-006
+  `PartnerPort`.
 - Other domains never write the `ecosystem` schema, and this domain never writes theirs.
 
 ## Tests

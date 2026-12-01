@@ -74,6 +74,7 @@ interface Fixture {
   readonly id: string;
   readonly attemptId?: string;
   readonly reviewId?: string;
+  readonly workOrderId?: string;
 }
 
 interface Row {
@@ -269,14 +270,22 @@ describe('FIX-ENG-005: the Engagement command-level authorization matrix', () =>
       key: 'commands.submitReview',
       stage: 'REVIEW',
       allow: ['recipient'],
-      // the person asked passes the actor check and meets OD-ENG-001-01's refusal
-      allowed: 'ENGAGEMENT_REVIEW_SUBMISSION_UNDECIDED',
+      // FIX-HO-014 P4-3: the person asked submits; anyone else, staff included, the one answer
+      allowed: 'changed',
       denied: (shape) =>
         shape === 'otherUser' || shape === 'staffUser'
           ? 'ENGAGEMENT_ACTOR_NOT_PERMITTED'
           : USER_ONLY,
       run: (a, f) =>
-        uow((tx) => app().commands.submitReview(tx, { actor: a, reviewId: f.reviewId })),
+        uow((tx) =>
+          app().commands.submitReview(tx, {
+            actor: a,
+            operationId: newId(),
+            reviewId: f.reviewId,
+            expectedVersion: 1,
+            answers: { problem_fixed: 'YES' },
+          }),
+        ),
     },
     {
       key: 'deliverInApp',
@@ -414,6 +423,20 @@ describe('FIX-ENG-005: the Engagement command-level authorization matrix', () =>
         return review.id === f.reviewId ? { outcome: 'read' } : review;
       },
     },
+    {
+      // FIX-HO-014 P4-5: the person asked reads their own request of the work order
+      key: 'queries.getReviewForWorkOrder',
+      stage: 'REVIEW',
+      allow: ['recipient'],
+      allowed: 'read',
+      denied: () => 'ENGAGEMENT_ACTOR_NOT_PERMITTED',
+      run: async (_a, f, userId) => {
+        const review = await inContext(() =>
+          app().queries.getReviewForWorkOrder(userId, f.workOrderId ?? newId()),
+        );
+        return review.id === f.reviewId ? { outcome: 'read' } : review;
+      },
+    },
   ];
 
   const QUERY = (row: Row) => row.key.startsWith('queries.');
@@ -441,8 +464,8 @@ describe('FIX-ENG-005: the Engagement command-level authorization matrix', () =>
       ...Object.keys(a.retryDelivery).map((k) => `retryDelivery.${k}`),
     ].sort();
     expect(ROWS.map((r) => r.key).sort()).toEqual(keys);
-    // FIX-ENG-006: + deliverEmail, processEmailDeliveryWebhook
-    expect(keys).toHaveLength(18);
+    // FIX-ENG-006: + deliverEmail, processEmailDeliveryWebhook; FIX-HO-014 Part 4: + getReviewForWorkOrder
+    expect(keys).toHaveLength(19);
   });
 
   async function fixture(row: Row): Promise<Fixture> {
@@ -450,14 +473,15 @@ describe('FIX-ENG-005: the Engagement command-level authorization matrix', () =>
     if (row.stage === 'NONE') return { recipient: newId(), id: newId() };
     if (row.stage === 'REVIEW') {
       const recipient = newId();
+      const workOrderId = newId();
       const review = await uow((tx) =>
         app().commands.requestReview(tx, {
           actor: actorOf('engagement.work-completed'),
-          workOrderId: newId(),
+          workOrderId,
           requestedOfUserId: recipient,
         }),
       );
-      return { recipient, id: newId(), reviewId: review.aggregateId };
+      return { recipient, id: newId(), reviewId: review.aggregateId, workOrderId };
     }
     return noticeAt(world(), inTx, row.stage);
   }
@@ -528,6 +552,12 @@ describe('FIX-ENG-005: the Engagement command-level authorization matrix', () =>
     const review = (userId: string, id: string) =>
       refusedWith(inContext(() => app().queries.getReview(userId, id)));
     expect(await review(delivered.recipient, newId())).toBe('ENGAGEMENT_ACTOR_NOT_PERMITTED');
+    // FIX-HO-014 P4-5: a work order with no feedback request answers as another person's does
+    expect(
+      await refusedWith(
+        inContext(() => app().queries.getReviewForWorkOrder(delivered.recipient, newId())),
+      ),
+    ).toBe('ENGAGEMENT_ACTOR_NOT_PERMITTED');
     expect(await fingerprint(db, READERS, [delivered.recipient])).toBe(before);
   });
 });

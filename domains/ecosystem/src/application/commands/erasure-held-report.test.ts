@@ -21,8 +21,6 @@ import {
  * integration suite proves the row it writes and that no ecosystem row is touched.
  */
 const RECORD_BLOCKER = 'OD-W10-07 (counsel annex when a real partner exists; FD-14 follow-up F-4)';
-const KEY_BLOCKER =
-  'FIX-ECO-002 (the expiry operation and its worker binding; FIX-ECO-001 plan section 7)';
 const ECOSYSTEM_TABLES = [
   ['ecosystem.partners', 'ecosystem-partner', RECORD_BLOCKER],
   ['ecosystem.partner_organizations', 'ecosystem-partner-organization', RECORD_BLOCKER],
@@ -34,26 +32,37 @@ const ECOSYSTEM_TABLES = [
   ['ecosystem.external_identifiers', 'ecosystem-external-identifier', RECORD_BLOCKER],
   ['ecosystem.external_catalog_refs', 'ecosystem-external-catalog-ref', RECORD_BLOCKER],
   ['ecosystem.sync_checkpoints', 'ecosystem-sync-checkpoint', RECORD_BLOCKER],
-  ['ecosystem.aggregate_operations', 'ecosystem-aggregate-operation', KEY_BLOCKER],
+  // FIX-ECO-004 D-14
+  ['ecosystem.attention_items', 'ecosystem-attention-item', RECORD_BLOCKER],
 ] as const;
+/** FIX-ECO-002 D-16: the operation keys expire (30 days, FD-14 statement 8); the report says so. */
+const KEYS_EXPIRE = {
+  table: 'ecosystem.aggregate_operations',
+  retention_class: 'ecosystem-aggregate-operation',
+  disposition: 'EXPIRES',
+  window: { days: 30 },
+} as const;
 
 const intentId = randomUUID();
 const userId = randomUUID();
 
 describe('G-ECO-DEL-1: the Ecosystem held report builder', () => {
-  test('the report is exactly the shared shape: every Ecosystem class in registry order, HELD with its blocker verbatim', () => {
+  test('the report is exactly the shared shape: every Ecosystem class in registry order, HELD with its blocker verbatim, the operation keys EXPIRES', () => {
     expect(ecosystemHeldReport(RETENTION_CLASSES, { intentId, generation: 2 })).toEqual({
       report: 'account-erasure-held.v1',
       domain: 'ecosystem',
       intent_id: intentId,
       generation: 2,
       erased: 0,
-      tables: ECOSYSTEM_TABLES.map(([table, retention_class, blocked_by]) => ({
-        table,
-        retention_class,
-        disposition: 'HELD',
-        blocked_by,
-      })),
+      tables: [
+        ...ECOSYSTEM_TABLES.map(([table, retention_class, blocked_by]) => ({
+          table,
+          retention_class,
+          disposition: 'HELD',
+          blocked_by,
+        })),
+        KEYS_EXPIRE,
+      ],
     });
   });
 
@@ -105,7 +114,9 @@ describe('G-ECO-DEL-1: the Ecosystem held report builder', () => {
     );
     for (const entry of report.tables) {
       expect(Object.keys(entry).sort()).toEqual(
-        ['blocked_by', 'disposition', 'retention_class', 'table'].sort(),
+        entry.disposition === 'HELD'
+          ? ['blocked_by', 'disposition', 'retention_class', 'table']
+          : ['disposition', 'retention_class', 'table', 'window'],
       );
     }
   });

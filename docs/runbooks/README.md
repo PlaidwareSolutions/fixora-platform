@@ -18,6 +18,29 @@ implementation record and the steps that need the owner's approval.
 | [TEST lists for incidents, complaints and claims](risk-test-lists.md) | trust-risk (FIX-RISK-009, founder round 25) | DRAFT: the proposed `TEST_` lists of the three Trust & Risk policies, the owner's create, approve and activate commands for Development and Staging, retirement, and what keeps them out of Production |
 | [Withdrawing a claim opened in error](claim-withdrawal.md) | trust-risk (FIX-RISK-009 withdrawal, founder rounds 25 and 31) | The deploy order of the two parts (Part B never before Part A's worker), who may withdraw a claim and when, what it records and publishes, and the staff command |
 | [Redelivering one event to one consumer](event-redelivery.md) | platform (G-PLAT-EVT-REDELIVER-1) | `requestEventRedelivery` and `getEventRedelivery`: when to use it, the event id and consumer from the failure record, the refusals and outcomes, and the events past the marker window that no command redelivers |
+| [Account erasure](account-erasure.md) | identity (FIX-ID-006 Part B, ADR-0017) | Built and switched off: what happens in order, the veto, and the owner's steps to switch it on |
+| [Diagnosis media deletion](diagnosis-media-deletion.md) | diagnosis-ai (FIX-DIAG-008, ADR-0017) | Built and switched off: retention marks, the veto, deletion, and the owner's steps to switch it on |
+| [Home waitlist deletion](home-waitlist-deletion.md) | home-intelligence (FIX-HOME-007, ADR-0017) | Built and switched off: deletion of waitlist entries, the veto, and the owner's steps to switch it on |
 
-The remaining runbooks of IDS section 57 ("Redis unavailable" included) belong to FIX-PROD-006, and
-the Production backup restore drill to FIX-PROD-001.
+## Incident runbooks (IDS section 57, FIX-PROD-006)
+
+Every incident runbook follows one template (OD-W11-19 A): symptom, detection, first five minutes,
+steps with **[owner]** markers, verification, customers, and a header with the escalation role, the
+person ("not named" until FD-15 names one, OD-W11-09) and the date last drilled (the drills are
+FIX-PROD-004's). None tells anyone to edit a table by hand. Where a detection signal or tool is
+missing, the runbook names the gap (G-PROD-006-1 to 4, `docs/execution/wave-11/founder-decisions-needed.md`).
+
+| IDS section 57 runbook | Where | Owner (escalation role) |
+| --- | --- | --- |
+| PostgreSQL restore | [postgresql-restore.md](postgresql-restore.md); the Production restore drill is FIX-PROD-001's | recovery (platform on-call) |
+| PostgreSQL unavailable | [postgresql-unavailable.md](postgresql-unavailable.md) | platform (platform on-call) |
+| Redis unavailable | [redis-unavailable.md](redis-unavailable.md) | platform (platform on-call) |
+| Worker queue backlog | [worker-queue-backlog.md](worker-queue-backlog.md) | platform (platform on-call) |
+| R2 upload failure | [r2-upload-failure.md](r2-upload-failure.md) | recovery (platform on-call) |
+| AI provider outage | [ai-provider-outage.md](ai-provider-outage.md) | diagnosis-ai with platform (diagnosis on-call) |
+| Payment provider outage | **not written**: waits for FIX-COM-006 (IN PROGRESS), whose adapter it describes | commerce (not yet) |
+| Messaging provider outage | [messaging-provider-outage.md](messaging-provider-outage.md) | engagement with platform (engagement on-call) |
+| Authentication provider outage | [authentication-provider-outage.md](authentication-provider-outage.md) | customer-identity with platform (platform on-call) |
+| Cloudflare issue | [cloudflare-issue.md](cloudflare-issue.md) | platform (platform on-call) |
+| Railway service outage | [railway-service-outage.md](railway-service-outage.md) | platform (platform on-call) |
+| Bad deployment rollback | `deploy/railway/README.md`: "A bad Staging deployment" (Development, Staging) and "Production promotion and rollback" (FIX-DEP-008) | platform (platform on-call) |

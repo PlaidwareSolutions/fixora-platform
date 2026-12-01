@@ -501,6 +501,24 @@ describe('main', () => {
     fractional.budget.monthlyDollars = 50.555;
     assert.equal(run([], { manifest: fractional, fake }).code, 2);
     assert.deepEqual(fake.calls, []);
+    // FIX-DEP-003 D-3: the committed Production manifest has no budget until the owner sets one
+    const production = run([], {
+      manifest: JSON.parse(readFileSync(join(repoRoot, 'deploy/railway/production.json'), 'utf8')),
+      fake,
+    });
+    assert.equal(production.code, 2, production.output);
+    assert.match(production.output, /no valid monitored budget/);
+    assert.deepEqual(fake.calls, []);
+    // review m-2: once Production has a budget, it never overwrites the test environments' block
+    const budgeted = JSON.parse(
+      readFileSync(join(repoRoot, 'deploy/railway/production.json'), 'utf8'),
+    );
+    budgeted.budget = { monthlyDollars: 100, enforcement: 'monitored' };
+    const report = writeTemp(reportFixture());
+    const written = run(['--write', report], { manifest: budgeted, fake });
+    assert.equal(written.code, 2, written.output);
+    assert.match(written.output, /--write is refused for Production/);
+    assert.equal(readFileSync(report, 'utf8'), reportFixture());
     assert.equal(run(['--bogus']).code, 2);
     assert.equal(run(['extra']).code, 2);
     // A later --now wins over the one run() passes.

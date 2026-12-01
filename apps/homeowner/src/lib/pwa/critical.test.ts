@@ -117,6 +117,7 @@ describe('observeFirstTask', () => {
       reporter.report({ kind: 'funnel', name, route: '/x' });
     }
     expect(tasks).toBe(3);
-    expect(sent).toHaveLength(8);
+    // FIX-HO-020 D-3: the strict reporter drops the first-task name reported with the wrong kind
+    expect(sent).toHaveLength(7);
   });
 });

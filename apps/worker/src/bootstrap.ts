@@ -28,7 +28,11 @@ import {
   ENGAGEMENT_AGGREGATE_OPERATION_RETENTION,
   createEngagementWorkflowHealthSampler,
 } from '@fixora/domain-engagement/application';
-import { createEcosystemWorker } from '@fixora/domain-ecosystem/application';
+import {
+  ECOSYSTEM_AGGREGATE_OPERATION_RETENTION,
+  ECOSYSTEM_JOB_SETTINGS,
+  createEcosystemWorker,
+} from '@fixora/domain-ecosystem/application';
 import {
   createOperationsCaseIntake,
   createOperationsWorker,
@@ -86,9 +90,11 @@ import {
 import {
   createBullmqEventPublisher,
   createEventJobWorker,
+  createLoggedQueueFactory,
   createQueueConnection,
   REDIS_UNAVAILABLE,
   createQueueDepthReader,
+  queuePrefix,
   redisSection,
 } from '@fixora/platform-queues';
 import {
@@ -110,7 +116,11 @@ import {
 } from '@fixora/platform-storage';
 
 import { workerHealthSection, workerHealthSettingsFrom } from './config.js';
-import { createCommerceWorker } from './commerce-worker.js';
+import {
+  PAYMENTS_QUEUE,
+  PAYMENTS_RUNNER_SETTINGS,
+  createCommerceWorker,
+} from './commerce-worker.js';
 import { createConsumerRouter } from './consumers.js';
 import {
   accountDeletionSection,
@@ -172,7 +182,7 @@ import {
  * composition module may reach two domains' application entries, the operation keys of Marketplace
  * Supply (FIX-SUP-004 D-12), Marketplace Fulfillment (FIX-FUL-004 D-16; FD-14 statement 8, 30 days)
  * and Service Execution (FIX-SVC-004 D-12; the same 30 days), Engagement (FIX-ENG-004 D-13; the same
- * 30 days) and Customer & Identity's finished
+ * 30 days), Ecosystem (FIX-ECO-002 D-16; the same 30 days) and Customer & Identity's finished
  * privacy exports (FIX-ID-006 Part C; founder round 15, 7 days).
  * Exactly one per active class of `RETENTION_CLASSES` (`bindings.test.ts`).
  */
@@ -183,6 +193,8 @@ export const RETENTION_BINDINGS: RetentionBindings = Object.freeze({
   'service-aggregate-operation': SERVICE_AGGREGATE_OPERATION_RETENTION,
   // FIX-ENG-004 D-13: the Engagement operation keys, 30 days (FD-14 statement 8)
   'engagement-aggregate-operation': ENGAGEMENT_AGGREGATE_OPERATION_RETENTION,
+  // FIX-ECO-002 D-16: the Ecosystem operation keys, 30 days (FD-14 statement 8)
+  'ecosystem-aggregate-operation': ECOSYSTEM_AGGREGATE_OPERATION_RETENTION,
   // FIX-ID-006 Part C: READY exports past 7 days become EXPIRED; the cleanup job deletes their objects
   'identity-privacy-export': PRIVACY_EXPORT_RETENTION,
 });
@@ -239,7 +251,10 @@ export interface WorkerBootstrapOptions {
     readonly retentionHolds?: RetentionHoldPort;
     readonly fixtureDeletionRule?: FixtureDeletionRule;
   };
-  /** Test-only: a queue prefix replacing `fixora:{environment}:queue` for the consumer runner. */
+  /**
+   * Test-only: a queue prefix replacing `fixora:{environment}:queue` for the consumer runner and the
+   * `payments` queue (its producer and its runner).
+   */
   readonly consumerQueuePrefix?: string;
 }
 
@@ -418,8 +433,13 @@ export async function startWorker(options: WorkerBootstrapOptions): Promise<void
   try {
     try {
       await database.assertSchemas();
-      // FIX-DEP-007 D4: never dispatch against a ledger missing a migration this build carries
-      await database.awaitMigrations({ ...MIGRATION_GATE, signal: options.signal });
+      // FIX-DEP-007 D4: never dispatch against a ledger missing a migration this build carries;
+      // FIX-DEP-008 D-3: in Production never against a ledger ahead of it either
+      await database.awaitMigrations({
+        ...MIGRATION_GATE,
+        signal: options.signal,
+        refuseAhead: config.runtime.APP_ENV === 'production',
+      });
       decisionDatabase = (options.createDatabase ?? createDatabase)({
         config: config.database,
         logger,
@@ -447,6 +467,12 @@ export async function startWorker(options: WorkerBootstrapOptions): Promise<void
         connection,
         environment: config.runtime.APP_ENV,
         logger,
+      });
+      // FIX-COM-004 Part 3 (P3-D11; ADR-0019 PC-11): the `payments` queue the provider sweep's
+      // trigger adds to; its errors are logged, never printed raw
+      const paymentsQueue = createLoggedQueueFactory(logger)(PAYMENTS_QUEUE, {
+        connection: connection.client,
+        prefix: options.consumerQueuePrefix ?? queuePrefix(config.runtime.APP_ENV),
       });
       // FIX-OBS-003: workflow health gauges, sampled at the dispatch poll interval whether or not a
       // tick succeeds, so a database outage still records the queue depth and logs the failed read
@@ -614,7 +640,13 @@ export async function startWorker(options: WorkerBootstrapOptions): Promise<void
         });
         // FIX-COM-004 Part 1 (D-7, D-8, D-13): the Commerce consumers and the record-only
         // ReconcilePayments sweep over the worker's outbox; no payment provider is composed
-        const commerce = createCommerceWorker({ database, logger, telemetry, outbox });
+        const commerce = createCommerceWorker({
+          database,
+          logger,
+          telemetry,
+          outbox,
+          signal: options.signal,
+        });
         // FIX-ID-006 Part C: each contributing domain writes its own section of a requested export
         const exportSection =
           privacyExport === undefined
@@ -623,6 +655,18 @@ export async function startWorker(options: WorkerBootstrapOptions): Promise<void
                 storage: privacyExport.runtime.storage,
                 storageTimeoutMs: privacyExport.runtime.storageTimeoutMs,
               };
+        // FIX-ECO-004 (plan D-13, D-18; OD-W10-16 A): the Ecosystem consumers (the held report and the
+        // three delivery consumers, which only create deliveries) and the integration lane's six jobs,
+        // over the worker's outbox. No partner adapter is composed on main (OD-W10-03 A): a delivery
+        // or probe is deferred, never attempted. Signing secrets are read by name only, and only the
+        // INTEGRATION_SECRET_* variables are resolvable
+        const ecosystem = createEcosystemWorker({
+          database,
+          outbox,
+          logger,
+          telemetry,
+          secrets: options.source,
+        });
         const eventConsumers = [
           ...customerIdentity.consumers,
           ...(exportSection === undefined
@@ -646,8 +690,9 @@ export async function startWorker(options: WorkerBootstrapOptions): Promise<void
           // signal; each opens or links one case per subject and kind
           ...createOperationsCaseIntake({ outbox, logger, telemetry }).consumers,
           // G-ECO-DEL-1 (reporting half): the Ecosystem held report of the ADR-0017 run, one audit
-          // row per account intent and generation; it erases nothing
-          ...createEcosystemWorker().consumers,
+          // row per account intent and generation; it erases nothing. FIX-ECO-004 section 5: the
+          // delivery consumers of the three integration-health events
+          ...ecosystem.consumers,
           // FIX-HOME-008 D-15: the completed-work learning projections (home rows only, no port)
           ...createServiceHistoryConsumers(),
           // FIX-COM-004 D-8: the seven Commerce consumers of specification section 10
@@ -671,6 +716,19 @@ export async function startWorker(options: WorkerBootstrapOptions): Promise<void
           settings: consumerSettings,
           process: (job) => router.process(job),
           onExhausted: (job, error) => router.onExhausted(job, error),
+          ...(options.consumerQueuePrefix === undefined
+            ? {}
+            : { prefix: options.consumerQueuePrefix }),
+        });
+        // FIX-COM-004 Part 3 (P3-D11): the runner of the `payments` queue, one sweep at a time
+        const paymentsRunner = createEventJobWorker({
+          connection,
+          environment: config.runtime.APP_ENV,
+          logger,
+          settings: PAYMENTS_RUNNER_SETTINGS,
+          queue: PAYMENTS_QUEUE,
+          process: (job) => commerce.paymentsRunner.process(job),
+          onExhausted: (job, error) => commerce.paymentsRunner.onExhausted(job, error),
           ...(options.consumerQueuePrefix === undefined
             ? {}
             : { prefix: options.consumerQueuePrefix }),
@@ -735,6 +793,10 @@ export async function startWorker(options: WorkerBootstrapOptions): Promise<void
           engagement.retryDeliveryJob,
           // FIX-COM-004 D-7: ReconcilePayments part 1 (record-only; never calls a provider)
           commerce.reconcilePaymentsJob,
+          // FIX-COM-004 Part 3 (P3-D11): one `payments` queue job per slot for the provider sweep
+          commerce.reconcileProviderFactsTrigger(async (name, jobId) => {
+            await paymentsQueue.add(name, {}, { jobId });
+          }),
           redispatchJob,
           redeliveryJob,
         ];
@@ -743,6 +805,14 @@ export async function startWorker(options: WorkerBootstrapOptions): Promise<void
           logger,
           telemetry,
           jobs: scheduledJobs,
+        });
+        // FIX-ECO-004 D-13 (OD-W10-16 A): the integration lane, a scheduler of its own that runs only
+        // the Ecosystem jobs, so a slow or failing partner never delays a core job or a consumer
+        const integrationLane = createScheduler({
+          database,
+          logger,
+          telemetry,
+          jobs: ecosystem.integrationJobs,
         });
         logger.info('fixora-worker started: outbox dispatcher running', {
           poll_interval_ms: settings.pollIntervalMs,
@@ -805,6 +875,11 @@ export async function startWorker(options: WorkerBootstrapOptions): Promise<void
             redelivery_interval_ms: redeliverySettings.intervalMs,
             redelivery_run_bound_ms: redeliverySettings.runBoundMs,
           });
+          logger.info('fixora-worker integration lane running', {
+            jobs: ecosystem.integrationJobs.map((job) => job.name),
+            integrations_in_parallel: ECOSYSTEM_JOB_SETTINGS.integrationsInParallel,
+            per_integration_concurrency: ECOSYSTEM_JOB_SETTINGS.perIntegrationConcurrency,
+          });
           // FIX-DATA-007 D8: side by side; neither loop's failure stops the other, and both must
           // end (the scheduler after releasing its lease) before any handle closes
           await runSideBySide(
@@ -814,8 +889,12 @@ export async function startWorker(options: WorkerBootstrapOptions): Promise<void
                 run: () => dispatcher.run(options.signal, settings.pollIntervalMs),
               },
               { name: 'scheduler', run: () => scheduler.run(options.signal) },
+              // FIX-ECO-004 D-13: the Ecosystem integration lane beside the core scheduler
+              { name: 'integration-lane', run: () => integrationLane.run(options.signal) },
               // FIX-ID-004 D8: Redis loss pauses it (BullMQ reconnects); readiness reports Redis
               { name: 'consumer-runner', run: () => consumerRunner.run(options.signal) },
+              // FIX-COM-004 Part 3 (P3-D11; ADR-0019 PC-11): the provider sweep's queue
+              { name: 'payments-runner', run: () => paymentsRunner.run(options.signal) },
             ],
             (name, error) => {
               loopFailed = true;
@@ -835,6 +914,7 @@ export async function startWorker(options: WorkerBootstrapOptions): Promise<void
         await policyHealth.drain();
         await engagementHealth.drain();
         await depth.close();
+        await paymentsQueue.close();
         await publisher.close();
       }
     } finally {

@@ -37,6 +37,23 @@ import {
   refundPaymentCommand,
 } from '../application/commands/payment-commands.js';
 import {
+  type PayoutAdvanceOptions,
+  advancePayoutRelease,
+} from '../application/commands/payout-advance.js';
+import {
+  type PayoutCommandData,
+  type PayoutCommandInput,
+  type PayoutCommandResult,
+  type PayoutDto,
+  type PayoutFollowUp,
+  type PayoutRuntime,
+  type ReleasePayoutInput,
+  type StaffPayoutDto,
+  evaluatePayoutEligibilityCommand,
+  getPayoutAsStaff,
+  releasePayoutCommand,
+} from '../application/commands/payout-commands.js';
+import {
   RECONCILE_ACTIONS,
   type ReconcilePaymentInput,
   type ResolveReconciliationItemData,
@@ -49,6 +66,7 @@ import {
   PROVIDER_ANSWER_ACTOR,
   PROVIDER_WEBHOOK_ACTOR,
   RECONCILE_PAYMENTS_ACTOR,
+  RECONCILE_PROVIDER_FACTS_ACTOR,
 } from '../application/commands/actors.js';
 import {
   type ProviderWebhookOutcome,
@@ -76,6 +94,12 @@ import {
   createOutboxTransitionSink,
 } from '../application/commands/outbox-sink.js';
 import {
+  type ProviderSweepRun,
+  type ProviderSweepSummary,
+  RECONCILE_PROVIDER_FACTS_SETTINGS,
+  reconcileProviderFactsSweep,
+} from '../application/commands/provider-sweep.js';
+import {
   RECONCILE_PAYMENTS_SETTINGS,
   type SweepRun,
   type SweepSummary,
@@ -98,6 +122,8 @@ import {
   type OrganizationMembershipPort,
   PENDING_TRANSITION_SINK,
   type PaymentPartiesPort,
+  type PayoutRiskPort,
+  type TechnicianWorkPort,
   type TransitionSink,
 } from '../application/ports/ports.js';
 import type {
@@ -106,6 +132,13 @@ import type {
   RefundDto,
   StaffPaymentDto,
 } from '../application/queries/dto.js';
+import {
+  EARNINGS_JOB_LIMIT,
+  type EarningsJobDto,
+  type EarningsPayoutDto,
+  type TechnicianEarningsDto,
+  getTechnicianEarnings,
+} from '../application/queries/earnings.js';
 import {
   type PaymentViewer,
   getPayment,
@@ -117,6 +150,11 @@ import { consumedFactRepository } from '../infrastructure/repositories/consumed-
 import { intentRepository } from '../infrastructure/repositories/intent-repository.js';
 import { operationRepository } from '../infrastructure/repositories/operation-repository.js';
 import { paymentRepository } from '../infrastructure/repositories/payment-repository.js';
+import {
+  payeeReferenceRepository,
+  payoutReleaseIntentRepository,
+} from '../infrastructure/repositories/payout-release-repository.js';
+import { payoutRepository } from '../infrastructure/repositories/payout-repository.js';
 import {
   customerPaymentProfileRepository,
   providerEventRepository,
@@ -132,6 +170,9 @@ export {
   PAYMENT_RECONCILE,
   PAYMENT_REFUND,
   PAYMENT_STAFF_READ,
+  PAYOUT_EVALUATE,
+  PAYOUT_RELEASE,
+  TECHNICIAN_EARNINGS_READ,
   type CommercePermission,
 } from '../application/commands/permissions.js';
 export {
@@ -156,6 +197,11 @@ export {
   platformFeePolicy,
 } from '../policies/platform-fee.js';
 export {
+  PAYOUT_RELEASE_POLICY_NAME,
+  contextSchema as payoutReleaseContextSchema,
+  payoutReleasePolicy,
+} from '../policies/payout-release.js';
+export {
   REFUND_POLICY_NAME,
   contextSchema as refundContextSchema,
   refundPolicy,
@@ -164,6 +210,8 @@ export {
 /** The policies whose decided values Commerce may read through Trust & Risk (the composition's allowlist). */
 export const COMMERCE_DECIDED_VALUE_POLICIES: readonly string[] = Object.freeze([
   'commerce.platform-fee',
+  // FIX-COM-002 Part 3 (P3-D2): the release rule's version values (OD-W6-07)
+  'commerce.payout-release',
 ]);
 export { PENDING_TRANSITION_SINK, RECONCILE_ACTIONS, RECONCILIATION_KINDS };
 // FIX-COM-004 Part 1: the event table, the system actors, the consumers and the sweep's settings
@@ -179,6 +227,8 @@ export {
   PROVIDER_WEBHOOK_ACTOR,
   RECONCILE_PAYMENTS_ACTOR,
   RECONCILE_PAYMENTS_SETTINGS,
+  RECONCILE_PROVIDER_FACTS_ACTOR,
+  RECONCILE_PROVIDER_FACTS_SETTINGS,
   // re-review N-4: the work-order states Commerce knows, held equal to Service Execution's in apps/api
   WORK_ORDER_STATES_KNOWN,
   WORK_ORDER_STATES_REFUSING_CHARGE,
@@ -187,6 +237,8 @@ export type {
   CommerceConsumedEvent,
   CommerceConsumerEffect,
   CommerceEventConsumer,
+  ProviderSweepRun,
+  ProviderSweepSummary,
   ProviderWebhookOutcome,
   SweepRun,
   SweepSummary,
@@ -205,9 +257,16 @@ export type {
   OrganizationMembershipPort,
   PaymentParties,
   PaymentPartiesPort,
+  PayeeBlockState,
+  PayoutRiskPort,
+  TechnicianCompletedWork,
+  TechnicianWorkPort,
   TransitionContext,
   TransitionSink,
 } from '../application/ports/ports.js';
+// FIX-TECH-013: the technician's earnings read
+export { EARNINGS_JOB_LIMIT };
+export type { EarningsJobDto, EarningsPayoutDto, TechnicianEarningsDto };
 export type {
   AdvanceOutcome,
   AuthorizePaymentInput,
@@ -219,7 +278,15 @@ export type {
   PaymentDto,
   PaymentStatusDto,
   PaymentViewer,
+  PayoutAdvanceOptions,
+  PayoutCommandData,
+  PayoutCommandInput,
+  PayoutCommandResult,
+  PayoutDto,
+  PayoutFollowUp,
   ReconcilePaymentInput,
+  ReleasePayoutInput,
+  StaffPayoutDto,
   RefundDto,
   ResolveReconciliationItemData,
   ResolveReconciliationItemInput,
@@ -246,6 +313,16 @@ export interface CommerceApplicationDeps {
   /** Trust & Risk's policy evaluation. Absent: capture and refund are not configured. */
   readonly policy?: CommercePolicyPort;
   /**
+   * FIX-COM-002 Part 3 (P3-D3): Trust & Risk's eligibility-block read of the payee, on the decision
+   * pool. Absent: every payout's risk hold is unknown, so nothing is eligible.
+   */
+  readonly riskHolds?: PayoutRiskPort;
+  /**
+   * FIX-TECH-013 (plan D-5 to D-7): the caller's completed work in one company, Supply and Service
+   * Execution on the decision pool. Absent: the earnings read is unavailable (fail closed).
+   */
+  readonly technicianWork?: TechnicianWorkPort;
+  /**
    * The transactional outbox every change appends its canonical events through (FIX-COM-004 D-13):
    * the `Outbox` of `@fixora/platform-outbox`. Required unless a test passes its own `transitions`.
    */
@@ -271,6 +348,26 @@ export interface CommerceApplication {
       tx: Transaction,
       input: ResolveReconciliationItemInput,
     ) => Promise<CommandResult<ResolveReconciliationItemData>>;
+    /** FIX-COM-002 Part 3 (P3-D5): a staff member evaluates one payout (OD-W6-07 A). */
+    readonly evaluatePayoutEligibility: (
+      tx: Transaction,
+      input: PayoutCommandInput,
+    ) => Promise<PayoutCommandResult>;
+    /** FIX-COM-002 Part 3 (P3-D6): a person releases one eligible payout; never automatic. */
+    readonly releasePayout: (
+      tx: Transaction,
+      input: ReleasePayoutInput,
+    ) => Promise<PayoutCommandResult>;
+  };
+  /**
+   * FIX-COM-002 Part 3 (P3-D7): the follow-up of a release, run once its transaction committed,
+   * outside any transaction. Idempotent and re-runnable; a replayed key passes `noResend`.
+   */
+  readonly payoutCalls: {
+    readonly advance: (
+      followUp: PayoutFollowUp,
+      options?: { readonly noResend?: boolean },
+    ) => Promise<AdvanceOutcome>;
   };
   /**
    * The follow-up of a command that asked the provider (plan D-2, D-4): run it once the command's
@@ -289,6 +386,16 @@ export interface CommerceApplication {
       paymentId: string,
     ) => Promise<PaymentDto>;
     readonly getPaymentAsStaff: (paymentId: string) => Promise<StaffPaymentDto>;
+    /** FIX-COM-002 Part 3 (P3-D11): one payout with its release requests (staff). */
+    readonly getPayoutAsStaff: (payoutId: string) => Promise<StaffPayoutDto>;
+    /**
+     * FIX-TECH-013 (`GetTechnicianEarnings`): the caller's own completed jobs in one company with
+     * their payouts' statuses; never an amount (OD-W6-20 A under FD-11).
+     */
+    readonly getTechnicianEarnings: (
+      viewer: { readonly userId: string },
+      contractorId: string,
+    ) => Promise<TechnicianEarningsDto>;
     readonly getPaymentStatus: (
       viewer: { readonly kind: 'payer'; readonly userId: string },
       workOrderId: string,
@@ -318,6 +425,13 @@ export interface CommerceApplication {
   readonly jobs: {
     /** `ReconcilePayments`, part 1 (D-7): record-only; never calls a provider. */
     readonly reconcilePayments: (run?: SweepRun) => Promise<SweepSummary>;
+    /**
+     * FIX-COM-004 Part 3 (P3-D1 to P3-D12): `ReconcilePayments`, the provider-calling half, which
+     * `fixora-worker` runs on the `payments` queue (ADR-0019 PC-11). Restores and settles kept
+     * webhook facts, re-joins held ones, hands the rest to a person, and reads unknown calls when a
+     * provider is composed (none is, OD-W6-17). Never sends a call.
+     */
+    readonly reconcileProviderFacts: (run?: ProviderSweepRun) => Promise<ProviderSweepSummary>;
   };
   /**
    * FIX-COM-004 Part 2 (P2-D4, P2-D8): `ProcessProviderWebhook`, the `PaymentWebhookRecorder` the
@@ -378,6 +492,14 @@ export function composeCommerceApplication(deps: CommerceApplicationDeps): Comme
     );
   }
   const runtime = createRuntime(deps, sink);
+  const payoutRuntime: PayoutRuntime = Object.freeze({
+    ...runtime,
+    payoutRecords: payoutRepository,
+    consumedFacts: consumedFactRepository,
+    payeeReferences: payeeReferenceRepository,
+    releaseIntents: payoutReleaseIntentRepository,
+    riskHolds: deps.riskHolds,
+  });
   return Object.freeze({
     commands: Object.freeze({
       createPayment: (tx, input) => createPaymentCommand(runtime, tx, input),
@@ -387,8 +509,19 @@ export function composeCommerceApplication(deps: CommerceApplicationDeps): Comme
       refundPayment: (tx, input) => refundPaymentCommand(runtime, tx, input),
       reconcilePayment: (tx, input) => reconcilePaymentCommand(runtime, tx, input),
       resolveReconciliationItem: (tx, input) =>
-        resolveReconciliationItemCommand(runtime, tx, input),
+        resolveReconciliationItemCommand(payoutRuntime, tx, input),
+      evaluatePayoutEligibility: (tx, input) =>
+        evaluatePayoutEligibilityCommand(payoutRuntime, tx, input),
+      releasePayout: (tx, input) => releasePayoutCommand(payoutRuntime, tx, input),
     } satisfies CommerceApplication['commands']),
+    payoutCalls: Object.freeze({
+      advance: (followUp: PayoutFollowUp, options: { readonly noResend?: boolean } = {}) =>
+        advancePayoutRelease(payoutRuntime, followUp.operationId, {
+          ...(options.noResend === true ? { noResend: true } : {}),
+          // P3-D13: what the after-commit step writes is the system actor's
+          actor: PROVIDER_ANSWER_ACTOR,
+        }),
+    }),
     providerCalls: Object.freeze({
       advance: (
         followUp: FollowUp,
@@ -415,6 +548,13 @@ export function composeCommerceApplication(deps: CommerceApplicationDeps): Comme
       getPayment: (viewer: { readonly kind: 'payer'; readonly userId: string }, id: string) =>
         getPayment(runtime, viewer, id),
       getPaymentAsStaff: (id: string) => getPaymentAsStaff(runtime, id),
+      getPayoutAsStaff: (id: string) => getPayoutAsStaff(payoutRuntime, id),
+      getTechnicianEarnings: (viewer: { readonly userId: string }, contractorId: string) =>
+        getTechnicianEarnings(
+          { ...runtime, payoutRecords: payoutRepository, technicianWork: deps.technicianWork },
+          viewer,
+          contractorId,
+        ),
       getPaymentStatus: (viewer: { readonly kind: 'payer'; readonly userId: string }, id: string) =>
         getPaymentStatus(runtime, viewer, id),
       getRefund: (viewer: PaymentViewer, paymentId: string, refundId: string) =>
@@ -432,6 +572,7 @@ export function composeCommerceApplication(deps: CommerceApplicationDeps): Comme
       }),
     jobs: Object.freeze({
       reconcilePayments: (run?: SweepRun) => reconcilePaymentsSweep(runtime, run),
+      reconcileProviderFacts: (run?: ProviderSweepRun) => reconcileProviderFactsSweep(runtime, run),
     }),
     providerWebhooks: Object.freeze({
       record: (transaction: Transaction, delivery: PaymentWebhookFact) =>
@@ -455,6 +596,10 @@ function sinkOf(deps: CommerceApplicationDeps): TransitionSink {
   }
   return createOutboxTransitionSink({
     outbox: deps.outbox,
-    readers: { payments: paymentRepository, reconciliation: reconciliationRepository },
+    readers: {
+      payments: paymentRepository,
+      reconciliation: reconciliationRepository,
+      payoutRecords: payoutRepository,
+    },
   });
 }

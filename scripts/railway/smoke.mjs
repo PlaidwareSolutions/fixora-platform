@@ -4,7 +4,10 @@
  * `main` commit, run by the engineering lead after every merge to `main` that touches a
  * deployable's watched paths (D7), its output posted on the merged pull request.
  *
- *   node scripts/railway/smoke.mjs --environment <staging|development> [--sha <commit>] [--root <dir>]
+ *   node scripts/railway/smoke.mjs --environment <staging|development|production> [--sha <commit>] [--root <dir>]
+ *
+ * Production (FIX-DEP-003, hand-off H-1 of FIX-DEP-008 D-4) is refused, exit 2, before any call while
+ * any of its IDs or the owner's region, budget and backup posture is unset.
  *
  * Exit codes: 0 every check passed; 1 a check failed; 2 refused or ambiguous (usage, an off-`main`
  * or CI-failed commit, a superseded context, an unrecognised status description, a waiting budget
@@ -91,7 +94,14 @@ import {
   linkGuard,
   main as applyMain,
 } from './apply.mjs';
-import { RAILWAY_ENVIRONMENTS, manifestPathOf, sameOrigins } from './rules.mjs';
+import {
+  PRODUCTION,
+  RAILWAY_ENVIRONMENTS,
+  manifestPathOf,
+  missingIds,
+  productionUnset,
+  sameOrigins,
+} from './rules.mjs';
 
 const TAG = 'railway-smoke';
 const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..');
@@ -1813,6 +1823,19 @@ export async function main(
         JSON.parse(readFileSync(resolve(base, `deploy/cloudflare/${environment}.json`), 'utf8'));
     } catch {
       throw new Refusal('the Railway manifest or the Cloudflare configuration cannot be read');
+    }
+    // FIX-DEP-003 hand-off H-1 of FIX-DEP-008 (D-4): Production is smoked only once it exists as the
+    // manifest describes it; until then the run is refused before any call
+    if (environment === PRODUCTION) {
+      const unset = [
+        ...missingIds(manifest).map((field) => `${field} ID`),
+        ...productionUnset(manifest),
+      ];
+      if (unset.length > 0) {
+        throw new Refusal(
+          `the Production manifest's ${unset.join(', ')} are not set; Production is not provisioned (FIX-DEP-003)`,
+        );
+      }
     }
     const targets = smokeTargets(structuredClone(manifest), structuredClone(edge), environment);
 

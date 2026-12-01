@@ -102,7 +102,10 @@ const EXPORT_PREFERENCES_SQL = `SELECT channel, topic, enabled, source_occurred_
   FROM engagement.preference_projections WHERE user_id = $1 ORDER BY channel, topic`;
 const EXPORT_SUPPRESSIONS_SQL = `SELECT id, channel, effective_at
   FROM engagement.suppressions WHERE user_id = $1 ORDER BY effective_at, id`;
-const EXPORT_REVIEWS_SQL = `SELECT id, work_order_id, state, requested_at, submitted_at
+// FIX-HO-014 P4-8: the person's own answers (closed codes) are their data
+const EXPORT_REVIEWS_SQL = `SELECT id, work_order_id, state, requested_at, submitted_at,
+  answer_arrived_in_window, answer_work_explained, answer_problem_fixed, answer_area_left_clean,
+  answer_would_book_again
   FROM engagement.reviews WHERE requested_of_user_id = $1 ORDER BY requested_at, id`;
 
 const DELETE_ATTEMPTS_SQL = `DELETE FROM engagement.delivery_attempts a

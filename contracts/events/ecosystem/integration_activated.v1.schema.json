@@ -1,0 +1,23 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:fixora:events:ecosystem:integration_activated:v1",
+  "title": "fixora.ecosystem.integration_activated payload, version 1",
+  "description": "An integration became ACTIVE after a passed connection test (ActivateIntegration). Registered by FIX-ECO-004 (plan section 3). Identifiers, closed codes and instants only: never a secret, a credential variable name, an endpoint address, an external id, a display name, a staff reason code, or a user, household, property or work-order identifier (Ecosystem specification sections 9 and 18; Canonical Event Catalog section 23; OD-W10-04 A).",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["integration_id", "partner_id", "activated_at"],
+  "properties": {
+    "integration_id": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "partner_id": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "activated_at": {
+      "type": "string",
+      "format": "date-time"
+    }
+  }
+}

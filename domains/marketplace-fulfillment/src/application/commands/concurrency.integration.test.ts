@@ -430,7 +430,7 @@ describe('FIX-FUL-002 Part B: the concurrency battery', { timeout: 120_000 }, ()
             actor: SYSTEM_MATCHING(),
             operationId: randomUUID(),
             requestId: seeded.requestId,
-            reasonCode: 'TEST_ESCALATION',
+            reasonCode: 'NO_ELIGIBLE_TECHNICIAN',
           }),
         );
       const results = await bothReadFirst(seeded.requestId, [
@@ -663,7 +663,7 @@ describe('FIX-FUL-002 Part B: the concurrency battery', { timeout: 120_000 }, ()
             actor: SYSTEM_MATCHING(),
             operationId: randomUUID(),
             requestId: seeded.requestId,
-            reasonCode: 'TEST_ESCALATION',
+            reasonCode: 'NO_ELIGIBLE_TECHNICIAN',
           }),
         );
       const dispatch = () =>
@@ -789,7 +789,7 @@ describe('FIX-FUL-002 Part B: the concurrency battery', { timeout: 120_000 }, ()
           operationId: randomUUID(),
           requestId,
           expectedVersion: version,
-          reasonCode: 'RACE_TAKEOVER',
+          reasonCode: 'SCHEDULE_AT_RISK',
         }),
       );
     const visits = async (requestId: string) =>

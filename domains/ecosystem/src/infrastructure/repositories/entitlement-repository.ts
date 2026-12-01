@@ -107,7 +107,7 @@ export function createEntitlementRepository(): EntitlementRepository {
       return row === undefined ? undefined : toEntitlement(row);
     },
 
-    async findCurrentEntitlement(tx: Transaction, partnerId, entitlementKey) {
+    async findCurrentEntitlement(tx: Transaction, partnerId, entitlementKey, options) {
       const operation = 'findCurrentEntitlement';
       assertTransaction(tx, operation);
       assertThat(isUuid(partnerId), operation, 'partnerId', 'a lowercase uuid');
@@ -117,14 +117,33 @@ export function createEntitlementRepository(): EntitlementRepository {
         'entitlementKey',
         'an Ecosystem event type',
       );
+      assertThat(
+        options === undefined || (isRecord(options) && [undefined, 'share'].includes(options.lock)),
+        operation,
+        'options',
+        "absent, or { lock: 'share' }",
+      );
+      // FIX-ECO-004 plan D-8: FOR SHARE makes a concurrent revocation wait for the caller's commit
+      const lock = options?.lock === 'share' ? ' FOR SHARE' : '';
       const row = (
         await tx.query<EntitlementRow>(
           `SELECT ${COLUMNS} FROM ecosystem.partner_entitlements
-           WHERE partner_id = $1 AND entitlement_key = $2 AND revoked_at IS NULL`,
+           WHERE partner_id = $1 AND entitlement_key = $2 AND revoked_at IS NULL${lock}`,
           [partnerId, entitlementKey],
         )
       ).rows[0];
       return row === undefined ? undefined : toEntitlement(row);
+    },
+
+    async listEntitlements(tx: Transaction, partnerId) {
+      assertTransaction(tx, 'listEntitlements');
+      assertThat(isUuid(partnerId), 'listEntitlements', 'partnerId', 'a lowercase uuid');
+      const { rows } = await tx.query<EntitlementRow>(
+        `SELECT ${COLUMNS} FROM ecosystem.partner_entitlements
+         WHERE partner_id = $1 ORDER BY granted_at, id`,
+        [partnerId],
+      );
+      return Object.freeze(rows.map(toEntitlement));
     },
 
     async revokeEntitlement(tx: Transaction, revocation) {

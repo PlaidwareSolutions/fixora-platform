@@ -9,6 +9,7 @@ import {
   DIAGNOSIS_REVIEW_PERMISSION,
   DISPATCH_EXCEPTION_PERMISSION,
   type EntryPermission,
+  OPS_QUEUE_PERMISSION,
   holdsAny,
 } from '../lib/access';
 import { useShell } from '../lib/shell-context';
@@ -56,4 +57,9 @@ export function DispatchExceptionsOnly({ children }: { readonly children: ReactN
   return (
     <RequirePermission permission={DISPATCH_EXCEPTION_PERMISSION}>{children}</RequirePermission>
   );
+}
+
+/** The Operations queue pages' gate: `ops-queue.read` (FIX-OPSW-002 D-8). */
+export function QueuesOnly({ children }: { readonly children: ReactNode }) {
+  return <RequirePermission permission={OPS_QUEUE_PERMISSION}>{children}</RequirePermission>;
 }

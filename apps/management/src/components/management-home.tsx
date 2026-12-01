@@ -6,6 +6,7 @@ import {
   GEOGRAPHY_READ_PERMISSION,
   POLICY_VERSION_READ_PERMISSION,
   TRADE_MANAGE_PERMISSION,
+  USER_READ_PERMISSION,
   holds,
 } from '../lib/access';
 import { useShell } from '../lib/shell-context';
@@ -19,10 +20,11 @@ export function ManagementHome() {
   const markets = holds(permissions, GEOGRAPHY_READ_PERMISSION);
   const trades = holds(permissions, TRADE_MANAGE_PERMISSION);
   const policies = holds(permissions, POLICY_VERSION_READ_PERMISSION);
+  const access = holds(permissions, USER_READ_PERMISSION);
   return (
     <>
       <h1>Management</h1>
-      {markets || trades || policies ? (
+      {markets || trades || policies || access ? (
         <ul>
           {markets ? (
             <li>
@@ -37,6 +39,11 @@ export function ManagementHome() {
           {trades ? (
             <li>
               <Link href="/manage/trades">Trades and skills</Link>
+            </li>
+          ) : null}
+          {access ? (
+            <li>
+              <Link href="/manage/access">Accounts, roles and access</Link>
             </li>
           ) : null}
         </ul>

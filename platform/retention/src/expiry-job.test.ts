@@ -206,6 +206,8 @@ describe('createRetentionExpiryJob refuses to start', () => {
       'RETENTION_OPERATION_UNBOUND service-aggregate-operation',
       // FIX-ENG-004 D-13
       'RETENTION_OPERATION_UNBOUND engagement-aggregate-operation',
+      // FIX-ECO-002 D-16
+      'RETENTION_OPERATION_UNBOUND ecosystem-aggregate-operation',
     ]);
   });
 

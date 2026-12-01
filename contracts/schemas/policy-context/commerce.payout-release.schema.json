@@ -1,0 +1,11 @@
+{
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["payout_id"],
+  "properties": {
+    "payout_id": {
+      "type": "string",
+      "format": "uuid"
+    }
+  }
+}

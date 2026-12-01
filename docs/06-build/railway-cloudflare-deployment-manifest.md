@@ -250,3 +250,11 @@ R2 retention/deletion/legal-hold strategy must be configured.
 # 20. Deployment Definition of Done
 
 Each environment can deploy all eight code services; data services are private; health checks work; secrets are isolated; Cloudflare routes work; R2 signed upload works; migrations are controlled; logs identify service/version/environment; staging proves the critical smoke path before production.
+
+# Amendment 2026-12-01: sections 14 to 16 in Production (FIX-DEP-008)
+
+Recorded under the owner's standing delegation for specification amendments (2026-11-03) and correction W11-C10 (founder round 28, 2026-11-28; outline section 11, wording closed at planning). The text above is unchanged and reads together with this note.
+
+- **Section 14.** In Production the order is: migration validation and the migration plan, backward-compatible migrations applied by the API's pre-deploy step with the migration login, the API and the workers (each refusing to start while a migration its build carries is pending, `DATABASE_MIGRATION_PENDING`, and in Production also when the ledger holds one its build does not know, `DATABASE_MIGRATION_AHEAD`), smoke checks, clients. Development and Staging keep the FIX-DEP-007 order (`deploy/railway/README.md`, "Release order on Development and Staging"; OD-DEP-007-03).
+- **Section 15.** "Approval" is a record of the owner's approval of one commit, added to `deploy/railway/promotions/production/` by a pull request the owner merges, and checked by `node scripts/railway/promote.mjs check`; "immutable build" stays open as OD-W11-07.
+- **Section 16.** The rollback procedure is `deploy/railway/README.md`, "Production promotion and rollback (FIX-DEP-008)": redeploy the previous commit when no migration lies between; otherwise roll forward.

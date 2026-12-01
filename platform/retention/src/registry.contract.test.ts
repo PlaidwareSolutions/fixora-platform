@@ -378,6 +378,34 @@ describe('the real retention registry (FD-14 statement 8)', () => {
         'INTERNAL',
       ],
       [
+        'commerce-provider-event-fact-sweep',
+        'deferred',
+        '@fixora/domain-commerce',
+        'commerce.provider_event_fact_sweeps',
+        'INTERNAL',
+      ],
+      [
+        'commerce-provider-call-read-attempt',
+        'deferred',
+        '@fixora/domain-commerce',
+        'commerce.provider_call_read_attempts',
+        'INTERNAL',
+      ],
+      [
+        'commerce-payee-provider-reference',
+        'deferred',
+        '@fixora/domain-commerce',
+        'commerce.payee_provider_references',
+        'CONFIDENTIAL',
+      ],
+      [
+        'commerce-payout-release-intent',
+        'deferred',
+        '@fixora/domain-commerce',
+        'commerce.payout_release_intents',
+        'CONFIDENTIAL',
+      ],
+      [
         'commerce-aggregate-operation',
         'deferred',
         '@fixora/domain-commerce',
@@ -682,9 +710,18 @@ describe('the real retention registry (FD-14 statement 8)', () => {
         'ecosystem.sync_checkpoints',
         'INTERNAL',
       ],
+      // FIX-ECO-004 D-14: the attention items, deferred with the other ecosystem records
+      [
+        'ecosystem-attention-item',
+        'deferred',
+        '@fixora/domain-ecosystem',
+        'ecosystem.attention_items',
+        'INTERNAL',
+      ],
+      // FIX-ECO-002 D-16: activated with its expiry operation
       [
         'ecosystem-aggregate-operation',
-        'deferred',
+        'active',
         '@fixora/domain-ecosystem',
         'ecosystem.aggregate_operations',
         'INTERNAL',
@@ -748,7 +785,7 @@ describe('the real retention registry (FD-14 statement 8)', () => {
         'operations.ops_case_signals',
         'INTERNAL',
       ],
-      // FIX-GROW-001 D-17: every growth table, deferred (OD-W9-21; the key class until FIX-GROW-002)
+      // FIX-GROW-001 D-17: every growth table, deferred (OD-W9-21; the key class until FIX-GROW-004, FIX-GROW-002 D-13)
       [
         'growth-audience-definition',
         'deferred',
@@ -819,6 +856,70 @@ describe('the real retention registry (FD-14 statement 8)', () => {
         'deferred',
         '@fixora/domain-growth',
         'growth.aggregate_operations',
+        'INTERNAL',
+      ],
+      // FIX-INT-001 D-15: every intelligence table, deferred (OD-W9-21; the key class until FIX-INT-002)
+      [
+        'intelligence-event-projection',
+        'deferred',
+        '@fixora/domain-intelligence',
+        'intelligence.event_projections',
+        'INTERNAL',
+      ],
+      [
+        'intelligence-analytics-fact',
+        'deferred',
+        '@fixora/domain-intelligence',
+        'intelligence.analytics_facts',
+        'CONFIDENTIAL',
+      ],
+      [
+        'intelligence-metric-definition',
+        'deferred',
+        '@fixora/domain-intelligence',
+        'intelligence.metric_definitions',
+        'INTERNAL',
+      ],
+      [
+        'intelligence-metric-value',
+        'deferred',
+        '@fixora/domain-intelligence',
+        'intelligence.metric_values',
+        'INTERNAL',
+      ],
+      [
+        'intelligence-metric-value-source',
+        'deferred',
+        '@fixora/domain-intelligence',
+        'intelligence.metric_value_sources',
+        'CONFIDENTIAL',
+      ],
+      [
+        'intelligence-experiment',
+        'deferred',
+        '@fixora/domain-intelligence',
+        'intelligence.experiments',
+        'INTERNAL',
+      ],
+      [
+        'intelligence-experiment-assignment',
+        'deferred',
+        '@fixora/domain-intelligence',
+        'intelligence.experiment_assignments',
+        'CONFIDENTIAL',
+      ],
+      [
+        'intelligence-model-evaluation',
+        'deferred',
+        '@fixora/domain-intelligence',
+        'intelligence.model_evaluations',
+        'CONFIDENTIAL',
+      ],
+      [
+        'intelligence-aggregate-operation',
+        'deferred',
+        '@fixora/domain-intelligence',
+        'intelligence.aggregate_operations',
         'INTERNAL',
       ], // G-SUP-DEL-1 (found 2026-11-29): every other supply table, deferred (OD-W3-09, OD-SUP-RET-01)
       [
@@ -1090,6 +1191,13 @@ describe('the real retention registry (FD-14 statement 8)', () => {
         'FD-14 statement 8',
         'ENGAGEMENT_AGGREGATE_OPERATION_RETENTION',
       ],
+      // FIX-ECO-002 D-16 (FIX-ECO-001 section 7): activated with its expiry operation
+      [
+        'ecosystem-aggregate-operation',
+        { days: 30 },
+        'FD-14 statement 8',
+        'ECOSYSTEM_AGGREGATE_OPERATION_RETENTION',
+      ],
     ]);
     expect(exportDecision).not.toBe('');
     for (const entry of active) {
@@ -1150,6 +1258,10 @@ describe('the real retention registry (FD-14 statement 8)', () => {
         'commerce-provider-event-fact',
         'commerce-provider-event-fact-amount',
         'commerce-reconciliation-item-operation',
+        'commerce-provider-event-fact-sweep',
+        'commerce-provider-call-read-attempt',
+        'commerce-payee-provider-reference',
+        'commerce-payout-release-intent',
       ].map((id): [string, unknown] => [id, expect.stringContaining('OD-W6-14') as unknown]),
       ['commerce-aggregate-operation', expect.stringContaining('FIX-COM-004')],
       // FIX-ENG-001 D-13: the engagement records wait for OD-W7-14's period (the key class is active since FIX-ENG-004)
@@ -1204,7 +1316,7 @@ describe('the real retention registry (FD-14 statement 8)', () => {
       ['identity-role-change-request', expect.stringContaining('G-ID-RET-1')],
       // FIX-DIAG-011: the AI rollout record waits for the Diagnosis & AI pass
       ['diagnosis-ai-rollout', expect.stringContaining('G-DIAG-RET-1')],
-      // FIX-ECO-001 D-17: every ecosystem record waits for OD-W10-07; the key for FIX-ECO-002
+      // FIX-ECO-001 D-17: every ecosystem record waits for OD-W10-07 (the key is active since FIX-ECO-002)
       ...[
         'ecosystem-partner',
         'ecosystem-partner-organization',
@@ -1216,8 +1328,8 @@ describe('the real retention registry (FD-14 statement 8)', () => {
         'ecosystem-external-identifier',
         'ecosystem-external-catalog-ref',
         'ecosystem-sync-checkpoint',
+        'ecosystem-attention-item', // FIX-ECO-004 D-14
       ].map((id): [string, unknown] => [id, expect.stringContaining('OD-W10-07') as unknown]),
-      ['ecosystem-aggregate-operation', expect.stringContaining('FIX-ECO-002')],
       // FIX-OPS-001 D-13: every operations table waits for OD-W8-12's period
       ...[
         'operations-queue',
@@ -1230,7 +1342,7 @@ describe('the real retention registry (FD-14 statement 8)', () => {
         'operations-runbook-reference',
         'operations-case-signal',
       ].map((id): [string, unknown] => [id, expect.stringContaining('OD-W8-12') as unknown]), // G-SUP-DEL-1: the documents wait for OD-W3-09, every other supply record for OD-SUP-RET-01
-      // FIX-GROW-001 D-17: every growth record waits for OD-W9-21; the key for FIX-GROW-002
+      // FIX-GROW-001 D-17: every growth record waits for OD-W9-21; the key for FIX-GROW-004 (FIX-GROW-002 D-13)
       ...[
         'growth-audience-definition',
         'growth-segment',
@@ -1244,7 +1356,20 @@ describe('the real retention registry (FD-14 statement 8)', () => {
         'growth-attribution',
         'growth-lifecycle-state',
       ].map((id): [string, unknown] => [id, expect.stringContaining('OD-W9-21') as unknown]),
-      ['growth-aggregate-operation', expect.stringContaining('FIX-GROW-002')],
+      ['growth-aggregate-operation', expect.stringContaining('FIX-GROW-004')],
+      // FIX-INT-001 D-15: every intelligence record waits for OD-W9-21; the key for FIX-INT-004
+      // (FIX-INT-002 plan D-14: the staff commands write no domain operation key)
+      ...[
+        'intelligence-event-projection',
+        'intelligence-analytics-fact',
+        'intelligence-metric-definition',
+        'intelligence-metric-value',
+        'intelligence-metric-value-source',
+        'intelligence-experiment',
+        'intelligence-experiment-assignment',
+        'intelligence-model-evaluation',
+      ].map((id): [string, unknown] => [id, expect.stringContaining('OD-W9-21') as unknown]),
+      ['intelligence-aggregate-operation', expect.stringContaining('FIX-INT-004')],
       ...[
         'supply-trade',
         'supply-skill',
@@ -1297,10 +1422,10 @@ describe('the real retention registry (FD-14 statement 8)', () => {
         entry.id === 'diagnosis-raw-media'
           ? /FD-14 statement 5/
           : entry.id === 'commerce-aggregate-operation' ||
-              entry.id === 'ecosystem-aggregate-operation' ||
-              entry.id === 'growth-aggregate-operation'
+              entry.id === 'growth-aggregate-operation' ||
+              entry.id === 'intelligence-aggregate-operation'
             ? /FD-14 statement 8/
-            : entry.id.startsWith('growth-')
+            : entry.id.startsWith('growth-') || entry.id.startsWith('intelligence-')
               ? /OD-W9-21[\s\S]*nothing is deleted by a job/
               : entry.id.startsWith('fulfillment-')
                 ? /OD-FUL-RET-01[\s\S]*never purged automatically/

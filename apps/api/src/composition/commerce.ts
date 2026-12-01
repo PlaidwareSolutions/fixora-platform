@@ -4,7 +4,11 @@ import {
   type CommercePolicyPort,
   type OrganizationMembershipPort,
   type PaymentPartiesPort,
+  type PayoutRiskPort,
+  type TechnicianWorkPort,
   composeCommerceApplication,
+  payoutReleaseContextSchema,
+  payoutReleasePolicy,
   platformFeeContextSchema,
   platformFeePolicy,
   refundContextSchema,
@@ -12,8 +16,15 @@ import {
 } from '@fixora/domain-commerce/application';
 import type { CustomerIdentityFacade } from '@fixora/domain-customer-identity';
 import type { MarketplaceSupplyFacade } from '@fixora/domain-marketplace-supply';
-import type { ServiceExecutionFacade } from '@fixora/domain-service-execution';
-import type { DeclaredPolicyEntry, TrustRiskFacade } from '@fixora/domain-trust-risk';
+import type {
+  ServiceExecutionCompletedWork,
+  ServiceExecutionFacade,
+} from '@fixora/domain-service-execution';
+import type {
+  DeclaredPolicyEntry,
+  EligibilityBlockStateReader,
+  TrustRiskFacade,
+} from '@fixora/domain-trust-risk';
 
 /**
  * The Commerce composition of `fixora-api` (FIX-COM-002 Part 1, plan D-7, D-8, D-21; ADR-0011 S2,
@@ -113,10 +124,48 @@ export function createCommercePolicyAdapter(
   });
 }
 
+/**
+ * The payout's risk hold (FIX-COM-002 Part 3, P3-D3; OD-W6-07 option A): Trust & Risk's one block
+ * read, asked about the payee contractor company (the payee organization IS the contractor, FD-11) on
+ * the decision pool, in a transaction of its own (ADR-0011 T2). Only the literal `CLEAR` lets a payout
+ * through; `BLOCKED` holds it and `UNKNOWN` refuses the evaluation, so a doubt never pays.
+ */
+export function createPayoutRiskAdapter(reader: EligibilityBlockStateReader): PayoutRiskPort {
+  return Object.freeze({
+    payeeBlockState: async (payeeOrganizationId: string) =>
+      (await reader.stateOf({ subjects: [{ type: 'contractor', id: payeeOrganizationId }] })).state,
+  });
+}
+
+/**
+ * FIX-TECH-013 (plan D-5, D-6): the caller's own completed work in one company, for
+ * `GetTechnicianEarnings`. Supply names the caller's technician rows; only the `ACTIVE` rows of the
+ * named company count (the requirement's actor), and none is `null` (Commerce refuses as the
+ * non-participant). Service Execution lists the work orders those rows completed. Both on the
+ * decision pool, each in its own transaction; a rejection propagates (Commerce reads it as
+ * unavailable, S6).
+ */
+export function createTechnicianWorkAdapter(sources: {
+  readonly supply: Pick<MarketplaceSupplyFacade, 'techniciansOfUser'>;
+  readonly completedWork: ServiceExecutionCompletedWork;
+}): TechnicianWorkPort {
+  return Object.freeze({
+    completedWorkOf: async (userId: string, contractorId: string, limit: number) => {
+      const rows = await sources.supply.techniciansOfUser(userId);
+      const active = rows
+        .filter((row) => row.status === 'ACTIVE' && row.contractorId === contractorId)
+        .map((row) => row.technicianId);
+      if (active.length === 0) return null;
+      return sources.completedWork.completedWorkOfTechnicians(active, limit);
+    },
+  });
+}
+
 /** The Commerce policies this deployable hands to Trust & Risk (declaring opens nothing). */
 export const COMMERCE_POLICY_DEFINITIONS: readonly DeclaredPolicyEntry[] = Object.freeze([
   { definition: platformFeePolicy, contextSchema: platformFeeContextSchema },
   { definition: refundPolicy, contextSchema: refundContextSchema },
+  { definition: payoutReleasePolicy, contextSchema: payoutReleaseContextSchema },
 ]);
 
 export { COMMERCE_DECIDED_VALUE_POLICIES, composeCommerceApplication };

@@ -11,6 +11,7 @@ import { apiRootRoute } from './api-root.js';
 import { type HealthRoutesOptions, healthRoutes } from './health.js';
 import { type HomeRoutesOptions, homeRoutes } from './home.js';
 import { type DiagnosisRoutesOptions, diagnosisRoutes } from './diagnosis.js';
+import { type EcosystemRoutesOptions, ecosystemRoutes } from './ecosystem.js';
 import { type EngagementRoutesOptions, engagementRoutes } from './engagement.js';
 import { identityRoutes } from './identity.js';
 import { type FulfillmentRoutesOptions, fulfillmentRoutes } from './fulfillment.js';
@@ -35,8 +36,10 @@ import {
   operationsRoutes,
 } from './operations.js';
 import { type FeatureFlagRoutesOptions, featureFlagRoutes } from './feature-flags.js';
+import { type IntelligenceRoutesOptions, intelligenceRoutes } from './intelligence.js';
 import { type PlatformRecordRoutesOptions, platformRecordRoutes } from './platform-records.js';
 import { type EventRedeliveryRoutesOptions, eventRedeliveryRoutes } from './event-redeliveries.js';
+import { type GrowthRoutesOptions, growthRoutes } from './growth.js';
 
 /**
  * The domain modules the API composes routes for, each through its composition-root entry
@@ -106,6 +109,18 @@ export interface ApiDomains {
   readonly eventRedeliveries: EventRedeliveryRoutesOptions;
   /** FIX-OPS-002 Part 1: the Operations case and queue routes under `/api/v1/manage/ops`. */
   readonly operations: OperationsRoutesOptions;
+  /**
+   * FIX-INT-002: the Intelligence staff routes under `/api/v1/manage/analytics` (metrics, dashboard
+   * projections, service-region density, model evaluations; DefineMetric and RebuildProjection).
+   */
+  readonly intelligence: IntelligenceRoutesOptions;
+  /** FIX-GROW-002: the Growth campaign, segment and status routes under `/api/v1/manage/growth`. */
+  readonly growth: GrowthRoutesOptions;
+  /**
+   * FIX-ECO-002: the Ecosystem staff routes under `/api/v1/manage/partners` and
+   * `/api/v1/manage/integrations` (no partner adapter composed on `main`, plan D-17).
+   */
+  readonly ecosystem: EcosystemRoutesOptions;
 }
 
 /**
@@ -151,5 +166,8 @@ export function apiRoutes(
     ...featureFlagRoutes(domains.featureFlags),
     ...eventRedeliveryRoutes(domains.eventRedeliveries),
     ...operationsRoutes(domains.operations, MANUAL_ACTION_OWNING_PERMISSIONS),
+    ...intelligenceRoutes(domains.intelligence),
+    ...growthRoutes(domains.growth),
+    ...ecosystemRoutes(domains.ecosystem),
   ];
 }

@@ -319,7 +319,7 @@ describe('startApi', () => {
     expect((error as AppError).code).toBe('DATABASE_MIGRATION_PENDING');
     expect(listening).toBe(false);
     expect(fake.calls).toEqual(['assertSchemas', 'awaitMigrations', 'close']);
-    expect(fake.gateOptions).toEqual([{ waitMs: 0 }]);
+    expect(fake.gateOptions).toEqual([{ waitMs: 0, refuseAhead: false }]);
     const messages = sink.records.map((r) => r.message);
     expect(messages).not.toContain('fixora-api started: listening');
     expect(messages).not.toContain('fixora-api stopped');

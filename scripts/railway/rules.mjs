@@ -33,7 +33,7 @@
  * equals it (`RAILWAY_PORT`), the same pattern as the worker's `PORT` = `WORKER_HEALTH_PORT` (D9).
  *
  * FIX-DEP-002 (D4, D9) adds the rules over every manifest of `deploy/railway/` together: each file
- * names its own environment (`development` or `staging`; production is FIX-DEP-003's) and the
+ * names its own environment (`development`, `staging` or, since FIX-DEP-003, `production`) and the
  * requirement that owns it, no project ID, environment ID or project name appears in two files, and
  * no file holds a `shared.` Railway reference (`RAILWAY_ISOLATION`); the manifests of one shared
  * monitored budget carry the same budget (`RAILWAY_BUDGET`).
@@ -43,6 +43,11 @@
  * It is declared, not read live (`verify` reads no backup schedule or PITR state), and records that
  * no owner decision turns provider backups on (OD-DATA-006-02); the first approved posture amends
  * this rule under its own decision.
+ *
+ * FIX-DEP-003 (D-1 to D-6) adds Production: `production.json` with every ID, region, budget and backup
+ * decision `null` until the owner's answers (`productionUnset`, which `apply.mjs` refuses on), a budget
+ * of its own (`NON_PRODUCTION_ENVIRONMENTS` alone may share one), a recovery block that stays unset
+ * until OD-W11-05, every adapter off and the migration login sealed (`RAILWAY_PRODUCTION`).
  *
  * FIX-HO-001 (D8) adds a code service's optional `sealedVariables`: the names, never the values, of
  * variables the owner creates as sealed Railway variables (the Stytch project keys). Each is a key the
@@ -79,13 +84,25 @@ export const manifestPathOf = (environment) => `${MANIFEST_DIR}/${environment}.j
 
 export const MANIFEST_PATH = manifestPathOf('development');
 
-/** The environments a manifest may describe (FIX-DEP-002 D4); production is FIX-DEP-003's. */
-export const RAILWAY_ENVIRONMENTS = Object.freeze(['development', 'staging']);
+/**
+ * The environments a manifest may describe (FIX-DEP-002 D4; FIX-DEP-003 D-1 adds `production`, held
+ * to the Production rules below and refused by `apply.mjs` while anything the owner decides is unset).
+ */
+export const RAILWAY_ENVIRONMENTS = Object.freeze(['development', 'staging', 'production']);
+
+/** The environment that holds real data (FIX-DEP-003); every other one is a test environment. */
+export const PRODUCTION = 'production';
+
+/** The test environments: the only ones a shared budget may name (FIX-DEP-003 D-3). */
+export const NON_PRODUCTION_ENVIRONMENTS = Object.freeze(
+  RAILWAY_ENVIRONMENTS.filter((environment) => environment !== PRODUCTION),
+);
 
 /** The requirement that owns each environment's manifest (FIX-DEP-002 D4). */
 export const MANIFEST_OWNERS = Object.freeze({
   development: 'FIX-DEP-001',
   staging: 'FIX-DEP-002',
+  production: 'FIX-DEP-003',
 });
 export const DEPLOYMENT_YAML_PATH = 'docs/06-build/railway-cloudflare-deployment-manifest.yaml';
 
@@ -108,9 +125,9 @@ export const COMMAND_ENV = 'SERVICE_VERSION=$RAILWAY_GIT_COMMIT_SHA NODE_ENV=pro
  * The release pre-deploy step of `fixora-api` (D8): on Development and Staging, with the single
  * `DATABASE_URL`, kept as the release step by the owner's answer to OD-DEP-007-01 (FIX-DEP-007 D2)
  * and ordered before every worker by the workers' migration gate (FIX-DEP-007 D4, finding M13);
- * the single login stands until FIX-DEP-008 delivers the separate migration credential (finding
- * M8), and no later than the first Production release (Staging under the owner's OD-DEP-002-02,
- * FIX-DEP-002 D5). No `--` separator (pnpm 12).
+ * the single login stands there (Staging under the owner's OD-DEP-002-02, FIX-DEP-002 D5). Since
+ * FIX-DEP-008 (D-2, finding M8) the same command migrates with `DATABASE_MIGRATION_URL` whenever it
+ * is set, and with `APP_ENV=production` refuses to run without it. No `--` separator (pnpm 12).
  */
 export const PRE_DEPLOY_COMMAND = `${COMMAND_ENV} pnpm --filter @fixora/platform-database db:migrate --plan && ${COMMAND_ENV} pnpm --filter @fixora/platform-database db:migrate`;
 
@@ -361,6 +378,7 @@ export const RAILWAY_CODES = Object.freeze([
   'RAILWAY_CORS',
   'RAILWAY_ISOLATION',
   'RAILWAY_RECOVERY',
+  'RAILWAY_PRODUCTION',
 ]);
 
 /** `a.b` of an object, or `undefined`. */
@@ -717,9 +735,33 @@ function checkVariables(service, context, keys) {
       fail('RAILWAY_VARIABLE_INVALID', `${key} is not true or false`);
     }
   }
+  // FIX-DEP-003 D-6: a Production web client holds a host-derived key only once its role is bound,
+  // and then exactly that host's https origin; it holds no storage origin until the owner's R2 exists
+  const production = context.environment === PRODUCTION;
+  if (production && service.type === 'web') {
+    for (const [key, role] of Object.entries(PRODUCTION_HOST_KEYS)) {
+      const host = context.edge?.bound?.get(role);
+      if (host === undefined) {
+        if (Object.hasOwn(variables, key)) {
+          fail('RAILWAY_PRODUCTION', `${key} is set while ${role} has no Production host`);
+        }
+      } else if (Object.hasOwn(variables, key) && variables[key] !== `https://${host}`) {
+        fail('RAILWAY_PRODUCTION', `${key} is not the https origin of ${role}'s Production host`);
+      }
+    }
+  }
   for (const key of keys.required) {
     if (COMMAND_KEYS.includes(key) || RAILWAY_INJECTED_KEYS.includes(key)) continue;
     if (sealed.has(key)) continue;
+    if (production && service.type === 'web' && PRODUCTION_NO_STORAGE.includes(key)) continue;
+    if (
+      production &&
+      service.type === 'web' &&
+      Object.hasOwn(PRODUCTION_HOST_KEYS, key) &&
+      context.edge?.bound?.get(PRODUCTION_HOST_KEYS[key]) === undefined
+    ) {
+      continue;
+    }
     if (!Object.hasOwn(variables, key)) fail('RAILWAY_VARIABLE_MISSING', `${key} is required`);
   }
   if (variables.APP_ENV !== undefined && variables.APP_ENV !== context.environment) {
@@ -1238,7 +1280,10 @@ export function checkService(service, context) {
     return [finding('RAILWAY_SERVICE_SET', service.name, 'is not a resource of the manifest YAML')];
   }
   findings.push(...checkIngress(service, context, declared));
-  if (service.region !== REGION) {
+  // FIX-DEP-003 D-2: a Production service's region is null until the owner decides it (OD-W11-03);
+  // `apply.mjs` refuses Production while it is (`productionUnset`)
+  const unsetInProduction = context.environment === PRODUCTION && service.region === null;
+  if (service.region !== REGION && !unsetInProduction) {
     findings.push(finding('RAILWAY_REGION', service.name, `region is not ${REGION}`));
   }
   findings.push(...checkLimits(service));
@@ -1282,6 +1327,23 @@ export function checkBudget(manifest) {
     );
   }
   const budget = manifest?.budget;
+  const production = manifest?.environment?.name === PRODUCTION;
+  // FIX-DEP-003 D-3: Production's budget is null until the owner sets it (OD-W11-03), and never shared
+  if (production && budget === null) return findings;
+  if (
+    production &&
+    budget !== null &&
+    typeof budget === 'object' &&
+    Object.hasOwn(budget, 'shared')
+  ) {
+    findings.push(
+      finding(
+        'RAILWAY_BUDGET',
+        'budget',
+        'a Production budget is its own: no budget.shared with a test environment (FIX-DEP-003 D-3)',
+      ),
+    );
+  }
   if (
     !Number.isFinite(budget?.monthlyDollars) ||
     budget.monthlyDollars <= 0 ||
@@ -1303,14 +1365,14 @@ export function checkBudget(manifest) {
     if (
       !Array.isArray(shared) ||
       new Set(shared).size !== shared.length ||
-      shared.some((environment) => !RAILWAY_ENVIRONMENTS.includes(environment)) ||
+      shared.some((environment) => !NON_PRODUCTION_ENVIRONMENTS.includes(environment)) ||
       !shared.includes(own)
     ) {
       findings.push(
         finding(
           'RAILWAY_BUDGET',
           'budget',
-          `budget.shared is not a list of distinct environments (${RAILWAY_ENVIRONMENTS.join(', ')}) naming this manifest's own (FIX-DEP-002 D9)`,
+          `budget.shared is not a list of distinct environments (${NON_PRODUCTION_ENVIRONMENTS.join(', ')}) naming this manifest's own (FIX-DEP-002 D9, FIX-DEP-003 D-3)`,
         ),
       );
     }
@@ -1329,17 +1391,44 @@ export const RECOVERY_POSTURE = Object.freeze({
   drill: 'scripts/recovery/restore-drill.mjs',
 });
 
-/** `RAILWAY_RECOVERY`: the manifest's `recovery` block is exactly `RECOVERY_POSTURE`. */
+/**
+ * The declared backup posture of Production until the owner decides it (FIX-DEP-003 D-4, OD-W11-05):
+ * provider backups and point-in-time recovery unset (`null`), so `apply.mjs` refuses Production. The
+ * answer to OD-W11-05 amends this rule under that decision; no other value passes until then.
+ */
+export const PRODUCTION_RECOVERY_UNSET = Object.freeze({
+  providerBackups: null,
+  pitr: null,
+  drill: 'scripts/recovery/restore-drill.mjs',
+});
+
+/**
+ * `RAILWAY_RECOVERY`: the manifest's `recovery` block is exactly `RECOVERY_POSTURE`, or for
+ * Production exactly `PRODUCTION_RECOVERY_UNSET`.
+ */
 export function checkRecovery(manifest) {
   const recovery = manifest?.recovery;
+  const production = manifest?.environment?.name === PRODUCTION;
+  const posture = production ? PRODUCTION_RECOVERY_UNSET : RECOVERY_POSTURE;
   const block = recovery !== null && typeof recovery === 'object' && !Array.isArray(recovery);
   const keys = block ? Object.keys(recovery) : [];
-  const expected = Object.keys(RECOVERY_POSTURE);
+  const expected = Object.keys(posture);
   const exact =
     block &&
     keys.length === expected.length &&
     keys.every((key) => expected.includes(key)) &&
-    expected.every((key) => recovery[key] === RECOVERY_POSTURE[key]);
+    expected.every((key) => recovery[key] === posture[key]);
+  if (production) {
+    return exact
+      ? []
+      : [
+          finding(
+            'RAILWAY_RECOVERY',
+            'recovery',
+            `a Production recovery must be exactly { providerBackups: null, pitr: null, drill: "${posture.drill}" } until the owner decides backups (OD-W11-05; FIX-DEP-003 D-4)`,
+          ),
+        ];
+  }
   return exact
     ? []
     : [
@@ -1349,6 +1438,122 @@ export function checkRecovery(manifest) {
           `recovery must be exactly { providerBackups: "none", pitr: false, drill: "${RECOVERY_POSTURE.drill}" }: no backup schedule or point-in-time recovery without an owner decision (FIX-DATA-006 D7, OD-DATA-006-02)`,
         ),
       ];
+}
+
+/**
+ * The adapter settings a Production manifest may hold until the owner switches each on (FIX-DEP-003
+ * D-5; switching on is FIX-PROD-008's): each key absent, or exactly its "off" value. A key not listed
+ * here is judged by the other rules only.
+ */
+export const PRODUCTION_ADAPTERS_OFF = Object.freeze({
+  AUTH_PROVIDER: 'unselected',
+  PUBLIC_AUTH_PROVIDER: 'none',
+  EMAIL_PROVIDER: 'none',
+  DIAGNOSIS_AI_PROVIDER: 'none',
+  DIAGNOSIS_PROCESSING: 'off',
+  FULFILLMENT_MATCHING_ENABLED: 'false',
+});
+
+/**
+ * The web keys that name another role's host (FIX-DEP-003 D-6), with that role: in Production each is
+ * absent while the role has no host, and exactly `https://<host>` once it has one.
+ */
+export const PRODUCTION_HOST_KEYS = Object.freeze({
+  PUBLIC_API_BASE_URL: 'fixora-api',
+  PUBLIC_TECHNICIAN_APP_ORIGIN: 'technician-web',
+});
+
+/** The storage keys a Production manifest holds none of until the owner's R2 exists (D-5). */
+const PRODUCTION_NO_STORAGE = Object.freeze([
+  'R2_ACCOUNT_ID',
+  'R2_BUCKET',
+  'PUBLIC_STORAGE_ORIGIN',
+]);
+
+/** The sealed migration login `db:migrate` requires in Production (FIX-DEP-008 D-2). */
+export const PRODUCTION_MIGRATION_SEALED = 'DATABASE_MIGRATION_URL';
+
+/**
+ * The only sealed names a Production service may list while every adapter is off (FIX-DEP-003 D-5,
+ * review M-1): the API's migration login, and the web clients' public sign-in token name (exempt from
+ * the template rule, inert while `PUBLIC_AUTH_PROVIDER` is `none`). Every other service seals nothing.
+ */
+export const PRODUCTION_SEALED_ALLOWED = Object.freeze({
+  'fixora-api': Object.freeze([PRODUCTION_MIGRATION_SEALED]),
+  'homeowner-web': Object.freeze(['PUBLIC_AUTH_PROVIDER_PUBLIC_TOKEN']),
+  'technician-web': Object.freeze(['PUBLIC_AUTH_PROVIDER_PUBLIC_TOKEN']),
+  'contractor-web': Object.freeze(['PUBLIC_AUTH_PROVIDER_PUBLIC_TOKEN']),
+});
+
+/**
+ * `RAILWAY_PRODUCTION` (FIX-DEP-003 D-5): the rules a Production manifest meets beyond every other
+ * rule. Every adapter starts off (`PRODUCTION_ADAPTERS_OFF`), no service holds a storage key, and
+ * `fixora-api` seals the migration login (FIX-DEP-008 D-2). Empty for any other environment.
+ */
+export function checkProduction(manifest) {
+  if (manifest?.environment?.name !== PRODUCTION) return [];
+  const findings = [];
+  const services = Array.isArray(manifest?.services) ? manifest.services : [];
+  for (const service of services) {
+    const value = service?.variables;
+    const variables =
+      value !== null && typeof value === 'object' && !Array.isArray(value) ? value : {};
+    const fail = (message) =>
+      findings.push(finding('RAILWAY_PRODUCTION', String(service?.name), message));
+    for (const [key, off] of Object.entries(PRODUCTION_ADAPTERS_OFF)) {
+      if (Object.hasOwn(variables, key) && variables[key] !== off) {
+        fail(
+          `${key} is not ${off}: no adapter is switched on in Production by this manifest (FIX-PROD-008)`,
+        );
+      }
+    }
+    for (const key of PRODUCTION_NO_STORAGE) {
+      if (Object.hasOwn(variables, key)) {
+        fail(
+          `${key} is set: Production has no object store until the owner's R2 exists (OD-W11-03)`,
+        );
+      }
+    }
+    // review M-1: a sealed name is set by the owner in the dashboard and read by `verify` by presence
+    // only, so an adapter or storage key moved into `sealedVariables` would escape every rule above.
+    // Production seals only the names it needs while every adapter is off (FIX-PROD-008 widens it).
+    const allowedSealed = PRODUCTION_SEALED_ALLOWED[service?.name] ?? [];
+    for (const name of sealedNamesOf(service)) {
+      if (!allowedSealed.includes(name)) {
+        fail(
+          `seals ${name}: Production seals only ${allowedSealed.length > 0 ? allowedSealed.join(', ') : 'nothing'} on this service until an adapter is switched on (FIX-PROD-008)`,
+        );
+      }
+    }
+    if (
+      service?.name === 'fixora-api' &&
+      !sealedNamesOf(service).includes(PRODUCTION_MIGRATION_SEALED)
+    ) {
+      fail(
+        `does not seal ${PRODUCTION_MIGRATION_SEALED}: db:migrate refuses Production without the migration login (FIX-DEP-008 D-2)`,
+      );
+    }
+  }
+  return findings;
+}
+
+/**
+ * What the owner has not yet decided in a Production manifest (FIX-DEP-003 D-2 to D-4): the region
+ * of any service, the budget, and the backup posture. `apply.mjs` refuses Production while this is
+ * not empty, after the IDs (D1) and before any rule or call. Empty for any other environment.
+ */
+export function productionUnset(manifest) {
+  if (manifest?.environment?.name !== PRODUCTION) return [];
+  const unset = [];
+  const services = Array.isArray(manifest?.services) ? manifest.services : [];
+  if (services.length === 0 || services.some((service) => (service?.region ?? null) === null)) {
+    unset.push('region');
+  }
+  if ((manifest?.budget ?? null) === null) unset.push('budget');
+  if ((manifest?.recovery?.providerBackups ?? null) === null)
+    unset.push('recovery.providerBackups');
+  if ((manifest?.recovery?.pitr ?? null) === null) unset.push('recovery.pitr');
+  return unset;
 }
 
 /** The environments one manifest's budget covers: its `shared` list, or its own environment. */
@@ -1387,9 +1592,7 @@ export function checkManifestSet(entries) {
     const fail = (message) => findings.push(finding('RAILWAY_ISOLATION', fileName, message));
     const environment = manifest?.environment?.name;
     if (!RAILWAY_ENVIRONMENTS.includes(environment)) {
-      fail(
-        `environment.name is not one of ${RAILWAY_ENVIRONMENTS.join(', ')} (production is FIX-DEP-003's)`,
-      );
+      fail(`environment.name is not one of ${RAILWAY_ENVIRONMENTS.join(', ')}`);
     } else {
       if (fileName !== `${environment}.json`) {
         fail(`environment.name ${environment} is not its file name`);
@@ -1531,6 +1734,7 @@ export function checkManifest(manifest, context) {
   }
   findings.push(...checkBudget(manifest));
   findings.push(...checkRecovery(manifest));
+  findings.push(...checkProduction(manifest));
   if (Array.isArray(context.manifests)) {
     // The cross-file rules, with this manifest in the place of its file.
     const fileName = context.fileName ?? `${String(manifest?.environment?.name)}.json`;

@@ -8,6 +8,8 @@ import {
   DIAGNOSIS_REVIEW_PERMISSION,
   DISPATCH_EXCEPTION_PERMISSION,
   OPERATIONS_ENTRY_PERMISSIONS,
+  OPS_CASE_ASSIGN_PERMISSION,
+  OPS_QUEUE_PERMISSION,
 } from './access';
 
 /**
@@ -283,5 +285,40 @@ describe('the dispatch screens: permissions and operations (FIX-OPSW-006 D-1, F9
     expect(permissionOf('assignTechnician')).toBe('dispatch.assign');
     expect(permissionOf('takeOverServiceRequest')).toBe('dispatch.assign');
     expect(permissionOf('listWorkOrdersForServiceRequestAsStaff')).toBe('work-order.staff-read');
+  });
+});
+
+describe('the queue screens: permissions and operations (FIX-OPSW-002 D-5, D-8)', () => {
+  it.each([OPS_QUEUE_PERMISSION, OPS_CASE_ASSIGN_PERMISSION])(
+    '%s is declared with no resource type, granted to platform_admin (0100) and ops_agent (0102) only, and in no household role cell',
+    (key) => {
+      const permission = `'${key}'`;
+      const declared = statements(allSql, 'identity.permissions').filter((s) =>
+        s.includes(permission),
+      );
+      expect(declared).toHaveLength(1);
+      expect(declared[0]).toMatch(new RegExp(`\\(${permission}, NULL, false\\)`));
+      const grants = statements(allSql, 'identity.role_permissions').filter((s) =>
+        s.includes(permission),
+      );
+      expect(grants.map((s) => rolesOf(s)).sort()).toEqual([['ops_agent'], ['platform_admin']]);
+      for (const cell of statements(allSql, 'identity.household_role_permissions')) {
+        expect(cell).not.toContain(permission);
+      }
+    },
+  );
+
+  it('the three operations exist in the contract with the paths and methods the screens call', () => {
+    const contract = readFileSync(join(ROOT, 'contracts', 'api', 'openapi.yaml'), 'utf8');
+    const base = '/api/v1/manage/ops';
+    const expected: [string, string, string][] = [
+      ['listOpsQueues', 'get', `${base}/queues:`],
+      ['listOpsQueueCases', 'get', `${base}/queues/{queueId}/cases:`],
+      ['assignOpsCase', 'post', `${base}/cases/{caseId}/assignment:`],
+    ];
+    for (const [id, method, path] of expected) {
+      const at = contract.indexOf(`  ${path}\n    ${method}:\n      operationId: ${id}\n`);
+      expect(at, id).toBeGreaterThan(-1);
+    }
   });
 });

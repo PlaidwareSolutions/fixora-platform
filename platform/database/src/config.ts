@@ -59,3 +59,24 @@ export const databaseSection = defineSection('database', {
 });
 
 export type DatabaseConfig = SectionValues<typeof databaseSection.fields>;
+
+/**
+ * FIX-DEP-008 decision D-2 (OD-W11-23 A, finding M8): the migration login's connection URL, read by
+ * `db:migrate` only, never by a running service. Required when `APP_ENV` is `production` and then
+ * different from `DATABASE_URL`; optional elsewhere, where the one login stands (OD-DEP-002-02).
+ */
+export const migrationDatabaseSection = defineSection('migrationDatabase', {
+  DATABASE_MIGRATION_URL: new ConfigField<string, 'required', false>({
+    kind: 'string',
+    presence: 'required',
+    secret: false,
+    defaultValue: undefined,
+    description:
+      'PostgreSQL connection URL of the migration login, used only by the release pre-deploy step (FIX-DEP-008)',
+    owner: 'FIX-DEP-008',
+    expected: 'a postgres:// or postgresql:// connection URL',
+    parse: parsePostgresUrl,
+  })
+    .secret()
+    .optional(),
+});

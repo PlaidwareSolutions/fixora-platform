@@ -48,7 +48,10 @@ import { CONSUMER_MARKER_WINDOW } from '@fixora/platform-idempotency';
 import { createOutbox } from '@fixora/platform-outbox';
 
 import { createMarketplaceSupplyFacade } from '@fixora/domain-marketplace-supply';
-import type { FulfillmentApplication } from '@fixora/domain-marketplace-fulfillment/application';
+import {
+  type FulfillmentApplication,
+  STAFF_TAKEOVER_REASONS,
+} from '@fixora/domain-marketplace-fulfillment/application';
 import {
   ESCALATION_REASONS,
   type ManualActionCall,
@@ -56,9 +59,11 @@ import {
   type ManualActionPorts,
   composeOperationsApplication,
 } from '@fixora/domain-operations/application';
+import { composeGrowthApplication } from '@fixora/domain-growth/application';
 import type { ServiceApplication } from '@fixora/domain-service-execution/application';
 import {
   createServiceExecutionFacade,
+  createServiceExecutionCompletedWork,
   createServiceExecutionWorkOrderCounts,
 } from '@fixora/domain-service-execution';
 
@@ -79,7 +84,9 @@ import {
   composeFlagSource,
 } from './composition/feature-flags.js';
 import { createEventRedeliveries } from './composition/event-redeliveries.js';
+import { composeIntelligenceRoutes } from './composition/intelligence.js';
 import { createPlatformRecordReads } from './composition/platform-records.js';
+import { composeGrowthPorts } from './composition/growth.js';
 import {
   COMMERCE_DECIDED_VALUE_POLICIES,
   COMMERCE_POLICY_DEFINITIONS,
@@ -88,6 +95,8 @@ import {
   createCommercePolicyAdapter,
   createOrganizationMembershipAdapter,
   createPaymentPartiesAdapter,
+  createPayoutRiskAdapter,
+  createTechnicianWorkAdapter,
 } from './composition/commerce.js';
 import {
   PROVISIONAL_CLOSE_REASONS,
@@ -103,6 +112,7 @@ import {
   composeEngagementApplication,
   createEngagementContactFactsAdapter,
 } from './composition/engagement.js';
+import { composeEcosystem } from './composition/ecosystem.js';
 import { composeEmailWebhook, emailProviderSection } from './composition/email-webhook.js';
 import {
   composeDiagnosis,
@@ -300,10 +310,14 @@ export async function startApi(options: ApiBootstrapOptions): Promise<void> {
   let started = false;
   try {
     // FIX-DEP-007 D4: the migration gate with no wait, a fail-closed check that the pre-deploy
-    // release step (`db:migrate`) ran: the API never serves a build ahead of the ledger
-    const verification = database
-      .assertSchemas()
-      .then(() => database.awaitMigrations({ waitMs: 0 }));
+    // release step (`db:migrate`) ran: the API never serves a build ahead of the ledger;
+    // FIX-DEP-008 D-3: in Production never a build behind it either
+    const verification = database.assertSchemas().then(() =>
+      database.awaitMigrations({
+        waitMs: 0,
+        refuseAhead: config.runtime.APP_ENV === 'production',
+      }),
+    );
     verification.catch(() => undefined); // its failure is reported through the race below, or not at all once aborted
     const verified = await Promise.race([
       verification.then(() => true),
@@ -553,6 +567,15 @@ export async function startApi(options: ApiBootstrapOptions): Promise<void> {
       }),
       memberships: createOrganizationMembershipAdapter(identityFacade),
       policy: createCommercePolicyAdapter(trustRiskFacade),
+      // FIX-COM-002 Part 3 (OD-W6-07 A): the payee's risk hold, Trust & Risk's block read
+      riskHolds: createPayoutRiskAdapter(
+        createEligibilityBlockStateReader({ database: decisionDatabase, logger }),
+      ),
+      // FIX-TECH-013 (plan D-5, D-6): the technician's own completed work, Supply and Service Execution
+      technicianWork: createTechnicianWorkAdapter({
+        supply: fulfillmentSupply,
+        completedWork: createServiceExecutionCompletedWork({ database: decisionDatabase }),
+      }),
     });
     // FIX-ENG-002 (ADR-0011 S2, P1; plan D-5, D-8, D-14): the Engagement application. Its
     // ContactFacts port reads Customer & Identity's facade on the decision pool, so every send reads
@@ -565,6 +588,17 @@ export async function startApi(options: ApiBootstrapOptions): Promise<void> {
       telemetry,
       outbox,
       contactFacts: createEngagementContactFactsAdapter(identityFacade),
+    });
+    // FIX-ECO-002 (plan D-9, D-10, D-17): the Ecosystem staff application on the request pool. No
+    // partner adapter is composed (OD-W10-03 A); the credential variables are read by name only from
+    // the process environment's INTEGRATION_SECRET_* variables; the destination guard resolves
+    // through the operating system's resolver. Since FIX-ECO-004 its events go through the outbox
+    const ecosystem = composeEcosystem({
+      database,
+      outbox,
+      logger,
+      telemetry,
+      source: options.source,
     });
     // FIX-ENG-006 D-4, D-8: the email delivery webhook, only when the channel is switched on
     const emailWebhook = composeEmailWebhook(config.emailProvider, engagement);
@@ -624,9 +658,14 @@ export async function startApi(options: ApiBootstrapOptions): Promise<void> {
             telemetry,
           },
           engagement: { application: engagement },
+          ecosystem: { application: ecosystem },
           ...(emailWebhook === undefined ? {} : { emailWebhook }),
           // FIX-COM-002: the Commerce payment routes (no provider composed, OD-W6-17)
-          commerce: { application: commerce },
+          commerce: {
+            application: commerce,
+            // FIX-TECH-013 (plan D-3): the company the earnings path names, confirmed through Supply
+            contractorExists: (contractorId) => fulfillmentSupply.contractorExists(contractorId),
+          },
           // FIX-PLAT-009: the staff reads of audit events and job failures, on the request pool
           // (no cross-domain call, ADR-0011 P1); each read writes its own audit row (OD-W8-08 A)
           platformRecords: { reads: createPlatformRecordReads({ database }) },
@@ -663,8 +702,35 @@ export async function startApi(options: ApiBootstrapOptions): Promise<void> {
                 fulfillment,
                 serviceExecution,
               }),
+              // founder round 34 item 4: the takeover's reason is checked at propose against the
+              // list Fulfillment enforces, so no approved action fails on its reason
+              manualActionReasons: MANUAL_ACTION_REASONS,
             }),
           },
+          // FIX-GROW-002 (plan D-10 to D-12; ADR-0011 S2, S3, P1): the Growth staff routes on the
+          // request pool; the recipient reads go through the four ports on the decision pool. No
+          // consent freshness bound (G-GROW-003-1) and no attribution rule (OD-W9-10) are composed:
+          // no send is requested and no conversion is claimed
+          growth: {
+            application: composeGrowthApplication({
+              database,
+              logger,
+              telemetry,
+              ports: composeGrowthPorts({
+                contactFacts: identityFacade,
+                propertyRegion: {
+                  getProperty: (propertyId) => homeOnDecisionPool.queries.getProperty(propertyId),
+                  listServiceRegions: () => homeGeography.listServiceRegions(),
+                },
+                policy: trustRiskFacade,
+                staffGrants: customerIdentity.application.staffGrants,
+              }),
+            }),
+          },
+          // FIX-INT-002 (plan D-13): the Intelligence staff routes on the request pool, no
+          // cross-domain call (ADR-0011 P1); no minimum group size is composed (OD-W9-15), so every
+          // count is withheld, and no evaluation consent reader (FIX-INT-004)
+          intelligence: composeIntelligenceRoutes({ database, logger, telemetry }),
           // FIX-CON-009 (plan D-2; ADR-0011 S2, P1): the job report, three owner reads on the
           // decision pool: Supply's technician rows, Fulfillment's assignment counts (the lookups of
           // the decision-pool instance) and Service Execution's work-order counts
@@ -893,6 +959,15 @@ function adapter(run: (call: ManualActionCall) => Promise<unknown>): ManualActio
 }
 
 const actorOf = (call: ManualActionCall) => ({ type: 'user' as const, userId: call.actorUserId });
+
+/**
+ * Founder round 34 item 4: the reason codes each manual-action kind's owning command accepts, read
+ * from the owning domain (Fulfillment's takeover list). The other kinds' owning commands take no
+ * closed list, so the machine's check stands for them.
+ */
+export const MANUAL_ACTION_REASONS: Readonly<Record<string, readonly string[]>> = Object.freeze({
+  DISPATCH_TAKEOVER: STAFF_TAKEOVER_REASONS,
+});
 
 export function createManualActionPorts(owners: ManualActionOwners): ManualActionPorts {
   const { database, fulfillment, serviceExecution } = owners;

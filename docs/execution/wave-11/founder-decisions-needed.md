@@ -289,6 +289,36 @@ Carried from earlier registers and relevant here (references only, section 3).
 - **Engineering recommendation.** A; C ends no later than the first Production release by the owner's own decision (`docs/implementation/FIX-DEP-007-plan.md:27`).
 - **Placeholder until decided (fails closed).** No Production release.
 
+### (f) Engineering gaps raised by the plans (lead items)
+
+### G-DEP-008-1 The migration credential sits in the API service's environment (lead item; raised by the FIX-DEP-008 plan, D-2)
+
+- **Question.** Railway runs the pre-deploy command inside `fixora-api`, so `DATABASE_MIGRATION_URL` must be a variable of that service and is present in the running API's environment, although no runtime code reads it. Should the migration step move to a separate service or job that holds the credential alone?
+- **Options.** (A) Keep it on `fixora-api`, sealed, read only by `db:migrate`, for the pilot. (B) A dedicated migration service or one-off job (an eleventh Railway resource: spend and new infrastructure, decided with FIX-DEP-003 and OD-W11-03).
+- **Engineering recommendation.** A for the pilot, B before the first scale-up.
+- **Placeholder (fails closed).** A: no service is added; `db:migrate` refuses to run in Production without the migration login or with the application login's URL.
+
+### G-DEP-008-2 An approval record cannot tell the owner from a session using the owner's token (lead item; raised by the FIX-DEP-008 plan, D-1)
+
+- **Question.** `promote.mjs check` requires the approval record to reach `main` through a `needs-owner` pull request merged by the repository owner's account. Sessions working for the owner act through that same account, so `merged_by` alone cannot prove a person approved.
+- **Options.** (A) Keep the operating rule that only the owner merges a `needs-owner` pull request, and let OD-W11-15 name who presses deploy. (B) A second GitHub account for engineering sessions, so the owner's account means the owner (no spend; an owner action).
+- **Engineering recommendation.** B before the first Production promotion.
+- **Placeholder (fails closed).** A: no Production release happens before OD-W11-15 is answered, and that answer names the person who deploys.
+
+### G-PROD-006-1 to 4 Gaps the incident runbooks name (lead items; raised by the FIX-PROD-006 plan, section 3)
+
+- **Question.** Four tools or signals the runbooks rely on do not exist: (1) a Production target for the audited staff script; (2) a route or script to re-drive a parked consumer job (`retryParked`); (3) a failed-notification gauge; (4) an authentication log line or metric.
+- **Options.** (A) Each becomes a small engineering row before the pilot, after FIX-DEP-003 (1) and FIX-OBS-002/003 (3, 4). (B) Accept them for the pilot and handle the cases by reading logs.
+- **Engineering recommendation.** A.
+- **Placeholder (fails closed).** The runbooks say the tool or signal is missing and route the case to the owner; nothing is repaired in Production by any other path.
+
+### G-DEP-003-1 The edge baseline does not cover Production (lead item; raised by the FIX-DEP-003 plan, D-7, hand-off H-2)
+
+- **Question.** `platform/security/edge/baseline.json` admits Development and Staging only (FIX-SEC-002 decision D1). Production's Cloudflare configuration therefore binds no host. Who extends the baseline to Production, and with which thresholds?
+- **Options.** (A) A FIX-SEC-002 follow-up adds `production` with its own decided thresholds before the first Production host is bound. (B) Reuse the non-production thresholds unchanged.
+- **Engineering recommendation.** A.
+- **Placeholder (fails closed).** Binding any Production host is `CLOUDFLARE_ENVIRONMENT`; nothing is published.
+
 ## 3. Carried from earlier waves (references only; each stays open in its own register)
 
 - **OD-DEP-001-06** (where Production lives): OD-W11-03. **OD-DEP-001-03** and **OD-DEP-004-08** (infrastructure as code later): not reopened.

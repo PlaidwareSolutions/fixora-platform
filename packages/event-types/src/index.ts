@@ -199,7 +199,7 @@ export type {
   WorkTaskCompletedPayloadV1,
 } from './service-execution.js';
 
-// FIX-ENG-004 (plan section 3): the six registered Engagement payloads
+// FIX-ENG-004 (plan section 3): the registered Engagement payloads (REVIEW_SUBMITTED: FIX-HO-014 Part 4)
 export type {
   NotificationChannelV1,
   NotificationCreatedPayloadV1,
@@ -207,5 +207,19 @@ export type {
   NotificationFailedPayloadV1,
   NotificationSentPayloadV1,
   ReviewRequestedPayloadV1,
+  ReviewSubmittedPayloadV1,
   SuppressionCreatedPayloadV1,
 } from './engagement.js';
+
+// FIX-ECO-004 (plan section 3): the eight registered Ecosystem payloads
+export type {
+  ExposableEventKeyV1,
+  ExternalCatalogSyncedPayloadV1,
+  ExternalIdentifierMappedPayloadV1,
+  IntegrationActivatedPayloadV1,
+  IntegrationConfiguredPayloadV1,
+  IntegrationDegradedPayloadV1,
+  IntegrationDisabledPayloadV1,
+  PartnerCreatedPayloadV1,
+  WebhookDeliveryFailedPayloadV1,
+} from './ecosystem.js';

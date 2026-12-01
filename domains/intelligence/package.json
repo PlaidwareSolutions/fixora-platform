@@ -2,7 +2,7 @@
   "name": "@fixora/domain-intelligence",
   "version": "0.0.0",
   "private": true,
-  "description": "Intelligence Platform domain module of the fixora-api modular monolith (owning PostgreSQL schema `intelligence`). A logical module, never a separate deployable.",
+  "description": "Intelligence Platform domain module of the fixora-api modular monolith (owning PostgreSQL schema `intelligence`). A logical module, never a separate deployable. FIX-INT-001 holds the schema foundation (aggregates and domain-private repositories), FIX-INT-003 the state machines and invariant rules, and FIX-INT-002 the composition-root entry (`./application`): the staff commands and queries and the system command RecordModelEvaluation (composeIntelligenceApplication). Events and jobs arrive with FIX-INT-004.",
   "type": "module",
   "exports": {
     ".": {
@@ -12,6 +12,10 @@
     "./events": {
       "types": "./dist/contracts/events.d.ts",
       "default": "./dist/contracts/events.js"
+    },
+    "./application": {
+      "types": "./dist/contracts/application.d.ts",
+      "default": "./dist/contracts/application.js"
     }
   },
   "files": [
@@ -20,12 +24,28 @@
   "scripts": {
     "build": "tsc -p tsconfig.build.json",
     "typecheck": "tsc -p tsconfig.json --noEmit",
-    "lint": "eslint ."
+    "lint": "eslint .",
+    "test": "vitest run",
+    "test:contract": "vitest run --config vitest.contract.config.ts",
+    "test:integration": "vitest run --config vitest.integration.config.ts"
   },
   "devDependencies": {
     "@fixora/eslint-config": "workspace:*",
+    "@fixora/platform-config": "workspace:*",
+    "@fixora/platform-retention": "workspace:*",
+    "@fixora/test-utils": "workspace:*",
     "@fixora/tsconfig": "workspace:*",
+    "@types/node": "catalog:",
     "eslint": "catalog:",
-    "typescript": "catalog:"
+    "typescript": "catalog:",
+    "vitest": "catalog:"
+  },
+  "dependencies": {
+    "@fixora/platform-audit": "workspace:*",
+    "@fixora/platform-auth": "workspace:*",
+    "@fixora/platform-database": "workspace:*",
+    "@fixora/platform-errors": "workspace:*",
+    "@fixora/platform-observability": "workspace:*",
+    "@fixora/shared-types": "workspace:*"
   }
 }

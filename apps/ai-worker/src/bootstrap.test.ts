@@ -147,7 +147,9 @@ describe('startAiWorker', () => {
     expect((error as AppError).code).toBe('DATABASE_MIGRATION_PENDING');
     expect(stores).toBe(0);
     expect(fake.calls).toEqual(['assertSchemas', 'awaitMigrations', 'close']);
-    expect(fake.gateOptions).toEqual([{ ...MIGRATION_GATE, signal: controller.signal }]);
+    expect(fake.gateOptions).toEqual([
+      { ...MIGRATION_GATE, signal: controller.signal, refuseAhead: false },
+    ]);
     const messages = sink.records.map((r) => r.message);
     expect(messages).not.toContain(
       'fixora-ai-worker started (placeholder: no AI or media processing)',

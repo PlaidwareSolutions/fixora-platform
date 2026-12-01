@@ -341,8 +341,13 @@ export async function startAiWorker(options: AiWorkerBootstrapOptions): Promise<
       async () => {
         try {
           await database.assertSchemas();
-          // FIX-DEP-007 D4: never start against a ledger missing a migration this build carries
-          await database.awaitMigrations({ ...MIGRATION_GATE, signal: options.signal });
+          // FIX-DEP-007 D4: never start against a ledger missing a migration this build carries;
+          // FIX-DEP-008 D-3: in Production never against a ledger ahead of it either
+          await database.awaitMigrations({
+            ...MIGRATION_GATE,
+            signal: options.signal,
+            refuseAhead: config.runtime.APP_ENV === 'production',
+          });
         } catch (error) {
           logger.error('fixora-ai-worker failed to start', describeError(error));
           throw error;

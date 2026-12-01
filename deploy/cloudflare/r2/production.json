@@ -1,0 +1,23 @@
+{
+  "requirement": "FIX-DEP-005",
+  "description": "Private R2 object storage of Fixora Production, written by FIX-DEP-003 (Part 1, configuration only) on the tooling FIX-DEP-005 owns: one private bucket for Production alone, in a Cloudflare account the owner chooses (OD-W11-03), never the account of Development and Staging, with no CORS rule while no web role is bound and no lifecycle expiry. The account is null and the location hint unset until the owner decides where Production lives, and r2.mjs refuses Production while either is. No token, key or secret.",
+  "environment": "production",
+  "account": {
+    "id": null,
+    "note": "Null until the owner creates Production's account or chooses one (OD-W11-03); never the account of deploy/cloudflare/r2/development.json or staging.json."
+  },
+  "bucket": {
+    "name": "fixora-production-private",
+    "locationHint": null,
+    "jurisdiction": "default",
+    "storageClass": "Standard"
+  },
+  "cors": {
+    "methods": ["PUT", "GET"],
+    "headers": ["content-type", "if-none-match"],
+    "maxAgeSeconds": 3600
+  },
+  "lifecycle": {
+    "expiry": []
+  }
+}
