@@ -15,7 +15,7 @@ import {
 import { assertTransaction, insertOne, write } from './sql.js';
 
 /**
- * G-COM-002-1 (plan D-3; migration 0127): the asks of a payer's customer reference at the provider,
+ * G-COM-002-1 (plan D-3; migration 0129): the asks of a payer's customer reference at the provider,
  * recorded before the call under the operation id the provider receives (ADR-0019 PC-1, PC-4). What
  * was asked is fixed and the resolution is written once (the schema's guard); at most one ask per
  * payer, provider and payee is open (a partial unique index). No provider reference is kept here:

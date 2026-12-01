@@ -112,7 +112,7 @@ describe('FIX-COM-001 AC-1 to AC-4, AC-6: the commerce schema', () => {
         // FIX-COM-002 Part 3 (migration 0117): the payee references and the release intents
         'payee_provider_references',
         'payout_release_intents',
-        // G-COM-002-1 (migration 0127): the asks of a payer's customer reference
+        // G-COM-002-1 (migration 0129): the asks of a payer's customer reference
         'customer_reference_intents',
       ].sort(),
     );
