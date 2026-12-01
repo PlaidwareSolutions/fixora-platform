@@ -102,6 +102,8 @@ const ROLE_MATRIX: Readonly<Record<string, readonly string[]>> = Object.freeze({
     // FIX-CON-009 (the identity-contractor-job-report-permission migration): the company's own job
     // report, contractor_admin only (staff do not hold it)
     'contractor.job-report.read',
+    // FIX-CON-010 (0125): the company's own payout report, contractor_admin only (staff do not hold it)
+    'contractor.payout-report.read',
   ],
   // FIX-SUP-002 (0032): the technician reads its company and itself and starts and submits its own
   // profile; it holds no decision key

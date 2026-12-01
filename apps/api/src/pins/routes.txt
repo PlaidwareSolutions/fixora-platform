@@ -197,6 +197,7 @@ listClaimableTechnicians
 listClaims
 listComplaints
 listContractorCredentials
+listContractorPayouts
 listDiagnosticCases
 listEndedAssignmentWorkOrders
 listEquipment

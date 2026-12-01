@@ -1,5 +1,6 @@
 contractor_admin contractor.agreement.accept
 contractor_admin contractor.job-report.read
+contractor_admin contractor.payout-report.read
 contractor_admin contractor.read
 contractor_admin contractor.update
 contractor_admin credential.evidence.upload
