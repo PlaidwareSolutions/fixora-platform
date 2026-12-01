@@ -1546,12 +1546,13 @@ export function productionUnset(manifest) {
   if (manifest?.environment?.name !== PRODUCTION) return [];
   const unset = [];
   const services = Array.isArray(manifest?.services) ? manifest.services : [];
-  if (services.length === 0 || services.some((service) => service?.region == null)) {
+  if (services.length === 0 || services.some((service) => (service?.region ?? null) === null)) {
     unset.push('region');
   }
-  if (manifest?.budget == null) unset.push('budget');
-  if (manifest?.recovery?.providerBackups == null) unset.push('recovery.providerBackups');
-  if (manifest?.recovery?.pitr == null) unset.push('recovery.pitr');
+  if ((manifest?.budget ?? null) === null) unset.push('budget');
+  if ((manifest?.recovery?.providerBackups ?? null) === null)
+    unset.push('recovery.providerBackups');
+  if ((manifest?.recovery?.pitr ?? null) === null) unset.push('recovery.pitr');
   return unset;
 }
 

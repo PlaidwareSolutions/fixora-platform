@@ -3780,7 +3780,7 @@ describe('deploy/railway/production.json (FIX-DEP-003)', () => {
       `${key} sealed on ${service}`,
       (m) => {
         const target = byName(m, service);
-        if (target.variables) delete target.variables[key];
+        if (target.variables) Reflect.deleteProperty(target.variables, key);
         target.sealedVariables = [...(target.sealedVariables ?? []), key];
       },
       `RAILWAY_PRODUCTION ${service}`,
