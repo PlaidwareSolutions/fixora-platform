@@ -13,6 +13,7 @@ import {
   refusal,
   useTestDatabase,
 } from './growth.test-support.js';
+import { testChange } from '../../domain/state-machines/minted.test-support.js';
 import { recipientRepository as recipients } from './recipient-repository.js';
 
 /**
@@ -156,7 +157,14 @@ describe('FIX-GROW-001: the run and recipient repositories', () => {
   });
 
   test('a move is saved only from the state the caller read; refusals carry a reason and send requests the consent-read instant', async () => {
-    const { run } = await inTx((tx) => createRunContext(tx));
+    const { run, campaign } = await inTx((tx) => createRunContext(tx));
+    // FIX-GROW-003 D-7: a send request is saved only while the campaign is RUNNING
+    await inTx((tx) =>
+      campaignRepository.saveCampaignState(
+        tx,
+        testChange({ id: campaign.id, state: 'RUNNING', version: campaign.version }),
+      ),
+    );
     const { recipient } = await inTx((tx) =>
       recipients.createRecipient(tx, {
         campaignRunId: run.id,
@@ -165,37 +173,46 @@ describe('FIX-GROW-001: the run and recipient repositories', () => {
       }),
     );
     const eligible = await inTx((tx) =>
-      recipients.saveRecipientState(tx, {
-        id: recipient.id,
-        expectedState: 'CANDIDATE',
-        state: 'ELIGIBLE',
-        reasonCode: null,
-        consentCheckedAt: null,
-      }),
+      recipients.saveRecipientState(
+        tx,
+        testChange({
+          id: recipient.id,
+          expectedState: 'CANDIDATE',
+          state: 'ELIGIBLE',
+          reasonCode: null,
+          consentCheckedAt: null,
+        }),
+      ),
     );
     expect(eligible.state).toBe('ELIGIBLE');
     const stale = await appRejection(
       inTx((tx) =>
-        recipients.saveRecipientState(tx, {
-          id: recipient.id,
-          expectedState: 'CANDIDATE',
-          state: 'SUPPRESSED',
-          reasonCode: 'CONSENT_WITHDRAWN',
-          consentCheckedAt: null,
-        }),
+        recipients.saveRecipientState(
+          tx,
+          testChange({
+            id: recipient.id,
+            expectedState: 'CANDIDATE',
+            state: 'SUPPRESSED',
+            reasonCode: 'CONSENT_WITHDRAWN',
+            consentCheckedAt: null,
+          }),
+        ),
       ),
     );
     expect(stale.code).toBe('GROWTH_WRITE_CONFLICT');
     // invariant 2 in storage: no send request without the instant of the live read
     const unchecked = await refusal(
       inTx((tx) =>
-        recipients.saveRecipientState(tx, {
-          id: recipient.id,
-          expectedState: 'ELIGIBLE',
-          state: 'SEND_REQUESTED',
-          reasonCode: null,
-          consentCheckedAt: null,
-        }),
+        recipients.saveRecipientState(
+          tx,
+          testChange({
+            id: recipient.id,
+            expectedState: 'ELIGIBLE',
+            state: 'SEND_REQUESTED',
+            reasonCode: null,
+            consentCheckedAt: null,
+          }),
+        ),
       ),
     );
     expect(unchecked).toEqual({
@@ -203,24 +220,30 @@ describe('FIX-GROW-001: the run and recipient repositories', () => {
       constraint: 'campaign_recipients_consent_check',
     });
     const requested = await inTx((tx) =>
-      recipients.saveRecipientState(tx, {
-        id: recipient.id,
-        expectedState: 'ELIGIBLE',
-        state: 'SEND_REQUESTED',
-        reasonCode: null,
-        consentCheckedAt: later(1),
-      }),
+      recipients.saveRecipientState(
+        tx,
+        testChange({
+          id: recipient.id,
+          expectedState: 'ELIGIBLE',
+          state: 'SEND_REQUESTED',
+          reasonCode: null,
+          consentCheckedAt: later(1),
+        }),
+      ),
     );
     expect(requested.consentCheckedAt).toEqual(later(1));
     // the instant is kept on later moves, never cleared
     const sent = await inTx((tx) =>
-      recipients.saveRecipientState(tx, {
-        id: recipient.id,
-        expectedState: 'SEND_REQUESTED',
-        state: 'SENT',
-        reasonCode: null,
-        consentCheckedAt: null,
-      }),
+      recipients.saveRecipientState(
+        tx,
+        testChange({
+          id: recipient.id,
+          expectedState: 'SEND_REQUESTED',
+          state: 'SENT',
+          reasonCode: null,
+          consentCheckedAt: null,
+        }),
+      ),
     );
     expect(sent.consentCheckedAt).toEqual(later(1));
     expect(
@@ -229,13 +252,16 @@ describe('FIX-GROW-001: the run and recipient repositories', () => {
     // review m-2: once set, the instant is written once; a different instant is refused
     const rewritten = await refusal(
       inTx((tx) =>
-        recipients.saveRecipientState(tx, {
-          id: recipient.id,
-          expectedState: 'SENT',
-          state: 'CONVERTED',
-          reasonCode: null,
-          consentCheckedAt: later(9),
-        }),
+        recipients.saveRecipientState(
+          tx,
+          testChange({
+            id: recipient.id,
+            expectedState: 'SENT',
+            state: 'CONVERTED',
+            reasonCode: null,
+            consentCheckedAt: later(9),
+          }),
+        ),
       ),
     );
     expect(rewritten).toEqual({
@@ -252,25 +278,31 @@ describe('FIX-GROW-001: the run and recipient repositories', () => {
     }
     // the same instant again is no change
     const converted = await inTx((tx) =>
-      recipients.saveRecipientState(tx, {
-        id: recipient.id,
-        expectedState: 'SENT',
-        state: 'CONVERTED',
-        reasonCode: null,
-        consentCheckedAt: later(1),
-      }),
+      recipients.saveRecipientState(
+        tx,
+        testChange({
+          id: recipient.id,
+          expectedState: 'SENT',
+          state: 'CONVERTED',
+          reasonCode: null,
+          consentCheckedAt: later(1),
+        }),
+      ),
     );
     expect(converted).toMatchObject({ state: 'CONVERTED', consentCheckedAt: later(1) });
     // review m-3: a move to the state already held is refused before any statement
     await expect(
       inTx((tx) =>
-        recipients.saveRecipientState(tx, {
-          id: recipient.id,
-          expectedState: 'CONVERTED',
-          state: 'CONVERTED',
-          reasonCode: null,
-          consentCheckedAt: null,
-        }),
+        recipients.saveRecipientState(
+          tx,
+          testChange({
+            id: recipient.id,
+            expectedState: 'CONVERTED',
+            state: 'CONVERTED',
+            reasonCode: null,
+            consentCheckedAt: null,
+          }),
+        ),
       ),
     ).rejects.toThrow(/^saveRecipientState: state must be a state other than expectedState/);
     // a refusal names its reason; nothing else does (the suppression evidence of D-11)
@@ -309,35 +341,44 @@ describe('FIX-GROW-001: the run and recipient repositories', () => {
       }),
     );
     const suppressed = await inTx((tx) =>
-      recipients.saveRecipientState(tx, {
-        id: other.id,
-        expectedState: 'CANDIDATE',
-        state: 'SUPPRESSED',
-        reasonCode: 'CONSENT_UNCERTAIN',
-        consentCheckedAt: later(2),
-      }),
+      recipients.saveRecipientState(
+        tx,
+        testChange({
+          id: other.id,
+          expectedState: 'CANDIDATE',
+          state: 'SUPPRESSED',
+          reasonCode: 'CONSENT_UNCERTAIN',
+          consentCheckedAt: later(2),
+        }),
+      ),
     );
     expect(suppressed).toMatchObject({ reasonCode: 'CONSENT_UNCERTAIN' });
     await expect(
       inTx((tx) =>
-        recipients.saveRecipientState(tx, {
-          id: other.id,
-          expectedState: 'SUPPRESSED',
-          state: 'INELIGIBLE',
-          reasonCode: null,
-          consentCheckedAt: null,
-        }),
+        recipients.saveRecipientState(
+          tx,
+          testChange({
+            id: other.id,
+            expectedState: 'SUPPRESSED',
+            state: 'INELIGIBLE',
+            reasonCode: null,
+            consentCheckedAt: null,
+          }),
+        ),
       ),
     ).rejects.toThrow(/^saveRecipientState: reasonCode must be/);
     const missing = await appRejection(
       inTx((tx) =>
-        recipients.saveRecipientState(tx, {
-          id: newId(),
-          expectedState: 'CANDIDATE',
-          state: 'ELIGIBLE',
-          reasonCode: null,
-          consentCheckedAt: null,
-        }),
+        recipients.saveRecipientState(
+          tx,
+          testChange({
+            id: newId(),
+            expectedState: 'CANDIDATE',
+            state: 'ELIGIBLE',
+            reasonCode: null,
+            consentCheckedAt: null,
+          }),
+        ),
       ),
     );
     expect(missing.code).toBe('GROWTH_CAMPAIGN_RECIPIENT_NOT_FOUND');
@@ -354,22 +395,28 @@ describe('FIX-GROW-001: the run and recipient repositories', () => {
     );
     const results = await Promise.allSettled([
       db().transaction((tx) =>
-        recipients.saveRecipientState(tx, {
-          id: recipient.id,
-          expectedState: 'CANDIDATE',
-          state: 'ELIGIBLE',
-          reasonCode: null,
-          consentCheckedAt: null,
-        }),
+        recipients.saveRecipientState(
+          tx,
+          testChange({
+            id: recipient.id,
+            expectedState: 'CANDIDATE',
+            state: 'ELIGIBLE',
+            reasonCode: null,
+            consentCheckedAt: null,
+          }),
+        ),
       ),
       db().transaction((tx) =>
-        recipients.saveRecipientState(tx, {
-          id: recipient.id,
-          expectedState: 'CANDIDATE',
-          state: 'SUPPRESSED',
-          reasonCode: 'CONSENT_UNCERTAIN',
-          consentCheckedAt: null,
-        }),
+        recipients.saveRecipientState(
+          tx,
+          testChange({
+            id: recipient.id,
+            expectedState: 'CANDIDATE',
+            state: 'SUPPRESSED',
+            reasonCode: 'CONSENT_UNCERTAIN',
+            consentCheckedAt: null,
+          }),
+        ),
       ),
     ]);
     expect(results.filter((r) => r.status === 'fulfilled')).toHaveLength(1);

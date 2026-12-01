@@ -14,6 +14,7 @@ import {
   GROWTH_CAMPAIGN_NOT_FOUND,
   GROWTH_CAMPAIGN_VERSION_NOT_FOUND,
 } from '../../domain/errors/growth-errors.js';
+import { isMintedChange } from '../../domain/state-machines/changes.js';
 import {
   assertThat,
   isCode,
@@ -37,7 +38,8 @@ import { assertTransaction, bumpCampaign, insertOne, saveVersioned, write } from
  * compare-and-set, and every child write (a version, its audience, its trigger, its rules)
  * compares and bumps the campaign version in the same transaction, so it is written only under
  * the version the command read. Invariant 4 is the schema's: a version a run references refuses
- * every change (`GROWTH_CAMPAIGN_VERSION_IMMUTABLE`). Which state moves are legal is FIX-GROW-003's.
+ * every change (`GROWTH_CAMPAIGN_VERSION_IMMUTABLE`). A state is saved only from a change a
+ * FIX-GROW-003 operation minted (its decision D-2): which moves are legal is the machine's.
  */
 
 const CAMPAIGN_COLUMNS =
@@ -219,6 +221,13 @@ export function createCampaignRepository(): CampaignRepository {
       const operation = 'saveCampaignState';
       assertTransaction(tx, operation);
       assertThat(isRecord(change), operation, 'change', 'an object');
+      // FIX-GROW-003 D-2: only a change a state-machine operation returned, unchanged
+      assertThat(
+        isMintedChange(change),
+        operation,
+        'change',
+        'a change minted by a campaign operation',
+      );
       assertThat(isUuid(change.id), operation, 'id', 'a lowercase uuid');
       assertThat(isCampaignState(change.state), operation, 'state', 'a campaign state');
       assertThat(isVersionNumber(change.version), operation, 'version', 'a positive integer');

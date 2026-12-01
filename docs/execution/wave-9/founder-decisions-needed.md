@@ -312,6 +312,7 @@ Carried from earlier registers and relevant here (references only, section 3): O
 - **Question.** OD-W9-06 asks for a second person (a staff member other than the drafter approves each send). No entity or state of the Growth specification names the approval step or records who drafted and who approved (outline section 9: "the approval step OD-W9-06 adds between `VALIDATED` and `SCHEDULED`, if any").
 - **Blocks.** FIX-GROW-002 (the approval command). Not FIX-GROW-001.
 - **Placeholder (fails closed).** No drafter or approver column exists in `growth`; FIX-GROW-002 adds them, or an approval record, by expand migration with the approval design. Until then no campaign can be approved (no permission is seeded, the OD-W9-06 placeholder).
+- **FIX-GROW-003 (2026-12-01).** The approval step is `ScheduleCampaign` itself (`VALIDATED -> SCHEDULED`, no new state): the pure rule takes the version's drafters and the approver as inputs and refuses an approver who drafted (`GROWTH_APPROVER_IS_DRAFTER`), and the run must run the approved version (`docs/implementation/FIX-GROW-003-plan.md` D-4). No column was needed for the rule; recording drafter and approver stays FIX-GROW-002's.
 
 ### G-GROW-001-2 Which Engagement message a campaign version uses (lead item; raised by the FIX-GROW-001 plan, section 5)
 
@@ -324,6 +325,19 @@ Carried from earlier registers and relevant here (references only, section 3): O
 - **Question.** The specification gives `Campaign` and `Recipient` machines but none for `CampaignRun`. Is a run's progress the campaign's state, or does a run need its own machine?
 - **Blocks.** FIX-GROW-003 (the run rules). Not FIX-GROW-001.
 - **Placeholder (fails closed).** A run stores only `scheduled_for`, `started_at` and `ended_at`, each written once; no run state is stored. FIX-GROW-003 reads the campaign's state (`RUNNING`, `PAUSED`, `COMPLETED`), and OD-W9-24's "a failed run stops (`PAUSED`)" as the campaign's state, or proposes a run machine by amendment.
+- **FIX-GROW-003 (2026-12-01), proposed for the lead to ratify.** The first reading is adopted: no run machine; the campaign's `RUNNING`, `PAUSED`, `COMPLETED` are the state of its one run, with `PAUSED -> RUNNING` (resume) and `RUNNING -> COMPLETED` added by the dated amendment of `10-growth.md` (plan D-3, D-6).
+
+### G-GROW-003-1 The consent-read freshness bound (lead item; raised by the FIX-GROW-003 plan, section 6)
+
+- **Question.** Invariant 2 checks consent, preference and suppression "immediately before" a promotional send. How old may the live read be when the send is requested, and which governed policy or configuration holds that bound? No source names it.
+- **Blocks.** Any send request (FIX-GROW-002 `RequestCampaignSend`). Not FIX-GROW-003, which takes the bound as an input.
+- **Placeholder (fails closed).** No bound is passed, so every recipient reaching the send recheck is `SUPPRESSED` with reason `CONSENT_FRESHNESS_UNDECIDED`. No number is proposed.
+
+### G-GROW-003-2 Whether resuming a paused campaign needs the second person (lead item; raised by the FIX-GROW-003 plan, section 6)
+
+- **Question.** The amendment adds `PAUSED -> RUNNING` (`ResumeCampaign`). OD-W9-06 puts a second person on each campaign send; does resuming a paused run need one too?
+- **Blocks.** FIX-GROW-002 `ResumeCampaign`. Not FIX-GROW-003.
+- **Placeholder (fails closed).** The stricter reading: a staff member other than the one who paused, and other than the drafters, resumes.
 
 ## 3. Carried from earlier registers (references only; each stays open where it is)
 
