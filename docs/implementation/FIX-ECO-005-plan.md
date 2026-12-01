@@ -1,7 +1,7 @@
 # FIX-ECO-005 - Implementation Record (Ecosystem: authorization, policy, audit and failure tests)
 
 **Requirement:** `docs/requirements/wave-10/FIX-ECO-005.md` (READY), including its "Hand-off from FIX-ECO-004 (2026-12-01)" section. Wave 10, sequence 06 of 8, P0, owner `ecosystem`. Review tier **HIGH** (operating model section 13.3): authorization of every Ecosystem staff route, two new permission keys, a new governed staff command with its audit row, and an expand migration that relaxes an append-only guard.
-**Branch:** `local/eco005`, stacked on `local/eco004` at `db93df23` (FIX-ECO-004 after review round 2, itself on FIX-ECO-002 at `abe05ad4`; latest migration `0117`, system-actor registry version 38). Not pushed; the lead moves the commits onto the real branch after #565 and FIX-ECO-004 merge. No pull request from the builder.
+**Branch:** `local/eco005`, stacked on `local/eco004` at `db93df23` (FIX-ECO-004 after review round 2, itself on FIX-ECO-002 at `abe05ad4`; latest migration `0119`, system-actor registry version 38). Not pushed; the lead moves the commits onto the real branch after #565 and FIX-ECO-004 merge. No pull request from the builder.
 **Plan gate:** removed by the owner (2026-10-31). Every recommended option below is adopted under the owner's standing rule; nothing here names a founder, legal or commercial value. The lead may overturn any decision in review.
 **Binding (not reopened):** founder round 24 (2026-11-27) and the lead-adopted Wave 10 options: OD-W10-03 A (scripted partner only), OD-W10-04 A, OD-W10-08 A (no partner-facing API; staff routes under `/api/v1/manage`), OD-W10-11 A (no automatic degrade; **the value is not named**), OD-W10-12 A (closed keys, deny by default), OD-W10-13 A (every Ecosystem mutation a power action), OD-W10-14 A (a staff list of items needing a person; each resolution a governed, audited command), OD-W10-16 A. The FIX-ECO-002 section 10, FIX-ECO-003 and FIX-ECO-004 section 10 hand-offs (D-15: the list and the resolution are this requirement's) are binding.
 
@@ -12,7 +12,7 @@
 | Routes | `apps/api/src/routes/ecosystem.ts`: **23** staff routes, all under `/api/v1/manage/partners` or `/api/v1/manage/integrations`, each `staffAccess` (two factors, the 8-hour staff session) with one of **7** platform keys; every POST a power action (a sign-in within 15 minutes), idempotent, versioned except the creations and the catalogue sync. The partner ingress `/webhooks/integrations/<partner>` (FIX-ECO-006) takes no session: a signature only |
 | Keys | Migration `0115` (Customer & Identity): 7 `ecosystem.*` keys, `platform_admin` only; no other role holds any |
 | Existing proofs | `ecosystem-routes.integration.test.ts` (deny by default on 4 routes with a homeowner, a stale sign-in on one write); `routes/ecosystem.test.ts` (the key per route, written out); FIX-ECO-004's delivery, worker and inbound suites. **No suite crosses every route with every actor kind, none proves a route needs exactly its own key, none scans every audit, outbox, log and metric record for a planted secret** |
-| Attention items | `ecosystem.attention_items` (0117): closed kinds, closed reason codes, ids only; `attention_items_open_key` unique on `(kind, subject_id, reason_code)` (not partial); append only (UPDATE, DELETE, TRUNCATE refused); `raiseAttentionItem` `ON CONFLICT DO NOTHING` (unnamed target since 7af1f7fff). No list, no resolution, no route |
+| Attention items | `ecosystem.attention_items` (0119): closed kinds, closed reason codes, ids only; `attention_items_open_key` unique on `(kind, subject_id, reason_code)` (not partial); append only (UPDATE, DELETE, TRUNCATE refused); `raiseAttentionItem` `ON CONFLICT DO NOTHING` (unnamed target since 7af1f7fff). No list, no resolution, no route |
 | Policy hook | `INTEGRATION_HEALTH_POLICY = { policyName: null, decision: 'OD-W10-11' }`; `automaticHealthMovePermitted()` false; a degrade or recover by `AUTOMATION` is refused `HEALTH_POLICY_UNNAMED` (unit tested) |
 | Redis | Only `fixora-worker` uses Redis (the BullMQ consumer runner, the consumer marker path); the API test harness runs on PostgreSQL only |
 
@@ -77,8 +77,8 @@ Every refusal writes nothing: a fingerprint of every `ecosystem` table, the `eco
 
 **Migrations (placeholders; renumbered at merge):**
 
-- `0118_ecosystem-attention-resolution.sql` (owner `ecosystem`, expand): three nullable columns (`resolved_at`, `resolved_by`, `resolution_code`, all or none, `resolved_at` not before `created_at`); the append-only row trigger replaced by a guard that admits exactly one UPDATE, from unresolved to resolved with every other column unchanged (DELETE and TRUNCATE stay refused); `attention_items_open_key` dropped and recreated `WHERE resolved_at IS NULL`; a partial index for the open list.
-- `0119_identity-ecosystem-attention-permissions.sql` (owner `customer-identity`): the two keys, held by `platform_admin` only.
+- `0120_ecosystem-attention-resolution.sql` (owner `ecosystem`, expand): three nullable columns (`resolved_at`, `resolved_by`, `resolution_code`, all or none, `resolved_at` not before `created_at`); the append-only row trigger replaced by a guard that admits exactly one UPDATE, from unresolved to resolved with every other column unchanged (DELETE and TRUNCATE stay refused); `attention_items_open_key` dropped and recreated `WHERE resolved_at IS NULL`; a partial index for the open list.
+- `0121_identity-ecosystem-attention-permissions.sql` (owner `customer-identity`): the two keys, held by `platform_admin` only.
 
 No system actor (registry version unchanged at 38).
 
@@ -89,7 +89,7 @@ No system actor (registry version unchanged at 38).
 | D-1 | Where the routes live | Under `/api/v1/manage/integrations/attention-items` (FIX-ECO-002's namespace, OD-W10-08 A; the router matches the literal segment before `:integrationId`) | `/manage/ecosystem-attention-items` (a third namespace for one domain) |
 | D-2 | Permission keys | Two new platform keys, `ecosystem.attention-item.read` and `ecosystem.attention-item.resolve`, `platform_admin` only, seeded by a Customer & Identity migration (ADR-0012 R11, R12, R16) | Reusing `ecosystem.integration.read` / `.state.change` (resolving would ride on the key that moves integrations) |
 | D-3 | Where a resolution is recorded | Resolution columns on the item row, written once under a guard trigger that admits only that write. A partial unique index cannot read another table, so only a column on the row lets the open key become `WHERE resolved_at IS NULL`, as the requirement's hand-off asks | A separate append-only resolutions table (the open key could not be made partial; a re-raise after resolution would conflict forever) |
-| D-4 | The open key and the raise | `attention_items_open_key` partial on `resolved_at IS NULL`; `raiseAttentionItem` uses an unnamed `ON CONFLICT DO NOTHING` (FIX-ECO-004 7af1f7fff), which matches either the full index of 0117 or the partial one of 0118. Deploy order: 0118 runs before the new code (the list and the resolution read its columns); the old code keeps working after 0118 because its target is unnamed; the read-back after a conflict reads the open item only | Keeping the full unique key (an item could never be raised again) |
+| D-4 | The open key and the raise | `attention_items_open_key` partial on `resolved_at IS NULL`; `raiseAttentionItem` uses an unnamed `ON CONFLICT DO NOTHING` (FIX-ECO-004 7af1f7fff), which matches either the full index of 0119 or the partial one of 0120. Deploy order: 0120 runs before the new code (the list and the resolution read its columns); the old code keeps working after 0120 because its target is unnamed; the read-back after a conflict reads the open item only | Keeping the full unique key (an item could never be raised again) |
 | D-5 | Resolution code | An opaque upper-case code typed by staff, the shape of the existing degrade and revoke reason codes (`^[A-Z][A-Z0-9_]{0,63}$`); **no closed list is invented** (a product list; FIX-MGMT-009 may propose one with the screen) | A closed list chosen here |
 | D-6 | What a resolution changes | Only the item's resolution columns and one audit row; no state move, no event (Events Published: none new) | Resolving by moving the delivery or the integration (OD-W10-14 A: each resolution a governed command; a move already has its own) |
 | D-7 | Concurrency and idempotency | Compare-and-set on `resolved_at IS NULL` (a concurrent pair: one resolves, the other 409); the HTTP Idempotency-Key replays the first answer; no `expected_version` (the item has no version; the compare-and-set is its guard) | A version column (a change to a table FIX-ECO-004 just created, for one write) |
@@ -136,13 +136,13 @@ Each key rule is broken by hand once (section 9).
 - **FIX-MGMT-009 (the screen):** shows the open list (`listAttentionItems`) and offers the resolution (`resolveAttentionItem`, a power action) with a resolution code; may propose a closed list of resolution codes (D-5) for the owner. Also inherited from FIX-ECO-004: the test-delivery action (`WEBHOOK_TEST`).
 - **FIX-VS-012 (the Staging proof):** proves on Staging, with the scripted partner composed in the worker, that a forced outage ends in an open attention item visible through the list route, and that a resolution through the route is audited and moves nothing.
 - **The OD-W10-11 value's requirement:** replaces the placeholder with a named, versioned policy and its evaluation; the policy-version test here is the one that must change.
-- **The merge step:** renumber `0118` and `0119` to the next free values.
+- **The merge step:** renumber `0120` and `0121` to the next free values.
 
 ## 9. Completion record
 
-Migration placeholders: `0118_ecosystem-attention-resolution.sql` (resolution columns, the
+Migration placeholders: `0120_ecosystem-attention-resolution.sql` (resolution columns, the
 resolve-once guard, the no-delete trigger, the partial open key, the open-list index) and
-`0119_identity-ecosystem-attention-permissions.sql` (`ecosystem.attention-item.read` and
+`0121_identity-ecosystem-attention-permissions.sql` (`ecosystem.attention-item.read` and
 `ecosystem.attention-item.resolve`, held by platform_admin). No system actor; the registry is
 unchanged at 38. Both numbers are renumbered at merge if `main` has moved.
 
@@ -163,11 +163,14 @@ Rules broken by hand, each failing its named test and then restored:
 | deadline | deadline times ten | slow partner |
 | noflag | wrong attention kind on FAILED_FINAL | api "partner down during a homeowner journey" |
 
+Renumbered 2026-12-01 after `main` moved (commerce took 0117 and 0118; FIX-ECO-004 is 0119): this
+requirement's placeholders are now `0120` and `0121`; the registry stays at v38.
+
 Review round 1 (2026-12-01), each fix with its break:
 
 | Item | Fix | Break | Test that failed |
 | --- | --- | --- | --- |
-| 0 | merged FIX-ECO-004 7af1f7fff: the raise uses an unnamed `ON CONFLICT DO NOTHING`; deploy-order text corrected | none (no new rule) | the D-4 test covers the raise after 0118 |
+| 0 | merged FIX-ECO-004 7af1f7fff: the raise uses an unnamed `ON CONFLICT DO NOTHING`; deploy-order text corrected | none (no new rule) | the D-4 test covers the raise after 0120 |
 | 1 | deny by default consumes each event while an integration operates (activation before the degrade, degrade before the disable, the disable with a second ACTIVE integration); positive control with every key granted; the same for "one key never covers another"; `drain` scripts only deliveries that will be attempted | entitlement check in `createDeliveriesForEvent` removed (a stand-in entitlement used) | deny by default, revocation, one key never covers another |
 | 2 | the API battery drives the partner ingress (valid, duplicate, bad signature, unknown partner) and scans log records, response bodies, audit, outbox, idempotency and metrics for the inbound key, the expected signature and credential names | the signature failure carries the expected signature in its details; then the inbound key | the ingress secret battery (both, in responses) |
 | 3 | the worker secret battery degrades and disables an entitled integration, so all three delivery consumers run through the router; the router gets the capturing telemetry | the degraded and disabled consumers log the integration's credential variable names; the router given a non-capturing telemetry | the worker secret battery (logs; metrics) |
@@ -179,5 +182,5 @@ the architecture suite passes (36); turbo test passes 45 of 45 tasks; the integr
 pass (ecosystem 107, api 587 in 7 files, worker 14 in 3 files).
 
 Open: the OD-W10-11 value stays an unnamed placeholder with no automatic transition; OD-0012-3;
-hand-offs to FIX-MGMT-009 and FIX-VS-012; deploy order: 0118 runs before the new code; the
-FIX-ECO-004 code keeps working after 0118 because its conflict target is unnamed.
+hand-offs to FIX-MGMT-009 and FIX-VS-012; deploy order: 0120 runs before the new code; the
+FIX-ECO-004 code keeps working after 0120 because its conflict target is unnamed.

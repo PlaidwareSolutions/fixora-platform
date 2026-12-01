@@ -83,6 +83,7 @@ disableIntegration
 disputePropertyFact
 escalateManualDispatch
 escalateOpsCase
+evaluatePayoutEligibility
 executeOpsManualAction
 findUsersByEmail
 generateMatchCandidates
@@ -142,6 +143,7 @@ getPartnerEntitlements
 getPayment
 getPaymentAsStaff
 getPaymentStatus
+getPayoutAsStaff
 getPermissions
 getPolicyDecision
 getPolicyVersion
@@ -276,6 +278,7 @@ reinstateUser
 rejectCredential
 rejectScopeChange
 rejectTechnician
+releasePayout
 releaseRetentionHold
 removeOrganizationMember
 renameCommunity

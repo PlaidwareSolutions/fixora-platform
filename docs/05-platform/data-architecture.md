@@ -581,7 +581,7 @@ Recorded under the delegated authority of the engineering lead for spec amendmen
 
 # Amendment 2026-12-01: the `ecosystem` delivery columns and attention items (FIX-ECO-004)
 
-Recorded under the owner's standing delegation for specification amendments (2026-11-03), with the FIX-ECO-004 plan (`docs/implementation/FIX-ECO-004-plan.md`, decisions D-7, D-9, D-14). The text above is unchanged and reads together with this note. Migration `0117_ecosystem-deliveries-and-attention.sql` is expand only; its number is a placeholder that the lead allots at merge.
+Recorded under the owner's standing delegation for specification amendments (2026-11-03), with the FIX-ECO-004 plan (`docs/implementation/FIX-ECO-004-plan.md`, decisions D-7, D-9, D-14). The text above is unchanged and reads together with this note. Migration `0119_ecosystem-deliveries-and-attention.sql` is expand only; its number is a placeholder that the lead allots at merge.
 
 - **`webhook_deliveries`, five columns.**
   - `attempts_made`, `last_attempted_at` and `next_attempt_at`: the attempt is never uncounted, and the next attempt time is set exactly while the delivery is `RETRYING`.
@@ -592,8 +592,8 @@ Recorded under the owner's standing delegation for specification amendments (202
 
 # Amendment 2026-12-01: the resolution of `ecosystem.attention_items` (FIX-ECO-005)
 
-Recorded under the owner's standing delegation for specification amendments (2026-11-03), with the FIX-ECO-005 plan (`docs/implementation/FIX-ECO-005-plan.md`, decisions D-3 to D-7). The text above is unchanged and reads together with this note; it narrows "append only" in the FIX-ECO-004 amendment. Migrations `0118_ecosystem-attention-resolution.sql` and `0119_identity-ecosystem-attention-permissions.sql` are expand only; their numbers are placeholders that the lead allots at merge.
+Recorded under the owner's standing delegation for specification amendments (2026-11-03), with the FIX-ECO-005 plan (`docs/implementation/FIX-ECO-005-plan.md`, decisions D-3 to D-7). The text above is unchanged and reads together with this note; it narrows "append only" in the FIX-ECO-004 amendment. Migrations `0120_ecosystem-attention-resolution.sql` and `0121_identity-ecosystem-attention-permissions.sql` are expand only; their numbers are placeholders that the lead allots at merge.
 
 - **One resolution update.** `attention_items` gains `resolved_at`, `resolved_by` (the staff user, by reference) and `resolution_code` (an opaque upper-case code), all three or none. A guard trigger admits exactly one UPDATE per row, from unresolved to resolved with every other column unchanged (`attention_items_resolved_once`). A second resolution, any other change, DELETE and TRUNCATE stay refused.
-- **The open key is partial.** `attention_items_open_key` is unique on `(kind, subject_id, reason_code)` `WHERE resolved_at IS NULL`: at most one open item per kind, subject and reason, and a resolved item can be raised again. The raise uses an unnamed `ON CONFLICT DO NOTHING`, which matches the full key of 0117 and the partial key of 0118 alike.
+- **The open key is partial.** `attention_items_open_key` is unique on `(kind, subject_id, reason_code)` `WHERE resolved_at IS NULL`: at most one open item per kind, subject and reason, and a resolved item can be raised again. The raise uses an unnamed `ON CONFLICT DO NOTHING`, which matches the full key of 0119 and the partial key of 0120 alike.
 - **The list index.** `attention_items_open_list_idx` on `(created_at, id)` `WHERE resolved_at IS NULL` serves the staff list of open items, keyset paged.

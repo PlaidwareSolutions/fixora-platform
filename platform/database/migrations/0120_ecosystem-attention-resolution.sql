@@ -1,4 +1,4 @@
--- 0118_ecosystem-attention-resolution.sql (FIX-ECO-005)
+-- 0120_ecosystem-attention-resolution.sql (FIX-ECO-005)
 -- owner: ecosystem
 --
 -- The resolution of an attention item (OD-W10-14 A; FIX-ECO-005 plan section 4, decisions D-3 to

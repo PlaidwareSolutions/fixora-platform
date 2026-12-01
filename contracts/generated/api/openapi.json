@@ -661,6 +661,352 @@
         ]
       }
     },
+    "/api/v1/manage/payouts/{payoutId}": {
+      "get": {
+        "operationId": "getPayoutAsStaff",
+        "summary": "Read a payout (staff)",
+        "description": "GetPayout, the staff view (FIX-COM-002 Part 3, P3-D11): the payout with its amounts and state, and every release request with its resolution and reconciliation item. No provider reference. Permission payment.staff-read; an unknown payout is 404.",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "payoutId",
+            "in": "path",
+            "required": true,
+            "description": "The payout id.",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data",
+                    "meta"
+                  ],
+                  "additionalProperties": false,
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/StaffPayoutResponse"
+                    },
+                    "meta": {
+                      "$ref": "#/components/schemas/ResponseMeta"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        },
+        "x-fixora-error-codes": [
+          "API_ACTOR_NOT_REGISTERED",
+          "API_REQUEST_TIMEOUT",
+          "AUTH_AUTHORIZER_UNAVAILABLE",
+          "AUTH_CREDENTIAL_EXPIRED",
+          "AUTH_CREDENTIAL_INVALID",
+          "AUTH_FORBIDDEN",
+          "AUTH_MULTI_FACTOR_REQUIRED",
+          "AUTH_PROVIDER_UNAVAILABLE",
+          "AUTH_REQUIRED",
+          "AUTH_SESSION_TOO_OLD",
+          "COMMERCE_PAYOUT_NOT_FOUND",
+          "COMMERCE_PORT_UNAVAILABLE",
+          "COMMERCE_REQUEST_INVALID",
+          "DATABASE_COMMIT_UNKNOWN",
+          "DATABASE_SERIALIZATION_FAILURE",
+          "DATABASE_STATEMENT_FAILED",
+          "DATABASE_UNAVAILABLE",
+          "INTERNAL_UNEXPECTED"
+        ]
+      }
+    },
+    "/api/v1/manage/payouts/{payoutId}/evaluate": {
+      "post": {
+        "operationId": "evaluatePayoutEligibility",
+        "summary": "Evaluate a payout (staff)",
+        "description": "EvaluatePayoutEligibility (FIX-COM-002 Part 3, P3-D5; OD-W6-07 option A): a staff member evaluates one NOT_ELIGIBLE payout against the active commerce.payout-release version and fresh facts (payment captured with no refund or dispute, work completed, no open claim, no risk hold on the payee, payee active). Eligible: NOT_ELIGIBLE -> ELIGIBLE -> HOLD in one transaction. Not eligible: nothing moves and the reasons are answered. Nothing is released and no provider is asked. Staff, two factors, a sign-in within 15 minutes. Permission payout.evaluate.",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "payoutId",
+            "in": "path",
+            "required": true,
+            "description": "The payout id.",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "description": "The client key of this mutation (FIX-API-003): a retry with the same key and body within 30 days (FD-14 statement 8) replays the stored result and calls the provider no second time; another body is refused 409; after 30 days the key is forgotten and a retry is a new request.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PaymentVersionRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK: the payout as it now is and the evaluation with its reasons.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data",
+                    "meta"
+                  ],
+                  "additionalProperties": false,
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/PayoutCommandResponse"
+                    },
+                    "meta": {
+                      "$ref": "#/components/schemas/ResponseMeta"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        },
+        "x-fixora-error-codes": [
+          "API_ACTOR_NOT_REGISTERED",
+          "API_BODY_INVALID_JSON",
+          "API_BODY_TOO_LARGE",
+          "API_REQUEST_TIMEOUT",
+          "API_UNSUPPORTED_MEDIA_TYPE",
+          "AUTH_AUTHORIZER_UNAVAILABLE",
+          "AUTH_CREDENTIAL_EXPIRED",
+          "AUTH_CREDENTIAL_INVALID",
+          "AUTH_FORBIDDEN",
+          "AUTH_MULTI_FACTOR_REQUIRED",
+          "AUTH_PROVIDER_UNAVAILABLE",
+          "AUTH_RECENT_SIGN_IN_REQUIRED",
+          "AUTH_REQUIRED",
+          "AUTH_SESSION_TOO_OLD",
+          "COMMERCE_AMOUNT_NOT_ALLOWED",
+          "COMMERCE_APPROVED_PRICE_UNAVAILABLE",
+          "COMMERCE_IDEMPOTENCY_MISMATCH",
+          "COMMERCE_INVALID_STATE_TRANSITION",
+          "COMMERCE_OPERATION_NOT_ALLOWED_IN_STATE",
+          "COMMERCE_PAYOUT_NOT_FOUND",
+          "COMMERCE_PORT_UNAVAILABLE",
+          "COMMERCE_PRECONDITION_NOT_MET",
+          "COMMERCE_PROVIDER_NOT_CONFIGURED",
+          "COMMERCE_REQUEST_INVALID",
+          "COMMERCE_WRITE_CONFLICT",
+          "COMMERCE_WRITE_REJECTED",
+          "DATABASE_COMMIT_UNKNOWN",
+          "DATABASE_SERIALIZATION_FAILURE",
+          "DATABASE_STATEMENT_FAILED",
+          "DATABASE_UNAVAILABLE",
+          "EXPECTED_VERSION_INVALID",
+          "EXPECTED_VERSION_REQUIRED",
+          "IDEMPOTENCY_KEY_INVALID",
+          "IDEMPOTENCY_KEY_REQUIRED",
+          "IDEMPOTENCY_KEY_REUSED",
+          "IDEMPOTENCY_REQUEST_IN_PROGRESS",
+          "INTERNAL_UNEXPECTED",
+          "VERSION_CONFLICT"
+        ]
+      }
+    },
+    "/api/v1/manage/payouts/{payoutId}/release": {
+      "post": {
+        "operationId": "releasePayout",
+        "summary": "Release a payout (staff)",
+        "description": "ReleasePayout (FIX-COM-002 Part 3, P3-D6; OD-W6-07 option A: a person releases each eligible payout; nothing releases on its own). Refused (COMMERCE_PROVIDER_NOT_CONFIGURED) while no payout provider is composed, before anything is written; refused to a member of the payee company; the rule and the facts are read again and anything not eligible is refused (COMMERCE_PAYOUT_NOT_ELIGIBLE). HOLD -> RELEASE_PENDING; the release request is recorded before the provider is asked after the commit. Staff, two factors, a sign-in within 15 minutes. Permission payout.release.",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "payoutId",
+            "in": "path",
+            "required": true,
+            "description": "The payout id.",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "description": "The client key of this mutation (FIX-API-003): a retry with the same key and body within 30 days (FD-14 statement 8) replays the stored result and calls the provider no second time; another body is refused 409; after 30 days the key is forgotten and a retry is a new request.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReleasePayoutRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "202": {
+            "description": "Accepted: the release request is recorded; the provider call follows the commit (read the outcome with getPayoutAsStaff).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data",
+                    "meta"
+                  ],
+                  "additionalProperties": false,
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/PayoutCommandResponse"
+                    },
+                    "meta": {
+                      "$ref": "#/components/schemas/ResponseMeta"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        },
+        "x-fixora-error-codes": [
+          "API_ACTOR_NOT_REGISTERED",
+          "API_BODY_INVALID_JSON",
+          "API_BODY_TOO_LARGE",
+          "API_REQUEST_TIMEOUT",
+          "API_UNSUPPORTED_MEDIA_TYPE",
+          "AUTH_AUTHORIZER_UNAVAILABLE",
+          "AUTH_CREDENTIAL_EXPIRED",
+          "AUTH_CREDENTIAL_INVALID",
+          "AUTH_FORBIDDEN",
+          "AUTH_MULTI_FACTOR_REQUIRED",
+          "AUTH_PROVIDER_UNAVAILABLE",
+          "AUTH_RECENT_SIGN_IN_REQUIRED",
+          "AUTH_REQUIRED",
+          "AUTH_SESSION_TOO_OLD",
+          "COMMERCE_AMOUNT_NOT_ALLOWED",
+          "COMMERCE_APPROVED_PRICE_UNAVAILABLE",
+          "COMMERCE_IDEMPOTENCY_MISMATCH",
+          "COMMERCE_INVALID_STATE_TRANSITION",
+          "COMMERCE_OPERATION_NOT_ALLOWED_IN_STATE",
+          "COMMERCE_PAYOUT_NOT_ELIGIBLE",
+          "COMMERCE_PAYOUT_NOT_FOUND",
+          "COMMERCE_PORT_UNAVAILABLE",
+          "COMMERCE_PRECONDITION_NOT_MET",
+          "COMMERCE_PROVIDER_NOT_CONFIGURED",
+          "COMMERCE_REQUEST_INVALID",
+          "COMMERCE_WRITE_CONFLICT",
+          "COMMERCE_WRITE_REJECTED",
+          "DATABASE_COMMIT_UNKNOWN",
+          "DATABASE_SERIALIZATION_FAILURE",
+          "DATABASE_STATEMENT_FAILED",
+          "DATABASE_UNAVAILABLE",
+          "EXPECTED_VERSION_INVALID",
+          "EXPECTED_VERSION_REQUIRED",
+          "IDEMPOTENCY_KEY_INVALID",
+          "IDEMPOTENCY_KEY_REQUIRED",
+          "IDEMPOTENCY_KEY_REUSED",
+          "IDEMPOTENCY_REQUEST_IN_PROGRESS",
+          "INTERNAL_UNEXPECTED",
+          "VERSION_CONFLICT"
+        ]
+      }
+    },
     "/api/v1/payments/{paymentId}": {
       "get": {
         "operationId": "getPayment",
@@ -48673,6 +49019,313 @@
               "RESOLVED",
               "WAITING"
             ]
+          }
+        }
+      },
+      "ReleasePayoutRequest": {
+        "description": "A staff release of one payout (OD-W6-07 option A): the version read and a reason recorded in the audit only. No amount: the payout amount is fixed.",
+        "type": "object",
+        "required": [
+          "expected_version",
+          "reason"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "expected_version": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "reason": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 500
+          }
+        }
+      },
+      "PayoutResponse": {
+        "description": "A payout (FIX-COM-003; FIX-COM-002 Part 3): the payee company, the amounts of the fee split and the state. Never a provider reference.",
+        "type": "object",
+        "required": [
+          "id",
+          "payment_id",
+          "payment_capture_id",
+          "payee_organization_id",
+          "payee_share",
+          "processing_fee",
+          "amount",
+          "state",
+          "version",
+          "state_changed_at",
+          "created_at"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "payment_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "payment_capture_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "payee_organization_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "payee_share": {
+            "$ref": "#/components/schemas/Money"
+          },
+          "processing_fee": {
+            "$ref": "#/components/schemas/Money"
+          },
+          "amount": {
+            "$ref": "#/components/schemas/Money"
+          },
+          "state": {
+            "type": "string",
+            "enum": [
+              "NOT_ELIGIBLE",
+              "ELIGIBLE",
+              "HOLD",
+              "RELEASE_PENDING",
+              "RELEASED",
+              "PAID",
+              "FAILED"
+            ]
+          },
+          "version": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "state_changed_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "PayoutEligibility": {
+        "description": "An evaluation of payout eligibility (OD-W6-07 option A): eligible or not, every reason it is not in a fixed order, and the commerce.payout-release version it used (null when none is active).",
+        "type": "object",
+        "required": [
+          "eligible",
+          "reasons",
+          "rule"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "eligible": {
+            "type": "boolean"
+          },
+          "reasons": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "RELEASE_RULE_UNCONFIGURED",
+                "PAYMENT_RECORDS_UNKNOWN",
+                "PAYMENT_NOT_CAPTURED",
+                "REFUND_RECORDED",
+                "DISPUTE_RECORDED",
+                "WORK_COMPLETION_UNKNOWN",
+                "WORK_NOT_COMPLETED",
+                "REVIEW_PERIOD_NOT_ELAPSED",
+                "SIGNOFF_UNKNOWN",
+                "SIGNOFF_MISSING",
+                "CLAIM_STATUS_UNKNOWN",
+                "CLAIM_OPEN",
+                "RISK_HOLD_UNKNOWN",
+                "RISK_HOLD_ACTIVE",
+                "PAYEE_STATUS_UNKNOWN",
+                "PAYEE_NOT_ACTIVE"
+              ]
+            }
+          },
+          "rule": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "required": [
+              "policy_name",
+              "policy_version"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "policy_name": {
+                "type": "string"
+              },
+              "policy_version": {
+                "type": "integer",
+                "minimum": 1
+              }
+            }
+          }
+        }
+      },
+      "PayoutCommandResponse": {
+        "description": "What a payout command answers: the payout as it now is, the evaluation, and for a release the request it recorded (WAITING until the call is applied after the commit).",
+        "type": "object",
+        "required": [
+          "payout"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "payout": {
+            "$ref": "#/components/schemas/PayoutResponse"
+          },
+          "eligibility": {
+            "$ref": "#/components/schemas/PayoutEligibility"
+          },
+          "request": {
+            "type": "object",
+            "required": [
+              "operation_id",
+              "status"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "operation_id": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "status": {
+                "type": "string",
+                "enum": [
+                  "WAITING"
+                ]
+              }
+            }
+          }
+        }
+      },
+      "PayoutReleaseRequestStatus": {
+        "description": "One release request of a payout (FIX-COM-002 Part 3, P3-D7): when it was asked, how it was resolved (APPLIED or RECONCILIATION; null while open) and its reconciliation item, if any.",
+        "type": "object",
+        "required": [
+          "operation_id",
+          "asked_at",
+          "resolution",
+          "resolved_at",
+          "reconciliation_item_id"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "operation_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "asked_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "resolution": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "enum": [
+              "APPLIED",
+              "RECONCILIATION",
+              null
+            ]
+          },
+          "resolved_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "reconciliation_item_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          }
+        }
+      },
+      "StaffPayoutResponse": {
+        "description": "A payout as staff see it (FIX-COM-002 Part 3, P3-D11): the payout with every release request, its resolution and its reconciliation item. Never a provider reference.",
+        "type": "object",
+        "required": [
+          "id",
+          "payment_id",
+          "payment_capture_id",
+          "payee_organization_id",
+          "payee_share",
+          "processing_fee",
+          "amount",
+          "state",
+          "version",
+          "state_changed_at",
+          "created_at",
+          "release_requests"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "payment_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "payment_capture_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "payee_organization_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "payee_share": {
+            "$ref": "#/components/schemas/Money"
+          },
+          "processing_fee": {
+            "$ref": "#/components/schemas/Money"
+          },
+          "amount": {
+            "$ref": "#/components/schemas/Money"
+          },
+          "state": {
+            "type": "string",
+            "enum": [
+              "NOT_ELIGIBLE",
+              "ELIGIBLE",
+              "HOLD",
+              "RELEASE_PENDING",
+              "RELEASED",
+              "PAID",
+              "FAILED"
+            ]
+          },
+          "version": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "state_changed_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "release_requests": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PayoutReleaseRequestStatus"
+            }
           }
         }
       },

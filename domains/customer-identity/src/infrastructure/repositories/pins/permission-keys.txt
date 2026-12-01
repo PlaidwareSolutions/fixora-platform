@@ -92,6 +92,8 @@ payment.read
 payment.reconcile
 payment.refund
 payment.staff-read
+payout.evaluate
+payout.release
 permission.list
 policy-decision.read
 policy-version.activate

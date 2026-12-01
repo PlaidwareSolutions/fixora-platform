@@ -1,4 +1,4 @@
--- 0119_identity-ecosystem-attention-permissions.sql (FIX-ECO-005)
+-- 0121_identity-ecosystem-attention-permissions.sql (FIX-ECO-005)
 -- owner: customer-identity
 --
 -- The two permissions of the Ecosystem attention-item routes under
