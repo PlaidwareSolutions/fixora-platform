@@ -261,8 +261,9 @@ jobs:
       - run: pnpm ci:prepare
         id: scope
       # FIX-HO-001 D14: the browser end-to-end suites, on their own PostgreSQL service. The Chromium
-      # build of the pinned Playwright is cached by version; the install step adds the system
-      # libraries it needs.
+      # build of the pinned Playwright is cached by version; the install step (scripts/e2e-install.mjs)
+      # adds the system packages it needs, retrying, and when an Ubuntu mirror outage still refuses
+      # them goes on with a warning only if Chromium starts without them (2026-12-01).
       - uses: actions/cache@v4
         with:
           path: ~/.cache/ms-playwright
