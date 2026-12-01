@@ -230,7 +230,7 @@ Each rule was broken by hand, the named test failed, and the code was restored. 
    - The application-entry export test has a 30-second timeout. Under a full workspace run, the dynamic import outlasted the 5-second default.
 8. **D-11 departure.** The FIX-ECO-003 hand-off asked for `inboundStep`, which is not called; D-11 now records this departure.
 
-**Merge with `main`.** `main` was at `89ebb611`.
+**Merge with `main`.** The first merge was with `main` at `89ebb611`; a second merge took in `8c8153fa` (FIX-HO-019, no shared file but the report's computed lines, resolved by `reconcile.mjs --sync`).
 
 - Conflicts were resolved in four files:
   - `apps/worker/src/bootstrap.ts`;
@@ -269,5 +269,5 @@ Each rule was broken by hand, the named test failed, and the code was restored. 
 | ecosystem `test:integration` | 72 |
 | apps/api ecosystem, inbound, webhook, authorization-matrix and home-permissions suites | 29 |
 | worker bootstrap, identity seeds | 7, 6 |
-| `progress-metrics --check` | OK, 186 DONE of 255 |
+| `progress-metrics --check` | OK, 187 DONE of 255 (after the second merge) |
 | `progress-site:build` | OK |
