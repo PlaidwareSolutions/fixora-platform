@@ -131,6 +131,7 @@ getJobOffer
 getMatchCandidates
 getMyAvailability
 getMyCredentialStatus
+getMyEarnings
 getMyTechnician
 getNotificationDeliveryStatus
 getOpsCase

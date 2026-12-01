@@ -169,6 +169,7 @@ technician.reject
 technician.self.availability.read
 technician.self.availability.set
 technician.self.credentials.read
+technician.self.earnings.read
 technician.self.profile.create
 technician.self.profile.submit
 technician.self.read

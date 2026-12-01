@@ -19292,6 +19292,65 @@ paths:
         - IDEMPOTENCY_REQUEST_IN_PROGRESS
         - INTERNAL_UNEXPECTED
         - VERSION_CONFLICT
+  /api/v1/technician/contractors/{contractorId}/earnings:
+    get:
+      operationId: getMyEarnings
+      summary: 'Read the payout status of my completed jobs'
+      description: "GetTechnicianEarnings (Commerce section 8, amendment of 2026-12-01; FIX-TECH-013): the work orders the caller's ACTIVE technician rows in the company the path names completed (newest completion first, at most 50), each with the state of every payout of that job paid to that company. Status only, never an amount (OD-W6-20 option A: the payee is the contractor company, FD-11). A caller with no ACTIVE technician row in the company, an unknown company and any other company are refused 403 alike. No payout is created in any environment yet (G-COM-002-6), so every job lists no payout. Permission technician.self.earnings.read."
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: contractorId
+          in: path
+          required: true
+          description: 'The company the caller works for (the organization the route is authorised in).'
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: 'OK.'
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - data
+                  - meta
+                additionalProperties: false
+                properties:
+                  data:
+                    $ref: '#/components/schemas/TechnicianEarningsResponse'
+                  meta:
+                    $ref: '#/components/schemas/ResponseMeta'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+      x-fixora-error-codes:
+        - API_ACTOR_NOT_REGISTERED
+        - API_REQUEST_TIMEOUT
+        - AUTH_AUTHORIZER_UNAVAILABLE
+        - AUTH_CREDENTIAL_EXPIRED
+        - AUTH_CREDENTIAL_INVALID
+        - AUTH_FORBIDDEN
+        - AUTH_MULTI_FACTOR_REQUIRED
+        - AUTH_PROVIDER_UNAVAILABLE
+        - AUTH_REQUIRED
+        - AUTH_SESSION_TOO_OLD
+        - COMMERCE_PORT_UNAVAILABLE
+        - COMMERCE_REQUEST_INVALID
+        - DATABASE_COMMIT_UNKNOWN
+        - DATABASE_SERIALIZATION_FAILURE
+        - DATABASE_STATEMENT_FAILED
+        - DATABASE_UNAVAILABLE
+        - INTERNAL_UNEXPECTED
   /api/v1/technician/contractors/{contractorId}/work-orders:
     get:
       operationId: listMyWorkOrders
@@ -35294,6 +35353,42 @@ components:
                 ]
             version: { type: integer, minimum: 1 }
             state_changed_at: { type: string, format: date-time }
+    TechnicianEarningsResponse:
+      description: "The caller's own completed jobs in one company, each with the state of every payout of that job paid to that company (FIX-TECH-013). Status only: no amount, share, fee, currency, payment, payout id, provider or payee reference (OD-W6-20 option A under FD-11)."
+      type: object
+      required: [contractor_id, as_of, has_more, jobs]
+      additionalProperties: false
+      properties:
+        contractor_id: { type: string, format: uuid }
+        as_of:
+          type: string
+          format: date-time
+          description: 'When Commerce read the payouts.'
+        has_more:
+          type: boolean
+          description: 'True when the caller completed older jobs in this company than the list holds.'
+        jobs:
+          type: array
+          maxItems: 50
+          items:
+            type: object
+            required: [work_order_id, completed_at, payouts]
+            additionalProperties: false
+            properties:
+              work_order_id: { type: string, format: uuid }
+              completed_at: { type: string, format: date-time }
+              payouts:
+                type: array
+                description: 'Empty when no payout of this job is recorded.'
+                items:
+                  type: object
+                  required: [status, status_changed_at]
+                  additionalProperties: false
+                  properties:
+                    status:
+                      type: string
+                      enum: [NOT_ELIGIBLE, ELIGIBLE, HOLD, RELEASE_PENDING, RELEASED, PAID, FAILED]
+                    status_changed_at: { type: string, format: date-time }
     StaffPaymentResponse:
       description: 'A payment as staff see it (FIX-COM-002 D-20): the payer view with the payer and payee ids, the fee split with its policy version, every provider call the payment asked for and its reconciliation items. Never a provider reference, token or card field.'
       type: object

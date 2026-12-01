@@ -17,6 +17,7 @@ import {
   type CommerceEventActor,
   type CommerceFact,
   type CommerceOutbox,
+  type TechnicianWorkPort,
   type TransitionSink,
   PAYOUT_RELEASE_POLICY_NAME,
   PLATFORM_FEE_POLICY_NAME,
@@ -155,6 +156,8 @@ export function composeFor(
     readonly outbox?: CommerceOutbox;
     /** FIX-COM-002 Part 3: compose no risk-hold port (every payout's risk hold is unknown). */
     readonly noRiskPort?: boolean;
+    /** FIX-TECH-013: the caller's completed work in a company (absent: not composed). */
+    readonly technicianWork?: TechnicianWorkPort;
   } = {},
 ): CommerceApplication {
   const logger = createLogger({
@@ -198,6 +201,7 @@ export function composeFor(
             },
           },
         }),
+    ...(options.technicianWork === undefined ? {} : { technicianWork: options.technicianWork }),
     ...(options.outbox === undefined
       ? { transitions: recordingSink(world) }
       : { outbox: options.outbox }),

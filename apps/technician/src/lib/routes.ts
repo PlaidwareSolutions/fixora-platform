@@ -14,6 +14,8 @@ export const ROUTES = Object.freeze({
   availability: '/availability',
   /** The technician's own credential status and eligibility (FIX-TECH-014). */
   credentials: '/credentials',
+  /** The payout status of the technician's own completed jobs (FIX-TECH-013). */
+  earnings: '/earnings',
   /** The Sync Center: what this device has not had confirmed by Fixora (FIX-TECH-017). */
   sync: '/sync',
 });
