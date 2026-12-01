@@ -27,6 +27,25 @@ export type AuditEventListResponse = {
   readonly next_after: string | null;
 };
 
+/** The event, the consumer and the reason of a redelivery request (G-PLAT-EVT-REDELIVER-1). The reason is kept in the audit row only. */
+export type RequestEventRedeliveryRequest = {
+  readonly event_id: string;
+  readonly consumer: string;
+  readonly reason: string;
+};
+
+/** One redelivery request and its outcome (G-PLAT-EVT-REDELIVER-1): identifiers, codes and times only. */
+export type EventRedeliveryResponse = {
+  readonly redelivery_id: string;
+  readonly event_id: string;
+  readonly consumer: string;
+  readonly requested_by_user_id: string;
+  readonly requested_at: string;
+  readonly status: "REQUESTED" | "DELIVERED" | "ALREADY_APPLIED" | "FAILED" | "REFUSED";
+  readonly outcome_code: string | null;
+  readonly completed_at: string | null;
+};
+
 /** One page of persistent job and delivery failures, newest last failure first (FIX-PLAT-009). Identifiers, codes, counts and times only. */
 export type JobFailureListResponse = {
   readonly job_failures: ReadonlyArray<{
@@ -3935,6 +3954,18 @@ export interface OperationTypes {
     readonly query: { readonly after?: string; };
     readonly body: undefined;
     readonly data: EndedAssignmentWorkOrderListResponse;
+  };
+  readonly requestEventRedelivery: {
+    readonly params: undefined;
+    readonly query: undefined;
+    readonly body: RequestEventRedeliveryRequest;
+    readonly data: EventRedeliveryResponse;
+  };
+  readonly getEventRedelivery: {
+    readonly params: { readonly redeliveryId: string; };
+    readonly query: undefined;
+    readonly body: undefined;
+    readonly data: EventRedeliveryResponse;
   };
   readonly getFraudSignals: {
     readonly params: undefined;

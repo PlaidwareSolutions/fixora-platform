@@ -520,6 +520,14 @@ describe('the real retention registry (FD-14 statement 8)', () => {
         'platform.payment_provider_call_amounts',
         'CONFIDENTIAL',
       ],
+      // G-PLAT-EVT-REDELIVER-1 (plan D-2): the operator's redelivery requests, deferred (no period)
+      [
+        'event-redelivery-request',
+        'deferred',
+        '@fixora/platform-outbox',
+        'platform.event_redeliveries',
+        'INTERNAL',
+      ],
       // FIX-HOME-008 D-12: the service-history projections, deferred to the OD-W7-14 period
       [
         'home-service-request-link',
@@ -1092,6 +1100,8 @@ describe('the real retention registry (FD-14 statement 8)', () => {
       // FIX-COM-006 D-12: the provider-call record waits for OD-W6-14 with the records it backs
       ['payment-provider-call', expect.stringContaining('OD-W6-14')],
       ['payment-provider-call-amount', expect.stringContaining('OD-W6-14')],
+      // G-PLAT-EVT-REDELIVER-1 (plan D-2): no period is decided for the redelivery requests
+      ['event-redelivery-request', expect.stringContaining('G-PLAT-EVT-REDELIVER-1')],
       // FIX-HOME-008 D-12: the service history stays with the house until a period is named
       ...[
         'home-service-request-link',
@@ -1218,7 +1228,9 @@ describe('the real retention registry (FD-14 statement 8)', () => {
                                       entry.id === 'risk-payment-fact' ||
                                       entry.id === 'risk-fraud-signal'
                                     ? /OD-W6-14[\s\S]*never purged automatically/
-                                    : /redelivery horizon/,
+                                    : entry.id === 'event-redelivery-request'
+                                      ? /G-PLAT-EVT-REDELIVER-1[\s\S]*never purged automatically/
+                                      : /redelivery horizon/,
       );
       expect(entry, entry.id).not.toHaveProperty('window');
       expect(entry, entry.id).not.toHaveProperty('operation');
