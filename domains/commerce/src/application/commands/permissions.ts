@@ -70,7 +70,7 @@ export const PAYOUT_RELEASE = declare({
   description: 'Release one eligible payout to the payee (staff; OD-W6-07 A: a person releases).',
 });
 
-// FIX-TECH-013 (plan D-4; migration `0124`): organization-typed, held by the `technician` role only;
+// FIX-TECH-013 (plan D-4; migration `0125`): organization-typed, held by the `technician` role only;
 // the query narrows it to the caller's own ACTIVE technician rows in the path's company
 export const TECHNICIAN_EARNINGS_READ = declare({
   key: 'technician.self.earnings.read',
