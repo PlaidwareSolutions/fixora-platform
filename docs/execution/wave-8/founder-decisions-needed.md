@@ -488,6 +488,8 @@ Registered by `docs/implementation/FIX-PLAT-009-plan.md` (section 4). Neither ch
 
 **2026-11-29 (founder, round 31): decided, option A** (`docs/01-business/founder-decisions/founder-round-31.md`).
 
+**2026-12-01: built by FIX-MGMT-013** (`docs/implementation/FIX-MGMT-013-plan.md`, D-4): `revealAuditEvent`, permission `audit-event.reveal` (`platform_admin` only), each reveal audited without the text; a reason and a recent sign-in (OD-MGMT-013-01, section 20).
+
 - **Question.** May a `platform_admin` see an audit row's free-text reason and its before and after summaries through the audit read, and if so, only on an explicit reveal that is itself logged?
 - **Why.** OD-W8-08's option A text says "reasons shown", while OD-W8-06 A, decided in the same round, shows addresses, contact details and photos only on an explicit logged reveal; reasons are free text written by staff and marked RESTRICTED in places (`docs/implementation/FIX-RISK-012-plan.md`, D-13), and summaries are shaped by each writer, so either can hold personal detail. No decision says how a reveal of them works.
 - **Blocks.** Any display of reasons or summaries in FIX-OPSW-012 and FIX-MGMT-013.
@@ -827,7 +829,17 @@ Raised by `docs/implementation/FIX-OPS-002-plan.md` (Part 2, 2026-12-01). No fou
 - **What would close it.** A "show more" on the waiting changes, as the account list has.
 - **Placeholder (as built).** The first 50 waiting changes, oldest identifier first.
 
-## 20. Raised at planning: FIX-OPSW-010 (case workspace)
+## 20. Raised at planning: FIX-MGMT-013 (audit and change history)
+
+### OD-MGMT-013-01 The audit reveal is a power action with a reason (process; ADR-0014 list; raised by `docs/implementation/FIX-MGMT-013-plan.md`, D-5)
+
+- **Adopted by the lead at the recommended option (A)** under the owner's standing rule (2026-11-03, restated 2026-12-01); reported to the founder.
+- **Question.** Founder round 31 (OD-PLAT-009-01 A) says a `platform_admin` reveals one audit row's reason and summaries and that every reveal is itself audited. Does the reveal also need a reason and a sign-in within 15 minutes?
+- **Options.** (A) Yes, as the founder set for the contact reveal in round 33 (OD-ID-009-02 point 2): a reason kept in the reveal's audit row only, and a power action. (B) A reason only. (C) Neither.
+- **Engineering recommendation.** A (fail closed: the same rule as the other reveal of personal detail).
+- **As built.** A: `revealAuditEvent` takes `{ reason }` (`PLATFORM_RECORD_REASON_REQUIRED`) and is in `POWER_ACTIONS` (`apps/api/src/staff-routes.test.ts`).
+
+## 21. Raised at planning: FIX-OPSW-010 (case workspace)
 
 ### G-OPSW-010-1 Start, wait and resume cannot be recorded on a case (lead; raised by `docs/implementation/FIX-OPSW-010-plan.md`, D-3)
 
@@ -835,7 +847,7 @@ Raised by `docs/implementation/FIX-OPS-002-plan.md` (Part 2, 2026-12-01). No fou
 - **What would close it.** An additive Operations server row: StartCaseWork, AwaitCase (external or customer) and ResumeCaseWork commands and routes, each with the version and a key, under the existing case keys or new ones the plan of that row decides; the workspace then offers them as it offers the others.
 - **Placeholder (as built).** Not offered. The workspace shows the state the server answered and says, in the states those moves would apply to, that they cannot be recorded yet. A case still resolves from ASSIGNED, IN_PROGRESS, ESCALATED and both WAITING states.
 
-## 21. Raised at planning: FIX-OPSW-011 (authorized manual actions)
+## 22. Raised at planning: FIX-OPSW-011 (authorized manual actions)
 
 ### G-OPSW-011-1 The rejection-path confirm has no closed reason list (owner; raised by `docs/implementation/FIX-OPSW-011-plan.md`, D-2)
 

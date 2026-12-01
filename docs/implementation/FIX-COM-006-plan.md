@@ -260,3 +260,123 @@ Code:
 | m5 | Lost hooks on shutdown | `RequestListener.drainAfterCommit(graceMs)`; `ApiServer.close` waits for running steps within the grace; two unit tests; the sweep as a hard dependency before Part 2 switches on the webhook address: dated items in FIX-COM-006.md and FIX-COM-004.md |
 | m1 | Decline then success | Covered by the Major; FIX-COM-002 item: the refused confirmation becomes a reconciliation item |
 | STATEMENT_FAILED | Deterministic, retried | Dropped from the completion's retry set |
+
+---
+
+# Part 2 - Phase 1 Plan: the Stripe Connect adapter (2026-12-01)
+
+**Status of this part:** planned, **not started**. **ADR-0021** (`docs/adr/ADR-0021-stripe-connect-payments-adapter.md`) was Accepted by the owner on 2026-12-01 (decision card, 20:36 UTC: direct charges with an application fee). Building still waits for the open preconditions of P2-1 (a test-mode account and its keys as environment secrets); the vendor confirmations and the merchant-of-record and negative-balance questions are open before live money. Nothing below is built on this branch.
+**Branch:** `local/com006p2`, worktree `/home/claude/wt-com006p2`, from the lane branch `claude/project-thread-rd8831` at `e601aef6`. Committed locally; not pushed.
+**Review tier:** HIGH (operating model section 13.3: money and an external provider). Full plan file, independent reviewer, fix rounds, each new rule broken by hand once.
+**Decisions that bind (not reopened):**
+- OD-W6-17, decided 2026-12-01 by the owner: Stripe Connect (`docs/01-business/founder-decisions/owner-decision-2026-12-01-payment-provider-and-platform-fee.md`).
+- OD-W6-05: 15% of the job, deducted from the contractor's share; the contractor absorbs the card fee. It is the value of the first `commerce.platform-fee` version, and no version is activated in code.
+- FD-11 / OD-W6-02 B; OD-W6-03; OD-W6-07 A; OD-W6-09; OD-W6-13 placeholder; OD-W6-18 A; OD-W6-21 A; OD-W6-25 A.
+- ADR-0018; ADR-0019 with PC-4 `beforeSend` (amended 2026-12-01) and PC-7 `restoreRecordedWebhookFact` (amended 2026-12-01, founder round 34).
+
+## P2-1. Preconditions (the requirement's, and what holds today)
+
+| Precondition | State on 2026-12-01 |
+| --- | --- |
+| A provider is chosen from the evidence table (OD-W6-17) | **Met**: Stripe Connect, owner, 2026-12-01 |
+| Its ADR is Accepted | **Met**: ADR-0021 Accepted by the owner on 2026-12-01 (direct charges with an application fee) |
+| Test keys added as environment secrets, never in the repository | **Not met**: owner action P2-O2 |
+| Vendor confirmations (US data storage, in-term deletion under the DPA, incremental authorization) | **Not met**: owner action P2-O4; before live money |
+| Merchant of record and negative connected-account balance liability, with Stripe and counsel | **Not met**: owner action P2-O4; before live money |
+| A test-mode account exists, at the owner's cue | **Not met**: owner action P2-O1 |
+| FIX-COM-004's reconciliation sweep is DONE before the webhook address is switched on (final check m5) | FIX-COM-004 Part 3 built (`ReconcileProviderFacts`); DONE only on merge |
+| G-COM-002-8 (payout facts after release) before any payout provider is composed | Open: the payout half is composed only once Commerce applies later payout facts |
+| G-COM-002-5 (a lasting adapter fault looks like an unclear call) owed before a provider is connected | Open: P2-D13 |
+
+## P2-2. Decisions
+
+| # | Decision | Rejected alternatives |
+| --- | --- | --- |
+| P2-D1 | **Package.** `platform/payments-stripe` (`@fixora/platform-payments-stripe`), Node.js preset, depends on `@fixora/platform-payments`, `@fixora/platform-adapters`, `@fixora/platform-webhooks`, `@fixora/platform-config`, `@fixora/money`, and `stripe` at an exact version. It follows the house pattern of `platform/auth-stytch` (ADR-0021 SC-1) | The adapter inside `platform/payments` (breaks `ARCH_PAYMENTS_PORT_VENDOR_NEUTRAL`); a hand-written HTTP client with no SDK (more code to review, and the SDK is allowed behind an adapter) |
+| P2-D2 | **Charge model: direct charges with an application fee**, ADR-0021 SC-2 option A, **accepted by the owner on 2026-12-01** | Destination charges (Stripe's fee lands on the platform, so OD-W6-05 needs an estimate); separate charges and transfers (no application fee; payouts batch transfers) |
+| P2-D3 | **Port changes (ADR-0021 SC-3).** Made in `@fixora/platform-payments` with the fake and the shared port suite in the same commit: `payeeReference` on the customer reference; `platformFee` on the capture; `processingFee` in the capture's answer; `platformFeeReturned` in the refund's answer (every refund returns the platform fee in proportion, OD-W6-06 in part, decided 2026-12-01; the adapter sets `refund_application_fee`); the dispute stage and disputed charge reference in the normalised payload; the payee's account on a status read by operation id. Commerce's call sites change in the same pull request only as far as compiling needs: they pass the existing fee policy result and record the fee the provider returned on a refund. As first planned, a refund was refused until OD-W6-06 named the fee's treatment; the owner decided it on 2026-12-01 (returned in proportion), so that refusal is withdrawn. The rest of OD-W6-06 stays open | Extra methods on the adapter outside the port (business code would need the adapter); Fixora computing the returned fee itself (Stripe returns it in proportion and reports the amount) |
+| P2-D4 | **Idempotency key** `fixora.v1.<operation>.<operationId>` on every mutating call, and `metadata.fixora_operation_id` on every created object (SC-4). No SDK retries (`maxNetworkRetries: 0`) | The bare operation id as key (the verifier could not tell an authorization from a raise without a database read); SDK retries (attempts invisible to ADR-0019's record) |
+| P2-D5 | **The adapter's request timeout** is an engineering constant below ADR-0019's 120-second lease, with a margin for the time between the claim and the send. A unit test holds `timeout + margin < lease` against the constant exported by `@fixora/platform-payments` (PC-6) | The SDK default (80 s, too close to the lease once the claim is counted) |
+| P2-D6 | **Verifier** in Fixora code with `hmacSha256` and `signaturesEqual` of `@fixora/platform-webhooks` (SC-5), not the SDK's `constructEvent`. Tolerance 300 s. Several `v1` values are accepted. Live-mode events are refused. Only the event types of SC-6 are normalised; anything else is `WEBHOOK_PAYLOAD_INVALID` | The SDK helper (the Constitution names `signaturesEqual`); accepting unmapped types as no-ops (the receipt would swallow them unseen) |
+| P2-D7 | **Event mapping** exactly as ADR-0021 SC-6. The subject of `payment_intent.amount_capturable_updated` comes from the echoed key's operation. Composite references `acct_…/<object id>` in answers and webhooks alike (criterion 12, PC-9) | Mapping by event type alone (a raise would read as a first hold) |
+| P2-D8 | **Failure mapping** exactly as ADR-0021 SC-8. Each row is one recorded-fixture test | Reading Stripe's message text |
+| P2-D9 | **Configuration section `payments`**: `PAYMENT_PROVIDER` (`unselected` default, `stripe`), `PAYMENT_PROVIDER_SECRET` and `PAYMENT_WEBHOOK_SECRET` (`.secret()`, optional, required together when `stripe`), and the publishable key. A live prefix is refused when the environment is Development or Staging. OD-W6-09 keeps every environment test-only until Wave 11. The manifests declare the names only | A key per Stripe product; values in a manifest |
+| P2-D10 | **Composition.** `apps/api` composes the verifier and the route only when `PAYMENT_PROVIDER=stripe` and the P2-1 preconditions hold. The worker composes the ports through `registerPaymentProviders`. With `unselected`, every deployable composes nothing (today's behaviour). The payout provider is composed separately and stays uncomposed until G-COM-002-8 is closed | One switch for payments and payouts (it would compose payouts before G-COM-002-8) |
+| P2-D11 | **Contract.** `contracts/api/openapi.yaml` gains `POST /webhooks/payments/stripe` with `auth: signature`, as Part 1 D-10 handed off. It is generated, never edited by hand (section 13.4) | Leaving the path out (the API contract test holds every composed route to the contract) |
+| P2-D12 | **Retention.** `webhook-receipt-marker` moves from deferred to active at 30 days, citing the evidence table (Stripe: three days of automatic retries; Dashboard resend 15 days), with the operating rule that the 30-day command-line resend is not used (SC-9). The change goes through the registry contract test | 30 days with no rule (the command-line horizon is not shorter, so FD-14's condition fails); a longer window with no FD-14 basis |
+| P2-D13 | **G-COM-002-5.** A counter of the warning `a bound status read did not settle the call`, by error code, so a lasting `PROVIDER_REJECTED` (a revoked key) is told apart from an unclear call before any environment composes the provider | Leaving it for later (the item says it is owed before a provider is connected) |
+| P2-D14 | **Disputes (OD-W6-13).** The adapter has no dispute-writing call. A source scan refuses the SDK's dispute update and close methods in the package | A port method kept unused |
+| P2-D15 | **Raised, not decided here:** (a) a hold that lapses before capture (`payment_intent.canceled`, 7 days card-not-present) has no subject or rule. It is a new lead item, G-COM-006-1, for the register, with Commerce. (b) An `authorize` answered `requires_action` maps to `DECLINED` with its reason; FIX-HO-013 confirms that the payment entry runs the bank's check with the homeowner first | Inventing a hold-expiry rule here |
+
+## P2-3. Test strategy
+
+1. **Contract tests of the mapping, without network (unit, always in CI).**
+   - The adapter takes an injected transport, the SDK's HTTP client interface.
+   - Tests replay **recorded fixtures**: request expected, response given. The fixtures are JSON files of test-mode responses with every id synthetic and no personal data. They are first written from Stripe's published object shapes, then refreshed from the sandbox run (P2-O1) with a script that strips ids and checks for live prefixes.
+   - Every port method is asserted for its HTTP method, path, `Stripe-Account` header, `Idempotency-Key`, metadata, and mapped answer.
+   - Every row of the SC-8 failure table is a fixture.
+   - Every mapped event of SC-6 is a signed fixture through the real verifier and `readPaymentWebhook`.
+   - The shared port suite (Part 1's) runs over the adapter on fixtures and over the fake, so both pass one suite (acceptance).
+2. **Verifier tests:** a good signature; a bad signature; a missing header; a header with no `v1`; two `v1` values with one good; a timestamp 301 s stale and 301 s ahead; a live-mode event; an unmapped type.
+3. **Configuration tests:** a live key refused in Development and Staging; `unselected` composes nothing; `stripe` without both secrets refuses the start; no secret in any error text.
+4. **Architecture and source scans:**
+   - the SDK is imported only by `platform/payments-stripe`;
+   - no dispute-writing call exists;
+   - the adapter's timeout is held below the lease;
+   - nothing outside the adapter names a Stripe type.
+5. **Sandbox smoke run (manual, gated, never in the required gate).**
+   - `pnpm --filter @fixora/platform-payments-stripe smoke` reads `STRIPE_SMOKE_SECRET_KEY` and `STRIPE_SMOKE_WEBHOOK_SECRET` from the environment. Both are **absent by default**.
+   - When they are absent, it prints `SKIPPED: no Stripe test-mode credentials (set STRIPE_SMOKE_SECRET_KEY and STRIPE_SMOKE_WEBHOOK_SECRET)` and reports the run as skipped, never as passed.
+   - With `--require-credentials`, the form the owner-cued run uses, absence is a failure, so a requested run cannot skip silently.
+   - With credentials, it refuses any live prefix, then runs one journey end to end in test mode:
+     - a test connected account;
+     - an onboarding link;
+     - a customer;
+     - an authorization with a test card;
+     - a raise, if incremental authorization is enabled (otherwise its refusal is recorded);
+     - a partial capture with the application fee;
+     - a refund;
+     - a payout on a manual schedule;
+     - a read by operation id after the search delay.
+   - It writes a redacted run record (types, statuses, timings, no ids) for the completion evidence, and is the source of the "(verify)" items of ADR-0021.
+6. **Break-by-hand (tier HIGH):**
+   - the key prefix;
+   - `signaturesEqual` replaced by `===`;
+   - the tolerance check removed;
+   - the subject from the key's operation;
+   - the live-prefix refusal;
+   - the proportional fee return (`refund_application_fee` dropped from a refund);
+   - the timeout-below-lease test.
+
+   Each is broken once, and the named test must fail.
+
+## P2-4. CI implications
+
+- **The required gate is unchanged.** The new package's unit and contract tests join `test` through turbo (affected runs pick them up). They need no network and no secret.
+- **No integration suite needs Stripe.** The existing API webhook integration suite runs with signed fixtures through the real pipeline and database.
+- **The smoke run is not a CI job.** No repository or environment secret is read by any workflow. Adding a workflow that reads Stripe secrets would be a CI-controls change (tier HIGH) and an owner decision; it is not proposed.
+- **The lockfile gains `stripe`.** The supply-chain check of Part 1's registry note applies, and the coordinator permits the registry read for this lane.
+- **Contract and count pins regenerate** after merging `main` (section 13.4): the OpenAPI path, the configuration manifest, the retention registry and the architecture rule list.
+
+## P2-5. Owner actions (not engineering's; listed so nothing waits unseen)
+
+| # | Action | Needed before |
+| --- | --- | --- |
+| P2-O1 | **Create a Stripe test-mode account** (or sandbox) for Fixora's platform, with Connect enabled, at engineering's cue | The sandbox smoke run; any environment composing the provider |
+| P2-O2 | **Add the test keys as environment secrets, never in the repository:** `PAYMENT_PROVIDER_SECRET` (a restricted test key, `rk_test_…`), `PAYMENT_WEBHOOK_SECRET` (the endpoint's `whsec_…`) and the publishable test key, sealed per environment. For the local smoke run, the two `STRIPE_SMOKE_*` variables in the owner's own shell only | Composition in that environment; the smoke run |
+| P2-O3 | ~~Accept ADR-0021~~ **Done 2026-12-01** (decision card: direct charges with an application fee) | - |
+| P2-O4 | **Obtain written vendor confirmations from Stripe:** US data storage; deletion of specific records during the term under the DPA; incremental authorization on the pricing Fixora will have; and, with counsel, whether direct charges make the contractor company the merchant of record, and who carries a negative connected-account balance | Live money (not the test-mode build) |
+| P2-O5 | Enter, approve and activate the `commerce.platform-fee` version (`feeRateBps: 1500`) in each environment where capture is exercised | A capture in that environment |
+
+## P2-6. Hand-offs and new items
+
+- **Commerce (a separate row or a FIX-COM-002 part):**
+  - pass the platform fee on capture;
+  - record `processingFee` and create the payout `NOT_ELIGIBLE` (G-COM-002-6);
+  - record the platform fee returned on a refund (OD-W6-06 in part: returned in proportion);
+  - pass the payee's account to reads;
+  - consume the dispute stage (G-COM-004-7);
+  - add an onboarding command and read the payee status at evaluation (G-COM-002-7).
+- **FIX-HO-013:** Stripe's hosted fields (Payment Element) or a hosted page, with the publishable key. The browser SDK is governed by `ARCH_VENDOR_SDK_SINGLE_MODULE`.
+- **Lead items registered 2026-12-01:** G-COM-006-1, a hold that lapses before capture (P2-D15 a), with its fail-closed placeholder; G-COM-006-2, the 30-day marker window with the command-line resend not used (P2-D12), adopted under the owner's standing rule.
+- **FIX-COM-006 stays IN PROGRESS.** Part 2 completes the requirement, so its completing pull request sets DONE in its own diff.
