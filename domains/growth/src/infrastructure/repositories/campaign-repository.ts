@@ -5,6 +5,7 @@ import { AppError } from '@fixora/platform-errors';
 
 import type {
   Campaign,
+  CampaignDecisions,
   CampaignRepository,
   CampaignRule,
   CampaignTrigger,
@@ -191,6 +192,66 @@ async function listRules(
   return Object.freeze(rows.map(toRule));
 }
 
+const DECISION_COLUMNS =
+  'created_by_user_id, validated_version_id, validated_by_user_id, validated_at, approved_version_id, approved_by_user_id, approved_at';
+
+interface DecisionRow extends QueryRow {
+  readonly created_by_user_id: string | null;
+  readonly validated_version_id: string | null;
+  readonly validated_by_user_id: string | null;
+  readonly validated_at: Date | null;
+  readonly approved_version_id: string | null;
+  readonly approved_by_user_id: string | null;
+  readonly approved_at: Date | null;
+}
+
+const toDecisions = (row: DecisionRow): CampaignDecisions =>
+  Object.freeze({
+    createdByUserId: row.created_by_user_id,
+    validatedVersionId: row.validated_version_id,
+    validatedByUserId: row.validated_by_user_id,
+    validatedAt: row.validated_at,
+    approvedVersionId: row.approved_version_id,
+    approvedByUserId: row.approved_by_user_id,
+    approvedAt: row.approved_at,
+  });
+
+/**
+ * FIX-GROW-002 D-5: one decision written once at the campaign's current version, never bumping it
+ * (the state save of the same command did). Refused (`GROWTH_WRITE_CONFLICT`) when the version
+ * moved or the decision is already recorded; an unknown campaign is not found.
+ */
+async function recordDecision(
+  tx: Transaction,
+  operation: string,
+  sql: string,
+  input: {
+    readonly campaignId: string;
+    readonly version: number;
+    readonly campaignVersionId: string;
+    readonly userId: string;
+  },
+): Promise<CampaignDecisions> {
+  assertTransaction(tx, operation);
+  assertThat(isUuid(input.campaignId), operation, 'campaignId', 'a lowercase uuid');
+  assertThat(isVersionNumber(input.version), operation, 'version', 'a positive integer');
+  assertThat(isUuid(input.campaignVersionId), operation, 'campaignVersionId', 'a lowercase uuid');
+  assertThat(isUuid(input.userId), operation, 'userId', 'a lowercase uuid');
+  const row = (
+    await write<DecisionRow>(tx, sql, [
+      input.campaignId,
+      input.version,
+      input.campaignVersionId,
+      input.userId,
+    ])
+  ).rows[0];
+  if (row !== undefined) return toDecisions(row);
+  const exists = await tx.query('SELECT id FROM growth.campaigns WHERE id = $1', [
+    input.campaignId,
+  ]);
+  throw new AppError(exists.rows.length === 0 ? GROWTH_CAMPAIGN_NOT_FOUND : GROWTH_WRITE_CONFLICT);
+}
+
 export function createCampaignRepository(): CampaignRepository {
   return Object.freeze<CampaignRepository>({
     async createCampaign(tx: Transaction, input) {
@@ -201,12 +262,14 @@ export function createCampaignRepository(): CampaignRepository {
       assertThat(isUuid(id), operation, 'id', 'a lowercase uuid');
       assertThat(isCampaignType(input.campaignType), operation, 'campaignType', 'a campaign type');
       assertThat(isDisplayName(input.displayName), operation, 'displayName', 'a display name');
+      const createdBy = input.createdByUserId ?? null;
+      assertThat(createdBy === null || isUuid(createdBy), operation, 'createdByUserId', 'a uuid');
       const row = await insertOne<CampaignRow>(
         tx,
         operation,
-        `INSERT INTO growth.campaigns (id, campaign_type, display_name) VALUES ($1, $2, $3)
-         RETURNING ${CAMPAIGN_COLUMNS}`,
-        [id, input.campaignType, input.displayName],
+        `INSERT INTO growth.campaigns (id, campaign_type, display_name, created_by_user_id)
+         VALUES ($1, $2, $3, $4) RETURNING ${CAMPAIGN_COLUMNS}`,
+        [id, input.campaignType, input.displayName, createdBy],
       );
       return toCampaign(row);
     },
@@ -215,6 +278,13 @@ export function createCampaignRepository(): CampaignRepository {
       assertTransaction(tx, 'loadCampaign');
       assertThat(isUuid(id), 'loadCampaign', 'id', 'a lowercase uuid');
       const row = (await tx.query<CampaignRow>(SELECT_SQL, [id])).rows[0];
+      return row === undefined ? undefined : toCampaign(row);
+    },
+
+    async lockCampaignForShare(tx: Transaction, id) {
+      assertTransaction(tx, 'lockCampaignForShare');
+      assertThat(isUuid(id), 'lockCampaignForShare', 'id', 'a lowercase uuid');
+      const row = (await tx.query<CampaignRow>(`${SELECT_SQL} FOR SHARE`, [id])).rows[0];
       return row === undefined ? undefined : toCampaign(row);
     },
 
@@ -265,16 +335,19 @@ export function createCampaignRepository(): CampaignRepository {
         'audienceDefinitionId',
         'a lowercase uuid or null',
       );
+      const createdBy = input.createdByUserId ?? null;
+      assertThat(createdBy === null || isUuid(createdBy), operation, 'createdByUserId', 'a uuid');
       const campaignVersion = await bumpCampaign(tx, campaignId, expectedVersion);
       // the next number, taken under the campaign's compare-and-set (its row is locked)
       const row = await insertOne<VersionRow>(
         tx,
         operation,
-        `INSERT INTO growth.campaign_versions (id, campaign_id, version_number, audience_definition_id)
-         SELECT $1, $2, COALESCE(max(version_number), 0) + 1, $3
+        `INSERT INTO growth.campaign_versions
+           (id, campaign_id, version_number, audience_definition_id, created_by_user_id)
+         SELECT $1, $2, COALESCE(max(version_number), 0) + 1, $3, $4
          FROM growth.campaign_versions WHERE campaign_id = $2
          RETURNING ${VERSION_COLUMNS}`,
-        [id, campaignId, input.audienceDefinitionId],
+        [id, campaignId, input.audienceDefinitionId, createdBy],
       );
       return Object.freeze({ value: toVersion(row), campaignVersion });
     },
@@ -397,6 +470,81 @@ export function createCampaignRepository(): CampaignRepository {
         trigger: trigger === undefined ? null : toTrigger(trigger),
         eligibilityRules: await listRules(tx, 'eligibility_rules', campaignVersionId),
         suppressionRules: await listRules(tx, 'suppression_rules', campaignVersionId),
+      });
+    },
+
+    async loadCampaignDecisions(tx: Transaction, campaignId) {
+      assertTransaction(tx, 'loadCampaignDecisions');
+      assertThat(isUuid(campaignId), 'loadCampaignDecisions', 'campaignId', 'a lowercase uuid');
+      const row = (
+        await tx.query<DecisionRow>(
+          `SELECT ${DECISION_COLUMNS} FROM growth.campaigns WHERE id = $1`,
+          [campaignId],
+        )
+      ).rows[0];
+      return row === undefined ? undefined : toDecisions(row);
+    },
+
+    recordValidation(tx: Transaction, input) {
+      return recordDecision(
+        tx,
+        'recordValidation',
+        `UPDATE growth.campaigns SET validated_version_id = $3, validated_by_user_id = $4,
+           validated_at = now(), updated_at = now()
+         WHERE id = $1 AND version = $2 AND validated_version_id IS NULL
+         RETURNING ${DECISION_COLUMNS}`,
+        {
+          campaignId: input.campaignId,
+          version: input.version,
+          campaignVersionId: input.campaignVersionId,
+          userId: input.validatedByUserId,
+        },
+      );
+    },
+
+    recordApproval(tx: Transaction, input) {
+      return recordDecision(
+        tx,
+        'recordApproval',
+        `UPDATE growth.campaigns SET approved_version_id = $3, approved_by_user_id = $4,
+           approved_at = now(), updated_at = now()
+         WHERE id = $1 AND version = $2 AND approved_version_id IS NULL
+         RETURNING ${DECISION_COLUMNS}`,
+        {
+          campaignId: input.campaignId,
+          version: input.version,
+          campaignVersionId: input.campaignVersionId,
+          userId: input.approvedByUserId,
+        },
+      );
+    },
+
+    async listVersionDrafters(tx: Transaction, campaignVersionId) {
+      const operation = 'listVersionDrafters';
+      assertTransaction(tx, operation);
+      assertThat(isUuid(campaignVersionId), operation, 'campaignVersionId', 'a lowercase uuid');
+      const { rows } = await tx.query<QueryRow & { readonly drafter: string | null }>(
+        `SELECT c.created_by_user_id AS drafter
+           FROM growth.campaign_versions v JOIN growth.campaigns c ON c.id = v.campaign_id
+          WHERE v.id = $1
+         UNION ALL
+         SELECT v.created_by_user_id FROM growth.campaign_versions v WHERE v.id = $1
+         UNION ALL
+         SELECT a.created_by_user_id
+           FROM growth.campaign_versions v
+           JOIN growth.audience_definitions a ON a.id = v.audience_definition_id
+          WHERE v.id = $1
+         UNION ALL
+         SELECT s.created_by_user_id
+           FROM growth.campaign_versions v
+           JOIN growth.segments s ON s.audience_definition_id = v.audience_definition_id
+          WHERE v.id = $1`,
+        [campaignVersionId],
+      );
+      const known = rows.map((r) => r.drafter).filter((d): d is string => d !== null);
+      return Object.freeze({
+        userIds: Object.freeze([...new Set(known)].sort()),
+        complete: rows.length > 0 && known.length === rows.length,
       });
     },
   });

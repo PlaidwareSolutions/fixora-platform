@@ -71,12 +71,14 @@ export function createAudienceRepository(): AudienceRepository {
       const id = input.id ?? randomUUID();
       assertThat(isUuid(id), operation, 'id', 'a lowercase uuid');
       assertThat(isDisplayName(input.displayName), operation, 'displayName', 'a display name');
+      const createdBy = input.createdByUserId ?? null;
+      assertThat(createdBy === null || isUuid(createdBy), operation, 'createdByUserId', 'a uuid');
       const row = await insertOne<DefinitionRow>(
         tx,
         operation,
-        `INSERT INTO growth.audience_definitions (id, display_name) VALUES ($1, $2)
-         RETURNING ${DEFINITION_COLUMNS}`,
-        [id, input.displayName],
+        `INSERT INTO growth.audience_definitions (id, display_name, created_by_user_id)
+         VALUES ($1, $2, $3) RETURNING ${DEFINITION_COLUMNS}`,
+        [id, input.displayName, createdBy],
       );
       return toDefinition(row);
     },
@@ -114,14 +116,17 @@ export function createAudienceRepository(): AudienceRepository {
         'attributeValue',
         'an upper-case code or a lowercase uuid, or null exactly for MARKETING_CONSENT',
       );
+      const createdBy = input.createdByUserId ?? null;
+      assertThat(createdBy === null || isUuid(createdBy), operation, 'createdByUserId', 'a uuid');
       const known = await tx.query(SELECT_DEFINITION_SQL, [audienceDefinitionId]);
       if (known.rows.length === 0) throw new AppError(GROWTH_AUDIENCE_DEFINITION_NOT_FOUND);
       const row = await insertOne<SegmentRow>(
         tx,
         operation,
-        `INSERT INTO growth.segments (id, audience_definition_id, attribute, attribute_value)
-         VALUES ($1, $2, $3, $4) RETURNING ${SEGMENT_COLUMNS}`,
-        [id, audienceDefinitionId, input.attribute, input.attributeValue],
+        `INSERT INTO growth.segments
+           (id, audience_definition_id, attribute, attribute_value, created_by_user_id)
+         VALUES ($1, $2, $3, $4, $5) RETURNING ${SEGMENT_COLUMNS}`,
+        [id, audienceDefinitionId, input.attribute, input.attributeValue, createdBy],
       );
       return toSegment(row);
     },

@@ -92,6 +92,7 @@ import {
 } from '@fixora/platform-observability';
 
 import { composeCustomerIdentity } from '../composition/customer-identity.js';
+import { composeGrowthPorts } from '../composition/growth.js';
 import { createIncidentWorkOrderReader } from '../composition/incident-work-order.js';
 import { createBlockSubjectReader } from '../composition/block-subject.js';
 import { composeOverrideScope } from '../composition/override-scope.js';
@@ -165,6 +166,7 @@ import {
   type ManualActionPorts,
   composeOperationsApplication,
 } from '@fixora/domain-operations/application';
+import { type GrowthPorts, composeGrowthApplication } from '@fixora/domain-growth/application';
 import { MANUAL_ACTION_REASONS, createManualActionPorts } from '../bootstrap.js';
 import type { RegisteredPaymentProviders } from '@fixora/platform-payments';
 import {
@@ -534,6 +536,11 @@ export interface StartIdentityApiOptions {
   readonly operationsManualActionPorts?: ManualActionPorts;
   /** FIX-OPS-005 D-9: the manual-action port timeout; the bootstrap's 10 seconds when absent. */
   readonly operationsManualActionPortTimeoutMs?: number;
+  /**
+   * FIX-GROW-002: the Growth ports; the real adapters over the harness's Customer & Identity,
+   * Home Intelligence and Trust & Risk on the decision pool by default, as the bootstrap.
+   */
+  readonly growthPorts?: GrowthPorts;
   /** The request deadline; 10 seconds by default (a deadline test shortens it). */
   readonly requestTimeoutMs?: number;
   /** FIX-HOME-006: the request pool's settings; the driver default when absent. */
@@ -1275,6 +1282,31 @@ export async function startIdentityApi(
             manualActionReasons: MANUAL_ACTION_REASONS,
             // FIX-OPS-004 D-12: the case events through the harness's outbox
             outbox,
+          }),
+        },
+        // FIX-GROW-002: the Growth routes over the harness's database; no freshness bound and no
+        // attribution rule, as the bootstrap (G-GROW-003-1, OD-W9-10)
+        growth: {
+          application: composeGrowthApplication({
+            database: faults,
+            logger,
+            ports:
+              options.growthPorts ??
+              composeGrowthPorts({
+                contactFacts: identityFacade,
+                propertyRegion: {
+                  getProperty: (propertyId) => homeOnDecisionPool.queries.getProperty(propertyId),
+                  listServiceRegions: () => homeFacade.listServiceRegions(),
+                },
+                policy: createTrustRiskFacade({
+                  database: decision,
+                  declared,
+                  logger,
+                  telemetry: riskTelemetry,
+                  serviceVersion: 'test',
+                }),
+                staffGrants: application.staffGrants,
+              }),
           }),
         },
         // FIX-CON-009: the job report over the harness's database, as the bootstrap composes it

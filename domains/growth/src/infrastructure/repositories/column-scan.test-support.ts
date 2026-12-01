@@ -34,6 +34,8 @@ export const EXPECTED_COLUMNS: Readonly<Record<string, readonly (readonly [strin
     ['id', 'uuid'],
     ['display_name', 'text'],
     ['created_at', 'timestamptz'],
+    // FIX-GROW-002 D-4 (the `_growth-campaign-approval.sql` expand migration)
+    ['created_by_user_id', 'uuid'],
   ],
   segments: [
     ['id', 'uuid'],
@@ -41,6 +43,7 @@ export const EXPECTED_COLUMNS: Readonly<Record<string, readonly (readonly [strin
     ['attribute', 'text'],
     ['attribute_value', 'text'],
     ['created_at', 'timestamptz'],
+    ['created_by_user_id', 'uuid'],
   ],
   campaigns: [
     ['id', 'uuid'],
@@ -51,6 +54,14 @@ export const EXPECTED_COLUMNS: Readonly<Record<string, readonly (readonly [strin
     ['version', 'integer'],
     ['created_at', 'timestamptz'],
     ['updated_at', 'timestamptz'],
+    // FIX-GROW-002 D-4, D-5
+    ['created_by_user_id', 'uuid'],
+    ['validated_version_id', 'uuid'],
+    ['validated_by_user_id', 'uuid'],
+    ['validated_at', 'timestamptz'],
+    ['approved_version_id', 'uuid'],
+    ['approved_by_user_id', 'uuid'],
+    ['approved_at', 'timestamptz'],
   ],
   campaign_versions: [
     ['id', 'uuid'],
@@ -59,6 +70,7 @@ export const EXPECTED_COLUMNS: Readonly<Record<string, readonly (readonly [strin
     ['audience_definition_id', 'uuid'],
     ['created_at', 'timestamptz'],
     ['updated_at', 'timestamptz'],
+    ['created_by_user_id', 'uuid'],
   ],
   campaign_triggers: [
     ['id', 'uuid'],
