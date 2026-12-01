@@ -11,7 +11,9 @@ import { assertTransaction, write } from './sql.js';
  * The AttentionItem repository (FIX-ECO-004 plan D-14; OD-W10-14 A): an item needing a person, one
  * per kind, subject and reason (`attention_items_open_key`), append only. `raiseAttentionItem` inserts with
  * `ON CONFLICT DO NOTHING`, so a job that finds the same thing on every run raises it once and its
- * transaction stays usable. Closed kinds and reason codes, ids only: no address, no partner wording,
+ * transaction stays usable. The conflict target is left unnamed on purpose: the statement then
+ * matches the open key whether it is the full index of 0117 or the partial index FIX-ECO-005
+ * makes of it, so this code keeps working across that migration (review of FIX-ECO-005). Closed kinds and reason codes, ids only: no address, no partner wording,
  * no person. The staff list and the resolution are FIX-ECO-005's (plan D-15).
  */
 
@@ -63,7 +65,7 @@ export function createAttentionItemRepository(): AttentionItemRepository {
           `INSERT INTO ecosystem.attention_items
              (id, kind, partner_id, integration_id, subject_id, reason_code, raised_at)
            VALUES ($1, $2, $3, $4, $5, $6, $7)
-           ON CONFLICT (kind, subject_id, reason_code) DO NOTHING
+           ON CONFLICT DO NOTHING
            RETURNING ${COLUMNS}`,
           [
             randomUUID(),
