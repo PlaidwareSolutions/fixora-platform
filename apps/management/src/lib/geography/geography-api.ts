@@ -67,12 +67,14 @@ export function replaceCoverage(
   serviceRegionId: string,
   expectedVersion: number,
   postalCodes: readonly string[],
+  /** Re-applying the current list (plan M5) keeps its own key, apart from a typed replacement. */
+  purpose: 'replace' | 'reapply' = 'replace',
 ): Promise<GeographyResult<ServiceRegionResponse>> {
   const body = coverageBody(expectedVersion, postalCodes);
   return submit(
     deps,
     geographyRefusalOf,
-    `${MARKETS_SCOPE}:coverage:${serviceRegionId}`,
+    `${MARKETS_SCOPE}:${purpose === 'reapply' ? 'reapply' : 'coverage'}:${serviceRegionId}`,
     body,
     (intent) =>
       deps.api.call('updateServiceRegionCoverage', {

@@ -1,6 +1,6 @@
 'use client';
 
-import type { ReactNode } from 'react';
+import { type ReactNode, useEffect, useRef } from 'react';
 
 import type { Refusal } from '../../lib/commands/refusals';
 import type { ActionState } from '../../lib/commands/use-action';
@@ -20,6 +20,7 @@ export function ActionPanel({
   statement,
   valid,
   blocked,
+  level = 4,
   action,
   onConfirm,
   children,
@@ -32,6 +33,8 @@ export function ActionPanel({
   readonly valid: boolean;
   /** The screen's own reason to switch actions off: a stale list or a read in flight. */
   readonly blocked: 'stale' | 'reading' | undefined;
+  /** The heading level of the panel's title, under its record's heading. */
+  readonly level?: 3 | 4 | undefined;
   readonly action: Pick<
     ActionState<Refusal<string>>,
     'confirming' | 'busy' | 'setConfirming' | 'clearRefusal'
@@ -41,19 +44,26 @@ export function ActionPanel({
 }) {
   const { actionsAllowed } = useShell();
   const disabled = !actionsAllowed || blocked !== undefined || action.busy;
+  const Heading = level === 3 ? 'h3' : 'h4';
+  const statementRef = useRef<HTMLDivElement>(null);
+  const triggerRef = useRef<HTMLButtonElement>(null);
+  const wasConfirming = useRef(false);
+  // keyboard and screen-reader users keep their place: the statement takes focus when it opens, and
+  // "Review and confirm" takes it back when the person goes back
+  useEffect(() => {
+    if (action.confirming) statementRef.current?.focus();
+    else if (wasConfirming.current && !action.busy) triggerRef.current?.focus();
+    wasConfirming.current = action.confirming;
+  }, [action.confirming, action.busy]);
   return (
     <section className="action" aria-labelledby={`${id}-title`} data-action={id}>
-      <h4 id={`${id}-title`}>{title}</h4>
+      <Heading id={`${id}-title`}>{title}</Heading>
       <fieldset disabled={action.confirming || action.busy}>{children}</fieldset>
-      {blocked === 'stale' ? (
-        <p className="notice" role="status">
-          The markets could not be read again, so this action is switched off until they can. What
-          you typed is kept.
-        </p>
-      ) : null}
       {action.confirming ? (
         <div role="group" aria-label={`Confirm: ${title}`}>
-          <div data-testid={`${id}-statement`}>{statement}</div>
+          <div data-testid={`${id}-statement`} ref={statementRef} tabIndex={-1}>
+            {statement}
+          </div>
           <button type="button" disabled={disabled} onClick={onConfirm}>
             Confirm: {title}
           </button>{' '}
@@ -70,6 +80,7 @@ export function ActionPanel({
         </div>
       ) : (
         <button
+          ref={triggerRef}
           type="button"
           disabled={disabled || !valid}
           onClick={() => {

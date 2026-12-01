@@ -151,6 +151,29 @@ describe('the geography calls (FIX-MGMT-002 D-2)', () => {
     expect(third).not.toBe(first);
   });
 
+  it('a 503 is retried by the runner with the same key, so the change is applied once', async () => {
+    const { deps, seen } = await setup([
+      json(503, {
+        error: { code: 'DATABASE_UNAVAILABLE', message: 'x', retryable: true, details: {} },
+      }),
+      ok(region()),
+    ]);
+    const result = await replaceCoverage(deps, REGION, 3, ['00001']);
+    expect(result.ok).toBe(true);
+    expect(seen).toHaveLength(2);
+    expect(keyOf(seen[0])).toBe(keyOf(seen[1]));
+  });
+
+  it('replacing and re-applying keep separate keys', async () => {
+    const { deps, seen } = await setup([
+      problem(409, 'HOME_POSTAL_CODE_COVERED'),
+      problem(409, 'HOME_POSTAL_CODE_COVERED'),
+    ]);
+    await replaceCoverage(deps, REGION, 3, ['00001']);
+    await replaceCoverage(deps, REGION, 3, ['00001'], 'reapply');
+    expect(keyOf(seen[0])).not.toBe(keyOf(seen[1]));
+  });
+
   it('a command that succeeded forgets its key: the same body sent again later is a new request', async () => {
     const { deps, seen } = await setup([ok(region()), ok(region())]);
     await replaceCoverage(deps, REGION, 3, ['00001']);

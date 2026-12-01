@@ -75,3 +75,19 @@ Built as decided. Added: `src/lib/commands/` (command layer, base refusals, `use
 | B3 | `HOME_POSTAL_CODE_COVERED` removed from the geography table | `refusals.test.ts` "maps every Home Intelligence code ..." |
 | B4 | `submit` no longer forgets the key on success | `geography-api.test.ts` "a command that succeeded forgets its key ..." |
 | B5 | Mutation controls rendered while offline | browser "offline: ..." |
+
+### Independent review (STANDARD, of `9531353d`) and fix round
+
+No blocker. Major 1 (the completion record was not in the reviewed commit) was already answered by the next commit (`974f4af4`: plan, README, register, DONE and ledger row). The tier stays STANDARD as recorded at the top. Minors and nits, all adopted:
+
+| Item | Change | Test |
+| --- | --- | --- |
+| 2 | The change forms show only when the server's list holds `geography.manage` (a reader sees the markets only) | browser "a holder of geography.read without geography.manage ..." |
+| 3 | When actions come back (online again, or the access re-check answers after a failure) the markets are read again before edits are offered | browser "offline: ..." (now holds the re-read and asserts the controls stay off until it answers) |
+| 4 | Re-applying the current list keeps a list typed in the replace field; replace and re-apply keep separate keys | `geography-api.test.ts` "replacing and re-applying keep separate keys" |
+| 5 | Focus moves to the statement when a confirmation opens and back to "Review and confirm" on "Go back" | |
+| 6 | Field labels and panel titles name their market, region or community | the browser tests select by the new labels |
+| 7 | The component test names no longer claim what the browser proves; a 503 retried by the runner keeps its key | `geography-api.test.ts` "a 503 is retried by the runner with the same key ..." |
+| Nits | No nested live region; one screen-level stale notice instead of one per panel; heading levels without skips | axe on the screen |
+
+Counts after the round: management unit 225 of 225; the whole management browser suite 37 of 37.

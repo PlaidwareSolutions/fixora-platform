@@ -38,6 +38,18 @@ export const NO_GEOGRAPHY_ME: MeAnswer = {
   },
 };
 
+/** May read the markets, may not change them. */
+export const READ_ONLY_ME: MeAnswer = {
+  status: 200,
+  body: {
+    data: {
+      ...(ADMIN_ME.body as { data: object }).data,
+      permissions: ['policy-version.read', 'geography.read'],
+    },
+    meta: {},
+  },
+};
+
 export const MARKET_ID = '10000000-0000-4000-8000-000000000001';
 export const REGION_ID = '20000000-0000-4000-8000-000000000001';
 export const OTHER_REGION_ID = '20000000-0000-4000-8000-000000000002';

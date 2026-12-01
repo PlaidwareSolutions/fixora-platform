@@ -64,10 +64,12 @@ function Command<T>({
   title,
   statement,
   valid,
+  level,
   send,
   done,
   children,
 }: {
+  readonly level?: 3 | 4;
   readonly context: FormContext;
   readonly id: string;
   /** The closed action name reported; never an id. */
@@ -87,6 +89,7 @@ function Command<T>({
       title={title}
       statement={statement}
       valid={valid}
+      level={level}
       blocked={context.blocked}
       action={action}
       onConfirm={() => {
@@ -186,7 +189,8 @@ export function MarketForm({
       context={context}
       id={id}
       reportAs="update_market"
-      title="Change the market's name or time zone"
+      title={`Change the name or time zone of "${market.display_name}"`}
+      level={3}
       statement={statement}
       valid={valid}
       send={() =>
@@ -204,8 +208,13 @@ export function MarketForm({
         };
       }}
     >
-      <NameField id={`${id}-name`} label="Market name" value={name} onChange={setName} />
-      <label htmlFor={`${id}-zone`}>Time zone</label>
+      <NameField
+        id={`${id}-name`}
+        label={`Name of market "${market.display_name}"`}
+        value={name}
+        onChange={setName}
+      />
+      <label htmlFor={`${id}-zone`}>Time zone of market &quot;{market.display_name}&quot;</label>
       <select
         id={`${id}-zone`}
         value={zone}
@@ -242,7 +251,7 @@ export function RegionNameForm({
       context={context}
       id={id}
       reportAs="rename_service_region"
-      title="Rename the region"
+      title={`Rename the region "${region.display_name}"`}
       statement={
         <p>
           This renames the service region &quot;{region.display_name}&quot; to &quot;{trimmed}
@@ -261,7 +270,12 @@ export function RegionNameForm({
         };
       }}
     >
-      <NameField id={`${id}-input`} label="Region name" value={name} onChange={setName} />
+      <NameField
+        id={`${id}-input`}
+        label={`Name of region "${region.display_name}"`}
+        value={name}
+        onChange={setName}
+      />
     </Command>
   );
 }
@@ -281,7 +295,7 @@ export function RegionStateForm({
       context={context}
       id={id}
       reportAs={opening ? 'open_service_region' : 'close_service_region'}
-      title={opening ? 'Open the region' : 'Close the region'}
+      title={`${opening ? 'Open' : 'Close'} the region "${region.display_name}"`}
       statement={
         opening ? (
           <p>
@@ -338,7 +352,8 @@ export function CoverageForm({
     reapplied: boolean,
   ) => {
     const answered = coverageChange(region.postal_codes, data.postal_codes);
-    resetText();
+    // a list typed in the replace field is kept when the current list is applied again
+    if (!reapplied) resetText();
     return {
       title: reapplied ? 'The current list was applied again' : 'The ZIP coverage was replaced',
       detail: (
@@ -360,7 +375,7 @@ export function CoverageForm({
         context={context}
         id={id}
         reportAs="replace_coverage"
-        title="Replace the ZIP coverage"
+        title={`Replace the ZIP coverage of "${region.display_name}"`}
         statement={
           <>
             <p>
@@ -384,7 +399,8 @@ export function CoverageForm({
         done={(data, replayed) => answer(data, replayed, false)}
       >
         <label htmlFor={`${id}-zips`}>
-          ZIP codes (five digits each, separated by spaces, commas or lines)
+          ZIP codes of &quot;{region.display_name}&quot; (five digits each, separated by spaces,
+          commas or lines)
         </label>
         <textarea
           id={`${id}-zips`}
@@ -406,7 +422,7 @@ export function CoverageForm({
         context={context}
         id={`reapply-${region.service_region_id}`}
         reportAs="reapply_coverage"
-        title="Apply the current list again"
+        title={`Apply the current list of "${region.display_name}" again`}
         statement={
           <p>
             This sends the current {String(region.postal_codes.length)} ZIP codes of &quot;
@@ -423,6 +439,7 @@ export function CoverageForm({
             region.service_region_id,
             region.version,
             region.postal_codes,
+            'reapply',
           )
         }
         done={(data, replayed) => answer(data, replayed, true)}
@@ -450,7 +467,7 @@ export function CommunityForm({
       context={context}
       id={id}
       reportAs="rename_community"
-      title="Rename the community"
+      title={`Rename the community "${community.display_name}"`}
       statement={
         <p>
           This renames the community &quot;{community.display_name}&quot; to &quot;{trimmed}&quot;.
@@ -467,7 +484,12 @@ export function CommunityForm({
         };
       }}
     >
-      <NameField id={`${id}-input`} label="Community name" value={name} onChange={setName} />
+      <NameField
+        id={`${id}-input`}
+        label={`Name of community "${community.display_name}"`}
+        value={name}
+        onChange={setName}
+      />
     </Command>
   );
 }

@@ -1,8 +1,9 @@
 'use client';
 
 import { StateView } from '@fixora/staff-shell';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 
+import { GEOGRAPHY_MANAGE_PERMISSION, holds } from '../../lib/access';
 import { useServices } from '../../lib/app-context';
 import { useCommandDeps } from '../../lib/commands/use-command-deps';
 import { WAITLIST_DEMAND } from '../../lib/geography/demand';
@@ -48,7 +49,7 @@ function OutcomeView({ outcome }: { readonly outcome: Outcome }) {
   }
   return (
     <section className="notice-box" role="status" data-testid="outcome">
-      <h3>{outcome.title}</h3>
+      <h2>{outcome.title}</h2>
       {typeof outcome.detail === 'string' ? <p>{outcome.detail}</p> : outcome.detail}
     </section>
   );
@@ -176,6 +177,14 @@ export function MarketsScreen() {
     reporter.report({ kind: 'funnel', name: 'markets_opened', route: '/manage/markets' });
   }, [reporter]);
 
+  // specification section 11: when actions come back (online again, or the access re-check answers
+  // after a failure), the current versions are read before any edit is offered
+  const allowedBefore = useRef(shell.actionsAllowed);
+  useEffect(() => {
+    if (shell.actionsAllowed && !allowedBefore.current) refresh();
+    allowedBefore.current = shell.actionsAllowed;
+  }, [shell.actionsAllowed, refresh]);
+
   const listRefusal =
     state.phase === 'failed' ? state.refusal : state.phase === 'ready' ? state.stale : undefined;
   const secondFactor =
@@ -209,7 +218,11 @@ export function MarketsScreen() {
           onBlock: setBlocked,
         };
   // mutation controls are not rendered at all while actions are not allowed (specification section 11)
-  const editable = shell.actionsAllowed && context !== undefined;
+  // and only for a holder of the commands' key: the client hides what the server would refuse
+  const editable =
+    shell.actionsAllowed &&
+    holds(shell.permissions, GEOGRAPHY_MANAGE_PERMISSION) &&
+    context !== undefined;
 
   return (
     <>
@@ -230,9 +243,7 @@ export function MarketsScreen() {
           Read the markets again
         </button>
       </p>
-      <div aria-live="polite">
-        {outcome === undefined ? null : <OutcomeView outcome={outcome} />}
-      </div>
+      {outcome === undefined ? null : <OutcomeView outcome={outcome} />}
       {state.phase === 'ready' && state.stale !== undefined ? (
         <RefusalNotice
           id={state.stale.id}

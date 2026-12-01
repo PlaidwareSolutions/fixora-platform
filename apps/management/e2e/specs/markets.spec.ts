@@ -7,6 +7,7 @@ import {
   GeographyStub,
   MARKET_ID,
   NO_GEOGRAPHY_ME,
+  READ_ONLY_ME,
   REGION_ID,
 } from '../geography-stub';
 
@@ -78,8 +79,8 @@ test.describe('the markets screen (FIX-MGMT-002)', () => {
     await ready(page);
 
     // the market: name and time zone
-    await page.getByLabel('Market name', { exact: true }).fill('Renamed market');
-    await page.getByLabel('Time zone', { exact: true }).selectOption('America/Denver');
+    await page.getByLabel('Name of market "Fixture market"').fill('Renamed market');
+    await page.getByLabel('Time zone of market "Fixture market"').selectOption('America/Denver');
     const marketStatement = await review(page, `market-${MARKET_ID}`);
     await expect(marketStatement).toContainText('"Fixture market" to "Renamed market"');
     await expect(marketStatement).toContainText('from America/Chicago to America/Denver');
@@ -89,7 +90,7 @@ test.describe('the markets screen (FIX-MGMT-002)', () => {
 
     // the region: rename, open
     const region = page.locator(`[data-region="${REGION_ID}"]`);
-    await region.getByLabel('Region name', { exact: true }).fill('Renamed region');
+    await region.getByLabel('Name of region "Fixture region"').fill('Renamed region');
     await review(page, `region-name-${REGION_ID}`);
     await confirm(page, `region-name-${REGION_ID}`);
     await expect(page.getByTestId('outcome')).toContainText('It is now "Renamed region"');
@@ -104,7 +105,7 @@ test.describe('the markets screen (FIX-MGMT-002)', () => {
     await expect(region.getByTestId('region-status')).toHaveText('Closed');
 
     // the community
-    await region.getByLabel('Community name', { exact: true }).fill('Renamed community');
+    await region.getByLabel('Name of community "Fixture community"').fill('Renamed community');
     await review(page, `community-${COMMUNITY_ID}`);
     await confirm(page, `community-${COMMUNITY_ID}`);
     await expect(page.getByRole('cell', { name: 'Renamed community' })).toBeVisible();
@@ -137,7 +138,7 @@ test.describe('the markets screen (FIX-MGMT-002)', () => {
     await enter(page, gs);
     await ready(page);
     const region = page.locator(`[data-region="${REGION_ID}"]`);
-    const zips = region.getByLabel(/ZIP codes \(five digits/);
+    const zips = region.getByLabel(/ZIP codes of "Fixture region"/);
     await expect(zips).toHaveValue('00001\n00002');
     await zips.fill('00002, 00003 00004');
     const id = `coverage-${REGION_ID}`;
@@ -151,7 +152,9 @@ test.describe('the markets screen (FIX-MGMT-002)', () => {
     await expect(outcome).toContainText('now covers 3 ZIP codes (coverage version 2)');
     await expect(outcome.locator('[data-zips="added"]')).toHaveText('Added (2): 00003, 00004');
     await expect(outcome.locator('[data-zips="removed"]')).toHaveText('Removed (1): 00001');
-    await expect(region.getByLabel(/ZIP codes \(five digits/)).toHaveValue('00002\n00003\n00004');
+    await expect(region.getByLabel(/ZIP codes of "Fixture region"/)).toHaveValue(
+      '00002\n00003\n00004',
+    );
 
     // re-applying the current list: the same list, the next coverage version
     const reapply = `reapply-${REGION_ID}`;
@@ -173,7 +176,7 @@ test.describe('the markets screen (FIX-MGMT-002)', () => {
     await enter(page, gs);
     await ready(page);
     const region = page.locator(`[data-region="${REGION_ID}"]`);
-    await region.getByLabel(/ZIP codes \(five digits/).fill('00001 0002');
+    await region.getByLabel(/ZIP codes of "Fixture region"/).fill('00001 0002');
     await expect(region.getByText('Not a five-digit ZIP code: 0002')).toBeVisible();
     await expect(
       panel(page, `coverage-${REGION_ID}`).getByRole('button', { name: 'Review and confirm' }),
@@ -189,12 +192,14 @@ test.describe('the markets screen (FIX-MGMT-002)', () => {
     await enter(page, gs);
     await ready(page);
     const region = page.locator(`[data-region="${REGION_ID}"]`);
-    await region.getByLabel(/ZIP codes \(five digits/).fill('00001 00002 00009');
+    await region.getByLabel(/ZIP codes of "Fixture region"/).fill('00001 00002 00009');
     await review(page, `coverage-${REGION_ID}`);
     await confirm(page, `coverage-${REGION_ID}`);
     await expect(page.locator('[data-refusal="postal_code_covered"]')).toBeVisible();
     await expect(page.getByText('SERVER PROSE')).toHaveCount(0);
-    await expect(region.getByLabel(/ZIP codes \(five digits/)).toHaveValue('00001 00002 00009');
+    await expect(region.getByLabel(/ZIP codes of "Fixture region"/)).toHaveValue(
+      '00001 00002 00009',
+    );
     expect(gs.region(REGION_ID)?.postal_codes).toEqual(['00001', '00002']);
   });
 
@@ -229,9 +234,27 @@ test.describe('the markets screen (FIX-MGMT-002)', () => {
     await expect(page.getByTestId('offline')).toBeVisible();
     await expect(page.getByRole('button', { name: 'Review and confirm' })).toHaveCount(0);
     const reads = listReads(gs);
+    // hold the re-read: the controls come back switched off until it answers
+    gs.listDelayMs = 1500;
     await context.setOffline(false);
-    await expect(page.getByRole('button', { name: 'Review and confirm' }).first()).toBeVisible();
+    const first = page.getByRole('button', { name: 'Review and confirm' }).first();
+    await expect(first).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Read the markets again' })).toBeDisabled();
+    await expect(panel(page, `region-state-${REGION_ID}`).getByRole('button')).toBeDisabled();
+    await expect(panel(page, `region-state-${REGION_ID}`).getByRole('button')).toBeEnabled({
+      timeout: 10_000,
+    });
     expect(listReads(gs)).toBeGreaterThan(reads);
+  });
+
+  test('a holder of geography.read without geography.manage sees the markets and no change control', async ({
+    page,
+  }) => {
+    const gs = new GeographyStub();
+    await enter(page, gs, READ_ONLY_ME);
+    await ready(page);
+    await expect(page.locator('[data-action]')).toHaveCount(0);
+    expect(posts(gs)).toEqual([]);
   });
 
   test('a person admitted to the shell without geography.read sees the refusal and no read is sent', async ({

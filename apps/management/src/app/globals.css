@@ -105,8 +105,10 @@ input {
   padding: 0.5rem 1rem;
   margin: 0.75rem 0;
 }
+.notice-box h2,
 .notice-box h3 {
   margin: 0.25rem 0;
+  font-size: 1.1rem;
 }
 table {
   border-collapse: collapse;

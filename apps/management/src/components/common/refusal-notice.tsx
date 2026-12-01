@@ -12,7 +12,7 @@ export function RefusalNotice({
 }) {
   return (
     <section className="notice-box" role="alert" data-refusal={id}>
-      <h3>{copy.title}</h3>
+      <h2>{copy.title}</h2>
       <p>{copy.body}</p>
       {reference === '' ? null : (
         <p>

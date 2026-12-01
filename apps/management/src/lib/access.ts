@@ -55,6 +55,9 @@ export function accessFromResult(result: ApiResult<unknown>): AccessState {
  */
 export const GEOGRAPHY_READ_PERMISSION = 'geography.read';
 
+/** The geography commands' key: the change forms are shown only when the server's list holds it. */
+export const GEOGRAPHY_MANAGE_PERMISSION = 'geography.manage';
+
 export const NAVIGATION: readonly NavEntry[] = Object.freeze([
   Object.freeze({
     label: 'Management home',
