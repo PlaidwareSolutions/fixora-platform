@@ -1,13 +1,16 @@
 import type { Transaction } from '@fixora/platform-database';
 import { AppError } from '@fixora/platform-errors';
-import { readPaymentCall } from '@fixora/platform-payments';
+import { type PaymentProviderFact, readPaymentCall } from '@fixora/platform-payments';
 
 import type { ProviderCallIntent } from '../../domain/aggregates/model.js';
 import {
   COMMERCE_INTENT_NOT_FOUND,
   COMMERCE_RECONCILIATION_NOT_APPLICABLE,
 } from '../../domain/errors/commerce-application-errors.js';
-import { COMMERCE_PAYMENT_NOT_FOUND } from '../../domain/errors/commerce-errors.js';
+import {
+  COMMERCE_PAYMENT_NOT_FOUND,
+  COMMERCE_RECONCILIATION_ITEM_NOT_FOUND,
+} from '../../domain/errors/commerce-errors.js';
 import { toPaymentDto } from '../queries/dto.js';
 import { readPaymentFacts } from '../queries/facts.js';
 import { applyResult, openReconciliation } from './advance.js';
@@ -76,6 +79,30 @@ async function intentOf(
   return intent;
 }
 
+/**
+ * FIX-COM-002 Part 2 (P2-D2): the source of a fact to confirm. A provider read: `null` (the item is
+ * the source). A verified webhook: Commerce's own `provider_events` row of that event, which the
+ * recorder wrote in the receipt's transaction (FIX-COM-004 Part 2); without it nothing is confirmed.
+ */
+async function recordedEventOf(
+  runtime: CommerceRuntime,
+  tx: Transaction,
+  fact: PaymentProviderFact,
+  paymentId: string,
+): Promise<{ readonly id: string; readonly providerEventId: string } | null> {
+  const origin = fact.origin;
+  if (origin.kind === 'PROVIDER_READ') return null;
+  if (origin.kind !== 'PROVIDER_EVENT' || !origin.source.startsWith('payments.')) {
+    throw notApplicable('NOT_CONFIRMABLE');
+  }
+  const provider = origin.source.slice('payments.'.length);
+  const event = await runtime.providerEvents.loadProviderEvent(tx, provider, origin.eventId);
+  // review MINOR-3 (defence in depth; the rules bind the fact to its ask): the event Commerce
+  // recorded for this payment
+  if (event?.paymentId !== paymentId) throw notApplicable('EVENT_NOT_RECORDED');
+  return Object.freeze({ id: event.id, providerEventId: event.providerEventId });
+}
+
 export async function reconcilePaymentCommand(
   runtime: CommerceRuntime,
   tx: Transaction,
@@ -125,8 +152,10 @@ export async function reconcilePaymentCommand(
     }
     const fact = result.fact;
     if (fact?.needsConfirmation !== true) throw notApplicable('NOTHING_TO_CONFIRM');
-    // a webhook-settled fact needs its recorded event as the source (Part 2, FIX-COM-004)
-    if (fact.origin.kind !== 'PROVIDER_READ') throw notApplicable('NOT_A_READ');
+    // FIX-COM-002 Part 2 (P2-D2): a fact a verified webhook settled is confirmed with Commerce's
+    // record of that event as its source (the rules bind a PROVIDER_EVENT source to the evidence's
+    // event id); a read-settled fact keeps the item as its source (Part 1, D-6)
+    const recordedEvent = await recordedEventOf(runtime, tx, fact, paymentId);
     // the confirmer is Fixora staff (the route), never the payer (the rule) and never a member of
     // the company being paid (FIX-COM-006 third review Maj4), read before the first write
     if (actor.userId === payment.payerUserId) throw notParticipant();
@@ -150,7 +179,14 @@ export async function reconcilePaymentCommand(
       item,
       result,
       {
-        source: { kind: 'RECONCILIATION', reconciliationItemId: itemId },
+        source:
+          recordedEvent === null
+            ? { kind: 'RECONCILIATION', reconciliationItemId: itemId }
+            : {
+                kind: 'PROVIDER_EVENT',
+                providerEventId: recordedEvent.id,
+                eventId: recordedEvent.providerEventId,
+              },
         confirmer: { kind: 'PERSON', userId: actor.userId },
       },
       { actor: personActor(actor) },
@@ -167,6 +203,7 @@ export async function reconcilePaymentCommand(
         operation_id: operationId,
         reconciliation_item_id: itemId,
         confirmed_by_user_id: actor.userId,
+        ...(recordedEvent === null ? {} : { provider_event_id: recordedEvent.id }),
         result: applied.kind,
       },
     });
@@ -176,6 +213,115 @@ export async function reconcilePaymentCommand(
       aggregateId: paymentId,
       // APPLIED, ALREADY_APPLIED, or RECONCILIATION when the rules refused the confirmed fact
       data: Object.freeze({ payment: toPaymentDto(facts), result: applied.kind }),
+    });
+  });
+}
+
+/**
+ * `ResolveReconciliationItem` (FIX-COM-002 Part 2, plan P2-D3; G-COM-004-8; OD-W6-08 option A,
+ * OD-W6-25 option A). A named staff member closes one open item of a payment once nothing is left to
+ * settle through `ReconcilePayment`: an item whose intent is already resolved (applied by a later
+ * answer or webhook, or handed to a person), or an unlinked item (a conflict or an unknown fact about
+ * an intent already applied). It moves no money and no state of the payment: the item's one move,
+ * `OPEN` to `RESOLVED` by that person, with a reason in the audit row. An item whose intent is still
+ * open is refused (`INTENT_OPEN`): a person settles it by `READ` or `CONFIRM`, which closes it. Staff,
+ * two factors within 15 minutes (the route); never the payer, never a member of the payee company.
+ * `expected_version` is the item's version (the record that changes).
+ */
+export interface ResolveReconciliationItemInput {
+  readonly actor: unknown;
+  readonly paymentId: unknown;
+  readonly reconciliationItemId: unknown;
+  readonly reason: unknown;
+  readonly expectedVersion?: unknown;
+}
+
+export interface ResolveReconciliationItemData {
+  readonly payment: ReturnType<typeof toPaymentDto>;
+  readonly reconciliation_item: {
+    readonly id: string;
+    readonly kind: string;
+    readonly status: string;
+    readonly resolved_by_user_id: string | null;
+    readonly resolved_at: string | null;
+    readonly version: number;
+  };
+}
+
+export async function resolveReconciliationItemCommand(
+  runtime: CommerceRuntime,
+  tx: Transaction,
+  input: ResolveReconciliationItemInput,
+): Promise<CommandResult<ResolveReconciliationItemData>> {
+  const name = 'ResolveReconciliationItem';
+  const actor = userActor(input.actor, name);
+  const paymentId = readId(input.paymentId, 'payment_id');
+  return observed(runtime, name, paymentId, async () => {
+    const itemId = readId(input.reconciliationItemId, 'reconciliation_item_id');
+    const reason = reasonText(input.reason);
+    const payment = await runtime.payments.loadPayment(tx, paymentId);
+    if (payment === undefined) throw new AppError(COMMERCE_PAYMENT_NOT_FOUND);
+    // the resolver is Fixora staff (the route), never the payer and never a member of the company
+    // being paid (as the confirmer, FIX-COM-006 third review Maj4), checked before the item is read
+    if (actor.userId === payment.payerUserId) throw notParticipant();
+    const organizations = await organizationsOf(runtime, actor.userId);
+    if (organizations.includes(payment.payeeOrganizationId)) throw notParticipant();
+    // the intent first, FOR UPDATE, as every advance and ReconcilePayment lock it (review M2), so a
+    // resolve and an advance deciding the same item run one after the other
+    // review MINOR-1: the linked intent, or the operation an unlinked item was recorded for
+    // (`reconciliation_item_operations`), whose advance may reuse the item while it is OPEN
+    const intents = await runtime.intents.listIntentsForPayment(tx, paymentId);
+    const linkedOperation =
+      intents.find((intent) => intent.reconciliationItemId === itemId)?.operationId ??
+      (await runtime.reconciliation.operationOfItem(tx, itemId));
+    let operationId: string | null = null;
+    if (linkedOperation !== undefined) {
+      const locked = await runtime.intents.lockIntent(tx, linkedOperation);
+      if (locked?.paymentId === paymentId) {
+        if (locked.resolution === null) throw notApplicable('INTENT_OPEN');
+        operationId = locked.operationId;
+      }
+    }
+    const item = await runtime.reconciliation.loadReconciliationItem(tx, itemId);
+    if (item?.paymentId !== paymentId) throw new AppError(COMMERCE_RECONCILIATION_ITEM_NOT_FOUND);
+    requireExpectedVersion(item.version, input.expectedVersion);
+    if (item.status !== 'OPEN') throw notApplicable('RESOLVED');
+    const resolved = await runtime.reconciliation.resolveReconciliationItem(tx, {
+      id: item.id,
+      version: item.version,
+      resolvedByUserId: actor.userId,
+      resolvedAt: runtime.clock(),
+    });
+    await auditPayment(runtime, tx, {
+      actor,
+      action: 'payment.reconciliation-item.resolve',
+      before: payment,
+      after: payment,
+      reason,
+      extra: {
+        reconciliation_item_id: item.id,
+        reconciliation_kind: item.kind,
+        operation_id: operationId,
+        provider_event_id: item.providerEventId,
+        item_version_before: item.version,
+        item_version_after: resolved.version,
+      },
+    });
+    const facts = await readPaymentFacts(runtime, tx, paymentId);
+    return Object.freeze({
+      outcome: 'changed' as const,
+      aggregateId: paymentId,
+      data: Object.freeze({
+        payment: toPaymentDto(facts),
+        reconciliation_item: Object.freeze({
+          id: resolved.id,
+          kind: resolved.kind,
+          status: resolved.status,
+          resolved_by_user_id: resolved.resolvedByUserId,
+          resolved_at: resolved.resolvedAt?.toISOString() ?? null,
+          version: resolved.version,
+        }),
+      }),
     });
   });
 }

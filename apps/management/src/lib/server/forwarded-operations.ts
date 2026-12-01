@@ -19,6 +19,12 @@ export const FORWARDED_OPERATION_IDS = Object.freeze([
   'openServiceRegion',
   'closeServiceRegion',
   'renameCommunity',
+  // FIX-MGMT-003: the trades screen (trades-api.ts)
+  'listTradesWithSkills',
+  'createTrade',
+  'createSkill',
+  'retireTrade',
+  'retireSkill',
 ] as const satisfies readonly OperationId[]);
 
 /** Method and contract path of each forwarded operation, from the generated operation table. */

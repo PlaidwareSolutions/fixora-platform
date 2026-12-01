@@ -155,6 +155,11 @@ export const CLAIM_READ = declare(
   'Read one claim with its evidence references and steps, or the claims of one work order or one state, without operation identifiers or actors (GetClaim, ListClaims).',
 );
 
+export const FRAUD_SIGNAL_READ = declare(
+  'risk.fraud-signal.read',
+  'Read the fraud signals of one work order: the closed kind, the payment and source event identifiers and the instant (GetFraudSignals); record only, nothing follows a signal (OD-W6-22).',
+);
+
 /** One row of the Authorization table (requirement step 2; ADR-0012 R11). */
 export interface PermissionTableRow {
   readonly permission: PermissionDefinition;
@@ -180,7 +185,7 @@ function row(
   });
 }
 
-/** The twenty-seven Trust & Risk permissions, their resource types, holder and operations. */
+/** The twenty-eight Trust & Risk permissions, their resource types, holder and operations. */
 export const PERMISSION_TABLE: readonly PermissionTableRow[] = Object.freeze([
   row(POLICY_VERSION_CREATE, null, ['CreatePolicyVersion']),
   row(POLICY_VERSION_VALIDATE, 'policy_version', ['ValidatePolicyVersion']),
@@ -223,6 +228,8 @@ export const PERMISSION_TABLE: readonly PermissionTableRow[] = Object.freeze([
   ]),
   row(CLAIM_DECIDE, null, ['DecideClaim']),
   row(CLAIM_READ, null, ['GetClaim', 'ListClaims']),
+  // FIX-RISK-011 D-9
+  row(FRAUD_SIGNAL_READ, null, ['GetFraudSignals']),
 ]);
 
 /** Every Trust & Risk permission, for a composition root's permission catalogue. */

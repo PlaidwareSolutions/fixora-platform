@@ -19,6 +19,7 @@ import {
   applyEstablished,
   compareWithApplied,
   openReconciliation,
+  openUnlinkedItem,
 } from './advance.js';
 import { PROVIDER_WEBHOOK_ACTOR } from './actors.js';
 import type { CommerceRuntime } from './runtime.js';
@@ -38,7 +39,8 @@ import type { CommerceRuntime } from './runtime.js';
  *   completion, and a refund made on the provider's dashboard, which joins no Fixora ask); kept with
  *   the operation id the provider echoed; the sweep re-joins it (Part 3). No item now.
  * - `KEPT`: a dispute (FIX-COM-002 Part 2's `OpenDispute`; G-COM-004-7), a call with no Commerce
- *   intent, and an intent already handed to a person (its item holds).
+ *   intent, and an intent already handed to a person whose item is still OPEN (its item holds); once
+ *   a person resolved that item, a later fact opens an item of its own (FIX-COM-002 Part 2).
  * - on an OPEN intent: an unknown fact or one that settles a lost answer opens the intent's item
  *   (the intent stays open; PC-5a B: a person confirms through `ReconcilePayment`); every other fact
  *   is applied as the advance applies a call's answer (`applyEstablished`), source `PROVIDER_EVENT`.
@@ -168,6 +170,39 @@ async function onAppliedIntent(
     : settled('RECONCILIATION', compared.itemId);
 }
 
+/**
+ * The intent already handed to a person. While its item is OPEN the fact is kept with it (the person
+ * sees it there). Once a person resolved that item (`ResolveReconciliationItem`, FIX-COM-002 Part 2,
+ * review MAJOR-1) a later fact would reach nobody, so it opens an item of its own naming the event
+ * (PC-9: nothing is applied; a person compares).
+ */
+async function onIntentWithPerson(
+  runtime: CommerceRuntime,
+  tx: Transaction,
+  intent: ProviderCallIntent,
+  fact: PaymentProviderFact,
+  providerEventId: string,
+): Promise<Settled> {
+  const linked =
+    intent.reconciliationItemId === null
+      ? undefined
+      : await runtime.reconciliation.loadReconciliationItem(tx, intent.reconciliationItemId);
+  if (linked?.status === 'OPEN') return settled('KEPT', linked.id);
+  // re-review MINOR: the same decline again (a later or retried event) disagrees with nothing; it is
+  // kept with the resolved item rather than opened as a conflict
+  if (fact.outcome === 'DECLINED' && linked?.kind === 'PROVIDER_DECLINED') {
+    return settled('KEPT', linked.id);
+  }
+  const itemId = await openUnlinkedItem(
+    runtime,
+    tx,
+    intent,
+    fact.outcome === 'UNKNOWN' ? 'PROVIDER_OUTCOME_UNKNOWN' : 'PROVIDER_ANSWER_CONFLICT',
+    { actor: RUN.actor, fact, providerEventId },
+  );
+  return settled('RECONCILIATION', itemId);
+}
+
 export async function recordProviderWebhook(
   runtime: CommerceRuntime,
   events: ProviderEventRepository,
@@ -218,7 +253,7 @@ async function record(
     // a dispute (no ask), or a call Commerce never asked for (no intent under its operation id)
     outcome = settled('KEPT');
   } else if (intent.resolution === 'RECONCILIATION') {
-    outcome = settled('KEPT', intent.reconciliationItemId);
+    outcome = await onIntentWithPerson(runtime, tx, intent, fact, event.id);
   } else if (intent.resolution === 'APPLIED') {
     outcome = await onAppliedIntent(runtime, tx, intent, fact, source, event.id);
   } else {

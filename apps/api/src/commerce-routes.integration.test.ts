@@ -390,6 +390,28 @@ describe('FIX-COM-002 Part 1: the Commerce routes', () => {
     }
   });
 
+  test('FIX-COM-002 Part 2: resolveReconciliationItem is staff only; an unknown item is 404 and nothing is written', async () => {
+    const path = `/manage/payments/${paymentId}/reconciliation-items/${randomUUID()}/resolve`;
+    const unknown = await call('resolveReconciliationItem', 'POST', path, staff.principal, {
+      expected_version: 1,
+      reason: 'test',
+    });
+    expect(unknown.status).toBe(404);
+    expect(unknown.code).toBe('COMMERCE_RECONCILIATION_ITEM_NOT_FOUND');
+    const noReason = await call('resolveReconciliationItem', 'POST', path, staff.principal, {
+      expected_version: 1,
+    });
+    expect(noReason.status).toBe(400);
+    for (const who of [owner.principal, company.tech.principal]) {
+      const refused = await call('resolveReconciliationItem', 'POST', path, who, {
+        expected_version: 1,
+        reason: 'test',
+      });
+      expect(refused.status).toBeGreaterThanOrEqual(401);
+      expect(refused.status).toBeLessThanOrEqual(403);
+    }
+  });
+
   test('review round 2, D: the first attempt outlives its deadline after committing its intent; the replay with the same key makes exactly one provider call', async () => {
     const secondWorkOrder = await pricedWorkOrder(2);
     const made = await call(

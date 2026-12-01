@@ -43,6 +43,7 @@ getComplaint
 getCredentialEvidence
 getDiagnosticEvidence
 getEligibilityBlocks
+getFraudSignals
 getIncident
 getMatchCandidates
 getNotificationDeliveryStatus
@@ -110,6 +111,7 @@ renameCommunity
 renameServiceRegion
 resolveComplaint
 resolveOpsCase
+resolveReconciliationItem
 retirePolicyVersion
 retireSkill
 retireTrade

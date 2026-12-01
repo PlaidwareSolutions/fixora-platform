@@ -222,6 +222,8 @@ const ROLE_MATRIX: Readonly<Record<string, readonly string[]>> = Object.freeze({
     'risk.claim.progress',
     'risk.claim.decide',
     'risk.claim.read',
+    // FIX-RISK-011 (0107): the staff read of fraud signals, platform_admin only
+    'risk.fraud-signal.read',
     // FIX-RISK-014 (0085): the staff policy preview, platform_admin only
     'policy.preview',
     // FIX-DIAG-002 (0024): the three reviewer keys

@@ -107,6 +107,7 @@ getDiagnosticEvidence
 getEffectiveConsent
 getEligibilityBlocks
 getEquipment
+getFraudSignals
 getHealthLive
 getHealthReady
 getHousehold
@@ -266,6 +267,7 @@ rescheduleAppointmentAsHomeowner
 rescheduleAppointmentAsTechnician
 resolveComplaint
 resolveOpsCase
+resolveReconciliationItem
 retirePolicyVersion
 retireSkill
 retireTrade

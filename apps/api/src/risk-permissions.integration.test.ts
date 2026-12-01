@@ -31,7 +31,7 @@ describe('FIX-RISK-005 permission rows (AC-15)', () => {
     await api?.close();
   });
 
-  test('twenty-seven rows (FIX-RISK-008 adds three complaint keys, FIX-RISK-009 four claim keys, FIX-RISK-014 policy.preview), each with the declared resource type and no recovery mark, owned by trust-risk', async () => {
+  test('twenty-eight rows (FIX-RISK-008 adds three complaint keys, FIX-RISK-009 four claim keys, FIX-RISK-014 policy.preview, FIX-RISK-011 risk.fraud-signal.read), each with the declared resource type and no recovery mark, owned by trust-risk', async () => {
     const rows = await a().admin.rows<{
       key: string;
       resource_type: string | null;
@@ -45,14 +45,14 @@ describe('FIX-RISK-005 permission rows (AC-15)', () => {
         .sort((x, y) => byCodePoint(x.key, y.key))
         .map((row) => ({ key: row.key, resource_type: row.resourceType, recovery_allowed: false })),
     );
-    expect(rows).toHaveLength(27);
+    expect(rows).toHaveLength(28);
     expect(new Set(PERMISSION_TABLE.map((row) => row.permission.owner))).toEqual(
       new Set(['trust-risk']),
     );
   });
 
   // founder round 33 (FIX-ID-009 0102): ops_agent also holds the two staff reads of blocks and overrides
-  test('platform_admin holds all twenty-seven; ops_agent holds the two block and override reads; no other role holds any', async () => {
+  test('platform_admin holds all twenty-eight; ops_agent holds the two block and override reads; no other role holds any', async () => {
     const links = await a().admin.rows<{ role: string; key: string }>(
       `SELECT r.key AS role, p.key AS key FROM identity.role_permissions l
          JOIN identity.roles r ON r.id = l.role_id JOIN identity.permissions p ON p.id = l.permission_id

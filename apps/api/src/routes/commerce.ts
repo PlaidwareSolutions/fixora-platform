@@ -421,6 +421,34 @@ export function commerceRoutes(options: CommerceRoutesOptions | undefined): Rout
       },
     }),
     route({
+      // FIX-COM-002 Part 2 (P2-D3; G-COM-004-8): a person closes an item nothing else settles; the
+      // expected version is the item's
+      method: 'POST',
+      path: '/manage/payments/:paymentId/reconciliation-items/:reconciliationItemId/resolve',
+      operationId: 'resolveReconciliationItem',
+      permission: PAYMENT_RECONCILE,
+      audience: 'staff',
+      versioned: true,
+      errors: [
+        REQUEST_INVALID,
+        PORT,
+        VERSION_CONFLICT,
+        error('COMMERCE_PAYMENT_NOT_FOUND'),
+        error('COMMERCE_RECONCILIATION_ITEM_NOT_FOUND'),
+        error('COMMERCE_RECONCILIATION_NOT_APPLICABLE'),
+        error('COMMERCE_WRITE_CONFLICT'),
+      ],
+      handle: async (request) => {
+        const body = readBody(request.body, ['expected_version', 'reason']);
+        const result = await commands.resolveReconciliationItem(transactionOf(request), {
+          ...onPayment(request),
+          reconciliationItemId: pathId(request, 'reconciliationItemId', 'reconciliation_item_id'),
+          reason: body.reason,
+        });
+        return ok(result.data);
+      },
+    }),
+    route({
       method: 'GET',
       path: '/manage/payments/:paymentId',
       operationId: 'getPaymentAsStaff',

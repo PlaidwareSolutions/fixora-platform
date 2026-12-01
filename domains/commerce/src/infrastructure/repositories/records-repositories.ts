@@ -152,6 +152,20 @@ export function createReconciliationRepository(): ReconciliationRepository {
       );
     },
 
+    async operationOfItem(tx: Transaction, reconciliationItemId) {
+      const operation = 'operationOfItem';
+      assertTransaction(tx, operation);
+      assertThat(isUuid(reconciliationItemId), operation, 'reconciliationItemId', 'a uuid');
+      const row = (
+        await tx.query<{ operation_id: string } & QueryRow>(
+          `SELECT operation_id FROM commerce.reconciliation_item_operations
+            WHERE reconciliation_item_id = $1`,
+          [reconciliationItemId],
+        )
+      ).rows[0];
+      return row?.operation_id;
+    },
+
     async findOpenItemOfOperation(tx: Transaction, operationId, kind) {
       const operation = 'findOpenItemOfOperation';
       assertTransaction(tx, operation);

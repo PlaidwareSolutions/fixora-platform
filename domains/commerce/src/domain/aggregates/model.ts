@@ -461,6 +461,8 @@ export interface ReconciliationRepository {
     reconciliationItemId: string,
     operationId: string,
   ): Promise<void>;
+  /** FIX-COM-002 Part 2 (review MINOR-1): the operation an unlinked item was recorded for, if any. */
+  operationOfItem(tx: Transaction, reconciliationItemId: string): Promise<string | undefined>;
   /** The oldest OPEN item of that kind recorded for the operation, if any. */
   findOpenItemOfOperation(
     tx: Transaction,
