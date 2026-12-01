@@ -97,7 +97,7 @@ The Management screen (FIX-MGMT-007); evaluation computation (FIX-INT-004); feat
 
 ### 6.1 What was added
 
-- **Migrations**: `0105_diagnosis-ai-rollouts.sql` (the table, five CHECKs, two partial unique indexes, the history index, the guard trigger and the truncate trigger, comments); `0106_identity-ai-rollout-permissions.sql` (four permissions, `platform_admin` links).
+- **Migrations**: `0114_diagnosis-ai-rollouts.sql` (the table, five CHECKs, two partial unique indexes, the history index, the guard trigger and the truncate trigger, comments); `0115_identity-ai-rollout-permissions.sql` (four permissions, `platform_admin` links).
 - **Domain** (`domains/diagnosis-ai`): `domain/value-objects/ai-rollout.ts`, `domain/aggregates/ai-rollout.ts`, eleven errors (`DIAGNOSIS_AI_ROLLOUT_ERRORS`), `infrastructure/repositories/ai-rollout-repository.ts`, `version-repository.ts` (`versionRegistrations` with `created`), `application/commands/ai-rollout-commands.ts`, `application/queries/ai-rollout-{queries,dto}.ts`, four permission declarations, the `environment` option; `versions.ts` comment (A-2 closed); manifest and specification amendment A-53.
 - **API**: eight routes in `apps/api/src/routes/diagnosis.ts`; `environment` composed in `composition/diagnosis.ts` and the test support; `contracts/api/openapi.yaml` (eight operations, eleven schemas) and the regenerated `contracts/generated/api/*` and `packages/api-client/src/generated/*`.
 - **AI worker**: `analysis/real-provider/rollout.ts` (the version source), `index.ts` (`createRealProviderRolloutSource`), `config.ts` (version ids no longer required at start-up; `controlledRunVersionsFrom`), `anthropic.ts` (versions per request), `orchestrator.ts` (read before each send, fail closed), `media/worker.ts` and `bootstrap.ts` (`'active-rollout'`).
@@ -189,3 +189,7 @@ Run on 2026-12-01 (database `fixora_test_diag`, Redis db 14):
   - `pnpm format:check`;
   - `contracts:validate` against the merge base `a5a81d0e` (321 operations).
 - `node --test scripts/*.test.mjs scripts/railway/manifest.test.mjs`: 591 of 592 pass. The one failure is the progress report's `in_progress` list (H-4), as before.
+
+## At merge (2026-12-01)
+
+The lead re-applied this requirement's three commits (745a8a2b, 0d645139, 39f9b52d) onto `main` at `96b080f3`, where FIX-PLAT-010 is merged (pull request #560); the local merge of the PLAT-010 branch (76d86a04) is not carried. The migrations are renamed `0114_diagnosis-ai-rollouts.sql` and `0115_identity-ai-rollout-permissions.sql` (file name, header line and the identity seed reference in `runtime.test.ts`; no SQL changed), after FIX-INT-001's `0113`. Conflicts kept both sides: the route pins and the power-action list (the flag and the AI rollout operations), and the retention contract's deferred-class chain (the Growth, risk and event-redelivery branches of `main` with this requirement's `diagnosis-ai-rollout` branch). The contract artefacts were regenerated.
