@@ -15,6 +15,7 @@ import {
   PAYOUT_EVALUATE,
   PAYOUT_RELEASE,
   type PayoutFollowUp,
+  TECHNICIAN_EARNINGS_READ,
 } from '@fixora/domain-commerce/application';
 import { AUTH_FORBIDDEN } from '@fixora/platform-auth';
 import { VERSION_CONFLICT } from '@fixora/platform-database';
@@ -45,6 +46,12 @@ import { staffAccess } from '../http/staff-access.js';
  */
 export interface CommerceRoutesOptions {
   readonly application: CommerceApplication;
+  /**
+   * FIX-TECH-013 (plan D-3): Supply's confirmation that the company a technician route names exists
+   * (the organization the permission is decided in, ADR-0012 R9). Absent: the company resolves to
+   * nothing and every caller is refused.
+   */
+  readonly contractorExists?: (contractorId: string) => Promise<boolean>;
 }
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
@@ -122,7 +129,7 @@ const accepted = (data: unknown): ApiResponse => ({ status: 202, data: data as J
 
 export function commerceRoutes(options: CommerceRoutesOptions | undefined): RouteDefinition[] {
   if (options === undefined) return [];
-  const { application } = options;
+  const { application, contractorExists } = options;
   const { commands, queries, providerCalls, payoutCalls } = application;
 
   function route(input: {
@@ -131,7 +138,7 @@ export function commerceRoutes(options: CommerceRoutesOptions | undefined): Rout
     readonly operationId: string;
     readonly permission: CommercePermission;
     /** Who the route is for: the resource the permission is checked on. */
-    readonly audience: 'payer' | 'staff';
+    readonly audience: 'payer' | 'staff' | 'technician-contractor';
     readonly versioned?: boolean;
     readonly recent?: boolean;
     readonly errors: readonly ErrorDefinition[];
@@ -142,6 +149,11 @@ export function commerceRoutes(options: CommerceRoutesOptions | undefined): Rout
     const declared: RouteAccess = Object.freeze({
       permission: input.permission.permission,
       ...(input.audience === 'payer' ? { resource: self } : {}),
+      // FIX-TECH-013 (ADR-0014 note of 2026-11-09): a technician.self.* key carries the 12-hour
+      // technician session age, as the Supply self routes derive it
+      ...(input.audience === 'technician-contractor'
+        ? { organization: companyOfPath, sessionAge: 'technician' as const }
+        : {}),
       ...(input.recent === true ? { recentAuthentication: true } : {}),
     });
     return defineRoute({
@@ -192,6 +204,16 @@ export function commerceRoutes(options: CommerceRoutesOptions | undefined): Rout
    */
   function self(request: ApiRequest): { type: string; id: string } | undefined {
     return request.actor?.kind === 'user' ? { type: 'user', id: request.actor.id } : undefined;
+  }
+
+  /**
+   * FIX-TECH-013 (plan D-3): the company the path names, when Supply confirms it exists; an unknown
+   * company (or no Supply composed) is the organization of nobody, so the Authorizer denies (403).
+   */
+  async function companyOfPath(request: ApiRequest): Promise<string | undefined> {
+    const id = pathId(request, 'contractorId', 'contractor_id');
+    if (contractorExists === undefined) return undefined;
+    return (await contractorExists(id)) ? id : undefined;
   }
 
   /** ADR-0019 PC-4: the provider call runs once the ask committed, outside any transaction. */
@@ -271,6 +293,22 @@ export function commerceRoutes(options: CommerceRoutesOptions | undefined): Rout
   });
 
   return [
+    // ---- technician (FIX-TECH-013: own completed jobs' payout status; never an amount) ----------
+    route({
+      method: 'GET',
+      path: '/technician/contractors/:contractorId/earnings',
+      operationId: 'getMyEarnings',
+      permission: TECHNICIAN_EARNINGS_READ,
+      audience: 'technician-contractor',
+      errors: READ_ERRORS,
+      handle: async (request) =>
+        ok(
+          await queries.getTechnicianEarnings(
+            { userId: actingUser(request).userId },
+            pathId(request, 'contractorId', 'contractor_id'),
+          ),
+        ),
+    }),
     // ---- homeowner (the payer only; OD-W6-18 option A) ----------------------------------------
     route({
       method: 'POST',

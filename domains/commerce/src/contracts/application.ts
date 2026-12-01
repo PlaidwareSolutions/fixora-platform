@@ -123,6 +123,7 @@ import {
   PENDING_TRANSITION_SINK,
   type PaymentPartiesPort,
   type PayoutRiskPort,
+  type TechnicianWorkPort,
   type TransitionSink,
 } from '../application/ports/ports.js';
 import type {
@@ -131,6 +132,13 @@ import type {
   RefundDto,
   StaffPaymentDto,
 } from '../application/queries/dto.js';
+import {
+  EARNINGS_JOB_LIMIT,
+  type EarningsJobDto,
+  type EarningsPayoutDto,
+  type TechnicianEarningsDto,
+  getTechnicianEarnings,
+} from '../application/queries/earnings.js';
 import {
   type PaymentViewer,
   getPayment,
@@ -164,6 +172,7 @@ export {
   PAYMENT_STAFF_READ,
   PAYOUT_EVALUATE,
   PAYOUT_RELEASE,
+  TECHNICIAN_EARNINGS_READ,
   type CommercePermission,
 } from '../application/commands/permissions.js';
 export {
@@ -250,9 +259,14 @@ export type {
   PaymentPartiesPort,
   PayeeBlockState,
   PayoutRiskPort,
+  TechnicianCompletedWork,
+  TechnicianWorkPort,
   TransitionContext,
   TransitionSink,
 } from '../application/ports/ports.js';
+// FIX-TECH-013: the technician's earnings read
+export { EARNINGS_JOB_LIMIT };
+export type { EarningsJobDto, EarningsPayoutDto, TechnicianEarningsDto };
 export type {
   AdvanceOutcome,
   AuthorizePaymentInput,
@@ -303,6 +317,11 @@ export interface CommerceApplicationDeps {
    * pool. Absent: every payout's risk hold is unknown, so nothing is eligible.
    */
   readonly riskHolds?: PayoutRiskPort;
+  /**
+   * FIX-TECH-013 (plan D-5 to D-7): the caller's completed work in one company, Supply and Service
+   * Execution on the decision pool. Absent: the earnings read is unavailable (fail closed).
+   */
+  readonly technicianWork?: TechnicianWorkPort;
   /**
    * The transactional outbox every change appends its canonical events through (FIX-COM-004 D-13):
    * the `Outbox` of `@fixora/platform-outbox`. Required unless a test passes its own `transitions`.
@@ -369,6 +388,14 @@ export interface CommerceApplication {
     readonly getPaymentAsStaff: (paymentId: string) => Promise<StaffPaymentDto>;
     /** FIX-COM-002 Part 3 (P3-D11): one payout with its release requests (staff). */
     readonly getPayoutAsStaff: (payoutId: string) => Promise<StaffPayoutDto>;
+    /**
+     * FIX-TECH-013 (`GetTechnicianEarnings`): the caller's own completed jobs in one company with
+     * their payouts' statuses; never an amount (OD-W6-20 A under FD-11).
+     */
+    readonly getTechnicianEarnings: (
+      viewer: { readonly userId: string },
+      contractorId: string,
+    ) => Promise<TechnicianEarningsDto>;
     readonly getPaymentStatus: (
       viewer: { readonly kind: 'payer'; readonly userId: string },
       workOrderId: string,
@@ -522,6 +549,12 @@ export function composeCommerceApplication(deps: CommerceApplicationDeps): Comme
         getPayment(runtime, viewer, id),
       getPaymentAsStaff: (id: string) => getPaymentAsStaff(runtime, id),
       getPayoutAsStaff: (id: string) => getPayoutAsStaff(payoutRuntime, id),
+      getTechnicianEarnings: (viewer: { readonly userId: string }, contractorId: string) =>
+        getTechnicianEarnings(
+          { ...runtime, payoutRecords: payoutRepository, technicianWork: deps.technicianWork },
+          viewer,
+          contractorId,
+        ),
       getPaymentStatus: (viewer: { readonly kind: 'payer'; readonly userId: string }, id: string) =>
         getPaymentStatus(runtime, viewer, id),
       getRefund: (viewer: PaymentViewer, paymentId: string, refundId: string) =>

@@ -5,6 +5,7 @@ import {
   type OrganizationMembershipPort,
   type PaymentPartiesPort,
   type PayoutRiskPort,
+  type TechnicianWorkPort,
   composeCommerceApplication,
   payoutReleaseContextSchema,
   payoutReleasePolicy,
@@ -15,7 +16,10 @@ import {
 } from '@fixora/domain-commerce/application';
 import type { CustomerIdentityFacade } from '@fixora/domain-customer-identity';
 import type { MarketplaceSupplyFacade } from '@fixora/domain-marketplace-supply';
-import type { ServiceExecutionFacade } from '@fixora/domain-service-execution';
+import type {
+  ServiceExecutionCompletedWork,
+  ServiceExecutionFacade,
+} from '@fixora/domain-service-execution';
 import type {
   DeclaredPolicyEntry,
   EligibilityBlockStateReader,
@@ -130,6 +134,30 @@ export function createPayoutRiskAdapter(reader: EligibilityBlockStateReader): Pa
   return Object.freeze({
     payeeBlockState: async (payeeOrganizationId: string) =>
       (await reader.stateOf({ subjects: [{ type: 'contractor', id: payeeOrganizationId }] })).state,
+  });
+}
+
+/**
+ * FIX-TECH-013 (plan D-5, D-6): the caller's own completed work in one company, for
+ * `GetTechnicianEarnings`. Supply names the caller's technician rows; only the `ACTIVE` rows of the
+ * named company count (the requirement's actor), and none is `null` (Commerce refuses as the
+ * non-participant). Service Execution lists the work orders those rows completed. Both on the
+ * decision pool, each in its own transaction; a rejection propagates (Commerce reads it as
+ * unavailable, S6).
+ */
+export function createTechnicianWorkAdapter(sources: {
+  readonly supply: Pick<MarketplaceSupplyFacade, 'techniciansOfUser'>;
+  readonly completedWork: ServiceExecutionCompletedWork;
+}): TechnicianWorkPort {
+  return Object.freeze({
+    completedWorkOf: async (userId: string, contractorId: string, limit: number) => {
+      const rows = await sources.supply.techniciansOfUser(userId);
+      const active = rows
+        .filter((row) => row.status === 'ACTIVE' && row.contractorId === contractorId)
+        .map((row) => row.technicianId);
+      if (active.length === 0) return null;
+      return sources.completedWork.completedWorkOfTechnicians(active, limit);
+    },
   });
 }
 
