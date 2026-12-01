@@ -41,7 +41,6 @@ dispatch.escalate
 dispatch.exception.read
 dispatch.match
 equipment.write
-event.redeliver
 fact.dispute
 geography.manage
 geography.read

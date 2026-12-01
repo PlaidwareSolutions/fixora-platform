@@ -22,8 +22,7 @@ export interface StaffAccessOptions {
    * activating policies, placing or releasing legal holds, account closure); founder round 8 added
    * revoking a role, suspending a user and retiring a policy version; FIX-RISK-012 the eligibility
    * block override; FIX-SUP-006 creating a trade, creating a skill and revising a reviewed
-   * technician's skills (OD-SUP-006-01, awaiting the founder's ratification); G-PLAT-EVT-REDELIVER-1
-   * requesting an event redelivery (plan D-1, OD-W8-24 A).
+   * technician's skills (OD-SUP-006-01, awaiting the founder's ratification).
    */
   readonly powerAction?: boolean;
 }

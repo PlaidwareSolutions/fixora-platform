@@ -15,7 +15,6 @@ import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 
 import { type IdentityApi, startIdentityApi } from './test-support/identity-api.js';
 import { AUDIT_EVENT_READ, JOB_FAILURE_READ } from './routes/platform-records.js';
-import { EVENT_REDELIVER } from './routes/event-redeliveries.js';
 
 /**
  * AC-13 (FIX-HOME-002 decision D3; ADR-0012 R11, R17): every permission a Home Intelligence route
@@ -90,8 +89,6 @@ describe('FIX-HOME-002 permission rows (AC-13)', () => {
         // FIX-PLAT-009: the two platform record reads
         AUDIT_EVENT_READ.key,
         JOB_FAILURE_READ.key,
-        // G-PLAT-EVT-REDELIVER-1: the operator's event redelivery
-        EVENT_REDELIVER.key,
         // FIX-OPS-002 Part 1: the eight Operations case and queue keys
         ...OPERATIONS_PERMISSIONS.map((declared) => declared.permission.key),
       ].sort(byCodePoint),

@@ -83,7 +83,6 @@ platform_admin dispatch.escalate
 platform_admin dispatch.exception.read
 platform_admin dispatch.match
 platform_admin equipment.write
-platform_admin event.redeliver
 platform_admin fact.dispute
 platform_admin geography.manage
 platform_admin geography.read

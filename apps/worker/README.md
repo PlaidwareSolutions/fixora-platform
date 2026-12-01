@@ -146,23 +146,6 @@ is settled once nothing is owed. A row older than 30 days less the redelivery ho
 id; never the payload); metrics `events.redispatch.redispatched`, `events.redispatch.expired`.
 A row is deleted by the retention job 30 days after publication whether or not it was settled.
 
-### Scheduled work: operator redelivery of one event to one consumer (G-PLAT-EVT-REDELIVER-1)
-
-The sweep never resends an event to a consumer with an open failure record or past its cutoff. An
-operator asks for that through the API (`requestEventRedelivery`, recorded in
-`platform.event_redeliveries`); the scheduler job `event-redelivery` (every 15 s, run bound 10 s, pages
-of 20; engineering constants, no variable) reads the pending requests oldest first, loads the stored
-envelope, re-checks its age (the consumer marker window less one hour; no limit while the marker class
-is deferred) and calls the router's `redeliver(envelope, consumer)`, which runs only that consumer
-through the same `consumeOnce` path, here, without Redis. Outcomes, each written to the request:
-`DELIVERED`, `ALREADY_APPLIED` (both resolve the consumer's record; an open `event-redispatch` expiry
-record is resolved once every reader of the version applied the event), `FAILED` with the code (the
-record reopened at attempt 1) or `REFUSED` (`EVENT_REDELIVERY_CONSUMER_UNKNOWN`,
-`EVENT_CONTRACT_VIOLATION`, `EVENT_REDELIVERY_EXPIRED`, `EVENT_REDELIVERY_EVENT_NOT_FOUND`). A failed
-request is never retried by the job. Log line `event redelivery` (request and event ids, consumer,
-correlation id, outcome, code; never the payload or the reason); metric
-`events.redelivery.outcomes`. Runbook: `docs/runbooks/event-redelivery.md`.
-
 ## What is deliberately not here
 
 - A public health endpoint: the worker has no public ingress (Deployment Manifest section 11). Its

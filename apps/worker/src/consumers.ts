@@ -18,11 +18,7 @@ import {
   defineHistogram,
   runWithContext,
 } from '@fixora/platform-observability';
-import {
-  EVENT_REDELIVERY_CONSUMER_UNKNOWN,
-  recordJobFailure,
-  resolveJobFailure,
-} from '@fixora/platform-outbox';
+import { recordJobFailure, resolveJobFailure } from '@fixora/platform-outbox';
 import { EVENT_CONSUMER_TIMEOUT, EVENT_DISPATCH_JOB, type EventJob } from '@fixora/platform-queues';
 import { isRecord } from '@fixora/shared-types';
 
@@ -44,20 +40,7 @@ import { isRecord } from '@fixora/shared-types';
  * the event id, the error's stable code) and a later success resolves them. A type no consumer
  * handles completes with no effect. One log line per consumer and job: `consumer`, `event_type`,
  * `event_id`, `correlation_id`, `causation_id`, `outcome`, `error_code`; never the payload.
- *
- * G-PLAT-EVT-REDELIVER-1 (plan D-4, D-5): `redeliver(envelope, consumer)` runs ONE named consumer on
- * a stored envelope through the same path (`runConsumer`: timeouts, correlation, `consumeOnce`) and
- * no other consumer, for the operator's redelivery job. It answers the request's outcome: REFUSED
- * when the worker has no such consumer for the type (`EVENT_REDELIVERY_CONSUMER_UNKNOWN`) or the
- * consumer does not read the version (`EVENT_CONTRACT_VIOLATION`, recorded as `process` records it,
- * so the record stays open); DELIVERED or ALREADY_APPLIED, each resolving the consumer's record; or
- * FAILED with the error's code, recorded (opened or reopened) at attempt 1. It never publishes.
  */
-
-/** The outcome of one redelivery to one consumer (G-PLAT-EVT-REDELIVER-1 D-5). */
-export type RedeliveryResult =
-  | { readonly status: 'DELIVERED' | 'ALREADY_APPLIED' }
-  | { readonly status: 'FAILED' | 'REFUSED'; readonly code: string };
 
 export const EVENTS_CONSUMER_LAG = defineHistogram({
   name: 'events.consumer.lag',
@@ -106,8 +89,6 @@ export interface ConsumerRouterOptions {
 export interface ConsumerRouter {
   process(job: EventJob): Promise<void>;
   onExhausted(job: EventJob, error: unknown): Promise<void>;
-  /** G-PLAT-EVT-REDELIVER-1: delivers a stored envelope to the one named consumer only (D-5). */
-  redeliver(event: EventEnvelope, consumerName: string): Promise<RedeliveryResult>;
   /** The consumer names by event type, for the start-up line. */
   readonly routes: Readonly<Record<string, readonly string[]>>;
 }
@@ -118,13 +99,13 @@ export function createConsumerRouter(options: ConsumerRouterOptions): ConsumerRo
   if (!isRecord(options) || !isRecord(options.database)) {
     throw new TypeError('createConsumerRouter: options.database must be a Database');
   }
-  const names = new Map<string, EventConsumer>();
+  const names = new Set<string>();
   const byType = new Map<string, EventConsumer[]>();
   for (const consumer of options.consumers) {
     if (names.has(consumer.name)) {
       throw new TypeError(`createConsumerRouter: consumer ${consumer.name} is registered twice`);
     }
-    names.set(consumer.name, consumer);
+    names.add(consumer.name);
     byType.set(consumer.eventType, [...(byType.get(consumer.eventType) ?? []), consumer]);
   }
   const { database, contracts, telemetry, statementTimeoutMs } = options;
@@ -273,11 +254,7 @@ export function createConsumerRouter(options: ConsumerRouterOptions): ConsumerRo
     return undefined;
   }
 
-  /** Runs one consumer under `consumeOnce`; resolves its failure record on either outcome. */
-  async function runConsumer(
-    consumer: EventConsumer,
-    event: EventEnvelope,
-  ): Promise<'applied' | 'duplicate'> {
+  async function runConsumer(consumer: EventConsumer, event: EventEnvelope): Promise<void> {
     const context = continueCorrelation(
       { correlation_id: event.correlation_id },
       { causation_id: event.event_id },
@@ -298,7 +275,7 @@ export function createConsumerRouter(options: ConsumerRouterOptions): ConsumerRo
       duplicates.add(1, { consumer: consumer.name });
       line('info', consumer.name, event, 'duplicate');
       await resolveFailure(consumer.name, event);
-      return 'duplicate';
+      return;
     }
     lag.record(Math.max(clock().getTime() - Date.parse(event.recorded_at), 0), {
       consumer: consumer.name,
@@ -306,7 +283,6 @@ export function createConsumerRouter(options: ConsumerRouterOptions): ConsumerRo
     line('info', consumer.name, event, outcome.result);
     // a replayed parked job resolves its row on the first delivery, not only on a later attempt
     await resolveFailure(consumer.name, event);
-    return 'applied';
   }
 
   return Object.freeze({
@@ -349,33 +325,6 @@ export function createConsumerRouter(options: ConsumerRouterOptions): ConsumerRo
       }
       lastFailures.set(job.id, failed);
       throw [...failed.values()][0];
-    },
-    async redeliver(event: EventEnvelope, consumerName: string): Promise<RedeliveryResult> {
-      const consumer = names.get(consumerName);
-      if (consumer?.eventType !== event.event_type) {
-        line('warn', consumerName, event, 'refused', EVENT_REDELIVERY_CONSUMER_UNKNOWN.code);
-        return Object.freeze({
-          status: 'REFUSED',
-          code: EVENT_REDELIVERY_CONSUMER_UNKNOWN.code,
-        });
-      }
-      if (!consumer.versions.includes(event.event_version)) {
-        unknownVersions.add(1, { consumer: consumer.name });
-        line('warn', consumer.name, event, 'failed', CONTRACT_VIOLATION);
-        await recordConsumer(consumer.name, event, CONTRACT_VIOLATION, 1);
-        return Object.freeze({ status: 'REFUSED', code: CONTRACT_VIOLATION });
-      }
-      try {
-        const outcome = await runConsumer(consumer, event);
-        return Object.freeze({ status: outcome === 'applied' ? 'DELIVERED' : 'ALREADY_APPLIED' });
-      } catch (error) {
-        failures.add(1, { consumer: consumer.name });
-        const code = codeOf(error);
-        line('warn', consumer.name, event, 'failed', code);
-        // recorded (opened or reopened), then the marker re-checked as on exhaustion
-        await recordExhausted(consumer.name, event, code, 1);
-        return Object.freeze({ status: 'FAILED', code });
-      }
     },
     async onExhausted(job: EventJob, error: unknown) {
       const known = lastFailures.get(job.id);

@@ -107,7 +107,6 @@ getDiagnosticEvidence
 getEffectiveConsent
 getEligibilityBlocks
 getEquipment
-getEventRedelivery
 getFraudSignals
 getHealthLive
 getHealthReady
@@ -261,7 +260,6 @@ requestAccountDeletion
 requestCompletionEvidenceUpload
 requestCredentialEvidenceUpload
 requestDataExport
-requestEventRedelivery
 requestMediaUpload
 requestScopeChange
 requestScopeChangeV2

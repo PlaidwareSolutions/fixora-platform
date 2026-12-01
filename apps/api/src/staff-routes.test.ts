@@ -93,9 +93,6 @@ const POWER_ACTIONS = [
   'refundPayment',
   'reinstateUser',
   'releaseRetentionHold',
-  // G-PLAT-EVT-REDELIVER-1 D-1 (OD-W8-24 A, lead-adopted): asking the worker to re-deliver an event
-  // changes which effects a consumer applies (including Commerce's claim holds); the founder is told
-  'requestEventRedelivery',
   // FIX-COM-002 Part 2 (P2-D3; OD-W6-08 option A, as reconcilePayment)
   'resolveReconciliationItem',
   'retirePolicyVersion',

@@ -6,7 +6,6 @@ describe('the entry point', () => {
   test('exposes exactly the public contract; the statements stay internal', () => {
     expect(Object.keys(entry).sort()).toEqual([
       'CONSUMER_MARKER_RETENTION',
-      'CONSUMER_MARKER_WINDOW', // G-PLAT-EVT-REDELIVER-1 D-6
       'CONSUMER_NAME_PATTERN',
       'CONSUMER_OPERATION_PREFIX',
       'HTTP_IDEMPOTENCY_RETENTION',

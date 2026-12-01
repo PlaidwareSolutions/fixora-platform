@@ -41,17 +41,7 @@ export type {
   OutboxDispatcher,
   TickResult,
 } from './dispatcher.js';
-export {
-  EVENT_REDELIVERY_CONSUMER_UNKNOWN,
-  EVENT_REDELIVERY_ERRORS,
-  EVENT_REDELIVERY_EVENT_NOT_FOUND,
-  EVENT_REDELIVERY_EXPIRED,
-  EVENT_REDELIVERY_NOT_FOUND,
-  EVENT_REDELIVERY_NOT_PUBLISHED,
-  EVENT_REDELIVERY_PENDING,
-  EVENT_REDELIVERY_REQUEST_INVALID,
-  OUTBOX_PUBLISH_TIMEOUT,
-} from './errors.js';
+export { OUTBOX_PUBLISH_TIMEOUT } from './errors.js';
 export {
   OUTBOX_DISPATCH_JOB_TYPE,
   readOpenJobFailures,
@@ -69,30 +59,6 @@ export type {
 } from './failures-read.js';
 export { readOpenJobFailureKeys, readWatchedEvents, settleRedispatch } from './redispatch.js';
 export type { WatchedEvent, WatchedEventsPosition } from './redispatch.js';
-// G-PLAT-EVT-REDELIVER-1: the operator's re-delivery of one published event to one named consumer
-export {
-  EVENT_REDELIVERY_MARGIN_MS,
-  EVENT_REDELIVERY_STATUSES,
-  completeEventRedelivery,
-  isPastRedeliveryDeadline,
-  isRedeliveryConsumerName,
-  readEventRedelivery,
-  readPendingEventRedeliveries,
-  readPublishedEvent,
-  redeliveryDeadline,
-  requestEventRedelivery,
-} from './redelivery.js';
-export type {
-  EventRedelivery,
-  EventRedeliveryCompletion,
-  EventRedeliveryOutcome,
-  EventRedeliveryRequestInput,
-  EventRedeliveryRequestResult,
-  EventRedeliveryStatus,
-  MarkerWindow,
-  PendingRedeliveriesPosition,
-  PublishedEvent,
-} from './redelivery.js';
 export { createOutbox } from './outbox.js';
 export type { Outbox, OutboxEventInput, OutboxOptions } from './outbox.js';
 export { OUTBOX_TABLE } from './sql.js';

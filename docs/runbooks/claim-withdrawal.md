@@ -5,7 +5,7 @@
 ## Deploy order (read before the Part B release)
 
 - The withdrawal shipped in two merges. **Part A** taught Commerce's `commerce.claim-closed` consumer to read `CLAIM_CLOSED` versions 1 and 2. **Part B** makes Trust & Risk publish version 2 for every close and adds the withdrawal.
-- **Part B must not be deployed to an environment before Part A's `fixora-worker` is live there.** A worker that does not list version 2 records each version 2 `CLAIM_CLOSED` as a contract violation (`event-consumer:commerce.claim-closed`, `EVENT_CONTRACT_VIOLATION`), and its redispatch sweep then marks the row settled. No automatic path redelivers it; only the operator's redelivery command does, by hand, after Part A is live (`docs/runbooks/event-redelivery.md`, G-PLAT-EVT-REDELIVER-1), and until then that claim's payout hold stays in place.
+- **Part B must not be deployed to an environment before Part A's `fixora-worker` is live there.** A worker that does not list version 2 records each version 2 `CLAIM_CLOSED` as a contract violation (`event-consumer:commerce.claim-closed`, `EVENT_CONTRACT_VIOLATION`), and its redispatch sweep then marks the row settled. No automatic or operator path redelivers it (gap G-PLAT-EVT-REDELIVER-1; G-RISK-009-3 points to it), so that claim's payout hold would stay in place.
 - **The check, per environment, before the Part B release.** Read the commit of the running `fixora-worker` deployment the way the smoke check does (`scripts/railway/smoke.mjs`, `readDeploymentList` and `activeDeployment`): from the environment's link directory, with the project and environment ids of `deploy/railway/<environment>.json` (`project.id`, `environment.id`),
 
   ```sh
@@ -22,7 +22,7 @@
   The check passes only on exit code 0. If the deployment list cannot be read, no entry is current, or the check fails, Part B is not released there.
 - **The lead's train launch refuses Part B until this check has passed in each environment it deploys to** (Development and Staging today; Production when it exists).
 - **Once Part B is live in an environment, never roll `fixora-worker` back past Part A there.** A worker without Part A refuses version 2, and what it refuses is not redelivered (below).
-- If a version 2 `CLAIM_CLOSED` was nevertheless refused (an old worker, or a delivery that exhausted its retries): do not edit any table. Once a worker that reads version 2 is live, redeliver the event to `commerce.claim-closed` with the operator's redelivery command (`docs/runbooks/event-redelivery.md`, G-PLAT-EVT-REDELIVER-1): the event id is the `job_id` of the open `event-consumer:commerce.claim-closed` record. Until it reads `DELIVERED` or `ALREADY_APPLIED`, that claim's payout hold stays in place. An event 30 days less one hour old or older cannot be redelivered by it: record the event id and ask engineering. No payout reads a hold yet.
+- If a version 2 `CLAIM_CLOSED` was nevertheless refused (an old worker, or a delivery that exhausted its retries): do not edit any table. Record the event id and ask engineering. Today no supported path redelivers it (G-PLAT-EVT-REDELIVER-1, `docs/execution/wave-8/founder-decisions-needed.md`): that claim's payout hold stays in place until that remedy exists. No payout reads a hold yet.
 
 ## Withdrawing a claim
 

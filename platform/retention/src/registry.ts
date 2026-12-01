@@ -856,20 +856,6 @@ export const RETENTION_CLASSES: RetentionRegistry = Object.freeze([
       blockedBy: 'OD-W6-14 periods (counsel with a CPA; FD-14 follow-up F-3)',
     }),
   ),
-  // G-PLAT-EVT-REDELIVER-1 (plan D-2): the operator's event redelivery requests, deferred (no period
-  // decided; nothing is purged)
-  Object.freeze({
-    id: 'event-redelivery-request',
-    owner: '@fixora/platform-outbox',
-    table: 'platform.event_redeliveries',
-    classification: 'INTERNAL',
-    description:
-      'Operator requests to re-deliver one published event to one named consumer: the event id, the consumer name, the requesting staff user id, the request and completion instants, a status and a stable outcome code; no payload, message or reason.',
-    status: 'deferred',
-    reason:
-      'No period is decided for the operator redelivery requests (G-PLAT-EVT-REDELIVER-1 plan D-2). Until one is, every row is kept, never purged automatically, and nothing is deleted by a retention job. Account erasure removes nothing here: a row holds an event reference, a consumer name, codes, instants and an internal staff user id, which erasure keeps anonymous like every audit row (FD-14 statements 2 and 3). Activated, with a window and an expiry operation, by one reviewed registry change.',
-    blockedBy: 'G-PLAT-EVT-REDELIVER-1 period (not decided)',
-  }),
   // FIX-HOME-008 (plan D-12): the service-history projections of the home schema, deferred
   ...(
     [

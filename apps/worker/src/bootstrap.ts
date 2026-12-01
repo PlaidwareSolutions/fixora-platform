@@ -92,7 +92,6 @@ import {
   retentionExpirySection,
   retentionExpirySettingsFrom,
 } from '@fixora/platform-retention';
-import { CONSUMER_MARKER_WINDOW } from '@fixora/platform-idempotency';
 import { createScheduler } from '@fixora/platform-scheduler';
 import {
   createPrivacyExportStorage,
@@ -119,7 +118,6 @@ import {
   redeliveryHorizonMs,
 } from './event-consumer-config.js';
 import { EVENT_REDISPATCH_SETTINGS, createRedispatchJob } from './redispatch.js';
-import { EVENT_REDELIVERY_SETTINGS, createRedeliveryJob } from './redelivery.js';
 import {
   createExportCleanupJob,
   privacyExportIncomplete,
@@ -657,17 +655,6 @@ export async function startWorker(options: WorkerBootstrapOptions): Promise<void
           settings: EVENT_REDISPATCH_SETTINGS,
           maxAgeMs: MARKER_WINDOW_MS - redeliveryHorizonMs(settings, consumerSettings),
         });
-        // G-PLAT-EVT-REDELIVER-1 (plan D-4): delivers an operator's requested event to the one named
-        // consumer only, in this process, through the router; never publishes, never re-marks
-        const redeliveryJob = createRedeliveryJob({
-          database,
-          router,
-          consumers: eventConsumers,
-          logger,
-          telemetry,
-          settings: EVENT_REDELIVERY_SETTINGS,
-          markerWindow: CONSUMER_MARKER_WINDOW,
-        });
         // the one list of scheduled jobs: the scheduler runs it and the start-up line names it
         const scheduledJobs = [
           retentionJob,
@@ -705,7 +692,6 @@ export async function startWorker(options: WorkerBootstrapOptions): Promise<void
           // FIX-COM-004 D-7: ReconcilePayments part 1 (record-only; never calls a provider)
           commerce.reconcilePaymentsJob,
           redispatchJob,
-          redeliveryJob,
         ];
         const scheduler = createScheduler({
           database,

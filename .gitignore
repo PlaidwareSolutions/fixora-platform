@@ -44,6 +44,3 @@ playwright-report/
 # temporary
 tmp/
 .temp/
-
-# Redis snapshots written by a local redis-server
-dump.rdb
