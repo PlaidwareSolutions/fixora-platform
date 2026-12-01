@@ -78,7 +78,7 @@ describe('source scans', () => {
     expect(loose).toEqual([]);
   });
 
-  it('calls exactly the three operations of the shell, only from lib/ (FIX-MGMT-001 section 3.3)', () => {
+  it('calls exactly the operations of the shell and the built screens, only from lib/ (FIX-MGMT-001 section 3.3; FIX-MGMT-002 D-2)', () => {
     const calls = SOURCES.flatMap(({ path, text }) =>
       [...text.matchAll(/\.call\(\s*'([A-Za-z]+)'/g)].map((m) => `${path}:${m[1] ?? ''}`),
     ).sort();
@@ -87,6 +87,14 @@ describe('source scans', () => {
         'lib/load-access.ts:getCurrentUserContext',
         'lib/load-access.ts:listPolicies',
         'lib/recent-sign-in.ts:confirmRecentSignIn',
+        // FIX-MGMT-002: the markets screen; getWaitlistDemand is not called (OD-W8-11)
+        'lib/geography/geography-api.ts:listMarkets',
+        'lib/geography/geography-api.ts:updateMarket',
+        'lib/geography/geography-api.ts:renameServiceRegion',
+        'lib/geography/geography-api.ts:updateServiceRegionCoverage',
+        'lib/geography/geography-api.ts:openServiceRegion',
+        'lib/geography/geography-api.ts:closeServiceRegion',
+        'lib/geography/geography-api.ts:renameCommunity',
       ].sort(),
     );
   });

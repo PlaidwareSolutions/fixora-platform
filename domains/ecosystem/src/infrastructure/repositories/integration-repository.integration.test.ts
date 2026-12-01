@@ -14,6 +14,7 @@ import {
   refusal,
   useTestDatabase,
 } from './ecosystem.test-support.js';
+import { testChange } from '../../domain/state-machines/minted.test-support.js';
 import { integrationRepository as repo } from './integration-repository.js';
 
 /**
@@ -35,7 +36,10 @@ describe('FIX-ECO-001: the integration repository', () => {
       adapterKey: 'scripted-partner',
     });
     const saved = await inTx((tx) =>
-      repo.saveIntegrationState(tx, { id: integration.id, state: 'CONFIGURED', version: 1 }),
+      repo.saveIntegrationState(
+        tx,
+        testChange({ id: integration.id, state: 'CONFIGURED', version: 1 }),
+      ),
     );
     expect(saved).toMatchObject({ state: 'CONFIGURED', version: 2 });
     expect(saved.stateChangedAt.getTime()).toBeGreaterThanOrEqual(
@@ -43,7 +47,10 @@ describe('FIX-ECO-001: the integration repository', () => {
     );
     const stale = await appRejection(
       inTx((tx) =>
-        repo.saveIntegrationState(tx, { id: integration.id, state: 'TESTING', version: 1 }),
+        repo.saveIntegrationState(
+          tx,
+          testChange({ id: integration.id, state: 'TESTING', version: 1 }),
+        ),
       ),
     );
     expect(stale.code).toBe('VERSION_CONFLICT');
@@ -51,7 +58,9 @@ describe('FIX-ECO-001: the integration repository', () => {
       'CONFIGURED',
     );
     const missing = await appRejection(
-      inTx((tx) => repo.saveIntegrationState(tx, { id: newId(), state: 'TESTING', version: 1 })),
+      inTx((tx) =>
+        repo.saveIntegrationState(tx, testChange({ id: newId(), state: 'TESTING', version: 1 })),
+      ),
     );
     expect(missing.code).toBe('ECOSYSTEM_INTEGRATION_NOT_FOUND');
   });
