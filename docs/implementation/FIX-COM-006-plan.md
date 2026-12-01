@@ -375,5 +375,5 @@ Code:
   - consume the dispute stage (G-COM-004-7);
   - add an onboarding command and read the payee status at evaluation (G-COM-002-7).
 - **FIX-HO-013:** Stripe's hosted fields (Payment Element) or a hosted page, with the publishable key. The browser SDK is governed by `ARCH_VENDOR_SDK_SINGLE_MODULE`.
-- **New lead item G-COM-006-1:** a hold that lapses before capture (P2-D15 a). It is registered when this plan is approved.
+- **Lead items registered 2026-12-01:** G-COM-006-1, a hold that lapses before capture (P2-D15 a), with its fail-closed placeholder; G-COM-006-2, the 30-day marker window with the command-line resend not used (P2-D12), adopted under the owner's standing rule.
 - **FIX-COM-006 stays IN PROGRESS.** Part 2 completes the requirement, so its completing pull request sets DONE in its own diff.
