@@ -40,6 +40,12 @@ const outcome = await callPaymentProvider(database, providers, call, context);
 await database.transaction(async (tx) => readPaymentCall(tx, call.input.operationId));
 ```
 
+- `callPaymentProvider(..., { beforeSend })`: `beforeSend(tx)` runs in the claim's transaction, only
+  when the claim will be dispatched, and before it commits. It gets a narrowed handle (a plain
+  `SELECT` only, sealed once it returns): it may read and lock the calling domain's own row, writes
+  nothing and calls no provider (ADR-0019 PC-4 amendment). It throws to withhold the send: the claim is rolled back and nothing is
+  recorded or sent. The claim and that check therefore commit together. A domain that closes its ask
+  under the same lock either sees the claim, or makes the check throw (FIX-COM-002 P3-7).
 - Every answer is validated against the port contract; a success without the provider's reference
   or amount is `PROVIDER_INVALID_RESPONSE`, so **an ambiguous answer is unknown**. A thrown value that
   is not one of the four provider failures is `PROVIDER_OUTCOME_UNKNOWN`.
