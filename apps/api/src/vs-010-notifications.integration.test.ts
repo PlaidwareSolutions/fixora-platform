@@ -461,6 +461,8 @@ describe('FIX-VS-010 part 1: transactional notifications end to end (server side
    * is the window the refusal and failure tests act in. Resolves once each named job finished a run
    * that began after this restart.
    */
+  /** When the last send run a restart asked for finished (review minor 1). */
+  let lastSendRunAt = 0;
   async function kick(jobs: readonly string[] = [SEND_JOB, RETRY_JOB]): Promise<void> {
     if (w().running) await w().stop();
     const before = w().lines.length;
@@ -475,7 +477,18 @@ describe('FIX-VS-010 part 1: transactional notifications end to end (server side
         30_000,
       );
     }
+    lastSendRunAt = Date.now();
     note(`worker restarted; ${jobs.join(', ')} ran`, 'fixora-worker', 'scheduler', 'ran');
+  }
+
+  /**
+   * Review minor 1: the refusal and failure tests act between two send runs. The worker's interval
+   * is an engineering constant of its composition (`ENGAGEMENT_DELIVERY_SETTINGS`, one minute; no
+   * variable lengthens it), so a slow runner must fail clearly here rather than race the next run.
+   */
+  function stillInWindow(what: string): void {
+    const elapsed = Date.now() - lastSendRunAt;
+    expect(elapsed, `${what}: ${String(elapsed)} ms since the last send run`).toBeLessThan(45_000);
   }
 
   /** Removes the run's BullMQ keys so a republished event is a NEW job (the queue forgot it). */
@@ -565,7 +578,8 @@ describe('FIX-VS-010 part 1: transactional notifications end to end (server side
   /** A further result the reviewer concludes on the homeowner's property: a new DIAGNOSTIC_RESULT_READY. */
   async function anotherResult(stepName: string): Promise<{ caseId: string; eventId: string }> {
     const published = await publishedCase(a(), diagnosis, undefined, 'PLUMBING');
-    note(stepName, 'diagnostic reviewer', 'concludeHeldCaseWithResult', 'published', 200);
+    // the helper's routes answer inside it (it throws unless the conclusion is 200): no status kept
+    note(stepName, 'diagnostic reviewer', 'concludeHeldCaseWithResult', 'published');
     const event = await sourceEvent(
       'DIAGNOSTIC_RESULT_READY',
       'diagnostic_case_id',
@@ -698,7 +712,6 @@ describe('FIX-VS-010 part 1: transactional notifications end to end (server side
       'diagnostic reviewer',
       'concludeHeldCaseWithResult',
       'published',
-      200,
     );
     sources.set(
       'DIAGNOSTIC_RESULT_READY',
@@ -1144,6 +1157,7 @@ describe('FIX-VS-010 part 1: transactional notifications end to end (server side
     const notice = await noticeFor(refused.eventId);
     expect(notice?.state).toBe('QUEUED');
     const id = notice?.id ?? '';
+    stillInWindow('3a: the notice was created and refused before any send run');
     await kick();
     expect(await stateOf(id)).toBe('QUEUED');
     expect(JSON.stringify(await auditOf('engagement.notification.withheld', id))).toContain(
@@ -1203,6 +1217,7 @@ describe('FIX-VS-010 part 1: transactional notifications end to end (server side
       'role revoked',
       'revoked',
     );
+    stillInWindow('3b: the role was revoked before any send run');
     await kick();
     expect(await stateOf(id)).toBe('QUEUED');
     expect(JSON.stringify(await auditOf('engagement.notification.withheld', id))).toContain(
@@ -1298,6 +1313,7 @@ describe('FIX-VS-010 part 1: transactional notifications end to end (server side
     };
     await answerWith(failedId, 'FAILED_PERMANENT');
     await answerWith(unsureId, 'UNKNOWN');
+    stillInWindow('4: the stand-in answered before any send run');
     // the real worker's RetryDelivery decides the failed one
     await kick();
     await until(
@@ -1502,7 +1518,15 @@ describe('FIX-VS-010 part 1: transactional notifications end to end (server side
     const output = w().text();
     expect(output).not.toContain(WORDING);
     expect(output).not.toContain(ADDRESS.line1);
-    expect(output).not.toContain(owner.principal?.token ?? 'never');
+    // review minor 6: every person's token, in the worker output and in the evidence record
+    const record = JSON.stringify(evidence);
+    expect(record).not.toContain(ADDRESS.line1);
+    for (const who of [owner, other, technician, opsAgent]) {
+      const token = who.principal?.token;
+      expect(token, who.name).toBeDefined();
+      expect(output).not.toContain(token ?? 'never');
+      expect(record).not.toContain(token ?? 'never');
+    }
     // the completion record's table: one JSON line per run, written when VS010_EVIDENCE_FILE is set
     const file = process.env.VS010_EVIDENCE_FILE;
     if (file !== undefined && file !== '') appendFileSync(file, `${JSON.stringify(evidence)}\n`);
