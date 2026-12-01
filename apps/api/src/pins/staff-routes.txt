@@ -8,6 +8,7 @@ approveTechnician
 assignOpsCase
 assignRole
 assignTechnician
+authorizeOpsManualAction
 capturePayment
 closeClaim
 closeComplaint
@@ -35,6 +36,7 @@ declineFeatureFlagRollout
 declineRoleChange
 escalateManualDispatch
 escalateOpsCase
+executeOpsManualAction
 findUsersByEmail
 generateMatchCandidates
 getAITrace
@@ -97,6 +99,7 @@ placeRetentionHold
 previewPolicy
 proposeComplaintResolution
 proposeFeatureFlagRollout
+proposeOpsManualAction
 proposeRoleChange
 reconcilePayment
 recordBackgroundCheck

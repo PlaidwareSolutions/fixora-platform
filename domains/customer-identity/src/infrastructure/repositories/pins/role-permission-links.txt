@@ -99,6 +99,9 @@ platform_admin ops-case.escalate
 platform_admin ops-case.note.add
 platform_admin ops-case.read
 platform_admin ops-case.resolve
+platform_admin ops-manual-action.authorize
+platform_admin ops-manual-action.execute
+platform_admin ops-manual-action.propose
 platform_admin ops-queue.read
 platform_admin organization-invitation.create
 platform_admin organization-invitation.revoke

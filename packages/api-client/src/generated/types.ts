@@ -3430,25 +3430,48 @@ export type OpsCaseSlaStatusResponse = {
   readonly age_seconds: number;
 };
 
-/** The manual actions recorded for a case, oldest first (empty until FIX-OPS-002 Part 2). */
+/** The manual actions recorded for a case, oldest first. */
 export type OpsManualActionHistoryResponse = {
   readonly case_id: string;
-  readonly manual_actions: ReadonlyArray<{
-    readonly id: string;
-    readonly action_kind: string;
-    readonly target_type: string;
-    readonly target_id: string;
-    readonly reason_code: string;
-    readonly state: "PROPOSED" | "AUTHORIZED" | "EXECUTING" | "SUCCEEDED" | "FAILED" | "REJECTED";
-    readonly proposed_by_user_id: string;
-    readonly proposed_at: string;
-    readonly authorized_by_user_id: string | null;
-    readonly authorized_at: string | null;
-    readonly execution_started_at: string | null;
-    readonly outcome_code: string | null;
-    readonly finished_at: string | null;
-    readonly version: number;
-  }>;
+  readonly manual_actions: readonly OpsManualActionView[];
+};
+
+/** A manual action: the declared kind, the record of the owning domain it changes (a reference), the recorded reason, who proposed and authorized it, when it started and finished, and the owning domain's outcome code (FIX-OPS-002 Part 2). */
+export type OpsManualActionView = {
+  readonly id: string;
+  readonly action_kind: string;
+  readonly target_type: string;
+  readonly target_id: string;
+  readonly reason_code: string;
+  readonly state: "PROPOSED" | "AUTHORIZED" | "EXECUTING" | "SUCCEEDED" | "FAILED" | "REJECTED";
+  readonly proposed_by_user_id: string;
+  readonly proposed_at: string;
+  readonly authorized_by_user_id: string | null;
+  readonly authorized_at: string | null;
+  readonly execution_started_at: string | null;
+  readonly outcome_code: string | null;
+  readonly finished_at: string | null;
+  readonly version: number;
+};
+
+/** A manual action proposed on a working case at the case version the client read (FIX-API-004; FIX-OPS-002 D-20): one declared kind, the record of its owning domain it changes, and a reason code (OD-W8-17 A). */
+export type ProposeOpsManualActionRequest = {
+  readonly action_kind: "DISPATCH_TAKEOVER" | "REJECTION_PATH_CONFIRM" | "WORK_ORDER_STAFF_CLOSE";
+  readonly target_type: "SERVICE_REQUEST" | "WORK_ORDER";
+  readonly target_id: string;
+  readonly reason_code: string;
+  readonly expected_version: number;
+};
+
+/** A manual-action command at the action version the client read (FIX-API-004). */
+export type OpsManualActionVersionRequest = {
+  readonly expected_version: number;
+};
+
+/** The manual action after the command, and the case it serves. */
+export type OpsManualActionCommandResponse = {
+  readonly manual_action: OpsManualActionView;
+  readonly case: OpsCaseSummary;
 };
 
 /** The path parameters, request body and success `data` type of every operation, by operation id. */
@@ -4059,6 +4082,12 @@ export interface OperationTypes {
     readonly body: undefined;
     readonly data: OpsManualActionHistoryResponse;
   };
+  readonly proposeOpsManualAction: {
+    readonly params: { readonly caseId: string; };
+    readonly query: undefined;
+    readonly body: ProposeOpsManualActionRequest;
+    readonly data: OpsManualActionCommandResponse;
+  };
   readonly addOpsCaseNote: {
     readonly params: { readonly caseId: string; };
     readonly query: undefined;
@@ -4076,6 +4105,18 @@ export interface OperationTypes {
     readonly query: undefined;
     readonly body: undefined;
     readonly data: OpsCaseSlaStatusResponse;
+  };
+  readonly authorizeOpsManualAction: {
+    readonly params: { readonly actionId: string; };
+    readonly query: undefined;
+    readonly body: OpsManualActionVersionRequest;
+    readonly data: OpsManualActionCommandResponse;
+  };
+  readonly executeOpsManualAction: {
+    readonly params: { readonly actionId: string; };
+    readonly query: undefined;
+    readonly body: OpsManualActionVersionRequest;
+    readonly data: OpsManualActionCommandResponse;
   };
   readonly listOpsQueues: {
     readonly params: undefined;

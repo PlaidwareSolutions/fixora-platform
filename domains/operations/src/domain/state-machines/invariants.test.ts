@@ -63,9 +63,36 @@ describe('invariant 1: Operations owns the case, not the underlying entity', () 
 });
 
 describe('invariants 2 and 6: one declared owning-domain operation per kind', () => {
-  test('no kind is declared on main', () => {
-    expect(MANUAL_ACTION_KINDS).toEqual([]);
+  test('the kinds on main are the three of FIX-OPS-002 Part 2 (D-21), each a STANDARD duty, well formed', () => {
+    // the literal list: a kind added or changed here is a reviewed change of this test too
+    expect(MANUAL_ACTION_KINDS).toEqual([
+      {
+        kind: 'DISPATCH_TAKEOVER',
+        owningDomain: 'marketplace-fulfillment',
+        operation: 'takeOverServiceRequest',
+        targetType: 'SERVICE_REQUEST',
+        duty: 'STANDARD',
+      },
+      {
+        kind: 'REJECTION_PATH_CONFIRM',
+        owningDomain: 'service-execution',
+        operation: 'confirmRejectionPath',
+        targetType: 'WORK_ORDER',
+        duty: 'STANDARD',
+      },
+      {
+        kind: 'WORK_ORDER_STAFF_CLOSE',
+        owningDomain: 'service-execution',
+        operation: 'closeWorkOrderAfterAssignmentEnded',
+        targetType: 'WORK_ORDER',
+        duty: 'STANDARD',
+      },
+    ]);
     expect(Object.isFrozen(MANUAL_ACTION_KINDS)).toBe(true);
+    expect(MANUAL_ACTION_KINDS.every((k) => Object.isFrozen(k))).toBe(true);
+    expect(validateKindDeclarations(MANUAL_ACTION_KINDS)).toBe(MANUAL_ACTION_KINDS);
+    // no money kind exists (FIX-OPS-003 D-8) and none needs a second person yet
+    expect(MANUAL_ACTION_KINDS.map((k) => k.duty)).not.toContain('MONEY');
   });
 
   test('Operations is never an owning domain of a manual action', () => {

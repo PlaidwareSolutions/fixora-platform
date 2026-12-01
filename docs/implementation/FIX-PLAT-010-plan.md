@@ -17,12 +17,12 @@ FIX-PLAT-007 built `resolveFlag` over a `FlagSource` port, with no store: every 
 | F2 | `defineFlag` refuses any default; no flag is declared anywhere in the applications | `platform/feature-flags/src/define.ts`; `apps/*` | A catalog of declared flags is needed and is empty today (D-5); nothing resolves differently on deploy |
 | F3 | The staff role change is proposed, then approved or declined by another person; propose and approve are power actions, decline is not; routes `/role-change-requests/{requestId}/approve` and `/decline`; a CHECK refuses an approver equal to the proposer | `domains/customer-identity/.../role-change.ts`, migration `0103`, `apps/api/src/staff-routes.test.ts` | The same shape here (D-6, D-10, D-12) |
 | F4 | `staffAccess` requires two factor kinds and the 8-hour staff session; `{ powerAction: true }` adds a sign-in within 15 minutes; `POWER_ACTIONS` is pinned and is the founder's list, grown under OD-W8-24 A with the founder told | `apps/api/src/http/staff-access.ts`, `staff-routes.test.ts` | Propose and approve are added (OD-PLAT-010-01, told) |
-| F5 | Only Customer & Identity writes identity rows | ADR-0012 R11; FIX-PLAT-009 migrations `0083`/`0084` | Two migrations: `0105` (platform) and `0106` (customer-identity) (D-14) |
+| F5 | Only Customer & Identity writes identity rows | ADR-0012 R11; FIX-PLAT-009 migrations `0083`/`0084` | Two migrations: `0106` (platform) and `0107` (customer-identity) after the review-round renumbering (D-14) |
 | F6 | `recordAuditEvent` writes one row in the caller's transaction and needs a correlation from `runWithContext` | `platform/audit/src/record.ts` | Each command writes its audit row in its own transaction (D-6) |
 | F7 | The API contract test treats an operation as versioned when `expected_version` is required, and the first version of a message template omits it | `apps/api/src/api.contract.test.ts`; FIX-ENG-002 | `expected_version` is optional (absent: the flag has no state) and otherwise 1 or more (D-7) |
 | F8 | The response-schema checker of the contract test does not implement `oneOf` | `apps/api/src/api.contract.test.ts` | The open rollout is a list of at most one (`open_rollouts`), not a nullable `oneOf` (D-11) |
 | F9 | Request-time reads that serve another concern run on the decision pool | ADR-0011 T1, P1; `apps/api/src/bootstrap.ts` | The flag source reads on `decisionDatabase` (D-4) |
-| F10 | `db:validate` requires contiguous versions; `main` ends at `0104` | `platform/database/src/migrations/validate.ts` | `0105` and `0106`, contiguous on this branch; renumbered by the lead at merge if needed |
+| F10 | `db:validate` requires contiguous versions; `main` ends at `0104` | `platform/database/src/migrations/validate.ts` | Built as `0105`/`0106`; renumbered `0106`/`0107` when `main` took `0105` during review (section 6, Migration numbering) |
 | F11 | No system actor writes flags; every step is a staff user | `platform/audit` actor registry | No system-actor registry change |
 
 ## 2. Decisions
@@ -42,7 +42,7 @@ FIX-PLAT-007 built `resolveFlag` over a `FlagSource` port, with no store: every 
 | D-11 | **Staff list** | `createFlagReads().listFeatureFlags()`: every declared flag in key order with owner, description, version (0 when none), rules, `updated_at` and `open_rollouts` (at most one; F8). One transaction on the request pool that runs SELECTs only (the database package has no READ ONLY mode; nothing is written). Not audited: it holds no personal data | An audited read (nothing personal is shown) |
 | D-12 | **Routes and composition** | `GET /api/v1/manage/feature-flags` (`listFeatureFlags`), `POST .../{flagKey}/rollouts` (`proposeFeatureFlagRollout`, the specification's `{id}`: a flag's identifier is its key), `POST .../{flagKey}/rollouts/{rolloutId}/approve` and `/decline` (named as the role change's). Mutations are idempotent and run in the request transaction. Composed in `apps/api/src/composition/feature-flags.ts`; the bootstrap log line gains `declared_flags` and `flag_source` | `/manage/flags` (the screen path, F-10); a PATCH on the flag (no second person) |
 | D-13 | **Retention** | Neither table is registered with `platform/retention`: they are the flag history, as audit and policy records are; a contract test asserts it | A retention period (none decided; OD-W9-21 covers Wave 9 records) |
-| D-14 | **Migrations** | Two files, `0105` (owner `platform`: the tables, guards, function) and `0106` (owner `customer-identity`: the permissions), as FIX-PLAT-009 did, because R11 forbids a platform migration from writing identity rows. Expand-only, no rows in `0105` | One file (asked "preferably", but it would write identity rows from a platform migration) |
+| D-14 | **Migrations** | Two files, `0106` (owner `platform`: the tables, guards, function) and `0107` (owner `customer-identity`: the permissions; first numbered `0105`/`0106`), as FIX-PLAT-009 did, because R11 forbids a platform migration from writing identity rows. Expand-only, no rows in `0105` | One file (asked "preferably", but it would write identity rows from a platform migration) |
 | D-15 | **No event, no delivery** | No canonical flag event (OD-W9-18 A: the audit row suffices); no client delivery of resolved flags (F-13 stays open) | `FEATURE_FLAG_CHANGED` (option B, not adopted) |
 | D-16 | **Eligibility at approval (review item 1; closes G-PLAT-010-1)** | As the staff role change (FIX-ID-009 review m-2, m-A): in the approval transaction, after the second-person check, the approver's own `feature-flag.decide` grant is share-locked and re-read (`FEATURE_FLAG_APPROVER_INELIGIBLE`, 409, if it ended) and the proposer must still hold `feature-flag.propose` through an active platform staff role on an `ACTIVE`, not erased account (`FEATURE_FLAG_PROPOSER_INELIGIBLE`, 409; the rollout stays PROPOSED for a decline). The flag package declares the port `FlagStaffGrants`; Customer & Identity answers it through its composition-root entry (`application.staffGrants.lockActiveStaffGrant(tx, userId, permission)`, the same locked query as the role change's checks); `apps/api` binds it to the two flag permissions. No cross-domain repository import; the facade is not used because the check runs in the caller's transaction (ADR-0011 T2) | Leaving the gap to FIX-MGMT-006; reading identity tables from the platform package (R11) |
 
@@ -84,7 +84,7 @@ Built on `worktree-agent-a5126ca0bd2e83d77` from `2fc62d22`, not pushed. Every d
 ### What changed
 
 - **`platform/feature-flags`**: `catalog.ts` (new); `state.ts` exports `MAX_FLAG_RULES` and `readFlagRules`; `store.ts` entry and `store/` (`errors.ts`, `repository.ts`, `commands.ts`, `reads.ts`, `postgres-source.ts`, unit and integration tests); `package.json` exports `./store`, new dependencies, `test:integration`; integration vitest config; README.
-- **Migrations**: `0105_platform-feature-flags.sql` (owner `platform`), `0106_identity-feature-flag-permissions.sql` (owner `customer-identity`); `platform/database/src/testing.ts` bundled tables and functions.
+- **Migrations**: `0106_platform-feature-flags.sql` (owner `platform`), `0107_identity-feature-flag-permissions.sql` (owner `customer-identity`); `platform/database/src/testing.ts` bundled tables and functions.
 - **`apps/api`**: `routes/feature-flags.ts`, `composition/feature-flags.ts`, `flag-definitions.ts` (new); `ApiDomains.featureFlags`; bootstrap builds the catalog first and composes the source on the decision pool; test harnesses; `feature-flags.integration.test.ts` (new); contract catalog, matrix and pins.
 - **`apps/worker`**: `flag-definitions.ts` (new); bootstrap builds the catalog and composes the source after the migration gate.
 - **Contract**: four operations and six schemas in `contracts/api/openapi.yaml`; generated artefacts and `@fixora/api-client` regenerated.
@@ -94,13 +94,15 @@ Built on `worktree-agent-a5126ca0bd2e83d77` from `2fc62d22`, not pushed. Every d
 
 ### Pinned inventories moved
 
+Counts against `main` at `a5a81d0e` (the second review-round merge); this requirement adds the same +4 routes, +4 staff routes, +3 keys and +3 links on any base.
+
 | Pin | Where | Old | New |
 | --- | --- | ---: | ---: |
-| API routes | `apps/api/src/pins/routes.txt` | 306 | 310 |
-| Staff routes under `/manage` | `apps/api/src/pins/staff-routes.txt` | 131 | 135 |
+| API routes | `apps/api/src/pins/routes.txt` | 309 | 313 |
+| Staff routes under `/manage` | `apps/api/src/pins/staff-routes.txt` | 134 | 138 |
 | Founder power actions | `POWER_ACTIONS`, `apps/api/src/staff-routes.test.ts` | 30 | 32 |
-| Permission keys | `domains/customer-identity/.../pins/permission-keys.txt` | 180 | 183 |
-| Role-permission links (`platform_admin`) | `.../pins/role-permission-links.txt` | 201 (115) | 204 (118) |
+| Permission keys | `domains/customer-identity/.../pins/permission-keys.txt` | 183 | 186 |
+| Role-permission links (`platform_admin`) | `.../pins/role-permission-links.txt` | 204 (118) | 207 (121) |
 | Bundled migration tables and functions | `platform/database/src/testing.ts` | | + 2 tables, + 3 functions |
 | Platform-role matrix | `authorization-matrix.integration.test.ts` | | + the three keys for `platform_admin` |
 
@@ -112,7 +114,7 @@ Built on `worktree-agent-a5126ca0bd2e83d77` from `2fc62d22`, not pushed. Every d
 | B2 | `feature_flag_rollouts_second_person_check` made `CHECK (true)` | store "second person" (the table accepted a self-approval) |
 | B3 | propose's expected-version check removed | store "expected version" (stale proposal accepted) |
 | B4 | `community` allowed by `feature_flag_rules_valid` | store "targeting" (the table accepted it) |
-| B5 | `0106` also links the keys to `ops_agent` | API "AC-4: anonymous, no role, homeowner and ops_agent" (200 instead of 403) |
+| B5 | the identity migration (then `0106`, now `0107`) also links the keys to `ops_agent` | API "AC-4: anonymous, no role, homeowner and ops_agent" (200 instead of 403) |
 | B6 | `{ powerAction: true }` removed from approve | `staff-routes.test.ts` "exactly the founder power actions" |
 | B7 | propose's declared-flag check removed | store "only declared flags" |
 | B8 | the source's declared-flag check removed | `store.test.ts` source test (an undeclared flag was read) |
@@ -133,18 +135,19 @@ Review round (same method; N6 rebuilt Customer & Identity before the run and aga
 | N5 | decline audits as `platform.feature_flag.approve` | store "decline" (the decline's audit row) |
 | N6 | Customer & Identity `lockActiveStaffGrant` answers true with no grant (`>= 0`) | API "D-16: a proposer whose staff role was revoked" (200 instead of 409) |
 
-### Validation (on this branch after the review fixes and the merge of `origin/main` at `a5a81d0e`, local PostgreSQL and Redis)
+### Validation (on this branch after the review fixes, the merge of `origin/main` at `a5a81d0e` and the renumbering to `0106`/`0107`; local PostgreSQL and Redis)
 
 | Gate | Result |
 | --- | --- |
 | `platform/feature-flags` unit / integration | 38 passed (7 files) / 15 passed |
-| `apps/api` unit and contract | 1395 passed (65 files) |
+| `apps/api` unit and contract | 1405 passed (66 files) |
 | `apps/api` integration: `feature-flags`, `authorization-matrix`, `platform-records`, `bootstrap` | 26 passed (4 files; `feature-flags` 7) |
-| Customer & Identity unit / `seeds` and `role-change` integration | 217 passed (21 files) / 18 passed (2 files) |
+| Customer & Identity unit / `seeds` and `role-change` integration | 217 passed (21 files, before the second merge) / 18 passed (2 files) |
+| `platform/database` unit / `migrations-gate.integration` | 407 passed / 11 passed |
 | `apps/worker` unit / `bootstrap.integration` | 102 passed (15 files) / 7 passed |
 | lint and typecheck (feature-flags, api, worker, customer-identity, api-client, with dependencies) | 50 tasks successful |
 | `pnpm format:check` | clean |
-| `pnpm run db:validate` | OK, 106 migrations |
+| `pnpm run db:validate` | OK, 107 migrations (0001..0107) |
 | `pnpm run contracts:generate` / `contracts:validate` | regenerated / OK |
 | `pnpm test:architecture` | 36 passed |
 | `pnpm run workspace:validate` | OK (34 rules, 60 packages) |
@@ -152,7 +155,7 @@ Review round (same method; N6 rebuilt Customer & Identity before the run and aga
 | `node --test scripts/*.test.mjs` | 302 passed, 1 failed: `progress-metrics.test.mjs` "the committed report agrees with a fresh computation" (`PROGRESS_STATUS_MISMATCH`: FIX-PLAT-010 is IN PROGRESS and the report is not synced). The builder may not edit `docs/progress/**`; the lead runs `node scripts/reconcile.mjs --sync` |
 | `check-planning-docs.mjs` | OK (235 files) |
 
-First round (before review, base `2fc62d22`): `platform/database` unit 407 / `migrations-gate.integration` 11, `platform/retention` 82: all passed; not rerun, nothing they cover changed.
+First round (before review, base `2fc62d22`): `platform/retention` 82 passed; not rerun, nothing it covers changed.
 
 Not run: the other `apps/api` and domain integration suites and the e2e suites (targeted runs only, by the builder rule).
 
@@ -163,7 +166,7 @@ Not run: the other `apps/api` and domain integration suites and the e2e suites (
 
 ### Migration numbering
 
-`main` ends at `0104`; `0105` and `0106` are contiguous on this branch and `db:validate` passes. If another lane merges a migration first, the lead renames both files and their header lines at merge.
+Built as `0105` and `0106` when `main` ended at `0104`. During the review round `main` merged `0105_identity-operations-manual-action-permissions.sql` (FIX-OPS-002), so a duplicate version would have broken `db:validate` and every database suite: the two files were renamed to `0106_platform-feature-flags.sql` and `0107_identity-feature-flag-permissions.sql` (the file name and the header line only; no SQL changed). `db:validate` passes with them contiguous. If another lane merges a migration first, the lead renames them again at merge.
 
 ## 7. Review record (tier HIGH)
 
@@ -178,5 +181,5 @@ Independent review of commit `db117396`: no BLOCKER or MAJOR; six MINOR items, a
 | 5 | D-11 said "read-only transaction" (it is a plain one); the flag-definitions hand-off said "and/or" | D-11 and the `reads.ts` comment state a plain transaction running SELECTs only (no READ ONLY mode exists); the hand-off requires the API catalog for every governable flag |
 | 6 | A kill switch is not instant | Owner note in section 6 (Known limits) and the README: a second person's approval plus up to 30 s |
 
-Also found while re-running the gates: the secret scanner refused the store suite's unreachable-database URL (`user:password@` form), which the first round missed because the file was not yet tracked; the URL now carries no password. After the fixes the branch merged `origin/main` (no conflict; main changed no migration, contract or pin) and the generated contract artefacts were regenerated, not hand-merged. Migrations stay `0105`/`0106`.
+Also found while re-running the gates: the secret scanner refused the store suite's unreachable-database URL (`user:password@` form), which the first round missed because the file was not yet tracked; the URL now carries no password. After the fixes the branch merged `origin/main` twice. The second merge (to `a5a81d0e`) conflicted in `bootstrap.ts`, `routes/index.ts` and the two route pins: the code kept both sides; the pins (now 313 routes and 138 staff routes) and the generated contract artefacts were regenerated, not hand-merged. That merge brought `main`'s own `0105` (FIX-OPS-002), so this branch's migrations moved to `0106`/`0107` (section 6, Migration numbering) rather than staying at `0105`/`0106` as the review asked: a duplicate version fails `db:validate`.
 

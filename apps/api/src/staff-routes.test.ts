@@ -81,6 +81,8 @@ const POWER_ACTIONS = [
   'createTrade',
   // FIX-RISK-009 review MINOR-6; OD-RISK-009-03 (3), founder round 25 (as closeClaim)
   'decideClaim',
+  // FIX-OPS-002 Part 2 D-28 (OD-W8-24 A): executing a manual action runs another domain's command
+  'executeOpsManualAction',
   'overrideEligibilityBlock',
   'placeRetentionHold',
   // FIX-PLAT-010 D-10 (as approveFeatureFlagRollout)

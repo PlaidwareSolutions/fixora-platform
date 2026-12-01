@@ -11,7 +11,7 @@ state is missing, invalid, unreachable or unmatched.
 | Entry points | `@fixora/platform-feature-flags` (declaration, catalog, resolution); `@fixora/platform-feature-flags/store` (the PostgreSQL store, its commands, reads and `FlagSource`); `@fixora/platform-feature-flags/testing` (the in-memory source, test-only) |
 | Preset       | `@fixora/tsconfig/node.json`: server-only (`ARCH_BROWSER_SERVER_IMPORT`); flags are resolved on the server, and client delivery is not decided here                                                                                                  |
 | Dependencies | the root entry: `@fixora/shared-types` only; `./store` adds `@fixora/platform-database`, `@fixora/platform-audit` and `@fixora/platform-errors`; no authorisation, policy, identity, vendor or flag-service dependency                               |
-| Flag store   | `platform.feature_flags` (versioned states) and `platform.feature_flag_rollouts` (proposals and decisions), migration `0105` (FIX-PLAT-010); no environment variable                                                                                 |
+| Flag store   | `platform.feature_flags` (versioned states) and `platform.feature_flag_rollouts` (proposals and decisions), migration `0106` (FIX-PLAT-010); no environment variable                                                                                 |
 | Authority    | Architecture Constitution sections 12.2 and 13; Initial Deployment Specification section 38; Day-4 Target Architecture section 37; the FIX-PLAT-007 implementation record; the FIX-PLAT-010 implementation record                                    |
 
 ## A flag is release control, not authority
