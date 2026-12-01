@@ -114,6 +114,32 @@ export function createExternalIdentifierRepository(): ExternalIdentifierReposito
       return toIdentifier(row);
     },
 
+    async listDuplicateMappings(tx: Transaction, query) {
+      const operation = 'listDuplicateMappings';
+      assertTransaction(tx, operation);
+      assertThat(isRecord(query), operation, 'query', 'an object');
+      assertThat(
+        typeof query.limit === 'number' && Number.isSafeInteger(query.limit) && query.limit >= 1,
+        operation,
+        'limit',
+        'a positive integer',
+      );
+      // FIX-ECO-004 plan D-16: one Fixora subject claimed by two external ids of one source
+      const { rows } = await tx.query<{ id: string; partner_id: string }>(
+        `SELECT id, partner_id FROM (
+           SELECT id, partner_id, created_at, count(*) OVER (
+             PARTITION BY partner_id, external_source, subject_type, partner_organization_id
+           ) AS claims
+           FROM ecosystem.external_identifiers
+         ) mapped
+         WHERE claims > 1 ORDER BY created_at, id LIMIT $1`,
+        [query.limit],
+      );
+      return Object.freeze(
+        rows.map((row) => Object.freeze({ identifierId: row.id, partnerId: row.partner_id })),
+      );
+    },
+
     async resolveExternalIdentifier(tx: Transaction, partnerId, externalSource, externalId) {
       const operation = 'resolveExternalIdentifier';
       assertTransaction(tx, operation);
@@ -125,6 +151,18 @@ export function createExternalIdentifierRepository(): ExternalIdentifierReposito
           `SELECT ${COLUMNS} FROM ecosystem.external_identifiers
            WHERE partner_id = $1 AND external_source = $2 AND external_id = $3`,
           [partnerId, externalSource, externalId],
+        )
+      ).rows[0];
+      return row === undefined ? undefined : toIdentifier(row);
+    },
+
+    async loadExternalIdentifier(tx: Transaction, id) {
+      assertTransaction(tx, 'loadExternalIdentifier');
+      assertThat(isUuid(id), 'loadExternalIdentifier', 'id', 'a lowercase uuid');
+      const row = (
+        await tx.query<IdentifierRow>(
+          `SELECT ${COLUMNS} FROM ecosystem.external_identifiers WHERE id = $1`,
+          [id],
         )
       ).rows[0];
       return row === undefined ? undefined : toIdentifier(row);

@@ -4,9 +4,9 @@ import type { TransitionRecord } from '../../domain/state-machines/common.js';
 
 /**
  * Where an Ecosystem command hands its transition records, inside its own transaction (FIX-ECO-002
- * plan D-12; the FIX-ENG-002 D-14 seam). FIX-ECO-004 registers the payload contracts of the eight
- * section 9 events and replaces the pending sink with the outbox writer, so each event is written in
- * the transaction of its state change. A sink that throws rolls the command back.
+ * plan D-12; the FIX-ENG-002 D-14 seam). Since FIX-ECO-004 (plan D-1) the composition uses the
+ * outbox writer (`createOutboxTransitionSink`), so each event is written in the transaction of its
+ * state change. A sink that throws rolls the command back.
  */
 export interface TransitionContext {
   readonly operation: string;
@@ -14,7 +14,7 @@ export interface TransitionContext {
 }
 
 export interface TransitionSink {
-  /** `PENDING` until FIX-ECO-004; a test pins the kind the composition uses. */
+  /** `OUTBOX` since FIX-ECO-004; a test pins the kind the composition uses. */
   readonly kind: 'PENDING' | 'OUTBOX';
   record(
     tx: Transaction,
@@ -23,7 +23,10 @@ export interface TransitionSink {
   ): Promise<void>;
 }
 
-/** Writes nothing and opens nothing: the window until FIX-ECO-004 (no event is published yet). */
+/**
+ * Writes nothing and opens nothing: the FIX-ECO-002 window. Since FIX-ECO-004 no composition uses
+ * it; a domain unit suite that asserts no event may still pass it explicitly.
+ */
 export const PENDING_TRANSITION_SINK: TransitionSink = Object.freeze({
   kind: 'PENDING' as const,
   record: () => Promise.resolve(),
@@ -49,4 +52,14 @@ export const EVENT_OF_RECORD: Readonly<Record<string, string>> = Object.freeze({
   'Integration:disableIntegration': 'INTEGRATION_DISABLED',
   'ExternalIdentifier:mapExternalIdentifier': 'EXTERNAL_IDENTIFIER_MAPPED',
   'ExternalCatalogReference:syncExternalCatalog': 'EXTERNAL_CATALOG_SYNCED',
+  // the partner ingress writes the same per-reference fact (FIX-ECO-004 plan D-1)
+  'ExternalCatalogReference:recordInboundWebhook': 'EXTERNAL_CATALOG_SYNCED',
+  // FIX-ECO-004 (plan D-1): the delivery moves; section 9 names an event only for FAILED_FINAL
+  'WebhookDelivery:dispatchDelivery': NO_EVENT,
+  'WebhookDelivery:resendDelivery': NO_EVENT,
+  'WebhookDelivery:acknowledgeDelivery': NO_EVENT,
+  'WebhookDelivery:scheduleDeliveryRetry': NO_EVENT,
+  'WebhookDelivery:failDelivery': 'WEBHOOK_DELIVERY_FAILED',
+  'WebhookDelivery:refuseDeliveryBeforeSend': 'WEBHOOK_DELIVERY_FAILED',
+  'WebhookDelivery:abandonDelivery': 'WEBHOOK_DELIVERY_FAILED',
 });

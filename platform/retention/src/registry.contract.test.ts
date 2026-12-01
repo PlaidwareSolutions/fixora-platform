@@ -702,6 +702,14 @@ describe('the real retention registry (FD-14 statement 8)', () => {
         'ecosystem.sync_checkpoints',
         'INTERNAL',
       ],
+      // FIX-ECO-004 D-14: the attention items, deferred with the other ecosystem records
+      [
+        'ecosystem-attention-item',
+        'deferred',
+        '@fixora/domain-ecosystem',
+        'ecosystem.attention_items',
+        'INTERNAL',
+      ],
       // FIX-ECO-002 D-16: activated with its expiry operation
       [
         'ecosystem-aggregate-operation',
@@ -1246,6 +1254,7 @@ describe('the real retention registry (FD-14 statement 8)', () => {
         'ecosystem-external-identifier',
         'ecosystem-external-catalog-ref',
         'ecosystem-sync-checkpoint',
+        'ecosystem-attention-item', // FIX-ECO-004 D-14
       ].map((id): [string, unknown] => [id, expect.stringContaining('OD-W10-07') as unknown]),
       // FIX-OPS-001 D-13: every operations table waits for OD-W8-12's period
       ...[

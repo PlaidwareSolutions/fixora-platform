@@ -88,6 +88,13 @@ export const EXPECTED_COLUMNS: Readonly<Record<string, readonly (readonly [strin
     ['version', 'integer'],
     ['created_at', 'timestamptz'],
     ['updated_at', 'timestamptz'],
+    // FIX-ECO-004 D-7, D-9 (`_ecosystem-deliveries-and-attention.sql`): the attempt counter and its
+    // instants, and what the partner body is rebuilt from (no payload is stored)
+    ['attempts_made', 'integer'],
+    ['last_attempted_at', 'timestamptz'],
+    ['next_attempt_at', 'timestamptz'],
+    ['subject_integration_id', 'uuid'],
+    ['source_occurred_at', 'timestamptz'],
   ],
   external_identifiers: [
     ['id', 'uuid'],
@@ -119,6 +126,17 @@ export const EXPECTED_COLUMNS: Readonly<Record<string, readonly (readonly [strin
     ['synced_at', 'timestamptz'],
     ['created_at', 'timestamptz'],
     ['updated_at', 'timestamptz'],
+  ],
+  // FIX-ECO-004 D-14: the items needing a person (OD-W10-14 A); closed codes and ids only
+  attention_items: [
+    ['id', 'uuid'],
+    ['kind', 'text'],
+    ['partner_id', 'uuid'],
+    ['integration_id', 'uuid'],
+    ['subject_id', 'uuid'],
+    ['reason_code', 'text'],
+    ['raised_at', 'timestamptz'],
+    ['created_at', 'timestamptz'],
   ],
   aggregate_operations: [
     ['aggregate_type', 'text'],

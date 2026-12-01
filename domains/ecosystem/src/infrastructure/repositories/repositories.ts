@@ -1,3 +1,4 @@
+export { attentionItemRepository } from './attention-item-repository.js';
 export { catalogReferenceRepository } from './catalog-reference-repository.js';
 export { entitlementRepository } from './entitlement-repository.js';
 export { externalIdentifierRepository } from './external-identifier-repository.js';

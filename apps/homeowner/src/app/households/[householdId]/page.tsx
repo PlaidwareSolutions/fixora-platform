@@ -18,7 +18,12 @@ function Household({ householdId }: { readonly householdId: string }) {
   if (result.phase === 'loading') return <StateView state="loading" />;
   if (result.phase === 'error')
     return (
-      <StateView state={result.state} reference={result.failure.correlationId} onRetry={retry} />
+      <StateView
+        state={result.state}
+        reference={result.failure.correlationId}
+        onRetry={retry}
+        pageHeading="Your household"
+      />
     );
   return (
     <>

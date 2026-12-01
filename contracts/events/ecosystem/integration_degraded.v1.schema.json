@@ -1,0 +1,27 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:fixora:events:ecosystem:integration_degraded:v1",
+  "title": "fixora.ecosystem.integration_degraded payload, version 1",
+  "description": "An ACTIVE integration became DEGRADED (DegradeIntegration). Today only a staff member degrades (OD-W10-11 A); AUTOMATION is reserved for the named policy value. Registered by FIX-ECO-004 (plan section 3). Identifiers, closed codes and instants only: never a secret, a credential variable name, an endpoint address, an external id, a display name, a staff reason code, or a user, household, property or work-order identifier (Ecosystem specification sections 9 and 18; Canonical Event Catalog section 23; OD-W10-04 A).",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["integration_id", "partner_id", "actor_kind", "degraded_at"],
+  "properties": {
+    "integration_id": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "partner_id": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "actor_kind": {
+      "type": "string",
+      "enum": ["STAFF", "AUTOMATION"]
+    },
+    "degraded_at": {
+      "type": "string",
+      "format": "date-time"
+    }
+  }
+}

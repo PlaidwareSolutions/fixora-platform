@@ -580,8 +580,14 @@ export async function startApi(options: ApiBootstrapOptions): Promise<void> {
     // FIX-ECO-002 (plan D-9, D-10, D-17): the Ecosystem staff application on the request pool. No
     // partner adapter is composed (OD-W10-03 A); the credential variables are read by name only from
     // the process environment's INTEGRATION_SECRET_* variables; the destination guard resolves
-    // through the operating system's resolver. Events wait on FIX-ECO-004 (the pending sink, D-12)
-    const ecosystem = composeEcosystem({ database, logger, telemetry, source: options.source });
+    // through the operating system's resolver. Since FIX-ECO-004 its events go through the outbox
+    const ecosystem = composeEcosystem({
+      database,
+      outbox,
+      logger,
+      telemetry,
+      source: options.source,
+    });
     // FIX-ENG-006 D-4, D-8: the email delivery webhook, only when the channel is switched on
     const emailWebhook = composeEmailWebhook(config.emailProvider, engagement);
     const router = createRouter(
