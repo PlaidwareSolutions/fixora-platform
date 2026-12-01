@@ -42,6 +42,7 @@ export const CONFLICT_CONSTRAINTS: ReadonlySet<string> = new Set([
   'partner_organizations_pkey',
   'integrations_pkey',
   'webhook_endpoints_pkey',
+  'webhook_endpoints_retired_fixed',
   'integration_credential_refs_pkey',
   'integration_credential_refs_variable_name_key',
   'integration_credential_refs_retired_fixed',
@@ -70,6 +71,45 @@ function constraintOf(error: unknown): string | undefined {
     current = current.cause;
   }
   return undefined;
+}
+
+const UUID_TEXT = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+
+/** A keyset page request (FIX-ECO-002 list queries): a limit from 1 to 100 and an optional uuid cursor. */
+export function assertListPage(
+  page: unknown,
+  operation: string,
+): asserts page is {
+  readonly limit: number;
+  readonly after?: string;
+  readonly partnerId?: string;
+} {
+  if (!isRecord(page)) throw new TypeError(`${operation}: page must be an object`);
+  const { limit, after } = page;
+  if (typeof limit !== 'number' || !Number.isSafeInteger(limit) || limit < 1 || limit > 100) {
+    throw new TypeError(`${operation}: limit must be an integer from 1 to 100`);
+  }
+  if (after !== undefined && (typeof after !== 'string' || !UUID_TEXT.test(after))) {
+    throw new TypeError(`${operation}: after must be a lowercase uuid when present`);
+  }
+}
+
+/**
+ * The keyset clause after the row `after` of `table` (ordered by `created_at, id`), with its
+ * parameter appended to `params`; `undefined` when no such row exists (the caller's unknown cursor).
+ * `table` is one of this package's own literal table names, never input.
+ */
+export async function keysetAfter(
+  tx: Transaction,
+  table: 'ecosystem.partners' | 'ecosystem.integrations',
+  after: string,
+  params: (string | number)[],
+): Promise<string | undefined> {
+  const found = await tx.query(`SELECT 1 FROM ${table} WHERE id = $1`, [after]);
+  if (found.rows.length === 0) return undefined;
+  params.push(after);
+  const at = `$${String(params.length)}`;
+  return `(created_at, id) > ((SELECT created_at FROM ${table} WHERE id = ${at}::uuid), ${at}::uuid)`;
 }
 
 export function assertTransaction(tx: unknown, operation: string): asserts tx is Transaction {

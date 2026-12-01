@@ -13,7 +13,7 @@ export const BLOB_TYPE = /^(bytea|json|jsonb)\b/;
 
 /**
  * The exact columns of the eleven `ecosystem` tables and their types as the migration writes them
- * (FIX-ECO-001 plan section 4, D-4 to D-14; review D1). Both AC-3 tests hold the schema equal to
+ * (FIX-ECO-001 plan section 4, D-4 to D-14; review D1; FIX-ECO-002 D-5 and D-14 add three). Both AC-3 tests hold the schema equal to
  * this list, so any later column (a secret-like `auth_header` or `shared_key`, a polymorphic
  * `subject_id` or `internal_ref`) fails until it is reviewed and added here on purpose.
  */
@@ -39,12 +39,17 @@ export const EXPECTED_COLUMNS: Readonly<Record<string, readonly (readonly [strin
     ['version', 'integer'],
     ['created_at', 'timestamptz'],
     ['updated_at', 'timestamptz'],
+    // FIX-ECO-002 D-5 (`_ecosystem-application-columns.sql`): the classified last test answer
+    ['last_test_outcome', 'text'],
+    ['last_tested_at', 'timestamptz'],
   ],
   webhook_endpoints: [
     ['id', 'uuid'],
     ['integration_id', 'uuid'],
     ['url', 'text'],
     ['created_at', 'timestamptz'],
+    // FIX-ECO-002 D-14: endpoint retirement
+    ['retired_at', 'timestamptz'],
   ],
   integration_credential_refs: [
     ['id', 'uuid'],

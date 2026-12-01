@@ -16,7 +16,7 @@ import {
   isRecord,
   isUuid,
 } from '../../domain/value-objects/checks.js';
-import { assertTransaction, insertOne } from './sql.js';
+import { assertListPage, assertTransaction, insertOne, keysetAfter } from './sql.js';
 
 /**
  * The Partner repository (FIX-ECO-001 decisions D-1, D-2, D-4, D-5). A partner and its
@@ -123,6 +123,25 @@ export function createPartnerRepository(): PartnerRepository {
         [id, partnerId, input.displayName],
       );
       return toOrganization(row);
+    },
+
+    async listPartners(tx: Transaction, page) {
+      const operation = 'listPartners';
+      assertTransaction(tx, operation);
+      assertListPage(page, operation);
+      const params: (string | number)[] = [page.limit];
+      let where = '';
+      if (page.after !== undefined) {
+        const clause = await keysetAfter(tx, 'ecosystem.partners', page.after, params);
+        if (clause === undefined) return undefined;
+        where = `WHERE ${clause}`;
+      }
+      const { rows } = await tx.query<PartnerRow>(
+        `SELECT ${PARTNER_COLUMNS} FROM ecosystem.partners ${where}
+         ORDER BY created_at, id LIMIT $1`,
+        params,
+      );
+      return Object.freeze(rows.map(toPartner));
     },
 
     async listOrganizations(tx: Transaction, partnerId) {
