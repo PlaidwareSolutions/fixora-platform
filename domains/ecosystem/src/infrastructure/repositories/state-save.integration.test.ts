@@ -79,6 +79,8 @@ describe('FIX-ECO-003: states are saved only through the machines', () => {
         partnerEntitlementId: c.entitlement.id,
         eventType: 'INTEGRATION_DEGRADED',
         sourceEventId: newId(),
+        subjectIntegrationId: c.integration.id,
+        sourceOccurredAt: new Date(),
       });
       return {
         delivery: created,

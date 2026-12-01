@@ -578,3 +578,14 @@ Recorded under the delegated authority of the engineering lead for spec amendmen
 - **The job-failure table.** `platform.job_failures` gains the matching read, `listJobFailurePage` of `@fixora/platform-outbox`, with the same field rules.
 - **Audit of the reads.** Each read through the API writes one audit row (`audit-event.list`, `job-failure.list`) in its own transaction, naming the reader, the validated filters and the row count.
 
+
+# Amendment 2026-12-01: the `ecosystem` delivery columns and attention items (FIX-ECO-004)
+
+Recorded under the owner's standing delegation for specification amendments (2026-11-03), with the FIX-ECO-004 plan (`docs/implementation/FIX-ECO-004-plan.md`, decisions D-7, D-9, D-14). The text above is unchanged and reads together with this note. Migration `0121_ecosystem-deliveries-and-attention.sql` is expand only; its number is a placeholder that the lead allots at merge.
+
+- **`webhook_deliveries`, five columns.**
+  - `attempts_made`, `last_attempted_at` and `next_attempt_at`: the attempt is never uncounted, and the next attempt time is set exactly while the delivery is `RETRYING`.
+  - `subject_integration_id` and `source_occurred_at`: what the partner body is rebuilt from. A composite key ties the integration to the delivery's own partner, and both columns are fixed once written.
+  - No payload column exists, and no column is `json`, `jsonb` or `bytea` (G-ECO-DEL-1).
+- **`ecosystem.attention_items`, a twelfth table (OD-W10-14 A).** Each row is an item needing a person: closed kinds and reason codes, and ids only. There is at most one open row per kind, subject and reason (one item per subject and reason), and the table is append only. It is INTERNAL, under the deferred retention class `ecosystem-attention-item`.
+- **Closed lists.** `WEBHOOK_TEST` is added to the entitlement-key and delivery event-type checks. Each check was dropped and re-added as a superset of the old one.

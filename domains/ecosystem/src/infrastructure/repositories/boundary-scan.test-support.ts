@@ -51,10 +51,11 @@ const ALLOWED_EVERYWHERE = /^@fixora\/(platform-database|platform-errors|shared-
  * the public contract stay on the three packages above; no other domain and no vendor package is
  * ever allowed. FIX-ECO-002 adds the command layer's packages: the provider failure vocabulary,
  * the actor of a staff request, the FIX-ECO-006 partner port and endpoint check, and the logger
- * and counter types.
+ * and counter types. FIX-ECO-004 adds the transactional outbox (the event writer) and the scheduler's
+ * job types (the integration lane).
  */
 const ALLOWED_IN_APPLICATION =
-  /^@fixora\/(event-types|platform-adapters|platform-audit|platform-auth|platform-events|platform-idempotency|platform-integrations|platform-observability|platform-retention)$/;
+  /^@fixora\/(event-types|platform-adapters|platform-audit|platform-auth|platform-events|platform-idempotency|platform-integrations|platform-observability|platform-outbox|platform-retention|platform-scheduler)$/;
 
 /** Whether `file` (relative to `src/`) is the application layer or its composition entry. */
 const isApplicationSource = (file: string): boolean =>

@@ -82,6 +82,13 @@ None (client only).
 - [ ] A recent sign-in is required by the server for power actions and its refusal is shown.
 - [ ] A refused endpoint registration shows the server's stable error code.
 
+## Hand-off from FIX-ECO-004 (2026-12-01)
+
+Carried from FIX-ECO-004 (`docs/implementation/FIX-ECO-004-plan.md`, decision D-5, and its review round 1). They add to the criteria above; the dependencies and the rest of the scope of this requirement are unchanged.
+
+- [ ] The "send a test delivery" action is the only producer of `WEBHOOK_TEST` (admitted by the FIX-ECO-004 migration on `partner_entitlements_entitlement_key_check` and `webhook_deliveries_event_type_check`; listed in the partner contract version 1). It creates the delivery through an Ecosystem operation, never a table write, only under the partner's current `WEBHOOK_TEST` entitlement. No canonical event exists for it, so `source_event_id` is a fresh uuid for each action (the partner contract's `event_id` is "a canonical event's id, or a fresh id for WEBHOOK_TEST"), `subject_integration_id` is the integration under test and `source_occurred_at` is the instant of the action. The integration lane sends it like any other delivery.
+- [ ] The console shows the items needing a person once FIX-ECO-005 provides their list.
+
 ## Tests
 
 Set by the plan. Each key rule is broken by hand once and the named test must fail.
