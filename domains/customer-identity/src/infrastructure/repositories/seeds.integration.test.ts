@@ -193,6 +193,11 @@ describe('FIX-ID-001 seeds (read-only): the reference data of 0007', () => {
       'payment.reconcile',
       'policy-version.approve',
       'policy-version.activate',
+      // FIX-GROW-002 (OD-W9-06, founder round 27): the campaign keys are platform_admin's only
+      'campaign.read',
+      'campaign.draft',
+      'campaign.approve',
+      'campaign.run',
     ];
     const OPS_AGENT_FORBIDDEN_PREFIXES = [
       'payment.',
@@ -217,6 +222,8 @@ describe('FIX-ID-001 seeds (read-only): the reference data of 0007', () => {
       'work-order.',
       // FIX-PLAT-010 (OD-W9-18 A, OD-W9-06): no flag permission for the operations agent
       'feature-flag.',
+      // FIX-GROW-002 (OD-W9-06, founder round 27): no campaign permission for the operations agent
+      'campaign.',
     ];
     const held = (
       await select<{ key: string }>(

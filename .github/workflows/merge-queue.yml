@@ -10,7 +10,9 @@
 # API, and when the progress report is an entry's only conflict it merges main into the branch in a
 # separate worktree, resolves the report with main's own scripts/reconcile.mjs (--root on that
 # worktree, read only as data, without the token) and pushes the merge
-# (scripts/merge-queue-resolve.mjs). Only people with write access can add the label.
+# (scripts/merge-queue-resolve.mjs). When two or three entries are ready it merges them onto main
+# the same way into a batch branch of its own and opens a pull request for it, so CI tests them
+# together (scripts/merge-queue-batch.mjs). Only people with write access can add the label.
 # MERGE_QUEUE_TOKEN is a fine-grained token for this repository (contents, pull requests, issues and workflows read/write; actions
 # read): its pushes and merges start CI and the deploy, which the default token's would not.
 # Without the secret, the run prints a notice and does nothing.

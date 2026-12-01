@@ -777,7 +777,7 @@ describe('the real retention registry (FD-14 statement 8)', () => {
         'operations.ops_case_signals',
         'INTERNAL',
       ],
-      // FIX-GROW-001 D-17: every growth table, deferred (OD-W9-21; the key class until FIX-GROW-002)
+      // FIX-GROW-001 D-17: every growth table, deferred (OD-W9-21; the key class until FIX-GROW-004, FIX-GROW-002 D-13)
       [
         'growth-audience-definition',
         'deferred',
@@ -1332,7 +1332,7 @@ describe('the real retention registry (FD-14 statement 8)', () => {
         'operations-runbook-reference',
         'operations-case-signal',
       ].map((id): [string, unknown] => [id, expect.stringContaining('OD-W8-12') as unknown]), // G-SUP-DEL-1: the documents wait for OD-W3-09, every other supply record for OD-SUP-RET-01
-      // FIX-GROW-001 D-17: every growth record waits for OD-W9-21; the key for FIX-GROW-002
+      // FIX-GROW-001 D-17: every growth record waits for OD-W9-21; the key for FIX-GROW-004 (FIX-GROW-002 D-13)
       ...[
         'growth-audience-definition',
         'growth-segment',
@@ -1346,7 +1346,7 @@ describe('the real retention registry (FD-14 statement 8)', () => {
         'growth-attribution',
         'growth-lifecycle-state',
       ].map((id): [string, unknown] => [id, expect.stringContaining('OD-W9-21') as unknown]),
-      ['growth-aggregate-operation', expect.stringContaining('FIX-GROW-002')],
+      ['growth-aggregate-operation', expect.stringContaining('FIX-GROW-004')],
       // FIX-INT-001 D-15: every intelligence record waits for OD-W9-21; the key for FIX-INT-002
       ...[
         'intelligence-event-projection',
