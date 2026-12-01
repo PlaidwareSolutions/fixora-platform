@@ -3,6 +3,7 @@ import { AppError } from '@fixora/platform-errors';
 
 import { type OpsCaseCommandData, toCaseSummary } from '../../domain/aggregates/dto.js';
 import type { OpsCase } from '../../domain/aggregates/model.js';
+import type { CaseKindEntry } from '../../domain/value-objects/catalogue.js';
 import {
   OPERATIONS_CASE_DUPLICATE,
   OPERATIONS_ESCALATION_REASON_UNKNOWN,
@@ -23,7 +24,16 @@ import { caseSubjectReference } from '../../domain/state-machines/invariants.js'
 import { isCode, isNoteText, isUuid, isVersionNumber } from '../../domain/value-objects/checks.js';
 import type { OpsCaseState } from '../../domain/value-objects/vocabulary.js';
 import {
+  caseAssignedEvent,
+  caseClosedEvent,
+  caseCreatedEvent,
+  caseEscalatedEvent,
+  caseResolvedEvent,
+  publish,
+} from './case-events.js';
+import {
   type CommandResult,
+  type OperationsActor,
   type OperationsRuntime,
   type UserActor,
   auditCase,
@@ -39,7 +49,9 @@ import {
  * before the transaction opened; the command reads its input, loads the case, compares the expected
  * version, applies the case move of the FIX-OPS-003 machine (`case-machine.ts`) and the command's invariants, then writes under
  * the version it read (every child write compares and bumps the case version) and audits in the same
- * transaction. A refusal writes nothing. No event is written (FIX-OPS-004 attaches the outbox rows).
+ * transaction. A refusal writes nothing. Since FIX-OPS-004 (plan D-8) every command but
+ * AddInternalNote appends its case event through the outbox in the same transaction, after its audit
+ * row.
  */
 
 export type CaseCommandResult = CommandResult<OpsCaseCommandData>;
@@ -120,6 +132,59 @@ export interface CreateOpsCaseInput {
   readonly subjectId: unknown;
 }
 
+/**
+ * Opens a case of `entry`'s kind about the subject, in the kind's queue (QueueRouting, plan D-11:
+ * a queue, never a person) and audits it. The caller holds the subject lock, has found no working
+ * case (D-5, D-7) and appends `OPS_CASE_CREATED` (`publishCaseCreated`) once the case is as it will
+ * commit (D-16). Shared by CreateOpsCase and the case intake.
+ */
+export async function openCase(
+  runtime: OperationsRuntime,
+  tx: Transaction,
+  input: {
+    readonly actor: OperationsActor;
+    readonly id: string;
+    readonly entry: CaseKindEntry;
+    readonly subjectType: string;
+    readonly subjectId: string;
+  },
+): Promise<OpsCase> {
+  const queue = await runtime.queues.findQueueByKey(tx, input.entry.queueKey);
+  if (queue === undefined) {
+    throw new Error('an Operations case kind has no queue: the queue migration is not applied');
+  }
+  const created = await runtime.cases.createCase(tx, {
+    id: input.id,
+    caseKind: input.entry.kind,
+    subjectType: input.subjectType,
+    subjectId: input.subjectId,
+    opsQueueId: queue.id,
+    openedAt: runtime.clock(),
+  });
+  await auditCase(runtime, tx, {
+    actor: input.actor,
+    action: 'operations.case.created',
+    caseId: created.id,
+    before: null,
+    after: {
+      ...stateVersion(created),
+      case_kind: created.caseKind,
+      ops_queue_id: queue.id,
+    },
+  });
+  return created;
+}
+
+/** Appends `OPS_CASE_CREATED` for the case as it will commit (D-16: its version included). */
+export async function publishCaseCreated(
+  runtime: OperationsRuntime,
+  tx: Transaction,
+  created: OpsCase,
+  actor: OperationsActor,
+): Promise<void> {
+  await publish(runtime, tx, caseCreatedEvent(created, actor));
+}
+
 export function createOpsCaseCommand(
   runtime: OperationsRuntime,
   tx: Transaction,
@@ -141,37 +206,15 @@ export function createOpsCaseCommand(
       input.subjectType as string,
       input.subjectId as string,
     );
-    const queue = await runtime.queues.findQueueByKey(tx, entry.queueKey);
-    if (queue === undefined) {
-      throw new Error('an Operations case kind has no queue: the queue migration is not applied');
-    }
-    // D-5 (OD-W8-14 A): one case per subject and kind while it is not CLOSED, under a lock
+    // D-5 (OD-W8-14 A; FIX-OPS-004 D-5, D-7): one working case per subject and kind, under a lock;
+    // once that case is RESOLVED or CLOSED a new one may open
     await runtime.cases.lockCaseSubject(tx, entry.kind, subjectType, subjectId);
-    const open = (await runtime.cases.listCasesBySubject(tx, subjectType, subjectId)).find(
-      (c) => c.caseKind === entry.kind && c.state !== 'CLOSED',
-    );
-    if (open !== undefined) {
-      throw new AppError(OPERATIONS_CASE_DUPLICATE, { details: { case_id: open.id } });
+    const working = await runtime.cases.findWorkingCase(tx, entry.kind, subjectType, subjectId);
+    if (working !== undefined) {
+      throw new AppError(OPERATIONS_CASE_DUPLICATE, { details: { case_id: working.id } });
     }
-    const created = await runtime.cases.createCase(tx, {
-      id,
-      caseKind: entry.kind,
-      subjectType,
-      subjectId,
-      opsQueueId: queue.id,
-      openedAt: runtime.clock(),
-    });
-    await auditCase(runtime, tx, {
-      actor,
-      action: 'operations.case.created',
-      caseId: created.id,
-      before: null,
-      after: {
-        ...stateVersion(created),
-        case_kind: created.caseKind,
-        ops_queue_id: queue.id,
-      },
-    });
+    const created = await openCase(runtime, tx, { actor, id, entry, subjectType, subjectId });
+    await publishCaseCreated(runtime, tx, created, actor);
     return Object.freeze({
       outcome: 'created' as const,
       aggregateId: created.id,
@@ -245,6 +288,15 @@ export function assignOpsCaseCommand(
           taken: assigneeUserId === actor.userId,
         },
       });
+      await publish(
+        runtime,
+        tx,
+        caseAssignedEvent(saved, actor, now, {
+          assignmentId: assignment.id,
+          assigneeUserId,
+          previousAssignmentId: current?.id ?? null,
+        }),
+      );
       return Object.freeze({
         outcome: 'changed' as const,
         aggregateId: caseId,
@@ -284,11 +336,12 @@ export function escalateOpsCaseCommand(
       if (!runtime.escalationReasons.includes(reasonCode)) {
         throw new AppError(OPERATIONS_ESCALATION_REASON_UNKNOWN);
       }
+      const escalatedAt = runtime.clock();
       const written = await runtime.cases.recordEscalation(tx, caseId, expectedVersion, {
         id: input.escalationId as string,
         escalatedByUserId: actor.userId,
         reasonCode,
-        escalatedAt: runtime.clock(),
+        escalatedAt,
       });
       const saved = await moveTo(runtime, tx, found, written.caseVersion, next);
       await auditCase(runtime, tx, {
@@ -302,6 +355,14 @@ export function escalateOpsCaseCommand(
           reason_code: reasonCode,
         },
       });
+      await publish(
+        runtime,
+        tx,
+        caseEscalatedEvent(saved, actor, escalatedAt, {
+          escalationId: written.record.id,
+          reasonCode,
+        }),
+      );
       return Object.freeze({
         outcome: 'changed' as const,
         aggregateId: caseId,
@@ -366,6 +427,7 @@ function stateCommand(
   name: 'ResolveOpsCase' | 'CloseOpsCase',
   action: string,
   move: (state: OpsCaseState, facts: CaseFacts) => OpsCaseState,
+  event: (c: OpsCase, actor: OperationsActor, at: Date) => ReturnType<typeof caseResolvedEvent>,
 ) {
   return (
     runtime: OperationsRuntime,
@@ -390,6 +452,7 @@ function stateCommand(
           before: stateVersion(found),
           after: stateVersion(saved),
         });
+        await publish(runtime, tx, event(saved, actor, runtime.clock()));
         return Object.freeze({
           outcome: 'changed' as const,
           aggregateId: caseId,
@@ -406,9 +469,11 @@ export const resolveOpsCaseCommand = stateCommand(
   'ResolveOpsCase',
   'operations.case.resolved',
   resolveCase,
+  caseResolvedEvent,
 );
 export const closeOpsCaseCommand = stateCommand(
   'CloseOpsCase',
   'operations.case.closed',
   closeCase,
+  caseClosedEvent,
 );

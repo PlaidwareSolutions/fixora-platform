@@ -12,6 +12,8 @@
  * assignment, completion and payout truth.
  */
 
+import { ABANDON_STAGES } from './abandonment';
+
 export type EventKind = 'funnel' | 'error';
 
 /**
@@ -25,10 +27,22 @@ export interface EventEntry {
   /** What the event means, in one line. */
   readonly means: string;
   readonly fields: readonly EventField[];
+  /**
+   * FIX-TECH-019 Part 2 D-2: a closed list of codes this event must carry one of. A code listed by
+   * any row is reserved: no other event may carry it (enforced by the reporter).
+   */
+  readonly codes?: readonly string[];
 }
 
 const funnel = (means: string, ...fields: EventField[]): EventEntry =>
   Object.freeze({ kind: 'funnel', means, fields: Object.freeze(fields) });
+const funnelWithCodes = (means: string, codes: readonly string[]): EventEntry =>
+  Object.freeze({
+    kind: 'funnel',
+    means,
+    fields: Object.freeze(['code'] as EventField[]),
+    codes: Object.freeze([...codes]),
+  });
 const error = (means: string, ...fields: EventField[]): EventEntry =>
   Object.freeze({ kind: 'error', means, fields: Object.freeze(fields) });
 
@@ -120,6 +134,11 @@ export const TELEMETRY_EVENTS = Object.freeze({
   offline_entered: funnel('the browser reported the device offline'),
   online_restored: funnel('the browser reported the device online'),
   feature_flag_exposed: funnel('the page loaded with the service worker switch on or off', 'code'),
+  // FIX-TECH-019 Part 2: critical workflow abandonment (lib/telemetry/abandonment.ts)
+  workflow_abandoned: funnelWithCodes(
+    'a person left a form screen while it held work not sent (route change or page hidden)',
+    ABANDON_STAGES,
+  ),
 } satisfies Record<string, EventEntry>);
 
 export type EventName = keyof typeof TELEMETRY_EVENTS;
@@ -130,3 +149,10 @@ export function eventOf(name: string): EventEntry | undefined {
     ? (TELEMETRY_EVENTS as Readonly<Record<string, EventEntry>>)[name]
     : undefined;
 }
+
+/** Every code a row's closed list reserves (D-2): only that row may carry it. */
+export const RESERVED_CODES: ReadonlySet<string> = new Set(
+  Object.values(TELEMETRY_EVENTS as Readonly<Record<string, EventEntry>>).flatMap(
+    (entry) => entry.codes ?? [],
+  ),
+);

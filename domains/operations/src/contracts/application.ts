@@ -17,6 +17,7 @@ import type { Database, Transaction } from '@fixora/platform-database';
 import { SYSTEM_ACTORS, type SystemActorRegistry } from '@fixora/platform-events';
 import type { EventConsumer } from '@fixora/platform-idempotency';
 import { type Logger, NOOP_TELEMETRY, type Telemetry } from '@fixora/platform-observability';
+import type { Outbox } from '@fixora/platform-outbox';
 import { RETENTION_CLASSES, type RetentionRegistry } from '@fixora/platform-retention';
 
 import {
@@ -34,7 +35,13 @@ import {
   escalateOpsCaseCommand,
   resolveOpsCaseCommand,
 } from '../application/commands/case-commands.js';
+import { createCaseIntakeConsumers } from '../application/commands/case-intake.js';
 import { createOperationsConsumers } from '../application/commands/erasure-held-report.js';
+import {
+  type SlaRunResult,
+  runSlaMonitor,
+  runStaleCaseReminder,
+} from '../application/commands/sla-jobs.js';
 import {
   OPERATIONS_COMMANDS_COUNTER,
   type OperationsRuntime,
@@ -59,6 +66,7 @@ import {
   manualActionRepository,
   opsCaseRepository,
   opsQueueRepository,
+  slaRepository,
 } from '../infrastructure/repositories/repositories.js';
 
 export {
@@ -96,6 +104,82 @@ export function createOperationsWorker(deps: OperationsWorkerDeps = {}): Operati
     }),
   });
 }
+
+// FIX-OPS-004 Part A1: the case intake consumers and the SLA runs -------------------------------
+
+export { intakeCaseId } from '../application/commands/case-intake.js';
+export type { IntakeOutcome } from '../application/commands/case-intake.js';
+export { CASE_SIGNALS } from '../application/commands/case-signals.js';
+export type { SlaRunResult } from '../application/commands/sla-jobs.js';
+
+export interface OperationsCaseIntakeDeps {
+  /** The transactional outbox: required, so `OPS_CASE_CREATED` is never silently dropped (D-12). */
+  readonly outbox: Outbox;
+  readonly logger: Logger;
+  readonly telemetry?: Telemetry;
+  readonly clock?: () => Date;
+  /** A test registry; it also reaches the audit writer. */
+  readonly systemActors?: SystemActorRegistry;
+}
+
+export interface OperationsCaseIntake {
+  /** One consumer per failure signal of plan D-2 (FIX-OPS-004 Part A1). */
+  readonly consumers: readonly EventConsumer[];
+}
+
+function auditWriter(systemActors: SystemActorRegistry | undefined) {
+  return (tx: Transaction, input: AuditEventInput) =>
+    recordAuditEvent(tx, input, systemActors === undefined ? {} : { registry: systemActors });
+}
+
+function requireOutbox(outbox: unknown, caller: string): Outbox {
+  if (
+    typeof outbox !== 'object' ||
+    outbox === null ||
+    typeof (outbox as { append?: unknown }).append !== 'function'
+  ) {
+    throw new TypeError(`${caller}: outbox must be the transactional outbox (plan D-12)`);
+  }
+  return outbox as Outbox;
+}
+
+/**
+ * The Operations case intake of `fixora-worker` (FIX-OPS-004 Part A1, plan D-2, D-9, D-10): each
+ * failure signal opens or links one case per subject and kind. Composed beside the held report.
+ */
+export function createOperationsCaseIntake(deps: OperationsCaseIntakeDeps): OperationsCaseIntake {
+  const outbox = requireOutbox(deps.outbox, 'createOperationsCaseIntake');
+  const telemetry = deps.telemetry ?? NOOP_TELEMETRY;
+  const runtime: OperationsRuntime = Object.freeze({
+    cases: opsCaseRepository,
+    queues: opsQueueRepository,
+    actions: manualActionRepository,
+    // the intake escalates nothing
+    escalationReasons: Object.freeze([]),
+    logger: deps.logger.child({ domain: 'operations' }),
+    counter: telemetry.counter(OPERATIONS_COMMANDS_COUNTER),
+    outbox,
+    audit: auditWriter(deps.systemActors),
+    clock: deps.clock ?? (() => new Date()),
+  });
+  return Object.freeze({
+    consumers: createCaseIntakeConsumers({
+      operations: runtime,
+      systemActors: deps.systemActors ?? SYSTEM_ACTORS,
+    }),
+  });
+}
+
+/**
+ * `SLAMonitor` and `StaleCaseReminder` (plan D-11; OD-W8-05 B): each runs in the caller's
+ * transaction, finds no SLA target and computes nothing. Not scheduled yet.
+ */
+export const OPERATIONS_SLA_JOBS = Object.freeze({
+  slaMonitor: (tx: Transaction): Promise<SlaRunResult> =>
+    runSlaMonitor({ queues: opsQueueRepository, slas: slaRepository }, tx),
+  staleCaseReminder: (tx: Transaction): Promise<SlaRunResult> =>
+    runStaleCaseReminder({ queues: opsQueueRepository, slas: slaRepository }, tx),
+});
 
 // FIX-OPS-002 Part 1: the case and queue commands and queries -------------------------------------
 
@@ -150,6 +234,8 @@ export interface OperationsApplicationDeps {
    * composition states it: `[]` on main, and every escalation is refused until the owner names it.
    */
   readonly escalationReasons: readonly string[];
+  /** FIX-OPS-004 D-8, D-12: the transactional outbox; REQUIRED, so no case event is dropped. */
+  readonly outbox: Outbox;
   readonly clock?: () => Date;
   /** A test registry; it also reaches the audit writer. */
   readonly systemActors?: SystemActorRegistry;
@@ -189,13 +275,9 @@ export function composeOperationsApplication(
       'composeOperationsApplication: escalationReasons must be a list of upper-case codes ([] while OD-OPS-002-01 is open)',
     );
   }
+  const outbox = requireOutbox(deps.outbox, 'composeOperationsApplication');
   const telemetry = deps.telemetry ?? NOOP_TELEMETRY;
-  const audit = (tx: Transaction, input: AuditEventInput) =>
-    recordAuditEvent(
-      tx,
-      input,
-      deps.systemActors === undefined ? {} : { registry: deps.systemActors },
-    );
+  const audit = auditWriter(deps.systemActors);
   const runtime: OperationsRuntime = Object.freeze({
     cases: opsCaseRepository,
     queues: opsQueueRepository,
@@ -203,6 +285,7 @@ export function composeOperationsApplication(
     escalationReasons: Object.freeze([...deps.escalationReasons]),
     logger: deps.logger.child({ domain: 'operations' }),
     counter: telemetry.counter(OPERATIONS_COMMANDS_COUNTER),
+    outbox,
     audit,
     clock: deps.clock ?? (() => new Date()),
   });

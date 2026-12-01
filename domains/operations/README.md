@@ -64,12 +64,22 @@ state machines and invariants as rules (FIX-OPS-003), events, consumers and jobs
   writes no `operations` row and erases nothing. The erasure half of G-OPS-001-1 stays open: account
   erasure must not be activated for real users before it is built
   (`docs/runbooks/account-erasure.md`).
+- **Case events and the case intake (FIX-OPS-004 Part A1).** The case commands write
+  `OPS_CASE_CREATED`, `_ASSIGNED`, `_ESCALATED`, `_RESOLVED` and `_CLOSED` through the outbox in their
+  transaction. `createOperationsCaseIntake` (composed in `fixora-worker`) holds one consumer per
+  failure signal (`MANUAL_DISPATCH_REQUIRED`, `CREDENTIAL_REJECTED`, `CREDENTIAL_EXPIRED`,
+  `NOTIFICATION_FAILED` when escalated, `SAFETY_ESCALATED`): each opens one working case per subject
+  and kind, or links the signal to it (`operations.ops_case_signals`, migration 0104). A case is
+  never reopened; after `RESOLVED` or `CLOSED` a new one opens. `SLAMonitor` and
+  `StaleCaseReminder` compute nothing while no SLA target exists. Plan:
+  `docs/implementation/FIX-OPS-004-plan.md`.
 
 ## Boundary
 
 - The public surface is the exports map only: `@fixora/domain-operations` resolves to
   `src/contracts/public.ts` (the two state vocabularies, nothing else) and
-  `@fixora/domain-operations/events` to `src/contracts/events.ts` (empty until FIX-OPS-004). The
+  `@fixora/domain-operations/events` to `src/contracts/events.ts` (the consumed event types and,
+  since FIX-OPS-004 Part A1, the five case events and their payload types). The
   `domain/`, `application/` and `infrastructure/` layers are internal.
 - No dependency on another domain package is declared. `src/infrastructure/repositories/boundary.test.ts`
   scans every source for SQL outside `operations` and for imports beyond the platform.

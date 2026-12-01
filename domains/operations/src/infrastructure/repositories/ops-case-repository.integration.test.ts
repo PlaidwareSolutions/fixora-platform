@@ -53,6 +53,10 @@ describe('FIX-OPS-001 AC-2: the OpsCase repository', () => {
     });
     expect(await inTx((tx) => repo.loadCase(tx, created.id))).toEqual(created);
     expect(await inTx((tx) => repo.loadCase(tx, newId()))).toBeUndefined();
+    // FIX-OPS-004 D-7: a second case of the kind about the subject needs the first finished
+    await inTx((tx) =>
+      repo.saveCase(tx, { id: created.id, version: 1, state: 'CLOSED', opsQueueId: queue.id }),
+    );
     const second = await inTx((tx) => createCase(tx, { subjectId }));
     expect(
       (await inTx((tx) => repo.listCasesBySubject(tx, 'SERVICE_REQUEST', subjectId))).map(

@@ -68,6 +68,13 @@ export function accessFromResult(result: ApiResult<unknown>): AccessState {
   return sharedAccessFromResult(result, OPERATIONS_ENTRY_PERMISSIONS);
 }
 
+/**
+ * The key of the dispatch exception screens (FIX-FUL-002: `listOpenDispatchExceptions` and
+ * `getMatchCandidates`; FIX-OPSW-006 D-1). Presentation only: it decides whether the navigation shows
+ * the entry; every call is authorised by its route. A contract test ties it to the seed.
+ */
+export const DISPATCH_EXCEPTION_PERMISSION = 'dispatch.exception.read';
+
 export const NAVIGATION: readonly NavEntry[] = Object.freeze([
   Object.freeze({
     label: 'Operations home',
@@ -83,6 +90,11 @@ export const NAVIGATION: readonly NavEntry[] = Object.freeze([
     label: 'Credential review',
     path: '/ops/credentials',
     permission: CREDENTIAL_REVIEW_PERMISSION,
+  }),
+  Object.freeze({
+    label: 'Dispatch exceptions',
+    path: '/ops/dispatch',
+    permission: DISPATCH_EXCEPTION_PERMISSION,
   }),
 ]);
 

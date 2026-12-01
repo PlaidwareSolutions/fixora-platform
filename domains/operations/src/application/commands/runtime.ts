@@ -2,6 +2,7 @@ import type { AuditEventInput } from '@fixora/platform-audit';
 import { type Transaction, VERSION_CONFLICT } from '@fixora/platform-database';
 import { AppError, isAppError } from '@fixora/platform-errors';
 import { type Counter, type Logger, defineCounter } from '@fixora/platform-observability';
+import type { Outbox } from '@fixora/platform-outbox';
 
 import type {
   ManualActionRepository,
@@ -34,6 +35,24 @@ export interface UserActor {
   readonly userId: string;
 }
 
+/** A registered system actor (FIX-OPS-004 D-10): the case intake consumers. */
+export interface SystemActor {
+  readonly type: 'system';
+  readonly actorId: string;
+}
+
+export type OperationsActor = UserActor | SystemActor;
+
+/** The `actor_type` and `actor_id` of an event or the actor of an audit row. */
+export function actorRef(actor: OperationsActor): {
+  readonly type: 'user' | 'system';
+  readonly id: string;
+} {
+  return actor.type === 'user'
+    ? { type: 'user', id: actor.userId }
+    : { type: 'system', id: actor.actorId };
+}
+
 export interface OperationsRuntime {
   readonly cases: OpsCaseRepository;
   readonly queues: OpsQueueRepository;
@@ -45,6 +64,8 @@ export interface OperationsRuntime {
   readonly escalationReasons: readonly string[];
   readonly logger: Logger;
   readonly counter: Counter;
+  /** FIX-OPS-004 D-8, D-12: the transactional outbox; required, so no event is silently dropped. */
+  readonly outbox: Outbox;
   readonly audit: (tx: Transaction, input: AuditEventInput) => Promise<unknown>;
   readonly clock: () => Date;
 }
@@ -85,7 +106,7 @@ export async function auditCase(
   runtime: OperationsRuntime,
   tx: Transaction,
   input: {
-    readonly actor: UserActor;
+    readonly actor: OperationsActor;
     readonly action: string;
     readonly caseId: string;
     readonly before: Readonly<Record<string, AuditValue>> | null;
@@ -93,7 +114,7 @@ export async function auditCase(
   },
 ): Promise<void> {
   await runtime.audit(tx, {
-    actor: { type: 'user', id: input.actor.userId },
+    actor: actorRef(input.actor),
     action: input.action,
     resource: { type: 'ops_case', id: input.caseId },
     ...(input.before === null ? {} : { before: { ...input.before } }),

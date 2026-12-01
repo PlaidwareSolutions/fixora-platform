@@ -26,7 +26,10 @@ import {
 } from '@fixora/domain-service-execution/application';
 import { ENGAGEMENT_AGGREGATE_OPERATION_RETENTION } from '@fixora/domain-engagement/application';
 import { createEcosystemWorker } from '@fixora/domain-ecosystem/application';
-import { createOperationsWorker } from '@fixora/domain-operations/application';
+import {
+  createOperationsCaseIntake,
+  createOperationsWorker,
+} from '@fixora/domain-operations/application';
 import {
   SUPPLY_AGGREGATE_OPERATION_RETENTION,
   UNKNOWN_SERVICE_AREA,
@@ -606,6 +609,9 @@ export async function startWorker(options: WorkerBootstrapOptions): Promise<void
           // G-OPS-001-1 (reporting half; founder round 31): the Operations held report of the
           // ADR-0017 run, one audit row per account intent and generation; it erases nothing
           ...createOperationsWorker().consumers,
+          // FIX-OPS-004 Part A1 (plan D-2): the Operations case intake, one consumer per failure
+          // signal; each opens or links one case per subject and kind
+          ...createOperationsCaseIntake({ outbox, logger, telemetry }).consumers,
           // G-ECO-DEL-1 (reporting half): the Ecosystem held report of the ADR-0017 run, one audit
           // row per account intent and generation; it erases nothing
           ...createEcosystemWorker().consumers,

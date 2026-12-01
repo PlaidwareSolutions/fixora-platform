@@ -881,6 +881,8 @@ export async function startE2eApi(): Promise<{ close(): Promise<void> }> {
               database,
               logger,
               escalationReasons: ESCALATION_REASONS,
+              // FIX-OPS-004 D-12: the case events through the process's outbox
+              outbox,
             }),
           },
           // FIX-CON-009: the job report, three owner reads on the decision pool, as the bootstrap

@@ -1,0 +1,167 @@
+import type { ApiFailure } from '@fixora/api-client';
+
+import { RECENT_SIGN_IN_CODE } from '../access';
+import { REFUSAL_COPY, type RefusalCopy, type RefusalId, refusalOf } from '../review/refusals';
+
+/**
+ * What the server's refusal of a dispatch call means on screen (FIX-OPSW-006 D-7). The stable `code`
+ * is read, never the `message`. The Fulfillment codes the nine routes answer have their own closed id
+ * and text; everything else (the staff rules, the client states, the generic codes such as
+ * `VERSION_CONFLICT`) is the review screens' mapping, which denies by default (`refused`, with the
+ * reference).
+ *
+ * Effects: `keep` (stay, the text is kept), `refetch` (the request is not as shown: read again; never
+ * resend), `second_factor` (the gate's own screen), `step_up` (the takeover needs a sign-in from the
+ * last 15 minutes, D-8) or `retry`.
+ */
+
+export type DispatchRefusalId =
+  | 'recent_sign_in'
+  | 'state_changed'
+  | 'visit_under_way'
+  | 'precondition_not_met'
+  | 'open_offer'
+  | 'not_eligible'
+  | 'eligibility_stale'
+  | 'eligibility_undetermined'
+  | 'actor_not_permitted'
+  | 'request_not_found'
+  | 'write_rejected'
+  | 'policy_unavailable'
+  | 'port_unavailable'
+  | 'schedule_refused';
+
+export type DispatchRefusalEffect = 'keep' | 'refetch' | 'second_factor' | 'step_up' | 'retry';
+
+export interface DispatchRefusal {
+  readonly id: DispatchRefusalId | RefusalId;
+  readonly effect: DispatchRefusalEffect;
+  /** The support reference: the correlation identifier of the call. */
+  readonly reference: string;
+  /** Closed reason codes the server named (`details.reason_codes`), shown as they are. */
+  readonly reasonCodes?: readonly string[];
+}
+
+interface Mapped {
+  readonly id: DispatchRefusal['id'];
+  readonly effect: DispatchRefusalEffect;
+}
+
+const BY_CODE: Readonly<Record<string, Mapped>> = Object.freeze({
+  [RECENT_SIGN_IN_CODE]: { id: 'recent_sign_in', effect: 'step_up' },
+  FULFILLMENT_INVALID_STATE_TRANSITION: { id: 'state_changed', effect: 'refetch' },
+  FULFILLMENT_PRECONDITION_NOT_MET: { id: 'precondition_not_met', effect: 'refetch' },
+  FULFILLMENT_OPEN_OFFER_EXISTS: { id: 'open_offer', effect: 'refetch' },
+  FULFILLMENT_OFFER_ALREADY_ACCEPTED: { id: 'state_changed', effect: 'refetch' },
+  FULFILLMENT_OFFER_EXPIRED: { id: 'state_changed', effect: 'refetch' },
+  FULFILLMENT_IDEMPOTENCY_MISMATCH: { id: 'state_changed', effect: 'refetch' },
+  FULFILLMENT_WRITE_CONFLICT: { id: 'state_changed', effect: 'refetch' },
+  FULFILLMENT_NOT_ELIGIBLE: { id: 'not_eligible', effect: 'keep' },
+  FULFILLMENT_ELIGIBILITY_STALE: { id: 'eligibility_stale', effect: 'keep' },
+  FULFILLMENT_ELIGIBILITY_UNDETERMINED: { id: 'eligibility_undetermined', effect: 'keep' },
+  FULFILLMENT_ACTOR_NOT_PERMITTED: { id: 'actor_not_permitted', effect: 'keep' },
+  FULFILLMENT_SERVICE_REQUEST_NOT_FOUND: { id: 'request_not_found', effect: 'refetch' },
+  FULFILLMENT_REQUEST_INVALID: { id: 'write_rejected', effect: 'keep' },
+  FULFILLMENT_WRITE_REJECTED: { id: 'write_rejected', effect: 'keep' },
+  FULFILLMENT_POLICY_UNAVAILABLE: { id: 'policy_unavailable', effect: 'retry' },
+  FULFILLMENT_BOOKING_POLICY_UNAVAILABLE: { id: 'policy_unavailable', effect: 'keep' },
+  FULFILLMENT_PORT_UNAVAILABLE: { id: 'port_unavailable', effect: 'retry' },
+  FULFILLMENT_APPOINTMENT_OVERLAP: { id: 'schedule_refused', effect: 'keep' },
+  FULFILLMENT_APPOINTMENT_WINDOW_INVALID: { id: 'schedule_refused', effect: 'keep' },
+  FULFILLMENT_RESCHEDULE_LIMIT: { id: 'schedule_refused', effect: 'keep' },
+});
+
+const CODE = /^[A-Z][A-Z0-9_]{0,63}$/;
+
+/** The closed reason codes of an eligibility refusal; anything that is not a code is dropped. */
+function reasonCodesOf(details: Readonly<Record<string, unknown>>): readonly string[] | undefined {
+  const codes = details.reason_codes;
+  if (!Array.isArray(codes)) return undefined;
+  const kept = codes.filter((code): code is string => typeof code === 'string' && CODE.test(code));
+  return kept.length === 0 ? undefined : kept;
+}
+
+export function dispatchRefusalOf(failure: ApiFailure): DispatchRefusal {
+  const reference = failure.correlationId;
+  if (failure.kind === 'api') {
+    const mapped = BY_CODE[failure.code];
+    if (mapped !== undefined) {
+      // the takeover's refusal while a visit is under way changes nothing: say so, do not re-read
+      if (
+        mapped.id === 'precondition_not_met' &&
+        failure.details.precondition === 'VISIT_UNDER_WAY'
+      ) {
+        return { id: 'visit_under_way', effect: 'keep', reference };
+      }
+      const reasonCodes = mapped.id === 'not_eligible' ? reasonCodesOf(failure.details) : undefined;
+      return { ...mapped, reference, ...(reasonCodes === undefined ? {} : { reasonCodes }) };
+    }
+  }
+  return refusalOf(failure);
+}
+
+/** Plain functional text. No legal or reason wording is written here. */
+const DISPATCH_COPY: Readonly<Record<DispatchRefusalId, RefusalCopy>> = Object.freeze({
+  recent_sign_in: {
+    title: 'Sign in again to confirm it is you',
+    body: 'Taking over a request needs a sign-in from the last 15 minutes. Sign in again, then confirm once more. What you typed is kept and nothing was sent twice.',
+  },
+  state_changed: {
+    title: 'The request is no longer in the state this action needs',
+    body: 'The request was read again. Check what you see before you act. Nothing was sent again.',
+  },
+  visit_under_way: {
+    title: 'A visit is already under way',
+    body: 'The technician is already on the way or has arrived, so the server refused the takeover and nothing changed. No operation resolves this request today: record it for your lead.',
+  },
+  precondition_not_met: {
+    title: 'The request is not ready for this action',
+    body: 'The server refused because the request is not in the state this action needs. The request was read again.',
+  },
+  open_offer: {
+    title: 'An offer is still open',
+    body: 'One offer at a time: the technician’s answer or the offer’s expiry comes first. The request was read again.',
+  },
+  not_eligible: {
+    title: 'That technician is not eligible',
+    body: 'The server checked eligibility again and refused. The reasons it named are listed below. Nothing was changed.',
+  },
+  eligibility_stale: {
+    title: 'Eligibility could not be confirmed as current',
+    body: 'The server’s eligibility facts were too old to assign on. Nothing was changed; try again later or choose another technician.',
+  },
+  eligibility_undetermined: {
+    title: 'Eligibility could not be decided',
+    body: 'The server could not decide whether the technician is eligible for this request, so it refused. Nothing was changed.',
+  },
+  actor_not_permitted: {
+    title: 'You cannot take this action on this request',
+    body: 'The server refused you for this request, for example because you cannot assign yourself. Ask another staff member. Nothing was changed.',
+  },
+  request_not_found: {
+    title: 'That request was not found',
+    body: 'Check the identifier. The list was read again.',
+  },
+  write_rejected: {
+    title: 'The server did not accept what was sent',
+    body: 'Check the fields. What you typed is kept. Nothing was changed.',
+  },
+  policy_unavailable: {
+    title: 'The rules for this request could not be read',
+    body: 'The server could not read the policy it needs, so it refused. Try again later. Nothing was changed.',
+  },
+  port_unavailable: {
+    title: 'A fact this action needs could not be read',
+    body: 'The server could not read something it needs right now. Try again in a moment. Nothing was changed.',
+  },
+  schedule_refused: {
+    title: 'The server refused the schedule this would create',
+    body: 'The assignment would conflict with the technician’s schedule rules. Nothing was changed; choose another technician or ask your lead.',
+  },
+});
+
+export function dispatchCopy(id: DispatchRefusal['id']): RefusalCopy {
+  return (
+    (DISPATCH_COPY as Readonly<Record<string, RefusalCopy>>)[id] ?? REFUSAL_COPY[id as RefusalId]
+  );
+}

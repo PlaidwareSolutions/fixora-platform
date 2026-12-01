@@ -1,6 +1,6 @@
 # FIX-TECH-019 - Accessibility and field observability
 
-**Status:** IN PROGRESS (Part 1: the accessibility baseline of the Wave 5 screens and the field telemetry, merged with train 2 (#529) on 2026-11-30; Part 2, critical workflow abandonment, not built: plan `docs/implementation/FIX-TECH-019-plan.md` sections 0.3 and 6, G-TECH-019-2)
+**Status:** DONE
 **Wave:** 5 - Service Execution / Scope Change
 **Sequence:** 21 of 23 (approved 2026-11-16; see `docs/execution/wave-5/execution-sequence.md`).
 **Priority:** P1

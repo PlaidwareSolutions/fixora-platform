@@ -23,7 +23,8 @@ describe('FIX-OPS-001: every repository method refuses a call outside a transact
       'slaRepository',
     ]);
     // FIX-OPS-002 D-2, D-5: lockCaseSubject, listOpenCasesForQueue, openCaseCountsByQueue
-    expect(entries).toHaveLength(16 + 6 + 4 + 5 + 1);
+    // FIX-OPS-004 D-5 to D-9: findWorkingCase, recordSignal, hasSignal, listSignals
+    expect(entries).toHaveLength(16 + 6 + 4 + 5 + 1 + 4);
   });
 
   test.each(entries)('$name', async ({ call }) => {

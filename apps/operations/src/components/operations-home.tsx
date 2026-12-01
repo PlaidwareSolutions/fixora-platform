@@ -2,7 +2,12 @@
 
 import Link from 'next/link';
 
-import { CREDENTIAL_REVIEW_PERMISSION, DIAGNOSIS_REVIEW_PERMISSION, holdsAny } from '../lib/access';
+import {
+  CREDENTIAL_REVIEW_PERMISSION,
+  DIAGNOSIS_REVIEW_PERMISSION,
+  DISPATCH_EXCEPTION_PERMISSION,
+  holdsAny,
+} from '../lib/access';
 import { useShell } from '../lib/shell-context';
 
 /**
@@ -24,6 +29,11 @@ export function OperationsHome() {
       {holdsAny(permissions, CREDENTIAL_REVIEW_PERMISSION) ? (
         <p>
           <Link href="/ops/credentials">Credential review queue</Link>
+        </p>
+      ) : null}
+      {holdsAny(permissions, DISPATCH_EXCEPTION_PERMISSION) ? (
+        <p>
+          <Link href="/ops/dispatch">Dispatch exceptions</Link>
         </p>
       ) : null}
       <p>Other queues and cases are not available yet. (Placeholder text, not for release.)</p>

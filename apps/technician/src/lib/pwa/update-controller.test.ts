@@ -333,6 +333,34 @@ describe('the update controller', () => {
     expect(reports).toContain('error:pwa_update_failed:takeover_timeout');
   });
 
+  it('a takeover that happens while the fallback reload is still loading asks for the reload once more (G-TECH-015-FLAKE-1)', async () => {
+    const { updates, registration, container, timers, reloads, reports } = await setup();
+    registration.newBuild();
+    updates.apply();
+    // the takeover stalled: the bounded wait reloads under the old worker
+    timers[0]?.();
+    expect(reloads()).toBe(1);
+    // this page is still here when the new worker takes over: that load hung, so it is asked again
+    container.controllerChanged();
+    expect(reloads()).toBe(2);
+    expect(reports).toContain('error:pwa_update_failed:reload_retried');
+    // once only
+    container.controllerChanged();
+    expect(reloads()).toBe(2);
+  });
+
+  it('a reload after the takeover is never asked again (G-TECH-015-FLAKE-1)', async () => {
+    const { updates, registration, container, timers, reloads, reports } = await setup();
+    registration.newBuild();
+    updates.apply();
+    container.controllerChanged();
+    expect(reloads()).toBe(1);
+    timers[0]?.();
+    container.controllerChanged();
+    expect(reloads()).toBe(1);
+    expect(reports).not.toContain('error:pwa_update_failed:reload_retried');
+  });
+
   it('reports a refused registration and a failed check without throwing (T-UP-10)', async () => {
     const reports: string[] = [];
     const registration = new FakeRegistration();

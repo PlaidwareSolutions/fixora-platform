@@ -30,6 +30,8 @@ import {
   parseReportClaims,
   parseRequirementStatus,
   parseRollbacks,
+  REPORT_PATH,
+  ledgerRows,
   parseSequence,
   pullRequestOf,
   rolledBackCommits,
@@ -1231,6 +1233,16 @@ describe('real repository evidence', () => {
     // control that keeps the negative case honest, and the forgery overstates by exactly one
     // requirement whatever the repository's current progress is.
     const list = (ids) => (ids.length ? ids.join(',') : 'none');
+    // A requirement this tree makes DONE (a completing pull request, owner decision 2026-11-29)
+    // needs its ledger row in any report; carry the committed report's rows for exactly those, so
+    // the truthful control holds on a completing branch as well as on main.
+    const committed = readFileSync(join(repoRoot, REPORT_PATH), 'utf8').split('\n');
+    const completing = new Set(
+      metrics.requirements.filter((r) => r.completedHere).map((r) => r.id),
+    );
+    const ledger = ledgerRows(committed.join('\n'))
+      .filter((row) => completing.has(row.id))
+      .map((row) => committed[row.index]);
     const report = (claims) =>
       `# Report\n\n| As of \`main\` commit | \`${claims.main_sha}\` |\n\n<!-- progress-metrics\n${Object.entries(
         claims,
@@ -1238,7 +1250,11 @@ describe('real repository evidence', () => {
         .map(([key, value]) => `${key}: ${value}`)
         .join(
           '\n',
-        )}\n-->\n\n| Wave 0 | IN PROGRESS | ${claims.wave_0_done} / ${metrics.waves[0].total} DONE |\n`;
+        )}\n-->\n\n| Wave 0 | IN PROGRESS | ${claims.wave_0_done} / ${metrics.waves[0].total} DONE |\n${
+        ledger.length
+          ? `\n| Seq | Requirement | Title | Status | Evidence |\n|---|---|---|---|---|\n${ledger.join('\n')}\n`
+          : ''
+      }`;
     const truthful = {
       main_sha: metrics.base.sha,
       catalog_total: String(metrics.catalogTotal),

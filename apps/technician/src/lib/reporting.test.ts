@@ -118,6 +118,35 @@ describe('the client reporter (FIX-TECH-001 D9, made strict by FIX-TECH-019 D-3 
     expect(seen).toHaveLength(1);
   });
 
+  it('workflow_abandoned carries exactly one closed stage, and no other event may carry a stage (Part 2 D-2, R6)', () => {
+    const { seen, reporter } = collect();
+    const route = `/jobs/${JOB}/findings`;
+    const base = { kind: 'funnel', name: 'workflow_abandoned', route } as const;
+    // no stage, another app code, a server code, a stage-shaped word, a state, a correlation id
+    reporter.report(base);
+    reporter.report({ ...base, code: 'network' });
+    reporter.report({ ...base, code: 'SERVICE_WRITE_NOT_ALLOWED_IN_STATE' });
+    reporter.report({ ...base, code: 'words_typed' });
+    reporter.report({ ...base, code: 'entry_unsent', state: 'offline' });
+    reporter.report({ ...base, code: 'entry_unsent', correlationId: CORRELATION });
+    reporter.report({ ...base, kind: 'error', code: 'entry_unsent' });
+    // a stage on another event that carries codes
+    reporter.report({ kind: 'error', name: 'runtime_error', route, code: 'confirm_open' });
+    reporter.report({ kind: 'error', name: 'api_failed', route, code: 'photo_unsent' });
+    expect(seen).toEqual([]);
+    for (const code of ['entry_unsent', 'photo_unsent', 'confirm_open']) {
+      reporter.report({ ...base, code });
+    }
+    expect(seen).toEqual(
+      ['entry_unsent', 'photo_unsent', 'confirm_open'].map((code) => ({
+        kind: 'funnel',
+        name: 'workflow_abandoned',
+        route: '/jobs/[requestId]/findings',
+        code,
+      })),
+    );
+  });
+
   it('stamps the app, the build id and the network state (D-6)', () => {
     const { seen, reporter } = collect(() => ({
       app: 'technician',

@@ -209,6 +209,9 @@ async function updateNow(page: Page): Promise<void> {
 
 /** The fixture's WCAG 2.2 AA scan, for a second tab (the fixture is bound to the first). */
 async function expectAccessible(page: Page): Promise<void> {
+  // a client-side navigation re-renders the head: wait for the title, so a scan in that gap does
+  // not report `document-title` (a page with no title still fails here)
+  await expect(page).toHaveTitle(/\S/);
   const results = await new AxeBuilder({ page })
     .withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'])
     .analyze();

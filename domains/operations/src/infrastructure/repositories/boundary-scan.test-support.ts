@@ -47,11 +47,12 @@ const ALLOWED_EVERYWHERE = /^@fixora\/(platform-database|platform-errors|shared-
 /**
  * The packages only the application layer and its composition entry may import: since G-OPS-001-1
  * (reporting half) the held report uses the event envelope type, the audit writer, the system-actor
- * registry, the consumer marker and the retention registry. The domain model and the repositories
+ * registry, the consumer marker and the retention registry; since FIX-OPS-004 (plan D-8, D-12) the
+ * case events go through the transactional outbox. The domain model and the repositories
  * stay on the three packages above; no other domain and no vendor package is ever allowed.
  */
 const ALLOWED_IN_APPLICATION =
-  /^@fixora\/(event-types|platform-audit|platform-auth|platform-events|platform-idempotency|platform-observability|platform-retention)$/;
+  /^@fixora\/(event-types|platform-audit|platform-auth|platform-events|platform-idempotency|platform-observability|platform-outbox|platform-retention)$/;
 
 /** Whether `file` (relative to `src/`) is the application layer or its composition entry. */
 const isApplicationSource = (file: string): boolean =>

@@ -601,6 +601,8 @@ export async function startApi(options: ApiBootstrapOptions): Promise<void> {
               logger,
               telemetry,
               escalationReasons: ESCALATION_REASONS,
+              // FIX-OPS-004 D-8, D-12: the case events through the process's outbox
+              outbox,
             }),
           },
           // FIX-CON-009 (plan D-2; ADR-0011 S2, P1): the job report, three owner reads on the

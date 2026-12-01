@@ -45,6 +45,8 @@ import { ROUTES, scopeChangePath, scopePath } from '../lib/routes';
 import { type TextProblem, textProblem } from '../lib/text-bound';
 import { whenUtc } from '../lib/time';
 import { isExpiredAnswer } from '../lib/use-load';
+import type { AbandonStage } from '../lib/telemetry/abandonment';
+import { useHoldsUnsent } from '../lib/telemetry/use-holds-unsent';
 import { StateView } from './state-view';
 
 /**
@@ -1141,6 +1143,16 @@ export function firstProblemField(problems: Problems): string | undefined {
   return undefined;
 }
 
+/**
+ * FIX-TECH-019 Part 2 D-4: what the parts screen holds unsent: any field typed or an equipment item
+ * chosen, with no send in flight or waiting for an answer, in every phase of the screen.
+ */
+export function unsentStage(draft: Draft, outcome: Outcome | undefined): AbandonStage | undefined {
+  // the part stays on the page in every phase (a failed read shows it as not saved)
+  if (isEmptyDraft(draft)) return undefined;
+  return outcome?.kind === 'sending' || outcome?.kind === 'pending' ? undefined : 'entry_unsent';
+}
+
 /** The parts of one job: find its work order, read the parts, record one at a time, show the server's answer. */
 export function PartsScreen({ requestId }: { readonly requestId: string }) {
   const { api, session, reporter } = useServices();
@@ -1171,6 +1183,8 @@ export function PartsScreen({ requestId }: { readonly requestId: string }) {
   const focusRef = useRef<HTMLElement>(null);
   const inputRef = useRef<HTMLTextAreaElement & HTMLInputElement>(null);
   const route = '/jobs/[requestId]/parts';
+  // FIX-TECH-019 Part 2: the screen's one holdsUnsent signal
+  const unsent = useHoldsUnsent(route, unsentStage(draft, outcome), draft);
 
   useEffect(() => {
     mounted.current = true;
@@ -1470,6 +1484,8 @@ export function PartsScreen({ requestId }: { readonly requestId: string }) {
     },
     // the person may drop their own stored send; it undoes nothing on the server
     forget: () => {
+      // Part 2 D-5: after "Forget it" nothing is reported until the person changes the form
+      unsent.release();
       const mine = held();
       if (mine !== undefined) store.resolve(requestId, mine.idempotencyKey);
       if (mine !== undefined && isEmptyDraft(draft)) {
