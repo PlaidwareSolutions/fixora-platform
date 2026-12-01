@@ -98,7 +98,8 @@ const SOURCE = (): Record<string, string> => ({
   EVENT_CONSUMER_MAX_ATTEMPTS: '3',
   EVENT_CONSUMER_BACKOFF_BASE_MS: '100',
   EVENT_CONSUMER_BACKOFF_MAX_MS: '200',
-  EVENT_CONSUMER_JOB_TIMEOUT_MS: '5000',
+  // above 5 s, so the redelivery job's derived bound (twice this) differs from its 10 s floor
+  EVENT_CONSUMER_JOB_TIMEOUT_MS: '6000',
   EVENT_CONSUMER_JOB_RETENTION_MS: '60000',
   ACCOUNT_DELETION_INTERVAL_MS: '86400000',
   ACCOUNT_DELETION_RUN_BOUND_MS: '60000',
@@ -380,6 +381,11 @@ describe('fixora-worker bootstrap against real services', () => {
           'event-redelivery',
         ]) as string[],
       },
+    );
+    // G-PLAT-EVT-REDELIVER-1 re-review m-d: the redelivery job's bound and interval are derived
+    // from the configured consumer job timeout (6 s): bound 12 s, interval 17 s
+    expect(sink.records.find((r) => r.message === 'fixora-worker scheduler running')).toMatchObject(
+      { redelivery_run_bound_ms: 12_000, redelivery_interval_ms: 17_000 },
     );
     // FIX-ID-006 Part C activation: with no export key set, no export consumer or job is composed
     const defaultConsumers = sink.records.find(

@@ -157,11 +157,15 @@ of when the event was recorded and published, against the consumer marker window
 limit while the marker class is deferred) and calls the router's `redeliver(envelope, consumer)`, which validates the envelope and runs only that consumer
 through the same `consumeOnce` path, here, without Redis, bounded by the consumer job timeout
 (`FAILED` / `EVENT_CONSUMER_TIMEOUT`). One request's error never stops the others: a database failure
-leaves it pending for the next run, an unreadable stored row finishes it `REFUSED`. Outcomes, each written to the request:
+that can pass (`DATABASE_UNAVAILABLE`, `DATABASE_SERIALIZATION_FAILURE`,
+`DATABASE_COMMIT_UNKNOWN`) leaves it pending for the next run; before delivery any other database error
+finishes it `FAILED` with its code and an unreadable stored row `REFUSED` /
+`EVENT_REDELIVERY_UNREADABLE`; after delivery the delivery's outcome is kept. Outcomes, each written to the request:
 `DELIVERED`, `ALREADY_APPLIED` (both resolve the consumer's record; an open `event-redispatch` expiry
 record is resolved once every reader of the version applied the event), `FAILED` with the code (the
 record reopened at attempt 1) or `REFUSED` (`EVENT_REDELIVERY_CONSUMER_UNKNOWN`,
-`EVENT_CONTRACT_VIOLATION`, `EVENT_REDELIVERY_EXPIRED`, `EVENT_REDELIVERY_EVENT_NOT_FOUND`). A failed
+`EVENT_CONTRACT_VIOLATION`, `EVENT_REDELIVERY_EXPIRED`, `EVENT_REDELIVERY_EVENT_NOT_FOUND`,
+`EVENT_REDELIVERY_UNREADABLE`). A failed
 request is never retried by the job. Log line `event redelivery` (request and event ids, consumer,
 correlation id, outcome, code; never the payload or the reason); metric
 `events.redelivery.outcomes`. Runbook: `docs/runbooks/event-redelivery.md`.

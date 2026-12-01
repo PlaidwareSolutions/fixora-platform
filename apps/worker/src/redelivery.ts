@@ -1,4 +1,9 @@
-import type { Database } from '@fixora/platform-database';
+import {
+  DATABASE_COMMIT_UNKNOWN,
+  DATABASE_SERIALIZATION_FAILURE,
+  DATABASE_UNAVAILABLE,
+  type Database,
+} from '@fixora/platform-database';
 import { isAppError } from '@fixora/platform-errors';
 import { type EventConsumer, readProcessedEvents } from '@fixora/platform-idempotency';
 import {
@@ -10,6 +15,7 @@ import {
 import {
   EVENT_REDELIVERY_EVENT_NOT_FOUND,
   EVENT_REDELIVERY_EXPIRED,
+  EVENT_REDELIVERY_UNREADABLE,
   type EventRedelivery,
   type MarkerWindow,
   type PendingRedeliveriesPosition,
@@ -37,14 +43,36 @@ import { EVENT_REDISPATCH_JOB_NAME } from './redispatch.js';
  * record of the event is resolved. A crash between a delivery and its outcome write delivers again
  * on the next run, where `consumeOnce` answers ALREADY_APPLIED (D-7). One log line per request: ids,
  * the consumer, the outcome and the code; never the payload or the operator's reason. Each request
- * is isolated (review m-1): a programming or data error (a non-AppError such as a TypeError from a
- * malformed stored row) finishes that request REFUSED (`EVENT_CONTRACT_VIOLATION`); any other error
- * (a database failure) leaves it REQUESTED for the next run, and the run goes on to the next one.
+ * is isolated (review m-1, re-review m-a and m-c): a transient database failure leaves it REQUESTED
+ * for the next run; before delivery, any other `AppError` finishes it FAILED with its code and a
+ * programming or data error (a malformed stored row) REFUSED (`EVENT_REDELIVERY_UNREADABLE`); after
+ * delivery, a non-transient failure keeps the delivery's outcome. The run goes on to the next one.
  */
 
 export const EVENT_REDELIVERY_JOB_NAME = 'event-redelivery';
 
-const CONTRACT_VIOLATION = 'EVENT_CONTRACT_VIOLATION';
+/**
+ * Re-review m-a: the database failures a later run can get past (the connection, a serialization or
+ * deadlock abort, a commit whose reply was lost: every write here is idempotent, so a repeat is
+ * safe). Any other `AppError` is deterministic (`DATABASE_STATEMENT_FAILED`,
+ * `DATABASE_CONSTRAINT_VIOLATION`, ...): repeating it would keep the request REQUESTED for ever and
+ * block a new request for the pair. The job's own transactions set no statement or lock timeout
+ * (only the consumer's does, and `redeliver` answers its failures itself), so none is listed.
+ */
+export const REDELIVERY_TRANSIENT_CODES: ReadonlySet<string> = new Set([
+  DATABASE_UNAVAILABLE.code,
+  DATABASE_SERIALIZATION_FAILURE.code,
+  DATABASE_COMMIT_UNKNOWN.code,
+]);
+
+const isTransient = (error: unknown): boolean =>
+  isAppError(error) && REDELIVERY_TRANSIENT_CODES.has(error.code);
+
+/** What `decide` reached before an error: the delivery's outcome once `redeliver` returned. */
+interface Progress {
+  correlationId: string | null;
+  delivered: RedeliveryResult | null;
+}
 
 /** Engineering constants (D-4): no worker variable, so no deployment change. */
 export const EVENT_REDELIVERY_SETTINGS = Object.freeze({
@@ -128,37 +156,37 @@ export function createRedeliveryJob(options: RedeliveryJobOptions): ScheduledJob
   }
 
   /** The outcome of one request, decided against the stored event (D-5, D-6). */
-  async function decide(
-    request: EventRedelivery,
-  ): Promise<{ readonly result: RedeliveryResult; readonly correlationId: string | null }> {
+  async function decide(request: EventRedelivery, progress: Progress): Promise<RedeliveryResult> {
     const stored = await database.transaction((tx) => readPublishedEvent(tx, request.eventId));
     if (stored === null) {
       // the row expired (30 days after delivery) or was never published: nothing to deliver
-      return {
-        result: { status: 'REFUSED', code: EVENT_REDELIVERY_EVENT_NOT_FOUND.code },
-        correlationId: null,
-      };
+      return { status: 'REFUSED', code: EVENT_REDELIVERY_EVENT_NOT_FOUND.code };
     }
-    const correlationId = stored.envelope.correlation_id;
+    progress.correlationId = stored.envelope.correlation_id;
     if (isPastRedeliveryDeadline(stored.anchor, clock(), markerWindow)) {
-      return { result: { status: 'REFUSED', code: EVENT_REDELIVERY_EXPIRED.code }, correlationId };
+      return { status: 'REFUSED', code: EVENT_REDELIVERY_EXPIRED.code };
     }
     const result = await router.redeliver(stored.envelope, request.consumer);
+    progress.delivered = result;
     if (result.status === 'DELIVERED' || result.status === 'ALREADY_APPLIED') {
       const readers = (byType.get(stored.envelope.event_type) ?? [])
         .filter((c) => c.versions.includes(stored.envelope.event_version))
         .map((c) => c.name);
-      await database.transaction(async (tx) => {
-        const processed = await readProcessedEvents(tx, {
-          consumers: readers,
-          eventIds: [request.eventId],
+      // re-review m-b: only when the requested consumer reads the version (so `readers` is never
+      // empty): an ALREADY_APPLIED of a version it no longer reads says nothing about the others
+      if (readers.includes(request.consumer)) {
+        await database.transaction(async (tx) => {
+          const processed = await readProcessedEvents(tx, {
+            consumers: readers,
+            eventIds: [request.eventId],
+          });
+          if (readers.every((name) => processed.has(`${name}|${request.eventId}`))) {
+            await resolveJobFailure(tx, EVENT_REDISPATCH_JOB_NAME, request.eventId);
+          }
         });
-        if (readers.every((name) => processed.has(`${name}|${request.eventId}`))) {
-          await resolveJobFailure(tx, EVENT_REDISPATCH_JOB_NAME, request.eventId);
-        }
-      });
+      }
     }
-    return { result, correlationId };
+    return result;
   }
 
   async function run(context: JobRunContext): Promise<JobRunResult> {
@@ -177,31 +205,41 @@ export function createRedeliveryJob(options: RedeliveryJobOptions): ScheduledJob
     const stop = (): boolean => context.signal.aborted || context.boundReached();
     /** One request, isolated from the others (review m-1). */
     async function handle(request: EventRedelivery): Promise<void> {
-      let decided: { readonly result: RedeliveryResult; readonly correlationId: string | null };
+      const progress: Progress = { correlationId: null, delivered: null };
+      let result: RedeliveryResult;
       try {
-        decided = await decide(request);
+        result = await decide(request, progress);
       } catch (error) {
-        if (isAppError(error)) {
-          // transient (a database failure): stays REQUESTED, taken again on the next run (D-7)
-          totals.errors += 1;
-          logger.warn('event redelivery request failed', {
-            redelivery_id: request.id,
-            event_id: request.eventId,
-            consumer: request.consumer,
-            ...describeError(error),
-          });
-          return;
-        }
-        // not retryable: a malformed stored row would fail the same way on every run
-        decided = { result: { status: 'REFUSED', code: CONTRACT_VIOLATION }, correlationId: null };
-        logger.warn('event redelivery request unreadable', {
+        const fields = {
           redelivery_id: request.id,
           event_id: request.eventId,
           consumer: request.consumer,
-          error_name: error instanceof Error ? error.name : 'unknown',
-        });
+          ...(isAppError(error)
+            ? { error_code: error.code }
+            : { error_name: error instanceof Error ? error.name : 'unknown' }),
+        };
+        if (isTransient(error)) {
+          // stays REQUESTED, taken again on the next run; a delivery already made then reads
+          // ALREADY_APPLIED and the expiry-record step runs again (D-7)
+          totals.errors += 1;
+          logger.warn('event redelivery request failed', fields);
+          return;
+        }
+        if (progress.delivered !== null) {
+          // re-review m-c: the delivery happened; a later deterministic failure (the expiry-record
+          // step) never relabels it. The expiry record stays as it was
+          result = progress.delivered;
+          logger.warn('event redelivery expiry-record step failed', fields);
+        } else if (isAppError(error)) {
+          // re-review m-a: a deterministic failure would repeat on every run: finished FAILED
+          result = { status: 'FAILED', code: error.code };
+        } else {
+          // review m-1: a programming or data error (a malformed stored row) before delivery
+          result = { status: 'REFUSED', code: EVENT_REDELIVERY_UNREADABLE.code };
+          logger.warn('event redelivery request unreadable', fields);
+        }
       }
-      const { result, correlationId } = decided;
+      const { correlationId } = progress;
       const code = result.status === 'FAILED' || result.status === 'REFUSED' ? result.code : null;
       let written: boolean;
       try {

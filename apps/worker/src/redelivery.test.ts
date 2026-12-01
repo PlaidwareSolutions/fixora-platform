@@ -1,13 +1,19 @@
 import { AppError } from '@fixora/platform-errors';
 import { consumerOperation, defineEventConsumer } from '@fixora/platform-idempotency';
 import { NOOP_TELEMETRY, createLogger, createMemorySink } from '@fixora/platform-observability';
-import { DATABASE_UNAVAILABLE } from '@fixora/platform-database';
+import {
+  DATABASE_COMMIT_UNKNOWN,
+  DATABASE_SERIALIZATION_FAILURE,
+  DATABASE_STATEMENT_FAILED,
+  DATABASE_UNAVAILABLE,
+} from '@fixora/platform-database';
 import { describe, expect, test } from 'vitest';
 
 import type { RedeliveryResult } from './consumers.js';
 import {
   EVENT_REDELIVERY_JOB_NAME,
   EVENT_REDELIVERY_SETTINGS,
+  REDELIVERY_TRANSIENT_CODES,
   createRedeliveryJob,
   redeliverySettingsFor,
 } from './redelivery.js';
@@ -46,7 +52,13 @@ interface RequestSpec {
   readonly transient?: boolean;
 }
 
-function script(requests: readonly RequestSpec[], markers: string[] = []) {
+function script(
+  requests: readonly RequestSpec[],
+  markers: string[] = [],
+  /** re-review m-c: the expiry-record step's marker read fails with this, once. */
+  markerReadFails?: Error,
+) {
+  let markerFailure = markerReadFails;
   const completed: { id: string; status: string; code: string | null }[] = [];
   const resolved: { jobType: string; jobId: string }[] = [];
   const pending = requests.map((r, i) => ({
@@ -119,6 +131,11 @@ function script(requests: readonly RequestSpec[], markers: string[] = []) {
         return Promise.resolve({ rows: [], rowCount: 1 });
       }
       if (sql.includes('FROM platform.idempotency_records')) {
+        if (markerFailure !== undefined) {
+          const failure = markerFailure;
+          markerFailure = undefined;
+          return Promise.reject(failure);
+        }
         const found = markers.map((m) => {
           const [name, id] = m.split('|') as [string, string];
           return { operation: consumerOperation(name), idempotency_key: id };
@@ -139,7 +156,11 @@ function script(requests: readonly RequestSpec[], markers: string[] = []) {
 function build(
   scripted: ReturnType<typeof script>,
   answer: (consumer: string) => Promise<RedeliveryResult>,
-  options: { markerWindow?: { years: number; days: number } | null; pageSize?: number } = {},
+  options: {
+    markerWindow?: { years: number; days: number } | null;
+    pageSize?: number;
+    consumers?: ReturnType<typeof consumer>[];
+  } = {},
 ) {
   const sink = createMemorySink();
   const delivered: { eventId: string; consumer: string }[] = [];
@@ -151,7 +172,11 @@ function build(
         return answer(name);
       },
     },
-    consumers: [consumer(READER), consumer(OTHER), consumer('growth.old-reader', [1])],
+    consumers: options.consumers ?? [
+      consumer(READER),
+      consumer(OTHER),
+      consumer('growth.old-reader', [1]),
+    ],
     logger: createLogger({
       identity: { service_name: 'fixora-worker', service_version: 't', environment: 'development' },
       sink,
@@ -328,11 +353,90 @@ describe('G-PLAT-EVT-REDELIVER-1 the event-redelivery job', () => {
       summary: { requests: 2, delivered: 1, refused: 1, errors: 0 },
     });
     expect(scripted.completed).toEqual([
-      { id: idOf(1), status: 'REFUSED', code: 'EVENT_CONTRACT_VIOLATION' },
+      { id: idOf(1), status: 'REFUSED', code: 'EVENT_REDELIVERY_UNREADABLE' },
       { id: idOf(2), status: 'DELIVERED', code: null },
     ]);
     expect(calls.map((c) => c.eventId)).toEqual([idOf(1002)]);
     expect(JSON.stringify(sink.records)).not.toContain('not-an-object');
+  });
+
+  test('re-review m-a: only the transient database codes leave a request pending; a deterministic AppError finishes it FAILED with its code', () => {
+    expect([...REDELIVERY_TRANSIENT_CODES].sort()).toEqual(
+      [
+        DATABASE_COMMIT_UNKNOWN.code,
+        DATABASE_SERIALIZATION_FAILURE.code,
+        DATABASE_UNAVAILABLE.code,
+      ].sort(),
+    );
+  });
+
+  test('re-review m-a: a deterministic database error before delivery finishes the request FAILED with its code, so the pair is not blocked', async () => {
+    const scripted = script([{ n: 1 }, { n: 2 }]);
+    let calls = 0;
+    const result = await build(scripted, () => {
+      calls += 1;
+      return calls === 1
+        ? Promise.reject(new AppError(DATABASE_STATEMENT_FAILED))
+        : Promise.resolve<RedeliveryResult>({ status: 'DELIVERED' });
+    }).job.run(context);
+    expect(result).toMatchObject({
+      outcome: 'succeeded',
+      summary: { requests: 2, failed: 1, delivered: 1, errors: 0 },
+    });
+    expect(scripted.completed).toEqual([
+      { id: idOf(1), status: 'FAILED', code: 'DATABASE_STATEMENT_FAILED' },
+      { id: idOf(2), status: 'DELIVERED', code: null },
+    ]);
+    // each transient code leaves it REQUESTED
+    for (const definition of [
+      DATABASE_UNAVAILABLE,
+      DATABASE_SERIALIZATION_FAILURE,
+      DATABASE_COMMIT_UNKNOWN,
+    ]) {
+      const transient = script([{ n: 3 }]);
+      await build(transient, () => Promise.reject(new AppError(definition))).job.run(context);
+      expect(transient.completed).toEqual([]);
+    }
+  });
+
+  test('re-review m-b: an ALREADY_APPLIED from a consumer that does not read the version never resolves the expiry record', async () => {
+    // growth.old-reader reads only version 1; every reader of version 2 has a marker, but the
+    // request was not for one of them
+    const scripted = script(
+      [{ n: 1, consumer: 'growth.old-reader' }],
+      [`${READER}|${idOf(1001)}`, `${OTHER}|${idOf(1001)}`],
+    );
+    await build(scripted, () => Promise.resolve({ status: 'ALREADY_APPLIED' })).job.run(context);
+    expect(scripted.completed).toEqual([{ id: idOf(1), status: 'ALREADY_APPLIED', code: null }]);
+    expect(scripted.resolved).toEqual([]);
+    // no registered consumer reads version 2 at all: `readers` is empty, nothing is resolved
+    const none = script([{ n: 2, consumer: 'growth.old-reader' }]);
+    await build(none, () => Promise.resolve({ status: 'ALREADY_APPLIED' }), {
+      consumers: [consumer('growth.old-reader', [1])],
+    }).job.run(context);
+    expect(none.completed).toEqual([{ id: idOf(2), status: 'ALREADY_APPLIED', code: null }]);
+    expect(none.resolved).toEqual([]);
+  });
+
+  test('re-review m-c: an error after the delivery keeps its outcome; only a transient one leaves the request pending', async () => {
+    const markers = [`${READER}|${idOf(1001)}`, `${OTHER}|${idOf(1001)}`];
+    const typeError = script([{ n: 1 }], markers, new TypeError('a bad marker row'));
+    const first = await build(typeError, delivered).job.run(context);
+    expect(first.outcome).toBe('succeeded');
+    expect(typeError.completed).toEqual([{ id: idOf(1), status: 'DELIVERED', code: null }]);
+    expect(typeError.resolved).toEqual([]);
+
+    const deterministic = script([{ n: 1 }], markers, new AppError(DATABASE_STATEMENT_FAILED));
+    await build(deterministic, delivered).job.run(context);
+    expect(deterministic.completed).toEqual([{ id: idOf(1), status: 'DELIVERED', code: null }]);
+
+    const transient = script([{ n: 1 }], markers, new AppError(DATABASE_UNAVAILABLE));
+    expect((await build(transient, delivered).job.run(context)).outcome).toBe('failed');
+    expect(transient.completed).toEqual([]);
+    // the next run repeats it: the consumer answers ALREADY_APPLIED and the step runs again
+    await build(transient, () => Promise.resolve({ status: 'ALREADY_APPLIED' })).job.run(context);
+    expect(transient.completed).toEqual([{ id: idOf(1), status: 'ALREADY_APPLIED', code: null }]);
+    expect(transient.resolved).toEqual([{ jobType: 'event-redispatch', jobId: idOf(1001) }]);
   });
 
   test('a failure reading the page fails the run and writes nothing', async () => {

@@ -97,6 +97,17 @@ export const EVENT_REDELIVERY_CONSUMER_UNKNOWN = defineError({
     'The outcome code of a request the worker refused: the named consumer is not registered, or not for the event type. Never answered by the API, which holds no consumer registry.',
 });
 
+export const EVENT_REDELIVERY_UNREADABLE = defineError({
+  code: 'EVENT_REDELIVERY_UNREADABLE',
+  category: 'CONFLICT',
+  status: 409,
+  retryable: false,
+  message: 'The stored event could not be read for redelivery.',
+  owner: REDELIVER_OWNER,
+  description:
+    'The outcome code of a request the worker refused before delivery: reading the stored outbox row or the request failed with a programming or data error (a malformed row), which would fail the same way on every run. Nothing was delivered. Never answered by the API.',
+});
+
 /** Every definition above, for the published error catalog. */
 export const EVENT_REDELIVERY_ERRORS = Object.freeze([
   EVENT_REDELIVERY_REQUEST_INVALID,
@@ -106,4 +117,5 @@ export const EVENT_REDELIVERY_ERRORS = Object.freeze([
   EVENT_REDELIVERY_PENDING,
   EVENT_REDELIVERY_NOT_FOUND,
   EVENT_REDELIVERY_CONSUMER_UNKNOWN,
+  EVENT_REDELIVERY_UNREADABLE,
 ]);

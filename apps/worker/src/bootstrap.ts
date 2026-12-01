@@ -659,14 +659,15 @@ export async function startWorker(options: WorkerBootstrapOptions): Promise<void
         });
         // G-PLAT-EVT-REDELIVER-1 (plan D-4): delivers an operator's requested event to the one named
         // consumer only, in this process, through the router; never publishes, never re-marks
+        // review M-2: the run bound and lease cover at least one consumer timeout
+        const redeliverySettings = redeliverySettingsFor(consumerSettings.jobTimeoutMs);
         const redeliveryJob = createRedeliveryJob({
           database,
           router,
           consumers: eventConsumers,
           logger,
           telemetry,
-          // review M-2: the run bound and lease cover at least one consumer timeout
-          settings: redeliverySettingsFor(consumerSettings.jobTimeoutMs),
+          settings: redeliverySettings,
           markerWindow: CONSUMER_MARKER_WINDOW,
         });
         // the one list of scheduled jobs: the scheduler runs it and the start-up line names it
@@ -767,6 +768,9 @@ export async function startWorker(options: WorkerBootstrapOptions): Promise<void
             run_bound_ms: retentionSettings.runBoundMs,
             policy_interval_ms: policyJobSettings.intervalMs, // FIX-RISK-004 D9
             policy_run_bound_ms: policyJobSettings.runBoundMs,
+            // G-PLAT-EVT-REDELIVER-1 re-review m-d: derived from EVENT_CONSUMER_JOB_TIMEOUT_MS
+            redelivery_interval_ms: redeliverySettings.intervalMs,
+            redelivery_run_bound_ms: redeliverySettings.runBoundMs,
           });
           // FIX-DATA-007 D8: side by side; neither loop's failure stops the other, and both must
           // end (the scheduler after releasing its lease) before any handle closes
