@@ -108,9 +108,9 @@ export const COMMAND_ENV = 'SERVICE_VERSION=$RAILWAY_GIT_COMMIT_SHA NODE_ENV=pro
  * The release pre-deploy step of `fixora-api` (D8): on Development and Staging, with the single
  * `DATABASE_URL`, kept as the release step by the owner's answer to OD-DEP-007-01 (FIX-DEP-007 D2)
  * and ordered before every worker by the workers' migration gate (FIX-DEP-007 D4, finding M13);
- * the single login stands until FIX-DEP-008 delivers the separate migration credential (finding
- * M8), and no later than the first Production release (Staging under the owner's OD-DEP-002-02,
- * FIX-DEP-002 D5). No `--` separator (pnpm 12).
+ * the single login stands there (Staging under the owner's OD-DEP-002-02, FIX-DEP-002 D5). Since
+ * FIX-DEP-008 (D-2, finding M8) the same command migrates with `DATABASE_MIGRATION_URL` whenever it
+ * is set, and with `APP_ENV=production` refuses to run without it. No `--` separator (pnpm 12).
  */
 export const PRE_DEPLOY_COMMAND = `${COMMAND_ENV} pnpm --filter @fixora/platform-database db:migrate --plan && ${COMMAND_ENV} pnpm --filter @fixora/platform-database db:migrate`;
 

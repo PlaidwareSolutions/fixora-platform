@@ -626,6 +626,8 @@ Raised by `docs/implementation/FIX-OPS-002-plan.md` (2026-11-30).
 
 **Decided 2026-12-01 (owner, round 34): option B, a provisional list the owner may edit** (`docs/01-business/founder-decisions/founder-round-34.md`, item 4).
 
+**Carried out 2026-12-01** by the round 34 Operations follow-up: `ESCALATION_REASONS` (`domains/operations/src/domain/value-objects/catalogue.ts`) holds the seven codes, composed by the bootstrap and the harnesses; any other code is still refused `OPERATIONS_ESCALATION_REASON_UNKNOWN`. Resolving an escalated case still needs a current assignment (FIX-OPS-003 D-4, `OPERATIONS_CASE_NOT_TAKEN`).
+
 - **Question.** When a staff member escalates an Operations case, which reasons may they record? `operations.ops_escalations.reason_code` is a closed code with no list (FIX-OPS-001 D-6).
 - **Why.** A list of reason codes is the founder's, as the staff-close reasons were (founder round 21, "Not decided here"; OD-SVC-003-03 round 25). An escalation reason is shown to staff and recorded in the audit history.
 - **Blocks.** `EscalateOpsCase` (built, refusing every reason); FIX-OPSW-010's escalate control.
@@ -773,6 +775,8 @@ Raised by `docs/implementation/FIX-OPS-002-plan.md` (Part 2, 2026-12-01). No fou
 ### G-OPS-002-5 Whether `ops_agent` holds the manual-action keys (lead; authority; raised by the FIX-OPS-002 Part 2 plan, D-25)
 
 **Decided 2026-12-01 (owner, round 34): option B** (`docs/01-business/founder-decisions/founder-round-34.md`). `ops_agent` holds propose, authorize and execute; execute still needs the kind's owning key and a recent sign-in.
+
+**Carried out 2026-12-01** by the round 34 Operations follow-up: a Customer & Identity migration (`identity-ops-agent-manual-action-permissions`) links the three keys to `ops_agent`; the seed pins, the authorization matrix and the FIX-OPS-005 Operations matrix hold it (an agent without a recent sign-in is still refused the execute, 401 `AUTH_RECENT_SIGN_IN_REQUIRED`).
 
 - **Gap.** OD-W8-03 B gives `ops_agent` "cases, queues, dispatch, credential reviews; no money, policy, role-change or account-closure action". The three manual-action keys are none of these by name, and the second-person duties apply to none of the three kinds.
 - **Options.** (A) `ops_agent` holds propose and authorize; execute stays `platform_admin` until the owner confirms. (B) `ops_agent` holds all three (the execute still needs the kind's owning key and a recent sign-in). (C) `platform_admin` only.
