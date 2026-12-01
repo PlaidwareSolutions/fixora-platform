@@ -144,6 +144,9 @@ export async function signInWithEmailCode(page: Page): Promise<void> {
 
 /** axe with the WCAG 2.2 AA rule tags (OD-W8-26 A), on the page as it is now. */
 export async function axe(page: Page): Promise<void> {
+  // a client-side navigation re-renders the head: wait for the title, so a scan in that gap does
+  // not report `document-title` (a page with no title still fails here)
+  await expect(page).toHaveTitle(/\S/);
   const results = await new AxeBuilder({ page })
     .withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'])
     .analyze();

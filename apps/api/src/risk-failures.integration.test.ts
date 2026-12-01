@@ -240,13 +240,20 @@ describe('FIX-RISK-005 failure and concurrency paths (AC-11)', () => {
   test('the effective-date job and the retire route race on one closed-window version to one retirement', async () => {
     const approved = await walk(a(), author, approver, name(4), { until: 'APPROVED' });
     const id = approved.policy_version_id as string;
+    // wide enough for the activation round trip on a slow runner
+    const effectiveTo = new Date(Date.now() + 2_000);
     const activated = await transition(a(), approver, 'activate', id, {
       expected_version: approved.version,
       reason: REASON,
-      effective_to: new Date(Date.now() + 400).toISOString(),
+      effective_to: effectiveTo.toISOString(),
     });
     expect(activated.status).toBe(200);
-    await new Promise((resolve) => setTimeout(resolve, 600));
+    // the job reads the Node clock: the window is awaited until that clock is past it, not slept
+    // through (a 400 ms window and a 600 ms pause let a slow activation or a slow runner decide
+    // the result; docs/implementation/ci-run-time-2026-11.md section 6)
+    while (Date.now() <= effectiveTo.getTime()) {
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    }
     const job = createPolicyEffectiveDateJob({
       database: a().database,
       outbox: createOutbox({ contracts: loadEventContracts({ repositoryRoot }) }),

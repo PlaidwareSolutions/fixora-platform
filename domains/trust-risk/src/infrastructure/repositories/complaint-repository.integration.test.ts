@@ -180,13 +180,20 @@ describe('FIX-RISK-008 the complaint tables and repository against a real Postgr
       const workOrderId = newId();
       const made = [];
       for (let index = 0; index < 3; index += 1) {
-        made.push((await open(complaint({ workOrderId }))).complaint.id);
+        made.push((await open(complaint({ workOrderId }))).complaint);
       }
       await open(complaint());
       const listed = await db().transaction((tx) =>
         complaintRepository.listByWorkOrder(tx, workOrderId, 2),
       );
-      expect(listed.map((row) => row.id)).toEqual([made[2], made[1]]);
+      // created_at is the database clock to the millisecond: quick inserts can share a tick, and
+      // the id tiebreak is a random UUID, so the expected order is the documented key (created_at
+      // descending, then id descending), not the insertion order (CI flake of 2026-11-28)
+      const newestFirst = [...made].sort(
+        (x, y) =>
+          y.createdAt.getTime() - x.createdAt.getTime() || (y.id < x.id ? -1 : y.id > x.id ? 1 : 0),
+      );
+      expect(listed.map((row) => row.id)).toEqual(newestFirst.slice(0, 2).map((row) => row.id));
     });
   });
 

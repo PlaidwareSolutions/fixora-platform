@@ -264,7 +264,8 @@ describe('FIX-ID-006 Part C privacy export, three domains end to end', () => {
     // stored (uncompressed) entries: the JSON is readable inside the archive
     expect(text).toContain('"section": "home-intelligence"');
     expect(text).toContain('77406');
-    expect(text).not.toContain('77407'); // another user's waitlist entry
+    // another user's waitlist entry, as a value of its own: a random UUID can hold these digits
+    expect(text).not.toMatch(/(?<![0-9a-f-])77407(?![0-9a-f-])/i);
     expect(text).toContain('"section": "diagnosis-ai"');
     expect(text).toContain('video/mp4');
     expect(text).toContain('"section": "engagement"');
