@@ -71,7 +71,7 @@ Break-by-hand (planned): gate admits without the key; the secret scan allows a `
 
 ## 5. Open decisions and gaps
 
-### 5.1 Part 2: the "send a test delivery" producer (FIX-ECO-004 hand-off)
+### 5.1 Part 2: the "send a test delivery" producer (FIX-ECO-004 hand-off; built, section 7)
 
 The hand-off makes this screen the only producer of `WEBHOOK_TEST`, created "through an Ecosystem operation, never a table write, only under the partner's current `WEBHOOK_TEST` entitlement". No route or operation exists, and `WEBHOOK_TEST` is not in the grant enum, so no partner can hold the entitlement yet. Part 2 adds, in one pull request: the Ecosystem operation and its staff route (a power action, `ecosystem.integration.configure`), `WEBHOOK_TEST` in the grant enum, a domain specification section 7 amendment, and the button on this screen. The requirement's "API Contracts: no new route" is superseded for that one route by the hand-off.
 
@@ -103,3 +103,26 @@ No blocker. Fixed in this pull request:
 - **n-1.** The unused `refreshOwn` parameter is gone.
 
 Recorded, not changed here: m-2 (the secret scan walks YAML by pattern, not by parser; it was shown to read nested schemas by the break-by-hand above), m-6 (browser cases still missing: endpoint retire refused in use, REFUSED or AMBIGUOUS test outcomes and retest, configure from DISABLED, an inbound reference, a version conflict), and n-2 to n-5 (a double read on coming back online, scope captured at mount, the 20-page read limit has no notice, a mismatched idempotency key is kept: the last is shared-layer behaviour).
+
+## 7. Part 2: the test delivery (the FIX-ECO-004 D-5 hand-off)
+
+### Decisions
+
+| # | Decision | Chosen | Rejected |
+| --- | --- | --- | --- |
+| P2-D1 | The operation | `SendTestDelivery` in Ecosystem (`application/commands/test-delivery-command.ts`): one `PENDING` `WEBHOOK_TEST` delivery to one unretired endpoint of an operating integration, under the partner's current `WEBHOOK_TEST` entitlement read `FOR SHARE` and `assertDeliveryCreatable`, one audit row, no event, no version moved. `source_event_id` is a fresh uuid per action, the subject is the integration under test, the instant is the action's (the hand-off's words) | Every endpoint of the integration at once (a staff member tests one destination); every integration of the partner (the health-event fan-out; a test is about one integration) |
+| P2-D2 | Publishing `WEBHOOK_TEST` | The four operations whose answers carry the key get `/v2` successors (`getPartnerEntitlementsV2`, `grantPartnerEntitlementV2`, `revokePartnerEntitlementV2`, `getWebhookDeliveryV2`); version 1 is retired in place and never answers the key (list omits it, grant refuses it, revoke answers not found and rolls back, delivery read answers not found). The contract check refuses widening a list clients read, and its remedy is a new versioned path, never an exemption (API specification section 31; the FIX-TECH-021 convention) | Widening version 1's enums (refused by `contracts:validate`, `OAS_BREAKING`); hiding test entitlements from staff (they could not be revoked from the screen) |
+| P2-D3 | The route | `POST /api/v1/manage/integrations/{id}/test-deliveries`, `ecosystem.integration.configure`, a power action, idempotent, not versioned (it moves no integration version, as the catalogue sync, FIX-ECO-002 D-7); body `{ webhook_endpoint_id }`; answers 201 with the delivery (`WebhookDeliveryV2Response`) | A new permission key (none is named; configure already governs endpoints and tests) |
+| P2-D4 | Refusals | `ECOSYSTEM_DELIVERY_NOT_PERMITTED` with reason `INTEGRATION_NOT_OPERATING` or `ENTITLEMENT_NOT_CURRENT` (the existing closed reasons of the delivery gate), `INTEGRATION_WEBHOOK_ENDPOINT_NOT_FOUND` for a retired or foreign endpoint; each decided before any row is written. The screen maps the first to a refetch | A new code |
+| P2-D5 | The screen | "Send a test delivery" per unretired endpoint, offered only with the configure key, while the integration is `ACTIVE` or `DEGRADED` and the partner holds a current `WEBHOOK_TEST` entitlement; `WEBHOOK_TEST` joins the grant list (version 2). The statement names the endpoint and the test event | Offering it always and letting the server refuse |
+
+None of these is a Constitution section 31 trigger. No ADR. Specification amendments: Ecosystem section 7 and API sections 23 and 31 (2026-12-01).
+
+### Implementation record
+
+- Ecosystem: `test-delivery-command.ts`; `sendTestDelivery` on the application's commands; `TEST_DELIVERY_REQUESTED_ACTION` and `TEST_EVENT_KEY` exported; the manifest lists `SendTestDelivery`.
+- API: the route and the four successors in `routes/ecosystem.ts`; the route-table test (30 routes), the power-action list and the pins; the authorization matrix grows to 30 rows; `ecosystem-test-delivery.integration.test.ts` proves the delivery's columns, the fresh source event, the audit row, no event and no version, the replay, each refusal writing nothing, the lane sending the partner contract with `WEBHOOK_TEST`, and version 1 never answering the key.
+- Contract: the route, the successors, four V2 schemas, the retired descriptions; the generated client.
+- Management: the screen calls the successors and `sendTestDelivery`; `SendTestDeliveryForm`; the refusal `delivery_not_permitted`; the source scans accept operation ids with digits; the stub serves version 2 only, so a version 1 call is a violation.
+- Results: Ecosystem unit 329 of 329; API unit 1,511 of 1,511; API integration: matrix and battery 666 of 666, test-delivery suite 4 of 4; Management unit 347 of 347; Management browser 75 of 75 (Chromium).
+- Break-by-hand: the not-operating check removed from the command (the refusals case fails); the version 1 key filter emptied in the routes (the retired-in-place case fails); the entitlement gate removed from the screen's test button (both Part 2 browser tests fail). Each restored and green.

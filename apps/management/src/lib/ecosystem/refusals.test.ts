@@ -16,7 +16,7 @@ const READS = new Set([
   'listPartners',
   'listIntegrations',
   'listAttentionItems',
-  'getPartnerEntitlements',
+  'getPartnerEntitlementsV2',
   'getIntegrationStatus',
 ]);
 
@@ -39,8 +39,8 @@ const api = (code: string, status = 409): ApiFailure => ({
 });
 
 describe('the Ecosystem refusals (FIX-MGMT-009 D-12)', () => {
-  it('the routes are the nineteen Ecosystem operations the screen calls', () => {
-    expect(ROUTES).toHaveLength(19);
+  it('the routes are the twenty Ecosystem operations the screen calls', () => {
+    expect(ROUTES).toHaveLength(20);
   });
 
   it('maps every ECOSYSTEM_ and INTEGRATION_ code the called routes declare, and no other', () => {
@@ -73,6 +73,7 @@ describe('the Ecosystem refusals (FIX-MGMT-009 D-12)', () => {
       'ECOSYSTEM_PRECONDITION_NOT_MET',
       'ECOSYSTEM_INTEGRATION_NOT_FOUND',
       'ECOSYSTEM_ATTENTION_ITEM_RESOLVED',
+      'ECOSYSTEM_DELIVERY_NOT_PERMITTED',
       'VERSION_CONFLICT',
     ]) {
       expect(ecosystemRefusalOf(api(code)).effect, code).toBe('refetch');

@@ -191,8 +191,8 @@ test.describe('the partners screen (FIX-MGMT-009)', () => {
       '/api/v1/manage/integrations/I/recover',
       '/api/v1/manage/integrations/I/credential-rotations',
       '/api/v1/manage/integrations/I/disable',
-      `/api/v1/manage/partners/${PARTNER_ID}/entitlements`,
-      `/api/v1/manage/partners/${PARTNER_ID}/entitlements/${ENTITLEMENT_ID}/revoke`,
+      `/api/v1/manage/partners/${PARTNER_ID}/entitlements/v2`,
+      `/api/v1/manage/partners/${PARTNER_ID}/entitlements/${ENTITLEMENT_ID}/revoke/v2`,
       `/api/v1/manage/integrations/attention-items/${ITEM_ID}/resolve`,
       '/api/v1/manage/integrations',
       '/api/v1/manage/partners',
@@ -286,6 +286,83 @@ test.describe('the partners screen (FIX-MGMT-009)', () => {
     // retiring the second one retires that one only
     await run(page, `retire-endpoint-${second ?? ''}`, 'The endpoint was retired');
     expect(es.integration().endpoints.map((e) => e.retired_at === null)).toEqual([true, false]);
+  });
+
+  test('a test delivery is offered only to an operating, entitled integration, and queues one WEBHOOK_TEST delivery (Part 2)', async ({
+    page,
+  }) => {
+    const es = new EcosystemStub();
+    const i = es.integration();
+    i.state = 'ACTIVE';
+    i.endpoints.push({
+      id: '71000000-0000-4000-8000-000000000001',
+      address: 'https://hooks.example/in/abc',
+      retired_at: null,
+      created_at: '2026-11-30T09:00:00.000Z',
+    });
+    await enter(page, es);
+    await ready(page);
+    const send = `test-delivery-${i.endpoints[0]?.id ?? ''}`;
+    // no WEBHOOK_TEST entitlement yet: nothing is offered
+    await expect(panel(page, send)).toHaveCount(0);
+    await page.getByLabel('Entitlement to grant to Scripted partner').selectOption('WEBHOOK_TEST');
+    await page.getByLabel('Reason code for the grant to Scripted partner').fill('TEST_DELIVERIES');
+    await run(page, `grant-${PARTNER_ID}`, 'The entitlement was granted');
+    // the statement names the endpoint and the test event; the send queues one delivery
+    const statement = await review(page, send);
+    await expect(statement).toContainText('WEBHOOK_TEST');
+    await expect(statement).toContainText('https://hooks.example (registered 2026-11-30');
+    await panel(page, send)
+      .getByRole('button', { name: /^Confirm: / })
+      .click();
+    await expect(page.getByTestId('outcome')).toContainText('The test delivery was queued');
+    expect(es.deliveries.map((d) => [d.event_type, d.webhook_endpoint_id, d.state])).toEqual([
+      ['WEBHOOK_TEST', i.endpoints[0]?.id, 'PENDING'],
+    ]);
+    // the version 2 routes only; the body names the endpoint and nothing else
+    expect(es.violations).toEqual([]);
+    expect(posts(es).at(-1)?.path).toBe(`${I}/test-deliveries`);
+    expect(posts(es).at(-1)?.body).toEqual({ webhook_endpoint_id: i.endpoints[0]?.id });
+  });
+
+  test('a test delivery the server no longer permits reads the page again and queues nothing (Part 2)', async ({
+    page,
+  }) => {
+    expectConsoleErrors(REFUSED_STATUS);
+    const es = new EcosystemStub();
+    const i = es.integration();
+    i.state = 'ACTIVE';
+    i.endpoints.push({
+      id: '71000000-0000-4000-8000-000000000001',
+      address: 'https://hooks.example/in/abc',
+      retired_at: null,
+      created_at: '2026-11-30T09:00:00.000Z',
+    });
+    es.entitlements.push({
+      id: '73000000-0000-4000-8000-000000000009',
+      partner_id: PARTNER_ID,
+      entitlement_key: 'WEBHOOK_TEST',
+      current: true,
+      grant_reason_code: 'TEST_DELIVERIES',
+      granted_at: '2026-11-30T09:00:00.000Z',
+      revoke_reason_code: null,
+      revoked_at: null,
+      version: 1,
+    });
+    await enter(page, es);
+    await ready(page);
+    const send = `test-delivery-${i.endpoints[0]?.id ?? ''}`;
+    await review(page, send);
+    // the entitlement is revoked by someone else meanwhile
+    const held = es.entitlements.at(-1);
+    if (held !== undefined) held.current = false;
+    await panel(page, send)
+      .getByRole('button', { name: /^Confirm: / })
+      .click();
+    await expect(page.locator('[data-refusal="delivery_not_permitted"]')).toBeVisible();
+    expect(es.deliveries).toEqual([]);
+    // read again: the partner no longer holds it, so no test is offered
+    await expect(panel(page, send)).toHaveCount(0);
   });
 
   test('without a recent sign-in the sign-in opens in place, the reason is kept, and the same request is sent after (AC-3)', async ({

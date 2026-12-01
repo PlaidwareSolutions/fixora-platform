@@ -2,7 +2,7 @@
 
 import type {
   AttentionItemResponse,
-  EntitlementResponse,
+  EntitlementV2Response,
   IntegrationStatusResponse,
   PartnerSummary,
 } from '@fixora/api-client';
@@ -42,6 +42,7 @@ import {
   RetireEndpointForm,
   RevokeEntitlementForm,
   RotateCredentialForm,
+  SendTestDeliveryForm,
   TestForm,
 } from './ecosystem-forms';
 
@@ -113,7 +114,7 @@ function Entitlements({
 }: {
   readonly context: FormContext | undefined;
   readonly partner: PartnerSummary;
-  readonly entitlements: readonly EntitlementResponse[];
+  readonly entitlements: readonly EntitlementV2Response[];
   readonly keys: Keys;
 }) {
   const current = entitlements.filter((e) => e.current);
@@ -189,10 +190,13 @@ function IntegrationView({
   context,
   integration,
   keys,
+  testEntitled,
 }: {
   readonly context: FormContext | undefined;
   readonly integration: IntegrationStatusResponse;
   readonly keys: Keys;
+  /** Whether the partner holds a current `WEBHOOK_TEST` entitlement (FIX-MGMT-009 Part 2). */
+  readonly testEntitled: boolean;
 }) {
   const { state } = integration;
   const live = integration.endpoints.filter((e) => e.retired_at === null);
@@ -293,6 +297,16 @@ function IntegrationView({
             />
           ))}
           <RotateCredentialForm context={context} integration={integration} />
+          {testEntitled && (state === 'ACTIVE' || state === 'DEGRADED')
+            ? live.map((e) => (
+                <SendTestDeliveryForm
+                  key={e.id}
+                  context={context}
+                  integration={integration}
+                  endpoint={e}
+                />
+              ))
+            : null}
           {state === 'DRAFT' || state === 'FAILED' || state === 'DISABLED' ? (
             <ConfigureForm context={context} integration={integration} />
           ) : null}
@@ -387,6 +401,9 @@ function PartnerView({
                   context={context}
                   integration={integration}
                   keys={keys}
+                  testEntitled={state.data.entitlements.some(
+                    (e) => e.entitlement_key === 'WEBHOOK_TEST' && e.current,
+                  )}
                 />
               ))}
               {context === undefined || !keys.configure ? null : (

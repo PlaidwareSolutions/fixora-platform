@@ -1,6 +1,6 @@
 'use client';
 
-import type { EntitlementResponse, IntegrationStatusResponse } from '@fixora/api-client';
+import type { EntitlementV2Response, IntegrationStatusResponse } from '@fixora/api-client';
 
 import {
   Command as CommonCommand,
@@ -39,6 +39,7 @@ import {
   retireEndpoint,
   revokeEntitlement,
   rotateCredential,
+  sendTestDelivery,
   testIntegration,
 } from '../../lib/ecosystem/ecosystem-api';
 import { ENTITLEMENT_KEYS, ENTITLEMENT_TEXT } from '../../lib/ecosystem/entitlements';
@@ -280,7 +281,7 @@ export function RevokeEntitlementForm({
   partnerName,
 }: {
   readonly context: FormContext;
-  readonly entitlement: EntitlementResponse;
+  readonly entitlement: EntitlementV2Response;
   readonly partnerName: string;
 }) {
   const id = `revoke-${entitlement.id}`;
@@ -636,6 +637,48 @@ export function RetireEndpointForm({
       done={(data, replayed) => ({
         title: 'The endpoint was retired',
         detail: `${after(data)}${applied(replayed)}`,
+      })}
+    />
+  );
+}
+
+/**
+ * `sendTestDelivery` (FIX-MGMT-009 Part 2): one signed `WEBHOOK_TEST` delivery to one endpoint,
+ * queued for the integration lane. Offered only while the integration operates and the partner holds
+ * a current `WEBHOOK_TEST` entitlement; the server checks both again and decides.
+ */
+export function SendTestDeliveryForm({
+  context,
+  integration,
+  endpoint,
+}: {
+  readonly context: FormContext;
+  readonly integration: Status;
+  readonly endpoint: Status['endpoints'][number];
+}) {
+  const id = `test-delivery-${endpoint.id}`;
+  return (
+    <Command
+      context={context}
+      id={id}
+      reportAs="send_test_delivery"
+      title={`Send a test delivery to ${endpointName(endpoint)}`}
+      level={4}
+      statement={
+        <>
+          <p>
+            This queues one signed test delivery (WEBHOOK_TEST) of {integration.adapter_key} to the
+            endpoint {endpointName(endpoint)}. It is sent like any other delivery, so it may take a
+            moment, and it is retried if the partner does not answer. Nothing else changes.
+          </p>
+          <p>{POWER}</p>
+        </>
+      }
+      valid
+      send={() => sendTestDelivery(context.deps, integration.id, endpoint.id)}
+      done={(data, replayed) => ({
+        title: 'The test delivery was queued',
+        detail: `Its state is ${data.state}.${applied(replayed)}`,
       })}
     />
   );

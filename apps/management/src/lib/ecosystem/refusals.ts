@@ -30,7 +30,8 @@ export type EcosystemRefusalId =
   | 'credential_unresolvable'
   | 'adapter_missing'
   | 'endpoint_refused'
-  | 'endpoint_in_use';
+  | 'endpoint_in_use'
+  | 'delivery_not_permitted';
 
 export type EcosystemRefusal = Refusal<EcosystemRefusalId>;
 
@@ -53,6 +54,9 @@ export const ECOSYSTEM_CODES: Readonly<Record<string, Mapped<EcosystemRefusalId>
   INTEGRATION_ADAPTER_NOT_COMPOSED: { id: 'adapter_missing', effect: 'keep' },
   INTEGRATION_ENDPOINT_REFUSED: { id: 'endpoint_refused', effect: 'keep' },
   INTEGRATION_ENDPOINT_IN_USE: { id: 'endpoint_in_use', effect: 'keep' },
+  // FIX-MGMT-009 Part 2: the test delivery's integration stopped operating, or the partner's
+  // WEBHOOK_TEST entitlement is not current: the page is read again to show which
+  ECOSYSTEM_DELIVERY_NOT_PERMITTED: { id: 'delivery_not_permitted', effect: 'refetch' },
 });
 
 export const ecosystemRefusalOf = (failure: ApiFailure): EcosystemRefusal =>
@@ -110,6 +114,10 @@ const OWN_COPY: Readonly<Record<EcosystemRefusalId, RefusalCopy>> = Object.freez
   endpoint_in_use: {
     title: 'That endpoint is in use (INTEGRATION_ENDPOINT_IN_USE)',
     body: 'An unretired signing reference still names it, or it is retired. Nothing was written.',
+  },
+  delivery_not_permitted: {
+    title: 'A test delivery is not permitted now',
+    body: 'The integration must be active or degraded, and the partner must hold a current WEBHOOK_TEST entitlement. Nothing was queued. The page was read again: check both.',
   },
 });
 

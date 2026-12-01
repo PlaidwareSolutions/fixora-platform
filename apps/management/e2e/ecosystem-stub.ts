@@ -137,6 +137,7 @@ const FIELDS: Record<string, readonly string[]> = {
   'webhook-endpoints': ['expected_version', 'url'],
   'retire-endpoint': ['expected_version'],
   'credential-rotations': ['expected_version', 'add', 'retire_reference_id'],
+  'test-delivery': ['webhook_endpoint_id'],
   resolve: ['resolution_code'],
 };
 
@@ -209,6 +210,17 @@ export class EcosystemStub {
     },
   ];
   readonly requests: Recorded[] = [];
+  /** The test deliveries queued (FIX-MGMT-009 Part 2). */
+  readonly deliveries: {
+    id: string;
+    integration_id: string;
+    webhook_endpoint_id: string;
+    event_type: string;
+    state: string;
+    state_changed_at: string;
+    version: number;
+    created_at: string;
+  }[] = [];
   readonly violations: string[] = [];
   /** False: every command is refused as a power action without a recent sign-in. */
   recentSignIn = true;
@@ -322,7 +334,7 @@ export class EcosystemStub {
     if (p === '/api/v1/manage/integrations/attention-items') {
       return ok({ items: this.items.filter((i) => i.state === 'OPEN'), next_after: null });
     }
-    const entitlements = /^\/api\/v1\/manage\/partners\/([0-9a-f-]{36})\/entitlements$/.exec(p);
+    const entitlements = /^\/api\/v1\/manage\/partners\/([0-9a-f-]{36})\/entitlements\/v2$/.exec(p);
     if (entitlements !== null) {
       return ok({
         items: this.entitlements
@@ -344,10 +356,11 @@ export class EcosystemStub {
   private route(path: string): { kind: string; ids: string[] } | undefined {
     if (path === '/api/v1/manage/partners') return { kind: 'create-partner', ids: [] };
     if (path === '/api/v1/manage/integrations') return { kind: 'create-integration', ids: [] };
-    const grant = /^\/api\/v1\/manage\/partners\/([0-9a-f-]{36})\/entitlements$/.exec(path);
+    // FIX-MGMT-009 Part 2: the version 2 entitlement routes only; version 1 is a violation
+    const grant = /^\/api\/v1\/manage\/partners\/([0-9a-f-]{36})\/entitlements\/v2$/.exec(path);
     if (grant !== null) return { kind: 'grant', ids: [grant[1] ?? ''] };
     const revoke =
-      /^\/api\/v1\/manage\/partners\/([0-9a-f-]{36})\/entitlements\/([0-9a-f-]{36})\/revoke$/.exec(
+      /^\/api\/v1\/manage\/partners\/([0-9a-f-]{36})\/entitlements\/([0-9a-f-]{36})\/revoke\/v2$/.exec(
         path,
       );
     if (revoke !== null) return { kind: 'revoke', ids: [revoke[1] ?? '', revoke[2] ?? ''] };
@@ -360,6 +373,8 @@ export class EcosystemStub {
       );
     if (retire !== null)
       return { kind: 'retire-endpoint', ids: [retire[1] ?? '', retire[2] ?? ''] };
+    const test = /^\/api\/v1\/manage\/integrations\/([0-9a-f-]{36})\/test-deliveries$/.exec(path);
+    if (test !== null) return { kind: 'test-delivery', ids: [test[1] ?? ''] };
     const move =
       /^\/api\/v1\/manage\/integrations\/([0-9a-f-]{36})\/(configure|test|activate|degrade|recover|disable|webhook-endpoints|credential-rotations)$/.exec(
         path,
@@ -477,9 +492,46 @@ export class EcosystemStub {
         this.integrations.push(integration);
         return ok(this.status(integration), 201);
       }
+      case 'test-delivery':
+        return this.testDelivery(first, body, now);
       default:
         return this.integrationCommand(route.kind, first, second, body, now);
     }
+  }
+
+  /**
+   * `sendTestDelivery` (FIX-MGMT-009 Part 2) as the server decides it: an unretired endpoint of this
+   * integration, an operating integration and a current WEBHOOK_TEST entitlement, else refused; one
+   * PENDING delivery, and no version moves.
+   */
+  private testDelivery(id: string, body: Record<string, unknown>, now: string): ApiAnswer {
+    const i = this.integrations.find((x) => x.id === id);
+    if (i === undefined) return err(404, 'ECOSYSTEM_INTEGRATION_NOT_FOUND');
+    const endpoint = i.endpoints.find((e) => e.id === body.webhook_endpoint_id);
+    if (endpoint?.retired_at !== null) {
+      return err(404, 'INTEGRATION_WEBHOOK_ENDPOINT_NOT_FOUND');
+    }
+    if (i.state !== 'ACTIVE' && i.state !== 'DEGRADED') {
+      return err(422, 'ECOSYSTEM_DELIVERY_NOT_PERMITTED', { reason: 'INTEGRATION_NOT_OPERATING' });
+    }
+    const entitled = this.entitlements.some(
+      (e) => e.partner_id === i.partner_id && e.current && e.entitlement_key === 'WEBHOOK_TEST',
+    );
+    if (!entitled) {
+      return err(422, 'ECOSYSTEM_DELIVERY_NOT_PERMITTED', { reason: 'ENTITLEMENT_NOT_CURRENT' });
+    }
+    const delivery = {
+      id: newId('75000000'),
+      integration_id: i.id,
+      webhook_endpoint_id: endpoint.id,
+      event_type: 'WEBHOOK_TEST',
+      state: 'PENDING',
+      state_changed_at: now,
+      version: 1,
+      created_at: now,
+    };
+    this.deliveries.push(delivery);
+    return ok(delivery, 201);
   }
 
   private integrationCommand(

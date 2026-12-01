@@ -1,11 +1,12 @@
 import type {
   AttentionItemResponse,
-  EntitlementResponse,
+  EntitlementV2Response,
   IntegrationStatusResponse,
   IntegrationSummary,
   IntegrationTestResponse,
   PartnerResponse,
   PartnerSummary,
+  WebhookDeliveryV2Response,
 } from '@fixora/api-client';
 
 import {
@@ -118,7 +119,7 @@ export async function readOverview(
 }
 
 export interface PartnerDetail {
-  readonly entitlements: readonly EntitlementResponse[];
+  readonly entitlements: readonly EntitlementV2Response[];
   /** Each of the partner's integrations as `getIntegrationStatus` answers, in the order asked. */
   readonly statuses: readonly IntegrationStatusResponse[];
 }
@@ -129,7 +130,7 @@ export async function readPartnerDetail(
   integrationIds: readonly string[],
 ): Promise<EcosystemResult<PartnerDetail>> {
   const entitlements = await readWith(deps, ecosystemRefusalOf, (correlationId) =>
-    deps.api.call('getPartnerEntitlements', { params: { partnerId }, correlationId }),
+    deps.api.call('getPartnerEntitlementsV2', { params: { partnerId }, correlationId }),
   );
   if (!entitlements.ok) return entitlements;
   const statuses: IntegrationStatusResponse[] = [];
@@ -165,18 +166,18 @@ export function grantEntitlement(
   partnerId: string,
   entitlementKey: EntitlementKey,
   reasonCode: string,
-): Promise<EcosystemResult<EntitlementResponse>> {
+): Promise<EcosystemResult<EntitlementV2Response>> {
   const body = { entitlement_key: entitlementKey, reason_code: reasonCode };
   return submit(deps, ecosystemRefusalOf, `${PARTNERS_SCOPE}:grant:${partnerId}`, body, (intent) =>
-    deps.api.call('grantPartnerEntitlement', { params: { partnerId }, body, ...keyed(intent) }),
+    deps.api.call('grantPartnerEntitlementV2', { params: { partnerId }, body, ...keyed(intent) }),
   );
 }
 
 export function revokeEntitlement(
   deps: CommandDeps,
-  entitlement: Pick<EntitlementResponse, 'id' | 'partner_id' | 'version'>,
+  entitlement: Pick<EntitlementV2Response, 'id' | 'partner_id' | 'version'>,
   reasonCode: string,
-): Promise<EcosystemResult<EntitlementResponse>> {
+): Promise<EcosystemResult<EntitlementV2Response>> {
   const body = { expected_version: entitlement.version, reason_code: reasonCode };
   return submit(
     deps,
@@ -184,7 +185,7 @@ export function revokeEntitlement(
     `${PARTNERS_SCOPE}:revoke:${entitlement.id}`,
     body,
     (intent) =>
-      deps.api.call('revokePartnerEntitlement', {
+      deps.api.call('revokePartnerEntitlementV2', {
         params: { partnerId: entitlement.partner_id, entitlementId: entitlement.id },
         body,
         ...keyed(intent),
@@ -314,6 +315,31 @@ export function retireEndpoint(
     (intent) =>
       deps.api.call('retireWebhookEndpoint', {
         params: { integrationId, endpointId },
+        body,
+        ...keyed(intent),
+      }),
+  );
+}
+
+/**
+ * `sendTestDelivery` (FIX-MGMT-009 Part 2): one signed `WEBHOOK_TEST` delivery to one unretired
+ * endpoint, queued for the integration lane. The server refuses it unless the integration operates
+ * and the partner holds a current `WEBHOOK_TEST` entitlement; it moves no version, so none is sent.
+ */
+export function sendTestDelivery(
+  deps: CommandDeps,
+  integrationId: string,
+  endpointId: string,
+): Promise<EcosystemResult<WebhookDeliveryV2Response>> {
+  const body = { webhook_endpoint_id: endpointId };
+  return submit(
+    deps,
+    ecosystemRefusalOf,
+    `${PARTNERS_SCOPE}:test-delivery:${endpointId}`,
+    body,
+    (intent) =>
+      deps.api.call('sendTestDelivery', {
+        params: { integrationId },
         body,
         ...keyed(intent),
       }),

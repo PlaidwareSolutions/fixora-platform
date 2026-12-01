@@ -65,6 +65,7 @@ getOpsCaseSlaStatus
 getOverrideHistory
 getPartner
 getPartnerEntitlements
+getPartnerEntitlementsV2
 getPaymentAsStaff
 getPayoutAsStaff
 getPolicyDecision
@@ -74,8 +75,10 @@ getRetentionHolds
 getUser
 getWaitlistDemand
 getWebhookDelivery
+getWebhookDeliveryV2
 getWorkOrderAsStaff
 grantPartnerEntitlement
+grantPartnerEntitlementV2
 grantPropertyAccess
 listAttentionItems
 listAuditEvents
@@ -148,9 +151,11 @@ retireWebhookEndpoint
 revealUserContactDetails
 reviseTechnicianSkills
 revokePartnerEntitlement
+revokePartnerEntitlementV2
 revokeRole
 rotateIntegrationCredential
 routeHeldCaseToReview
+sendTestDelivery
 startClaimRemediation
 startComplaintInvestigation
 startCredentialVerification

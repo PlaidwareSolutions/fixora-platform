@@ -101,6 +101,8 @@ const POWER_ACTIONS = [
   'executeOpsManualAction',
   // FIX-ECO-002 D-3
   'grantPartnerEntitlement',
+  // FIX-MGMT-009 Part 2 (P2-D2): the successor
+  'grantPartnerEntitlementV2',
   // FIX-ECO-002 D-3
   'mapExternalIdentifier',
   'overrideEligibilityBlock',
@@ -145,9 +147,14 @@ const POWER_ACTIONS = [
   'reviseTechnicianSkills',
   // FIX-ECO-002 D-3
   'revokePartnerEntitlement',
+  // FIX-MGMT-009 Part 2 (P2-D2): the successor
+  'revokePartnerEntitlementV2',
   'revokeRole',
   // FIX-ECO-002 D-3
   'rotateIntegrationCredential',
+  // FIX-MGMT-009 Part 2 (as FIX-ECO-002 D-3): a test delivery to a partner is an Ecosystem staff
+  // mutation
+  'sendTestDelivery',
   'suspendUser',
   // FIX-ECO-002 D-3
   'syncExternalCatalog',

@@ -74,7 +74,7 @@ describe('source scans', () => {
     // shell since FIX-SEC-005 Part 2b and scanned there (packages/staff-shell/src/source-scan.test.ts)
     const loose = SOURCES.flatMap(({ path, text }) =>
       [...text.matchAll(/\.call\(([\s\S]{0,40})/g)]
-        .filter((m) => !/^\s*'[A-Za-z]+'/.test(m[1] ?? ''))
+        .filter((m) => !/^\s*'[A-Za-z][A-Za-z0-9]*'/.test(m[1] ?? ''))
         .map((m) => `${path}:${(m[1] ?? '').trim().split(/\s/)[0] ?? ''}`),
     );
     expect(loose).toEqual([]);
@@ -82,7 +82,9 @@ describe('source scans', () => {
 
   it('calls exactly the operations of the shell and the built screens, only from lib/ (FIX-MGMT-001 section 3.3; FIX-MGMT-002 D-2; FIX-MGMT-003 D-2; FIX-MGMT-004 D-3; FIX-MGMT-005 D-2)', () => {
     const calls = SOURCES.flatMap(({ path, text }) =>
-      [...text.matchAll(/\.call\(\s*'([A-Za-z]+)'/g)].map((m) => `${path}:${m[1] ?? ''}`),
+      [...text.matchAll(/\.call\(\s*'([A-Za-z][A-Za-z0-9]*)'/g)].map(
+        (m) => `${path}:${m[1] ?? ''}`,
+      ),
     ).sort();
     expect(calls).toEqual(
       [
@@ -119,11 +121,13 @@ describe('source scans', () => {
         'lib/ecosystem/ecosystem-api.ts:listPartners',
         'lib/ecosystem/ecosystem-api.ts:listIntegrations',
         'lib/ecosystem/ecosystem-api.ts:listAttentionItems',
-        'lib/ecosystem/ecosystem-api.ts:getPartnerEntitlements',
+        'lib/ecosystem/ecosystem-api.ts:getPartnerEntitlementsV2',
         'lib/ecosystem/ecosystem-api.ts:getIntegrationStatus',
         'lib/ecosystem/ecosystem-api.ts:createPartner',
-        'lib/ecosystem/ecosystem-api.ts:grantPartnerEntitlement',
-        'lib/ecosystem/ecosystem-api.ts:revokePartnerEntitlement',
+        'lib/ecosystem/ecosystem-api.ts:grantPartnerEntitlementV2',
+        'lib/ecosystem/ecosystem-api.ts:revokePartnerEntitlementV2',
+        // FIX-MGMT-009 Part 2: the test delivery, and the version 2 entitlement routes above
+        'lib/ecosystem/ecosystem-api.ts:sendTestDelivery',
         'lib/ecosystem/ecosystem-api.ts:createIntegration',
         'lib/ecosystem/ecosystem-api.ts:configureIntegration',
         'lib/ecosystem/ecosystem-api.ts:testIntegration',
@@ -190,7 +194,7 @@ describe('source scans', () => {
   it('forwards exactly the operations the app calls, and nothing else (FIX-SEC-005 D8, P2-D2)', async () => {
     const called = new Set(
       SOURCES.flatMap(({ text }) =>
-        [...text.matchAll(/\.call\(\s*'([A-Za-z]+)'/g)].map((m) => m[1] ?? ''),
+        [...text.matchAll(/\.call\(\s*'([A-Za-z][A-Za-z0-9]*)'/g)].map((m) => m[1] ?? ''),
       ),
     );
     const { FORWARDED_OPERATION_IDS } = await import('./server/forwarded-operations');

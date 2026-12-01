@@ -337,10 +337,11 @@ describe('the partners screen: permissions and operations (FIX-MGMT-009 D-1, D-2
 
   it.each([
     ['listPartners', 'ecosystem.partner.read'],
-    ['getPartnerEntitlements', 'ecosystem.partner.read'],
+    ['getPartnerEntitlementsV2', 'ecosystem.partner.read'],
     ['createPartner', 'ecosystem.partner.create'],
-    ['grantPartnerEntitlement', 'ecosystem.entitlement.change'],
-    ['revokePartnerEntitlement', 'ecosystem.entitlement.change'],
+    ['grantPartnerEntitlementV2', 'ecosystem.entitlement.change'],
+    ['revokePartnerEntitlementV2', 'ecosystem.entitlement.change'],
+    ['sendTestDelivery', 'ecosystem.integration.configure'],
     ['listIntegrations', 'ecosystem.integration.read'],
     ['getIntegrationStatus', 'ecosystem.integration.read'],
     ['createIntegration', 'ecosystem.integration.configure'],

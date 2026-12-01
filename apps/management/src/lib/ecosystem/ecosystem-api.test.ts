@@ -18,6 +18,7 @@ import {
   retireEndpoint,
   revokeEntitlement,
   rotateCredential,
+  sendTestDelivery,
   testIntegration,
 } from './ecosystem-api';
 import { ENTITLEMENT_KEYS } from './entitlements';
@@ -59,6 +60,16 @@ const entitlement = {
   revoke_reason_code: null,
   revoked_at: null,
   version: 2,
+};
+const delivery = {
+  id: '75000000-0000-4000-8000-000000000001',
+  integration_id: INTEGRATION,
+  webhook_endpoint_id: ENDPOINT,
+  event_type: 'WEBHOOK_TEST',
+  state: 'PENDING',
+  state_changed_at: AT,
+  version: 1,
+  created_at: AT,
 };
 const item = {
   id: ITEM,
@@ -113,7 +124,7 @@ describe('the partner and integration reads (FIX-MGMT-009 D-3)', () => {
       data: { entitlements: [entitlement], statuses: [status] },
     });
     expect(seen.map((s) => s.url)).toEqual([
-      `${BASE}/partners/${PARTNER}/entitlements`,
+      `${BASE}/partners/${PARTNER}/entitlements/v2`,
       `${BASE}/integrations/${INTEGRATION}`,
     ]);
   });
@@ -135,6 +146,7 @@ describe('the partner and integration commands (FIX-MGMT-009 D-2, D-4)', () => {
       ok(status, 201),
       ...Array.from({ length: 9 }, () => ok(status)),
       ok({ outcome: 'PASSED', integration: summary }),
+      ok(delivery, 201),
       ok({ ...item, state: 'RESOLVED', resolution_code: 'DONE' }),
     ];
     const { deps, seen } = await setup(answers);
@@ -166,18 +178,19 @@ describe('the partner and integration commands (FIX-MGMT-009 D-2, D-4)', () => {
       },
     });
     await testIntegration(deps, integration);
+    await sendTestDelivery(deps, INTEGRATION, ENDPOINT);
     await resolveAttentionItem(deps, ITEM, 'DONE');
     const I = `${BASE}/integrations/${INTEGRATION}`;
     expect(seen.map((s) => [s.method, s.url, s.body])).toEqual([
       ['POST', `${BASE}/partners`, { partner_key: 'scripted', display_name: 'Scripted' }],
       [
         'POST',
-        `${BASE}/partners/${PARTNER}/entitlements`,
+        `${BASE}/partners/${PARTNER}/entitlements/v2`,
         { entitlement_key: 'INTEGRATION_ACTIVATED', reason_code: 'TEST' },
       ],
       [
         'POST',
-        `${BASE}/partners/${PARTNER}/entitlements/${ENTITLEMENT}/revoke`,
+        `${BASE}/partners/${PARTNER}/entitlements/${ENTITLEMENT}/revoke/v2`,
         { expected_version: 2, reason_code: 'DONE' },
       ],
       ['POST', `${BASE}/integrations`, { partner_id: PARTNER, adapter_key: 'scripted-webhook' }],
@@ -211,6 +224,8 @@ describe('the partner and integration commands (FIX-MGMT-009 D-2, D-4)', () => {
         },
       ],
       ['POST', `${I}/test`, { expected_version: 4 }],
+      // FIX-MGMT-009 Part 2: the endpoint only, no version (it moves none)
+      ['POST', `${I}/test-deliveries`, { webhook_endpoint_id: ENDPOINT }],
       ['POST', `${BASE}/integrations/attention-items/${ITEM}/resolve`, { resolution_code: 'DONE' }],
     ]);
     for (const s of seen) expect(keyOf(s), s.url).toMatch(/^[0-9a-f-]{36}$/);
@@ -253,10 +268,10 @@ describe('the partner and integration commands (FIX-MGMT-009 D-2, D-4)', () => {
 });
 
 describe('the closed entitlement list (OD-W10-12 A, D-7)', () => {
-  it('is the contract enum of GrantEntitlementRequest, exactly', () => {
+  it('is the contract enum of GrantEntitlementV2Request, exactly', () => {
     const root = join(import.meta.dirname, '..', '..', '..', '..', '..');
     const contract = readFileSync(join(root, 'contracts', 'api', 'openapi.yaml'), 'utf8');
-    const at = contract.indexOf('    GrantEntitlementRequest:\n');
+    const at = contract.indexOf('    GrantEntitlementV2Request:\n');
     const block = contract.slice(
       contract.indexOf('enum:', at),
       contract.indexOf('reason_code:', contract.indexOf('entitlement_key:', at)),
