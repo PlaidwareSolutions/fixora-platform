@@ -127,8 +127,20 @@ and sends the same request again after. Record: `docs/implementation/FIX-MGMT-00
 scope and window (`listPolicyVersions`), a version's values on request (`getPolicyVersion`), and, for a
 holder of `policy-version.create`, a draft form generated from the policy's declared parameters
 (`listPolicies` `parameters`; OD-W8-21 A, no free JSON) with the scope, the optional window and the
-governed placeholder ("not decided yet"). No control edits a version. Validating, approving,
-activating and retiring are FIX-MGMT-005. Record: `docs/implementation/FIX-MGMT-004-plan.md`.
+governed placeholder ("not decided yet"). No control edits a version's content. Record:
+`docs/implementation/FIX-MGMT-004-plan.md`.
+
+## The policy lifecycle (FIX-MGMT-005)
+
+On the same screen, "Move a version on" offers each version's next steps (ADR-0010 PE-12) to the
+holder of each step's permission: validate a draft (`validatePolicyVersion`), approve a validated one
+(`approvePolicyVersion`; the server refuses its author outside Development, PE-19), activate an
+approved one (`activatePolicyVersion`; the statement names the version it replaces and refuses a
+back-dated start before sending), retire an active one or abandon one never active
+(`retirePolicyVersion`). All but validate take a reason and are power actions (a sign-in from the last
+15 minutes, offered in place). "Simulate a request" (`previewPolicy`, `policy.preview`) shows what the
+version in force answers and records nothing; it cannot evaluate a draft (G-RISK-014-1), and its
+context is typed as JSON (G-MGMT-005-1). Record: `docs/implementation/FIX-MGMT-005-plan.md`.
 
 ## Pages hold no data
 
