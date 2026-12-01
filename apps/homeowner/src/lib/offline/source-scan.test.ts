@@ -57,4 +57,37 @@ describe('what may keep data on the device', () => {
       );
     }
   });
+
+  /** The body of a top-level function component, up to the next top-level function. */
+  function body(file: string, name: string): string {
+    const source = readFileSync(join(SRC, file), 'utf8');
+    const start = source.indexOf(`function ${name}(`);
+    expect(start, `${file} ${name}`).toBeGreaterThan(-1);
+    const next = source.slice(start + 1).search(/\n(export )?function /);
+    return next === -1 ? source.slice(start) : source.slice(start, start + 1 + next);
+  }
+
+  it('T-SC-4 both lists of the person homes retain only the listed homes (review M-1)', () => {
+    expect(body('components/property/property-screens.tsx', 'PropertyList')).toContain(
+      'useRetainKept(state);',
+    );
+    expect(body('components/history/history-screen.tsx', 'ChooseHome')).toContain(
+      'useRetainKept(state);',
+    );
+  });
+
+  it('T-SC-5 the screen hook decides nothing itself: it calls the tested controller', () => {
+    const hook = readFileSync(join(SRC, 'lib/offline/use-kept-read.ts'), 'utf8');
+    for (const call of ['loadKept(', 'settleKept(', 'retainListed(']) expect(hook).toContain(call);
+    for (const decision of [
+      'freshAnswer(',
+      'forgetsKept(',
+      '.keep(',
+      '.forget(',
+      '.read(',
+      '.retain(',
+    ]) {
+      expect(hook, decision).not.toContain(decision);
+    }
+  });
 });

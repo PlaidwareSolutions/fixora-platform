@@ -157,6 +157,7 @@ function isText(value) {
 function readable(record, kind, id) {
   if (!record || typeof record !== 'object' || Array.isArray(record)) return false;
   if (record.v !== KEPT_VERSION || record.kind !== kind || record.propertyId !== id) return false;
+  if (typeof record.owner !== 'string' || !/^[0-9a-f]{64}$/.test(record.owner)) return false;
   if (!isText(record.heading) || !isText(record.confirmedText)) return false;
   if (record.name !== null && !isText(record.name)) return false;
   if (typeof record.keepUntil !== 'string' || !(Date.parse(record.keepUntil) > Date.now())) return false;

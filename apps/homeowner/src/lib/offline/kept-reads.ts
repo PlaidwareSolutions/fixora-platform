@@ -77,11 +77,32 @@ export interface KeptPage {
   readonly blocks: readonly KeptBlock[];
 }
 
-export type KeptRejection = 'unknown_version' | 'malformed';
+/** Why a stored record was not shown: closed codes for `kept_read_rejected`. */
+export type KeptRejection = 'unknown_version' | 'malformed' | 'another_person';
 
 export type ParsedKept =
   | { readonly ok: true; readonly page: KeptPage }
   | { readonly ok: false; readonly reason: KeptRejection | 'expired' };
+
+/** An owner tag: the SHA-256 of the provider's subject, hex (the subject itself is never stored). */
+const OWNER = /^[0-9a-f]{64}$/;
+
+/**
+ * The tag of the person signed in now (review M-1): every kept record carries it, and a record of
+ * another tag is never shown. Undefined when the subject is unknown: nothing is then kept or shown.
+ */
+export async function ownerTag(subject: string | undefined): Promise<string | undefined> {
+  if (subject === undefined || subject === '') return undefined;
+  try {
+    const digest = await globalThis.crypto.subtle.digest(
+      'SHA-256',
+      new TextEncoder().encode(`fixora-kept:${subject}`),
+    );
+    return [...new Uint8Array(digest)].map((byte) => byte.toString(16).padStart(2, '0')).join('');
+  } catch {
+    return undefined;
+  }
+}
 
 export function keptPath(kind: KeptKind, propertyId: string): string {
   return `${KEPT_PATH}${kind}/${propertyId}`;
@@ -269,9 +290,9 @@ export interface KeptReads {
    * Keeps a page built from a fresh server answer while `stillCurrent()` (the session the screen
    * was mounted for) holds; a clear that runs during the write undoes it (D-5).
    */
-  keep(page: KeptPage, stillCurrent: () => boolean): Promise<void>;
+  keep(page: KeptPage, owner: string, stillCurrent: () => boolean): Promise<void>;
   /** The kept page of this kind and home, or undefined; an unreadable or expired one is deleted. */
-  read(kind: KeptKind, propertyId: string): Promise<KeptPage | undefined>;
+  read(kind: KeptKind, propertyId: string, owner: string): Promise<KeptPage | undefined>;
   /** Forgets both kinds for a home (a 403 or 404 on it, D-4). */
   forget(propertyId: string): Promise<void>;
   /** Forgets every home not in the server's list of the person's homes (D-4). */
@@ -286,6 +307,8 @@ export interface KeptReadsOptions {
   readonly now?: () => number;
   /** Told when a stored record had to be rejected (`kept_read_rejected`). */
   readonly onReject?: (reason: KeptRejection) => void;
+  /** Told when neither deleting the cache nor deleting its entries one by one worked (`kept_read_clear_failed`). */
+  readonly onClearFailed?: () => void;
 }
 
 export function createKeptReads(options: KeptReadsOptions): KeptReads {
@@ -313,6 +336,26 @@ export function createKeptReads(options: KeptReadsOptions): KeptReads {
     }
   }
 
+  /**
+   * Deletes the whole cache; if the browser refuses, deletes each entry; if that fails too, says so
+   * (`kept_read_clear_failed`; review m-1). Every record still carries its owner tag and keep-until.
+   */
+  async function clearAll(): Promise<void> {
+    if (caches === undefined) return;
+    try {
+      await caches.delete(KEPT_CACHE);
+      return;
+    } catch {
+      // fall through to the entries
+    }
+    try {
+      const cache = await caches.open(KEPT_CACHE);
+      for (const request of await cache.keys()) await cache.delete(request.url);
+    } catch {
+      options.onClearFailed?.();
+    }
+  }
+
   async function forget(propertyId: string): Promise<void> {
     if (caches === undefined || !(await caches.has(KEPT_CACHE).catch(() => false))) return;
     const cache = await open();
@@ -321,10 +364,12 @@ export function createKeptReads(options: KeptReadsOptions): KeptReads {
   }
 
   return Object.freeze({
-    async keep(page: KeptPage, stillCurrent: () => boolean) {
+    async keep(page: KeptPage, owner: string, stillCurrent: () => boolean) {
       const before = clears;
-      if (!stillCurrent() || !isKind(page.kind) || !isUuid(page.propertyId)) return;
-      const body = JSON.stringify({ ...page, v: KEPT_VERSION });
+      if (!stillCurrent() || !OWNER.test(owner) || !isKind(page.kind) || !isUuid(page.propertyId)) {
+        return;
+      }
+      const body = JSON.stringify({ ...page, owner, v: KEPT_VERSION });
       const key = url(page.kind, page.propertyId);
       const cache = await open();
       if (cache === undefined) return;
@@ -344,10 +389,10 @@ export function createKeptReads(options: KeptReadsOptions): KeptReads {
       // a sign-out (or a person change) while this was written: it is not left behind
       if (clears !== before || !stillCurrent()) {
         await quietly(() => cache.delete(key));
-        if (clears !== before) await quietly(() => caches?.delete(KEPT_CACHE) ?? Promise.resolve());
+        if (clears !== before) await clearAll();
       }
     },
-    async read(kind: KeptKind, propertyId: string) {
+    async read(kind: KeptKind, propertyId: string, owner: string) {
       if (caches === undefined || !(await caches.has(KEPT_CACHE).catch(() => false))) {
         return undefined;
       }
@@ -362,8 +407,22 @@ export function createKeptReads(options: KeptReadsOptions): KeptReads {
       } catch {
         raw = undefined;
       }
+      // a copy another person kept on this device (they never signed out here): nothing of it is
+      // shown, and every copy on the device goes (fail closed; the tag is the only owner fact held)
+      if (isRecord(raw) && typeof raw.owner === 'string' && raw.owner !== owner) {
+        clears += 1;
+        await clearAll();
+        options.onReject?.('another_person');
+        return undefined;
+      }
       const parsed = parseKept(raw, { kind, propertyId }, now());
-      if (parsed.ok) return parsed.page;
+      if (parsed.ok && isRecord(raw) && raw.owner === owner) return parsed.page;
+      if (parsed.ok) {
+        // a record with no owner tag is not a record this build writes
+        await quietly(() => cache.delete(key));
+        options.onReject?.('malformed');
+        return undefined;
+      }
       await quietly(() => cache.delete(key));
       if (parsed.reason !== 'expired') options.onReject?.(parsed.reason);
       return undefined;
@@ -387,8 +446,7 @@ export function createKeptReads(options: KeptReadsOptions): KeptReads {
     },
     async clear() {
       clears += 1;
-      if (caches === undefined) return;
-      await quietly(() => caches.delete(KEPT_CACHE));
+      await clearAll();
     },
   });
 }

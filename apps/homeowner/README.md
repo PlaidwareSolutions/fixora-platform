@@ -474,12 +474,13 @@ Record: `docs/implementation/FIX-HO-019-plan.md`. OD-W7-20 option A (lead-adopte
   home list the homes kept on the device).
 - **Gone:** at sign-out, a person change, any `signed_out` or `session_expired` state
   (`src/lib/offline/wire.ts`), a 403 or 404 on the home, the home leaving the person's list, a new
-  build's activation, the worker switch, and `keepUntil` (confirmed time plus the 30-day session
+  build's activation, the worker switch, a copy whose owner tag (a SHA-256 digest of the signed-in
+  person's provider subject) is not the reader's (every copy then goes), and `keepUntil` (confirmed time plus the 30-day session
   length: a placeholder bound until FD-14 F-4, OD-HO-019-01). Not encrypted (plan D-8).
 - **Critical mutations offline:** never committed without the server's answer, nothing queued or
   resent by itself (`src/lib/offline/mutations.ts`; each one tested in `mutations.test.ts`; every
   non-GET operation the app calls must be classified).
 - **Reports:** funnel `network_offline`, `network_online`, `kept_read_shown` (state `property` or
-  `history`, code `checking` or `offline`); error `kept_read_rejected` (`unknown_version`,
-  `malformed`). No id, address, time or text.
+  `history`, code `checking` or `offline`); errors `kept_read_rejected` (`unknown_version`,
+  `malformed`, `another_person`) and `kept_read_clear_failed` (`refused`). No id, address, time or text.
 - **Browser spec:** `tests/e2e/src/specs/ho-019-offline.spec.ts` in the `pwa` project.

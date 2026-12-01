@@ -4,24 +4,47 @@ import { useEffect, useRef, useState } from 'react';
 
 import { useServices } from '../app-context';
 import type { DataState } from '../property-dashboard/revalidating-load';
-import type { KeptKind, KeptPage } from './kept-reads';
-import { type KeptMode, forgetsKept, freshAnswer, keptMode } from './kept-state';
+import { type KeptDeps, loadKept, retainListed, settleKept } from './kept-controller';
+import { type KeptKind, type KeptPage, ownerTag } from './kept-reads';
+import { type KeptMode, keptMode } from './kept-state';
 
 /**
- * A screen's kept read (FIX-HO-019 plan D-5, D-6): read once for the home when the screen mounts;
- * written from each fresh server answer, only for the person the screen was mounted for; forgotten
- * on a 403 or 404; shown (with its mode) only while the server has not answered or could not be
- * reached and nothing is held in memory. The server's answer always replaces it.
+ * A screen's kept read (FIX-HO-019 plan D-5, D-6). React glue only: every decision is in
+ * `kept-controller.ts` (tested there). Read once for the home when the screen mounts; written from
+ * each fresh server answer for the person the screen was mounted for; forgotten on a 403 or 404;
+ * shown (with its mode) only while the server has not answered or could not be reached and nothing
+ * is held in memory. The server's answer always replaces it.
  */
+function useKeptDeps(): KeptDeps {
+  const { kept, session, provider } = useServices();
+  // the person this screen was mounted for (a person change remounts it under `Protected`)
+  const [deps] = useState<KeptDeps>(() => {
+    const bound = session.bind();
+    return {
+      kept,
+      current: () => bound.current() && session.getState().status === 'signed_in',
+      owner: () => {
+        let subject: string | undefined;
+        try {
+          subject = provider.subject?.();
+        } catch {
+          subject = undefined;
+        }
+        return ownerTag(subject);
+      },
+    };
+  });
+  return deps;
+}
+
 export function useKeptRead<T>(
   kind: KeptKind,
   propertyId: string,
   state: DataState<T>,
   build: (data: T, at: number) => KeptPage | undefined,
 ): { readonly page: KeptPage; readonly mode: KeptMode } | undefined {
-  const { kept, session, reporter } = useServices();
-  // the person this screen was mounted for (a person change remounts it under `Protected`)
-  const [owner] = useState(() => session.bind());
+  const { reporter } = useServices();
+  const deps = useKeptDeps();
   const [held, setHeld] = useState<{ readonly id: string; readonly page: KeptPage } | undefined>();
   // once the server has answered on this screen, a later load (older pages, a retry) shows its own
   // loading state, not the kept copy
@@ -33,37 +56,31 @@ export function useKeptRead<T>(
 
   useEffect(() => {
     let live = true;
-    if (session.getState().status !== 'signed_in') return undefined;
-    void kept.read(kind, propertyId).then((page) => {
-      if (!live || page === undefined || !owner.current()) return;
+    void loadKept(deps, kind, propertyId).then((page) => {
+      if (!live || page === undefined) return;
       // a fresh answer that arrived first is newer than the stored copy
       setHeld((current) => (current?.id === propertyId ? current : { id: propertyId, page }));
     });
     return () => {
       live = false;
     };
-  }, [kept, session, owner, kind, propertyId]);
+  }, [deps, kind, propertyId]);
 
   useEffect(() => {
     let live = true;
-    if (freshAnswer(state)) {
-      const page = builder.current(state.data, Date.now());
-      void (
-        page?.propertyId === propertyId ? kept.keep(page, owner.current) : Promise.resolve()
-      ).then(() => {
-        if (!live) return;
+    void settleKept(deps, state, propertyId, builder.current, Date.now()).then((settled) => {
+      if (!live) return;
+      if (settled.kind === 'answered') {
         setAnswered(propertyId);
-        if (page !== undefined && owner.current()) setHeld({ id: propertyId, page });
-      });
-    } else if (state.phase === 'error' && forgetsKept(state.state)) {
-      void kept.forget(propertyId).then(() => {
-        if (live) setHeld(undefined);
-      });
-    }
+        if (settled.page !== undefined) setHeld({ id: propertyId, page: settled.page });
+      } else if (settled.kind === 'forgotten') {
+        setHeld(undefined);
+      }
+    });
     return () => {
       live = false;
     };
-  }, [state, kept, owner, propertyId]);
+  }, [deps, state, propertyId]);
 
   const raw = keptMode(state);
   const mode = raw === 'checking' && answered === propertyId ? undefined : raw;
@@ -87,11 +104,7 @@ export function useRetainKept(
   state: DataState<{ readonly properties: readonly { readonly property_id: string }[] }>,
 ): void {
   const { kept } = useServices();
-  const ids = freshAnswer(state)
-    ? state.data.properties.map((property) => property.property_id).join(',')
-    : undefined;
   useEffect(() => {
-    if (ids === undefined) return;
-    void kept.retain(ids === '' ? [] : ids.split(','));
-  }, [ids, kept]);
+    void retainListed({ kept }, state);
+  }, [state, kept]);
 }

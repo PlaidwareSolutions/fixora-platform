@@ -409,7 +409,7 @@ describe('the offline fallback with kept reads (FIX-HO-019)', () => {
       } else {
         cache.entries.set(
           `${ORIGIN}${keptPath(record.kind, record.propertyId)}`,
-          new Response(JSON.stringify({ ...record, v: 1 })),
+          new Response(JSON.stringify({ ...record, owner: 'a'.repeat(64), v: 1 })),
         );
       }
     }

@@ -99,6 +99,14 @@ function build(settings: ClientSettings): AppServices {
     onReject: (reason) => {
       base.report({ kind: 'error', name: 'kept_read_rejected', route: route(), code: reason });
     },
+    onClearFailed: () => {
+      base.report({
+        kind: 'error',
+        name: 'kept_read_clear_failed',
+        route: route(),
+        code: 'refused',
+      });
+    },
   });
   if (typeof window !== 'undefined') wireKeptReads(session, kept);
   return {

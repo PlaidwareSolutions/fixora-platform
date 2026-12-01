@@ -16,6 +16,7 @@ import {
   keptPath,
   keptPropertySummary,
   keptServiceHistory,
+  ownerTag,
   parseKept,
 } from './kept-reads';
 
@@ -98,6 +99,8 @@ function store(now = NOW) {
 }
 
 const yes = (): boolean => true;
+const OWNER = 'a'.repeat(64);
+const OTHER_OWNER = 'b'.repeat(64);
 
 describe('what is kept (D-2)', () => {
   it('T-KR-1 the property summary: the address line and the area names only, stamped with its confirmed time and bound', () => {
@@ -202,30 +205,30 @@ describe('the store (D-3 to D-5, D-9)', () => {
   it('T-KR-8 keeps and reads back a page under its same-origin key; the cache holds nothing else', async () => {
     const { kept, all } = store();
     const page = keptPropertySummary(property, NOW);
-    await kept.keep(page, yes);
+    await kept.keep(page, OWNER, yes);
     expect(all()).toEqual([`${ORIGIN}${keptPath('property', property.property_id)}`]);
-    expect(await kept.read('property', property.property_id)).toEqual(page);
-    expect(await kept.read('history', property.property_id)).toBeUndefined();
+    expect(await kept.read('property', property.property_id, OWNER)).toEqual(page);
+    expect(await kept.read('history', property.property_id, OWNER)).toBeUndefined();
   });
 
   it('T-KR-9 a sign-out during the write: nothing is left behind (D-5)', async () => {
     const { kept, all, storage } = store();
     const cache = (await storage.open(KEPT_CACHE)) as FakeCache;
     cache.duringPut = () => kept.clear();
-    await kept.keep(keptPropertySummary(property, NOW), yes);
+    await kept.keep(keptPropertySummary(property, NOW), OWNER, yes);
     expect(all()).toEqual([]);
   });
 
   it('T-KR-9b a sign-out after the write started but before the cache opened: nothing is written', async () => {
     const { kept, all, hooks } = store();
     hooks.beforeOpen = () => kept.clear();
-    await kept.keep(keptPropertySummary(property, NOW), yes);
+    await kept.keep(keptPropertySummary(property, NOW), OWNER, yes);
     expect(all()).toEqual([]);
   });
 
   it('T-KR-10 nothing is written for a person who is no longer the one the screen was mounted for', async () => {
     const { kept, all } = store();
-    await kept.keep(keptPropertySummary(property, NOW), () => false);
+    await kept.keep(keptPropertySummary(property, NOW), OWNER, () => false);
     expect(all()).toEqual([]);
     // and a person change during the write removes the entry
     let current = true;
@@ -235,30 +238,30 @@ describe('the store (D-3 to D-5, D-9)', () => {
       current = false;
       return Promise.resolve();
     };
-    await second.keep(keptPropertySummary(property, NOW), () => current);
+    await second.keep(keptPropertySummary(property, NOW), OWNER, () => current);
     expect(secondAll()).toEqual([]);
   });
 
   it('T-KR-11 clear deletes every kept read (acceptance criterion 3)', async () => {
     const { kept, all, stores } = store();
-    await kept.keep(keptPropertySummary(property, NOW), yes);
-    await kept.keep(keptServiceHistory(property.property_id, historyView(), NOW), yes);
+    await kept.keep(keptPropertySummary(property, NOW), OWNER, yes);
+    await kept.keep(keptServiceHistory(property.property_id, historyView(), NOW), OWNER, yes);
     expect(all()).toHaveLength(2);
     await kept.clear();
     expect(all()).toEqual([]);
     expect(stores.has(KEPT_CACHE)).toBe(false);
-    expect(await kept.read('property', property.property_id)).toBeUndefined();
+    expect(await kept.read('property', property.property_id, OWNER)).toBeUndefined();
   });
 
   it('T-KR-12 forget drops both kinds of one home; retain drops every home the server no longer lists', async () => {
     const { kept, all } = store();
     const other = '99999999-9999-4999-8999-999999999999';
-    await kept.keep(keptPropertySummary(property, NOW), yes);
-    await kept.keep(keptServiceHistory(property.property_id, historyView(), NOW), yes);
-    await kept.keep(keptServiceHistory(other, historyView(), NOW), yes);
+    await kept.keep(keptPropertySummary(property, NOW), OWNER, yes);
+    await kept.keep(keptServiceHistory(property.property_id, historyView(), NOW), OWNER, yes);
+    await kept.keep(keptServiceHistory(other, historyView(), NOW), OWNER, yes);
     await kept.forget(property.property_id);
     expect(all()).toEqual([`${ORIGIN}${keptPath('history', other)}`]);
-    await kept.keep(keptPropertySummary(property, NOW), yes);
+    await kept.keep(keptPropertySummary(property, NOW), OWNER, yes);
     await kept.retain([property.property_id]);
     expect(all()).toEqual([`${ORIGIN}${keptPath('property', property.property_id)}`]);
   });
@@ -268,11 +271,11 @@ describe('the store (D-3 to D-5, D-9)', () => {
     const cache = await storage.open(KEPT_CACHE);
     const key = `${ORIGIN}${keptPath('property', property.property_id)}`;
     await cache.put(key, new Response(JSON.stringify({ v: 9 })));
-    expect(await kept.read('property', property.property_id)).toBeUndefined();
+    expect(await kept.read('property', property.property_id, OWNER)).toBeUndefined();
     expect(all()).toEqual([]);
     expect(rejected).toEqual(['unknown_version']);
     await cache.put(key, new Response('{not json'));
-    expect(await kept.read('property', property.property_id)).toBeUndefined();
+    expect(await kept.read('property', property.property_id, OWNER)).toBeUndefined();
     expect(rejected).toEqual(['unknown_version', 'malformed']);
 
     const later = createKeptReads({
@@ -280,15 +283,15 @@ describe('the store (D-3 to D-5, D-9)', () => {
       origin: ORIGIN,
       now: () => NOW + KEEP_AT_MOST_MS,
     });
-    await kept.keep(keptPropertySummary(property, NOW), yes);
-    expect(await later.read('property', property.property_id)).toBeUndefined();
+    await kept.keep(keptPropertySummary(property, NOW), OWNER, yes);
+    expect(await later.read('property', property.property_id, OWNER)).toBeUndefined();
     expect(all()).toEqual([]);
     expect(rejected).toHaveLength(2);
   });
 
   it('T-KR-14 a record over the size bound is not kept, and the older copy of that home is forgotten', async () => {
     const { kept, all } = store();
-    await kept.keep(keptPropertySummary(property, NOW), yes);
+    await kept.keep(keptPropertySummary(property, NOW), OWNER, yes);
     const huge: KeptPage = {
       ...keptPropertySummary(property, NOW),
       blocks: Array.from({ length: 80 }, () => ({
@@ -297,16 +300,69 @@ describe('the store (D-3 to D-5, D-9)', () => {
       })),
     };
     expect(JSON.stringify(huge).length).toBeGreaterThan(MAX_RECORD_BYTES);
-    await kept.keep(huge, yes);
+    await kept.keep(huge, OWNER, yes);
     expect(all()).toEqual([]);
   });
 
   it('T-KR-15 without Cache Storage nothing is kept and nothing fails', async () => {
     const kept = createKeptReads({ caches: undefined, origin: ORIGIN });
-    await kept.keep(keptPropertySummary(property, NOW), yes);
-    expect(await kept.read('property', property.property_id)).toBeUndefined();
+    await kept.keep(keptPropertySummary(property, NOW), OWNER, yes);
+    expect(await kept.read('property', property.property_id, OWNER)).toBeUndefined();
     await kept.forget(property.property_id);
     await kept.retain([]);
     await kept.clear();
+  });
+
+  it('T-KR-16 another person copy on the device is never shown: every copy is deleted and reported (review M-1)', async () => {
+    const { kept, all, rejected } = store();
+    await kept.keep(keptPropertySummary(property, NOW), OTHER_OWNER, yes);
+    await kept.keep(keptServiceHistory(property.property_id, historyView(), NOW), OTHER_OWNER, yes);
+    expect(await kept.read('property', property.property_id, OWNER)).toBeUndefined();
+    expect(all()).toEqual([]);
+    expect(rejected).toEqual(['another_person']);
+  });
+
+  it('T-KR-17 nothing is kept without a well-formed owner tag', async () => {
+    const { kept, all } = store();
+    await kept.keep(keptPropertySummary(property, NOW), 'not-a-tag', yes);
+    expect(all()).toEqual([]);
+  });
+
+  it('T-KR-18 the owner tag is a digest of the subject, never the subject; unknown subject, no tag', async () => {
+    const tag = await ownerTag('user-test-123');
+    expect(tag).toMatch(/^[0-9a-f]{64}$/);
+    expect(tag).not.toContain('user-test-123');
+    expect(await ownerTag('user-test-123')).toBe(tag);
+    expect(await ownerTag('user-test-456')).not.toBe(tag);
+    expect(await ownerTag(undefined)).toBeUndefined();
+    expect(await ownerTag('')).toBeUndefined();
+  });
+
+  it('T-KR-19 a refused cache delete falls back to deleting each entry; if that fails too it is reported (review m-1)', async () => {
+    const fake = fakeStorage();
+    const failures: string[] = [];
+    const refusing: CacheStorageLike = {
+      ...fake.storage,
+      delete: () => Promise.reject(new Error('refused')),
+    };
+    const kept = createKeptReads({
+      caches: refusing,
+      origin: ORIGIN,
+      now: () => NOW,
+      onClearFailed: () => failures.push('clear'),
+    });
+    await kept.keep(keptPropertySummary(property, NOW), OWNER, yes);
+    await kept.keep(keptServiceHistory(property.property_id, historyView(), NOW), OWNER, yes);
+    await kept.clear();
+    expect(fake.all()).toEqual([]);
+    expect(failures).toEqual([]);
+
+    const broken = createKeptReads({
+      caches: { ...refusing, open: () => Promise.reject(new Error('refused')) },
+      origin: ORIGIN,
+      onClearFailed: () => failures.push('clear'),
+    });
+    await broken.clear();
+    expect(failures).toEqual(['clear']);
   });
 });

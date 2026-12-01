@@ -46,6 +46,7 @@ On a poor connection the homeowner app must stay useful and honest. Three things
 | D-11 | **Drafts and media** | Unchanged: drafts (intake answers not yet sent, forms) live in component memory, survive a lost connection on the page (nothing reloads by itself; FIX-HO-018 holds updates on critical pages), and an interrupted upload resumes as FIX-HO-005 built it. **Not persisted to the device** | Writing drafts to storage (more personal data on the device, with no approved classification or retention; free text could include anything) |
 | D-12 | **Reconnect** | The screens already refetch on `online` and on return to the tab (F4); a kept copy shown in the page is replaced by that answer. Nothing is replayed | |
 | D-13 | **Telemetry (CES section 29; OD-W7-21 A fields only)** | Funnel `network_offline`, `network_online` (window events, once per transition), `kept_read_shown` (state `property` or `history`, code `checking` or `offline`). Error `kept_read_rejected` (code `unknown_version` or `malformed`). Names, the route and closed codes only: never an id, an address, a time or any text | |
+| D-15 | **Owner of each copy; the hook's decisions (fix round, review M-1, m-1, m-2)** | Every record carries `owner`: the SHA-256 (hex) of `fixora-kept:` + the provider subject of the person signed in when it was written (`ownerTag`; the subject itself is never stored). A record is shown only to the same tag; a record of another tag deletes every copy on the device and reports `another_person` (a second person signed in on the browser without the first signing out). An unknown subject keeps and shows nothing. The worker cannot know who is signed in offline: it shows a record with no session check (stated in OD-HO-019-01). The hook's rules live in `lib/offline/kept-controller.ts` (`loadKept`, `settleKept`, `retainListed`), tested; the hook only calls them (pinned by a source scan). "Current" is the person the screen was mounted for **and** the session status `signed_in`, checked before and after every read and write (m-2). `clear` deletes the cache, else each entry, else reports `kept_read_clear_failed` (m-1). **Accepted residual risk (m-2):** a sign-out in another tab deletes the cache, but this tab's session controller does not learn of it until its own next session check; a write this tab makes in that gap can leave a copy. It is tagged with the signed-out person's owner, never shown to anyone else, bounded by `keepUntil`, and deleted by this tab's next `signed_out` state | Storing the subject in clear; a `storage`-event cross-tab channel (the auth client has none; a new mechanism for one residual gap) |
 | D-14 | **Shared code** | App-local (`apps/homeowner/src/lib/offline/`, `components/offline/`); the worker part stays in `lib/pwa/sw-script.ts`. FIX-HO-018 H-1's `pwa-core` lift is not this requirement's | A package now (one consumer) |
 
 ## 3. Acceptance criteria and rules mapped to tests
@@ -127,8 +128,20 @@ No server, contract, generated file, migration, event, dependency or configurati
 | `submitCommand` treating `offline` as committed | `mutations.test.ts` T-MU-4 (every critical operation) | failed |
 | `approveScopeChange` dropped from the critical list | T-MU-1 | failed |
 | Browser: `wireKeptReads` not called in `app-context.tsx` (rebuilt) | `ho-019-offline.spec.ts` "... sign-out deletes them" (the `/__kept/` keys after sign-out) | failed |
+| Fix round: `loadKept` showing a read that resolved after a person change | `kept-controller.test.ts` T-KC-2 | failed |
+| Fix round: writing from a stale success (`freshAnswer` replaced by `phase === 'success'`) | T-KC-5 | failed |
+| Fix round: a 403 or 404 not forgetting | T-KC-7 | failed |
+| Fix round: `useRetainKept(state)` removed from `PropertyList`, then from `ChooseHome` | `source-scan.test.ts` T-SC-4 (each) | failed |
+| Fix round: a decision (`freshAnswer`) made in the hook instead of the controller | T-SC-5 | failed |
+| Fix round: the owner tag not checked on read | `kept-reads.test.ts` T-KR-16 | failed |
+| Fix round: `clear` with no per-entry fallback | T-KR-19 | failed |
+| Fix round, browser: the owner tag not checked on read (rebuilt) | `ho-019-offline.spec.ts` "another person signed in on the same browser ..." | failed |
 
-### 8.4 Validation (2026-12-01)
+### 8.4 Fix round (independent HIGH review, 2026-12-01)
+
+Merged `origin/main` (FIX-HO-015 is on main as #546; no conflict; the progress report as main has it). M-1: the hook's decisions moved to `kept-controller.ts` with tests T-KC-1 to T-KC-9, the list screens' `useRetainKept` pinned (T-SC-4), the hook pinned to the controller (T-SC-5), and the owner tag added (D-15) so that a second person on the same browser sees nothing (T-KR-16, browser spec). m-1: the clear fallback (T-KR-19). m-2: the session status checked before and after every read and write; the cross-tab gap recorded as accepted residual risk (D-15). m-3, m-4: OD-HO-019-01 carries an engineering-proposed value labelled not adopted, and says plainly that the worker's offline page has no session check. m-5: dated notes in the FIX-HO-015 plan. Validation after the fix round: homeowner 132 files, 1086 tests; Playwright `--project=pwa --project=chromium ho-003 ho-015 ho-018 ho-019`: 40 passed (3 in ho-019).
+
+### 8.5 Validation (2026-12-01)
 
 - `turbo run lint typecheck test --filter=./apps/homeowner`: pass; 131 files, 1067 tests (75 new: 66 in `lib/offline` and `components/offline`, 9 worker tests T-SW-K1 to K9). Lint: 0 errors, 1 warning that was there before (`diagnose-views.tsx`).
 - `turbo run lint typecheck --filter=@fixora/e2e-tests`: pass.

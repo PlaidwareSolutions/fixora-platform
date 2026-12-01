@@ -156,4 +156,32 @@ test.describe('kept reads offline (OD-W7-20 option A)', () => {
     await expect(page.getByTestId('kept-read')).toHaveCount(0);
     await expect(page.getByText(address).first()).toBeVisible();
   });
+
+  test('another person signed in on the same browser never sees the first person kept reads, and they are deleted (review M-1)', async ({
+    page,
+    context,
+    signInAs,
+  }) => {
+    const first = await signInAs('homeowner');
+    const householdId = await createHouseholdFor(first);
+    const propertyId = await createPropertyFor(first, householdId);
+    await controlled(page, `/property?property=${propertyId}`);
+    await expect(page.getByText(address).first()).toBeVisible();
+    await expect.poll(async () => (await keptKeys(page)).length).toBe(1);
+
+    // a second person signs in on this tab without the first signing out; the API is unreachable,
+    // so neither a 404 nor the list of homes can remove the copy: only its owner tag protects it
+    await signInAs('homeowner');
+    const unreachable = `${API_ORIGIN}/**`;
+    await context.route(unreachable, (route) => route.abort('internetdisconnected'));
+    try {
+      await page.goto(`/property?property=${propertyId}`);
+      await expect.poll(() => keptKeys(page)).toEqual([]);
+      await expect(page.locator('[data-state="offline"]')).toBeVisible();
+      await expect(page.getByTestId('kept-read')).toHaveCount(0);
+      await expect(page.getByText(FIXTURE_ADDRESS.line1)).toHaveCount(0);
+    } finally {
+      await context.unroute(unreachable);
+    }
+  });
 });
