@@ -253,18 +253,26 @@ describe('AC-08: no answer content in any log, event or URL (capture test)', () 
     expect(JSON.stringify(reports)).not.toContain(CASE);
   });
 
-  it('positive control: the same string sent through the real reporter in an allowed field is captured', () => {
+  it('positive control: a closed value sent through the real reporter is captured; since FIX-HO-020 the answer is refused even in an allowed field', () => {
     const reports: ClientReport[] = [];
     const reporter = createReporter((r) => reports.push(r));
     reporter.report({
       kind: 'funnel',
       name: 'diagnostic_safety_shown',
       route: '/r',
+      state: 'deny',
+    });
+    expect(JSON.stringify(reports)).toContain('deny');
+    // FIX-HO-020 D-5: `state` is a closed vocabulary, so the answer cannot ride in it
+    reporter.report({
+      kind: 'funnel',
+      name: 'diagnostic_safety_shown',
+      route: '/r',
       state: ANSWER,
     });
-    expect(JSON.stringify(reports)).toContain(ANSWER);
     // and the real reporter refuses a field it does not allow, so an answer cannot ride in one
     reporter.report({ kind: 'funnel', name: 'x', route: '/r', answer: ANSWER });
     expect(reports).toHaveLength(1);
+    expect(JSON.stringify(reports)).not.toContain(ANSWER);
   });
 });

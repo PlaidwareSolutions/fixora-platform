@@ -330,6 +330,41 @@ export function createIntegrationRepository(): IntegrationRepository {
       return Object.freeze(rows.map(toIntegration));
     },
 
+    async listOperatingIntegrations(tx: Transaction, query) {
+      const operation = 'listOperatingIntegrations';
+      assertTransaction(tx, operation);
+      assertThat(isRecord(query), operation, 'query', 'an object');
+      assertThat(
+        typeof query.limit === 'number' && Number.isSafeInteger(query.limit) && query.limit >= 1,
+        operation,
+        'limit',
+        'a positive integer',
+      );
+      assertThat(
+        query.partnerId === undefined || isUuid(query.partnerId),
+        operation,
+        'partnerId',
+        'a lowercase uuid when present',
+      );
+      assertThat(
+        query.after === undefined || (isRecord(query.after) && isUuid(query.after.id)),
+        operation,
+        'after',
+        'an integration of a previous page when present',
+      );
+      const { rows } = await tx.query<IntegrationRow>(
+        `SELECT ${INTEGRATION_COLUMNS} FROM ecosystem.integrations
+         WHERE state IN ('ACTIVE', 'DEGRADED') AND ($2::uuid IS NULL OR partner_id = $2)
+           AND ($3::uuid IS NULL OR (created_at, id) > (
+             -- the cursor row as stored: created_at keeps microseconds a JS Date would drop
+             SELECT cursor.created_at, cursor.id FROM ecosystem.integrations cursor
+             WHERE cursor.id = $3))
+         ORDER BY created_at, id LIMIT $1`,
+        [query.limit, query.partnerId ?? null, query.after?.id ?? null],
+      );
+      return Object.freeze(rows.map(toIntegration));
+    },
+
     async recordIntegrationTest(tx: Transaction, integrationId, expectedVersion, test) {
       const operation = 'recordIntegrationTest';
       assertTransaction(tx, operation);

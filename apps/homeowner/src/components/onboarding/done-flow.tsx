@@ -13,7 +13,8 @@ export function DoneFlow() {
   const raw = useSearchParams().get('property');
   const propertyId = isUuid(raw) ? raw : undefined;
   const { access, recheck } = usePropertyAccess(propertyId);
-  if (propertyId === undefined) return <StateView state="not_found" />;
+  if (propertyId === undefined)
+    return <StateView state="not_found" pageHeading="Your home is added" />;
   if (access.phase === 'loading') return <StateView state="loading" />;
   if (access.phase === 'pending')
     return (
@@ -26,7 +27,12 @@ export function DoneFlow() {
     );
   if (access.phase === 'error')
     return (
-      <StateView state={access.state} reference={access.failure.correlationId} onRetry={recheck} />
+      <StateView
+        state={access.state}
+        reference={access.failure.correlationId}
+        onRetry={recheck}
+        pageHeading="Your home is added"
+      />
     );
   return <DoneView twin={access.twin} />;
 }

@@ -1,6 +1,7 @@
 import type { Transaction } from '@fixora/platform-database';
 
 import type {
+  AttentionKind,
   CredentialPurpose,
   EntitlementKey,
   ExternalSubjectType,
@@ -187,6 +188,20 @@ export interface IntegrationRepository {
     tx: Transaction,
     page: ListPage & { readonly partnerId?: string },
   ): Promise<readonly Integration[] | undefined>;
+  /**
+   * FIX-ECO-004: every operating (`ACTIVE`, `DEGRADED`) integration, optionally of one partner,
+   * oldest first, at most `limit`, after the `after` integration of a previous page when given (by
+   * its stored `(created_at, id)`, never a value that went through a JS `Date`, which drops the
+   * microseconds and would read a row twice).
+   */
+  listOperatingIntegrations(
+    tx: Transaction,
+    query: {
+      readonly partnerId?: string;
+      readonly limit: number;
+      readonly after?: { readonly id: string };
+    },
+  ): Promise<readonly Integration[]>;
   /** FIX-ECO-002 D-5: stores the last test's outcome under the version the command read. */
   recordIntegrationTest(
     tx: Transaction,
@@ -245,10 +260,15 @@ export interface EntitlementRevocation {
 export interface EntitlementRepository {
   grantEntitlement(tx: Transaction, input: NewPartnerEntitlement): Promise<PartnerEntitlement>;
   loadEntitlement(tx: Transaction, id: string): Promise<PartnerEntitlement | undefined>;
+  /**
+   * FIX-ECO-004 plan D-8: `{ lock: 'share' }` reads the row `FOR SHARE`, so a revocation either
+   * committed before the read (the row is not current) or waits for the caller's transaction.
+   */
   findCurrentEntitlement(
     tx: Transaction,
     partnerId: string,
     entitlementKey: EntitlementKey,
+    options?: { readonly lock?: 'share' },
   ): Promise<PartnerEntitlement | undefined>;
   revokeEntitlement(
     tx: Transaction,
@@ -272,6 +292,14 @@ export interface WebhookDelivery {
   readonly state: WebhookDeliveryState;
   readonly stateChangedAt: Date;
   readonly version: number;
+  /** FIX-ECO-004 plan D-9: attempts made, the first included; a pre-send refusal is not one. */
+  readonly attemptsMade: number;
+  readonly lastAttemptedAt: Date | null;
+  /** Set exactly while `RETRYING`: when the retry is due. */
+  readonly nextAttemptAt: Date | null;
+  /** FIX-ECO-004 plan D-7: what the partner body is rebuilt from (`null` only on a legacy row). */
+  readonly subjectIntegrationId: string | null;
+  readonly sourceOccurredAt: Date | null;
   readonly createdAt: Date;
   readonly updatedAt: Date;
 }
@@ -284,6 +312,9 @@ export interface NewWebhookDelivery {
   readonly partnerEntitlementId: string;
   readonly eventType: EntitlementKey;
   readonly sourceEventId: string;
+  /** The integration of the same partner the event is about (composite key). */
+  readonly subjectIntegrationId: string;
+  readonly sourceOccurredAt: Date;
 }
 
 export interface WebhookDeliveryStateChange {
@@ -291,6 +322,9 @@ export interface WebhookDeliveryStateChange {
   readonly state: WebhookDeliveryState;
   readonly version: number;
 }
+
+/** The states a delivery is due for an attempt in (FIX-ECO-004). */
+export type DueDeliveryState = Extract<WebhookDeliveryState, 'PENDING' | 'RETRYING'>;
 
 export interface WebhookDeliveryRepository {
   /**
@@ -303,7 +337,38 @@ export interface WebhookDeliveryRepository {
     input: NewWebhookDelivery,
   ): Promise<{ readonly delivery: WebhookDelivery; readonly created: boolean }>;
   loadDelivery(tx: Transaction, id: string): Promise<WebhookDelivery | undefined>;
-  saveDeliveryState(tx: Transaction, change: WebhookDeliveryStateChange): Promise<WebhookDelivery>;
+  /**
+   * A minted change at the version read. FIX-ECO-004: a move into `RETRYING` needs
+   * `schedule.nextAttemptAt`; any other move clears it, in the same statement.
+   */
+  saveDeliveryState(
+    tx: Transaction,
+    change: WebhookDeliveryStateChange,
+    schedule?: { readonly nextAttemptAt: Date },
+  ): Promise<WebhookDelivery>;
+  /** FIX-ECO-004 plan D-9: counts one attempt under the version read (no state moves). */
+  recordDeliveryAttempt(
+    tx: Transaction,
+    deliveryId: string,
+    expectedVersion: number,
+    attemptedAt: Date,
+  ): Promise<WebhookDelivery>;
+  /**
+   * FIX-ECO-004: deliveries due for an attempt: `PENDING` ones, or the `RETRYING` ones whose retry is
+   * due at `now`, of integrations whose adapter is one of `adapterKeys` (D-11), fair per integration
+   * (OD-W10-16 A): at most `perIntegration` rows of each, every integration's first row before any
+   * integration's second, oldest first, at most `limit` in all.
+   */
+  listDueDeliveries(
+    tx: Transaction,
+    query: {
+      readonly state: DueDeliveryState;
+      readonly now: Date;
+      readonly limit: number;
+      readonly perIntegration: number;
+      readonly adapterKeys: readonly string[];
+    },
+  ): Promise<readonly WebhookDelivery[]>;
 }
 
 // external records written by syncs (decisions D-11 to D-13) ------------------------------------
@@ -347,6 +412,16 @@ export interface SyncOutcome<T> {
 
 export interface ExternalIdentifierRepository {
   mapExternalIdentifier(tx: Transaction, input: NewExternalIdentifier): Promise<ExternalIdentifier>;
+  /** FIX-ECO-004: the outbox writer reads the saved mapping. */
+  loadExternalIdentifier(tx: Transaction, id: string): Promise<ExternalIdentifier | undefined>;
+  /**
+   * FIX-ECO-004 plan D-16: every identifier whose Fixora subject (the partner, or one organization)
+   * is mapped by more than one external id of the same source, at most `limit`.
+   */
+  listDuplicateMappings(
+    tx: Transaction,
+    query: { readonly limit: number },
+  ): Promise<readonly DuplicateMapping[]>;
   resolveExternalIdentifier(
     tx: Transaction,
     partnerId: string,
@@ -423,6 +498,8 @@ export interface SyncCheckpointRepository {
     integrationId: string,
     syncKey: string,
   ): Promise<SyncCheckpoint | undefined>;
+  /** FIX-ECO-004: every feed of one integration (the feeds `CatalogSync` continues). */
+  listCheckpoints(tx: Transaction, integrationId: string): Promise<readonly SyncCheckpoint[]>;
 }
 
 // idempotency key (decision D-14) ---------------------------------------------------------------
@@ -448,4 +525,47 @@ export interface OperationRepository {
   expireOperations(tx: Transaction, cutoff: Date, limit: number): Promise<number>;
   /** FIX-ECO-002 D-16: the oldest key recorded at or before `cutoff`, or `null`. */
   oldestOverdueOperation(tx: Transaction, cutoff: Date): Promise<Date | null>;
+}
+
+// attention item (FIX-ECO-004 plan D-14; OD-W10-14 A) --------------------------------------------
+
+export interface AttentionItem {
+  readonly id: string;
+  readonly kind: AttentionKind;
+  readonly partnerId: string;
+  readonly integrationId: string | null;
+  readonly subjectId: string;
+  readonly reasonCode: string;
+  readonly raisedAt: Date;
+  readonly createdAt: Date;
+}
+
+export interface NewAttentionItem {
+  readonly kind: AttentionKind;
+  readonly partnerId: string;
+  readonly integrationId: string | null;
+  readonly subjectId: string;
+  readonly reasonCode: string;
+  readonly raisedAt: Date;
+}
+
+export interface AttentionItemRepository {
+  /**
+   * Raises the item once per kind, subject and reason: a second raise writes nothing and returns the open
+   * item with `raised: false`; the transaction stays usable.
+   */
+  raiseAttentionItem(
+    tx: Transaction,
+    input: NewAttentionItem,
+  ): Promise<{ readonly item: AttentionItem; readonly raised: boolean }>;
+  listAttentionItems(
+    tx: Transaction,
+    query: { readonly limit: number },
+  ): Promise<readonly AttentionItem[]>;
+}
+
+/** FIX-ECO-004 plan D-16: a Fixora subject mapped by more than one external id of one source. */
+export interface DuplicateMapping {
+  readonly identifierId: string;
+  readonly partnerId: string;
 }

@@ -16,13 +16,19 @@ const migrations = fileURLToPath(
   new URL('../../../../../platform/database/migrations/', import.meta.url),
 );
 const file = readdirSync(migrations).find((name) => name.endsWith('_ecosystem-foundation.sql'));
-const sql = readFileSync(`${migrations}${file ?? 'missing'}`, 'utf8');
+/** FIX-ECO-004 D-14: the expand migration that creates the attention items. */
+const deliveries = readdirSync(migrations).find((name) =>
+  name.endsWith('_ecosystem-deliveries-and-attention.sql'),
+);
+const sql = [file, deliveries]
+  .map((name) => readFileSync(`${migrations}${name ?? 'missing'}`, 'utf8'))
+  .join('\n');
 const tables = [...sql.matchAll(/^CREATE TABLE (ecosystem\.[a-z_]+) \(/gm)].map((m) => m[1] ?? '');
 const ecosystem = RETENTION_CLASSES.filter((entry) => entry.table.startsWith('ecosystem.'));
 
 describe('FIX-ECO-001 D-17: one deferred retention class per ecosystem table', () => {
-  test('the migration creates the eleven tables', () => {
-    expect(tables).toHaveLength(11);
+  test('the migrations create the twelve tables', () => {
+    expect(tables).toHaveLength(12);
   });
 
   test('every table has exactly one class, and every ecosystem class names a table of the migration', () => {

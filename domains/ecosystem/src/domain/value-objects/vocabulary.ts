@@ -48,8 +48,34 @@ export const ENTITLEMENT_KEYS = Object.freeze([
   'EXTERNAL_IDENTIFIER_MAPPED',
   'WEBHOOK_DELIVERY_FAILED',
   'EXTERNAL_CATALOG_SYNCED',
+  // FIX-ECO-004 (G-ECO-001-2; plan D-4, D-5): the test event, a partner-contract event only
+  'WEBHOOK_TEST',
 ] as const);
 export type EntitlementKey = (typeof ENTITLEMENT_KEYS)[number];
+
+/**
+ * FIX-ECO-004 (OD-W10-04 A; G-ECO-001-2; plan D-4): the keys a delivery may carry. The
+ * integration-health subset (the moves of an integration's operating status) and the test event.
+ * `WEBHOOK_DELIVERY_FAILED` is never exposed: a failed delivery would announce itself to the same
+ * partner. Any other key may be granted but is never delivered.
+ */
+export const EXPOSABLE_EVENT_KEYS = Object.freeze([
+  'INTEGRATION_ACTIVATED',
+  'INTEGRATION_DEGRADED',
+  'INTEGRATION_DISABLED',
+  'WEBHOOK_TEST',
+] as const satisfies readonly EntitlementKey[]);
+export type ExposableEventKey = (typeof EXPOSABLE_EVENT_KEYS)[number];
+
+/** FIX-ECO-004 plan D-14 (OD-W10-14 A): the kinds of an item needing a person. */
+export const ATTENTION_KINDS = Object.freeze([
+  'DELIVERY_FAILED_FINAL',
+  'PARTNER_HEALTH_CHECK_FAILED',
+  'INTEGRATION_SYNC_FAILED',
+  'CATALOG_SYNC_FAILED',
+  'IDENTIFIER_RECONCILIATION_DIFFERENCE',
+] as const);
+export type AttentionKind = (typeof ATTENTION_KINDS)[number];
 
 /**
  * Decision D-11 (OD-W10-04 A; outline G-12): what an external identifier may map. Ecosystem's own
@@ -89,3 +115,5 @@ export const isEntitlementKey = member(ENTITLEMENT_KEYS);
 export const isExternalSubjectType = member(EXTERNAL_SUBJECT_TYPES);
 export const isOperationAggregate = member(OPERATION_AGGREGATES);
 export const isIntegrationTestOutcome = member(INTEGRATION_TEST_OUTCOMES);
+export const isExposableEventKey = member(EXPOSABLE_EVENT_KEYS);
+export const isAttentionKind = member(ATTENTION_KINDS);

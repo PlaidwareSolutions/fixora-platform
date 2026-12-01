@@ -1,0 +1,27 @@
+{
+  "requirement": "FIX-DEP-004",
+  "description": "Cloudflare edge of Fixora Production, written by FIX-DEP-003 (Part 1, configuration only) on the tooling FIX-DEP-004 owns (hence its requirement). Production's zone is the owner's decision (OD-W11-04): the zone is null and every host is null, so nothing is published, no record, no cache rule, CORS none, and apply refuses to write anything. Production never shares the temporary non-production zone: its zone, when set, is not dedicated to non-production and binds no host another configuration binds. No interim acceptance: no role is bound on a provider default, and no host is bound until the edge baseline of FIX-SEC-002 covers Production (FIX-DEP-003 hand-off H-2). No account ID, token or secret.",
+  "environment": "production",
+  "baseline": "platform/security/edge/baseline.json",
+  "zone": {
+    "name": null,
+    "id": null,
+    "dedicatedNonProduction": false,
+    "note": "The product domain is the owner's decision (OD-W11-04, OD-DEP-004-01); null until it is recorded."
+  },
+  "hosts": {
+    "homeowner-web": null,
+    "technician-web": null,
+    "operations-web": null,
+    "contractor-web": null,
+    "management-web": null,
+    "fixora-api": null
+  },
+  "tls": {
+    "ssl_automatic_mode": "custom",
+    "ssl": "full",
+    "always_use_https": "on",
+    "min_tls_version": "1.2"
+  },
+  "cache": []
+}
