@@ -239,6 +239,21 @@ paths:
             schema:
               $ref: '#/components/schemas/ReconcilePaymentRequest'
       responses:
+        '200':
+          description: 'CONFIRM: the confirmed fact is applied in this request; `result` names what the rules did with it.'
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - data
+                  - meta
+                additionalProperties: false
+                properties:
+                  data:
+                    $ref: '#/components/schemas/PaymentCommandResponse'
+                  meta:
+                    $ref: '#/components/schemas/ResponseMeta'
         '202':
           description: 'Accepted: the request is recorded; the provider call follows the commit (read the outcome with getPayment).'
           content:
