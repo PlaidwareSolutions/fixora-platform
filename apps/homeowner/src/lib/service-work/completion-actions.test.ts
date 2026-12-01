@@ -118,8 +118,16 @@ describe('FIX-HO-014 H-6, H-8: the completion page commands', () => {
 
   it('settles from the server answer only: recorded on 200; 409 conflict; 401 recent sign-in is a step-up; 422 not approved; 403 refused; 400 invalid; offline', () => {
     const ok = { ok: true, data: {}, replayed: false, intent: INTENT } as const;
-    expect(settleAction(ok, 'signoff')).toEqual({ kind: 'recorded', action: 'signoff' });
-    expect(settleAction(ok, 'concern')).toEqual({ kind: 'recorded', action: 'concern' });
+    expect(settleAction(ok, 'signoff')).toEqual({
+      kind: 'recorded',
+      action: 'signoff',
+      correlationId: INTENT.correlationId,
+    });
+    expect(settleAction(ok, 'concern')).toEqual({
+      kind: 'recorded',
+      action: 'concern',
+      correlationId: INTENT.correlationId,
+    });
     expect(
       settleAction(failed(apiFailure(409, 'VERSION_CONFLICT'), 'conflict'), 'signoff'),
     ).toEqual({ kind: 'conflict' });
@@ -171,6 +179,7 @@ describe('FIX-HO-014 H-6, H-8: the completion page commands', () => {
     expect(await attemptAction({ api: r.api, online: () => true, run }, WO, CONCERN)).toEqual({
       kind: 'recorded',
       action: 'concern',
+      correlationId: INTENT.correlationId,
     });
     expect(runs).toEqual([[`concern:${WO}`, `7:It still drips.`]]);
     expect(r.calls).toHaveLength(1);

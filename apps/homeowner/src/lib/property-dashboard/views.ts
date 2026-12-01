@@ -81,14 +81,16 @@ export interface ProvenanceReport {
   readonly name: 'provenance_unknown';
   readonly route: string;
   readonly state: string;
-  readonly correlationId: string;
 }
 
-/** One report per distinct drift token; never a value, an address or a fact text. */
+/**
+ * One report per distinct drift token; never a value, an address or a fact text. FIX-HO-020: no
+ * correlation id (the call site passed the word `client`, which is not one; the read's own failures
+ * carry theirs in `load_failed` and `api_failed`).
+ */
 export function provenanceReports(
   facts: readonly FactResponse[],
   route: string,
-  correlationId: string,
 ): readonly ProvenanceReport[] {
   const tokens = new Set<string>();
   for (const fact of facts) {
@@ -100,7 +102,6 @@ export function provenanceReports(
     name: 'provenance_unknown',
     route,
     state,
-    correlationId,
   }));
 }
 

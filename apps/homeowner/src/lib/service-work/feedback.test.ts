@@ -176,13 +176,13 @@ describe('FIX-HO-014 Part 4 (P4-9): the private feedback module', () => {
         run: async (step, payload, send) => {
           steps.push([step, payload]);
           const answer = await send(INTENT);
-          return { ok: true, data: answer.ok ? answer.data : undefined } as never;
+          return { ok: true, data: answer.ok ? answer.data : undefined, intent: INTENT } as never;
         },
       },
       { reviewId: REVIEW, version: 3 },
       { would_book_again: 'MAYBE' },
     );
-    expect(sent).toEqual({ kind: 'sent' });
+    expect(sent).toEqual({ kind: 'sent', correlationId: 'corr-1' });
     expect(steps).toEqual([[`feedback:${REVIEW}`, '3:{"would_book_again":"MAYBE"}']]);
     expect(online.calls).toEqual([
       {
@@ -198,7 +198,10 @@ describe('FIX-HO-014 Part 4 (P4-9): the private feedback module', () => {
   });
 
   it("settles from the server's answer only; a conflict (already sent, or stale) re-reads; only a lost answer keeps the attempt", () => {
-    expect(settleFeedback({ ok: true } as never)).toEqual({ kind: 'sent' });
+    expect(settleFeedback({ ok: true, intent: INTENT } as never)).toEqual({
+      kind: 'sent',
+      correlationId: 'corr-1',
+    });
     expect(
       settleFeedback(failed(apiFailure(409, 'ENGAGEMENT_INVALID_STATE_TRANSITION'), 'conflict')),
     ).toEqual({ kind: 'conflict' });

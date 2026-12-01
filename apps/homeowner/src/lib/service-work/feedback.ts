@@ -138,8 +138,11 @@ export const feedbackPayload = (version: number, choices: FeedbackChoices): stri
   `${String(version)}:${JSON.stringify(feedbackAnswers(choices))}`;
 
 export type FeedbackResult =
-  /** The server's 200: Fixora has the feedback. */
-  | { readonly kind: 'sent' }
+  /**
+   * The server's 200: Fixora has the feedback. FIX-HO-020: with the correlation id of the command
+   * the server answered (the `review_submitted` event carries it; never an answer).
+   */
+  | { readonly kind: 'sent'; readonly correlationId?: string }
   /** A 409 (already sent, or a stale version): nothing new was recorded; the section re-reads. */
   | { readonly kind: 'conflict' }
   /** The session ended: sign in, then send again. */
@@ -153,7 +156,7 @@ export type FeedbackResult =
   | { readonly kind: 'failed'; readonly state: ViewState; readonly reference?: string };
 
 export function settleFeedback(outcome: CommandOutcome<unknown>): FeedbackResult {
-  if (outcome.ok) return { kind: 'sent' };
+  if (outcome.ok) return { kind: 'sent', correlationId: outcome.intent.correlationId };
   switch (outcome.state) {
     case 'session_expired':
       return { kind: 'step_up' };
