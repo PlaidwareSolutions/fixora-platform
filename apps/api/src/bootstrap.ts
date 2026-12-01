@@ -3,6 +3,7 @@ import { fileURLToPath } from 'node:url';
 
 import { createCustomerIdentityFacade } from '@fixora/domain-customer-identity';
 import { type AppError, isAppError } from '@fixora/platform-errors';
+import type { FlagDefinition } from '@fixora/platform-feature-flags';
 import { createHomeIntelligenceFacade } from '@fixora/domain-home-intelligence';
 import {
   type DeclaredPolicyEntry,
@@ -72,6 +73,11 @@ import {
 } from './composition/fulfillment.js';
 import { composeOrganizationConfirmation } from './composition/organization.js';
 import { composeContractorJobReport } from './composition/contractor-job-report.js';
+import {
+  composeFeatureFlagRoutes,
+  composeFlagCatalog,
+  composeFlagSource,
+} from './composition/feature-flags.js';
 import { createEventRedeliveries } from './composition/event-redeliveries.js';
 import { createPlatformRecordReads } from './composition/platform-records.js';
 import {
@@ -128,6 +134,7 @@ import { apiSection, apiSettingsFrom } from './config.js';
 import { selectAuthenticationProvider } from './http/authentication.js';
 import { createRouter } from './http/router.js';
 import { type ListeningAddress, createApiServer } from './http/server.js';
+import { FLAG_DEFINITIONS } from './flag-definitions.js';
 import { FULFILLMENT_POLICY_DEFINITIONS } from './fulfillment-policy-definitions.js';
 import { POLICY_DEFINITIONS } from './policy-definitions.js';
 import { SERVICE_POLICY_DEFINITIONS } from './service-policy-definitions.js';
@@ -158,6 +165,12 @@ export interface ApiBootstrapOptions {
    * passes it: a test passes an invalid entry, which is refused before anything opens.
    */
   readonly policyDefinitions?: readonly DeclaredPolicyEntry[];
+  /**
+   * The declared feature flags (FIX-PLAT-010 D-5); `FLAG_DEFINITIONS` by default. `main.ts` never
+   * passes it: a test passes a flag of its own, or an invalid entry, which is refused before
+   * anything opens.
+   */
+  readonly flagDefinitions?: readonly FlagDefinition[];
   /**
    * The repository root whose `contracts/events` the outbox validates against (FIX-HOME-004 D6);
    * found from this module's own path by default, as the worker does. `main.ts` never passes it: a
@@ -261,6 +274,8 @@ export async function startApi(options: ApiBootstrapOptions): Promise<void> {
       ...COMMERCE_POLICY_DEFINITIONS,
     ],
   );
+  // FIX-PLAT-010 D-5: the declared flags, checked before anything opens; only these hold a state
+  const flagCatalog = composeFlagCatalog(options.flagDefinitions ?? FLAG_DEFINITIONS);
   // FIX-HOME-004 D6: the one outbox of the process, over the event contracts loaded and validated
   // once from the checkout, before anything opens (fail closed, as the worker does)
   const outbox = createOutbox({
@@ -327,6 +342,10 @@ export async function startApi(options: ApiBootstrapOptions): Promise<void> {
       pool: DECISION_POOL_SETTINGS,
     });
     const identityFacade = createCustomerIdentityFacade({ database: decisionDatabase });
+    // FIX-PLAT-010 D-4: the PostgreSQL flag source on the decision pool, cached reads, off when the
+    // store cannot be read. No route resolves a flag yet (none is declared); a handler that gates a
+    // code path receives this source
+    const flagSource = composeFlagSource({ decisionDatabase, catalog: flagCatalog });
     const waitlistConsent = createWaitlistConsentAdapter(identityFacade);
     // FIX-HOME-002 D1, D11: the Home Intelligence application; its composed property list reads
     // the caller's property ids from the Customer & Identity facade (ADR-0011 R1); FIX-HOME-006 D8:
@@ -613,6 +632,13 @@ export async function startApi(options: ApiBootstrapOptions): Promise<void> {
           // FIX-PLAT-009: the staff reads of audit events and job failures, on the request pool
           // (no cross-domain call, ADR-0011 P1); each read writes its own audit row (OD-W8-08 A)
           platformRecords: { reads: createPlatformRecordReads({ database }) },
+          // FIX-PLAT-010 (D-12): the feature flag administration over the platform flag store: the list
+          // on the request pool in its own transaction, the commands in the request transaction
+          featureFlags: composeFeatureFlagRoutes({
+            database,
+            catalog: flagCatalog,
+            staffGrants: customerIdentity.application.staffGrants,
+          }),
           // G-PLAT-EVT-REDELIVER-1: the operator's event redelivery requests (the worker delivers)
           eventRedeliveries: {
             redeliveries: createEventRedeliveries({
@@ -771,6 +797,8 @@ export async function startApi(options: ApiBootstrapOptions): Promise<void> {
         routes: router.routes.length,
         cors_allowed_origins: settings.cors.origins.size, // the count only, never an origin (D8)
         declared_policies: declaredPolicies.names.length, // FIX-RISK-002 D7
+        declared_flags: flagCatalog.flags.length, // FIX-PLAT-010 D-5
+        flag_source: flagSource.name, // FIX-PLAT-010 D-4
       });
       if (config.stytch.AUTH_PROVIDER === 'unselected') {
         logger.warn(

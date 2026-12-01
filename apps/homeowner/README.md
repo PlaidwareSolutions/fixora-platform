@@ -452,7 +452,35 @@ Record: `docs/implementation/FIX-HO-015-plan.md`.
   `TECHNICIAN_CONFIRMED`; any other source reads "Other source". Only current records are listed and
   the number of corrected ones is said. Each entry links to `/service/{requestId}/complete`.
 - **No price, payment or photo** anywhere (W7-C10; OD-W7-09): `src/lib/history/source-scan.test.ts`.
-  Nothing is cached or stored (OD-W7-20 placeholder B).
+  The read stores nothing; FIX-HO-019 keeps the text the screen showed on the device (below).
 - **Funnel event:** `service_history_viewed` (state `entries` or `empty`); no id, trade or text.
 - **Tests:** `src/lib/history/*.test.ts`, `src/components/history/history-view.test.tsx`,
   `tests/e2e/src/specs/ho-015-history-states.spec.ts` (stubbed, contract-guarded).
+
+## Offline and read-only resilience (FIX-HO-019)
+
+Record: `docs/implementation/FIX-HO-019-plan.md`. OD-W7-20 option A (lead-adopted 2026-11-23).
+
+- **Kept on the device:** only the property summary (address line, market, service region and
+  community names) and the service history text the screen showed, as display text, in one Cache
+  Storage cache `fixora-homeowner-kept-v1` under `/__kept/v1/<kind>/<propertyId>`
+  (`src/lib/offline/kept-reads.ts`). Written only from a fresh server answer, for the person the
+  screen was mounted for. Never the inbox, scope, sign-off, payment, eligibility, policy, signed media
+  links, equipment or facts (`src/lib/offline/source-scan.test.ts`).
+- **Shown:** in the page while the first load is in flight or fails in a way that may pass ("Last
+  confirmed by Fixora on ..."; "Checking ..." or "may be out of date", with Try again), replaced by
+  the server's answer; by the service worker when a navigation to `/property` or `/history` fails (a
+  no-script page with the same strict CSP, every value escaped; `/property` and `/history` without a
+  home list the homes kept on the device).
+- **Gone:** at sign-out, a person change, any `signed_out` or `session_expired` state
+  (`src/lib/offline/wire.ts`), a 403 or 404 on the home, the home leaving the person's list, a new
+  build's activation, the worker switch, a copy whose owner tag (a SHA-256 digest of the signed-in
+  person's provider subject) is not the reader's (every copy then goes), and `keepUntil` (confirmed time plus the 30-day session
+  length: a placeholder bound until FD-14 F-4, OD-HO-019-01). Not encrypted (plan D-8).
+- **Critical mutations offline:** never committed without the server's answer, nothing queued or
+  resent by itself (`src/lib/offline/mutations.ts`; each one tested in `mutations.test.ts`; every
+  non-GET operation the app calls must be classified).
+- **Reports:** funnel `network_offline`, `network_online`, `kept_read_shown` (state `property` or
+  `history`, code `checking` or `offline`); errors `kept_read_rejected` (`unknown_version`,
+  `malformed`, `another_person`) and `kept_read_clear_failed` (`refused`). No id, address, time or text.
+- **Browser spec:** `tests/e2e/src/specs/ho-019-offline.spec.ts` in the `pwa` project.

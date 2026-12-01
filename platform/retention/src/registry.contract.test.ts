@@ -1335,6 +1335,12 @@ describe('the real retention registry (FD-14 statement 8)', () => {
     }
   });
 
+  test('feature flag states and rollouts are not registered: they are the flag history (FIX-PLAT-010 D-13)', () => {
+    const tables = RETENTION_CLASSES.map((entry) => entry.table);
+    expect(tables).not.toContain('platform.feature_flags');
+    expect(tables).not.toContain('platform.feature_flag_rollouts');
+  });
+
   test('audit and policy records are not registered: they never expire here (FD-14 F-3, OD-0010-2)', () => {
     const tables = RETENTION_CLASSES.map((entry) => entry.table);
     expect(tables).not.toContain('platform.audit_events');

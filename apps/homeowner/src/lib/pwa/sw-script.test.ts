@@ -2,9 +2,20 @@ import { runInNewContext } from 'node:vm';
 
 import { describe, expect, it } from 'vitest';
 
+import { P, historyPage, wireEntry } from '../history/fixtures.test-support';
+import { parseHistoryPage } from '../history/read';
+import {
+  KEEP_AT_MOST_MS,
+  type KeptPage,
+  keptPath,
+  keptPropertySummary,
+  keptServiceHistory,
+} from '../offline/kept-reads';
+import { property } from '../property-dashboard/fixtures.test-support';
 import { buildIdentityFrom } from './identity';
 import {
   CACHE_PREFIX,
+  KEPT_CACHE,
   SERVICE_WORKER_HEADERS,
   SKIP_WAITING_MESSAGE,
   serviceWorkerScript,
@@ -28,18 +39,32 @@ const IDENTITY = buildIdentityFrom({
 
 type Handler = (event: Record<string, unknown>) => void;
 
+const urlOf = (request: Request | string): string =>
+  typeof request === 'string' ? request : request.url;
+
 class FakeCache {
   readonly entries = new Map<string, Response>();
-  match(request: Request): Promise<Response | undefined> {
-    return Promise.resolve(this.entries.get(request.url)?.clone());
+  match(request: Request | string): Promise<Response | undefined> {
+    return Promise.resolve(this.entries.get(urlOf(request))?.clone());
   }
-  put(request: Request, response: Response): Promise<void> {
-    this.entries.set(request.url, response);
+  put(request: Request | string, response: Response): Promise<void> {
+    this.entries.set(urlOf(request), response);
     return Promise.resolve();
+  }
+  delete(request: Request | string): Promise<boolean> {
+    return Promise.resolve(this.entries.delete(urlOf(request)));
+  }
+  keys(): Promise<Request[]> {
+    return Promise.resolve([...this.entries.keys()].map((url) => new Request(url)));
   }
 }
 
-function worker(options: { enabled?: boolean; network?: (request: Request) => Promise<Response> }) {
+function worker(options: {
+  enabled?: boolean;
+  network?: (request: Request) => Promise<Response>;
+  /** The worker's clock (`Date.now`), for the kept reads' keep-until instant. */
+  now?: number;
+}) {
   const handlers = new Map<string, Handler>();
   const stores = new Map<string, FakeCache>();
   const fetched: string[] = [];
@@ -52,7 +77,14 @@ function worker(options: { enabled?: boolean; network?: (request: Request) => Pr
     },
     keys: () => Promise.resolve([...stores.keys()]),
     delete: (name: string) => Promise.resolve(stores.delete(name)),
+    has: (name: string) => Promise.resolve(stores.has(name)),
   };
+  const fixedNow = options.now;
+  class WorkerDate extends Date {
+    static override now(): number {
+      return fixedNow ?? Date.now();
+    }
+  }
   const self = {
     location: new URL(`${ORIGIN}/sw.js`),
     addEventListener: (type: string, handler: Handler) => handlers.set(type, handler),
@@ -100,6 +132,7 @@ function worker(options: { enabled?: boolean; network?: (request: Request) => Pr
     URL,
     Promise,
     JSON,
+    Date: WorkerDate,
   });
 
   /** Dispatches a fetch; resolves to the response, or `undefined` when the worker did not intercept. */
@@ -339,5 +372,196 @@ describe('the service worker script', () => {
 
   it('keeps a cache name to safe characters whatever the build id', () => {
     expect(staticCacheName('a/b c?d')).toBe(`${CACHE_PREFIX}static-a_b_c_d`);
+  });
+});
+
+/**
+ * FIX-HO-019 plan D-1, D-4, D-7 (T-SW-K*): the worker shows the reads the page kept, only when a
+ * navigation to `/property` or `/history` failed; it checks each record and never writes one.
+ */
+describe('the offline fallback with kept reads (FIX-HO-019)', () => {
+  const NOW = Date.parse('2026-12-01T12:00:00.000Z');
+  const HOME = property.property_id;
+  const offlineNetwork = () => Promise.reject(new TypeError('offline'));
+
+  function historyOf(propertyId: string): KeptPage {
+    const parsed = parseHistoryPage(historyPage([wireEntry()]), P);
+    if (parsed.kind !== 'page') throw new Error('fixture unreadable');
+    return keptServiceHistory(
+      propertyId,
+      { zone: 'America/Chicago', entries: parsed.page.entries, more: false },
+      NOW,
+    );
+  }
+
+  interface Raw {
+    readonly key: string;
+    readonly body: string;
+  }
+
+  /** A worker whose kept cache holds these records, as the page writes them. */
+  function keptWorker(records: readonly (KeptPage | Raw)[], now = NOW) {
+    const sw = worker({ network: offlineNetwork, now });
+    const cache = new FakeCache();
+    for (const record of records) {
+      if ('body' in record) {
+        cache.entries.set(`${ORIGIN}${record.key}`, new Response(record.body));
+      } else {
+        cache.entries.set(
+          `${ORIGIN}${keptPath(record.kind, record.propertyId)}`,
+          new Response(JSON.stringify({ ...record, owner: 'a'.repeat(64), v: 1 })),
+        );
+      }
+    }
+    sw.stores.set(KEPT_CACHE, cache);
+    return { sw, cache };
+  }
+
+  const open = async (sw: ReturnType<typeof worker>, path: string) => {
+    const answer = await sw.dispatchFetch(`${ORIGIN}${path}`, { mode: 'navigate' });
+    return { answer, html: (await answer?.text()) ?? '' };
+  };
+
+  it('T-SW-K1 a kept summary: shown with its last-confirmed time, no script, the strict CSP, nothing stored', async () => {
+    const summary = keptPropertySummary(property, NOW);
+    const { sw, cache } = keptWorker([summary]);
+    const { answer, html } = await open(sw, `/property?property=${HOME}`);
+    expect(answer?.status).toBe(503);
+    expect(answer?.headers.get('content-security-policy')).toContain("default-src 'none'");
+    expect(answer?.headers.get('cache-control')).toBe('no-store');
+    expect(html).toContain('You are offline');
+    expect(html).toContain(
+      `This is what Fixora last confirmed on ${summary.confirmedText}. It may be out of date.`,
+    );
+    expect(html).toContain('1 Test Lane, Testville, ZZ 00000');
+    expect(html).not.toContain('<script');
+    // the worker stores nothing and writes no kept record
+    expect(cache.entries.size).toBe(1);
+    expect([...sw.stores.keys()]).toEqual([KEPT_CACHE]);
+  });
+
+  it('T-SW-K2 the kept history, with a link to the kept summary of the same home', async () => {
+    const { sw } = keptWorker([keptPropertySummary(property, NOW), historyOf(HOME)]);
+    const { html } = await open(sw, `/history?property=${HOME}`);
+    expect(html).toContain('Service history');
+    expect(html).toContain('Corroded valve seat under the kitchen sink');
+    expect(html).toContain(`href="/property?property=${HOME}"`);
+    const summary = await open(sw, `/property?property=${HOME}`);
+    expect(summary.html).toContain(`href="/history?property=${HOME}"`);
+  });
+
+  it('T-SW-K3 every kept value is escaped text: a record cannot add markup or script', async () => {
+    const summary = keptPropertySummary(property, NOW);
+    const hostile: KeptPage = {
+      ...summary,
+      heading: '<img src=x onerror=alert(1)>',
+      blocks: [
+        {
+          heading: '"><script>alert(1)</script>',
+          items: [{ label: '<b>', text: "a & 'b'" }],
+        },
+      ],
+    };
+    const { sw } = keptWorker([hostile]);
+    const { html } = await open(sw, `/property?property=${HOME}`);
+    expect(html).not.toContain('<script');
+    expect(html).not.toContain('<img');
+    expect(html).not.toContain('<b>');
+    expect(html).toContain('&lt;img src=x onerror=alert(1)&gt;');
+    expect(html).toContain('a &amp; &#39;b&#39;');
+  });
+
+  it('T-SW-K4 a record past its keep-until instant is deleted and not shown (D-4)', async () => {
+    const { sw, cache } = keptWorker([keptPropertySummary(property, NOW)], NOW + KEEP_AT_MOST_MS);
+    const { html } = await open(sw, `/property?property=${HOME}`);
+    expect(html).not.toContain('Test Lane');
+    expect(html).toContain('Fixora needs a connection to show this page.');
+    expect(cache.entries.size).toBe(0);
+  });
+
+  it('T-SW-K5 an unreadable record, another version or another home is deleted and not shown', async () => {
+    const other = '99999999-9999-4999-8999-999999999999';
+    const { sw, cache } = keptWorker([
+      {
+        key: keptPath('property', HOME),
+        body: JSON.stringify({ ...keptPropertySummary(property, NOW), v: 2 }),
+      },
+      { key: keptPath('history', HOME), body: '{broken' },
+      {
+        key: keptPath('property', other),
+        body: JSON.stringify({ ...keptPropertySummary(property, NOW), v: 1 }),
+      },
+    ]);
+    for (const path of [
+      `/property?property=${HOME}`,
+      `/history?property=${HOME}`,
+      `/property?property=${other}`,
+    ]) {
+      const { html } = await open(sw, path);
+      expect(html, path).not.toContain('Test Lane');
+    }
+    expect(cache.entries.size).toBe(0);
+  });
+
+  it('T-SW-K6 the homes kept on the device are listed on /property and /history without a home', async () => {
+    const { sw } = keptWorker([keptPropertySummary(property, NOW), historyOf(HOME)]);
+    for (const path of ['/property', '/history/']) {
+      const { html } = await open(sw, path);
+      expect(html, path).toContain('Homes kept on this device');
+      expect(html, path).toContain('1 Test Lane, Testville, ZZ 00000');
+      expect(html, path).toContain(`href="/history?property=${HOME}"`);
+      expect(html, path).not.toContain('<script');
+    }
+  });
+
+  it('T-SW-K7 kept reads appear on no other page, and a malformed home id gets the plain offline page', async () => {
+    const { sw } = keptWorker([keptPropertySummary(property, NOW), historyOf(HOME)]);
+    for (const path of [
+      '/home',
+      `/property/equipment?property=${HOME}`,
+      `/notifications?property=${HOME}`,
+      `/maintenance?property=${HOME}`,
+      '/property?property=not-a-uuid',
+    ]) {
+      const { html } = await open(sw, path);
+      expect(html, path).not.toContain('Test Lane');
+      expect(html, path).not.toContain('Corroded');
+      expect(html, path).toContain('Fixora needs a connection to show this page.');
+    }
+  });
+
+  it('T-SW-K8 nothing kept (after sign-out): the plain offline page; with the network the page itself is served', async () => {
+    const sw = worker({ network: offlineNetwork, now: NOW });
+    const { html } = await open(sw, `/property?property=${HOME}`);
+    expect(html).toContain('Fixora needs a connection to show this page.');
+    expect([...sw.stores.keys()]).toEqual([]);
+    const { cache } = keptWorker([keptPropertySummary(property, NOW)]);
+    const live = worker({ now: NOW });
+    live.stores.set(KEPT_CACHE, cache);
+    const answer = await live.dispatchFetch(`${ORIGIN}/property?property=${HOME}`, {
+      mode: 'navigate',
+    });
+    expect(await answer?.text()).toBe(`body of ${ORIGIN}/property?property=${HOME}`);
+  });
+
+  it('T-SW-K9 a new build activating deletes the kept reads (a format it may not read, D-4)', async () => {
+    const { sw } = keptWorker([keptPropertySummary(property, NOW)]);
+    await sw.dispatch('activate');
+    expect(sw.stores.has(KEPT_CACHE)).toBe(false);
+  });
+
+  it('T-SW-K10 a record with no owner tag or a malformed one is deleted and not shown (review m-d)', async () => {
+    const summary = keptPropertySummary(property, NOW);
+    for (const owner of [undefined, 'not-a-tag', 'A'.repeat(64), 'a'.repeat(63), 42]) {
+      const { sw, cache } = keptWorker([
+        {
+          key: keptPath('property', HOME),
+          body: JSON.stringify({ ...summary, ...(owner === undefined ? {} : { owner }), v: 1 }),
+        },
+      ]);
+      const { html } = await open(sw, `/property?property=${HOME}`);
+      expect(html, String(owner)).not.toContain('Test Lane');
+      expect(cache.entries.size, String(owner)).toBe(0);
+    }
   });
 });

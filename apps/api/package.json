@@ -33,6 +33,7 @@
     "@fixora/platform-database": "workspace:*",
     "@fixora/platform-errors": "workspace:*",
     "@fixora/platform-events": "workspace:*",
+    "@fixora/platform-feature-flags": "workspace:*",
     "@fixora/platform-idempotency": "workspace:*",
     "@fixora/platform-integrations": "workspace:*",
     "@fixora/platform-notifications": "workspace:*",

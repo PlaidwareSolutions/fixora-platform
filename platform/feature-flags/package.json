@@ -2,12 +2,16 @@
   "name": "@fixora/platform-feature-flags",
   "version": "0.0.0",
   "private": true,
-  "description": "Feature flag resolution for the Fixora backend deployables (FIX-PLAT-007). Server-only release control, never authority: flags are declared once without defaults, their rollout rules arrive through the FlagSource port, and resolveFlag is pure, deterministic and off by default, with stable percentage buckets. No table, environment variable, administration, cache, log, event or audit write lives here.",
+  "description": "Feature flag resolution and the flag store for the Fixora backend deployables (FIX-PLAT-007, FIX-PLAT-010). Server-only release control, never authority: flags are declared once without defaults, their rollout rules arrive through the FlagSource port, and resolveFlag is pure, deterministic and off by default, with stable percentage buckets; the root entry is data-free. The ./store entry holds the PostgreSQL store (platform.feature_flags, append-only versions; platform.feature_flag_rollouts), its cached FlagSource that is off when unreadable, the staff list of the declared flags, and the governed write path: a rollout proposed with an expected version and a reason, approved by a second person as a new version (a rollback included), each step one audit row; no event.",
   "type": "module",
   "exports": {
     ".": {
       "types": "./dist/index.d.ts",
       "default": "./dist/index.js"
+    },
+    "./store": {
+      "types": "./dist/store.d.ts",
+      "default": "./dist/store.js"
     },
     "./testing": {
       "types": "./dist/testing.d.ts",
@@ -21,13 +25,19 @@
     "build": "tsc -p tsconfig.build.json",
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "lint": "eslint .",
-    "test": "vitest run"
+    "test": "vitest run",
+    "test:integration": "vitest run --config vitest.integration.config.ts"
   },
   "dependencies": {
+    "@fixora/platform-audit": "workspace:*",
+    "@fixora/platform-database": "workspace:*",
+    "@fixora/platform-errors": "workspace:*",
     "@fixora/shared-types": "workspace:*"
   },
   "devDependencies": {
     "@fixora/eslint-config": "workspace:*",
+    "@fixora/platform-config": "workspace:*",
+    "@fixora/platform-observability": "workspace:*",
     "@fixora/test-utils": "workspace:*",
     "@fixora/tsconfig": "workspace:*",
     "@types/node": "catalog:",

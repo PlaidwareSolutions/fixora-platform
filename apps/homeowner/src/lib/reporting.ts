@@ -78,6 +78,12 @@ export const FUNNEL_EVENTS = Object.freeze([
   // FIX-HO-015 (service history): a name and a closed state only (`entries` or `empty`), never a
   // property, request or work-order id, a trade, a date or any text
   'service_history_viewed',
+  // FIX-HO-019 (offline): names, the route and closed values only (`property` or `history`;
+  // `checking` or `offline`); never an id, an address, a time or any text. A rejected kept record is
+  // an `error` report: `kept_read_rejected` (`unknown_version`, `malformed`).
+  'network_offline',
+  'network_online',
+  'kept_read_shown',
 ] as const);
 
 export interface ClientReport {
