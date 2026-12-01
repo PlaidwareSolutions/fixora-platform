@@ -104,7 +104,7 @@ export function createAttentionItemRepository(): AttentionItemRepository {
       assertThat(isRecord(query), operation, 'query', 'an object');
       assertListPage({ limit: query.limit, after: query.after }, operation);
       assertThat(
-        query.state === 'OPEN' || query.state === 'RESOLVED',
+        (['OPEN', 'RESOLVED'] as readonly unknown[]).includes(query.state),
         operation,
         'state',
         'OPEN or RESOLVED',

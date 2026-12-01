@@ -424,8 +424,8 @@ describe('FIX-ECO-005: the fallback, the entitlement battery and the OD-W10-11 h
     const w = await openItem();
     const outcomes = await Promise.allSettled([resolve(w.itemId), resolve(w.itemId, other)]);
     expect(outcomes.filter((o) => o.status === 'fulfilled')).toHaveLength(1);
-    const refused = outcomes.find((o) => o.status === 'rejected');
-    expect((refused as PromiseRejectedResult).reason).toMatchObject({
+    const refused = outcomes.find((o): o is PromiseRejectedResult => o.status === 'rejected');
+    expect(refused?.reason).toMatchObject({
       code: 'ECOSYSTEM_ATTENTION_ITEM_RESOLVED',
     });
   });

@@ -46,6 +46,8 @@ operations:
     - DegradeIntegration
     - RecoverIntegration
     - RotateIntegrationCredential
+    # amendment 2026-12-01 (FIX-ECO-005, OD-W10-14 A)
+    - ResolveAttentionItem
   # Section 8
   queries:
     - GetPartner
@@ -57,6 +59,8 @@ operations:
     # amendment 2026-12-01 (FIX-ECO-002, A-5)
     - ListPartners
     - ListIntegrations
+    # amendment 2026-12-01 (FIX-ECO-005, OD-W10-14 A)
+    - ListAttentionItems
   # Section 16
   jobs:
     - IntegrationSync
