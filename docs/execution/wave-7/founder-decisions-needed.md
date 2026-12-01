@@ -315,6 +315,16 @@ Carried from earlier registers and relevant here (references only, section 3): O
 - **Engineering recommendation.** A before invited homeowners.
 - **Placeholder until decided.** Generated placeholders (a white "F" on the app's accent colour) in `apps/homeowner/public/icons/`, replaceable file for file.
 
+### OD-HO-019-01 How long the homeowner app may keep reads on the device (founder; raised by FIX-HO-019, 2026-12-01; FD-14 F-4)
+
+- **Question.** OD-W7-20 A lets the homeowner app keep the property summary and the service history text for offline viewing, cleared at sign-out. How long may a kept copy stay on a device whose person stays signed in?
+- **Why.** FD-14 F-4 (retention of data stored on devices) is the founder's, and FD-14 F-4 says engineering proposes values; the requirement says a cached read never outlives the session that fetched it.
+- **What the founder should know.** The service worker's offline page shows a kept read **with no session check**: offline it cannot ask anyone. A session the server has revoked (or that expired while the device was offline) therefore leaves the copy viewable on that device, offline only, until `keepUntil` passes or the app next runs online (where the ended session deletes it). Sign-out on the device, a person change and an ended session seen by the page delete it at once. Another person signed in on the same browser never sees it (each copy carries a digest of its owner; a mismatch deletes every copy).
+- **Blocks.** Nothing (FIX-HO-019 ships on the placeholder).
+- **Options.** (A) The session's own bound (today 30 days from confirmation at most). (B) A shorter window the founder names. (C) Only while the app is open (nothing survives closing it).
+- **Engineering recommendation (proposed value, not adopted).** B with **7 days** from the time Fixora last confirmed the read: long enough to cover a weekend outage or a trip, short enough that a lost or shared device does not hold a household's address and service record for a month. The build does not use it: it keeps the placeholder below until the founder decides.
+- **Placeholder until decided (fails closed as far as the requirement allows).** A as a bound, never a chosen window: deleted at sign-out, a person change, the end of the session, a 403 or 404, the home leaving the person's list or a new build, and never shown after the confirmed time plus the session length (`KEEP_AT_MOST_MS`, `apps/homeowner/src/lib/offline/kept-reads.ts`).
+
 ### OD-ENG-001-01 The private feedback questions and their answers (founder; raised by the FIX-ENG-001 plan; completes OD-W7-06 option A)
 
 **Decided 2026-12-01 (founder, round 34)** (`docs/01-business/founder-decisions/founder-round-34.md`): five optional fixed-choice questions, no star score, no free text; the questions and answers are listed in the record.
