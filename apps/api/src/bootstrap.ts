@@ -48,7 +48,10 @@ import { CONSUMER_MARKER_WINDOW } from '@fixora/platform-idempotency';
 import { createOutbox } from '@fixora/platform-outbox';
 
 import { createMarketplaceSupplyFacade } from '@fixora/domain-marketplace-supply';
-import type { FulfillmentApplication } from '@fixora/domain-marketplace-fulfillment/application';
+import {
+  type FulfillmentApplication,
+  STAFF_TAKEOVER_REASONS,
+} from '@fixora/domain-marketplace-fulfillment/application';
 import {
   ESCALATION_REASONS,
   type ManualActionCall,
@@ -677,6 +680,9 @@ export async function startApi(options: ApiBootstrapOptions): Promise<void> {
                 fulfillment,
                 serviceExecution,
               }),
+              // founder round 34 item 4: the takeover's reason is checked at propose against the
+              // list Fulfillment enforces, so no approved action fails on its reason
+              manualActionReasons: MANUAL_ACTION_REASONS,
             }),
           },
           // FIX-CON-009 (plan D-2; ADR-0011 S2, P1): the job report, three owner reads on the
@@ -907,6 +913,15 @@ function adapter(run: (call: ManualActionCall) => Promise<unknown>): ManualActio
 }
 
 const actorOf = (call: ManualActionCall) => ({ type: 'user' as const, userId: call.actorUserId });
+
+/**
+ * Founder round 34 item 4: the reason codes each manual-action kind's owning command accepts, read
+ * from the owning domain (Fulfillment's takeover list). The other kinds' owning commands take no
+ * closed list, so the machine's check stands for them.
+ */
+export const MANUAL_ACTION_REASONS: Readonly<Record<string, readonly string[]>> = Object.freeze({
+  DISPATCH_TAKEOVER: STAFF_TAKEOVER_REASONS,
+});
 
 export function createManualActionPorts(owners: ManualActionOwners): ManualActionPorts {
   const { database, fulfillment, serviceExecution } = owners;

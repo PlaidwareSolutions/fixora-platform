@@ -10,7 +10,7 @@ import type {
  * contract's shape. The only local checks are the limits the server states (the reason-code pattern
  * of Fulfillment's `isCode` and of the takeover's contract, a technician identifier that is a uuid),
  * so a body the server would refuse for its shape is never sent; every other rule is the server's.
- * No list of reason codes is approved (G-OPSW-006-1): the code is typed.
+ * The reason is chosen from the approved list (`src/lib/reason-codes.ts`, founder round 34 item 4).
  */
 
 /** Fulfillment's reason-code pattern (`isCode`; the takeover's contract `pattern`). */

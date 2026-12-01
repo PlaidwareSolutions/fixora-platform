@@ -307,19 +307,19 @@ describe('FIX-SUP-002 Supply routes through the API', () => {
       [
         'confirmPaymentReadiness',
         `/manage/technicians/${slot.id}/payment-readiness/confirm`,
-        { expected_version: 1, reason_code: 'FIXTURE' },
+        { expected_version: 1, reason_code: 'PAYEE_DETAILS_VERIFIED' },
       ],
       ['approveTechnician', `/manage/technicians/${slot.id}/approve`, { expected_version: 1 }],
       [
         'rejectTechnician',
         `/manage/technicians/${slot.id}/reject`,
-        { expected_version: 1, reason_code: 'FIXTURE' },
+        { expected_version: 1, reason_code: 'REQUIREMENTS_NOT_MET' },
       ],
       ['activateTechnician', `/manage/technicians/${slot.id}/activate`, { expected_version: 1 }],
       [
         'suspendTechnician',
         `/manage/technicians/${slot.id}/suspend`,
-        { expected_version: 1, reason_code: 'FIXTURE' },
+        { expected_version: 1, reason_code: 'CREDENTIAL_EXPIRED' },
       ],
       [
         'recordBackgroundCheck',
@@ -335,7 +335,7 @@ describe('FIX-SUP-002 Supply routes through the API', () => {
       [
         'rejectCredential',
         `/manage/credentials/${credentialId}/reject`,
-        { expected_version: 1, reason_code: 'FIXTURE' },
+        { expected_version: 1, reason_code: 'DOCUMENT_UNREADABLE' },
       ],
     ];
     for (const who of [c.admin, c.tech, stranger]) {
@@ -550,7 +550,7 @@ describe('FIX-SUP-002 Supply routes through the API', () => {
       world.reviewer,
       'rejectTechnician',
       `/manage/technicians/${inReview.id}/reject`,
-      { expected_version: inReview.version, reason_code: 'FIXTURE_REASON' },
+      { expected_version: inReview.version, reason_code: 'REQUIREMENTS_NOT_MET' },
     );
     expect([rejected.status, rejected.data.status]).toEqual([200, 'REJECTED']);
     const afterReject = await world.get(
@@ -664,7 +664,7 @@ describe('FIX-SUP-002 Supply routes through the API', () => {
       `/manage/technicians/${slot.id}/payment-readiness/confirm`,
       {
         expected_version: version,
-        reason_code: 'MANUAL_CONFIRMATION_FIXTURE',
+        reason_code: 'PAYEE_DETAILS_VERIFIED',
       },
     );
     expect([payment.status, payment.data.status]).toEqual([200, 'TRAINING_PENDING']);
@@ -674,7 +674,7 @@ describe('FIX-SUP-002 Supply routes through the API', () => {
         'SELECT confirmed_by_user_id, reason_code FROM supply.manual_confirmations WHERE technician_id = $1',
         [slot.id],
       ),
-    ).toEqual([{ confirmed_by_user_id: staff.userId, reason_code: 'MANUAL_CONFIRMATION_FIXTURE' }]);
+    ).toEqual([{ confirmed_by_user_id: staff.userId, reason_code: 'PAYEE_DETAILS_VERIFIED' }]);
     for (const step of ['training', 'sandbox'] as const) {
       const done = await post(
         staff,

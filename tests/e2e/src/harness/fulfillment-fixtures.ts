@@ -217,7 +217,7 @@ export async function staffAssign(requestId: string, technicianId: string): Prom
   const staff = await mintPlatformAdmin();
   data(
     await api(staff, 'POST', `/manage/service-requests/${requestId}/escalate`, {
-      reason_code: 'TEST_ESCALATION',
+      reason_code: 'NO_ELIGIBLE_TECHNICIAN',
     }),
     200,
     'escalateManualDispatch',
