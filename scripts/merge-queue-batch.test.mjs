@@ -1,0 +1,188 @@
+/** Batches: members merged onto main in queue order, report conflicts reconciled, others end it. */
+import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import { mkdirSync, mkdtempSync, symlinkSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
+import { describe, test } from 'node:test';
+
+import {
+  BATCH_PREFIX,
+  FAILED_MARKER,
+  batchBody,
+  buildBatch,
+  parseBatchBody,
+} from './merge-queue-batch.mjs';
+import { REPORT_PATH } from './merge-queue-resolve.mjs';
+
+/** A stand-in for reconcile: keeps the first side of each hunk; fails if it sees the token. */
+const FAKE_RECONCILE = `
+import { readFileSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+if (process.env.MERGE_QUEUE_TOKEN !== undefined) { console.error('token leaked'); process.exit(3); }
+const root = process.argv[process.argv.indexOf('--root') + 1];
+const path = join(root, ${JSON.stringify(REPORT_PATH)});
+const out = []; let skip = false;
+for (const line of readFileSync(path, 'utf8').split('\\n')) {
+  if (line.startsWith('${'<'.repeat(7)}')) continue;
+  if (line === '${'='.repeat(7)}') { skip = true; continue; }
+  if (line.startsWith('${'>'.repeat(7)}')) { skip = false; continue; }
+  if (!skip) out.push(line);
+}
+writeFileSync(path, out.join('\\n'));
+`;
+
+function setup() {
+  const top = mkdtempSync(join(tmpdir(), 'mq-batch-'));
+  const g = (cwd, ...args) =>
+    execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t', ...args], {
+      cwd,
+      encoding: 'utf8',
+      stdio: ['ignore', 'pipe', 'ignore'],
+    }).trim();
+  const origin = join(top, 'origin.git');
+  const work = join(top, 'work');
+  execFileSync('git', ['init', '-q', '--bare', '-b', 'main', origin]);
+  execFileSync('git', ['clone', '-q', origin, work], { stdio: 'ignore' });
+  const write = (path, text) => {
+    mkdirSync(dirname(join(work, path)), { recursive: true });
+    writeFileSync(join(work, path), text);
+  };
+  write(REPORT_PATH, 'title\nAs of: base\nend\n');
+  write('shared.txt', 'base\n');
+  g(work, 'add', '.');
+  g(work, 'commit', '-qm', 'base');
+  g(work, 'push', '-q', 'origin', 'HEAD:main');
+  const mainSha = g(work, 'rev-parse', 'HEAD');
+  const branch = (name, files, link = false) => {
+    g(work, 'checkout', '-q', '-B', name, mainSha);
+    for (const [path, text] of Object.entries(files)) write(path, text);
+    if (link) symlinkSync('/etc/hostname', join(work, 'link.md'));
+    g(work, 'add', '.');
+    g(work, 'commit', '-qm', name);
+    g(work, 'push', '-q', '-f', 'origin', name);
+    return g(work, 'rev-parse', 'HEAD');
+  };
+  const heads = {
+    1: branch('feat/1', { [REPORT_PATH]: 'title\nAs of: one\nend\n', 'one.txt': '1\n' }),
+    2: branch('feat/2', { [REPORT_PATH]: 'title\nAs of: two\nend\n', 'two.txt': '2\n' }),
+    3: branch('feat/3', { 'shared.txt': 'three\n' }),
+    4: branch('feat/4', { 'shared.txt': 'four\n' }),
+    5: branch('feat/5', { 'five.txt': '5\n' }, true),
+  };
+  const repo = join(top, 'repo');
+  execFileSync('git', ['clone', '-q', origin, repo], { stdio: 'ignore' });
+  const reconcile = join(top, 'fake-reconcile.mjs');
+  writeFileSync(reconcile, FAKE_RECONCILE);
+  const member = (n) => ({ number: n, headRef: `feat/${String(n)}`, headSha: heads[n] });
+  const worktrees = () => g(repo, 'worktree', 'list').split('\n').length;
+  return { top, origin, repo, mainSha, heads, member, reconcile, worktrees, g };
+}
+
+const call = (s, numbers, over = {}) =>
+  buildBatch({
+    repo: s.repo,
+    repository: 'o/r',
+    token: 't',
+    members: numbers.map((n) => s.member(n)),
+    mainSha: s.mainSha,
+    reconcile: s.reconcile,
+    pushUrl: s.origin,
+    workdir: () => mkdtempSync(join(s.top, 'wt-')),
+    env: { ...process.env, MERGE_QUEUE_TOKEN: 'secret' },
+    ...over,
+  });
+
+describe('buildBatch', () => {
+  test('merges each member onto main in order, reconciles the report, and pushes the batch', () => {
+    const s = setup();
+    const out = call(s, [1, 2, 3]);
+    assert.equal(out.built, true);
+    assert.equal(out.branch, `${BATCH_PREFIX}1-2-3`);
+    assert.deepEqual(
+      out.members.map((m) => m.number),
+      [1, 2, 3],
+    );
+    const tip = s.g(s.origin, 'rev-parse', `refs/heads/${out.branch}`);
+    assert.equal(tip, out.headSha);
+    // every member's head and main are in the batch, so merging it lands them all
+    for (const sha of [s.mainSha, s.heads[1], s.heads[2], s.heads[3]]) {
+      assert.equal(s.g(s.origin, 'merge-base', '--is-ancestor', sha, tip), '');
+    }
+    assert.equal(s.g(s.origin, 'show', `${tip}:two.txt`), '2');
+    assert.equal(s.g(s.origin, 'show', `${tip}:shared.txt`), 'three');
+    assert.equal(s.g(s.origin, 'show', `${tip}:${REPORT_PATH}`), 'title\nAs of: one\nend');
+    assert.equal(s.worktrees(), 1);
+  });
+
+  test('a member that conflicts outside the report ends the batch before it', () => {
+    const s = setup();
+    const out = call(s, [1, 3, 4]);
+    assert.equal(out.built, true);
+    assert.deepEqual(
+      out.members.map((m) => m.number),
+      [1, 3],
+    );
+    assert.match(out.stopped, /#4 conflicts/);
+    const alone = call(s, [3, 4]);
+    assert.equal(alone.built, false);
+    assert.equal(alone.retry, undefined);
+    assert.match(alone.reason, /fewer than two/);
+    assert.equal(s.worktrees(), 1);
+  });
+
+  test('a member holding a symbolic link ends the batch before it', () => {
+    const s = setup();
+    const out = call(s, [1, 5, 2]);
+    assert.equal(out.built, false);
+    assert.match(out.reason, /#5 holds symbolic links/);
+  });
+
+  test('a member or main that moved is retried; bad names are refused before git runs', () => {
+    const s = setup();
+    const moved = call(s, [1, 2], {
+      members: [s.member(1), { ...s.member(2), headSha: 'f'.repeat(40) }],
+    });
+    assert.equal(moved.retry, true);
+    assert.equal(call(s, [1, 2], { mainSha: 'f'.repeat(40) }).retry, true);
+    const never = () => {
+      throw new Error('git must not run');
+    };
+    const bad = call(s, [1, 2], {
+      run: never,
+      members: [s.member(1), { ...s.member(2), headRef: '--upload-pack=x' }],
+    });
+    assert.equal(bad.built, false);
+    assert.equal(call(s, [1], { run: never }).built, false);
+  });
+});
+
+describe('batch body', () => {
+  const members = [
+    { number: 1, headSha: 'a'.repeat(40) },
+    { number: 2, headSha: 'b'.repeat(40) },
+  ];
+  test('round-trips its members and base, and records a failure', () => {
+    const body = batchBody({ members, baseSha: 'c'.repeat(40) });
+    assert.deepEqual(parseBatchBody(body), { baseSha: 'c'.repeat(40), members, failed: false });
+    assert.equal(parseBatchBody(`${body}\n\n${FAILED_MARKER}`).failed, true);
+  });
+
+  test('anything the queue could not have written is ignored', () => {
+    assert.equal(parseBatchBody('no marker'), null);
+    assert.equal(
+      parseBatchBody(batchBody({ members: members.slice(0, 1), baseSha: 'c'.repeat(40) })),
+      null,
+    );
+    assert.equal(parseBatchBody(batchBody({ members, baseSha: 'main' })), null);
+    assert.equal(
+      parseBatchBody(
+        batchBody({
+          members: [members[0], { number: 2, headSha: 'HEAD' }],
+          baseSha: 'c'.repeat(40),
+        }),
+      ),
+      null,
+    );
+  });
+});

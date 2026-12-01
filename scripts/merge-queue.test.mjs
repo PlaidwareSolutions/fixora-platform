@@ -2,12 +2,14 @@
 import assert from 'node:assert/strict';
 import { describe, test } from 'node:test';
 
+import { FAILED_MARKER, batchBody } from './merge-queue-batch.mjs';
 import {
   MERGEABILITY_RETRIES,
   NO_CI_TIMEOUT_MS,
   QUEUE_LABEL,
   advance,
   allPages,
+  batchable,
   ciState,
   decide,
   gitHub,
@@ -19,7 +21,7 @@ import {
 } from './merge-queue.mjs';
 
 const NOW = Date.parse('2026-12-01T12:00:00Z');
-const MAIN = 'm'.repeat(40);
+const MAIN = '1'.repeat(40);
 const HEAD = 'h'.repeat(40);
 
 const ready = (over = {}) => ({
@@ -203,7 +205,7 @@ function fakeClient(responses = {}, gets = {}) {
       calls.push([method, path, body]);
       const r = responses[`${method} ${path}`] ?? 200;
       const [status, message] = typeof r === 'number' ? [r, 'm'] : [r.status, r.message];
-      return { status, body: { message } };
+      return { status, body: typeof r === 'object' && r.body ? r.body : { message } };
     },
     get: async (path) => {
       calls.push(['GET', path]);
@@ -448,6 +450,7 @@ describe('readState', () => {
       { number: 8, labels: [{ name: 'other' }] },
     ],
     'branches/main': { commit: { sha: MAIN } },
+    'pulls?state=closed&base=main&sort=created&direction=desc&per_page=30': [],
     [`actions/workflows/ci.yml/runs?head_sha=${MAIN}&event=push&per_page=100`]: {
       workflow_runs: [{ id: 5, status: 'completed', conclusion: 'success' }],
     },
@@ -497,8 +500,11 @@ describe('readState', () => {
         headSha: HEAD,
         headRef: 'feat/x',
         ci: 'success',
+        unresolvedThreads: null,
       },
     ]);
+    assert.deepEqual(read.batches, []);
+    assert.equal(read.failedBatch, null);
     assert.equal(decide(read).type, 'merge');
   });
 
@@ -567,5 +573,269 @@ describe('main and the client', () => {
       'Bearer t',
     ]);
     assert.equal(seen[2][3], '{"a":1}');
+  });
+});
+
+describe('batches', () => {
+  const A = 'a'.repeat(40);
+  const B = 'b'.repeat(40);
+  const C = 'c'.repeat(40);
+  const D = 'd'.repeat(40);
+  const green = (number, headSha, over = {}) =>
+    ready({
+      number,
+      headSha,
+      headRef: `feat/${String(number)}`,
+      queuedAt: `t${String(number)}`,
+      behindBy: 2,
+      mergeableState: 'behind',
+      unresolvedThreads: 0,
+      ...over,
+    });
+  const batch = (over = {}) => ({
+    number: 90,
+    headSha: 'e'.repeat(40),
+    headRef: 'merge-queue/batch-1-2',
+    createdAt: '2026-12-01T11:50:00Z',
+    baseSha: MAIN,
+    members: [
+      { number: 1, headSha: A },
+      { number: 2, headSha: B },
+    ],
+    ci: 'pending',
+    ...over,
+  });
+
+  test('a member must be ready, green on its own head, and free of open conversations', () => {
+    assert.equal(batchable(green(1, A)), true);
+    assert.equal(batchable(green(1, A, { mergeableState: 'dirty' })), true);
+    assert.equal(batchable(green(1, A, { ci: 'pending' })), false);
+    assert.equal(batchable(green(1, A, { unresolvedThreads: 1 })), false);
+    assert.equal(batchable(green(1, A, { unresolvedThreads: null })), false);
+    assert.equal(batchable(green(1, A, { mergeableState: 'blocked' })), false);
+    assert.equal(batchable(green(1, A, { draft: true })), false);
+    assert.equal(batchable(green(1, A, { sameRepo: false })), false);
+  });
+
+  test('the first two or three ready entries, in queue order, become one batch', () => {
+    const entries = [green(1, A), green(2, B), green(3, C), green(4, D)];
+    const action = decide(state(entries));
+    assert.equal(action.type, 'batch');
+    assert.deepEqual(
+      action.members.map((m) => m.number),
+      [1, 2, 3],
+    );
+    assert.deepEqual(action.members[0], { number: 1, headRef: 'feat/1', headSha: A });
+  });
+
+  test('a batch stops at the first entry that is not ready; one ready entry goes alone', () => {
+    const two = decide(state([green(1, A), green(2, B), green(3, C, { ci: 'pending' })]));
+    assert.deepEqual(
+      two.members.map((m) => m.number),
+      [1, 2],
+    );
+    assert.equal(decide(state([green(1, A), green(2, B, { ci: 'pending' })])).type, 'update');
+    assert.equal(decide(state([green(1, A)])).type, 'update');
+    assert.equal(decide(state([green(1, A), green(2, B)], { batching: false })).type, 'update');
+  });
+
+  test('after a failed batch its members go one at a time until they leave or change', () => {
+    const failedBatch = {
+      members: [
+        { number: 1, headSha: A },
+        { number: 2, headSha: B },
+      ],
+    };
+    const entries = [green(1, A), green(2, B), green(3, C)];
+    assert.equal(decide(state(entries, { failedBatch })).type, 'update');
+    // #1 merged alone; #2 is still from the failed batch, so it goes alone too
+    assert.equal(decide(state(entries.slice(1), { failedBatch })).type, 'update');
+    // #2 pushed a fix: it may batch again
+    const fixed = [green(2, D), green(3, C)];
+    assert.equal(decide(state(fixed, { failedBatch })).type, 'batch');
+  });
+
+  test('an open batch waits for its CI, then merges on a green main', () => {
+    const entries = [green(1, A), green(2, B)];
+    assert.equal(decide(state(entries, { batches: [batch()] })).type, 'wait');
+    const passed = decide(state(entries, { batches: [batch({ ci: 'success' })] }));
+    assert.equal(passed.type, 'merge-batch');
+    assert.equal(passed.number, 90);
+    assert.equal(passed.headSha, 'e'.repeat(40));
+    assert.equal(
+      decide(state(entries, { main: 'pending', batches: [batch({ ci: 'success' })] })).type,
+      'wait',
+    );
+    assert.equal(
+      decide(state(entries, { main: 'failure', batches: [batch({ ci: 'success' })] })).type,
+      'paused',
+    );
+  });
+
+  test('a failed batch is failed; a stale one is dropped', () => {
+    const entries = [green(1, A), green(2, B)];
+    assert.equal(
+      decide(state(entries, { batches: [batch({ ci: 'failure' })] })).type,
+      'fail-batch',
+    );
+    assert.equal(
+      decide(state([green(1, A), green(2, C)], { batches: [batch()] })).type,
+      'drop-batch',
+    );
+    assert.equal(decide(state([green(1, A)], { batches: [batch()] })).type, 'drop-batch');
+    assert.equal(
+      decide(state(entries, { batches: [batch({ baseSha: 'n'.repeat(40) })] })).type,
+      'drop-batch',
+    );
+    assert.equal(
+      decide(
+        state(entries, { batches: [batch({ ci: 'none', createdAt: '2026-12-01T11:00:00Z' })] }),
+      ).type,
+      'drop-batch',
+    );
+    const two = decide(state(entries, { batches: [batch(), batch({ number: 91 })] }));
+    assert.deepEqual([two.type, two.number], ['drop-batch', 91]);
+  });
+
+  test('advance opens a pull request for a built batch and stops', async () => {
+    const client = fakeClient({ 'POST pulls': { status: 201, body: { number: 90 } } });
+    const built = [];
+    await advance(client, {
+      read: reader([green(1, A), green(2, B)]),
+      sleep: noSleep,
+      makeBatch: (args) => {
+        built.push(args);
+        return {
+          built: true,
+          branch: 'merge-queue/batch-1-2',
+          headSha: 'e'.repeat(40),
+          members: args.members,
+        };
+      },
+    });
+    assert.equal(built[0].mainSha, MAIN);
+    assert.deepEqual(writes(client), ['POST pulls']);
+    const body = client.calls.find(([m]) => m === 'POST')[2];
+    assert.equal(body.head, 'merge-queue/batch-1-2');
+    assert.equal(body.base, 'main');
+    assert.match(body.title, /#1, #2/);
+    assert.match(body.body, /merge-queue-batch \{"base":"1{40}","members":\[\{"number":1/);
+  });
+
+  test('a batch that cannot be built falls back to one at a time in the same run', async () => {
+    const client = fakeClient();
+    await advance(client, {
+      read: reader([green(1, A), green(2, B)]),
+      sleep: noSleep,
+      makeBatch: () => ({ built: false, reason: 'fewer than two members merge together' }),
+    });
+    assert.deepEqual(writes(client), ['PUT pulls/1/update-branch']);
+    const retry = fakeClient();
+    await advance(retry, {
+      read: reader([green(1, A), green(2, B)]),
+      sleep: noSleep,
+      makeBatch: () => ({ built: false, retry: true, reason: 'fetch failed' }),
+    });
+    assert.deepEqual(writes(retry), []);
+  });
+
+  test('a merged batch unlabels and notes each member and deletes its branch', async () => {
+    const client = fakeClient(
+      { 'PUT pulls/90/merge': { status: 200, body: { sha: 'f'.repeat(40) } } },
+      {
+        'pulls/1': { merged: true, state: 'closed' },
+        'pulls/2': { merged: false, state: 'open' },
+        [`compare/main...${B}?per_page=1`]: { status: 'behind' },
+      },
+    );
+    await advance(client, {
+      read: reader([green(1, A), green(2, B)], { batches: [batch({ ci: 'success' })] }),
+      sleep: noSleep,
+    });
+    assert.deepEqual(writes(client), [
+      'PUT pulls/90/merge',
+      'DELETE issues/1/labels/queue',
+      'POST issues/1/comments',
+      'DELETE issues/2/labels/queue',
+      'PATCH pulls/2',
+      'POST issues/2/comments',
+      'DELETE git/refs/heads/merge-queue/batch-1-2',
+    ]);
+    assert.deepEqual(client.calls.find(([, p]) => p === 'pulls/90/merge')[2].sha, 'e'.repeat(40));
+    assert.match(
+      client.calls.find(([m, p]) => m === 'POST' && p === 'issues/1/comments')[2].body,
+      /merged into main with batch #90 \(merge commit f{40}\), tested together with #2/,
+    );
+  });
+
+  test('a failed batch is closed with the failure recorded, then the head goes alone', async () => {
+    const client = fakeClient({}, { 'pulls/90': { body: 'members' } });
+    let closed = false;
+    const read = async (c) => {
+      closed ||= c.calls.some(([m, p]) => m === 'PATCH' && p === 'pulls/90');
+      return state([green(1, A), green(2, B)], {
+        batches: closed ? [] : [batch({ ci: 'failure' })],
+        failedBatch: closed ? { members: batch().members } : null,
+      });
+    };
+    await advance(client, { read, sleep: noSleep });
+    assert.deepEqual(writes(client), [
+      'PATCH pulls/90',
+      'POST issues/90/comments',
+      'DELETE git/refs/heads/merge-queue/batch-1-2',
+      'PUT pulls/1/update-branch',
+    ]);
+    const patch = client.calls.find(([m]) => m === 'PATCH')[2];
+    assert.equal(patch.state, 'closed');
+    assert.ok(patch.body.includes(FAILED_MARKER));
+  });
+
+  test('readState finds the open batch and the last failed one, and never queues a batch', async () => {
+    const body = batchBody({
+      members: [
+        { number: 1, headSha: A },
+        { number: 2, headSha: B },
+      ],
+      baseSha: MAIN,
+    });
+    const batchPull = {
+      number: 90,
+      body,
+      created_at: '2026-12-01T11:50:00Z',
+      labels: [{ name: 'queue' }],
+      base: { repo: { full_name: 'o/r' } },
+      head: { sha: C, ref: 'merge-queue/batch-1-2', repo: { full_name: 'o/r' } },
+    };
+    const table = {
+      'pulls?state=open&base=main&per_page=100&page=1': [batchPull],
+      'pulls?state=closed&base=main&sort=created&direction=desc&per_page=30': [
+        { ...batchPull, number: 80, body: `${body}\n${FAILED_MARKER}` },
+      ],
+      'branches/main': { commit: { sha: MAIN } },
+      [`actions/workflows/ci.yml/runs?head_sha=${MAIN}&event=push&per_page=100`]: {
+        workflow_runs: [{ id: 5, status: 'completed', conclusion: 'success' }],
+      },
+      [`actions/workflows/ci.yml/runs?head_sha=${C}&event=pull_request&per_page=100`]: {
+        workflow_runs: [{ id: 6, status: 'in_progress' }],
+      },
+    };
+    const read = await readState(
+      {
+        get: async (path) => {
+          if (!(path in table)) throw new Error(`unexpected GET ${path}`);
+          return table[path];
+        },
+      },
+      NOW,
+    );
+    assert.deepEqual(read.entries, []);
+    assert.equal(read.batches.length, 1);
+    assert.deepEqual(read.batches[0].members, [
+      { number: 1, headSha: A },
+      { number: 2, headSha: B },
+    ]);
+    assert.equal(read.batches[0].ci, 'pending');
+    assert.equal(read.failedBatch.failed, true);
+    assert.equal(read.main, 'success');
   });
 });
