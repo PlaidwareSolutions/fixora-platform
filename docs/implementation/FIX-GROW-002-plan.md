@@ -1,7 +1,7 @@
 # FIX-GROW-002 - Implementation Record
 
 **Requirement:** `docs/requirements/wave-9/FIX-GROW-002.md` (READY; IN PROGRESS on this branch). Wave 9, sequence 03 of 16, P0, owner `growth`. Review tier **STANDARD** (operating model section 13): staff routes, permissions and an expand migration inside one domain, with ports to three others that the composition root binds; no event, job, provider call or personal-data store.
-**Branch:** the builder worktree branch, from `origin/main` at `94229c2b` (FIX-GROW-001 and FIX-GROW-003 merged). Migrations `0117` and `0118`: the next free numbers on `origin/main` (which ends at `0116`) at the review-round merge. The lead asked for `0118`/`0119` to leave `0117` to FIX-INT-001, but `db:validate` requires contiguous versions (`MIGRATION_VERSION_GAP`) and every integration suite applies the set, so the gates could not run with a gap; once FIX-INT-001 merges, the rename is `0117 -> 0118`, `0118 -> 0119` (file names, header lines and the references listed in section 9).
+**Branch:** the builder worktree branch, from `origin/main` at `94229c2b` (FIX-GROW-001 and FIX-GROW-003 merged). Migrations `0117` and `0118`: the next free numbers on `origin/main` (which ends at `0116`) at the review-round merge. The lead asked for `0118`/`0119` to leave `0117` to FIX-INT-001, but `db:validate` requires contiguous versions (`MIGRATION_VERSION_GAP`) and every integration suite applies the set, so the gates could not run with a gap; once FIX-INT-001 merges, the rename is `0117 -> 0118`, `0118 -> 0119` (file names, header lines, and the references in this plan, the growth README, the Wave 9 register and the header of `application.contract.test.ts`). Merged with `origin/main` at `3c6b3de4` in the review round.
 **Decisions that bind (not reopened):** founder round 27 (2026-11-28): OD-W9-04 (i) (the seasonal maintenance reminder only), OD-W9-06 (`platform_admin` only, `ops_agent` none; "a second staff member, different from the proposer, approves each campaign send", every environment), OD-W9-07 (the allowlist; equipment type and past service gated until counsel, OD-W9-22), OD-W9-08 A (no offers). Deferred with fail-closed placeholders: OD-W9-05 (frequency: every recipient `SUPPRESSED`), OD-W9-10 (no conversion claim), OD-W9-26 A (no lifecycle state recorded). Lead-adopted: OD-W8-24 A (power actions reported to the owner). FIX-GROW-001 D-1 to D-26, FIX-GROW-003 D-1 to D-14 and its review hand-offs m-1, m-3, m-5. ADR-0010, ADR-0011 (S2 to S6, P1), ADR-0012 (R11, R12, R16 to R18), ADR-0014. FD-14 statement 1 (consent read live from its owner).
 **Edits:** `domains/growth/src/application/**` (new: commands, ports, queries and their tests), `domains/growth/src/contracts/application.ts` (+ contract test), `domains/growth/src/domain/errors/growth-application-errors.ts`, the repositories (drafter and decision columns, `loadCampaignDecisions`, `recordValidation`, `recordApproval`, `listVersionDrafters`, `countRecipientsByState`) and the FIX-GROW-001 scans and suites that list columns or methods, `domains/growth/{package.json,manifest.yaml,README.md}`, migrations `0117_growth-campaign-approval.sql` and `0118_identity-growth-campaign-permissions.sql`, `platform/database/src/testing.ts` (the bundled function list), `apps/api` (the routes, the port adapters, the bootstrap and the three test harnesses, the pins, the route catalogue and the authorization suites), `contracts/api/openapi.yaml` and its generated artefacts, the Customer & Identity seed test and pins, the retention registry (`growth-aggregate-operation` moved to FIX-GROW-004), `pnpm-lock.yaml`, one dated amendment note in `docs/04-domains/10-growth.md`, three lead items and two status lines in the Wave 9 register, the requirement status line, this plan. No event, job, consumer, worker change or `docs/progress/**`.
 
@@ -55,8 +55,8 @@ Each decision stays inside the delegated boundary. The lead may overturn any of 
 | D-10 | Ports (ADR-0011 S2, P1) | `MarketingContact` (C&I `GetContactFacts`), `PropertyServiceRegion` and `ServiceRegionStatus` (Home `GetProperty`, `ListServiceRegions`), `FrequencyPolicy` (Trust & Risk `EvaluatePolicy`), `CampaignStaffGrants` (C&I `GetPermissions`), declared in the manifest. The equipment and past-service port is declared in the requirement but **not composed**: both attributes are gated (OD-W9-22) | Composing an unused port | The graph stays acyclic |
 | D-11 | The facts of a recipient | Audience: a region segment matches when Home lists the region `OPEN`, the property is in it and not archived; a region Home does not list (no ZIP coverage) is **not open** (`INELIGIBLE`); no property or a failed read is unknown. Contact: the channels are the audience's `COMMUNICATION_PREFERENCE` segment values (lead item **G-GROW-002-1**); none means unknown; every channel must agree on consent and be `ENABLED`. Suppression: a version holding any suppression or eligibility rule is unknown (no rule vocabulary). Every unknown suppresses (section 17) | A default channel | No send on a guess |
 | D-12 | Adapters and who mints an authoritative read (review m-1) | Only `commands/recipient-reads.ts` builds an `OWNING_DOMAIN_READ` (a scan test). The `apps/api` adapters run on the decision pool; the frequency adapter maps `POLICY_NOT_DECLARED` and `POLICY_UNRESOLVED`/`NO_ACTIVE_VERSION` to `UNDECIDED` (`FREQUENCY_POLICY_UNDECIDED`), `review` and every fault reject (unknown, suppressed). Lead item **G-GROW-002-3**: the definition is not declared and the FIX-GROW-004 job actor is not in `EVALUATE_SYSTEM_ACTOR_KEYS` | Treating `review` as deny | Each port failure tested |
-| D-13 | Recipient, conversion and lifecycle commands | `EvaluateRecipient` and `RequestCampaignSend` are system commands with no route, **idempotent by state** (a recipient no longer `CANDIDATE`/`ELIGIBLE` answers unchanged and writes nothing), so they write no `aggregate_operations` key; the `growth-aggregate-operation` retention class therefore names FIX-GROW-004 (its jobs) as its activator. `RequestCampaignSend` re-reads consent, preference and frequency; with no freshness bound (G-GROW-003-1) it is refused and the recipient stays `ELIGIBLE`. `RecordCampaignConversion` (`GROWTH_ATTRIBUTION_RULE_UNDECIDED`, OD-W9-10) and `UpdateLifecycleState` (`GROWTH_LIFECYCLE_RULE_UNDECIDED`, OD-W9-26 A) are refused | Idempotency keys on system commands | FIX-GROW-004 wires them to its jobs |
-| D-14 | Runtime: actor, reason, audit, clock, locks | The actor is the route's staff user or a registered system actor by its registry uuid. Every staff mutation needs a reason (non-blank, one bounded line, no control character). One audit row per change (`growth.<aggregate>.<action>`, snake case), actor, reason, before and after state and version; no recipient user, property or segment value in an audit row, log or error. Review m-5: the decision instant is `runtime.clock()` read **inside the transaction after the reads** (a slight reading of "transaction time": the read cannot be older than the decision, and a long transaction moves the instant forward). Review m-3: pause and complete run in their own transactions; the recipient save share-locks the campaign | `now()` of the transaction start | Audits the reason |
+| D-13 | Recipient, conversion and lifecycle commands | `EvaluateRecipient` and `RequestCampaignSend` are system commands with no route, **idempotent by state** (a recipient no longer `CANDIDATE`/`ELIGIBLE` answers unchanged and writes nothing), so they write no `aggregate_operations` key; the `growth-aggregate-operation` retention class therefore names FIX-GROW-004 (its jobs) as its activator. `RequestCampaignSend` re-reads consent, preference and frequency; with no freshness bound (G-GROW-003-1) it is refused **before any port read** and the recipient stays `ELIGIBLE` (review m-7). `EvaluateRecipient` refuses unless the campaign is `RUNNING` (`GROWTH_CAMPAIGN_NOT_RUNNING`, `details.state`; review m-7). `RecordCampaignConversion` (`GROWTH_ATTRIBUTION_RULE_UNDECIDED`, OD-W9-10) and `UpdateLifecycleState` (`GROWTH_LIFECYCLE_RULE_UNDECIDED`, OD-W9-26 A) are refused | Idempotency keys on system commands | FIX-GROW-004 wires them to its jobs |
+| D-14 | Runtime: actor, reason, audit, clock, locks | The actor is the route's staff user or a registered system actor by its registry uuid. Every staff mutation needs a reason (non-blank, one bounded line, no control character). One audit row per change (`growth.<aggregate>.<action>`, snake case), actor, reason, before and after state and version; no recipient user, property or segment value in an audit row, log or error. Review m-5: the decision instant is `runtime.clock()` read **inside the transaction after the reads** (a slight reading of "transaction time": the read cannot be older than the decision, and a long transaction moves the instant forward). Review m-3: the recipient commands share-lock the campaign row (`lockCampaignForShare`) **before** the port reads, so a pause or completion waits for an in-flight decision and the campaign state the decision read holds until commit; pause and complete run in their own transactions | `now()` of the transaction start | Audits the reason |
 | D-15 | Errors | Owner `FIX-GROW-002`: `GROWTH_REQUEST_INVALID` (400, `details.fields`), `GROWTH_SEGMENT_NOT_FOUND` (404), `GROWTH_CAMPAIGN_NOT_DRAFT`, `GROWTH_DRAFTER_UNKNOWN`, `GROWTH_APPROVER_INELIGIBLE`, `GROWTH_PROPOSER_INELIGIBLE` (409), `GROWTH_LIFECYCLE_RULE_UNDECIDED`, `GROWTH_ATTRIBUTION_RULE_UNDECIDED` (422 policy), and the not-found codes the queries need; FIX-GROW-001 and FIX-GROW-003 codes reused | New codes for rule refusals | Stable codes in the contract |
 | D-16 | Queries | `GetCampaign` (state, version, decisions), `GetCampaignRun` (counts per recipient state), `GetCampaignRecipientStatus`, `GetCampaignAttributions` (facts only), `GetSegment`, `GetLifecycleState`; purpose-built snake-case DTOs; a malformed id rejects, an unknown one is not found. Staff only (`campaign.read`) | Exposing persistence rows | The Management screen (FIX-MGMT-010) |
 | D-17 | Routes | Fourteen under `/api/v1/manage/growth` (section 6); closed bodies, no query parameters, ids minted per handler run, in `contracts/api/openapi.yaml` with `x-fixora-error-codes` equal to the route's codes | Homeowner routes | Contract tests pin them |
@@ -84,6 +84,7 @@ Each decision stays inside the delegated boundary. The lead may overturn any of 
 | G-GROW-001-2 | The Engagement message of a version | No channel or template recorded |
 | **G-GROW-002-1 (new)** | The channel consent and preference are read on | From the audience's communication preference segments; none suppresses (D-11) |
 | **G-GROW-002-2 (new)** | Two new power actions | Applied under OD-W8-24 A, reported to the owner (D-9) |
+| **G-GROW-002-4 (new; review m-6)** | A validated campaign that cannot be approved has no way out | Stays `VALIDATED`, sends nothing; an edge needs a section 5 amendment and a command (for FIX-MGMT-010) |
 | **G-GROW-002-3 (new)** | The frequency definition and the evaluating actor | Undeclared reads as undecided; a refused actor as unknown; both suppress (D-12) |
 | G-GROW-001-1, G-GROW-003-3 | Recorded by 0117 | Status lines updated in the register |
 
@@ -112,7 +113,7 @@ All under `/api/v1/manage/growth`; every POST takes an idempotency key and, wher
 
 ## 7. Hand-offs
 
-- **FIX-GROW-004:** the jobs call `EvaluateRecipient` and `RequestCampaignSend` as a registered system actor and add that actor's key to Trust & Risk `EVALUATE_SYSTEM_ACTOR_KEYS`; declare `growth.promotional-frequency` (no values); write the send-request event in the `RequestCampaignSend` transaction; activate the `growth-aggregate-operation` expiry (D-13); the erasure participant covers the new staff `created_by_user_id`, `validated_by_user_id` and `approved_by_user_id` columns as well as recipients.
+- **FIX-GROW-004** (recorded in `docs/requirements/wave-9/FIX-GROW-004.md`, Hand-offs Carried In; review m-4): the jobs call `EvaluateRecipient` and `RequestCampaignSend` as a registered system actor and add that actor's key to Trust & Risk `EVALUATE_SYSTEM_ACTOR_KEYS`; declare `growth.promotional-frequency` (no values); write `CAMPAIGN_SEND_REQUESTED` v1 in the `RequestCampaignSend` transaction with the payload agreed with FIX-ENG-007 (I-1 of its plan draft: `sendRequestFor`'s references plus `campaign_type`); activate the `growth-aggregate-operation` expiry (D-13); the erasure participant covers the new staff `created_by_user_id`, `validated_by_user_id` and `approved_by_user_id` columns as well as recipients.
 - **FIX-GROW-005:** the authorization and failure battery builds on the route denial matrix here.
 - **FIX-MGMT-010:** the Management screen uses the fourteen routes.
 - **The lead:** ratify the amendment note, answer G-GROW-002-1 and G-GROW-002-3, report G-GROW-002-2 to the owner, review D-8 (a port in the caller's transaction) and the D-14 reading of review m-5.
@@ -145,30 +146,70 @@ Each rule broken once by a scripted one-edit mutation (`grow2-break.py` in the b
 | B20 | D-12: no active version is undecided | the `NO_ACTIVE_VERSION` mapping made unreachable | `apps/api` `composition/growth.test.ts` |
 | B21 | D-17: a stale sign-in cannot approve | `power: false` on the route | `apps/api` `growth-routes.integration.test.ts` (PostgreSQL, Redis) |
 
-21 of 21 caught; the tree restored (the code diff and the hashes of the new files identical before and after). Not broken by hand: the error-list and export-list contract tests (each asserts a fixed list) and the query not-found answers.
+| B22 | Review m-1: a version with no audience refuses the approval | `OR audience IS NULL` removed from the 0117 guard | `approval-guard.integration.test.ts` (PostgreSQL) |
+| B23 | Review M-1: a segment drafter cannot approve, in the schema | the segment clause of `campaigns_approver_is_drafter` made false | `approval-guard.integration.test.ts` |
+| B24 | Review M-1: a validation is written once, in the schema | the validation half of `campaigns_decision_fixed` made false | `approval-guard.integration.test.ts` |
+| B25 | Review M-1: a campaign is created undecided | the insert check made false | `approval-guard.integration.test.ts` |
+| B26 | Review m-7: only a running campaign is evaluated | the `RUNNING` check made unreachable | `recipient-commands.integration.test.ts` |
+| B27 | Review m-7: no bound, no port read | the freshness pre-check made unreachable | `recipient-commands.integration.test.ts` |
+| B28 | Review m-3: the campaign is share-locked before the port reads | `lockCampaignForShare` replaced by `loadCampaign` | `recipient-commands.integration.test.ts` (the pause race) |
+| B29 | Review nit: a past run date is refused | the date check made unreachable | `campaign-commands.integration.test.ts` |
+
+21 of 21 caught in the first round and 8 of 8 (B22 to B29) in the review round; the tree restored each time (the code diff and the hashes of the new files identical before and after). Not broken by hand: the error-list and export-list contract tests (each asserts a fixed list) and the query not-found answers.
 
 ## 9. Validation (real numbers)
 
-Run on 2026-12-01 in the builder worktree, Node 24.21.0, PostgreSQL 16 (`fixora_test_grow2`, a database per package), Redis db 11.
+### First build (2026-12-01, head `63533e24`)
+
+Node 24.21.0, PostgreSQL 16 (`fixora_test_grow2`, a database per package), Redis db 11.
 
 | Gate | Result |
 | --- | --- |
 | `domains/growth` lint, typecheck, build | clean |
-| `domains/growth` unit (`pnpm test`) | 18 files, 290 tests passed |
-| `domains/growth` contract | 2 files, 8 tests passed |
-| `domains/growth` integration | 8 files, 88 tests passed (the campaign commands: 22, the recipient commands: 21) |
+| `domains/growth` unit / contract / integration | 290 (18 files) / 8 / 88 (8 files) passed |
+| `apps/api` lint, typecheck; unit; contract | clean; 1462 (70 files); 7 passed |
+| `apps/api` integration (all) | 107 files: 989 passed, 1 failed, 1 todo (1207 s). The failure is `vertical-slice.integration.test.ts` AC-12, an artefact of this environment: the test treats the database password as a forbidden log value, the local password is `postgres` (the user name too), and the worker log names that user; this branch changes no worker code |
+| Customer & Identity seeds; database migrations gate; testing unit and integration | 6; 12; 14 and 3 passed |
+| `platform/retention` unit, contract | 82, 25 passed |
+| `db:validate`; `contracts:validate`; `format:check`; `test:architecture`; `workspace:validate`; planning docs | OK (116 migrations); OK (332 operations); pass; 44/44 tasks, 36 tests; OK; OK (251 files) |
+| `node --test scripts/*.test.mjs` | 341 of 342; the failure is `PROGRESS_STATUS_MISMATCH` (a builder does not edit `docs/progress/**`; the lead's reconcile clears it) |
+
+### Review round (2026-12-01, merged with `origin/main` at `3c6b3de4`)
+
+| Gate | Result |
+| --- | --- |
+| `domains/growth` lint, typecheck | clean |
+| `domains/growth` unit / contract | 291 (18 files) / 8 passed |
+| `domains/growth` integration | 9 files, 116 tests passed (new `approval-guard.integration.test.ts`: 24; the campaign commands: 23; the recipient commands: 24) |
 | `apps/api` lint, typecheck | clean |
-| `apps/api` unit | 70 files, 1462 tests passed |
-| `apps/api` contract | 1 file, 7 tests passed |
-| `apps/api` integration (all) | 107 files: 106 passed, 1 failed; 989 tests passed, 1 failed, 1 todo (1207 s). The failure is `vertical-slice.integration.test.ts` AC-12, an artefact of this environment: the test treats the database password as a forbidden value, the local password is `postgres` (the same as the user name), and the worker log names the `postgres` user. This branch changes no worker code. The Growth suites (`growth-routes`: 4) and the authorization suites (`authorization-matrix`, `home-permissions`) pass |
-| Customer & Identity seeds (pins) | 6 tests passed |
-| `platform/database` migrations gate; testing unit and integration | 12; 14 and 3 tests passed |
-| `platform/retention` unit, contract | 82, 25 tests passed |
+| `apps/api` unit / contract | 1510 (71 files) / 7 passed |
+| `apps/api` integration: `growth-routes`, `authorization-matrix`, `home-permissions` | 3 files, 16 tests passed |
+| Customer & Identity seeds | 6 passed |
+| `platform/database` migrations gate | 12 passed |
+| `pnpm run db:validate` | OK, 118 migrations (0001..0118) |
+| `pnpm run contracts:validate` (against `origin/main` after the merge) | OK, 355 operations; generated artefacts current (regenerated with `contracts:generate`, not hand-merged) |
 | `pnpm format:check` | all files pass |
-| `pnpm run db:validate` | OK, 116 migrations (0001..0116) |
-| `pnpm run contracts:validate` | OK, 332 operations; generated artefacts current |
 | `pnpm test:architecture` | 44 of 44 tasks; 36 tests passed |
 | `pnpm run workspace:validate` | OK (34 rules, 60 packages) |
-| `node --test scripts/*.test.mjs` | 341 of 342 passed; the one failure is `PROGRESS_STATUS_MISMATCH` (the requirement is IN PROGRESS and the progress report does not list it: a builder does not edit `docs/progress/**`; the lead's `node scripts/reconcile.mjs --sync` clears it) |
-| `node scripts/engineering-control/check-planning-docs.mjs` | OK (251 files) |
-| Break-by-hand | 21 of 21 (section 8) |
+| `node --test scripts/*.test.mjs` | 348 of 349; the one failure is `PROGRESS_STATUS_MISMATCH`, as before |
+| `node scripts/engineering-control/check-planning-docs.mjs` | OK (254 files) |
+| Break-by-hand | 8 of 8 (B22 to B29) |
+| Not re-run this round | the whole `apps/api` integration suite (20 minutes; the three suites the round touches were run), retention (unchanged) |
+
+## 10. Review record (tier STANDARD)
+
+Independent review of `63533e24`: approve with fixes, no blocker. The lead's rulings, applied in one fix round:
+
+| Finding | Ruling | Applied |
+| --- | --- | --- |
+| M-1 The 0117 database guards had no direct test | Raw writes against each guard, the constraint name asserted | `approval-guard.integration.test.ts` (24 tests: each of the four drafters and the validator as approver; each unknown drafter; no audience; a foreign validated version; a decision at insert; validation and approval written once; campaign and version drafters fixed; `campaigns_second_person_check` and `campaigns_approved_validated_check` behind the trigger, disabled inside the refused transaction; a validated version updated or given a trigger, eligibility or suppression rule); B22 to B25 |
+| m-1 An approved version with no audience passed the audience and segment checks vacuously | Refuse it | `OR audience IS NULL` raises `campaigns_drafter_unknown`; tested; B22 |
+| M-2 Merge `main`; renumber the migrations | Done, both sides kept, generated files regenerated | `0117`/`0118`, not `0118`/`0119`: `db:validate` refuses a gap (`MIGRATION_VERSION_GAP`) and every integration suite applies the set; a two-file rename once FIX-INT-001 takes `0117` (header) |
+| m-2 The denial loop lacked the partner and homeowner kinds | Add them; widen the nothing-written count | homeowner, technician, contractor_admin, a real no-role user (registration grants homeowner, so the old "no role" caller was a homeowner); a stale sign-in on `startCampaignRun`; `campaign_versions`, `audience_definitions` and `platform.audit_events` counted |
+| m-3 The campaign was locked only at the save | Lock before the port reads | `lockCampaignForShare` in the recipient context load; the pause race test; B28; recorded on G-GROW-003-1 |
+| m-4 FIX-GROW-004 hand-offs | Record them in its requirement | `docs/requirements/wave-9/FIX-GROW-004.md` Hand-offs Carried In (expiry, erasure columns, actor key, policy declaration, `CAMPAIGN_SEND_REQUESTED` v1 with `campaign_type` per the FIX-ENG-007 plan draft I-1) |
+| m-5 Status | Stays IN PROGRESS | Unchanged |
+| m-6 A stuck `VALIDATED` campaign | Lead item | G-GROW-002-4 |
+| m-7 Evaluation of a campaign not running; port reads with no bound | Refuse both, tested | `GROWTH_CAMPAIGN_NOT_RUNNING` (409, `details.state`); the send refused before any port read; B26, B27 |
+| Nit: "refused 409" comment | Fix | The route test header says 422 |
+| Nit: a past `scheduled_for` | Refuse | `GROWTH_REQUEST_INVALID` (`scheduled_for`) before anything is read; the test dates are a week ahead of now; B29 |
