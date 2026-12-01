@@ -317,6 +317,8 @@ Carried from earlier registers and relevant here (references only, section 3): O
 
 ### OD-ENG-001-01 The private feedback questions and their answers (founder; raised by the FIX-ENG-001 plan; completes OD-W7-06 option A)
 
+**Decided 2026-12-01 (founder, round 34)** (`docs/01-business/founder-decisions/founder-round-34.md`): five optional fixed-choice questions, no star score, no free text; the questions and answers are listed in the record.
+
 - **Question.** OD-W7-06 option A (round 19) decided private feedback to Fixora after a job and that "the founder names the feedback questions before the form is used". Which questions does the form ask, and what kind of answer does each take (a fixed choice from a list the founder names, a yes or no, free text, and how long)? No star score is allowed (round 19).
 - **Why.** The `engagement.reviews` table (FIX-ENG-001) records that feedback was requested for a job and when it was submitted; the answers need columns whose shape depends on the questions. Engineering proposes no question and no answer type.
 - **Blocks.** Recording any feedback content: `SubmitReview` in FIX-ENG-002 and the feedback part of FIX-HO-014. Not FIX-ENG-001.
@@ -350,6 +352,8 @@ Carried from earlier registers and relevant here (references only, section 3): O
 - **Placeholder until decided (fails closed).** C: the withheld notice stays `QUEUED` and nothing is sent; the unresolved notice stays `SENT`, flagged `NEEDS_PERSON`; no arrow is added.
 
 ### OD-ENG-003-02 Does private feedback pass abuse moderation before staff read it (founder with OD-ENG-001-01; raised by the FIX-ENG-003 plan)
+
+**Decided 2026-12-01 (founder, round 34): option C** (`docs/01-business/founder-decisions/founder-round-34.md`). Fixed-choice answers only; no moderation; `SUBMITTED` stays terminal.
 
 - **Question.** Specification section 5 draws `SUBMITTED -> MODERATED/PUBLISHED where applicable`; round 19 rules out publishing. Section 11 names Trust & Risk moderation for complaints and abuse. Must private feedback be moderated before Fixora staff read it, and by whom?
 - **Why.** FIX-ENG-001 handed the question to FIX-ENG-003. It depends on the form: if every answer is a fixed choice (OD-ENG-001-01), nothing can carry abuse and moderation is moot; free text can.
