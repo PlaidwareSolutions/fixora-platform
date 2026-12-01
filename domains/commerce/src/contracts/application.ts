@@ -39,7 +39,10 @@ import {
 import {
   RECONCILE_ACTIONS,
   type ReconcilePaymentInput,
+  type ResolveReconciliationItemData,
+  type ResolveReconciliationItemInput,
   reconcilePaymentCommand,
+  resolveReconciliationItemCommand,
 } from '../application/commands/reconcile.js';
 import {
   COMMERCE_SYSTEM_ACTORS,
@@ -218,6 +221,8 @@ export type {
   PaymentViewer,
   ReconcilePaymentInput,
   RefundDto,
+  ResolveReconciliationItemData,
+  ResolveReconciliationItemInput,
   RefundPaymentInput,
   StaffPaymentDto,
 };
@@ -261,6 +266,11 @@ export interface CommerceApplication {
     readonly capturePayment: Command<PaymentCommandInput>;
     readonly refundPayment: Command<RefundPaymentInput>;
     readonly reconcilePayment: Command<ReconcilePaymentInput>;
+    /** FIX-COM-002 Part 2 (P2-D3; G-COM-004-8): a person closes an item nothing else settles. */
+    readonly resolveReconciliationItem: (
+      tx: Transaction,
+      input: ResolveReconciliationItemInput,
+    ) => Promise<CommandResult<ResolveReconciliationItemData>>;
   };
   /**
    * The follow-up of a command that asked the provider (plan D-2, D-4): run it once the command's
@@ -376,6 +386,8 @@ export function composeCommerceApplication(deps: CommerceApplicationDeps): Comme
       capturePayment: (tx, input) => capturePaymentCommand(runtime, tx, input),
       refundPayment: (tx, input) => refundPaymentCommand(runtime, tx, input),
       reconcilePayment: (tx, input) => reconcilePaymentCommand(runtime, tx, input),
+      resolveReconciliationItem: (tx, input) =>
+        resolveReconciliationItemCommand(runtime, tx, input),
     } satisfies CommerceApplication['commands']),
     providerCalls: Object.freeze({
       advance: (

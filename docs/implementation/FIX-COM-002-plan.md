@@ -186,3 +186,44 @@ Merged `b6e86ecd` (main at `bd597d20` with FIX-RISK-007, plus FIX-CON-009 Part 1
 Pins after the merge: published access routes 234 (`api.contract.test.ts`); started routes 237 and declared policies 16 (`apps/api` bootstrap integration); declared policies 16 (`apps/worker` bootstrap integration); staff routes 78; `POWER_ACTIONS` 21 entries; `HOMEOWNER_RECENT_ROUTES` 9; identity permissions 149, role links `contractor_admin` 19, `homeowner` 23, `platform_admin` 89, household links 34 (`seeds`, `authorizer` integration); API contract 237 operations; migrations 72 (0001..0072); declared ports 34; policy-context schema files 16 (README excluded); commerce tables 15; intent repository methods 40 over 7 repositories.
 
 One order-dependent assertion found by the merge run was fixed: with the test clock fixed, the authorization and the raise share `asked_at`, so the round-2 test now finds the raise's intent by its operation id.
+
+# FIX-COM-002 - Plan and Implementation Record (Part 2)
+
+**Branch:** `claude/project-thread-rd8831`, from `origin/main` at `2fc62d22`. Review tier **HIGH** (money, staff power actions, audit; operating model section 13.3). No migration, no system actor, no permission row, no event.
+**Binding:** ADR-0012 (R4, R15), ADR-0014, ADR-0019 (PC-5a option B, PC-7, PC-9), founder round 18 (OD-W6-08 option A), OD-W6-25 option A, the Part 1 decisions above, FIX-COM-004 Parts 1 and 2. Owner standing rule (2026-12-01): recommended options adopted and reported.
+
+## P2-1. Check before building (facts read on `origin/main` at `2fc62d22`)
+
+| Item | Fact |
+| --- | --- |
+| G-COM-004-8 | `closeItem` runs only inside `ReconcilePayment` `READ`/`CONFIRM` on an OPEN intent; `ReconcilePayment` refuses a resolved intent. An item whose intent is already resolved, and every unlinked item (`reconciliation_item_operations`), stays `OPEN` for ever |
+| D-6 remainder | `ReconcilePayment` `CONFIRM` refuses a fact whose origin is not `PROVIDER_READ` (`NOT_A_READ`). The FIX-COM-004 Part 2 recorder opens `CONFIRMATION_REQUIRED` for a webhook fact that settles a lost answer and names `CONFIRM` as its path, so such a fact could never be confirmed |
+| The rules | `establishFact` binds a `PROVIDER_EVENT` source to the evidence's event id and a `RECONCILIATION` source to a `PROVIDER_READ` origin (FIX-COM-006 review C6); the confirmer rule does not depend on the source |
+| Repository | `resolveReconciliationItem` (versioned `OPEN` to `RESOLVED`, `resolved_by_user_id`), `loadProviderEvent(provider, eventId)`, `listIntentsForPayment`, `lockIntent` exist; nothing new is needed |
+
+## P2-2. Decisions
+
+| ID | Decision | Adopted | Rejected alternative |
+| --- | --- | --- | --- |
+| P2-D1 | **The split of the remainder** | **Part 2 (this branch):** the person's side of reconciliation that FIX-COM-004 Part 2 left owed: `ResolveReconciliationItem` (G-COM-004-8) and the `CONFIRM` of a webhook-settled fact (D-6's Part 2 half). **Part 3 (later):** disputes (`RecordProviderEvent`, `OpenDispute`, `ResolveDispute`; G-COM-004-7), payouts (`EvaluatePayoutEligibility`, `PlacePayoutHold`, `ReleasePayout`, `RecordPayoutStatus`, the payout half of `ReconcilePayment`, OD-W6-07), the payout and earnings reads and routes, G-COM-002-1. The requirement stays IN PROGRESS | Everything of D-1's Part 2 at once (payouts wait on OD-W6-07 and the processing-fee source; disputes on G-COM-004-7; the reconciliation half depends on neither and closes a gap the recorder opened) |
+| P2-D2 | **`CONFIRM` of a webhook-settled fact** | A fact with origin `PROVIDER_EVENT` is confirmed with source `PROVIDER_EVENT` naming Commerce's own `provider_events` row of that event (looked up by `(provider, event id)`, the provider being the origin's `payments.<provider>`); the rules bind it to the evidence. No row: `COMMERCE_RECONCILIATION_NOT_APPLICABLE` `EVENT_NOT_RECORDED`, nothing written. Any other origin: `NOT_CONFIRMABLE`. Everything else is Part 1's `CONFIRM` (the confirmer rules, the item, the audit, which gains `provider_event_id`) | A `RECONCILIATION` source for both (the rules refuse it: C6 binds it to a read); trusting the call record's fact without Commerce's record (the recorder writes it in the receipt's transaction, so its absence is a defect) |
+| P2-D3 | **`ResolveReconciliationItem`** (OD-W6-25 A: a person resolves; OD-W6-08 A) | Staff command on `payment.reconcile` (no new key or migration), a staff power action (two factors within 15 minutes, `POWER_ACTIONS` pin), a reason (as `ReconcilePayment`). Order: the payer and any member of the payee organization are refused (non-participant, before the item is read); the item's linked intent, if any, is locked `FOR UPDATE` (as every advance locks it) and an OPEN intent is refused `INTENT_OPEN` (it is settled by `READ`/`CONFIRM`, which close it); the item must belong to the payment (`COMMERCE_RECONCILIATION_ITEM_NOT_FOUND` otherwise); `expected_version` is the item's; an item not OPEN is `RESOLVED`. It writes the item's `OPEN` to `RESOLVED` by the person and one audit row `payment.reconciliation-item.resolve` (reason, item, kind, operation id); no payment change, no event (section 9 names none) | A new `payment.reconciliation.resolve` key (an identity migration for the same holders); the payment's version as `expected_version` (the payment does not change); a system resolution of items a webhook settled (a section 17 change; the G-COM-004-8 noise remedy stays with FIX-OPSW-008) |
+
+## P2-3. Acceptance criteria mapped to tests
+
+| Criterion | Test |
+| --- | --- |
+| A webhook-settled lost answer is applied only by a staff `CONFIRM`, sourced from the recorded event; the item closes by that person | `provider-webhook.integration.test.ts` "Part 2: a staff CONFIRM applies a webhook-settled lost answer ..." |
+| The payer and a payee-company member may not confirm it | "Part 2: the payer and a member of the payee company may not confirm ..." |
+| No recorded event, no confirmation | "Part 2: a webhook fact with no Commerce record of its event is never confirmed" |
+| An item on an open call is refused; a settled one is resolved once by staff, audited, nothing else moves; stale version, payer, payee member refused | "Part 2: ResolveReconciliationItem closes an item a webhook settled; nothing else moves" |
+| An unlinked conflict item is resolved; another payment's or an unknown item is not found | "Part 2: ResolveReconciliationItem closes an unlinked conflict item ..." |
+| The route is staff only, a power action, published | `apps/api` `commerce-routes.integration.test.ts` (staff 404 on an unknown item, 400 without a reason, household owner and technician refused), `routes/commerce.test.ts` (no card data, eleven operations), `staff-routes.test.ts` and the pins, `api.contract.test.ts` |
+
+## P2-4. Implementation record
+
+**Built.** `domains/commerce/src/application/commands/reconcile.ts` (`recordedEventOf`, the `PROVIDER_EVENT` source in `CONFIRM`, `resolveReconciliationItemCommand`); `contracts/application.ts` (`commands.resolveReconciliationItem`); `apps/api/src/routes/commerce.ts` (the route), the route and staff-route pins; `contracts/api/openapi.yaml` (the operation, `ResolveReconciliationItemRequest` and `Response`; `reconcilePayment`'s description) and the generated artefacts; the Commerce amendment of 2026-12-01; the register (G-COM-004-8 built).
+
+**Checks** (2026-12-01; PostgreSQL 16, Redis 7, local): `turbo run typecheck lint` on commerce and api 42 of 42; Commerce unit 544, contract 5, integration 14 files 182 tests; `apps/api` `routes/commerce.test.ts`, `staff-routes.test.ts`, `api.contract.test.ts` 818; `commerce-routes.integration.test.ts` 7 of 7.
+
+**Break-by-hand** (each applied, the named test failed, restored; 5 of 5): BH-1 the `INTENT_OPEN` refusal removed (the resolve test fails); BH-2 the payer and payee checks removed from the resolve (the resolve test fails); BH-3 the `CONFIRM` source always `RECONCILIATION` (the webhook CONFIRM test fails: the rules refuse it); BH-4 the missing event row tolerated (the no-record test fails); BH-5 an item of another payment accepted (the unlinked-item test fails).

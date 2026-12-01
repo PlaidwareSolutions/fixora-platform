@@ -2562,6 +2562,25 @@ export type ReconcilePaymentRequest = {
   readonly reason: string;
 };
 
+/** A staff resolution of one reconciliation item (FIX-COM-002 Part 2, P2-D3): the item version and a reason recorded in the audit. */
+export type ResolveReconciliationItemRequest = {
+  readonly expected_version: number;
+  readonly reason: string;
+};
+
+/** The payment as it is (unchanged by a resolution) and the resolved item. */
+export type ResolveReconciliationItemResponse = {
+  readonly payment: PaymentResponse;
+  readonly reconciliation_item: {
+    readonly id: string;
+    readonly kind: string;
+    readonly status: "RESOLVED";
+    readonly resolved_by_user_id: string;
+    readonly resolved_at: string;
+    readonly version: number;
+  };
+};
+
 /** A hold the provider confirmed for the approved price of a scope version (FIX-COM-001 D-7); a raised hold is the next number. */
 export type PaymentAuthorization = {
   readonly id: string;
@@ -4024,6 +4043,12 @@ export interface OperationTypes {
     readonly query: undefined;
     readonly body: ReconcilePaymentRequest;
     readonly data: PaymentCommandResponse;
+  };
+  readonly resolveReconciliationItem: {
+    readonly params: { readonly paymentId: string; readonly reconciliationItemId: string; };
+    readonly query: undefined;
+    readonly body: ResolveReconciliationItemRequest;
+    readonly data: ResolveReconciliationItemResponse;
   };
   readonly refundPayment: {
     readonly params: { readonly paymentId: string; };
