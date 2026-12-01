@@ -47,7 +47,7 @@ Both land in one pull request (one requirement, one completion), Part 1 first in
 - **D-6 (online-required).** Offline or a stale read switches every Take off until a read answers again (amendment A-43), as the dispatch screens do. Reads run on open, on visibility, when back online and on Refresh. There is no timer (OD-W8-20).
 - **D-7 (case reference).** A row shows the case's short reference, kind, subject type, state, opened time and age, and the last change. It links nowhere until FIX-OPSW-010 adds `/ops/cases/:id` (hand-off H-1). The subject id is shown as a short reference only.
 - **D-8 (gates).** The home's queue sections need `ops-queue.read`, and the queue page mounts only for it (`QueuesOnly`). The entry permission set is unchanged (both seeded staff roles already pass the gate).
-- **D-9 (analytics, OD-W8-26 A).** `queue_opened` (route, queue key category) and `case_take_submitted` and `case_take_refused` (refusal id) carry identifiers and categories only, never a subject id.
+- **D-9 (analytics, OD-W8-26 A).** `queue_opened` and `case_take_submitted` and `case_take_refused` carry identifiers and categories only, never a subject id (as built: section 9.2).
 
 ## 4. Acceptance criteria to tests
 
@@ -115,7 +115,9 @@ Delivered in one pull request, Part 1 first in the commit order.
 - F4: the refusal for assigning the current assignee again is `OPERATIONS_CASE_ALREADY_ASSIGNED` (409), not `OPERATIONS_ASSIGNMENT_UNCHANGED`. The same code answers the rare race on the current-assignment unique index, so its text does not claim the case is yours ("Usually it is already yours; if someone took it at the same moment, it is theirs.").
 - F7: `listHumanReviewQueue` lists up to 100 reviews per status (REQUESTED and IN_PROGRESS), not 50. The tile says "100 or more open" from 100.
 - D-4: filters are links (above), not selects.
-- D-9: the take's reports use the shared action runner: `case_take_submitted` with state `take:ok`, and `case_take_refused` with state `take:refused` or `take:failed` and the correlation id. `queue_opened` carries the route only (the queue key is not known until the read answers). `queue_load_failed` reports a failed read with the refusal id. No subject or case id is reported.
+- D-6: Take is also off while a read is in flight, and a filter change mounts a new page (no rows of the previous filter remain), after the review (M-2).
+- Hand break 1: carried out as "`me` matches any current assignment" (a server-side break). A client-sent id cannot reach the query at all: the route refuses `assignee=<uuid>` and `assignee_user_id=` with 400, proved by the API integration test.
+- D-9: the take's reports use the shared action runner: `case_take_submitted` with state `take:ok`, and `case_take_refused` with state `take:refused` or `take:failed` and the correlation id. `queue_opened` carries the route only (the queue key is not known until the read answers). `queue_load_failed` (route `/ops/queues`), and on the home `queue_list_load_failed` and `review_count_load_failed` (route `/ops`), report a failed read with the refusal id. No subject or case id is reported.
 
 ### 9.3 Tests
 

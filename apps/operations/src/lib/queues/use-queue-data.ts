@@ -20,6 +20,8 @@ export type OpsQueue = OpsQueueListResponse['queues'][number];
 export type QueueRead<T> = ReadState<T, QueueRefusal>;
 
 const QUEUE_READ_REPORT = Object.freeze({ name: 'queue_load_failed', route: '/ops/queues' });
+const HOME_QUEUES_REPORT = Object.freeze({ name: 'queue_list_load_failed', route: '/ops' });
+const HOME_REVIEWS_REPORT = Object.freeze({ name: 'review_count_load_failed', route: '/ops' });
 
 export const useQueueDeps = (): QueueDeps | undefined => useReviewDeps();
 
@@ -33,7 +35,7 @@ export function useQueues(enabled: boolean): QueueRead<readonly OpsQueue[]> {
       ),
     [],
   );
-  return useRead(deps, enabled ? read : undefined, QUEUE_READ_REPORT);
+  return useRead(deps, enabled ? read : undefined, HOME_QUEUES_REPORT);
 }
 
 /** The count of open AI reviews the server returned (D-3), by the AI review screens' own read. */
@@ -48,7 +50,7 @@ export function useReviewCount(enabled: boolean): QueueRead<number> {
       ),
     [],
   );
-  return useRead(deps, enabled ? read : undefined, QUEUE_READ_REPORT);
+  return useRead(deps, enabled ? read : undefined, HOME_REVIEWS_REPORT);
 }
 
 /** One queue's page for the filters in the URL (D-4). */

@@ -276,8 +276,19 @@ export function takeContextFor(
 }
 
 export function QueuePage({ queueId }: { readonly queueId: string }) {
-  const search = useSearchParams();
-  const filters = filtersFrom(search);
+  const filters = filtersFrom(useSearchParams());
+  // review M-2: another filter is another page; nothing read, answered or refused carries over, so
+  // the rows of the previous filter never show (or offer Take) under the new filter's labels
+  return <QueuePageForFilters key={searchOf(filters)} queueId={queueId} filters={filters} />;
+}
+
+function QueuePageForFilters({
+  queueId,
+  filters,
+}: {
+  readonly queueId: string;
+  readonly filters: QueueFilters;
+}) {
   const { state, refresh, busy, offline } = useQueueCases(queueId, filters);
   const deps = useQueueDeps();
   const shell = useShell();
@@ -301,8 +312,8 @@ export function QueuePage({ queueId }: { readonly queueId: string }) {
       if (refusal.effect === 'refetch') refresh();
     },
   });
-  // actions wait for a failed re-read and a lost connection (D-6, amendment A-43)
-  const actionsOff = (state.phase === 'ready' && state.stale !== undefined) || offline;
+  // actions wait for a failed re-read, a lost connection and a read in flight (D-6, amendment A-43)
+  const actionsOff = (state.phase === 'ready' && state.stale !== undefined) || offline || busy;
 
   return (
     <>

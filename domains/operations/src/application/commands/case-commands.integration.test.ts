@@ -672,8 +672,11 @@ describe('FIX-OPS-002 Part 1: case commands and queries', () => {
     const agent = user();
     const other = user();
     const kind = 'SERVICE_RECOVERY';
+    clockAt = new Date(clockAt.getTime() + 60_000);
     const mine = await openCase(agent, newId(), kind);
+    clockAt = new Date(clockAt.getTime() + 60_000);
     const theirs = await openCase(other, newId(), kind);
+    clockAt = new Date(clockAt.getTime() + 60_000);
     const nobody = await openCase(agent, newId(), kind);
     const queueId = mine.ops_queue_id ?? '';
     for (const [who, target] of [
@@ -691,6 +694,7 @@ describe('FIX-OPS-002 Part 1: case commands and queries', () => {
       );
     }
     // a case the agent took and another person then took over: its ended assignment is not "mine"
+    clockAt = new Date(clockAt.getTime() + 60_000);
     const moved = await openCase(agent, newId(), kind);
     await run((tx) =>
       app.commands.assignOpsCase(tx, {
