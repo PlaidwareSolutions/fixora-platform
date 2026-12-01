@@ -36,6 +36,7 @@ import {
   CompletionUnreadable,
   NotComplete,
 } from './completion-view';
+import { FeedbackSection } from './feedback-section';
 
 /**
  * `/service/[requestId]/complete` (FIX-HO-014): the technician's record of the completed work of the
@@ -44,7 +45,8 @@ import {
  * is the shared neutral state. Each control is offered only from the server's outcome read, opens an
  * in-place confirm state and sends once per confirmed attempt with the version the read stated; the
  * outcome is shown only from the server's answer, a conflict re-reads, and nothing is sent offline.
- * Polled while the work can still move and nothing is being sent (D-8); nothing is stored.
+ * Polled while the work can still move and nothing is being sent (D-8); nothing is stored. Below the
+ * controls, the private feedback of the person asked (Part 4, P4-9).
  */
 function CompletionScreen({ requestId }: { readonly requestId: string }) {
   const { api, settings } = useServices();
@@ -245,6 +247,10 @@ function CompletionScreen({ requestId }: { readonly requestId: string }) {
             focusOn(IDS.problemReview);
           }}
         />
+        {/* FIX-HO-014 Part 4 (P4-9): the private feedback, below the two controls */}
+        {data.kind === 'completed' ? (
+          <FeedbackSection workOrderId={data.workOrderId} pageRevision={revision} />
+        ) : null}
       </>
     );
 

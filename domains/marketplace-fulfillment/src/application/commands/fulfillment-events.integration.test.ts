@@ -304,14 +304,14 @@ describe('FIX-FUL-004 AC-01: the Fulfillment events through the transactional ou
         actor: user(staff),
         operationId: randomUUID(),
         requestId: seeded.requestId,
-        reasonCode: 'NO_ELIGIBLE_CANDIDATE',
+        reasonCode: 'NO_ELIGIBLE_TECHNICIAN',
       }),
     );
     const rows = await eventsOf(seeded.requestId);
     expect(names(rows)).toEqual(['manual_dispatch_required']);
     expect(rows[0]?.payload_json).toMatchObject({
       state: 'MANUAL_DISPATCH',
-      reason_code: 'NO_ELIGIBLE_CANDIDATE',
+      reason_code: 'NO_ELIGIBLE_TECHNICIAN',
     });
   });
 
@@ -415,7 +415,7 @@ describe('FIX-FUL-004 AC-01: the Fulfillment events through the transactional ou
         actor: user(staff),
         operationId: randomUUID(),
         requestId: seeded.requestId,
-        reasonCode: 'NO_ELIGIBLE_CANDIDATE',
+        reasonCode: 'NO_ELIGIBLE_TECHNICIAN',
       }),
     );
     await inTx((tx) =>

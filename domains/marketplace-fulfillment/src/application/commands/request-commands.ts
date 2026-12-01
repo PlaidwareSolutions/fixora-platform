@@ -18,6 +18,7 @@ import {
   startMatching as startMatchingRule,
 } from '../../domain/state-machines/service-request-operations.js';
 import { isCode, isDate, isRecord, isZip } from '../../domain/value-objects/checks.js';
+import { STAFF_DISPATCH_ESCALATION_REASONS } from '../../domain/value-objects/staff-reasons.js';
 import {
   FULFILLMENT_BOOKING_POLICY_UNAVAILABLE,
   FULFILLMENT_POLICY_UNAVAILABLE,
@@ -340,7 +341,14 @@ export async function escalateManualDispatch(
   const actor = userOrMatchingJob(runtime, operation, input.actor);
   const requestId = readId(input.requestId, 'requestId');
   readId(input.operationId, 'operationId');
-  if (!isCode(input.reasonCode)) throw requestInvalid(['reasonCode']);
+  // founder round 34 item 4 (G-OPSW-006-1 A): a person records a code of the approved list; the
+  // matching job's own codes are system codes and keep the pattern check only
+  if (
+    !isCode(input.reasonCode) ||
+    (actor.type === 'user' && !STAFF_DISPATCH_ESCALATION_REASONS.includes(input.reasonCode))
+  ) {
+    throw requestInvalid(['reasonCode']);
+  }
   return observed(runtime, operation, requestId, async () => {
     if (
       !(await claimOperation(

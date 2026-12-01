@@ -466,6 +466,7 @@ describe('FIX-OPS-004 Part A1: the case intake against PostgreSQL', () => {
         actions: manualActionRepository,
         escalationReasons: Object.freeze([]),
         manualActionKinds: Object.freeze([]),
+        manualActionReasons: Object.freeze({}),
         manualActionPorts: Object.freeze({}),
         manualActionPortTimeoutMs: 1000,
         logger,

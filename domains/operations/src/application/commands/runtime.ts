@@ -69,6 +69,13 @@ export interface OperationsRuntime {
    * outside this list cannot be proposed, authorized or executed. Empty where no port is composed.
    */
   readonly manualActionKinds: readonly ManualActionKindDeclaration[];
+  /**
+   * Founder round 34 item 4: the reason codes the owning domain accepts, by kind, passed by the
+   * composition. A kind listed here takes only those codes at propose, so a proposal the owning
+   * command would refuse never reaches a second person's authorization. A kind not listed keeps
+   * the machine's check only.
+   */
+  readonly manualActionReasons: Readonly<Record<string, readonly string[]>>;
   /** The composed ports by kind (D-23); called only after the action is saved `EXECUTING`. */
   readonly manualActionPorts: ManualActionPorts;
   /** How long an execution waits for its port before the answer is unresolved (D-24; technical). */

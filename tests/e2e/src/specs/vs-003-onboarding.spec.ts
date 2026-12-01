@@ -432,7 +432,7 @@ test.describe
     version = (
       await staffPost(
         `/manage/technicians/${technicianId}/payment-readiness/confirm`,
-        { expected_version: version, reason_code: 'MANUAL_CONFIRMATION_FIXTURE' },
+        { expected_version: version, reason_code: 'PAYEE_DETAILS_VERIFIED' },
         'confirmPaymentReadiness',
       )
     ).version;

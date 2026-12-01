@@ -15,6 +15,7 @@ import { type TransitionRecord, precondition } from '../../domain/state-machines
 import { isOpenOffer, withdrawOffer } from '../../domain/state-machines/job-offer-operations.js';
 import { takeOverAssignment } from '../../domain/state-machines/service-request-operations.js';
 import { isCode } from '../../domain/value-objects/checks.js';
+import { STAFF_TAKEOVER_REASONS } from '../../domain/value-objects/staff-reasons.js';
 import {
   type CommandResult,
   type FulfillmentRuntime,
@@ -102,7 +103,10 @@ export async function takeOverServiceRequest(
   if (typeof expected !== 'number' || !Number.isSafeInteger(expected) || expected < 1) {
     throw requestInvalid(['expectedVersion']);
   }
-  if (!isCode(input.reasonCode)) throw requestInvalid(['reasonCode']);
+  // founder round 34 item 4 (G-OPSW-006-1 A): a code of the approved takeover list only
+  if (!isCode(input.reasonCode) || !STAFF_TAKEOVER_REASONS.includes(input.reasonCode)) {
+    throw requestInvalid(['reasonCode']);
+  }
   return observed(runtime, operation, requestId, async () => {
     if (
       !(await claimOperation(
