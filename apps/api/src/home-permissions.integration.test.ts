@@ -14,6 +14,7 @@ import {
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 
 import { type IdentityApi, startIdentityApi } from './test-support/identity-api.js';
+import { FEATURE_FLAG_PERMISSIONS } from './routes/feature-flags.js';
 import { AUDIT_EVENT_READ, JOB_FAILURE_READ } from './routes/platform-records.js';
 
 /**
@@ -91,6 +92,8 @@ describe('FIX-HOME-002 permission rows (AC-13)', () => {
         JOB_FAILURE_READ.key,
         // FIX-OPS-002 Part 1: the eight Operations case and queue keys
         ...OPERATIONS_PERMISSIONS.map((declared) => declared.permission.key),
+        // FIX-PLAT-010: the three feature-flag rollout keys
+        ...FEATURE_FLAG_PERMISSIONS.map((declared) => declared.permission.key),
       ].sort(byCodePoint),
     );
   });
