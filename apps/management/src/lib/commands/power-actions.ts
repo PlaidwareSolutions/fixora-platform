@@ -47,7 +47,9 @@ export const POWER_OPERATIONS: ReadonlySet<ManagementOperation> = new Set<Manage
   'revokePartnerEntitlementV2',
   'revokeRole',
   'rotateIntegrationCredential',
+  'scheduleCampaign',
   'sendTestDelivery',
+  'startCampaignRun',
   'suspendUser',
   'testIntegration',
 ]);

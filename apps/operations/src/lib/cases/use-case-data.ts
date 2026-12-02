@@ -13,6 +13,7 @@ import {
   readStaff,
 } from './case-api';
 import type { CaseResult } from './case-api';
+import { type CaseAge, readCaseAge } from './case-age';
 import type { CaseRefusal } from './refusals';
 import { type TimelineEntry, type TimelinePage, appendPage, readTimeline } from './timeline';
 
@@ -30,6 +31,7 @@ const ACTIONS_READ_REPORT = Object.freeze({
   route: '/ops/cases',
 });
 const TIMELINE_READ_REPORT = Object.freeze({ name: 'timeline_load_failed', route: '/ops/cases' });
+const AGE_READ_REPORT = Object.freeze({ name: 'case_age_load_failed', route: '/ops/cases' });
 const STAFF_READ_REPORT = Object.freeze({ name: 'staff_list_load_failed', route: '/ops/cases' });
 
 export const useCaseDeps = (): CaseDeps | undefined => useReviewDeps();
@@ -38,6 +40,13 @@ export function useCase(caseId: string): CaseRead<OpsCaseViewResponse> {
   const deps = useCaseDeps();
   const read = useCallback((d: CaseDeps) => readCase(d, caseId), [caseId]);
   return useRead(deps, read, CASE_READ_REPORT);
+}
+
+/** The case's age as the server measures it (FIX-OPSW-013 D-1), read with the case. */
+export function useCaseAge(caseId: string): CaseRead<CaseAge> {
+  const deps = useCaseDeps();
+  const read = useCallback((d: CaseDeps) => readCaseAge(d, caseId), [caseId]);
+  return useRead(deps, read, AGE_READ_REPORT);
 }
 
 /** The assignee picker's staff (G-OPS-002-3 A). `enabled` false sends nothing. */
