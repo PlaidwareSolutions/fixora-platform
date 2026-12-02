@@ -53,7 +53,7 @@ export interface SystemActorRegistry {
  * `version`; no entry is ever removed or changed.
  */
 export const SYSTEM_ACTORS: SystemActorRegistry = Object.freeze({
-  version: 43,
+  version: 44,
   entries: Object.freeze([
     Object.freeze({
       key: 'anonymous',
@@ -1159,13 +1159,13 @@ export const SYSTEM_ACTORS: SystemActorRegistry = Object.freeze({
       description:
         'The Intelligence erasure hard-delete pass (FIX-INT-004 plan D-13; ADR-0017 phase 3; exposed, not scheduled): for a tombstone cleared and past its window, deletes the evaluation records, links, experiment assignments and event-derived facts of the person and marks it deleted; audited with counts.',
     }),
-    // FIX-ENG-007 Part B: version 43 (after FIX-INT-004 42)
+    // FIX-ENG-007 Part B: version 44 (after FIX-INT-004 42 and FIX-OPS-004 Part B 43)
     Object.freeze({
       key: 'engagement.marketing-opt-out-forward',
       actor_id: 'd52fe063-505e-477f-b5d9-760580af7553',
       kind: 'job',
       owner: 'FIX-ENG-007',
-      since: 43,
+      since: 44,
       description:
         "The scheduled Engagement job that forwards a marketing opt-out (FIX-ENG-007 plan D-11): for each opt-out request an unsubscribe link wrote, calls Customer & Identity's RecordMarketingOptOut through the MarketingOptOut port, marks the request forwarded once, and records once for a person a request it could not forward; the only system actor RecordMarketingOptOut accepts. It writes only engagement rows and their audit rows.",
     }),
@@ -1174,7 +1174,7 @@ export const SYSTEM_ACTORS: SystemActorRegistry = Object.freeze({
       actor_id: 'c711affc-f344-47db-ba43-1fb99a69f15f',
       kind: 'automation',
       owner: 'FIX-ENG-007',
-      since: 43,
+      since: 44,
       description:
         "The marketing unsubscribe link (FIX-ENG-007 plan D-10, D-15): the actor of UnsubscribeFromMarketing, which an unauthenticated request reaches only with a token Engagement signed for one promotional notice; it creates MARKETING suppressions for that notice's recipient, their SUPPRESSION_CREATED events, one opt-out request and one audit row, and nothing else. It is not the anonymous actor: the audit names the mechanism.",
     }),

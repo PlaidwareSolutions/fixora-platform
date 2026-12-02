@@ -1,5 +1,5 @@
 {
-  "version": 43,
+  "version": 44,
   "entries": [
     {
       "key": "anonymous",
@@ -966,7 +966,7 @@
       "actor_id": "d52fe063-505e-477f-b5d9-760580af7553",
       "kind": "job",
       "owner": "FIX-ENG-007",
-      "since": 43,
+      "since": 44,
       "description": "The scheduled Engagement job that forwards a marketing opt-out (FIX-ENG-007 plan D-11): for each opt-out request an unsubscribe link wrote, calls Customer & Identity's RecordMarketingOptOut through the MarketingOptOut port, marks the request forwarded once, and records once for a person a request it could not forward; the only system actor RecordMarketingOptOut accepts. It writes only engagement rows and their audit rows."
     },
     {
@@ -974,7 +974,7 @@
       "actor_id": "c711affc-f344-47db-ba43-1fb99a69f15f",
       "kind": "automation",
       "owner": "FIX-ENG-007",
-      "since": 43,
+      "since": 44,
       "description": "The marketing unsubscribe link (FIX-ENG-007 plan D-10, D-15): the actor of UnsubscribeFromMarketing, which an unauthenticated request reaches only with a token Engagement signed for one promotional notice; it creates MARKETING suppressions for that notice's recipient, their SUPPRESSION_CREATED events, one opt-out request and one audit row, and nothing else. It is not the anonymous actor: the audit names the mechanism."
     }
   ]
