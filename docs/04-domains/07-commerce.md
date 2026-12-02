@@ -504,3 +504,13 @@ Recorded under the delegated authority of the engineering lead for spec amendmen
 - **Contract.** `PAYOUT_NOT_CREATED` joins the `kind` enum of `RECONCILIATION_EXCEPTION_CREATED` v1. No payout event is published for a creation.
 - **Audit.** `payout.create`, under the system actor `commerce.reconcile-provider-facts`, with the payout's state, version and payment id; no amount or provider reference.
 
+---
+
+# Amendment 2026-12-02: FIX-COM-002 Part 5 (a payout fact from a webhook; sections 7, 9 and 15)
+
+Recorded under the delegated authority of the engineering lead for spec amendments (`docs/implementation/FIX-COM-002-plan.md`, decisions P5-D1 to P5-D5), ADR-0019 (PC-5a, PC-7, PC-9) and ADR-0021 (SC-6, SC-7). The text above is unchanged; this amendment adds to it.
+
+- **`ProcessProviderWebhook` and payouts.** A payout fact joined to the release's recorded call is applied under the release intent's lock: a confirmed release moves the payout to `RELEASED`, a declined one to `FAILED`, and a paid report moves a `RELEASED` payout to `PAID`. The same fact again changes nothing.
+- **To a person.** Any other payout fact opens one reconciliation item naming the payout, the event and the operation, and moves nothing: an unknown fact, one that needs confirmation, a rule refusal, a report about a payout not yet released, a failure reported after the release, or a disagreement with what was applied.
+- **Event.** `PAYOUT_PAID` version 1 is registered, with the five fields of the other payout events and `payout_state: PAID`.
+

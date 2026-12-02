@@ -1391,7 +1391,11 @@
       "owner": "commerce",
       "version": 1,
       "classification": "business_fact",
-      "status": "pending"
+      "status": "registered",
+      "payload_schema": "commerce/payout_paid.v1.schema.json",
+      "examples": "commerce/payout_paid.v1.examples.json",
+      "pii_classification": "CONFIDENTIAL",
+      "retention_class": "delivered-outbox-event"
     },
     {
       "constant": "PAYOUT_FAILED",

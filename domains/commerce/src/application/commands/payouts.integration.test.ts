@@ -13,13 +13,16 @@ import { runWithContext } from '@fixora/platform-observability';
 import {
   callPaymentProvider,
   readPaymentCall,
+  readPaymentWebhook,
   registerPaymentProviders,
 } from '@fixora/platform-payments';
 import {
   type ScriptedPaymentProvider,
   createScriptedPaymentProvider,
+  paymentWebhookData,
   scriptedFailure,
   succeed,
+  verifiedPaymentWebhook,
 } from '@fixora/platform-payments/testing';
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from 'vitest';
 
@@ -37,6 +40,7 @@ import {
   createCapturedPayment,
   useTestDatabase,
 } from '../../infrastructure/repositories/commerce.test-support.js';
+import { COMMERCE_SYSTEM_ACTORS } from './actors.js';
 import { consumedFactRepository } from '../../infrastructure/repositories/consumed-fact-repository.js';
 import { paymentRepository } from '../../infrastructure/repositories/payment-repository.js';
 import {
@@ -933,6 +937,239 @@ describe('FIX-COM-002 Part 3: payout evaluation and person-initiated release', (
         actor_type: 'system',
         payload: { payout_state: 'RELEASED' },
       });
+    });
+  });
+
+  describe('Part 5 (G-COM-002-8): a payout fact from a verified webhook', () => {
+    const EVENT_TIME = new Date('2026-11-27T10:05:00.000Z');
+    const WEBHOOK_ACTOR = COMMERCE_SYSTEM_ACTORS['commerce.provider-webhook'];
+
+    /** The route's two steps in one transaction: the fact read, then Commerce's record. */
+    async function deliver(data: {
+      readonly subject: 'PAYOUT_RELEASE' | 'PAYOUT_PAID';
+      readonly outcome: 'CONFIRMED' | 'DECLINED';
+      readonly providerReference: string;
+      readonly amountMinor?: bigint | null;
+      readonly operationId?: string | null;
+    }): Promise<{ disposition: string; reconciliationItemId: string | null }> {
+      const verified = await verifiedPaymentWebhook(
+        `evt_${randomUUID()}`,
+        paymentWebhookData({
+          subject: data.subject,
+          outcome: data.outcome,
+          providerReference: data.providerReference,
+          amount: data.amountMinor === null ? null : usd(data.amountMinor ?? 8_700n),
+          operationId: data.operationId ?? null,
+          occurredAt: EVENT_TIME,
+        }),
+      );
+      return inTx(async (tx) => {
+        const delivery = await readPaymentWebhook(tx, verified, fake.providers.provider);
+        const outcome = await app.providerWebhooks.record(tx, delivery);
+        if (outcome.kind !== 'RECORDED') throw new Error('a duplicate delivery');
+        return {
+          disposition: outcome.disposition,
+          reconciliationItemId: outcome.reconciliationItemId,
+        };
+      });
+    }
+
+    /** A release whose call the provider answered PENDING with the payout's reference (SC-7). */
+    async function releasePending(): Promise<{
+      s: Seeded;
+      operationId: string;
+      reference: string;
+    }> {
+      const s = await held();
+      const followUp = followUpOf(await release(s.payout.id));
+      const reference = `po_${randomUUID().slice(0, 8)}`;
+      fake.scripts.createPayout.script(
+        succeed({
+          status: 'PENDING',
+          providerReference: reference,
+          amount: null,
+          occurredAt: PROVIDER_TIME,
+        }),
+      );
+      expect(await app.payoutCalls.advance(followUp)).toEqual({
+        kind: 'WAITING',
+        reason: 'PENDING',
+      });
+      expect((await payoutNow(s.payout.id)).state).toBe('RELEASE_PENDING');
+      world.recorded.length = 0;
+      return { s, operationId: followUp.operationId, reference };
+    }
+    const itemsOf = (payoutId: string) =>
+      rows<{ id: string; kind: string; status: string; provider_event_id: string | null }>(
+        'SELECT id, kind, status, provider_event_id FROM commerce.reconciliation_items WHERE payout_id = $1 ORDER BY detected_at, id',
+        [payoutId],
+      );
+    const movesOf = () =>
+      world.recorded.flatMap((entry) =>
+        entry.records.map((record) => [record.operation, record.to, entry.actor.id]),
+      );
+
+    test('created, then paid: RELEASE_PENDING -> RELEASED -> PAID, each move handed over under the webhook actor', async () => {
+      const { s, operationId, reference } = await releasePending();
+
+      const created = await deliver({
+        subject: 'PAYOUT_RELEASE',
+        outcome: 'CONFIRMED',
+        providerReference: reference,
+        operationId,
+      });
+      expect(created).toEqual({ disposition: 'APPLIED', reconciliationItemId: null });
+      const releasedPayout = await payoutNow(s.payout.id);
+      expect(releasedPayout).toMatchObject({
+        state: 'RELEASED',
+        providerPayoutReference: reference,
+      });
+      expect((await intents(s.payout.id))[0]).toMatchObject({ resolution: 'APPLIED' });
+
+      // the paid report carries no key: it joins the release's call by the payout's reference
+      const paid = await deliver({
+        subject: 'PAYOUT_PAID',
+        outcome: 'CONFIRMED',
+        providerReference: reference,
+      });
+      expect(paid).toEqual({ disposition: 'APPLIED', reconciliationItemId: null });
+      expect((await payoutNow(s.payout.id)).state).toBe('PAID');
+      expect(movesOf()).toEqual([
+        ['confirmPayoutRelease', 'RELEASED', WEBHOOK_ACTOR],
+        ['confirmPayoutPaid', 'PAID', WEBHOOK_ACTOR],
+      ]);
+      const audit = (await readAuditEvents(db(), { actorId: WEBHOOK_ACTOR })).filter(
+        (row) => row.resource_id === s.payout.id,
+      );
+      expect(audit.map((row) => row.action)).toEqual([
+        'payout.provider-answer.apply',
+        'payout.provider-answer.apply',
+      ]);
+      expect(await itemsOf(s.payout.id)).toEqual([]);
+
+      // the same reports again change nothing
+      world.recorded.length = 0;
+      expect(
+        await deliver({
+          subject: 'PAYOUT_PAID',
+          outcome: 'CONFIRMED',
+          providerReference: reference,
+        }),
+      ).toEqual({ disposition: 'ALREADY_APPLIED', reconciliationItemId: null });
+      expect(
+        await deliver({
+          subject: 'PAYOUT_RELEASE',
+          outcome: 'CONFIRMED',
+          providerReference: reference,
+          operationId,
+        }),
+      ).toEqual({ disposition: 'ALREADY_APPLIED', reconciliationItemId: null });
+      expect(world.recorded).toEqual([]);
+      expect((await payoutNow(s.payout.id)).state).toBe('PAID');
+    });
+
+    test('a declined release: FAILED, the intent applied', async () => {
+      const { s, operationId, reference } = await releasePending();
+      expect(
+        await deliver({
+          subject: 'PAYOUT_RELEASE',
+          outcome: 'DECLINED',
+          providerReference: reference,
+          amountMinor: null,
+          operationId,
+        }),
+      ).toEqual({ disposition: 'APPLIED', reconciliationItemId: null });
+      expect((await payoutNow(s.payout.id)).state).toBe('FAILED');
+      expect((await intents(s.payout.id))[0]).toMatchObject({ resolution: 'APPLIED' });
+      expect(movesOf()).toEqual([['failPayoutRelease', 'FAILED', WEBHOOK_ACTOR]]);
+    });
+
+    test('a paid report with another amount moves nothing and opens one item naming the event', async () => {
+      const { s, operationId, reference } = await releasePending();
+      await deliver({
+        subject: 'PAYOUT_RELEASE',
+        outcome: 'CONFIRMED',
+        providerReference: reference,
+        operationId,
+      });
+      const paid = await deliver({
+        subject: 'PAYOUT_PAID',
+        outcome: 'CONFIRMED',
+        providerReference: reference,
+        amountMinor: 8_000n,
+      });
+      expect(paid.disposition).toBe('RECONCILIATION');
+      expect((await payoutNow(s.payout.id)).state).toBe('RELEASED');
+      const items = await itemsOf(s.payout.id);
+      expect(items).toHaveLength(1);
+      expect(items[0]).toMatchObject({ kind: 'PROVIDER_ANSWER_CONFLICT', status: 'OPEN' });
+      expect(items[0]?.provider_event_id).not.toBeNull();
+      expect(items[0]?.id).toBe(paid.reconciliationItemId);
+    });
+
+    test('a failure reported after the release has no state: one PROVIDER_DECLINED item, the payout stays RELEASED', async () => {
+      const { s, operationId, reference } = await releasePending();
+      await deliver({
+        subject: 'PAYOUT_RELEASE',
+        outcome: 'CONFIRMED',
+        providerReference: reference,
+        operationId,
+      });
+      const failed = await deliver({
+        subject: 'PAYOUT_PAID',
+        outcome: 'DECLINED',
+        providerReference: reference,
+        amountMinor: null,
+      });
+      expect(failed.disposition).toBe('RECONCILIATION');
+      expect((await payoutNow(s.payout.id)).state).toBe('RELEASED');
+      expect((await itemsOf(s.payout.id)).map((item) => item.kind)).toEqual(['PROVIDER_DECLINED']);
+    });
+
+    test('a paid report before the release is applied goes to a person; the later created report is kept with that item', async () => {
+      const { s, operationId, reference } = await releasePending();
+      const paid = await deliver({
+        subject: 'PAYOUT_PAID',
+        outcome: 'CONFIRMED',
+        providerReference: reference,
+      });
+      expect(paid.disposition).toBe('RECONCILIATION');
+      expect((await payoutNow(s.payout.id)).state).toBe('RELEASE_PENDING');
+      expect((await intents(s.payout.id))[0]).toMatchObject({
+        resolution: 'RECONCILIATION',
+        reconciliationItemId: paid.reconciliationItemId,
+      });
+      expect((await itemsOf(s.payout.id)).map((item) => item.kind)).toEqual([
+        'PROVIDER_FACT_REFUSED',
+      ]);
+      expect(
+        await deliver({
+          subject: 'PAYOUT_RELEASE',
+          outcome: 'CONFIRMED',
+          providerReference: reference,
+          operationId,
+        }),
+      ).toEqual({ disposition: 'KEPT', reconciliationItemId: paid.reconciliationItemId });
+      expect((await payoutNow(s.payout.id)).state).toBe('RELEASE_PENDING');
+      expect(await itemsOf(s.payout.id)).toHaveLength(1);
+    });
+
+    test('a created report with another amount is refused by the rule: one item, the intent handed over', async () => {
+      const { s, operationId, reference } = await releasePending();
+      const created = await deliver({
+        subject: 'PAYOUT_RELEASE',
+        outcome: 'CONFIRMED',
+        providerReference: reference,
+        amountMinor: 9_999n,
+        operationId,
+      });
+      expect(created.disposition).toBe('RECONCILIATION');
+      expect((await payoutNow(s.payout.id)).state).toBe('RELEASE_PENDING');
+      expect((await intents(s.payout.id))[0]).toMatchObject({ resolution: 'RECONCILIATION' });
+      expect((await itemsOf(s.payout.id)).map((item) => item.kind)).toEqual([
+        'PROVIDER_FACT_REFUSED',
+      ]);
+      expect(movesOf()).toEqual([]);
     });
   });
 });
