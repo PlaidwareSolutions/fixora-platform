@@ -11,6 +11,7 @@ import {
   allPages,
   batchable,
   ciState,
+  mergeRuns,
   newestRun,
   decide,
   gitHub,
@@ -483,6 +484,45 @@ describe('readState', () => {
       if (!(path in table)) throw new Error(`unexpected GET ${path}`);
       return table[path];
     },
+  });
+
+  test('a run the filtered list does not show yet is found in the unfiltered list, whose copy wins', async () => {
+    const filtered = `actions/workflows/ci.yml/runs?head_sha=${HEAD}&event=pull_request&per_page=100`;
+    const lagging = await readState(
+      client(
+        routes({
+          [filtered]: { total_count: 0, workflow_runs: [] },
+          'actions/workflows/ci.yml/runs?per_page=100': {
+            workflow_runs: [
+              {
+                id: 9,
+                head_sha: HEAD,
+                event: 'pull_request',
+                status: 'completed',
+                conclusion: 'success',
+              },
+              { id: 8, head_sha: HEAD, event: 'push', status: 'completed', conclusion: 'failure' },
+              { id: 10, head_sha: 'f'.repeat(40), event: 'pull_request', status: 'in_progress' },
+            ],
+          },
+        }),
+      ),
+      NOW,
+    );
+    assert.equal(lagging.entries[0].ci, 'success');
+    // the filter still shows a re-run as finished: the unfiltered copy of the same run decides
+    assert.equal(
+      ciState(
+        mergeRuns(
+          [{ id: 2, status: 'completed', conclusion: 'failure' }],
+          [{ id: 2, head_sha: HEAD, event: 'pull_request', status: 'queued' }],
+          HEAD,
+          'pull_request',
+        ),
+      ),
+      'pending',
+    );
+    assert.deepEqual(mergeRuns(undefined, undefined, HEAD, 'push'), []);
   });
 
   test('reads only labelled pull requests, the last label time, and CI by exact commit', async () => {
