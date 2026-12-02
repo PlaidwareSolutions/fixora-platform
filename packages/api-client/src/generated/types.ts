@@ -3842,6 +3842,39 @@ export type OpsCaseSlaStatusResponse = {
   readonly age_seconds: number;
 };
 
+/** One search (FIX-OPSW-003 D-2): the text, 1 to 254 characters once trimmed. The server decides which key it is. */
+export type OperationalSearchRequest = {
+  readonly query: string;
+};
+
+/** The records found (FIX-OPSW-003 D-5): kind, identifier and status only, never the text. */
+export type OperationalSearchResponse = {
+  readonly key: "identifier" | "email";
+  readonly results: ReadonlyArray<{
+    readonly kind: "OPS_CASE" | "CUSTOMER" | "WORK_ORDER" | "PAYMENT";
+    readonly id: string;
+    readonly status: string;
+    readonly service_request_id: string | null;
+  }>;
+};
+
+export type OpsCaseTimelineResponse = {
+  readonly case_id: string;
+  readonly subject_type: string;
+  readonly subject_id: string;
+  readonly entries: ReadonlyArray<{
+    readonly entry_id: string;
+    readonly event_id: string;
+    readonly event_type: string;
+    readonly event_version: number;
+    readonly producer: string;
+    readonly subject_type: string;
+    readonly subject_id: string;
+    readonly occurred_at: string;
+  }>;
+  readonly next_after: string | null;
+};
+
 /** The manual actions recorded for a case, oldest first. */
 export type OpsManualActionHistoryResponse = {
   readonly case_id: string;
@@ -5403,6 +5436,12 @@ export interface OperationTypes {
     readonly body: undefined;
     readonly data: OpsCaseSlaStatusResponse;
   };
+  readonly getOpsCaseTimeline: {
+    readonly params: { readonly caseId: string; };
+    readonly query: { readonly after?: string; readonly limit?: number; };
+    readonly body: undefined;
+    readonly data: OpsCaseTimelineResponse;
+  };
   readonly authorizeOpsManualAction: {
     readonly params: { readonly actionId: string; };
     readonly query: undefined;
@@ -5426,6 +5465,12 @@ export interface OperationTypes {
     readonly query: { readonly limit?: number; readonly state?: "OPEN" | "ASSIGNED" | "IN_PROGRESS" | "WAITING_EXTERNAL" | "WAITING_CUSTOMER" | "RESOLVED" | "ESCALATED"; readonly assignee?: "me" | "unassigned"; readonly order?: "oldest" | "newest"; };
     readonly body: undefined;
     readonly data: OpsQueueCasePageResponse;
+  };
+  readonly searchOperationalEntities: {
+    readonly params: undefined;
+    readonly query: undefined;
+    readonly body: OperationalSearchRequest;
+    readonly data: OperationalSearchResponse;
   };
   readonly listPartners: {
     readonly params: undefined;

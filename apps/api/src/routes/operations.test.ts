@@ -10,7 +10,10 @@ import { operationsRoutes } from './operations.js';
  * route authorises, which is a power action, and which commands are idempotent and versioned. A
  * route moved onto another key fails here by name.
  */
-const routes = operationsRoutes(stubOperationsRoutes(), MANUAL_ACTION_OWNING_PERMISSIONS);
+const routes = operationsRoutes(stubOperationsRoutes(), MANUAL_ACTION_OWNING_PERMISSIONS, () => ({
+  byIdentifier: () => Promise.resolve([]),
+  byEmail: () => Promise.resolve(null),
+}));
 
 const EXPECTED: Record<string, { key: string; versioned: boolean; power?: boolean }> = {
   listOpsQueues: { key: 'ops-queue.read', versioned: false },
@@ -28,10 +31,16 @@ const EXPECTED: Record<string, { key: string; versioned: boolean; power?: boolea
   proposeOpsManualAction: { key: 'ops-manual-action.propose', versioned: true },
   authorizeOpsManualAction: { key: 'ops-manual-action.authorize', versioned: true },
   executeOpsManualAction: { key: 'ops-manual-action.execute', versioned: true, power: true },
+  // FIX-OPS-004 Part A2 (D-17): the case subject's timeline
+  getOpsCaseTimeline: { key: 'ops-case.read', versioned: false },
+  // FIX-OPSW-003 D-1: a read sent as POST so the text stays out of URLs; not idempotent-keyed
+  searchOperationalEntities: { key: 'ops-case.read', versioned: false },
 };
+/** POST routes that are reads: no stored answer (it would keep what it read for 30 days). */
+const POST_READS = new Set(['searchOperationalEntities']);
 
 describe('FIX-OPS-002: the Operations route table', () => {
-  test('the fourteen routes, each on its own key, under /api/v1/manage/ops', () => {
+  test('the sixteen routes, each on its own key, under /api/v1/manage/ops', () => {
     expect(routes.map((r) => r.operationId).sort()).toEqual(Object.keys(EXPECTED).sort());
     for (const route of routes) {
       const expected = EXPECTED[route.operationId];
@@ -48,7 +57,7 @@ describe('FIX-OPS-002: the Operations route table', () => {
         expected?.power === true,
       );
       expect(route.idempotency, route.operationId).toBe(
-        route.method === 'POST' ? 'required' : 'none',
+        route.method === 'POST' && !POST_READS.has(route.operationId) ? 'required' : 'none',
       );
       expect(route.concurrency === 'expected-version', route.operationId).toBe(expected?.versioned);
     }

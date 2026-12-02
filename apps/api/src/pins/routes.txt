@@ -153,6 +153,7 @@ getNotificationDeliveryStatus
 getOpsCase
 getOpsCaseManualActions
 getOpsCaseSlaStatus
+getOpsCaseTimeline
 getOrganizationMemberships
 getOverrideHistory
 getPartner
@@ -347,6 +348,7 @@ rotateIntegrationCredential
 routeHeldCaseToReview
 scheduleAppointment
 scheduleCampaign
+searchOperationalEntities
 sendTestDelivery
 setContactAddress
 setContractorServiceZones

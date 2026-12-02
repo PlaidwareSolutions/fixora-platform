@@ -28,6 +28,8 @@ const OPERATIONS_AUDIT_ACTIONS: readonly string[] = Object.freeze([
   'operations.manual-action.succeeded',
   'operations.manual-action.rejected',
   'operations.manual-action.failed',
+  // FIX-OPSW-003 D-6: one row per accepted search, the key kind and counts only
+  'operations.search.performed',
   'account-erasure.held',
 ]);
 
