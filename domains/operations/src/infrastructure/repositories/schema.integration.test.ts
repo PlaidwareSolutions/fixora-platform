@@ -203,7 +203,7 @@ describe('FIX-OPS-001 AC-1, AC-2: the operations schema', () => {
     expect(withVersion.sort()).toEqual(['manual_actions', 'ops_cases', 'runbook_references']);
   });
 
-  test('no row is seeded but the queues of FIX-OPS-002: no case, runbook or SLA (D-10)', async () => {
+  test('no row is seeded but the queues of FIX-OPS-002 and FIX-OPS-004 D-22: no case, runbook or SLA (D-10)', async () => {
     const counts = await rows<{ total: string }>(
       `SELECT ${Object.values(TABLES)
         .filter((t) => t !== 'ops_queues')
@@ -220,6 +220,8 @@ describe('FIX-OPS-001 AC-1, AC-2: the operations schema', () => {
       'CREDENTIAL',
       'DISPATCH',
       'NOTIFICATION_FAILURE',
+      // FIX-OPS-004 D-22: migration operations-payment-queue
+      'PAYMENT',
       'SAFETY',
       'SERVICE_RECOVERY',
     ]);

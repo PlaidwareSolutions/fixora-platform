@@ -160,6 +160,26 @@ describe('FIX-OPS-004 D-15: the entries of one event', () => {
     }
   });
 
+  test('Part B (D-24): a payout fact is on the payout and its payment; no amount is read', () => {
+    const source = sourceOf('fixora.commerce.payout_failed');
+    const entries = timelineEntriesOf(
+      source,
+      envelope(source.eventType, {
+        payout_id: W,
+        payment_id: R,
+        payee_organization_id: T,
+        amount: { amount_minor: 12_345, currency: 'USD' },
+        payout_state: 'FAILED',
+      }),
+    );
+    expect(entries.map((e) => [e.subjectType, e.subjectId])).toEqual([
+      ['PAYMENT', R],
+      ['PAYOUT', W],
+    ]);
+    expect(JSON.stringify(entries)).not.toContain('12345');
+    expect(JSON.stringify(entries)).not.toContain(T);
+  });
+
   test('a null or absent subject field adds nothing; no other field is read', () => {
     const source = sourceOf('fixora.marketplace_supply.credential_rejected');
     const entries = timelineEntriesOf(

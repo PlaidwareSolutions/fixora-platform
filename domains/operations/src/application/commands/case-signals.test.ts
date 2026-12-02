@@ -21,7 +21,7 @@ const byConsumer = (name: string) => {
 };
 
 describe('FIX-OPS-004 D-2: the case signals', () => {
-  test('exactly the five signals, each to its kind', () => {
+  test('exactly the eight signals (five of Part A1, three of Part B), each to its kind', () => {
     expect(CASE_SIGNALS.map((s) => [s.eventType, s.caseKind, s.consumer])).toEqual([
       [
         CONSUMED_EVENT_TYPES.MANUAL_DISPATCH_REQUIRED,
@@ -36,6 +36,10 @@ describe('FIX-OPS-004 D-2: the case signals', () => {
         'operations.notification-failed',
       ],
       [CONSUMED_EVENT_TYPES.SAFETY_ESCALATED, 'SAFETY', 'operations.safety-escalated'],
+      // Part B (D-21)
+      [CONSUMED_EVENT_TYPES.PAYMENT_CAPTURE_FAILED, 'PAYMENT', 'operations.payment-capture-failed'],
+      [CONSUMED_EVENT_TYPES.PAYOUT_FAILED, 'PAYMENT', 'operations.payout-failed'],
+      [CONSUMED_EVENT_TYPES.CLAIM_OPENED, 'COMPLAINT_CLAIM', 'operations.claim-opened'],
     ]);
     // FIX-ENG-007 D-6: NOTIFICATION_FAILED is read at v1 and v2; the others at v1
     for (const s of CASE_SIGNALS) {
@@ -51,10 +55,19 @@ describe('FIX-OPS-004 D-2: the case signals', () => {
     expect(types).not.toContain('fixora.marketplace_supply.technician_suspended');
   });
 
-  test('D-10: every consumer is a registered Operations consumer actor of version 34', () => {
+  test('D-10, D-23: every consumer is a registered Operations consumer actor (34 for Part A1, 43 for Part B)', () => {
+    const partB = new Set([
+      'operations.payment-capture-failed',
+      'operations.payout-failed',
+      'operations.claim-opened',
+    ]);
     for (const s of CASE_SIGNALS) {
       const entry = SYSTEM_ACTORS.entries.find((e) => e.key === s.consumer);
-      expect(entry, s.consumer).toMatchObject({ kind: 'consumer', owner: 'operations', since: 34 });
+      expect(entry, s.consumer).toMatchObject({
+        kind: 'consumer',
+        owner: 'operations',
+        since: partB.has(s.consumer) ? 43 : 34,
+      });
     }
   });
 
@@ -65,6 +78,9 @@ describe('FIX-OPS-004 D-2: the case signals', () => {
       'operations.credential-expired': { technician_id: null, contractor_id: OTHER },
       'operations.notification-failed': { notification_id: ID, escalate: true },
       'operations.safety-escalated': { diagnostic_case_id: ID },
+      'operations.payment-capture-failed': { payment_id: ID, work_order_id: OTHER },
+      'operations.payout-failed': { payout_id: ID, payment_id: OTHER },
+      'operations.claim-opened': { claim_id: ID, work_order_id: OTHER },
     };
     for (const s of CASE_SIGNALS) {
       const subject = s.subjectOf(samples[s.consumer]);
@@ -91,6 +107,30 @@ describe('FIX-OPS-004 D-2: the case signals', () => {
         diagnostic_case_id: ID.toUpperCase(),
       }),
     ).toEqual({ subjectType: 'DIAGNOSTIC_CASE', subjectId: ID });
+  });
+
+  test('Part B (D-21): the payment, the payout (never its payment), the claim (never its work order)', () => {
+    expect(
+      byConsumer('operations.payment-capture-failed').subjectOf({
+        payment_id: ID.toUpperCase(),
+        work_order_id: OTHER,
+        reconciliation_item_id: OTHER,
+      }),
+    ).toEqual({ subjectType: 'PAYMENT', subjectId: ID });
+    expect(
+      byConsumer('operations.payout-failed').subjectOf({ payout_id: ID, payment_id: OTHER }),
+    ).toEqual({ subjectType: 'PAYOUT', subjectId: ID });
+    expect(
+      byConsumer('operations.claim-opened').subjectOf({
+        claim_id: ID,
+        work_order_id: OTHER,
+        incident_id: null,
+      }),
+    ).toEqual({ subjectType: 'CLAIM', subjectId: ID });
+    // every one needs a person: no Part B signal is skipped
+    expect(() => byConsumer('operations.payout-failed').subjectOf({ payment_id: OTHER })).toThrow(
+      TypeError,
+    );
   });
 
   test('NOTIFICATION_FAILED: only an escalated (final) failure needs a person', () => {
@@ -121,6 +161,9 @@ describe('FIX-OPS-004 D-2: the case signals', () => {
       'CREDENTIAL_EXPIRED',
       'NOTIFICATION_FAILED',
       'SAFETY_ESCALATED',
+      'PAYMENT_CAPTURE_FAILED',
+      'PAYOUT_FAILED',
+      'CLAIM_OPENED',
     ]) {
       expect(manifest).toMatch(new RegExp(`^  - ${constant}$`, 'm'));
     }

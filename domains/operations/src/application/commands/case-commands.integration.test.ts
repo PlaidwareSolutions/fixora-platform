@@ -158,7 +158,7 @@ describe('FIX-OPS-002 Part 1: case commands and queries', () => {
       subjectId: newId(),
     };
     const kind = await appRejection(
-      run((tx) => app.commands.createOpsCase(tx, { ...base, caseKind: 'PAYMENT' })),
+      run((tx) => app.commands.createOpsCase(tx, { ...base, caseKind: 'BILLING' })),
     );
     expect(kind.code).toBe('OPERATIONS_CASE_KIND_UNKNOWN');
     const type = await appRejection(
