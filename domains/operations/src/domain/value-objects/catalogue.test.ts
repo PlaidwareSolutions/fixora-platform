@@ -37,7 +37,7 @@ describe('FIX-OPS-002 D-3: the case-kind catalogue', () => {
       new URL('../../../../../platform/database/migrations/', import.meta.url),
     );
     const files = readdirSync(migrations).filter((f) =>
-      /^\d{4}_operations-(case|payment)-queues?\.sql$/.test(f),
+      /^\d{4}_operations-.*queues?\.sql$/.test(f),
     );
     expect(files).toHaveLength(2);
     const sql = files.map((f) => readFileSync(`${migrations}${f}`, 'utf8')).join('\n');
