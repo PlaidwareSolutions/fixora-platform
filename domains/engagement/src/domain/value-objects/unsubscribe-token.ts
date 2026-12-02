@@ -33,6 +33,12 @@ export const MIN_UNSUBSCRIBE_KEY_BYTES = 32;
  */
 export const MAX_UNSUBSCRIBE_LINK_LIFETIME_SECONDS = 63_072_000;
 
+/**
+ * The fewest distinct byte values a key may hold. 32 random bytes hold about 30; a key of one
+ * repeated byte, or a few, was typed or copied, not generated. An engineering bound, never a value.
+ */
+export const MIN_UNSUBSCRIBE_KEY_DISTINCT_BYTES = 16;
+
 const KEY_ID = /^[a-z0-9]{1,16}$/;
 const BASE64URL = /^[A-Za-z0-9_-]+$/;
 const KEYRING = Symbol('engagement:unsubscribe-keyring');
@@ -51,7 +57,7 @@ export interface UnsubscribeKeyring {
 
 const fail = (): never => {
   throw new TypeError(
-    'ENGAGEMENT_UNSUBSCRIBE_SIGNING_KEYS must be "<key id>:<base64 key>" for the current key, optionally followed by "," and the previous one: ids of 1 to 16 lower-case letters or digits, distinct, each key at least 32 bytes',
+    'ENGAGEMENT_UNSUBSCRIBE_SIGNING_KEYS must be "<key id>:<base64 key>" for the current key, optionally followed by "," and the previous one: ids of 1 to 16 lower-case letters or digits, distinct, each key at least 32 random bytes',
   );
 };
 
@@ -74,6 +80,8 @@ export function readUnsubscribeKeyring(value: unknown): UnsubscribeKeyring {
     if (secret.toString('base64') !== encoded || secret.length < MIN_UNSUBSCRIBE_KEY_BYTES) {
       return fail();
     }
+    // a patterned key (one byte repeated, a short run copied out) is not a random key
+    if (new Set(secret).size < MIN_UNSUBSCRIBE_KEY_DISTINCT_BYTES) return fail();
     if (keys.some((k) => k.id === id || k.secret.equals(secret))) return fail();
     keys.push(Object.freeze({ id, secret }));
   }

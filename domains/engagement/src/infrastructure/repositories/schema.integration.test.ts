@@ -220,7 +220,7 @@ describe('FIX-ENG-001 AC-1, AC-2, AC-4: the engagement schema', () => {
       `SELECT c.relname AS name, obj_description(c.oid) AS comment
        FROM pg_class c WHERE c.relnamespace = 'engagement'::regnamespace AND c.relkind = 'r'`,
     );
-    expect(comments).toHaveLength(11);
+    expect(comments).toHaveLength(12);
     const level = (name: string) => comments.find((r) => r.name === name)?.comment?.split(':')[0];
     for (const row of comments) {
       expect(row.comment, row.name).toMatch(/^(INTERNAL|CONFIDENTIAL|RESTRICTED):/);

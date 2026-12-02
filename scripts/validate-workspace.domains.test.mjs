@@ -242,6 +242,7 @@ describe('FIX-REPO-004 domain package skeletons and manifests', () => {
       'ProposeRoleChange',
       'ApproveRoleChange',
       'DeclineRoleChange',
+      'RecordMarketingOptOut',
     ]);
     assert.deepEqual(amendedNames(identitySpec, 8), [
       'ListOrganizationMembers',

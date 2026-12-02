@@ -113,6 +113,7 @@ import {
   UNSUBSCRIBE_LINK_ACTOR,
   type UnsubscribeResult,
   createMarketingOptOutForwardJob,
+  refuseUnverifiedUnsubscribeToken,
   unsubscribeFromMarketingCommand,
 } from '../application/commands/unsubscribe.js';
 import { MARKETING_TOPIC } from '../domain/value-objects/catalogue.js';
@@ -482,7 +483,9 @@ export function composeEngagementApplication(
         (p) =>
           p.topic === MARKETING_TOPIC &&
           p.enabled &&
-          p.sourceOccurredAt.getTime() > request.since.getTime(),
+          // the token's issue instant is whole seconds, rounded down: a change in that same second
+          // is not "later", so the link the person holds still works
+          p.sourceOccurredAt.getTime() > request.since.getTime() + 999,
       ),
     transitions: sink,
     logger: deps.logger.child({ domain: 'engagement' }),
@@ -570,6 +573,12 @@ export function composeEngagementApplication(
         return Promise.reject(
           new TypeError(`${UNSUBSCRIBE_LINK_ACTOR}: no registered system actor`),
         );
+      }
+      // section 9: a request that does not verify opens no transaction and takes no connection
+      try {
+        refuseUnverifiedUnsubscribeToken(runtime, input.token);
+      } catch (error) {
+        return Promise.reject(error instanceof Error ? error : new Error('refused'));
       }
       return read((tx) =>
         unsubscribeFromMarketingCommand(runtime, tx, {

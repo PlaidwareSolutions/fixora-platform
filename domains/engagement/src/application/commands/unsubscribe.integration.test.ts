@@ -1,3 +1,5 @@
+import { createHash } from 'node:crypto';
+
 import { readAuditEvents } from '@fixora/platform-audit/testing';
 import type { Transaction } from '@fixora/platform-database';
 import * as testing from '@fixora/platform-database/testing';
@@ -53,7 +55,9 @@ import {
  */
 
 // test-only signing keys, generated for this file; never a deployment's
-const KEYS = `k2:${Buffer.alloc(32, 0x5a).toString('base64')},k1:${Buffer.alloc(32, 0x3c).toString('base64')}`;
+const testKey = (label: string) =>
+  createHash('sha256').update(`unsubscribe suite ${label}`).digest('base64');
+const KEYS = `k2:${testKey('k2')},k1:${testKey('k1')}`;
 const keyring = readUnsubscribeKeyring(KEYS);
 const LIFETIME = 86_400;
 const BASE_URL = 'https://app.fixora.example/unsubscribe';
@@ -252,6 +256,18 @@ describe('FIX-ENG-007 Part B: the marketing unsubscribe link', () => {
     expect(await appliedAudits(noticeId)).toHaveLength(1);
   });
 
+  test('two links of one person used at the same moment: both answer, one applies, nothing is written twice (review minor 4)', async () => {
+    const { recipient } = await promoted();
+    const notices = await noticesFor(recipient);
+    expect(notices).toHaveLength(2);
+    const outcomes = await Promise.all(notices.map((n) => unsubscribe(tokenFor(n.id))));
+    expect(outcomes.map((o) => o.outcome).sort()).toEqual(['already', 'applied']);
+    expect(await suppressionsOf(recipient)).toHaveLength(2);
+    expect(await requestsOf(recipient)).toHaveLength(1);
+    const audits = await Promise.all(notices.map((n) => appliedAudits(n.id)));
+    expect(audits.flat()).toHaveLength(1);
+  });
+
   test('after the click every promotional notice is refused SUPPRESSED and a service notice is still delivered (B17)', async () => {
     const w = main();
     const { recipient, noticeId } = await promoted();
@@ -290,7 +306,7 @@ describe('FIX-ENG-007 Part B: the marketing unsubscribe link', () => {
     const good = tokenFor(noticeId);
     const [v, k, payload, mac] = good.split('.') as [string, string, string, string];
     const transactional = await uow((tx) => createNotification(tx, 'IN_APP'));
-    const otherRing = readUnsubscribeKeyring(`zz:${Buffer.alloc(32, 9).toString('base64')}`);
+    const otherRing = readUnsubscribeKeyring(`zz:${testKey('zz')}`);
     const expired = issueUnsubscribeToken(keyring, {
       notificationId: noticeId,
       issuedAt: new Date(w.now.getTime() - 2 * LIFETIME * 1000),
@@ -366,6 +382,27 @@ describe('FIX-ENG-007 Part B: the marketing unsubscribe link', () => {
       }),
     );
     expect(await unsubscribe(tokenFor(twin.noticeId))).toEqual({ outcome: 'applied' });
+    // the token's issue instant is whole seconds: an opt-in in that same second is not "later"
+    // (review minor 2), one a second on is
+    const second = Math.floor(w.now.getTime() / 1000) * 1000;
+    for (const [offset, refused] of [
+      [999, false],
+      [1000, true],
+    ] as const) {
+      const near = await promoted();
+      await uow((tx) =>
+        preferenceProjectionRepository.projectPreference(tx, {
+          userId: near.recipient,
+          channel: 'IN_APP',
+          topic: 'marketing',
+          enabled: true,
+          sourceOccurredAt: new Date(second + offset),
+        }),
+      );
+      const attempt = unsubscribe(tokenFor(near.noticeId));
+      if (refused) await expect(attempt).rejects.toMatchObject(INVALID);
+      else expect(await attempt).toEqual({ outcome: 'applied' });
+    }
     // the later opt-in, on any channel
     await project('EMAIL', true, new Date(w.now.getTime() + 120_000));
     await expect(unsubscribe(token)).rejects.toMatchObject(INVALID);
@@ -599,7 +636,7 @@ describe('FIX-ENG-007 Part B: the marketing unsubscribe link', () => {
       const logged = JSON.stringify(w.logs.records);
       expect(logged).not.toContain(token ?? 'x');
       expect(logged).not.toContain(ADDRESS);
-      expect(logged).not.toContain(Buffer.alloc(32, 0x5a).toString('base64'));
+      expect(logged).not.toContain(testKey('k2'));
     });
   });
 });

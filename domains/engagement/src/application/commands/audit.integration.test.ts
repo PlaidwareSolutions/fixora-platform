@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { readFileSync, readdirSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -360,7 +361,9 @@ describe('FIX-ENG-005: the Engagement audit inventory and the forbidden-content 
         ).rows[0]?.id,
     );
     if (promotionalNotice === undefined) throw new Error('no promotional notice');
-    const keyring = readUnsubscribeKeyring(`k1:${Buffer.alloc(32, 0x2b).toString('base64')}`);
+    const keyring = readUnsubscribeKeyring(
+      `k1:${createHash('sha256').update('audit suite key').digest('base64')}`,
+    );
     let identityDown = true;
     const linked = newWorld(db, {
       extra: {

@@ -60,12 +60,12 @@ operations:
   # Section 16
   jobs:
     - SendNotification
-    # Amendment 2026-12-02 (FIX-ENG-007 Part B; plan D-11): the opt-out reaches Customer & Identity
-    - ForwardMarketingOptOut
     - RetryDelivery
     - ProcessProviderDeliveryWebhook
     - RequestReview
     - ConversationRetention
+    # Amendment 2026-12-02 (FIX-ENG-007 Part B; plan D-11): the opt-out reaches Customer & Identity
+    - ForwardMarketingOptOut
 # Section 9
 publishes:
   - NOTIFICATION_CREATED

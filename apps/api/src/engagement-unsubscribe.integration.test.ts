@@ -1,4 +1,4 @@
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -46,9 +46,11 @@ function testDatabaseUrl(): string {
 }
 
 // test-only signing keys, generated for this file; never a deployment's
-const KEYS = `k2:${Buffer.alloc(32, 0x61).toString('base64')},k1:${Buffer.alloc(32, 0x17).toString('base64')}`;
+const testKey = (label: string) =>
+  createHash('sha256').update(`api unsubscribe suite ${label}`).digest('base64');
+const KEYS = `k2:${testKey('k2')},k1:${testKey('k1')}`;
 const keyring = readUnsubscribeKeyring(KEYS);
-const OTHER = readUnsubscribeKeyring(`k2:${Buffer.alloc(32, 0x62).toString('base64')}`);
+const OTHER = readUnsubscribeKeyring(`k2:${testKey('other')}`);
 const identity = {
   service_name: 'fixora-api',
   service_version: 'test',

@@ -1,4 +1,4 @@
-import { createHmac } from 'node:crypto';
+import { createHash, createHmac } from 'node:crypto';
 import { inspect } from 'node:util';
 
 import { describe, expect, test } from 'vitest';
@@ -16,9 +16,11 @@ import {
  */
 
 // test-only keys, generated for this file; never a deployment's
-const KEY_A = Buffer.alloc(32, 0xa1).toString('base64');
-const KEY_B = Buffer.alloc(48, 0xb2).toString('base64');
-const KEY_C = Buffer.alloc(32, 0xc3).toString('base64');
+const secretOf = (label: string) => createHash('sha256').update(`test key ${label}`).digest();
+const SECRET_A = secretOf('a');
+const KEY_A = SECRET_A.toString('base64');
+const KEY_B = Buffer.concat([secretOf('b'), secretOf('b2').subarray(0, 16)]).toString('base64');
+const KEY_C = secretOf('c').toString('base64');
 const ring = readUnsubscribeKeyring(`a1:${KEY_A}`);
 const NOTICE = '0b1f6a52-3c1e-4d7a-9b61-5f2e8c9d0a11';
 const ISSUED = new Date('2026-12-08T09:00:00Z');
@@ -29,7 +31,7 @@ const issue = (keyring = ring, notificationId = NOTICE) =>
   issueUnsubscribeToken(keyring, { notificationId, issuedAt: ISSUED, lifetimeSeconds: LIFETIME });
 
 /** A token an attacker who HAD the key could mint: only for the payload rules behind the MAC. */
-function forge(claims: unknown, keyId = 'a1', secret = Buffer.alloc(32, 0xa1), raw?: string) {
+function forge(claims: unknown, keyId = 'a1', secret = SECRET_A, raw?: string) {
   const payload = Buffer.from(raw ?? JSON.stringify(claims), 'utf8').toString('base64url');
   const signed = `v1.${keyId}.${payload}`;
   return `${signed}.${createHmac('sha256', secret).update(signed).digest('base64url')}`;
@@ -155,9 +157,7 @@ describe('the unsubscribe token', () => {
     const retired = readUnsubscribeKeyring(`b2:${KEY_B},c3:${KEY_C}`);
     expect(verifyUnsubscribeToken(retired, old, during)).toBeUndefined();
     // the right payload under a key id that names another key
-    expect(
-      verifyUnsubscribeToken(rotated, forge(CLAIMS, 'b2', Buffer.alloc(32, 0xa1)), during),
-    ).toBeUndefined();
+    expect(verifyUnsubscribeToken(rotated, forge(CLAIMS, 'b2', SECRET_A), during)).toBeUndefined();
   });
 
   test('issuing needs a notice id, an instant and a configured lifetime: there is no default', () => {
@@ -184,7 +184,10 @@ describe('the unsubscribe token', () => {
       '',
       KEY_A,
       `A1:${KEY_A}`,
-      `a1:${Buffer.alloc(31, 1).toString('base64')}`,
+      `a1:${SECRET_A.subarray(0, 31).toString('base64')}`,
+      // long enough, but patterned: one repeated byte, and fifteen distinct values
+      `a1:${Buffer.alloc(32, 0xa1).toString('base64')}`,
+      `a1:${Buffer.from(Array.from({ length: 45 }, (_, i) => i % 15)).toString('base64')}`,
       `a1:${KEY_A},a1:${KEY_B}`,
       `a1:${KEY_A},b2:${KEY_A}`,
       `a1:${KEY_A},b2:${KEY_B},c3:${KEY_C}`,
@@ -207,7 +210,7 @@ describe('the unsubscribe token', () => {
 
   test('B20: a keyring shows its key ids only, however it is printed', () => {
     const rotated = readUnsubscribeKeyring(`b2:${KEY_B},a1:${KEY_A}`);
-    const hexA = Buffer.alloc(32, 0xa1).toString('hex');
+    const hexA = SECRET_A.toString('hex');
     for (const printed of [
       JSON.stringify(rotated),
       inspect(rotated, { depth: 10, showHidden: false }),

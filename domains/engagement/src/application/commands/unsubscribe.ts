@@ -69,6 +69,21 @@ const refuse = (runtime: EngagementRuntime): never => {
   throw new AppError(ENGAGEMENT_UNSUBSCRIBE_LINK_INVALID);
 };
 
+/**
+ * The check a composition runs BEFORE it opens the command's transaction (section 9): a token that
+ * does not verify is refused here, so a forged request costs one HMAC and takes no connection. The
+ * command verifies again inside its transaction and stays the authority.
+ */
+export function refuseUnverifiedUnsubscribeToken(runtime: EngagementRuntime, token: unknown): void {
+  const links = runtime.unsubscribeLinks;
+  if (
+    links === undefined ||
+    verifyUnsubscribeToken(links.keyring, token, runtime.clock()) === undefined
+  ) {
+    refuse(runtime);
+  }
+}
+
 export async function unsubscribeFromMarketingCommand(
   runtime: EngagementRuntime,
   tx: Transaction,

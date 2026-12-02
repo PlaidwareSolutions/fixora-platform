@@ -294,4 +294,15 @@ Branch `claude/project-thread-p8kywg-2`, stacked on Part A (#637). Numbers at bu
 | B21 | The erasure pass leaves the opt-out request | `unsubscribe.integration.test.ts` (D-14). Part A's B21 (`promotional_sends`) is in `promotional.integration.test.ts` |
 | B22 | A promotional email handed off without the link | `unsubscribe.integration.test.ts` (the hand-off refusals) |
 
-**Independent review (tier HIGH) and `/security-review`:** REVIEW_RECORD
+**Independent review (tier HIGH) and `/security-review`:** no blocker and no high finding. What they changed and what they left:
+
+| Finding | Done |
+| --- | --- |
+| Major / medium (both reviews): the token was verified inside the command's transaction, so a forged request took a pooled connection and a `BEGIN`, and answered `503` with the database down | The composition verifies before it opens the transaction (`refuseUnverifiedUnsubscribeToken`); the command verifies again and stays the authority. `unsubscribe-precheck.test.ts`: a malformed, forged or expired token, or no keyring, opens no transaction |
+| Low: any key of 32 bytes was accepted, including a patterned one | A key with fewer than 16 distinct byte values is refused, by the setting's name only; every test key is now derived, never a repeated byte |
+| Minor / low: the later-opt-in check compared the token's whole-second issue instant with a millisecond instant, so an opt-in in the same second before the email refused that email's link for good | Compared against the end of that second; tested at 999 ms and 1000 ms |
+| Minor: no test of two links of one person used at once | Added (both answer, one applies, two suppressions, one request, one audit row) |
+| Low, left: the later-opt-in check reads Engagement's preference projection, which can lag; a link issued before an opt-in and used inside the lag is applied | Residual: it needs a validly signed link, and the result is an opt-out (less contact). Closed with the lift rule (OD-ENG-001-03) |
+| Minor, left: Customer & Identity compares its own `updated_at` with the instant Engagement recorded; if the API host's clock runs behind the database and the person clicks within that skew of their last preference change, the forward changes nothing and is still marked forwarded | Fails closed (the suppression stops every promotional notice); the preference stays on. Recorded with G-ENG-007-13 |
+| Minor, left: key rotation has one previous-key slot | Runbook, in both `.env.example` files: seal the new keyring on `fixora-api` before `fixora-worker`, and rotate at most once per link lifetime |
+| Minor, left: the forward job reads oldest first with no backoff | Latent only: no request fails permanently today (an unknown or erased person answers unchanged) |
