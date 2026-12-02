@@ -8,6 +8,7 @@ import type {
 import type { ReactNode } from 'react';
 
 import type { ActionReportNames } from '../../lib/commands/use-action';
+import type { ManagementOperation } from '../../lib/commands/power-actions';
 import { useDraft } from '../../lib/commands/use-draft';
 import { STATUS_TEXT, type UserRefusal, userRefusalCopy } from '../../lib/users/refusals';
 import {
@@ -43,9 +44,6 @@ import { RefusalNotice } from '../common/refusal-notice';
  * request (the same key). A staff role is proposed by one person and approved by another; the screen
  * says so and the server enforces it.
  */
-
-export const POWER_TEXT =
-  'This is a power action: the server asks for a sign-in from the last 15 minutes, and if yours is older you are asked to sign in again first; what you typed is kept.';
 
 export const TWO_PERSON_TEXT =
   'A staff role is never given or taken by one person: this records a proposal, and nothing changes until another administrator, who is neither the proposer nor the person who would receive the role, approves it.';
@@ -125,7 +123,7 @@ function ReasonCommand<T>({
   id,
   reportAs,
   title,
-  power,
+  operation,
   statement,
   ready = true,
   send,
@@ -138,7 +136,7 @@ function ReasonCommand<T>({
   readonly id: string;
   readonly reportAs: string;
   readonly title: string;
-  readonly power: boolean;
+  readonly operation: ManagementOperation;
   readonly statement: (reason: string) => ReactNode;
   /** The command's other fields are complete. */
   readonly ready?: boolean;
@@ -154,14 +152,11 @@ function ReasonCommand<T>({
       reports={reports}
       id={id}
       reportAs={reportAs}
+      operation={operation}
+      reason={reason}
       title={title}
       level={4}
-      statement={
-        <>
-          {statement(reason)}
-          {power ? <p>{POWER_TEXT}</p> : null}
-        </>
-      }
+      statement={statement(reason)}
       valid={ready && reasonProblem(reason) === undefined}
       send={() => send(reason)}
       done={(data, replayed) => {
@@ -207,6 +202,12 @@ const ACCOUNT_STEP: Readonly<
   },
 });
 
+const ACCOUNT_OPERATION: Readonly<Record<AccountStep, ManagementOperation>> = Object.freeze({
+  suspend: 'suspendUser',
+  reinstate: 'reinstateUser',
+  close: 'closeUserAccount',
+});
+
 export function AccountStepForm({
   context,
   user,
@@ -225,7 +226,7 @@ export function AccountStepForm({
       id={id}
       reportAs={`${step}_user`}
       title={`${text.verb} this account`}
-      power
+      operation={ACCOUNT_OPERATION[step]}
       reasonLabel={`Reason to ${step} this account`}
       statement={(reason) => (
         <p>
@@ -275,8 +276,8 @@ export function RevokeForm({
       reports={USER_REPORTS}
       id={id}
       reportAs={twoPerson ? 'propose_role_revocation' : 'revoke_role'}
+      operation={twoPerson ? 'proposeRoleChange' : 'revokeRole'}
       title={`${twoPerson ? 'Propose taking' : 'Take'} the role ${assignment.role_key} away`}
-      power
       reasonLabel={`Reason to take ${assignment.role_key} away`}
       statement={(reason) =>
         twoPerson ? (
@@ -347,8 +348,8 @@ export function AssignForm({
       reports={USER_REPORTS}
       id={id}
       reportAs={twoPerson ? 'propose_role_assignment' : 'assign_role'}
+      operation={twoPerson ? 'proposeRoleChange' : 'assignRole'}
       title={twoPerson ? 'Propose giving a staff role' : 'Give a role'}
-      power
       ready={role !== undefined && (!needsMarket || market !== undefined)}
       reasonLabel="Reason to give this role"
       statement={(reason) => (
@@ -442,8 +443,8 @@ export function RevealForm({
       reports={USER_REPORTS}
       id={id}
       reportAs="reveal_contact_details"
+      operation="revealUserContactDetails"
       title="Reveal the contact addresses"
-      power
       reasonLabel="Reason to see this person's contact addresses"
       statement={(reason) => (
         <p>
@@ -496,7 +497,7 @@ export function DecisionForm({
       id={id}
       reportAs={`${decision}_role_change`}
       title={decision === 'approve' ? 'Approve this change' : 'Decline this change'}
-      power={decision === 'approve'}
+      operation={decision === 'approve' ? 'approveRoleChange' : 'declineRoleChange'}
       reasonLabel={`Reason to ${decision} this change`}
       statement={(reason) =>
         decision === 'approve' ? (

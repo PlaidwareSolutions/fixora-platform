@@ -5,6 +5,7 @@ import type { ReactNode } from 'react';
 import { useServices } from '../../lib/app-context';
 import type { CommandDeps, CommandResult } from '../../lib/commands/command-api';
 import type { Refusal } from '../../lib/commands/refusals';
+import { type ManagementOperation, isPowerAction } from '../../lib/commands/power-actions';
 import { type ActionReportNames, useAction } from '../../lib/commands/use-action';
 import { ActionPanel } from './action-panel';
 
@@ -16,6 +17,10 @@ import { ActionPanel } from './action-panel';
  * sign-in from the last 15 minutes; FIX-MGMT-001 D10) raises the notice and marks the session
  * expired, so the gate shows the sign-in form in place while what was typed stays in the draft store
  * above it, and the same request (the same key) is confirmed again after.
+ *
+ * Every Management mutation is one of these (FIX-MGMT-014 D-1): `operation` and `reason` are
+ * required, so the shared confirmation states the reason recorded (or that none is) and, for the
+ * server's power actions, the sign-in rule, on every screen alike.
  */
 
 /** What a screen shows after a command: the server's answer, or its refusal. */
@@ -42,6 +47,8 @@ export function Command<T, R extends Refusal<string>>({
   reports,
   id,
   reportAs,
+  operation,
+  reason,
   title,
   statement,
   valid,
@@ -56,6 +63,10 @@ export function Command<T, R extends Refusal<string>>({
   readonly id: string;
   /** The closed action name reported; never an id. */
   readonly reportAs: string;
+  /** The contract operation `send` calls: whether it is a power action is the server's list. */
+  readonly operation: ManagementOperation;
+  /** The reason the command records, or `null` when it takes none (FIX-MGMT-014 D-4). */
+  readonly reason: string | null;
   readonly title: string;
   readonly statement: ReactNode;
   readonly valid: boolean;
@@ -75,6 +86,8 @@ export function Command<T, R extends Refusal<string>>({
       id={id}
       title={title}
       statement={statement}
+      reason={reason}
+      power={isPowerAction(operation)}
       valid={valid}
       level={level}
       blocked={context.blocked}

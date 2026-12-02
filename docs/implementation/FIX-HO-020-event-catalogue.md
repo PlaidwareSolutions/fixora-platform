@@ -82,6 +82,7 @@ Kind: `funnel` (a step of a journey) or `error` (a failure the app observed). Op
 | `scope_change_rejected` | funnel | `correlationId` | Fixora recorded that a change was declined | the change or work-order id, the scope words, any price; only the id of the command Fixora answered |
 | `service_signed_off` | funnel | `correlationId` | Fixora recorded the homeowner's sign-off | the statement, the work-order id or version; only the id of the command Fixora answered |
 | `review_submitted` | funnel | `correlationId` | Fixora recorded the feedback answers | any answer to the five questions, the review id or version; only the id of the command Fixora answered |
+| `payment_ui_opened` | funnel | - | the payment page showed the payment of a work order (added by FIX-HO-013, D-13) | any amount, price or currency; the payment state or any outcome (authorized, declined, charged, refunded); any payment, work-order or request id; any provider reference, token, return parameter or card detail |
 | `service_history_viewed` | funnel | `state` | the service history loaded | any property, request or work-order id, trade, date or text (only `entries` or `empty`) |
 | `pwa_install_prompt_shown` | funnel | `code` | the install offer was shown | a build id, a version beyond the stamped `version`, or any person detail (closed codes only) |
 | `pwa_install_prompt_accepted` | funnel | - | the person accepted the browser install prompt | a build id, a version beyond the stamped `version`, or any person detail (closed codes only) |
@@ -113,7 +114,7 @@ Kind: `funnel` (a step of a journey) or `error` (a failure the app observed). Op
 | `diagnosis_result_viewed` | `diagnostic_result_viewed` (FIX-HO-007) |
 | `service_request_started/completed` | `booking_offer_viewed`, `booking_request_sent` (FIX-HO-008) |
 | `scope_change_viewed/approved/rejected` | `scope_change_viewed`, `scope_change_approved`, `scope_change_rejected` (added by FIX-HO-020) |
-| `payment_ui_opened` | **not here**: FIX-HO-013 (W7-C10); not catalogued, and a scan fails if any source reports it (T-TS-3) |
+| `payment_ui_opened` | `payment_ui_opened` (added by FIX-HO-013, D-13: no field, never a payment outcome; T-TS-3 holds it the one payment event) |
 | `service_signed_off` | `service_signed_off` (added by FIX-HO-020) |
 | `review_submitted` | `review_submitted` (added by FIX-HO-020; FIX-HO-014 Part 4's feedback) |
 | `pwa_install_prompt_shown/accepted` | `pwa_install_prompt_shown`, `pwa_install_prompt_accepted` (FIX-HO-018) |

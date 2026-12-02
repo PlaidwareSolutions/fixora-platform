@@ -1,0 +1,129 @@
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+
+import { describe, expect, it } from 'vitest';
+
+import { PAY, WO, paymentBody } from './fixtures.test-support';
+import type { ServicePayment } from './load';
+import { type PaymentView, PAYMENT_STATES, parsePayment } from './read';
+import {
+  PAYMENT_POLL,
+  STATUS_COPY,
+  copyKey,
+  offerOf,
+  paymentWordingShown,
+  refreshDelay,
+} from './status';
+import { readPrice } from './money';
+
+const view = (o: Parameters<typeof paymentBody>[0]): PaymentView => {
+  const answer = parsePayment(paymentBody(o), PAY, WO);
+  if (answer.kind !== 'payment') throw new Error('fixture unreadable');
+  return answer.view;
+};
+const price = readPrice({
+  total: { amount_minor: 100, currency: 'USD' },
+  lines: [{ kind: 'LABOR', amount: { amount_minor: 100, currency: 'USD' } }],
+});
+const data = (payment: PaymentView | null, priced = true, workMoves = true): ServicePayment => ({
+  kind: 'payment',
+  workOrderId: WO,
+  workMoves,
+  scope: { text: 'x', price: priced && price !== undefined ? price : null },
+  payment,
+});
+
+describe('FIX-HO-013 D-4: the status copy table', () => {
+  it('has exactly one row per state of the published contract (a new state fails until placed)', () => {
+    const spec = JSON.parse(
+      readFileSync(
+        resolve(import.meta.dirname, '../../../../../contracts/generated/api/openapi.json'),
+        'utf8',
+      ),
+    ) as {
+      components: { schemas: Record<string, { properties: { state: { enum: string[] } } }> };
+    };
+    const contract = spec.components.schemas.PaymentResponse?.properties.state.enum ?? [];
+    expect([...PAYMENT_STATES].sort()).toEqual([...contract].sort());
+    expect(Object.keys(STATUS_COPY).sort()).toEqual([...contract, 'checking'].sort());
+  });
+
+  it('AC-3, rule 1: a pending authorization reads "waiting" while a request waits, "a person is checking" once it was handed over; never authorized', () => {
+    expect(copyKey(view({ state: 'AUTHORIZATION_PENDING', requests: ['WAITING'] }))).toBe(
+      'AUTHORIZATION_PENDING',
+    );
+    expect(copyKey(view({ state: 'AUTHORIZATION_PENDING', requests: ['RESOLVED'] }))).toBe(
+      'checking',
+    );
+    for (const key of ['AUTHORIZATION_PENDING', 'checking'] as const) {
+      const copy = STATUS_COPY[key];
+      expect(`${copy.title} ${copy.text}`).not.toMatch(/\bauthorized\b|charged|success/i);
+    }
+    expect(STATUS_COPY.checking.support).toBe(true);
+    expect(STATUS_COPY.checking.text).toContain('Do not enter your card again');
+  });
+
+  it('AC-3: a decline says nothing was charged, offers a new card and names a person', () => {
+    expect(STATUS_COPY.AUTH_FAILED.text).toContain('Nothing was charged');
+    expect(STATUS_COPY.AUTH_FAILED.support).toBe(true);
+    expect(offerOf(data(view({ state: 'AUTH_FAILED' })))).toBe('retry');
+  });
+});
+
+describe('FIX-HO-013 D-5: the offer follows the server state only', () => {
+  it('start with a priced scope and no payment; authorize on CREATED; retry on AUTH_FAILED; nothing else', () => {
+    expect(offerOf(data(null))).toBe('start');
+    expect(offerOf(data(null, false))).toBe('none');
+    expect(
+      offerOf({ kind: 'payment', workOrderId: WO, workMoves: true, scope: null, payment: null }),
+    ).toBe('none');
+    expect(offerOf(data(view({ state: 'CREATED' })))).toBe('authorize');
+    for (const state of PAYMENT_STATES.filter((s) => s !== 'CREATED' && s !== 'AUTH_FAILED')) {
+      expect(offerOf(data(view({ state }))), state).toBe('none');
+    }
+    expect(offerOf({ kind: 'inactive' })).toBe('none');
+    expect(offerOf({ kind: 'unreadable' })).toBe('none');
+  });
+});
+
+describe('FIX-HO-013 D-11: the server is read again while the payment can move', () => {
+  it('5 s while a provider request waits; 60 s while it can move; never for CREATED, AUTH_FAILED or REFUNDED', () => {
+    expect(
+      refreshDelay(data(view({ state: 'AUTHORIZATION_PENDING', requests: ['WAITING'] }))),
+    ).toBe(PAYMENT_POLL.waitingMs);
+    for (const state of [
+      'AUTHORIZATION_PENDING',
+      'AUTHORIZED',
+      'CAPTURE_PENDING',
+      'CAPTURED',
+      'PARTIALLY_REFUNDED',
+      'DISPUTED',
+    ]) {
+      expect(refreshDelay(data(view({ state, requests: ['RESOLVED'] }))), state).toBe(
+        PAYMENT_POLL.movingMs,
+      );
+    }
+    for (const state of ['CREATED', 'AUTH_FAILED', 'REFUNDED']) {
+      expect(refreshDelay(data(view({ state }))), state).toBeUndefined();
+    }
+    expect(refreshDelay(data(null))).toBe(PAYMENT_POLL.movingMs);
+    expect(refreshDelay(data(null, true, false))).toBeUndefined();
+    expect(refreshDelay({ kind: 'none' })).toBe(PAYMENT_POLL.movingMs);
+    expect(refreshDelay({ kind: 'inactive' })).toBeUndefined();
+  });
+
+  it('review round 2026-12-01 MAJOR-1: after an unsettled send a CREATED payment (or none yet) is read every 5 s', () => {
+    expect(refreshDelay(data(view({ state: 'CREATED' })), true)).toBe(PAYMENT_POLL.waitingMs);
+    expect(refreshDelay(data(null, true, false), true)).toBe(PAYMENT_POLL.waitingMs);
+    expect(refreshDelay(data(view({ state: 'AUTH_FAILED' })), true)).toBeUndefined();
+    expect(refreshDelay(data(view({ state: 'CREATED' })), false)).toBeUndefined();
+  });
+});
+
+describe('FIX-HO-013 D-4 (OD-W6-12 placeholder): wording only in test environments', () => {
+  it('development and staging show it; production shows none', () => {
+    expect(paymentWordingShown('development')).toBe(true);
+    expect(paymentWordingShown('staging')).toBe(true);
+    expect(paymentWordingShown('production')).toBe(false);
+  });
+});

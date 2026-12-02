@@ -1,0 +1,340 @@
+'use client';
+
+import { classifyFailure, createCorrelation } from '@fixora/api-client';
+import { useEffect, useRef, useState } from 'react';
+
+import { useServices } from '../lib/app-context';
+import { type OrgView, offersSection } from '../lib/org-context';
+import { useOrganization } from '../lib/organization';
+import {
+  PAYOUT_REPORT_EXPORTED,
+  PAYOUT_REPORT_VIEWED,
+  type PayoutReport,
+  type PayoutsDisplay,
+  type PayoutsRead,
+  type StaleReason,
+  payoutsCsv,
+  payoutsDisplay,
+  payoutsFileName,
+  nextLastGood,
+  watchConnectivity,
+} from '../lib/payouts';
+import { ROUTES } from '../lib/routes';
+import { OrganizationView } from './organization-view';
+import { StateView } from './state-view';
+
+/**
+ * `/payouts` (FIX-CON-010 plan D-7 to D-13; OD-W6-20 option A): the payouts Fixora records paid to
+ * the company, each with its status in words and the amount paid out, from one server read, and a
+ * CSV export of exactly those rows. **No payout action of any kind**: the only controls are "Export
+ * CSV" (a file made in the browser from the answer on screen, offered only while it is current) and
+ * "Check with Fixora again" (a read). The report is read on open, on reconnect and by hand; a report
+ * that is not current stays on screen marked "Not current" with the time Fixora answered, and its
+ * export is withdrawn. Nothing is written to the device. The views are pure so the unit tests render
+ * them directly.
+ */
+
+export const SCOPE_NOTE =
+  'Payouts Fixora records to your company, newest first, with the amount paid out. Commerce records are the source of truth.';
+export const NONE_YET = 'No payout recorded yet.';
+export const MORE_NOTE =
+  'Showing the newest 100 payouts. Older payouts are not listed here or in the export.';
+
+const STALE_WORDS: Readonly<Record<StaleReason, string>> = Object.freeze({
+  offline: 'You are offline, so this report may be out of date.',
+  read_failed: 'We could not check with Fixora just now, so this report may be out of date.',
+  checking: 'Checking with Fixora now.',
+});
+
+/** The rows of one report, exactly as the server answered them. */
+export function PayoutTable({ report }: { readonly report: PayoutReport }) {
+  if (report.rows.length === 0) {
+    return (
+      <p role="status" data-state="empty" data-testid="payouts-empty">
+        {NONE_YET}
+      </p>
+    );
+  }
+  return (
+    // a narrow screen scrolls the table, never the page; the region is focusable for keyboard users
+    <div
+      role="region"
+      aria-label="Payouts table"
+      tabIndex={0}
+      style={{ overflowX: 'auto', maxWidth: '100%' }}
+    >
+      <table className="counts" data-testid="payouts-table">
+        <caption>Payouts to your company</caption>
+        <thead>
+          <tr>
+            <th scope="col">Recorded</th>
+            <th scope="col">Work order</th>
+            <th scope="col">Status</th>
+            <th scope="col">Amount</th>
+            <th scope="col">Status changed</th>
+          </tr>
+        </thead>
+        <tbody>
+          {report.rows.map((row) => (
+            <tr key={row.payoutId} data-testid="payout-row" data-status={row.status}>
+              <td>
+                <time dateTime={row.recordedAt}>{row.recordedText}</time>
+              </td>
+              <td>
+                <code>{row.workOrderId}</code>
+              </td>
+              <td data-testid="payout-words">{row.words}</td>
+              <td data-testid="payout-amount">
+                {row.amount} {row.currency}
+              </td>
+              <td>
+                <time dateTime={row.statusChangedAt}>{row.statusChangedText}</time>
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
+/** The "Not current" notice: text, never colour alone, with the time Fixora last answered. */
+export function StaleNotice({
+  report,
+  reason,
+}: {
+  readonly report: PayoutReport;
+  readonly reason: StaleReason;
+}) {
+  return (
+    <p className="notice" data-testid="payouts-stale" data-reason={reason}>
+      <strong>Not current.</strong> {STALE_WORDS[reason]} Fixora last answered at{' '}
+      <time dateTime={report.asOf}>{report.asOfText}</time>. Export is available again once the
+      report is current.
+    </p>
+  );
+}
+
+/** A server refusal: the report is not available to this account; nothing about any other company. */
+export function PayoutsRefused() {
+  return (
+    <section className="state" data-state="forbidden" role="alert" aria-live="polite">
+      <h2>The payout report is not available</h2>
+      <p>Your account cannot open the payout report.</p>
+    </section>
+  );
+}
+
+/** What the screen shows for a display (pure: props in, markup out). */
+export function PayoutsBody({
+  display,
+  onExport,
+  onRetry,
+}: {
+  readonly display: PayoutsDisplay;
+  readonly onExport: (report: PayoutReport) => void;
+  readonly onRetry: () => void;
+}) {
+  switch (display.kind) {
+    case 'loading':
+      return <StateView state="loading" />;
+    case 'refused':
+      return <PayoutsRefused />;
+    case 'failed':
+      return display.reference === undefined ? (
+        <StateView state={display.state} onRetry={onRetry} alwaysRetry />
+      ) : (
+        <StateView
+          state={display.state}
+          reference={display.reference}
+          onRetry={onRetry}
+          alwaysRetry
+        />
+      );
+    case 'unreadable':
+      return <StateView state="unexpected" onRetry={onRetry} alwaysRetry />;
+    case 'current':
+    case 'stale': {
+      const { report } = display;
+      return (
+        <>
+          <p className="notice">{SCOPE_NOTE}</p>
+          {display.kind === 'stale' ? (
+            <StaleNotice report={report} reason={display.reason} />
+          ) : (
+            <p data-testid="payouts-current">
+              As Fixora answered at <time dateTime={report.asOf}>{report.asOfText}</time>.
+            </p>
+          )}
+          <PayoutTable report={report} />
+          {report.hasMore ? <p data-testid="payouts-more">{MORE_NOTE}</p> : null}
+          <p>
+            {display.kind === 'current' && report.rows.length > 0 ? (
+              <button
+                type="button"
+                data-testid="payouts-export"
+                style={{ minHeight: 44 }}
+                onClick={() => {
+                  onExport(report);
+                }}
+              >
+                Export CSV
+              </button>
+            ) : null}{' '}
+            <button
+              type="button"
+              data-testid="payouts-refresh"
+              style={{ minHeight: 44 }}
+              disabled={display.kind === 'stale' && display.reason === 'checking'}
+              onClick={onRetry}
+            >
+              Check with Fixora again
+            </button>
+          </p>
+        </>
+      );
+    }
+  }
+}
+
+/** Hands the browser a file made from the report; nothing is stored and the URL is revoked at once. */
+function download(report: PayoutReport): void {
+  const blob = new Blob([payoutsCsv(report)], { type: 'text/csv;charset=utf-8' });
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = payoutsFileName(report);
+  link.click();
+  URL.revokeObjectURL(url);
+}
+
+const isOnline = (): boolean =>
+  typeof navigator === 'undefined' || typeof navigator.onLine !== 'boolean' || navigator.onLine;
+
+function PayoutsPanel({ contractorId }: { readonly contractorId: string }) {
+  const { api, session, reporter } = useServices();
+  // each read is one attempt; only the answer of the latest attempt applies
+  const [attempt, setAttempt] = useState(0);
+  const [stored, setStored] = useState<{ readonly attempt: number; readonly read: PayoutsRead }>();
+  const [lastGood, setLastGood] = useState<PayoutReport>();
+  const [online, setOnline] = useState(() => isOnline());
+  const [asked, setAsked] = useState(false);
+  const latest: PayoutsRead = stored?.attempt === attempt ? stored.read : { phase: 'loading' };
+
+  useEffect(() => {
+    let live = true;
+    const { correlationId } = createCorrelation();
+    void session
+      .withRenewal(
+        () => api.call('listContractorPayouts', { params: { contractorId }, correlationId }),
+        (answer) => !answer.ok && classifyFailure(answer.failure) === 'session_expired',
+      )
+      .then((answer) => {
+        if (!live) return;
+        if (answer.ok) {
+          const read: PayoutsRead = { phase: 'success', data: answer.data };
+          const report = nextLastGood(undefined, read, contractorId);
+          if (report === undefined) {
+            reporter.report({ kind: 'error', name: 'payouts_unreadable', route: ROUTES.payouts });
+          }
+          // review m4: an unreadable answer clears the kept report, so it is never shown again
+          setLastGood(report);
+          setStored({ attempt, read });
+          return;
+        }
+        const state = classifyFailure(answer.failure);
+        reporter.report({
+          kind: 'error',
+          name: 'load_failed',
+          route: ROUTES.payouts,
+          state,
+          correlationId,
+        });
+        // a refusal ends what the person may see: no earlier report is kept after it
+        setLastGood((previous) => nextLastGood(previous, { phase: 'error', state }, contractorId));
+        setStored({
+          attempt,
+          read: { phase: 'error', state, reference: answer.failure.correlationId },
+        });
+      });
+    return () => {
+      live = false;
+    };
+  }, [api, session, reporter, contractorId, attempt]);
+
+  // D-9: a reconnect re-reads (a read only); going offline marks the report on screen stale
+  useEffect(
+    () =>
+      watchConnectivity(window, {
+        onOnline: () => {
+          setOnline(true);
+          setAsked(true);
+          setAttempt((value) => value + 1);
+        },
+        onOffline: () => {
+          setOnline(false);
+        },
+      }),
+    [],
+  );
+
+  const display = payoutsDisplay({ latest, lastGood, online, contractorId });
+  const viewed = useRef(false);
+  const shown = display.kind;
+  useEffect(() => {
+    if (shown === 'current' && !viewed.current) {
+      viewed.current = true;
+      reporter.report(PAYOUT_REPORT_VIEWED);
+    }
+  }, [shown, reporter]);
+  const again = () => {
+    setAsked(true);
+    setOnline(isOnline());
+    setAttempt((value) => value + 1);
+  };
+  return (
+    <section aria-busy={latest.phase === 'loading'} data-testid="payouts" data-display={shown}>
+      <p role="status" aria-live="polite" data-testid="payouts-live">
+        {asked && shown === 'current' ? 'The report is current.' : ''}
+        {asked && display.kind === 'stale' && display.reason !== 'checking'
+          ? 'The report is not current.'
+          : ''}
+      </p>
+      <PayoutsBody
+        display={display}
+        onRetry={again}
+        onExport={(report) => {
+          download(report);
+          reporter.report(PAYOUT_REPORT_EXPORTED);
+        }}
+      />
+    </section>
+  );
+}
+
+/**
+ * The screen for an organization view: a role the menu table does not offer the section gets the
+ * refusal and the panel that reads the server is never mounted (the FIX-CON-009 rule).
+ */
+export function PayoutsFrame({
+  view,
+  retry,
+}: {
+  readonly view: OrgView;
+  readonly retry: () => void;
+}) {
+  if (view.phase !== 'ready') return <OrganizationView view={view} retry={retry} />;
+  if (!offersSection(view.role, ROUTES.payouts)) return <PayoutsRefused />;
+  return (
+    <>
+      <h1>Payouts</h1>
+      {/* review m3: a new company mounts a new panel, so nothing of another company's report is kept */}
+      <PayoutsPanel key={view.organizationId} contractorId={view.organizationId} />
+    </>
+  );
+}
+
+export function PayoutsScreen() {
+  const { view, retry } = useOrganization();
+  return <PayoutsFrame view={view} retry={retry} />;
+}

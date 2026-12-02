@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { ROUTES } from './routes';
+import { ROUTES, keepsQuery, rememberedAddress } from './routes';
 
 const id = '11111111-1111-4111-8111-111111111111';
 
@@ -49,5 +49,31 @@ describe('the homeowner routes (K1)', () => {
       '/property/onboard/equipment?property=a%26b%3Dc',
     );
     expect(ROUTES.propertyEquipmentItem(id, '../x')).toContain('/equipment/..%2Fx?');
+  });
+});
+
+describe('FIX-HO-013 review round 2026-12-01 MAJOR-2: a page whose query must not be kept', () => {
+  it("the payment page keeps no query (the card provider's return); every other page keeps its own", () => {
+    const payment = ROUTES.servicePayment(id);
+    expect(keepsQuery(payment)).toBe(false);
+    expect(keepsQuery(`${payment}/`)).toBe(false);
+    expect(
+      rememberedAddress(payment, '?redirect_status=succeeded&payment_intent_client_secret=s'),
+    ).toBe(payment);
+    for (const path of [ROUTES.serviceScope(id), '/diagnose/request', '/property', `${payment}x`]) {
+      expect(keepsQuery(path), path).toBe(true);
+      expect(rememberedAddress(path, `?request=${id}`)).toBe(`${path}?request=${id}`);
+    }
+  });
+
+  it('Protected remembers the address only through rememberedAddress (both the signed-out and the expired case)', async () => {
+    const { readFileSync } = await import('node:fs');
+    const source = readFileSync(new URL('../components/protected.tsx', import.meta.url), 'utf8');
+    expect(
+      source.match(
+        /destinations\.remember\(rememberedAddress\(path, window\.location\.search\)\)/g,
+      ),
+    ).toHaveLength(2);
+    expect(source).not.toMatch(/remember\(`\$\{path\}/);
   });
 });

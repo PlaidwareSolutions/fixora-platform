@@ -58,7 +58,7 @@ No route, migration, contract, event, permission, system actor or ADR is needed.
 | OD-W5-08 | Decided B; no list supplied. CI proves the unconfigured refusal and a fixture version; Staging needs the founder's list or proves the refusal (requirement precondition) |
 | OD-W5-11 | Option A as built (assignment ends at completion; access ends with it). The retention period stays deferred |
 | OD-SVC-003-03 | Decided option D (founder round 25): the provisional closed list, composed in every environment; the suite closes with one of its codes. The founder's final list may replace it (a new version label) |
-| **G-VS-005-1** (lead, for the owner) | **The requirement's rule "No price, payment or amount appears anywhere in the run" predates OD-SVC-006-02 option B (founder round 21, applied by FIX-TECH-021): every scope must now carry a price, so no run can reach completion without one.** The suite sends one fixture price and proves there is no payment and no other amount (D-5, 8c). Proposed: amend the rule to "no payment, and no amount other than the technician's scope price, which is test data". Not decided here |
+| **G-VS-005-1** (lead, for the owner) | **The requirement's rule "No price, payment or amount appears anywhere in the run" predates OD-SVC-006-02 option B (founder round 21, applied by FIX-TECH-021): every scope must now carry a price, so no run can reach completion without one.** The suite sends one fixture price and proves there is no payment and no other amount (D-5, 8c). **Adopted provisionally 2026-12-01** (the lead, under the owner's standing rule to take the recommended option): the requirement now reads "no payment, and no amount other than the technician's scope price, which is test data"; the owner may revisit it |
 
 ## 6. Hand-breaks (run once each, then restored)
 
@@ -93,7 +93,7 @@ A first B1 broke only the domain re-check (`requireCompletionConditions` never r
 5. After completion the technician app shows no customer data for the job.
 6. Cleanup of the synthetic records; nothing real retained.
 
-**Owner and lead inputs Part 2 needs:** the OD-W5-08 list (or acceptance of the refusal proof), the answer to G-VS-005-1, the named engineer.
+**Owner and lead inputs Part 2 needs:** the OD-W5-08 list (or acceptance of the refusal proof), the named engineer.
 
 ## 9. Evidence
 

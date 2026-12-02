@@ -138,6 +138,8 @@ export async function saveVersioned(
     readonly updateParams: readonly QueryParam[];
     readonly currentVersionSql: string;
     readonly notFound: ErrorDefinition;
+    /** An update that compares more than id and version: its refusal at the same version. */
+    readonly notApplied?: ErrorDefinition;
   },
 ): Promise<number> {
   let outcome;
@@ -150,9 +152,11 @@ export async function saveVersioned(
     throw translateWriteFailure(error);
   }
   if (outcome.outcome === 'not-found') throw new AppError(input.notFound);
-  // every update here compares only id and version, so an unapplied one at the same version is a fault
-  if (outcome.outcome === 'not-applied')
+  // an update comparing only id and version cannot be unapplied at the same version: a fault
+  if (outcome.outcome === 'not-applied') {
+    if (input.notApplied !== undefined) throw new AppError(input.notApplied);
     throw new Error('saveVersioned: the update was not applied');
+  }
   return outcome.version;
 }
 
