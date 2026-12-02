@@ -12,6 +12,8 @@ export const ENGAGEMENT_JOBS_BUILT = Object.freeze([
   'ProcessProviderDeliveryWebhook',
   // FIX-HO-014 Part 4 (plan P4-1): run on the sign-off fact by the CUSTOMER_SIGNED_OFF consumer
   'RequestReview',
+  // FIX-ENG-007 plan D-11: forwards an unsubscribe link's opt-out to Customer & Identity
+  'ForwardMarketingOptOut',
 ] as const);
 
 export const ENGAGEMENT_JOBS_NOT_BUILT = Object.freeze({

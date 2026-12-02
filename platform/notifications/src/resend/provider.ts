@@ -14,6 +14,7 @@ import {
   type EmailMessage,
   type EmailProvider,
   type EmailSendReceipt,
+  isEmailStreamValid,
   isEmailToken,
 } from '../email.js';
 
@@ -61,6 +62,11 @@ export interface ResendEmailProviderOptions {
   readonly apiKey: SecretValue;
   /** The sender on the separate Fixora sending domain (checked by `emailSenderSelectionFrom`). */
   readonly from: string;
+  /**
+   * FIX-ENG-007 H-7 (OD-W9-23): the separate marketing sender; absent, a `MARKETING` message is
+   * refused `PROVIDER_REJECTED` before any call.
+   */
+  readonly marketingFrom?: string | null;
   /** `APP_ENV`: anything but `production` allows only the simulator addresses. */
   readonly appEnv: string;
   /** Test seam: the HTTP boundary. No test reaches the network. */
@@ -80,7 +86,8 @@ function assertMessage(message: unknown): asserts message is EmailMessage {
     typeof message.text !== 'string' ||
     message.text.trim() === '' ||
     message.text.length > MAX_TEXT_LENGTH ||
-    !isEmailToken(message.idempotencyKey)
+    !isEmailToken(message.idempotencyKey) ||
+    !isEmailStreamValid(message)
   ) {
     // never quotes the message: a TypeError is the caller's programming fault
     throw new TypeError('resend email provider: the message is malformed');
@@ -103,6 +110,10 @@ export function createResendEmailProvider(options: ResendEmailProviderOptions): 
     throw new TypeError('createResendEmailProvider: timeoutMs must be an integer from 1 to 60000');
   }
   const { apiKey, from, appEnv } = options;
+  const marketingFrom = options.marketingFrom ?? null;
+  if (marketingFrom !== null && (typeof marketingFrom !== 'string' || marketingFrom === '')) {
+    throw new TypeError('createResendEmailProvider: marketingFrom, when given, must be an address');
+  }
   const http = options.fetch ?? fetch;
   const simulatorOnly = appEnv !== 'production';
 
@@ -115,6 +126,9 @@ export function createResendEmailProvider(options: ResendEmailProviderOptions): 
       // plan D-13: no real recipient outside production, whatever the vendor would accept
       throw failure(PROVIDER_REJECTED);
     }
+    const marketing = message.stream === 'MARKETING';
+    // no marketing sender: nothing is sent on the service stream instead
+    if (marketing && marketingFrom === null) throw failure(PROVIDER_REJECTED);
     if (context.cancellation.aborted) throw failure(PROVIDER_UNAVAILABLE);
     const controller = new AbortController();
     const timer = setTimeout(() => {
@@ -134,10 +148,19 @@ export function createResendEmailProvider(options: ResendEmailProviderOptions): 
             'idempotency-key': message.idempotencyKey,
           },
           body: JSON.stringify({
-            from,
+            from: marketing ? marketingFrom : from,
             to: [message.to],
             subject: message.subject,
             text: message.text,
+            ...(message.listUnsubscribe === undefined
+              ? {}
+              : {
+                  // RFC 8058 one-click: the POST endpoint and the token, nothing else
+                  headers: {
+                    'List-Unsubscribe': `<${message.listUnsubscribe.url}>`,
+                    'List-Unsubscribe-Post': 'List-Unsubscribe=One-Click',
+                  },
+                }),
           }),
           redirect: 'error',
           signal: controller.signal,

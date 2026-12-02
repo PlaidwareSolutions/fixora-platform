@@ -24,7 +24,7 @@ import { assertTransaction, saveVersioned, write } from './sql.js';
  * follows the account's own intent: written by compare-and-set, its phase moves held by the guard
  * of the migration. The export read returns the user's own records as exported rows (no provider
  * reference, no wording, no reason text). The delete removes the user's delivery attempts,
- * notifications, preference projections, review requests and promotional sends (FIX-ENG-007 D-14), and the database admits it only while
+ * notifications, preference projections, review requests, promotional sends and marketing opt-out requests (FIX-ENG-007 D-14), and the database admits it only while
  * the user has a CLEARED intent past its window (`engagement.reject_delete_unless_erased`); the
  * suppressions are kept (OD-W7-14).
  */
@@ -111,6 +111,9 @@ const EXPORT_REVIEWS_SQL = `SELECT id, work_order_id, state, requested_at, submi
 // FIX-ENG-007 D-14: the person's promotional sends (campaign type and settlement; no wording)
 const EXPORT_PROMOTIONAL_SENDS_SQL = `SELECT id, campaign_type, created_at, settled_at, settled_outcome
   FROM engagement.promotional_sends WHERE recipient_user_id = $1 ORDER BY created_at, id`;
+// FIX-ENG-007 D-14: the person's marketing opt-out through an unsubscribe link
+const EXPORT_OPT_OUT_REQUESTS_SQL = `SELECT id, requested_at, forwarded_at
+  FROM engagement.marketing_opt_out_requests WHERE user_id = $1 ORDER BY requested_at, id`;
 
 const DELETE_ATTEMPTS_SQL = `DELETE FROM engagement.delivery_attempts a
   USING engagement.notifications n
@@ -121,6 +124,8 @@ const DELETE_PREFERENCES_SQL = 'DELETE FROM engagement.preference_projections WH
 const DELETE_REVIEWS_SQL = 'DELETE FROM engagement.reviews WHERE requested_of_user_id = $1';
 const DELETE_PROMOTIONAL_SENDS_SQL =
   'DELETE FROM engagement.promotional_sends WHERE recipient_user_id = $1';
+const DELETE_OPT_OUT_REQUESTS_SQL =
+  'DELETE FROM engagement.marketing_opt_out_requests WHERE user_id = $1';
 
 /** Rows as exported: dates as ISO strings, everything else as stored (identifiers, codes, flags). */
 function exported(rows: readonly QueryRow[]): readonly ExportRow[] {
@@ -274,6 +279,7 @@ export function createErasureRepository(): ErasureRepository {
         suppressions: await read(EXPORT_SUPPRESSIONS_SQL),
         reviewRequests: await read(EXPORT_REVIEWS_SQL),
         promotionalSends: await read(EXPORT_PROMOTIONAL_SENDS_SQL),
+        marketingOptOutRequests: await read(EXPORT_OPT_OUT_REQUESTS_SQL),
       });
     },
 
@@ -287,7 +293,16 @@ export function createErasureRepository(): ErasureRepository {
       const preferences = (await write(tx, DELETE_PREFERENCES_SQL, [userId])).rowCount;
       const reviews = (await write(tx, DELETE_REVIEWS_SQL, [userId])).rowCount;
       const promotionalSends = (await write(tx, DELETE_PROMOTIONAL_SENDS_SQL, [userId])).rowCount;
-      return Object.freeze({ notifications, attempts, preferences, reviews, promotionalSends });
+      const marketingOptOutRequests = (await write(tx, DELETE_OPT_OUT_REQUESTS_SQL, [userId]))
+        .rowCount;
+      return Object.freeze({
+        notifications,
+        attempts,
+        preferences,
+        reviews,
+        promotionalSends,
+        marketingOptOutRequests,
+      });
     },
   });
 }

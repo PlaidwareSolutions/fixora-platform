@@ -107,6 +107,17 @@ import {
   type PromotionalContactPolicyPort,
 } from '../application/ports/promotional-policy.js';
 import type { PromotionalDeliveryMode } from '../domain/state-machines/delivery-rules.js';
+import type { MarketingOptOutPort } from '../application/ports/marketing-opt-out.js';
+import type { UnsubscribeLinks } from '../application/ports/unsubscribe-links.js';
+import {
+  UNSUBSCRIBE_LINK_ACTOR,
+  type UnsubscribeResult,
+  createMarketingOptOutForwardJob,
+  refuseUnverifiedUnsubscribeToken,
+  unsubscribeFromMarketingCommand,
+} from '../application/commands/unsubscribe.js';
+import { MARKETING_TOPIC } from '../domain/value-objects/catalogue.js';
+import { marketingOptOutRepository } from '../infrastructure/repositories/marketing-opt-out-repository.js';
 import { notificationRepository } from '../infrastructure/repositories/notification-repository.js';
 import { operationRepository } from '../infrastructure/repositories/operation-repository.js';
 import { preferenceProjectionRepository } from '../infrastructure/repositories/preference-projection-repository.js';
@@ -235,6 +246,27 @@ export {
   promotionalDeliveryModeFrom,
   type PromotionalSwitchOn,
 } from '../domain/value-objects/promotional-switch.js';
+export {
+  MARKETING_OPT_OUT_FORWARDED_ACTION,
+  MARKETING_OPT_OUT_FORWARD_JOB,
+  MARKETING_OPT_OUT_FORWARD_JOB_NAME,
+  MARKETING_OPT_OUT_STALE_ACTION,
+  MARKETING_UNSUBSCRIBE_REASON,
+  UNSUBSCRIBE_APPLIED_ACTION,
+  UNSUBSCRIBE_LINK_ACTOR,
+  type UnsubscribeResult,
+} from '../application/commands/unsubscribe.js';
+export {
+  MAX_UNSUBSCRIBE_LINK_LIFETIME_SECONDS,
+  MAX_UNSUBSCRIBE_TOKEN_LENGTH,
+  type UnsubscribeKeyring,
+  issueUnsubscribeToken,
+  readUnsubscribeKeyring,
+  verifyUnsubscribeToken,
+} from '../domain/value-objects/unsubscribe-token.js';
+export type { MarketingOptOutPort } from '../application/ports/marketing-opt-out.js';
+export type { UnsubscribeLinks } from '../application/ports/unsubscribe-links.js';
+export { ENGAGEMENT_UNSUBSCRIBE_LINK_INVALID } from '../domain/errors/engagement-application-errors.js';
 export type { PromotionalDeliveryMode } from '../domain/state-machines/delivery-rules.js';
 export type {
   ContactFactsAnswer,
@@ -295,6 +327,13 @@ export interface EngagementApplicationDeps {
    * absent, `OFF`.
    */
   readonly promotionalDelivery?: PromotionalDeliveryMode;
+  /**
+   * FIX-ENG-007 D-10: the unsubscribe link's keyring and settings; absent, every unsubscribe request
+   * is refused alike and no promotional email is handed off.
+   */
+  readonly unsubscribeLinks?: UnsubscribeLinks;
+  /** FIX-ENG-007 D-11: Customer & Identity's `RecordMarketingOptOut` (decision pool; the worker). */
+  readonly marketingOptOut?: MarketingOptOutPort;
   readonly clock?: () => Date;
   readonly newId?: () => string;
   /** Test-only: the system-actor registry; `SYSTEM_ACTORS` by default. */
@@ -364,6 +403,14 @@ export interface EngagementApplication {
     tx: Transaction,
     input: EmailDeliveryFactInput,
   ) => Promise<DeliveryFactResult>;
+  /**
+   * FIX-ENG-007 D-10: `UnsubscribeFromMarketing`, in its own transaction (the route is anonymous and
+   * has none), as the registered actor `engagement.unsubscribe-link`. Every refusal rejects with the
+   * one `ENGAGEMENT_UNSUBSCRIBE_LINK_INVALID` and writes nothing.
+   */
+  readonly unsubscribeFromMarketing: (input: {
+    readonly token: unknown;
+  }) => Promise<{ readonly outcome: UnsubscribeResult }>;
   /** The runtime the worker's consumers and jobs run over (`createEngagementWorker`). */
   readonly runtime: EngagementRuntime;
 }
@@ -424,6 +471,22 @@ export function composeEngagementApplication(
     promotionalSends: promotionalSendRepository,
     promotionalPolicy: deps.promotionalPolicy ?? NO_PROMOTIONAL_CONTACT_POLICY,
     promotionalDelivery: deps.promotionalDelivery ?? 'OFF',
+    unsubscribeLinks: deps.unsubscribeLinks,
+    marketingOptOuts: marketingOptOutRepository,
+    marketingOptOut: deps.marketingOptOut,
+    // FIX-ENG-007 D-10 (B16): the one refusing read of the projection (unsubscribe.ts)
+    marketingEnabledSince: async (
+      tx: Transaction,
+      request: { readonly userId: string; readonly since: Date },
+    ) =>
+      (await preferenceProjectionRepository.listPreferences(tx, request.userId)).some(
+        (p) =>
+          p.topic === MARKETING_TOPIC &&
+          p.enabled &&
+          // the token's issue instant is whole seconds, rounded down: a change in that same second
+          // is not "later", so the link the person holds still works
+          p.sourceOccurredAt.getTime() > request.since.getTime() + 999,
+      ),
     transitions: sink,
     logger: deps.logger.child({ domain: 'engagement' }),
     counter: telemetry.counter(ENGAGEMENT_COMMANDS_COUNTER),
@@ -504,6 +567,26 @@ export function composeEngagementApplication(
       processEmailDeliveryFact(runtime, tx, input),
     transitionSink: sink,
     retryDelivery,
+    unsubscribeFromMarketing: (input: { readonly token: unknown }) => {
+      const entry = runtime.systemActors.entries.find((e) => e.key === UNSUBSCRIBE_LINK_ACTOR);
+      if (entry === undefined) {
+        return Promise.reject(
+          new TypeError(`${UNSUBSCRIBE_LINK_ACTOR}: no registered system actor`),
+        );
+      }
+      // section 9: a request that does not verify opens no transaction and takes no connection
+      try {
+        refuseUnverifiedUnsubscribeToken(runtime, input.token);
+      } catch (error) {
+        return Promise.reject(error instanceof Error ? error : new Error('refused'));
+      }
+      return read((tx) =>
+        unsubscribeFromMarketingCommand(runtime, tx, {
+          actor: { type: 'system', id: entry.actor_id },
+          token: input.token,
+        }),
+      );
+    },
     runtime,
   });
 }
@@ -558,6 +641,30 @@ export function createDeliveryAddressAdapter(reader: DeliveryAddressReader): Del
   });
 }
 
+/**
+ * Customer & Identity's `RecordMarketingOptOut` in Engagement's vocabulary (FIX-ENG-007 plan D-11,
+ * hand-off H-4 item 3): the facade reader is typed structurally and called on the decision pool.
+ */
+export interface MarketingOptOutRecorder {
+  recordMarketingOptOut(
+    actor: { readonly type: 'system'; readonly id: string },
+    userId: string,
+    request: { readonly operationId: string; readonly occurredAt: Date },
+  ): Promise<unknown>;
+}
+
+export function createMarketingOptOutAdapter(
+  recorder: MarketingOptOutRecorder,
+): MarketingOptOutPort {
+  return Object.freeze({
+    recordMarketingOptOut: (request: Parameters<MarketingOptOutPort['recordMarketingOptOut']>[0]) =>
+      recorder.recordMarketingOptOut(request.actor, request.userId, {
+        operationId: request.operationId,
+        occurredAt: request.requestedAt,
+      }),
+  });
+}
+
 export interface EngagementWorkerOptions extends Omit<EngagementApplicationDeps, 'database'> {
   /** The worker's database: the jobs' transactions. */
   readonly database: Pick<Database, 'transaction'>;
@@ -575,6 +682,8 @@ export interface EngagementWorker {
   readonly privacyExportConsumer: (deps: PrivacyExportSectionDeps) => EventConsumer;
   readonly sendNotificationJob: ScheduledJob;
   readonly retryDeliveryJob: ScheduledJob;
+  /** FIX-ENG-007 D-11: forwards each unsubscribe link's opt-out to Customer & Identity, once. */
+  readonly marketingOptOutForwardJob: ScheduledJob;
   /** ADR-0017 phase 3, exposed and not scheduled (D-12; the runbook's step 2). */
   readonly runErasureHardDeletePass: (options: {
     readonly batchSize: number;
@@ -602,6 +711,13 @@ export function createEngagementWorker(options: EngagementWorkerOptions): Engage
       createPrivacyExportConsumer(runtime, deps),
     sendNotificationJob: createSendNotificationJob(jobDeps),
     retryDeliveryJob: createRetryDeliveryJob(jobDeps),
+    marketingOptOutForwardJob: createMarketingOptOutForwardJob({
+      runtime,
+      database: options.database,
+      settings: options.jobs,
+      // the engineering age after which an open step is surfaced for a person (FIX-ENG-004 D-8)
+      staleAfterMs: options.retry.staleSentAfterMs,
+    }),
     runErasureHardDeletePass: (pass: { readonly batchSize: number }) =>
       runErasureHardDeletePass(runtime, options.database, pass),
   });

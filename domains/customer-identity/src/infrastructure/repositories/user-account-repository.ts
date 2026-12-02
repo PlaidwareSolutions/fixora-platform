@@ -110,6 +110,8 @@ const LOCK_USERS_COLUMNS =
 export const LOCK_USERS_FOR_CHANGE_SQL = `SELECT ${LOCK_USERS_COLUMNS} FOR NO KEY UPDATE`;
 export const LOCK_USERS_FOR_SHARE_SQL = `SELECT ${LOCK_USERS_COLUMNS} FOR SHARE`;
 export const DISABLE_MARKETING_SQL = `UPDATE identity.communication_preferences SET enabled = false, updated_at = now() WHERE user_id = $1 AND enabled AND topic = ANY($2::text[]) RETURNING ${PREFERENCE_COLUMNS}`;
+// FIX-ENG-007 H-4 item 3: only what the person had not changed after the opt-out instant
+export const DISABLE_MARKETING_AS_OF_SQL = `UPDATE identity.communication_preferences SET enabled = false, updated_at = now() WHERE user_id = $1 AND enabled AND topic = ANY($2::text[]) AND updated_at <= $3 RETURNING ${PREFERENCE_COLUMNS}`;
 export const ERASE_SQL = Object.freeze([
   'DELETE FROM identity.auth_identity_references WHERE user_id = $1',
   // FIX-ID-008 (plan D-8): the contact addresses go with the account, under the ADR-0017 pass
@@ -401,14 +403,22 @@ export const userAccountRepository: UserAccountRepository = Object.freeze({
   async disableMarketingPreferences(
     tx: Transaction,
     userId: string,
+    asOf?: Date,
   ): Promise<readonly CommunicationPreference[]> {
     const operation = 'disableMarketingPreferences';
     assertTransaction(tx, operation);
     assertUuid(userId, operation, 'userId');
-    const result = await write<PreferenceRow>(tx, DISABLE_MARKETING_SQL, [
-      userId,
-      MARKETING_TOPICS,
-    ]);
+    if (asOf !== undefined && (!(asOf instanceof Date) || Number.isNaN(asOf.getTime()))) {
+      throw new TypeError(`${operation}: asOf must be a valid Date when given`);
+    }
+    const result =
+      asOf === undefined
+        ? await write<PreferenceRow>(tx, DISABLE_MARKETING_SQL, [userId, MARKETING_TOPICS])
+        : await write<PreferenceRow>(tx, DISABLE_MARKETING_AS_OF_SQL, [
+            userId,
+            MARKETING_TOPICS,
+            asOf,
+          ]);
     return Object.freeze(
       result.rows
         .map(toPreference)

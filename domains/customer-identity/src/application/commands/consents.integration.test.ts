@@ -1,3 +1,5 @@
+import { randomUUID } from 'node:crypto';
+
 import { readAuditEvents } from '@fixora/platform-audit/testing';
 import type { Database } from '@fixora/platform-database';
 import {
@@ -9,6 +11,8 @@ import {
   createDatabaseTestAdmin,
   recordTransactionWrites,
 } from '@fixora/platform-database/testing';
+import { systemActorId } from '@fixora/platform-events';
+import { readOutboxEvents } from '@fixora/platform-outbox/testing';
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 
 import {
@@ -344,5 +348,122 @@ describe('FIX-ID-002 consent, terms and preference commands against a real Postg
       consent: 'NOT_GRANTED',
       preference: 'NOT_SET',
     });
+  });
+
+  test('FIX-ENG-007 H-4: RecordMarketingOptOut switches marketing off on every channel, once, for the forward job alone', async () => {
+    const user = await userAt(h(), 'ACTIVE');
+    const actor = {
+      type: 'system' as const,
+      id: systemActorId('engagement.marketing-opt-out-forward'),
+    };
+    const set = (channel: string, topic: string, enabled: boolean) =>
+      h().run((tx) =>
+        h().app.commands.updateCommunicationPreference(tx, {
+          actor: as(user.userId),
+          channel,
+          topic,
+          body: { enabled },
+        }),
+      );
+    const optOut = (occurredAt: Date, by: unknown = actor, userId: string = user.userId) =>
+      h().run((tx) =>
+        h().app.commands.recordMarketingOptOut(tx, {
+          actor: by,
+          userId,
+          operationId: randomUUID(),
+          occurredAt,
+        }),
+      );
+    valueOf(
+      await h().run((tx) =>
+        h().app.commands.grantConsent(tx, { actor: as(user.userId), consentType: 'marketing' }),
+      ),
+    );
+    valueOf(await set('email', 'marketing', true));
+    valueOf(await set('in_app', 'marketing', true));
+    valueOf(await set('in_app', 'service_updates', true));
+
+    // only the forward job: a user, another registered system actor and the anonymous actor are
+    // refused before any statement
+    for (const other of [
+      as(user.userId),
+      { type: 'system', id: systemActorId('engagement.send-notification') },
+      { type: 'system', id: systemActorId('engagement.unsubscribe-link') },
+      { type: 'anonymous' },
+      null,
+    ]) {
+      const refused = await optOut(new Date(), other);
+      expect(refused.ok).toBe(false);
+      expect(!refused.ok && refused.error).toBeInstanceOf(TypeError);
+      expect(refused.tables).toEqual([]);
+    }
+
+    // an opt-out made BEFORE the person's latest choice changes nothing (a late call never undoes it)
+    const early = valueOf(await optOut(new Date(Date.now() - 3_600_000)));
+    expect(early.outcome).toBe('unchanged');
+    expect(early.data.disabled_preferences).toEqual([]);
+
+    const done = await optOut(new Date(Date.now() + 1_000));
+    expect(valueOf(done).outcome).toBe('changed');
+    expect(valueOf(done).data).toEqual({
+      user_id: user.userId,
+      disabled_preferences: [
+        { channel: 'email', topic: 'marketing' },
+        { channel: 'in_app', topic: 'marketing' },
+      ],
+    });
+    expect(done.tables).toEqual([
+      'identity.communication_preferences',
+      'platform.audit_events',
+      'platform.outbox_events',
+    ]);
+    t1();
+    // marketing is off on every channel; the service topic and the consent record are untouched
+    expect((await h().app.queries.getCommunicationPreferences(user.userId)).preferences).toEqual([
+      { channel: 'email', topic: 'marketing', enabled: false },
+      { channel: 'in_app', topic: 'marketing', enabled: false },
+      { channel: 'in_app', topic: 'service_updates', enabled: true },
+    ]);
+    expect(await statusOf(user.userId, 'marketing')).toBe('GRANTED');
+    const preferenceIds = await db().transaction(
+      async (tx) =>
+        (
+          await tx.query<{ id: string }>(
+            `SELECT id::text AS id FROM identity.communication_preferences
+             WHERE user_id = $1 AND topic = 'marketing'`,
+            [user.userId],
+          )
+        ).rows,
+    );
+    const events = (
+      await Promise.all(preferenceIds.map((row) => readOutboxEvents(db(), { aggregateId: row.id })))
+    )
+      .flat()
+      .map((event) => ({
+        ...(event.payload_json as { channel: string; topic: string; enabled: boolean }),
+        actor_id: event.actor_id,
+      }))
+      .filter((event) => !event.enabled)
+      .sort((a, b) => a.channel.localeCompare(b.channel));
+    expect(events.map((e) => [e.channel, e.topic, e.actor_id])).toEqual([
+      ['email', 'marketing', actor.id],
+      ['in_app', 'marketing', actor.id],
+    ]);
+    const audit = (await readAuditEvents(db(), { actorId: actor.id })).at(-1);
+    expect(audit?.action).toBe('identity.communication_preference.marketing-opt-out');
+    expect(audit?.resource_id).toBe(user.userId);
+
+    // a replay, an unknown user and a later opt-in the person made are each left alone
+    const replay = await optOut(new Date(Date.now() + 1_000));
+    expect(valueOf(replay).outcome).toBe('unchanged');
+    expect(replay.tables).toEqual([]);
+    expect(valueOf(await optOut(new Date(), actor, randomUUID())).outcome).toBe('unchanged');
+    valueOf(await set('email', 'marketing', true));
+    expect(valueOf(await optOut(new Date(Date.now() - 60_000))).outcome).toBe('unchanged');
+    expect(
+      (await h().app.queries.getCommunicationPreferences(user.userId)).preferences.find(
+        (p) => p.channel === 'email',
+      )?.enabled,
+    ).toBe(true);
   });
 });

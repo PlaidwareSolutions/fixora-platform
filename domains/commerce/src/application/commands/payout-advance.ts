@@ -1,5 +1,5 @@
 import { type Money, money, subtract } from '@fixora/money';
-import { NEVER_CANCELLED } from '@fixora/platform-adapters';
+import { NEVER_CANCELLED, isProviderFailure } from '@fixora/platform-adapters';
 import type { Transaction } from '@fixora/platform-database';
 import { AppError } from '@fixora/platform-errors';
 import { getContext, runWithContext } from '@fixora/platform-observability';
@@ -7,8 +7,10 @@ import {
   type CallOutcome,
   type PaymentCallRequest,
   type PaymentProviderFact,
+  type RegisteredPaymentProviders,
   callPaymentProvider,
   readPaymentCall,
+  resolvePaymentCall,
 } from '@fixora/platform-payments';
 
 import type { Payout, PayoutReleaseIntent } from '../../domain/aggregates/model.js';
@@ -65,6 +67,13 @@ export interface PayoutAdvanceOptions {
    * sweep's margin goes to a person as an unknown outcome, the intent open for a late webhook.
    */
   readonly recordOnly?: boolean;
+  /**
+   * Part 8 (G-COM-002-8), a person's `READ` (`ReconcilePayout`): nothing is sent. Fixora's call
+   * record is read as the sweep reads it; a call whose outcome is unknown is then read from the
+   * provider, bound to that call (`resolvePaymentCall`, ADR-0019 PC-5), on the payee's account. A
+   * read-settled fact always needs a person (PC-5a B): the intent keeps its item for `CONFIRM`.
+   */
+  readonly read?: boolean;
 }
 
 export function differenceOf(intent: PayoutReleaseIntent, fact: PaymentProviderFact | null): Money {
@@ -328,7 +337,9 @@ async function advanceInContext(
   const database = requireDatabase(runtime);
   const recordOnly = options.recordOnly === true;
   const actor = options.actor ?? PROVIDER_ANSWER_ACTOR;
-  if (recordOnly) {
+  const read = options.read === true;
+  if (recordOnly || read) {
+    const providers = read ? requireProviders(runtime) : undefined;
     const resolution = await database.transaction(async (tx) => {
       const intent = await runtime.releaseIntents.loadReleaseIntent(tx, operationId);
       if (intent === undefined)
@@ -354,7 +365,16 @@ async function advanceInContext(
         });
       });
     }
-    return applySettled(runtime, operationId, recorded, actor, true);
+    if (providers === undefined || recorded.kind !== 'RECONCILE') {
+      return applySettled(runtime, operationId, recorded, actor, recordOnly);
+    }
+    return applySettled(
+      runtime,
+      operationId,
+      await readUnknownRelease(runtime, providers, operationId, recorded),
+      actor,
+      false,
+    );
   }
   const providers = requireProviders(runtime);
   const prepared = await database.transaction((tx) => prepare(runtime, tx, operationId));
@@ -391,6 +411,64 @@ async function advanceInContext(
     }
   }
   return applySettled(runtime, operationId, outcome, actor, false);
+}
+
+/**
+ * A person's READ of a release whose outcome is unknown (Part 8): the provider's own record of that
+ * call, read outside any transaction with the payee's account as its scope. A read the provider
+ * could not answer settles nothing (ADR-0019 PC-5); a defect throws.
+ */
+async function readUnknownRelease(
+  runtime: PayoutRuntime,
+  providers: RegisteredPaymentProviders,
+  operationId: string,
+  recorded: CallOutcome,
+): Promise<CallOutcome> {
+  const database = requireDatabase(runtime);
+  const scope = await database.transaction(async (tx) => {
+    const intent = await runtime.releaseIntents.loadReleaseIntent(tx, operationId);
+    const reference =
+      intent === undefined
+        ? undefined
+        : await runtime.payeeReferences.loadPayeeReferenceById(tx, intent.payeeProviderReferenceId);
+    return reference === undefined ? {} : { accountReference: reference.providerPayeeReference };
+  });
+  let resolved: Awaited<ReturnType<typeof resolvePaymentCall>>;
+  try {
+    resolved = await resolvePaymentCall(
+      database,
+      providers,
+      operationId,
+      {
+        correlationId: getContext()?.correlation_id ?? operationId,
+        cancellation: NEVER_CANCELLED,
+      },
+      scope,
+    );
+  } catch (error) {
+    if (!isProviderFailure(error)) throw error;
+    try {
+      runtime.logger.warn('commerce: a bound status read did not settle the payout call', {
+        operation: 'ReconcilePayout',
+        error_code: error.code,
+      });
+      runtime.counter.add(1, {
+        operation: 'ReconcilePayoutRead',
+        result: 'unsettled',
+        error_code: error.code,
+      });
+    } catch {
+      // telemetry never fails the work it observes
+    }
+    return recorded;
+  }
+  if (resolved.kind !== 'RESOLVED' && resolved.kind !== 'NOT_OPEN') return recorded;
+  return Object.freeze({
+    kind: 'RESULT',
+    result: resolved.result,
+    replayed: true,
+    conflict: false,
+  });
 }
 
 /** The outcome applied in a transaction of its own; a write conflict re-runs the rule once. */

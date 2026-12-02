@@ -236,7 +236,7 @@ export async function eligibilityFactsOf(
   });
 }
 
-async function loadPayoutForStaff(
+export async function loadPayoutForStaff(
   runtime: PayoutRuntime,
   tx: Transaction,
   id: string,
@@ -256,7 +256,7 @@ const eligibilityDto = (result: EligibilityResult) =>
         : { policy_name: result.rule.policyName, policy_version: result.rule.policyVersion },
   });
 
-async function auditPayout(
+export async function auditPayout(
   runtime: PayoutRuntime,
   tx: Transaction,
   input: {
@@ -291,11 +291,15 @@ export interface PayoutCommandData {
   readonly eligibility?: ReturnType<typeof eligibilityDto>;
   /** The provider call the release asked for. */
   readonly request?: { readonly operation_id: string; readonly status: 'WAITING' };
+  /** `ReconcilePayout` CONFIRM: what the confirmed fact did. */
+  readonly result?: 'APPLIED' | 'ALREADY_APPLIED' | 'RECONCILIATION';
 }
 
 /** The follow-up of a release: the intent the route advances after the commit. */
 export interface PayoutFollowUp {
   readonly operationId: string;
+  /** Part 8: a person's READ; nothing is sent, the provider's record of the call is read. */
+  readonly read?: boolean;
 }
 
 export interface PayoutCommandResult {

@@ -81,6 +81,20 @@ export const ENGAGEMENT_DELIVERY_FACT_UNMATCHED = defineError({
   owner: 'FIX-ENG-006',
 });
 
+/**
+ * FIX-ENG-007 plan D-10: the one answer to every refused unsubscribe link (malformed, forged,
+ * expired, another purpose, an unknown or transactional notice, an erased person, issued before a
+ * later opt-in). Fixed message, no details: nothing tells whether a person or a notice exists.
+ */
+export const ENGAGEMENT_UNSUBSCRIBE_LINK_INVALID = defineError({
+  code: 'ENGAGEMENT_UNSUBSCRIBE_LINK_INVALID',
+  category: 'VALIDATION',
+  status: 400,
+  retryable: false,
+  message: 'This unsubscribe link is not valid.',
+  owner: 'FIX-ENG-007',
+});
+
 export const ENGAGEMENT_APPLICATION_ERRORS = Object.freeze([
   ENGAGEMENT_REQUEST_INVALID,
   ENGAGEMENT_IDEMPOTENCY_MISMATCH,
@@ -88,4 +102,5 @@ export const ENGAGEMENT_APPLICATION_ERRORS = Object.freeze([
   ENGAGEMENT_ACTOR_NOT_PERMITTED,
   ENGAGEMENT_TEMPLATE_NOT_CONFIGURED,
   ENGAGEMENT_DELIVERY_FACT_UNMATCHED,
+  ENGAGEMENT_UNSUBSCRIBE_LINK_INVALID,
 ]);

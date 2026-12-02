@@ -371,6 +371,7 @@ export async function runErasureHardDeletePass(
             preferences: counts.preferences,
             review_requests: counts.reviews,
             promotional_sends: counts.promotionalSends,
+            marketing_opt_out_requests: counts.marketingOptOutRequests,
           },
         });
         return true;
@@ -405,7 +406,8 @@ export async function runErasureHardDeletePass(
           counts.attempts +
           counts.preferences +
           counts.reviews +
-          counts.promotionalSends >
+          counts.promotionalSends +
+          counts.marketingOptOutRequests >
         0
       ) {
         swept += 1;

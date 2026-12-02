@@ -10,6 +10,8 @@ import {
 } from '../../domain/value-objects/email-channel-reasons.js';
 import { engagementLogContext } from '../../domain/value-objects/log-context.js';
 import { derivedOperationId } from '../../domain/value-objects/operation-ids.js';
+import { unsubscribeFooterFor } from '../../domain/value-objects/promotional-switch.js';
+import { unsubscribeLinkOf } from './unsubscribe.js';
 import {
   type NotificationCommandData,
   recordDeliveryStatusCommand,
@@ -153,9 +155,19 @@ export async function handOffEmail(
 
   const channel = runtime.emailChannel;
   if (channel === undefined) return refuse('EMAIL_CHANNEL_OFF');
-  // FIX-ENG-007 D-1: no promotional email leaves without its unsubscribe link (Part B), so until
-  // then every promotional hand-off is refused here, before the address read and the spend claim
-  if (notification.messageClass === 'PROMOTIONAL') return refuse('UNSUBSCRIBE_LINK_UNCONFIGURED');
+  // FIX-ENG-007 D-10, D-12 (B22): a promotional email leaves only on the marketing stream and with
+  // its unsubscribe link and footer; each is settled here, before the address read and the spend claim
+  let marketing: { readonly text: string; readonly postUrl: string } | undefined;
+  if (notification.messageClass === 'PROMOTIONAL') {
+    if (channel.marketingStream !== true) return refuse('PROMOTIONAL_EMAIL_STREAM_UNCONFIGURED');
+    const footer = unsubscribeFooterFor(runtime.promotionalDelivery);
+    const link = footer === null ? null : unsubscribeLinkOf(runtime, notification.id);
+    if (footer === null || link === null) return refuse('UNSUBSCRIBE_LINK_UNCONFIGURED');
+    marketing = Object.freeze({
+      text: `${version.bodyText}\n\n${footer}\n${link.pageUrl}\n`,
+      postUrl: link.postUrl,
+    });
+  }
 
   // D-10: the address at this moment, VERIFIED only; anything but a non-empty string is none
   let address: unknown;
@@ -195,8 +207,11 @@ export async function handOffEmail(
       {
         to: address,
         subject,
-        text: version.bodyText,
+        text: marketing?.text ?? version.bodyText,
         idempotencyKey: key,
+        ...(marketing === undefined
+          ? {}
+          : { stream: 'MARKETING' as const, listUnsubscribe: { url: marketing.postUrl } }),
       },
       { correlationId: attempt.id, cancellation: { aborted: false } },
     );
