@@ -3,6 +3,7 @@ import { inspect } from 'node:util';
 import { money } from '@fixora/money';
 import { NEVER_CANCELLED, isProviderFailure } from '@fixora/platform-adapters';
 import {
+  type CaptureInput,
   type CreateCustomerReferenceInput,
   PAYMENT_CALL_LEASE_SECONDS,
   registerPaymentProviders,
@@ -436,10 +437,7 @@ const CAPTURE = {
 describe('capture with the application fee (SC-2, SC-3 items 3 and 4)', () => {
   test('captures the amount with the platform fee Commerce passed, never one it computes', async () => {
     const p = ports([ok(object('payment_intent_captured'), DATE)]);
-    const answer = await p.gateway.capture(
-      { ...CAPTURE, platformFee: USD(2_100n) } as never,
-      CONTEXT,
-    );
+    const answer = await p.gateway.capture({ ...CAPTURE, platformFee: USD(2_100n) }, CONTEXT);
     const sent = only(p.sent);
     expect(sent).toMatchObject({
       method: 'POST',
@@ -464,11 +462,11 @@ describe('capture with the application fee (SC-2, SC-3 items 3 and 4)', () => {
 
   test('a zero fee is sent as zero (the policy value decides, not the adapter)', async () => {
     const p = ports([ok(object('payment_intent_captured'))]);
-    await p.gateway.capture({ ...CAPTURE, platformFee: USD(0n) } as never, CONTEXT);
+    await p.gateway.capture({ ...CAPTURE, platformFee: USD(0n) }, CONTEXT);
     expect(only(p.sent).form.application_fee_amount).toBe('0');
   });
 
-  test('without a platform fee (the port on main), or with an unusable one, nothing is captured', async () => {
+  test('a missing or unusable platform fee (defensive; the port requires it) captures nothing', async () => {
     for (const platformFee of [
       undefined,
       USD(14_001n),
@@ -479,7 +477,7 @@ describe('capture with the application fee (SC-2, SC-3 items 3 and 4)', () => {
       expect(
         await failureCode(
           p.gateway.capture(
-            { ...CAPTURE, ...(platformFee === undefined ? {} : { platformFee }) },
+            { ...CAPTURE, ...(platformFee === undefined ? {} : { platformFee }) } as CaptureInput,
             CONTEXT,
           ),
         ),
@@ -491,25 +489,19 @@ describe('capture with the application fee (SC-2, SC-3 items 3 and 4)', () => {
   test('processing is PENDING; a missing card fee is null and never makes the capture unclear', async () => {
     const pending = ports([ok(object('payment_intent_captured', { status: 'processing' }))]);
     expect(
-      (await pending.gateway.capture({ ...CAPTURE, platformFee: USD(2_100n) } as never, CONTEXT))
-        .status,
+      (await pending.gateway.capture({ ...CAPTURE, platformFee: USD(2_100n) }, CONTEXT)).status,
     ).toBe('PENDING');
     const noFee = ports([
       ok(object('payment_intent_captured', { latest_charge: 'ch_Fx0000000001' })),
     ]);
-    const answer = await noFee.gateway.capture(
-      { ...CAPTURE, platformFee: USD(2_100n) } as never,
-      CONTEXT,
-    );
+    const answer = await noFee.gateway.capture({ ...CAPTURE, platformFee: USD(2_100n) }, CONTEXT);
     expect(answer).toMatchObject({ status: 'SUCCEEDED', processingFee: null });
   });
 
   test('a card error on a capture did not act: PROVIDER_REJECTED', async () => {
     const p = ports([error('card_declined')]);
     expect(
-      await failureCode(
-        p.gateway.capture({ ...CAPTURE, platformFee: USD(2_100n) } as never, CONTEXT),
-      ),
+      await failureCode(p.gateway.capture({ ...CAPTURE, platformFee: USD(2_100n) }, CONTEXT)),
     ).toBe('PROVIDER_REJECTED');
   });
 });
@@ -578,7 +570,7 @@ describe('refund returns the platform fee in proportion (OD-W6-06 in part; SC-3 
 
 describe('the failure table of SC-8 (one row per fixture)', () => {
   const capture = (p: ReturnType<typeof ports>) =>
-    p.gateway.capture({ ...CAPTURE, platformFee: USD(2_100n) } as never, CONTEXT);
+    p.gateway.capture({ ...CAPTURE, platformFee: USD(2_100n) }, CONTEXT);
   const thrown = (code: string): Reply => ({
     throws: Object.assign(new TypeError('fetch failed'), {
       cause: Object.assign(new Error('fixture message'), { code }),

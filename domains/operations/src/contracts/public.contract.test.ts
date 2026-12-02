@@ -82,10 +82,19 @@ describe('FIX-OPS-001 public contract surface (AC-4)', () => {
       'OPS_QUEUE_READ',
       'QUEUE_PAGE_DEFAULT',
       'QUEUE_PAGE_LIMIT',
+      // FIX-OPSW-003: the search kinds and the text bound
+      'SEARCH_HIT_KINDS',
+      'SEARCH_TEXT_MAX',
+      // FIX-OPS-004 Part A2: the timeline projection and its page bound
+      'SUBJECT_FIELDS',
+      'TIMELINE_PAGE_LIMIT',
+      'TIMELINE_SOURCES',
       'composeOperationsApplication',
       'createOperationsCaseIntake',
+      'createOperationsTimeline',
       'createOperationsWorker',
       'intakeCaseId',
+      'timelineConsumerName',
     ]);
   });
 

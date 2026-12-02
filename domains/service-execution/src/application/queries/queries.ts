@@ -18,6 +18,7 @@ import {
   type WorkOrderDto,
   type RejectionPathViewDto,
   type WorkOrderListDto,
+  type WorkTasksDto,
   toRejectionPathChoiceDto,
   toInstalledPartDto,
   toCompletionEvidenceDto,
@@ -26,6 +27,7 @@ import {
   toServiceOutcomeDto,
   toTechnicianFindingDto,
   toWorkOrderDto,
+  toWorkTaskDto,
 } from '../../domain/aggregates/dto.js';
 import type {
   PendingScopeChange,
@@ -51,6 +53,7 @@ import {
   scopeChangeOptions,
   scopeCommandOptions,
   scopeDecisionOptions,
+  workTaskWriteOptions,
 } from '../../domain/state-machines/child-writes.js';
 import { WORK_ORDER_MACHINE } from '../../domain/state-machines/transitions.js';
 import { mayAcceptWorkOrder } from '../../domain/state-machines/work-order-operations.js';
@@ -375,6 +378,35 @@ export async function getTechnicianFindings(
     can_accept_work_order: viewer.kind === 'TECHNICIAN' && mayAcceptWorkOrder(workOrder),
   });
   return Object.freeze({ dto, viewer, workOrder });
+}
+
+/**
+ * `GetWorkTasks` (FIX-TECH-022 D-3): the work order's tasks and what `RecordWorkTask` accepts now,
+ * by the command's own rule. One set query for the tasks and the scope history the command loads, in
+ * this read's transaction; no call to another domain beyond the technician checks every sibling read
+ * makes. Not paged, as the sibling reads. A household viewer is refused as a non-participant: no
+ * household task view is asked for (plan D-3).
+ */
+export async function getWorkTasks(
+  runtime: ServiceRuntime,
+  tx: Transaction,
+  viewer: WorkOrderViewer,
+  workOrderId: string,
+): Promise<WorkTasksDto> {
+  const workOrder = await visibleWorkOrder(runtime, tx, viewer, workOrderId);
+  if (viewer.kind === 'HOMEOWNER') throw notParticipant();
+  const tasks = await runtime.workOrders.listWorkTasks(tx, workOrder.id);
+  const options =
+    viewer.kind === 'TECHNICIAN'
+      ? workTaskWriteOptions(workOrder, await scopeHistoryOf(runtime, tx, workOrder.id))
+      : { canRecord: false, scopeVersionId: null };
+  return Object.freeze({
+    work_order_id: workOrder.id,
+    tasks: Object.freeze(tasks.map(toWorkTaskDto)),
+    work_order_version: workOrder.version,
+    can_record_task: options.canRecord,
+    scope_version_id: options.scopeVersionId,
+  });
 }
 
 /**

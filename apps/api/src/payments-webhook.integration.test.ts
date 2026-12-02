@@ -448,7 +448,12 @@ describe('FIX-COM-006 third review: the after-commit settlement', () => {
       fake.providers,
       {
         operation: 'capture',
-        input: { operationId, authorizationReference: 'pi_1', amount: money(amount, 'USD') },
+        input: {
+          operationId,
+          authorizationReference: 'pi_1',
+          amount: money(amount, 'USD'),
+          platformFee: money(0n, 'USD'),
+        },
       },
       CONTEXT,
     );

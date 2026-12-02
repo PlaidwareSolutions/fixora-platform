@@ -6,11 +6,13 @@ import { describe, expect, it } from 'vitest';
 import {
   CREDENTIAL_REJECTION_REASONS,
   DISPATCH_ESCALATION_REASONS,
+  OPS_ESCALATION_REASONS,
   PAYMENT_READINESS_REASONS,
   type ReasonOption,
   TAKEOVER_REASONS,
   TECHNICIAN_REJECTION_REASONS,
   TECHNICIAN_SUSPENSION_REASONS,
+  WORK_ORDER_CLOSE_REASONS,
 } from './reason-codes';
 
 /**
@@ -20,11 +22,12 @@ import {
  */
 const ROOT = join(import.meta.dirname, '..', '..', '..', '..');
 
-function serverList(domain: string, name: string): string[] {
-  const text = readFileSync(
-    join(ROOT, 'domains', domain, 'src', 'domain', 'value-objects', 'staff-reasons.ts'),
-    'utf8',
-  );
+function serverList(
+  domain: string,
+  name: string,
+  file = join('domain', 'value-objects', 'staff-reasons.ts'),
+): string[] {
+  const text = readFileSync(join(ROOT, 'domains', domain, 'src', file), 'utf8');
   const match = new RegExp(`export const ${name}[^=]*= Object\\.freeze\\(\\[([^\\]]*)\\]`).exec(
     text,
   );
@@ -46,5 +49,25 @@ describe('the screen reason lists equal the server lists (founder round 34 item 
     const server = serverList(domain, name);
     expect(server.length).toBeGreaterThan(0);
     expect(codes(options)).toEqual(server);
+  });
+
+  it('operations ESCALATION_REASONS (FIX-OPSW-010)', () => {
+    const server = serverList(
+      'operations',
+      'ESCALATION_REASONS',
+      join('domain', 'value-objects', 'catalogue.ts'),
+    );
+    expect(server.length).toBeGreaterThan(0);
+    expect(codes(OPS_ESCALATION_REASONS)).toEqual(server);
+  });
+
+  it('service-execution SERVICE_CLOSE_REASONS_PROVISIONAL (FIX-OPSW-011)', () => {
+    const server = serverList(
+      'service-execution',
+      'SERVICE_CLOSE_REASONS_PROVISIONAL',
+      join('application', 'ports', 'governed-configuration.ts'),
+    );
+    expect(server.length).toBeGreaterThan(0);
+    expect(codes(WORK_ORDER_CLOSE_REASONS)).toEqual(server);
   });
 });
