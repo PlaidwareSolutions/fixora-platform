@@ -507,7 +507,17 @@ describe('FIX-ENG-005: the Engagement authorization matrix (8 routes x 12 actor 
   };
 
   test('the inventory: the matrix covers exactly the 8 Engagement routes, each with the permission it declares; the staff rows are exactly the /manage ones, the power actions exactly the two writes', () => {
-    const routes = engagementRoutes(stubEngagementRoutes());
+    // FIX-ENG-007 D-10: the two anonymous unsubscribe routes declare no permission and take no
+    // actor, so no actor kind can be tried on them; `engagement-unsubscribe.integration.test.ts`
+    // covers them. Every other Engagement route is a row here.
+    const all = engagementRoutes(stubEngagementRoutes());
+    const routes = all.filter((r) => r.access !== undefined);
+    expect(
+      all
+        .filter((r) => !routes.includes(r))
+        .map((r) => r.operationId)
+        .sort(),
+    ).toEqual(['unsubscribeFromMarketing', 'unsubscribeFromMarketingOneClick']);
     expect(ROWS).toHaveLength(8);
     expect(new Map(ROWS.map((r) => [r.operationId, r.permission]))).toEqual(
       new Map(
