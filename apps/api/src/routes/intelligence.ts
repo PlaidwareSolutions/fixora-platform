@@ -272,6 +272,31 @@ export function intelligenceRoutes(options: IntelligenceRoutesOptions): RouteDef
         return ok(result.data);
       },
     }),
+    // FIX-INT-006: an aggregate of one exact version set, on the aggregate key (it returns no
+    // person, case or record id); its own path, so it is never read as an evaluation id
+    route({
+      method: 'GET',
+      path: '/model-evaluation-agreement',
+      operationId: 'getModelEvaluationAgreement',
+      permission: ANALYTICS_READ,
+      errors: [REQUEST_INVALID],
+      handle: async (request) => {
+        const names = ['model_version_id', 'prompt_version_id', 'rule_version_id'] as const;
+        readQuery(request, names);
+        const [modelVersionId, promptVersionId, ruleVersionId] = names.map((name) =>
+          request.query.get(name),
+        );
+        const invalid = names.filter((name) => !UUID.test(request.query.get(name) ?? ''));
+        if (invalid.length > 0) throw requestInvalid(invalid);
+        return ok(
+          await queries.getModelEvaluationAgreement({
+            modelVersionId,
+            promptVersionId,
+            ruleVersionId,
+          }),
+        );
+      },
+    }),
     route({
       method: 'GET',
       path: '/model-evaluations/:evaluationId',

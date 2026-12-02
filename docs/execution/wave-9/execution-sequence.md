@@ -41,7 +41,7 @@ The catalog has 242 rows (`docs/06-build/master-requirements-catalog.md`), 15 in
 | 11 | `FIX-INT-005` | Intelligence Platform: authorization, policy, audit and failure tests | FIX-INT-002, FIX-INT-004, FIX-ID-005, FIX-RISK-002 |
 | 12 | `FIX-MGMT-011` | Analytics/marketplace-health dashboards (moved here, W8-C10, round 23) | FIX-MGMT-001, FIX-SEC-005, FIX-INT-002, FIX-INT-005, FIX-OBS-003, OD-W9-15 |
 | 13 | `FIX-MGMT-006` | Feature flag management | FIX-MGMT-001, FIX-MGMT-013, FIX-MGMT-014, FIX-SEC-005, FIX-PLAT-007, FIX-PLAT-010, OD-W9-18 |
-| 14 | `FIX-MGMT-007` | AI/model rollout management | FIX-MGMT-001, FIX-MGMT-014, FIX-SEC-005, FIX-DIAG-007, FIX-DIAG-011, FIX-INT-002, FIX-INT-004, ADR-0016, OD-W9-17 |
+| 14 | `FIX-MGMT-007` | AI/model rollout management | FIX-MGMT-001, FIX-MGMT-014, FIX-SEC-005, FIX-DIAG-007, FIX-DIAG-011, FIX-DIAG-012, FIX-INT-002, FIX-INT-004, FIX-INT-006, ADR-0016, OD-W9-17 |
 | 15 | `FIX-MGMT-008` | Pricing/configuration administration (held until a price list exists, W9-C9) | FIX-MGMT-001, FIX-MGMT-004, FIX-MGMT-005, FIX-MGMT-014, FIX-SEC-005, OD-W9-19 |
 | 16 | `FIX-VS-011` | Lifecycle growth campaign | FIX-GROW-001, FIX-GROW-002, FIX-GROW-003, FIX-GROW-004, FIX-GROW-004 Part B, FIX-GROW-005, FIX-ENG-005, FIX-ENG-006, FIX-ENG-007, FIX-ID-008, FIX-HO-017, FIX-MGMT-010, OD-W9-03, OD-W9-04, OD-W9-05, OD-W9-22, OD-W9-23, OD-W7-15 |
 
@@ -51,6 +51,8 @@ The catalog has 242 rows (`docs/06-build/master-requirements-catalog.md`), 15 in
 | --- | --- | --- | --- |
 | before 13 | FIX-PLAT-010 (approved, W9-C4) | Feature flag store and governed write path | FIX-PLAT-007, FIX-DATA-002, FIX-DATA-003, FIX-SEC-003, FIX-ID-005, FIX-API-003, FIX-API-004, ADR-0012, ADR-0014, OD-W9-18 |
 | before 14 | FIX-DIAG-011 (approved, W9-C5) | Diagnosis & AI: version registration and AI rollout record | FIX-DIAG-002, FIX-DIAG-005, FIX-DIAG-007, FIX-ID-005, FIX-SEC-003, ADR-0016, OD-W9-17 |
+| before 14 | FIX-DIAG-012 (added 2026-12-02, gap G-MGMT-007-1) | Diagnosis & AI: AI provider cost record and its staff read | FIX-DIAG-002, FIX-DIAG-005, FIX-DIAG-007, FIX-DIAG-011, FIX-ID-005, FIX-SEC-003, ADR-0016, ADR-0018 |
+| before 14 | FIX-INT-006 (added 2026-12-02, gap G-MGMT-007-1) | Intelligence Platform: model evaluation agreement read | FIX-INT-002, FIX-INT-004, FIX-INT-005, FIX-ID-005, OD-W9-14, OD-W9-15 |
 | after 07 | FIX-ENG-007 (approved, W9-C6) | Engagement: promotional delivery from Growth | FIX-ENG-002, FIX-ENG-004, FIX-ENG-005, FIX-ENG-006, FIX-ID-002, FIX-ID-008, FIX-HO-017, FIX-GROW-004 Part A; the Customer & Identity `marketing`-topic amendment |
 | after FIX-ENG-007 | FIX-GROW-004 Part B (follow-up of sequence 07) | Growth: recipients move to `SENT` or `FAILED` from Engagement's outcome | FIX-GROW-004 Part A, FIX-ENG-007 |
 | after 07 | FIX-ENG-008 (approved, W9-C7; OD-W9-09 B) | Engagement: referrals | FIX-ENG-002, FIX-ENG-003, FIX-ENG-004, FIX-ID-005, FIX-GROW-004; the Customer & Identity sign-up change; OD-W9-09 |
