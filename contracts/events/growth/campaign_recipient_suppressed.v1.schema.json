@@ -1,0 +1,49 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:fixora:events:growth:campaign_recipient_suppressed:v1",
+  "title": "fixora.growth.campaign_recipient_suppressed payload, version 1",
+  "description": "A pending recipient was suppressed, with its closed reason: at evaluation, at the recheck before a send request (invariant 2), or on the person's marketing consent withdrawal, marketing opt-out or account erasure (FIX-GROW-004 D-5). CONFIDENTIAL: the reason is consent-status evidence of a person, by Growth's recipient id. Registered by FIX-GROW-004 Part A (plan section 3). Identifiers, closed codes and instants only: never a contact address, a consent or preference snapshot, a channel, a template, wording, a locale, quiet hours, a frequency figure, a segment value or a display name (Growth specification invariant 1 and section 18; Canonical Event Catalog section 20).",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "campaign_recipient_id",
+    "campaign_id",
+    "campaign_run_id",
+    "reason_code",
+    "suppressed_at"
+  ],
+  "properties": {
+    "campaign_recipient_id": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "campaign_id": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "campaign_run_id": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "reason_code": {
+      "type": "string",
+      "enum": [
+        "ELIGIBILITY_UNKNOWN",
+        "ELIGIBILITY_SOURCE_NOT_AUTHORITATIVE",
+        "CONSENT_UNKNOWN",
+        "CONSENT_SOURCE_NOT_AUTHORITATIVE",
+        "CONSENT_NOT_GRANTED",
+        "PREFERENCE_OPTED_OUT",
+        "SUPPRESSION_LISTED",
+        "FREQUENCY_POLICY_UNDECIDED",
+        "FREQUENCY_DECISION_UNKNOWN",
+        "FREQUENCY_LIMIT_REACHED",
+        "ERASURE_REQUESTED"
+      ]
+    },
+    "suppressed_at": {
+      "type": "string",
+      "format": "date-time"
+    }
+  }
+}

@@ -417,6 +417,9 @@ describe('fixora-worker bootstrap against real services', () => {
           // FIX-ENG-004 D-9, D-10: the two Engagement delivery jobs
           'engagement-send-notification',
           'engagement-retry-delivery',
+          // FIX-GROW-004 D-9, D-10: the two Growth campaign jobs
+          'growth-evaluate-campaign-audience',
+          'growth-process-campaign-recipients',
           // FIX-COM-004 D-7: ReconcilePayments part 1 (record-only)
           'commerce-reconcile-payments',
           // FIX-COM-004 Part 3 (P3-D11): the trigger of the provider sweep on the payments queue
@@ -454,6 +457,7 @@ describe('fixora-worker bootstrap against real services', () => {
         'service-aggregate-operation', // FIX-SVC-004 D-12
         'engagement-aggregate-operation', // FIX-ENG-004 D-13
         'ecosystem-aggregate-operation', // FIX-ECO-002 D-16
+        'growth-aggregate-operation', // FIX-GROW-004 D-14
       ],
       deferred_classes: [
         'webhook-receipt-marker',
@@ -509,6 +513,8 @@ describe('fixora-worker bootstrap against real services', () => {
         // FIX-COM-002 Part 3 (P3-D15): the payee references and the release intents
         'commerce-payee-provider-reference',
         'commerce-payout-release-intent',
+        // G-COM-002-1 (migration 0127)
+        'commerce-customer-reference-intent',
         'commerce-aggregate-operation',
         // FIX-ENG-001 D-13: every engagement table, deferred (OD-W7-14)
         'engagement-message-template',
@@ -579,7 +585,7 @@ describe('fixora-worker bootstrap against real services', () => {
         'operations-runbook-reference',
         'operations-case-signal',
         'operations-timeline-entry',
-        // FIX-GROW-001 D-17: every growth table, deferred (OD-W9-21; the key class until FIX-GROW-002)
+        // FIX-GROW-001 D-17: every growth record, deferred (OD-W9-21; the key class active since FIX-GROW-004 D-14)
         'growth-audience-definition',
         'growth-segment',
         'growth-campaign',
@@ -591,7 +597,7 @@ describe('fixora-worker bootstrap against real services', () => {
         'growth-campaign-recipient',
         'growth-attribution',
         'growth-lifecycle-state',
-        'growth-aggregate-operation',
+        'growth-erasure-intent',
         // FIX-INT-001 D-15: every intelligence table, deferred (OD-W9-21; the key class until FIX-INT-002)
         'intelligence-event-projection',
         'intelligence-analytics-fact',
@@ -670,7 +676,7 @@ describe('fixora-worker bootstrap against real services', () => {
     expect(state?.last_succeeded_at).toBeInstanceOf(Date);
     expect(state?.last_finished_at).toBeInstanceOf(Date);
     expect(state?.last_summary).toEqual({
-      batches: 10, // FIX-SVC-004 D-12: + service-aggregate-operation; FIX-ENG-004 D-13: + engagement; FIX-ECO-002 D-16: + ecosystem
+      batches: 11, // FIX-SVC-004 D-12: + service-aggregate-operation; FIX-ENG-004 D-13: + engagement; FIX-ECO-002 D-16: + ecosystem; FIX-GROW-004 D-14: + growth
       deleted: 0,
       classes: [
         'http-idempotency-key',
@@ -683,6 +689,7 @@ describe('fixora-worker bootstrap against real services', () => {
         'service-aggregate-operation',
         'engagement-aggregate-operation',
         'ecosystem-aggregate-operation',
+        'growth-aggregate-operation',
       ].map((data_class) => ({
         data_class,
         outcome: 'completed',
@@ -1098,6 +1105,7 @@ describe('fixora-worker bootstrap against real services', () => {
           'service-aggregate-operation',
           'engagement-aggregate-operation',
           'ecosystem-aggregate-operation',
+          'growth-aggregate-operation',
         ].map((data_class) => ({
           data_class,
           outcome: 'not_run',

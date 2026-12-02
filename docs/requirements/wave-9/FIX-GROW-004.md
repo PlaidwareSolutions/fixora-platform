@@ -1,6 +1,6 @@
 # FIX-GROW-004 - Growth & Demand Orchestration: canonical events and consumers
 
-**Status:** READY
+**Status:** IN PROGRESS
 **Wave:** 9 - Growth + Intelligence
 **Sequence:** 07 of 16 (approved, founder round 27 (2026-11-28); see `docs/execution/wave-9/execution-sequence.md`). The row is Part A (publication and the producers that exist); the send outcomes from Engagement are the named follow-up `FIX-GROW-004 Part B`, delivered after FIX-ENG-007, so that FIX-ENG-007 depends on this row and this row depends on nothing in FIX-ENG-007 (no row cycle).
 **Priority:** P0

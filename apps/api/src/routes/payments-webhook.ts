@@ -1,6 +1,7 @@
 import type { Database, Transaction } from '@fixora/platform-database';
 import {
   type PaymentWebhookFact,
+  acknowledgedOnlyReason,
   readPaymentWebhook,
   settleCallFromWebhook,
 } from '@fixora/platform-payments';
@@ -32,6 +33,19 @@ export interface PaymentWebhookComposition {
    * is a read on the receipt's transaction.
    */
   readonly database: Database;
+  /**
+   * Told, once the receipt has committed, of a verified event acknowledged and not applied
+   * (G-COM-006-3): its provider, type, id and reason only. The bootstrap logs it. Optional.
+   */
+  readonly acknowledged?: (event: AcknowledgedPaymentWebhook) => void;
+}
+
+/** What an acknowledged-only event is observed by: labels and ids, never its content. */
+export interface AcknowledgedPaymentWebhook {
+  readonly provider: string;
+  readonly eventId: string;
+  readonly eventType: string;
+  readonly reason: string;
 }
 
 /**
@@ -63,6 +77,8 @@ export function paymentWebhookRoutes(
     );
   }
   const { provider, verifier, recorder, database } = composition;
+  const acknowledged =
+    typeof composition.acknowledged === 'function' ? composition.acknowledged : null;
   return [
     defineRoute({
       method: 'POST',
@@ -77,6 +93,22 @@ export function paymentWebhookRoutes(
           throw new Error(
             'a payment webhook was reached without its verified event, transaction or after-commit step',
           );
+        }
+        // G-COM-006-3: a verified event Fixora does not apply (a refund still pending, a payout the
+        // provider's own schedule made) is acknowledged: the receipt is marked, nothing is recorded
+        // or changed, and the provider stops retrying it
+        const reason = acknowledgedOnlyReason(webhook.payload);
+        if (reason !== null) {
+          const observed = Object.freeze({
+            provider,
+            eventId: webhook.eventId,
+            eventType: webhook.eventType,
+            reason,
+          });
+          afterCommit(() => {
+            acknowledged?.(observed);
+          });
+          return { status: 202, data: { event_id: webhook.eventId, duplicate: false } };
         }
         // second review B1: the join is a read on the receipt's own connection, never a second one
         const delivery = await readPaymentWebhook(transaction, webhook, provider);

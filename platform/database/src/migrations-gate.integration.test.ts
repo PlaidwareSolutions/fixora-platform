@@ -605,8 +605,9 @@ describe('FIX-DEP-007 migration gate against a real PostgreSQL', () => {
         // (migration 0082): the claim holds and the service facts make seventeen; FIX-COM-004 Part 2
         // (migration 0092): the webhook facts, their amounts and the item operations make twenty;
         // FIX-COM-004 Part 3 (migration 0113): the fact sweeps and the call read attempts make 22;
-        // FIX-COM-002 Part 3 (migration 0117): the payee references and the release intents make 24
-      ).toEqual([{ tables: '24', rows: '0' }]);
+        // FIX-COM-002 Part 3 (migration 0117): the payee references and the release intents make 24;
+        // G-COM-002-1 (migration 0127): the customer reference asks make 25
+      ).toEqual([{ tables: '25', rows: '0' }]);
       await db().awaitMigrations({ waitMs: 0 });
     } finally {
       await rm(scratch, { recursive: true, force: true });
@@ -901,10 +902,11 @@ describe('FIX-DEP-007 migration gate against a real PostgreSQL', () => {
                    + (SELECT count(*) FROM growth.campaign_runs)
                    + (SELECT count(*) FROM growth.campaign_recipients)
                    + (SELECT count(*) FROM growth.attributions)
-                   + (SELECT count(*) FROM growth.lifecycle_states))::text AS rows
+                   + (SELECT count(*) FROM growth.lifecycle_states)
+                   + (SELECT count(*) FROM growth.erasure_intents))::text AS rows
            FROM information_schema.tables WHERE table_schema = 'growth'`,
         ),
-      ).toEqual([{ tables: '12', rows: '0' }]);
+      ).toEqual([{ tables: '13', rows: '0' }]);
       await db().awaitMigrations({ waitMs: 0 });
     } finally {
       await rm(scratch, { recursive: true, force: true });

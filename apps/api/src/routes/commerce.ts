@@ -131,7 +131,7 @@ const accepted = (data: unknown): ApiResponse => ({ status: 202, data: data as J
 export function commerceRoutes(options: CommerceRoutesOptions | undefined): RouteDefinition[] {
   if (options === undefined) return [];
   const { application, contractorExists } = options;
-  const { commands, queries, providerCalls, payoutCalls } = application;
+  const { commands, queries, providerCalls, payoutCalls, paymentEntry } = application;
 
   function route(input: {
     readonly method: 'GET' | 'POST';
@@ -146,6 +146,12 @@ export function commerceRoutes(options: CommerceRoutesOptions | undefined): Rout
     readonly handle: (request: ApiRequest) => Promise<ApiResponse>;
     /** Review M1: a provider command re-runs its idempotent advance on a replayed key. */
     readonly replay?: 'advance' | 'read' | 'payout';
+    /**
+     * G-COM-002-1 (plan D-2): a POST whose command calls the provider itself, outside any
+     * transaction, so the pipeline opens none and keeps no idempotency record (the command is safe
+     * to repeat on its own terms).
+     */
+    readonly transactional?: false;
   }): RouteDefinition {
     const declared: RouteAccess = Object.freeze({
       permission: input.permission.permission,
@@ -164,14 +170,16 @@ export function commerceRoutes(options: CommerceRoutesOptions | undefined): Rout
       path: `${API_PREFIX}${input.path}`,
       operationId: input.operationId,
       auth: 'authenticated',
-      ...(input.method === 'POST'
-        ? {
-            body: 'json' as const,
-            idempotency: 'required' as const,
-            serializationRetries: 2,
-            ...(input.versioned === true ? { concurrency: 'expected-version' as const } : {}),
-          }
-        : {}),
+      ...(input.method === 'POST' && input.transactional === false
+        ? { body: 'json' as const }
+        : input.method === 'POST'
+          ? {
+              body: 'json' as const,
+              idempotency: 'required' as const,
+              serializationRetries: 2,
+              ...(input.versioned === true ? { concurrency: 'expected-version' as const } : {}),
+            }
+          : {}),
       access:
         input.audience === 'staff'
           ? staffAccess(declared, { powerAction: input.method === 'POST' })
@@ -389,6 +397,40 @@ export function commerceRoutes(options: CommerceRoutesOptions | undefined): Rout
             pathId(request, 'refundId', 'refund_id'),
           ),
         ),
+    }),
+    route({
+      method: 'POST',
+      path: '/payments/:paymentId/payment-entry',
+      operationId: 'preparePaymentEntry',
+      // G-COM-002-1 (plan D-6): card entry serves the authorization: the same key, the payer only
+      permission: PAYMENT_AUTHORIZE,
+      audience: 'payer',
+      recent: true,
+      transactional: false,
+      errors: [
+        REQUEST_INVALID,
+        PORT,
+        error('COMMERCE_PROVIDER_NOT_CONFIGURED'),
+        error('COMMERCE_PAYMENT_METHOD_NOT_READY'),
+        error('COMMERCE_OPERATION_NOT_ALLOWED_IN_STATE'),
+        error('COMMERCE_APPROVED_PRICE_UNAVAILABLE'),
+        error('COMMERCE_PARTIES_UNAVAILABLE'),
+        error('COMMERCE_PAYMENT_ENTRY_UNAVAILABLE'),
+        error('COMMERCE_PAYMENT_ENTRY_HELD'),
+        error('COMMERCE_WRITE_CONFLICT'),
+        error('COMMERCE_WRITE_REJECTED'),
+      ],
+      handle: async (request) => {
+        // nothing to send: the server reads the payment, its payer and its payee (plan D-11)
+        readBody(request.body, []);
+        return created(
+          await paymentEntry.prepare({
+            actor: actingUser(request),
+            paymentId: pathId(request, 'paymentId', 'payment_id'),
+            cancellation: request.signal,
+          }),
+        );
+      },
     }),
     route({
       method: 'POST',

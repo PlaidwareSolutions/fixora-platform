@@ -2839,6 +2839,25 @@ export type PositiveMoney = {
 /** CreatePayment takes nothing from the client: the payer, the payee, the currency and the price are read by the server (FIX-COM-002 D-7, D-8). Send an empty object. */
 export type CreatePaymentRequest = Readonly<Record<string, never>>;
 
+/** PreparePaymentEntry takes nothing from the client: the payment, its payer and its payee are read by the server (G-COM-002-1). Send an empty object. */
+export type PreparePaymentEntryRequest = Readonly<Record<string, never>>;
+
+/** The provider's card entry of a payment (G-COM-002-1): the provider label and the entry. Never the payer's customer reference, the entry's own reference or any key. */
+export type PaymentEntryResponse = {
+  readonly payment_id: string;
+  readonly provider: string;
+  readonly entry: PaymentEntry;
+};
+
+/** The provider's card entry, one shape for both kinds. PROVIDER_HOSTED_FIELDS: the app opens the provider's browser library with handle (the provider's short-lived client handle, never a secret key) and, when present, provider_account (the provider account the entry belongs to: the payee's under direct charges); url is null. PROVIDER_HOSTED_PAGE: the app sends the payer to url (https, on the provider's domain), and the return is a prompt to refetch the payment, never a result; handle and provider_account are null. */
+export type PaymentEntry = {
+  readonly kind: "PROVIDER_HOSTED_FIELDS" | "PROVIDER_HOSTED_PAGE";
+  readonly handle: string | null;
+  readonly provider_account: string | null;
+  readonly url: string | null;
+  readonly valid_until: string;
+};
+
 /** A payment command at the version the client read (FIX-API-004). No amount: a hold is the approved price and a charge is the held price, both read by the server. */
 export type PaymentVersionRequest = {
   readonly expected_version: number;
@@ -3943,6 +3962,12 @@ export type GrantEntitlementRequest = {
   readonly reason_code: string;
 };
 
+/** An entitlement key (one of the closed list) and an opaque upper-case reason code. Version 2 (FIX-MGMT-009 Part 2): the key list includes WEBHOOK_TEST. */
+export type GrantEntitlementV2Request = {
+  readonly entitlement_key: "PARTNER_CREATED" | "INTEGRATION_CONFIGURED" | "INTEGRATION_ACTIVATED" | "INTEGRATION_DEGRADED" | "INTEGRATION_DISABLED" | "EXTERNAL_IDENTIFIER_MAPPED" | "WEBHOOK_DELIVERY_FAILED" | "EXTERNAL_CATALOG_SYNCED" | "WEBHOOK_TEST";
+  readonly reason_code: string;
+};
+
 /** The entitlement's version and an opaque upper-case reason code. */
 export type RevokeEntitlementRequest = {
   readonly expected_version: number;
@@ -3962,9 +3987,27 @@ export type EntitlementResponse = {
   readonly version: number;
 };
 
+/** A partner's entitlement; no staff member's id is returned. Version 2 (FIX-MGMT-009 Part 2): the key list includes WEBHOOK_TEST. */
+export type EntitlementV2Response = {
+  readonly id: string;
+  readonly partner_id: string;
+  readonly entitlement_key: "PARTNER_CREATED" | "INTEGRATION_CONFIGURED" | "INTEGRATION_ACTIVATED" | "INTEGRATION_DEGRADED" | "INTEGRATION_DISABLED" | "EXTERNAL_IDENTIFIER_MAPPED" | "WEBHOOK_DELIVERY_FAILED" | "EXTERNAL_CATALOG_SYNCED" | "WEBHOOK_TEST";
+  readonly current: boolean;
+  readonly grant_reason_code: string;
+  readonly granted_at: string;
+  readonly revoke_reason_code: string | null;
+  readonly revoked_at: string | null;
+  readonly version: number;
+};
+
 /** A partner's entitlements, current and revoked. */
 export type EntitlementListResponse = {
   readonly items: readonly EntitlementResponse[];
+};
+
+/** A partner's entitlements, current and revoked. Version 2 (FIX-MGMT-009 Part 2): the key list includes WEBHOOK_TEST. */
+export type EntitlementListV2Response = {
+  readonly items: readonly EntitlementV2Response[];
 };
 
 /** A partner's external id with its provenance and the subject it maps to (the partner, or one of its organizations). */
@@ -4033,6 +4076,11 @@ export type RotateCredentialRequest = {
   readonly expected_version: number;
   readonly add?: RotateCredentialAdd;
   readonly retire_reference_id?: string;
+};
+
+/** The unretired endpoint of this integration the test delivery goes to. */
+export type SendTestDeliveryRequest = {
+  readonly webhook_endpoint_id: string;
 };
 
 /** The catalogue's source label inside the partner's system. */
@@ -4283,6 +4331,18 @@ export type GrowthLifecycleStateResponse = {
   readonly user_id: string;
   readonly state: string;
   readonly state_changed_at: string;
+};
+
+/** A webhook delivery's state and version (no payload). Version 2 (FIX-MGMT-009 Part 2): the key list includes WEBHOOK_TEST. */
+export type WebhookDeliveryV2Response = {
+  readonly id: string;
+  readonly integration_id: string;
+  readonly webhook_endpoint_id: string;
+  readonly event_type: "PARTNER_CREATED" | "INTEGRATION_CONFIGURED" | "INTEGRATION_ACTIVATED" | "INTEGRATION_DEGRADED" | "INTEGRATION_DISABLED" | "EXTERNAL_IDENTIFIER_MAPPED" | "WEBHOOK_DELIVERY_FAILED" | "EXTERNAL_CATALOG_SYNCED" | "WEBHOOK_TEST";
+  readonly state: "PENDING" | "SENT" | "ACKNOWLEDGED" | "RETRYING" | "FAILED_FINAL";
+  readonly state_changed_at: string;
+  readonly version: number;
+  readonly created_at: string;
 };
 
 /** The next definition version of a catalogued metric, against the newest version read, with a reason kept in the audit row only (FIX-INT-002 D-4). The definition itself is the catalogue in code. */
@@ -5244,11 +5304,23 @@ export interface OperationTypes {
     readonly body: IntegrationVersionRequest;
     readonly data: IntegrationTestResponse;
   };
+  readonly sendTestDelivery: {
+    readonly params: { readonly integrationId: string; };
+    readonly query: undefined;
+    readonly body: SendTestDeliveryRequest;
+    readonly data: WebhookDeliveryV2Response;
+  };
   readonly getWebhookDelivery: {
     readonly params: { readonly integrationId: string; readonly deliveryId: string; };
     readonly query: undefined;
     readonly body: undefined;
     readonly data: WebhookDeliveryResponse;
+  };
+  readonly getWebhookDeliveryV2: {
+    readonly params: { readonly integrationId: string; readonly deliveryId: string; };
+    readonly query: undefined;
+    readonly body: undefined;
+    readonly data: WebhookDeliveryV2Response;
   };
   readonly registerWebhookEndpoint: {
     readonly params: { readonly integrationId: string; };
@@ -5436,11 +5508,29 @@ export interface OperationTypes {
     readonly body: GrantEntitlementRequest;
     readonly data: EntitlementResponse;
   };
+  readonly getPartnerEntitlementsV2: {
+    readonly params: { readonly partnerId: string; };
+    readonly query: undefined;
+    readonly body: undefined;
+    readonly data: EntitlementListV2Response;
+  };
+  readonly grantPartnerEntitlementV2: {
+    readonly params: { readonly partnerId: string; };
+    readonly query: undefined;
+    readonly body: GrantEntitlementV2Request;
+    readonly data: EntitlementV2Response;
+  };
   readonly revokePartnerEntitlement: {
     readonly params: { readonly partnerId: string; readonly entitlementId: string; };
     readonly query: undefined;
     readonly body: RevokeEntitlementRequest;
     readonly data: EntitlementResponse;
+  };
+  readonly revokePartnerEntitlementV2: {
+    readonly params: { readonly partnerId: string; readonly entitlementId: string; };
+    readonly query: undefined;
+    readonly body: RevokeEntitlementRequest;
+    readonly data: EntitlementV2Response;
   };
   readonly resolveExternalIdentifier: {
     readonly params: { readonly partnerId: string; };
@@ -6107,6 +6197,12 @@ export interface OperationTypes {
     readonly query: undefined;
     readonly body: AuthorizePaymentRequest;
     readonly data: PaymentCommandResponse;
+  };
+  readonly preparePaymentEntry: {
+    readonly params: { readonly paymentId: string; };
+    readonly query: undefined;
+    readonly body: PreparePaymentEntryRequest;
+    readonly data: PaymentEntryResponse;
   };
   readonly getRefund: {
     readonly params: { readonly paymentId: string; readonly refundId: string; };

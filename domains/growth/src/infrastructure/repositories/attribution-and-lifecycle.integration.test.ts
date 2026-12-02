@@ -84,15 +84,28 @@ describe('FIX-GROW-001: the attribution, lifecycle and operation repositories', 
       ),
     );
     expect(raw.constraint).toBe('attributions_event_key');
-    for (const sql of [
-      "UPDATE growth.attributions SET source_event_type = 'JOB_COMPLETED' WHERE id = $1",
-      'DELETE FROM growth.attributions WHERE id = $1',
-    ]) {
-      expect(
-        (await refusal(inTx((tx) => tx.query(sql, [first.attribution.id])))).constraint,
-        sql,
-      ).toBe('attributions_append_only');
-    }
+    expect(
+      (
+        await refusal(
+          inTx((tx) =>
+            tx.query(
+              "UPDATE growth.attributions SET source_event_type = 'JOB_COMPLETED' WHERE id = $1",
+              [first.attribution.id],
+            ),
+          ),
+        )
+      ).constraint,
+    ).toBe('attributions_append_only');
+    // FIX-GROW-004 D-7: a DELETE is admitted on the ADR-0017 erasure path alone
+    expect(
+      (
+        await refusal(
+          inTx((tx) =>
+            tx.query('DELETE FROM growth.attributions WHERE id = $1', [first.attribution.id]),
+          ),
+        )
+      ).constraint,
+    ).toBe('attributions_no_delete');
     const unknownRecipient = await refusal(
       inTx((tx) =>
         attributions.recordAttribution(tx, {

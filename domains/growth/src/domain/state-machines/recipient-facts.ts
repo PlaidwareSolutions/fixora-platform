@@ -33,6 +33,8 @@ export const SUPPRESSION_REASONS = Object.freeze([
   'FREQUENCY_POLICY_UNDECIDED',
   'FREQUENCY_DECISION_UNKNOWN',
   'FREQUENCY_LIMIT_REACHED',
+  // FIX-GROW-004 D-5: the person's account erasure is due (USER_DELETION_DUE, ADR-0017)
+  'ERASURE_REQUESTED',
 ] as const);
 export type SuppressionReason = (typeof SUPPRESSION_REASONS)[number];
 

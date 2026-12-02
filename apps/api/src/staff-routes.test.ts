@@ -109,6 +109,8 @@ const POWER_ACTIONS = [
   'executeOpsManualAction',
   // FIX-ECO-002 D-3
   'grantPartnerEntitlement',
+  // FIX-MGMT-009 Part 2 (P2-D2): the successor
+  'grantPartnerEntitlementV2',
   // FIX-ECO-002 D-3
   'mapExternalIdentifier',
   'overrideEligibilityBlock',
@@ -163,6 +165,8 @@ const POWER_ACTIONS = [
   'reviseTechnicianSkills',
   // FIX-ECO-002 D-3
   'revokePartnerEntitlement',
+  // FIX-MGMT-009 Part 2 (P2-D2): the successor
+  'revokePartnerEntitlementV2',
   'revokeRole',
   // FIX-ECO-002 D-3
   'rotateIntegrationCredential',
@@ -170,6 +174,9 @@ const POWER_ACTIONS = [
   // approving a campaign and starting its run each let a promotional send to real people begin
   // (OD-W9-06: a second staff member approves each send), so each needs a recent sign-in
   'scheduleCampaign',
+  // FIX-MGMT-009 Part 2 (as FIX-ECO-002 D-3): a test delivery to a partner is an Ecosystem staff
+  // mutation
+  'sendTestDelivery',
   'startCampaignRun',
   'suspendUser',
   // FIX-ECO-002 D-3
@@ -326,6 +333,8 @@ const HOMEOWNER_RECENT_ROUTES: readonly string[] = [
   // FIX-COM-002 (OD-W6-18 option A, ADR-0014 decision 2): the payer's authorization and its raise
   'authorizePayment',
   'adjustAuthorization',
+  // G-COM-002-1 (plan D-6): the payer's card entry, which serves the authorization
+  'preparePaymentEntry',
 ];
 
 /** The pipeline's clock, so session ages are exact. */

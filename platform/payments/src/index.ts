@@ -50,6 +50,11 @@ export type {
   StatusAnswer,
   StatusQuery,
 } from './ports.js';
+export {
+  PAYMENT_WEBHOOK_ACKNOWLEDGED_ONLY,
+  acknowledgedOnlyPayload,
+  acknowledgedOnlyReason,
+} from './acknowledged.js';
 export { PROVIDER_REFERENCE_PATTERN, isProviderReference } from './answers.js';
 export { FIXORA_INITIATED_SUBJECT_OPERATION, isFixoraInitiatedSubject } from './ports.js';
 export type { FixoraInitiatedSubject } from './ports.js';

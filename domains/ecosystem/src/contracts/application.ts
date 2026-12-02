@@ -37,6 +37,10 @@ import {
   resolveAttentionItemCommand,
 } from '../application/commands/attention-commands.js';
 import { createEcosystemConsumers } from '../application/commands/erasure-held-report.js';
+import {
+  type SendTestDeliveryInput,
+  sendTestDeliveryCommand,
+} from '../application/commands/test-delivery-command.js';
 import { type EcosystemJobDeps, createEcosystemJobs } from '../application/commands/jobs.js';
 import {
   type InboundWebhookRecorder,
@@ -130,6 +134,11 @@ export {
 } from '../application/commands/retention.js';
 export { ATTENTION_RESOLVED_ACTION } from '../application/commands/attention-commands.js';
 export type { ResolveAttentionItemInput } from '../application/commands/attention-commands.js';
+export {
+  TEST_DELIVERY_REQUESTED_ACTION,
+  TEST_EVENT_KEY,
+} from '../application/commands/test-delivery-command.js';
+export type { SendTestDeliveryInput } from '../application/commands/test-delivery-command.js';
 export {
   ECOSYSTEM_ATTENTION_ITEM_READ,
   ECOSYSTEM_ATTENTION_ITEM_RESOLVE,
@@ -314,6 +323,8 @@ export interface EcosystemApplication {
     readonly syncExternalCatalog: Command<SyncCatalogInput, CatalogSyncDto>;
     /** FIX-ECO-005 (OD-W10-14 A): records a resolution; moves nothing else. */
     readonly resolveAttentionItem: Command<ResolveAttentionItemInput, AttentionItemDto>;
+    /** FIX-MGMT-009 Part 2 (FIX-ECO-004 D-5): the only producer of a `WEBHOOK_TEST` delivery. */
+    readonly sendTestDelivery: Command<SendTestDeliveryInput, WebhookDeliveryDto>;
   };
   /** Each query runs in its own transaction on the composition database. */
   readonly queries: {
@@ -454,6 +465,7 @@ export function composeEcosystemApplication(deps: EcosystemApplicationDeps): Eco
       rotateIntegrationCredentialCommand(runtime, tx, input),
     syncExternalCatalog: (tx, input) => syncExternalCatalogCommand(runtime, tx, input),
     resolveAttentionItem: (tx, input) => resolveAttentionItemCommand(runtime, tx, input),
+    sendTestDelivery: (tx, input) => sendTestDeliveryCommand(runtime, tx, input),
   });
   const read = <T>(work: (tx: Transaction) => Promise<T>): Promise<T> => {
     if (deps.database === undefined) {
