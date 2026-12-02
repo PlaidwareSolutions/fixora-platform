@@ -93,6 +93,8 @@ Set by the plan. Each key rule is broken by hand once and the named test must fa
 
 - H-8 (AI evaluation, Wave 7 W7-C9; `docs/implementation/FIX-DIAG-007-plan.md` P2-2 "`ModelEvaluationProjection` is a later requirement").
 - H-17 (AI training and evaluation consent, FD-14 statement 1).
+- FIX-INT-002 plan D-14 (upheld at its review): activate the retention class `intelligence-aggregate-operation` with the first consumer that writes a domain operation key: export its expiry operation from the domain, bind it in `apps/worker`, and activate it in `platform/retention/src/registry.ts` with FD-14 statement 8's 30 days, by one reviewed registry change. FIX-INT-002 writes no key.
+- FIX-INT-002 plan section 7: every writer of facts or metric values locks the projection `FOR SHARE` (or writes under its version), so nothing lands after a rebuild's delete.
 
 ## Open Decisions
 

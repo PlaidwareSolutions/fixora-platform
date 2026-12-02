@@ -777,7 +777,7 @@ describe('the real retention registry (FD-14 statement 8)', () => {
         'operations.ops_case_signals',
         'INTERNAL',
       ],
-      // FIX-OPS-004 Part A2 (migration 0130): the unified timeline, deferred (OD-W8-12)
+      // FIX-OPS-004 Part A2 (migration 0131): the unified timeline, deferred (OD-W8-12)
       [
         'operations-timeline-entry',
         'deferred',
@@ -1356,7 +1356,8 @@ describe('the real retention registry (FD-14 statement 8)', () => {
         'growth-lifecycle-state',
       ].map((id): [string, unknown] => [id, expect.stringContaining('OD-W9-21') as unknown]),
       ['growth-aggregate-operation', expect.stringContaining('FIX-GROW-004')],
-      // FIX-INT-001 D-15: every intelligence record waits for OD-W9-21; the key for FIX-INT-002
+      // FIX-INT-001 D-15: every intelligence record waits for OD-W9-21; the key for FIX-INT-004
+      // (FIX-INT-002 plan D-14: the staff commands write no domain operation key)
       ...[
         'intelligence-event-projection',
         'intelligence-analytics-fact',
@@ -1367,7 +1368,7 @@ describe('the real retention registry (FD-14 statement 8)', () => {
         'intelligence-experiment-assignment',
         'intelligence-model-evaluation',
       ].map((id): [string, unknown] => [id, expect.stringContaining('OD-W9-21') as unknown]),
-      ['intelligence-aggregate-operation', expect.stringContaining('FIX-INT-002')],
+      ['intelligence-aggregate-operation', expect.stringContaining('FIX-INT-004')],
       ...[
         'supply-trade',
         'supply-skill',
