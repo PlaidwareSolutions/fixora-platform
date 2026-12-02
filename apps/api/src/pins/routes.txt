@@ -271,6 +271,7 @@ overrideEligibilityBlock
 overrideTechnicianAvailability
 pauseCampaign
 placeRetentionHold
+preparePaymentEntry
 previewPolicy
 proposeComplaintResolution
 proposeFeatureFlagRollout

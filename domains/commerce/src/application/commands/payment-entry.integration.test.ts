@@ -1,0 +1,436 @@
+import { randomUUID } from 'node:crypto';
+
+import {
+  NEVER_CANCELLED,
+  PROVIDER_REJECTED,
+  PROVIDER_UNAVAILABLE,
+} from '@fixora/platform-adapters';
+import * as testing from '@fixora/platform-database/testing';
+import { type Transaction, isInsideTransaction } from '@fixora/platform-database';
+import { readAuditEvents } from '@fixora/platform-audit/testing';
+import { runWithContext } from '@fixora/platform-observability';
+import {
+  type PaymentGateway,
+  callPaymentProvider,
+  registerPaymentProviders,
+} from '@fixora/platform-payments';
+import {
+  type ScriptedPaymentProvider,
+  createScriptedPaymentProvider,
+  fail,
+  scriptedFailure,
+  succeed,
+} from '@fixora/platform-payments/testing';
+import { afterAll, beforeAll, beforeEach, describe, expect, test } from 'vitest';
+
+import type { CommerceApplication, PaymentEntryDto } from '../../contracts/application.js';
+import {
+  appRejection,
+  useTestDatabase,
+} from '../../infrastructure/repositories/commerce.test-support.js';
+import {
+  type Job,
+  type World,
+  composeFor,
+  newWorld,
+  person,
+  seedJob,
+  seedPayeeReference,
+} from './application.test-support.js';
+
+/**
+ * G-COM-002-1 (`docs/implementation/G-COM-002-1-plan.md`, section 3) on a real PostgreSQL with the
+ * scripted provider: `PreparePaymentEntry` creates the payer's customer reference once, on the
+ * payee's account (ADR-0021 SC-2 option A, SC-3 item 1), under an ask recorded before the call
+ * (ADR-0019 PC-4), and a fresh payment entry per request; every provider call is outside any
+ * transaction; every refusal comes before any write or call.
+ */
+const AT = new Date('2026-11-27T09:59:58.000Z');
+const VALID_UNTIL = new Date('2026-11-27T10:30:00.000Z');
+
+const customer = (reference: string) => succeed({ customerReference: reference, occurredAt: AT });
+const fields = (n: number, account: string | null = 'acct_payee') =>
+  succeed({
+    kind: 'PROVIDER_HOSTED_FIELDS',
+    entryReference: `seti_${String(n)}`,
+    clientToken: `seti_${String(n)}_secret_test`,
+    accountReference: account,
+    expiresAt: VALID_UNTIL,
+  });
+
+describe('G-COM-002-1: PreparePaymentEntry', () => {
+  const handle = useTestDatabase(testing, { beforeAll, afterAll });
+  const db = handle.db;
+  const inContext = <T>(work: () => Promise<T>): Promise<T> =>
+    runWithContext({ correlation_id: randomUUID(), request_id: randomUUID() }, work);
+  const inTx = <T>(work: (tx: Transaction) => Promise<T>): Promise<T> =>
+    inContext(() => handle.inTx(work));
+  let world: World;
+  let fake: ScriptedPaymentProvider;
+  let app: CommerceApplication;
+  /** Whether each provider call the gateway received ran inside a transaction (T1, PC-4). */
+  let insideAtCall: boolean[];
+
+  beforeEach(() => {
+    world = newWorld();
+    fake = createScriptedPaymentProvider();
+    insideAtCall = [];
+    const observed = (name: 'createCustomerReference' | 'createPaymentEntry') => {
+      const method = fake.gateway[name].bind(fake.gateway) as (...a: unknown[]) => unknown;
+      return (...args: unknown[]) => {
+        insideAtCall.push(isInsideTransaction());
+        return method(...args);
+      };
+    };
+    const gateway = Object.freeze({
+      ...fake.gateway,
+      provider: fake.gateway.provider,
+      createCustomerReference: observed('createCustomerReference'),
+      createPaymentEntry: observed('createPaymentEntry'),
+    }) as unknown as PaymentGateway;
+    app = composeFor(db(), world, registerPaymentProviders({ gateway, payouts: fake.payouts }));
+  });
+
+  const rows = async <R>(sql: string, params: readonly unknown[] = []): Promise<R[]> =>
+    inTx(async (tx: Transaction) => (await tx.query(sql, params as never)).rows as R[]);
+
+  /** A created payment of a job whose payee is active at the provider. */
+  async function payable(job: Job, options: { readonly payee?: boolean } = {}): Promise<string> {
+    if (options.payee !== false) {
+      await inTx((tx) => seedPayeeReference(tx, job, fake.providers.provider));
+    }
+    const made = await inTx((tx) =>
+      app.commands.createPayment(tx, {
+        actor: person(job.payerUserId),
+        workOrderId: job.workOrderId,
+      }),
+    );
+    return made.data.payment.id;
+  }
+
+  const prepare = (job: Job, paymentId: string, as: string = job.payerUserId) =>
+    inContext(() => app.paymentEntry.prepare({ actor: person(as), paymentId }));
+
+  const profiles = (job: Job) =>
+    rows<{ provider_customer_reference: string; payee_organization_id: string }>(
+      'SELECT provider_customer_reference, payee_organization_id FROM commerce.customer_payment_profile_references WHERE payer_user_id = $1',
+      [job.payerUserId],
+    );
+  const asks = (job: Job) =>
+    rows<{ operation_id: string; resolution: string | null }>(
+      'SELECT operation_id, resolution FROM commerce.customer_reference_intents WHERE payer_user_id = $1 ORDER BY asked_at, operation_id',
+      [job.payerUserId],
+    );
+  const payeeAccount = (job: Job) => `acct_${job.payeeOrganizationId.slice(0, 12)}`;
+
+  test("the first call creates the payer's customer on the payee's account and answers only what card entry needs", async () => {
+    const job = seedJob(world);
+    const paymentId = await payable(job);
+    fake.scripts.createCustomerReference.script(customer('acct_payee/cus_1'));
+    fake.scripts.createPaymentEntry.script(fields(1));
+    const answer: PaymentEntryDto = await prepare(job, paymentId);
+    expect(answer).toEqual({
+      payment_id: paymentId,
+      provider: fake.providers.provider,
+      entry: {
+        kind: 'PROVIDER_HOSTED_FIELDS',
+        handle: 'seti_1_secret_test',
+        provider_account: 'acct_payee',
+        url: null,
+        valid_until: VALID_UNTIL.toISOString(),
+      },
+    });
+    // the customer reference and the entry reference never reach the client
+    expect(JSON.stringify(answer)).not.toMatch(/cus_1|"seti_1"/);
+    // ADR-0021 SC-3 item 1: the payee's recorded account, and the payer's id only
+    expect(fake.sentInputs('createCustomerReference')).toEqual([
+      {
+        operationId: (await asks(job))[0]?.operation_id,
+        customerId: job.payerUserId,
+        payeeReference: payeeAccount(job),
+      },
+    ]);
+    expect(fake.sentInputs('createPaymentEntry')).toEqual([
+      expect.objectContaining({ customerReference: 'acct_payee/cus_1', currency: 'USD' }),
+    ]);
+    expect(await profiles(job)).toEqual([
+      {
+        provider_customer_reference: 'acct_payee/cus_1',
+        payee_organization_id: job.payeeOrganizationId,
+      },
+    ]);
+    expect((await asks(job)).map((a) => a.resolution)).toEqual(['RECORDED']);
+    // PC-4: no provider call inside a transaction
+    expect(insideAtCall).toEqual([false, false]);
+    const audit = (await readAuditEvents(db(), { actorId: job.payerUserId })).filter(
+      (row) => row.resource_id === paymentId,
+    );
+    expect(audit.map((r) => r.action)).toEqual([
+      'payment.create',
+      'payment.customer-reference.ask',
+      'payment.customer-reference.record',
+    ]);
+    // no reference, handle or address in any audit row
+    expect(JSON.stringify(audit)).not.toMatch(/acct_|cus_|seti_/);
+  });
+
+  test('a repeated call reuses the customer and makes a new entry; a hosted page answers its address', async () => {
+    const job = seedJob(world);
+    const paymentId = await payable(job);
+    fake.scripts.createCustomerReference.script(customer('acct_payee/cus_2'));
+    fake.scripts.createPaymentEntry.script(
+      fields(1),
+      succeed({
+        kind: 'PROVIDER_HOSTED_PAGE',
+        entryReference: 'cs_2',
+        url: 'https://pay.provider.example/c/2',
+        expiresAt: VALID_UNTIL,
+      }),
+    );
+    const first = await prepare(job, paymentId);
+    const second = await prepare(job, paymentId);
+    expect(first.entry).toMatchObject({ handle: 'seti_1_secret_test' });
+    expect(second.entry).toEqual({
+      kind: 'PROVIDER_HOSTED_PAGE',
+      handle: null,
+      provider_account: null,
+      url: 'https://pay.provider.example/c/2',
+      valid_until: VALID_UNTIL.toISOString(),
+    });
+    expect(fake.scripts.createCustomerReference.callCount).toBe(1);
+    const entryIds = fake.sentOperationIds('createPaymentEntry');
+    expect(new Set(entryIds).size).toBe(2);
+    expect(await profiles(job)).toHaveLength(1);
+  });
+
+  test('two first requests at once create one customer', async () => {
+    const job = seedJob(world);
+    const paymentId = await payable(job);
+    fake.scripts.createCustomerReference.script(customer('acct_payee/cus_race'));
+    fake.scripts.createPaymentEntry.script(fields(1), fields(2));
+    const settled = await Promise.allSettled([prepare(job, paymentId), prepare(job, paymentId)]);
+    expect(settled.some((s) => s.status === 'fulfilled')).toBe(true);
+    for (const s of settled) {
+      if (s.status === 'rejected') {
+        expect((s.reason as { code?: string }).code).toBe('COMMERCE_PAYMENT_ENTRY_UNAVAILABLE');
+      }
+    }
+    expect(fake.scripts.createCustomerReference.callCount).toBe(1);
+    expect(await profiles(job)).toHaveLength(1);
+    expect(await asks(job)).toHaveLength(1);
+  });
+
+  test('provider unavailable: refused retryably, the ask stays open, and the next request sends the same operation id as its next attempt', async () => {
+    const job = seedJob(world);
+    const paymentId = await payable(job);
+    fake.scripts.createCustomerReference.script(
+      scriptedFailure(PROVIDER_UNAVAILABLE, 'createCustomerReference'),
+      customer('acct_payee/cus_3'),
+    );
+    fake.scripts.createPaymentEntry.script(fields(1));
+    const refused = await appRejection(prepare(job, paymentId));
+    expect(refused).toMatchObject({ code: 'COMMERCE_PAYMENT_ENTRY_UNAVAILABLE', retryable: true });
+    expect((await asks(job)).map((a) => a.resolution)).toEqual([null]);
+    expect(fake.scripts.createPaymentEntry.callCount).toBe(0);
+    await prepare(job, paymentId);
+    const sent = fake.sentOperationIds('createCustomerReference');
+    expect(sent).toHaveLength(2);
+    expect(sent[1]).toBe(sent[0]);
+    expect((await asks(job)).map((a) => a.resolution)).toEqual(['RECORDED']);
+  });
+
+  test('unknown outcome: the payer is held, nothing is sent again, the ask stays open (PC-5)', async () => {
+    const job = seedJob(world);
+    const paymentId = await payable(job);
+    // any thrown value that is not a provider failure is an unknown outcome
+    fake.scripts.createCustomerReference.script(fail(new Error('the answer was lost')));
+    const first = await appRejection(prepare(job, paymentId));
+    const second = await appRejection(prepare(job, paymentId));
+    for (const refused of [first, second]) {
+      expect(refused).toMatchObject({ code: 'COMMERCE_PAYMENT_ENTRY_HELD', retryable: false });
+    }
+    expect(fake.scripts.createCustomerReference.callCount).toBe(1);
+    expect(fake.scripts.createPaymentEntry.callCount).toBe(0);
+    expect((await asks(job)).map((a) => a.resolution)).toEqual([null]);
+    expect(await profiles(job)).toEqual([]);
+  });
+
+  test('rejected: the ask closes NOT_APPLIED and the next request asks anew under a new id', async () => {
+    const job = seedJob(world);
+    const paymentId = await payable(job);
+    fake.scripts.createCustomerReference.script(
+      scriptedFailure(PROVIDER_REJECTED, 'createCustomerReference'),
+      customer('acct_payee/cus_4'),
+    );
+    fake.scripts.createPaymentEntry.script(fields(1));
+    expect((await appRejection(prepare(job, paymentId))).code).toBe(
+      'COMMERCE_PAYMENT_ENTRY_UNAVAILABLE',
+    );
+    expect((await asks(job)).map((a) => a.resolution)).toEqual(['NOT_APPLIED']);
+    await prepare(job, paymentId);
+    const sent = fake.sentOperationIds('createCustomerReference');
+    expect(sent).toHaveLength(2);
+    expect(sent[1]).not.toBe(sent[0]);
+    expect((await asks(job)).map((a) => a.resolution).sort()).toEqual(['NOT_APPLIED', 'RECORDED']);
+  });
+
+  test('a call answered whose answer was never recorded (a crash) is recorded from the call record on the next request, without a second send (PC-8)', async () => {
+    const job = seedJob(world);
+    const paymentId = await payable(job);
+    fake.scripts.createCustomerReference.script(
+      scriptedFailure(PROVIDER_UNAVAILABLE, 'createCustomerReference'),
+      customer('acct_payee/cus_5'),
+    );
+    await appRejection(prepare(job, paymentId));
+    const [open] = await asks(job);
+    if (open === undefined) throw new Error('no ask');
+    // the earlier process sent the ask and stopped before Commerce recorded the answer
+    const outcome = await callPaymentProvider(
+      db(),
+      fake.providers,
+      {
+        operation: 'createCustomerReference',
+        input: {
+          operationId: open.operation_id,
+          customerId: job.payerUserId,
+          payeeReference: payeeAccount(job),
+        },
+      },
+      { correlationId: 'crash', cancellation: NEVER_CANCELLED },
+    );
+    expect(outcome).toMatchObject({ kind: 'RESULT', result: { status: 'SUCCEEDED' } });
+    expect(await profiles(job)).toEqual([]);
+    fake.scripts.createPaymentEntry.script(fields(1));
+    await prepare(job, paymentId);
+    expect(fake.scripts.createCustomerReference.callCount).toBe(2);
+    expect(await profiles(job)).toEqual([
+      expect.objectContaining({ provider_customer_reference: 'acct_payee/cus_5' }),
+    ]);
+    expect((await asks(job)).map((a) => a.resolution)).toEqual(['RECORDED']);
+  });
+
+  test('an entry the provider did not make, or whose outcome is unclear, is refused retryably; the customer stays recorded', async () => {
+    const job = seedJob(world);
+    const paymentId = await payable(job);
+    fake.scripts.createCustomerReference.script(customer('acct_payee/cus_6'));
+    fake.scripts.createPaymentEntry.script(
+      fail(new Error('the answer was lost')),
+      scriptedFailure(PROVIDER_UNAVAILABLE, 'createPaymentEntry'),
+      // an answer the record cannot read (no account stated) is unclear too
+      succeed({
+        kind: 'PROVIDER_HOSTED_FIELDS',
+        entryReference: 'seti_x',
+        clientToken: 'seti_x_secret',
+        expiresAt: VALID_UNTIL,
+      }),
+      fields(4, null),
+    );
+    for (let i = 0; i < 3; i += 1) {
+      expect(await appRejection(prepare(job, paymentId))).toMatchObject({
+        code: 'COMMERCE_PAYMENT_ENTRY_UNAVAILABLE',
+        retryable: true,
+      });
+    }
+    const answer = await prepare(job, paymentId);
+    expect(answer.entry).toMatchObject({ handle: 'seti_4_secret_test', provider_account: null });
+    expect(fake.scripts.createCustomerReference.callCount).toBe(1);
+    expect(await profiles(job)).toHaveLength(1);
+  });
+
+  test('every refusal comes before any write or provider call; a stranger and an unknown payment answer identically', async () => {
+    const job = seedJob(world);
+    const paymentId = await payable(job);
+    const stranger = await appRejection(prepare(job, paymentId, randomUUID()));
+    const unknown = await appRejection(prepare(job, randomUUID()));
+    expect(stranger.code).toBe('COMMERCE_ACTOR_NOT_PERMITTED');
+    expect([unknown.code, unknown.status, unknown.message, unknown.details]).toEqual([
+      stranger.code,
+      stranger.status,
+      stranger.message,
+      stranger.details,
+    ]);
+    // the payee is not active at the provider
+    const inactive = seedJob(world);
+    const inactivePayment = await payable(inactive, { payee: false });
+    expect((await appRejection(prepare(inactive, inactivePayment))).code).toBe(
+      'COMMERCE_PARTIES_UNAVAILABLE',
+    );
+    // a cancelled work order is not charged, so no customer is made for it
+    const cancelled = seedJob(world);
+    const cancelledPayment = await payable(cancelled);
+    const view = world.scopes.get(cancelled.workOrderId);
+    if (view === undefined) throw new Error('no scope');
+    world.scopes.set(cancelled.workOrderId, { ...view, workOrderState: 'CANCELLED' });
+    expect(await appRejection(prepare(cancelled, cancelledPayment))).toMatchObject({
+      code: 'COMMERCE_APPROVED_PRICE_UNAVAILABLE',
+      details: { reason: 'WORK_ORDER_CANCELLED' },
+    });
+    // no provider composed
+    const bare = composeFor(db(), world, undefined);
+    expect(
+      (
+        await appRejection(
+          inContext(() => bare.paymentEntry.prepare({ actor: person(job.payerUserId), paymentId })),
+        )
+      ).code,
+    ).toBe('COMMERCE_PROVIDER_NOT_CONFIGURED');
+    expect(fake.scripts.createCustomerReference.callCount).toBe(0);
+    expect(fake.scripts.createPaymentEntry.callCount).toBe(0);
+    expect(
+      await rows('SELECT 1 FROM commerce.customer_reference_intents WHERE payment_id = ANY($1)', [
+        [paymentId, inactivePayment, cancelledPayment],
+      ]),
+    ).toEqual([]);
+    // a malformed id is a validation refusal, not a deny
+    expect(
+      (
+        await appRejection(
+          inContext(() =>
+            app.paymentEntry.prepare({ actor: person(job.payerUserId), paymentId: 'x' }),
+          ),
+        )
+      ).code,
+    ).toBe('COMMERCE_REQUEST_INVALID');
+  });
+
+  test('a payment past CREATED has no card entry; its authorization uses the customer of its payee', async () => {
+    const job = seedJob(world);
+    const paymentId = await payable(job);
+    fake.scripts.createCustomerReference.script(customer('acct_payee/cus_7'));
+    fake.scripts.createPaymentEntry.script(fields(1));
+    await prepare(job, paymentId);
+    const payment = await app.queries.getPayment(
+      { kind: 'payer', userId: job.payerUserId },
+      paymentId,
+    );
+    fake.scripts.authorize.script(
+      succeed({
+        status: 'SUCCEEDED',
+        providerReference: 'acct_payee/pi_7',
+        amount: job.price,
+        occurredAt: AT,
+      }),
+    );
+    const asked = await inTx((tx) =>
+      app.commands.authorizePayment(tx, {
+        actor: person(job.payerUserId),
+        paymentId,
+        expectedVersion: payment.version,
+        paymentMethodReference: 'pm_from_entry',
+      }),
+    );
+    if (asked.followUp === undefined) throw new Error('no follow-up');
+    await app.providerCalls.advance(asked.followUp);
+    expect(fake.sentInputs('authorize')).toEqual([
+      expect.objectContaining({
+        customerReference: 'acct_payee/cus_7',
+        paymentMethodReference: 'pm_from_entry',
+      }),
+    ]);
+    expect(await appRejection(prepare(job, paymentId))).toMatchObject({
+      code: 'COMMERCE_OPERATION_NOT_ALLOWED_IN_STATE',
+      details: { operation: 'preparePaymentEntry', state: 'AUTHORIZED' },
+    });
+    expect(fake.scripts.createPaymentEntry.callCount).toBe(1);
+  });
+});

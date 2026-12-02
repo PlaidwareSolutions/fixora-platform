@@ -242,6 +242,13 @@ function checkRequest(provider: unknown, call: unknown, where: string): PaymentC
   if (typeof call.input.operationId !== 'string' || !UUID.test(call.input.operationId)) {
     throw new TypeError(`${where}: call.input.operationId must be a lower-case uuid`);
   }
+  // G-COM-002-1 (ADR-0021 SC-3 item 1): the customer is created on the payee's account
+  if (
+    call.operation === 'createCustomerReference' &&
+    !isProviderReference(call.input.payeeReference)
+  ) {
+    throw new TypeError(`${where}: createCustomerReference names the payee's provider reference`);
+  }
   if (isMoneyOperation(call.operation)) {
     const amount = call.input.amount;
     if (!isMoney(amount) || amount.amountMinor < 1n) {

@@ -110,6 +110,7 @@ async function requestOf(
         tx,
         payment.payerUserId,
         payment.provider,
+        payment.payeeOrganizationId,
       );
       if (profile === undefined) {
         throw new Error(

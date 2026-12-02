@@ -24,6 +24,11 @@ card data). Each method takes a Fixora-shaped input and a `ProviderCallContext`;
 provider's idempotency key (ADR-0019 PC-1). No port type names a card number, security code, bank
 account, tax identifier or secret (a scan holds it). A concrete adapter arrives with Part 2.
 
+Direct charges (ADR-0021 SC-2 option A; G-COM-002-1): `createCustomerReference` names the payee's
+account (`payeeReference`, SC-3 item 1), on which the customer is created, and the hosted-fields
+entry states the account it belongs to (`accountReference`, or `null` for the platform's own), which
+the provider's browser library must be opened with. Both are references, never secrets.
+
 ## The provider-call record (ADR-0019)
 
 ```ts
