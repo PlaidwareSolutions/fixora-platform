@@ -128,6 +128,8 @@ export function MarketForm({
       context={context}
       id={id}
       reportAs="update_market"
+      operation="updateMarket"
+      reason={null}
       title={`Change the name or time zone of "${market.display_name}"`}
       level={3}
       statement={statement}
@@ -190,6 +192,8 @@ export function RegionNameForm({
       context={context}
       id={id}
       reportAs="rename_service_region"
+      operation="renameServiceRegion"
+      reason={null}
       title={`Rename the region "${region.display_name}"`}
       statement={
         <p>
@@ -234,6 +238,8 @@ export function RegionStateForm({
       context={context}
       id={id}
       reportAs={opening ? 'open_service_region' : 'close_service_region'}
+      operation={opening ? 'openServiceRegion' : 'closeServiceRegion'}
+      reason={null}
       title={`${opening ? 'Open' : 'Close'} the region "${region.display_name}"`}
       statement={
         opening ? (
@@ -268,6 +274,7 @@ export function RegionStateForm({
 /**
  * `updateServiceRegionCoverage` (D-7): the new list with what it adds and removes shown before it is
  * sent, and re-applying the current list as the documented repair for homes with no market (plan M5).
+ * After a replace, the list it replaced can be put back as a new replace (FIX-MGMT-014 D-6).
  */
 export function CoverageForm({
   context,
@@ -281,6 +288,17 @@ export function CoverageForm({
     `${MARKETS_SCOPE}:coverage-text:${region.service_region_id}`,
     zipText(region.postal_codes),
   );
+  // the list this visit's last replace took away (FIX-MGMT-014 D-6; OD-W8-22 A): offered back as an
+  // ordinary replace, kept in memory as drafts are; no read returns an earlier list (G-MGMT-014-1)
+  const [earlier, setEarlier] = useDraft(
+    `${MARKETS_SCOPE}:coverage-earlier:${region.service_region_id}`,
+  );
+  const earlierCodes = parseZips(earlier).codes;
+  const earlierChange = coverageChange(region.postal_codes, earlierCodes);
+  const canPutBack =
+    earlier !== '' &&
+    text !== earlier &&
+    (earlierChange.added.length > 0 || earlierChange.removed.length > 0);
   const parsed = parseZips(text);
   const change = coverageChange(region.postal_codes, parsed.codes);
   const changed = change.added.length > 0 || change.removed.length > 0;
@@ -292,7 +310,12 @@ export function CoverageForm({
   ) => {
     const answered = coverageChange(region.postal_codes, data.postal_codes);
     // a list typed in the replace field is kept when the current list is applied again
-    if (!reapplied) resetText();
+    if (!reapplied) {
+      // a replayed answer to a form already showing the new list has no earlier list to offer
+      const unchanged = replayed && zipText(region.postal_codes) === zipText(data.postal_codes);
+      if (!unchanged) setEarlier(zipText(region.postal_codes));
+      resetText();
+    }
     return {
       title: reapplied ? 'The current list was applied again' : 'The ZIP coverage was replaced',
       detail: (
@@ -314,6 +337,8 @@ export function CoverageForm({
         context={context}
         id={id}
         reportAs="replace_coverage"
+        operation="updateServiceRegionCoverage"
+        reason={null}
         title={`Replace the ZIP coverage of "${region.display_name}"`}
         statement={
           <>
@@ -356,11 +381,30 @@ export function CoverageForm({
             Not a five-digit ZIP code: {parsed.invalid.join(', ')}
           </p>
         ) : null}
+        {canPutBack ? (
+          <p>
+            <button
+              type="button"
+              className="secondary"
+              data-testid={`${id}-put-back`}
+              onClick={() => {
+                setText(earlier);
+                // the button is gone once the field holds the list: the field takes focus
+                document.getElementById(`${id}-zips`)?.focus();
+              }}
+            >
+              Put back the list from before your change ({String(earlierCodes.length)} codes)
+            </button>{' '}
+            It fills the field above; you review and confirm it as a new change.
+          </p>
+        ) : null}
       </Command>
       <Command
         context={context}
         id={`reapply-${region.service_region_id}`}
         reportAs="reapply_coverage"
+        operation="updateServiceRegionCoverage"
+        reason={null}
         title={`Apply the current list of "${region.display_name}" again`}
         statement={
           <p>
@@ -406,6 +450,8 @@ export function CommunityForm({
       context={context}
       id={id}
       reportAs="rename_community"
+      operation="renameCommunity"
+      reason={null}
       title={`Rename the community "${community.display_name}"`}
       statement={
         <p>

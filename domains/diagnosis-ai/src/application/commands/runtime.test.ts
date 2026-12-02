@@ -19,7 +19,7 @@ const migration = (file: string): string =>
 // (FIX-DIAG-011 D-13, platform_admin only)
 const MIGRATION =
   migration('0024_identity-diagnosis-permissions.sql') +
-  migration('0130_identity-ai-rollout-permissions.sql');
+  migration('0132_identity-ai-rollout-permissions.sql');
 
 describe('the permission table (AC-13 pattern)', () => {
   test('every declaration equals its identity.permissions row, key and resource type', () => {

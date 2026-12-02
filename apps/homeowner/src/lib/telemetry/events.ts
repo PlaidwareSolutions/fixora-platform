@@ -95,6 +95,8 @@ export const TELEMETRY_EVENTS = Object.freeze({
   // FIX-HO-014 (emitted by FIX-HO-020): sign-off and feedback (spec `service_signed_off`, `review_submitted`)
   service_signed_off: funnel("Fixora recorded the homeowner's sign-off", 'correlationId'),
   review_submitted: funnel('Fixora recorded the feedback answers', 'correlationId'),
+  // FIX-HO-013: the payment page (spec `payment_ui_opened`); never a payment outcome, no field
+  payment_ui_opened: funnel('the payment page showed the payment of a work order'),
   // FIX-HO-015: service history
   service_history_viewed: funnel('the service history loaded', 'state'),
   // FIX-HO-018: install and update (spec `pwa_install_prompt_shown/accepted`)

@@ -19062,6 +19062,89 @@
         ]
       }
     },
+    "/api/v1/contractors/{contractorId}/payouts": {
+      "get": {
+        "operationId": "listContractorPayouts",
+        "summary": "Read my company's payouts",
+        "description": "GetContractorPayouts (Commerce section 8, amendment of 2026-12-01; FIX-CON-010): the payouts Commerce records paid to the company the path names, newest recorded first, at most 100, each with its status and the amount paid out (OD-W6-20 option A: own-organization payout amounts and statuses). No payee share, processing fee, platform fee, payment, provider or reference. Only the company's administrator holds the permission; a technician of the company, another company's members, an unknown company and staff are refused 403 alike. No payout is created in any environment yet (G-COM-002-6), so the list is empty. Permission contractor.payout-report.read.",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "contractorId",
+            "in": "path",
+            "required": true,
+            "description": "The company whose payouts are read (the organization the route is authorised in).",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data",
+                    "meta"
+                  ],
+                  "additionalProperties": false,
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/ContractorPayoutsResponse"
+                    },
+                    "meta": {
+                      "$ref": "#/components/schemas/ResponseMeta"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        },
+        "x-fixora-error-codes": [
+          "API_ACTOR_NOT_REGISTERED",
+          "API_REQUEST_TIMEOUT",
+          "AUTH_AUTHORIZER_UNAVAILABLE",
+          "AUTH_CREDENTIAL_EXPIRED",
+          "AUTH_CREDENTIAL_INVALID",
+          "AUTH_FORBIDDEN",
+          "AUTH_MULTI_FACTOR_REQUIRED",
+          "AUTH_PROVIDER_UNAVAILABLE",
+          "AUTH_REQUIRED",
+          "AUTH_SESSION_TOO_OLD",
+          "COMMERCE_PORT_UNAVAILABLE",
+          "COMMERCE_REQUEST_INVALID",
+          "DATABASE_COMMIT_UNKNOWN",
+          "DATABASE_SERIALIZATION_FAILURE",
+          "DATABASE_STATEMENT_FAILED",
+          "DATABASE_UNAVAILABLE",
+          "INTERNAL_UNEXPECTED"
+        ]
+      }
+    },
     "/api/v1/contractors/{contractorId}/service-zone-options": {
       "get": {
         "operationId": "getServiceZoneOptions",
@@ -32798,7 +32881,7 @@
       "get": {
         "operationId": "listAuditEvents",
         "summary": "List platform audit events (staff, administrators only)",
-        "description": "The staff read of the platform audit history (FIX-PLAT-009; founder round 23, OD-W8-08 A: readable by administrators only, every read is itself audited; OD-W8-06 A). Newest first, one keyset page of at most 50 rows; start each poll from the first page (a row whose transaction began earlier but committed later may sort behind a cursor already passed). Per row only identifiers, the action, the resource type and the time: an identifier is shown only when it is a uuid and a code only in the writer's grammar, any other stored value is null and named in withheld. The free-text reason and the before and after summaries are never returned; the row states only whether each was recorded (OD-PLAT-009-01 open). Each read writes one audit row (action audit-event.list) naming the reader, the filters and the row count. Read only: nothing here edits or deletes an audit row. Permission audit-event.read (platform_admin only).",
+        "description": "The staff read of the platform audit history (FIX-PLAT-009; founder round 23, OD-W8-08 A: readable by administrators only, every read is itself audited; OD-W8-06 A). Newest first, one keyset page of at most 50 rows; start each poll from the first page (a row whose transaction began earlier but committed later may sort behind a cursor already passed). Per row only identifiers, the action, the resource type and the time: an identifier is shown only when it is a uuid and a code only in the writer's grammar, any other stored value is null and named in withheld. The free-text reason and the before and after summaries are never returned; the row states only whether each was recorded, and an administrator sees them only through revealAuditEvent (founder round 31, OD-PLAT-009-01 A). Each read writes one audit row (action audit-event.list) naming the reader, the filters and the row count. Read only: nothing here edits or deletes an audit row. Permission audit-event.read (platform_admin only).",
         "security": [
           {
             "bearerAuth": []
@@ -32809,7 +32892,7 @@
             "name": "resource_type",
             "in": "query",
             "required": false,
-            "description": "The resource type to narrow to (a lowercase code); give it with resource_id.",
+            "description": "The resource type to narrow to (a lowercase code): alone, an area (FIX-MGMT-013 D-2); with resource_id, one record.",
             "schema": {
               "type": "string",
               "pattern": "^[a-z][a-z0-9_-]{0,63}$"
@@ -32819,7 +32902,7 @@
             "name": "resource_id",
             "in": "query",
             "required": false,
-            "description": "The resource id to narrow to; give it with resource_type.",
+            "description": "The resource id to narrow to; only with resource_type.",
             "schema": {
               "type": "string",
               "format": "uuid"
@@ -32933,6 +33016,109 @@
           "DATABASE_UNAVAILABLE",
           "INTERNAL_UNEXPECTED",
           "PLATFORM_RECORD_QUERY_INVALID"
+        ]
+      }
+    },
+    "/api/v1/manage/audit/{auditId}/reveal": {
+      "post": {
+        "operationId": "revealAuditEvent",
+        "summary": "Reveal an audit row's reason and summaries (staff, administrators only)",
+        "description": "The per-row reveal (FIX-MGMT-013 D-4; founder round 31, OD-PLAT-009-01 A: a platform_admin reveals one row's reason and summaries; every reveal is itself audited). Returns the row's free-text reason and its before and after summaries as stored (each null when none was recorded), and the row's id; nothing else. Each reveal writes one audit row (action audit-event.reveal, resource audit_event and the row's id) naming the revealer, the reason given and which fields held something, never their text; the text is returned only after that row commits. A reason is required (PLATFORM_RECORD_REASON_REQUIRED, 422: the body exactly { reason }, not blank, at most 500 characters, no control character). A power action: a sign-in within 15 minutes (AUTH_RECENT_SIGN_IN_REQUIRED, 401; OD-MGMT-013-01, the contact reveal's rule). An id that is not a uuid or names no row is 404 and writes nothing. Not idempotent (a stored response would keep the text). Staff route: two factors and the staff session. Permission audit-event.reveal (platform_admin only).",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "auditId",
+            "in": "path",
+            "required": true,
+            "description": "The audit_id of the row, as listAuditEvents returns it.",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RevealAuditEventRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The row's reason and summaries.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data",
+                    "meta"
+                  ],
+                  "additionalProperties": false,
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/RevealedAuditEventResponse"
+                    },
+                    "meta": {
+                      "$ref": "#/components/schemas/ResponseMeta"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "422": {
+            "$ref": "#/components/responses/UnprocessableEntity"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        },
+        "x-fixora-error-codes": [
+          "API_ACTOR_NOT_REGISTERED",
+          "API_BODY_INVALID_JSON",
+          "API_BODY_TOO_LARGE",
+          "API_REQUEST_TIMEOUT",
+          "API_UNSUPPORTED_MEDIA_TYPE",
+          "AUTH_AUTHORIZER_UNAVAILABLE",
+          "AUTH_CREDENTIAL_EXPIRED",
+          "AUTH_CREDENTIAL_INVALID",
+          "AUTH_FORBIDDEN",
+          "AUTH_MULTI_FACTOR_REQUIRED",
+          "AUTH_PROVIDER_UNAVAILABLE",
+          "AUTH_RECENT_SIGN_IN_REQUIRED",
+          "AUTH_REQUIRED",
+          "AUTH_SESSION_TOO_OLD",
+          "DATABASE_COMMIT_UNKNOWN",
+          "DATABASE_SERIALIZATION_FAILURE",
+          "DATABASE_STATEMENT_FAILED",
+          "DATABASE_UNAVAILABLE",
+          "INTERNAL_UNEXPECTED",
+          "PLATFORM_RECORD_NOT_FOUND",
+          "PLATFORM_RECORD_REASON_REQUIRED"
         ]
       }
     },
@@ -40722,6 +40908,52 @@
           "correlation_id": {
             "type": "string",
             "format": "uuid"
+          }
+        }
+      },
+      "RevealAuditEventRequest": {
+        "description": "Why the audit row's reason and summaries are revealed, for the reveal's own audit row only (FIX-MGMT-013 D-4).",
+        "type": "object",
+        "required": [
+          "reason"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "reason": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 500,
+            "description": "Why, for the audit record: not blank, at most 500 characters, no control character."
+          }
+        }
+      },
+      "RevealedAuditEventResponse": {
+        "description": "One audit row's free text, as stored (FIX-MGMT-013 D-4; OD-PLAT-009-01 A). Shown once to the administrator who asked; the reveal is audited.",
+        "type": "object",
+        "required": [
+          "audit_id",
+          "reason",
+          "before_summary",
+          "after_summary"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "audit_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "reason": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The reason recorded with the change, or null when none was."
+          },
+          "before_summary": {
+            "description": "The writer's summary of the state before the change (any JSON), or null when none was recorded."
+          },
+          "after_summary": {
+            "description": "The writer's summary of the state after the change (any JSON), or null when none was recorded."
           }
         }
       },
@@ -53511,6 +53743,82 @@
               "state_changed_at": {
                 "type": "string",
                 "format": "date-time"
+              }
+            }
+          }
+        }
+      },
+      "ContractorPayoutsResponse": {
+        "description": "The payouts paid to one company, newest recorded first, with each payout's status and the amount paid out (FIX-CON-010; OD-W6-20 option A). No payee share, processing fee, platform fee, payment, provider or reference.",
+        "type": "object",
+        "required": [
+          "contractor_id",
+          "as_of",
+          "has_more",
+          "payouts"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "contractor_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "as_of": {
+            "type": "string",
+            "format": "date-time",
+            "description": "When Commerce read the payouts."
+          },
+          "has_more": {
+            "type": "boolean",
+            "description": "True when the company has older payouts than the list holds."
+          },
+          "payouts": {
+            "type": "array",
+            "maxItems": 100,
+            "description": "Empty when no payout to the company is recorded.",
+            "items": {
+              "type": "object",
+              "required": [
+                "payout_id",
+                "work_order_id",
+                "status",
+                "status_changed_at",
+                "recorded_at",
+                "amount"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "payout_id": {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                "work_order_id": {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                "status": {
+                  "type": "string",
+                  "enum": [
+                    "NOT_ELIGIBLE",
+                    "ELIGIBLE",
+                    "HOLD",
+                    "RELEASE_PENDING",
+                    "RELEASED",
+                    "PAID",
+                    "FAILED"
+                  ]
+                },
+                "status_changed_at": {
+                  "type": "string",
+                  "format": "date-time"
+                },
+                "recorded_at": {
+                  "type": "string",
+                  "format": "date-time"
+                },
+                "amount": {
+                  "$ref": "#/components/schemas/PositiveMoney"
+                }
               }
             }
           }

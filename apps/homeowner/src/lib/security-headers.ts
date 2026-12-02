@@ -17,7 +17,8 @@ export interface SecurityHeaderOptions {
     readonly script: readonly string[];
   };
   /**
-   * True only for a page whose address carries a token (the password reset page, FIX-HO-021): no
+   * True only for a page whose address carries a token (the password reset page, FIX-HO-021) or
+   * another party's words (the card provider's return to the payment page, FIX-HO-013): no
    * `Referer` leaves it at all, not even its origin.
    */
   readonly carriesToken?: boolean;

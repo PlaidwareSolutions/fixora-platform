@@ -153,6 +153,10 @@ const POWER_ACTIONS = [
   'retireTrade',
   // FIX-ECO-002 D-3
   'retireWebhookEndpoint',
+  // FIX-MGMT-013 D-5 (OD-MGMT-013-01, lead-adopted at the recommended option): revealing an audit
+  // row's reason and summaries follows the contact reveal's rule below (a reason and a sign-in within
+  // 15 minutes); the founder is told
+  'revealAuditEvent',
   // founder round 33 (OD-ID-009-02 point 2): revealing a person's contact details needs a reason and a
   // sign-in within 15 minutes, for every holder of user.contact.reveal
   'revealUserContactDetails',
@@ -227,6 +231,12 @@ describe('the staff-route declaration (AC-01)', () => {
       .map((route) => route.operationId)
       .sort();
     expect(recent).toEqual(POWER_ACTIONS);
+    // Pinned by name (src/pins/power-actions.txt): the Management client's copy of the rule
+    // (FIX-MGMT-014 D-2, apps/management/src/lib/commands/power-actions.ts) is held equal to it
+    const file = new URL('./pins/power-actions.txt', import.meta.url);
+    expect(sortedNames(recent), pinMessage(file, recent, UPDATE_PINS)).toEqual(
+      pinnedNames(file, recent),
+    );
     for (const operationId of POWER_ACTIONS) {
       const route = ROUTES.find((candidate) => candidate.operationId === operationId);
       expect(route !== undefined && isStaff(route.path), operationId).toBe(true);

@@ -71,6 +71,13 @@ describe('the statement', () => {
     expect(params).toEqual([PLATFORM_READ_PAGE_LIMIT + 1]);
   });
 
+  test('an area alone filters by the type, with no id condition (FIX-MGMT-013 D-2)', () => {
+    const { sql, params } = auditEventPageStatement({ resource: { type: 'policy_version' } });
+    expect(sql).toContain('WHERE resource_type = $1 ORDER BY');
+    expect(sql).not.toContain('resource_id =');
+    expect(params).toEqual(['policy_version', PLATFORM_READ_PAGE_LIMIT + 1]);
+  });
+
   test('binds every filter value, never interpolating it', () => {
     const from = new Date('2026-11-01T00:00:00Z');
     const before = new Date('2026-11-02T00:00:00Z');
@@ -176,6 +183,7 @@ describe('listAuditEventPage', () => {
   test.each([
     ['a resource whose id is not a uuid', { resource: { type: 'work_order', id: 'x' } }],
     ['a resource whose type is not a code', { resource: { type: 'Work Order', id: ID(1) } }],
+    ['an area whose type is not a code', { resource: { type: 'Work Order' } }],
     ['an actor that is not a uuid', { actorId: 'someone' }],
     ['an action outside the grammar', { action: 'Case Close' }],
     ['an invalid time bound', { occurredFrom: new Date('nope') }],

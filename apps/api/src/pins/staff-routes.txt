@@ -171,6 +171,7 @@ retirePolicyVersion
 retireSkill
 retireTrade
 retireWebhookEndpoint
+revealAuditEvent
 revealUserContactDetails
 reviseTechnicianSkills
 revokePartnerEntitlement

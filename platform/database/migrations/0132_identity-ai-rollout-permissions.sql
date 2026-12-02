@@ -1,4 +1,4 @@
--- 0130_identity-ai-rollout-permissions.sql (FIX-DIAG-011)
+-- 0132_identity-ai-rollout-permissions.sql (FIX-DIAG-011)
 -- owner: customer-identity
 --
 -- The four permissions of the AI version registration and rollout routes (plan

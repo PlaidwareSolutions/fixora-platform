@@ -9,10 +9,10 @@ import { MAX_AUDIT_ACTION_LENGTH, MAX_AUDIT_TYPE_LENGTH } from './record.js';
  * One keyset page of identifiers, actions and times, newest first. The free-text and caller-shaped
  * columns (`reason`, `before_summary`, `after_summary`) are never selected: the statement states
  * only whether each was recorded, so their content cannot leave the database through this read
- * (OD-W8-06 A; OD-PLAT-009-01 open). An identifier is returned only when it is a uuid, a code only
- * when it has the writer's grammar; any other stored value is returned as null and named in
- * `withheld`. This function neither authorises nor audits nor opens a transaction: the caller does
- * all three (`apps/api`, OD-W8-08 A).
+ * (OD-W8-06 A; OD-PLAT-009-01 A shows them only through `revealAuditEventText`). An identifier
+ * is returned only when it is a uuid, a code only when it has the writer's grammar; any other
+ * stored value is returned as null and named in `withheld`. This function neither authorises nor
+ * audits nor opens a transaction: the caller does all three (`apps/api`, OD-W8-08 A).
  */
 
 /** One page: an implementation bound (the OD-SVC-003-02 list's), not policy. */
@@ -39,7 +39,8 @@ export function isAuditAction(value: unknown): value is string {
 
 /** The filters of the staff read; every value is exact and already shaped (the route validates). */
 export interface AuditEventQuery {
-  readonly resource?: { readonly type: string; readonly id: string };
+  /** The changed record: its type alone (an area, FIX-MGMT-013 D-2), or its type and id. */
+  readonly resource?: { readonly type: string; readonly id?: string };
   readonly actorId?: string;
   readonly action?: string;
   /** Inclusive lower bound on `occurred_at`. */
@@ -118,7 +119,7 @@ export function auditEventPageStatement(query: AuditEventQuery): {
   };
   if (query.resource !== undefined) {
     where.push(`resource_type = ${bind(query.resource.type)}`);
-    where.push(`resource_id = ${bind(query.resource.id)}`);
+    if (query.resource.id !== undefined) where.push(`resource_id = ${bind(query.resource.id)}`);
   }
   if (query.actorId !== undefined) where.push(`actor_id = ${bind(query.actorId)}`);
   if (query.action !== undefined) where.push(`action = ${bind(query.action)}`);
@@ -142,9 +143,11 @@ function assertQuery(query: unknown): asserts query is AuditEventQuery {
   const { resource, actorId, action, occurredFrom, occurredBefore, after } = query;
   if (
     resource !== undefined &&
-    (!isRecord(resource) || !isAuditTypeToken(resource.type) || !isUuid(resource.id))
+    (!isRecord(resource) ||
+      !isAuditTypeToken(resource.type) ||
+      (resource.id !== undefined && !isUuid(resource.id)))
   ) {
-    throw new TypeError('listAuditEventPage: resource must be { type: a code, id: a uuid }');
+    throw new TypeError('listAuditEventPage: resource must be { type: a code, id?: a uuid }');
   }
   if (actorId !== undefined && !isUuid(actorId)) {
     throw new TypeError('listAuditEventPage: actorId must be a uuid');
