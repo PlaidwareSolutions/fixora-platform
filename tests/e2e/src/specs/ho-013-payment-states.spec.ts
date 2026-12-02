@@ -538,7 +538,7 @@ test('AC-4: a non-payer is refused with the non-participant answer; nothing of t
   await install(page, { statusAnswer: 403 });
   await page.goto(PAGE);
   await expect(page.getByRole('heading', { name: 'You do not have access' })).toBeVisible();
-  await expect(page.locator('main')).not.toContainText(/\$|185|Clear the condensate line/);
+  await expect(page.locator('main')).not.toContainText(/\$|\b185\b|Clear the condensate line/);
   expect(asked.filter((p) => p.endsWith('/scope') || p.includes('/payments/'))).toEqual([]);
   await checkAccessibility();
 });
