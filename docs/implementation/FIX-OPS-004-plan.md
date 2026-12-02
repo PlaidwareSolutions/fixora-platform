@@ -188,3 +188,60 @@ Fixed on the way: the two audit rows of one transaction share a time, so their r
 - **Hand breaks (all caught, then restored).** 1. a source dropped from the table: the registry-equality test fails. 2. a null subject written: the null-or-absent test fails. 3. the duplicate guard removed: the write-once test fails. 4. another subject's entries answered: the subject-scoping test fails. 5. the route declares another key: the matrix inventory fails. 6. the order reversed: the oldest-first test fails.
 - **Still open.** Part B (FD-15, SLA scheduling) is unchanged; FIX-OPS-004 stays IN PROGRESS. G-OPS-004-5 keeps its job-schedule half.
 
+
+## 11. Part B - Phase 1 plan and implementation record (2026-12-02): the Commerce and claims signals
+
+**Branch:** `claude/project-thread-olg6rj` (second Operations thread; split agreed with the Operations lane thread on 2026-12-02). Review tier HIGH (three consumers that write cases, three system actors, a migration). Closes acceptance criterion 4 (criteria 1 to 3 were met by Part A1, the timeline by Part A2). The row stays IN PROGRESS for Part C (section 11.6).
+**Binding:** OD-W8-14 A (every failure that ends in "a person must act" opens a case; one case per subject and kind; no threshold), OD-W8-15 A (one queue per kind "as producers exist", the payment kind included), OD-W6-08 (test money only; the case moves no money), OD-W6-16 placeholder (an open claim holds payout, which is Commerce's), OD-W8-06 A (identifiers only).
+
+### 11.1 Facts read in code (main `cffb9548`)
+
+| Item | Finding |
+| --- | --- |
+| Producers | `PAYMENT_CAPTURE_FAILED` (Commerce, `outbox-sink.ts` `CAPTURE_DECLINED`), `PAYOUT_FAILED` (Commerce, `Payout:failPayoutRelease`) and `CLAIM_OPENED` (Trust & Risk, `claim-events.ts`) are all `registered` and published on `main` |
+| Payloads | capture failed: `payment_id`, `work_order_id`, `reconciliation_item_id`, `payment_state` (`CAPTURE_PENDING`; never published for an unclear call). Payout failed: `payout_id`, `payment_id`, `payee_organization_id`, `amount`, `payout_state` (`FAILED`; nothing retries it). Claim opened: `claim_id`, `work_order_id`, `service_request_id`, `incident_id`, `status` (`OPEN`) |
+| Catalogue | six kinds; `PAYMENT` waited for these producers (FIX-OPS-002 D-3, migration 0101's header); `COMPLAINT_CLAIM` already allows `CLAIM` |
+| Timeline | `SUBJECT_FIELDS` names eight subject fields; a test holds `SUBJECT_FIELDS` equal to the catalogue's subject types and `TIMELINE_SOURCES` equal to the registry computation |
+| Manifest | already lists the three consumed constants (the requirement's own list) |
+
+### 11.2 Decisions
+
+| # | Decision | Alternatives rejected |
+| --- | --- | --- |
+| D-21 | The signals: `PAYMENT_CAPTURE_FAILED` -> `PAYMENT` about the `PAYMENT`; `PAYOUT_FAILED` -> `PAYMENT` about the `PAYOUT`; `CLAIM_OPENED` -> `COMPLAINT_CLAIM` about the `CLAIM`. None is skipped: each is already a fact that a person must act (a declined capture whose reconciliation item waits; a declined payout nothing retries; a claim only staff decide). The amount, the payee and the work order are never read | A payout case keyed by its payment (two failed payouts of one payment would share a case while each needs its own answer); a claim case keyed by its work order (a second claim on one work order would link instead of opening its own) |
+| D-22 | The `PAYMENT` kind with subject types `PAYMENT` and `PAYOUT` (Commerce's record kinds, by reference; FIX-OPS-001 D-2 names "a payment" as a subject), its queue seeded by the expand migration `0139_operations-payment-queue.sql` (one reference row, `ON CONFLICT DO NOTHING`), as FIX-OPS-002 D-3 and migration 0101 foresaw. The catalogue test's guard word list drops `PAYMENT` (it named a fact about money before a payment kind existed) and adds `AMOUNT`, `DECLINE` and `HELD`, so a subject type still never names an amount, a state or a failure. `CreateOpsCaseRequest` lists the new kind and subject types (and `CONTRACTOR`, which D-13 added to the catalogue but not to the request schema). The Operations queue screen names the queue "Payments" | A `PAYOUT_FAILURE` kind of its own (OD-W8-15 A names one payment queue) |
+| D-23 | Three system actors, registry version 43, `kind: consumer`, owner `operations`, key equal to the consumer name: `operations.payment-capture-failed`, `operations.payout-failed`, `operations.claim-opened`; each is the actor of the case, its signal record, its audit rows and its `OPS_CASE_CREATED`, as D-10. Version 43 is the next free on `main`; whichever of the open changes that also take 43 merges second renumbers | One shared Part B actor (the registry's norm is one per consumer) |
+| D-24 | The timeline (Part A2, D-14) gains the two new subject fields, `payment_id` -> `PAYMENT` and `payout_id` -> `PAYOUT`, so a payment case shows its payment's and payout's history: the seven Commerce payment and refund sources also write a `PAYMENT` entry, and six sources join (`PAYOUT_ELIGIBLE`, `PAYOUT_HELD`, `PAYOUT_RELEASED`, `PAYOUT_PAID`, `PAYOUT_FAILED`, `RECONCILIATION_EXCEPTION_CREATED`), each listed in the manifest. Identifiers only: no amount or payee is read. Events projected before this change carry no `PAYMENT` or `PAYOUT` entries until a rebuild from the outbox (no real money has moved: OD-W6-08) | Leaving the payment case without a timeline (FIX-OPSW-008 needs "the provider and internal timeline") |
+| D-25 | No route, permission, event, job or audit action is added: the intake, its audit actions and its events are Part A1's, so the FIX-OPS-005 matrix and audit inventory are unchanged; the case-intake suites iterate `CASE_SIGNALS`, so every Part B consumer runs the duplicate, republish and out-of-order cases of Part A1 and FIX-OPS-005 D-8 | |
+
+### 11.3 Files
+
+`domains/operations/src/contracts/events.ts` (three consumed types), `application/commands/case-signals.ts` (D-21), `domain/value-objects/catalogue.ts` (D-22), `application/commands/timeline-sources.ts` (D-24), `manifest.yaml` (five timeline sources); `platform/database/migrations/0139_operations-payment-queue.sql`; `platform/events/src/actors.ts` and `contracts/schemas/system-actors.json` (version 43); `contracts/api/openapi.yaml` and the generated contract and client (request enums); `apps/operations/src/lib/queues/filters.ts` (queue name); tests below; `docs/04-domains/11-operations.md` (dated amendment), the Wave 8 register (section 30), the requirement status line, the progress ledger.
+
+### 11.4 Acceptance criterion 4 mapped to tests
+
+| Criterion | Test |
+| --- | --- |
+| Part B consumers exist and are tested (their producers are merged) | `case-signals.test.ts` (eight signals, kinds, subjects, actors of version 43, manifest); `case-intake.integration.test.ts` (each of the eight received twice and republished opens one case, one signal record, one `OPS_CASE_CREATED`, its audit rows without the subject id; out of order per consumer, FIX-OPS-005 D-8); `apps/worker/src/operations-intake.integration.test.ts` (each of the eight through the real outbox, dispatcher, BullMQ and router, received twice: one case) |
+| The payment queue exists and equals the catalogue | `catalogue.test.ts` (the queue migrations seed exactly the catalogue keys); `schema.integration.test.ts` (the seeded queue rows) |
+| The payment case's timeline | `timeline-projection.test.ts` (sources equal the registry computation; a payout fact writes a `PAYMENT` and a `PAYOUT` entry and reads no amount or payee) |
+
+### 11.5 Implementation record (2026-12-02)
+
+- **Built as planned** (sections 11.2 and 11.3).
+- **Tests.** `domains/operations` unit 392 and integration 122 pass (local PostgreSQL 16 and Redis); `apps/worker` `operations-intake` and `bootstrap` integration 8/8; `apps/api` operations and bootstrap integration suites 54/54; typecheck, lint and unit tests of the operations domain, platform events and database, worker, API, API client and Operations app pass; `contracts:validate` and `db:validate` pass; `workspace:test` passes but for `scripts/railway/spend.test.mjs`, which fails as root in a local container only.
+- **Hand breaks (each on a clean tree, restored with `git checkout`).**
+
+| # | Break | Failing tests |
+| --- | --- | --- |
+| B1 | `PAYOUT_FAILED` keyed by its payment | `case-signals.test.ts` (Part B subjects) |
+| B2 | the payment queue seeded under another key | `catalogue.test.ts` (the queue migrations seed the catalogue keys) |
+| B3 | `payout_id` dropped from the timeline's subject fields | `timeline-projection.test.ts` (registry equality, subject types, the payout fact) |
+| B4 | the `CLAIM_OPENED` signal removed | `case-signals.test.ts` (the eight signals, the Part B subjects) |
+
+- **Independent review (tier HIGH, 2026-12-02).** No blocker in the code. Medium: the row cannot be DONE while the three manual-action events of G-OPS-004-2 are unbuilt (fixed: the row stays IN PROGRESS, Part C, section 11.6). Low: the erasure item now says no lead assignment record exists; the queue-migration pin matches any `operations-*queue` file (fixed). Info: the timeline back-fill (G-OPS-004-6, recorded).
+- **Still open.** Part C (section 11.6). **Not this row:** G-OPS-004-5's job-schedule half (`SLAMonitor`, `StaleCaseReminder`) stays open under FD-15; acceptance criterion 3 (no SLA target, nothing published) is met and tested, so it does not hold the row. G-OPS-004-6 (section 30 of the register) records the timeline back-fill of D-24. The requirement's hand-off item on the Operations account-erasure participant (G-OPS-001-1 option A) was never assigned to this row by the lead: founder round 31 built its reporting half elsewhere, and its erasure half stays open under G-OPS-001-1, blocking real customers rather than this row (adopted under the owner's standing rule; the owner may reopen).
+
+### 11.6 Part C (open): the three manual-action events (G-OPS-004-2)
+
+The independent HIGH review of Part B (2026-12-02, finding 1) found that Primary Flow item 1 still requires `MANUAL_ACTION_PROPOSED`, `MANUAL_ACTION_EXECUTED` and `MANUAL_ACTION_FAILED` to be registered and published. G-OPS-004-2 sent them to FIX-OPS-002 Part 2, whose record hands them back ("FIX-OPS-004 attaches the outbox rows"), and FIX-OPS-002 is DONE, so they are this row's. Part C registers the three events (schemas and examples under `contracts/events/operations/`) and appends each in the transaction of its manual-action state change, with the outbox atomicity tests of Part A1. It follows FIX-OPS-006 (#654), which changes the same manual-action commands, so the two do not collide. FIX-OPS-004 is set DONE by Part C's pull request. Decided under the owner's standing rule (the recommended option: keep the row open rather than re-home the events); the owner may reopen.

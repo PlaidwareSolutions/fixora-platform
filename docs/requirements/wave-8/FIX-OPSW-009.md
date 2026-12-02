@@ -1,6 +1,6 @@
 # FIX-OPSW-009 - Complaint/claim workbench
 
-**Status:** READY
+**Status:** IN PROGRESS
 **Wave:** 8 - Operations Hardening
 **Sequence:** 25 of 30 (approved, founder round 23 (2026-11-27); see `docs/execution/wave-8/execution-sequence.md`). Waits for FIX-RISK-007 (Wave 5) and FIX-RISK-008, 009 (Wave 6).
 **Priority:** P1

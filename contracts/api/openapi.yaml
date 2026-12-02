@@ -30489,6 +30489,78 @@ paths:
         - INTELLIGENCE_WRITE_REJECTED
         - INTERNAL_UNEXPECTED
         - VERSION_CONFLICT
+  /api/v1/manage/analytics/model-evaluation-agreement:
+    get:
+      operationId: getModelEvaluationAgreement
+      summary: 'Read the agreement figures of one AI version set (staff, administrators only)'
+      description: 'GetModelEvaluationAgreement (FIX-INT-006; OD-W9-14, OD-W9-15): for one exact AI version set (model, prompt and rule version id, all three required), three figures of the model evaluations stored now: the evaluations recorded, the evaluations whose prediction outcome equals the human review outcome over the evaluations reviewed, and the evaluations a technician confirmed (a count, not an agreement). Every figure is withheld until the owner names the minimum group size (minimum_group_size is null and each value is WITHHELD with reason MINIMUM_GROUP_SIZE_UNDECIDED); once named, a figure is shown only when each count it is made of is at least that size, and the agreement also only when the disagreeing remainder is (BELOW_MINIMUM_GROUP_SIZE otherwise). A set with no evaluation answers the same shape and is never reported as unknown. Never a person, a diagnostic case id, an evaluation id or a source event id. No route lists version sets. A missing, repeated, malformed or unknown query parameter is 400 INTELLIGENCE_REQUEST_INVALID. Read only. Staff route: two factors and the staff session. Permission analytics.read (platform_admin only).'
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: model_version_id
+          in: query
+          required: true
+          description: 'The model version id of the set (a Diagnosis & AI version record, by reference).'
+          schema:
+            type: string
+            format: uuid
+        - name: prompt_version_id
+          in: query
+          required: true
+          description: 'The prompt version id of the set (a Diagnosis & AI version record, by reference).'
+          schema:
+            type: string
+            format: uuid
+        - name: rule_version_id
+          in: query
+          required: true
+          description: 'The rule version id of the set (a Diagnosis & AI version record, by reference).'
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: 'OK.'
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - data
+                  - meta
+                additionalProperties: false
+                properties:
+                  data:
+                    $ref: '#/components/schemas/ModelEvaluationAgreementResponse'
+                  meta:
+                    $ref: '#/components/schemas/ResponseMeta'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+      x-fixora-error-codes:
+        - API_ACTOR_NOT_REGISTERED
+        - API_REQUEST_TIMEOUT
+        - AUTH_AUTHORIZER_UNAVAILABLE
+        - AUTH_CREDENTIAL_EXPIRED
+        - AUTH_CREDENTIAL_INVALID
+        - AUTH_FORBIDDEN
+        - AUTH_MULTI_FACTOR_REQUIRED
+        - AUTH_PROVIDER_UNAVAILABLE
+        - AUTH_REQUIRED
+        - AUTH_SESSION_TOO_OLD
+        - DATABASE_COMMIT_UNKNOWN
+        - DATABASE_SERIALIZATION_FAILURE
+        - DATABASE_STATEMENT_FAILED
+        - DATABASE_UNAVAILABLE
+        - INTELLIGENCE_REQUEST_INVALID
+        - INTERNAL_UNEXPECTED
   /api/v1/manage/analytics/model-evaluations/{evaluationId}:
     get:
       operationId: getModelEvaluation
@@ -40640,15 +40712,26 @@ components:
         case_kind:
           type: string
           enum:
-            [DISPATCH, CREDENTIAL, SERVICE_RECOVERY, NOTIFICATION_FAILURE, SAFETY, COMPLAINT_CLAIM]
+            [
+              DISPATCH,
+              CREDENTIAL,
+              SERVICE_RECOVERY,
+              NOTIFICATION_FAILURE,
+              SAFETY,
+              COMPLAINT_CLAIM,
+              PAYMENT,
+            ]
         subject_type:
           type: string
           enum:
             [
               CLAIM,
               COMPLAINT,
+              CONTRACTOR,
               DIAGNOSTIC_CASE,
               NOTIFICATION,
+              PAYMENT,
+              PAYOUT,
               SERVICE_REQUEST,
               TECHNICIAN,
               WORK_ORDER,
@@ -42360,6 +42443,39 @@ components:
         recorded_at:
           type: string
           format: date-time
+    ModelEvaluationAgreementResponse:
+      description: 'GetModelEvaluationAgreement (FIX-INT-006): the figures of one exact AI version set, each under the minimum group size (OD-W9-15: minimum_group_size is null while the owner has not named it, and every value is withheld). Never a person, a diagnostic case id, an evaluation id or a source event id.'
+      type: object
+      required:
+        - model_version_id
+        - prompt_version_id
+        - rule_version_id
+        - minimum_group_size
+        - evaluations
+        - review_agreement
+        - technician_confirmed
+      additionalProperties: false
+      properties:
+        model_version_id:
+          type: string
+          format: uuid
+        prompt_version_id:
+          type: string
+          format: uuid
+        rule_version_id:
+          type: string
+          format: uuid
+        minimum_group_size:
+          type:
+            - integer
+            - 'null'
+          minimum: 1
+        evaluations:
+          $ref: '#/components/schemas/AnalyticsDisplayedValue'
+        review_agreement:
+          $ref: '#/components/schemas/AnalyticsDisplayedValue'
+        technician_confirmed:
+          $ref: '#/components/schemas/AnalyticsDisplayedValue'
     ModelEvaluationResponse:
       description: "GetModelEvaluation (FIX-INT-002 D-6; OD-W9-14): structured fields only; never the person, the diagnostic case id (a join key to one household's case), a source event id, media or free text."
       type: object

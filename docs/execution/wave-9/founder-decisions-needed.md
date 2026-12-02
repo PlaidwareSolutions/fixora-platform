@@ -518,6 +518,13 @@ Carried from earlier registers and relevant here (references only, section 3): O
 - **Built (FIX-INT-005).** A: the route declares it, `POWER_ACTIONS` and the published contract name it (`AUTH_RECENT_SIGN_IN_REQUIRED` added to its answers), and the matrix pins it (10 allowed cells, 50 refused). This amends OD-INT-002-01's option A to B of that entry ("both").
 
 
+### G-INT-006-1 Related figures of one agreement answer (part of OD-W9-15; raised by the FIX-INT-006 record, section 5)
+
+- **Question.** `GetModelEvaluationAgreement` answers three figures of one version set. Each is withheld below the minimum group size, and the agreement also when the disagreeing remainder is. Two differences remain. Inside one answer: the evaluations minus the reviewed (not yet reviewed) and the evaluations minus the technician-confirmed (not confirmed) can be small while the figures are shown. Over time: the counts are live and the read is not audited, so the same set read before and after one review or one withdrawal differs by one household. Does the minimum group size apply to such differences?
+- **Blocks.** Nothing in the build: no figure is shown until OD-W9-15 names a size.
+- **Placeholder (fails closed).** Every figure withheld (`MINIMUM_GROUP_SIZE_UNDECIDED`). Recommended when the size is named: withhold a figure whenever a difference it allows inside the answer is below the size (the same answer the metric reads need for a market total against its regions), and serve figures bucketed by period or rounded so that two reads cannot isolate one household.
+
+
 
 ## 3. Carried from earlier registers (references only; each stays open where it is)
 
@@ -651,6 +658,7 @@ Raised by `docs/implementation/FIX-MGMT-007-plan.md`. No founder value is set.
 - **Question.** The requirement asks for evaluation evidence from Intelligence and the AI worker's cost against the monthly ceiling beside a candidate version. No evaluation can be recorded or computed (FIX-INT-004 is not built), every count is withheld until the minimum group size is named (OD-W9-15), and no route reads the AI worker's cost record.
 - **Blocks.** FIX-MGMT-007 Part 2, so the requirement stays IN PROGRESS.
 - **Placeholder (fails closed).** No figure is shown or inferred. A proposal carries an evidence reference the server records and does not check; the approver reads the evidence where it is kept. Closing it: FIX-INT-004, a server read of the cost record, then the figures on the screen.
+- **Adopted 2026-12-02 (engineering recommendation, under the owner's standing rule; `docs/01-business/founder-decisions/owner-decision-2026-12-02-g-mgmt-007-1-ai-evidence-reads.md`).** Two new Wave 9 rows supply the reads: FIX-DIAG-012 (a stored record of each billed AI call and a staff read of a month's cost beside the OD-W2-12 ceiling) and FIX-INT-006 (agreement of the AI prediction with the human review for one version set, every figure withheld until OD-W9-15 names the minimum group size). FIX-MGMT-007 Part 2 follows them.
 
 ### G-MGMT-007-2 The first version set and a model switch cannot be proposed from the screen (plan D-6)
 
