@@ -958,6 +958,21 @@ describe('the real retention registry (FD-14 statement 8)', () => {
         '@fixora/domain-intelligence',
         'intelligence.aggregate_operations',
         'INTERNAL',
+      ],
+      // FIX-INT-004 D-14: the evaluation links and the erasure tombstones, deferred
+      [
+        'intelligence-evaluation-link',
+        'deferred',
+        '@fixora/domain-intelligence',
+        'intelligence.evaluation_links',
+        'CONFIDENTIAL',
+      ],
+      [
+        'intelligence-erasure-intent',
+        'deferred',
+        '@fixora/domain-intelligence',
+        'intelligence.erasure_intents',
+        'CONFIDENTIAL',
       ], // G-SUP-DEL-1 (found 2026-11-29): every other supply table, deferred (OD-W3-09, OD-SUP-RET-01)
       [
         'supply-trade',
@@ -1408,8 +1423,9 @@ describe('the real retention registry (FD-14 statement 8)', () => {
         'growth-lifecycle-state',
         'growth-erasure-intent',
       ].map((id): [string, unknown] => [id, expect.stringContaining('OD-W9-21') as unknown]),
-      // FIX-INT-001 D-15: every intelligence record waits for OD-W9-21; the key for FIX-INT-004
-      // (FIX-INT-002 plan D-14: the staff commands write no domain operation key)
+      // FIX-INT-001 D-15: every intelligence record waits for OD-W9-21 (FIX-INT-004 D-14 added the
+      // links and the tombstones); the key class for the first command that writes a key (FIX-INT-004
+      // plan D-14: no command of FIX-INT-002 or FIX-INT-004 writes one)
       ...[
         'intelligence-event-projection',
         'intelligence-analytics-fact',
@@ -1420,7 +1436,10 @@ describe('the real retention registry (FD-14 statement 8)', () => {
         'intelligence-experiment-assignment',
         'intelligence-model-evaluation',
       ].map((id): [string, unknown] => [id, expect.stringContaining('OD-W9-21') as unknown]),
-      ['intelligence-aggregate-operation', expect.stringContaining('FIX-INT-004')],
+      ['intelligence-aggregate-operation', expect.stringContaining('FIX-INT-004 plan D-14')],
+      ...['intelligence-evaluation-link', 'intelligence-erasure-intent'].map(
+        (id): [string, unknown] => [id, expect.stringContaining('OD-W9-21') as unknown],
+      ),
       ...[
         'supply-trade',
         'supply-skill',

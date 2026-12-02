@@ -358,6 +358,29 @@ describe('fixora-worker bootstrap against real services', () => {
         'trust-risk.payment-authorization-failed',
         'trust-risk.payment-capture-failed',
         'trust-risk.payment-captured',
+        // FIX-INT-004 D-2: the eight projection consumers of ProjectCanonicalEvents
+        'intelligence.project-safety-escalated',
+        'intelligence.project-human-review-requested',
+        'intelligence.project-ai-analysis-completed',
+        'intelligence.project-diagnostic-result-ready',
+        'intelligence.project-manual-dispatch-required',
+        'intelligence.project-job-accepted',
+        'intelligence.project-job-offered',
+        'intelligence.project-service-requested',
+        // FIX-INT-004 D-7 to D-12: EvaluateModels and the consent withdrawal
+        'intelligence.evaluation-case-created',
+        'intelligence.evaluation-prediction',
+        'intelligence.evaluation-human-review',
+        'intelligence.evaluation-service-requested',
+        'intelligence.evaluation-work-order-created',
+        'intelligence.evaluation-technician-finding',
+        'intelligence.evaluation-service-outcome',
+        'intelligence.consent-withdrawn',
+        // FIX-INT-004 D-13: the ADR-0017 erasure participant
+        'intelligence.deletion-due',
+        'intelligence.erasure-requested',
+        'intelligence.deletion-cleared',
+        'intelligence.deletion-vetoed',
       ]) as string[],
     });
     // FIX-ENG-004 review M-4: the Engagement erasure pass is never scheduled by the build (the
@@ -427,6 +450,9 @@ describe('fixora-worker bootstrap against real services', () => {
           // FIX-EVT-003B: the redispatch sweep; G-PLAT-EVT-REDELIVER-1 D-4: the operator's redelivery
           'event-redispatch',
           'event-redelivery',
+          // FIX-INT-004 section 6: the two Intelligence jobs (the erasure pass is not scheduled)
+          'intelligence-compute-metrics',
+          'intelligence-rebuild-analytics-projection',
         ]) as string[],
       },
     );
@@ -610,6 +636,9 @@ describe('fixora-worker bootstrap against real services', () => {
         'intelligence-experiment-assignment',
         'intelligence-model-evaluation',
         'intelligence-aggregate-operation',
+        // FIX-INT-004 D-14: the evaluation links and the erasure tombstones, deferred
+        'intelligence-evaluation-link',
+        'intelligence-erasure-intent',
         // G-SUP-DEL-1 (found 2026-11-29): every other supply table, deferred (OD-W3-09, OD-SUP-RET-01)
         'supply-trade',
         'supply-skill',

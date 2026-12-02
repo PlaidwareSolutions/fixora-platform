@@ -8,6 +8,7 @@ import {
   type PaymentCallRequest,
   type PaymentCallResult,
   type PaymentProviderFact,
+  type StatusReadScope,
   callPaymentProvider,
   isPaymentCallInLease,
   readPaymentCall,
@@ -74,6 +75,9 @@ export const RECONCILIATION_KINDS = Object.freeze([
   'SWEEP_ADVANCE_FAILED',
   // re-review N-1: a call not sent because the work order was cancelled or its state unknown
   'WORK_ORDER_NOT_CHARGEABLE',
+  // G-COM-002-6: a capture whose payout the creation sweep could not create (the provider's record
+  // shows no fee or another amount, or the payee share does not exceed the fee, F-6)
+  'PAYOUT_NOT_CREATED',
 ] as const);
 export type ReconciliationKind = (typeof RECONCILIATION_KINDS)[number];
 
@@ -839,6 +843,38 @@ async function prepare(
  * FIX-COM-004 Part 3 (P3-D7; G-COM-004-4): a call still in flight within its lease is `IN_PROGRESS`
  * (the advance waits), not an unknown outcome for a person.
  */
+/**
+ * FIX-COM-006 P2-D3 (ADR-0021 SC-7): what a status read by operation id is narrowed by, each a
+ * reference Commerce recorded: the payee's account at the provider (direct charges: the call was made
+ * on it) and, for a refund, the captured payment it refunds. Absent rows give an empty scope, and a
+ * provider that needs the account then refuses the read, so the call stays with a person (PC-5).
+ */
+export async function statusReadScopeOf(
+  runtime: CommerceRuntime,
+  tx: Transaction,
+  operationId: string,
+): Promise<StatusReadScope> {
+  const intent = await runtime.intents.loadIntent(tx, operationId);
+  if (intent === undefined) return {};
+  const payment = await runtime.payments.loadPayment(tx, intent.paymentId);
+  if (payment === undefined) return {};
+  const payee = await runtime.payeeReferences.loadPayeeReference(
+    tx,
+    payment.payeeOrganizationId,
+    payment.provider,
+  );
+  const capture =
+    intent.providerOperation === 'refund'
+      ? (await runtime.payments.listCaptures(tx, payment.id))[0]
+      : undefined;
+  return {
+    ...(payee === undefined ? {} : { accountReference: payee.providerPayeeReference }),
+    ...(capture?.providerReference === null || capture === undefined
+      ? {}
+      : { paymentReference: capture.providerReference }),
+  };
+}
+
 async function recordedOutcome(
   runtime: CommerceRuntime,
   operationId: string,
@@ -1083,7 +1119,8 @@ async function advanceInContext(
   if (outcome.kind === 'RECONCILE' && options.read === true && providers !== undefined) {
     let resolved: Awaited<ReturnType<typeof resolvePaymentCall>>;
     try {
-      resolved = await resolvePaymentCall(database, providers, operationId, context);
+      const scope = await database.transaction((tx) => statusReadScopeOf(runtime, tx, operationId));
+      resolved = await resolvePaymentCall(database, providers, operationId, context, scope);
     } catch (error) {
       // a bound status read the provider could not answer (unavailable, unclear, an answer that
       // cannot be read) settles nothing: the call stays unclear and reaches a person through the

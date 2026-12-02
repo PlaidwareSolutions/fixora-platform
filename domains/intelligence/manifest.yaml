@@ -62,8 +62,33 @@ publishes:
   - DEMAND_FORECAST_GENERATED
   - SUPPLY_FORECAST_GENERATED
   - PROJECTION_REBUILT
-# Section 10
-consumes: []
+# Section 10 (amended 2026-12-02 by FIX-INT-004, plan section 3): the registered events consumed,
+# each chosen for a metric of the reviewed list (OD-W9-13 A), the evaluation loop of consenting
+# homeowners (OD-W9-14 A), the consent withdrawal or the ADR-0017 erasure run. Only the fields the
+# plan names are kept.
+consumes:
+  # ProjectCanonicalEvents: one fact per event (reference, constant, instant, market)
+  - SAFETY_ESCALATED
+  - HUMAN_REVIEW_REQUESTED
+  - AI_ANALYSIS_COMPLETED
+  - DIAGNOSTIC_RESULT_READY
+  - MANUAL_DISPATCH_REQUIRED
+  - JOB_ACCEPTED
+  - JOB_OFFERED
+  - SERVICE_REQUESTED
+  # EvaluateModels: the stages and the chain of a consented case
+  - DIAGNOSTIC_CASE_CREATED
+  - HUMAN_REVIEW_COMPLETED
+  - WORK_ORDER_CREATED
+  - TECHNICIAN_FINDING_RECORDED
+  - SERVICE_OUTCOME_RECORDED
+  # OD-W9-14: a withdrawal of the AI training and evaluation consent deletes
+  - CONSENT_WITHDRAWN
+  # ADR-0017: the erasure participant
+  - USER_DELETION_DUE
+  - ACCOUNT_ERASURE_REQUESTED
+  - TRUST_RISK_DELETION_CLEARED
+  - TRUST_RISK_DELETION_VETOED
 # Section 10, verbatim: the specification describes consumption by policy rather than by enumeration.
 consumes_statement: All approved canonical business events needed for metrics/projections.
 # Section 11, verbatim. Targets are not resolved to package names here: no package-level dependency

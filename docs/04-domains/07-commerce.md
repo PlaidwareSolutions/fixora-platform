@@ -492,3 +492,15 @@ Recorded under the delegated authority of the engineering lead for spec amendmen
 - **Section 18.** The customer reference is `CONFIDENTIAL` and never answered, logged, audited or published; the client receives no key.
 - **Section 20 (retention).** One deferred class, `commerce-customer-reference-intent`, blocked by OD-W6-14 like every Commerce record.
 - **Not built (register G-COM-002-9, which blocks live keys).** An unknown customer call has no reconciliation item kind and no staff close; it stays in the provider-call record.
+
+---
+
+# Amendment 2026-12-02: FIX-COM-002 Part 4 (payout creation after a confirmed capture; sections 7, 11, 14 and 15)
+
+Recorded under the delegated authority of the engineering lead for spec amendments (`docs/implementation/FIX-COM-002-plan.md`, decisions P4-D1 to P4-D7), ADR-0019 (PC-4, PC-5) and ADR-0021 (SC-3 item 4). The text above is unchanged; this amendment adds to it.
+
+- **Job `CreateCapturePayouts`.** A pass of the provider-reading job on the `payments` queue. For each capture with a provider reference and no processing fee, it reads the provider's record of that capture by its reference, outside any transaction. When the record shows exactly the captured amount, one transaction records the provider's card processing fee and creates the payout from the capture's recorded payee share, in `NOT_ELIGIBLE`. It sends no call, makes nothing eligible and releases nothing.
+- **Fail closed.** One reconciliation item of kind `PAYOUT_NOT_CREATED` and no payout when the provider's record shows another amount, when the payee share does not exceed the fee (the fee is recorded; who carries the loss is FD-11 follow-up F-6, open), or when the fee cannot be read within 24 hours of the capture. A payment holding such an item is not read again.
+- **Contract.** `PAYOUT_NOT_CREATED` joins the `kind` enum of `RECONCILIATION_EXCEPTION_CREATED` v1. No payout event is published for a creation.
+- **Audit.** `payout.create`, under the system actor `commerce.reconcile-provider-facts`, with the payout's state, version and payment id; no amount or provider reference.
+

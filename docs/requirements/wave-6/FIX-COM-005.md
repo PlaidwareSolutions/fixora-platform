@@ -2,7 +2,7 @@
 
 **Status:** IN PROGRESS
 **Wave:** 6 - Commerce
-**Sequence:** 09 of 15 (approved 2026-11-23; see `docs/execution/wave-6/execution-sequence.md`). Before any screen (the Wave 4 and 5 convention).
+**Sequence:** 09 of 16 (approved 2026-11-23; see `docs/execution/wave-6/execution-sequence.md`). Before any screen (the Wave 4 and 5 convention).
 **Priority:** P0
 **Owner:** commerce
 **Participating domains:** Commerce, Customer & Identity, Trust & Risk

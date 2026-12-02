@@ -172,6 +172,7 @@ import {
   engagementPromotionalSection,
 } from './engagement-promotional-config.js';
 import { composeGrowthWorker } from './growth-composition.js';
+import { composeIntelligenceWorker } from './intelligence-composition.js';
 import { composeEmailChannel, emailProviderSection } from './email-composition.js';
 import {
   composeUnsubscribeLinks,
@@ -672,6 +673,17 @@ export async function startWorker(options: WorkerBootstrapOptions): Promise<void
           // through its own command, in its own transaction (Engagement never writes `identity`)
           marketingOptOutRecorder: customerIdentity,
         });
+        // FIX-INT-004 D-15: the Intelligence consumers (projection, evaluation, withdrawal, erasure)
+        // and its two jobs over the worker's outbox; the consent read runs on the DECISION pool and
+        // the rebuild replays the outbox in its own transaction. The erasure pass is exposed and
+        // NEVER scheduled here (D-13: the runbook gate, with the other domains' passes)
+        const intelligence = composeIntelligenceWorker({
+          database,
+          decisionDatabase,
+          logger,
+          telemetry,
+          outbox,
+        });
         // FIX-COM-004 Part 1 (D-7, D-8, D-13): the Commerce consumers and the record-only
         // ReconcilePayments sweep over the worker's outbox; no payment provider is composed
         const commerce = createCommerceWorker({
@@ -734,6 +746,11 @@ export async function startWorker(options: WorkerBootstrapOptions): Promise<void
           // FIX-GROW-004 D-5, D-7: the two contact consumers and the four erasure consumers
           ...growth.consumers,
           ...growth.erasureConsumers,
+          // FIX-INT-004 D-2, D-7 to D-13: derived analytics only; a failure here is recorded per
+          // consumer and never reaches a producer's transaction (specification section 17)
+          ...intelligence.projectionConsumers,
+          ...intelligence.evaluationConsumers,
+          ...intelligence.erasureConsumers,
           // G-OPS-001-1 (reporting half; founder round 31): the Operations held report of the
           // ADR-0017 run, one audit row per account intent and generation; it erases nothing
           ...createOperationsWorker().consumers,
@@ -850,6 +867,9 @@ export async function startWorker(options: WorkerBootstrapOptions): Promise<void
           // FIX-GROW-004 D-10: EvaluateCampaignAudience and ProcessCampaignRecipients
           growth.evaluateCampaignAudienceJob,
           growth.processCampaignRecipientsJob,
+          // FIX-INT-004 D-4 to D-6: metric values for closed periods, and the build or rebuild
+          intelligence.computeMetricsJob,
+          intelligence.rebuildProjectionJob,
           // FIX-COM-004 D-7: ReconcilePayments part 1 (record-only; never calls a provider)
           commerce.reconcilePaymentsJob,
           // FIX-COM-004 Part 3 (P3-D11): one `payments` queue job per slot for the provider sweep
