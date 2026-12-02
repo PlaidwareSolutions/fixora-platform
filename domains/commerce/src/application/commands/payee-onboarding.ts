@@ -144,18 +144,21 @@ async function openAsk(
   payeeOrganizationId: string,
   reason: string,
 ): Promise<PayeeOnboardingIntent> {
-  const recorded = await runtime.payeeReferences.loadPayeeReference(
-    tx,
-    payeeOrganizationId,
-    provider,
-  );
-  if (recorded !== undefined) throw new AppError(COMMERCE_PAYEE_ALREADY_ONBOARDED);
+  // The open ask is read BEFORE the recorded reference (as `PreparePaymentEntry`): each statement
+  // reads its own snapshot, and a concurrent request records the reference and resolves the ask in
+  // one commit. Read the other way round, a request could miss both and create a second account.
   const open = await runtime.onboardingIntents.loadOpenOnboardingIntent(
     tx,
     payeeOrganizationId,
     provider,
   );
   if (open !== undefined) return open;
+  const recorded = await runtime.payeeReferences.loadPayeeReference(
+    tx,
+    payeeOrganizationId,
+    provider,
+  );
+  if (recorded !== undefined) throw new AppError(COMMERCE_PAYEE_ALREADY_ONBOARDED);
   const intent = await runtime.onboardingIntents.recordOnboardingIntent(tx, {
     operationId: runtime.newId(),
     payeeOrganizationId,
