@@ -49,6 +49,12 @@ import {
   advancePayoutRelease,
 } from '../application/commands/payout-advance.js';
 import {
+  CREATE_CAPTURE_PAYOUTS_SETTINGS,
+  type PayoutCreationRun,
+  type PayoutCreationSummary,
+  createCapturePayoutsSweep,
+} from '../application/commands/payout-creation.js';
+import {
   type PayoutCommandData,
   type PayoutCommandInput,
   type PayoutCommandResult,
@@ -246,6 +252,8 @@ export {
   RECONCILE_PAYMENTS_SETTINGS,
   RECONCILE_PROVIDER_FACTS_ACTOR,
   RECONCILE_PROVIDER_FACTS_SETTINGS,
+  // G-COM-002-6: the payout creation sweep's settings
+  CREATE_CAPTURE_PAYOUTS_SETTINGS,
   // re-review N-4: the work-order states Commerce knows, held equal to Service Execution's in apps/api
   WORK_ORDER_STATES_KNOWN,
   WORK_ORDER_STATES_REFUSING_CHARGE,
@@ -254,6 +262,8 @@ export type {
   CommerceConsumedEvent,
   CommerceConsumerEffect,
   CommerceEventConsumer,
+  PayoutCreationRun,
+  PayoutCreationSummary,
   ProviderSweepRun,
   ProviderSweepSummary,
   ProviderWebhookOutcome,
@@ -465,6 +475,12 @@ export interface CommerceApplication {
      * provider is composed (none is, OD-W6-17). Never sends a call.
      */
     readonly reconcileProviderFacts: (run?: ProviderSweepRun) => Promise<ProviderSweepSummary>;
+    /**
+     * G-COM-002-6 (FIX-COM-002 Part 4): records the provider's card fee of each confirmed capture
+     * and creates its payout `NOT_ELIGIBLE`. `fixora-worker` runs it on the `payments` queue after
+     * the provider sweep. Reads the provider, never sends a call, and releases nothing.
+     */
+    readonly createCapturePayouts: (run?: PayoutCreationRun) => Promise<PayoutCreationSummary>;
   };
   /**
    * FIX-COM-004 Part 2 (P2-D4, P2-D8): `ProcessProviderWebhook`, the `PaymentWebhookRecorder` the
@@ -617,6 +633,8 @@ export function composeCommerceApplication(deps: CommerceApplicationDeps): Comme
     jobs: Object.freeze({
       reconcilePayments: (run?: SweepRun) => reconcilePaymentsSweep(runtime, run),
       reconcileProviderFacts: (run?: ProviderSweepRun) => reconcileProviderFactsSweep(runtime, run),
+      createCapturePayouts: (run?: PayoutCreationRun) =>
+        createCapturePayoutsSweep(payoutRuntime, run),
     }),
     providerWebhooks: Object.freeze({
       record: (transaction: Transaction, delivery: PaymentWebhookFact) =>
