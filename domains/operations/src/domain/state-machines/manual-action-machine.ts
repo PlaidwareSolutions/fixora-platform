@@ -18,6 +18,7 @@ import { isWorkingCaseState } from './case-machine.js';
 import {
   type ManualActionKindDeclaration,
   type OwningDomain,
+  checkRecordedInput,
   declaredKind,
   requireAccountable,
   requireDeclaredTarget,
@@ -172,6 +173,8 @@ export interface ProposalInput extends CaseContext {
   readonly targetType: string;
   readonly targetId: string;
   readonly reasonCode: string;
+  /** FIX-OPS-006 D-2: the kind's input as sent; `undefined` is read as none. */
+  readonly recordedInput?: unknown;
   readonly proposedByUserId: string;
   readonly proposedAt: Date;
 }
@@ -191,6 +194,12 @@ export function proposeAction(
   const declaration = declaredKind(kinds, input.actionKind);
   requireDeclaredTarget(declaration, input.targetType);
   if (!isCode(input.reasonCode)) throw new AppError(OPERATIONS_MANUAL_ACTION_REASON_REQUIRED);
+  // FIX-OPS-006 D-2: exactly the kind's declared input, or nothing is proposed
+  const recordedInput = checkRecordedInput(declaration, input.recordedInput);
+  // the command refuses a wrong shape as a malformed request before it reaches the machine
+  if (recordedInput === undefined) {
+    throw new TypeError('proposeAction: the input does not match the kind (the command checks it)');
+  }
   requireCaseOpen(input.opsCaseId, input);
   return Object.freeze({
     ...(input.id === undefined ? {} : { id: input.id }),
@@ -199,6 +208,7 @@ export function proposeAction(
     targetType: input.targetType,
     targetId: input.targetId,
     reasonCode: input.reasonCode,
+    recordedInput,
     proposedByUserId: input.proposedByUserId,
     proposedAt: input.proposedAt,
   });
