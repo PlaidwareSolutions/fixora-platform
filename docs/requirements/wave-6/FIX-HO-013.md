@@ -12,6 +12,8 @@
 
 > Early draft from the Wave 6 outline (`docs/execution/wave-6/outline.md`). **READY for planning: the owner approved the sequence and OD-W6-01 in founder round 18 on 2026-11-23** (`docs/01-business/founder-decisions/founder-round-18.md`). It has no plan and its body is not approved as written. Sections left at "Set by the plan" are decided when this requirement is planned. Dependencies are the real ones (outline section 2), not the catalog's former column (corrections W6-C1 to W6-C4, applied 2026-11-23). No founder, legal or commercial value is invented here: every unknown is an `OD-W6-nn` stub in `docs/execution/wave-6/founder-decisions-needed.md` with a fail-closed placeholder.
 
+> **Part 2, 2026-12-02 (`docs/implementation/FIX-HO-013-plan.md`, section 9).** The provider's own card fields are wired (hand-off H-2): the page asks `preparePaymentEntry`, opens the provider's fields with the answer, and sends only the provider's opaque reference with `authorizePayment`. The card-entry answer gains `client_key` (the provider's public browser key; lead decision 2026-12-02). **Still IN PROGRESS:** the first acceptance criterion needs a real test-mode round trip, which waits for Commerce's switch-on change and the owner's webhook secret. The "API Contracts" line below is read with `POST /api/v1/payments/{id}/payment-entry` added; "Data Changes: None" still holds.
+
 ## Business Objective
 
 Let the homeowner give a payment authorization for the technician-confirmed scope through the provider's own payment entry, and see the authorization, capture and refund status the server confirms, so no card data touches a Fixora page and no payment is inferred from the browser.

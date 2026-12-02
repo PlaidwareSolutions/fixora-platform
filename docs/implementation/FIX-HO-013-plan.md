@@ -92,6 +92,9 @@ Filled in section 8 with the evidence. Key: **U** unit/component (`apps/homeowne
 | H-5 | **Adjusting the hold (OD-W6-03: the hold rises on approved extra work):** `AdjustAuthorization` is a payer command; no screen sends it. It belongs beside the priced scope-change approval (G-HO-011-2) or on this page once the server states that a newer priced version waits for a hold | the lead (G-HO-011-2 lane) |
 | H-6 | **A server statement of the offer** (`can_authorize`, optional): today the offer follows the server's own state (D-5); if the lead prefers the FIX-HO-012 D-2 shape, Commerce adds it to `PaymentStatusResponse` | the lead / Commerce (optional) |
 | H-7 | **The FIX-SVC-006 items `base_price`, `proposed_price`, `price_change`** are the scope-change page's (G-HO-011-2): this page shows `price` only | G-HO-011-2 |
+| H-8 | **A provider-hosted page (`PROVIDER_HOSTED_PAGE`)** is not opened (Part 2, P2-4): the adapter answers hosted fields only. If a provider ever answers a page, the app needs an allow-list of that provider's page origin before it navigates there; the return handling (D-7) is already in place | the lead, with the provider change that needs it |
+
+**Status of the hand-offs on 2026-12-02 (Part 2, section 9):** H-1 is on `main` (G-COM-002-1). H-2 is built by Part 2 except its staging smoke, which waits for Commerce's switch-on change (`PAYMENT_PROVIDER=stripe`) and the owner's webhook secret. H-3 (AC-1 evidence) stays open on the same two things. H-4 to H-7 are unchanged.
 
 ## 5. Contradictions with higher-authority sources
 
