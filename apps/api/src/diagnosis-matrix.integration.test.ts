@@ -26,7 +26,7 @@ import { stubApiDomains } from './test-support/domains.js';
 /**
  * FIX-DIAG-005 AC-01 and AC-02: the Diagnosis authorization matrix, route-table driven, through the
  * real pipeline, PostgreSQL and the composed Customer & Identity `Authorizer` (FIX-ID-005; no test
- * authoriser). Every one of the 19 Diagnosis routes is called by each of six actors; every cell
+ * authoriser). Every one of the 30 Diagnosis routes (FIX-DIAG-011 added eight) is called by each of six actors; every cell
  * asserts its status and code, and every non-2xx cell asserts that nothing was written: no
  * `diagnosis` row, audit row or outbox row (and, for a refusal of the pipeline, no idempotency
  * record).
@@ -248,6 +248,86 @@ const ROUTES: readonly MatrixRoute[] = [
     path: (c) => `${M}/diagnostics/${c.caseId}/trace`,
     cells: reviewerCells([200, undefined]),
   },
+  // FIX-DIAG-011 (OD-W9-17): platform_admin only, which the reviewer fixture is; each authorised
+  // cell is an inert request the domain refuses (or a read), so nothing is written. The full
+  // flows and the operations agent are diagnosis-ai-rollouts.integration.test.ts
+  {
+    operationId: 'registerModelVersion',
+    method: 'POST',
+    path: () => `${M}/ai-versions/models`,
+    body: () => ({
+      provider_key: 'fixture-provider',
+      model_key: 'fixture-model',
+      version_label: '1',
+      reason: ' ',
+    }),
+    cells: reviewerCells([422, 'DIAGNOSIS_REASON_REQUIRED']),
+  },
+  {
+    operationId: 'registerPromptVersion',
+    method: 'POST',
+    path: () => `${M}/ai-versions/prompts`,
+    body: () => ({
+      prompt_key: 'fixture-prompt',
+      version_number: 1,
+      content_checksum: 'a'.repeat(64),
+      reason: ' ',
+    }),
+    cells: reviewerCells([422, 'DIAGNOSIS_REASON_REQUIRED']),
+  },
+  {
+    operationId: 'registerRuleVersion',
+    method: 'POST',
+    path: () => `${M}/ai-versions/rules`,
+    body: () => ({
+      rule_key: 'fixture-rule',
+      version_number: 1,
+      content_checksum: 'a'.repeat(64),
+      reason: ' ',
+    }),
+    cells: reviewerCells([422, 'DIAGNOSIS_REASON_REQUIRED']),
+  },
+  {
+    operationId: 'listAiVersions',
+    method: 'GET',
+    path: () => `${M}/ai-versions`,
+    cells: reviewerCells([200, undefined]),
+  },
+  {
+    operationId: 'listAiRollouts',
+    method: 'GET',
+    path: () => `${M}/ai-rollouts`,
+    cells: reviewerCells([200, undefined]),
+  },
+  {
+    operationId: 'proposeAiRollout',
+    method: 'POST',
+    path: () => `${M}/ai-rollouts`,
+    body: () => ({
+      kind: 'rollout',
+      model_version_id: randomUUID(),
+      prompt_version_id: randomUUID(),
+      rule_version_id: randomUUID(),
+      evidence_reference: 'EVAL-1',
+      expected_active_rollout_id: null,
+      reason: 'matrix',
+    }),
+    cells: reviewerCells([404, 'DIAGNOSIS_AI_VERSION_NOT_FOUND']),
+  },
+  {
+    operationId: 'approveAiRollout',
+    method: 'POST',
+    path: (c) => `${M}/ai-rollouts/${c.unknownReviewId}/approve`,
+    body: () => ({ expected_version: 1, reason: 'matrix' }),
+    cells: reviewerCells([404, 'DIAGNOSIS_AI_ROLLOUT_NOT_FOUND']),
+  },
+  {
+    operationId: 'declineAiRollout',
+    method: 'POST',
+    path: (c) => `${M}/ai-rollouts/${c.unknownReviewId}/decline`,
+    body: () => ({ expected_version: 1, reason: 'matrix' }),
+    cells: reviewerCells([404, 'DIAGNOSIS_AI_ROLLOUT_NOT_FOUND']),
+  },
 ];
 
 const ACTOR_KINDS: readonly DiagnosisActorKind[] = [
@@ -351,7 +431,7 @@ describe('FIX-DIAG-005: the Diagnosis authorization matrix on the real Authorize
       .map((route) => route.operationId)
       .sort();
     expect(ROUTES.map((r) => r.operationId).sort()).toEqual(running);
-    expect(running).toHaveLength(22);
+    expect(running).toHaveLength(30);
     // every cell is defined for every actor
     for (const route of ROUTES)
       expect(Object.keys(route.cells).sort()).toEqual([...ACTOR_KINDS].sort());

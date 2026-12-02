@@ -8,6 +8,7 @@ import {
   INTEGRATION_APPLICATION_ERRORS,
 } from '@fixora/domain-ecosystem/application';
 import {
+  DIAGNOSIS_AI_ROLLOUT_ERRORS,
   DIAGNOSIS_APPLICATION_ERRORS,
   DIAGNOSIS_ERRORS,
   DIAGNOSIS_SAFETY_ERRORS,
@@ -123,6 +124,7 @@ const CATALOG = createErrorCatalog([
   ...DIAGNOSIS_TRANSITION_ERRORS,
   ...DIAGNOSIS_SAFETY_ERRORS,
   ...DIAGNOSIS_APPLICATION_ERRORS,
+  ...DIAGNOSIS_AI_ROLLOUT_ERRORS,
   ...SUPPLY_ERRORS,
   ...SUPPLY_TRANSITION_ERRORS,
   ...SUPPLY_APPLICATION_ERRORS,
@@ -369,7 +371,8 @@ describe('the Home Intelligence negative responses in the contract', () => {
 
 /**
  * FIX-DIAG-005 AC-01 (contract half): every negative response of the Diagnosis authorization matrix
- * is published. Each of the 19 Diagnosis operations declares 401 `AUTH_REQUIRED`, 403
+ * is published. Each Diagnosis operation (30 with the eight FIX-DIAG-011 version and rollout
+ * operations) declares 401 `AUTH_REQUIRED`, 403
  * `AUTH_FORBIDDEN` and 503 `AUTH_AUTHORIZER_UNAVAILABLE`; each case route (a path with a case id) the
  * 404 `DIAGNOSIS_CASE_NOT_FOUND`; each review route the 404 `DIAGNOSIS_REVIEW_NOT_FOUND`; each
  * versioned command the 409 `VERSION_CONFLICT`; and each mutation the 400 of a malformed request.
@@ -380,7 +383,7 @@ describe('the Diagnosis negative responses in the contract (FIX-DIAG-005)', () =
   const byId = new Map(contract.operations.map((operation) => [operation.operationId, operation]));
 
   test('every Diagnosis operation publishes the authorization failures, the hidden 404s, the version conflict and the bad request', () => {
-    expect(DIAGNOSIS).toHaveLength(22);
+    expect(DIAGNOSIS).toHaveLength(30);
     for (const route of DIAGNOSIS) {
       const path = route.path.replace(/:([A-Za-z0-9_]+)/g, '{$1}');
       const operation = byId.get(route.operationId);
@@ -426,5 +429,40 @@ describe('the Diagnosis negative responses in the contract (FIX-DIAG-005)', () =
       expect(byId.get(operationId)?.errorCodes, `${operationId} ${code}`).toContain(code);
       expect(declaredStatuses(contract.document, route?.method ?? '', path)).toContain(status);
     }
+  });
+
+  // FIX-DIAG-011 (founder round 27, OD-W9-17): the governance refusals of the version and rollout
+  // operations, and the recent sign-in of each power action (plan D-15)
+  test('the AI version and rollout operations publish their governance refusals', () => {
+    const pairs: readonly (readonly [string, string, string])[] = [
+      ['registerModelVersion', '422', 'DIAGNOSIS_AI_PROVIDER_CHANGE_NOT_A_ROLLOUT'],
+      ['registerModelVersion', '409', 'DIAGNOSIS_VERSION_RECORD_CONFLICT'],
+      ['registerPromptVersion', '409', 'DIAGNOSIS_VERSION_RECORD_CONFLICT'],
+      ['registerRuleVersion', '409', 'DIAGNOSIS_VERSION_RECORD_CONFLICT'],
+      ['proposeAiRollout', '422', 'DIAGNOSIS_AI_PROVIDER_CHANGE_NOT_A_ROLLOUT'],
+      ['proposeAiRollout', '409', 'DIAGNOSIS_AI_MODEL_SWITCH_OWNER_APPROVAL_REQUIRED'],
+      ['proposeAiRollout', '409', 'DIAGNOSIS_AI_ROLLOUT_STALE'],
+      ['proposeAiRollout', '409', 'DIAGNOSIS_AI_ROLLOUT_ALREADY_PROPOSED'],
+      ['proposeAiRollout', '422', 'DIAGNOSIS_AI_ROLLBACK_TARGET_INVALID'],
+      ['approveAiRollout', '409', 'DIAGNOSIS_AI_ROLLOUT_SECOND_PERSON_REQUIRED'],
+      ['approveAiRollout', '409', 'DIAGNOSIS_AI_ROLLOUT_APPROVER_INELIGIBLE'],
+      ['approveAiRollout', '409', 'DIAGNOSIS_AI_ROLLOUT_PROPOSER_INELIGIBLE'],
+      ['approveAiRollout', '409', 'DIAGNOSIS_AI_MODEL_SWITCH_OWNER_APPROVAL_REQUIRED'],
+      ['approveAiRollout', '409', 'DIAGNOSIS_AI_ROLLOUT_STALE'],
+      ['approveAiRollout', '404', 'DIAGNOSIS_AI_ROLLOUT_NOT_FOUND'],
+      ['declineAiRollout', '409', 'DIAGNOSIS_AI_ROLLOUT_DECIDED'],
+      ['approveAiRollout', '401', 'AUTH_RECENT_SIGN_IN_REQUIRED'],
+      ['proposeAiRollout', '401', 'AUTH_RECENT_SIGN_IN_REQUIRED'],
+      ['registerRuleVersion', '401', 'AUTH_RECENT_SIGN_IN_REQUIRED'],
+    ];
+    for (const [operationId, status, code] of pairs) {
+      const route = DIAGNOSIS.find((r) => r.operationId === operationId);
+      expect(route, operationId).toBeDefined();
+      const path = (route?.path ?? '').replace(/:([A-Za-z0-9_]+)/g, '{$1}');
+      expect(byId.get(operationId)?.errorCodes, `${operationId} ${code}`).toContain(code);
+      expect(declaredStatuses(contract.document, route?.method ?? '', path)).toContain(status);
+    }
+    // a decline activates nothing: it is not a power action
+    expect(byId.get('declineAiRollout')?.errorCodes).not.toContain('AUTH_RECENT_SIGN_IN_REQUIRED');
   });
 });

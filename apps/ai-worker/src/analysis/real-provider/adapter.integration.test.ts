@@ -150,14 +150,18 @@ describe('FIX-DIAG-007 Part 2: the real adapter through the orchestrator (mocked
         {
           provider: 'anthropic',
           apiKey: new SecretValue(KEY),
-          versions: {
-            modelVersionId: ids.model,
-            promptVersionId: ids.prompt,
-            ruleVersionId: ids.rule,
-          },
         },
         { fetch: boundary },
       ),
+      // FIX-DIAG-011 D-17: the versions of the send (the rollout source is proved in rollout.integration)
+      versions: {
+        read: () =>
+          Promise.resolve({
+            modelVersionId: ids.model,
+            promptVersionId: ids.prompt,
+            ruleVersionId: ids.rule,
+          }),
+      },
       consent,
       ...(withLease
         ? {
