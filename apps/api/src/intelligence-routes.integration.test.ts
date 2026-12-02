@@ -16,7 +16,8 @@ import {
  *
  * - Authorization (D-10, D-11): anonymous 401; a registered user with no role, a homeowner, an
  *   `ops_agent`, a technician and a contractor admin (partner) 403 on all six routes; a `platform_admin` with one factor kind refused everywhere and
- *   one with an old sign-in refused on DefineMetric only (the power action); none writes anything.
+ *   one with an old sign-in refused on the two commands (the power actions; RebuildProjection
+ *   since FIX-INT-005, G-INT-005-3) and on no read; none writes anything.
  * - DefineMetric: version 1 from the catalogue, 201, audited; an idempotent replay; a stale
  *   expected version is `VERSION_CONFLICT`; the catalogue holds no version 2 (409 up to date).
  * - RebuildProjection: CURRENT to REBUILDING under the version read, its values cleared; a stale
@@ -221,7 +222,7 @@ describe('FIX-INT-002 the Intelligence staff routes (as the bootstrap composes t
     expect(await counts()).toEqual(before);
   });
 
-  test('the staff rules: one factor kind is refused everywhere; an old sign-in only on DefineMetric', async () => {
+  test('the staff rules: one factor kind is refused everywhere; an old sign-in on the two commands, never on a read', async () => {
     const target = await projection(a(), 'CURRENT');
     const before = await counts();
     for (const call of everyRoute(sessionAs(admin, 'one-factor'), target.key)) {
@@ -231,7 +232,7 @@ describe('FIX-INT-002 the Intelligence staff routes (as the bootstrap composes t
     expect((await define(old, 'MANUAL_DISPATCHES', { reason: 'x' })).code).toBe(
       'AUTH_RECENT_SIGN_IN_REQUIRED',
     );
-    // every other route is not a power action: it reaches its handler
+    // a read is not a power action: it reaches its handler
     expect((await get(old, 'getAnalyticsMetric', `${BASE}/metrics/NOT_LISTED`)).code).toBe(
       'INTELLIGENCE_METRIC_NOT_IN_CATALOG',
     );
@@ -239,8 +240,10 @@ describe('FIX-INT-002 the Intelligence staff routes (as the bootstrap composes t
       (await get(old, 'getModelEvaluation', `${BASE}/model-evaluations/${randomUUID()}`)).code,
     ).toBe('INTELLIGENCE_MODEL_EVALUATION_NOT_FOUND');
     expect(await counts()).toEqual(before);
-    const rebuilt = await rebuild(old, target.key, { expected_version: 1, reason: 'old sign-in' });
-    expect(rebuilt.status, JSON.stringify(rebuilt.body)).toBe(200);
+    expect(
+      (await rebuild(old, target.key, { expected_version: 1, reason: 'old sign-in' })).code,
+    ).toBe('AUTH_RECENT_SIGN_IN_REQUIRED');
+    expect(await counts()).toEqual(before);
   });
 
   test('DefineMetric: version 1 from the catalogue, audited; a replay answers the same; a stale version conflicts; no version 2 exists', async () => {

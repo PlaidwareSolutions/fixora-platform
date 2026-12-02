@@ -1,0 +1,112 @@
+import { describe, expect, it } from 'vitest';
+
+import { keyOf, ok, problem, setup } from '../test-api';
+import { decideAiRollout, proposeAiRollout, readAi, registerModel, registerPrompt } from './ai-api';
+
+const ROLLOUT = '90000000-0000-4000-8000-000000000001';
+const SET = {
+  model_version_id: 'a0000000-0000-4000-8000-000000000001',
+  prompt_version_id: 'b0000000-0000-4000-8000-000000000002',
+  rule_version_id: 'c0000000-0000-4000-8000-000000000001',
+};
+const LIST = { environment: 'staging', active: null, rollouts: [], next_after: null };
+const VERSIONS = { models: [], prompts: [], rules: [] };
+
+describe('the AI version calls (FIX-MGMT-007 D-2)', () => {
+  it('reads the rollouts and the versions together, without a key; either failing fails the read', async () => {
+    const { deps, seen } = await setup([ok(LIST), ok(VERSIONS)]);
+    const read = await readAi(deps);
+    expect(read).toMatchObject({ ok: true, data: { rollouts: LIST, versions: VERSIONS } });
+    expect(seen.map((s) => `${s.method} ${new URL(s.url).pathname}`)).toEqual([
+      'GET /api/v1/manage/ai-rollouts',
+      'GET /api/v1/manage/ai-versions',
+    ]);
+    expect(seen.map(keyOf)).toEqual([undefined, undefined]);
+    const failing = await setup([ok(LIST), problem(403, 'AUTH_FORBIDDEN')]);
+    expect((await readAi(failing.deps)).ok).toBe(false);
+  });
+
+  it('a proposal always names the active rollout read, null when none (B3)', async () => {
+    const { deps, seen } = await setup([ok({}, 201), ok({}, 201), ok({}, 201)]);
+    await proposeAiRollout(
+      deps,
+      ROLLOUT,
+      { kind: 'rollout', set: SET, evidenceReference: 'EVAL-9' },
+      'why',
+    );
+    await proposeAiRollout(deps, ROLLOUT, { kind: 'rollback', toRolloutId: ROLLOUT }, 'back');
+    await proposeAiRollout(
+      deps,
+      null,
+      { kind: 'rollout', set: SET, evidenceReference: 'EVAL-9' },
+      'first',
+    );
+    expect(seen.map((s) => new URL(s.url).pathname)).toEqual(
+      Array(3).fill('/api/v1/manage/ai-rollouts'),
+    );
+    expect(seen[0]?.body).toEqual({
+      kind: 'rollout',
+      ...SET,
+      evidence_reference: 'EVAL-9',
+      expected_active_rollout_id: ROLLOUT,
+      reason: 'why',
+    });
+    expect(seen[1]?.body).toEqual({
+      kind: 'rollback',
+      rollback_to_rollout_id: ROLLOUT,
+      expected_active_rollout_id: ROLLOUT,
+      reason: 'back',
+    });
+    expect(seen[2]?.body).toMatchObject({ expected_active_rollout_id: null });
+    for (const call of seen) expect(keyOf(call)).toMatch(/^[0-9a-f-]{36}$/);
+  });
+
+  it('a decision names the version of the proposal read', async () => {
+    const { deps, seen } = await setup([ok({}), ok({})]);
+    const rollout = { ai_rollout_id: ROLLOUT, version: 4 };
+    await decideAiRollout(deps, 'approve', rollout, 'read the evidence');
+    await decideAiRollout(deps, 'decline', rollout, 'no');
+    expect(seen.map((s) => new URL(s.url).pathname)).toEqual([
+      `/api/v1/manage/ai-rollouts/${ROLLOUT}/approve`,
+      `/api/v1/manage/ai-rollouts/${ROLLOUT}/decline`,
+    ]);
+    expect(seen[0]?.body).toEqual({ expected_version: 4, reason: 'read the evidence' });
+    expect(seen[1]?.body).toEqual({ expected_version: 4, reason: 'no' });
+  });
+
+  it('a registration sends the checksum, never content; the model’s provider is the one passed from the active set (AC-3, B6)', async () => {
+    const { deps, seen } = await setup([ok({}, 201), ok({}, 201)]);
+    await registerPrompt(
+      deps,
+      { key: 'diagnosis.analysis', number: '3', checksum: 'f'.repeat(64) },
+      'new wording',
+    );
+    await registerModel(deps, 'prov', { modelKey: 'mod', label: 'L3' }, 'next label');
+    expect(seen[0]?.body).toEqual({
+      prompt_key: 'diagnosis.analysis',
+      version_number: 3,
+      content_checksum: 'f'.repeat(64),
+      reason: 'new wording',
+    });
+    expect(seen[1]?.body).toEqual({
+      provider_key: 'prov',
+      model_key: 'mod',
+      version_label: 'L3',
+      reason: 'next label',
+    });
+  });
+
+  it('a refusal is mapped, with no server prose', async () => {
+    const { deps } = await setup([
+      problem(409, 'DIAGNOSIS_AI_MODEL_SWITCH_OWNER_APPROVAL_REQUIRED'),
+    ]);
+    const result = await proposeAiRollout(
+      deps,
+      ROLLOUT,
+      { kind: 'rollout', set: SET, evidenceReference: 'E' },
+      'why',
+    );
+    expect(result).toMatchObject({ ok: false, refusal: { id: 'model_switch', effect: 'keep' } });
+    expect(JSON.stringify(result)).not.toContain('SERVER PROSE');
+  });
+});
