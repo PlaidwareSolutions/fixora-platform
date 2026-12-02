@@ -2,7 +2,7 @@
 
 **Status:** DONE
 **Wave:** 5 - Service Execution / Scope Change  
-**Sequence:** 15 of 23 (approved 2026-11-16; see `docs/execution/wave-5/execution-sequence.md`); moved out of Wave 3 by correction W3-C3 (founder round 8, 2026-11-08)  
+**Sequence:** 15 of 24 (approved 2026-11-16; see `docs/execution/wave-5/execution-sequence.md`); moved out of Wave 3 by correction W3-C3 (founder round 8, 2026-11-08)  
 **Priority:** P1  
 **Owner:** platform  
 **Participating domains:** Later domains through the API  

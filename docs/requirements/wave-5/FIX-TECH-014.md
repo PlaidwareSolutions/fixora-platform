@@ -2,7 +2,7 @@
 
 **Status:** DONE
 **Wave:** 5 - Service Execution / Scope Change
-**Sequence:** 16 of 23 (approved 2026-11-16; see `docs/execution/wave-5/execution-sequence.md`). Independent of Service Execution; may start any time after the entry gates (outline G-14).
+**Sequence:** 16 of 24 (approved 2026-11-16; see `docs/execution/wave-5/execution-sequence.md`). Independent of Service Execution; may start any time after the entry gates (outline G-14).
 **Priority:** P1
 **Owner:** platform
 **Participating domains:** Marketplace Supply and Trust & Risk through the API

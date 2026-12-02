@@ -2,7 +2,7 @@
 
 **Status:** DONE
 **Wave:** 5 - Service Execution / Scope Change
-**Sequence:** 01 of 23 (approved 2026-11-16; see `docs/execution/wave-5/execution-sequence.md`). Goes first and alone: it sets the `service` layout.
+**Sequence:** 01 of 24 (approved 2026-11-16; see `docs/execution/wave-5/execution-sequence.md`). Goes first and alone: it sets the `service` layout.
 **Priority:** P0
 **Owner:** service-execution
 **Participating domains:** Service Execution

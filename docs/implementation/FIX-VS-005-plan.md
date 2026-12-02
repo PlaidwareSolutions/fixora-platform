@@ -103,3 +103,69 @@ Run on `claude/project-thread-0pipx8` against PostgreSQL 16 and Redis 7.
 - The evidence table (`VS005_EVIDENCE_FILE`): about 130 recorded steps (the count varies by a few with the worker's timing; one run: 54 successful calls, 61 refusals (each with its exact code and a correlation id with no outbox row), 15 worker, fixture and governance steps). Actors: homeowner, other homeowner, stranger, anonymous, four technicians of two companies, the named engineer, Trust & Risk's two people, the worker's two consumers.
 - `@fixora/api` lint and typecheck green on the new file; `tests/architecture` suite: 36 tests passed.
 - No production file changed.
+
+## 10. Part 2 addendum: Part 2a, the local two-browser journey (built 2026-12-01)
+
+**Scope:** the FIX-VS-004 Part 2a precedent (founder round 20, D-1 and D-12; FIX-VS-004 plan section 9): the journey of section 8 in the real homeowner and technician screens on the local stack, **no mocked server**, before the Staging run. Built together with FIX-VS-006 Part 2a as one spec on `req/FIX-VS-005-006-part2a`, on top of `6a4a3aced`. Proof work only: no route, contract, migration, permission, event, policy definition or product behaviour changes. **Status stays `IN PROGRESS`**: Part 2b (Staging) follows.
+
+### 10.1 Understanding (facts read on `5030683d7`)
+
+- The E2E composition (`apps/api/src/test-support/e2e-server.ts`) runs the real Service Execution application and routes, the real completion policy adapter over Trust & Risk, the loopback object store and the Fulfillment consumers behind a switch (FIX-VS-004 P2a-5). It composed **no Service Execution consumer** (FIX-SVC-004 H-9): every earlier screen spec creates the work order through the staff route `POST /manage/work-orders`.
+- Every screen of the journey exists and has its own unmocked spec: findings (`tech-007`), scope (`tech-008`), scope change (`tech-009`), evidence (`tech-010`), parts (`tech-011`), completion (`tech-012`), the offline queue and Sync Center (`tech-016`, `tech-017`), and the homeowner's work status, scope, change and completion pages (`ho-011`, `ho-012`, `ho-014` live specs).
+- **No technician screen records a work task** (the technician app has no task screen; `recordWorkTask` is a route only). See 10.4.
+- The homeowner's screens show no price by design (FIX-HO-011/012/014 allowlists), so the scope price (G-VS-005-1) is visible only to the technician.
+
+### 10.2 Decisions (recommended options adopted)
+
+| ID | Decision | Alternatives rejected |
+| --- | --- | --- |
+| P2a-1 | One serial spec for both requirements, `tests/e2e/src/specs/vs-005-006-service-execution.spec.ts`, seven tests on ONE work order (the two journeys share it: the scope changes need started work, completion ends it). Contexts: one Homeowner (the request's creator) in the homeowner app, one Technician in the technician app; the named engineer as a staff principal on the real `/manage` routes | Two specs (the scope changes would need a second visit and repeat the first half) |
+| P2a-2 | It runs in the `chromium` project after `vs-004` (`vs-` sorts last), no config change; it retires the completion-evidence and scheduling fixtures and switches both consumer sets off in `afterAll` | The `technician` project (needs a config entry; `vs-004` set the precedent) |
+| P2a-3 | Named stand-in S1, `seedVisit`: the request, offer and technician seeded through the control server, then accept and visit time through the real routes. Booking, matching and dispatch are FIX-VS-004's proof | Re-running the FIX-VS-004 booking (doubles the run, proves nothing new here) |
+| P2a-4 | Named stand-in S2, `POST /service/consumers` (new, test-only): the worker's Service Execution consumers, composed as `fixora-worker` composes them (`createServiceWorker` with the outbox and a Fulfillment lookup port on the decision pool), fed by the in-process dispatcher, off by default; switched on with the Fulfillment consumers for this journey, so the work order comes from `TECHNICIAN_ASSIGNED` and the assignment ends on `WORK_COMPLETED` as on Staging | The staff route for the work order (would not show the worker's creation) |
+| P2a-5 | Named stand-in S3: the completion-evidence version is the control fixture (one after-work photo, the FIX-SVC-002 review M4 test value, not OD-W5-08's list), activated only after the fail-closed refusal has been shown and listed for the engineer | Activating it first (would skip the forced failure) |
+| P2a-6 | Named stand-in S4: the task through the real technician route under the technician's own token (no screen exists, 10.4) | Skipping the task |
+| P2a-7 | Throttle and offline: the findings leg runs on Chromium's own network emulation (DevTools protocol, 300 ms latency, 1.5 Mbit/s down, 750 kbit/s up); the second finding is saved offline (`context.setOffline`), the tab closes, the device comes back on the throttled link, the sign-in replays it once and the Sync Center lists it confirmed. The rest of the journey runs unthrottled (a whole throttled run is Part 2b's) | Throttling every step (5 s waits become flaky; adds nothing the leg does not show) |
+| P2a-8 | The fixture price is entered on the scope screen (labor 125.50 USD; G-VS-005-1 as amended provisionally); the homeowner's pages are asserted to show no amount | |
+
+### 10.3 Test matrix (section 8 items to tests)
+
+| Item of section 8 | Test (title begins) | What the people see, asserted |
+| --- | --- | --- |
+| 2 the arrived technician; the work order | "1." | the homeowner's `listWorkOrdersOfRequest` lists one `CREATED` work order made by the consumer; the engineer's `createWorkOrder` answers 200 with the same id and no event (OD-W5-02 fallback); Technician "Marked en route. Fixora confirmed it.", "Marked arrived. Fixora confirmed it."; Homeowner card `enroute`, then `arrived` with "The scope of work is not confirmed" |
+| 2 accept, finding, offline queue, Sync Center (throttled) | "2." | "Job accepted and your review started.", "AI hypothesis: not a finding" beside, never containing, the finding; a double tap saves ONE finding; offline: "Kept on this device, not sent yet", no request sent; after the tab closes and the sign-in, ONE replay, Sync Center "Finding saved. Fixora confirmed it.", nothing waiting; both findings `TECHNICIAN_CONFIRMED`; the homeowner's findings read 403 before completion (FIX-HO-014 D-2) |
+| 2 scope with price, start | "3." | the review shows "$125.50"; "Scope confirmed. Fixora confirmed it."; the server's V1 price 12550 USD; Homeowner "The scope of work is confirmed" (arrived card kept), scope page "Version 1" with the words and no amount; "Work started."; Homeowner "Work in progress", the arrived card gone |
+| 2 task | "4." (with FIX-VS-006) | S4: `recordWorkTask` under the approved V2, 200, `work_task_completed`; under the superseded V1 409 `SERVICE_SCOPE_APPROVAL_REQUIRED` |
+| 2 part, evidence, completion | "6." | "Part recorded. Fixora confirmed it."; the photo from the screen through the upload slot, the loopback store and the attach, "Photo attached. Fixora confirmed it."; "Work completed. Fixora confirmed it." with one POST; Homeowner "The work is recorded as complete", the completion page lists both findings and the part, labelled apart from the diagnosis, no amount |
+| 3 completion with evidence missing refused | "6." | with the version active and no photo: the screen "Still needed: photos of after work." and no completion control; the direct call 422 `SERVICE_COMPLETION_CONDITIONS_NOT_MET`, still `IN_PROGRESS` |
+| 4 forced failure (no version) reaches a person | "6." | the screen `CONDITIONS_UNCONFIGURED`, no completion control; the direct call 422 `SERVICE_COMPLETION_CONDITIONS_UNCONFIGURED`; the engineer's `GET /manage/refused-completions` lists it (`NO_ACTIVE_VERSION`) |
+| 5 no customer data after completion | "7." | the assignment ends (`live_assignments` 0, the consumer); every technician read of the work order 403; scope, findings, completion and brief screens refuse ("The findings of this job are not available to you", `brief_unavailable`); no finding, scope or part words on the page; My jobs no longer lists the job |
+| correlation per hop | every test that writes | each hop's correlation id (the browser's answer header, a staff or route answer's `meta`) read back through `/rows/by-correlation`; the table is printed at the end (10.5) |
+
+### 10.4 Findings (product gaps, not fixed here)
+
+- **G-P2a-1: no technician screen records a work task.** The route `recordWorkTask` exists (FIX-SVC-003) and Part 1 proves it; no technician-app screen calls it (the app's job screens are brief, findings, scope, scope change, parts, evidence, complete and visit time). Section 8 item 2 ("task" in the technician app) cannot be met on the screens; the journey uses the route (S4). For the owner: accept the route (the audited script) as the Staging evidence of the task, or ask for a task screen before Part 2b.
+- No other step needed code: every other item of section 8 ran on the real screens and staff routes.
+
+### 10.5 Completion record (Part 2a)
+
+Files: the spec `tests/e2e/src/specs/vs-005-006-service-execution.spec.ts`; test-support only in `apps/api/src/test-support/e2e-server.ts` (the Service Execution worker composed and the `POST /service/consumers` switch); harness `tests/e2e/src/harness/fulfillment-fixtures.ts` (`setServiceConsumers`) and `index.ts`; `tests/e2e/README.md`; `scripts/exit-journey-no-mock.test.mjs` (the spec is named among the exit-journey specs); this section and FIX-VS-006 plan section 10. No pinned count moves; no production file changed.
+
+Evidence on the branch (own database `fixora_vs006`, own ports; the web apps and `apps/api/dist/e2e` rebuilt; Chromium at `/opt/pw-browsers/chromium` through a scratch config, because the container lacks the pinned Playwright's own build; CI installs it):
+
+- The journey alone, `--project=chromium`, `--trace off`: the first two runs failed on two assertions of the spec itself (the rejection-path record answers 201, not 200; the findings screen's refusal state has no `findings-absent` test id); fixed in the spec. Then six consecutive runs, each 7 passed in about 26 s (27 s wall).
+- With `vs-001`, `vs-003` and `vs-004` in one `chromium` run (the local order; CI shards `chromium` in parts, so there the specs may run on different parts): 26 passed (51 s).
+- The hops of one run: `technician_en_route`, `technician_arrived` (Fulfillment); `work_order_accepted`, `technician_finding_recorded` (throttled), `technician_finding_recorded` (offline replay), `scope_confirmed`, `work_started`, `scope_change_requested`, `scope_change_approved` (homeowner), `work_task_completed` (route), `scope_change_requested`, `scope_change_rejected` (homeowner), the path record and the engineer's confirm (no event), `part_installed`, `completion_evidence_attached`, `work_completed`; the engineer's `createWorkOrder` on the existing work order left no event.
+- `eslint` and `tsc` on `tests/e2e` and on `apps/api` (`tsconfig.json` and `tsconfig.e2e.json`), `prettier --check` on every touched file, the no-mock scan (21 passed), `tests/architecture` (36 passed): all green.
+- Review fix round (independent review approved with minors): each double-tap count now waits until the network is idle, so a late duplicate POST would be caught; the no-customer-words check runs on every refused screen; the price pattern is `125.50` and `145.50`, not bare numbers. Then three more runs, each 7 passed in about 30 s.
+- Not run: the whole `chromium` and `technician` projects, CI (its first run of this spec), anything on Staging.
+
+### 10.6 Part 2b checklist: what only Staging can prove (for the owner session)
+
+1. Real Stytch sessions for the homeowner and technician, the named engineer through the audited script (`scripts/staff/staff-call.mjs`, second factor, recent sign-in), on the FIX-VS-004 Part 2 browser set (desktop Chrome and a phone-width Chrome).
+2. The work order created by the Staging worker's `service-execution.technician-assigned` consumer over Redis, and the assignment ended by `fulfillment.work-completed` over Redis (here both are fed in process, S2).
+3. The whole technician journey on a throttled connection on the phone-width browser, and a real dropped connection (airplane mode) for the offline queue and the Sync Center (here: Chromium emulation on the findings leg, P2a-7).
+4. OD-W5-08: the founder's completion-evidence list activated through the approval flow, or the run proves the unconfigured refusal (here a fixture, S3); either way the refusal reaching `GET /manage/refused-completions`.
+5. The second forced failure of section 8 item 4, not in Part 2a: a request cancelled mid-work, its stranded work order on `GET /manage/ended-assignment-work-orders`, closed by the engineer with a code of the provisional list.
+6. The task: decide G-P2a-1 (the route through the script, or a screen first).
+7. Each step recorded with actor, time and outcome; cleanup of the synthetic records.

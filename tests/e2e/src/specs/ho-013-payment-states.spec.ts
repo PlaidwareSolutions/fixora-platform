@@ -545,7 +545,7 @@ test('AC-4: a non-payer is refused with the non-participant answer; nothing of t
   await install(page, { statusAnswer: 403 });
   await page.goto(PAGE);
   await expect(page.getByRole('heading', { name: 'You do not have access' })).toBeVisible();
-  await expect(page.locator('main')).not.toContainText(/\$|185|Clear the condensate line/);
+  await expect(page.locator('main')).not.toContainText(/\$|\b185\b|Clear the condensate line/);
   expect(asked.filter((p) => p.endsWith('/scope') || p.includes('/payments/'))).toEqual([]);
   await checkAccessibility();
 });
@@ -635,7 +635,7 @@ test('AC-5: no card data in any request, header, address, console line or storag
     return [...dump(localStorage), ...dump(sessionStorage)].join('\n');
   });
   expect(cardShaped(stored)).toBe(false);
-  expect(stored).not.toMatch(/fixture-method|payment|redirect_status|secret|185/);
+  expect(stored).not.toMatch(/fixture-method|payment|redirect_status|secret|\b185\b/);
   const cached = await page.evaluate(async () => (await caches.keys()).join(','));
   expect(cached).not.toMatch(/payment/);
   const logged = consoleLines.join('\n');
