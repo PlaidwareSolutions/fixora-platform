@@ -1,6 +1,6 @@
 # FIX-INT-006 - Intelligence Platform: model evaluation agreement read
 
-**Status:** READY
+**Status:** DONE
 **Wave:** 9 - Growth and Intelligence
 **Sequence:** unnumbered row, before 14 (added on 2026-12-02 under the owner's standing rule, gap G-MGMT-007-1; see `docs/execution/wave-9/execution-sequence.md`).
 **Priority:** P1
@@ -34,7 +34,7 @@ Staff holding an Intelligence analytics permission (`platform_admin` only, OD-W9
 
 - The read returns no person, no case, no evaluation id and no source event id.
 - A version set with no evaluation answers the same shape as any other small group: it is not revealed as empty.
-- Only the exact set is read, so two answers cannot be subtracted to reveal a smaller group.
+- Only the exact set is read, so the answers of two sets at one instant cannot be subtracted to reveal a smaller group. (The same set read at two instants: G-INT-006-1.)
 - The read is not used by any transactional decision (Intelligence invariant 1).
 - Withdrawn or erased evaluations are not counted: the read counts what is stored now.
 
@@ -44,11 +44,11 @@ None.
 
 ## Authorization
 
-Server-side. Which existing Intelligence key authorizes it is set by the plan. Cross-role refusals are negative-tested.
+Server-side: `analytics.read` (plan D-4), with the staff session rules. Cross-role refusals are negative-tested.
 
 ## API Contracts
 
-One additive staff read. Set by the plan; contract and generated client updated with it.
+One additive staff read: `GET /api/v1/manage/analytics/model-evaluation-agreement` (`getModelEvaluationAgreement`, plan D-6); contract and generated client updated with it.
 
 ## Events Published
 
@@ -68,19 +68,19 @@ None expected (an index if the plan finds the read needs one).
 
 ## Idempotency, Concurrency, Audit, Observability, Security, Ops Fallback
 
-Set by the plan.
+A read: nothing to make idempotent. No audit row (plan D-5: the answer holds no person); observed as the other queries are.
 
 ## Acceptance Criteria
 
-- [ ] With the minimum group size undecided, every figure is `WITHHELD` for any version set, with or without evaluations.
-- [ ] With a size composed in a test, figures at or above it are shown and correct, and figures below it are withheld.
-- [ ] Agreement counts only evaluations with a review stage; the technician figure is a count, not an agreement.
-- [ ] The answer holds no person, case, evaluation or event identifier.
-- [ ] Only the permitted staff role reads it; every other role is refused.
+- [x] With the minimum group size undecided, every figure is `WITHHELD` for any version set, with or without evaluations.
+- [x] With a size composed in a test, figures at or above it are shown and correct, and figures below it are withheld.
+- [x] Agreement counts only evaluations with a review stage; the technician figure is a count, not an agreement.
+- [x] The answer holds no person, case, evaluation or event identifier.
+- [x] Only the permitted staff role reads it; every other role is refused.
 
 ## Tests
 
-Set by the plan: the query on seeded evaluations, the suppression boundaries, the authorization matrix.
+The query on seeded evaluations, the suppression boundaries at unit and HTTP level, the authorization matrix (plan section 4).
 
 ## Out of Scope
 
@@ -100,3 +100,7 @@ OD-W9-15 (the minimum group size; founder with counsel). No value here is invent
 ## Definition of Done
 
 Independent review at the tier the plan assigns, CI on the exact head, completion record; the completing pull request sets DONE in its own diff.
+
+## Implementation
+
+Built as `docs/implementation/FIX-INT-006-plan.md` records: the query `GetModelEvaluationAgreement`, the staff route `GET /api/v1/manage/analytics/model-evaluation-agreement` on the key `analytics.read`, no migration and no audit row. The agreement is also withheld when the disagreeing remainder is below the minimum group size (plan D-3). One question registered for OD-W9-15: G-INT-006-1.

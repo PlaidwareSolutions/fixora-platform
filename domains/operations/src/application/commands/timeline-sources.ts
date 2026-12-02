@@ -16,6 +16,9 @@ export const SUBJECT_FIELDS = Object.freeze({
   diagnostic_case_id: 'DIAGNOSTIC_CASE',
   complaint_id: 'COMPLAINT',
   claim_id: 'CLAIM',
+  // FIX-OPS-004 Part B (plan D-24): the subjects of a PAYMENT case, Commerce's records by reference
+  payment_id: 'PAYMENT',
+  payout_id: 'PAYOUT',
 } as const);
 
 export type SubjectField = keyof typeof SUBJECT_FIELDS;
@@ -356,13 +359,30 @@ export const TIMELINE_SOURCES: readonly TimelineSource[] = Object.freeze([
     [1],
     ['service_request_id', 'work_order_id'],
   ),
-  source('commerce', 'fixora.commerce.payment_created', [1], ['work_order_id']),
-  source('commerce', 'fixora.commerce.payment_authorized', [1], ['work_order_id']),
-  source('commerce', 'fixora.commerce.payment_authorization_failed', [1], ['work_order_id']),
-  source('commerce', 'fixora.commerce.payment_captured', [1], ['work_order_id']),
-  source('commerce', 'fixora.commerce.payment_capture_failed', [1], ['work_order_id']),
-  source('commerce', 'fixora.commerce.refund_requested', [1], ['work_order_id']),
-  source('commerce', 'fixora.commerce.refund_completed', [1], ['work_order_id']),
+  source('commerce', 'fixora.commerce.payment_created', [1], ['work_order_id', 'payment_id']),
+  source('commerce', 'fixora.commerce.payment_authorized', [1], ['work_order_id', 'payment_id']),
+  source(
+    'commerce',
+    'fixora.commerce.payment_authorization_failed',
+    [1],
+    ['work_order_id', 'payment_id'],
+  ),
+  source('commerce', 'fixora.commerce.payment_captured', [1], ['work_order_id', 'payment_id']),
+  source(
+    'commerce',
+    'fixora.commerce.payment_capture_failed',
+    [1],
+    ['work_order_id', 'payment_id'],
+  ),
+  source('commerce', 'fixora.commerce.refund_requested', [1], ['work_order_id', 'payment_id']),
+  source('commerce', 'fixora.commerce.refund_completed', [1], ['work_order_id', 'payment_id']),
+  // FIX-OPS-004 Part B (plan D-24): the payout and reconciliation facts name a payment or a payout
+  source('commerce', 'fixora.commerce.payout_eligible', [1], ['payment_id', 'payout_id']),
+  source('commerce', 'fixora.commerce.payout_held', [1], ['payment_id', 'payout_id']),
+  source('commerce', 'fixora.commerce.payout_released', [1], ['payment_id', 'payout_id']),
+  source('commerce', 'fixora.commerce.payout_paid', [1], ['payment_id', 'payout_id']),
+  source('commerce', 'fixora.commerce.payout_failed', [1], ['payment_id', 'payout_id']),
+  source('commerce', 'fixora.commerce.reconciliation_exception_created', [1], ['payment_id']),
   source(
     'trust-risk',
     'fixora.trust_risk.incident_opened',

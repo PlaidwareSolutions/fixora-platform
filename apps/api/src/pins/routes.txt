@@ -146,6 +146,7 @@ getJobOffer
 getLifecycleState
 getMatchCandidates
 getModelEvaluation
+getModelEvaluationAgreement
 getMyAvailability
 getMyCredentialStatus
 getMyEarnings

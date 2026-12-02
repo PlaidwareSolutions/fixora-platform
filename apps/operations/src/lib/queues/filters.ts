@@ -66,6 +66,8 @@ const QUEUE_LABEL: Readonly<Record<string, string>> = Object.freeze({
   NOTIFICATION_FAILURE: 'Notification failures',
   SAFETY: 'Safety',
   COMPLAINT_CLAIM: 'Complaints and claims',
+  // FIX-OPS-004 Part B (D-22): failed captures and payouts
+  PAYMENT: 'Payments',
 });
 
 /** A queue's name from a closed map; a key not listed (a later addition) is shown as sent. */

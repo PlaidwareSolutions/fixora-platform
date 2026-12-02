@@ -1,4 +1,4 @@
--- 0139_diagnosis-ai-provider-calls.sql (FIX-DIAG-012)
+-- 0140_diagnosis-ai-provider-calls.sql (FIX-DIAG-012)
 -- owner: diagnosis-ai
 --
 -- The AI provider cost record (FIX-DIAG-012 plan decisions D-1, D-2; OD-W2-12: a $50 monthly

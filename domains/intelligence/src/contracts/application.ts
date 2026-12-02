@@ -53,11 +53,13 @@ import {
   userActor,
 } from '../application/commands/runtime.js';
 import {
+  type AgreementQuery,
   type MetricQuery,
   getDashboardProjection,
   getGeoDensity,
   getMetric,
   getModelEvaluation,
+  getModelEvaluationAgreement,
   listAnalyticsCatalog,
 } from '../application/queries/queries.js';
 import type {
@@ -65,6 +67,7 @@ import type {
   DashboardProjectionView,
   GeoDensityView,
   MetricView,
+  ModelEvaluationAgreementView,
   ModelEvaluationView,
 } from '../domain/aggregates/dto.js';
 import { isMinimumGroupSize } from '../domain/value-objects/suppression.js';
@@ -119,11 +122,13 @@ export type {
   MetricValueView,
   MetricVersionView,
   MetricView,
+  ModelEvaluationAgreementView,
   ModelEvaluationView,
   ProjectionCommandView,
   RegionDensityView,
 } from '../domain/aggregates/dto.js';
 export type {
+  AgreementQuery,
   CanonicalEvent,
   CanonicalEventSource,
   DefineMetricInput,
@@ -195,6 +200,10 @@ export interface IntelligenceApplication {
       viewer: unknown,
       evaluationId: string,
     ) => Promise<ModelEvaluationView>;
+    /** FIX-INT-006: counts of one exact version set, each withheld under the minimum group size. */
+    readonly getModelEvaluationAgreement: (
+      query: AgreementQuery,
+    ) => Promise<ModelEvaluationAgreementView>;
   };
 }
 
@@ -272,6 +281,8 @@ export function composeIntelligenceApplication(
         const actor = userActor(viewer, 'GetModelEvaluation');
         return read((tx) => getModelEvaluation(runtime, tx, actor, evaluationId));
       },
+      getModelEvaluationAgreement: (query: AgreementQuery) =>
+        read((tx) => getModelEvaluationAgreement(runtime, tx, query)),
     }),
   });
 }

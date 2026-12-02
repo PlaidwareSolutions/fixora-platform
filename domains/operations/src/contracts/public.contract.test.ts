@@ -41,7 +41,7 @@ describe('FIX-OPS-001 public contract surface (AC-4)', () => {
       'OPS_CASE_ESCALATED',
       'OPS_CASE_RESOLVED',
     ]);
-    // G-OPS-001-1 (reporting half) and the FIX-OPS-004 case intake (plan D-2)
+    // G-OPS-001-1 (reporting half) and the FIX-OPS-004 case intake (plan D-2, D-21)
     expect(events.CONSUMED_EVENT_TYPES).toEqual({
       ACCOUNT_ERASURE_REQUESTED: 'fixora.customer_identity.account_erasure_requested',
       MANUAL_DISPATCH_REQUIRED: 'fixora.marketplace_fulfillment.manual_dispatch_required',
@@ -49,6 +49,10 @@ describe('FIX-OPS-001 public contract surface (AC-4)', () => {
       CREDENTIAL_EXPIRED: 'fixora.marketplace_supply.credential_expired',
       NOTIFICATION_FAILED: 'fixora.engagement.notification_failed',
       SAFETY_ESCALATED: 'fixora.diagnosis_ai.safety_escalated',
+      // FIX-OPS-004 Part B (plan D-21)
+      PAYMENT_CAPTURE_FAILED: 'fixora.commerce.payment_capture_failed',
+      PAYOUT_FAILED: 'fixora.commerce.payout_failed',
+      CLAIM_OPENED: 'fixora.trust_risk.claim_opened',
     });
   });
 

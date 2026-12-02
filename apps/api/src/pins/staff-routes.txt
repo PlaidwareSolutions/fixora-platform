@@ -75,6 +75,7 @@ getIntegrationStatus
 getLifecycleState
 getMatchCandidates
 getModelEvaluation
+getModelEvaluationAgreement
 getNotificationDeliveryStatus
 getOpsCase
 getOpsCaseManualActions

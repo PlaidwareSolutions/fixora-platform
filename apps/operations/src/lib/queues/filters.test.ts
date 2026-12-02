@@ -46,6 +46,7 @@ describe('the age and labels (D-3, D-7)', () => {
   it('names the queues from a closed map and shows an unknown key as sent', () => {
     expect(queueLabel('DISPATCH')).toBe('Dispatch');
     expect(queueLabel('COMPLAINT_CLAIM')).toBe('Complaints and claims');
+    expect(queueLabel('PAYMENT')).toBe('Payments');
     expect(queueLabel('LATER_KIND')).toBe('LATER_KIND');
     expect(queueLabel('constructor')).toBe('constructor');
   });
