@@ -1,7 +1,13 @@
 import type { QueryRow, Transaction } from '@fixora/platform-database';
 
 import type { OperationRepository } from '../../domain/aggregates/model.js';
-import { assertThat, isCommandName, isRecord, isUuid } from '../../domain/value-objects/checks.js';
+import {
+  assertThat,
+  isCommandName,
+  isDate,
+  isRecord,
+  isUuid,
+} from '../../domain/value-objects/checks.js';
 import {
   type OperationAggregate,
   isOperationAggregate,
@@ -11,7 +17,8 @@ import { assertTransaction, write } from './sql.js';
 /**
  * The idempotency key of a domain operation (FIX-GROW-001 decision D-14). The HTTP store stays
  * FIX-API-003's. FD-14 statement 8 keeps keys 30 days: the retention class
- * `growth-aggregate-operation` is registered deferred and FIX-GROW-002 activates it with its expiry operation.
+ * `growth-aggregate-operation` is active since FIX-GROW-004 (D-14) and its expiry operation deletes
+ * through `expireOperations` (the table has no delete guard for this reason).
  */
 
 const INSERT_SQL = `INSERT INTO growth.aggregate_operations
@@ -19,6 +26,13 @@ const INSERT_SQL = `INSERT INTO growth.aggregate_operations
   ON CONFLICT DO NOTHING`;
 const SELECT_SQL = `SELECT command FROM growth.aggregate_operations
   WHERE aggregate_type = $1 AND aggregate_id = $2 AND operation_id = $3`;
+// FIX-GROW-004 D-14: the expiry of the active class growth-aggregate-operation (30 days)
+const EXPIRE_SQL = `DELETE FROM growth.aggregate_operations
+  WHERE (aggregate_type, aggregate_id, operation_id) IN (
+    SELECT aggregate_type, aggregate_id, operation_id FROM growth.aggregate_operations
+    WHERE recorded_at <= $1 ORDER BY recorded_at LIMIT $2 FOR UPDATE SKIP LOCKED)`;
+const OLDEST_SQL = `SELECT min(recorded_at) AS oldest FROM growth.aggregate_operations
+  WHERE recorded_at <= $1`;
 
 function assertAggregate(
   aggregate: { readonly type: OperationAggregate; readonly id: string },
@@ -57,6 +71,30 @@ export function createOperationRepository(): OperationRepository {
         operationId,
       ]);
       return rows[0]?.command;
+    },
+
+    async expireOperations(tx: Transaction, cutoff: Date, limit: number) {
+      const operation = 'expireOperations';
+      assertTransaction(tx, operation);
+      assertThat(isDate(cutoff), operation, 'cutoff', 'a valid Date');
+      assertThat(
+        typeof limit === 'number' && Number.isSafeInteger(limit) && limit >= 1,
+        operation,
+        'limit',
+        'a positive integer',
+      );
+      const result = await write(tx, EXPIRE_SQL, [cutoff, limit]);
+      return result.rowCount;
+    },
+
+    async oldestOverdueOperation(tx: Transaction, cutoff: Date) {
+      const operation = 'oldestOverdueOperation';
+      assertTransaction(tx, operation);
+      assertThat(isDate(cutoff), operation, 'cutoff', 'a valid Date');
+      const { rows } = await tx.query<QueryRow & { readonly oldest: Date | null }>(OLDEST_SQL, [
+        cutoff,
+      ]);
+      return rows[0]?.oldest ?? null;
     },
   });
 }

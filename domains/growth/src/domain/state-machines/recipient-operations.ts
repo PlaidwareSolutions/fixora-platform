@@ -112,6 +112,46 @@ export function suppressRecipient(
   return move(recipient, 'suppressRecipient', { reasonCode: step.reason });
 }
 
+/**
+ * What a person's own event says (FIX-GROW-004 D-5; outline amendment A-2), and the reason it fixes.
+ * Published by Customer & Identity, the owner of consent and preference (FD-14 statement 1): a
+ * withdrawn marketing consent, the marketing topic switched off, the account's erasure due.
+ */
+export const CONTACT_EVENT_REASONS = Object.freeze({
+  MARKETING_CONSENT_WITHDRAWN: 'CONSENT_NOT_GRANTED',
+  MARKETING_PREFERENCE_DISABLED: 'PREFERENCE_OPTED_OUT',
+  ACCOUNT_ERASURE_DUE: 'ERASURE_REQUESTED',
+} as const satisfies Readonly<Record<string, SuppressionReason>>);
+export type ContactEventCause = keyof typeof CONTACT_EVENT_REASONS;
+
+/** The pending states a person's event suppresses: the machine's sources of `suppressRecipient`. */
+export const PENDING_RECIPIENT_STATES: readonly CampaignRecipient['state'][] = Object.freeze(
+  RECIPIENT_MACHINE.transitions
+    .filter((t) => t.operation === 'suppressRecipient')
+    .map((t) => t.from),
+);
+
+/**
+ * `CANDIDATE -> SUPPRESSED` or `ELIGIBLE -> SUPPRESSED` on a person's own event (FIX-GROW-004 D-5):
+ * the existing arrow, no new one. The reason is the cause's (a closed map), never the caller's. A
+ * recipient past `ELIGIBLE` is refused by the table: a send request already made is Engagement's to
+ * recheck at delivery (invariant 2).
+ */
+export function suppressOnContactEvent(
+  recipient: CampaignRecipient,
+  cause: ContactEventCause,
+): RecipientMove {
+  assertRecipient(recipient, 'suppressOnContactEvent');
+  assertThat(
+    Object.hasOwn(CONTACT_EVENT_REASONS, cause),
+    'suppressOnContactEvent',
+    'cause',
+    'a contact event cause',
+  );
+  moveTarget(RECIPIENT_MACHINE, recipient.state, 'suppressRecipient');
+  return move(recipient, 'suppressRecipient', { reasonCode: CONTACT_EVENT_REASONS[cause] });
+}
+
 /** `EvaluateRecipient`: the one move the facts call for (`ELIGIBLE`, `INELIGIBLE` or `SUPPRESSED`). */
 export function evaluateRecipient(
   recipient: CampaignRecipient,

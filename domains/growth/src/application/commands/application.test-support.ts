@@ -1,18 +1,33 @@
 import { randomUUID } from 'node:crypto';
+import { dirname } from 'node:path';
+import { fileURLToPath } from 'node:url';
 
 import type { Database, Transaction } from '@fixora/platform-database';
-import { SYSTEM_ACTORS, type SystemActorRegistry } from '@fixora/platform-events';
+import {
+  SYSTEM_ACTORS,
+  type SystemActorRegistry,
+  findRepositoryRoot,
+  loadEventContracts,
+} from '@fixora/platform-events';
 import {
   type MemorySink,
   createLogger,
   createMemorySink,
   runWithContext,
 } from '@fixora/platform-observability';
+import { type Outbox, createOutbox } from '@fixora/platform-outbox';
+
+import type { EventEnvelope } from '@fixora/event-types';
+import { type EventConsumer, consumeOnce } from '@fixora/platform-idempotency';
+import type { JobRunContext } from '@fixora/platform-scheduler';
 
 import {
   type GrowthApplication,
   type GrowthApplicationDeps,
+  type GrowthWorker,
+  type GrowthWorkerOptions,
   composeGrowthApplication,
+  createGrowthWorker,
 } from '../../contracts/application.js';
 import type {
   FrequencyPolicyAnswer,
@@ -47,6 +62,16 @@ export const TEST_REGISTRY: SystemActorRegistry = Object.freeze({
     }),
   ]),
 });
+
+/** The registered event contracts, read from the repository (FIX-GROW-004 suites). */
+const root = findRepositoryRoot(dirname(fileURLToPath(import.meta.url)));
+if (root === undefined) throw new Error('no repository root');
+export const contracts = loadEventContracts({ repositoryRoot: root });
+
+/** The real outbox over the registered contracts and the test registry (FIX-GROW-004 D-3). */
+export function testOutbox(): Outbox {
+  return createOutbox({ contracts, registry: TEST_REGISTRY });
+}
 
 /** A test freshness bound: a test policy, never the G-GROW-003-1 value. */
 export const TEST_FRESHNESS = Object.freeze({
@@ -126,12 +151,13 @@ export interface Harness {
   readonly app: GrowthApplication;
   readonly scripted: ScriptedPorts;
   readonly sink: MemorySink;
+  readonly outbox: Outbox;
 }
 
 export function composeFor(
   database: Database,
   options: Partial<
-    Pick<GrowthApplicationDeps, 'consentFreshness' | 'attributionPolicy' | 'clock'>
+    Pick<GrowthApplicationDeps, 'consentFreshness' | 'attributionPolicy' | 'clock' | 'outbox'>
   > = {},
 ): Harness {
   const scripted = new ScriptedPorts();
@@ -141,14 +167,16 @@ export function composeFor(
     sink,
     level: 'debug',
   });
+  const outbox = options.outbox ?? testOutbox();
   const app = composeGrowthApplication({
     database,
     logger,
     ports: scripted.ports,
     systemActors: TEST_REGISTRY,
     ...options,
+    outbox,
   });
-  return { app, scripted, sink };
+  return { app, scripted, sink, outbox };
 }
 
 /** A unit of work with the correlation an audit row needs (a request's, in production). */
@@ -298,4 +326,99 @@ export async function running(
     }),
   );
   return { ...s, version: r.data.version };
+}
+
+// FIX-GROW-004 Part A: the worker side over the same scripted ports ------------------------------
+
+export interface WorkerHarness extends Harness {
+  readonly worker: GrowthWorker;
+}
+
+/** The application and the worker over one database, scripted ports and the test registry. */
+export function composeWorkerFor(
+  database: Database,
+  options: Partial<
+    Pick<GrowthWorkerOptions, 'consentFreshness' | 'clock' | 'audienceCandidates' | 'jobs'>
+  > = {},
+): WorkerHarness {
+  const harness = composeFor(database, {
+    ...(options.consentFreshness === undefined
+      ? {}
+      : { consentFreshness: options.consentFreshness }),
+    ...(options.clock === undefined ? {} : { clock: options.clock }),
+  });
+  const worker = createGrowthWorker({
+    database,
+    logger: createLogger({
+      identity: {
+        service_name: 'fixora-worker',
+        service_version: 'test',
+        environment: 'development',
+      },
+      sink: harness.sink,
+      level: 'debug',
+    }),
+    ports: harness.scripted.ports,
+    outbox: harness.outbox,
+    systemActors: TEST_REGISTRY,
+    jobs: options.jobs ?? { intervalMs: 60_000, runBoundMs: 45_000, pageSize: 100 },
+    ...options,
+  });
+  return { ...harness, worker };
+}
+
+/** A canonical envelope of a consumed event (the producer's fields are a fixture's). */
+export function envelope(
+  eventType: string,
+  payload: Record<string, unknown>,
+  fields: Partial<EventEnvelope> = {},
+): EventEnvelope {
+  return {
+    event_id: randomUUID(),
+    event_type: eventType,
+    event_version: 1,
+    aggregate_type: 'Fixture',
+    aggregate_id: randomUUID(),
+    occurred_at: '2026-12-01T12:00:00.000Z',
+    recorded_at: '2026-12-01T12:00:00.100Z',
+    actor_type: 'user',
+    actor_id: randomUUID(),
+    market_id: null,
+    correlation_id: randomUUID(),
+    causation_id: null,
+    payload,
+    metadata: { producer: 'fixture', schema: `${eventType}.v1` },
+    ...fields,
+  };
+}
+
+/** One delivery through the platform marker, in one transaction, as the runner does. */
+export function deliver(
+  database: Database,
+  consumer: EventConsumer,
+  event: EventEnvelope,
+): ReturnType<typeof consumeOnce> {
+  return withContext(() =>
+    database.transaction((tx) =>
+      consumeOnce(tx, { consumer: consumer.name, event }, (handlerTx) =>
+        consumer.handle(handlerTx, event),
+      ),
+    ),
+  );
+}
+
+export const consumerNamed = (list: readonly EventConsumer[], name: string): EventConsumer => {
+  const found = list.find((c) => c.name === name);
+  if (found === undefined) throw new Error(`no consumer ${name}`);
+  return found;
+};
+
+/** A job run context with no stop; `bound` says whether the run bound is reached. */
+export function jobContext(bound = false): JobRunContext {
+  return {
+    signal: new AbortController().signal,
+    correlationId: randomUUID(),
+    runBoundMs: 45_000,
+    boundReached: () => bound,
+  };
 }

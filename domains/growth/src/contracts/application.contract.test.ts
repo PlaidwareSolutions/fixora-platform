@@ -10,16 +10,41 @@ import * as application from './application.js';
 describe('FIX-GROW-002 application entry', () => {
   test('the runtime exports', () => {
     expect(Object.keys(application).sort()).toEqual([
+      // FIX-GROW-004: the consumers, jobs, erasure pass, key expiry and the moved port adapters (D-13)
+      'ACCOUNT_SOURCE_DOMAIN',
       'CAMPAIGN_APPROVE',
       'CAMPAIGN_DRAFT',
       'CAMPAIGN_READ',
       'CAMPAIGN_RUN',
+      'CONTACT_CONSUMERS',
+      'DEFAULT_GROWTH_JOB_SETTINGS',
+      'ERASURE_CONSUMERS',
+      'ERASURE_HARD_DELETE_ACTOR',
+      'EVALUATE_AUDIENCE_JOB',
+      'EVALUATE_AUDIENCE_JOB_NAME',
       'FREQUENCY_POLICY_NAME',
+      'GROWTH_AGGREGATE_OPERATION_CLASS_ID',
+      'GROWTH_AGGREGATE_OPERATION_RETENTION',
       'GROWTH_APPLICATION_ERRORS',
       'GROWTH_ERRORS',
+      'GROWTH_EVENT_ERRORS',
       'GROWTH_PERMISSIONS',
       'GROWTH_RULE_ERRORS',
+      'PROCESS_RECIPIENTS_JOB',
+      'PROCESS_RECIPIENTS_JOB_NAME',
+      'RUN_FAILED_ACTION',
+      'RUN_FAILURE_CODES',
       'composeGrowthApplication',
+      'composeGrowthPorts',
+      'createCampaignStaffGrantsAdapter',
+      'createFrequencyPolicyAdapter',
+      'createGrowthAggregateOperationRetention',
+      'createGrowthWorker',
+      'createMarketingContactAdapter',
+      'createPropertyRegionAdapter',
+      'derivedOperationId',
+      'resweepHorizonMs',
+      'validateGrowthJobSettings',
     ]);
   });
 
@@ -52,7 +77,27 @@ describe('FIX-GROW-002 application entry', () => {
         database: {} as never,
         logger,
         ports: { contact: { readMarketingContact: () => Promise.resolve() } } as never,
+        outbox: { append: () => Promise.resolve() } as never,
       }),
     ).toThrow(/ports must hold contact, region, frequency and staffGrants/);
+  });
+
+  test('a composition without the outbox is refused (FIX-GROW-004 D-3)', () => {
+    const logger = { child: () => logger } as never;
+    const fn = () => Promise.resolve(true);
+    const ports = {
+      contact: { readMarketingContact: fn },
+      region: { readPropertyRegion: fn },
+      frequency: { evaluateFrequency: fn },
+      staffGrants: { lockApproverGrant: fn, proposerStillEligible: fn },
+    } as never;
+    expect(() =>
+      application.composeGrowthApplication({
+        database: {} as never,
+        logger,
+        ports,
+        outbox: undefined as never,
+      }),
+    ).toThrow(/outbox is required \(FIX-GROW-004 D-3\)/);
   });
 });
