@@ -48,7 +48,7 @@
 | No provider call inside a transaction; each transaction one domain | same file, "outside any transaction" (`isInsideTransaction` seen by the fake is false) |
 | AuthorizePayment uses the profile of the payment's payee | `commands.integration.test.ts` (seed by payee; a profile of another payee is not ready) |
 | Route: no key, not idempotent, recent sign-in, `payment.authorize`, body closed, published | `routes/commerce.test.ts`; `staff-routes.test.ts` (`HOMEOWNER_RECENT_ROUTES`) |
-| Matrix: every actor kind; one identical 403; stale sign-in refused | `commerce-matrix.integration.test.ts` (16 routes) |
+| Matrix: every actor kind; one identical 403; stale sign-in refused | `commerce-matrix.integration.test.ts` (17 routes, with FIX-CON-010's row from main) |
 | Over HTTP end to end with the scripted provider | `commerce-routes.integration.test.ts` |
 | Port: `payeeReference` validated; `accountReference` read strictly | `platform/payments` `calls.test.ts`, `answers` tests |
 | Schema: the new table, the profile column and key | `schema.integration.test.ts`, `records-repository.integration.test.ts` |
