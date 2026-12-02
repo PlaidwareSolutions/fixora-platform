@@ -67,3 +67,7 @@ No blocker. Findings and outcomes:
 8. **The execute route sends two notices** (note): kept (the claim and the recorded result are two changes); coalescing bounds the reads.
 
 The reviewer judged that the pass-through needs no new ADR (ADR-0013 option C names proxied streaming as a consequence; no deployable or trust boundary changes; the API still authenticates). It amends FIX-SEC-005 D8 ("every answer read whole"), which D-11 records.
+
+## 7. Security review
+
+A separate security review of the change (authentication and the staff factor and age rule on the streams, a stream outliving its session, a cross-site read through the cookie, header or bearer leakage, notice content, path injection, event framing) kept no finding. Two notes, both inside G-OPSW-014-2: the forwarder's end-of-session timer uses the session end as read when the stream opened, so a renewal that shortens the session leaves the stream to the API's lifetime; and the 204 answer for an unmounted stream tells a caller only that the environment has no stream settings.
