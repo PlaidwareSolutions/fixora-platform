@@ -139,9 +139,13 @@ function recordReports(page: Page): SeenReport[] {
     if (!message.text().startsWith('[fixora report]')) return;
     const value = message.args()[1];
     if (value !== undefined) {
-      void value.jsonValue().then((report: SeenReport) => {
-        seen.push(report);
-      });
+      // a later navigation destroys the context a pending read belongs to: that report is not needed
+      void value.jsonValue().then(
+        (report: SeenReport) => {
+          seen.push(report);
+        },
+        () => undefined,
+      );
     }
   });
   return seen;
