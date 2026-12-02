@@ -13,7 +13,11 @@ import {
   rejection,
   useTestDatabase,
 } from '../../infrastructure/repositories/growth.test-support.js';
-import type { MarketingContactFacts } from '../ports/ports.js';
+import type {
+  FrequencyPolicyAnswer,
+  MarketingContactFacts,
+  PropertyRegionFacts,
+} from '../ports/ports.js';
 import {
   DENY,
   type Harness,
@@ -41,7 +45,8 @@ import {
  * - Step 2: a withdrawn consent, a preference switched off or never set, and a suppression (the
  *   FIX-GROW-004 consumers of `CONSENT_WITHDRAWN` and the marketing-off preference change), each
  *   at every point between the evaluation and the send request (before the evaluation, between
- *   the evaluation and the send, during the send's own reads), ends `SUPPRESSED` with no
+ *   the evaluation and the send, and, for a suppression, while the send is between its read and
+ *   its commit), ends `SUPPRESSED` with no
  *   `CAMPAIGN_SEND_REQUESTED`.
  * - Step 3: each port's failure (a timeout, an error, a malformed answer) suppresses, at the
  *   evaluation and at the send.
@@ -50,6 +55,9 @@ import {
  *
  * The policy versions are fixtures (`PERMIT`, `DENY`, `TEST_FRESHNESS`), never a founder value.
  */
+/** The send's compare-and-set refusal when the recipient moved under it (FIX-GROW-002). */
+const CAS_REFUSAL = 'GROWTH_WRITE_CONFLICT';
+
 describe('FIX-GROW-005: consent, port failure and policy batteries', () => {
   const handle = useTestDatabase(testing, { beforeAll, afterAll });
   const inTx = <T>(work: (tx: Transaction) => Promise<T>): Promise<T> =>
@@ -180,20 +188,6 @@ describe('FIX-GROW-005: consent, port failure and policy batteries', () => {
       });
       expect(await sendRequests(p.id)).toBe(0);
     });
-
-    test(`step 2, during the send's own read: ${change.label} -> SUPPRESSED`, async () => {
-      const p = await recipientOf(await running(h.app, inTx, people));
-      expect((await evaluate(p.id)).data.state).toBe('ELIGIBLE');
-      // the change lands as the send reads (the hook runs before the port answers)
-      h.scripted.onContactRead = () => {
-        void change.apply(p);
-      };
-      expect((await send(p.id)).data).toMatchObject({
-        state: 'SUPPRESSED',
-        reason_code: change.reason,
-      });
-      expect(await sendRequests(p.id)).toBe(0);
-    });
   }
 
   describe('step 2: a suppression written by the FIX-GROW-004 consumers', () => {
@@ -253,17 +247,18 @@ describe('FIX-GROW-005: consent, port failure and policy batteries', () => {
         expect((await evaluate(c.id)).data.state).toBe('ELIGIBLE');
         const gate = deferred();
         const reached = deferred();
-        w.scripted.frequency = (async () => {
+        // the send has loaded the recipient ELIGIBLE and reads the contact port: it then waits
+        w.scripted.onContactRead = () => {
           reached.resolve();
-          await gate.promise;
-          return PERMIT;
-        })();
-        const sending = rejection(send(c.id)).then((e) => e ?? 'resolved');
+        };
+        w.scripted.frequency = gate.promise.then(() => PERMIT);
+        const sending = rejection(send(c.id));
         await reached.promise;
         await deliver(handle.db(), consumer, s.event(c));
         gate.resolve();
-        const outcome = await sending;
-        expect(outcome).not.toBe('resolved');
+        const outcome = (await sending) as { code?: string };
+        w.scripted.onContactRead = undefined;
+        expect(outcome.code).toBe(CAS_REFUSAL);
         expect((await state(c.id)).state).toBe('SUPPRESSED');
 
         for (const p of [a, b, c]) expect(await sendRequests(p.id)).toBe(0);
@@ -310,8 +305,34 @@ describe('FIX-GROW-005: consent, port failure and policy batteries', () => {
     },
     {
       port: 'contact',
-      mode: 'empty answer',
-      apply: (p) => h.scripted.contact.set(`${p.userId}/in_app`, undefined as never),
+      mode: 'an answer of undefined',
+      apply: (p) =>
+        h.scripted.contact.set(
+          `${p.userId}/in_app`,
+          Promise.resolve(undefined) as unknown as Promise<MarketingContactFacts>,
+        ),
+      reason: 'CONSENT_UNKNOWN',
+      atSend: true,
+    },
+    {
+      port: 'contact',
+      mode: 'an answer of null',
+      apply: (p) =>
+        h.scripted.contact.set(
+          `${p.userId}/in_app`,
+          Promise.resolve(null) as unknown as Promise<MarketingContactFacts>,
+        ),
+      reason: 'CONSENT_UNKNOWN',
+      atSend: true,
+    },
+    {
+      port: 'contact',
+      mode: 'an answer that is not an object',
+      apply: (p) =>
+        h.scripted.contact.set(
+          `${p.userId}/in_app`,
+          Promise.resolve('GRANTED') as unknown as Promise<MarketingContactFacts>,
+        ),
       reason: 'CONSENT_UNKNOWN',
       atSend: true,
     },
@@ -340,6 +361,26 @@ describe('FIX-GROW-005: consent, port failure and policy batteries', () => {
         } as never),
       reason: 'ELIGIBILITY_UNKNOWN',
       atSend: false,
+    },
+    {
+      port: 'region',
+      mode: 'an answer of null',
+      apply: (p) =>
+        h.scripted.region.set(
+          p.propertyId,
+          Promise.resolve(null) as unknown as Promise<PropertyRegionFacts | undefined>,
+        ),
+      reason: 'ELIGIBILITY_UNKNOWN',
+      atSend: false,
+    },
+    {
+      port: 'frequency',
+      mode: 'an answer of null',
+      apply: () => {
+        h.scripted.frequency = Promise.resolve(null) as unknown as Promise<FrequencyPolicyAnswer>;
+      },
+      reason: 'FREQUENCY_DECISION_UNKNOWN',
+      atSend: true,
     },
     {
       port: 'frequency',

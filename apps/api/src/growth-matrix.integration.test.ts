@@ -542,11 +542,17 @@ describe('FIX-GROW-005: the Growth authorization matrix (14 routes x 10 actor ki
       }
       expect(await fingerprint()).toBe(before);
       // D-5: within a row every 403 is the same answer; an unknown id answers it too
-      const unknown = {
+      const unknown: Fixture = {
         ...f,
         draftId: randomUUID(),
+        audienceId: randomUUID(),
         validatedId: randomUUID(),
+        validatedVersionId: randomUUID(),
+        scheduledId: randomUUID(),
+        runningId: randomUUID(),
         runId: randomUUID(),
+        recipientId: randomUUID(),
+        segmentId: randomUUID(),
       };
       forbidden.add(
         answer(

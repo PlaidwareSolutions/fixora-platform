@@ -22,6 +22,7 @@ import {
   SCHEDULED_FOR,
   type Staff,
   TEST_FRESHNESS,
+  TEST_REGISTRY,
   composeFor,
   draft,
   job,
@@ -202,7 +203,7 @@ describe('FIX-GROW-005: the command-level authorization matrix and the audit', (
       sourceEventType: 'WORK_COMPLETED',
       occurredAt: new Date(),
     }),
-    updateLifecycleState: (_f, actor) => ({ actor, userId: randomUUID(), state: 'ACTIVE' }),
+    updateLifecycleState: (_f, actor) => ({ actor, userId: randomUUID(), state: 'REGISTERED' }),
   };
 
   /** The staff commands: a user actor only (`userActor`); the others take a system actor too. */
@@ -232,6 +233,18 @@ describe('FIX-GROW-005: the command-level authorization matrix and the audit', (
     expect(await growthTableCount(handle.db())).toBeGreaterThanOrEqual(13);
   });
 
+  /** The actors whose audit rows the fingerprint reads: the staff and every Growth system actor. */
+  const known = () => [
+    people.drafter,
+    people.approver,
+    people.other,
+    ...TEST_REGISTRY.entries
+      .filter((entry) => entry.key.startsWith('growth'))
+      .map((entry) => entry.actor_id),
+  ];
+
+  const readAudit = (actorId: string) => readAuditEvents(handle.db(), { actorId });
+
   const call = (key: Key, input: unknown) =>
     inTx((tx) =>
       (h.app.commands[key] as (tx: Transaction, input: unknown) => Promise<unknown>)(tx, input),
@@ -240,10 +253,12 @@ describe('FIX-GROW-005: the command-level authorization matrix and the audit', (
   for (const key of STAFF_ONLY) {
     test(`step 1, ${key}: a system actor, a shapeless actor and no actor are refused; nothing is written`, async () => {
       const f = await fixture();
-      const before = await growthFingerprint(handle.db());
+      const stranger = randomUUID();
+      const watched = [...known(), stranger];
+      const before = await growthFingerprint(handle.db(), watched, readAudit);
       for (const actor of [
         job,
-        { type: 'system', actorId: randomUUID() },
+        { type: 'system', actorId: stranger },
         { type: 'user' },
         { type: 'user', userId: 'not-a-uuid' },
         { type: 'staff', userId: people.drafter },
@@ -252,26 +267,56 @@ describe('FIX-GROW-005: the command-level authorization matrix and the audit', (
         const error = await rejection(call(key, inputs[key](f, actor)));
         expect(error, `${key} accepted ${JSON.stringify(actor)}`).toBeInstanceOf(TypeError);
       }
-      expect(await growthFingerprint(handle.db())).toBe(before);
+      expect(await growthFingerprint(handle.db(), watched, readAudit)).toBe(before);
     });
   }
 
-  for (const key of SYSTEM_OR_STAFF) {
-    test(`step 1, ${key}: an unregistered system actor and a shapeless actor are refused; nothing is written`, async () => {
+  for (const key of ['evaluateRecipient', 'requestCampaignSend'] as const) {
+    test(`step 1, ${key}: an unregistered system actor and a shapeless actor are refused, nothing is written; the registered job actor then succeeds`, async () => {
       const f = await fixture();
-      const before = await growthFingerprint(handle.db());
+      const stranger = randomUUID();
+      const watched = [...known(), stranger];
+      const before = await growthFingerprint(handle.db(), watched, readAudit);
       for (const actor of [
-        { type: 'system', actorId: randomUUID() },
+        { type: 'system', actorId: stranger },
         { type: 'system', actorId: 'growth.process-campaign-recipients' },
         { type: 'user' },
         undefined,
       ]) {
         const error = await rejection(call(key, inputs[key](f, actor)));
-        expect(error, `${key} accepted ${JSON.stringify(actor)}`).toBeDefined();
+        expect(error, `${key} accepted ${JSON.stringify(actor)}`).toBeInstanceOf(Error);
+        // not a domain decision: the refusal is the actor's (a TypeError or the audit writer's)
+        const code = (error as { code?: unknown }).code;
+        expect(typeof code === 'string' && code.startsWith('GROWTH_')).toBe(false);
       }
-      expect(await growthFingerprint(handle.db())).toBe(before);
+      expect(await growthFingerprint(handle.db(), watched, readAudit)).toBe(before);
+      // the same input with the registered actor is decided: the refusals above were the actor's
+      const decided = (await call(key, inputs[key](f, job))) as { outcome: string };
+      expect(decided.outcome).toBe('changed');
     });
   }
+
+  test('step 1, recordCampaignConversion and updateLifecycleState refuse every actor, the registered job included (OD-W9-10, OD-W9-26 placeholders); the actor cell is moot', async () => {
+    const f = await fixture();
+    const before = await growthFingerprint(handle.db(), known(), readAudit);
+    expect(
+      (
+        (await rejection(
+          call('recordCampaignConversion', inputs.recordCampaignConversion(f, job)),
+        )) as {
+          code: string;
+        }
+      ).code,
+    ).toMatch(/^GROWTH_(ATTRIBUTION_RULE_UNDECIDED|INVALID_STATE_TRANSITION)$/);
+    expect(
+      (
+        (await rejection(call('updateLifecycleState', inputs.updateLifecycleState(f, job)))) as {
+          code: string;
+        }
+      ).code,
+    ).toBe('GROWTH_LIFECYCLE_RULE_UNDECIDED');
+    expect(await growthFingerprint(handle.db(), known(), readAudit)).toBe(before);
+  });
 
   // Step 7: the second-person rule -----------------------------------------------------------------
 
@@ -302,7 +347,7 @@ describe('FIX-GROW-005: the command-level authorization matrix and the audit', (
         campaignVersionId: d.versionId,
       }),
     );
-    const before = await growthFingerprint(handle.db());
+    const before = await growthFingerprint(handle.db(), known(), readAudit);
     const error = await appRejection(
       schedule(
         { campaignId: d.campaignId, version: v.data.version, versionId: d.versionId },
@@ -319,7 +364,7 @@ describe('FIX-GROW-005: the command-level authorization matrix and the audit', (
       ),
     );
     expect(drafterError.code).toBe('GROWTH_APPROVER_IS_DRAFTER');
-    expect(await growthFingerprint(handle.db())).toBe(before);
+    expect(await growthFingerprint(handle.db(), known(), readAudit)).toBe(before);
     // a third person approves
     expect(
       (
@@ -479,23 +524,44 @@ describe('FIX-GROW-005: the command-level authorization matrix and the audit', (
       ].sort((a, b) => String(a[0]).localeCompare(String(b[0]))),
     );
     // every campaign row names the version before and after (FIX-API-004)
-    for (const row of staffRows.filter((r) => r.resource_type === 'campaign')) {
-      const after = row.after_summary as Record<string, unknown>;
-      expect(typeof after.version, row.action).toBe('number');
+    const campaignRows = staffRows
+      .filter((r) => r.resource_type === 'campaign')
+      .sort(
+        (x, y) =>
+          (x.after_summary as { version: number }).version -
+          (y.after_summary as { version: number }).version,
+      );
+    const versions = campaignRows.map((r) => [
+      (r.before_summary as { version?: number } | null)?.version ?? null,
+      (r.after_summary as { version: number }).version,
+    ]);
+    // each row starts at the version the one before it ended at, and moves it on; the last is the pause's
+    for (const [index, [before, after]] of versions.entries()) {
+      if (index > 0) expect(before, campaignRows[index]?.action).toBe(versions[index - 1]?.[1]);
+      expect(after, campaignRows[index]?.action).toBeGreaterThan(before ?? 0);
     }
+    expect(versions.at(-1)?.[1]).toBe(paused.data.version);
     const completion = (await readAuditEvents(handle.db(), { actorId: people.approver })).find(
       (row) => row.action === 'growth.campaign.completed' && row.resource_id === other.campaignId,
     );
     expect(completion?.reason).toBe(at('complete'));
 
     // no content, contact data or person's id in any Growth row (D-9)
-    const all = await handle.db().transaction((tx) =>
-      tx.query<{ row: string }>(
-        `SELECT (to_jsonb(a) - 'actor_id' - 'id' - 'correlation_id' - 'request_id')::text AS row
-           FROM platform.audit_events a WHERE a.action LIKE 'growth.%'`,
-      ),
-    );
-    const text = all.rows.map((r) => r.row).join('\n');
+    const all = [];
+    for (const actorId of known()) all.push(...(await readAuditEvents(handle.db(), { actorId })));
+    expect(all.length).toBeGreaterThanOrEqual(12);
+    const text = all
+      .map((row) =>
+        JSON.stringify([
+          row.action,
+          row.resource_type,
+          row.resource_id,
+          row.before_summary,
+          row.after_summary,
+          row.reason,
+        ]),
+      )
+      .join('\n');
     for (const needle of [
       DISPLAY_NEEDLE,
       AUDIENCE_NEEDLE,
@@ -523,7 +589,9 @@ describe('FIX-GROW-005: the command-level authorization matrix and the audit', (
     walk(root);
     const literals = new Set<string>();
     for (const file of files) {
-      for (const match of readFileSync(file, 'utf8').matchAll(/'(growth\.[a-z_]+\.[a-z_]+)'/g)) {
+      for (const match of readFileSync(file, 'utf8').matchAll(
+        /['"`](growth\.[a-z_]+\.[a-z_]+)['"`]/g,
+      )) {
         literals.add(match[1] ?? '');
       }
     }

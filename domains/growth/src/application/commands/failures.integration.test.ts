@@ -3,6 +3,7 @@ import { randomUUID } from 'node:crypto';
 import * as testing from '@fixora/platform-database/testing';
 import type { Transaction } from '@fixora/platform-database';
 import type { EventEnvelope } from '@fixora/event-types';
+import { readAuditEvents } from '@fixora/platform-audit/testing';
 import { readOutboxEvents } from '@fixora/platform-outbox/testing';
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from 'vitest';
 
@@ -20,12 +21,14 @@ import {
   type Scheduled,
   type Staff,
   TEST_FRESHNESS,
+  TEST_REGISTRY,
   type WorkerHarness,
   composeWorkerFor,
   consumerNamed,
   deliver,
   envelope,
   job,
+  jobContext,
   newStaff,
   running,
   scheduled,
@@ -40,9 +43,10 @@ import { CONTACT_CONSUMERS, ERASURE_CONSUMERS } from './consumers.js';
  * FIX-GROW-005 plan D-10 to D-12 (requirement sections "Events Consumed", "Background Jobs" and
  * "Idempotency, Concurrency") on a real PostgreSQL:
  *
- * - concurrency of the exclusive transitions: two approvals of one version, a start racing a
- *   pause, a pause racing a completion, a staff pause racing the job's run-failure pause, two send
- *   requests for one recipient: exactly one commits, with one event and one audit row;
+ * - concurrency of the exclusive transitions: two approvals of one version, a pause racing a
+ *   completion, a staff pause racing the job's run-failure pause (a pause is legal only from
+ *   `RUNNING`, so a start cannot race a pause), three send requests for one recipient forced to
+ *   overlap: exactly one commits, with one event and one audit row;
  * - a stale `expected_version` on every command that takes one: `VERSION_CONFLICT`, nothing
  *   written; a retried recipient decision answers the committed result and writes nothing;
  * - the duplicate-delivery battery over all six FIX-GROW-004 consumers: delivered twice (the second
@@ -75,17 +79,23 @@ describe('FIX-GROW-005: concurrency, stale versions and duplicate delivery', () 
     (await readOutboxEvents(handle.db(), { aggregateId })).filter(
       (e) => e.event_type === `fixora.growth.${type.toLowerCase()}`,
     ).length;
-  const auditCount = async (resourceId: string, action: string) =>
-    Number(
-      (
-        await inTx((tx) =>
-          tx.query<{ n: string }>(
-            'SELECT count(*)::text AS n FROM platform.audit_events WHERE resource_id = $1 AND action = $2',
-            [resourceId, action],
-          ),
-        )
-      ).rows[0]?.n,
-    );
+  /** Audit rows of a resource and action, read through the platform reader per actor. */
+  const auditCount = async (resourceId: string, action: string, actors: readonly string[]) => {
+    let n = 0;
+    for (const actorId of new Set(actors)) {
+      n += (await readAuditEvents(handle.db(), { actorId })).filter(
+        (row) => row.resource_id === resourceId && row.action === action,
+      ).length;
+    }
+    return n;
+  };
+  /** Every Growth system actor of the test registry: the jobs, the consumers and the test job. */
+  const JOB_ACTORS = TEST_REGISTRY.entries
+    .filter((entry) => entry.key.startsWith('growth'))
+    .map((entry) => entry.actor_id);
+  const actors = () => [people.drafter, people.approver, people.other, ...JOB_ACTORS];
+
+  const readAudit = (actorId: string) => readAuditEvents(handle.db(), { actorId });
 
   // Concurrency -------------------------------------------------------------------------------------
 
@@ -108,27 +118,33 @@ describe('FIX-GROW-005: concurrency, stale versions and duplicate delivery', () 
     const outcome = await settled([approve(people.approver), approve(second)]);
     expect(outcome.fulfilled).toBe(1);
     expect(outcome.codes).toHaveLength(1);
+    expect(['VERSION_CONFLICT', 'GROWTH_INVALID_STATE_TRANSITION']).toContain(outcome.codes[0]);
     expect((await w.app.queries.getCampaign(v.campaignId)).runs).toHaveLength(1);
     expect(await eventsOf(v.campaignId, 'CAMPAIGN_SCHEDULED')).toBe(1);
-    expect(await auditCount(v.campaignId, 'growth.campaign.approved')).toBe(1);
+    expect(await auditCount(v.campaignId, 'growth.campaign.approved', [...actors(), second])).toBe(
+      1,
+    );
   });
 
-  test('a start racing a pause on the version both read: only the start commits', async () => {
-    const s = await scheduled(w.app, inTx, people);
-    const move = (op: 'startCampaignRun' | 'pauseCampaign') =>
+  test("a staff pause racing the job's run-failure pause (OD-W9-24): one pause, one audit row", async () => {
+    // no candidate source is composed: the audience job pauses every running campaign (RUN_FAILED)
+    const r = await running(w.app, inTx, people);
+    const outcome = await settled([
       inTx((tx) =>
-        w.app.commands[op](tx, {
+        w.app.commands.pauseCampaign(tx, {
           actor: staff(people.approver),
-          campaignId: s.campaignId,
-          expectedVersion: s.version,
+          campaignId: r.campaignId,
+          expectedVersion: r.version,
           reason: REASON,
         }),
-      );
-    const outcome = await settled([move('startCampaignRun'), move('pauseCampaign')]);
-    expect(outcome.fulfilled).toBe(1);
-    expect((await w.app.queries.getCampaign(s.campaignId)).state).toBe('RUNNING');
-    expect(await eventsOf(s.campaignId, 'CAMPAIGN_RUN_STARTED')).toBe(1);
-    expect(await auditCount(s.campaignId, 'growth.campaign.paused')).toBe(0);
+      ),
+      withContext(() => w.worker.evaluateCampaignAudienceJob.run(jobContext())),
+    ]);
+    expect(outcome.codes.every((code) => code === 'VERSION_CONFLICT')).toBe(true);
+    expect((await w.app.queries.getCampaign(r.campaignId)).state).toBe('PAUSED');
+    const staffPause = await auditCount(r.campaignId, 'growth.campaign.paused', actors());
+    const jobPause = await auditCount(r.campaignId, 'growth.campaign.run_failed', actors());
+    expect(staffPause + jobPause).toBe(1);
   });
 
   test('a pause racing a completion of a running campaign: exactly one commits', async () => {
@@ -145,8 +161,8 @@ describe('FIX-GROW-005: concurrency, stale versions and duplicate delivery', () 
     const outcome = await settled([move('pauseCampaign'), move('completeCampaign')]);
     expect(outcome.fulfilled).toBe(1);
     expect(outcome.codes).toEqual(['VERSION_CONFLICT']);
-    const paused = await auditCount(r.campaignId, 'growth.campaign.paused');
-    const completed = await auditCount(r.campaignId, 'growth.campaign.completed');
+    const paused = await auditCount(r.campaignId, 'growth.campaign.paused', actors());
+    const completed = await auditCount(r.campaignId, 'growth.campaign.completed', actors());
     expect(paused + completed).toBe(1);
   });
 
@@ -194,11 +210,11 @@ describe('FIX-GROW-005: concurrency, stale versions and duplicate delivery', () 
     w.scripted.frequency = PERMIT;
     expect((await w.app.queries.getRecipientStatus(recipient.id)).state).toBe('SEND_REQUESTED');
     expect(await eventsOf(recipient.id, 'CAMPAIGN_SEND_REQUESTED')).toBe(1);
-    expect(await auditCount(recipient.id, 'growth.recipient.request_send')).toBe(1);
+    expect(await auditCount(recipient.id, 'growth.recipient.request_send', actors())).toBe(1);
     // and a retry afterwards answers the committed result and writes nothing
-    const before = await growthFingerprint(handle.db());
+    const before = await growthFingerprint(handle.db(), actors(), readAudit);
     expect((await send()).outcome).toBe('unchanged');
-    expect(await growthFingerprint(handle.db())).toBe(before);
+    expect(await growthFingerprint(handle.db(), actors(), readAudit)).toBe(before);
   });
 
   // Stale versions ---------------------------------------------------------------------------------
@@ -207,7 +223,7 @@ describe('FIX-GROW-005: concurrency, stale versions and duplicate delivery', () 
     const v = await validated(w.app, inTx, people);
     const s = await scheduled(w.app, inTx, people);
     const r = await running(w.app, inTx, people);
-    const before = await growthFingerprint(handle.db());
+    const before = await growthFingerprint(handle.db(), actors(), readAudit);
     const stale = [
       () =>
         inTx((tx) =>
@@ -270,7 +286,7 @@ describe('FIX-GROW-005: concurrency, stale versions and duplicate delivery', () 
       const error = await appRejection(attempt());
       expect(error.code).toBe('VERSION_CONFLICT');
     }
-    expect(await growthFingerprint(handle.db())).toBe(before);
+    expect(await growthFingerprint(handle.db(), actors(), readAudit)).toBe(before);
   });
 
   // Duplicate delivery -----------------------------------------------------------------------------
@@ -398,10 +414,10 @@ describe('FIX-GROW-005: concurrency, stale versions and duplicate delivery', () 
       const event = b.event(userId, intentId);
       const first = await deliver(handle.db(), consumer, event);
       expect(first.outcome).toBe('applied');
-      const afterFirst = await growthFingerprint(handle.db());
+      const afterFirst = await growthFingerprint(handle.db(), actors(), readAudit);
       expect(await deliver(handle.db(), consumer, event)).toEqual({ outcome: 'duplicate' });
       await withContext(() => handle.db().transaction((tx) => consumer.handle(tx, event)));
-      expect(await growthFingerprint(handle.db())).toBe(afterFirst);
+      expect(await growthFingerprint(handle.db(), actors(), readAudit)).toBe(afterFirst);
 
       // concurrent: one delivery applies, the other is a duplicate
       const other = await personWithCandidate(run);
@@ -415,9 +431,9 @@ describe('FIX-GROW-005: concurrency, stale versions and duplicate delivery', () 
         deliver(handle.db(), consumer, pair),
       ]);
       expect(results.map((r) => r.outcome).sort()).toEqual(['applied', 'duplicate']);
-      const afterPair = await growthFingerprint(handle.db());
+      const afterPair = await growthFingerprint(handle.db(), actors(), readAudit);
       await withContext(() => handle.db().transaction((tx) => consumer.handle(tx, pair)));
-      expect(await growthFingerprint(handle.db())).toBe(afterPair);
+      expect(await growthFingerprint(handle.db(), actors(), readAudit)).toBe(afterPair);
     });
   }
 });

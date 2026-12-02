@@ -428,7 +428,7 @@ Carried from earlier registers and relevant here (references only, section 3): O
 
 ### G-GROW-005-2 A port that never answers holds its job (lead item; raised by the FIX-GROW-005 plan, section 8)
 
-- **Question.** No per-port deadline and no idle-in-transaction timeout exist, so a port that never answers holds the job's transaction and one pooled connection until it answers. Its locks are Growth's only (FIX-GROW-005 D-11), so no service path waits on it. Should a per-port deadline be set?
+- **Question.** No per-port deadline and no idle-in-transaction timeout exist, so a port that never answers holds the job's transaction and one pooled connection until it answers, at the evaluation (region, contact, frequency) and at the send (contact, frequency) alike. Its locks are Growth's only (FIX-GROW-005 D-11), so no service path waits on it. Should a per-port deadline be set?
 - **Blocks.** Nothing. The real region adapter and the candidate source (G-GROW-004-2).
 - **Placeholder.** As built (the FIX-ENG-005 D-7 and FIX-FUL-005 H-F5-1 position). Recommended: a per-port deadline as an engineering setting when the candidate source is composed.
 

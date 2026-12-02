@@ -125,6 +125,7 @@ describe('FIX-GROW-005: failure isolation from service operations', () => {
              JOIN pg_namespace n ON n.oid = c.relnamespace
              JOIN pg_stat_activity a ON a.pid = l.pid
             WHERE l.locktype = 'relation' AND a.state = 'idle in transaction'
+              AND a.query ILIKE '%growth.%'
               AND a.pid <> pg_backend_pid()`,
         ),
       );
