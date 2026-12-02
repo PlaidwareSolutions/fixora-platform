@@ -641,6 +641,7 @@ Raised by `docs/implementation/FIX-MGMT-007-plan.md`. No founder value is set.
 - **Question.** The requirement asks for evaluation evidence from Intelligence and the AI worker's cost against the monthly ceiling beside a candidate version. No evaluation can be recorded or computed (FIX-INT-004 is not built), every count is withheld until the minimum group size is named (OD-W9-15), and no route reads the AI worker's cost record.
 - **Blocks.** FIX-MGMT-007 Part 2, so the requirement stays IN PROGRESS.
 - **Placeholder (fails closed).** No figure is shown or inferred. A proposal carries an evidence reference the server records and does not check; the approver reads the evidence where it is kept. Closing it: FIX-INT-004, a server read of the cost record, then the figures on the screen.
+- **Adopted 2026-12-02 (engineering recommendation, under the owner's standing rule; `docs/01-business/founder-decisions/owner-decision-2026-12-02-g-mgmt-007-1-ai-evidence-reads.md`).** Two new Wave 9 rows supply the reads: FIX-DIAG-012 (a stored record of each billed AI call and a staff read of a month's cost beside the OD-W2-12 ceiling) and FIX-INT-006 (agreement of the AI prediction with the human review for one version set, every figure withheld until OD-W9-15 names the minimum group size). FIX-MGMT-007 Part 2 follows them.
 
 ### G-MGMT-007-2 The first version set and a model switch cannot be proposed from the screen (plan D-6)
 
