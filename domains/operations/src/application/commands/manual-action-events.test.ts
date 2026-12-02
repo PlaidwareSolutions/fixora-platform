@@ -75,6 +75,17 @@ describe('FIX-OPS-004 Part C: the three manual-action events', () => {
     }
   });
 
+  test('an action with no case (the model allows it) still validates, with a null case', async () => {
+    const proposed = await append(
+      manualActionProposedEvent(action('PROPOSED', { opsCaseId: null }), staff, 1),
+    );
+    expect(proposed.payload).toMatchObject({ ops_case_id: null });
+    const failed = await append(
+      manualActionFinishedEvent(action('FAILED', { opsCaseId: null }), staff),
+    );
+    expect(failed.payload).toMatchObject({ ops_case_id: null, state: 'FAILED' });
+  });
+
   test('an action that has not finished has no finish event', () => {
     for (const state of ['PROPOSED', 'AUTHORIZED', 'EXECUTING'] as const) {
       expect(() => manualActionFinishedEvent(action(state), staff), state).toThrow();

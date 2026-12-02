@@ -961,5 +961,38 @@ describe('FIX-OPS-002 Part 2: manual-action commands', () => {
     expect((await eventsOf(action.id)).map((e) => e.type)).toEqual([
       'fixora.operations.manual_action_proposed',
     ]);
+    // the finish's audit row rolled back with it, and the port was called once
+    expect(
+      (await auditsOf(actor.userId))
+        .filter((r) => r.resource_id === action.id)
+        .map((r) => r.action)
+        .sort(),
+    ).toEqual([
+      'operations.manual-action.authorized',
+      'operations.manual-action.execution-started',
+      'operations.manual-action.proposed',
+    ]);
+    expect(callsFor(action.target_id)).toHaveLength(1);
+
+    // the failed path rolls back the same way
+    refuse = 'fixora.operations.manual_action_failed';
+    const refused = await authorized(actor);
+    answers.set('TEST_TAKEOVER', (call) =>
+      Promise.resolve({
+        result: 'REFUSED',
+        outcomeCode: 'OWNING_CODE',
+        executionOperationId: call.idempotencyKey,
+      }),
+    );
+    try {
+      const again = await claim(actor, refused.id, refused.version);
+      expect(await ctx(() => broken.completeManualActionExecution(again.call))).toBe(
+        'AWAITING_RECONCILIATION',
+      );
+    } finally {
+      answers.delete('TEST_TAKEOVER');
+    }
+    expect((await loadAction(refused.id))?.state).toBe('EXECUTING');
+    expect(callsFor(refused.target_id)).toHaveLength(1);
   });
 });
