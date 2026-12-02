@@ -24,6 +24,8 @@ import {
   openUnlinkedItem,
 } from './advance.js';
 import { PROVIDER_WEBHOOK_ACTOR } from './actors.js';
+import type { PayoutRuntime } from './payout-commands.js';
+import { applyPayoutFact, isPayoutFactSubject, lockPayoutRelease } from './payout-facts.js';
 import type { CommerceRuntime } from './runtime.js';
 
 /**
@@ -48,6 +50,9 @@ import type { CommerceRuntime } from './runtime.js';
  *   is applied as the advance applies a call's answer (`applyEstablished`), source `PROVIDER_EVENT`.
  * - on an APPLIED intent: compared, never applied (review MAJOR-2): the same fact again changes
  *   nothing; anything else is a new item naming the event (PC-9: nothing picks one of the two).
+ *
+ * FIX-COM-002 Part 5 (G-COM-002-8): a payout fact joins the release's recorded call, not a payment
+ * intent; with the payout runtime composed it is applied to its release (`payout-facts.ts`).
  *
  * A rule refusal becomes an item; a write conflict or a defect throws, so the receipt rolls back and
  * the provider delivers again (FIX-API-005 D7).
@@ -280,10 +285,12 @@ export async function recordProviderWebhook(
   events: ProviderEventRepository,
   tx: Transaction,
   delivery: PaymentWebhookFact,
+  /** FIX-COM-002 Part 5 (G-COM-002-8): composed, a payout fact is applied to its release. */
+  payouts?: PayoutRuntime,
 ): Promise<ProviderWebhookOutcome> {
   const { eventId, provider, fact, occurredAt } = checked(delivery);
   // the events, the audit rows and the items carry a correlation: the route's, or a fresh one
-  const run = () => record(runtime, events, tx, { eventId, provider, fact, occurredAt });
+  const run = () => record(runtime, events, tx, { eventId, provider, fact, occurredAt }, payouts);
   if (getContext() !== undefined) return run();
   return runWithContext({ correlation_id: runtime.newId() }, run);
 }
@@ -298,6 +305,7 @@ async function record(
     readonly fact: PaymentProviderFact;
     readonly occurredAt: Date;
   },
+  payouts: PayoutRuntime | undefined,
 ): Promise<ProviderWebhookOutcome> {
   const { eventId, provider, fact, occurredAt } = input;
   // the receipt deduplicates by the provider's event id first; this is the domain's own guard
@@ -307,13 +315,22 @@ async function record(
   const ask = fact.ask;
   const intent =
     ask.kind === 'RECORDED' ? await runtime.intents.lockIntent(tx, ask.operationId) : undefined;
+  // FIX-COM-002 Part 5 (G-COM-002-8): a payout fact joins the release's recorded call, not a
+  // payment intent; its release intent is locked as a payment intent is
+  const release =
+    intent === undefined &&
+    ask.kind === 'RECORDED' &&
+    payouts !== undefined &&
+    isPayoutFactSubject(fact.subject)
+      ? await lockPayoutRelease(payouts, tx, ask.operationId)
+      : undefined;
   const event = await events.recordProviderEvent(tx, {
     id: runtime.newId(),
     provider,
     providerEventId: eventId,
     eventKind: `${fact.subject}_${fact.outcome}`,
     providerObjectReference: fact.providerReference,
-    paymentId: intent?.paymentId ?? null,
+    paymentId: intent?.paymentId ?? release?.payout.paymentId ?? null,
     occurredAt,
     receivedAt: runtime.clock(),
   });
@@ -321,6 +338,13 @@ async function record(
   let outcome: Settled;
   if (ask.kind === 'HELD') {
     outcome = settled('HELD');
+  } else if (release !== undefined && payouts !== undefined) {
+    outcome = await applyPayoutFact(payouts, tx, release, fact, {
+      source,
+      providerEventId: event.id,
+      actor: RUN.actor,
+      contradicts: () => contradictsRecordedAnswer(tx, fact),
+    });
   } else if (intent === undefined) {
     // a dispute (no ask), or a call Commerce never asked for (no intent under its operation id)
     outcome = settled('KEPT');
