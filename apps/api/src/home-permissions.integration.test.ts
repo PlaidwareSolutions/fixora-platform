@@ -7,6 +7,7 @@ import { ENGAGEMENT_PERMISSIONS } from '@fixora/domain-engagement/application';
 import { COMMERCE_PERMISSIONS } from '@fixora/domain-commerce/application';
 import { ECOSYSTEM_PERMISSIONS } from '@fixora/domain-ecosystem/application';
 import { OPERATIONS_PERMISSIONS } from '@fixora/domain-operations/application';
+import { INTELLIGENCE_PERMISSIONS } from '@fixora/domain-intelligence/application';
 import { GROWTH_PERMISSIONS } from '@fixora/domain-growth/application';
 import { TRUST_RISK_PERMISSIONS } from '@fixora/domain-trust-risk/application';
 import {
@@ -107,6 +108,8 @@ describe('FIX-HOME-002 permission rows (AC-13)', () => {
         ...ECOSYSTEM_PERMISSIONS.map((declared) => declared.permission.key),
         // FIX-PLAT-010: the three feature-flag rollout keys
         ...FEATURE_FLAG_PERMISSIONS.map((declared) => declared.permission.key),
+        // FIX-INT-002: the four Intelligence analytics keys
+        ...INTELLIGENCE_PERMISSIONS.map((declared) => declared.permission.key),
         // FIX-GROW-002: the four campaign keys
         ...GROWTH_PERMISSIONS.map((declared) => declared.permission.key),
       ].sort(byCodePoint),

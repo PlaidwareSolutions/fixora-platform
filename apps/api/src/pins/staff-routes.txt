@@ -42,6 +42,7 @@ createWorkOrder
 decideClaim
 declineFeatureFlagRollout
 declineRoleChange
+defineAnalyticsMetric
 degradeIntegration
 disableIntegration
 escalateManualDispatch
@@ -51,6 +52,9 @@ executeOpsManualAction
 findUsersByEmail
 generateMatchCandidates
 getAITrace
+getAnalyticsDashboardProjection
+getAnalyticsGeoDensity
+getAnalyticsMetric
 getCampaign
 getCampaignAttributions
 getCampaignRecipientStatus
@@ -67,6 +71,7 @@ getIncident
 getIntegrationStatus
 getLifecycleState
 getMatchCandidates
+getModelEvaluation
 getNotificationDeliveryStatus
 getOpsCase
 getOpsCaseManualActions
@@ -133,6 +138,7 @@ proposeComplaintResolution
 proposeFeatureFlagRollout
 proposeOpsManualAction
 proposeRoleChange
+rebuildAnalyticsProjection
 reconcilePayment
 recordBackgroundCheck
 recordClaimEvidence

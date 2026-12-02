@@ -1381,7 +1381,7 @@ export const RETENTION_CLASSES: RetentionRegistry = Object.freeze([
     reason:
       'FD-14 statement 8 decides the window (a domain operation key is a stored idempotency key: 30 days after recorded_at, as FIX-SUP-004 D-12 and FIX-FUL-004 D-16 read it), but the class stays dark because no expiry operation exists yet: it is activated with { days: 30 }, its operation exported by the domain and bound in apps/worker/src/retention.ts, by one reviewed registry change.',
     blockedBy:
-      'FIX-INT-002 (the expiry operation and its worker binding; FIX-INT-001 plan section 6)',
+      'FIX-INT-004 (the expiry operation and its worker binding, with the first consumer that writes a key; FIX-INT-002 plan D-14 moved it from FIX-INT-002, whose staff commands write none)',
   }),
   // G-SUP-DEL-1 (found 2026-11-29): every other table of the supply schema, deferred (OD-W3-09
   // for the documents, OD-SUP-RET-01 for the rest); the key class above is active (FIX-SUP-004 D-12)

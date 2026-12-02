@@ -116,6 +116,7 @@ import {
   createTechnicianWorkAdapter,
 } from '../composition/commerce.js';
 import { composeFeatureFlagRoutes, composeFlagCatalog } from '../composition/feature-flags.js';
+import { composeIntelligenceRoutes } from '../composition/intelligence.js';
 import { createEventRedeliveries } from '../composition/event-redeliveries.js';
 import { createPlatformRecordReads } from '../composition/platform-records.js';
 import { createIncidentWorkOrderReader } from '../composition/incident-work-order.js';
@@ -951,6 +952,8 @@ export async function startE2eApi(): Promise<{ close(): Promise<void> }> {
               }),
             }),
           },
+          // FIX-INT-002: the Intelligence staff routes, as the bootstrap (no minimum group size)
+          intelligence: composeIntelligenceRoutes({ database, logger }),
           // FIX-GROW-002: the Growth routes, as the bootstrap (ports on the decision pool)
           growth: {
             application: composeGrowthApplication({

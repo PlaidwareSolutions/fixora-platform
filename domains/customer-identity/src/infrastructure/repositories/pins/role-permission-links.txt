@@ -70,6 +70,10 @@ ops_agent technician.eligibility.read
 ops_agent technician.read
 ops_agent user.contact.reveal
 ops_agent user.read
+platform_admin analytics-evaluation.read
+platform_admin analytics-metric.define
+platform_admin analytics-projection.rebuild
+platform_admin analytics.read
 platform_admin audit-event.read
 platform_admin audit-event.reveal
 platform_admin background-check.record
