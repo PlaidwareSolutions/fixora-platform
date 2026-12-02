@@ -55,6 +55,7 @@ CREATE TRIGGER message_templates_class_guard_update
   BEFORE UPDATE ON engagement.message_templates
   FOR EACH ROW EXECUTE FUNCTION engagement.message_templates_class_guard();
 
+-- Column comments mark sensitive columns only (FIX-ENG-001 D-17); the classes are notes here.
 -- A notice's class is its template's: a promotional notice renders only a promotional template and a
 -- transactional notice only a transactional one (D-2). Written once.
 CREATE FUNCTION engagement.notifications_class_guard() RETURNS trigger
@@ -74,7 +75,8 @@ BEGIN
     FROM engagement.template_versions v
     JOIN engagement.message_templates t ON t.id = v.message_template_id
    WHERE v.id = NEW.template_version_id;
-  IF template_class IS DISTINCT FROM NEW.message_class THEN
+  -- no such version: the foreign key refuses it (invariant 4 keeps its own constraint name)
+  IF FOUND AND template_class IS DISTINCT FROM NEW.message_class THEN
     RAISE EXCEPTION 'engagement.notifications the message class is the template''s'
       USING ERRCODE = 'check_violation', CONSTRAINT = 'notifications_message_class_template';
   END IF;
@@ -86,8 +88,8 @@ CREATE TRIGGER notifications_class_guard
   BEFORE INSERT OR UPDATE ON engagement.notifications
   FOR EACH ROW EXECUTE FUNCTION engagement.notifications_class_guard();
 
-COMMENT ON COLUMN engagement.message_templates.message_class IS 'INTERNAL: TRANSACTIONAL or PROMOTIONAL (FIX-ENG-007 D-2); written once.';
-COMMENT ON COLUMN engagement.notifications.message_class IS 'INTERNAL: TRANSACTIONAL or PROMOTIONAL, equal to the template''s (FIX-ENG-007 D-2); written once.';
+-- engagement.message_templates.message_class: INTERNAL: TRANSACTIONAL or PROMOTIONAL (FIX-ENG-007 D-2); written once.
+-- engagement.notifications.message_class: INTERNAL: TRANSACTIONAL or PROMOTIONAL, equal to the template's (FIX-ENG-007 D-2); written once.
 COMMENT ON FUNCTION engagement.message_templates_class_guard() IS 'FIX-ENG-007 D-2: a template''s message class is written once.';
 COMMENT ON FUNCTION engagement.notifications_class_guard() IS 'FIX-ENG-007 D-2: a notice''s message class equals its template''s and is written once.';
 
@@ -123,7 +125,7 @@ CREATE TRIGGER notifications_final_reason_guard_update
   BEFORE UPDATE ON engagement.notifications
   FOR EACH ROW EXECUTE FUNCTION engagement.notifications_final_reason_guard();
 
-COMMENT ON COLUMN engagement.notifications.final_reason IS 'INTERNAL: why the notice ended FAILED_FINAL (a closed code), written once with that move (FIX-ENG-007 D-6); never logged with a person.';
+-- engagement.notifications.final_reason: INTERNAL: why the notice ended FAILED_FINAL (a closed code), written once with that move (FIX-ENG-007 D-6); never logged with a person.
 COMMENT ON FUNCTION engagement.notifications_final_reason_guard() IS 'FIX-ENG-007 D-6: the final reason is written once, with the move into FAILED_FINAL.';
 
 -- 3. Suppression scope ---------------------------------------------------------------------------
@@ -133,7 +135,7 @@ ALTER TABLE engagement.suppressions
   ADD COLUMN scope text NOT NULL DEFAULT 'ALL'
     CONSTRAINT suppressions_scope_check CHECK (scope IN ('ALL', 'MARKETING'));
 
-COMMENT ON COLUMN engagement.suppressions.scope IS 'INTERNAL: ALL (every notice on the channel) or MARKETING (promotional notices only: a marketing suppression never stops a service notice, FIX-ENG-007 D-9).';
+-- engagement.suppressions.scope: INTERNAL: ALL (every notice on the channel) or MARKETING (promotional notices only: a marketing suppression never stops a service notice, FIX-ENG-007 D-9).
 
 -- 4. Promotional sends ---------------------------------------------------------------------------
 
@@ -233,6 +235,6 @@ CREATE TRIGGER promotional_sends_no_truncate
 
 COMMENT ON TABLE engagement.promotional_sends IS 'CONFIDENTIAL: one Growth send request (CAMPAIGN_SEND_REQUESTED) as Engagement delivers it, settled once (FIX-ENG-007 D-5, D-6); deleted only by account erasure.';
 COMMENT ON COLUMN engagement.promotional_sends.recipient_user_id IS 'CONFIDENTIAL: the Customer & Identity user the campaign asked to reach; never logged.';
-COMMENT ON COLUMN engagement.promotional_sends.campaign_recipient_id IS 'INTERNAL: the Growth campaign recipient (a bare id); the key of the send.';
-COMMENT ON COLUMN engagement.promotional_sends.settled_outcome IS 'INTERNAL: DELIVERED, REFUSED or FAILED, written once with settled_at (FIX-ENG-007 D-6).';
+-- engagement.promotional_sends.campaign_recipient_id: INTERNAL: the Growth campaign recipient (a bare id); the key of the send.
+-- engagement.promotional_sends.settled_outcome: INTERNAL: DELIVERED, REFUSED or FAILED, written once with settled_at (FIX-ENG-007 D-6).
 COMMENT ON FUNCTION engagement.promotional_sends_guard() IS 'FIX-ENG-007 D-5, D-6: identity fixed; the settlement written once.';
