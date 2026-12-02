@@ -11,6 +11,7 @@ import {
   FAILED_MARKER,
   batchBody,
   buildBatch,
+  migrationVersions,
   parseBatchBody,
 } from './merge-queue-batch.mjs';
 import { REPORT_PATH } from './merge-queue-resolve.mjs';
@@ -39,7 +40,7 @@ function setup() {
     execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t', ...args], {
       cwd,
       encoding: 'utf8',
-      stdio: ['ignore', 'pipe', 'ignore'],
+      stdio: ['ignore', 'pipe', 'pipe'],
     }).trim();
   const origin = join(top, 'origin.git');
   const work = join(top, 'work');
@@ -70,6 +71,8 @@ function setup() {
     3: branch('feat/3', { 'shared.txt': 'three\n' }),
     4: branch('feat/4', { 'shared.txt': 'four\n' }),
     5: branch('feat/5', { 'five.txt': '5\n' }, true),
+    6: branch('feat/6', { 'platform/database/migrations/0002_six.sql': 'select 6;\n' }),
+    7: branch('feat/7', { 'platform/database/migrations/0002_seven.sql': 'select 7;\n' }),
   };
   const repo = join(top, 'repo');
   execFileSync('git', ['clone', '-q', origin, repo], { stdio: 'ignore' });
@@ -77,7 +80,7 @@ function setup() {
   writeFileSync(reconcile, FAKE_RECONCILE);
   const member = (n) => ({ number: n, headRef: `feat/${String(n)}`, headSha: heads[n] });
   const worktrees = () => g(repo, 'worktree', 'list').split('\n').length;
-  return { top, origin, repo, mainSha, heads, member, reconcile, worktrees, g };
+  return { top, origin, repo, work, mainSha, heads, member, reconcile, worktrees, g };
 }
 
 const call = async (s, numbers, over = {}) =>
@@ -181,6 +184,47 @@ test('with a pull request opened, the ledger names it in a commit pushed on top'
   const failed = await call(setup(), [1, 2], { openPull: async () => null });
   assert.equal(failed.built, false);
   assert.equal(failed.branch, `${BATCH_PREFIX}1-2`);
+});
+
+test('two members adding the same migration version are never batched together', async () => {
+  const s = setup();
+  const out = await call(s, [1, 6, 7]);
+  assert.equal(out.built, true);
+  assert.deepEqual(
+    out.members.map((m) => m.number),
+    [1, 6],
+  );
+  assert.match(out.stopped, /#7 adds migration 2, which an earlier member also adds/);
+  // a member whose version main already has (another lane merged it first) is left out too
+  s.g(s.work, 'checkout', '-q', '-B', 'main', s.mainSha);
+  mkdirSync(join(s.work, 'platform/database/migrations'), { recursive: true });
+  writeFileSync(join(s.work, 'platform/database/migrations/0003_main.sql'), 'select 3;\n');
+  s.g(s.work, 'add', '.');
+  s.g(s.work, 'commit', '-qm', 'main takes 0003');
+  s.g(s.work, 'push', '-q', 'origin', 'main');
+  const mainSha = s.g(s.work, 'rev-parse', 'HEAD');
+  s.g(s.work, 'checkout', '-q', '-B', 'feat/8', s.mainSha);
+  mkdirSync(join(s.work, 'platform/database/migrations'), { recursive: true });
+  writeFileSync(join(s.work, 'platform/database/migrations/0003_eight.sql'), 'select 8;\n');
+  s.g(s.work, 'add', '.');
+  s.g(s.work, 'commit', '-qm', 'eight');
+  s.g(s.work, 'push', '-q', 'origin', 'feat/8');
+  const eight = { number: 8, headRef: 'feat/8', headSha: s.g(s.work, 'rev-parse', 'HEAD') };
+  const behind = await call(s, [], { mainSha, members: [s.member(1), s.member(2), eight] });
+  assert.deepEqual(
+    behind.members.map((m) => m.number),
+    [1, 2],
+  );
+  assert.match(behind.stopped, /#8 adds migration 3, which main already has/);
+  const pair = await call(s, [6, 7], { mainSha });
+  assert.equal(pair.built, false);
+  assert.match(pair.reason, /migration 2/);
+  assert.deepEqual(
+    migrationVersions(
+      'platform/database/migrations/0124_a.sql\nplatform/database/migrations/README.md\nother/0124_b.sql\n',
+    ),
+    ['124'],
+  );
 });
 
 describe('batch body', () => {

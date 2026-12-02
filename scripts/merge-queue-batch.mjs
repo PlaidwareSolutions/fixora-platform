@@ -42,6 +42,18 @@ export const BATCH_MARKER = 'merge-queue-batch';
 /** Added to a batch pull request's body when its CI failed, so its members go one at a time. */
 export const FAILED_MARKER = '<!-- merge-queue-batch-failed -->';
 
+/** Where migrations live; a file's version is its leading digits (`pnpm db:validate` rule). */
+export const MIGRATIONS = 'platform/database/migrations/';
+
+/** Versions of the migration files named in `git diff --name-only` output. */
+export function migrationVersions(names) {
+  return String(names)
+    .split('\n')
+    .map((name) => /^platform\/database\/migrations\/(\d+)_[^/]*$/.exec(name.trim())?.[1])
+    .filter((v) => v !== undefined)
+    .map((v) => String(Number(v)));
+}
+
 const SHA = /^[0-9a-f]{40}$/;
 const REF = /^[\w./-]+$/;
 const MARKERS = /^(<{7}|>{7})(\s|$)|^={7}\s?$/m;
@@ -156,7 +168,28 @@ export async function buildBatch({
     added = true;
     const included = [];
     let stopped = '';
+    // versions main already has, then those each included member adds
+    const onMain = new Set(
+      migrationVersions(git(['ls-tree', '--name-only', mainSha, '--', MIGRATIONS]).stdout),
+    );
+    const taken = new Set(onMain);
     for (const m of members) {
+      // two lanes often take the same next migration number; such a pair would only fail CI
+      const versions = migrationVersions(
+        git([
+          'diff',
+          '--name-only',
+          '--diff-filter=A',
+          `${mainSha}...${m.headSha}`,
+          '--',
+          MIGRATIONS,
+        ]).stdout,
+      );
+      const clash = versions.find((v) => taken.has(v));
+      if (clash !== undefined) {
+        stopped = `#${String(m.number)} adds migration ${clash}, which ${onMain.has(clash) ? 'main already has' : 'an earlier member also adds'}`;
+        break;
+      }
       const links = git(['ls-tree', '-r', m.headSha]).stdout.split('\n');
       if (links.some((line) => line.startsWith('120000 '))) {
         stopped = `#${String(m.number)} holds symbolic links`;
@@ -188,6 +221,7 @@ export async function buildBatch({
         }
       }
       included.push(m);
+      for (const v of versions) taken.add(v);
     }
     if (included.length < 2) {
       return {
