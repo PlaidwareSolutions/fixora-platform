@@ -11,6 +11,7 @@ import type { CaseRefusal } from '../../lib/cases/refusals';
 import {
   type CaseRead,
   useCase,
+  useCaseAge,
   useCaseDeps,
   useManualActions,
   useStaff,
@@ -22,6 +23,7 @@ import { ShellContext, useShell } from '../../lib/shell-context';
 import { shortRef, when } from '../review/labels';
 import { NotForRealData } from '../review/not-for-real-data';
 import { AuditHistorySection } from './audit-history';
+import { CaseAgeSection } from './case-age';
 import { CaseNotice } from './case-notice';
 import { ManualActionsSection } from './manual-actions';
 import { TimelineSection } from './timeline-section';
@@ -215,11 +217,15 @@ export function CaseWorkspace({ caseId }: { readonly caseId: string }) {
   const busy = caseBusy || actions.busy;
   const refreshActions = actions.refresh;
   const refreshTimeline = timeline.read.refresh;
+  // FIX-OPSW-013 D-1: the server's measure of the case's age, read with the case; never a gate
+  const age = useCaseAge(caseId);
+  const refreshAge = age.refresh;
   const refresh = useCallback(() => {
     refreshCase();
     refreshActions();
     refreshTimeline();
-  }, [refreshCase, refreshActions, refreshTimeline]);
+    refreshAge();
+  }, [refreshCase, refreshActions, refreshTimeline, refreshAge]);
   const deps = useCaseDeps();
   const shell = useShell();
   const { reporter, session, notices } = useServices();
@@ -312,6 +318,7 @@ export function CaseWorkspace({ caseId }: { readonly caseId: string }) {
             <CaseNotice refusal={state.stale} />
           ) : null}
           <CaseDetails view={view} userId={shell.userId} />
+          <CaseAgeSection age={age} />
           <ShellContext.Provider value={{ ...shell, staleLists: actionsOff, readingAgain: busy }}>
             {/* review M-1: a re-read that changes the version or the holder is a new set of panels, so a
                 confirmation started on what was read before is dropped and never sent at the new

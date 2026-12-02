@@ -970,6 +970,20 @@ Raised by `docs/implementation/FIX-OPS-006-plan.md` (2026-12-02). No founder, le
 - **Gap.** Fulfillment's assign reads Supply and the policy source, and each can answer "unavailable" (retryable). The port reads that as an unknown answer and the action stays `EXECUTING` with nothing committed; no command reconciles it (G-OPS-003-3), and the screen does not offer the kind again on that case meanwhile.
 - **Placeholder (as built).** As every unknown answer: the action stays `EXECUTING` for a person. The direct assign on the dispatch workbench remains available.
 
+## 27. Raised at planning: FIX-OPSW-013 (SLA-at-risk visibility)
+
+### G-OPSW-013-1 No at-risk status exists to show (owner; raised by `docs/implementation/FIX-OPSW-013-plan.md`, D-4)
+
+- **Gap.** OD-W8-05 was decided B (age only): no FD-15 target is named, `GetSLAStatus` answers an age and no status, and `SLAMonitor` is not scheduled. The requirement's second flow step ("the server's at-risk status") has nothing to show.
+- **What would close it.** The owner names the targets (OD-W8-05); the Operations domain then answers the status in `GetSLAStatus` and the queue reads, and the screens show what the server says.
+- **Placeholder (as built).** Age only, from the server's measure; no mark, band, colour or goal anywhere.
+
+### G-OPSW-013-2 The queue screens word ages against the browser's clock (engineering; raised by the FIX-OPSW-013 review, item 5)
+
+- **Gap.** `ListOpsQueues` and `listOpsQueueCases` answer the opened time and no server-measured age, so the queue screens (FIX-OPSW-002, `ageOf`) word the age from the browser's clock. The case's own section (FIX-OPSW-013) uses the server's `age_seconds`. A browser with a wrong clock shows a queue age that differs from the case's.
+- **What would close it.** The Operations queue reads answer `age_seconds` with `measured_at` (a contract change of the Operations domain), and the queue screens show that.
+- **Placeholder (as built).** Unchanged queue screens: the age there is display wording only, carries no mark and decides nothing.
+
 ## 31. Raised at planning: FIX-OPSW-009 (complaint/claim workbench, Part 1: claims)
 
 ### G-OPSW-009-1 No approved claim outcome list (owner list; raised by `docs/implementation/FIX-OPSW-009-plan.md`, F4, D-7)

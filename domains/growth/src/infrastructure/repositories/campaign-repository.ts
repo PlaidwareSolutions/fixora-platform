@@ -576,6 +576,31 @@ export function createCampaignRepository(): CampaignRepository {
       );
       return Object.freeze(rows.map(toCampaign));
     },
+
+    async listCampaigns(tx: Transaction, limit, afterId) {
+      const operation = 'listCampaigns';
+      assertTransaction(tx, operation);
+      assertThat(
+        Number.isSafeInteger(limit) && limit >= 1 && limit <= 500,
+        operation,
+        'limit',
+        'an integer from 1 to 500',
+      );
+      assertThat(
+        afterId === undefined || isUuid(afterId),
+        operation,
+        'afterId',
+        'a lowercase uuid',
+      );
+      const { rows } = await tx.query<CampaignRow>(
+        `SELECT ${CAMPAIGN_COLUMNS} FROM growth.campaigns
+         WHERE $2::uuid IS NULL
+            OR (created_at, id) < (SELECT created_at, id FROM growth.campaigns WHERE id = $2::uuid)
+         ORDER BY created_at DESC, id DESC LIMIT $1`,
+        [limit, afterId ?? null],
+      );
+      return Object.freeze(rows.map(toCampaign));
+    },
   });
 }
 
