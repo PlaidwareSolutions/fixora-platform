@@ -28,7 +28,7 @@ import { assertTransaction, saveVersioned, writeOne } from './sql.js';
  * legal, and whether the authorizer must differ from the proposer, are FIX-OPS-003's.
  */
 
-const COLUMNS = `id, ops_case_id, action_kind, target_type, target_id, reason_code,
+const COLUMNS = `id, ops_case_id, action_kind, target_type, target_id, reason_code, recorded_input,
   proposed_by_user_id, proposed_at, state, state_changed_at, authorized_by_user_id, authorized_at,
   execution_operation_id, execution_started_at, outcome_code, finished_at, version, created_at,
   updated_at`;
@@ -40,6 +40,7 @@ interface ActionRow extends QueryRow {
   readonly target_type: string;
   readonly target_id: string;
   readonly reason_code: string;
+  readonly recorded_input: Readonly<Record<string, string | number>>;
   readonly proposed_by_user_id: string;
   readonly proposed_at: Date;
   readonly state: ManualActionState;
@@ -63,6 +64,7 @@ const toAction = (row: ActionRow): ManualAction =>
     targetType: row.target_type,
     targetId: row.target_id,
     reasonCode: row.reason_code,
+    recordedInput: Object.freeze({ ...row.recorded_input }),
     proposedByUserId: row.proposed_by_user_id,
     proposedAt: row.proposed_at,
     state: row.state,
@@ -105,14 +107,16 @@ export function createManualActionRepository(): ManualActionRepository {
       assertThat(isCode(input.targetType), operation, 'targetType', 'an upper-case code');
       assertThat(isUuid(input.targetId), operation, 'targetId', 'a lowercase uuid');
       assertThat(isCode(input.reasonCode), operation, 'reasonCode', 'an upper-case code');
+      const recordedInput = input.recordedInput ?? {};
+      assertThat(isRecord(recordedInput), operation, 'recordedInput', 'an object');
       assertThat(isUuid(input.proposedByUserId), operation, 'proposedByUserId', 'a lowercase uuid');
       assertThat(isDate(input.proposedAt), operation, 'proposedAt', 'a valid Date');
       const row = await writeOne<ActionRow>(
         tx,
         operation,
         `INSERT INTO operations.manual_actions (id, ops_case_id, action_kind, target_type,
-           target_id, reason_code, proposed_by_user_id, proposed_at)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8) RETURNING ${COLUMNS}`,
+           target_id, reason_code, proposed_by_user_id, proposed_at, recorded_input)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9::jsonb) RETURNING ${COLUMNS}`,
         [
           id,
           opsCaseId,
@@ -122,6 +126,7 @@ export function createManualActionRepository(): ManualActionRepository {
           input.reasonCode,
           input.proposedByUserId,
           input.proposedAt,
+          JSON.stringify(recordedInput),
         ],
       );
       return toAction(row);
