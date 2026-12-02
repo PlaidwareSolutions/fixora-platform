@@ -98,6 +98,7 @@ import {
   getScopeHistory,
   getServiceOutcome,
   getTechnicianFindings,
+  getWorkTasks,
   getWorkOrder,
   listMyWorkOrders,
   listPendingScopeChanges,
@@ -139,6 +140,7 @@ import type {
   CustomerApprovalStatusDto,
   EndedAssignmentWorkOrderListDto,
   InstalledPartsDto,
+  WorkTasksDto,
   PendingScopeChangeListDto,
   ScopeHistoryDto,
   ServiceOutcomeViewDto,
@@ -366,6 +368,7 @@ export interface ServiceApplication {
       id: string,
     ) => Promise<TechnicianFindingsDto>;
     readonly getInstalledParts: (viewer: WorkOrderViewer, id: string) => Promise<InstalledPartsDto>;
+    readonly getWorkTasks: (viewer: WorkOrderViewer, id: string) => Promise<WorkTasksDto>;
     readonly getCompletionEvidence: (
       viewer: WorkOrderViewer,
       id: string,
@@ -542,6 +545,8 @@ export function composeServiceApplication(deps: ServiceApplicationDeps): Service
       ),
     getInstalledParts: async (viewer, id) =>
       forRequestCreator(runtime, await read((tx) => getInstalledParts(runtime, tx, viewer, id))),
+    // FIX-TECH-022 D-3: technician only; a household viewer is refused inside the query
+    getWorkTasks: (viewer, id) => read((tx) => getWorkTasks(runtime, tx, viewer, id)),
     getCompletionEvidence: (viewer, id) =>
       read((tx) => getCompletionEvidence(runtime, tx, viewer, id)),
     // FIX-HO-014 Part 2: the creator step, then whether the creator may sign off now, after it closed

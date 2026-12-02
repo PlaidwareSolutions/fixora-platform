@@ -190,6 +190,7 @@ getWorkOrder
 getWorkOrderAsStaff
 getWorkOrderAsTechnician
 getWorkOrderReview
+getWorkTasksAsTechnician
 grantConsent
 grantPartnerEntitlement
 grantPropertyAccess

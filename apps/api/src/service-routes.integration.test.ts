@@ -1267,6 +1267,85 @@ describe('FIX-SVC-002: the Service Execution routes with the real Authorizer', (
     ).toBe(401);
   });
 
+  test('FIX-TECH-022 D-3: the task read over HTTP lists every task with no price, names the version a task is recorded under, and every non-participant answers exactly like the Authorizer deny', async () => {
+    const own = await create((await seedAssigned(technicianId)).assignmentId);
+    const base = `/technician/work-orders/${own.id}`;
+    let v = own.version;
+    const move = async (operationId: string, path: string, body: Record<string, unknown> = {}) => {
+      const response = await call(operationId, 'POST', `${base}${path}`, technician.principal, {
+        expected_version: v,
+        ...body,
+      });
+      expect(response.status, `${operationId} ${JSON.stringify(response.body)}`).toBeLessThan(300);
+      v = workOrder(response).version;
+      return response;
+    };
+    const tasksRead = async (who: Principal = technician.principal, id = own.id) =>
+      call('getWorkTasksAsTechnician', 'GET', `/technician/work-orders/${id}/tasks`, who);
+    interface Tasks {
+      tasks: Record<string, unknown>[];
+      work_order_version: number;
+      can_record_task: boolean;
+      scope_version_id: string | null;
+    }
+    const data = (response: { body: unknown }) => (response.body as { data: Tasks }).data;
+    const created = await tasksRead();
+    expect(created.status, JSON.stringify(created.body)).toBe(200);
+    expect(data(created)).toEqual({
+      work_order_id: own.id,
+      tasks: [],
+      work_order_version: v,
+      can_record_task: false, // CREATED: the state rule refuses a task
+      scope_version_id: null,
+    });
+    await move('acceptWorkOrder', '/accept');
+    await move('confirmScopeV2', '/scope/confirm/v2', {
+      work_description: 'Replace the trap.',
+      price: FIRST_PRICE,
+    });
+    await move('startWork', '/start');
+    const open = data(await tasksRead());
+    expect(open).toMatchObject({ work_order_version: v, can_record_task: true });
+    expect(open.scope_version_id).toMatch(/^[0-9a-f-]{36}$/);
+    const first = await move('recordWorkTask', '/tasks', {
+      scope_version_id: open.scope_version_id,
+      description: 'Replaced the trap.',
+      completed_at: new Date().toISOString(),
+    });
+    const read = data(await tasksRead());
+    expect(read.tasks).toEqual([(first.body as { data: { work_task: unknown } }).data.work_task]);
+    expect(read).toMatchObject({
+      work_order_version: v,
+      can_record_task: true,
+      scope_version_id: open.scope_version_id,
+    });
+    // OD-W5-04: no money field anywhere in the read
+    expect(JSON.stringify(read)).not.toMatch(/price|amount|cost|currency|minor/i);
+
+    // lesson 1: one byte-identical refusal for every non-participant
+    const deny = answer(await tasksRead(rival.principal));
+    expect(deny.status).toBe(403);
+    expect(deny.keys).toEqual(['error', 'meta']);
+    expect((deny.error as { code: string }).code).toBe('AUTH_FORBIDDEN');
+    const answers = [
+      answer(await tasksRead(technician.principal, randomUUID())),
+      answer(await tasksRead(colleague.principal)),
+      answer(await tasksRead(owner.principal)),
+      answer(await tasksRead(stranger)),
+    ];
+    const ended = await seedAssigned(colleagueTechnicianId);
+    const endedWorkOrder = await create(ended.assignmentId);
+    await sql(
+      "UPDATE fulfillment.assignments SET ended_at = now(), end_reason = 'REQUEST_CANCELLED' WHERE id = $1",
+      [ended.assignmentId],
+    );
+    answers.push(answer(await tasksRead(colleague.principal, endedWorkOrder.id)));
+    for (const one of answers) expect(one).toEqual(deny);
+    expect((await call('getWorkTasksAsTechnician', 'GET', `${base}/tasks`, undefined)).status).toBe(
+      401,
+    );
+  });
+
   test('FIX-TECH-010 D-3: the evidence read over HTTP states what the upload accepts and the configured limits, holds no key or link, and every non-participant answers exactly like the Authorizer deny', async () => {
     const own = await create((await seedAssigned(technicianId)).assignmentId);
     const base = `/technician/work-orders/${own.id}`;

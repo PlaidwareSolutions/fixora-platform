@@ -18,7 +18,7 @@ import { type Company, type Person, SupplyWorld } from './test-support/supply-wo
 /**
  * FIX-SVC-005 (plan D-1 to D-5, D-10 to D-12; section 3): every Service Execution route against
  * every actor kind over the real HTTP pipeline, the real PostgreSQL and the real Customer & Identity
- * `Authorizer` with the migrated seeds (migration 0056). One row per route (42; FIX-HO-014 added getTechnicianFindingsAsHomeowner and getInstalledPartsAsHomeowner, FIX-SVC-007 added listNeedsPersonRecords and listRefusedCompletions, FIX-TECH-011 added getInstalledPartsAsTechnician, G-TECH-009-1 listUnconfirmedRejectionPaths, OD-SVC-003-02 listEndedAssignmentWorkOrders and closeWorkOrderAfterAssignmentEnded, FIX-TECH-021 confirmScopeV2 and requestScopeChangeV2). Every actor kind
+ * `Authorizer` with the migrated seeds (migration 0056). One row per route (42; FIX-HO-014 added getTechnicianFindingsAsHomeowner and getInstalledPartsAsHomeowner, FIX-SVC-007 added listNeedsPersonRecords and listRefusedCompletions, FIX-TECH-011 added getInstalledPartsAsTechnician, G-TECH-009-1 listUnconfirmedRejectionPaths, OD-SVC-003-02 listEndedAssignmentWorkOrders and closeWorkOrderAfterAssignmentEnded, FIX-TECH-021 confirmScopeV2 and requestScopeChangeV2, FIX-TECH-022 getWorkTasksAsTechnician). Every actor kind
  * meets every route: the row names who is ALLOWED and what an allowed call answers; every other kind
  * is DENIED (401 anonymous, the staff session codes on the staff routes for a weak staff session,
  * otherwise the one non-participant block) and no denial may write anything. Within a row every 403
@@ -513,6 +513,8 @@ describe('FIX-SVC-005 the Service Execution authorization matrix (42 routes x 14
         ['getTechnicianFindings', '/findings'],
         // FIX-TECH-011 D-3
         ['getInstalledPartsAsTechnician', '/parts'],
+        // FIX-TECH-022 D-3
+        ['getWorkTasksAsTechnician', '/tasks'],
         ['getCompletionEvidence', '/evidence'],
       ] as const
     ).map(([operationId, suffix]): Row => ({
