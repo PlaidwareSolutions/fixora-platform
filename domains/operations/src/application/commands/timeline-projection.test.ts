@@ -85,6 +85,9 @@ const envelope = (eventType: string, payload: unknown, version = 1): EventEnvelo
     payload,
   }) as unknown as EventEnvelope;
 
+/** `platform/observability` `LABEL_VALUE`: a metric label value is at most 64 characters. */
+const METRIC_LABEL_VALUE = /^[a-z0-9][a-z0-9._-]{0,63}$/i;
+
 describe('FIX-OPS-004 D-14: the sources', () => {
   test('equal the registered events of other domains that name a case subject', () => {
     expect(
@@ -111,9 +114,11 @@ describe('FIX-OPS-004 D-14: the sources', () => {
     for (const name of names) {
       expect(name).toMatch(CONSUMER_NAME_PATTERN);
       expect(name.length).toBeLessThanOrEqual(MAX_CONSUMER_NAME_LENGTH);
+      // the worker labels its consumer metrics with the name (`platform-observability` label grammar)
+      expect(name).toMatch(METRIC_LABEL_VALUE);
     }
     expect(timelineConsumerName('fixora.marketplace_fulfillment.job_offered')).toBe(
-      'operations.timeline.marketplace_fulfillment.job_offered',
+      'ops-timeline.marketplace_fulfillment.job_offered',
     );
   });
 

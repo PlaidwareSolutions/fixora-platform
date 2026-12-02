@@ -19,10 +19,15 @@ import { SUBJECT_FIELDS, TIMELINE_SOURCES, type TimelineSource } from './timelin
  * projection acts for nobody: no system actor, no audit row, no command (invariant 4).
  */
 
-/** The consumer name of a source: `operations.timeline.<domain>.<event>`, from the event type. */
+/**
+ * The consumer name of a source: `ops-timeline.<domain>.<event>`, from the event type. The domain
+ * keeps names of different domains apart; the short prefix keeps every name inside the worker's
+ * metric label grammar (64 characters), which a longer name breaks at the first duplicate or
+ * failure (the consumer's metrics refuse the label).
+ */
 export function timelineConsumerName(eventType: string): string {
   const [, domain, event] = eventType.split('.');
-  return `operations.timeline.${domain ?? ''}.${event ?? ''}`;
+  return `ops-timeline.${domain ?? ''}.${event ?? ''}`;
 }
 
 /** The entries one event adds (pure; exported for the unit tests). */
