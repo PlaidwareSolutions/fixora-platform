@@ -643,7 +643,8 @@ export function composeCommerceApplication(deps: CommerceApplicationDeps): Comme
           interrupted: releases.interrupted,
         });
       },
-      reconcileProviderFacts: (run?: ProviderSweepRun) => reconcileProviderFactsSweep(runtime, run),
+      reconcileProviderFacts: (run?: ProviderSweepRun) =>
+        reconcileProviderFactsSweep(runtime, run, payoutRuntime),
       createCapturePayouts: (run?: PayoutCreationRun) =>
         createCapturePayoutsSweep(payoutRuntime, run),
     }),
