@@ -405,7 +405,10 @@ No migration. No change to `contracts/api/openapi.yaml` (deviation below).
 - **P2-D12, the retention class, is not activated.** `webhook-receipt-marker` covers every `webhook:*` marker (email and partner webhooks too), receipts are written with a null `expires_at`, and no Stripe receipt exists while the provider is unselected. Activation at 30 days (G-COM-006-2) is owed by the switch-on change, before any environment sets `stripe`.
 - **Onboarding and payouts are withheld in code.** `DEPLOYED_PAYEE_ONBOARDING = null` (the connected-account configuration carries the negative-balance and merchant-of-record questions, P2-O4) and `DEPLOYED_PAYOUTS = 'withheld'` (G-COM-002-8): each refuses before any send.
 - **Incremental authorization** is requested `if_available` on every hold; whether Fixora's pricing has it is a vendor confirmation (P2-O4). An unsupported raise is refused by Stripe (`PROVIDER_REJECTED`), never a success.
-- **New lead item G-COM-006-3** (registered): a verified Stripe event the verifier cannot map (a `refund.updated` still pending; an `amount_capturable_updated` echoing another operation's key) is refused `WEBHOOK_PAYLOAD_INVALID`, so Stripe keeps retrying it and it reaches no person.
+- **G-COM-006-3** (registered; narrowed by the independent review): a refund event whose refund is still pending, and `payout.created` with no Fixora key (Stripe's own payout schedule), are **acknowledged and not applied**: the verifier answers `acknowledgedOnlyPayload(reason)` (`@fixora/platform-payments`), the ingress marks the receipt and answers 202, writes no business record and changes no state, and the API logs the event's type and id after the commit. A 400 on every redelivery would make Stripe retry for about three days and could disable the endpoint, which would also stop capture, refund and dispute events. Everything else the verifier cannot read exactly (an unknown status, a malformed id, a key of another operation, such as an `amount_capturable_updated` echoing a capture) is still `WEBHOOK_PAYLOAD_INVALID`; what stays open is a path for those to reach a person.
+- **A raise writes its operation id on the intent** (`metadata.fixora_adjustment_operation_id`, sent with `increment_authorization`; Stripe applies it only when the raise succeeds). It is a Fixora operation id like SC-4's `fixora_operation_id`, nothing else; an ADR-0021 note records it with the switch-on change.
+- **Reads by operation id of a refund or a payout** need the call's claim time (`notBefore`, a Commerce hand-off like `accountReference`): the list is `created[gte]` five minutes before it, and a refund read is also filtered by `payment_intent` or `charge` when the payment is passed. Without the claim time the read is refused before any send (no unbounded scan of the latest 100).
+- **Publishable key (lead decision, 2026-12-02):** the API serves it. The owner set `PAYMENT_PUBLISHABLE_KEY` on fixora-api, and homeowner-web has no Stripe variable; the API composition exposes `publishableKey`, and the exact field on the card-entry answer lands with the switch-on change or FIX-HO-013. #613's contract is not changed here.
 
 ### Owner steps and owner-state (see P2-5)
 
@@ -414,7 +417,7 @@ P2-O1 (the account), P2-O2 (keys: set on 2026-12-02 except the webhook secret; w
 ### When G-COM-002-1 (#613) merges
 
 1. `createCustomerReference`: `payeeReference` is required by the port; drop `StripeCreateCustomerReferenceInput` and its cast in the tests and the smoke run (the adapter's refusal stays as a defensive check).
-2. `createPaymentEntry`: the answer's `accountReference` is then read by the port's validator (no adapter change); the API composition's `publishableKey` is handed to whichever client contract #613 settles (its plan names the homeowner app's configuration, the task named the entry's answer: one of the two, not both).
+2. `createPaymentEntry`: the answer's `accountReference` is then read by the port's validator (no adapter change); the client gets the publishable key from the API (lead decision above), not from the homeowner app's configuration; #613's contract is not changed on this branch.
 3. The tests' `as never` casts on those inputs become typed.
 4. Then P2-D3's remaining port fields (`platformFee`, `processingFee`, `platformFeeReturned`, the dispute stage, `accountReference` on a status query) land in `@fixora/platform-payments` with the fake and the shared port suite, and the adapter's optional extensions become the port's types.
 
@@ -428,7 +431,7 @@ P2-O1 (the account), P2-O2 (keys: set on 2026-12-02 except the webhook secret; w
 | Signature before any statement | Route test: an unsigned or wrongly signed delivery is 401 with zero transactions; a signed one reaches the database | Holds |
 | No secret in logs or errors | Failures carry static labels only (no cause); config findings name keys; the composition and the errors are inspected for key text in tests | Holds |
 | Fixed | An answered object id of the wrong kind became a `TypeError` (read as unclear): now `PROVIDER_INVALID_RESPONSE`. A new connected account carried the organization id in metadata: now the operation id only (SC-4) | Fixed, with tests |
-| Noted | A read by reference for a raise cannot tell a declined raise from the earlier hold; `resolvePaymentCall` settles only on exactly the asked amount, so it stays unsettled for a person | No change |
+| Independent review (HIGH), round 1 | (1) A read reported the hold's current state as the raise's: a raise read is now `found: false` with no request; an authorization read is `found: false` once a raise wrote its marker or the intent is cancelled (a lapsed hold cannot be told from a decline); only an intent that never held is a provable `DECLINED`. (2) Pending refunds and unasked payouts were 400 on every redelivery: now acknowledged (above). (3) Reads by operation id scanned the latest 100 objects: now narrowed by time and payment. (4) `stripe@23` resends once on a top-level `ECONNRESET`/`EPIPE` even with `maxNetworkRetries: 0`: the transport replaces every after-send failure by a code-less `StripeRequestMaybeSent`, and a test pins one fetch per send. (5) `400 payment_intent_unexpected_state`, `charge_already_captured` and `charge_already_refunded` are `PROVIDER_OUTCOME_UNKNOWN` (an earlier send that acted looks the same), not `PROVIDER_REJECTED` | Fixed, with tests |
 
 Break-by-hand: Production's `PAYMENT_PROVIDER: 'unselected'` rule removed, the manifest test failed (restored).
 
@@ -436,8 +439,9 @@ Break-by-hand: Production's `PAYMENT_PROVIDER: 'unselected'` rule removed, the m
 
 | Check | Result |
 | --- | --- |
-| `platform/payments-stripe` unit | 81 passed (5 files) |
-| `platform/payments` unit | 72 passed |
+| `platform/payments-stripe` unit | 91 passed (5 files; after the review round) |
+| `platform/payments` unit | 73 passed |
+| `apps/api` payments webhook integration (with the acknowledged-only path) | 14 passed (3 files) |
 | `apps/api` unit | 1556 passed (72 files) |
 | `apps/worker` unit | 123 passed |
 | `domains/commerce` unit; reconcile integration | 564 passed; 12 passed |
