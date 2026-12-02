@@ -218,7 +218,10 @@ test.describe.serial('FIX-TECH-022 Recording a work task on the real server', ()
     const one = await serverTasks(job);
     expect(one.tasks).toHaveLength(1);
     // recorded under the version the read named (invariant 3)
-    expect(one.tasks[0]).toMatchObject({ description: words, scope_version_id: open.scope_version_id });
+    expect(one.tasks[0]).toMatchObject({
+      description: words,
+      scope_version_id: open.scope_version_id,
+    });
     await expect(page.getByTestId('task')).toHaveCount(1);
     await expect(page.getByTestId('task-text')).toHaveText(words);
     // the form is empty again; nothing stays on the device once the server answered

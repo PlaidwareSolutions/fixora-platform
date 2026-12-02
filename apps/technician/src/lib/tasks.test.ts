@@ -78,14 +78,14 @@ const body = (extra: Record<string, unknown> = {}) => ({
 });
 
 describe('the read (D-3): an allowlist that decides nothing', () => {
-  it('reads the tasks in the server order, the version and the scope version the server names', () => {
+  it('reads the tasks newest first (the server lists oldest first), the version and the scope version the server names', () => {
     expect(parseTasks(body(), WORK_ORDER)).toEqual({
       kind: 'tasks',
       view: {
         workOrderId: WORK_ORDER,
         tasks: [
-          { id: T1, description: 'Task 11', completedAt: '2030-01-05T15:00:00.000Z' },
           { id: T2, description: 'Task 22', completedAt: '2030-01-05T15:00:00.000Z' },
+          { id: T1, description: 'Task 11', completedAt: '2030-01-05T15:00:00.000Z' },
         ],
         version: 9,
         canRecord: true,
@@ -147,10 +147,18 @@ describe('the read (D-3): an allowlist that decides nothing', () => {
       },
     ]);
     for (const status of [403, 404]) {
-      const refused = await loadTasks(scripted(failure(status, 'AUTH_FORBIDDEN')).api, WORK_ORDER, 'c');
+      const refused = await loadTasks(
+        scripted(failure(status, 'AUTH_FORBIDDEN')).api,
+        WORK_ORDER,
+        'c',
+      );
       expect(refused.ok && refused.data, String(status)).toEqual({ kind: 'refused' });
     }
-    const down = await loadTasks(scripted(failure(503, 'DATABASE_UNAVAILABLE')).api, WORK_ORDER, 'c');
+    const down = await loadTasks(
+      scripted(failure(503, 'DATABASE_UNAVAILABLE')).api,
+      WORK_ORDER,
+      'c',
+    );
     expect(down.ok).toBe(false);
   });
 
@@ -215,7 +223,12 @@ describe('the settle table (plan section 3)', () => {
     expect(settleTask(answerOf('conflict', 'SERVICE_IDEMPOTENCY_MISMATCH'))).toEqual({
       kind: 'key_reused',
     });
-    for (const state of ['unavailable', 'rate_limited', 'session_expired', 'provider_unavailable']) {
+    for (const state of [
+      'unavailable',
+      'rate_limited',
+      'session_expired',
+      'provider_unavailable',
+    ]) {
       expect(settleTask(answerOf(state)), state).toEqual({ kind: 'not_delivered' });
     }
     for (const state of ['timeout', 'offline', 'in_progress', 'unexpected', 'aborted']) {
@@ -251,7 +264,14 @@ describe('the settle table (plan section 3)', () => {
       expect(resolvesTask({ kind }), kind).toBe(false);
     }
     expect(resolvesTask({ kind: 'failed', state: 'x', reference: 'r' })).toBe(false);
-    for (const kind of ['saved', 'forbidden', 'not_now', 'changed', 'key_reused', 'refused'] as const) {
+    for (const kind of [
+      'saved',
+      'forbidden',
+      'not_now',
+      'changed',
+      'key_reused',
+      'refused',
+    ] as const) {
       expect(resolvesTask({ kind }), kind).toBe(true);
     }
     expect(resolvesTask({ kind: 'invalid', fields: [] })).toBe(true);

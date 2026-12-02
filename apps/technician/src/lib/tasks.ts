@@ -113,7 +113,8 @@ export function parseTasks(raw: unknown, workOrderId: string): TasksAnswer {
     kind: 'tasks',
     view: Object.freeze({
       workOrderId: id,
-      tasks: Object.freeze(tasks),
+      // the requirement's newest first: the server lists oldest first (completed time, then id)
+      tasks: Object.freeze(tasks.reverse()),
       version: usableVersion ? version : 0,
       canRecord,
       scopeVersionId: canRecord ? named : null,

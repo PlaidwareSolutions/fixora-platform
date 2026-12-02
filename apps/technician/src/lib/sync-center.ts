@@ -39,8 +39,7 @@ export const SYNC_OPERATIONS = Object.freeze([
 ] as const);
 
 /** The stores that keep an unresolved send ("not confirmed"), each resent only by the person's tap. */
-export type StoreKind =
-  'finding' | 'scope' | 'scope_change' | 'part' | 'task' | 'action' | 'offer';
+export type StoreKind = 'finding' | 'scope' | 'scope_change' | 'part' | 'task' | 'action' | 'offer';
 
 /** One unresolved send as the Sync Center lists it: what it is, when it was tapped, where to check it. */
 export interface UnconfirmedItem {

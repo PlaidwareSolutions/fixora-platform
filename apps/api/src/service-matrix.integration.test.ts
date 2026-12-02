@@ -939,7 +939,8 @@ describe('FIX-SVC-005 the Service Execution authorization matrix (42 routes x 14
     // FIX-SVC-007: 40 -> 42 (listNeedsPersonRecords, listRefusedCompletions)
     // FIX-HO-014 Part 2: 42 -> 43 (recordCustomerSignoffAsHomeowner)
     // FIX-HO-014 Part 3: 43 -> 45 (recordCustomerConcern, listOpenCustomerConcerns)
-    expect(ROWS).toHaveLength(45);
+    // FIX-TECH-022 D-3: 45 -> 46 (getWorkTasksAsTechnician)
+    expect(ROWS).toHaveLength(46);
     expect(new Map(ROWS.map((r) => [r.operationId, r.permission]))).toEqual(declared);
     for (const route of routes) {
       const row = ROWS.find((r) => r.operationId === route.operationId);
