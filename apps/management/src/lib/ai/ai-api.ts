@@ -70,10 +70,10 @@ export async function readAgreement(
   const read = await readWith(deps, aiRefusalOf, (correlationId) =>
     deps.api.call('getModelEvaluationAgreement', { query, correlationId }),
   );
-  if (!read.ok) return { state: 'unread', reference: read.refusal.reference };
+  if (!read.ok) return { state: 'unread', why: read.refusal.id, reference: read.refusal.reference };
   return ofSet(read.data, set)
     ? { state: 'read', data: read.data }
-    : { state: 'unread', reference: undefined };
+    : { state: 'unread', why: 'malformed', reference: undefined };
 }
 
 /**
@@ -84,9 +84,9 @@ export async function readCost(deps: CommandDeps): Promise<Evidence<AiCostRespon
   const read = await readWith(deps, aiRefusalOf, (correlationId) =>
     deps.api.call('getAiCost', { query: {}, correlationId }),
   );
-  if (!read.ok) return { state: 'unread', reference: read.refusal.reference };
+  if (!read.ok) return { state: 'unread', why: read.refusal.id, reference: read.refusal.reference };
   return costWords(read.data) === undefined
-    ? { state: 'unread', reference: undefined }
+    ? { state: 'unread', why: 'malformed', reference: undefined }
     : { state: 'read', data: read.data };
 }
 

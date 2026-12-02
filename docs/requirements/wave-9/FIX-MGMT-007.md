@@ -74,10 +74,16 @@ Expected version on every change; a conflict refetches. `ai_rollout_started/expa
 
 ## Acceptance Criteria
 
-- [ ] The screen shows the live versions per environment as the server reports them.
-- [ ] A rollout and a rollback complete against FIX-DIAG-011's routes in the browser tests, with the approval OD-W9-17 decides.
-- [ ] No control changes the provider or the switch-off (tested).
-- [ ] Accessibility checks pass the agreed gates.
+- [x] AC-1 The screen shows the live versions per environment as the server reports them.
+- [x] AC-2 A rollout and a rollback complete against FIX-DIAG-011's routes in the browser tests, with the approval OD-W9-17 decides.
+- [x] AC-3 No control changes the provider or the switch-off (tested).
+- [x] AC-4 Accessibility checks pass the agreed gates.
+- [x] AC-5 The evaluation figures of the set that runs and of the proposal waiting are shown as the server answers them; as main composes it every figure is withheld and no number reaches the page.
+- [x] AC-6 A figure is shown only when the server shows it, as the counts sent; nothing is worked out.
+- [x] AC-7 The month's recorded AI cost is shown beside the monthly ceiling as a statement with no control.
+- [x] AC-8 An evidence read that fails leaves the versions and every command as they are and says what could not be read.
+
+AC-5 to AC-8 were added by the plan for Part 2 (`docs/implementation/FIX-MGMT-007-plan.md` section 7) from flow step 3.
 
 ## Tests
 
@@ -102,8 +108,8 @@ Register: `docs/execution/wave-9/founder-decisions-needed.md`. No value here is 
 
 ## Definition of Done
 
-As the Wave 8 Management drafts: plan recorded, independent review at tier HIGH (AI behaviour for customers), `/security-review` before ready, CI on the exact head, contracts and docs updated, completion record. DONE only by the reconciliation after merge to `main`.
+As the Wave 8 Management drafts: plan recorded, independent review at tier HIGH (AI behaviour for customers), `/security-review` before ready, CI on the exact head, contracts and docs updated, completion record. DONE in the diff of the pull request that completes it (owner decision 2026-11-29), which is Part 2's. Earlier text, superseded: "DONE only by the reconciliation after merge to `main`."
 
 ## Implementation
 
-Part 1 is built: the screen `/manage/ai` over the eight FIX-DIAG-011 routes (the version set of this environment, a prompt or rule change and a rollback with a second person, the three registrations), recorded in `docs/implementation/FIX-MGMT-007-plan.md` section 5. Part 2 (evaluation and cost evidence, G-MGMT-007-1) waits for FIX-INT-004 and a read of the AI worker's cost record. A model version switch and the first set of an environment are not offered: the server refuses both until the owner's approval mechanism is built (G-MGMT-007-2).
+Part 1 is built: the screen `/manage/ai` over the eight FIX-DIAG-011 routes (the version set of this environment, a prompt or rule change and a rollback with a second person, the three registrations), recorded in `docs/implementation/FIX-MGMT-007-plan.md` section 5. Part 2 is built (sections 7 to 9 of the same record): beside the set that runs and the proposal waiting, the evaluation figures of that exact set (`getModelEvaluationAgreement`, FIX-INT-006), each the server's answer and all withheld on main until the owner names the minimum group size (OD-W9-15); and the month's recorded AI cost beside the $50 monthly ceiling (`getAiCost`, FIX-DIAG-012), a statement with no control. G-MGMT-007-1 is closed. A candidate set has no figures before it runs (G-MGMT-007-3), and only the current month's cost is shown (G-MGMT-007-4). A model version switch and the first set of an environment are not offered: the server refuses both until the owner's approval mechanism is built (G-MGMT-007-2).

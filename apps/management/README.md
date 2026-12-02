@@ -175,7 +175,7 @@ with an optional percentage: no flag control exists for a permission, consent or
 (Architecture Constitution section 13). A flag cannot be created here, and exposure is not shown (no
 read exists, G-MGMT-006-1). Record: `docs/implementation/FIX-MGMT-006-plan.md`.
 
-## The AI versions screen (FIX-MGMT-007, Part 1)
+## The AI versions screen (FIX-MGMT-007)
 
 `/manage/ai` (gate and navigation: `ai-rollout.read`) shows the model, prompt and rule version set
 live in the environment the server names (`listAiRollouts`, `listAiVersions`; other environments are
@@ -189,9 +189,19 @@ or model version (`registerPromptVersion`, `registerRuleVersion`, `registerModel
 changes nothing that runs; the model's provider is the active model's, never typed. Register, propose
 and approve are power actions. No control changes the model in use, the provider or the switch-off:
 a model change needs the owner's approval, which has no mechanism yet (OD-DIAG-011-01,
-G-MGMT-007-2); the provider and the switch-off are configuration (ADR-0016). Evaluation and cost
-evidence are not shown (Part 2, after FIX-INT-004; G-MGMT-007-1). A rollout never removes human
-review or the deterministic safety rules. Record: `docs/implementation/FIX-MGMT-007-plan.md`.
+G-MGMT-007-2); the provider and the switch-off are configuration (ADR-0016). A rollout never removes human
+review or the deterministic safety rules.
+
+Evidence (Part 2) is shown beside the sets and decides nothing. The set that runs and the proposal
+waiting each show the three evaluation figures of that exact set (`getModelEvaluationAgreement`,
+FIX-INT-006): a figure is the counts the server sent ("29 of 37") or the words of why it is
+withheld, never zero and never a percentage; on main every figure is withheld until the owner names
+the minimum group size (OD-W9-15). The month's recorded AI cost (`getAiCost`, FIX-DIAG-012; the
+server's current month, this environment only) is shown beside the $50 monthly ceiling (OD-W2-12)
+as a statement with no control: the ceiling is monitored and never a hard stop. A cost with unpriced
+answers is said to be a floor, a reached ceiling is said, and nothing says the cost is under it. An
+evidence read that is refused or malformed is said to be unread (`ai_evidence_unread`) and never
+fails the screen or switches a command off. Record: `docs/implementation/FIX-MGMT-007-plan.md`.
 
 ## The campaign screens (FIX-MGMT-010)
 
@@ -286,65 +296,66 @@ audit row naming the account that acted, and the correlation id on a read or com
 joins it to the server's logs (the shell's sign-in and second-factor reports carry none). The source scan (`report-catalog.test.ts`) holds every report name and action name in
 the source to this table.
 
-| Name                           | Kind   | Route                                     | When                                                                 | State                           |
-| ------------------------------ | ------ | ----------------------------------------- | -------------------------------------------------------------------- | ------------------------------- |
-| `access_denied`                | error  | first path segment                        | the gate refused the person (shell)                                  | the refusal                     |
-| `access_check_failed`          | error  | first path segment                        | the gate could not ask the server (shell)                            | the failure                     |
-| `sign_in_failed`               | error  | `/`                                       | a sign-in step was refused (shell)                                   | the failure                     |
-| `second_factor_enrolled`       | funnel | `/manage`                                 | an authenticator was set up (shell)                                  |                                 |
-| `second_factor_verified`       | funnel | `/manage`                                 | the second factor was confirmed (shell)                              |                                 |
-| `second_factor_failed`         | error  | `/manage`                                 | a second-factor step was refused (shell)                             | the reason                      |
-| `session_limit_reached`        | error  | first path segment                        | the server ended a staff session for its age (shell)                 |                                 |
-| `markets_opened`               | funnel | `/manage/markets`                         | the markets screen opened                                            |                                 |
-| `markets_load_failed`          | error  | `/manage/markets`                         | its read failed                                                      | the refusal                     |
-| `market_configuration_changed` | funnel | `/manage/markets`                         | a geography command succeeded                                        | `<action>:ok`                   |
-| `market_action`                | error  | `/manage/markets`                         | a geography command was refused or failed                            | `<action>:refused` or `:failed` |
-| `trades_opened`                | funnel | `/manage/trades`                          | the trades screen opened                                             |                                 |
-| `trades_load_failed`           | error  | `/manage/trades`                          | its read failed                                                      | the refusal                     |
-| `trade_configuration_changed`  | funnel | `/manage/trades`                          | a trade command succeeded                                            | `<action>:ok`                   |
-| `trade_action`                 | error  | `/manage/trades`                          | a trade command was refused or failed                                | `<action>:refused` or `:failed` |
-| `policies_opened`              | funnel | `/manage/policies`                        | the policies screen opened                                           |                                 |
-| `policies_load_failed`         | error  | `/manage/policies`                        | its read failed                                                      | the refusal                     |
-| `policy_opened`                | funnel | `/manage/policies/[policy]`               | a policy opened                                                      |                                 |
-| `policy_versions_load_failed`  | error  | `/manage/policies/[policy]`               | its read failed                                                      | the refusal                     |
-| `policy_decision_load_failed`  | error  | `/manage/policies`                        | the decision lookup (on the policies list) failed                    | the refusal                     |
-| `policy_version_changed`       | funnel | `/manage/policies/[policy]`               | a draft or lifecycle step succeeded                                  | `<action>:ok`                   |
-| `policy_action`                | error  | `/manage/policies/[policy]`               | a draft or step was refused or failed                                | `<action>:refused` or `:failed` |
-| `access_opened`                | funnel | `/manage/access`                          | the access screen opened                                             |                                 |
-| `access_read`                  | error  | `/manage/access`                          | its read failed                                                      | the refusal                     |
-| `account_opened`               | funnel | `/manage/access/[user]`                   | an account opened                                                    |                                 |
-| `account_read`                 | error  | `/manage/access/[user]`                   | its read failed                                                      | the refusal                     |
-| `access_changed`               | funnel | `/manage/access`, `/manage/access/[user]` | an access command succeeded (section 15 `privileged_access_changed`) | `<action>:ok`                   |
-| `access_action`                | error  | `/manage/access`, `/manage/access/[user]` | an access command was refused or failed                              | `<action>:refused` or `:failed` |
-| `audit_history_viewed`         | funnel | `/manage/audit`                           | the audit history opened (section 15)                                |                                 |
-| `audit_load_failed`            | error  | `/manage/audit`                           | its read failed                                                      | the refusal                     |
-| `audit_row_revealed`           | funnel | `/manage/audit`                           | a reveal succeeded                                                   | `<action>:ok`                   |
-| `audit_action`                 | error  | `/manage/audit`                           | a reveal was refused or failed                                       | `<action>:refused` or `:failed` |
-| `partners_opened`              | funnel | `/manage/partners`                        | the partners screen opened                                           |                                 |
-| `partners_load_failed`         | error  | `/manage/partners`                        | its overview read failed                                             | the refusal                     |
-| `partner_load_failed`          | error  | `/manage/partners`                        | one partner's read failed                                            | the refusal                     |
-| `partner_integration_changed`  | funnel | `/manage/partners`                        | a partner or integration command succeeded (section 15)              | `<action>:ok`                   |
-| `partner_action`               | error  | `/manage/partners`                        | a partner or integration command was refused or failed               | `<action>:refused` or `:failed` |
-| `flags_opened`                 | funnel | `/manage/flags`                           | the feature flag screen opened                                       |                                 |
-| `flags_load_failed`            | error  | `/manage/flags`                           | its read failed                                                      | the refusal                     |
-| `flag_changed`                 | funnel | `/manage/flags`                           | a flag command succeeded (section 15 `flag_changed`)                 | `<action>:ok`                   |
-| `flag_action`                  | error  | `/manage/flags`                           | a flag command was refused or failed                                 | `<action>:refused` or `:failed` |
-| `ai_opened`                    | funnel | `/manage/ai`                              | the AI versions screen opened                                        |                                 |
-| `ai_load_failed`               | error  | `/manage/ai`                              | its read failed                                                      | the refusal                     |
-| `ai_rollout_changed`           | funnel | `/manage/ai`                              | an AI version command succeeded (section 15 AI rollout)              | `<action>:ok`                   |
-| `ai_rollout_action`            | error  | `/manage/ai`                              | an AI version command was refused or failed                          | `<action>:refused` or `:failed` |
-| `campaigns_opened`             | funnel | `/manage/campaigns`                       | the campaigns list opened                                            |                                 |
-| `campaigns_load_failed`        | error  | `/manage/campaigns`                       | its read, or a read of an older page, failed                         | the refusal                     |
-| `campaign_opened`              | funnel | `/manage/campaigns`                       | one campaign opened (the path's identifier is not sent)              |                                 |
-| `campaign_load_failed`         | error  | `/manage/campaigns`                       | its read failed                                                      | the refusal                     |
-| `campaign_changed`             | funnel | `/manage/campaigns`                       | a campaign or audience command succeeded                             | `<action>:ok`                   |
-| `campaign_action`              | error  | `/manage/campaigns`                       | a campaign or audience command was refused or failed                 | `<action>:refused` or `:failed` |
-| `analytics_opened`             | funnel | `/manage/analytics`                       | the analytics overview opened                                        |                                 |
-| `analytics_load_failed`        | error  | `/manage/analytics`                       | its read failed                                                      | the refusal                     |
-| `analytics_metric_opened`      | funnel | `/manage/analytics`                       | one metric opened (the path's key is not sent)                       |                                 |
-| `analytics_metric_load_failed` | error  | `/manage/analytics`                       | its read failed                                                      | the refusal                     |
-| `analytics_changed`            | funnel | `/manage/analytics`                       | an analytics command succeeded                                       | `<action>:ok`                   |
-| `analytics_action`             | error  | `/manage/analytics`                       | an analytics command was refused or failed                           | `<action>:refused` or `:failed` |
+| Name                           | Kind   | Route                                     | When                                                                 | State                            |
+| ------------------------------ | ------ | ----------------------------------------- | -------------------------------------------------------------------- | -------------------------------- |
+| `access_denied`                | error  | first path segment                        | the gate refused the person (shell)                                  | the refusal                      |
+| `access_check_failed`          | error  | first path segment                        | the gate could not ask the server (shell)                            | the failure                      |
+| `sign_in_failed`               | error  | `/`                                       | a sign-in step was refused (shell)                                   | the failure                      |
+| `second_factor_enrolled`       | funnel | `/manage`                                 | an authenticator was set up (shell)                                  |                                  |
+| `second_factor_verified`       | funnel | `/manage`                                 | the second factor was confirmed (shell)                              |                                  |
+| `second_factor_failed`         | error  | `/manage`                                 | a second-factor step was refused (shell)                             | the reason                       |
+| `session_limit_reached`        | error  | first path segment                        | the server ended a staff session for its age (shell)                 |                                  |
+| `markets_opened`               | funnel | `/manage/markets`                         | the markets screen opened                                            |                                  |
+| `markets_load_failed`          | error  | `/manage/markets`                         | its read failed                                                      | the refusal                      |
+| `market_configuration_changed` | funnel | `/manage/markets`                         | a geography command succeeded                                        | `<action>:ok`                    |
+| `market_action`                | error  | `/manage/markets`                         | a geography command was refused or failed                            | `<action>:refused` or `:failed`  |
+| `trades_opened`                | funnel | `/manage/trades`                          | the trades screen opened                                             |                                  |
+| `trades_load_failed`           | error  | `/manage/trades`                          | its read failed                                                      | the refusal                      |
+| `trade_configuration_changed`  | funnel | `/manage/trades`                          | a trade command succeeded                                            | `<action>:ok`                    |
+| `trade_action`                 | error  | `/manage/trades`                          | a trade command was refused or failed                                | `<action>:refused` or `:failed`  |
+| `policies_opened`              | funnel | `/manage/policies`                        | the policies screen opened                                           |                                  |
+| `policies_load_failed`         | error  | `/manage/policies`                        | its read failed                                                      | the refusal                      |
+| `policy_opened`                | funnel | `/manage/policies/[policy]`               | a policy opened                                                      |                                  |
+| `policy_versions_load_failed`  | error  | `/manage/policies/[policy]`               | its read failed                                                      | the refusal                      |
+| `policy_decision_load_failed`  | error  | `/manage/policies`                        | the decision lookup (on the policies list) failed                    | the refusal                      |
+| `policy_version_changed`       | funnel | `/manage/policies/[policy]`               | a draft or lifecycle step succeeded                                  | `<action>:ok`                    |
+| `policy_action`                | error  | `/manage/policies/[policy]`               | a draft or step was refused or failed                                | `<action>:refused` or `:failed`  |
+| `access_opened`                | funnel | `/manage/access`                          | the access screen opened                                             |                                  |
+| `access_read`                  | error  | `/manage/access`                          | its read failed                                                      | the refusal                      |
+| `account_opened`               | funnel | `/manage/access/[user]`                   | an account opened                                                    |                                  |
+| `account_read`                 | error  | `/manage/access/[user]`                   | its read failed                                                      | the refusal                      |
+| `access_changed`               | funnel | `/manage/access`, `/manage/access/[user]` | an access command succeeded (section 15 `privileged_access_changed`) | `<action>:ok`                    |
+| `access_action`                | error  | `/manage/access`, `/manage/access/[user]` | an access command was refused or failed                              | `<action>:refused` or `:failed`  |
+| `audit_history_viewed`         | funnel | `/manage/audit`                           | the audit history opened (section 15)                                |                                  |
+| `audit_load_failed`            | error  | `/manage/audit`                           | its read failed                                                      | the refusal                      |
+| `audit_row_revealed`           | funnel | `/manage/audit`                           | a reveal succeeded                                                   | `<action>:ok`                    |
+| `audit_action`                 | error  | `/manage/audit`                           | a reveal was refused or failed                                       | `<action>:refused` or `:failed`  |
+| `partners_opened`              | funnel | `/manage/partners`                        | the partners screen opened                                           |                                  |
+| `partners_load_failed`         | error  | `/manage/partners`                        | its overview read failed                                             | the refusal                      |
+| `partner_load_failed`          | error  | `/manage/partners`                        | one partner's read failed                                            | the refusal                      |
+| `partner_integration_changed`  | funnel | `/manage/partners`                        | a partner or integration command succeeded (section 15)              | `<action>:ok`                    |
+| `partner_action`               | error  | `/manage/partners`                        | a partner or integration command was refused or failed               | `<action>:refused` or `:failed`  |
+| `flags_opened`                 | funnel | `/manage/flags`                           | the feature flag screen opened                                       |                                  |
+| `flags_load_failed`            | error  | `/manage/flags`                           | its read failed                                                      | the refusal                      |
+| `flag_changed`                 | funnel | `/manage/flags`                           | a flag command succeeded (section 15 `flag_changed`)                 | `<action>:ok`                    |
+| `flag_action`                  | error  | `/manage/flags`                           | a flag command was refused or failed                                 | `<action>:refused` or `:failed`  |
+| `ai_opened`                    | funnel | `/manage/ai`                              | the AI versions screen opened                                        |                                  |
+| `ai_load_failed`               | error  | `/manage/ai`                              | its read failed                                                      | the refusal                      |
+| `ai_evidence_unread`           | error  | `/manage/ai`                              | an evaluation or cost evidence read failed (the screen still shows)  | `agreement:` or `cost:<refusal>` |
+| `ai_rollout_changed`           | funnel | `/manage/ai`                              | an AI version command succeeded (section 15 AI rollout)              | `<action>:ok`                    |
+| `ai_rollout_action`            | error  | `/manage/ai`                              | an AI version command was refused or failed                          | `<action>:refused` or `:failed`  |
+| `campaigns_opened`             | funnel | `/manage/campaigns`                       | the campaigns list opened                                            |                                  |
+| `campaigns_load_failed`        | error  | `/manage/campaigns`                       | its read, or a read of an older page, failed                         | the refusal                      |
+| `campaign_opened`              | funnel | `/manage/campaigns`                       | one campaign opened (the path's identifier is not sent)              |                                  |
+| `campaign_load_failed`         | error  | `/manage/campaigns`                       | its read failed                                                      | the refusal                      |
+| `campaign_changed`             | funnel | `/manage/campaigns`                       | a campaign or audience command succeeded                             | `<action>:ok`                    |
+| `campaign_action`              | error  | `/manage/campaigns`                       | a campaign or audience command was refused or failed                 | `<action>:refused` or `:failed`  |
+| `analytics_opened`             | funnel | `/manage/analytics`                       | the analytics overview opened                                        |                                  |
+| `analytics_load_failed`        | error  | `/manage/analytics`                       | its read failed                                                      | the refusal                      |
+| `analytics_metric_opened`      | funnel | `/manage/analytics`                       | one metric opened (the path's key is not sent)                       |                                  |
+| `analytics_metric_load_failed` | error  | `/manage/analytics`                       | its read failed                                                      | the refusal                      |
+| `analytics_changed`            | funnel | `/manage/analytics`                       | an analytics command succeeded                                       | `<action>:ok`                    |
+| `analytics_action`             | error  | `/manage/analytics`                       | an analytics command was refused or failed                           | `<action>:refused` or `:failed`  |
 
 The actions (`<action>` in a state): `update_market`, `rename_service_region`,
 `open_service_region`, `close_service_region`, `replace_coverage`, `reapply_coverage`,

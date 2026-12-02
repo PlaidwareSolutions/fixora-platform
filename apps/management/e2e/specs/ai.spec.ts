@@ -624,9 +624,31 @@ test.describe('the AI versions screen (FIX-MGMT-007)', () => {
         },
       },
     };
+    // the reports the development sink writes to the console (`consoleSink`)
+    const reported: { name?: string; state?: string; correlationId?: string }[] = [];
+    page.on('console', (message) => {
+      if (!message.text().startsWith('[fixora report]')) return;
+      void message
+        .args()[1]
+        ?.jsonValue()
+        .then(
+          (report: { name?: string }) => reported.push(report),
+          () => undefined,
+        );
+    });
     await enter(page, ai);
     await ready(page);
     await expect(page.getByTestId('active-set')).toContainText(P1);
+    // each unread read is reported once per read, with a closed state and its reference
+    await expect
+      .poll(() =>
+        reported
+          .filter((r) => r.name === 'ai_evidence_unread')
+          .map((r) => r.state)
+          .sort(),
+      )
+      .toEqual(['agreement:forbidden', 'cost:unavailable']);
+    expect(reported.filter((r) => r.name === 'ai_load_failed')).toEqual([]);
     await expect(page.getByTestId('cost-unread')).toContainText(
       'The AI cost of this month could not be read. Nothing else on this page depends on it. Reference: ',
     );

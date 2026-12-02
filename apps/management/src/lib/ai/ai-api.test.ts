@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { keyOf, ok, problem, setup } from '../test-api';
+import { unreadStates } from './evidence';
 import {
   decideAiRollout,
   proposeAiRollout,
@@ -112,9 +113,15 @@ describe('the AI version calls (FIX-MGMT-007 D-2)', () => {
     const read = await readAi(deps);
     expect(read.ok).toBe(true);
     if (!read.ok) return;
-    expect(read.data.evidence.cost).toMatchObject({ state: 'unread' });
+    expect(read.data.evidence.cost).toMatchObject({ state: 'unread', why: 'unavailable' });
+    // each unread read is reported with a closed state: which read and why, nothing else
+    expect(unreadStates(read.data.evidence).map((unread) => unread.state)).toEqual([
+      'agreement:forbidden',
+      'cost:unavailable',
+    ]);
     expect(read.data.evidence.active).toEqual({
       state: 'unread',
+      why: 'forbidden',
       reference: expect.stringMatching(/^[0-9a-f-]{36}$/) as string,
     });
     expect(read.data.evidence.pending).toMatchObject({ state: 'read' });
@@ -125,13 +132,18 @@ describe('the AI version calls (FIX-MGMT-007 D-2)', () => {
     const { deps } = await setup([ok(agreement(SET))]);
     expect(await readAgreement(deps, ACTIVE_SET)).toEqual({
       state: 'unread',
+      why: 'malformed',
       reference: undefined,
     });
   });
 
   it('a cost answer that is not well formed is not shown (B14)', async () => {
     const { deps } = await setup([ok({ ...COST, cost_micro_usd: -5 }), ok(COST)]);
-    expect(await readCost(deps)).toEqual({ state: 'unread', reference: undefined });
+    expect(await readCost(deps)).toEqual({
+      state: 'unread',
+      why: 'malformed',
+      reference: undefined,
+    });
     expect(await readCost(deps)).toEqual({ state: 'read', data: COST });
   });
 

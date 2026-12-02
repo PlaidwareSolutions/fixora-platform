@@ -6,7 +6,7 @@ import { useEffect, useState } from 'react';
 
 import { holds } from '../../lib/access';
 import { type AiView, readAi } from '../../lib/ai/ai-api';
-import { EVIDENCE_STANDING_TEXT } from '../../lib/ai/evidence';
+import { EVIDENCE_STANDING_TEXT, unreadStates } from '../../lib/ai/evidence';
 import { type AiRefusal, aiCopy } from '../../lib/ai/refusals';
 import {
   AI_ROLLOUT_DECIDE_PERMISSION,
@@ -213,6 +213,20 @@ export function AiScreen() {
     reporter.report({ kind: 'funnel', name: 'ai_opened', route: '/manage/ai' });
   }, [reporter]);
   useReadWhenActionsReturn(shell.actionsAllowed, refresh);
+  // an evidence read that failed does not fail the screen, so it is reported here (Part 2, D-19)
+  const evidence = state.phase === 'ready' ? state.data.evidence : undefined;
+  useEffect(() => {
+    if (evidence === undefined) return;
+    for (const unread of unreadStates(evidence)) {
+      reporter.report({
+        kind: 'error',
+        name: 'ai_evidence_unread',
+        route: '/manage/ai',
+        state: unread.state,
+        ...(unread.reference === undefined ? {} : { correlationId: unread.reference }),
+      });
+    }
+  }, [evidence, reporter]);
 
   const readRefusal =
     state.phase === 'failed' ? state.refusal : state.phase === 'ready' ? state.stale : undefined;

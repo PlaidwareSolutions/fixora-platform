@@ -14,7 +14,28 @@ import type { VersionSet } from './versions';
 /** One evidence read: what the server answered, or the support reference of the read that failed. */
 export type Evidence<T> =
   | { readonly state: 'read'; readonly data: T }
-  | { readonly state: 'unread'; readonly reference: string | undefined };
+  | {
+      readonly state: 'unread';
+      /** The refusal's closed id, or `malformed` for an answer that was not as asked or not well formed. */
+      readonly why: string;
+      readonly reference: string | undefined;
+    };
+
+/** The closed state an unread evidence read is reported with: which read, and why. */
+export const unreadStates = (evidence: {
+  readonly active: Evidence<unknown> | undefined;
+  readonly pending: Evidence<unknown> | undefined;
+  readonly cost: Evidence<unknown>;
+}): readonly { readonly state: string; readonly reference: string | undefined }[] =>
+  (
+    [
+      ['agreement', evidence.active],
+      ['agreement', evidence.pending],
+      ['cost', evidence.cost],
+    ] as const
+  ).flatMap(([what, read]) =>
+    read?.state === 'unread' ? [{ state: `${what}:${read.why}`, reference: read.reference }] : [],
+  );
 
 /** Whether an answer is of exactly the version set that was asked for. */
 export const ofSet = (answer: VersionSet, asked: VersionSet): boolean =>
