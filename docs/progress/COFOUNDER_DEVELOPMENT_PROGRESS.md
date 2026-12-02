@@ -76,6 +76,18 @@ How many parallel work streams are running, and what each is doing, as of this c
 | Wave 6 and Wave 7 lanes | Paused for the hand-over. Wave 6: FIX-RISK-008, FIX-RISK-009, FIX-TECH-021, FIX-COM-002 Part 1, FIX-COM-004 Parts 1 and 2, the claim decider rule (#494) and claim withdrawal Parts A and B (trains 2 and 3) merged. Wave 7: FIX-ENG-005, FIX-ID-008, FIX-HO-017, FIX-HOME-009, FIX-HO-016, FIX-ENG-006, FIX-SVC-008 and FIX-HOME-008 DONE; FIX-HO-014 Parts 1 to 3 and its client controls H-6 and H-8 (train 3) merged, Part 4 waits on OD-ENG-001-01 | `docs/execution/wave-6/execution-sequence.md`, `docs/execution/wave-7/execution-sequence.md` |
 | Opening Waves 8 to 11 | Paused for the hand-over. Wave 8 is open (founder round 23, #447): FIX-MGMT-001, FIX-PLAT-009, FIX-RISK-014, FIX-SUP-007, FIX-SVC-007, FIX-OPS-001, FIX-OPS-003 (train 3) and FIX-ID-009 (#506) DONE; FIX-SEC-005 Parts 1, 2a and 2b, FIX-OPS-002 Part 1 and FIX-OPSW-007 Part 1 (train 3) merged; reviewed, not merged (train 4): FIX-OPSW-006 Part 1 and FIX-OPS-004 Part A1. Wave 10: FIX-ECO-006 and FIX-ECO-001 DONE. Waves 9, 10 and 11 are opened as packages (#482, #473, #475, merged by the owner); no Wave 9 or 11 row is in build, and no Wave 11 (Production) lane starts without the owner's go-ahead | `docs/execution/wave-8/execution-sequence.md` |
 
+### Open items by owner
+
+What is waiting on a person rather than on the build, and what it holds up. Owner means the product owner; Counsel means the outside counsel; Build means engineering is the one who must act. Since is the date the item was recorded here. Updated at every republish of this report.
+
+| Owner | Item | Blocks | Since | Needed by |
+|---|---|---|---|---|
+| Owner | Create the payment webhook endpoints on Development and Staging and set `PAYMENT_WEBHOOK_SECRET` | Payment provider switch-on (Commerce) | 2026-12-02 | Before the controlled test-money run |
+| Owner | Activate the 15% `commerce.platform-fee` with the staff script (two staff identities) | Real fee on any payment | 2026-12-02 | Before the controlled test-money run |
+| Owner | One Staging session with the checklist for FIX-VS-005 and FIX-VS-006 Part 2b | Wave 5 exit | 2026-12-02 | Wave 5 exit |
+| Owner | Decide the open fail-closed values: who carries a loss when the contractor share is at or below the card fee, and the minimum ticket | Commerce pricing rules | 2026-12-02 | Before beta entry |
+| Counsel | Marketing email values: unsubscribe link lifetime, sender address, opt-out wording (G-ENG-007-8 to 13) | FIX-ENG-007 release | 2026-12-02 | Before the first invited users |
+
 ### Wave exits
 
 Why the open waves have not exited: a wave exits only through its exit-proof requirement, and these are the live halves that remain. The order is a chain — each proof consumes the one before it. Updated at every republish of this report.
@@ -554,7 +566,7 @@ The ledger below is the complete record for the current wave: every requirement 
 
 ## 8. Risks, Blockers and Dependencies
 
-**Blockers.** None for current work. One release blocker is recorded in the first risk below.
+**Blockers.** No requirement is BLOCKED. What waits on a person is listed by owner in section 1, "Open items by owner". One release blocker is recorded in the first risk below.
 
 **Risks and dependencies, with current handling.**
 - **RELEASE BLOCKER: safety wording, the safety answers and how a case reaches a person.** The engineering half of closing a case is done (FIX-DIAG-005, pull request #219), and a server check now runs before filming (FIX-HO-004, pull request #221). Still open: staff MFA is not enforced on any review route, so a `platform_admin` with one factor could act on them once staff exist (the review routes must declare it before FIX-OPSW-005 goes live); counsel must approve the wording, and production refuses to start on placeholders. The check does not yet read what the person answered: by founder decision (round 4) the answers become closed values with the policy work, and the founder chooses which answers mean stop. A held case reaches a reviewer, and a reviewer can write a result for a case with no active policy, only after FIX-DIAG-007.

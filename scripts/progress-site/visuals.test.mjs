@@ -24,6 +24,7 @@ import {
   renderLanes,
   LANES_PANEL_ID,
   renderSequenceBoard,
+  renderOwnerItems,
   renderWaveExits,
   WAVE_EXITS_PANEL_ID,
 } from './render-visuals.mjs';
@@ -572,5 +573,62 @@ describe('the wave-exits panel', () => {
 
   test('renders nothing without a table', () => {
     assert.equal(renderWaveExits(null), '');
+  });
+});
+
+describe('the open items by owner panel', () => {
+  const OWNER_MARKDOWN = [
+    '### Open items by owner',
+    '',
+    '| Owner | Item | Blocks | Since | Needed by |',
+    '|---|---|---|---|---|',
+    '| Build | Fix the queue | Merges | 2026-12-02 | Today |',
+    '| Owner | Set the secret | Payments | 2026-12-01 | Before the test run |',
+  ].join('\n');
+  const { FIXTURE_SECTIONS } = fixtureModule;
+  const withItems = (markdown = OWNER_MARKDOWN) =>
+    parseReport(makeReport({ sections: { snapshot: `${FIXTURE_SECTIONS.snapshot}\n\n${markdown}` } }));
+
+  test('derives the rows and counts per owner', () => {
+    const { model: parsed, findings } = withItems();
+    assert.deepEqual(findings, []);
+    assert.equal(parsed.visuals.ownerItems.items.length, 2);
+    assert.deepEqual(parsed.visuals.ownerItems.counts, { Owner: 1, Build: 1, Counsel: 0 });
+  });
+
+  test('renders the owner first, oldest first, with a count summary', () => {
+    const { model: parsed } = withItems();
+    const html = renderOwnerItems(parsed.visuals.ownerItems);
+    assert.ok(html.indexOf('Set the secret') < html.indexOf('Fix the queue'));
+    assert.ok(html.includes('1 Owner · 1 Build'));
+  });
+
+  test('a report without the sub-heading has no panel and no finding', () => {
+    const { model: parsed, findings } = parseReport(makeReport());
+    assert.deepEqual(findings, []);
+    assert.equal(parsed.visuals.ownerItems, null);
+  });
+
+  test('a missing table, wrong columns and a bad row fail closed', () => {
+    const cases = [
+      ['### Open items by owner\n\nProse only.', 'SITE_OWNER_ITEMS_TABLE_MISSING'],
+      [
+        '### Open items by owner\n\n| Who | Item | Blocks | Since | Needed by |\n|---|---|---|---|---|\n| a | b | c | d | e |',
+        'SITE_OWNER_ITEMS_TABLE_INVALID',
+      ],
+      [
+        '### Open items by owner\n\n| Owner | Item | Blocks | Since | Needed by |\n|---|---|---|---|---|\n| Nobody | b | c | 2026-12-02 | e |',
+        'SITE_OWNER_ITEMS_ROW_INVALID',
+      ],
+      [
+        '### Open items by owner\n\n| Owner | Item | Blocks | Since | Needed by |\n|---|---|---|---|---|\n| Owner | b | c | soon | e |',
+        'SITE_OWNER_ITEMS_ROW_INVALID',
+      ],
+    ];
+    for (const [markdown, code] of cases) {
+      const { model: parsed, findings } = withItems(markdown);
+      assert.equal(parsed, null);
+      assert.ok(findings.some((finding) => finding.code === code), code);
+    }
   });
 });
