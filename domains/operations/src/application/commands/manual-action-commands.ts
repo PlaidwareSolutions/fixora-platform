@@ -241,8 +241,11 @@ export function proposeManualActionCommand(
         target_type: action.targetType,
         target_id: action.targetId,
         reason_code: action.reasonCode,
-        // identifiers and versions only (D-6); the audit redacts nothing here by design
-        recorded_input: JSON.stringify(action.recordedInput),
+        // FIX-OPS-006 D-6: each recorded field under its own name (`input_..._id`,
+        // `input_..._version`): identifiers and versions only, by the declaration's own rule
+        ...Object.fromEntries(
+          Object.entries(action.recordedInput).map(([name, value]) => [`input_${name}`, value]),
+        ),
         ops_case_id: current.id,
         case_version: savedCase.version,
       },

@@ -58903,16 +58903,12 @@
         "description": "What a manual action's owning command is sent beyond the record, the person and the reason (FIX-OPS-006 D-1, D-2): a closed object per kind, checked at the proposal and never changed after it. DISPATCH_ASSIGN: assignee_technician_id (a uuid). CREDENTIAL_VERIFY and CREDENTIAL_REJECT: credential_version (the credential's version the proposer read). Every other kind: an empty object.",
         "type": "object",
         "additionalProperties": {
-          "oneOf": [
-            {
-              "type": "string",
-              "format": "uuid"
-            },
-            {
-              "type": "integer",
-              "minimum": 1
-            }
-          ]
+          "type": [
+            "string",
+            "integer"
+          ],
+          "minimum": 1,
+          "maxLength": 36
         }
       },
       "ProposeOpsManualActionRequest": {

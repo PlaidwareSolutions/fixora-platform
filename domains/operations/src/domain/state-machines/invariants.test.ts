@@ -173,12 +173,23 @@ describe('invariants 2 and 6: one declared owning-domain operation per kind', ()
       for (const input of [
         { Technician: 'uuid' },
         { technician_id: 'text' },
-        Object.fromEntries(Array.from({ length: 9 }, (_, i) => [`f${String(i)}`, 'uuid'])),
+        // the name says what the value is (the audit summary's key rule)
+        { technician: 'uuid' },
+        { technician_id: 'version' },
+        { record_version: 'uuid' },
+        Object.fromEntries(Array.from({ length: 9 }, (_, i) => [`f${String(i)}_id`, 'uuid'])),
       ]) {
         expect(() =>
           validateKindDeclarations([{ ...kindFor('STANDARD'), input: input as never }]),
         ).toThrow(TypeError);
       }
+      // eight well-named fields are the most a kind may declare
+      const eight = Object.fromEntries(
+        Array.from({ length: 8 }, (_, i) => [`f${String(i)}_id`, 'uuid']),
+      );
+      expect(() =>
+        validateKindDeclarations([{ ...kindFor('STANDARD'), input: eight as never }]),
+      ).not.toThrow();
     });
   });
 

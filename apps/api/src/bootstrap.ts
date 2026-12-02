@@ -1058,17 +1058,21 @@ export function createManualActionPorts(owners: ManualActionOwners): ManualActio
     ),
     // FIX-OPS-006 D-3: the technician is the one the proposal recorded and the authorizer saw.
     // Fulfillment decides the rest: MANUAL_DISPATCH only, eligibility checked again, never the
-    // executor's own technician row
-    DISPATCH_ASSIGN: adapter((call) =>
-      inTx((tx) =>
+    // executor's own technician row. The request is read first for one reason only: a request
+    // Fulfillment does not hold is its NOT_FOUND, a refusal, and never an unknown answer that
+    // leaves the action EXECUTING (the command records its operation against the request before
+    // it loads it). Nothing of the read is sent on
+    DISPATCH_ASSIGN: adapter(async (call) => {
+      await fulfillment.queries.getServiceRequest(call.targetId);
+      await inTx((tx) =>
         fulfillment.commands.assignTechnician(tx, {
           actor: actorOf(call),
           operationId: call.idempotencyKey,
           requestId: call.targetId,
           assigneeTechnicianId: recordedText(call, 'assignee_technician_id'),
         }),
-      ),
-    ),
+      );
+    }),
     // FIX-OPS-006 D-4: the credential at the version the proposer read. A credential that changed
     // since is Supply's VERSION_CONFLICT, a refusal: nothing is read again here
     CREDENTIAL_VERIFY: adapter((call) =>

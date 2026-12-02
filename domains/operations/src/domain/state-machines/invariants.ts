@@ -83,7 +83,10 @@ export interface ManualActionKindDeclaration {
   readonly input?: Readonly<Record<string, InputFieldType>>;
 }
 
-/** The types an input field may have: a lower-case uuid, or a record version (an integer from 1). */
+/**
+ * The types an input field may have: a lower-case uuid, or a record version (an integer from 1). A
+ * uuid field's name ends `_id` and a version field's `_version`.
+ */
 export const INPUT_FIELD_TYPES = Object.freeze(['uuid', 'version'] as const);
 export type InputFieldType = (typeof INPUT_FIELD_TYPES)[number];
 
@@ -198,7 +201,11 @@ function inputDeclarationValid(input: ManualActionKindDeclaration['input']): boo
     entries.length <= INPUT_FIELDS_MAX &&
     entries.every(
       ([name, type]) =>
-        INPUT_FIELD_NAME.test(name) && (INPUT_FIELD_TYPES as readonly string[]).includes(type),
+        INPUT_FIELD_NAME.test(name) &&
+        (INPUT_FIELD_TYPES as readonly string[]).includes(type) &&
+        // the name says what the value is, so an audit summary of it is an identifier or a
+        // version by its key (FIX-OPS-005 D-10): a uuid field ends `_id`, a version `_version`
+        name.endsWith(type === 'uuid' ? '_id' : '_version'),
     )
   );
 }
