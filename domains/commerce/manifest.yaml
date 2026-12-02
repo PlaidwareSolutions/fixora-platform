@@ -52,6 +52,8 @@ operations:
     - CreateMembership
     - CancelMembership
     - PreparePaymentEntry
+    # Amendment 2026-12-02 (FIX-COM-002 Part 11; owner decision)
+    - StartPayeeOnboarding
   # Section 8
   queries:
     - GetPayment

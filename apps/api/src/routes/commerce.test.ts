@@ -50,6 +50,8 @@ const OPERATIONS = [
   'preparePaymentEntry',
   // FIX-CON-010 (plan D-3): the company's payout report
   'listContractorPayouts',
+  // FIX-COM-002 Part 11 (owner decision 2026-12-02): a staff member starts a payee's onboarding
+  'startPayeeOnboarding',
 ];
 
 function operation(id: string): Schema {
@@ -583,6 +585,97 @@ describe('G-COM-002-1 (plan D-2, D-5, D-6, D-11): the payer card entry route', (
     // FIX-HO-013 P2-1: the one key answered is the provider's public browser key
     const entry = names.filter((n) => /reference|customer|secret|key$/i.test(n));
     expect(entry).toEqual(['client_key']);
+  });
+});
+
+describe('FIX-COM-002 Part 11: startPayeeOnboarding (owner decision 2026-12-02)', () => {
+  const started: unknown[] = [];
+  const COMPANY = '00000000-0000-4000-8000-0000000000f1';
+  const USER = '00000000-0000-4000-8000-0000000000f2';
+  const application = {
+    commands: {},
+    queries: {},
+    payeeOnboarding: {
+      start: (input: unknown) => {
+        started.push(input);
+        return Promise.resolve({
+          payee_organization_id: COMPANY,
+          provider: 'scripted',
+          onboarding: { url: 'https://provider.example/onboard/1', valid_until: 'x' },
+        });
+      },
+    },
+  } as unknown as Parameters<typeof commerceRoutes>[0] extends infer O
+    ? O extends { application: infer A }
+      ? A
+      : never
+    : never;
+  const route = (() => {
+    const found = commerceRoutes({ application }).find(
+      (r) => r.operationId === 'startPayeeOnboarding',
+    );
+    if (found === undefined) throw new Error('no startPayeeOnboarding');
+    return found;
+  })();
+  const signal = new AbortController().signal;
+  const request = (body: unknown, organizationId = COMPANY) =>
+    ({
+      params: { organizationId },
+      body,
+      actor: { kind: 'user', id: USER },
+      signal,
+    }) as never;
+
+  test('a staff POST with no request transaction and no idempotency record, on payee.onboard with two factors and a recent sign-in', () => {
+    expect(route).toMatchObject({
+      method: 'POST',
+      path: '/api/v1/manage/payees/:organizationId/onboarding',
+      idempotency: 'none',
+      concurrency: 'none',
+      serializationRetries: 0,
+      body: 'json',
+    });
+    expect(route.afterReplay).toBeUndefined();
+    expect(route.access?.permission.key).toBe('payee.onboard');
+    expect(route.access?.recentAuthentication).toBe(true);
+    expect(route.access?.requiredFactors).toBe('multi');
+  });
+
+  test('the command takes the authenticated staff member, the path company, the reason and the deadline; the body is closed', async () => {
+    const answered = await route.handle(request({ reason: 'company asked to be paid' }));
+    expect(answered).toMatchObject({ status: 201 });
+    expect(started).toEqual([
+      {
+        actor: { type: 'user', userId: USER },
+        payeeOrganizationId: COMPANY,
+        reason: 'company asked to be paid',
+        cancellation: signal,
+      },
+    ]);
+    await expect(route.handle(request({ reason: 'r', country: 'US' }))).rejects.toMatchObject({
+      code: 'COMMERCE_REQUEST_INVALID',
+      details: { fields: ['country'] },
+    });
+    await expect(route.handle(request({ reason: 'r' }, 'not-a-uuid'))).rejects.toMatchObject({
+      code: 'COMMERCE_REQUEST_INVALID',
+      details: { fields: ['organization_id'] },
+    });
+    expect(started).toHaveLength(1);
+  });
+
+  test('the published answer is the company, the provider label and the hosted address: no reference or key', () => {
+    const op = operation('startPayeeOnboarding');
+    expect(op.parameters as { name: string }[]).not.toContainEqual(
+      expect.objectContaining({ name: 'Idempotency-Key' }),
+    );
+    const data = responseSchemas(op).map(
+      (schema) => (resolve(schema).properties as { data: Schema }).data,
+    );
+    const names = data.flatMap((schema) => propertyNames(schema));
+    expect([...new Set(names)].sort()).toEqual(
+      ['onboarding', 'payee_organization_id', 'provider', 'url', 'valid_until'].sort(),
+    );
+    expect(names.filter((n) => /reference|account|secret|key$/i.test(n))).toEqual([]);
   });
 });
 

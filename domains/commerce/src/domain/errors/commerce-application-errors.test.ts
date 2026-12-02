@@ -5,7 +5,7 @@ import { COMMERCE_ERRORS } from './commerce-errors.js';
 import { COMMERCE_RULE_ERRORS } from './commerce-rule-errors.js';
 
 describe('the stable application errors (FIX-COM-002 D-19)', () => {
-  test('twelve codes, owned, fixed text, unique across the three Commerce lists', () => {
+  test('sixteen codes, owned, fixed text, unique across the three Commerce lists', () => {
     const codes = [...COMMERCE_ERRORS, ...COMMERCE_RULE_ERRORS, ...COMMERCE_APPLICATION_ERRORS].map(
       (error) => error.code,
     );
@@ -15,6 +15,11 @@ describe('the stable application errors (FIX-COM-002 D-19)', () => {
       'COMMERCE_IDEMPOTENCY_MISMATCH',
       'COMMERCE_INTENT_NOT_FOUND',
       'COMMERCE_PARTIES_UNAVAILABLE',
+      // FIX-COM-002 Part 11 (plan P11-D6): the onboarding start's four refusals
+      'COMMERCE_PAYEE_ALREADY_ONBOARDED',
+      'COMMERCE_PAYEE_NOT_FOUND',
+      'COMMERCE_PAYEE_ONBOARDING_HELD',
+      'COMMERCE_PAYEE_ONBOARDING_UNAVAILABLE',
       // G-COM-002-1 (plan D-10): the card entry's two refusals
       'COMMERCE_PAYMENT_ENTRY_HELD',
       'COMMERCE_PAYMENT_ENTRY_UNAVAILABLE',
@@ -36,6 +41,7 @@ describe('the stable application errors (FIX-COM-002 D-19)', () => {
     expect(COMMERCE_APPLICATION_ERRORS.filter((e) => e.retryable).map((e) => e.code)).toEqual([
       'COMMERCE_PORT_UNAVAILABLE',
       'COMMERCE_PAYMENT_ENTRY_UNAVAILABLE',
+      'COMMERCE_PAYEE_ONBOARDING_UNAVAILABLE',
     ]);
   });
 });

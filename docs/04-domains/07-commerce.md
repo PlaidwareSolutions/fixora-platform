@@ -555,3 +555,13 @@ RELEASED -> FAILED -> RELEASE_PENDING
 - **A report about a replaced attempt moves nothing.** A repeated failure is already applied; anything else reaches a person as one reconciliation item.
 - **Section 15.** `payout.release.retry`, with the reason, the new operation id, the operation id it retries and the release rule's name and version.
 - **Not decided.** A payout the provider reports failed after it was `PAID`; every other case of OD-COM-003-03.
+
+# Amendment 2026-12-02: a staff member starts a payee's provider onboarding (owner decision; sections 7 and 15)
+
+Recorded on the owner's decision of 2026-12-02 (`docs/01-business/founder-decisions/owner-decision-2026-12-02-commerce-retry-disputes-onboarding-fee-shortfall.md`, statement 3: G-COM-002-7, OD-W6-21 option A confirmed) and `docs/implementation/FIX-COM-002-plan.md`, decisions P11-D1 to P11-D8. The text above is unchanged; this amendment adds to it.
+
+- **Section 7, Command contract.** `StartPayeeOnboarding` (Mutation): a staff member with two factors within 15 minutes names a contractor company (the payee, FD-11) and gives a reason. The company is read from Marketplace Supply. Its account at the payment provider is created once, under an ask recorded before the call (ADR-0019 PC-1, PC-4), and its reference is recorded as the payee's provider reference: the payee is active from then on. The answer is the provider's hosted onboarding address with its validity, which the staff member passes to the company. Route `POST /api/v1/manage/payees/{organizationId}/onboarding`, permission `payee.onboard`. It moves no aggregate through a state machine and publishes no event.
+- **The hosted address is never stored, logged or audited.** A request answered from the provider-call record carries none.
+- **Refusals.** A company that is not a contractor company; a company whose reference is recorded; an earlier request whose outcome is unclear (nothing is sent again until a person settles it); no payout provider composed.
+- **Section 15.** `payee.onboarding.ask` (with the reason), `payee.onboarding.record`, `payee.onboarding.close`: the company, the provider label, the operation id and the resolution. No provider reference and no address.
+- **Not decided.** A contractor's own onboarding screen; a new hosted address for a company that has its account; reading the payee's status at the provider before a payout is evaluated.

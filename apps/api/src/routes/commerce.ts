@@ -13,6 +13,7 @@ import {
   PAYMENT_REFUND,
   PAYMENT_STAFF_READ,
   PAYOUT_EVALUATE,
+  PAYEE_ONBOARD,
   PAYOUT_RELEASE,
   type PayoutFollowUp,
   CONTRACTOR_PAYOUT_REPORT_READ,
@@ -131,7 +132,8 @@ const accepted = (data: unknown): ApiResponse => ({ status: 202, data: data as J
 export function commerceRoutes(options: CommerceRoutesOptions | undefined): RouteDefinition[] {
   if (options === undefined) return [];
   const { application, contractorExists } = options;
-  const { commands, queries, providerCalls, payoutCalls, paymentEntry } = application;
+  const { commands, queries, providerCalls, payoutCalls, paymentEntry, payeeOnboarding } =
+    application;
 
   function route(input: {
     readonly method: 'GET' | 'POST';
@@ -655,6 +657,39 @@ export function commerceRoutes(options: CommerceRoutesOptions | undefined): Rout
         });
         afterPayoutCommit(request, result.followUp);
         return accepted(result.data);
+      },
+    }),
+    route({
+      // FIX-COM-002 Part 11 (owner decision 2026-12-02, G-COM-002-7): a staff member starts one
+      // contractor company's hosted onboarding at the provider. The command calls the provider
+      // itself, outside any transaction (ADR-0019 PC-4), and is safe to repeat on its own terms
+      method: 'POST',
+      path: '/manage/payees/:organizationId/onboarding',
+      operationId: 'startPayeeOnboarding',
+      permission: PAYEE_ONBOARD,
+      audience: 'staff',
+      transactional: false,
+      errors: [
+        REQUEST_INVALID,
+        PORT,
+        error('COMMERCE_PROVIDER_NOT_CONFIGURED'),
+        error('COMMERCE_PAYEE_NOT_FOUND'),
+        error('COMMERCE_PAYEE_ALREADY_ONBOARDED'),
+        error('COMMERCE_PAYEE_ONBOARDING_UNAVAILABLE'),
+        error('COMMERCE_PAYEE_ONBOARDING_HELD'),
+        error('COMMERCE_WRITE_CONFLICT'),
+        error('COMMERCE_WRITE_REJECTED'),
+      ],
+      handle: async (request) => {
+        const body = readBody(request.body, ['reason']);
+        return created(
+          await payeeOnboarding.start({
+            actor: actingUser(request),
+            payeeOrganizationId: pathId(request, 'organizationId', 'organization_id'),
+            reason: body.reason,
+            cancellation: request.signal,
+          }),
+        );
       },
     }),
     route({

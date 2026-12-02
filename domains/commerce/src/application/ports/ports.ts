@@ -71,6 +71,16 @@ export interface PayoutRiskPort {
 }
 
 /**
+ * FIX-COM-002 Part 11 (plan P11-D2; G-COM-002-7): Marketplace Supply's `contractorExists`, asked
+ * before a provider account is created for a company: the payee is the contractor company (FD-11).
+ * Read in a transaction of its own on the decision pool (ADR-0011 T2, P1); a failure is unavailable,
+ * never a pass.
+ */
+export interface PayeeCompanyPort {
+  contractorExists(payeeOrganizationId: string): Promise<boolean>;
+}
+
+/**
  * FIX-TECH-013 (plan D-5 to D-7): the caller's own completed work in one contractor company, for
  * `GetTechnicianEarnings`. Marketplace Supply names the caller's `ACTIVE` technician rows in that
  * company and Service Execution lists the work orders those rows completed (its technician

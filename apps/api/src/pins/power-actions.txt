@@ -61,6 +61,7 @@ rotateIntegrationCredential
 scheduleCampaign
 sendTestDelivery
 startCampaignRun
+startPayeeOnboarding
 suspendUser
 syncExternalCatalog
 takeOverServiceRequest

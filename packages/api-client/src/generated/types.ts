@@ -2853,6 +2853,21 @@ export type PositiveMoney = {
 /** CreatePayment takes nothing from the client: the payer, the payee, the currency and the price are read by the server (FIX-COM-002 D-7, D-8). Send an empty object. */
 export type CreatePaymentRequest = Readonly<Record<string, never>>;
 
+/** StartPayeeOnboarding (FIX-COM-002 Part 11): a reason recorded in the audit only. The company is the path's; nothing else is taken from the client. */
+export type StartPayeeOnboardingRequest = {
+  readonly reason: string;
+};
+
+/** The start of a contractor company's provider onboarding (FIX-COM-002 Part 11): the company, the provider label and the provider's hosted onboarding address with its validity, or null when the request was answered from the record. Never the company's provider reference or any key. */
+export type PayeeOnboardingResponse = {
+  readonly payee_organization_id: string;
+  readonly provider: string;
+  readonly onboarding: {
+    readonly url: string;
+    readonly valid_until: string;
+  } | null;
+};
+
 /** PreparePaymentEntry takes nothing from the client: the payment, its payer and its payee are read by the server (G-COM-002-1). Send an empty object. */
 export type PreparePaymentEntryRequest = Readonly<Record<string, never>>;
 
@@ -5728,6 +5743,12 @@ export interface OperationTypes {
     readonly query: undefined;
     readonly body: MapExternalIdentifierRequest;
     readonly data: ExternalIdentifierResponse;
+  };
+  readonly startPayeeOnboarding: {
+    readonly params: { readonly organizationId: string; };
+    readonly query: undefined;
+    readonly body: StartPayeeOnboardingRequest;
+    readonly data: PayeeOnboardingResponse;
   };
   readonly getPaymentAsStaff: {
     readonly params: { readonly paymentId: string; };

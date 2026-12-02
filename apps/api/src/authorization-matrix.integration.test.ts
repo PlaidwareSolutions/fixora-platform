@@ -305,6 +305,8 @@ const ROLE_MATRIX: Readonly<Record<string, readonly string[]>> = Object.freeze({
     // FIX-COM-002 Part 3 (0118): payout evaluation and release (OD-W6-07 A), platform_admin only
     'payout.evaluate',
     'payout.release',
+    // FIX-COM-002 Part 11 (0146): starting a payee's provider onboarding, platform_admin only
+    'payee.onboard',
     // FIX-ID-007 (0030): R17 (b) on the four organization keys
     'organization-invitation.create',
     'organization-invitation.revoke',

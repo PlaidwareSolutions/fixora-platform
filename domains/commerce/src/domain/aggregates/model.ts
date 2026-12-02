@@ -776,6 +776,54 @@ export interface CustomerReferenceIntentRepository {
   ): Promise<CustomerReferenceIntent>;
 }
 
+/** FIX-COM-002 Part 11 (plan P11-D3): the resolution of a payee onboarding ask, written once. */
+export const PAYEE_ONBOARDING_RESOLUTIONS = Object.freeze(['RECORDED', 'NOT_APPLIED'] as const);
+export type PayeeOnboardingResolution = (typeof PAYEE_ONBOARDING_RESOLUTIONS)[number];
+
+/**
+ * What a staff member's `StartPayeeOnboarding` asked the provider for when it created a payee
+ * company's provider account (FIX-COM-002 Part 11, plan P11-D3; ADR-0019 PC-1, PC-4), recorded
+ * before the call under the operation id the provider receives. What was asked is fixed; the
+ * resolution is written once. At most one open ask per payee and provider.
+ */
+export interface PayeeOnboardingIntent {
+  readonly operationId: string;
+  readonly payeeOrganizationId: string;
+  readonly provider: string;
+  readonly askedByUserId: string;
+  readonly askedAt: Date;
+  readonly resolution: PayeeOnboardingResolution | null;
+  readonly resolvedAt: Date | null;
+}
+
+export type NewPayeeOnboardingIntent = Omit<PayeeOnboardingIntent, 'resolution' | 'resolvedAt'>;
+
+export interface PayeeOnboardingIntentRepository {
+  /** A second open ask of the same payee and provider is `COMMERCE_WRITE_CONFLICT`. */
+  recordOnboardingIntent(
+    tx: Transaction,
+    input: NewPayeeOnboardingIntent,
+  ): Promise<PayeeOnboardingIntent>;
+  /** The open ask of a payee and provider, if any. */
+  loadOpenOnboardingIntent(
+    tx: Transaction,
+    payeeOrganizationId: string,
+    provider: string,
+  ): Promise<PayeeOnboardingIntent | undefined>;
+  /** One ask by its operation id, locked for the caller's transaction. */
+  lockOnboardingIntent(
+    tx: Transaction,
+    operationId: string,
+  ): Promise<PayeeOnboardingIntent | undefined>;
+  /** Writes the resolution once; a resolved ask is refused by the schema. */
+  resolveOnboardingIntent(
+    tx: Transaction,
+    operationId: string,
+    resolution: PayeeOnboardingResolution,
+    resolvedAt: Date,
+  ): Promise<PayeeOnboardingIntent>;
+}
+
 // idempotency key -------------------------------------------------------------------------------
 
 export interface OperationRepository {

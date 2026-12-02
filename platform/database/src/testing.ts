@@ -48,6 +48,7 @@ export const BUNDLED_MIGRATION_TABLES: readonly string[] = Object.freeze([
   'commerce.customer_reference_intents',
   'commerce.disputes',
   'commerce.payee_amounts',
+  'commerce.payee_onboarding_intents',
   'commerce.payee_provider_references',
   'commerce.payment_authorizations',
   'commerce.payment_captures',
@@ -284,6 +285,7 @@ export const BUNDLED_MIGRATION_TABLES: readonly string[] = Object.freeze([
 export const BUNDLED_MIGRATION_FUNCTIONS: readonly string[] = Object.freeze([
   'commerce.customer_reference_intents_guard()',
   'commerce.disputes_guard()',
+  'commerce.payee_onboarding_intents_guard()',
   'commerce.payments_guard()',
   'commerce.payout_claim_holds_guard()',
   'commerce.payout_release_intents_guard()',

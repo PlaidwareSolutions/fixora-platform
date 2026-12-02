@@ -178,6 +178,7 @@ import {
   createCommercePolicyAdapter,
   createOrganizationMembershipAdapter,
   createPaymentPartiesAdapter,
+  createPayeeCompanyAdapter,
   createTechnicianWorkAdapter,
 } from '../composition/commerce.js';
 import { supplyRoutesForTests } from './supply-api.js';
@@ -1254,6 +1255,10 @@ export async function startIdentityApi(
                 serviceVersion: 'test',
                 decidedValuesPolicies: COMMERCE_DECIDED_VALUE_POLICIES,
               }),
+            ),
+            // FIX-COM-002 Part 11: the payee company exists, as the bootstrap composes it
+            payeeCompanies: createPayeeCompanyAdapter(
+              createMarketplaceSupplyFacade({ database: decision }),
             ),
             // FIX-TECH-013: the technician's own completed work, as the bootstrap composes it
             technicianWork: createTechnicianWorkAdapter({

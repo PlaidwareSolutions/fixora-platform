@@ -3,6 +3,7 @@ import {
   COMMERCE_DECIDED_VALUE_POLICIES,
   type CommercePolicyPort,
   type OrganizationMembershipPort,
+  type PayeeCompanyPort,
   type PaymentPartiesPort,
   type PayoutRiskPort,
   type TechnicianWorkPort,
@@ -134,6 +135,19 @@ export function createPayoutRiskAdapter(reader: EligibilityBlockStateReader): Pa
   return Object.freeze({
     payeeBlockState: async (payeeOrganizationId: string) =>
       (await reader.stateOf({ subjects: [{ type: 'contractor', id: payeeOrganizationId }] })).state,
+  });
+}
+
+/**
+ * FIX-COM-002 Part 11 (P11-D2): the company a staff member starts provider onboarding for is a
+ * contractor company (FD-11), read from Supply's facade on the decision pool. A rejection
+ * propagates (Commerce reads it as unavailable, S6).
+ */
+export function createPayeeCompanyAdapter(
+  supply: Pick<MarketplaceSupplyFacade, 'contractorExists'>,
+): PayeeCompanyPort {
+  return Object.freeze({
+    contractorExists: (payeeOrganizationId: string) => supply.contractorExists(payeeOrganizationId),
   });
 }
 

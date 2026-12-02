@@ -139,6 +139,7 @@ platform_admin organization-invitation.revoke
 platform_admin organization-member.list
 platform_admin organization-member.remove
 platform_admin organization-member.roles.change
+platform_admin payee.onboard
 platform_admin payment.capture
 platform_admin payment.reconcile
 platform_admin payment.refund

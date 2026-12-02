@@ -114,6 +114,8 @@ describe('FIX-COM-001 AC-1 to AC-4, AC-6: the commerce schema', () => {
         'payout_release_intents',
         // G-COM-002-1 (migration 0134): the asks of a payer's customer reference
         'customer_reference_intents',
+        // FIX-COM-002 Part 11 (migration 0145): the asks of a payee's provider account
+        'payee_onboarding_intents',
       ].sort(),
     );
     expect(tables.some((name) => /subscription|membership|entitlement/.test(name))).toBe(false);
@@ -364,7 +366,7 @@ describe('FIX-COM-001 AC-1 to AC-4, AC-6: the commerce schema', () => {
     // FIX-COM-004 Part 3: the provider sweep's two records (0113), ids, codes and instants only
     // FIX-COM-002 Part 3: the payee references and the release intents (0117), both CONFIDENTIAL
     // G-COM-002-1: the customer-reference asks (0134), CONFIDENTIAL
-    expect(comments).toHaveLength(25);
+    expect(comments).toHaveLength(26);
     for (const row of comments) {
       expect(row.comment, row.name).toMatch(
         row.name === 'aggregate_operations' ||
@@ -409,6 +411,9 @@ describe('FIX-COM-001 AC-1 to AC-4, AC-6: the commerce schema', () => {
         'provider_call_intents.asked_by_user_id',
         'payee_provider_references.provider_payee_reference',
         'payout_release_intents.asked_by_user_id',
+        // FIX-COM-002 Part 11 (0145)
+        'payee_onboarding_intents.payee_organization_id',
+        'payee_onboarding_intents.asked_by_user_id',
       ].sort(),
     );
     for (const row of columnComments) {
@@ -591,6 +596,18 @@ describe('FIX-COM-001 AC-1 to AC-4, AC-6: the commerce schema', () => {
         'payee_organization_id',
         'payee_provider_reference_id',
         'payment_id',
+        'asked_at',
+        'resolution',
+        'resolved_at',
+        'created_at',
+        'updated_at',
+      ],
+      // FIX-COM-002 Part 11 (0145): what a staff member's onboarding start asked; no reference
+      payee_onboarding_intents: [
+        'operation_id',
+        'payee_organization_id',
+        'provider',
+        'asked_by_user_id',
         'asked_at',
         'resolution',
         'resolved_at',
