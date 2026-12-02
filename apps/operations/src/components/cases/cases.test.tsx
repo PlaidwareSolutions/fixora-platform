@@ -342,6 +342,24 @@ describe('the case as answered (D-1, D-7)', () => {
     expect(markup).not.toContain(view.case.subject_id);
   });
 
+  it('links a claim case to its claim workbench, and no other case (FIX-OPSW-009 D-10)', () => {
+    const claim = '00000a71-0000-4000-8000-000000000000';
+    const base = viewOf('OPEN');
+    const view: OpsCaseViewResponse = {
+      ...base,
+      case: {
+        ...base.case,
+        case_kind: 'COMPLAINT_CLAIM',
+        subject_type: 'CLAIM',
+        subject_id: claim,
+      },
+    };
+    expect(markupOf(<CaseDetails view={view} userId={ME} />).markup).toContain(
+      `<a data-testid="claim-link" href="/ops/claims/${claim}">Open the claim workbench</a>`,
+    );
+    expect(markupOf(<CaseDetails view={base} userId={ME} />).markup).not.toContain('claim-link');
+  });
+
   it('says that the work moves cannot be recorded yet in the states they would apply (G-OPSW-010-1)', () => {
     expect(markupOf(<CaseDetails view={viewOf('IN_PROGRESS', ME)} userId={ME} />).markup).toContain(
       'data-testid="no-work-moves"',
