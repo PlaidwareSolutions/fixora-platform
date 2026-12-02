@@ -51,7 +51,10 @@ function owners(behaviour: () => unknown = () => undefined) {
       },
     },
     fulfillment: {
-      commands: { takeOverServiceRequest: record('takeOverServiceRequest') },
+      commands: {
+        takeOverServiceRequest: record('takeOverServiceRequest'),
+        assignTechnician: record('assignTechnician'),
+      },
       queries: { getServiceRequest: () => Promise.resolve({ version: 7 }) },
     },
     serviceExecution: {
@@ -60,12 +63,27 @@ function owners(behaviour: () => unknown = () => undefined) {
         closeWorkOrderAfterAssignmentEnded: record('closeWorkOrderAfterAssignmentEnded'),
       },
     },
+    supply: {
+      commands: {
+        verifyCredential: record('verifyCredential'),
+        rejectCredential: record('rejectCredential'),
+      },
+    },
   } as unknown as ManualActionOwners;
   return { value, seen, transactions: () => transactions };
 }
 
-const call = (kind: string): ManualActionCall => ({
+const TECHNICIAN = '00000000-0000-4000-8000-0000000000aa';
+/** The input each kind's proposal recorded (FIX-OPS-006 D-2); none for the three first kinds. */
+const INPUTS: Readonly<Record<string, Readonly<Record<string, string | number>>>> = {
+  DISPATCH_ASSIGN: { assignee_technician_id: TECHNICIAN },
+  CREDENTIAL_VERIFY: { credential_version: 4 },
+  CREDENTIAL_REJECT: { credential_version: 4 },
+};
+
+const call = (kind: string, input = INPUTS[kind] ?? {}): ManualActionCall => ({
   kind,
+  input,
   owningDomain: 'service-execution',
   operation: 'x',
   targetType: 'WORK_ORDER',
@@ -80,6 +98,9 @@ describe('FIX-OPS-002 Part 2: the manual-action adapters', () => {
     const o = owners();
     const ports = createManualActionPorts(o.value);
     expect(Object.keys(ports).sort()).toEqual([
+      'CREDENTIAL_REJECT',
+      'CREDENTIAL_VERIFY',
+      'DISPATCH_ASSIGN',
       'DISPATCH_TAKEOVER',
       'REJECTION_PATH_CONFIRM',
       'WORK_ORDER_STAFF_CLOSE',
@@ -92,7 +113,7 @@ describe('FIX-OPS-002 Part 2: the manual-action adapters', () => {
     for (const kind of Object.keys(ports)) {
       expect(await ports[kind]?.(call(kind))).toEqual(applied);
     }
-    expect(o.transactions()).toBe(3);
+    expect(o.transactions()).toBe(6);
     const actor = { type: 'user', userId: 'user-1' };
     expect(o.seen).toEqual([
       {
@@ -116,7 +137,65 @@ describe('FIX-OPS-002 Part 2: the manual-action adapters', () => {
         tx: TX,
         input: { actor, operationId: 'op-1', workOrderId: 'target-1', reasonCode: 'REASON_1' },
       },
+      // FIX-OPS-006 D-3, D-4: exactly the recorded input, nothing read again
+      {
+        command: 'assignTechnician',
+        tx: TX,
+        input: {
+          actor,
+          operationId: 'op-1',
+          requestId: 'target-1',
+          assigneeTechnicianId: TECHNICIAN,
+        },
+      },
+      {
+        command: 'verifyCredential',
+        tx: TX,
+        input: {
+          actor,
+          operationId: 'op-1',
+          credentialId: 'target-1',
+          body: { expected_version: 4 },
+        },
+      },
+      {
+        command: 'rejectCredential',
+        tx: TX,
+        input: {
+          actor,
+          operationId: 'op-1',
+          credentialId: 'target-1',
+          body: { expected_version: 4, reason_code: 'REASON_1' },
+        },
+      },
     ]);
+  });
+
+  test("FIX-OPS-006 D-7: a call whose recorded input lacks the kind's field makes no owning call and is unresolved", async () => {
+    for (const kind of ['DISPATCH_ASSIGN', 'CREDENTIAL_VERIFY', 'CREDENTIAL_REJECT']) {
+      const o = owners();
+      const ports = createManualActionPorts(o.value);
+      await expect(ports[kind]?.(call(kind, {}))).rejects.toBeInstanceOf(TypeError);
+      await expect(
+        ports[kind]?.(call(kind, { assignee_technician_id: 9, credential_version: '4' })),
+      ).rejects.toBeInstanceOf(TypeError);
+      expect(o.seen).toEqual([]);
+    }
+  });
+
+  test('FIX-OPS-006 D-4: a credential that changed since the proposal is the owning refusal, never a re-read', async () => {
+    const ports = createManualActionPorts(
+      owners(() => {
+        throw new AppError(REFUSED_409);
+      }).value,
+    );
+    for (const kind of ['CREDENTIAL_VERIFY', 'CREDENTIAL_REJECT', 'DISPATCH_ASSIGN']) {
+      expect(await ports[kind]?.(call(kind))).toEqual({
+        result: 'REFUSED',
+        outcomeCode: 'TEST_OWNING_CONFLICT',
+        executionOperationId: 'op-1',
+      });
+    }
   });
 
   test('a non-retryable 4xx is REFUSED with the owning code', async () => {

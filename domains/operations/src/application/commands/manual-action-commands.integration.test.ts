@@ -72,6 +72,15 @@ const KINDS: readonly ManualActionKindDeclaration[] = Object.freeze([
     targetType: 'PAYMENT',
     duty: 'MONEY',
   },
+  // FIX-OPS-006 D-2: a kind whose owning command needs a recorded input
+  {
+    kind: 'TEST_ASSIGN',
+    owningDomain: 'marketplace-fulfillment',
+    operation: 'assignTechnician',
+    targetType: 'SERVICE_REQUEST',
+    duty: 'STANDARD',
+    input: { assignee_technician_id: 'uuid', request_version: 'version' },
+  },
   {
     kind: 'TEST_NO_PORT',
     owningDomain: 'service-execution',
@@ -119,6 +128,7 @@ describe('FIX-OPS-002 Part 2: manual-action commands', () => {
         TEST_OVERRIDE: port('TEST_OVERRIDE'),
         TEST_ROLE_CHANGE: port('TEST_ROLE_CHANGE'),
         TEST_MONEY: port('TEST_MONEY'),
+        TEST_ASSIGN: port('TEST_ASSIGN'),
       },
       manualActionPortTimeoutMs: 200,
     });
@@ -283,6 +293,99 @@ describe('FIX-OPS-002 Part 2: manual-action commands', () => {
     ).toEqual([]);
   });
 
+  test('FIX-OPS-006: the input is recorded with the proposal, audited, and is what the claim and the completion send', async () => {
+    const actor = user();
+    const opened = await openCase(actor);
+    const technician = newId();
+    const input = { assignee_technician_id: technician, request_version: 4 };
+    const proposed = await run((tx) =>
+      app.commands.proposeManualAction(tx, {
+        actor,
+        caseId: opened.id,
+        expectedVersion: opened.version,
+        actionId: newId(),
+        actionKind: 'TEST_ASSIGN',
+        targetType: 'SERVICE_REQUEST',
+        targetId: newId(),
+        reasonCode: 'CUSTOMER_REQUEST',
+        recordedInput: input,
+      }),
+    );
+    const action = proposed.data.manual_action;
+    expect(action.recorded_input).toEqual(input);
+    expect((await loadAction(action.id))?.recordedInput).toEqual(input);
+    const audit = (await auditsOf(actor.userId)).find(
+      (r) => r.action === 'operations.manual-action.proposed',
+    );
+    // each field under its own name, so the summary holds identifiers and versions by its keys
+    expect(audit?.after_summary).toMatchObject({
+      input_assignee_technician_id: technician,
+      input_request_version: 4,
+    });
+
+    const authorized = await run((tx) =>
+      app.commands.authorizeManualAction(tx, {
+        actor,
+        actionId: action.id,
+        expectedVersion: action.version,
+        signedInRecently: false,
+      }),
+    );
+    // what the authorizer is shown is what was proposed
+    expect(authorized.data.manual_action.recorded_input).toEqual(input);
+    const claimed = await claim(actor, action.id, authorized.data.manual_action.version);
+    expect(claimed.call.input).toEqual(input);
+    expect(await ctx(() => app.completeManualActionExecution(claimed.call))).toBe('SUCCEEDED');
+    expect(callsFor(action.target_id).map((c) => c.call.input)).toEqual([input]);
+    const history = await ctx(() => app.queries.getManualActionHistory(opened.id));
+    expect(history.manual_actions.map((a) => a.recorded_input)).toEqual([input]);
+  });
+
+  test('FIX-OPS-006: an input of any other shape than the kind’s is OPERATIONS_REQUEST_INVALID naming input, writing nothing', async () => {
+    const actor = user();
+    const opened = await openCase(actor);
+    const technician = newId();
+    const attempt = (actionKind: string, recordedInput: unknown) =>
+      appRejection(
+        run((tx) =>
+          app.commands.proposeManualAction(tx, {
+            actor,
+            caseId: opened.id,
+            expectedVersion: opened.version,
+            actionId: newId(),
+            actionKind,
+            targetType: 'SERVICE_REQUEST',
+            targetId: newId(),
+            reasonCode: 'CUSTOMER_REQUEST',
+            ...(recordedInput === undefined ? {} : { recordedInput }),
+          }),
+        ),
+      );
+    for (const [kind, bad] of [
+      ['TEST_ASSIGN', undefined],
+      ['TEST_ASSIGN', {}],
+      ['TEST_ASSIGN', { assignee_technician_id: technician }],
+      ['TEST_ASSIGN', { assignee_technician_id: technician, request_version: 4, more: 1 }],
+      ['TEST_ASSIGN', { assignee_technician_id: 'x', request_version: 4 }],
+      ['TEST_ASSIGN', { assignee_technician_id: technician, request_version: 0 }],
+      ['TEST_ASSIGN', { assignee_technician_id: technician, request_version: '4' }],
+      ['TEST_ASSIGN', [technician, 4]],
+      ['TEST_ASSIGN', null],
+      ['TEST_ASSIGN', 'text'],
+      ['TEST_TAKEOVER', { assignee_technician_id: technician }],
+    ] as const) {
+      const error = await attempt(kind, bad);
+      expect(error.code, JSON.stringify(bad)).toBe('OPERATIONS_REQUEST_INVALID');
+      expect(JSON.stringify(error.details), JSON.stringify(bad)).toContain('input');
+    }
+    expect((await run((tx) => opsCaseRepository.loadCase(tx, opened.id)))?.version).toBe(
+      opened.version,
+    );
+    expect(
+      (await auditsOf(actor.userId)).filter((r) => r.resource_type === 'manual_action'),
+    ).toEqual([]);
+  });
+
   test('a port for an undeclared kind, or a port that is not a function, is a composition error', () => {
     const repositoryRoot = findRepositoryRoot(process.cwd());
     if (repositoryRoot === undefined) throw new Error('no repository root');
@@ -395,6 +498,8 @@ describe('FIX-OPS-002 Part 2: manual-action commands', () => {
       targetId: action.target_id,
       actorUserId: actor.userId,
       reasonCode: 'CUSTOMER_REQUEST',
+      // a kind that declares no input sends an empty one
+      input: {},
       idempotencyKey: stored?.executionOperationId,
     });
 

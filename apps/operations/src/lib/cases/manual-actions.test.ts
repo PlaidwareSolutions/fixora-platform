@@ -13,8 +13,18 @@ import {
   ACTION_STATE_TEXT,
   MANUAL_ACTION_KINDS,
   actionOffer,
+  isRecordId,
+  kindEntry,
   proposableKinds,
+  recordedInputOf,
+  recordedInputText,
 } from './manual-actions';
+import {
+  CREDENTIAL_REJECTION_REASONS,
+  DISPATCH_ESCALATION_REASONS,
+  type ReasonOption,
+  TAKEOVER_REASONS,
+} from '../reason-codes';
 import type { CaseState } from './offer';
 
 /**
@@ -43,14 +53,68 @@ describe('the kinds equal the server’s declared kinds (OD-W8-17 A)', () => {
     expect(MANUAL_ACTION_KINDS.map((k) => [k.kind, k.targetType])).toEqual(server);
   });
 
+  it('each kind’s input fields are the server’s declared ones (FIX-OPS-006 D-2)', () => {
+    const blocks = declared
+      .slice(declared.indexOf('export const MANUAL_ACTION_KINDS'))
+      .split('Object.freeze({\n    kind:')
+      .slice(1);
+    const serverInput = blocks.map((block) => {
+      const m = /input: Object\.freeze\(\{([^}]*)\}\)/.exec(block);
+      return [...(m?.[1] ?? '').matchAll(/([a-z_]+): '([a-z]+)'/g)].map((f) => [f[1], f[2]]);
+    });
+    expect(serverInput.some((fields) => fields.length > 0)).toBe(true);
+    expect(MANUAL_ACTION_KINDS.map((k) => k.input.map((f) => [f.name, f.type]))).toEqual(
+      serverInput,
+    );
+  });
+
+  it('a kind names its target only where the case is not about its record type', () => {
+    for (const kind of MANUAL_ACTION_KINDS) {
+      expect(kind.targetLabel === undefined, kind.kind).toBe(
+        kind.subjectTypes.includes(kind.targetType),
+      );
+    }
+  });
+
+  it('a kind’s reasons are the list the server checks its proposal against, where it checks one', () => {
+    const composition = read('apps', 'api', 'src', 'bootstrap.ts');
+    const map = /export const MANUAL_ACTION_REASONS[^=]*= Object\.freeze\(\{([\s\S]*?)\}\);/.exec(
+      composition,
+    );
+    const serverLists: [string, string][] = [
+      ...(map?.[1] ?? '').matchAll(/^\s*([A-Z_]+): ([A-Z_]+),$/gm),
+    ].map((m) => [m[1] ?? '', m[2] ?? '']);
+    // `reason-codes.contract.test.ts` ties each of these lists to the server's constant
+    const clientLists: Record<string, readonly ReasonOption[]> = {
+      STAFF_TAKEOVER_REASONS: TAKEOVER_REASONS,
+      STAFF_DISPATCH_ESCALATION_REASONS: DISPATCH_ESCALATION_REASONS,
+      CREDENTIAL_REJECTION_REASONS,
+    };
+    expect(serverLists.map(([kind]) => kind)).toEqual([
+      'DISPATCH_TAKEOVER',
+      'DISPATCH_ASSIGN',
+      'CREDENTIAL_REJECT',
+    ]);
+    for (const [kind, constant] of serverLists) {
+      expect(kindEntry(kind)?.reasons, kind).toBe(clientLists[constant]);
+    }
+  });
+
   it('each owning key is the one the execute route checks', () => {
     const routes = read('apps', 'api', 'src', 'routes', 'index.ts');
     const keyOf = (constant: string): string => {
-      for (const domain of ['marketplace-fulfillment', 'service-execution']) {
-        const text = read('domains', domain, 'src', 'application', 'commands', 'permissions.ts');
-        const m = new RegExp(`export const ${constant} = declare\\(\\{\\s*key: '([a-z.-]+)'`).exec(
-          text,
+      for (const domain of ['marketplace-fulfillment', 'marketplace-supply', 'service-execution']) {
+        const text = read(
+          'domains',
+          domain,
+          'src',
+          'application',
+          'commands',
+          domain === 'marketplace-supply' ? 'runtime.ts' : 'permissions.ts',
         );
+        const m = new RegExp(
+          `export const ${constant} = declare\\(\\{?\\s*(?:key: )?'([a-z.-]+)'`,
+        ).exec(text);
         if (m !== null) return m[1] ?? '';
       }
       throw new Error(`${constant} not found`);
@@ -88,6 +152,7 @@ const actionIn = (state: OpsManualActionView['state'], kind = 'DISPATCH_TAKEOVER
     target_type: 'SERVICE_REQUEST',
     target_id: '00000301-0000-4000-8000-000000000000',
     reason_code: 'CUSTOMER_REQUEST',
+    recorded_input: {},
     state,
     proposed_by_user_id: '11111111-1111-4111-8111-111111111111',
     proposed_at: '2026-12-01T09:00:00.000Z',
@@ -111,10 +176,10 @@ describe('what is offered (D-2, D-3)', () => {
   it('proposes only kinds for the case’s subject type, with a closed reason list, on a working case', () => {
     const kinds = (state: CaseState, subject: string, permissions = all) =>
       proposableKinds(viewOf(state, subject), permissions).map((k) => k.kind);
-    expect(kinds('OPEN', 'SERVICE_REQUEST')).toEqual(['DISPATCH_TAKEOVER']);
+    expect(kinds('OPEN', 'SERVICE_REQUEST')).toEqual(['DISPATCH_TAKEOVER', 'DISPATCH_ASSIGN']);
     // G-OPSW-011-1: the rejection-path confirm has no reason list and is not offered
     expect(kinds('IN_PROGRESS', 'WORK_ORDER')).toEqual(['WORK_ORDER_STAFF_CLOSE']);
-    expect(kinds('OPEN', 'TECHNICIAN')).toEqual([]);
+    expect(kinds('OPEN', 'NOTIFICATION')).toEqual([]);
     expect(kinds('RESOLVED', 'WORK_ORDER')).toEqual([]);
     expect(kinds('OPEN', 'SERVICE_REQUEST', all.slice(1))).toEqual([]);
   });
@@ -156,10 +221,17 @@ describe('what is offered (D-2, D-3)', () => {
   it('does not offer a kind again while an action of it is pending (review L-2)', () => {
     const view = viewOf('ASSIGNED', 'SERVICE_REQUEST');
     for (const state of ['PROPOSED', 'AUTHORIZED', 'EXECUTING'] as const) {
-      expect(proposableKinds(view, all, [actionIn(state)]), state).toEqual([]);
+      // the pending kind only: the case's other kind stays offered
+      expect(
+        proposableKinds(view, all, [actionIn(state)]).map((k) => k.kind),
+        state,
+      ).toEqual(['DISPATCH_ASSIGN']);
     }
     for (const state of ['SUCCEEDED', 'FAILED', 'REJECTED'] as const) {
-      expect(proposableKinds(view, all, [actionIn(state)]).length, state).toBe(1);
+      expect(
+        proposableKinds(view, all, [actionIn(state)]).map((k) => k.kind),
+        state,
+      ).toEqual(['DISPATCH_TAKEOVER', 'DISPATCH_ASSIGN']);
     }
   });
 
@@ -170,5 +242,61 @@ describe('what is offered (D-2, D-3)', () => {
       const offer = actionOffer(actionIn(state), all, 'ASSIGNED');
       expect([offer.authorize, offer.execute], state).toEqual([false, false]);
     }
+  });
+});
+
+describe('the recorded input (FIX-OPS-006 D-2, D-8)', () => {
+  const reject = kindEntry('CREDENTIAL_REJECT');
+  const assign = kindEntry('DISPATCH_ASSIGN');
+  const takeover = kindEntry('DISPATCH_TAKEOVER');
+  if (reject === undefined || assign === undefined || takeover === undefined) {
+    throw new Error('kinds missing');
+  }
+  const ID = '00000c01-0000-4000-8000-000000000000';
+
+  it('is exactly the kind’s fields, each of its type, or nothing', () => {
+    expect(recordedInputOf(takeover, { anything: 'x' })).toEqual({});
+    expect(recordedInputOf(reject, { credential_version: '3', target: ID })).toEqual({
+      credential_version: 3,
+    });
+    expect(recordedInputOf(assign, { assignee_technician_id: ID })).toEqual({
+      assignee_technician_id: ID,
+    });
+    for (const bad of ['', '0', '-1', '1.5', '03', ' 3', '3 ', '1e3', 'three', '9'.repeat(16)]) {
+      expect(recordedInputOf(reject, { credential_version: bad }), bad).toBeUndefined();
+    }
+    for (const bad of ['', 'not-an-id', ID.toUpperCase(), ` ${ID}`, `${ID}0`]) {
+      expect(recordedInputOf(assign, { assignee_technician_id: bad }), bad).toBeUndefined();
+      expect(isRecordId(bad), bad).toBe(false);
+    }
+    expect(isRecordId(ID)).toBe(true);
+  });
+
+  it('a credential kind is offered on a technician’s or contractor’s case, with its reason list', () => {
+    const permissions = [OPS_ACTION_PROPOSE_PERMISSION];
+    const kinds = (subject: string) =>
+      proposableKinds(viewOf('OPEN', subject), permissions).map((k) => k.kind);
+    // G-OPS-006-3: the verify has no closed reason list and is not offered
+    expect(kinds('TECHNICIAN')).toEqual(['CREDENTIAL_REJECT']);
+    expect(kinds('CONTRACTOR')).toEqual(['CREDENTIAL_REJECT']);
+    expect(kinds('SERVICE_REQUEST')).toEqual(['DISPATCH_TAKEOVER', 'DISPATCH_ASSIGN']);
+    expect(kinds('NOTIFICATION')).toEqual([]);
+  });
+
+  it('is shown with the kind’s labels, and any other recorded field by its name', () => {
+    const base = actionIn('PROPOSED', 'CREDENTIAL_REJECT');
+    expect(recordedInputText(base)).toEqual([]);
+    expect(recordedInputText({ ...base, recorded_input: { credential_version: 3 } })).toEqual([
+      'Credential version: 3',
+    ]);
+    expect(
+      recordedInputText({
+        ...base,
+        recorded_input: { zeta: 'x', credential_version: 3, alpha: 1 },
+      }),
+    ).toEqual(['Credential version: 3', 'alpha: 1', 'zeta: x']);
+    expect(
+      recordedInputText({ ...actionIn('PROPOSED', 'NOT_A_KIND'), recorded_input: { a: 'b' } }),
+    ).toEqual(['a: b']);
   });
 });

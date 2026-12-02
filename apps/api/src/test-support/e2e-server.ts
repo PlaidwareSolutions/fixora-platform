@@ -970,6 +970,7 @@ export async function startE2eApi(): Promise<{ close(): Promise<void> }> {
                 database,
                 fulfillment,
                 serviceExecution: serviceExecutionApplication,
+                supply: supplyApplication,
               }),
             }),
           },

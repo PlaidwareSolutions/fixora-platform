@@ -104,7 +104,11 @@ export async function createCase(
 /** A proposed manual action on a fresh target, optionally for a case. */
 export async function proposeAction(
   tx: Transaction,
-  fields: { readonly opsCaseId?: string | null; readonly proposedByUserId?: string } = {},
+  fields: {
+    readonly opsCaseId?: string | null;
+    readonly proposedByUserId?: string;
+    readonly recordedInput?: Readonly<Record<string, string | number>>;
+  } = {},
 ): Promise<ManualAction> {
   return manualActionRepository.proposeAction(tx, {
     opsCaseId: fields.opsCaseId ?? null,
@@ -114,6 +118,7 @@ export async function proposeAction(
     reasonCode: 'NO_TECHNICIAN_MATCHED',
     proposedByUserId: fields.proposedByUserId ?? newId(),
     proposedAt: at,
+    ...(fields.recordedInput === undefined ? {} : { recordedInput: fields.recordedInput }),
   });
 }
 
