@@ -123,7 +123,7 @@ describe('G-COM-002-1: PreparePaymentEntry', () => {
     );
   const payeeAccount = (job: Job) => `acct_${job.payeeOrganizationId.slice(0, 12)}`;
 
-  test("FIX-HO-013 P2-1: the composed public browser key is answered with hosted fields only, and never for a hosted page", async () => {
+  test('FIX-HO-013 P2-1: the composed public browser key is answered with hosted fields only, and never for a hosted page', async () => {
     const keyed = composeFor(db(), world, fake.providers, { entryClientKey: 'pk_test_browser' });
     const job = seedJob(world);
     const paymentId = await payable(job);
