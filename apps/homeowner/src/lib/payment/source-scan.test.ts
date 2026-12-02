@@ -35,10 +35,13 @@ describe('FIX-HO-013 source scans', () => {
     expect(files.map(short).sort()).toEqual(
       [
         'app/service/[requestId]/payment/page.tsx',
+        // FIX-HO-022: the prices of a scope change, shown on the change page by this lane's elements
+        'components/payment/change-price.tsx',
         'components/payment/payment-entry.tsx',
         'components/payment/payment-link.tsx',
         'components/payment/payment-screen.tsx',
         'components/payment/payment-view.tsx',
+        'lib/payment/change-price.ts',
         'lib/payment/commands.ts',
         'lib/payment/entry.ts',
         'lib/payment/funnel.ts',

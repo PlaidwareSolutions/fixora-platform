@@ -325,6 +325,7 @@ export function runtimeFor(
     reconciliation: reconciliationRepository,
     providerEvents: providerEventRepository,
     profiles: customerPaymentProfileRepository,
+    payeeReferences: payeeReferenceRepository,
     database,
     providers,
     approvedScope: undefined,

@@ -58,6 +58,11 @@ export const FORWARDED_OPERATION_IDS = Object.freeze([
   'retireWebhookEndpoint',
   'rotateIntegrationCredential',
   'resolveAttentionItem',
+  // FIX-MGMT-006: the feature flag screen (flags-api.ts)
+  'listFeatureFlags',
+  'proposeFeatureFlagRollout',
+  'approveFeatureFlagRollout',
+  'declineFeatureFlagRollout',
   // FIX-MGMT-012: the access screens (users-api.ts)
   'listRoles',
   'listUsers',

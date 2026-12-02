@@ -135,9 +135,23 @@ export interface RefundInput {
   readonly amount: Money;
 }
 
-/** What a payment or payout status read is about. */
+/**
+ * What a payment or payout status read is about: an object by its reference, or the object a call
+ * created, by the call's operation id. A read by operation id (FIX-COM-006 P2-D3; ADR-0021 SC-7)
+ * may carry what narrows the provider's search, each a fact Fixora recorded, never a client value:
+ * the payee's account the call was made on (`accountReference`, direct charges), the time the call
+ * was first claimed (`notBefore`: nothing it created is older), and, for a refund, the payment it
+ * refunds (`paymentReference`). A provider that needs one refuses the read without it.
+ */
 export type StatusQuery =
-  { readonly providerReference: ProviderReference } | { readonly operationId: string };
+  | { readonly providerReference: ProviderReference }
+  | ({ readonly operationId: string } & StatusReadScope & { readonly notBefore?: Date });
+
+/** P2-D3: the recorded facts a read by operation id is narrowed by (see `StatusQuery`). */
+export interface StatusReadScope {
+  readonly accountReference?: ProviderReference;
+  readonly paymentReference?: ProviderReference;
+}
 
 /** The subjects a provider fact can be about (ADR-0019 PC-7). */
 export const PAYMENT_FACT_SUBJECTS = Object.freeze([
@@ -151,6 +165,27 @@ export const PAYMENT_FACT_SUBJECTS = Object.freeze([
   'PAYOUT_PAID',
 ] as const);
 export type PaymentFactSubject = (typeof PAYMENT_FACT_SUBJECTS)[number];
+
+/**
+ * ADR-0021 SC-3 item 6 (FIX-COM-006 P2-D3): where a dispute stands, as the provider reports it. A
+ * dispute is the provider's own initiative; Fixora submits nothing to it (SC-11, OD-W6-13).
+ */
+export const PAYMENT_DISPUTE_STAGES = Object.freeze([
+  'OPENED',
+  'UPDATED',
+  'FUNDS_WITHDRAWN',
+  'FUNDS_REINSTATED',
+  'CLOSED_WON',
+  'CLOSED_LOST',
+  'CLOSED_OTHER',
+] as const);
+export type PaymentDisputeStage = (typeof PAYMENT_DISPUTE_STAGES)[number];
+
+/** What a dispute fact adds: its stage and the provider's reference of the disputed charge. */
+export interface PaymentDisputeDetail {
+  readonly stage: PaymentDisputeStage;
+  readonly disputedReference: ProviderReference | null;
+}
 
 /**
  * The subjects about an object Fixora itself asked the provider for (ADR-0019 PC-7, review A1): a fact
