@@ -154,6 +154,13 @@ export const STAFF_USER_READ_PERMISSION = 'user.read';
  * also checks (FIX-OPS-002 Part 2 D-26). Presentation only; `seed.contract.test.ts` and
  * `manual-actions.test.ts` tie them to the seed and the API's own table.
  */
+/**
+ * The key of the audit trails in the case workspace (FIX-OPSW-012 D-2; OD-W8-08 A: administrators
+ * only). Presentation only: without it the section is absent and no audit read is sent; the route
+ * authorises every read. `seed.contract.test.ts` ties it to the seed.
+ */
+export const AUDIT_EVENT_READ_PERMISSION = 'audit-event.read';
+
 export const OPS_ACTION_PROPOSE_PERMISSION = 'ops-manual-action.propose';
 export const OPS_ACTION_AUTHORIZE_PERMISSION = 'ops-manual-action.authorize';
 export const OPS_ACTION_EXECUTE_PERMISSION = 'ops-manual-action.execute';

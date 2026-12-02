@@ -19,15 +19,32 @@ export const CASE_ID = '00000801-0000-4000-8000-000000000000';
 export const QUEUE_ID = '00000700-0000-4000-8000-000000000000';
 export const SUBJECT_ID = '00000301-0000-4000-8000-000000000000';
 
-export const CASE_AGENT_ME: MeAnswer = {
+const AGENT_PERMISSIONS = [
+  'diagnostic.review.read',
+  'ops-queue.read',
+  'ops-case.read',
+  'ops-case.assign',
+  'ops-case.escalate',
+  'ops-case.note.add',
+  'ops-case.resolve',
+  'ops-case.close',
+  'user.read',
+  'ops-manual-action.propose',
+  'ops-manual-action.authorize',
+  'ops-manual-action.execute',
+  'dispatch.assign',
+];
+
+const meOf = (userId: string, permissions: readonly string[]): MeAnswer => ({
   status: 200,
   body: {
     data: {
       registered: true,
-      user_id: AGENT_ID,
+      user_id: userId,
       account_status: 'ACTIVE',
       version: 1,
       households: [],
+<<<<<<< HEAD
       permissions: [
         'diagnostic.review.read',
         'ops-queue.read',
@@ -44,10 +61,18 @@ export const CASE_AGENT_ME: MeAnswer = {
         'dispatch.assign',
         'credential.reject',
       ],
+=======
+      permissions,
+>>>>>>> origin/main
     },
     meta: {},
   },
-};
+});
+
+export const CASE_AGENT_ME: MeAnswer = meOf(AGENT_ID, AGENT_PERMISSIONS);
+
+/** An administrator: the agent's keys and the audit read (OD-W8-08 A). */
+export const CASE_ADMIN_ME: MeAnswer = meOf(ADMIN_ID, [...AGENT_PERMISSIONS, 'audit-event.read']);
 
 const ESCALATION_REASONS = [
   'SAFETY_CONCERN',
@@ -152,6 +177,46 @@ export interface StubTimelineEntry {
   occurred_at: string;
 }
 
+export interface StubAuditRow {
+  audit_id: string;
+  actor_type: 'user' | 'system' | 'anonymous' | null;
+  actor_id: string | null;
+  action: string | null;
+  resource_type: string | null;
+  resource_id: string | null;
+  request_id: string | null;
+  correlation_id: string | null;
+  occurred_at: string;
+  reason_recorded: boolean;
+  before_recorded: boolean;
+  after_recorded: boolean;
+  withheld: string[];
+}
+
+/** An audit row of the stub (FIX-OPSW-012), about `resourceType` and `resourceId`. */
+export const auditRow = (
+  n: number,
+  resourceType: string,
+  resourceId: string,
+  action: string,
+  over: Partial<StubAuditRow> = {},
+): StubAuditRow => ({
+  audit_id: `00000${String(400 + n).padStart(3, '0')}-0000-4000-8000-000000000000`,
+  actor_type: 'user',
+  actor_id: ADMIN_ID,
+  action,
+  resource_type: resourceType,
+  resource_id: resourceId,
+  request_id: NIL,
+  correlation_id: NIL,
+  occurred_at: `2026-12-01T07:${String(n % 60).padStart(2, '0')}:00.000Z`,
+  reason_recorded: false,
+  before_recorded: true,
+  after_recorded: true,
+  withheld: [],
+  ...over,
+});
+
 /** A timeline entry about the stub case's subject. */
 export const timelineEntry = (
   n: number,
@@ -205,6 +270,11 @@ export class CaseStub {
   timeline: StubTimelineEntry[] = [];
   /** The page size the stub answers with; the screen asks for 50 (the server's limit). */
   timelinePageSize = 50;
+  /** The platform audit rows, newest first (FIX-OPSW-012); the read answers those of one resource. */
+  audit: StubAuditRow[] = [];
+  auditPageSize = 50;
+  /** The caller holds `audit-event.read` (an administrator); otherwise the audit read is refused. */
+  auditAllowed = true;
   readonly requests: Recorded[] = [];
   readonly violations: string[] = [];
   failNext: { match: RegExp; answer: ApiAnswer } | undefined;
@@ -272,6 +342,21 @@ export class CaseStub {
         }
       }
       return ok({ case_id: CASE_ID, manual_actions: this.actions });
+    }
+    if (path === '/api/v1/manage/audit') {
+      const keys = Object.keys(query).sort().join(',');
+      if (keys !== 'resource_id,resource_type' && keys !== 'after,resource_id,resource_type') {
+        this.violations.push(`${path}: query ${JSON.stringify(query)}`);
+      }
+      if (!this.auditAllowed) return err(403, 'FORBIDDEN');
+      const rows = this.audit.filter(
+        (r) => r.resource_type === query.resource_type && r.resource_id === query.resource_id,
+      );
+      const from =
+        typeof query.after === 'string' ? rows.findIndex((r) => r.audit_id === query.after) + 1 : 0;
+      const page = rows.slice(from, from + this.auditPageSize);
+      const more = from + page.length < rows.length;
+      return ok({ audit_events: page, next_after: more ? (page.at(-1)?.audit_id ?? null) : null });
     }
     if (path === `/api/v1/manage/ops/cases/${CASE_ID}/timeline`) {
       const keys = Object.keys(query).sort();

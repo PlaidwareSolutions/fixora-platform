@@ -919,6 +919,7 @@ Raised by `docs/implementation/FIX-OPS-002-plan.md` (Part 2, 2026-12-01). No fou
 - **What would close it.** A staff read of one event's detail in each owning domain, under OD-W8-06 A (anything personal only on an explicit logged reveal).
 - **Placeholder (as built).** Each entry shows its kind, version, producing domain, time and identifiers only.
 
+<<<<<<< HEAD
 ## 28. Raised at planning: FIX-OPS-006 (manual actions with recorded input)
 
 Raised by `docs/implementation/FIX-OPS-006-plan.md` (2026-12-02). No founder, legal or commercial value is invented: the one list reused below is the owner's own.
@@ -954,4 +955,20 @@ Raised by `docs/implementation/FIX-OPS-006-plan.md` (2026-12-02). No founder, le
 
 - **Gap.** Fulfillment's assign reads Supply and the policy source, and each can answer "unavailable" (retryable). The port reads that as an unknown answer and the action stays `EXECUTING` with nothing committed; no command reconciles it (G-OPS-003-3), and the screen does not offer the kind again on that case meanwhile.
 - **Placeholder (as built).** As every unknown answer: the action stays `EXECUTING` for a person. The direct assign on the dispatch workbench remains available.
+=======
+## 26. Raised at planning: FIX-OPSW-012 (audit history UX)
+
+### G-OPSW-012-1 An audit row's reason is not revealed in Operations (lead; raised by `docs/implementation/FIX-OPSW-012-plan.md`, D-7)
+
+- **Gap.** The requirement's primary flow lists "reason where allowed". The audit list never carries a reason or a summary (OD-PLAT-009-01 A); the per-row reveal is a power action whose screen is Management's `/manage/audit` (FIX-MGMT-013), out of this requirement's scope.
+- **Options.** (A) Keep one reveal screen in Management and link to it from the case's trail once the two apps share a session (FIX-SEC-005). (B) Add the reveal to the Operations trail as well.
+- **Engineering recommendation.** A.
+- **Placeholder (as built).** Each row says whether a reason and the states before and after are recorded, never their text.
+
+### G-OPSW-012-2 A case's audit trail is crowded by its own view records (lead; raised by the review of FIX-OPSW-012)
+
+- **Gap.** Every read of a case writes `operations.case.viewed` under `ops_case`, and the workspace reads the case on open, on return to the tab and after each command. The first page of a busy case's trail can be mostly views; the audit read filters by one exact action only.
+- **What would close it.** A filter on `listAuditEvents` that leaves an action out (or selects by prefix), a Platform row with its own plan; the trail then offers "changes only".
+- **Placeholder (as built).** The hint says the trail includes each time staff opened the case; older pages are read on request.
+>>>>>>> origin/main
 
