@@ -74,6 +74,7 @@ describe('an entry this build cannot read (final-tip review MINOR-1)', () => {
       scope: none,
       scopeChange: none,
       part: none,
+      task: none,
       action: none,
       offer: none,
     };

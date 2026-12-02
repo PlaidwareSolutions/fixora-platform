@@ -19,6 +19,7 @@ import { createOperationsWorker } from '../../contracts/application.js';
 import { opsCaseRepository } from '../../infrastructure/repositories/ops-case-repository.js';
 import { opsQueueRepository } from '../../infrastructure/repositories/queue-repository.js';
 import { runbookReferenceRepository } from '../../infrastructure/repositories/runbook-reference-repository.js';
+import { timelineRepository } from '../../infrastructure/repositories/timeline-repository.js';
 import {
   createCase,
   freshKey,
@@ -50,6 +51,8 @@ const OPERATIONS_TABLES = [
   'runbook_references',
   // FIX-OPS-004 Part A1 (migration 0104)
   'ops_case_signals',
+  // FIX-OPS-004 Part A2 (migration 0122)
+  'timeline_entries',
 ] as const;
 
 /** The registered contracts and example, as the worker's router validates every delivery (ADR-0011 E1). */
@@ -159,6 +162,18 @@ describe('G-OPS-001-1: the Operations held report against PostgreSQL', () => {
         occurredAt: later(4),
         receivedAt: later(4),
       });
+      // FIX-OPS-004 Part A2: a timeline entry about the case's subject
+      await timelineRepository.recordEntries(tx, [
+        {
+          eventId: newId(),
+          eventType: 'fixora.marketplace_fulfillment.matching_started',
+          eventVersion: 1,
+          producer: 'marketplace-fulfillment',
+          subjectType: 'SERVICE_REQUEST',
+          subjectId: userId,
+          occurredAt: later(5),
+        },
+      ]);
       await proposeAction(tx, { opsCaseId: created.id, proposedByUserId: userId });
       await runbookReferenceRepository.createRunbookReference(tx, {
         runbookKey: freshKey('R'),

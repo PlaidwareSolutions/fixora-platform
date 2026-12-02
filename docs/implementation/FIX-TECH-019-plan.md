@@ -97,6 +97,7 @@ Optional fields per event (`c` correlationId, `s` state, `k` code, `o` operation
 | `evidence_attached`, `evidence_upload_recovered` | funnel | Fixora attached a photo; attached it after an earlier try failed | - |
 | `evidence_upload_failed` | error | a photo upload did not complete (media failure) | s (the closed upload problem) |
 | `parts_viewed`, `installed_part_recorded` | funnel | the parts screen loaded; Fixora recorded a part | - |
+| `tasks_viewed`, `work_task_recorded` | funnel | the tasks screen loaded; Fixora recorded a work task (FIX-TECH-022) | - |
 | `completion_viewed`, `completion_attempted` | funnel | the completion screen loaded; the completion was sent | - |
 | `completion_confirmed` | funnel | Fixora completed the work | s |
 | `completion_refused` | error | Fixora did not complete the work | s (the closed completion answer) |

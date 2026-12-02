@@ -318,6 +318,8 @@ describe('FIX-TECH-018 source scans', () => {
         'input type="radio" id="part-equipment-none" name="part-equipment"',
         'input type="radio" id={id} name="part-equipment"',
       ],
+      // FIX-TECH-022: the task's words
+      'components/tasks.tsx': ['textarea type=- id={id} name=-'],
       // FIX-TECH-021: the technician's price entry
       'components/price-fields.tsx': ['input type="text" id={id} name=-'],
       // FIX-TECH-009: the scope after the change and the path after a rejection

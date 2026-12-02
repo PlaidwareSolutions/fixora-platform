@@ -624,6 +624,63 @@ export function installedPartWriteOptions(
   return Object.freeze({ canRecord, correctableIds: Object.freeze(correctableIds) });
 }
 
+/** What `RecordWorkTask` accepts now (FIX-TECH-022 D-3). */
+export interface WorkTaskWriteOptions {
+  /** True only while the command would accept a task for a valid body at the read's version. */
+  readonly canRecord: boolean;
+  /** The scope version a task is recorded under now; null exactly when `canRecord` is false. */
+  readonly scopeVersionId: string | null;
+}
+
+/**
+ * FIX-TECH-022 D-3: the read states what `RecordWorkTask` enforces by running `prepareWorkTask`
+ * itself on a would-be task under the current authorised scope version (lesson 7), so the screen
+ * offers exactly what the command accepts. Only the state refusal (`SERVICE_WRITE_NOT_ALLOWED_IN_STATE`)
+ * and the missing approval (`SERVICE_SCOPE_APPROVAL_REQUIRED`) answer "no task now"; any other
+ * failure is a defect and propagates. The would-be task is never written or returned. The actor
+ * checks stay the caller's: the technician read that uses this has already applied the command's own.
+ */
+export function workTaskWriteOptions(
+  workOrder: WorkOrder,
+  scope: ScopeHistory,
+): WorkTaskWriteOptions {
+  const operation = 'workTaskWriteOptions';
+  assertWorkOrder(workOrder, operation);
+  assertScopeHistory(scope, workOrder.id, operation);
+  const closed: WorkTaskWriteOptions = Object.freeze({ canRecord: false, scopeVersionId: null });
+  const version = authorisedScopeVersion(scope);
+  const actor: ServiceActor = { kind: 'TECHNICIAN', technicianId: workOrder.technicianId };
+  const attempt = (): void => {
+    prepareWorkTask(workOrder, {
+      actor,
+      // with no authorised version the command answers SERVICE_SCOPE_APPROVAL_REQUIRED for any id
+      // (after the state rule), so the nil id stands in only to reach that same answer
+      scopeVersionId: version?.id ?? NIL_UUID,
+      description: 'would-be',
+      completedAt: workOrder.stateChangedAt,
+      scope,
+    });
+  };
+  try {
+    attempt();
+  } catch (failure) {
+    if (
+      failure instanceof AppError &&
+      (failure.code === SERVICE_WRITE_NOT_ALLOWED_IN_STATE.code ||
+        failure.code === SERVICE_SCOPE_APPROVAL_REQUIRED.code)
+    ) {
+      return closed;
+    }
+    throw failure;
+  }
+  // reached only when the command accepted the authorised version's id, so it exists
+  return version === undefined
+    ? closed
+    : Object.freeze({ canRecord: true, scopeVersionId: version.id });
+}
+
+const NIL_UUID = '00000000-0000-0000-0000-000000000000';
+
 /**
  * Invariant 6: the final outcome is recorded once the work is complete and is corrected only by a
  * new row superseding an existing, not yet superseded one. Who records it is A-9 (FIX-SVC-002).

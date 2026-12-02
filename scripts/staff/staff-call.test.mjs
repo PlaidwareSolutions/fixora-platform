@@ -126,11 +126,14 @@ describe('what the script may call', () => {
     // email lookup and the contact reveal are non-idempotent POSTs, not callable through the generic
     // script: a reason or an email address is a body the script would hash (G-ID-009-2)
     // FIX-MGMT-013 D-4: the audit reveal is a non-idempotent POST with a reason, as the contact reveal
+    // FIX-OPSW-003 D-1: the operational search is a non-idempotent POST whose body is the search text,
+    // as the email lookup (the `/ops/search` screen is its path)
     const CLOSED = new Set([
       'previewPolicy',
       'findUsersByEmail',
       'revealUserContactDetails',
       'revealAuditEvent',
+      'searchOperationalEntities',
     ]);
     for (const operation of manage) {
       const expected = !CLOSED.has(operation.operationId);
