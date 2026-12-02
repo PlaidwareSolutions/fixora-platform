@@ -4,6 +4,7 @@ import { deviceFindingIntentStore } from './finding-intents';
 import type { OfflineOperation, OfflineQueue } from './offline-queue';
 import type { LoggedAnswer, ReplayResult } from './offline-replay';
 import { devicePartIntentStore } from './part-intents';
+import { deviceTaskIntentStore } from './task-intents';
 import { type OfferAction, deviceIntentStore } from './pending-intents';
 import {
   ROUTES,
@@ -13,6 +14,7 @@ import {
   partsPath,
   scopeChangePath,
   scopePath,
+  tasksPath,
   visitTimePath,
 } from './routes';
 import { deviceScopeChangeIntentStore } from './scope-change-intents';
@@ -37,7 +39,8 @@ export const SYNC_OPERATIONS = Object.freeze([
 ] as const);
 
 /** The stores that keep an unresolved send ("not confirmed"), each resent only by the person's tap. */
-export type StoreKind = 'finding' | 'scope' | 'scope_change' | 'part' | 'action' | 'offer';
+export type StoreKind =
+  'finding' | 'scope' | 'scope_change' | 'part' | 'task' | 'action' | 'offer';
 
 /** One unresolved send as the Sync Center lists it: what it is, when it was tapped, where to check it. */
 export interface UnconfirmedItem {
@@ -73,17 +76,19 @@ export interface SyncStores {
   readonly scope: OwnedStore;
   readonly scopeChange: OwnedStore;
   readonly part: OwnedStore;
+  readonly task: OwnedStore;
   readonly action: OwnedStore;
   readonly offer: OwnedStore;
 }
 
-/** The seven stores over this device's storage (each guards its own access). */
+/** The eight stores over this device's storage (each guards its own access). */
 export function deviceSyncStores(): SyncStores {
   return Object.freeze({
     finding: deviceFindingIntentStore(),
     scope: deviceScopeIntentStore(),
     scopeChange: deviceScopeChangeIntentStore(),
     part: devicePartIntentStore(),
+    task: deviceTaskIntentStore(),
     action: deviceActionIntentStore(),
     offer: deviceIntentStore(),
   });
@@ -102,6 +107,7 @@ export const UNCONFIRMED_LABELS: Readonly<Record<StoreKind, Readonly<Record<stri
       path: 'Your choice after a rejected scope change',
     }),
     part: Object.freeze({ record: 'A part you installed' }),
+    task: Object.freeze({ record: 'A task you did' }),
     action: Object.freeze({
       reschedule: 'Rescheduling an appointment',
       cancel: 'Cancelling an appointment',
@@ -134,6 +140,8 @@ export function hrefOf(store: StoreKind, action: string, subjectId: string): str
       return scopeChangePath(subjectId);
     case 'part':
       return partsPath(subjectId);
+    case 'task':
+      return tasksPath(subjectId);
     case 'offer':
       return offerPath(subjectId);
     case 'action':
@@ -159,7 +167,7 @@ export interface UnconfirmedList {
 }
 
 /**
- * Every unresolved send of the owner on the device, oldest first, from all six person-bound stores
+ * Every unresolved send of the owner on the device, oldest first, from all seven person-bound stores
  * (the appointment and offer stores are bound since FIX-TECH-OWNER-BIND; G-TECH-017-2 withdrawn).
  */
 export function unconfirmedOf(stores: SyncStores, ownerId: string | undefined): UnconfirmedList {
@@ -170,6 +178,7 @@ export function unconfirmedOf(stores: SyncStores, ownerId: string | undefined): 
     ['scope', stores.scope],
     ['scope_change', stores.scopeChange],
     ['part', stores.part],
+    ['task', stores.task],
     ['action', stores.action],
     ['offer', stores.offer],
   ];

@@ -60,6 +60,8 @@ const WAVE_5_PAGES = [
   '/jobs/[requestId]/scope-change',
   '/jobs/[requestId]/evidence',
   '/jobs/[requestId]/parts',
+  // FIX-TECH-022 D-10: the tasks screen joins the baseline
+  '/jobs/[requestId]/tasks',
   '/jobs/[requestId]/complete',
   '/credentials',
   '/home',
@@ -197,6 +199,15 @@ const SCREENS: readonly Screen[] = [
     ready: 'main form',
     submit: '[data-testid="part-form"] button[type="submit"]',
     marker: '[data-testid="part-form"]',
+  },
+  {
+    page: '/jobs/[requestId]/tasks',
+    state: 'task form',
+    job: 'started',
+    path: (j) => `/jobs/${j.requestId}/tasks`,
+    ready: 'main form',
+    submit: '[data-testid="task-form"] button[type="submit"]',
+    marker: '[data-testid="task-form"]',
   },
   // FIX-SVC-008 Part B (T-A-1 to T-A-3): the "Fitted to" states of the parts form
   {
