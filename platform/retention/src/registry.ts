@@ -721,6 +721,13 @@ export const RETENTION_CLASSES: RetentionRegistry = Object.freeze([
     'CONFIDENTIAL',
     'What a person asked the payment provider to pay out, recorded before the call under its operation id, with the rule version it used, who asked, and its resolution (no row deleted).',
   ),
+  // G-COM-002-1 (plan D-3; migration 0127): the asks of a payer's customer reference at the provider
+  commerceRecord(
+    'commerce-customer-reference-intent',
+    'commerce.customer_reference_intents',
+    'CONFIDENTIAL',
+    "What a payer's card entry asked the payment provider for when it created the payer's customer reference on the payee's account, recorded before the call under its operation id, with its resolution; no reference, card or bank field (no row deleted).",
+  ),
   Object.freeze({
     id: 'commerce-aggregate-operation',
     owner: COMMERCE_OWNER,
@@ -1234,6 +1241,14 @@ export const RETENTION_CLASSES: RetentionRegistry = Object.freeze([
     'INTERNAL',
     'The failure signals of other domains a case received: event id, event type, whether it opened or linked the case, and when (append only).',
     'Kept with the case it belongs to until OD-W8-12 (founder with counsel) names a period.',
+  ),
+  // FIX-OPS-004 Part A2 (plan D-15): the unified timeline projection
+  operationsRecord(
+    'operations-timeline-entry',
+    'operations.timeline_entries',
+    'INTERNAL',
+    'The unified timeline projection: the events of other domains that name a case subject, by event id, type, producer and time (identifiers only; append only; rebuilt from the outbox if lost).',
+    'Kept as long as the case subjects it orders, until OD-W8-12 (founder with counsel) names a period.',
   ),
   // FIX-GROW-001 (plan D-17): every table of the growth schema, deferred (OD-W9-21, founder round 27)
   growthRecord(

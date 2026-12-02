@@ -401,3 +401,46 @@ export interface SlaRepository {
   /** Always empty while OD-W8-05's placeholder stands. */
   listSlasForQueue(tx: Transaction, queueId: string): Promise<readonly Sla[]>;
 }
+
+// FIX-OPS-004 Part A2 (plan D-15, D-17): the unified timeline projection --------------------------
+
+/** One timeline entry: an event of another domain that names a case subject. Never authority. */
+export interface TimelineEntry {
+  readonly id: string;
+  readonly eventId: string;
+  readonly eventType: string;
+  readonly eventVersion: number;
+  readonly producer: string;
+  readonly subjectType: string;
+  readonly subjectId: string;
+  readonly occurredAt: Date;
+  readonly recordedAt: Date;
+}
+
+export interface TimelineEntryInput {
+  readonly eventId: string;
+  readonly eventType: string;
+  readonly eventVersion: number;
+  readonly producer: string;
+  readonly subjectType: string;
+  readonly subjectId: string;
+  readonly occurredAt: Date;
+}
+
+export interface TimelinePage {
+  readonly entries: readonly TimelineEntry[];
+  /** The last entry's id when more entries follow, else null. */
+  readonly nextAfter: string | null;
+}
+
+export interface TimelineRepository {
+  /** Writes each entry once; an entry already recorded (a redelivery) adds nothing. Returns the count written. */
+  recordEntries(tx: Transaction, entries: readonly TimelineEntryInput[]): Promise<number>;
+  /** One subject's entries, oldest first by (occurred_at, id), after the entry `after` names. */
+  listForSubject(
+    tx: Transaction,
+    subjectType: string,
+    subjectId: string,
+    options: { readonly after?: string; readonly limit: number },
+  ): Promise<TimelinePage>;
+}

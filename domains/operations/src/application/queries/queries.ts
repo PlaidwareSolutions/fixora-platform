@@ -8,6 +8,7 @@ import {
   type OpsCaseView,
   type OpsQueueCasePage,
   type OpsQueueView,
+  type UnifiedTimelinePage,
   toAssignmentView,
   toCaseSummary,
   toEscalationView,
@@ -15,7 +16,11 @@ import {
   toNoteView,
   toQueueRef,
 } from '../../domain/aggregates/dto.js';
-import type { OpsCase, QueueCaseFilter } from '../../domain/aggregates/model.js';
+import type {
+  OpsCase,
+  QueueCaseFilter,
+  TimelineRepository,
+} from '../../domain/aggregates/model.js';
 import { OPERATIONS_QUEUE_NOT_FOUND } from '../../domain/errors/operations-application-errors.js';
 import {
   OPERATIONS_CASE_NOT_FOUND,
@@ -203,4 +208,60 @@ export async function getManualAction(
   const found = await runtime.actions.loadAction(tx, actionId);
   if (found === undefined) throw new AppError(OPERATIONS_MANUAL_ACTION_NOT_FOUND);
   return toManualActionView(found);
+}
+
+/** The largest timeline page (plan D-17): an engineering bound, not a product rule. */
+export const TIMELINE_PAGE_LIMIT = 50;
+
+export interface TimelineOptions {
+  /** The `next_after` of the previous page (an entry id). */
+  readonly after?: string;
+  readonly limit?: number;
+}
+
+/**
+ * GetUnifiedTimeline (FIX-OPS-004 Part A2, plan D-17; OD-W8-18 C): the case's subject and one page of
+ * the projection's entries about it, oldest first by (`occurred_at`, entry id). A projection, never
+ * authority (invariant 4): it decides nothing and offers nothing. Identifiers, types and times only
+ * (OD-W8-06 placeholder), so the read is not audited, as `GetManualActionHistory` is not.
+ */
+export async function getUnifiedTimeline(
+  runtime: OperationsRuntime,
+  timeline: TimelineRepository,
+  tx: Transaction,
+  caseId: unknown,
+  options: TimelineOptions = {},
+): Promise<UnifiedTimelinePage> {
+  const { after, limit = TIMELINE_PAGE_LIMIT } = options;
+  const invalid: string[] = [];
+  if (!isUuid(caseId)) invalid.push('case_id');
+  if (after !== undefined && !isUuid(after)) invalid.push('after');
+  if (!Number.isSafeInteger(limit) || limit < 1 || limit > TIMELINE_PAGE_LIMIT)
+    invalid.push('limit');
+  if (invalid.length > 0) throw requestInvalid(invalid);
+  const found = await caseOf(runtime, tx, caseId);
+  const page = await timeline.listForSubject(tx, found.subjectType, found.subjectId, {
+    ...(after === undefined ? {} : { after }),
+    limit,
+  });
+  return Object.freeze({
+    case_id: found.id,
+    subject_type: found.subjectType,
+    subject_id: found.subjectId,
+    entries: Object.freeze(
+      page.entries.map((e) =>
+        Object.freeze({
+          entry_id: e.id,
+          event_id: e.eventId,
+          event_type: e.eventType,
+          event_version: e.eventVersion,
+          producer: e.producer,
+          subject_type: e.subjectType,
+          subject_id: e.subjectId,
+          occurred_at: e.occurredAt.toISOString(),
+        }),
+      ),
+    ),
+    next_after: page.nextAfter,
+  });
 }

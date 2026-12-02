@@ -295,6 +295,7 @@ describe('the event catalog against the source (D-3)', () => {
       'components/scope-change.tsx': '/jobs/[requestId]/scope-change',
       'components/evidence.tsx': '/jobs/[requestId]/evidence',
       'components/parts.tsx': '/jobs/[requestId]/parts',
+      'components/tasks.tsx': '/jobs/[requestId]/tasks',
       'components/completion.tsx': '/jobs/[requestId]/complete',
       'components/visit-time.tsx': '/jobs/[requestId]/visit-time',
       'components/availability.tsx': '/availability',

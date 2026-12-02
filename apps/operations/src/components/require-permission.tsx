@@ -9,7 +9,9 @@ import {
   DIAGNOSIS_REVIEW_PERMISSION,
   DISPATCH_EXCEPTION_PERMISSION,
   type EntryPermission,
+  OPS_CASE_READ_PERMISSION,
   OPS_QUEUE_PERMISSION,
+  SERVICE_EXCEPTION_PERMISSIONS,
   holdsAny,
 } from '../lib/access';
 import { useShell } from '../lib/shell-context';
@@ -62,4 +64,16 @@ export function DispatchExceptionsOnly({ children }: { readonly children: ReactN
 /** The Operations queue pages' gate: `ops-queue.read` (FIX-OPSW-002 D-8). */
 export function QueuesOnly({ children }: { readonly children: ReactNode }) {
   return <RequirePermission permission={OPS_QUEUE_PERMISSION}>{children}</RequirePermission>;
+}
+
+/** The case workspace's gate: `ops-case.read` (FIX-OPSW-010 D-1). */
+export function CasesOnly({ children }: { readonly children: ReactNode }) {
+  return <RequirePermission permission={OPS_CASE_READ_PERMISSION}>{children}</RequirePermission>;
+}
+
+/** The service-exception lists' gate: `work-order.staff-read` or `job-failure.read` (FIX-OPSW-011 D-9). */
+export function ServiceExceptionsOnly({ children }: { readonly children: ReactNode }) {
+  return (
+    <RequirePermission permission={SERVICE_EXCEPTION_PERMISSIONS}>{children}</RequirePermission>
+  );
 }

@@ -45,6 +45,7 @@ const QUALIFIED_FUNCTION =
 export const BUNDLED_MIGRATION_TABLES: readonly string[] = Object.freeze([
   'commerce.aggregate_operations',
   'commerce.customer_payment_profile_references',
+  'commerce.customer_reference_intents',
   'commerce.disputes',
   'commerce.payee_amounts',
   'commerce.payee_provider_references',
@@ -202,6 +203,7 @@ export const BUNDLED_MIGRATION_TABLES: readonly string[] = Object.freeze([
   'operations.ops_queues',
   'operations.runbook_references',
   'operations.slas',
+  'operations.timeline_entries',
   'platform.audit_events',
   'platform.event_redeliveries',
   'platform.feature_flag_rollouts',
@@ -273,6 +275,7 @@ export const BUNDLED_MIGRATION_TABLES: readonly string[] = Object.freeze([
 
 /** The functions the bundled migration set creates, sorted by name, dropped after the tables (FIX-ID-001 D14). */
 export const BUNDLED_MIGRATION_FUNCTIONS: readonly string[] = Object.freeze([
+  'commerce.customer_reference_intents_guard()',
   'commerce.disputes_guard()',
   'commerce.payments_guard()',
   'commerce.payout_claim_holds_guard()',

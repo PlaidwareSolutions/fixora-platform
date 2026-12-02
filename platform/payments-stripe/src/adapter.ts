@@ -1,0 +1,948 @@
+import type { Money } from '@fixora/money';
+import { isMoney } from '@fixora/money';
+import type { ProviderCallContext } from '@fixora/platform-adapters';
+import type {
+  AdjustAuthorizationInput,
+  AuthorizeInput,
+  CaptureInput,
+  CreateCustomerReferenceInput,
+  CreatePaymentEntryInput,
+  CreatePayoutInput,
+  CustomerReferenceAnswer,
+  MarketplacePayoutProvider,
+  MoneyCallAnswer,
+  MoneyCallStatus,
+  MutatingOperation,
+  OnboardPayeeInput,
+  PayeeOnboardingAnswer,
+  PayeeStatusAnswer,
+  PaymentEntry,
+  PaymentFactSubject,
+  PaymentGateway,
+  PaymentStatusQuery,
+  RefundInput,
+  StatusAnswer,
+  StatusQuery,
+} from '@fixora/platform-payments';
+import { isRecord } from '@fixora/shared-types';
+
+import { fromStripeAmount, toStripeAmount, toStripeFee } from './amounts.js';
+import {
+  OPERATION_METADATA_KEY,
+  composite,
+  idempotencyKey,
+  isAccountId,
+  parseComposite,
+  parseObjectId,
+} from './references.js';
+import {
+  STRIPE_PROVIDER_NAME,
+  type StripeClient,
+  type StripeFetch,
+  createStripeClient,
+  failure,
+  meaningOf,
+} from './transport.js';
+
+/**
+ * The Stripe Connect adapter of both payment ports (FIX-COM-006 Part 2; ADR-0021 SC-1 to SC-8, SC-11),
+ * direct charges with an application fee (SC-2 option A, accepted 2026-12-01). Every object of a
+ * payment is created on the payee's connected account (the `Stripe-Account` header); references are
+ * composites `acct_…/<id>` (`references.ts`). Every mutating call sends the idempotency key
+ * `fixora.v1.<operation>.<operationId>` and `metadata.fixora_operation_id` on what it creates
+ * (SC-4); nothing else of Fixora is sent (no name, address, email or person). The adapter makes no
+ * database statement and is called by `callPaymentProvider` with no transaction open (ADR-0019 PC-4,
+ * ADR-0011 T1). It never computes a fee: the platform fee arrives from Commerce's active
+ * `commerce.platform-fee` version (SC-3 item 3), and Stripe returns its own card fee.
+ *
+ * **Port shape.** The port requires `payeeReference` on `createCustomerReference` (SC-3 item 1,
+ * G-COM-002-1); the adapter still refuses a malformed one before any send. The port lacks two of
+ * SC-3's inputs (P2-D3, a follow-up). The adapter reads each as an optional extension of the port
+ * input and **refuses the call before anything is sent** (`PROVIDER_REJECTED`, nothing applied)
+ * while it is absent:
+ *
+ * - `capture` needs `platformFee` (SC-3 item 3; the Commerce row that passes it is a hand-off);
+ * - a status read by operation id needs `accountReference` (SC-7; its port shape is the plan's).
+ *
+ * Answers carry `processingFee` on a capture, which the port does not read yet; the port's
+ * validators copy only the fields they know, so it is dropped until P2-D3 lands.
+ *
+ * **Withheld (fail closed):**
+ * - `onboardPayee` until the connected-account configuration is decided (`payeeOnboarding`), which
+ *   carries the negative-balance liability and merchant-of-record questions (P2-O4);
+ * - `createPayout` and `getPayoutStatus` unless `payouts: 'enabled'` (G-COM-002-8; P2-D10).
+ * - No method submits, updates or closes a dispute (SC-11, OD-W6-13); a source scan holds it.
+ */
+
+/** SC-3 item 3: the platform fee Commerce computed from the active fee policy version. */
+export type StripeCaptureInput = CaptureInput & { readonly platformFee?: Money };
+
+/**
+ * SC-7: what a read by operation id needs beyond the port on `main` (each a hand-off to Commerce):
+ * the connected account it is made on, the time the call was claimed (`notBefore`; the list is
+ * narrowed to objects created from five minutes before it), and, for a refund, the payment it
+ * refunds (`paymentReference`, a `pi_` or `ch_` composite of the same account), when known.
+ */
+export interface StripeReadExtensions {
+  readonly accountReference?: string;
+  readonly notBefore?: Date;
+  readonly paymentReference?: string;
+}
+export type StripeStatusQuery = StatusQuery & StripeReadExtensions;
+
+/**
+ * How a connected account is created and onboarded (SC-7, OD-W6-21 A). Not decided: the account's
+ * controller settings carry who bears a negative balance and who is the merchant of record (P2-O4,
+ * counsel and Stripe). `null` (every deployable today) refuses `onboardPayee` before any send.
+ */
+export interface StripePayeeOnboarding {
+  /** Stripe's `controller` parameters for a new connected account, as decided by the owner. */
+  readonly controller: Readonly<Record<string, unknown>>;
+  /** The country of the connected account (ISO 3166-1 alpha-2). */
+  readonly country: string;
+  /** Where Stripe sends the person when the onboarding link has expired, and when it is done. */
+  readonly refreshUrl: string;
+  readonly returnUrl: string;
+}
+
+export interface StripePaymentProviderOptions {
+  /** The server key (revealed only into the SDK client). */
+  readonly secretKey: string;
+  /** The transport; the global `fetch` in a deployable, a recorder in tests. */
+  readonly fetch: StripeFetch;
+  /** The connected-account onboarding; `null` withholds `onboardPayee` (P2-O4). */
+  readonly payeeOnboarding: StripePayeeOnboarding | null;
+  /** `withheld` (every deployable until G-COM-002-8) refuses payouts before any send. */
+  readonly payouts: 'withheld' | 'enabled';
+  /** Fallback for an answer that carries no time of its own (a decline); the real clock otherwise. */
+  readonly clock?: () => Date;
+}
+
+/**
+ * Engineering constant: how long Fixora offers a hosted-fields entry before asking for a new one.
+ * A SetupIntent's client secret does not expire at Stripe; this bounds how long the payer's screen
+ * may use one (G-COM-002-1 D-5: every request makes a new entry).
+ */
+export const PAYMENT_ENTRY_LIFETIME_MS = 60 * 60 * 1000;
+
+type Obj = Record<string, unknown>;
+
+function asObject(value: unknown, operation: string): Obj {
+  if (!isRecord(value)) throw failure('PROVIDER_INVALID_RESPONSE', operation);
+  return value;
+}
+
+function stringField(value: Obj, key: string, operation: string): string {
+  const found = value[key];
+  if (typeof found !== 'string' || found === '') {
+    throw failure('PROVIDER_INVALID_RESPONSE', operation);
+  }
+  return found;
+}
+
+function createdAt(value: Obj, operation: string): Date {
+  const created = value.created;
+  if (typeof created !== 'number' || !Number.isSafeInteger(created) || created <= 0) {
+    throw failure('PROVIDER_INVALID_RESPONSE', operation);
+  }
+  return new Date(created * 1000);
+}
+
+/** The provider's own time of an answer that did not create its object: the `Date` header. */
+function answeredAt(value: Obj, fallback: () => Date): Date {
+  // the SDK's fetch client keeps the response as `lastResponse` (a fetch `Response`)
+  const headers = (value as { lastResponse?: { headers?: unknown } }).lastResponse?.headers;
+  const header =
+    headers instanceof Headers ? headers.get('date') : isRecord(headers) ? headers.date : undefined;
+  const time = typeof header === 'string' ? Date.parse(header) : Number.NaN;
+  return Number.isFinite(time) ? new Date(time) : fallback();
+}
+
+/**
+ * The composite reference of an object Stripe answered, when its id has one of `kinds` as prefix;
+ * any other id is an answer Fixora cannot read (never a `TypeError` that would read as unclear).
+ */
+function referenceOf(
+  account: string,
+  value: Obj,
+  kinds: readonly string[],
+  operation: string,
+): string {
+  const id = parseObjectId(stringField(value, 'id', operation), kinds);
+  if (id === null || !isAccountId(account)) throw failure('PROVIDER_INVALID_RESPONSE', operation);
+  return composite(account, id);
+}
+
+function positive(amount: Money | null, operation: string): Money {
+  if (amount === null || amount.amountMinor < 1n) {
+    throw failure('PROVIDER_INVALID_RESPONSE', operation);
+  }
+  return amount;
+}
+
+function moneyAnswer(
+  status: MoneyCallStatus,
+  providerReference: string | null,
+  amount: Money | null,
+  occurredAt: Date,
+): MoneyCallAnswer {
+  return Object.freeze({ status, providerReference, amount, occurredAt });
+}
+
+const PAYMENT_INTENT = ['pi'];
+const CHARGE_OR_INTENT = ['pi', 'ch'];
+const CUSTOMER = ['cus'];
+const REFUND = ['re'];
+const PAYOUT = ['po'];
+const PAYMENT_METHOD = ['pm'];
+const SETUP_INTENT = ['seti'];
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+
+/**
+ * The metadata key a successful raise writes on the intent: the raise's operation id (a Fixora
+ * operation id, like SC-4's `fixora_operation_id`; nothing else).
+ */
+export const ADJUSTMENT_METADATA_KEY = 'fixora_adjustment_operation_id';
+
+/** How far before the call's claim a listed object may have been created (clock skew). */
+const LIST_SKEW_SECONDS = 300;
+
+/**
+ * The `created` filter of a list read by operation id: from `LIST_SKEW_SECONDS` before the call was
+ * claimed. Without the claim time the read is refused before any send (no unbounded scan).
+ */
+function createdSince(notBefore: unknown, operation: string): { readonly gte: number } {
+  if (!(notBefore instanceof Date) || !Number.isFinite(notBefore.getTime())) {
+    throw failure('PROVIDER_REJECTED', operation);
+  }
+  return { gte: Math.max(0, Math.floor(notBefore.getTime() / 1000) - LIST_SKEW_SECONDS) };
+}
+
+/** A PaymentIntent's status for a first hold or a raise (SC-6, SC-8). */
+function holdAnswer(intent: Obj, account: string, operation: string, at: Date): MoneyCallAnswer {
+  const reference = referenceOf(account, intent, PAYMENT_INTENT, operation);
+  switch (intent.status) {
+    case 'requires_capture':
+      return moneyAnswer(
+        'SUCCEEDED',
+        reference,
+        positive(fromStripeAmount(intent.amount_capturable, intent.currency), operation),
+        at,
+      );
+    case 'processing':
+      return moneyAnswer('PENDING', reference, null, at);
+    // the homeowner is not present at authorization (SC-8 row 2; plan P2-D15 b): no hold
+    case 'requires_action':
+    case 'requires_payment_method':
+    case 'requires_confirmation':
+    case 'canceled':
+      return moneyAnswer('DECLINED', reference, null, at);
+    default:
+      // `succeeded` cannot follow a manual-capture hold; anything unknown is unclear (Part 1 D-4)
+      throw failure('PROVIDER_INVALID_RESPONSE', operation);
+  }
+}
+
+function refundStatus(refund: Obj, operation: string): MoneyCallStatus {
+  switch (refund.status) {
+    case 'succeeded':
+      return 'SUCCEEDED';
+    case 'pending':
+    case 'requires_action':
+      return 'PENDING';
+    case 'failed':
+    case 'canceled':
+      return 'DECLINED';
+    default:
+      throw failure('PROVIDER_INVALID_RESPONSE', operation);
+  }
+}
+
+function payoutStatus(payout: Obj, operation: string): MoneyCallStatus {
+  switch (payout.status) {
+    case 'paid':
+      return 'SUCCEEDED';
+    case 'pending':
+    case 'in_transit':
+      return 'PENDING';
+    case 'failed':
+    case 'canceled':
+      return 'DECLINED';
+    default:
+      throw failure('PROVIDER_INVALID_RESPONSE', operation);
+  }
+}
+
+/** Stripe's own card fee of a captured charge (`stripe_fee`), or `null` when not yet readable. */
+function processingFeeOf(intent: Obj): Money | null {
+  const charge = intent.latest_charge;
+  const transaction = isRecord(charge) ? charge.balance_transaction : undefined;
+  if (!isRecord(transaction) || !Array.isArray(transaction.fee_details)) return null;
+  const fees = transaction.fee_details.filter(
+    (detail): detail is Obj => isRecord(detail) && detail.type === 'stripe_fee',
+  );
+  if (fees.length !== 1 || fees[0] === undefined) return null;
+  return fromStripeAmount(fees[0].amount, fees[0].currency);
+}
+
+function metadataOf(operationId: string): Record<string, string> {
+  return { [OPERATION_METADATA_KEY]: operationId };
+}
+
+function hasOperation(value: unknown, operationId: string): value is Obj {
+  return (
+    isRecord(value) &&
+    isRecord(value.metadata) &&
+    value.metadata[OPERATION_METADATA_KEY] === operationId
+  );
+}
+
+/** Builds both ports over one client. Registered by the composing deployable only. */
+export function createStripePaymentProviders(options: StripePaymentProviderOptions): {
+  readonly gateway: PaymentGateway;
+  readonly payouts: MarketplacePayoutProvider;
+} {
+  if (!isRecord(options) || typeof options.secretKey !== 'string' || options.secretKey === '') {
+    throw new TypeError('createStripePaymentProviders: options.secretKey is required');
+  }
+  if (typeof options.fetch !== 'function') {
+    throw new TypeError('createStripePaymentProviders: options.fetch is required');
+  }
+  const payoutMode: unknown = options.payouts;
+  if (payoutMode !== 'withheld' && payoutMode !== 'enabled') {
+    throw new TypeError("createStripePaymentProviders: options.payouts is 'withheld' or 'enabled'");
+  }
+  const stripe: StripeClient = createStripeClient(options.secretKey, options.fetch);
+  const clock = options.clock ?? (() => new Date());
+  const onboarding = options.payeeOnboarding;
+  const payoutsEnabled = options.payouts === 'enabled';
+
+  type Meaning = ReturnType<typeof meaningOf>;
+  /** What one request gave: the object Stripe answered, or the answer `onError` made of its error. */
+  type Sent<T> =
+    { readonly ok: true; readonly value: Obj } | { readonly ok: false; readonly answer: T };
+
+  const rethrow =
+    (operation: string) =>
+    (meaning: Meaning): never => {
+      throw failure(meaning.kind === 'FAILURE' ? meaning.code : 'PROVIDER_REJECTED', operation);
+    };
+
+  /**
+   * One request. A Stripe error is handed to `onError`, which makes an answer of it (a decline, an
+   * absent object) or throws the port failure (SC-8). A cancelled call sends nothing and may be
+   * claimed again (Part 1 dispatch rule).
+   */
+  async function attempt<T>(
+    operation: string,
+    context: ProviderCallContext,
+    request: () => Promise<unknown>,
+    onError: (meaning: Meaning) => T,
+  ): Promise<Sent<T>> {
+    if (context.cancellation.aborted) throw failure('PROVIDER_UNAVAILABLE', operation);
+    let raw: unknown;
+    try {
+      raw = await request();
+    } catch (error) {
+      return { ok: false, answer: onError(meaningOf(error)) };
+    }
+    return { ok: true, value: asObject(raw, operation) };
+  }
+
+  /** One request whose every error is a port failure. */
+  async function send(
+    operation: string,
+    context: ProviderCallContext,
+    request: () => Promise<unknown>,
+  ): Promise<Obj> {
+    const sent = await attempt(operation, context, request, rethrow(operation));
+    if (!sent.ok) throw failure('PROVIDER_OUTCOME_UNKNOWN', operation);
+    return sent.value;
+  }
+
+  /** Reads answer `found: false` for an object Stripe does not have (never proof: PC-5). */
+  const notFoundIsAbsent =
+    (operation: string) =>
+    (meaning: Meaning): StatusAnswer => {
+      if (meaning.kind === 'NOT_FOUND') return Object.freeze({ found: false });
+      return rethrow(operation)(meaning);
+    };
+
+  /** A card decline is an answer of a hold or a raise, not a failure (SC-8 row 1). */
+  const declinedAnswer =
+    (account: string, operation: string) =>
+    (meaning: Meaning): MoneyCallAnswer => {
+      if (meaning.kind === 'CARD_DECLINED') {
+        const id = parseObjectId(meaning.paymentIntentId, PAYMENT_INTENT);
+        return moneyAnswer('DECLINED', id === null ? null : composite(account, id), null, clock());
+      }
+      return rethrow(operation)(meaning);
+    };
+
+  /** The call's idempotency key (SC-4); an operation id that is not a uuid sends nothing. */
+  const keyFor = (operation: MutatingOperation, operationId: string): string => {
+    if (!UUID.test(operationId)) throw failure('PROVIDER_REJECTED', operation);
+    return idempotencyKey(operation, operationId);
+  };
+
+  /** A query's operation id, checked before it is put into a search (a lower-case uuid only). */
+  const queriedOperation = (value: unknown, operation: string): string => {
+    if (typeof value !== 'string' || !UUID.test(value))
+      throw failure('PROVIDER_REJECTED', operation);
+    return value;
+  };
+
+  const gateway: PaymentGateway = Object.freeze({
+    provider: STRIPE_PROVIDER_NAME,
+
+    async createCustomerReference(
+      input: CreateCustomerReferenceInput,
+      context: ProviderCallContext,
+    ): Promise<CustomerReferenceAnswer> {
+      const operation = 'createCustomerReference';
+      const key = keyFor(operation, input.operationId);
+      const account = input.payeeReference;
+      if (!isAccountId(account)) throw failure('PROVIDER_REJECTED', operation);
+      const customer = await send(operation, context, () =>
+        stripe.customers.create(
+          { metadata: metadataOf(input.operationId) },
+          {
+            idempotencyKey: key,
+            stripeAccount: account,
+          },
+        ),
+      );
+      return Object.freeze({
+        customerReference: referenceOf(account, customer, CUSTOMER, operation),
+        occurredAt: createdAt(customer, operation),
+      });
+    },
+
+    async createPaymentEntry(
+      input: CreatePaymentEntryInput,
+      context: ProviderCallContext,
+    ): Promise<PaymentEntry> {
+      const operation = 'createPaymentEntry';
+      const key = keyFor(operation, input.operationId);
+      const customer = parseComposite(input.customerReference, CUSTOMER);
+      if (customer === null) throw failure('PROVIDER_REJECTED', operation);
+      const intent = await send(operation, context, () =>
+        stripe.setupIntents.create(
+          {
+            customer: customer.objectId,
+            usage: 'off_session',
+            allowed_payment_method_types: ['card'],
+            metadata: metadataOf(input.operationId),
+          },
+          {
+            idempotencyKey: key,
+            stripeAccount: customer.account,
+          },
+        ),
+      );
+      const created = createdAt(intent, operation);
+      const entry = {
+        kind: 'PROVIDER_HOSTED_FIELDS' as const,
+        entryReference: referenceOf(customer.account, intent, SETUP_INTENT, operation),
+        clientToken: stringField(intent, 'client_secret', operation),
+        // G-COM-002-1 (#613): the account the browser library is opened with
+        accountReference: customer.account,
+        expiresAt: new Date(created.getTime() + PAYMENT_ENTRY_LIFETIME_MS),
+      };
+      return Object.freeze(entry);
+    },
+
+    async authorize(input: AuthorizeInput, context: ProviderCallContext): Promise<MoneyCallAnswer> {
+      const operation = 'authorize';
+      const key = keyFor(operation, input.operationId);
+      const customer = parseComposite(input.customerReference, CUSTOMER);
+      const amount = toStripeAmount(input.amount);
+      const method =
+        parseComposite(input.paymentMethodReference, PAYMENT_METHOD) ??
+        (parseObjectId(input.paymentMethodReference, PAYMENT_METHOD) === null
+          ? null
+          : { account: customer?.account, objectId: input.paymentMethodReference });
+      if (customer === null || amount === null || method?.account !== customer.account) {
+        throw failure('PROVIDER_REJECTED', operation);
+      }
+      const sent = await attempt(
+        operation,
+        context,
+        () =>
+          stripe.paymentIntents.create(
+            {
+              amount: amount.value,
+              currency: amount.currency,
+              customer: customer.objectId,
+              payment_method: method.objectId,
+              allowed_payment_method_types: ['card'],
+              capture_method: 'manual',
+              confirm: true,
+              off_session: true,
+              // OD-W6-03: the hold may rise on approved extra work; whether Stripe offers it on
+              // Fixora's pricing is a vendor confirmation (P2-O4); test mode only until then
+              payment_method_options: {
+                card: { request_incremental_authorization: 'if_available' },
+              },
+              metadata: metadataOf(input.operationId),
+            },
+            {
+              idempotencyKey: key,
+              stripeAccount: customer.account,
+            },
+          ),
+        declinedAnswer(customer.account, operation),
+      );
+      if (!sent.ok) return sent.answer;
+      return holdAnswer(sent.value, customer.account, operation, createdAt(sent.value, operation));
+    },
+
+    async adjustAuthorization(
+      input: AdjustAuthorizationInput,
+      context: ProviderCallContext,
+    ): Promise<MoneyCallAnswer> {
+      const operation = 'adjustAuthorization';
+      const key = keyFor(operation, input.operationId);
+      const hold = parseComposite(input.authorizationReference, PAYMENT_INTENT);
+      const amount = toStripeAmount(input.amount);
+      if (hold === null || amount === null) throw failure('PROVIDER_REJECTED', operation);
+      const sent = await attempt(
+        operation,
+        context,
+        () =>
+          stripe.paymentIntents.incrementAuthorization(
+            hold.objectId,
+            // the new total held, as the port defines (not a difference); the raise's operation id
+            // is written on the intent only when the raise succeeds, so a later read of the first
+            // hold can tell the held amount is no longer the authorization's (P2-7 review)
+            { amount: amount.value, metadata: { [ADJUSTMENT_METADATA_KEY]: input.operationId } },
+            {
+              idempotencyKey: key,
+              stripeAccount: hold.account,
+            },
+          ),
+        declinedAnswer(hold.account, operation),
+      );
+      if (!sent.ok) return sent.answer;
+      return holdAnswer(sent.value, hold.account, operation, answeredAt(sent.value, clock));
+    },
+
+    async capture(
+      input: StripeCaptureInput,
+      context: ProviderCallContext,
+    ): Promise<MoneyCallAnswer> {
+      const operation = 'capture';
+      const key = keyFor(operation, input.operationId);
+      const hold = parseComposite(input.authorizationReference, PAYMENT_INTENT);
+      const amount = toStripeAmount(input.amount);
+      // SC-3 item 3: without the platform fee of the active policy version nothing is captured
+      const fee = isMoney(input.platformFee) ? toStripeFee(input.platformFee, input.amount) : null;
+      if (hold === null || amount === null || fee === null) {
+        throw failure('PROVIDER_REJECTED', operation);
+      }
+      const intent = await send(operation, context, () =>
+        stripe.paymentIntents.capture(
+          hold.objectId,
+          {
+            amount_to_capture: amount.value,
+            application_fee_amount: fee,
+            expand: ['latest_charge.balance_transaction'],
+          },
+          {
+            idempotencyKey: key,
+            stripeAccount: hold.account,
+          },
+        ),
+      );
+      const reference = referenceOf(hold.account, intent, PAYMENT_INTENT, operation);
+      const at = answeredAt(intent, clock);
+      if (intent.status === 'processing') return moneyAnswer('PENDING', reference, null, at);
+      if (intent.status !== 'succeeded') throw failure('PROVIDER_INVALID_RESPONSE', operation);
+      const received = positive(
+        fromStripeAmount(intent.amount_received, intent.currency),
+        operation,
+      );
+      // SC-3 item 4: Stripe's card fee, read by Commerce once the port carries it (G-COM-002-6)
+      return Object.freeze({
+        ...moneyAnswer('SUCCEEDED', reference, received, at),
+        processingFee: processingFeeOf(intent),
+      });
+    },
+
+    async refund(input: RefundInput, context: ProviderCallContext): Promise<MoneyCallAnswer> {
+      const operation = 'refund';
+      const key = keyFor(operation, input.operationId);
+      const captured = parseComposite(input.captureReference, CHARGE_OR_INTENT);
+      const amount = toStripeAmount(input.amount);
+      if (captured === null || amount === null) throw failure('PROVIDER_REJECTED', operation);
+      const refund = await send(operation, context, () =>
+        stripe.refunds.create(
+          {
+            ...(captured.kind === 'pi'
+              ? { payment_intent: captured.objectId }
+              : { charge: captured.objectId }),
+            amount: amount.value,
+            // OD-W6-06 (in part, 2026-12-01): every refund returns Fixora's fee in proportion;
+            // Stripe computes the returned share, Fixora never does (SC-3 item 5)
+            refund_application_fee: true,
+            metadata: metadataOf(input.operationId),
+          },
+          {
+            idempotencyKey: key,
+            stripeAccount: captured.account,
+          },
+        ),
+      );
+      const status = refundStatus(refund, operation);
+      const reference = referenceOf(captured.account, refund, REFUND, operation);
+      const refunded = fromStripeAmount(refund.amount, refund.currency);
+      return moneyAnswer(
+        status,
+        reference,
+        status === 'SUCCEEDED' ? positive(refunded, operation) : refunded,
+        createdAt(refund, operation),
+      );
+    },
+
+    async getPaymentStatus(
+      input: PaymentStatusQuery & StripeReadExtensions,
+      context: ProviderCallContext,
+    ): Promise<StatusAnswer> {
+      const operation = 'getPaymentStatus';
+      const subject = input.subject;
+      // a dispute is the provider's own initiative: there is no ask to settle (SC-11)
+      if (subject === 'DISPUTE') return Object.freeze({ found: false });
+      // a raise leaves no object of its own: the intent shows the hold now, never which raise made
+      // it or whether one was declined, so a read proves nothing about a raise (PC-5). The webhook
+      // carrying the raise's echoed key settles it, or a person does.
+      if (subject === 'AUTHORIZATION_ADJUSTMENT') return Object.freeze({ found: false });
+      if ('providerReference' in input) {
+        if (subject === 'REFUND') {
+          const ref = parseComposite(input.providerReference, REFUND);
+          if (ref === null) throw failure('PROVIDER_REJECTED', operation);
+          const refund = await attempt(
+            operation,
+            context,
+            () => stripe.refunds.retrieve(ref.objectId, {}, { stripeAccount: ref.account }),
+            notFoundIsAbsent(operation),
+          );
+          return refund.ok ? refundRead(refund.value, ref.account) : refund.answer;
+        }
+        const ref = parseComposite(input.providerReference, PAYMENT_INTENT);
+        if (ref === null) throw failure('PROVIDER_REJECTED', operation);
+        const intent = await attempt(
+          operation,
+          context,
+          () => stripe.paymentIntents.retrieve(ref.objectId, {}, { stripeAccount: ref.account }),
+          notFoundIsAbsent(operation),
+        );
+        return intent.ok ? intentRead(subject, intent.value, ref.account) : intent.answer;
+      }
+      const account = input.accountReference;
+      if (!isAccountId(account)) throw failure('PROVIDER_REJECTED', operation);
+      const operationId = queriedOperation(input.operationId, operation);
+      if (subject === 'AUTHORIZATION') {
+        // Search is eventually consistent: `found: false` is never proof of absence (PC-5)
+        const found = await send(operation, context, () =>
+          stripe.paymentIntents.search(
+            { query: `metadata['${OPERATION_METADATA_KEY}']:'${operationId}'`, limit: 2 },
+            { stripeAccount: account },
+          ),
+        );
+        const data: unknown = found.data;
+        if (!Array.isArray(data)) throw failure('PROVIDER_INVALID_RESPONSE', operation);
+        if (data.length === 0) return Object.freeze({ found: false });
+        const only: unknown = data[0];
+        if (data.length > 1 || !hasOperation(only, operationId)) {
+          throw failure('PROVIDER_INVALID_RESPONSE', operation);
+        }
+        return intentRead(subject, only, account);
+      }
+      if (subject === 'REFUND') {
+        const created = createdSince(input.notBefore, operation);
+        const payment =
+          input.paymentReference === undefined
+            ? null
+            : parseComposite(input.paymentReference, CHARGE_OR_INTENT);
+        if (payment === null && input.paymentReference !== undefined) {
+          throw failure('PROVIDER_REJECTED', operation);
+        }
+        if (payment !== null && payment.account !== account) {
+          throw failure('PROVIDER_REJECTED', operation);
+        }
+        const listed = await send(operation, context, () =>
+          stripe.refunds.list(
+            {
+              limit: 100,
+              created,
+              ...(payment === null
+                ? {}
+                : payment.kind === 'pi'
+                  ? { payment_intent: payment.objectId }
+                  : { charge: payment.objectId }),
+            },
+            { stripeAccount: account },
+          ),
+        );
+        const data: unknown = listed.data;
+        if (!Array.isArray(data)) throw failure('PROVIDER_INVALID_RESPONSE', operation);
+        const matches = data.filter((item) => hasOperation(item, operationId));
+        if (matches.length === 0) return Object.freeze({ found: false });
+        const [only] = matches;
+        if (matches.length > 1 || only === undefined) {
+          throw failure('PROVIDER_INVALID_RESPONSE', operation);
+        }
+        return refundRead(only, account);
+      }
+      // a capture creates no object of its own to find by operation id
+      return Object.freeze({ found: false });
+    },
+  });
+
+  function intentRead(subject: PaymentFactSubject, intent: Obj, account: string): StatusAnswer {
+    const operation = 'getPaymentStatus';
+    const reference = referenceOf(account, intent, PAYMENT_INTENT, operation);
+    const at = answeredAt(intent, () => createdAt(intent, operation));
+    const read = (status: MoneyCallStatus, amount: Money | null): StatusAnswer =>
+      Object.freeze({
+        found: true,
+        subject,
+        status,
+        providerReference: reference,
+        amount,
+        occurredAt: at,
+      });
+    const currency = intent.currency;
+    if (subject === 'CAPTURE') {
+      switch (intent.status) {
+        case 'succeeded':
+          return read(
+            'SUCCEEDED',
+            positive(fromStripeAmount(intent.amount_received, currency), operation),
+          );
+        case 'processing':
+          return read('PENDING', null);
+        case 'canceled':
+          return read('DECLINED', null);
+        default:
+          // still held, or never held: no capture to report, and that is not proof (PC-5)
+          return Object.freeze({ found: false });
+      }
+    }
+    // the first hold (P2-7 review): once a raise succeeded, the intent's amounts are the raised
+    // total, and the authorization's own amount can no longer be read from it
+    if (isRecord(intent.metadata) && intent.metadata[ADJUSTMENT_METADATA_KEY] !== undefined) {
+      return Object.freeze({ found: false });
+    }
+    switch (intent.status) {
+      case 'requires_capture':
+        return read(
+          'SUCCEEDED',
+          positive(fromStripeAmount(intent.amount_capturable, currency), operation),
+        );
+      case 'succeeded':
+        // captured: `amount` stays the amount authorized (no raise, checked above)
+        return read('SUCCEEDED', positive(fromStripeAmount(intent.amount, currency), operation));
+      case 'processing':
+        return read('PENDING', null);
+      // no hold was ever placed by an intent still waiting for a method, an action or a confirm
+      case 'requires_action':
+      case 'requires_payment_method':
+      case 'requires_confirmation':
+        return read('DECLINED', null);
+      case 'canceled':
+        // a hold that lapsed or was released is cancelled too: whether one was ever held cannot be
+        // read from it (G-COM-006-1), so this is no proof of a decline
+        return Object.freeze({ found: false });
+      default:
+        throw failure('PROVIDER_INVALID_RESPONSE', operation);
+    }
+  }
+
+  function refundRead(refund: Obj, account: string): StatusAnswer {
+    const operation = 'getPaymentStatus';
+    const status = refundStatus(refund, operation);
+    const amount = fromStripeAmount(refund.amount, refund.currency);
+    return Object.freeze({
+      found: true,
+      subject: 'REFUND',
+      status,
+      providerReference: referenceOf(account, refund, REFUND, operation),
+      amount: status === 'SUCCEEDED' ? positive(amount, operation) : amount,
+      occurredAt: createdAt(refund, operation),
+    });
+  }
+
+  function payoutRead(payout: Obj, account: string): StatusAnswer {
+    const operation = 'getPayoutStatus';
+    const status = payoutStatus(payout, operation);
+    const amount = fromStripeAmount(payout.amount, payout.currency);
+    return Object.freeze({
+      found: true,
+      subject: 'PAYOUT_RELEASE',
+      status,
+      providerReference: referenceOf(account, payout, PAYOUT, operation),
+      amount: status === 'SUCCEEDED' ? positive(amount, operation) : amount,
+      occurredAt: createdAt(payout, operation),
+    });
+  }
+
+  const payouts: MarketplacePayoutProvider = Object.freeze({
+    provider: STRIPE_PROVIDER_NAME,
+
+    async onboardPayee(
+      input: OnboardPayeeInput,
+      context: ProviderCallContext,
+    ): Promise<PayeeOnboardingAnswer> {
+      const operation = 'onboardPayee';
+      const key = keyFor(operation, input.operationId);
+      if (onboarding === null) throw failure('PROVIDER_REJECTED', operation);
+      const account = await send(operation, context, () =>
+        stripe.accounts.create(
+          {
+            controller: onboarding.controller,
+            country: onboarding.country,
+            // OD-W6-11: Fixora keeps the account reference only; Stripe collects the rest. SC-4:
+            // the operation id only (the call record names the organization)
+            metadata: metadataOf(input.operationId),
+          },
+          { idempotencyKey: key },
+        ),
+      );
+      const payeeReference = stringField(account, 'id', operation);
+      if (!isAccountId(payeeReference)) throw failure('PROVIDER_INVALID_RESPONSE', operation);
+      const occurredAt = createdAt(account, operation);
+      // the hosted onboarding page a person opens (OD-W6-21 A); short-lived and CONFIDENTIAL, never
+      // stored by the call record (PC-8). A link that could not be made is asked for again later.
+      let link: Obj | null;
+      try {
+        link = await send(operation, context, () =>
+          stripe.accountLinks.create({
+            account: payeeReference,
+            type: 'account_onboarding',
+            refresh_url: onboarding.refreshUrl,
+            return_url: onboarding.returnUrl,
+          }),
+        );
+      } catch {
+        link = null;
+      }
+      const url = link?.url;
+      const expires = link?.expires_at;
+      return Object.freeze({
+        payeeReference,
+        onboarding:
+          typeof url === 'string' && typeof expires === 'number' && Number.isSafeInteger(expires)
+            ? Object.freeze({ url, expiresAt: new Date(expires * 1000) })
+            : null,
+        occurredAt,
+      });
+    },
+
+    async getPayeeStatus(
+      input: { readonly payeeReference: string },
+      context: ProviderCallContext,
+    ): Promise<PayeeStatusAnswer> {
+      const operation = 'getPayeeStatus';
+      if (!isAccountId(input.payeeReference)) throw failure('PROVIDER_REJECTED', operation);
+      const account = await send(operation, context, () =>
+        stripe.accounts.retrieve(input.payeeReference),
+      );
+      const requirements = isRecord(account.requirements) ? account.requirements : {};
+      const due = requirements.currently_due;
+      const disabled = requirements.disabled_reason;
+      const status =
+        typeof disabled === 'string' && disabled !== ''
+          ? 'RESTRICTED'
+          : account.charges_enabled === true &&
+              account.payouts_enabled === true &&
+              Array.isArray(due) &&
+              due.length === 0
+            ? 'ACTIVE'
+            : 'PENDING';
+      return Object.freeze({ status, occurredAt: answeredAt(account, clock) });
+    },
+
+    async createPayout(
+      input: CreatePayoutInput,
+      context: ProviderCallContext,
+    ): Promise<MoneyCallAnswer> {
+      const operation = 'createPayout';
+      const key = keyFor(operation, input.operationId);
+      // G-COM-002-8 (P2-D10): nothing pays out until Commerce applies a later payout fact
+      if (!payoutsEnabled) throw failure('PROVIDER_REJECTED', operation);
+      const amount = toStripeAmount(input.amount);
+      if (!isAccountId(input.payeeReference) || amount === null) {
+        throw failure('PROVIDER_REJECTED', operation);
+      }
+      const account = input.payeeReference;
+      const sent = await attempt(
+        operation,
+        context,
+        () =>
+          stripe.payouts.create(
+            {
+              amount: amount.value,
+              currency: amount.currency,
+              metadata: metadataOf(input.operationId),
+            },
+            { idempotencyKey: key, stripeAccount: account },
+          ),
+        (meaning): MoneyCallAnswer => {
+          // SC-7: the funds may still be pending with Stripe; a person looks again later
+          if (meaning.kind === 'BALANCE_INSUFFICIENT') {
+            return moneyAnswer('DECLINED', null, null, clock());
+          }
+          return rethrow(operation)(meaning);
+        },
+      );
+      if (!sent.ok) return sent.answer;
+      const answer = sent.value;
+      const status = payoutStatus(answer, operation);
+      const paid = fromStripeAmount(answer.amount, answer.currency);
+      return moneyAnswer(
+        status,
+        referenceOf(account, answer, PAYOUT, operation),
+        status === 'SUCCEEDED' ? positive(paid, operation) : paid,
+        createdAt(answer, operation),
+      );
+    },
+
+    async getPayoutStatus(
+      input: StripeStatusQuery,
+      context: ProviderCallContext,
+    ): Promise<StatusAnswer> {
+      const operation = 'getPayoutStatus';
+      if (!payoutsEnabled) throw failure('PROVIDER_REJECTED', operation);
+      if ('providerReference' in input) {
+        const ref = parseComposite(input.providerReference, PAYOUT);
+        if (ref === null) throw failure('PROVIDER_REJECTED', operation);
+        const payout = await attempt(
+          operation,
+          context,
+          () => stripe.payouts.retrieve(ref.objectId, {}, { stripeAccount: ref.account }),
+          notFoundIsAbsent(operation),
+        );
+        return payout.ok ? payoutRead(payout.value, ref.account) : payout.answer;
+      }
+      const account = input.accountReference;
+      if (!isAccountId(account)) throw failure('PROVIDER_REJECTED', operation);
+      const operationId = queriedOperation(input.operationId, operation);
+      const created = createdSince(input.notBefore, operation);
+      const listed = await send(operation, context, () =>
+        stripe.payouts.list({ limit: 100, created }, { stripeAccount: account }),
+      );
+      const data: unknown = listed.data;
+      if (!Array.isArray(data)) throw failure('PROVIDER_INVALID_RESPONSE', operation);
+      const matches = data.filter((item) => hasOperation(item, operationId));
+      if (matches.length === 0) return Object.freeze({ found: false });
+      const [only] = matches;
+      if (matches.length > 1 || only === undefined) {
+        throw failure('PROVIDER_INVALID_RESPONSE', operation);
+      }
+      return payoutRead(only, account);
+    },
+  });
+
+  return Object.freeze({ gateway, payouts });
+}

@@ -144,7 +144,7 @@ Run on `claude/project-thread-0pipx8` against PostgreSQL 16 and Redis 7.
 
 ### 10.4 Findings (product gaps, not fixed here)
 
-- **G-P2a-1: no technician screen records a work task.** The route `recordWorkTask` exists (FIX-SVC-003) and Part 1 proves it; no technician-app screen calls it (the app's job screens are brief, findings, scope, scope change, parts, evidence, complete and visit time). Section 8 item 2 ("task" in the technician app) cannot be met on the screens; the journey uses the route (S4). For the owner: accept the route (the audited script) as the Staging evidence of the task, or ask for a task screen before Part 2b.
+- **G-P2a-1: no technician screen records a work task** (decided 2026-12-02: new row FIX-TECH-022, built in pull request #631; Part 2b uses the screen, item 6 of 10.6). The route `recordWorkTask` exists (FIX-SVC-003) and Part 1 proves it; no technician-app screen calls it (the app's job screens are brief, findings, scope, scope change, parts, evidence, complete and visit time). Section 8 item 2 ("task" in the technician app) cannot be met on the screens; the journey uses the route (S4). For the owner: accept the route (the audited script) as the Staging evidence of the task, or ask for a task screen before Part 2b.
 - No other step needed code: every other item of section 8 ran on the real screens and staff routes.
 
 ### 10.5 Completion record (Part 2a)
@@ -167,5 +167,5 @@ Evidence on the branch (own database `fixora_vs006`, own ports; the web apps and
 3. The whole technician journey on a throttled connection on the phone-width browser, and a real dropped connection (airplane mode) for the offline queue and the Sync Center (here: Chromium emulation on the findings leg, P2a-7).
 4. OD-W5-08: the founder's completion-evidence list activated through the approval flow, or the run proves the unconfigured refusal (here a fixture, S3); either way the refusal reaching `GET /manage/refused-completions`.
 5. The second forced failure of section 8 item 4, not in Part 2a: a request cancelled mid-work, its stranded work order on `GET /manage/ended-assignment-work-orders`, closed by the engineer with a code of the provisional list.
-6. The task: decide G-P2a-1 (the route through the script, or a screen first).
+6. The task: G-P2a-1 decided by the owner on 2026-12-02 (a new requirement row); FIX-TECH-022 (pull request #631) adds the technician's task screen `/jobs/{id}/tasks`, linked from the scope screen. On Staging the task is recorded on that screen under the approved V2 (`work_task_completed`, listed newest first), not through the route; the refusal under the superseded V1 stays a route call (the screen only ever sends the scope version the server names). Test ids for the run: `scope-tasks-link`, `task-description`, `record-task`, `task-result`, `task-text` (FIX-TECH-022 plan, hand-off H-1).
 7. Each step recorded with actor, time and outcome; cleanup of the synthetic records.

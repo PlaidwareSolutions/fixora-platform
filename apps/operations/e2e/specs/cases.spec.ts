@@ -1,0 +1,313 @@
+import AxeBuilder from '@axe-core/playwright';
+import { type Page, expect } from '@playwright/test';
+
+import { CASE_AGENT_ME, CASE_ID, CaseStub, OTHER_ID, ADMIN_ID, AGENT_ID } from '../case-stub';
+import { expectConsoleErrors, signInWithEmailCode, stub, test } from '../fixtures';
+
+/**
+ * The case workspace in a real browser (FIX-OPSW-010 D-1 to D-7): the case as the server answered,
+ * each command stated, confirmed and sent at the version read with a key, the case read again after
+ * every answer, a lost race read again, the note draft kept through a refusal, and offline. The API
+ * is a stateful, real-shaped stub that checks the bearer, the `Idempotency-Key` and the closed body
+ * fields; each test asserts what the server received. Rule R-1: stubs only.
+ */
+
+const REFUSED_STATUS = /Failed to load resource/;
+const REF = CASE_ID.slice(0, 8);
+
+async function enter(page: Page, cs: CaseStub): Promise<void> {
+  const stubs = await stub(page, CASE_AGENT_ME);
+  stubs.handler = cs.handler;
+  await page.goto(`/ops/cases/${CASE_ID}`);
+  await signInWithEmailCode(page);
+  await expect(page.getByTestId('case-state')).toBeVisible();
+}
+
+const caseReads = (cs: CaseStub): number =>
+  cs.requestsTo(new RegExp(`^GET /api/v1/manage/ops/cases/${CASE_ID}$`)).length;
+const posts = (cs: CaseStub) => cs.requests.filter((r) => r.method === 'POST');
+const panel = (page: Page, action: string) => page.locator(`[data-action="${action}"]`);
+
+async function confirm(page: Page, action: string, title: string): Promise<void> {
+  await panel(page, action).getByRole('button', { name: 'Review and confirm' }).click();
+  await panel(page, action)
+    .getByRole('button', { name: `Confirm: ${title}` })
+    .click();
+}
+
+async function axe(page: Page): Promise<void> {
+  const results = await new AxeBuilder({ page })
+    .withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'])
+    .analyze();
+  expect(
+    results.violations.map((v) => `${v.id}: ${v.nodes.map((n) => n.target.join(' ')).join(' | ')}`),
+    'axe violations',
+  ).toEqual([]);
+}
+
+test('a case is taken, escalated, noted, resolved and closed, each confirmed by the server', async ({
+  page,
+}) => {
+  const cs = new CaseStub();
+  await enter(page, cs);
+  await expect(page.getByTestId('case-state')).toHaveText('Open');
+  await expect(page.getByTestId('case-assignee')).toHaveText('Nobody');
+  await expect(panel(page, 'resolve')).toHaveCount(0);
+  await expect(panel(page, 'close')).toHaveCount(0);
+  await axe(page);
+
+  // take: stated, nothing sent until confirmed
+  await panel(page, 'take').getByRole('button', { name: 'Review and confirm' }).click();
+  await expect(page.getByTestId('take-statement')).toHaveText(
+    `Assign case ${REF} to you. If another person holds it, it moves to you.`,
+  );
+  expect(posts(cs)).toHaveLength(0);
+  let reads = caseReads(cs);
+  await panel(page, 'take').getByRole('button', { name: 'Confirm: Take the case' }).click();
+  await expect(page.getByTestId('done')).toHaveText(
+    `Case ${REF} is assigned to you. The case is now assigned.`,
+  );
+  await expect.poll(() => caseReads(cs)).toBeGreaterThan(reads);
+  await expect(page.getByTestId('case-assignee')).toHaveText(`${AGENT_ID.slice(0, 8)} (you)`);
+  await expect(panel(page, 'take')).toHaveCount(0);
+
+  // escalate with a reason from the approved list
+  await panel(page, 'escalate').getByLabel('Reason').selectOption('CUSTOMER_COMPLAINT');
+  await confirm(page, 'escalate', 'Escalate');
+  await expect(page.getByTestId('case-state')).toHaveText('Escalated');
+  await expect(page.locator('[data-section="escalations"]')).toContainText(
+    'Customer complaint (CUSTOMER_COMPLAINT)',
+  );
+
+  // a note, shown as text after the server has it; the draft is then empty
+  await panel(page, 'note').getByLabel('Note (staff only)').fill('Called <b>them</b> back.');
+  await confirm(page, 'note', 'Add an internal note');
+  await expect(page.getByTestId('notes')).toContainText('Called <b>them</b> back.');
+  await expect(panel(page, 'note').getByLabel('Note (staff only)')).toHaveValue('');
+
+  reads = caseReads(cs);
+  await confirm(page, 'resolve', 'Resolve');
+  await expect(page.getByTestId('case-state')).toHaveText('Resolved');
+  await expect.poll(() => caseReads(cs)).toBeGreaterThan(reads);
+  await expect(panel(page, 'escalate')).toHaveCount(0);
+  await confirm(page, 'close', 'Close');
+  await expect(page.getByTestId('case-state')).toHaveText('Closed');
+  await expect(page.locator('[data-section="case-actions"]')).toContainText(
+    'No action is open to you',
+  );
+
+  const sent = posts(cs).map((r) => [r.path.split('/').at(-1), r.body]);
+  expect(sent).toEqual([
+    ['assignment', { assignee_user_id: AGENT_ID, expected_version: 1 }],
+    ['escalations', { reason_code: 'CUSTOMER_COMPLAINT', expected_version: 2 }],
+    ['notes', { body_text: 'Called <b>them</b> back.', expected_version: 3 }],
+    ['resolution', { expected_version: 4 }],
+    ['closure', { expected_version: 5 }],
+  ]);
+  expect(new Set(posts(cs).map((r) => r.key)).size).toBe(5);
+  expect(cs.violations).toEqual([]);
+});
+
+test('assigning to another staff member picks from the server’s staff list', async ({ page }) => {
+  const cs = new CaseStub();
+  cs.state = 'ASSIGNED';
+  cs.assignments = [
+    {
+      id: '00000990-0000-4000-8000-000000000000',
+      assignee_user_id: OTHER_ID,
+      assigned_by_user_id: OTHER_ID,
+      assigned_at: '2026-12-01T09:05:00.000Z',
+      ended_at: null,
+    },
+  ];
+  await enter(page, cs);
+  const select = panel(page, 'assign').getByLabel('Staff member');
+  // the current holder is not offered
+  await expect(select.locator('option')).toHaveText([
+    'Choose a staff member',
+    `${AGENT_ID.slice(0, 8)} (you): ops_agent`,
+    `${ADMIN_ID.slice(0, 8)}: platform_admin`,
+  ]);
+  await expect(
+    panel(page, 'assign').getByRole('button', { name: 'Review and confirm' }),
+  ).toBeDisabled();
+  await select.selectOption(ADMIN_ID);
+  await confirm(page, 'assign', 'Assign to a staff member');
+  await expect(page.getByTestId('case-assignee')).toHaveText(ADMIN_ID.slice(0, 8));
+  expect(posts(cs).map((r) => r.body)).toEqual([
+    { assignee_user_id: ADMIN_ID, expected_version: 1 },
+  ]);
+  expect(cs.requestsTo(/^GET \/api\/v1\/manage\/users$/).map((r) => r.query.role_key)).toEqual(
+    expect.arrayContaining(['ops_agent', 'platform_admin']),
+  );
+  await axe(page);
+  expect(cs.violations).toEqual([]);
+});
+
+test('a lost race reads the case again and shows its current state; nothing is resent', async ({
+  page,
+}) => {
+  expectConsoleErrors(REFUSED_STATUS);
+  const cs = new CaseStub();
+  await enter(page, cs);
+  cs.changedByOtherFirst = true;
+  const reads = caseReads(cs);
+  await panel(page, 'escalate').getByLabel('Reason').selectOption('SAFETY_CONCERN');
+  await confirm(page, 'escalate', 'Escalate');
+  await expect(page.locator('[data-refusal="conflict"]')).toBeVisible();
+  await expect(page.locator('body')).not.toContainText('SERVER PROSE');
+  await expect.poll(() => caseReads(cs)).toBeGreaterThan(reads);
+  await expect(page.getByTestId('notes')).toContainText('Written by someone else first.');
+  await expect(page.getByTestId('case-state')).toHaveText('Open');
+  expect(posts(cs)).toHaveLength(1);
+
+  // confirmed again, it carries the version read since
+  await confirm(page, 'escalate', 'Escalate');
+  await expect(page.getByTestId('case-state')).toHaveText('Escalated');
+  expect(posts(cs).at(-1)?.body).toEqual({ reason_code: 'SAFETY_CONCERN', expected_version: 2 });
+  expect(cs.violations).toEqual([]);
+});
+
+test('a refused note keeps its draft; a resend after the fix is accepted once', async ({
+  page,
+}) => {
+  expectConsoleErrors(REFUSED_STATUS);
+  const cs = new CaseStub();
+  await enter(page, cs);
+  const field = panel(page, 'note').getByLabel('Note (staff only)');
+  await field.fill('   ');
+  await expect(
+    panel(page, 'note').getByRole('button', { name: 'Review and confirm' }),
+  ).toBeDisabled();
+  await field.fill('Draft that must survive.');
+  cs.failNext = {
+    match: /\/notes$/,
+    answer: {
+      status: 422,
+      body: {
+        error: {
+          code: 'OPERATIONS_WRITE_REJECTED',
+          message: 'SERVER PROSE THAT MUST NOT BE SHOWN',
+          retryable: false,
+          details: {},
+        },
+      },
+    },
+  };
+  await confirm(page, 'note', 'Add an internal note');
+  await expect(page.locator('[data-refusal="write_rejected"]')).toBeVisible();
+  await expect(field).toHaveValue('Draft that must survive.');
+  await confirm(page, 'note', 'Add an internal note');
+  await expect(page.getByTestId('notes')).toContainText('Draft that must survive.');
+  await expect(field).toHaveValue('');
+  expect(cs.notes).toHaveLength(1);
+  expect(cs.violations).toEqual([]);
+});
+
+test('offline switches every action off until the case is read again', async ({
+  page,
+  context,
+}) => {
+  expectConsoleErrors(REFUSED_STATUS);
+  const cs = new CaseStub();
+  await enter(page, cs);
+  const take = panel(page, 'take').getByRole('button', { name: 'Review and confirm' });
+  await expect(take).toBeEnabled();
+  await panel(page, 'note').getByLabel('Note (staff only)').fill('Typed before going offline.');
+  await context.setOffline(true);
+  await expect(page.getByTestId('offline')).toBeVisible();
+  for (const action of ['take', 'escalate', 'note']) {
+    await expect(
+      panel(page, action).getByRole('button', { name: 'Review and confirm' }),
+    ).toBeDisabled();
+  }
+  const reads = caseReads(cs);
+  await context.setOffline(false);
+  await expect(page.getByTestId('offline')).toHaveCount(0);
+  await expect.poll(() => caseReads(cs)).toBeGreaterThan(reads);
+  await expect(take).toBeEnabled();
+  await expect(panel(page, 'note').getByLabel('Note (staff only)')).toHaveValue(
+    'Typed before going offline.',
+  );
+  expect(posts(cs)).toHaveLength(0);
+});
+
+test('a queue row links to its case workspace', async ({ page }) => {
+  const cs = new CaseStub();
+  const stubs = await stub(page, CASE_AGENT_ME);
+  stubs.handler = (request) => {
+    if (request.path === '/api/v1/manage/ops/queues/00000700-0000-4000-8000-000000000000/cases') {
+      return {
+        status: 200,
+        body: {
+          data: {
+            queue: { id: '00000700-0000-4000-8000-000000000000', queue_key: 'DISPATCH' },
+            cases: [
+              {
+                id: CASE_ID,
+                case_kind: 'DISPATCH',
+                subject_type: 'SERVICE_REQUEST',
+                subject_id: '00000301-0000-4000-8000-000000000000',
+                ops_queue_id: '00000700-0000-4000-8000-000000000000',
+                state: 'OPEN',
+                state_changed_at: '2026-12-01T09:00:00.000Z',
+                opened_at: '2026-12-01T09:00:00.000Z',
+                version: 1,
+              },
+            ],
+            has_more: false,
+          },
+          meta: {},
+        },
+      };
+    }
+    return cs.handler(request);
+  };
+  await page.goto('/ops/queues/00000700-0000-4000-8000-000000000000');
+  await signInWithEmailCode(page);
+  await page.getByRole('link', { name: REF }).click();
+  await expect(page).toHaveURL(new RegExp(`/ops/cases/${CASE_ID}$`));
+  await expect(page.getByTestId('case-state')).toHaveText('Open');
+  await expect(page.getByRole('link', { name: 'Back to the queue' })).toHaveAttribute(
+    'href',
+    '/ops/queues/00000700-0000-4000-8000-000000000000',
+  );
+});
+
+test('a confirmation started before a re-read that changed the case is dropped, never sent (review M-1)', async ({
+  page,
+}) => {
+  const cs = new CaseStub();
+  cs.state = 'ASSIGNED';
+  cs.assignments = [
+    {
+      id: '00000990-0000-4000-8000-000000000000',
+      assignee_user_id: OTHER_ID,
+      assigned_by_user_id: OTHER_ID,
+      assigned_at: '2026-12-01T09:05:00.000Z',
+      ended_at: null,
+    },
+  ];
+  await enter(page, cs);
+  await panel(page, 'resolve').getByRole('button', { name: 'Review and confirm' }).click();
+  await expect(page.getByTestId('resolve-statement')).toBeVisible();
+  // someone hands the case to another person while the statement is shown
+  const held = cs.current();
+  if (held !== undefined) held.ended_at = '2026-12-01T09:20:00.000Z';
+  cs.assignments.push({
+    id: '00000991-0000-4000-8000-000000000000',
+    assignee_user_id: ADMIN_ID,
+    assigned_by_user_id: OTHER_ID,
+    assigned_at: '2026-12-01T09:20:00.000Z',
+    ended_at: null,
+  });
+  cs.version += 1;
+  await page.getByRole('button', { name: 'Refresh' }).click();
+  await expect(page.getByTestId('case-assignee')).toHaveText(ADMIN_ID.slice(0, 8));
+  await expect(page.getByTestId('resolve-statement')).toHaveCount(0);
+  await expect(
+    panel(page, 'resolve').getByRole('button', { name: 'Confirm: Resolve' }),
+  ).toHaveCount(0);
+  expect(posts(cs)).toHaveLength(0);
+  expect(cs.violations).toEqual([]);
+});

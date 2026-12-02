@@ -110,6 +110,7 @@ async function requestOf(
         tx,
         payment.payerUserId,
         payment.provider,
+        payment.payeeOrganizationId,
       );
       if (profile === undefined) {
         throw new Error(
@@ -1082,6 +1083,14 @@ async function advanceInContext(
       try {
         runtime.logger.warn('commerce: a bound status read did not settle the call', {
           operation: 'ReconcilePayment',
+          error_code: error.code,
+        });
+        // G-COM-002-5 (FIX-COM-006 Part 2, plan P2-D13): counted by error code, so a lasting
+        // PROVIDER_REJECTED (a revoked or wrong key) is told apart from an unclear call on a
+        // dashboard before any environment composes the provider
+        runtime.counter.add(1, {
+          operation: 'ReconcilePaymentRead',
+          result: 'unsettled',
           error_code: error.code,
         });
       } catch {

@@ -51,6 +51,26 @@ export const FORWARDED_OPERATION_IDS = Object.freeze([
   'listOpsQueues',
   'listOpsQueueCases',
   'assignOpsCase',
+  // FIX-OPSW-010: the case workspace (Operations staff routes) and its assignee picker (Identity)
+  'getOpsCase',
+  'escalateOpsCase',
+  'addOpsCaseNote',
+  'resolveOpsCase',
+  'closeOpsCase',
+  'listUsers',
+  // FIX-OPSW-011: the case's manual actions (Operations staff routes; the server calls the owning command)
+  'getOpsCaseManualActions',
+  'proposeOpsManualAction',
+  'authorizeOpsManualAction',
+  'executeOpsManualAction',
+  // FIX-OPSW-011 Part 2: the service-exception lists (Service Execution and Platform staff reads)
+  'listNeedsPersonRecords',
+  'listRefusedCompletions',
+  'listUnconfirmedRejectionPaths',
+  'listEndedAssignmentWorkOrders',
+  'listJobFailures',
+  // FIX-OPSW-003: the operational search (Operations staff route; the text in the POST body only)
+  'searchOperationalEntities',
 ] as const satisfies readonly OperationId[]);
 
 /** Method and contract path of each forwarded operation, from the generated operation table. */
