@@ -2,7 +2,6 @@ import type { Page, Request, Route } from '@playwright/test';
 
 import {
   API_ORIGIN,
-  FIXTURE_SESSION_KEY,
   TECHNICIAN_WEB_ORIGIN,
   checkMockedAnswer,
   expect,
