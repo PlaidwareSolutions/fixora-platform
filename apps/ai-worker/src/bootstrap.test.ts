@@ -177,11 +177,6 @@ describe('FIX-DIAG-007 Part 2: the provider is chosen by configuration (plan P2-
   const real: AiProviderSelection = {
     provider: 'anthropic',
     apiKey: new SecretValue('test-key-not-real-0000'),
-    versions: {
-      modelVersionId: '11111111-1111-4111-8111-111111111111',
-      promptVersionId: '22222222-2222-4222-8222-222222222222',
-      ruleVersionId: '33333333-3333-4333-8333-333333333333',
-    },
   };
   const none: AiProviderSelection = { provider: 'none' };
   const fake = createFakeProvider({ kind: 'throw' });
@@ -222,6 +217,8 @@ describe('FIX-DIAG-007 Part 2: the provider is chosen by configuration (plan P2-
     const refusing: typeof fetch = () => Promise.reject(new Error('no network in a test'));
     const composed = resolveAnalysis({ settings, consent, providerFetch: refusing }, real, context);
     expect(composed?.consent).toBe(consent);
+    // FIX-DIAG-011 D-17: every send reads this environment's active AI rollout first
+    expect(composed?.versions).toBe('active-rollout');
     expect(composed?.lease).toBeDefined();
     const key = composed?.lease?.keyFor('case-1') ?? '';
     const taken = await composed?.lease?.acquire('case-1');
@@ -510,11 +507,6 @@ describe('FIX-DIAG-009: processing is switched on by configuration only, and com
         {
           provider: 'anthropic',
           apiKey: new SecretValue('test-key-not-real-0000'),
-          versions: {
-            modelVersionId: '11111111-1111-4111-8111-111111111111',
-            promptVersionId: '22222222-2222-4222-8222-222222222222',
-            ruleVersionId: '33333333-3333-4333-8333-333333333333',
-          },
         },
         context,
       ),

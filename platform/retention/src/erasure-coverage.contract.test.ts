@@ -45,7 +45,7 @@ type Coverage =
   /**
    * No participant or held report yet: the reason names the registered gap. No domain was exempt
    * after the second train (2026-12) until FIX-GROW-001 gave Growth its tables (2026-12-01, empty
-   * until FIX-GROW-002 writes them); FIX-GROW-004's participant ends that exemption. FIX-INT-001 did
+   * until FIX-GROW-002 writes them); FIX-GROW-004's participant ended that exemption. FIX-INT-001 did
    * the same for Intelligence (2026-12-01); FIX-INT-004's participant ends it.
    */
   | { readonly role: 'exempt'; readonly reason: string };
@@ -64,13 +64,9 @@ const COVERAGE: Readonly<Record<string, Coverage>> = Object.freeze({
   'marketplace-fulfillment': { role: 'held-report' },
   'marketplace-supply': { role: 'held-report' },
   operations: { role: 'held-report' },
-  // FIX-GROW-001 (2026-12-01, plan D-17): the growth tables exist and are empty; the ADR-0017
-  // participant that erases person-linked rows is FIX-GROW-004's (amendment A-2, OD-W9-21)
-  growth: {
-    role: 'exempt',
-    reason:
-      'FIX-GROW-004 builds the Growth erasure participant (USER_DELETION_DUE; ADR-0017); until it is merged the runbook forbids activating erasure for real users',
-  },
+  // FIX-GROW-004 Part A (2026-12-01, plan D-7): the ADR-0017 participant erases the person's
+  // recipients, attributions and lifecycle state (amendment A-2, OD-W9-21)
+  growth: { role: 'participant' },
   // FIX-INT-001 (2026-12-01, plan D-15): the intelligence tables exist and are empty; the ADR-0017
   // participant that erases person-linked rows is FIX-INT-004's (USER_DELETION_DUE, OD-W9-21)
   intelligence: {

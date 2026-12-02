@@ -30,6 +30,7 @@
     "@fixora/domain-diagnosis-ai": "workspace:*",
     "@fixora/domain-ecosystem": "workspace:*",
     "@fixora/domain-engagement": "workspace:*",
+    "@fixora/domain-growth": "workspace:*",
     "@fixora/domain-home-intelligence": "workspace:*",
     "@fixora/domain-marketplace-fulfillment": "workspace:*",
     "@fixora/domain-marketplace-supply": "workspace:*",

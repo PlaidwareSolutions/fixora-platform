@@ -15,6 +15,7 @@ import { describe, expect, test } from 'vitest';
 import { AI_PROVIDER_REJECTED as rejectedDefinition } from './errors.js';
 import { type Behaviour, createFakeProvider } from '../test-support/analysis-fakes.js';
 import { createOrchestrator } from './orchestrator.js';
+import type { AnalysisVersionSource } from './ports.js';
 
 /**
  * The Part 2 additions of the orchestrator on a stubbed application (no database): consent re-read
@@ -57,6 +58,7 @@ function rig(
     lease?: boolean;
     answer?: unknown;
     behaviours?: Behaviour[];
+    versions?: AnalysisVersionSource;
   } = {},
 ) {
   const exporter = createMemoryExporter();
@@ -100,6 +102,7 @@ function rig(
     settings: SETTINGS,
     ...(options.consent === false ? {} : { consent }),
     ...(options.lease === true ? { lease } : {}),
+    ...(options.versions === undefined ? {} : { versions: options.versions }),
     logger,
     telemetry,
     sleep: () => Promise.resolve(),
@@ -383,5 +386,71 @@ describe('a read link outlives the whole analysis', () => {
     // 3 calls of 1000 ms and waits of 100 and 200 ms is 3300 ms: 3 seconds is short, 4 is enough
     expect(make(3)).toThrow(/readLinkSeconds must cover/);
     expect(make(4)).not.toThrow();
+  });
+});
+
+describe('FIX-DIAG-011 D-17: every send runs as the active AI rollout, read just before it', () => {
+  const VERSIONS = {
+    modelVersionId: '11111111-1111-4111-8111-111111111111',
+    promptVersionId: '22222222-2222-4222-8222-222222222222',
+    ruleVersionId: '33333333-3333-4333-8333-333333333333',
+  };
+
+  test('an active rollout: its versions travel with the request (positive control)', async () => {
+    let reads = 0;
+    const r = rig({
+      versions: {
+        read: () => {
+          reads += 1;
+          return Promise.resolve(VERSIONS);
+        },
+      },
+    });
+    expect(await run(r)).toBe('analysed');
+    expect(reads).toBe(1);
+    expect(r.provider.calls()).toBe(1);
+    expect(r.provider.requests()[0]?.versions).toEqual(VERSIONS);
+    expect(r.recorded.map((x) => x.analysis.kind)).toEqual(['output']);
+  });
+
+  test.each([
+    ['no rollout is active', () => Promise.resolve(undefined)],
+    ['the rollout cannot be read', () => Promise.reject(new Error('database unavailable'))],
+  ])('%s: nothing is sent, a person reviews the case, the block is counted', async (_, read) => {
+    const r = rig({ versions: { read } });
+    expect(await run(r)).toBe('analysed');
+    expect(r.provider.calls()).toBe(0);
+    expect(r.consent.reads).toBe(0);
+    expect(r.recorded.map((x) => x.analysis)).toEqual([
+      { kind: 'failure', reason: 'PROVIDER_ERROR' },
+    ]);
+    const blocked = r.metric('diagnosis.ai_sends_blocked');
+    expect(blocked.map((m) => (m.kind === 'metric' ? m.labels.reason : ''))).toEqual(['rollout']);
+    expect(r.metric('diagnosis.ai_cost_micro_usd')).toHaveLength(0);
+  });
+
+  test('Constitution section 11: a held case is routed to a person and the rollout is never read', async () => {
+    let reads = 0;
+    const r = rig({
+      plan: plan({ status: 'MEDIA_PROCESSING', safety_hold: 'REFUSED' }),
+      versions: {
+        read: () => {
+          reads += 1;
+          return Promise.resolve(VERSIONS);
+        },
+      },
+    });
+    const routed: unknown[] = [];
+    (r.diagnosis.commands as { routeHeldCaseToReview: unknown }).routeHeldCaseToReview = (
+      _tx: unknown,
+      input: unknown,
+    ) => {
+      routed.push(input);
+      return Promise.resolve({ data: {} });
+    };
+    expect(await run(r)).toBe('routed');
+    expect(routed).toHaveLength(1);
+    expect(reads).toBe(0);
+    expect(r.provider.calls()).toBe(0);
   });
 });

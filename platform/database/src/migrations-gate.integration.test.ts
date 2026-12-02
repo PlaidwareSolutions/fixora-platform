@@ -902,10 +902,11 @@ describe('FIX-DEP-007 migration gate against a real PostgreSQL', () => {
                    + (SELECT count(*) FROM growth.campaign_runs)
                    + (SELECT count(*) FROM growth.campaign_recipients)
                    + (SELECT count(*) FROM growth.attributions)
-                   + (SELECT count(*) FROM growth.lifecycle_states))::text AS rows
+                   + (SELECT count(*) FROM growth.lifecycle_states)
+                   + (SELECT count(*) FROM growth.erasure_intents))::text AS rows
            FROM information_schema.tables WHERE table_schema = 'growth'`,
         ),
-      ).toEqual([{ tables: '12', rows: '0' }]);
+      ).toEqual([{ tables: '13', rows: '0' }]);
       await db().awaitMigrations({ waitMs: 0 });
     } finally {
       await rm(scratch, { recursive: true, force: true });

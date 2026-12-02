@@ -78,7 +78,8 @@ describe('FIX-ECO-001 public contract surface (AC-5, AC-6)', () => {
     // FIX-ECO-002: the command and query composition, its permissions, error lists, retention
     // operation, inbound recorder names and the transition sink join the worker composition;
     // FIX-ECO-004 adds the outbox writer, the delivery consumers, the jobs and the partner contract;
-    // FIX-ECO-005 the attention resolution's audit action and its two permissions
+    // FIX-ECO-005 the attention resolution's audit action and its two permissions; FIX-MGMT-009
+    // Part 2 the test delivery's audit action and event key
     expect(Object.keys(application).sort()).toEqual([
       'ACCOUNT_ERASURE_HELD_ACTION',
       'ACCOUNT_ERASURE_HELD_REPORT',
@@ -114,6 +115,8 @@ describe('FIX-ECO-001 public contract surface (AC-5, AC-6)', () => {
       'PARTNER_CONTRACT',
       'PARTNER_CONTRACT_VERSION',
       'PENDING_TRANSITION_SINK',
+      'TEST_DELIVERY_REQUESTED_ACTION',
+      'TEST_EVENT_KEY',
       'assertPartnerBody',
       'composeEcosystemApplication',
       'createEcosystemAggregateOperationRetention',

@@ -968,6 +968,8 @@ export async function startIdentityApi(
   // FIX-DIAG-002: the Diagnosis routes over the port fakes and an in-memory object store
   const diagnosis = diagnosisRoutesForTests({
     database: faults,
+    // FIX-DIAG-011 review M-1: the real staff-grant check, as the bootstrap binds it
+    staffGrants: application.staffGrants,
     logger,
     telemetry: NOOP_TELEMETRY,
     outbox,
@@ -1317,6 +1319,7 @@ export async function startIdentityApi(
           application: composeGrowthApplication({
             database: faults,
             logger,
+            outbox,
             ports:
               options.growthPorts ??
               composeGrowthPorts({

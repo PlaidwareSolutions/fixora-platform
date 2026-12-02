@@ -1,6 +1,11 @@
 import { AppError } from '@fixora/platform-errors';
 
-import type { CampaignRecipient, CampaignRun, NewAttribution } from '../aggregates/model.js';
+import type {
+  Campaign,
+  CampaignRecipient,
+  CampaignRun,
+  NewAttribution,
+} from '../aggregates/model.js';
 import { GROWTH_CAMPAIGN_VERSION_IMMUTABLE } from '../errors/growth-errors.js';
 import {
   GROWTH_APPROVER_IS_DRAFTER,
@@ -13,11 +18,12 @@ import {
 import { assertThat, isCode, isDate, isRecord, isUuid } from '../value-objects/checks.js';
 import {
   CAMPAIGN_TYPES,
+  type CampaignType,
   TRIGGER_TYPES,
   isGatedSegmentAttribute,
   isSegmentAttribute,
 } from '../value-objects/vocabulary.js';
-import { assertRecipient, assertRun, precondition } from './common.js';
+import { assertCampaign, assertRecipient, assertRun, precondition } from './common.js';
 
 /**
  * The invariants of Growth specification section 6 and the founder-decided refusals as pure rules
@@ -144,8 +150,10 @@ export function assertVersionMutable(
 // invariant 1: Growth decides who, why and when; Engagement decides how --------------------------
 
 /**
- * What Growth hands Engagement for one send (FIX-GROW-004 publishes it): references to Growth's own
- * records and the person, never a channel, an address, a template, content or a time of delivery.
+ * What Growth hands Engagement for one send (FIX-GROW-004 publishes it as `CAMPAIGN_SEND_REQUESTED`):
+ * references to Growth's own records and the person, and the campaign type (the WHY), never a
+ * channel, an address, a template, content or a time of delivery. Engagement picks its own template
+ * from the campaign type (FIX-GROW-004 D-4, the interface agreed with FIX-ENG-007 on 2026-12-01).
  */
 export interface GrowthSendRequest {
   readonly campaignId: string;
@@ -153,19 +161,28 @@ export interface GrowthSendRequest {
   readonly campaignRecipientId: string;
   readonly recipientUserId: string;
   readonly propertyId: string | null;
+  readonly campaignType: CampaignType;
 }
 
-export function sendRequestFor(recipient: CampaignRecipient, run: CampaignRun): GrowthSendRequest {
+export function sendRequestFor(
+  recipient: CampaignRecipient,
+  run: CampaignRun,
+  campaign: Campaign,
+): GrowthSendRequest {
   const operation = 'sendRequestFor';
   assertRecipient(recipient, operation);
   assertRun(run, operation);
+  assertCampaign(campaign, operation);
   assertThat(recipient.campaignRunId === run.id, operation, 'run', "the recipient's own run");
+  assertThat(run.campaignId === campaign.id, operation, 'campaign', "the run's own campaign");
+  assertCampaignTypeDecided(campaign.campaignType);
   const request = Object.freeze({
     campaignId: run.campaignId,
     campaignRunId: run.id,
     campaignRecipientId: recipient.id,
     recipientUserId: recipient.recipientUserId,
     propertyId: recipient.propertyId,
+    campaignType: campaign.campaignType,
   });
   assertNoDeliveryDetail(request);
   return request;
