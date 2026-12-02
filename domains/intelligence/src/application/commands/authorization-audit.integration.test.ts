@@ -130,6 +130,8 @@ describe('FIX-INT-005: command-level authorization and the audit trail', () => {
         ),
       );
       expect(error, label).toBeInstanceOf(TypeError);
+      // the command's own check, before any read or write: not a later layer's refusal
+      expect(String(error), label).toContain('DefineMetric: actor must be');
     }
     expect(await fingerprint()).toBe(before);
   });
@@ -149,6 +151,8 @@ describe('FIX-INT-005: command-level authorization and the audit trail', () => {
         ),
       );
       expect(error, label).toBeInstanceOf(TypeError);
+      // the command's own check, before any read or write: not a later layer's refusal
+      expect(String(error), label).toContain('RebuildProjection: actor must be');
     }
     expect(await fingerprint()).toBe(before);
     expect((await currentProjection()).state).toBe('CURRENT');
@@ -170,6 +174,8 @@ describe('FIX-INT-005: command-level authorization and the audit trail', () => {
         run((tx) => app.commands.recordModelEvaluation(tx, input(actor))),
       );
       expect(error, label).toBeInstanceOf(TypeError);
+      // the command's own check, before any read or write: not a later layer's refusal
+      expect(String(error), label).toContain('RecordModelEvaluation: actor must be');
     }
     // a well-formed system actor nobody registered: the outbox refuses its event, the record rolls back
     const unregistered = { type: 'system', actorId: newId() };

@@ -399,6 +399,57 @@ describe('FIX-INT-005: rebuild equality and a rebuild racing new events', () => 
     await expectFaithful();
   });
 
+  test("invariant 6: an event recorded between a step's last page and its head read is not completed past; the next step replays it", async () => {
+    // a worker whose one step replays the whole source, computes and completes: the head read is
+    // then the only thing between a short replay and CURRENT
+    const whole = composeWorkerFor(db(), { jobs: { ...TEST_JOB_SETTINGS, pageSize: 500 } });
+    whole.source.events = h.source.events;
+    await staffRebuild();
+    const readAfter = whole.source.readAfter.bind(whole.source);
+    let injected: ReturnType<typeof envelopeOf> | undefined;
+    whole.source.readAfter = async (tx, input) => {
+      const page = await readAfter(tx, input);
+      // the source records one more event after the page was read and before the head is
+      if (injected === undefined) {
+        injected = make('JOB_ACCEPTED', new Date(Date.UTC(2026, 11, 10, 23, 59, 59)), MARKET_A);
+        whole.source.add(injected);
+      }
+      return page;
+    };
+    const result = await withContext(() => whole.worker.rebuildProjectionJob.run(jobContext()));
+    expect(result).toMatchObject({
+      outcome: 'succeeded',
+      summary: { steps: 2, events_replayed: h.source.events.length, completed: 1 },
+    });
+    expect(injected).toBeDefined();
+    expect((await facts()).filter((f) => f.sourceEventId === injected?.event_id)).toHaveLength(1);
+    await expectFaithful();
+  });
+
+  test('an event recorded behind the watermark while the rebuild runs is not replayed (the replay reads forward only): its own delivery counts it, and a computed day goes stale', async () => {
+    await staffRebuild();
+    await rebuildJob(4);
+    const watermark = (await projection()).lastSourceOccurredAt;
+    if (watermark === null) throw new Error('no watermark');
+    // its producer committed after the replay had passed its instant; not yet delivered
+    const behind = await event('SAFETY_ESCALATED', at(5, 0, 30), MARKET_A, { sourceOnly: true });
+    expect(new Date(behind.occurred_at).getTime()).toBeLessThan(watermark.getTime());
+    expect(await rebuildJob()).toMatchObject({ outcome: 'succeeded', summary: { completed: 1 } });
+    // G-INT-005-1: complete at the head, and one fact short of the source until the delivery
+    expect((await projection()).state).toBe('CURRENT');
+    expect((await facts()).filter((f) => f.sourceEventId === behind.event_id)).toEqual([]);
+    expect((await stored()).values).not.toEqual(oracle());
+
+    // the delivery every recorded event gets (the outbox dispatcher) lands the fact
+    expect(await consume(behind)).toMatchObject({ outcome: 'applied', result: 'applied' });
+    expect(await factContent()).toEqual(sourceContent());
+    // its day was already computed without it: never patched in place, marked and rebuilt
+    expect(await computeJob()).toMatchObject({ summary: { marked_stale: 1, values_written: 0 } });
+    await staffRebuild();
+    await rebuildJob();
+    await expectFaithful();
+  });
+
   test('two rebuild runs at once do the work of one: no fact twice, one completion, one announcement', async () => {
     const announcedBefore = await announced();
     await staffRebuild();
