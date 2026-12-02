@@ -27,6 +27,7 @@ import {
   evaluateRecipient,
   recordConversion,
   sendDecision,
+  suppressOnContactEvent,
 } from '../../domain/state-machines/recipient-operations.js';
 import { readConsentFreshness } from '../../domain/state-machines/recipient-facts.js';
 import { isCode, isUuid } from '../../domain/value-objects/checks.js';
@@ -150,6 +151,37 @@ export async function saveAndAudit(
   return saved;
 }
 
+/**
+ * FIX-GROW-004 review: the erasure tombstone is read again inside the command, in the step's
+ * transaction. The audience job's tombstone check and its `createRecipient` can interleave with the
+ * erasure consumer (which suppresses only the pending recipients it can already see), so a
+ * `CANDIDATE` can be committed for a person mid-erasure; the next evaluation or send request finds
+ * the committed tombstone and suppresses the recipient (`ERASURE_REQUESTED`, the consumer's own
+ * arrow and reason) instead of reading any port. Returns the suppressed recipient, or `undefined`
+ * when the person has no tombstone.
+ */
+async function suppressIfErased(
+  runtime: GrowthRuntime,
+  tx: Transaction,
+  actor: GrowthActor,
+  context: RecipientContext,
+): Promise<CampaignRecipient | undefined> {
+  const { recipient } = context;
+  if (!(await runtime.repositories.erasures.hasErasureIntent(tx, recipient.recipientUserId))) {
+    return undefined;
+  }
+  const move = suppressOnContactEvent(recipient, 'ACCOUNT_ERASURE_DUE');
+  return saveAndAudit(
+    runtime,
+    tx,
+    actor,
+    recipient,
+    move,
+    { cause: 'ACCOUNT_ERASURE_DUE' },
+    context,
+  );
+}
+
 // EvaluateRecipient -------------------------------------------------------------------------------
 
 export interface RecipientCommandInput {
@@ -187,6 +219,11 @@ export function evaluateRecipientCommand(
         };
       }
       const context = await loadContext(runtime, tx, recipient);
+      // a person mid-erasure is suppressed, whatever the campaign's state, before any port read
+      const erased = await suppressIfErased(runtime, tx, actor, context);
+      if (erased !== undefined) {
+        return { outcome: 'changed', aggregateId: recipientId, data: toRecipientStatus(erased) };
+      }
       // review m-7: only a running campaign decides anybody; nothing is read through a port first
       if (context.campaign.state !== 'RUNNING') {
         throw new AppError(GROWTH_CAMPAIGN_NOT_RUNNING, {
@@ -271,6 +308,12 @@ export function requestCampaignSendCommand(
           data: toRecipientStatus(recipient),
         };
       }
+      const context = await loadContext(runtime, tx, recipient);
+      // a person mid-erasure is never sent to: suppressed before any port read, bound or no bound
+      const erased = await suppressIfErased(runtime, tx, actor, context);
+      if (erased !== undefined) {
+        return { outcome: 'changed', aggregateId: recipientId, data: toRecipientStatus(erased) };
+      }
       // review m-7: with no freshness bound (G-GROW-003-1) no send can be requested, so the ports
       // are not read at all; the recipient stays ELIGIBLE
       if (readConsentFreshness(runtime.consentFreshness) === undefined) {
@@ -278,7 +321,6 @@ export function requestCampaignSendCommand(
           details: { reason: 'CONSENT_FRESHNESS_UNDECIDED' },
         });
       }
-      const context = await loadContext(runtime, tx, recipient);
       const { ports, clock } = runtime;
       for (let attempt = 1; ; attempt += 1) {
         const contact = await readContact(

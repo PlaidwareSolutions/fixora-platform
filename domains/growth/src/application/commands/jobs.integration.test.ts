@@ -188,6 +188,108 @@ describe('FIX-GROW-004: the Growth jobs', () => {
     expect(sent[0]?.actor_id).toBe(systemActorId(PROCESS_RECIPIENTS_JOB, SYSTEM_ACTORS));
   });
 
+  /**
+   * Review finding 1: the audience job's tombstone check and its `createRecipient` can interleave
+   * with the erasure consumer, which suppresses only the recipients it can already see; the race
+   * leaves a `CANDIDATE` (or, evaluated before the consumer ran, an `ELIGIBLE`) for a person whose
+   * tombstone is committed. That end state is set up here directly: the tombstone, then the row.
+   */
+  async function tombstonedRecipient(w: WorkerHarness, run: Scheduled, evaluate: boolean) {
+    const userId = randomUUID();
+    const propertyId = randomUUID();
+    w.scripted.reachable(userId, propertyId);
+    const { recipient } = await inTx((tx) =>
+      recipientRepository.createRecipient(tx, {
+        campaignRunId: run.runId,
+        recipientUserId: userId,
+        propertyId,
+      }),
+    );
+    if (evaluate) {
+      w.scripted.frequency = PERMIT;
+      await inTx((tx) =>
+        w.app.commands.evaluateRecipient(tx, {
+          actor: job,
+          recipientId: recipient.id,
+          operationId: randomUUID(),
+        }),
+      );
+      expect((await w.app.queries.getRecipientStatus(recipient.id)).state).toBe('ELIGIBLE');
+    }
+    await inTx((tx) =>
+      erasureRepository.openIntent(tx, {
+        userId,
+        accountIntentId: null,
+        generation: 1,
+        requestedAt: new Date(),
+      }),
+    );
+    return recipient.id;
+  }
+
+  const eventTypes = async (id: string) =>
+    (await readOutboxEvents(handle.db(), { aggregateId: id })).map((e) => e.event_type);
+
+  test('review race: a CANDIDATE left for a person mid-erasure is suppressed by EvaluateRecipient (ERASURE_REQUESTED) before any port is read, and by the audience job', async () => {
+    const w = composeWorkerFor(handle.db(), { audienceCandidates: scriptedSource([[]]) });
+    const run = await running(w.app, inTx, newStaff(w.scripted));
+    const direct = await tombstonedRecipient(w, run, false);
+    w.scripted.frequency = PERMIT;
+    w.scripted.calls.length = 0;
+    const answer = await inTx((tx) =>
+      w.app.commands.evaluateRecipient(tx, {
+        actor: job,
+        recipientId: direct,
+        operationId: randomUUID(),
+      }),
+    );
+    expect(answer.outcome).toBe('changed');
+    expect(answer.data).toMatchObject({ state: 'SUPPRESSED', reason_code: 'ERASURE_REQUESTED' });
+    expect(w.scripted.calls).toEqual([]);
+    expect(await eventTypes(direct)).toEqual(['fixora.growth.campaign_recipient_suppressed']);
+
+    const byJob = await tombstonedRecipient(w, run, false);
+    w.scripted.calls.length = 0;
+    expect((await runJob(w, 'evaluate')).outcome).toBe('succeeded');
+    expect(await w.app.queries.getRecipientStatus(byJob)).toMatchObject({
+      state: 'SUPPRESSED',
+      reason_code: 'ERASURE_REQUESTED',
+    });
+    expect(w.scripted.calls).toEqual([]);
+    expect(await eventTypes(byJob)).toEqual(['fixora.growth.campaign_recipient_suppressed']);
+  });
+
+  test('review race: an ELIGIBLE recipient of a person mid-erasure is suppressed by RequestCampaignSend, with or without a freshness bound; no send is requested', async () => {
+    const bound = composeWorkerFor(handle.db(), { consentFreshness: TEST_FRESHNESS });
+    const run = await running(bound.app, inTx, newStaff(bound.scripted));
+    const id = await tombstonedRecipient(bound, run, true);
+    bound.scripted.calls.length = 0;
+    const answer = await inTx((tx) =>
+      bound.app.commands.requestCampaignSend(tx, {
+        actor: job,
+        recipientId: id,
+        operationId: randomUUID(),
+      }),
+    );
+    expect(answer.data).toMatchObject({ state: 'SUPPRESSED', reason_code: 'ERASURE_REQUESTED' });
+    expect(bound.scripted.calls).toEqual([]);
+    expect(await eventTypes(id)).toEqual([
+      'fixora.growth.campaign_recipient_eligible',
+      'fixora.growth.campaign_recipient_suppressed',
+    ]);
+
+    // G-GROW-003-1 undecided: the send job holds everybody else, but the erased person is suppressed
+    const held = composeWorkerFor(handle.db());
+    const heldRun = await running(held.app, inTx, newStaff(held.scripted));
+    const erased = await tombstonedRecipient(held, heldRun, true);
+    await runJob(held, 'process');
+    expect(await held.app.queries.getRecipientStatus(erased)).toMatchObject({
+      state: 'SUPPRESSED',
+      reason_code: 'ERASURE_REQUESTED',
+    });
+    expect(await eventTypes(erased)).not.toContain('fixora.growth.campaign_send_requested');
+  });
+
   test('a malformed candidate is a contract fault: the campaign is paused with STEP_CONTRACT_FAULT; a reached bound interrupts', async () => {
     const source = scriptedSource([[{ userId: 'not-a-uuid', propertyId: null }]]);
     const w = composeWorkerFor(handle.db(), { audienceCandidates: source });
