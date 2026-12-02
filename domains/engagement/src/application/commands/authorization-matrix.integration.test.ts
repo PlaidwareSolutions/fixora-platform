@@ -75,12 +75,14 @@ interface Fixture {
   readonly attemptId?: string;
   readonly reviewId?: string;
   readonly workOrderId?: string;
+  /** FIX-ENG-008: the reference of the recipient's own referral (stage `REFERRAL`). */
+  readonly reference?: string;
 }
 
 interface Row {
   /** The application key: `commands.x`, `queries.x`, `deliverInApp`, `retryDelivery.x`. */
   readonly key: string;
-  readonly stage: Stage | 'NONE' | 'REVIEW';
+  readonly stage: Stage | 'NONE' | 'REVIEW' | 'REFERRAL';
   readonly allow: readonly Shape[];
   /** The outcome of an allowed shape (a result outcome, or the specified refusal after the actor check). */
   readonly allowed: string;
@@ -122,6 +124,18 @@ describe('FIX-ENG-005: the Engagement command-level authorization matrix', () =>
   /** The user id a query is asked for, by shape (a query takes no actor, only the caller's id). */
   const userIdOf = (shape: Shape, f: Fixture): string =>
     shape === 'recipient' ? f.recipient : shape === 'otherUser' ? otherUser : STAFF.userId;
+
+  /** The reference of a person's own referral, read from the table (FIX-ENG-008). */
+  const ownReference = (userId: string): Promise<string | undefined> =>
+    uow(
+      async (tx) =>
+        (
+          await tx.query<{ reference: string }>(
+            'SELECT reference FROM engagement.referrals WHERE referrer_user_id = $1',
+            [userId],
+          )
+        ).rows[0]?.reference,
+    );
 
   const systemDenied = () => SYSTEM_ONLY;
   const userDenied = () => USER_ONLY;
@@ -358,6 +372,65 @@ describe('FIX-ENG-005: the Engagement command-level authorization matrix', () =>
           }),
         ),
     },
+    // ---- FIX-ENG-008: the referral. The routed three take no id: each acts on the caller's own ----
+    {
+      // the permission is the route's (`referral.create`); idempotent per person, so a person who
+      // already has one gets it back: the answer is always the caller's own referral
+      key: 'commands.createReferral',
+      stage: 'NONE',
+      allow: USERS,
+      allowed: 'own',
+      denied: userDenied,
+      run: async (a, _f, userId) => {
+        const result = await uow((tx) => app().commands.createReferral(tx, { actor: a }));
+        if (userId === 'not-a-uuid') return result;
+        return (await ownReference(userId)) === result.data.reference ? { outcome: 'own' } : result;
+      },
+    },
+    {
+      // the caller's own referral or the not-found answer: never the fixture's, whoever asks
+      key: 'commands.markReferralShared',
+      stage: 'REFERRAL',
+      allow: USERS,
+      allowed: 'own',
+      denied: userDenied,
+      run: async (a, f, userId) => {
+        if (userId === 'not-a-uuid') {
+          return uow((tx) => app().commands.markReferralShared(tx, { actor: a }));
+        }
+        const own = await ownReference(userId);
+        try {
+          const result = await uow((tx) => app().commands.markReferralShared(tx, { actor: a }));
+          const mine = result.data.reference === own && result.data.state !== 'CREATED';
+          return mine && (userId === f.recipient) === (own === f.reference)
+            ? { outcome: 'own' }
+            : result;
+        } catch (error) {
+          if (own === undefined && describeRefusal(error) === 'ENGAGEMENT_REFERRAL_NOT_FOUND') {
+            return { outcome: 'own' };
+          }
+          throw error;
+        }
+      },
+    },
+    {
+      // the consumer of the sign-up event (Part B): a registered system actor, never a user
+      key: 'commands.attributeReferral',
+      stage: 'REFERRAL',
+      allow: SYSTEMS,
+      allowed: 'ATTRIBUTED',
+      denied: systemDenied,
+      run: (a, f) =>
+        uow((tx) =>
+          app().commands.attributeReferral(tx, {
+            actor: a,
+            reference: f.reference,
+            referredUserId: newId(),
+            sourceEventId: newId(),
+            attributedAt: new Date('2026-12-02T12:00:00.000Z'),
+          }),
+        ),
+    },
     // ---- queries: they take the caller's user id (the route's actor), never an actor object ------
     {
       key: 'queries.getNotifications',
@@ -437,6 +510,29 @@ describe('FIX-ENG-005: the Engagement command-level authorization matrix', () =>
         return review.id === f.reviewId ? { outcome: 'read' } : review;
       },
     },
+    {
+      // FIX-ENG-008 D-5: the caller's own referral or the not-found answer, never the fixture's
+      key: 'queries.getReferral',
+      stage: 'REFERRAL',
+      allow: USERS,
+      allowed: 'own',
+      denied: () => 'ENGAGEMENT_REQUEST_INVALID',
+      run: async (_a, f, userId) => {
+        if (userId === 'not-a-uuid') return inContext(() => app().queries.getReferral(userId));
+        const own = await ownReference(userId);
+        try {
+          const referral = await inContext(() => app().queries.getReferral(userId));
+          return referral.reference === own && (userId === f.recipient) === (own === f.reference)
+            ? { outcome: 'own' }
+            : referral;
+        } catch (error) {
+          if (own === undefined && describeRefusal(error) === 'ENGAGEMENT_REFERRAL_NOT_FOUND') {
+            return { outcome: 'own' };
+          }
+          throw error;
+        }
+      },
+    },
   ];
 
   const QUERY = (row: Row) => row.key.startsWith('queries.');
@@ -467,7 +563,8 @@ describe('FIX-ENG-005: the Engagement command-level authorization matrix', () =>
     ].sort();
     expect(ROWS.map((r) => r.key).sort()).toEqual(keys);
     // FIX-ENG-006: + deliverEmail, processEmailDeliveryWebhook; FIX-HO-014 Part 4: + getReviewForWorkOrder
-    expect(keys).toHaveLength(19);
+    // FIX-ENG-008: + createReferral, markReferralShared, attributeReferral, getReferral
+    expect(keys).toHaveLength(23);
   });
 
   async function fixture(row: Row): Promise<Fixture> {
@@ -484,6 +581,13 @@ describe('FIX-ENG-005: the Engagement command-level authorization matrix', () =>
         }),
       );
       return { recipient, id: newId(), reviewId: review.aggregateId, workOrderId };
+    }
+    if (row.stage === 'REFERRAL') {
+      const recipient = newId();
+      const referral = await uow((tx) =>
+        app().commands.createReferral(tx, { actor: { type: 'user', userId: recipient } }),
+      );
+      return { recipient, id: referral.aggregateId, reference: referral.data.reference };
     }
     return noticeAt(world(), inTx, row.stage);
   }

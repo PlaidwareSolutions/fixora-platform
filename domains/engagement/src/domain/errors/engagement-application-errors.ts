@@ -95,6 +95,20 @@ export const ENGAGEMENT_UNSUBSCRIBE_LINK_INVALID = defineError({
   owner: 'FIX-ENG-007',
 });
 
+/**
+ * FIX-ENG-008 plan D-5: the acting person has no referral yet (`GetReferral`, `MarkReferralShared`
+ * before `CreateReferral`). It speaks of the caller's own record only: no route takes another
+ * person's referral, so it can never tell whether someone else has one.
+ */
+export const ENGAGEMENT_REFERRAL_NOT_FOUND = defineError({
+  code: 'ENGAGEMENT_REFERRAL_NOT_FOUND',
+  category: 'NOT_FOUND',
+  status: 404,
+  retryable: false,
+  message: 'You have no referral link yet.',
+  owner: 'FIX-ENG-008',
+});
+
 export const ENGAGEMENT_APPLICATION_ERRORS = Object.freeze([
   ENGAGEMENT_REQUEST_INVALID,
   ENGAGEMENT_IDEMPOTENCY_MISMATCH,
@@ -103,4 +117,5 @@ export const ENGAGEMENT_APPLICATION_ERRORS = Object.freeze([
   ENGAGEMENT_TEMPLATE_NOT_CONFIGURED,
   ENGAGEMENT_DELIVERY_FACT_UNMATCHED,
   ENGAGEMENT_UNSUBSCRIBE_LINK_INVALID,
+  ENGAGEMENT_REFERRAL_NOT_FOUND,
 ]);

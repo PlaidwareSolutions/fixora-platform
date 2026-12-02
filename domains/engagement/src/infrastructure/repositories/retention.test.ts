@@ -24,8 +24,10 @@ const tables = [...sql.matchAll(/^CREATE TABLE (engagement\.[a-z_]+) \(/gm)].map
 const engagement = RETENTION_CLASSES.filter((entry) => entry.table.startsWith('engagement.'));
 
 describe('FIX-ENG-001 D-13, FIX-ENG-004 D-13: one retention class per engagement table', () => {
-  test('the migrations create the ten tables (eight of FIX-ENG-001, the erasure tombstones of FIX-ENG-004, the email send claims of FIX-ENG-006) and the two of FIX-ENG-007', () => {
-    expect(tables).toHaveLength(12);
+  test('the migrations create the ten tables (eight of FIX-ENG-001, the erasure tombstones of FIX-ENG-004, the email send claims of FIX-ENG-006) the two of FIX-ENG-007 and the two of FIX-ENG-008', () => {
+    expect(tables).toHaveLength(14);
+    expect(tables).toContain('engagement.referrals');
+    expect(tables).toContain('engagement.referral_attributions');
     expect(tables).toContain('engagement.promotional_sends');
     expect(tables).toContain('engagement.marketing_opt_out_requests');
     expect(tables).toContain('engagement.erasure_intents');

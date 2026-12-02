@@ -56,3 +56,51 @@ The machine against the specification's block; the repository guards; `CreateRef
 ## 7. Order
 
 Part A first (no dependency on Part B). Part B follows on the same branch line and completes the requirement.
+
+## 8. Amendments at the Part A build (2026-12-02)
+
+Each is a narrowing: nothing here adds a capability the plan did not name.
+
+| # | Plan text | Built | Why |
+|---|---|---|---|
+| A-1 | D-3: `QUALIFIED` and `EXPIRED` "are defined in the machine and have no operation" | They are not stored: the table and the code hold `CREATED`, `SHARED`, `ATTRIBUTED`; the two names are kept as `REFERRAL_STATES_NOT_BUILT` and the specification's block is unchanged | A state no operation can enter is dead data, and the database would have to accept a value nothing writes. They arrive as an expand migration with the owner's decision (G-ENG-008-2, G-ENG-008-3) |
+| A-2 | D-8: `REFERRAL_CREATED` carries `referrer_user_id` | The payload is `{ referral_id, created_at }` | Specification section 18 and the domain's contract test: no Engagement payload names a person. Growth's consumer does not exist yet (FIX-GROW-004 Part B); if it needs the referrer it asks with its own plan. The event's envelope names its actor, the referrer, as every user's command does; no envelope or payload names a referred person |
+| A-3 | D-8: `REFERRAL_QUALIFIED` v1 is registered with its payload | It stays `pending` in the registry | The domain's rule "every registered event is announced by a record": an event with no producer is not registered. It is registered with the change that names what qualifies |
+| A-4 | Section 5: `source event id unique` implies the operation-key table | No operation key: `CreateReferral` is idempotent per person, `MarkReferralShared` per state, the attribution per referred person and per event id | Each already has a natural key in its own table; a second key would add a table write with nothing to protect |
+| A-5 | D-5 names no answer for a person with no referral | `GetReferral` and `MarkReferralShared` answer `ENGAGEMENT_REFERRAL_NOT_FOUND` (404). `CreateReferral` for a person whose erasure is cleared answers the non-participant refusal | The referral is the caller's own, so "none" reveals nothing about anyone else |
+| A-6 | (not in the plan) | A share or an attribution instant earlier than the referral's creation is recorded as the creation instant | Two hosts' clocks, or an event's instant, may run slightly behind; the database check would otherwise refuse the share or leave the registration event retrying |
+| A-7 | D-9: "the server checks ... that the actor is an active user" | The route's `access` does (the real `Authorizer`; a suspended person meets the one refusal on all three routes, `engagement-matrix.integration.test.ts`) | The pattern of every Engagement route (ADR-0011 S5) |
+
+## 9. Part A build record (2026-12-02)
+
+**Built.** Migrations `engagement-referrals` (two tables, the guard, the erasure-only delete rule) and `identity-referral-permissions` (`referral.create`, `referral.read`, role `homeowner`); the aggregate, its machine and operations; the repository; the three commands and the reader; `REFERRAL_CREATED` v1 with its schema and examples; routes `GET /api/v1/referral`, `POST /api/v1/referral`, `POST /api/v1/referral/shared`; the erasure participant and the export section; two deferred retention classes; specification amendment 2026-12-02.
+
+**Not built (Part B).** The optional `referral_reference` on `RegisterUser`, `USER_REGISTERED` v2 and Engagement's consumer. Until then `AttributeReferral` has no caller outside tests.
+
+**Tests.** `domains/engagement`: `referral.integration.test.ts` (11 tests on PostgreSQL), four rows in `authorization-matrix.integration.test.ts`, the three audit actions and the referral lifecycle in `audit.integration.test.ts`, the machine, vocabulary, source-scan, event-contract, retention and schema suites. `apps/api`: three rows in `engagement-matrix.integration.test.ts` (12 actor kinds each), the HTTP journey in `engagement-routes.integration.test.ts`, the role pins in `authorization-matrix.integration.test.ts`, the route table and the API contract.
+
+**Break by hand, each mutation applied once and reverted:**
+
+| Id | Mutation | Failed, as it must |
+| --- | --- | --- |
+| B1 | The own-reference check removed from the attribution | `referral.integration.test.ts` (D-7) |
+| B2 | `CreateReferral` no longer refuses a person whose erasure is cleared | `referral.integration.test.ts` (D-7, D-10) |
+| B3 | A later sign-up moves the referral again | `referral.integration.test.ts` (D-3, D-4, OD-W9-09; and D-10) |
+| B4 | The reader's answer gains `attributed_at` | `referral.integration.test.ts` (D-1, D-5, D-3) |
+| B5 | The share report no longer locks and re-reads the row | `referral.integration.test.ts` (the concurrent share reports) |
+| B6 | Erasing a referrer leaves the attribution rows of their referral | `referral.integration.test.ts` (D-10) |
+
+**Independent review (tier HIGH) and security review:** no blocker, no major and no high finding. What they changed and what they left:
+
+| Finding | Done |
+| --- | --- |
+| Medium (security), by design: the state `ATTRIBUTED` tells the referrer that someone joined, and polling tells them roughly when | Left as the owner decided (OD-W9-09: the state is returned). Recorded on G-ENG-008-1 for counsel, with the fix if counsel asks (answer `SHARED` in place of `ATTRIBUTED`) |
+| Minor: two share reports at once, or a report racing the first sign-up, answered a version conflict | The share locks the row and reads it again before the move; tested with five concurrent reports and with the race |
+| Minor: the database guard was looser than the machine (a row could be inserted already shared or attributed; a share instant could be written with the move to `ATTRIBUTED`) | An insert guard (`CREATED`, version 1, neither instant) and the share instant only with `CREATED -> SHARED`; tested |
+| Low: the erasure audit row, which outlives the erasure, held the count of attribution rows (how many joined through a person's link, or that a person joined through one) | One combined count of both tables (`referral_records`) |
+| Minor: two tests asserted less than their titles (the event check read the payload only; the HTTP journey's outbox check was not scoped to its referral) | The title says payload; the journey reads the one event of its own referral and its exact payload keys |
+| Minor: no concurrent attribution test; two guard rules unexercised; three recorded mutations | Added (five concurrent sign-ups; the share-instant rules); B4 to B6 |
+| Low, left: the attribution locks the referral row before its cheap no-op checks, so many sign-ups through one link queue behind each other | Each costs a real registration and the transaction is short. Revisit if a link is ever abused |
+| Informational, left: `attributed_at` equals the registration event's instant, so a database join on instants could link the two people | No route, event or export returns it. Coarsening it is decided with the retention period (G-ENG-008-5) |
+| Note, left: the platform idempotency store keeps the two POST answers, reference included, for its own retention | The same holds for every idempotent answer; the reference is not a credential |
+| Notes for Part B | The attribution runs only in the asynchronous consumer and its outcome never reaches the sign-up answer (no oracle on valid references); the consumer gets its own registered actor, pinned in the matrix |

@@ -613,6 +613,15 @@ Registered by `docs/implementation/FIX-INT-002-plan.md` (section 6). Neither cha
 - **G-ENG-007-13 A second unsubscribe after a later opt-in is not forwarded again (with OD-ENG-001-03).** One opt-out request exists per person and a `MARKETING` suppression is never lifted, so a person who unsubscribed, switched marketing on again and used a link again stays suppressed in Engagement (nothing promotional is sent) while the preference in Customer & Identity stays on. **Placeholder (fails closed):** no promotional notice is sent. Decided with the lift rule (OD-ENG-001-03, counsel M-5 item 4). The same placeholder covers two narrow cases the reviews recorded: a forward that changes nothing because the API host's clock ran behind the database at the click, and a link issued before an opt-in that is used while Engagement's copy of the preference lags.
 - **Not a gap, recorded.** The unsubscribe result is counted on the existing `engagement.commands` counter (operation `UnsubscribeFromMarketing`, result `applied`, `already` or `refused`) instead of a new metric; the stale age of an unforwarded opt-out reuses the delivery settings' stale age (engineering, 15 minutes).
 
+### G-ENG-008-1 to G-ENG-008-5 The referral gaps (raised by the FIX-ENG-008 plan, section 4; registered at the Part A build, 2026-12-02)
+
+- **G-ENG-008-1 The state `ATTRIBUTED` tells a referrer that someone joined (counsel, OD-W9-22).** A referrer who shared the link with one neighbour can infer who. OD-W9-09 says the state is returned, so it is. **Placeholder:** returned as decided; `GetReferral` holds no count and no time of attribution, a second sign-up changes nothing the referrer can see, and erasing a referred person does not move the state back. A referrer who asks repeatedly also learns roughly when (security review, 2026-12-02). Counsel may ask for it to be hidden or delayed; the change is one line (answer `SHARED` in place of `ATTRIBUTED`).
+- **G-ENG-008-2 The reward, its amount and the qualifying event (owner, money).** **Placeholder (fails closed):** nothing qualifies; `QUALIFIED` is not stored and `REFERRAL_QUALIFIED` has no producer and stays `pending`.
+- **G-ENG-008-3 An expiry of a referral link (owner).** **Placeholder:** none; `EXPIRED` is not stored and no job runs.
+- **G-ENG-008-4 A staff view of referrals (owner with counsel).** **Placeholder:** none; no staff route or permission reads a referral or an attribution.
+- **G-ENG-008-5 The retention period of referral and attribution records (counsel, OD-W9-21).** **Placeholder:** two deferred retention classes; rows leave only by account erasure (ADR-0017).
+- **Blocks.** Nothing now. Until Part B merges no sign-up carries a reference, so no referral is attributed.
+
 ## 7. Raised at planning: FIX-DIAG-011 (AI version registration and the AI rollout record)
 
 Registered by `docs/implementation/FIX-DIAG-011-plan.md` (section 4). None changes a decision above; OD-W9-17 stays as decided in founder round 27.

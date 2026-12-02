@@ -3687,6 +3687,16 @@ export type ReviewResponse = {
   readonly version: number;
 };
 
+/** The caller's own referral: the share reference the client composes the link from, the state, and when it was created. Nothing about who joined, how many or when (OD-W9-09 option B). */
+export type ReferralResponse = {
+  readonly reference: string;
+  readonly state: "CREATED" | "SHARED" | "ATTRIBUTED";
+  readonly created_at: string;
+};
+
+/** A referral command takes no input: the referral is the signed-in person's own. */
+export type EmptyReferralRequest = Readonly<Record<string, never>>;
+
 /** The feedback at the version the client read (FIX-API-004). answers holds only the questions answered, each with one of its codes; an empty object answers none. An unknown question, null or another value is refused 400. */
 export type SubmitReviewRequest = {
   readonly expected_version: number;
@@ -6508,6 +6518,24 @@ export interface OperationTypes {
     readonly query: undefined;
     readonly body: undefined;
     readonly data: RevokedPropertyAccessGrantResponse;
+  };
+  readonly getReferral: {
+    readonly params: undefined;
+    readonly query: undefined;
+    readonly body: undefined;
+    readonly data: ReferralResponse;
+  };
+  readonly createReferral: {
+    readonly params: undefined;
+    readonly query: undefined;
+    readonly body: EmptyReferralRequest;
+    readonly data: ReferralResponse;
+  };
+  readonly markReferralShared: {
+    readonly params: undefined;
+    readonly query: undefined;
+    readonly body: EmptyReferralRequest;
+    readonly data: ReferralResponse;
   };
   readonly registerUser: {
     readonly params: undefined;

@@ -7,6 +7,7 @@ import type {
   Notification,
   NotificationRepository,
   PromotionalSendRepository,
+  ReferralRepository,
   ReviewRepository,
   SuppressionRepository,
 } from '../../domain/aggregates/model.js';
@@ -25,6 +26,7 @@ import {
   notificationCreatedEvent,
   notificationDeliveredEvent,
   notificationSentEvent,
+  referralCreatedEvent,
   reviewRequestedEvent,
   reviewSubmittedEvent,
   suppressionCreatedEvent,
@@ -53,6 +55,8 @@ export interface SinkReaders {
   readonly notifications: Pick<NotificationRepository, 'loadNotification' | 'listDeliveryAttempts'>;
   readonly suppressions: Pick<SuppressionRepository, 'loadSuppression'>;
   readonly reviews: Pick<ReviewRepository, 'loadReview'>;
+  /** FIX-ENG-008 D-8: the referral a creation announces. */
+  readonly referrals: Pick<ReferralRepository, 'loadReferral'>;
   /** FIX-ENG-007 D-6: the settlement of a promotional send, in the transaction of the move. */
   readonly promotionalSends: Pick<
     PromotionalSendRepository,
@@ -84,6 +88,11 @@ export const EVENT_OF_RECORD: Readonly<Record<string, string>> = Object.freeze({
   'Review:requestReview': 'REVIEW_REQUESTED',
   // FIX-HO-014 P4-4: decided with the founder's form (OD-ENG-001-01, round 34); no answer travels
   'Review:submitReview': 'REVIEW_SUBMITTED',
+  // FIX-ENG-008 D-8: section 9 names the creation and a qualified referral only; a share and an
+  // attribution publish nothing (an attribution event would tell a consumer that someone joined)
+  'Referral:createReferral': 'REFERRAL_CREATED',
+  'Referral:markReferralShared': NO_EVENT,
+  'Referral:attributeReferral': NO_EVENT,
 });
 
 /** The audit action of a flag for a person (D-5). */
@@ -153,6 +162,11 @@ async function eventOf(
     return announced === 'REVIEW_REQUESTED'
       ? reviewRequestedEvent(context, review)
       : reviewSubmittedEvent(context, review);
+  }
+  if (announced === 'REFERRAL_CREATED') {
+    const referral = await readers.referrals.loadReferral(tx, record.aggregateId);
+    if (referral === undefined) throw missing(record, 'referral');
+    return referralCreatedEvent(context, referral);
   }
   const notification = await readers.notifications.loadNotification(tx, record.aggregateId);
   if (notification === undefined) throw missing(record, 'notification');

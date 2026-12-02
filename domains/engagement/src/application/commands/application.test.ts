@@ -161,7 +161,7 @@ describe('the DTOs carry no recipient, provider reference, source event or addre
 });
 
 describe('errors, permissions and the sink (plan sections 5 and 6, D-14)', () => {
-  test('seven application errors, owned by FIX-ENG-002, FIX-ENG-006 and FIX-ENG-007, unique across the three lists', () => {
+  test('eight application errors, owned by FIX-ENG-002, FIX-ENG-006, FIX-ENG-007 and FIX-ENG-008, unique across the three lists', () => {
     const all = [...ENGAGEMENT_ERRORS, ...ENGAGEMENT_RULE_ERRORS, ...ENGAGEMENT_APPLICATION_ERRORS];
     expect(new Set(all.map((e) => e.code)).size).toBe(all.length);
     expect(ENGAGEMENT_APPLICATION_ERRORS.map((e) => [e.code, e.status, e.retryable])).toEqual([
@@ -174,6 +174,8 @@ describe('errors, permissions and the sink (plan sections 5 and 6, D-14)', () =>
       ['ENGAGEMENT_DELIVERY_FACT_UNMATCHED', 409, true],
       // FIX-ENG-007 plan D-10: every refused unsubscribe link, with one answer
       ['ENGAGEMENT_UNSUBSCRIBE_LINK_INVALID', 400, false],
+      // FIX-ENG-008 plan D-5: the caller has no referral yet (their own record only)
+      ['ENGAGEMENT_REFERRAL_NOT_FOUND', 404, false],
     ]);
     for (const e of ENGAGEMENT_APPLICATION_ERRORS) {
       expect(e.owner).toBe(
@@ -181,13 +183,15 @@ describe('errors, permissions and the sink (plan sections 5 and 6, D-14)', () =>
           ? 'FIX-ENG-006'
           : e.code === 'ENGAGEMENT_UNSUBSCRIBE_LINK_INVALID'
             ? 'FIX-ENG-007'
-            : 'FIX-ENG-002',
+            : e.code === 'ENGAGEMENT_REFERRAL_NOT_FOUND'
+              ? 'FIX-ENG-008'
+              : 'FIX-ENG-002',
       );
       expect(e.message).not.toMatch(/\{|\$/);
     }
   });
 
-  test('seven permission keys (the two review keys: FIX-HO-014 Part 4), none resource-typed, owned by engagement', () => {
+  test('nine permission keys (the two review keys: FIX-HO-014 Part 4; the two referral keys: FIX-ENG-008), none resource-typed, owned by engagement', () => {
     expect(ENGAGEMENT_PERMISSIONS.map((p) => p.permission.key)).toEqual([
       'notification.read',
       'notification.mark-read',
@@ -196,6 +200,8 @@ describe('errors, permissions and the sink (plan sections 5 and 6, D-14)', () =>
       'notification.delivery-status.read',
       'review.read',
       'review.submit',
+      'referral.create',
+      'referral.read',
     ]);
     for (const p of ENGAGEMENT_PERMISSIONS) {
       expect(p.resourceType).toBeNull();

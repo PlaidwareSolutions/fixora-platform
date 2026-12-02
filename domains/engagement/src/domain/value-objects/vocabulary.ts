@@ -37,6 +37,20 @@ export type ReviewState = (typeof REVIEW_STATES)[number];
 export const REVIEW_STATES_NOT_APPLICABLE = Object.freeze(['MODERATED', 'PUBLISHED'] as const);
 
 /**
+ * FIX-ENG-008 (plan D-3): `CREATED -> SHARED -> ATTRIBUTED -> QUALIFIED/EXPIRED` (specification
+ * section 5). OD-W9-09 option B (founder round 27): a share link now, no reward and no expiry, so
+ * only the first three are stored.
+ */
+export const REFERRAL_STATES = Object.freeze(['CREATED', 'SHARED', 'ATTRIBUTED'] as const);
+export type ReferralState = (typeof REFERRAL_STATES)[number];
+
+/**
+ * The section 5 referral states nothing enters until the owner names what qualifies and when a link
+ * expires (OD-W9-09 B; gaps G-ENG-008-2, G-ENG-008-3); never stored.
+ */
+export const REFERRAL_STATES_NOT_BUILT = Object.freeze(['QUALIFIED', 'EXPIRED'] as const);
+
+/**
  * FIX-HO-014 Part 4 (plan section 12.1): the private feedback form of founder round 34, item 5
  * (OD-ENG-001-01): five questions, fixed choice only, every answer optional, no star score, no free
  * text. Each key is held equal to its column (`answer_<key>`) and each list to its named CHECK of
@@ -142,6 +156,7 @@ const member =
 
 export const isNotificationState = member(NOTIFICATION_STATES);
 export const isReviewState = member(REVIEW_STATES);
+export const isReferralState = member(REFERRAL_STATES);
 export const isDeliveryChannel = member(DELIVERY_CHANNELS);
 export const isOperationAggregate = member(OPERATION_AGGREGATES);
 export const isDeliveryOutcome = member(DELIVERY_OUTCOMES);

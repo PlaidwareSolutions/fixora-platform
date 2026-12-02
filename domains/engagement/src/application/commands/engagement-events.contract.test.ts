@@ -16,6 +16,7 @@ import { ENGAGEMENT_EVENTS } from '../../contracts/events.js';
 import type {
   DeliveryAttempt,
   Notification,
+  Referral,
   Review,
   Suppression,
 } from '../../domain/aggregates/model.js';
@@ -23,6 +24,7 @@ import type { TransitionRecord } from '../../domain/state-machines/common.js';
 import { NO_FEEDBACK_ANSWERS } from '../../domain/value-objects/vocabulary.js';
 import {
   NOTIFICATION_OPERATIONS,
+  REFERRAL_OPERATIONS,
   REVIEW_OPERATIONS,
 } from '../../domain/state-machines/transitions.js';
 import {
@@ -31,6 +33,7 @@ import {
   notificationCreatedEvent,
   notificationDeliveredEvent,
   notificationSentEvent,
+  referralCreatedEvent,
   reviewRequestedEvent,
   reviewSubmittedEvent,
   suppressionCreatedEvent,
@@ -139,6 +142,19 @@ const submitted: Review = {
   version: 2,
 };
 
+// FIX-ENG-008 D-8: a referral with its referrer and reference; neither may travel in the event
+const referral: Referral = {
+  id: id(40),
+  referrerUserId: id(99),
+  reference: 'NEEDLE-person-or-wording-00',
+  state: 'CREATED',
+  sharedAt: null,
+  attributedAt: null,
+  version: 1,
+  createdAt: T,
+  updatedAt: T,
+};
+
 const BUILT: readonly [string, OutboxEventInput][] = [
   ['NOTIFICATION_CREATED', notificationCreatedEvent(context, notification)],
   [
@@ -178,6 +194,7 @@ const BUILT: readonly [string, OutboxEventInput][] = [
   ['SUPPRESSION_CREATED', suppressionCreatedEvent(context, suppression)],
   ['REVIEW_REQUESTED', reviewRequestedEvent(context, review)],
   ['REVIEW_SUBMITTED', reviewSubmittedEvent(context, submitted)],
+  ['REFERRAL_CREATED', referralCreatedEvent(context, referral)],
 ];
 
 const envelopeOf = (input: OutboxEventInput, payload: Record<string, unknown> = {}) => ({
@@ -200,8 +217,8 @@ const envelopeOf = (input: OutboxEventInput, payload: Record<string, unknown> = 
   },
 });
 
-describe('FIX-ENG-004: the Engagement events (seven since FIX-HO-014 Part 4)', () => {
-  test('the seven are registered at version 1 (two also at version 2, FIX-ENG-007), owned by Engagement, INTERNAL, with the outbox retention class; the other four stay pending', () => {
+describe('FIX-ENG-004: the Engagement events (eight since FIX-ENG-008)', () => {
+  test('the eight are registered at version 1 (two also at version 2, FIX-ENG-007), owned by Engagement, INTERNAL, with the outbox retention class; the other three stay pending', () => {
     const raw = JSON.parse(readFileSync(`${root}/contracts/events/registry.json`, 'utf8')) as {
       events: {
         constant: string;
@@ -231,7 +248,8 @@ describe('FIX-ENG-004: the Engagement events (seven since FIX-HO-014 Part 4)', (
         .filter((e) => e.status === 'pending')
         .map((e) => e.constant)
         .sort(),
-    ).toEqual(['MESSAGE_DELIVERED', 'MESSAGE_SENT', 'REFERRAL_CREATED', 'REFERRAL_QUALIFIED']);
+      // FIX-ENG-008 D-8: nothing qualifies until the owner names what does (OD-W9-09 option B)
+    ).toEqual(['MESSAGE_DELIVERED', 'MESSAGE_SENT', 'REFERRAL_QUALIFIED']);
     for (const e of own.filter((x) => x.status === 'registered')) {
       const v2 = e.constant === 'NOTIFICATION_DELIVERED' || e.constant === 'NOTIFICATION_FAILED';
       expect(v2 ? [1, 2] : [1], e.constant).toContain(e.version);
@@ -361,11 +379,13 @@ describe('FIX-ENG-004: the Engagement events (seven since FIX-HO-014 Part 4)', (
     expect(() => reviewSubmittedEvent(context, review)).toThrow(TypeError);
   });
 
-  test('the record table covers every notification operation, the three creations and the review submission; NO_EVENT is exactly the plan section 3, and nothing is undecided', () => {
+  test('the record table covers every notification, review and referral operation and the four creations; NO_EVENT is exactly the plan section 3, and nothing is undecided', () => {
     expect(Object.keys(EVENT_OF_RECORD).sort()).toEqual(
       [
         ...NOTIFICATION_OPERATIONS.map((op) => `Notification:${op}`),
         ...REVIEW_OPERATIONS.map((op) => `Review:${op}`),
+        ...REFERRAL_OPERATIONS.map((op) => `Referral:${op}`),
+        'Referral:createReferral',
         'Notification:createNotification',
         'Suppression:createSuppression',
         'Review:requestReview',
@@ -376,7 +396,13 @@ describe('FIX-ENG-004: the Engagement events (seven since FIX-HO-014 Part 4)', (
         .filter(([, e]) => e === NO_EVENT)
         .map(([k]) => k)
         .sort(),
-    ).toEqual(['Notification:queueNotification', 'Notification:scheduleRetry']);
+    ).toEqual([
+      'Notification:queueNotification',
+      'Notification:scheduleRetry',
+      // FIX-ENG-008 D-8: a share and an attribution publish nothing
+      'Referral:attributeReferral',
+      'Referral:markReferralShared',
+    ]);
     expect(EVENT_OF_RECORD['Review:submitReview']).toBe('REVIEW_SUBMITTED');
     // every registered event is announced by at least one record
     for (const event of ENGAGEMENT_EVENTS) {

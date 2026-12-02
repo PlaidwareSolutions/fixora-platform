@@ -20,8 +20,8 @@ import { type Person, SupplyWorld } from './test-support/supply-world.js';
 /**
  * FIX-ENG-005 (plan D-1 to D-7, D-9, D-11; section 3): every Engagement route against every actor
  * kind over the real HTTP pipeline, PostgreSQL, the real Customer & Identity `Authorizer` with the
- * migrated seeds and the real `ContactFacts` adapter on the decision pool. One row per route (8, the
- * two feedback routes of FIX-HO-014 Part 4 included);
+ * migrated seeds and the real `ContactFacts` adapter on the decision pool. One row per route (11, the
+ * two feedback routes of FIX-HO-014 Part 4 and the three referral routes of FIX-ENG-008 included);
  * the inventory holds the rows equal to the route table. Every kind meets every route: the row names
  * who is ALLOWED and what an allowed call shows; every other kind is DENIED (401 anonymous, the
  * staff session codes on the staff routes, otherwise the one non-participant block) and no denial
@@ -121,6 +121,8 @@ interface Fixture {
   readonly workOrderId: string;
   readonly reviewId: string;
   readonly reviewVersion: number;
+  /** The recipient's own referral reference (FIX-ENG-008). */
+  readonly reference: string;
 }
 
 interface Row {
@@ -145,7 +147,7 @@ const answer = (r: CallResult) =>
     r.headers.get('idempotency-replayed'),
   ]);
 
-describe('FIX-ENG-005: the Engagement authorization matrix (8 routes x 12 actor kinds)', () => {
+describe('FIX-ENG-005: the Engagement authorization matrix (11 routes x 12 actor kinds)', () => {
   let api: IdentityApi | undefined;
   const a = (): IdentityApi => {
     if (api === undefined) throw new Error('api not started');
@@ -240,6 +242,8 @@ describe('FIX-ENG-005: the Engagement authorization matrix (8 routes x 12 actor 
       'reviews',
       'aggregate_operations',
       'erasure_intents',
+      'referrals',
+      'referral_attributions',
     ]) {
       const [row] = await sql<{ h: string }>(
         `SELECT md5(coalesce(string_agg(t::text, '|' ORDER BY t::text), '')) AS h FROM engagement.${table} t`,
@@ -322,12 +326,21 @@ describe('FIX-ENG-005: the Engagement authorization matrix (8 routes x 12 actor 
         }),
       ),
     );
+    // FIX-ENG-008: the recipient's one referral (idempotent per person)
+    const referral = await run(() =>
+      a().faults.transaction((tx) =>
+        app().commands.createReferral(tx, {
+          actor: { type: 'user', userId: person('recipient').userId },
+        }),
+      ),
+    );
     return {
       notificationId: id,
       version: sent.data.notification.version,
       workOrderId,
       reviewId: review.aggregateId,
       reviewVersion: review.data.version,
+      reference: referral.data.reference,
     };
   }
 
@@ -345,6 +358,39 @@ describe('FIX-ENG-005: the Engagement authorization matrix (8 routes x 12 actor 
       [key],
     );
     return row?.version ?? 0;
+  };
+  /** The reference of a person's own referral, read from the table (FIX-ENG-008). */
+  const ownReference = async (userId: string): Promise<string | undefined> =>
+    (
+      await sql<{ reference: string }>(
+        'SELECT reference FROM engagement.referrals WHERE referrer_user_id = $1',
+        [userId],
+      )
+    )[0]?.reference;
+  /**
+   * FIX-ENG-008 D-5: an allowed caller is answered their own referral in exactly three fields, or
+   * the not-found answer when they have none; only the recipient ever sees the fixture's reference.
+   */
+  const ownReferral = async (
+    kind: Kind,
+    got: CallResult,
+    f: Fixture,
+    statuses: readonly number[],
+  ): Promise<string | undefined> => {
+    const own = await ownReference(person(kind).userId);
+    if (own === undefined) {
+      return got.status === 404 && got.code === 'ENGAGEMENT_REFERRAL_NOT_FOUND'
+        ? undefined
+        : `status ${String(got.status)} ${String(got.code)} for a person with no referral`;
+    }
+    if (!statuses.includes(got.status)) return `status ${String(got.status)}`;
+    if (Object.keys(got.data).sort().join() !== 'created_at,reference,state') {
+      return `fields ${Object.keys(got.data).sort().join()}`;
+    }
+    if (got.data.reference !== own) return 'not the caller’s own referral';
+    return (own === f.reference) === (person(kind).userId === person('recipient').userId)
+      ? undefined
+      : 'the recipient’s reference is shown to another person';
   };
   const listed = (got: CallResult): string[] =>
     ((got.data.notifications ?? []) as { id: string }[]).map((n) => n.id);
@@ -426,6 +472,40 @@ describe('FIX-ENG-005: the Engagement authorization matrix (8 routes x 12 actor 
             : `status ${String(got.status)}`,
         ),
     },
+    // FIX-ENG-008 D-5, D-9: the homeowner role's two keys; each route acts on the caller's own
+    // referral and takes no id, so there is no other person's referral to ask for
+    {
+      operationId: 'getReferral',
+      permission: 'referral.read',
+      staff: false,
+      method: 'GET',
+      path: () => '/referral',
+      allow: READERS,
+      check: (kind, got, f) => ownReferral(kind, got, f, [200]),
+    },
+    {
+      operationId: 'createReferral',
+      permission: 'referral.create',
+      staff: false,
+      method: 'POST',
+      path: () => '/referral',
+      body: () => Promise.resolve({}),
+      allow: READERS,
+      check: async (kind, got, f) =>
+        (await ownReference(person(kind).userId)) === undefined
+          ? `status ${String(got.status)}: no referral was made`
+          : ownReferral(kind, got, f, [200, 201]),
+    },
+    {
+      operationId: 'markReferralShared',
+      permission: 'referral.create',
+      staff: false,
+      method: 'POST',
+      path: () => '/referral/shared',
+      body: () => Promise.resolve({}),
+      allow: READERS,
+      check: (kind, got, f) => ownReferral(kind, got, f, [200]),
+    },
     {
       operationId: 'createMessageTemplateVersion',
       permission: 'message-template.version.create',
@@ -506,7 +586,7 @@ describe('FIX-ENG-005: the Engagement authorization matrix (8 routes x 12 actor 
     return reference;
   };
 
-  test('the inventory: the matrix covers exactly the 8 Engagement routes, each with the permission it declares; the staff rows are exactly the /manage ones, the power actions exactly the two writes', () => {
+  test('the inventory: the matrix covers exactly the 11 Engagement routes, each with the permission it declares; the staff rows are exactly the /manage ones, the power actions exactly the two writes', () => {
     // FIX-ENG-007 D-10: the two anonymous unsubscribe routes declare no permission and take no
     // actor, so no actor kind can be tried on them; `engagement-unsubscribe.integration.test.ts`
     // covers them. Every other Engagement route is a row here.
@@ -518,7 +598,7 @@ describe('FIX-ENG-005: the Engagement authorization matrix (8 routes x 12 actor 
         .map((r) => r.operationId)
         .sort(),
     ).toEqual(['unsubscribeFromMarketing', 'unsubscribeFromMarketingOneClick']);
-    expect(ROWS).toHaveLength(8);
+    expect(ROWS).toHaveLength(11);
     expect(new Map(ROWS.map((r) => [r.operationId, r.permission]))).toEqual(
       new Map(
         routes.map((r) => [
@@ -601,7 +681,7 @@ describe('FIX-ENG-005: the Engagement authorization matrix (8 routes x 12 actor 
     expect(executed.deny).toBe(ROWS.length * KINDS.length - allowed);
   });
 
-  test('a suspended recipient meets the one refusal on all five of their routes, and nothing is written', async () => {
+  test('a suspended recipient meets the one refusal on all eight of their routes, and nothing is written', async () => {
     const f = await seed();
     const before = await fingerprint();
     const who = person('recipient');
@@ -614,7 +694,7 @@ describe('FIX-ENG-005: the Engagement authorization matrix (8 routes x 12 actor 
       await sql("UPDATE identity.users SET status = 'ACTIVE' WHERE id = $1", [who.userId]);
     }
     const one = await forbiddenAnswer();
-    expect(got).toEqual(Array.from({ length: 5 }, () => one));
+    expect(got).toEqual(Array.from({ length: 8 }, () => one));
     expect(await fingerprint()).toBe(before);
   });
 

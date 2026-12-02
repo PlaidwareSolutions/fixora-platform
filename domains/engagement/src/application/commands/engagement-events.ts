@@ -3,6 +3,7 @@ import type {
   NotificationDeliveredPayloadV2,
   NotificationFailedPayloadV2,
   NotificationSentPayloadV1,
+  ReferralCreatedPayloadV1,
   ReviewRequestedPayloadV1,
   ReviewSubmittedPayloadV1,
   SuppressionCreatedPayloadV1,
@@ -17,6 +18,7 @@ import {
   NOTIFICATION_DELIVERED,
   NOTIFICATION_FAILED,
   NOTIFICATION_SENT,
+  REFERRAL_CREATED,
   REVIEW_REQUESTED,
   REVIEW_SUBMITTED,
   SUPPRESSION_CREATED,
@@ -24,6 +26,7 @@ import {
 import type {
   DeliveryAttempt,
   Notification,
+  Referral,
   Review,
   Suppression,
 } from '../../domain/aggregates/model.js';
@@ -327,6 +330,25 @@ export function reviewSubmittedEvent(context: EventContext, r: Review): OutboxEv
     REVIEW_SUBMITTED,
     { type: ENGAGEMENT_EVENT_AGGREGATES.review, id: r.id },
     r.submittedAt,
+    payload,
+  );
+}
+
+/**
+ * FIX-ENG-008 plan D-8: the share link's creation, in the creating transaction. The referral's id
+ * and the instant only (specification section 18): never a person's id, the share reference
+ * (knowing it lets a sign-up be attributed) or a referred person.
+ */
+export function referralCreatedEvent(context: EventContext, r: Referral): OutboxEventInput {
+  const payload: ReferralCreatedPayloadV1 = {
+    referral_id: r.id,
+    created_at: iso(r.createdAt),
+  };
+  return envelope(
+    context,
+    REFERRAL_CREATED,
+    { type: ENGAGEMENT_EVENT_AGGREGATES.referral, id: r.id },
+    r.createdAt,
     payload,
   );
 }

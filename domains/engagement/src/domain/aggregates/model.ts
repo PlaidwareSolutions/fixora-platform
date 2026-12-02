@@ -8,6 +8,7 @@ import type {
   MessageClass,
   NotificationState,
   OperationAggregate,
+  ReferralState,
   ReviewState,
   SuppressionScope,
 } from '../value-objects/vocabulary.js';
@@ -378,6 +379,75 @@ export interface ReviewRepository {
   saveReview(tx: Transaction, change: ReviewChange): Promise<Review>;
 }
 
+// referral aggregate (FIX-ENG-008 plan D-1 to D-5) ----------------------------------------------
+
+/**
+ * A homeowner's share link (OD-W9-09 option B): one per referrer, with an opaque reference a
+ * neighbour's sign-up may carry. It names the referrer by reference only and never a referred
+ * person; `sharedAt` and `attributedAt` are each written once.
+ */
+export interface Referral {
+  readonly id: string;
+  readonly referrerUserId: string;
+  /** The share reference (D-2): 27 base64url characters, issued once, never a credential. */
+  readonly reference: string;
+  readonly state: ReferralState;
+  readonly sharedAt: Date | null;
+  readonly attributedAt: Date | null;
+  readonly version: number;
+  readonly createdAt: Date;
+  readonly updatedAt: Date;
+}
+
+export interface NewReferral {
+  readonly id?: string;
+  readonly referrerUserId: string;
+  readonly reference: string;
+  readonly createdAt: Date;
+}
+
+/** A save takes only a change a FIX-ENG-008 operation returned (FIX-ENG-003 D-2). */
+export interface ReferralChange {
+  readonly id: string;
+  readonly state: ReferralState;
+  readonly sharedAt: Date | null;
+  readonly attributedAt: Date | null;
+  readonly version: number;
+}
+
+/** One attributed sign-up (D-4): append-only, one per referred person, first reference wins. */
+export interface NewReferralAttribution {
+  readonly referralId: string;
+  readonly referredUserId: string;
+  /** The `USER_REGISTERED` event the attribution follows; a replay records nothing. */
+  readonly sourceEventId: string;
+  readonly attributedAt: Date;
+}
+
+export interface ReferralRepository {
+  /**
+   * Inserts the referrer's one referral, or returns the one that exists (`created: false`); two
+   * concurrent creations leave one row (D-1).
+   */
+  createReferral(
+    tx: Transaction,
+    input: NewReferral,
+  ): Promise<{ readonly created: boolean; readonly referral: Referral }>;
+  loadReferral(tx: Transaction, id: string): Promise<Referral | undefined>;
+  findReferralByReferrer(tx: Transaction, referrerUserId: string): Promise<Referral | undefined>;
+  /** Locks and reads the referral a reference names (`FOR UPDATE`), for the attribution. */
+  lockReferralByReference(tx: Transaction, reference: string): Promise<Referral | undefined>;
+  saveReferral(tx: Transaction, change: ReferralChange): Promise<Referral>;
+  /**
+   * Appends one attribution; `recorded: false` when the person already has one or the event was
+   * already applied (nothing is written).
+   */
+  recordAttribution(
+    tx: Transaction,
+    input: NewReferralAttribution,
+  ): Promise<{ readonly recorded: boolean }>;
+}
+
 // suppression (immutable record, decision D-10) ------------------------------------------------
 
 export interface Suppression {
@@ -609,6 +679,8 @@ export interface UserRecords {
   readonly promotionalSends: readonly ExportRow[];
   /** FIX-ENG-007 D-14: the person's marketing opt-out request, if any. */
   readonly marketingOptOutRequests: readonly ExportRow[];
+  /** FIX-ENG-008 D-11: the person's own referral (reference, state, created at), if any. */
+  readonly referrals: readonly ExportRow[];
 }
 
 export interface ErasureRepository {
@@ -658,7 +730,8 @@ export interface ErasureRepository {
   readUserRecords(tx: Transaction, userId: string): Promise<UserRecords>;
   /**
    * Deletes the user's attempts, notifications, preference projections, review requests and
-   * promotional sends (FIX-ENG-007 D-14).
+   * promotional sends (FIX-ENG-007 D-14), the user's referral with its attribution rows and the
+   * user's own attribution row (FIX-ENG-008 D-10).
    */
   deleteUserRecords(
     tx: Transaction,
@@ -670,5 +743,8 @@ export interface ErasureRepository {
     readonly reviews: number;
     readonly promotionalSends: number;
     readonly marketingOptOutRequests: number;
+    /** FIX-ENG-008 D-10: the person's referral, and the attribution rows deleted with either side. */
+    readonly referrals: number;
+    readonly referralAttributions: number;
   }>;
 }

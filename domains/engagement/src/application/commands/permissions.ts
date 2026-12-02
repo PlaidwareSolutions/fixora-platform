@@ -58,6 +58,21 @@ export const REVIEW_SUBMIT = declare({
   description: "Submit one's own private feedback, once (SubmitReview).",
 });
 
+/**
+ * FIX-ENG-008 (plan D-9): the referral keys, seeded by Customer & Identity's migration
+ * `identity-referral-permissions` for the `homeowner` role; checked on the caller's own user
+ * resource, and the command or query then reads or changes only the caller's own referral.
+ */
+export const REFERRAL_CREATE = declare({
+  key: 'referral.create',
+  description:
+    "Create one's own referral share link and report that it was shared (CreateReferral, MarkReferralShared).",
+});
+export const REFERRAL_READ = declare({
+  key: 'referral.read',
+  description: "Read one's own referral share link and its state (GetReferral).",
+});
+
 export const ENGAGEMENT_PERMISSIONS: readonly EngagementPermission[] = Object.freeze([
   NOTIFICATION_READ,
   NOTIFICATION_MARK_READ,
@@ -66,4 +81,6 @@ export const ENGAGEMENT_PERMISSIONS: readonly EngagementPermission[] = Object.fr
   NOTIFICATION_DELIVERY_STATUS_READ,
   REVIEW_READ,
   REVIEW_SUBMIT,
+  REFERRAL_CREATE,
+  REFERRAL_READ,
 ]);

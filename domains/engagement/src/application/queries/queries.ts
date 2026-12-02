@@ -4,11 +4,14 @@ import { AppError } from '@fixora/platform-errors';
 import {
   type DeliveryStatusDto,
   type InboxNotificationDto,
+  type ReferralDto,
   type ReviewDto,
   toDeliveryStatusDto,
   toInboxNotificationDto,
+  toReferralDto,
   toReviewDto,
 } from '../../domain/aggregates/dto.js';
+import { ENGAGEMENT_REFERRAL_NOT_FOUND } from '../../domain/errors/engagement-application-errors.js';
 import { ENGAGEMENT_NOTIFICATION_NOT_FOUND } from '../../domain/errors/engagement-errors.js';
 import { deliveryOutcomeStep } from '../../domain/state-machines/notification-operations.js';
 import { isUuid } from '../../domain/value-objects/checks.js';
@@ -118,4 +121,19 @@ export async function getReviewForWorkOrder(
   const review = await runtime.reviews.findReviewByWorkOrder(tx, id);
   if (review?.requestedOfUserId !== userId) throw notParticipant();
   return toReviewDto(review);
+}
+
+/**
+ * `GetReferral` (FIX-ENG-008 plan D-5; OD-W9-09 option B): the acting person's own referral, by the
+ * actor and never by an id, so no other person's referral can be asked for. The reference, the state
+ * and the creation instant only; none yet is `ENGAGEMENT_REFERRAL_NOT_FOUND`.
+ */
+export async function getReferral(
+  runtime: EngagementRuntime,
+  tx: Transaction,
+  userId: string,
+): Promise<ReferralDto> {
+  const referral = await runtime.referrals.findReferralByReferrer(tx, readId(userId, 'user_id'));
+  if (referral === undefined) throw new AppError(ENGAGEMENT_REFERRAL_NOT_FOUND);
+  return toReferralDto(referral);
 }

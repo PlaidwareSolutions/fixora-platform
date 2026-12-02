@@ -7,19 +7,24 @@ import {
   DELIVERY_CHANNELS,
   NOTIFICATION_STATES,
   OPERATION_AGGREGATES,
+  REFERRAL_STATES,
+  REFERRAL_STATES_NOT_BUILT,
   REVIEW_STATES,
   REVIEW_STATES_NOT_APPLICABLE,
   isDeliveryChannel,
   isNotificationState,
   isOperationAggregate,
+  isReferralState,
   isReviewState,
 } from './vocabulary.js';
+import { isReferralReference, referralReferenceOf } from './referral-reference.js';
 
 const repositoryRoot = new URL('../../../../../', import.meta.url);
 const read = (path: string): string =>
   readFileSync(fileURLToPath(new URL(path, repositoryRoot)), 'utf8');
 const specification = read('docs/04-domains/09-engagement.md');
 const round19 = read('docs/01-business/founder-decisions/founder-round-19.md');
+const round27 = read('docs/01-business/founder-decisions/founder-round-27.md');
 
 /** The upper-case state names of one entity in the code block of specification section 5. */
 function section5States(entity: 'Notification' | 'Review' | 'Referral'): string[] {
@@ -57,12 +62,36 @@ describe('the closed vocabularies (FIX-ENG-001 D-4, D-9, D-15)', () => {
     for (const channel of DELIVERY_CHANNELS) expect(channel).not.toMatch(/SMS|PUSH|PHONE|TEXT/);
   });
 
-  test('no Referral vocabulary exists: referrals move to Wave 9 (OD-W7-06)', () => {
-    expect(round19).toContain('Referrals move to Wave 9 with Growth.');
-    for (const state of section5States('Referral')) {
-      if (state === 'CREATED') continue; // shared with Notification
-      expect([...NOTIFICATION_STATES, ...REVIEW_STATES]).not.toContain(state);
+  test('the referral states are the section 5 Referral states minus exactly QUALIFIED and EXPIRED (FIX-ENG-008 D-3; OD-W9-09 option B)', () => {
+    const states = section5States('Referral');
+    expect(states.sort()).toEqual([...REFERRAL_STATES, ...REFERRAL_STATES_NOT_BUILT].sort());
+    expect([...REFERRAL_STATES]).toEqual(['CREATED', 'SHARED', 'ATTRIBUTED']);
+    expect([...REFERRAL_STATES_NOT_BUILT]).toEqual(['QUALIFIED', 'EXPIRED']);
+    // the founder's words that leave them unbuilt
+    expect(round27).toContain('OD-W9-09');
+    for (const state of REFERRAL_STATES_NOT_BUILT) expect(isReferralState(state)).toBe(false);
+  });
+
+  test('a referral reference is 27 base64url characters from 20 bytes, and nothing else passes (FIX-ENG-008 D-2)', () => {
+    const reference = referralReferenceOf(new Uint8Array(20).fill(255));
+    expect(reference).toBe('_'.repeat(26) + '8');
+    expect(isReferralReference(reference)).toBe(true);
+    for (const bad of [
+      '',
+      'A'.repeat(26),
+      'A'.repeat(28),
+      `${'A'.repeat(26)}=`,
+      `${'A'.repeat(26)}+`,
+      `${'A'.repeat(26)} `,
+      `${'A'.repeat(27)}\n`,
+      27,
+      null,
+      undefined,
+    ]) {
+      expect(isReferralReference(bad), String(bad)).toBe(false);
     }
+    expect(() => referralReferenceOf(new Uint8Array(19))).toThrow(TypeError);
+    expect(() => referralReferenceOf([1, 2, 3] as unknown as Uint8Array)).toThrow(TypeError);
   });
 
   test('every list is unique and its guard accepts exactly its members', () => {

@@ -101,9 +101,24 @@ in one read transaction and sets `engagement.notification.failed_final` and
 `fixora-worker` samples it at the dispatch poll interval (FIX-OBS-003 D6). No threshold. The counts
 are cumulative until a resolution record exists (G-ENG-005-1): the signal is their rise.
 
+**FIX-ENG-008 Part A: referrals as a share link** (plan `docs/implementation/FIX-ENG-008-plan.md`;
+OD-W9-09 option B, founder round 27). A person has one referral: `CreateReferral` mints it with an
+opaque reference (20 random bytes, base64url) and publishes `REFERRAL_CREATED` (the referral id and
+the instant, no person); a later call returns the same one. `MarkReferralShared` records that the
+share sheet was used. `GetReferral` answers the caller's own referral as `{ reference, state,
+created_at }` and nothing else: no count, no time of attribution, nobody who joined. None of the
+three takes an id, so nobody can ask for another person's referral. `AttributeReferral` (a
+registered system actor; the consumer of the registration event arrives with Part B) writes one
+`referral_attributions` row per referred person, first reference wins, and moves the referral to
+`ATTRIBUTED` once; a malformed, unknown or own reference, a person or event already attributed, and
+a person under erasure are no-ops that fail nothing. Fixora never messages the neighbour. Not
+built, by the owner's decision: a reward, a qualifying event, an expiry (`QUALIFIED` and `EXPIRED`
+are not stored; `REFERRAL_QUALIFIED` stays `pending`), a staff view. Erasure (ADR-0017) deletes a
+person's referral with its attribution rows and a referred person's own row, and leaves another
+person's referral as it is.
+
 **Not built, by decision (founder round 19, 2026-11-23).** `Conversation` and `Message` (OD-W7-11
-is open; its placeholder is no conversation table, command or route); `Referral` (OD-W7-06:
-referrals move to Wave 9 with Growth). `manifest.yaml` still declares all ten entities because it
+is open; its placeholder is no conversation table, command or route). `manifest.yaml` still declares all ten entities because it
 transcribes the specification, which owns them; each arrives as an expand migration when its
 decision brings it in. Channels are in-app and email only (OD-W7-03): no text message, no phone
 push. Email stays switched off until counsel answers and a provider is chosen.
@@ -121,6 +136,8 @@ push. Email stays switched off until counsel answers and a provider is chosen.
 | `reviews`                | Review (root, `version`)          | private feedback request per job (`reviews_work_order_key`, OD-W7-06); `REQUESTED`, `SUBMITTED`; no score, no publication; five optional fixed-choice answers written once with the submission (OD-ENG-001-01, FIX-HO-014 Part 4) | CONFIDENTIAL |
 | `aggregate_operations`   | (idempotency key)                 | `(aggregate_type, aggregate_id, operation_id)`; the one table without a delete guard, expired after 30 days (FIX-ENG-004)                                                                                                         | INTERNAL     |
 | `erasure_intents`        | ErasureIntent (root, `version`)   | the ADR-0017 tombstone of a user's account erasure, following the account's intent; final once `DELETED` (FIX-ENG-004)                                                                                                            | CONFIDENTIAL |
+| `referrals`              | Referral (root, `version`)        | one per referrer with an opaque share reference; `CREATED`, `SHARED`, `ATTRIBUTED`; referrer and reference fixed; no reward, no expiry (FIX-ENG-008, OD-W9-09 B)                                                                  | CONFIDENTIAL |
+| `referral_attributions`  | Referral                          | append only, one per referred person and per registration event, first reference wins; read by no route (FIX-ENG-008)                                                                                                             | CONFIDENTIAL |
 
 User, work-order, related-record and event ids are bare references with no foreign key into
 another schema. Every child write is taken under its root's version (compared and bumped), so it

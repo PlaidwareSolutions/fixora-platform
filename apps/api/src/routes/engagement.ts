@@ -9,6 +9,8 @@ import {
   NOTIFICATION_DELIVERY_STATUS_READ,
   NOTIFICATION_MARK_READ,
   NOTIFICATION_READ,
+  REFERRAL_CREATE,
+  REFERRAL_READ,
   REVIEW_READ,
   REVIEW_SUBMIT,
   SUPPRESSION_CREATE,
@@ -66,6 +68,7 @@ function error(code: string): ErrorDefinition {
 const REQUEST_INVALID = error('ENGAGEMENT_REQUEST_INVALID');
 const NOT_PERMITTED = error('ENGAGEMENT_ACTOR_NOT_PERMITTED');
 const UNSUBSCRIBE_LINK_INVALID = error('ENGAGEMENT_UNSUBSCRIBE_LINK_INVALID');
+const REFERRAL_NOT_FOUND = error('ENGAGEMENT_REFERRAL_NOT_FOUND');
 
 function requestInvalid(fields: readonly string[]): AppError {
   return new AppError(REQUEST_INVALID, { details: { fields: [...fields] } });
@@ -328,6 +331,50 @@ export function engagementRoutes(options: EngagementRoutesOptions): RouteDefinit
             ? {}
             : { expectedVersion: request.expectedVersion }),
           answers: body.answers,
+        });
+        return ok(result.data);
+      },
+    }),
+
+    // ---- the signed-in person's own referral (FIX-ENG-008 plan D-1, D-3, D-5, D-9) --------------
+    // No route takes a referral id or another person's id: the referral is the caller's, read from
+    // the actor. The answer is the reference, the state and the creation instant only (OD-W9-09
+    // option B: never who joined, how many, or when).
+    route({
+      method: 'GET',
+      path: '/referral',
+      operationId: 'getReferral',
+      permission: REFERRAL_READ,
+      audience: 'recipient',
+      errors: [REFERRAL_NOT_FOUND],
+      handle: async (request) => ok(await queries.getReferral(actingUser(request).userId)),
+    }),
+    route({
+      method: 'POST',
+      path: '/referral',
+      operationId: 'createReferral',
+      permission: REFERRAL_CREATE,
+      audience: 'recipient',
+      errors: [REQUEST_INVALID],
+      handle: async (request) => {
+        readBody(request.body, []);
+        const result = await commands.createReferral(transactionOf(request), {
+          actor: actingUser(request),
+        });
+        return result.outcome === 'created' ? created(result.data) : ok(result.data);
+      },
+    }),
+    route({
+      method: 'POST',
+      path: '/referral/shared',
+      operationId: 'markReferralShared',
+      permission: REFERRAL_CREATE,
+      audience: 'recipient',
+      errors: [REQUEST_INVALID, REFERRAL_NOT_FOUND, VERSION_CONFLICT],
+      handle: async (request) => {
+        readBody(request.body, []);
+        const result = await commands.markReferralShared(transactionOf(request), {
+          actor: actingUser(request),
         });
         return ok(result.data);
       },
