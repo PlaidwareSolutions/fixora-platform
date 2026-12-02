@@ -209,6 +209,9 @@ export function resolveAnalysis(
     ),
     settings: asked.settings,
     consent: asked.consent,
+    // FIX-DIAG-011 D-17: every send runs as this environment's active AI rollout; none, a set this
+    // adapter does not run, or an unreadable record sends nothing and a person reviews the case
+    versions: 'active-rollout',
     // the lease outlives nothing the job bound does not: the job is abandoned at jobTimeoutMs
     lease: createLock(context.redis, {
       environment: context.environment,
@@ -386,6 +389,8 @@ export async function startAiWorker(options: AiWorkerBootstrapOptions): Promise<
               // an explicit governance (a test composition) wins; otherwise the configured limits
               governance: governanceFor(media.governance, mediaLimits),
               release: config.runtime.APP_ENV === 'production',
+              // FIX-DIAG-011 D-17: the worker reads the rollout record of its own environment
+              environment: config.runtime.APP_ENV,
             });
             const connection = createQueueConnection({ config: config.redis, logger });
             try {

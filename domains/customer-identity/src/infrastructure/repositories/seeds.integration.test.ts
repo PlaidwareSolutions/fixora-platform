@@ -193,6 +193,11 @@ describe('FIX-ID-001 seeds (read-only): the reference data of 0007', () => {
       'payment.reconcile',
       'policy-version.approve',
       'policy-version.activate',
+      // FIX-DIAG-011 (OD-W9-06 A, founder round 27): the operations agent holds no AI permission
+      'ai-version.register',
+      'ai-rollout.read',
+      'ai-rollout.propose',
+      'ai-rollout.decide',
       // FIX-GROW-002 (OD-W9-06, founder round 27): the campaign keys are platform_admin's only
       'campaign.read',
       'campaign.draft',
@@ -200,6 +205,9 @@ describe('FIX-ID-001 seeds (read-only): the reference data of 0007', () => {
       'campaign.run',
     ];
     const OPS_AGENT_FORBIDDEN_PREFIXES = [
+      // FIX-DIAG-011: no AI version or rollout key, whatever is added later
+      'ai-version.',
+      'ai-rollout.',
       'payment.',
       'policy-version.',
       'policy-decision.',

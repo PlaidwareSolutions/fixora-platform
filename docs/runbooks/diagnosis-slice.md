@@ -120,6 +120,14 @@ One invocation of `pnpm --filter @fixora/ai-worker run real-run` from the owner'
 
 Afterwards the owner disabled the key in the console (confirmed on the keys page) and removed the saved copy. The deployed provider is still off (`DIAGNOSIS_AI_PROVIDER` is `none` in both manifests); registering the three versions and the flip remain separate, reviewed steps.
 
+## The AI rollout record (FIX-DIAG-011)
+
+Since FIX-DIAG-011 the deployed AI worker runs as the **active AI rollout** of its environment (`GET /api/v1/manage/ai-rollouts`), read before each call; the three `DIAGNOSIS_AI_*_VERSION_ID` variables belong to the controlled run above only. What an operator must know:
+
+- **Nothing can become active yet.** The first rollout of an environment sets a model, and every model switch waits for the owner's decision on how the approval is recorded (OD-DIAG-011-01). Until then the real provider sends nothing even when selected.
+- **A prompt change needs a code deploy and an approval.** The prompt lives in the adapter's code; the worker accepts a rollout only when its prompt checksum is the SHA-256 of the prompt it sends. Deploy the new prompt first, then register its version (`POST /api/v1/manage/ai-versions/prompts`), propose the rollout, and have a second `platform_admin` approve it. **Between the deploy and the approval every case fails closed to a person** (the worker records a provider failure and the case goes to the review queue); plan the change for a quiet time and watch `ai_sends_blocked{reason="rollout"}`.
+- **Evidence.** The rollout's `evidence_reference` holds a document or ticket id only (no spaces, no free text, never personal data).
+
 ## The smoke check (AC-07)
 
 At the last Wave 2 merge, on Development and then Staging: `node scripts/railway/smoke.mjs --environment <environment> [--sha <commit>]`. Post its output on the merged pull request. It is read-only; this lane did not run it.

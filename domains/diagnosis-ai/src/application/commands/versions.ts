@@ -8,9 +8,10 @@ import type {
 } from '../../domain/aggregates/model.js';
 
 /**
- * The reviewed version seed (requirement step 9; FIX-DIAG-002 decision D-22). No command of the
- * specification creates model, prompt or rule versions (proposed amendment A-2); a reviewed list is
- * registered idempotently at deployment or by a test. The list shipped in
+ * The reviewed version seed (requirement step 9; FIX-DIAG-002 decision D-22). Since FIX-DIAG-011
+ * (closing amendment A-2) the staff commands `Register{Model,Prompt,Rule}Version`
+ * (`ai-rollout-commands.ts`) create versions, audited and idempotent on the same unique keys; this
+ * seed stays for a test or a deployment step and writes no audit row. The list shipped in
  * `REVIEWED_VERSIONS` is empty: every real entry needs the AI vendor (OD-W2-01) or the safety rules
  * (OD-W2-04), neither of which is decided.
  */

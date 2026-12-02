@@ -487,6 +487,8 @@ export async function startE2eApi(): Promise<{ close(): Promise<void> }> {
   await storage.listen(storagePort);
   const diagnosis = diagnosisRoutesForTests({
     database,
+    // FIX-DIAG-011 review M-1: the real staff-grant check, as the bootstrap binds it
+    staffGrants: application.staffGrants,
     logger,
     telemetry: NOOP_TELEMETRY,
     outbox,
@@ -978,6 +980,7 @@ export async function startE2eApi(): Promise<{ close(): Promise<void> }> {
             application: composeGrowthApplication({
               database,
               logger,
+              outbox,
               ports: composeGrowthPorts({
                 contactFacts: identityFacade,
                 propertyRegion: {

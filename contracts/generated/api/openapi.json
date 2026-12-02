@@ -16419,6 +16419,932 @@
         ]
       }
     },
+    "/api/v1/manage/ai-versions": {
+      "get": {
+        "operationId": "listAiVersions",
+        "summary": "The registered AI versions",
+        "description": "ListAiVersions (FIX-DIAG-011): the newest registered model, prompt and rule versions, 100 of each. Ids, keys, labels and checksums only. Permission ai-rollout.read (platform_admin only).",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The registered versions.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data",
+                    "meta"
+                  ],
+                  "additionalProperties": false,
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/AiVersionListResponse"
+                    },
+                    "meta": {
+                      "$ref": "#/components/schemas/ResponseMeta"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        },
+        "x-fixora-error-codes": [
+          "API_ACTOR_NOT_REGISTERED",
+          "API_REQUEST_TIMEOUT",
+          "AUTH_AUTHORIZER_UNAVAILABLE",
+          "AUTH_CREDENTIAL_EXPIRED",
+          "AUTH_CREDENTIAL_INVALID",
+          "AUTH_FORBIDDEN",
+          "AUTH_MULTI_FACTOR_REQUIRED",
+          "AUTH_PROVIDER_UNAVAILABLE",
+          "AUTH_REQUIRED",
+          "AUTH_SESSION_TOO_OLD",
+          "DATABASE_COMMIT_UNKNOWN",
+          "DATABASE_SERIALIZATION_FAILURE",
+          "DATABASE_STATEMENT_FAILED",
+          "DATABASE_UNAVAILABLE",
+          "INTERNAL_UNEXPECTED"
+        ]
+      }
+    },
+    "/api/v1/manage/ai-versions/models": {
+      "post": {
+        "operationId": "registerModelVersion",
+        "summary": "Register an AI model version",
+        "description": "RegisterModelVersion (FIX-DIAG-011): records a version idempotently on its unique key, audited with the reason. A model of another provider than the one the active set of this environment runs is refused: a provider change is not a rollout (ADR-0016). Permission ai-version.register (platform_admin only); two factors and a sign-in within 15 minutes. An identical registration answers 200 with the stored record and writes no audit row; the same key and number with another checksum is refused.",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "description": "The client key of this mutation (FIX-API-003): a retry with the same key and body within 30 days (FD-14 statement 8) replays the stored result; another body is refused 409; after 30 days the key is forgotten and a retry is a new request.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RegisterModelVersionRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The version was already registered: the stored record.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data",
+                    "meta"
+                  ],
+                  "additionalProperties": false,
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/ModelVersionRegistrationResponse"
+                    },
+                    "meta": {
+                      "$ref": "#/components/schemas/ResponseMeta"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "201": {
+            "description": "The version was registered.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data",
+                    "meta"
+                  ],
+                  "additionalProperties": false,
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/ModelVersionRegistrationResponse"
+                    },
+                    "meta": {
+                      "$ref": "#/components/schemas/ResponseMeta"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "422": {
+            "$ref": "#/components/responses/UnprocessableEntity"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        },
+        "x-fixora-error-codes": [
+          "API_ACTOR_NOT_REGISTERED",
+          "API_BODY_INVALID_JSON",
+          "API_BODY_TOO_LARGE",
+          "API_REQUEST_TIMEOUT",
+          "API_UNSUPPORTED_MEDIA_TYPE",
+          "AUTH_AUTHORIZER_UNAVAILABLE",
+          "AUTH_CREDENTIAL_EXPIRED",
+          "AUTH_CREDENTIAL_INVALID",
+          "AUTH_FORBIDDEN",
+          "AUTH_MULTI_FACTOR_REQUIRED",
+          "AUTH_PROVIDER_UNAVAILABLE",
+          "AUTH_RECENT_SIGN_IN_REQUIRED",
+          "AUTH_REQUIRED",
+          "AUTH_SESSION_TOO_OLD",
+          "DATABASE_COMMIT_UNKNOWN",
+          "DATABASE_SERIALIZATION_FAILURE",
+          "DATABASE_STATEMENT_FAILED",
+          "DATABASE_UNAVAILABLE",
+          "DIAGNOSIS_AI_PROVIDER_CHANGE_NOT_A_ROLLOUT",
+          "DIAGNOSIS_REASON_REQUIRED",
+          "DIAGNOSIS_REQUEST_INVALID",
+          "DIAGNOSIS_VERSION_RECORD_CONFLICT",
+          "DIAGNOSIS_WRITE_REJECTED",
+          "IDEMPOTENCY_KEY_INVALID",
+          "IDEMPOTENCY_KEY_REQUIRED",
+          "IDEMPOTENCY_KEY_REUSED",
+          "IDEMPOTENCY_REQUEST_IN_PROGRESS",
+          "INTERNAL_UNEXPECTED"
+        ]
+      }
+    },
+    "/api/v1/manage/ai-versions/prompts": {
+      "post": {
+        "operationId": "registerPromptVersion",
+        "summary": "Register an AI prompt version",
+        "description": "RegisterPromptVersion (FIX-DIAG-011): records a version idempotently on its unique key, audited with the reason. Permission ai-version.register (platform_admin only); two factors and a sign-in within 15 minutes. An identical registration answers 200 with the stored record and writes no audit row; the same key and number with another checksum is refused.",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "description": "The client key of this mutation (FIX-API-003): a retry with the same key and body within 30 days (FD-14 statement 8) replays the stored result; another body is refused 409; after 30 days the key is forgotten and a retry is a new request.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RegisterPromptVersionRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The version was already registered: the stored record.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data",
+                    "meta"
+                  ],
+                  "additionalProperties": false,
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/PromptVersionRegistrationResponse"
+                    },
+                    "meta": {
+                      "$ref": "#/components/schemas/ResponseMeta"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "201": {
+            "description": "The version was registered.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data",
+                    "meta"
+                  ],
+                  "additionalProperties": false,
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/PromptVersionRegistrationResponse"
+                    },
+                    "meta": {
+                      "$ref": "#/components/schemas/ResponseMeta"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "422": {
+            "$ref": "#/components/responses/UnprocessableEntity"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        },
+        "x-fixora-error-codes": [
+          "API_ACTOR_NOT_REGISTERED",
+          "API_BODY_INVALID_JSON",
+          "API_BODY_TOO_LARGE",
+          "API_REQUEST_TIMEOUT",
+          "API_UNSUPPORTED_MEDIA_TYPE",
+          "AUTH_AUTHORIZER_UNAVAILABLE",
+          "AUTH_CREDENTIAL_EXPIRED",
+          "AUTH_CREDENTIAL_INVALID",
+          "AUTH_FORBIDDEN",
+          "AUTH_MULTI_FACTOR_REQUIRED",
+          "AUTH_PROVIDER_UNAVAILABLE",
+          "AUTH_RECENT_SIGN_IN_REQUIRED",
+          "AUTH_REQUIRED",
+          "AUTH_SESSION_TOO_OLD",
+          "DATABASE_COMMIT_UNKNOWN",
+          "DATABASE_SERIALIZATION_FAILURE",
+          "DATABASE_STATEMENT_FAILED",
+          "DATABASE_UNAVAILABLE",
+          "DIAGNOSIS_REASON_REQUIRED",
+          "DIAGNOSIS_REQUEST_INVALID",
+          "DIAGNOSIS_VERSION_RECORD_CONFLICT",
+          "DIAGNOSIS_WRITE_REJECTED",
+          "IDEMPOTENCY_KEY_INVALID",
+          "IDEMPOTENCY_KEY_REQUIRED",
+          "IDEMPOTENCY_KEY_REUSED",
+          "IDEMPOTENCY_REQUEST_IN_PROGRESS",
+          "INTERNAL_UNEXPECTED"
+        ]
+      }
+    },
+    "/api/v1/manage/ai-versions/rules": {
+      "post": {
+        "operationId": "registerRuleVersion",
+        "summary": "Register a deterministic rule version",
+        "description": "RegisterRuleVersion (FIX-DIAG-011): records a version idempotently on its unique key, audited with the reason. Permission ai-version.register (platform_admin only); two factors and a sign-in within 15 minutes. An identical registration answers 200 with the stored record and writes no audit row; the same key and number with another checksum is refused.",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "description": "The client key of this mutation (FIX-API-003): a retry with the same key and body within 30 days (FD-14 statement 8) replays the stored result; another body is refused 409; after 30 days the key is forgotten and a retry is a new request.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RegisterRuleVersionRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The version was already registered: the stored record.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data",
+                    "meta"
+                  ],
+                  "additionalProperties": false,
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/RuleVersionRegistrationResponse"
+                    },
+                    "meta": {
+                      "$ref": "#/components/schemas/ResponseMeta"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "201": {
+            "description": "The version was registered.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data",
+                    "meta"
+                  ],
+                  "additionalProperties": false,
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/RuleVersionRegistrationResponse"
+                    },
+                    "meta": {
+                      "$ref": "#/components/schemas/ResponseMeta"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "422": {
+            "$ref": "#/components/responses/UnprocessableEntity"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        },
+        "x-fixora-error-codes": [
+          "API_ACTOR_NOT_REGISTERED",
+          "API_BODY_INVALID_JSON",
+          "API_BODY_TOO_LARGE",
+          "API_REQUEST_TIMEOUT",
+          "API_UNSUPPORTED_MEDIA_TYPE",
+          "AUTH_AUTHORIZER_UNAVAILABLE",
+          "AUTH_CREDENTIAL_EXPIRED",
+          "AUTH_CREDENTIAL_INVALID",
+          "AUTH_FORBIDDEN",
+          "AUTH_MULTI_FACTOR_REQUIRED",
+          "AUTH_PROVIDER_UNAVAILABLE",
+          "AUTH_RECENT_SIGN_IN_REQUIRED",
+          "AUTH_REQUIRED",
+          "AUTH_SESSION_TOO_OLD",
+          "DATABASE_COMMIT_UNKNOWN",
+          "DATABASE_SERIALIZATION_FAILURE",
+          "DATABASE_STATEMENT_FAILED",
+          "DATABASE_UNAVAILABLE",
+          "DIAGNOSIS_REASON_REQUIRED",
+          "DIAGNOSIS_REQUEST_INVALID",
+          "DIAGNOSIS_VERSION_RECORD_CONFLICT",
+          "DIAGNOSIS_WRITE_REJECTED",
+          "IDEMPOTENCY_KEY_INVALID",
+          "IDEMPOTENCY_KEY_REQUIRED",
+          "IDEMPOTENCY_KEY_REUSED",
+          "IDEMPOTENCY_REQUEST_IN_PROGRESS",
+          "INTERNAL_UNEXPECTED"
+        ]
+      }
+    },
+    "/api/v1/manage/ai-rollouts": {
+      "get": {
+        "operationId": "listAiRollouts",
+        "summary": "The AI rollout record",
+        "description": "ListAiRollouts (FIX-DIAG-011): the active version set of this environment and its rollout history, newest first. Permission ai-rollout.read (platform_admin only).",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "description": "At most this many rollouts, 1 to 50; 50 when absent.",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 50
+            }
+          },
+          {
+            "name": "after",
+            "in": "query",
+            "required": false,
+            "description": "The next_after of the previous page: the rollouts recorded before it.",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The active set and the history page.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data",
+                    "meta"
+                  ],
+                  "additionalProperties": false,
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/AiRolloutListResponse"
+                    },
+                    "meta": {
+                      "$ref": "#/components/schemas/ResponseMeta"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        },
+        "x-fixora-error-codes": [
+          "API_ACTOR_NOT_REGISTERED",
+          "API_REQUEST_TIMEOUT",
+          "AUTH_AUTHORIZER_UNAVAILABLE",
+          "AUTH_CREDENTIAL_EXPIRED",
+          "AUTH_CREDENTIAL_INVALID",
+          "AUTH_FORBIDDEN",
+          "AUTH_MULTI_FACTOR_REQUIRED",
+          "AUTH_PROVIDER_UNAVAILABLE",
+          "AUTH_REQUIRED",
+          "AUTH_SESSION_TOO_OLD",
+          "DATABASE_COMMIT_UNKNOWN",
+          "DATABASE_SERIALIZATION_FAILURE",
+          "DATABASE_STATEMENT_FAILED",
+          "DATABASE_UNAVAILABLE",
+          "DIAGNOSIS_REQUEST_INVALID",
+          "INTERNAL_UNEXPECTED"
+        ]
+      },
+      "post": {
+        "operationId": "proposeAiRollout",
+        "summary": "Propose an AI rollout or a rollback",
+        "description": "ProposeAiRollout (FIX-DIAG-011, founder round 27): proposes the version set this environment runs as, against the active rollout the proposer read, with an evidence reference; a rollback is a new proposal naming an earlier superseded rollout. A provider change is refused (ADR-0016); a model switch is refused until the owner approval it needs exists (OD-DIAG-011-01). One version set is live per environment and no rollout removes human review or the deterministic safety rules. Permission ai-rollout.propose (platform_admin only); two factors and a sign-in within 15 minutes.",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "description": "The client key of this mutation (FIX-API-003): a retry with the same key and body within 30 days (FD-14 statement 8) replays the stored result; another body is refused 409; after 30 days the key is forgotten and a retry is a new request.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ProposeAiRolloutRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "The proposal.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data",
+                    "meta"
+                  ],
+                  "additionalProperties": false,
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/AiRolloutResponse"
+                    },
+                    "meta": {
+                      "$ref": "#/components/schemas/ResponseMeta"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "422": {
+            "$ref": "#/components/responses/UnprocessableEntity"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        },
+        "x-fixora-error-codes": [
+          "API_ACTOR_NOT_REGISTERED",
+          "API_BODY_INVALID_JSON",
+          "API_BODY_TOO_LARGE",
+          "API_REQUEST_TIMEOUT",
+          "API_UNSUPPORTED_MEDIA_TYPE",
+          "AUTH_AUTHORIZER_UNAVAILABLE",
+          "AUTH_CREDENTIAL_EXPIRED",
+          "AUTH_CREDENTIAL_INVALID",
+          "AUTH_FORBIDDEN",
+          "AUTH_MULTI_FACTOR_REQUIRED",
+          "AUTH_PROVIDER_UNAVAILABLE",
+          "AUTH_RECENT_SIGN_IN_REQUIRED",
+          "AUTH_REQUIRED",
+          "AUTH_SESSION_TOO_OLD",
+          "DATABASE_COMMIT_UNKNOWN",
+          "DATABASE_SERIALIZATION_FAILURE",
+          "DATABASE_STATEMENT_FAILED",
+          "DATABASE_UNAVAILABLE",
+          "DIAGNOSIS_AI_MODEL_SWITCH_OWNER_APPROVAL_REQUIRED",
+          "DIAGNOSIS_AI_PROVIDER_CHANGE_NOT_A_ROLLOUT",
+          "DIAGNOSIS_AI_ROLLBACK_TARGET_INVALID",
+          "DIAGNOSIS_AI_ROLLOUT_ALREADY_PROPOSED",
+          "DIAGNOSIS_AI_ROLLOUT_NOT_FOUND",
+          "DIAGNOSIS_AI_ROLLOUT_NO_CHANGE",
+          "DIAGNOSIS_AI_ROLLOUT_STALE",
+          "DIAGNOSIS_AI_VERSION_NOT_FOUND",
+          "DIAGNOSIS_REASON_REQUIRED",
+          "DIAGNOSIS_REQUEST_INVALID",
+          "DIAGNOSIS_WRITE_REJECTED",
+          "IDEMPOTENCY_KEY_INVALID",
+          "IDEMPOTENCY_KEY_REQUIRED",
+          "IDEMPOTENCY_KEY_REUSED",
+          "IDEMPOTENCY_REQUEST_IN_PROGRESS",
+          "INTERNAL_UNEXPECTED"
+        ]
+      }
+    },
+    "/api/v1/manage/ai-rollouts/{rolloutId}/approve": {
+      "post": {
+        "operationId": "approveAiRollout",
+        "summary": "Approve an AI rollout",
+        "description": "ApproveAiRollout (FIX-DIAG-011, founder round 27): a second staff member, never the proposer, activates the proposal at the version read; the approver must still hold ai-rollout.decide and the proposer ai-rollout.propose on an active account, or the proposal stays proposed; the active set it was proposed against is superseded. Permission ai-rollout.decide (platform_admin only); two factors and a sign-in within 15 minutes.",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "rolloutId",
+            "in": "path",
+            "required": true,
+            "description": "The AI rollout id.",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "description": "The client key of this mutation (FIX-API-003): a retry with the same key and body within 30 days (FD-14 statement 8) replays the stored result; another body is refused 409; after 30 days the key is forgotten and a retry is a new request.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AiRolloutDecisionRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The rollout, now active.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data",
+                    "meta"
+                  ],
+                  "additionalProperties": false,
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/AiRolloutResponse"
+                    },
+                    "meta": {
+                      "$ref": "#/components/schemas/ResponseMeta"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "422": {
+            "$ref": "#/components/responses/UnprocessableEntity"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        },
+        "x-fixora-error-codes": [
+          "API_ACTOR_NOT_REGISTERED",
+          "API_BODY_INVALID_JSON",
+          "API_BODY_TOO_LARGE",
+          "API_REQUEST_TIMEOUT",
+          "API_UNSUPPORTED_MEDIA_TYPE",
+          "AUTH_AUTHORIZER_UNAVAILABLE",
+          "AUTH_CREDENTIAL_EXPIRED",
+          "AUTH_CREDENTIAL_INVALID",
+          "AUTH_FORBIDDEN",
+          "AUTH_MULTI_FACTOR_REQUIRED",
+          "AUTH_PROVIDER_UNAVAILABLE",
+          "AUTH_RECENT_SIGN_IN_REQUIRED",
+          "AUTH_REQUIRED",
+          "AUTH_SESSION_TOO_OLD",
+          "DATABASE_COMMIT_UNKNOWN",
+          "DATABASE_SERIALIZATION_FAILURE",
+          "DATABASE_STATEMENT_FAILED",
+          "DATABASE_UNAVAILABLE",
+          "DIAGNOSIS_AI_MODEL_SWITCH_OWNER_APPROVAL_REQUIRED",
+          "DIAGNOSIS_AI_PROVIDER_CHANGE_NOT_A_ROLLOUT",
+          "DIAGNOSIS_AI_ROLLOUT_DECIDED",
+          "DIAGNOSIS_AI_ROLLOUT_NOT_FOUND",
+          "DIAGNOSIS_AI_ROLLOUT_PROPOSER_INELIGIBLE",
+          "DIAGNOSIS_AI_ROLLOUT_APPROVER_INELIGIBLE",
+          "DIAGNOSIS_AI_ROLLOUT_NO_CHANGE",
+          "DIAGNOSIS_AI_ROLLOUT_SECOND_PERSON_REQUIRED",
+          "DIAGNOSIS_AI_ROLLOUT_STALE",
+          "DIAGNOSIS_AI_VERSION_NOT_FOUND",
+          "DIAGNOSIS_REASON_REQUIRED",
+          "DIAGNOSIS_REQUEST_INVALID",
+          "DIAGNOSIS_WRITE_REJECTED",
+          "EXPECTED_VERSION_INVALID",
+          "EXPECTED_VERSION_REQUIRED",
+          "IDEMPOTENCY_KEY_INVALID",
+          "IDEMPOTENCY_KEY_REQUIRED",
+          "IDEMPOTENCY_KEY_REUSED",
+          "IDEMPOTENCY_REQUEST_IN_PROGRESS",
+          "INTERNAL_UNEXPECTED",
+          "VERSION_CONFLICT"
+        ]
+      }
+    },
+    "/api/v1/manage/ai-rollouts/{rolloutId}/decline": {
+      "post": {
+        "operationId": "declineAiRollout",
+        "summary": "Decline an AI rollout",
+        "description": "DeclineAiRollout (FIX-DIAG-011): declines a proposal at the version read (the proposer may withdraw it); nothing is activated. Permission ai-rollout.decide (platform_admin only).",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "rolloutId",
+            "in": "path",
+            "required": true,
+            "description": "The AI rollout id.",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "description": "The client key of this mutation (FIX-API-003): a retry with the same key and body within 30 days (FD-14 statement 8) replays the stored result; another body is refused 409; after 30 days the key is forgotten and a retry is a new request.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AiRolloutDecisionRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The rollout, now declined.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data",
+                    "meta"
+                  ],
+                  "additionalProperties": false,
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/AiRolloutResponse"
+                    },
+                    "meta": {
+                      "$ref": "#/components/schemas/ResponseMeta"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "422": {
+            "$ref": "#/components/responses/UnprocessableEntity"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        },
+        "x-fixora-error-codes": [
+          "API_ACTOR_NOT_REGISTERED",
+          "API_BODY_INVALID_JSON",
+          "API_BODY_TOO_LARGE",
+          "API_REQUEST_TIMEOUT",
+          "API_UNSUPPORTED_MEDIA_TYPE",
+          "AUTH_AUTHORIZER_UNAVAILABLE",
+          "AUTH_CREDENTIAL_EXPIRED",
+          "AUTH_CREDENTIAL_INVALID",
+          "AUTH_FORBIDDEN",
+          "AUTH_MULTI_FACTOR_REQUIRED",
+          "AUTH_PROVIDER_UNAVAILABLE",
+          "AUTH_REQUIRED",
+          "AUTH_SESSION_TOO_OLD",
+          "DATABASE_COMMIT_UNKNOWN",
+          "DATABASE_SERIALIZATION_FAILURE",
+          "DATABASE_STATEMENT_FAILED",
+          "DATABASE_UNAVAILABLE",
+          "DIAGNOSIS_AI_ROLLOUT_DECIDED",
+          "DIAGNOSIS_AI_ROLLOUT_NOT_FOUND",
+          "DIAGNOSIS_REASON_REQUIRED",
+          "DIAGNOSIS_REQUEST_INVALID",
+          "DIAGNOSIS_WRITE_REJECTED",
+          "EXPECTED_VERSION_INVALID",
+          "EXPECTED_VERSION_REQUIRED",
+          "IDEMPOTENCY_KEY_INVALID",
+          "IDEMPOTENCY_KEY_REQUIRED",
+          "IDEMPOTENCY_KEY_REUSED",
+          "IDEMPOTENCY_REQUEST_IN_PROGRESS",
+          "INTERNAL_UNEXPECTED",
+          "VERSION_CONFLICT"
+        ]
+      }
+    },
     "/api/v1/manage/diagnostic-reviews": {
       "get": {
         "operationId": "listHumanReviewQueue",
@@ -35314,7 +36240,8 @@
       "get": {
         "operationId": "getPartnerEntitlements",
         "summary": "Read a partner's entitlements (staff)",
-        "description": "The partner's entitlements, current and revoked (OD-W10-12 A); no staff member's id is returned. Permission ecosystem.partner.read. Staff only (two factors, the staff session age).",
+        "description": "The partner's entitlements, current and revoked (OD-W10-12 A); no staff member's id is returned. Permission ecosystem.partner.read. Staff only (two factors, the staff session age). Retired in place (FIX-MGMT-009 Part 2, decision P2-D2): never answers the key WEBHOOK_TEST, which its closed list lacks; the successor is getPartnerEntitlementsV2.",
+        "deprecated": true,
         "security": [
           {
             "bearerAuth": []
@@ -35398,7 +36325,8 @@
       "post": {
         "operationId": "grantPartnerEntitlement",
         "summary": "Grant a partner an entitlement (staff)",
-        "description": "GrantPartnerEntitlement (OD-W10-12 A; amendment 2026-12-01): one of the closed entitlement keys, with an opaque reason code; the granting staff member is the caller. A key already current for the partner is refused 409. Permission ecosystem.entitlement.change. A staff power action (two factors and a sign-in within 15 minutes; FIX-ECO-002 plan D-3, OD-W10-13 A).",
+        "description": "GrantPartnerEntitlement (OD-W10-12 A; amendment 2026-12-01): one of the closed entitlement keys, with an opaque reason code; the granting staff member is the caller. A key already current for the partner is refused 409. Permission ecosystem.entitlement.change. A staff power action (two factors and a sign-in within 15 minutes; FIX-ECO-002 plan D-3, OD-W10-13 A). Retired in place (FIX-MGMT-009 Part 2, decision P2-D2): never answers the key WEBHOOK_TEST, which its closed list lacks; the successor is grantPartnerEntitlementV2.",
+        "deprecated": true,
         "security": [
           {
             "bearerAuth": []
@@ -35536,11 +36464,238 @@
         ]
       }
     },
+    "/api/v1/manage/partners/{partnerId}/entitlements/v2": {
+      "get": {
+        "operationId": "getPartnerEntitlementsV2",
+        "summary": "Read a partner's entitlements (staff)",
+        "description": "The partner's entitlements, current and revoked (OD-W10-12 A); no staff member's id is returned. Permission ecosystem.partner.read. Staff only (two factors, the staff session age). Version 2 (FIX-MGMT-009 Part 2, decision P2-D2): the successor of getPartnerEntitlements; its key list includes WEBHOOK_TEST.",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "partnerId",
+            "in": "path",
+            "required": true,
+            "description": "The partner id.",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data",
+                    "meta"
+                  ],
+                  "additionalProperties": false,
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/EntitlementListV2Response"
+                    },
+                    "meta": {
+                      "$ref": "#/components/schemas/ResponseMeta"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        },
+        "x-fixora-error-codes": [
+          "API_ACTOR_NOT_REGISTERED",
+          "API_REQUEST_TIMEOUT",
+          "AUTH_AUTHORIZER_UNAVAILABLE",
+          "AUTH_CREDENTIAL_EXPIRED",
+          "AUTH_CREDENTIAL_INVALID",
+          "AUTH_FORBIDDEN",
+          "AUTH_MULTI_FACTOR_REQUIRED",
+          "AUTH_PROVIDER_UNAVAILABLE",
+          "AUTH_REQUIRED",
+          "AUTH_SESSION_TOO_OLD",
+          "DATABASE_COMMIT_UNKNOWN",
+          "DATABASE_SERIALIZATION_FAILURE",
+          "DATABASE_STATEMENT_FAILED",
+          "DATABASE_UNAVAILABLE",
+          "ECOSYSTEM_PARTNER_NOT_FOUND",
+          "INTEGRATION_REQUEST_INVALID",
+          "INTERNAL_UNEXPECTED"
+        ]
+      },
+      "post": {
+        "operationId": "grantPartnerEntitlementV2",
+        "summary": "Grant a partner an entitlement (staff)",
+        "description": "GrantPartnerEntitlement (OD-W10-12 A; amendment 2026-12-01): one of the closed entitlement keys, with an opaque reason code; the granting staff member is the caller. A key already current for the partner is refused 409. Permission ecosystem.entitlement.change. A staff power action (two factors and a sign-in within 15 minutes; FIX-ECO-002 plan D-3, OD-W10-13 A). Version 2 (FIX-MGMT-009 Part 2, decision P2-D2): the successor of grantPartnerEntitlement; its key list includes WEBHOOK_TEST.",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "partnerId",
+            "in": "path",
+            "required": true,
+            "description": "The partner id.",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "description": "The client key of this mutation (FIX-API-003): a retry with the same key and body within 30 days (FD-14 statement 8) replays the stored result; another body is refused 409; after 30 days the key is forgotten and a retry is a new request.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/GrantEntitlementV2Request"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK: the record already existed for this operation; nothing new was created.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data",
+                    "meta"
+                  ],
+                  "additionalProperties": false,
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/EntitlementV2Response"
+                    },
+                    "meta": {
+                      "$ref": "#/components/schemas/ResponseMeta"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "201": {
+            "description": "Created.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data",
+                    "meta"
+                  ],
+                  "additionalProperties": false,
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/EntitlementV2Response"
+                    },
+                    "meta": {
+                      "$ref": "#/components/schemas/ResponseMeta"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        },
+        "x-fixora-error-codes": [
+          "API_ACTOR_NOT_REGISTERED",
+          "API_BODY_INVALID_JSON",
+          "API_BODY_TOO_LARGE",
+          "API_REQUEST_TIMEOUT",
+          "API_UNSUPPORTED_MEDIA_TYPE",
+          "AUTH_AUTHORIZER_UNAVAILABLE",
+          "AUTH_CREDENTIAL_EXPIRED",
+          "AUTH_CREDENTIAL_INVALID",
+          "AUTH_FORBIDDEN",
+          "AUTH_MULTI_FACTOR_REQUIRED",
+          "AUTH_PROVIDER_UNAVAILABLE",
+          "AUTH_RECENT_SIGN_IN_REQUIRED",
+          "AUTH_REQUIRED",
+          "AUTH_SESSION_TOO_OLD",
+          "DATABASE_COMMIT_UNKNOWN",
+          "DATABASE_SERIALIZATION_FAILURE",
+          "DATABASE_STATEMENT_FAILED",
+          "DATABASE_UNAVAILABLE",
+          "ECOSYSTEM_PARTNER_NOT_FOUND",
+          "ECOSYSTEM_WRITE_CONFLICT",
+          "ECOSYSTEM_WRITE_REJECTED",
+          "IDEMPOTENCY_KEY_INVALID",
+          "IDEMPOTENCY_KEY_REQUIRED",
+          "IDEMPOTENCY_KEY_REUSED",
+          "IDEMPOTENCY_REQUEST_IN_PROGRESS",
+          "INTEGRATION_IDEMPOTENCY_MISMATCH",
+          "INTEGRATION_REQUEST_INVALID",
+          "INTERNAL_UNEXPECTED"
+        ]
+      }
+    },
     "/api/v1/manage/partners/{partnerId}/entitlements/{entitlementId}/revoke": {
       "post": {
         "operationId": "revokePartnerEntitlement",
         "summary": "Revoke a partner's entitlement (staff)",
-        "description": "RevokePartnerEntitlement (OD-W10-12 A; amendment 2026-12-01): under the entitlement's expected_version, with an opaque reason code. Another partner's entitlement answers as an unknown one. Permission ecosystem.entitlement.change. A staff power action (two factors and a sign-in within 15 minutes; FIX-ECO-002 plan D-3, OD-W10-13 A).",
+        "description": "RevokePartnerEntitlement (OD-W10-12 A; amendment 2026-12-01): under the entitlement's expected_version, with an opaque reason code. Another partner's entitlement answers as an unknown one. Permission ecosystem.entitlement.change. A staff power action (two factors and a sign-in within 15 minutes; FIX-ECO-002 plan D-3, OD-W10-13 A). Retired in place (FIX-MGMT-009 Part 2, decision P2-D2): never answers the key WEBHOOK_TEST, which its closed list lacks; the successor is revokePartnerEntitlementV2.",
+        "deprecated": true,
         "security": [
           {
             "bearerAuth": []
@@ -35602,6 +36757,139 @@
                   "properties": {
                     "data": {
                       "$ref": "#/components/schemas/EntitlementResponse"
+                    },
+                    "meta": {
+                      "$ref": "#/components/schemas/ResponseMeta"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        },
+        "x-fixora-error-codes": [
+          "API_ACTOR_NOT_REGISTERED",
+          "API_BODY_INVALID_JSON",
+          "API_BODY_TOO_LARGE",
+          "API_REQUEST_TIMEOUT",
+          "API_UNSUPPORTED_MEDIA_TYPE",
+          "AUTH_AUTHORIZER_UNAVAILABLE",
+          "AUTH_CREDENTIAL_EXPIRED",
+          "AUTH_CREDENTIAL_INVALID",
+          "AUTH_FORBIDDEN",
+          "AUTH_MULTI_FACTOR_REQUIRED",
+          "AUTH_PROVIDER_UNAVAILABLE",
+          "AUTH_RECENT_SIGN_IN_REQUIRED",
+          "AUTH_REQUIRED",
+          "AUTH_SESSION_TOO_OLD",
+          "DATABASE_COMMIT_UNKNOWN",
+          "DATABASE_SERIALIZATION_FAILURE",
+          "DATABASE_STATEMENT_FAILED",
+          "DATABASE_UNAVAILABLE",
+          "ECOSYSTEM_PARTNER_ENTITLEMENT_NOT_FOUND",
+          "ECOSYSTEM_PARTNER_NOT_FOUND",
+          "ECOSYSTEM_WRITE_CONFLICT",
+          "ECOSYSTEM_WRITE_REJECTED",
+          "EXPECTED_VERSION_INVALID",
+          "EXPECTED_VERSION_REQUIRED",
+          "IDEMPOTENCY_KEY_INVALID",
+          "IDEMPOTENCY_KEY_REQUIRED",
+          "IDEMPOTENCY_KEY_REUSED",
+          "IDEMPOTENCY_REQUEST_IN_PROGRESS",
+          "INTEGRATION_IDEMPOTENCY_MISMATCH",
+          "INTEGRATION_REQUEST_INVALID",
+          "INTERNAL_UNEXPECTED",
+          "VERSION_CONFLICT"
+        ]
+      }
+    },
+    "/api/v1/manage/partners/{partnerId}/entitlements/{entitlementId}/revoke/v2": {
+      "post": {
+        "operationId": "revokePartnerEntitlementV2",
+        "summary": "Revoke a partner's entitlement (staff)",
+        "description": "RevokePartnerEntitlement (OD-W10-12 A; amendment 2026-12-01): under the entitlement's expected_version, with an opaque reason code. Another partner's entitlement answers as an unknown one. Permission ecosystem.entitlement.change. A staff power action (two factors and a sign-in within 15 minutes; FIX-ECO-002 plan D-3, OD-W10-13 A). Version 2 (FIX-MGMT-009 Part 2, decision P2-D2): the successor of revokePartnerEntitlement; its key list includes WEBHOOK_TEST.",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "partnerId",
+            "in": "path",
+            "required": true,
+            "description": "The partner id.",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "entitlementId",
+            "in": "path",
+            "required": true,
+            "description": "The entitlement id.",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "description": "The client key of this mutation (FIX-API-003): a retry with the same key and body within 30 days (FD-14 statement 8) replays the stored result; another body is refused 409; after 30 days the key is forgotten and a retry is a new request.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RevokeEntitlementRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data",
+                    "meta"
+                  ],
+                  "additionalProperties": false,
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/EntitlementV2Response"
                     },
                     "meta": {
                       "$ref": "#/components/schemas/ResponseMeta"
@@ -37835,11 +39123,136 @@
         ]
       }
     },
+    "/api/v1/manage/integrations/{integrationId}/test-deliveries": {
+      "post": {
+        "operationId": "sendTestDelivery",
+        "summary": "Send a test delivery to a partner endpoint (staff)",
+        "description": "SendTestDelivery (specification section 7, amendment of FIX-MGMT-009 Part 2; the FIX-ECO-004 D-5 hand-off): the only producer of a WEBHOOK_TEST delivery. Creates one PENDING delivery to one unretired endpoint of an operating integration, only under the partner's current WEBHOOK_TEST entitlement; the integration lane sends it like any other delivery. No canonical event is written. Moves no integration version, so it takes no expected_version. Permission ecosystem.integration.configure. A staff power action (two factors and a sign-in within 15 minutes; FIX-ECO-002 plan D-3, OD-W10-13 A).",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "integrationId",
+            "in": "path",
+            "required": true,
+            "description": "The integration id.",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "description": "The client key of this mutation (FIX-API-003): a retry with the same key and body within 30 days (FD-14 statement 8) replays the stored result; another body is refused 409; after 30 days the key is forgotten and a retry is a new request.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SendTestDeliveryRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Created: the PENDING test delivery.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data",
+                    "meta"
+                  ],
+                  "additionalProperties": false,
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/WebhookDeliveryV2Response"
+                    },
+                    "meta": {
+                      "$ref": "#/components/schemas/ResponseMeta"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "422": {
+            "$ref": "#/components/responses/UnprocessableEntity"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        },
+        "x-fixora-error-codes": [
+          "API_ACTOR_NOT_REGISTERED",
+          "API_BODY_INVALID_JSON",
+          "API_BODY_TOO_LARGE",
+          "API_REQUEST_TIMEOUT",
+          "API_UNSUPPORTED_MEDIA_TYPE",
+          "AUTH_AUTHORIZER_UNAVAILABLE",
+          "AUTH_CREDENTIAL_EXPIRED",
+          "AUTH_CREDENTIAL_INVALID",
+          "AUTH_FORBIDDEN",
+          "AUTH_MULTI_FACTOR_REQUIRED",
+          "AUTH_PROVIDER_UNAVAILABLE",
+          "AUTH_RECENT_SIGN_IN_REQUIRED",
+          "AUTH_REQUIRED",
+          "AUTH_SESSION_TOO_OLD",
+          "DATABASE_COMMIT_UNKNOWN",
+          "DATABASE_SERIALIZATION_FAILURE",
+          "DATABASE_STATEMENT_FAILED",
+          "DATABASE_UNAVAILABLE",
+          "ECOSYSTEM_DELIVERY_NOT_PERMITTED",
+          "ECOSYSTEM_INTEGRATION_NOT_FOUND",
+          "ECOSYSTEM_WRITE_CONFLICT",
+          "ECOSYSTEM_WRITE_REJECTED",
+          "IDEMPOTENCY_KEY_INVALID",
+          "IDEMPOTENCY_KEY_REQUIRED",
+          "IDEMPOTENCY_KEY_REUSED",
+          "IDEMPOTENCY_REQUEST_IN_PROGRESS",
+          "INTEGRATION_IDEMPOTENCY_MISMATCH",
+          "INTEGRATION_REQUEST_INVALID",
+          "INTEGRATION_WEBHOOK_ENDPOINT_NOT_FOUND",
+          "INTERNAL_UNEXPECTED"
+        ]
+      }
+    },
     "/api/v1/manage/integrations/{integrationId}/webhook-deliveries/{deliveryId}": {
       "get": {
         "operationId": "getWebhookDelivery",
         "summary": "Read a webhook delivery (staff)",
-        "description": "GetWebhookDelivery (specification section 8): a delivery's state and version; another integration's delivery answers as an unknown one. Permission ecosystem.integration.read. Staff only (two factors, the staff session age).",
+        "description": "GetWebhookDelivery (specification section 8): a delivery's state and version; another integration's delivery answers as an unknown one. Permission ecosystem.integration.read. Staff only (two factors, the staff session age). Retired in place (FIX-MGMT-009 Part 2, decision P2-D2): never answers the key WEBHOOK_TEST, which its closed list lacks; the successor is getWebhookDeliveryV2.",
+        "deprecated": true,
         "security": [
           {
             "bearerAuth": []
@@ -39418,6 +40831,102 @@
           "DATABASE_UNAVAILABLE",
           "GROWTH_LIFECYCLE_STATE_NOT_FOUND",
           "GROWTH_REQUEST_INVALID",
+          "INTERNAL_UNEXPECTED"
+        ]
+      }
+    },
+    "/api/v1/manage/integrations/{integrationId}/webhook-deliveries/{deliveryId}/v2": {
+      "get": {
+        "operationId": "getWebhookDeliveryV2",
+        "summary": "Read a webhook delivery (staff)",
+        "description": "GetWebhookDelivery (specification section 8): a delivery's state and version; another integration's delivery answers as an unknown one. Permission ecosystem.integration.read. Staff only (two factors, the staff session age). Version 2 (FIX-MGMT-009 Part 2, decision P2-D2): the successor of getWebhookDelivery; its key list includes WEBHOOK_TEST.",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "integrationId",
+            "in": "path",
+            "required": true,
+            "description": "The integration id.",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "deliveryId",
+            "in": "path",
+            "required": true,
+            "description": "The webhook delivery id.",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data",
+                    "meta"
+                  ],
+                  "additionalProperties": false,
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/WebhookDeliveryV2Response"
+                    },
+                    "meta": {
+                      "$ref": "#/components/schemas/ResponseMeta"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        },
+        "x-fixora-error-codes": [
+          "API_ACTOR_NOT_REGISTERED",
+          "API_REQUEST_TIMEOUT",
+          "AUTH_AUTHORIZER_UNAVAILABLE",
+          "AUTH_CREDENTIAL_EXPIRED",
+          "AUTH_CREDENTIAL_INVALID",
+          "AUTH_FORBIDDEN",
+          "AUTH_MULTI_FACTOR_REQUIRED",
+          "AUTH_PROVIDER_UNAVAILABLE",
+          "AUTH_REQUIRED",
+          "AUTH_SESSION_TOO_OLD",
+          "DATABASE_COMMIT_UNKNOWN",
+          "DATABASE_SERIALIZATION_FAILURE",
+          "DATABASE_STATEMENT_FAILED",
+          "DATABASE_UNAVAILABLE",
+          "ECOSYSTEM_WEBHOOK_DELIVERY_NOT_FOUND",
+          "INTEGRATION_REQUEST_INVALID",
           "INTERNAL_UNEXPECTED"
         ]
       }
@@ -47904,6 +49413,616 @@
           "requested_at": {
             "type": "string",
             "format": "date-time"
+          }
+        }
+      },
+      "RegisterModelVersionRequest": {
+        "description": "A model version of the provider ADR-0016 names, with the reason.",
+        "type": "object",
+        "required": [
+          "provider_key",
+          "model_key",
+          "version_label",
+          "reason"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "provider_key": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9._-]{0,63}$"
+          },
+          "model_key": {
+            "type": "string",
+            "pattern": "^[a-z0-9][a-z0-9._-]{0,127}$"
+          },
+          "version_label": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$"
+          },
+          "reason": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 1000,
+            "description": "Why, kept in the audit row only."
+          }
+        }
+      },
+      "RegisterPromptVersionRequest": {
+        "description": "A prompt version by key, number and content checksum, with the reason.",
+        "type": "object",
+        "required": [
+          "prompt_key",
+          "version_number",
+          "content_checksum",
+          "reason"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "prompt_key": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9._-]{0,63}$"
+          },
+          "version_number": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "content_checksum": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{64}$",
+            "description": "The SHA-256 of the content, lower-case hex; the content itself is never sent."
+          },
+          "reason": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 1000,
+            "description": "Why, kept in the audit row only."
+          }
+        }
+      },
+      "RegisterRuleVersionRequest": {
+        "description": "A rule version by key, number and content checksum, with the reason.",
+        "type": "object",
+        "required": [
+          "rule_key",
+          "version_number",
+          "content_checksum",
+          "reason"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "rule_key": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9._-]{0,63}$"
+          },
+          "version_number": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "content_checksum": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{64}$",
+            "description": "The SHA-256 of the content, lower-case hex; the content itself is never sent."
+          },
+          "reason": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 1000,
+            "description": "Why, kept in the audit row only."
+          }
+        }
+      },
+      "ModelVersionResponse": {
+        "description": "A registered model version.",
+        "type": "object",
+        "required": [
+          "model_version_id",
+          "provider_key",
+          "model_key",
+          "version_label",
+          "created_at"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "model_version_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "provider_key": {
+            "type": "string"
+          },
+          "model_key": {
+            "type": "string"
+          },
+          "version_label": {
+            "type": "string"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "PromptVersionResponse": {
+        "description": "A registered prompt version: its key, number and checksum, never its content.",
+        "type": "object",
+        "required": [
+          "prompt_version_id",
+          "prompt_key",
+          "version_number",
+          "content_checksum",
+          "created_at"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "prompt_version_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "prompt_key": {
+            "type": "string"
+          },
+          "version_number": {
+            "type": "integer"
+          },
+          "content_checksum": {
+            "type": "string"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "RuleVersionResponse": {
+        "description": "A registered rule version: its key, number and checksum, never its content.",
+        "type": "object",
+        "required": [
+          "rule_version_id",
+          "rule_key",
+          "version_number",
+          "content_checksum",
+          "created_at"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "rule_version_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "rule_key": {
+            "type": "string"
+          },
+          "version_number": {
+            "type": "integer"
+          },
+          "content_checksum": {
+            "type": "string"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "ModelVersionRegistrationResponse": {
+        "description": "The registered model version, and whether this request created it.",
+        "type": "object",
+        "required": [
+          "created",
+          "version"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "created": {
+            "type": "boolean"
+          },
+          "version": {
+            "$ref": "#/components/schemas/ModelVersionResponse"
+          }
+        }
+      },
+      "PromptVersionRegistrationResponse": {
+        "description": "The registered prompt version, and whether this request created it.",
+        "type": "object",
+        "required": [
+          "created",
+          "version"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "created": {
+            "type": "boolean"
+          },
+          "version": {
+            "$ref": "#/components/schemas/PromptVersionResponse"
+          }
+        }
+      },
+      "RuleVersionRegistrationResponse": {
+        "description": "The registered rule version, and whether this request created it.",
+        "type": "object",
+        "required": [
+          "created",
+          "version"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "created": {
+            "type": "boolean"
+          },
+          "version": {
+            "$ref": "#/components/schemas/RuleVersionResponse"
+          }
+        }
+      },
+      "AiVersionListResponse": {
+        "description": "The newest registered versions of each kind.",
+        "type": "object",
+        "required": [
+          "models",
+          "prompts",
+          "rules"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "models": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ModelVersionResponse"
+            }
+          },
+          "prompts": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PromptVersionResponse"
+            }
+          },
+          "rules": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RuleVersionResponse"
+            }
+          }
+        }
+      },
+      "ProposeAiRolloutRequest": {
+        "description": "A rollout (kind rollout: the three version ids and the evidence reference) or a rollback (kind rollback: the earlier superseded rollout to return to), against the active rollout the proposer read (null when none is active).",
+        "type": "object",
+        "required": [
+          "kind",
+          "expected_active_rollout_id",
+          "reason"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": [
+              "rollout",
+              "rollback"
+            ]
+          },
+          "model_version_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "prompt_version_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "rule_version_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "evidence_reference": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9._:/#-]{0,199}$",
+            "description": "An opaque reference to the evaluation evidence (OD-DIAG-011-02): a document or ticket id only, never free text or personal data; recorded, not resolved."
+          },
+          "rollback_to_rollout_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "expected_active_rollout_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "reason": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 1000,
+            "description": "Why, kept in the audit row only."
+          }
+        }
+      },
+      "AiRolloutDecisionRequest": {
+        "description": "A decision on a proposed rollout at the version read (FIX-API-004), with the reason.",
+        "type": "object",
+        "required": [
+          "expected_version",
+          "reason"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "expected_version": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "reason": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 1000,
+            "description": "Why, kept in the audit row only."
+          }
+        }
+      },
+      "AiRolloutResponse": {
+        "description": "A rollout record: the version set an environment runs as, who proposed and who decided it. A rollback is its own record.",
+        "type": "object",
+        "required": [
+          "ai_rollout_id",
+          "environment",
+          "kind",
+          "status",
+          "model_version_id",
+          "prompt_version_id",
+          "rule_version_id",
+          "base_rollout_id",
+          "rollback_of_rollout_id",
+          "evidence_reference",
+          "proposed_by",
+          "proposed_at",
+          "decided_by",
+          "decided_at",
+          "superseded_at",
+          "version"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "ai_rollout_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "environment": {
+            "type": "string",
+            "enum": [
+              "development",
+              "staging",
+              "production"
+            ]
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "ROLLOUT",
+              "ROLLBACK"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "PROPOSED",
+              "ACTIVE",
+              "SUPERSEDED",
+              "DECLINED"
+            ]
+          },
+          "model_version_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "prompt_version_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "rule_version_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "base_rollout_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "rollback_of_rollout_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "evidence_reference": {
+            "type": "string"
+          },
+          "proposed_by": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "proposed_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "decided_by": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "decided_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "superseded_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "version": {
+            "type": "integer",
+            "minimum": 1
+          }
+        }
+      },
+      "AiRolloutListResponse": {
+        "description": "The active rollout of this environment (null when none) and a page of its rollout history, newest first.",
+        "type": "object",
+        "required": [
+          "environment",
+          "active",
+          "rollouts",
+          "next_after"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "environment": {
+            "type": "string",
+            "enum": [
+              "development",
+              "staging",
+              "production"
+            ]
+          },
+          "active": {
+            "description": "The active rollout (an AiRolloutResponse), or null when none is active.",
+            "type": [
+              "object",
+              "null"
+            ],
+            "required": [
+              "ai_rollout_id",
+              "environment",
+              "kind",
+              "status",
+              "model_version_id",
+              "prompt_version_id",
+              "rule_version_id",
+              "base_rollout_id",
+              "rollback_of_rollout_id",
+              "evidence_reference",
+              "proposed_by",
+              "proposed_at",
+              "decided_by",
+              "decided_at",
+              "superseded_at",
+              "version"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "ai_rollout_id": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "environment": {
+                "type": "string",
+                "enum": [
+                  "development",
+                  "staging",
+                  "production"
+                ]
+              },
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "ROLLOUT",
+                  "ROLLBACK"
+                ]
+              },
+              "status": {
+                "type": "string",
+                "enum": [
+                  "PROPOSED",
+                  "ACTIVE",
+                  "SUPERSEDED",
+                  "DECLINED"
+                ]
+              },
+              "model_version_id": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "prompt_version_id": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "rule_version_id": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "base_rollout_id": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "format": "uuid"
+              },
+              "rollback_of_rollout_id": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "format": "uuid"
+              },
+              "evidence_reference": {
+                "type": "string"
+              },
+              "proposed_by": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "proposed_at": {
+                "type": "string",
+                "format": "date-time"
+              },
+              "decided_by": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "format": "uuid"
+              },
+              "decided_at": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "format": "date-time"
+              },
+              "superseded_at": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "format": "date-time"
+              },
+              "version": {
+                "type": "integer",
+                "minimum": 1
+              }
+            }
+          },
+          "rollouts": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AiRolloutResponse"
+            }
+          },
+          "next_after": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
           }
         }
       },
@@ -56544,6 +58663,35 @@
           }
         }
       },
+      "GrantEntitlementV2Request": {
+        "description": "An entitlement key (one of the closed list) and an opaque upper-case reason code. Version 2 (FIX-MGMT-009 Part 2): the key list includes WEBHOOK_TEST.",
+        "type": "object",
+        "required": [
+          "entitlement_key",
+          "reason_code"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "entitlement_key": {
+            "type": "string",
+            "enum": [
+              "PARTNER_CREATED",
+              "INTEGRATION_CONFIGURED",
+              "INTEGRATION_ACTIVATED",
+              "INTEGRATION_DEGRADED",
+              "INTEGRATION_DISABLED",
+              "EXTERNAL_IDENTIFIER_MAPPED",
+              "WEBHOOK_DELIVERY_FAILED",
+              "EXTERNAL_CATALOG_SYNCED",
+              "WEBHOOK_TEST"
+            ]
+          },
+          "reason_code": {
+            "type": "string",
+            "pattern": "^[A-Z][A-Z0-9_]{0,63}$"
+          }
+        }
+      },
       "RevokeEntitlementRequest": {
         "description": "The entitlement's version and an opaque upper-case reason code.",
         "type": "object",
@@ -56629,6 +58777,73 @@
           }
         }
       },
+      "EntitlementV2Response": {
+        "description": "A partner's entitlement; no staff member's id is returned. Version 2 (FIX-MGMT-009 Part 2): the key list includes WEBHOOK_TEST.",
+        "type": "object",
+        "required": [
+          "id",
+          "partner_id",
+          "entitlement_key",
+          "current",
+          "grant_reason_code",
+          "granted_at",
+          "revoke_reason_code",
+          "revoked_at",
+          "version"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "partner_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "entitlement_key": {
+            "type": "string",
+            "enum": [
+              "PARTNER_CREATED",
+              "INTEGRATION_CONFIGURED",
+              "INTEGRATION_ACTIVATED",
+              "INTEGRATION_DEGRADED",
+              "INTEGRATION_DISABLED",
+              "EXTERNAL_IDENTIFIER_MAPPED",
+              "WEBHOOK_DELIVERY_FAILED",
+              "EXTERNAL_CATALOG_SYNCED",
+              "WEBHOOK_TEST"
+            ]
+          },
+          "current": {
+            "type": "boolean"
+          },
+          "grant_reason_code": {
+            "type": "string"
+          },
+          "granted_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "revoke_reason_code": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "revoked_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "version": {
+            "type": "integer",
+            "minimum": 1
+          }
+        }
+      },
       "EntitlementListResponse": {
         "description": "A partner's entitlements, current and revoked.",
         "type": "object",
@@ -56641,6 +58856,22 @@
             "type": "array",
             "items": {
               "$ref": "#/components/schemas/EntitlementResponse"
+            }
+          }
+        }
+      },
+      "EntitlementListV2Response": {
+        "description": "A partner's entitlements, current and revoked. Version 2 (FIX-MGMT-009 Part 2): the key list includes WEBHOOK_TEST.",
+        "type": "object",
+        "required": [
+          "items"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/EntitlementV2Response"
             }
           }
         }
@@ -56891,6 +59122,20 @@
             "$ref": "#/components/schemas/RotateCredentialAdd"
           },
           "retire_reference_id": {
+            "type": "string",
+            "format": "uuid"
+          }
+        }
+      },
+      "SendTestDeliveryRequest": {
+        "description": "The unretired endpoint of this integration the test delivery goes to.",
+        "type": "object",
+        "required": [
+          "webhook_endpoint_id"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "webhook_endpoint_id": {
             "type": "string",
             "format": "uuid"
           }
@@ -57989,6 +60234,71 @@
             "type": "string"
           },
           "state_changed_at": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "WebhookDeliveryV2Response": {
+        "description": "A webhook delivery's state and version (no payload). Version 2 (FIX-MGMT-009 Part 2): the key list includes WEBHOOK_TEST.",
+        "type": "object",
+        "required": [
+          "id",
+          "integration_id",
+          "webhook_endpoint_id",
+          "event_type",
+          "state",
+          "state_changed_at",
+          "version",
+          "created_at"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "integration_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "webhook_endpoint_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "event_type": {
+            "type": "string",
+            "enum": [
+              "PARTNER_CREATED",
+              "INTEGRATION_CONFIGURED",
+              "INTEGRATION_ACTIVATED",
+              "INTEGRATION_DEGRADED",
+              "INTEGRATION_DISABLED",
+              "EXTERNAL_IDENTIFIER_MAPPED",
+              "WEBHOOK_DELIVERY_FAILED",
+              "EXTERNAL_CATALOG_SYNCED",
+              "WEBHOOK_TEST"
+            ]
+          },
+          "state": {
+            "type": "string",
+            "enum": [
+              "PENDING",
+              "SENT",
+              "ACKNOWLEDGED",
+              "RETRYING",
+              "FAILED_FINAL"
+            ]
+          },
+          "state_changed_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "version": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "created_at": {
             "type": "string",
             "format": "date-time"
           }

@@ -96,6 +96,8 @@ describe('FIX-DIAG-001 AC-1, AC-2, AC-5, AC-6: the diagnosis schema', () => {
         // 0044 (FIX-DIAG-008)
         'deletion_intents',
         'media_use_blocks',
+        // 0105 (FIX-DIAG-011): the AI rollout record
+        'ai_rollouts',
       ].sort(),
     );
   });

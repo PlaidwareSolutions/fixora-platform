@@ -142,6 +142,24 @@ back-dated start before sending), retire an active one or abandon one never acti
 version in force answers and records nothing; it cannot evaluate a draft (G-RISK-014-1), and its
 context is typed as JSON (G-MGMT-005-1). Record: `docs/implementation/FIX-MGMT-005-plan.md`.
 
+## The partners screen (FIX-MGMT-009)
+
+`/manage/partners` (`ecosystem.partner.read`) shows every partner with its entitlements and, for a
+holder of `ecosystem.integration.read`, each integration's state, last connection test, webhook
+endpoints (scheme and host only, as the server returns them) and credential references (by purpose
+only). A holder of `ecosystem.attention-item.read` sees the open items needing a person (OD-W10-14 A).
+The commands are FIX-ECO-002's and FIX-ECO-005's routes, each offered only for the state the
+integration machine allows and to the holder of its key, each a staff power action with a statement
+and confirmation: create a partner or an integration, grant or revoke an entitlement (the closed list
+only), register or retire an endpoint, add or retire a credential reference, configure, test,
+activate, degrade, recover, disable, and resolve an item. No secret is entered, held or shown: a
+credential is the name of a Railway variable (OD-W10-06 A). Health is the recorded test result only;
+nothing changes state by itself (OD-W10-11). The screen replaces the audited script (OD-W10-13) only
+after rule R-1 is lifted. Part 2 adds "send a test delivery": one signed `WEBHOOK_TEST` delivery
+to one endpoint, offered with `ecosystem.integration.configure` while the integration is active or
+degraded and the partner holds a current `WEBHOOK_TEST` entitlement; the entitlement reads and writes
+use the `/v2` routes, which publish that key. Record: `docs/implementation/FIX-MGMT-009-plan.md`.
+
 ## The access screens (FIX-MGMT-012)
 
 `/manage/access` (gate and navigation: `user.read`) finds an account by exact email
@@ -228,6 +246,11 @@ the source to this table.
 | `audit_load_failed`            | error  | `/manage/audit`                           | its read failed                                                      | the refusal                     |
 | `audit_row_revealed`           | funnel | `/manage/audit`                           | a reveal succeeded                                                   | `<action>:ok`                   |
 | `audit_action`                 | error  | `/manage/audit`                           | a reveal was refused or failed                                       | `<action>:refused` or `:failed` |
+| `partners_opened`              | funnel | `/manage/partners`                        | the partners screen opened                                           |                                 |
+| `partners_load_failed`         | error  | `/manage/partners`                        | its overview read failed                                             | the refusal                     |
+| `partner_load_failed`          | error  | `/manage/partners`                        | one partner's read failed                                            | the refusal                     |
+| `partner_integration_changed`  | funnel | `/manage/partners`                        | a partner or integration command succeeded (section 15)              | `<action>:ok`                   |
+| `partner_action`               | error  | `/manage/partners`                        | a partner or integration command was refused or failed               | `<action>:refused` or `:failed` |
 
 The actions (`<action>` in a state): `update_market`, `rename_service_region`,
 `open_service_region`, `close_service_region`, `replace_coverage`, `reapply_coverage`,
@@ -236,8 +259,12 @@ The actions (`<action>` in a state): `update_market`, `rename_service_region`,
 `activate_policy_version`, `retire_policy_version`, `abandon_policy_version`; `suspend_user`,
 `reinstate_user`, `close_user`, `assign_role`, `revoke_role`, `propose_role_assignment`,
 `propose_role_revocation`, `approve_role_change`, `decline_role_change`,
-`reveal_contact_details`; `reveal_audit_row`. Section 15's `flag_changed`, the AI rollout events
-and `partner_integration_changed` belong to screens Management does not have yet.
+`reveal_contact_details`; `reveal_audit_row`; `create_partner`, `grant_entitlement`,
+`revoke_entitlement`, `create_integration`, `configure_integration`, `test_integration`,
+`activate_integration`, `degrade_integration`, `recover_integration`, `disable_integration`,
+`register_endpoint`, `retire_endpoint`, `send_test_delivery`, `rotate_credential`, `resolve_item`.
+Section 15's `flag_changed` and the AI rollout events belong to screens Management does not have
+yet.
 
 ## Pages hold no data
 

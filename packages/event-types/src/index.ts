@@ -223,3 +223,15 @@ export type {
   PartnerCreatedPayloadV1,
   WebhookDeliveryFailedPayloadV1,
 } from './ecosystem.js';
+
+// FIX-GROW-004 Part A (plan section 3): the six registered Growth payloads
+export type {
+  CampaignCreatedPayloadV1,
+  CampaignRecipientEligiblePayloadV1,
+  CampaignRecipientSuppressedPayloadV1,
+  CampaignRunStartedPayloadV1,
+  CampaignScheduledPayloadV1,
+  CampaignSendRequestedPayloadV1,
+  CampaignSuppressionReasonV1,
+  CampaignTypeV1,
+} from './growth.js';
