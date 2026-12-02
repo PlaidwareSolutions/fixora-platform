@@ -153,3 +153,65 @@ describe('the timeline presentation (D-2)', () => {
     );
   });
 });
+
+describe('the later pages of a timeline (D-3; review M-1, L-4, L-5)', () => {
+  const base = {
+    case_id: CASE_ID,
+    subject_type: 'SERVICE_REQUEST',
+    subject_id: entry(1).subject_id,
+    entries: [entry(1), entry(2)],
+    next_after: entry(2).entry_id,
+  };
+
+  it('shows later pages only with the read of the first page they followed', async () => {
+    const { visibleLater } = await import('./use-case-data');
+    const later = {
+      base,
+      entries: [entry(1), entry(2), entry(3)],
+      nextAfter: null,
+      refusal: undefined,
+    };
+    expect(visibleLater(later, base)).toBe(later);
+    // a new read of the first page is a new object, even when its content is the same
+    expect(visibleLater(later, { ...base })).toBeUndefined();
+    expect(visibleLater(later, undefined)).toBeUndefined();
+  });
+
+  it('appends an answered page, and reads the first page again on an empty page or a refetch refusal', async () => {
+    const { afterLaterPage } = await import('./use-case-data');
+    const cursor = entry(2).entry_id;
+    const answered = afterLaterPage(base, base.entries, cursor, {
+      ok: true,
+      replayed: false,
+      data: { ...base, entries: [entry(3)], next_after: null },
+    });
+    expect(answered.refetch).toBe(false);
+    expect(answered.later.entries.map((e) => e.entry_id)).toEqual(
+      [1, 2, 3].map((n) => entry(n).entry_id),
+    );
+    expect(answered.later.nextAfter).toBeNull();
+
+    const gone = afterLaterPage(base, base.entries, cursor, {
+      ok: true,
+      replayed: false,
+      data: { ...base, entries: [], next_after: null },
+    });
+    expect(gone.refetch).toBe(true);
+    expect(gone.later.nextAfter).toBe(cursor);
+
+    const missing = afterLaterPage(base, base.entries, cursor, {
+      ok: false,
+      refusal: { id: 'case_not_found', effect: 'refetch', reference: 'r' },
+    });
+    expect(missing.refetch).toBe(true);
+    expect(missing.later.refusal?.id).toBe('case_not_found');
+    expect(missing.later.entries).toBe(base.entries);
+
+    const down = afterLaterPage(base, base.entries, cursor, {
+      ok: false,
+      refusal: { id: 'unavailable', effect: 'retry', reference: 'r' },
+    });
+    expect(down.refetch).toBe(false);
+    expect(down.later.nextAfter).toBe(cursor);
+  });
+});

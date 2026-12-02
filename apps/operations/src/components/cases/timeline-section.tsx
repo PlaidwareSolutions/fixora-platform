@@ -27,10 +27,12 @@ export function TimelineSection({ timeline }: { readonly timeline: CaseTimeline 
         reading only: it changes nothing and decides nothing.
       </p>
       {state.phase === 'loading' ? <p role="status">Reading the timeline.</p> : null}
-      {state.phase === 'failed' ? <CaseNotice refusal={state.refusal} /> : null}
+      {state.phase === 'failed' ? <CaseNotice refusal={state.refusal} withAction={false} /> : null}
       {state.phase === 'ready' ? (
         <>
-          {state.stale === undefined ? null : <CaseNotice refusal={state.stale} />}
+          {state.stale === undefined ? null : (
+            <CaseNotice refusal={state.stale} withAction={false} />
+          )}
           {entries.length === 0 ? (
             <p data-testid="timeline-empty">
               Nothing is recorded about this case&apos;s subject yet.
@@ -53,7 +55,16 @@ export function TimelineSection({ timeline }: { readonly timeline: CaseTimeline 
               ))}
             </ol>
           )}
-          {moreRefusal === undefined ? null : <CaseNotice refusal={moreRefusal} />}
+          {entries.length === 0 ? null : (
+            // review L-7: a later page's entries are announced, politely
+            <p role="status" data-testid="timeline-count">
+              {entries.length === 1 ? '1 entry shown' : `${String(entries.length)} entries shown`}
+              {hasMore ? '; later entries follow.' : '; that is all the server holds.'}
+            </p>
+          )}
+          {moreRefusal === undefined ? null : (
+            <CaseNotice refusal={moreRefusal} withAction={false} />
+          )}
           {hasMore ? (
             <button
               type="button"

@@ -25,6 +25,7 @@ Staff working a case.
 ## Preconditions
 
 - Every dependency is DONE.
+- Correction (FIX-OPSW-004 plan D-0, 2026-12-02): the dependency is FIX-OPS-004's `TimelineProjection` (Part A2, pull request #622). FIX-OPS-004 stays IN PROGRESS for Part B (payment and claim signals, out of scope here) and the SLA job scheduling.
 - OD-W8-06 decided in founder round 23 (2026-11-27) (A): identifiers, status and case facts; address, contact details and photos only on an explicit logged reveal. OD-W8-18 adopted (C, A as written).
 
 ## Primary Flow

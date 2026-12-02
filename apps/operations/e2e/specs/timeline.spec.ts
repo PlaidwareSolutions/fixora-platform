@@ -76,6 +76,11 @@ test('later entries are read on request after the last one shown, each shown onc
   await expect(items).toHaveCount(5);
   await expect(more).toHaveCount(0);
   await expect(items.nth(4)).toContainText('Event 5 recorded');
+  await expect(section(page).getByTestId('timeline-count')).toContainText('5 entries shown');
+  // D-3: a new read of the case starts the timeline again from its first page
+  await page.getByRole('button', { name: 'Refresh' }).click();
+  await expect(items).toHaveCount(2);
+  await expect(section(page).getByRole('button', { name: 'Show later entries' })).toBeVisible();
   expect(cs.violations).toEqual([]);
 });
 
