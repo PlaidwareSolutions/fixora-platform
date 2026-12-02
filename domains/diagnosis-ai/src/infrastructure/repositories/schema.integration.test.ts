@@ -98,6 +98,8 @@ describe('FIX-DIAG-001 AC-1, AC-2, AC-5, AC-6: the diagnosis schema', () => {
         'media_use_blocks',
         // 0105 (FIX-DIAG-011): the AI rollout record
         'ai_rollouts',
+        // FIX-DIAG-012: the AI provider cost record
+        'ai_provider_calls',
       ].sort(),
     );
   });

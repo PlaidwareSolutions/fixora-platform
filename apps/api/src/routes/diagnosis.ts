@@ -710,6 +710,23 @@ export function diagnosisRoutes(options: DiagnosisRoutesOptions): RouteDefinitio
           }),
         ),
     }),
+    // FIX-DIAG-012: a calendar month's recorded AI provider cost beside the monthly ceiling
+    // (OD-W2-12; monitored, never enforced). Sums only, so the read writes no audit row
+    route({
+      method: 'GET',
+      path: '/manage/ai-cost',
+      staff: true,
+      operationId: 'getAiCost',
+      permission: AI_ROLLOUT_READ,
+      errors: [REQUEST_INVALID],
+      handle: async (request) => {
+        const keys = [...request.query.keys()];
+        if (keys.some((key) => key !== 'month') || keys.length > 1) {
+          throw requestInvalid([...new Set(keys)]);
+        }
+        return ok(await queries.getAiCost({ month: request.query.get('month') }));
+      },
+    }),
     route({
       method: 'POST',
       path: '/manage/ai-rollouts',

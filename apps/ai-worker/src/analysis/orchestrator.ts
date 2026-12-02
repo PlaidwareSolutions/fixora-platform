@@ -1,3 +1,5 @@
+import { randomUUID } from 'node:crypto';
+
 import {
   AI_WORKER_KEY,
   type AnalysisFailureReason,
@@ -74,6 +76,16 @@ export const AI_UNPRICED_CALLS_COUNTER = defineCounter({
   name: 'diagnosis.ai_unpriced_calls',
   unit: '1',
   description: 'Billed provider calls that reported usage but no cost (a gap in the price list)',
+  labels: [],
+});
+/**
+ * FIX-DIAG-012: billed provider answers whose stored cost record could not be written. The analysis
+ * goes on; the units and the cost of the call are in the warning logged with it.
+ */
+export const AI_COST_RECORD_FAILURES_COUNTER = defineCounter({
+  name: 'diagnosis.ai_cost_record_failures',
+  unit: '1',
+  description: 'Billed provider answers whose stored cost record could not be written',
   labels: [],
 });
 export const AI_SENDS_BLOCKED_COUNTER = defineCounter({
@@ -241,6 +253,7 @@ export function createOrchestrator(options: OrchestratorOptions): Orchestrator {
   const costCounter = options.telemetry.counter(AI_COST_MICRO_USD_COUNTER);
   const unpricedCounter = options.telemetry.counter(AI_UNPRICED_CALLS_COUNTER);
   const blockedCounter = options.telemetry.counter(AI_SENDS_BLOCKED_COUNTER);
+  const costRecordFailures = options.telemetry.counter(AI_COST_RECORD_FAILURES_COUNTER);
   const sleep = options.sleep ?? sleepFor;
   const actor = { type: 'system', id: systemActorId(AI_WORKER_KEY) } as const;
 
@@ -444,6 +457,35 @@ export function createOrchestrator(options: OrchestratorOptions): Orchestrator {
       }
     } catch {
       // telemetry never fails the work it observes
+    }
+    // FIX-DIAG-012: the stored record of the billed answer, in its own transaction and before the
+    // answer is judged, so a malformed answer's cost is kept too. It never fails the analysis: a
+    // record that cannot be written is counted and logged with its figures
+    if (billed !== undefined) {
+      const cost = readCost(called.answer) ?? null;
+      try {
+        await commit((tx) =>
+          diagnosis.commands.recordAiProviderCall(tx, {
+            actor,
+            callId: randomUUID(),
+            ...(versions === undefined ? {} : { versions }),
+            inputUnits: billed.inputUnits,
+            outputUnits: billed.outputUnits,
+            costMicroUsd: cost,
+          }),
+        );
+      } catch {
+        try {
+          costRecordFailures.add(1);
+          logger.warn('ai provider call not recorded', {
+            input_units: billed.inputUnits,
+            output_units: billed.outputUnits,
+            cost_micro_usd: cost,
+          });
+        } catch {
+          // telemetry never fails the work it observes
+        }
+      }
     }
     // ValidateStructuredAIOutput: an invalid answer is never a result, and is not retried
     const checked = validateProviderAnswer(called.answer);

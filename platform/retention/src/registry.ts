@@ -1087,6 +1087,19 @@ export const RETENTION_CLASSES: RetentionRegistry = Object.freeze([
       'No period is named for the record of which AI versions ran where and who approved them; the Diagnosis & AI per-table retention pass (G-DIAG-RET-1) has not yet established whether an existing decision covers it. Until then every row is kept, never purged automatically, nothing is deleted by a retention job and the schema refuses DELETE and TRUNCATE. Account erasure removes nothing here: a row holds no personal content beyond internal user ids, which erasure keeps anonymous like every audit row (FD-14 statements 2 and 3). Activated, with a window and an ADR-0017 deletion path, by one reviewed registry change.',
     blockedBy: 'G-DIAG-RET-1 (the Diagnosis & AI per-table retention pass; FD-14 follow-up F-4)',
   }),
+  // FIX-DIAG-012 (plan D-7): the AI provider cost record, deferred (G-DIAG-RET-1)
+  Object.freeze({
+    id: 'diagnosis-ai-provider-call',
+    owner: '@fixora/domain-diagnosis-ai',
+    table: 'diagnosis.ai_provider_calls',
+    classification: 'INTERNAL',
+    description:
+      'The AI provider cost record (OD-W2-12): one row per billed provider answer with the reported units, the cost in whole micro-US-dollars from the committed price list and the version ids the send ran as; no case, no person, no content, no free text.',
+    status: 'deferred',
+    reason:
+      'No period is named for the record of what the AI provider cost; the Diagnosis & AI per-table retention pass (G-DIAG-RET-1) has not yet established whether an existing decision (the financial record keeping of vendor spend) covers it. Until then every row is kept, never purged automatically, nothing is deleted by a retention job and the schema refuses UPDATE, DELETE and TRUNCATE. Account erasure removes nothing here: a row holds no person, no case and no content, so nothing in it can be joined to a household. Activated, with a window and an ADR-0017 deletion path, by one reviewed registry change.',
+    blockedBy: 'G-DIAG-RET-1 (the Diagnosis & AI per-table retention pass; FD-14 follow-up F-4)',
+  }),
   // FIX-ECO-001 (plan D-17): every table of the ecosystem schema, deferred (OD-W10-07 B)
   ...(
     [
