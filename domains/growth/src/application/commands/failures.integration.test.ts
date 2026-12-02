@@ -391,7 +391,9 @@ describe('FIX-GROW-005: concurrency, stale versions and duplicate delivery', () 
     },
   ];
 
-  test('D-10: the battery covers every consumer the worker composes', () => {
+  // the two send-outcome consumers of Part B have their own duplicate, concurrent and marker-less
+  // tests beside their rules (`send-outcomes.integration.test.ts`)
+  test('D-10: the battery covers every contact and erasure consumer the worker composes', () => {
     expect(battery.map((b) => b.consumer).sort()).toEqual(
       [...w.worker.consumers, ...w.worker.erasureConsumers].map((c) => c.name).sort(),
     );
