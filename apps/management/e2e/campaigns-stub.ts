@@ -11,13 +11,13 @@ import { ADMIN_ME, ME_ID, type Recorded } from './geography-stub';
  * `expected_version` (`VERSION_CONFLICT`); the state machine (`GROWTH_CAMPAIGN_NOT_DRAFT`,
  * `GROWTH_INVALID_STATE_TRANSITION`); an audience with a criterion before validation and only the
  * validated version approved (`GROWTH_PRECONDITION_NOT_MET`); a run in the future; the second
- * person, refused when the approver wrote the version, its audience or one of its criteria or
- * validated it (`GROWTH_APPROVER_IS_DRAFTER`); the lists newest first, a page at a time; the reason;
+ * person, refused when the approver created the campaign, wrote the version, its audience or one of its
+ * criteria, or validated it (`GROWTH_APPROVER_IS_DRAFTER`); the lists newest first, a page at a time; the reason;
  * the power-action rule on approve and start (`AUTH_RECENT_SIGN_IN_REQUIRED` while `recentSignIn` is
  * false) and idempotency. `actor` stands for the signed-in staff member. Anything else the screens
  * send, the per-person reads above all, is a violation a test asserts is empty. Not modelled,
  * because no test depends on it: the approver's and the proposer's eligibility, the server's order
- * of checks, and what a run does to recipients (the counts are fixed). Rule R-1: stubs only.
+ * of checks, the exact number a command adds to the campaign's version (one here), and what a run does to recipients (the counts are fixed). Rule R-1: stubs only.
  */
 
 const NIL = '00000000-0000-4000-8000-000000000000';
@@ -326,7 +326,9 @@ export class CampaignsStub {
       const { after } = query;
       const newest = [...this.campaigns].reverse();
       const from = after === undefined ? 0 : newest.findIndex((c) => c.id === after) + 1;
-      if (after !== undefined && (!UUID.test(after) || from === 0)) return invalid('after');
+      if (after !== undefined && !UUID.test(after)) return invalid('after');
+      // a cursor the server does not know answers an empty page
+      if (after !== undefined && from === 0) return ok({ campaigns: [], next_after: null });
       const page = newest.slice(from, from + this.pageSize);
       return ok({
         campaigns: page.map((root) => ({
@@ -383,7 +385,7 @@ export class CampaignsStub {
     if (GATED.includes(attribute)) return err(422, 'GROWTH_SEGMENT_ATTRIBUTE_GATED');
     if (!OPEN.includes(attribute)) return err(422, 'GROWTH_SEGMENT_ATTRIBUTE_NOT_ALLOWED');
     if (attribute === 'MARKETING_CONSENT') {
-      if (value !== undefined && value !== null) return invalid('attribute_value');
+      if (value !== undefined) return invalid('attribute_value');
     } else if (typeof value !== 'string' || !(CODE.test(value) || UUID.test(value))) {
       return invalid('attribute_value');
     }
@@ -476,6 +478,7 @@ export class CampaignsStub {
         return err(409, 'GROWTH_PRECONDITION_NOT_MET', { precondition: 'VERSION_NOT_VALIDATED' });
       }
       const drafters = new Set([
+        campaign.created_by_user_id,
         this.versionAuthors.get(version.id),
         campaign.validated_by_user_id,
         ...(audience?.authors ?? []),

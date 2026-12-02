@@ -583,3 +583,9 @@ Raised by `docs/implementation/FIX-MGMT-010-plan.md`. No founder value is set.
 - **Question.** None new: OD-W9-03 C and OD-W9-22 hold promotional delivery until counsel answers and the owner switches marketing on. No read of the switch's position exists.
 - **Blocks.** Nothing. Every screen and the statements of create, approve and start say that nothing promotional is delivered until then.
 - **Placeholder (fails closed).** The rule is stated; no position is shown or inferred. Closing it: a server read of the switch, then its position on the screen.
+
+### G-MGMT-010-3 The two list reads have no supporting index (engineering; review m-6)
+
+- **Question.** None for the founder. `listCampaigns` and `listAudiences` order by creation time with no index for it, and the audience list reads each audience's criteria separately.
+- **Blocks.** Nothing while these staff-only tables are small; a page is at most 100 rows.
+- **Placeholder.** None needed. Closing it: an index migration and a single criteria read in a later Growth change.

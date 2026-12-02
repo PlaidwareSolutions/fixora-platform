@@ -59,7 +59,11 @@ function Campaigns({ first }: { readonly first: GrowthCampaignListResponse }) {
   const { reporter } = useServices();
   const [kept, setKept] = useState<Older | undefined>(undefined);
   const [busy, setBusy] = useState(false);
-  const [refusal, setRefusal] = useState<CampaignRefusal | undefined>(undefined);
+  const [failed, setFailed] = useState<
+    { readonly base: GrowthCampaignListResponse; readonly refusal: CampaignRefusal } | undefined
+  >(undefined);
+  // a refusal of an older page belongs to the list it was asked for (review m-4)
+  const refusal = failed?.base === first ? failed.refusal : undefined;
   // a new read of the first page starts the list again: older pages are never mixed into it
   const older = kept?.base === first ? kept : undefined;
   const campaigns =
@@ -78,10 +82,10 @@ function Campaigns({ first }: { readonly first: GrowthCampaignListResponse }) {
           state: result.refusal.id,
           correlationId: result.refusal.reference,
         });
-        setRefusal(result.refusal);
+        setFailed({ base: first, refusal: result.refusal });
         return;
       }
-      setRefusal(undefined);
+      setFailed(undefined);
       setKept((now) => ({
         base: first,
         campaigns: [...(now?.base === first ? now.campaigns : []), ...result.data.campaigns],
@@ -138,6 +142,11 @@ function Campaigns({ first }: { readonly first: GrowthCampaignListResponse }) {
         >
           Show older campaigns
         </button>
+      )}
+      {older === undefined ? null : (
+        <p className="hint" data-testid="older-shown">
+          Older campaigns are shown until the list is read again; it then starts from the newest.
+        </p>
       )}
     </section>
   );

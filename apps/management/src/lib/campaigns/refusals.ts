@@ -12,8 +12,8 @@ import {
 /**
  * The Growth codes the twelve campaign and audience routes answer (FIX-MGMT-010 D-12; the routes'
  * `x-fixora-error-codes`, held to this table by `refusals.test.ts`). `VERSION_CONFLICT` is the base
- * mapping. Only the closed `fields` of a request refusal and the closed precondition code are read:
- * no server prose and no identifier reaches the screen.
+ * mapping. Only the closed `fields` of a request refusal are read: no server prose and no
+ * identifier reaches the screen.
  */
 
 export type CampaignRefusalId =
@@ -144,7 +144,7 @@ const OWN_COPY: Readonly<Record<CampaignRefusalId, RefusalCopy>> = Object.freeze
   },
   precondition: {
     title: 'The campaign is not ready for this',
-    body: 'A version needs an audience with at least one criterion before it is validated, and only the validated version can be approved. The campaign was read again. Nothing was changed.',
+    body: 'Something this step needs is missing or has changed: for example a version needs an audience with at least one criterion before it is validated, only the validated version can be approved, and a run can be started once. The campaign was read again. Nothing was changed.',
   },
   type_undecided: {
     title: 'That kind of campaign is not decided',
@@ -164,7 +164,7 @@ const OWN_COPY: Readonly<Record<CampaignRefusalId, RefusalCopy>> = Object.freeze
   },
   approver_is_drafter: {
     title: 'A second person is required',
-    body: 'You wrote or validated part of this campaign: its version, its audience or one of its criteria. Another administrator must approve it. Nothing was changed.',
+    body: 'You created or validated this campaign, or wrote part of it: its version, its audience or one of its criteria. Another administrator must approve it. Nothing was changed.',
   },
   approver_ineligible: {
     title: 'Your permission to approve campaigns has ended',

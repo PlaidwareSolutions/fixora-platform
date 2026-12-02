@@ -102,7 +102,7 @@ OD-W8-01 (W8-C9).
 
 Register: `docs/execution/wave-8/founder-decisions-needed.md`. No value here is invented.
 
-Gaps raised by the plan (`docs/execution/wave-9/founder-decisions-needed.md` section 10): G-MGMT-010-1 (no withdraw or cancel route) and G-MGMT-010-2 (the marketing switch is stated, not shown).
+Gaps raised by the plan (`docs/execution/wave-9/founder-decisions-needed.md` section 10): G-MGMT-010-1 (no withdraw or cancel route), G-MGMT-010-2 (the marketing switch is stated, not shown) and G-MGMT-010-3 (no index for the two list reads).
 
 ## Implementation
 

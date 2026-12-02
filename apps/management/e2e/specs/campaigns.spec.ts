@@ -215,6 +215,7 @@ test.describe('the campaign screens (FIX-MGMT-010)', () => {
     const older = page.getByRole('button', { name: 'Show older campaigns' });
     await older.click();
     await expect(names).toHaveText(['Reminder 4', 'Reminder 3', 'Reminder 2', 'Reminder 1']);
+    await expect(page.getByTestId('older-shown')).toContainText('until the list is read again');
     await older.click();
     await expect(names).toHaveText([
       'Reminder 4',
@@ -388,6 +389,9 @@ test.describe('the campaign screens (FIX-MGMT-010)', () => {
       'a send is requested only for a person who passes the consent',
     );
     await expect(start).toContainText('Nothing promotional is delivered to anyone until');
+    await expect(start).toContainText(
+      `the approver scheduled it for ${FUTURE_DATE} 09:30 UTC, and the server does not hold a run until then`,
+    );
     await expect(page.getByTestId('start-facts')).toContainText('power action');
     await confirm(page, 'start', 'The run was started');
     expect(campaigns.commands()[6]?.path).toBe(`${BASE}/campaigns/${id}/run`);
@@ -501,8 +505,21 @@ test.describe('the campaign screens (FIX-MGMT-010)', () => {
   }) => {
     expectConsoleErrors(/Failed to load resource|ERR_INTERNET_DISCONNECTED/);
     const campaigns = CampaignsStub.seeded();
+    campaigns.addDrafts(1);
     const stubs = await enter(page, campaigns, DETAIL);
     await oneReady(page, 'Autumn heating check', 'DRAFT');
+    // a reason typed on one campaign is never carried to another (review M-1)
+    await page.locator('#add-version-reason').fill('Typed on the autumn campaign');
+    await page.getByRole('link', { name: 'All campaigns' }).click();
+    await listReady(page);
+    await page.getByRole('link', { name: 'Reminder 1' }).click();
+    await oneReady(page, 'Reminder 1', 'DRAFT');
+    await expect(page.locator('#add-version-reason')).toHaveValue('');
+    await page.getByRole('link', { name: 'All campaigns' }).click();
+    await listReady(page);
+    await page.getByRole('link', { name: 'Autumn heating check' }).click();
+    await oneReady(page, 'Autumn heating check', 'DRAFT');
+    await expect(page.locator('#add-version-reason')).toHaveValue('Typed on the autumn campaign');
     await review(page, 'add-version', 'First version');
     campaigns.touchBehind(SEEDED_CAMPAIGN);
     await press(page, 'add-version');
@@ -604,6 +621,7 @@ test.describe('the campaign screens (FIX-MGMT-010)', () => {
     await page.goto(DETAIL);
     await oneReady(page, 'Autumn heating check', 'DRAFT');
     await expect(page.locator('[data-action]')).toHaveCount(0);
+    await expect(page.getByRole('heading', { name: 'Next step' })).toHaveCount(0);
 
     // not an identifier: nothing is read
     const before = campaigns.requests.length;

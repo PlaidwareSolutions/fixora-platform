@@ -195,9 +195,9 @@ export function actionsFor(campaign: Pick<Campaign, 'state' | 'versions'>): Camp
 
 /**
  * Whether the approval is offered to this person (OD-W9-06; D-8): never to the campaign's creator
- * or to the person who validated it. The server also refuses whoever wrote the version, its
- * audience or one of its criteria, whom the campaign's record does not name
- * (`GROWTH_APPROVER_IS_DRAFTER`). Presentation only.
+ * or to the person who validated it, both of whom the server refuses. The server also refuses
+ * whoever wrote the version, its audience or one of its criteria, whom the campaign's record does
+ * not name (`GROWTH_APPROVER_IS_DRAFTER`). Presentation only.
  */
 export function mayApprove(
   campaign: Pick<Campaign, 'created_by_user_id' | 'validated_by_user_id'>,

@@ -169,6 +169,14 @@ export function CampaignScreen({ campaignId }: { readonly campaignId: string }) 
   const actions = campaign === undefined ? undefined : actionsFor(campaign);
   const newest = campaign === undefined ? undefined : latestVersion(campaign);
   const me = shell.userId;
+  const finished = campaign?.state === 'COMPLETED' || campaign?.state === 'CANCELLED';
+  // the section is shown only when it holds something (review m-7)
+  const anyStep =
+    actions !== undefined &&
+    (finished ||
+      (canDraft && (actions.addVersion || actions.validate)) ||
+      (canApprove && actions.approve) ||
+      (canRun && (actions.start || actions.pause || actions.complete)));
 
   return (
     <>
@@ -304,7 +312,7 @@ export function CampaignScreen({ campaignId }: { readonly campaignId: string }) 
 
           <Runs runs={detail.runs} />
 
-          {context === undefined ? null : (
+          {context === undefined || !anyStep ? null : (
             <section aria-labelledby="campaign-commands">
               <h2 id="campaign-commands">Next step</h2>
               {actions.addVersion && canDraft ? (
@@ -320,6 +328,11 @@ export function CampaignScreen({ campaignId }: { readonly campaignId: string }) 
                     campaign={campaign}
                     versionId={campaign.validated_version_id}
                   />
+                ) : me === undefined ? (
+                  <p data-testid="approve-unknown-person">
+                    Your account could not be identified, so the approval is not offered. Sign in
+                    again.
+                  </p>
                 ) : (
                   <p data-testid="approve-not-offered">
                     You created or validated this campaign, so you may not approve it: another
@@ -336,7 +349,7 @@ export function CampaignScreen({ campaignId }: { readonly campaignId: string }) 
               {actions.complete && canRun ? (
                 <RunForm context={context} campaign={campaign} step="complete" />
               ) : null}
-              {campaign.state === 'COMPLETED' || campaign.state === 'CANCELLED' ? (
+              {finished ? (
                 <p data-testid="finished">This campaign is finished: it takes no further change.</p>
               ) : null}
             </section>

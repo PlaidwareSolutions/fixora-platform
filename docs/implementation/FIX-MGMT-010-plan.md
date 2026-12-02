@@ -52,6 +52,8 @@
 - **G-MGMT-010-1** a validated campaign cannot be withdrawn and a scheduled one cannot be cancelled from the screen: no route exists (G-GROW-002-4). The screen says so.
 - **G-MGMT-010-2** the marketing switch (OD-W9-03 C) is not shown: no read of it exists. The screen states the rule, not the switch's position.
 
+- **G-MGMT-010-3** (engineering, raised by the review, m-6): the two list reads have no supporting index on `(created_at, id)` and `listAudiences` reads the criteria of each audience with one statement per audience. Bounded by the page (at most 100) and by small staff-only tables, so no migration is added here; an index migration and a single criteria read belong to a later Growth change, before these tables grow.
+
 ## 5. Implementation record
 
 **Server (Growth, additive; no migration, permission or event).** `listCampaigns` and `listAudienceDefinitions` on the repositories (keyset on `(created_at, id)`, newest first), the `listCampaigns` and `listAudiences` queries (page 1 to 100, default 50; `after` a uuid), the DTOs `GrowthCampaignSummary` and `GrowthAudience` (with `in_use`), two `GET` routes under `/api/v1/manage/growth` on `campaign.read`, the route pins, the contract and the generated client. Tests: `domains/growth/src/application/queries/list-queries.integration.test.ts` (order, paging, bounds, no growth row written), `apps/api/src/growth-routes.integration.test.ts` (authorization and HTTP), `growth-matrix.integration.test.ts` (16 routes), `transaction-required.test.ts`.
@@ -60,7 +62,7 @@
 
 **Deviations from the plan.**
 
-- D-8a: the approval is also withheld from the campaign's creator, whom the server does not refuse unless they wrote the version, the audience or a criterion. The screen is the stricter of the two; the server stays the authority.
+- D-8a: none in substance. The server refuses the campaign's creator, its validator and whoever wrote the version, its audience or a criterion (`listVersionDrafters`); the screen withholds the approval from the two the campaign's record names (creator, validator) and shows the server's refusal for the others (review m-1 corrected an earlier wording here).
 - D-5a: a criterion's audience is chosen from the 50 newest audiences; an older one cannot be extended or named from the screen, and the screen says so when the list is cut.
 - D-9a: a paused campaign can only be completed: the server has no resume transition, and the statement of "pause" says so.
 
@@ -87,3 +89,26 @@
 | B5 | `GROWTH_DRAFTER_UNKNOWN` removed from the mapping | `refusals.test.ts` "maps every Growth code the twelve routes declare, and no other (B5)" |
 | B6 | `listCampaigns` put on `campaign.draft` | `growth-matrix.integration.test.ts` "the matrix covers exactly the 16 Growth routes, each with its permission ..." |
 | B7 | the campaign list ordered oldest first | `list-queries.integration.test.ts` "campaigns of every state, newest first, as summaries; a page ends with the next keyset" |
+
+## 6. Independent review (HIGH, with a security read)
+
+One pass by an independent reviewer on the first three commits. No blocker. Security read: pass (parameterised queries, bounded pages, both reads on `campaign.read`, no personal data in the lists, closed report names, no server prose, no raw HTML, no secret).
+
+| ID | Finding | Resolution |
+| --- | --- | --- |
+| M-1 | The reason of a per-campaign command was kept under a key without the campaign, so an unsent reason followed the person to another campaign | Fixed: the reason of every command on one campaign is keyed by that campaign; browser test "a campaign that changed ..." asserts it |
+| m-1 | The plan, a comment and the stub said the server does not refuse the campaign's creator; it does | Fixed: D-8a, the comment, the refusal's words and the stub (the creator is in its drafter set) |
+| m-2 | An approver whose account id is unknown was told they drafted the campaign | Fixed: its own sentence |
+| m-3 | Start is accepted before the scheduled time and the screen did not say so | Fixed: the start statement names the scheduled time and says the server does not hold the run until then; the version statement reworded. Whether the server should hold it is a Growth question, not set here |
+| m-4 | Older pages collapse on a re-read; an older page's refusal outlived the list it was asked for | Fixed: the refusal is tied to its list; a line says older campaigns are shown until the list is read again |
+| m-5 | The stub accepted a null value for marketing consent, refused an unknown cursor, and adds exactly one to the version per command | Fixed the first two; the third is stated in the stub as not modelled (the client always sends the version it read) |
+| m-6 | No index for the list order; one statement per audience for its criteria | Recorded as G-MGMT-010-3; no migration here |
+| m-7 | An empty "Next step" heading for a reader | Fixed: the section is shown only when it holds something; asserted in the browser |
+| m-8 | DONE without the ledger row | The ledger row and the sync are in the pull request, added once its number exists |
+| m-9 | The precondition copy was off-topic for the run preconditions; a comment claimed the precondition code is read | Fixed: generic copy, comment corrected. `fields` is kept parsed and closed, as on the sibling screens |
+| n-1 | `maxLength` counted UTF-16 units against a code-point rule | Fixed: the rule alone decides |
+| n-2 | A date without a time gave no message | Fixed |
+| n-3 | The audience hint was not tied to its select | Fixed. Full identifiers stay in `title` as on the sibling screens |
+| n-4 | A repeated `limit` or `after` takes the first value; an uppercase cursor is refused | Left: the client sends one lowercase cursor the server gave |
+| n-5 | A campaign committed late by a long transaction can fall inside a page already read | Left: the screen reads again from the top after every command |
+| n-6 | "adds version n + 1" assumes contiguous numbers | Left: true of the server today |

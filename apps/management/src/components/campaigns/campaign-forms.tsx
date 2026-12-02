@@ -24,7 +24,6 @@ import { type CampaignRefusal, campaignCopy } from '../../lib/campaigns/refusals
 import {
   CAMPAIGN_TYPE,
   GATED_ATTRIBUTES,
-  MAX_NAME_LENGTH,
   MAX_REASON_LENGTH,
   OPEN_ATTRIBUTES,
   type OpenAttribute,
@@ -163,9 +162,12 @@ function ReasonCommand<T>({
   send,
   done,
   reasonLabel,
+  scope,
   children,
 }: {
   readonly context: CampaignFormContext;
+  /** The campaign a form belongs to: its reason is never carried to another campaign (review M-1). */
+  readonly scope?: string;
   readonly id: string;
   readonly reportAs: string;
   readonly title: string;
@@ -181,7 +183,9 @@ function ReasonCommand<T>({
   readonly reasonLabel: string;
   readonly children?: ReactNode;
 }) {
-  const [reason, setReason, resetReason] = useDraft(`${CAMPAIGNS_SCOPE}:${id}:reason`);
+  const [reason, setReason, resetReason] = useDraft(
+    `${CAMPAIGNS_SCOPE}:${id}:reason${scope === undefined ? '' : `:${scope}`}`,
+  );
   return (
     <Command<T, CampaignRefusal>
       context={context}
@@ -270,7 +274,6 @@ export function CreateCampaignForm({ context }: { readonly context: CampaignForm
         value={name}
         onChange={setName}
         problem={nameProblem(name)}
-        maxLength={MAX_NAME_LENGTH}
         hint="A name for staff. It is not shown to the people a campaign reaches. No personal data."
       />
     </ReasonCommand>
@@ -370,6 +373,7 @@ export function CriterionForm({
       <label htmlFor={`${id}-target`}>Audience</label>
       <select
         id={`${id}-target`}
+        aria-describedby={`${id}-target-hint`}
         value={existing === undefined ? NEW_AUDIENCE : existing.id}
         onChange={(event) => {
           setTarget(event.target.value);
@@ -382,7 +386,7 @@ export function CriterionForm({
           </option>
         ))}
       </select>
-      <p className="hint">
+      <p className="hint" id={`${id}-target-hint`}>
         An audience that a campaign version already names takes no more criteria, so it is not
         offered here.
       </p>
@@ -393,7 +397,6 @@ export function CriterionForm({
           value={name}
           onChange={setName}
           problem={nameProblem(name)}
-          maxLength={MAX_NAME_LENGTH}
           hint="A name for staff. No personal data."
         />
       ) : null}
@@ -467,6 +470,7 @@ export function VersionForm({
     <ReasonCommand<Campaign>
       context={context}
       id={id}
+      scope={campaign.id}
       reportAs="create_campaign_version"
       operation="createCampaignVersion"
       title="Add a version"
@@ -483,8 +487,8 @@ export function VersionForm({
             ))}
           </ul>
           <p>
-            From then on that audience takes no more criteria. The run is started by staff at the
-            time a second administrator schedules. Nothing is sent by adding a version.
+            From then on that audience takes no more criteria. Nothing is sent by adding a version:
+            a second administrator approves and schedules it, and staff then start the run by hand.
           </p>
         </>
       }
@@ -529,6 +533,7 @@ export function ValidateForm({
     <ReasonCommand<Campaign>
       context={context}
       id={id}
+      scope={campaign.id}
       reportAs="validate_campaign"
       operation="validateCampaign"
       title="Validate and propose for approval"
@@ -580,6 +585,7 @@ export function ApproveForm({
     <ReasonCommand<Campaign>
       context={context}
       id={id}
+      scope={campaign.id}
       reportAs="schedule_campaign"
       operation="scheduleCampaign"
       title="Approve and schedule"
@@ -616,7 +622,7 @@ export function ApproveForm({
         label="Date of the run (UTC)"
         value={date}
         onChange={setDate}
-        problem={date !== '' && time !== '' ? problem : undefined}
+        problem={problem}
       />
       <TextField
         id={`${id}-time`}
@@ -683,10 +689,12 @@ export function RunForm({
   readonly step: RunStep;
 }) {
   const form = RUN_FORMS[step];
+  const scheduledFor = campaign.runs.at(-1)?.scheduled_for;
   return (
     <ReasonCommand<Campaign>
       context={context}
       id={step}
+      scope={campaign.id}
       reportAs={form.reportAs}
       operation={form.operation}
       title={form.title}
@@ -695,9 +703,13 @@ export function RunForm({
         step === 'start' ? (
           <>
             <p data-testid="start-stated">
-              This starts the run of <q>{campaign.display_name}</q> now. The audience is worked out
-              at this moment, and a send is requested only for a person who passes the consent, the
-              preference, the eligibility and the frequency checks at this moment.
+              This starts the run of <q>{campaign.display_name}</q> now
+              {scheduledFor === undefined
+                ? ''
+                : `, whatever the time: the approver scheduled it for ${at(scheduledFor)}, and the server does not hold a run until then`}
+              . The audience is worked out at this moment, and a send is requested only for a person
+              who passes the consent, the preference, the eligibility and the frequency checks at
+              this moment.
             </p>
             <p>{MARKETING_OFF_TEXT}</p>
           </>
