@@ -174,6 +174,10 @@ import {
 import { composeGrowthWorker } from './growth-composition.js';
 import { composeIntelligenceWorker } from './intelligence-composition.js';
 import { composeEmailChannel, emailProviderSection } from './email-composition.js';
+import {
+  composeUnsubscribeLinks,
+  engagementUnsubscribeSection,
+} from './engagement-unsubscribe-config.js';
 import { createEligibilityBlockPort } from './supply-blocks.js';
 import { createRequirementsPort } from './supply-requirements.js';
 import { singleFlightSampler, tickRecorder, workflowHealthSampler } from './telemetry.js';
@@ -347,6 +351,7 @@ export async function startWorker(options: WorkerBootstrapOptions): Promise<void
       fulfillmentMatchingSection,
       emailProviderSection,
       engagementPromotionalSection,
+      engagementUnsubscribeSection,
       paymentsSection,
     ],
   });
@@ -357,6 +362,9 @@ export async function startWorker(options: WorkerBootstrapOptions): Promise<void
     config.engagement_promotional,
     config.runtime.APP_ENV,
   );
+  // FIX-ENG-007 D-10: the unsubscribe link's keyring, lifetime and addresses; a malformed key or
+  // address is refused here, before anything opens. Absent, no promotional email is handed off
+  const unsubscribeLinks = composeUnsubscribeLinks(config.engagement_unsubscribe);
   // FIX-COM-006 Part 2 (P2-D9): the payment provider, refused here before anything opens when
   // PAYMENT_PROVIDER=stripe and the key is missing, malformed or live; `unselected` composes nothing
   const paymentProviders = composeWorkerPayments(config.payments, config.runtime.APP_ENV);
@@ -660,6 +668,10 @@ export async function startWorker(options: WorkerBootstrapOptions): Promise<void
           },
           ...(emailChannel === undefined ? {} : { emailChannel }),
           promotionalDelivery,
+          ...(unsubscribeLinks === undefined ? {} : { unsubscribeLinks }),
+          // FIX-ENG-007 D-11: the opt-out an unsubscribe link asked for reaches Customer & Identity
+          // through its own command, in its own transaction (Engagement never writes `identity`)
+          marketingOptOutRecorder: customerIdentity,
         });
         // FIX-INT-004 D-15: the Intelligence consumers (projection, evaluation, withdrawal, erasure)
         // and its two jobs over the worker's outbox; the consent read runs on the DECISION pool and
@@ -850,6 +862,8 @@ export async function startWorker(options: WorkerBootstrapOptions): Promise<void
           // FIX-ENG-004 D-9, D-10: the first in-app send (and the stale-SENT check), and the retry
           engagement.sendNotificationJob,
           engagement.retryDeliveryJob,
+          // FIX-ENG-007 D-11: forwards each unsubscribe link's opt-out to Customer & Identity
+          engagement.marketingOptOutForwardJob,
           // FIX-GROW-004 D-10: EvaluateCampaignAudience and ProcessCampaignRecipients
           growth.evaluateCampaignAudienceJob,
           growth.processCampaignRecipientsJob,

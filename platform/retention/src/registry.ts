@@ -813,6 +813,13 @@ export const RETENTION_CLASSES: RetentionRegistry = Object.freeze([
     'One row per Growth campaign send request (FIX-ENG-007 D-3, D-5): the campaign recipient, source event, campaign and run ids (bare Growth identifiers), the recipient user, the campaign type and the settled outcome; no address and no message text.',
     `Kept while the campaign recipient is kept, and deleted only by account erasure; how long beyond that is OD-W7-14 with the other engagement records and OD-W9-21 for promotional evidence (FIX-ENG-007 D-14, founder with counsel). ${OD_W7_14_PLACEHOLDER}`,
   ),
+  engagementRecord(
+    'engagement-marketing-opt-out-request',
+    'engagement.marketing_opt_out_requests',
+    'CONFIDENTIAL',
+    'One row per person who used a marketing unsubscribe link (FIX-ENG-007 D-11): the user, when the link was used, and when the opt-out reached Customer & Identity; no token, no address and no message text.',
+    `Kept as the evidence that an opt-out was honoured, and deleted only by account erasure; how long beyond that is OD-W7-14 with the other engagement records and OD-W9-21 for promotional evidence (FIX-ENG-007 D-14, founder with counsel). ${OD_W7_14_PLACEHOLDER}`,
+  ),
   Object.freeze({
     id: 'engagement-aggregate-operation',
     owner: ENGAGEMENT_OWNER,

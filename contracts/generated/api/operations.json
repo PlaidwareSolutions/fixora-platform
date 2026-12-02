@@ -1390,6 +1390,45 @@
       ]
     },
     {
+      "operationId": "unsubscribeFromMarketing",
+      "method": "POST",
+      "path": "/api/v1/engagement/unsubscribe",
+      "security": [],
+      "idempotent": false,
+      "versioned": false,
+      "stream": false,
+      "errorCodes": [
+        "API_BODY_INVALID_JSON",
+        "API_BODY_TOO_LARGE",
+        "API_REQUEST_TIMEOUT",
+        "API_UNSUPPORTED_MEDIA_TYPE",
+        "DATABASE_COMMIT_UNKNOWN",
+        "DATABASE_SERIALIZATION_FAILURE",
+        "DATABASE_STATEMENT_FAILED",
+        "DATABASE_UNAVAILABLE",
+        "ENGAGEMENT_UNSUBSCRIBE_LINK_INVALID",
+        "INTERNAL_UNEXPECTED"
+      ]
+    },
+    {
+      "operationId": "unsubscribeFromMarketingOneClick",
+      "method": "POST",
+      "path": "/api/v1/engagement/unsubscribe/one-click",
+      "security": [],
+      "idempotent": false,
+      "versioned": false,
+      "stream": false,
+      "errorCodes": [
+        "API_REQUEST_TIMEOUT",
+        "DATABASE_COMMIT_UNKNOWN",
+        "DATABASE_SERIALIZATION_FAILURE",
+        "DATABASE_STATEMENT_FAILED",
+        "DATABASE_UNAVAILABLE",
+        "ENGAGEMENT_UNSUBSCRIBE_LINK_INVALID",
+        "INTERNAL_UNEXPECTED"
+      ]
+    },
+    {
       "operationId": "acceptHouseholdInvitation",
       "method": "POST",
       "path": "/api/v1/household-invitations/{invitationId}/accept",

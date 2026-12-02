@@ -3645,6 +3645,14 @@ export type UnreadNotificationCountResponse = {
   readonly unread_count: number;
 };
 
+export type MarketingUnsubscribeRequest = {
+  readonly token: string;
+};
+
+export type MarketingUnsubscribeResponse = {
+  readonly unsubscribed: boolean;
+};
+
 /** A notification command at the version the client read (FIX-API-004). */
 export type NotificationVersionRequest = {
   readonly expected_version: number;
@@ -4826,6 +4834,18 @@ export interface OperationTypes {
     readonly query: undefined;
     readonly body: SubmitDiagnosticCaseRequest;
     readonly data: SubmittedDiagnosticCaseResponse;
+  };
+  readonly unsubscribeFromMarketing: {
+    readonly params: undefined;
+    readonly query: undefined;
+    readonly body: MarketingUnsubscribeRequest;
+    readonly data: MarketingUnsubscribeResponse;
+  };
+  readonly unsubscribeFromMarketingOneClick: {
+    readonly params: undefined;
+    readonly query: { readonly token: string; };
+    readonly body: undefined;
+    readonly data: MarketingUnsubscribeResponse;
   };
   readonly acceptHouseholdInvitation: {
     readonly params: { readonly invitationId: string; };

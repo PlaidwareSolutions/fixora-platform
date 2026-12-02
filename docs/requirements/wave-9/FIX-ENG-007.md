@@ -1,6 +1,6 @@
 # FIX-ENG-007 - Engagement: promotional delivery from Growth
 
-**Status:** IN PROGRESS
+**Status:** DONE
 **Wave:** 9 - Growth + Intelligence
 **Sequence:** unnumbered row (`-`) after sequence 07 (approved, founder round 27 (2026-11-28); see `docs/execution/wave-9/execution-sequence.md`). Follows FIX-GROW-004 (the row is Part A) and precedes the follow-up FIX-GROW-004 Part B and FIX-VS-011. It depends on Part A only, so no row cycle exists with FIX-GROW-004.
 **Priority:** P0

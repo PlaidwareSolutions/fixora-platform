@@ -22,6 +22,7 @@ import { type Outbox, createOutbox } from '@fixora/platform-outbox';
 import {
   type ContactFactsAnswer,
   type EngagementApplication,
+  type EngagementApplicationDeps,
   type EngagementWorker,
   type NoticeRecipientsPort,
   type PromotionalContactPolicyPort,
@@ -85,6 +86,11 @@ export function newWorld(
     readonly promotionalDelivery?: PromotionalDeliveryMode;
     /** FIX-ENG-007 D-4 step 5: absent, the policy is undecided (`null`). */
     readonly promotionalPolicy?: PromotionalContactPolicyPort;
+    /** FIX-ENG-007 Part B: the unsubscribe links, the opt-out port, the email channel and address. */
+    readonly extra?: Pick<
+      EngagementApplicationDeps,
+      'unsubscribeLinks' | 'marketingOptOut' | 'emailChannel' | 'deliveryAddress'
+    >;
   } = {},
 ): World {
   const answers = new Map<string, ContactFactsAnswer | Error>();
@@ -125,6 +131,7 @@ export function newWorld(
     ...(options.promotionalPolicy === undefined
       ? {}
       : { promotionalPolicy: options.promotionalPolicy }),
+    ...(options.extra ?? {}),
   };
   Object.assign(world, {
     app: composeEngagementApplication({ ...deps, database: database() }),

@@ -69,6 +69,10 @@ import {
   updateCommunicationPreference,
 } from '../application/commands/communication-preference.js';
 import {
+  type RecordMarketingOptOutInput,
+  recordMarketingOptOut,
+} from '../application/commands/marketing-opt-out.js';
+import {
   CONTACT_ADDRESS_SET,
   type SetContactAddressInput,
   type VerifyContactAddressInput,
@@ -361,6 +365,11 @@ export type {
   VerifyContactAddressInput,
 } from '../application/commands/contact-addresses.js';
 export { VERIFY_CONTACT_ADDRESS_SYSTEM_ACTOR_KEYS } from '../application/commands/contact-addresses.js';
+export {
+  RECORD_MARKETING_OPT_OUT_SYSTEM_ACTOR_KEYS,
+  type MarketingOptOutDto,
+  type RecordMarketingOptOutInput,
+} from '../application/commands/marketing-opt-out.js';
 export type { ContactAddressesDto } from '../application/queries/contact-addresses.js';
 export {
   ACCOUNT_CLOSE,
@@ -561,6 +570,11 @@ export interface CustomerIdentityCommands {
     VerifyContactAddressInput,
     Awaited<ReturnType<typeof verifyContactAddress>>
   >;
+  /** `RecordMarketingOptOut` (FIX-ENG-007 H-4): Engagement's opt-out forward job only, no route. */
+  readonly recordMarketingOptOut: Command<
+    RecordMarketingOptOutInput,
+    Awaited<ReturnType<typeof recordMarketingOptOut>>
+  >;
   readonly assignRole: Command<AssignRoleCommandInput, Awaited<ReturnType<typeof assignRole>>>;
   readonly revokeRole: Command<RevokeRoleCommandInput, Awaited<ReturnType<typeof revokeRole>>>;
   /** `ProposeRoleChange` (FIX-ID-009 D-12): a staff role change, waiting for a second person. */
@@ -752,6 +766,7 @@ export function createCustomerIdentityApplication(
     updateCommunicationPreference: (tx, input) => updateCommunicationPreference(runtime, tx, input),
     setContactAddress: (tx, input) => setContactAddress(runtime, tx, input),
     verifyContactAddress: (tx, input) => verifyContactAddress(runtime, tx, input),
+    recordMarketingOptOut: (tx, input) => recordMarketingOptOut(runtime, tx, input),
     assignRole: (tx, input) => assignRole(runtime, tx, input),
     revokeRole: (tx, input) => revokeRole(runtime, tx, input),
     proposeRoleChange: (tx, input) => proposeRoleChange(runtime, tx, input),
@@ -901,6 +916,16 @@ export interface CustomerIdentityWorker {
   }) => Promise<ExportCleanupSummary>;
   /** `ExpireOrganizationInvitations`; present only when the lifetime setting is (FIX-ID-007 AC-06). */
   readonly organizationInvitationExpiryJob?: ScheduledJob;
+  /**
+   * `RecordMarketingOptOut` (FIX-ENG-007 H-4) in a transaction of its own, for the composition's
+   * adapter of Engagement's `MarketingOptOut` port. Engagement's forward job calls it while holding
+   * no transaction, so the call never waits on a connection its caller holds (ADR-0011 P1).
+   */
+  readonly recordMarketingOptOut: (
+    actor: unknown,
+    userId: string,
+    request: { readonly operationId: string; readonly occurredAt: Date },
+  ) => Promise<Awaited<ReturnType<typeof recordMarketingOptOut>>>;
 }
 
 /**
@@ -955,6 +980,19 @@ export function createCustomerIdentityWorker(
     }) => runExportObjectCleanupPass(runtime, database, passOptions),
     runErasureHardDeletePass: (passOptions: ErasureHardDeleteOptions) =>
       runErasureHardDeletePass(runtime, database, passOptions),
+    recordMarketingOptOut: (
+      actor: unknown,
+      userId: string,
+      request: { readonly operationId: string; readonly occurredAt: Date },
+    ) =>
+      database.transaction((tx) =>
+        recordMarketingOptOut(runtime, tx, {
+          actor,
+          userId,
+          operationId: request.operationId,
+          occurredAt: request.occurredAt,
+        }),
+      ),
     accountDeletionJob: createAccountDeletionWorkflowJob({
       runtime,
       database,

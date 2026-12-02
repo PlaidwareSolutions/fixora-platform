@@ -32750,6 +32750,133 @@
         ]
       }
     },
+    "/api/v1/engagement/unsubscribe": {
+      "post": {
+        "operationId": "unsubscribeFromMarketing",
+        "summary": "Unsubscribe from marketing messages",
+        "description": "UnsubscribeFromMarketing (FIX-ENG-007 plan D-10): applies the unsubscribe link of one promotional message. Anonymous: the signed token is the whole authority and names no person. A valid token stops every later promotional message to that person on every channel and records the opt-out; service messages are untouched. The answer is the same whether this is the first use or a repeat. Every refused token (malformed, forged, expired, unknown, issued before a later opt-in) answers the one ENGAGEMENT_UNSUBSCRIBE_LINK_INVALID with no details. A GET changes nothing and is not routed.",
+        "security": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MarketingUnsubscribeRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data",
+                    "meta"
+                  ],
+                  "additionalProperties": false,
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/MarketingUnsubscribeResponse"
+                    },
+                    "meta": {
+                      "$ref": "#/components/schemas/ResponseMeta"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        },
+        "x-fixora-error-codes": [
+          "API_BODY_INVALID_JSON",
+          "API_BODY_TOO_LARGE",
+          "API_REQUEST_TIMEOUT",
+          "API_UNSUPPORTED_MEDIA_TYPE",
+          "DATABASE_COMMIT_UNKNOWN",
+          "DATABASE_SERIALIZATION_FAILURE",
+          "DATABASE_STATEMENT_FAILED",
+          "DATABASE_UNAVAILABLE",
+          "ENGAGEMENT_UNSUBSCRIBE_LINK_INVALID",
+          "INTERNAL_UNEXPECTED"
+        ]
+      }
+    },
+    "/api/v1/engagement/unsubscribe/one-click": {
+      "post": {
+        "operationId": "unsubscribeFromMarketingOneClick",
+        "summary": "Unsubscribe from marketing messages (one click)",
+        "description": "UnsubscribeFromMarketing as the one-click endpoint a promotional email names in List-Unsubscribe (RFC 8058; FIX-ENG-007 plan D-10, hand-off H-7): the token travels in the query and the form body a mail provider posts is not read. Anonymous. Same effect, same fixed answer and same single refusal as unsubscribeFromMarketing.",
+        "security": [],
+        "parameters": [
+          {
+            "name": "token",
+            "in": "query",
+            "required": true,
+            "description": "The unsubscribe token of the promotional message, exactly as issued.",
+            "schema": {
+              "type": "string",
+              "maxLength": 512
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data",
+                    "meta"
+                  ],
+                  "additionalProperties": false,
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/MarketingUnsubscribeResponse"
+                    },
+                    "meta": {
+                      "$ref": "#/components/schemas/ResponseMeta"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        },
+        "x-fixora-error-codes": [
+          "API_REQUEST_TIMEOUT",
+          "DATABASE_COMMIT_UNKNOWN",
+          "DATABASE_SERIALIZATION_FAILURE",
+          "DATABASE_STATEMENT_FAILED",
+          "DATABASE_UNAVAILABLE",
+          "ENGAGEMENT_UNSUBSCRIBE_LINK_INVALID",
+          "INTERNAL_UNEXPECTED"
+        ]
+      }
+    },
     "/api/v1/notifications": {
       "get": {
         "operationId": "listNotifications",
@@ -58326,6 +58453,33 @@
           "unread_count": {
             "type": "integer",
             "minimum": 0
+          }
+        }
+      },
+      "MarketingUnsubscribeRequest": {
+        "type": "object",
+        "required": [
+          "token"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "token": {
+            "type": "string",
+            "maxLength": 512,
+            "description": "The unsubscribe token of the promotional message, exactly as issued."
+          }
+        }
+      },
+      "MarketingUnsubscribeResponse": {
+        "type": "object",
+        "required": [
+          "unsubscribed"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "unsubscribed": {
+            "type": "boolean",
+            "description": "Always true: the person receives no further marketing messages."
           }
         }
       },

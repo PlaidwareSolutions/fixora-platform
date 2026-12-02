@@ -503,3 +503,11 @@ Passkey registration and removal happen at the identity provider, so the API off
 
 - **Section 8, Query Contract.** `ListRoles` (staff holding `role-assignment.read`) answers every role of the catalog, by key, with its kind (`customer`, `partner` or `staff`) and the scope type it is assigned at; no personal data. It writes one audit row (`identity.role.list`) naming the count. It lets a staff screen offer only the roles the server lists (ADR-0012 R10: roles are data).
 - **Requirements.** FIX-MGMT-012 implements it with the access screens.
+
+# Amendment 2026-12-02: The marketing opt-out of an unsubscribe link (FIX-ENG-007 Part B)
+
+**Recorded by the FIX-ENG-007 plan (`docs/implementation/FIX-ENG-007-plan.md`, decision D-11, hand-off H-4 item 3) under the owner's standing delegation for specification amendments (2026-11-03). The text above is unchanged; no founder, legal or commercial value is set.**
+
+- **Section 7, Command contract.** `RecordMarketingOptOut` (Mutation, system actor `engagement.marketing-opt-out-forward` only; no route) switches a person's `marketing` communication preference off on every channel where it is on and was last changed at or before the instant the person used an unsubscribe link. It writes one audit row (`identity.communication_preference.marketing-opt-out`) and one `COMMUNICATION_PREFERENCE_CHANGED` event per preference it changed, in its own transaction. A repeat, an unknown person and a preference the person switched on after that instant are left alone and answer unchanged. It never touches the marketing consent record (withdrawing a consent stays the person's own act, FD-14 statement 1) or another topic.
+- **Section 14, Dependencies.** Engagement calls it through its `MarketingOptOut` port (ADR-0011 amendment of 2026-12-02); Customer & Identity declares no port on Engagement.
+- **Requirements.** FIX-ENG-007 Part B implements it, built in that pull request as the minimum supporting work the plan's hand-off H-4 item 3 named.

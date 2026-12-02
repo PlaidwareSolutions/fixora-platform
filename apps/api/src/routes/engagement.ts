@@ -13,7 +13,13 @@ import {
   REVIEW_SUBMIT,
   SUPPRESSION_CREATE,
 } from '@fixora/domain-engagement/application';
-import { VERSION_CONFLICT } from '@fixora/platform-database';
+import {
+  DATABASE_COMMIT_UNKNOWN,
+  DATABASE_SERIALIZATION_FAILURE,
+  DATABASE_STATEMENT_FAILED,
+  DATABASE_UNAVAILABLE,
+  VERSION_CONFLICT,
+} from '@fixora/platform-database';
 import { AUTH_FORBIDDEN } from '@fixora/platform-auth';
 import { AppError, type ErrorDefinition, isAppError } from '@fixora/platform-errors';
 import type { JsonValue } from '@fixora/shared-types';
@@ -59,6 +65,7 @@ function error(code: string): ErrorDefinition {
 }
 const REQUEST_INVALID = error('ENGAGEMENT_REQUEST_INVALID');
 const NOT_PERMITTED = error('ENGAGEMENT_ACTOR_NOT_PERMITTED');
+const UNSUBSCRIBE_LINK_INVALID = error('ENGAGEMENT_UNSUBSCRIBE_LINK_INVALID');
 
 function requestInvalid(fields: readonly string[]): AppError {
   return new AppError(REQUEST_INVALID, { details: { fields: [...fields] } });
@@ -171,7 +178,64 @@ export function engagementRoutes(options: EngagementRoutesOptions): RouteDefinit
     });
   }
 
+  // FIX-ENG-007 plan D-10, D-16: the marketing unsubscribe link. Anonymous (the person may not be
+  // signed in; the signed token is the whole authority), composed in every environment (a link
+  // already sent must keep working). The command verifies the token before any statement and runs
+  // in its own transaction; whatever it refuses, and a body that is not `{ token }`, answers the one
+  // `ENGAGEMENT_UNSUBSCRIBE_LINK_INVALID`, and a new or repeated success answers one fixed body, so
+  // nothing tells whether a person or a notice exists. The token is never logged: the request line
+  // records the route pattern, never the body or the query.
+  const UNSUBSCRIBED = Object.freeze({ unsubscribed: true });
+  // the command's own transaction can answer these (an anonymous route has no request transaction)
+  const UNSUBSCRIBE_ERRORS = [
+    UNSUBSCRIBE_LINK_INVALID,
+    DATABASE_UNAVAILABLE,
+    DATABASE_STATEMENT_FAILED,
+    DATABASE_SERIALIZATION_FAILURE,
+    DATABASE_COMMIT_UNKNOWN,
+  ];
+  const unsubscribe = async (token: unknown): Promise<ApiResponse> => {
+    await options.application.unsubscribeFromMarketing({ token });
+    return ok(UNSUBSCRIBED);
+  };
+  const unsubscribeRoutes = [
+    defineRoute({
+      method: 'POST',
+      path: `${API_PREFIX}/engagement/unsubscribe`,
+      operationId: 'unsubscribeFromMarketing',
+      auth: 'anonymous',
+      body: 'json',
+      errors: UNSUBSCRIBE_ERRORS,
+      handle: (request) => {
+        const body: unknown = request.body;
+        const token =
+          typeof body === 'object' &&
+          body !== null &&
+          !Array.isArray(body) &&
+          Object.keys(body).length === 1
+            ? (body as Record<string, unknown>).token
+            : undefined;
+        return unsubscribe(token);
+      },
+    }),
+    // RFC 8058: the `List-Unsubscribe` header names this endpoint with the token in the query; a
+    // mail provider posts `List-Unsubscribe=One-Click` as a form body, which is not read. A `GET`
+    // is not routed: reading a link never changes anything (link scanners prefetch).
+    defineRoute({
+      method: 'POST',
+      path: `${API_PREFIX}/engagement/unsubscribe/one-click`,
+      operationId: 'unsubscribeFromMarketingOneClick',
+      auth: 'anonymous',
+      errors: UNSUBSCRIBE_ERRORS,
+      handle: (request) => {
+        const tokens = request.query.getAll('token');
+        return unsubscribe(tokens.length === 1 ? tokens[0] : undefined);
+      },
+    }),
+  ];
+
   return [
+    ...unsubscribeRoutes,
     // ---- the recipient's inbox (outline A-3; specification section 13) -------------------------
     route({
       method: 'GET',

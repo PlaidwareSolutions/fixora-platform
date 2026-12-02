@@ -16,6 +16,7 @@ const EMPTY: EmailProviderConfig = {
   EMAIL_PROVIDER_WEBHOOK_TOLERANCE_SECONDS: undefined,
   EMAIL_PROVIDER_DAILY_SEND_LIMIT: undefined,
   EMAIL_PROVIDER_MONTHLY_SEND_LIMIT: undefined,
+  EMAIL_PROVIDER_MARKETING_FROM_ADDRESS: undefined,
 };
 const base: EmailProviderConfig = EMPTY;
 const resend = (extra: Partial<EmailProviderConfig> = {}): EmailProviderConfig => ({
@@ -117,5 +118,35 @@ describe('FIX-ENG-006: the emailProvider section (plan D-4, D-9, D-14)', () => {
     expect(daily.parse('101').ok).toBe(false);
     expect(monthly.parse('3000').ok).toBe(true);
     expect(monthly.parse('3001').ok).toBe(false);
+  });
+
+  test('FIX-ENG-007 D-12: the marketing sender is optional, apart from the service one and never on plaidware.com', () => {
+    const none = emailSenderSelectionFrom(resend(), true);
+    expect(none.provider === 'resend' && none.marketingFrom).toBeNull();
+    const set = emailSenderSelectionFrom(
+      resend({ EMAIL_PROVIDER_MARKETING_FROM_ADDRESS: 'news@offers.fixora.example' }),
+      true,
+    );
+    expect(set.provider === 'resend' && set.marketingFrom).toBe('news@offers.fixora.example');
+    for (const bad of [
+      'News <news@offers.fixora.example>',
+      'news@plaidware.com',
+      'news@mail.plaidware.com',
+      'notices@send.fixora.example', // the service sender
+    ]) {
+      expect(
+        findings(() =>
+          emailSenderSelectionFrom(resend({ EMAIL_PROVIDER_MARKETING_FROM_ADDRESS: bad }), true),
+        ),
+        bad,
+      ).toEqual(['CONFIG_INVALID EMAIL_PROVIDER_MARKETING_FROM_ADDRESS']);
+    }
+    // none composes nothing, whatever the marketing address says
+    expect(
+      emailSenderSelectionFrom(
+        { ...base, EMAIL_PROVIDER_MARKETING_FROM_ADDRESS: 'news@plaidware.com' },
+        false,
+      ),
+    ).toEqual({ provider: 'none' });
   });
 });
