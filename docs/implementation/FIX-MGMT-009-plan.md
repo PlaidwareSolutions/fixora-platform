@@ -141,3 +141,7 @@ Accepted, not changed:
 - **M3 (a domain unit test of the `FOR SHARE` read).** The read is the consumers' call, written the same way; the integration suite proves the revoked-entitlement refusal.
 - **N2.** `sendTestDelivery` declares `INTEGRATION_IDEMPOTENCY_MISMATCH` through the shared write list; harmless.
 
+
+## 8. Integration with FIX-MGMT-014 (2026-12-02, pull request #619)
+
+FIX-MGMT-014 merged first and made `operation` and `reason` required on every Management command, with the reason and the sign-in rule stated once by the shared confirmation. #619 (which replaces #591) applies it here: each partner and integration command names its contract operation and its reason (the entitlement reason, the move reason code, the resolution code; `null` for the commands that take none), the screen's own power-action sentence is removed in favour of the shared one, and the fifteen Ecosystem operations this application forwards join `POWER_OPERATIONS`. The server's pinned list (`apps/api/src/pins/power-actions.txt`) gains the three Part 2 routes that were added after it was pinned: `grantPartnerEntitlementV2`, `revokePartnerEntitlementV2` and `sendTestDelivery` (all three already declared a recent sign-in). Management typecheck, unit (394) and the partners browser suite (12) pass.

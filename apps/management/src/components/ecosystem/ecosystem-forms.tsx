@@ -10,6 +10,7 @@ import {
 } from '../common/command';
 import { useDraft } from '../../lib/commands/use-draft';
 import type { ActionReportNames } from '../../lib/commands/use-action';
+import type { ManagementOperation } from '../../lib/commands/power-actions';
 import {
   addressProblem,
   endpointName,
@@ -47,9 +48,9 @@ import type { EcosystemRefusal } from '../../lib/ecosystem/refusals';
 
 /**
  * The partner and integration commands as confirmed forms (FIX-MGMT-009 D-4, D-5). Each states what
- * it will change before anything is sent; each is a staff power action, so the statement says a
- * sign-in from the last 15 minutes is needed, and a refusal for it opens the sign-in in place,
- * keeping what was typed. No form has a secret field (D-6): a credential is named by its Railway
+ * it will change before anything is sent; each is a staff power action, so the shared confirmation
+ * (FIX-MGMT-014 D-1) states the reason recorded and the sign-in rule, and a refusal for a fresh
+ * sign-in opens the sign-in in place, keeping what was typed. No form has a secret field (D-6): a credential is named by its Railway
  * variable, never typed.
  */
 
@@ -68,9 +69,6 @@ function Command<T>(
 ) {
   return <CommonCommand<T, EcosystemRefusal> {...props} reports={PARTNER_REPORTS} />;
 }
-
-const POWER =
-  'This is a power action: the server asks for a sign-in from the last 15 minutes, and if yours is older you are asked to sign in again first; what you typed is kept.';
 
 const after = (status: Pick<IntegrationStatusResponse, 'state' | 'version'>): string =>
   `It is now ${status.state} (version ${String(status.version)}).`;
@@ -153,6 +151,8 @@ export function CreatePartnerForm({ context }: { readonly context: FormContext }
       context={context}
       id="create-partner"
       reportAs="create_partner"
+      operation={'createPartner'}
+      reason={null}
       title="Create a partner"
       level={2}
       statement={
@@ -163,7 +163,6 @@ export function CreatePartnerForm({ context }: { readonly context: FormContext }
             carry and cannot be changed afterwards. Only the scripted test partner exists in this
             wave: create no real partner here.
           </p>
-          <p>{POWER}</p>
         </>
       }
       valid={isLabel(key) && isDisplayName(name)}
@@ -220,6 +219,8 @@ export function GrantEntitlementForm({
       context={context}
       id={id}
       reportAs="grant_entitlement"
+      operation={'grantPartnerEntitlementV2'}
+      reason={reason}
       title={`Grant an entitlement to ${partnerName}`}
       level={3}
       statement={
@@ -231,7 +232,6 @@ export function GrantEntitlementForm({
             go to the partner&apos;s endpoints. Nothing about customers, their homes or their jobs
             is on the list.
           </p>
-          <p>{POWER}</p>
         </>
       }
       valid={chosen !== undefined && isReason(reason)}
@@ -291,6 +291,8 @@ export function RevokeEntitlementForm({
       context={context}
       id={id}
       reportAs="revoke_entitlement"
+      operation={'revokePartnerEntitlementV2'}
+      reason={reason}
       title={`Revoke ${entitlement.entitlement_key} from ${partnerName}`}
       level={4}
       statement={
@@ -300,7 +302,6 @@ export function RevokeEntitlementForm({
             reason <code data-testid={`${id}-reason`}>{reason}</code>. Deliveries of it to the
             partner stop.
           </p>
-          <p>{POWER}</p>
         </>
       }
       valid={isReason(reason)}
@@ -342,6 +343,8 @@ export function CreateIntegrationForm({
       context={context}
       id={id}
       reportAs="create_integration"
+      operation={'createIntegration'}
+      reason={null}
       title={`Add an integration to ${partnerName}`}
       level={3}
       statement={
@@ -351,7 +354,6 @@ export function CreateIntegrationForm({
             <code data-testid={`${id}-key`}>{key}</code>. Nothing is sent to the partner until it is
             configured, tested and activated.
           </p>
-          <p>{POWER}</p>
         </>
       }
       valid={isLabel(key)}
@@ -392,6 +394,8 @@ export function ConfigureForm({
       context={context}
       id={id}
       reportAs="configure_integration"
+      operation={'configureIntegration'}
+      reason={null}
       title={`Configure ${integration.adapter_key}`}
       level={4}
       statement={
@@ -400,7 +404,6 @@ export function ConfigureForm({
             This moves {integration.adapter_key} from {integration.state} to CONFIGURED. It needs at
             least one credential reference; it sends nothing to the partner. A test comes next.
           </p>
-          <p>{POWER}</p>
         </>
       }
       valid
@@ -427,6 +430,8 @@ export function TestForm({
       context={context}
       id={id}
       reportAs="test_integration"
+      operation={'testIntegration'}
+      reason={null}
       title={`Test the connection of ${integration.adapter_key}`}
       level={4}
       statement={
@@ -436,7 +441,6 @@ export function TestForm({
             TESTING, ready to activate; a refusal or an unclear answer moves it to FAILED. An
             unclear answer is never a pass.
           </p>
-          <p>{POWER}</p>
         </>
       }
       valid
@@ -463,6 +467,8 @@ export function ActivateForm({
       context={context}
       id={id}
       reportAs="activate_integration"
+      operation={'activateIntegration'}
+      reason={null}
       title={`Activate ${integration.adapter_key}`}
       level={4}
       statement={
@@ -472,7 +478,6 @@ export function ActivateForm({
             entitled to start going to its endpoints. The server allows it only on the pass of the
             last test.
           </p>
-          <p>{POWER}</p>
         </>
       }
       valid
@@ -507,6 +512,12 @@ const MOVE_TEXT: Readonly<
   },
 });
 
+const MOVE_OPERATION: Readonly<Record<ReasonedMove, ManagementOperation>> = Object.freeze({
+  degrade: 'degradeIntegration',
+  recover: 'recoverIntegration',
+  disable: 'disableIntegration',
+});
+
 /** `degradeIntegration`, `recoverIntegration`, `disableIntegration`: staff moves with a reason. */
 export function ReasonedMoveForm({
   context,
@@ -525,6 +536,8 @@ export function ReasonedMoveForm({
       context={context}
       id={id}
       reportAs={`${move}_integration`}
+      operation={MOVE_OPERATION[move]}
+      reason={reason}
       title={`${text.verb} ${integration.adapter_key}`}
       level={4}
       statement={
@@ -533,7 +546,6 @@ export function ReasonedMoveForm({
             This moves {integration.adapter_key} from {integration.state} to {text.to} with the
             reason <code data-testid={`${id}-reason`}>{reason}</code>. {text.effect}
           </p>
-          <p>{POWER}</p>
         </>
       }
       valid={isReason(reason)}
@@ -571,6 +583,8 @@ export function RegisterEndpointForm({
       context={context}
       id={id}
       reportAs="register_endpoint"
+      operation={'registerWebhookEndpoint'}
+      reason={null}
       title={`Register a webhook endpoint for ${integration.adapter_key}`}
       level={4}
       statement={
@@ -580,7 +594,6 @@ export function RegisterEndpointForm({
             {integration.adapter_key}. The server checks the destination first and refuses an
             address it does not allow. Afterwards only the scheme and host are shown.
           </p>
-          <p>{POWER}</p>
         </>
       }
       valid={isEndpointAddress(url)}
@@ -621,6 +634,8 @@ export function RetireEndpointForm({
       context={context}
       id={id}
       reportAs="retire_endpoint"
+      operation={'retireWebhookEndpoint'}
+      reason={null}
       title={`Retire the endpoint ${endpointName(endpoint)}`}
       level={4}
       statement={
@@ -629,7 +644,6 @@ export function RetireEndpointForm({
             This retires the endpoint {endpointName(endpoint)} of {integration.adapter_key}: nothing
             more is delivered to it. The server refuses while a signing reference still names it.
           </p>
-          <p>{POWER}</p>
         </>
       }
       valid
@@ -662,6 +676,8 @@ export function SendTestDeliveryForm({
       context={context}
       id={id}
       reportAs="send_test_delivery"
+      operation={'sendTestDelivery'}
+      reason={null}
       title={`Send a test delivery to ${endpointName(endpoint)}`}
       level={4}
       statement={
@@ -671,7 +687,6 @@ export function SendTestDeliveryForm({
             endpoint {endpointName(endpoint)}. It is sent like any other delivery, so it may take a
             moment, and it is retried if the partner does not answer. Nothing else changes.
           </p>
-          <p>{POWER}</p>
         </>
       }
       valid
@@ -720,6 +735,8 @@ export function RotateCredentialForm({
       context={context}
       id={id}
       reportAs="rotate_credential"
+      operation={'rotateIntegrationCredential'}
+      reason={null}
       title={`Add or retire a credential reference of ${integration.adapter_key}`}
       level={4}
       statement={
@@ -743,7 +760,6 @@ export function RotateCredentialForm({
             On an active integration the server refuses to leave a purpose without a reference, and
             refuses a variable it cannot find.
           </p>
-          <p>{POWER}</p>
         </>
       }
       valid={valid}
@@ -851,6 +867,8 @@ export function ResolveItemForm({
       context={context}
       id={id}
       reportAs="resolve_item"
+      operation={'resolveAttentionItem'}
+      reason={code}
       title={`Resolve this ${kind} item`}
       level={4}
       statement={
@@ -860,7 +878,6 @@ export function ResolveItemForm({
             <code data-testid={`${id}-code`}>{code}</code>. It records that a person dealt with it;
             it changes no delivery, integration or identifier by itself.
           </p>
-          <p>{POWER}</p>
         </>
       }
       valid={isReason(code)}

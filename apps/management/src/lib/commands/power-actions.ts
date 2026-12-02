@@ -12,22 +12,37 @@ import type { FORWARDED_OPERATION_IDS } from '../server/forwarded-operations';
 export type ManagementOperation = (typeof FORWARDED_OPERATION_IDS)[number];
 
 export const POWER_OPERATIONS: ReadonlySet<ManagementOperation> = new Set<ManagementOperation>([
+  'activateIntegration',
   'activatePolicyVersion',
   'approvePolicyVersion',
   'approveRoleChange',
   'assignRole',
   'closeUserAccount',
+  'configureIntegration',
+  'createIntegration',
+  'createPartner',
   'createSkill',
   'createTrade',
+  'degradeIntegration',
+  'disableIntegration',
+  'grantPartnerEntitlementV2',
   'proposeRoleChange',
+  'recoverIntegration',
+  'registerWebhookEndpoint',
   'reinstateUser',
+  'resolveAttentionItem',
   'retirePolicyVersion',
   'retireSkill',
   'retireTrade',
+  'retireWebhookEndpoint',
   'revealAuditEvent',
   'revealUserContactDetails',
+  'revokePartnerEntitlementV2',
   'revokeRole',
+  'rotateIntegrationCredential',
+  'sendTestDelivery',
   'suspendUser',
+  'testIntegration',
 ]);
 
 export const isPowerAction = (operation: ManagementOperation): boolean =>
