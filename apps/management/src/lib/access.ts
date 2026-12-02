@@ -118,6 +118,14 @@ export const FEATURE_FLAG_READ_PERMISSION = 'feature-flag.read';
  */
 export const AI_ROLLOUT_READ_PERMISSION = 'ai-rollout.read';
 
+/**
+ * The campaign screens' key (FIX-MGMT-010 D-1; FIX-GROW-002): `campaign.read` (`listCampaigns`,
+ * `listAudiences`, `getCampaign`, `getCampaignRun`), held by the platform administrator role only
+ * (OD-W9-06). Draft, approve and run check their own keys (`src/lib/campaigns/rules.ts`); each
+ * route authorises again.
+ */
+export const CAMPAIGN_READ_PERMISSION = 'campaign.read';
+
 export const NAVIGATION: readonly NavEntry[] = Object.freeze([
   Object.freeze({
     label: 'Management home',
@@ -153,6 +161,11 @@ export const NAVIGATION: readonly NavEntry[] = Object.freeze([
     label: 'AI versions',
     path: '/manage/ai',
     permission: AI_ROLLOUT_READ_PERMISSION,
+  }),
+  Object.freeze({
+    label: 'Campaigns',
+    path: '/manage/campaigns',
+    permission: CAMPAIGN_READ_PERMISSION,
   }),
   Object.freeze({
     label: 'Accounts and access',

@@ -1,6 +1,6 @@
 # FIX-MGMT-010 - Campaign/growth configuration
 
-**Status:** READY
+**Status:** DONE
 **Wave:** 9 - Growth + Intelligence
 **Sequence:** 10 of 16 (approved, founder round 27 (2026-11-28); see `docs/execution/wave-9/execution-sequence.md`). Moved here from Wave 8 by correction W8-C9, approved in founder round 23 (2026-11-27) (W9-C10); formerly 29 of 30 in Wave 8.
 **Priority:** P1
@@ -75,11 +75,18 @@ None (client only).
 
 ## Acceptance Criteria
 
-- [ ] Set by the plan once the Growth domain exists.
+- [x] AC-1 The campaigns and audiences the server lists are shown, a page at a time.
+- [x] AC-2 A campaign goes from a draft to a completed run in the browser tests, with a second person approving.
+- [x] AC-3 The approver is never the drafter.
+- [x] AC-4 No gated attribute, no other campaign type, no offer and no person appears.
+- [x] AC-5 Offline and stale reads switch every change off; a conflict reads again and keeps what was typed.
+- [x] AC-6 Accessibility checks pass the agreed gates.
+
+Set by the plan (`docs/implementation/FIX-MGMT-010-plan.md` section 3).
 
 ## Tests
 
-Set by the plan. Each key rule is broken by hand once and the named test must fail.
+As the plan's section 5: unit tests of the rules, the calls and the refusals; a stateful browser stub and seven browser tests; the axe baseline; server integration tests of the two list reads. Each key rule was broken by hand once and its named test failed (B1 to B7).
 
 ## Out of Scope
 
@@ -94,6 +101,12 @@ None addressed to this row.
 OD-W8-01 (W8-C9).
 
 Register: `docs/execution/wave-8/founder-decisions-needed.md`. No value here is invented.
+
+Gaps raised by the plan (`docs/execution/wave-9/founder-decisions-needed.md` section 10): G-MGMT-010-1 (no withdraw or cancel route), G-MGMT-010-2 (the marketing switch is stated, not shown) and G-MGMT-010-3 (no index for the two list reads).
+
+## Implementation
+
+Plan and implementation record: `docs/implementation/FIX-MGMT-010-plan.md` (decisions D-1 to D-15, acceptance criteria to tests, gaps, break by hand, review). Screens `/manage/campaigns` and `/manage/campaigns/{campaignId}` over twelve Growth staff routes, two of them added here as additive reads (`listCampaigns`, `listAudiences`). Built and proven on stubs (rule R-1).
 
 ## Definition of Done
 
