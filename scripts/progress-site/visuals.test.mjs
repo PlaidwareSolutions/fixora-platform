@@ -586,7 +586,12 @@ describe('the movement panel', () => {
       { date: '2026-11-04', merged: 1, ids: ['FIX-A-001'], cumulative: 1 },
       { date: '2026-11-20', merged: 2, ids: ['FIX-A-002', 'FIX-A-003'], cumulative: 3 },
       { date: '2026-11-28', merged: 1, ids: ['FIX-A-004'], cumulative: 4 },
-      { date: '2026-12-01', merged: 3, ids: ['FIX-A-005', 'FIX-A-006', 'FIX-A-007'], cumulative: 7 },
+      {
+        date: '2026-12-01',
+        merged: 3,
+        ids: ['FIX-A-005', 'FIX-A-006', 'FIX-A-007'],
+        cumulative: 7,
+      },
       { date: '2026-12-02', merged: 1, ids: ['FIX-A-008'], cumulative: 8 },
     ],
   };
