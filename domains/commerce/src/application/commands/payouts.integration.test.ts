@@ -22,6 +22,7 @@ import {
   paymentWebhookData,
   scriptedFailure,
   succeed,
+  recordTestWebhookReceipt,
   verifiedPaymentWebhook,
 } from '@fixora/platform-payments/testing';
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from 'vitest';
@@ -952,8 +953,9 @@ describe('FIX-COM-002 Part 3: payout evaluation and person-initiated release', (
       readonly amountMinor?: bigint | null;
       readonly operationId?: string | null;
     }): Promise<{ disposition: string; reconciliationItemId: string | null }> {
+      const eventId = `evt_${randomUUID()}`;
       const verified = await verifiedPaymentWebhook(
-        `evt_${randomUUID()}`,
+        eventId,
         paymentWebhookData({
           subject: data.subject,
           outcome: data.outcome,
@@ -964,6 +966,8 @@ describe('FIX-COM-002 Part 3: payout evaluation and person-initiated release', (
         }),
       );
       return inTx(async (tx) => {
+        // the platform receipt the route writes first; the sweep restores a kept fact only with it
+        await recordTestWebhookReceipt(tx, fake.providers.provider, eventId);
         const delivery = await readPaymentWebhook(tx, verified, fake.providers.provider);
         const outcome = await app.providerWebhooks.record(tx, delivery);
         if (outcome.kind !== 'RECORDED') throw new Error('a duplicate delivery');
@@ -1170,6 +1174,91 @@ describe('FIX-COM-002 Part 3: payout evaluation and person-initiated release', (
         'PROVIDER_FACT_REFUSED',
       ]);
       expect(movesOf()).toEqual([]);
+    });
+
+    describe('Part 7 (G-COM-002-8): a payout fact held at receipt is re-joined by the provider sweep', () => {
+      const SWEEP_ACTOR = COMMERCE_SYSTEM_ACTORS['commerce.reconcile-provider-facts'];
+      const sweepFacts = () =>
+        app.jobs.reconcileProviderFacts({ now: new Date(world.now.getTime() + 60_000) });
+      const answerPending = (reference: string) => {
+        fake.scripts.createPayout.script(
+          succeed({
+            status: 'PENDING',
+            providerReference: reference,
+            amount: null,
+            occurredAt: PROVIDER_TIME,
+          }),
+        );
+      };
+
+      test('the created report ahead of its call: held, then applied under the sweep actor; a second run changes nothing', async () => {
+        const s = await held();
+        const followUp = followUpOf(await release(s.payout.id));
+        const reference = `po_${randomUUID().slice(0, 8)}`;
+        // the webhook first: no call record yet
+        expect(
+          await deliver({
+            subject: 'PAYOUT_RELEASE',
+            outcome: 'CONFIRMED',
+            providerReference: reference,
+            operationId: followUp.operationId,
+          }),
+        ).toEqual({ disposition: 'HELD', reconciliationItemId: null });
+        expect((await payoutNow(s.payout.id)).state).toBe('RELEASE_PENDING');
+
+        answerPending(reference);
+        expect(await app.payoutCalls.advance(followUp)).toEqual({
+          kind: 'WAITING',
+          reason: 'PENDING',
+        });
+        world.recorded.length = 0;
+
+        const summary = await sweepFacts();
+        expect(summary.outcomes.fact_applied).toBe(1);
+        expect(await payoutNow(s.payout.id)).toMatchObject({
+          state: 'RELEASED',
+          providerPayoutReference: reference,
+        });
+        expect((await intents(s.payout.id))[0]).toMatchObject({ resolution: 'APPLIED' });
+        expect(movesOf()).toEqual([['confirmPayoutRelease', 'RELEASED', SWEEP_ACTOR]]);
+        const audit = (await readAuditEvents(db(), { actorId: SWEEP_ACTOR })).filter(
+          (row) => row.resource_id === s.payout.id,
+        );
+        expect(audit.map((row) => row.action)).toEqual(['payout.provider-answer.apply']);
+        expect(await itemsOf(s.payout.id)).toEqual([]);
+
+        world.recorded.length = 0;
+        expect((await sweepFacts()).outcomes.fact_applied).toBeUndefined();
+        expect(world.recorded).toEqual([]);
+        expect(fake.scripts.createPayout.callCount).toBe(1);
+      });
+
+      test('a paid report held ahead of the release: one item for a person, nothing moves', async () => {
+        const s = await held();
+        const followUp = followUpOf(await release(s.payout.id));
+        const reference = `po_${randomUUID().slice(0, 8)}`;
+        // no call holds this reference yet, so the report joins nothing
+        expect(
+          await deliver({
+            subject: 'PAYOUT_PAID',
+            outcome: 'CONFIRMED',
+            providerReference: reference,
+          }),
+        ).toEqual({ disposition: 'HELD', reconciliationItemId: null });
+
+        answerPending(reference);
+        await app.payoutCalls.advance(followUp);
+        world.recorded.length = 0;
+
+        const summary = await sweepFacts();
+        expect(summary.outcomes.fact_reconciliation).toBe(1);
+        expect((await payoutNow(s.payout.id)).state).toBe('RELEASE_PENDING');
+        expect((await itemsOf(s.payout.id)).map((item) => [item.kind, item.status])).toEqual([
+          ['PROVIDER_FACT_REFUSED', 'OPEN'],
+        ]);
+        expect((await intents(s.payout.id))[0]).toMatchObject({ resolution: 'RECONCILIATION' });
+        expect(movesOf()).toEqual([]);
+      });
     });
   });
 

@@ -29,8 +29,11 @@ import {
   statusReadScopeOf,
 } from './advance.js';
 import { RECONCILE_PROVIDER_FACTS_ACTOR } from './actors.js';
+import type { PayoutRuntime } from './payout-commands.js';
+import { applyPayoutFact, isPayoutFactSubject, lockPayoutRelease } from './payout-facts.js';
 import {
   type Settled,
+  contradictsRecordedAnswer,
   onAppliedIntent,
   onIntentWithPerson,
   onOpenIntent,
@@ -55,6 +58,9 @@ import { type CommerceRuntime, requireDatabase } from './runtime.js';
  *   applied and the with-a-person intent), source the recorded event;
  * - kept for an intent already with a person: that person's item holds it, or (once resolved) an
  *   item of its own;
+ * - a payout fact held at receipt and joined now to its release (FIX-COM-002 Part 7, G-COM-002-8):
+ *   exactly what the recorder does with a joined payout fact (`applyPayoutFact`), with the payout
+ *   runtime composed; without it the fact goes to a person (`NO_INTENT`);
  * - still held within the margin: nothing written, the next run tries again;
  * - otherwise (a dispute, a call Commerce never asked, held past the margin, no receipt): recorded
  *   `AWAITING_PERSON` with its reason; such a fact has no payment, so no item (G-COM-004-9).
@@ -120,9 +126,10 @@ export interface ProviderSweepSummary {
 export async function reconcileProviderFactsSweep(
   runtime: CommerceRuntime,
   run: ProviderSweepRun = {},
+  payouts?: PayoutRuntime,
 ): Promise<ProviderSweepSummary> {
-  if (getContext() !== undefined) return sweep(runtime, run);
-  return runWithContext({ correlation_id: runtime.newId() }, () => sweep(runtime, run));
+  if (getContext() !== undefined) return sweep(runtime, run, payouts);
+  return runWithContext({ correlation_id: runtime.newId() }, () => sweep(runtime, run, payouts));
 }
 
 /** T1 (ADR-0011; ADR-0019 PC-4): a provider read or a call-record write never runs in a transaction. */
@@ -135,6 +142,7 @@ function outsideAnyTransaction(where: string): void {
 async function sweep(
   runtime: CommerceRuntime,
   run: ProviderSweepRun,
+  payouts: PayoutRuntime | undefined,
 ): Promise<ProviderSweepSummary> {
   outsideAnyTransaction('reconcileProviderFactsSweep');
   const database = requireDatabase(runtime);
@@ -174,13 +182,13 @@ async function sweep(
     try {
       let result: string;
       try {
-        result = await sweepFact(runtime, candidate.event.id, now, margin);
+        result = await sweepFact(runtime, payouts, candidate.event.id, now, margin);
       } catch (error) {
         if (!isWriteConflict(error)) throw error;
         // review m-6, as the advance does (Part 1): another writer moved the payment meanwhile, so
         // the fact is read and decided once more; a second conflict is a failure handed to a person
         count('fact_conflict_retried');
-        result = await sweepFact(runtime, candidate.event.id, now, margin);
+        result = await sweepFact(runtime, payouts, candidate.event.id, now, margin);
       }
       count(`fact_${result}`);
     } catch (error) {
@@ -296,6 +304,7 @@ const operationOf = (fact: PaymentProviderFact | null): string | null =>
 /** One kept fact: restore, settle again outside any transaction, then decide under its lock. */
 async function sweepFact(
   runtime: CommerceRuntime,
+  payouts: PayoutRuntime | undefined,
   providerEventId: string,
   now: Date,
   margin: number,
@@ -314,7 +323,7 @@ async function sweepFact(
     settlement = await settleFromRecordedEvent(database, first);
   }
   return database.transaction((tx) =>
-    decide(runtime, tx, {
+    decide(runtime, payouts, tx, {
       providerEventId,
       settlement,
       settledFor: settlement === null ? null : operationOf(first),
@@ -343,6 +352,7 @@ const OUTCOME_OF: Readonly<Record<Settled['disposition'], FactSweepOutcome>> = O
 
 async function decide(
   runtime: CommerceRuntime,
+  payouts: PayoutRuntime | undefined,
   tx: Transaction,
   decision: Decision,
 ): Promise<string> {
@@ -396,12 +406,28 @@ async function decide(
     return write('AWAITING_PERSON', { reason: 'STILL_HELD' });
   }
   const intent = await runtime.intents.lockIntent(tx, ask.operationId);
-  if (intent === undefined) return write('AWAITING_PERSON', { reason: 'NO_INTENT' });
   const source: FactSource = {
     kind: 'PROVIDER_EVENT',
     providerEventId: kept.event.id,
     eventId: kept.event.providerEventId,
   };
+  if (intent === undefined) {
+    // FIX-COM-002 Part 7: a payout fact joins the release's recorded call, not a payment intent
+    const release =
+      payouts !== undefined && isPayoutFactSubject(fact.subject)
+        ? await lockPayoutRelease(payouts, tx, ask.operationId)
+        : undefined;
+    if (release === undefined || payouts === undefined) {
+      return write('AWAITING_PERSON', { reason: 'NO_INTENT' });
+    }
+    const applied = await applyPayoutFact(payouts, tx, release, fact, {
+      source,
+      providerEventId: kept.event.id,
+      actor: RUN.actor,
+      contradicts: () => contradictsRecordedAnswer(tx, fact),
+    });
+    return write(OUTCOME_OF[applied.disposition], { itemId: applied.itemId });
+  }
   let settled: Settled;
   if (intent.resolution === 'RECONCILIATION') {
     settled = await onIntentWithPerson(runtime, tx, intent, fact, kept.event.id, RUN);
