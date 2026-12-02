@@ -1060,6 +1060,19 @@ export const RETENTION_CLASSES: RetentionRegistry = Object.freeze([
       'No period is named for the record of who proposed and who approved a staff role change; the Customer & Identity per-table retention pass (G-ID-RET-1) has not yet established whether an existing decision covers it. Until then every row is kept, never purged automatically, nothing is deleted by a retention job and the schema refuses DELETE and TRUNCATE. Account erasure removes nothing here: a request holds no personal content beyond internal user ids, which erasure keeps anonymous like every audit row (FD-14 statements 2 and 3). Activated, with a window and an ADR-0017 deletion path, by one reviewed registry change.',
     blockedBy: 'G-ID-RET-1 (the Customer & Identity per-table retention pass; FD-14 follow-up F-4)',
   }),
+  // FIX-DIAG-011 (plan D-18): the AI rollout record, deferred (G-DIAG-RET-1)
+  Object.freeze({
+    id: 'diagnosis-ai-rollout',
+    owner: '@fixora/domain-diagnosis-ai',
+    table: 'diagnosis.ai_rollouts',
+    classification: 'INTERNAL',
+    description:
+      'The AI rollout record (OD-W9-17): the model, prompt and rule versions the diagnosis analysis runs as per environment, the proposer and the approver by internal id, an opaque evidence reference, the status and instants; no free text.',
+    status: 'deferred',
+    reason:
+      'No period is named for the record of which AI versions ran where and who approved them; the Diagnosis & AI per-table retention pass (G-DIAG-RET-1) has not yet established whether an existing decision covers it. Until then every row is kept, never purged automatically, nothing is deleted by a retention job and the schema refuses DELETE and TRUNCATE. Account erasure removes nothing here: a row holds no personal content beyond internal user ids, which erasure keeps anonymous like every audit row (FD-14 statements 2 and 3). Activated, with a window and an ADR-0017 deletion path, by one reviewed registry change.',
+    blockedBy: 'G-DIAG-RET-1 (the Diagnosis & AI per-table retention pass; FD-14 follow-up F-4)',
+  }),
   // FIX-ECO-001 (plan D-17): every table of the ecosystem schema, deferred (OD-W10-07 B)
   ...(
     [
@@ -1306,13 +1319,21 @@ export const RETENTION_CLASSES: RetentionRegistry = Object.freeze([
     table: 'growth.aggregate_operations',
     classification: 'INTERNAL',
     description:
-      'Stored idempotency keys of the Growth commands (growth.aggregate_operations: aggregate, operation id, command name).',
-    status: 'deferred',
-    reason:
-      'FD-14 statement 8 decides the window (a domain operation key is a stored idempotency key: 30 days after recorded_at, as FIX-SUP-004 D-12 and FIX-FUL-004 D-16 read it), but the class stays dark because no expiry operation exists yet: it is activated with { days: 30 }, its operation exported by the domain and bound in apps/worker/src/retention.ts, by one reviewed registry change.',
-    blockedBy:
-      'FIX-GROW-004 (the expiry operation and its worker binding; FIX-GROW-001 plan section 6; moved from FIX-GROW-002 by its plan D-13: the FIX-GROW-002 commands are idempotent by state and write no key, and the jobs that will are FIX-GROW-004)',
+      'Stored idempotency keys of the Growth jobs (growth.aggregate_operations: aggregate, operation id, command name); expire 30 days after recorded_at. Activated by FIX-GROW-004 (D-14) as FIX-SUP-004 D-12 and FIX-FUL-004 D-16 read FD-14 statement 8: a domain operation key is a stored idempotency key.',
+    status: 'active',
+    window: Object.freeze({ days: 30 }),
+    source: FD14_STATEMENT_8,
+    sourceText: 'stored HTTP idempotency keys 30 days',
+    operation: 'GROWTH_AGGREGATE_OPERATION_RETENTION',
   }),
+  // FIX-GROW-004 (plan D-14): the erasure tombstones, deferred like Engagement's
+  growthRecord(
+    'growth-erasure-intent',
+    'growth.erasure_intents',
+    'CONFIDENTIAL',
+    "Tombstones of a user's account erasure as Growth follows it (ADR-0017; FIX-GROW-004 D-7): the user reference, the account intent followed, the phase and its instants.",
+    "A tombstone is the record that the person's growth records were erased; it is kept, like Customer & Identity's deletion intents and Engagement's tombstones, and how long is asked in the OD-W9-22 annex.",
+  ),
   // FIX-INT-001 (plan D-15): every table of the intelligence schema, deferred (OD-W9-21, founder round 27)
   intelligenceRecord(
     'intelligence-event-projection',

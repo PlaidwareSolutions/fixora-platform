@@ -135,6 +135,6 @@ describe('the marketing contact adapter', () => {
   test('the module imports no other domain but the Growth application entry', () => {
     const source = readFileSync(new URL('./growth.ts', import.meta.url), 'utf8');
     const domains = [...source.matchAll(/from '(@fixora\/domain-[^']+)'/g)].map((m) => m[1]);
-    expect(domains).toEqual(['@fixora/domain-growth/application']);
+    expect([...new Set(domains)]).toEqual(['@fixora/domain-growth/application']);
   });
 });

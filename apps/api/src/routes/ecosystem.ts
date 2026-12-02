@@ -64,6 +64,14 @@ const INVALID_STATE_TRANSITION = error('ECOSYSTEM_INVALID_STATE_TRANSITION');
 const PRECONDITION_NOT_MET = error('ECOSYSTEM_PRECONDITION_NOT_MET');
 const PROVENANCE_INCOMPLETE = error('ECOSYSTEM_PROVENANCE_INCOMPLETE');
 const ADAPTER_NOT_COMPOSED = error('INTEGRATION_ADAPTER_NOT_COMPOSED');
+const ENTITLEMENT_NOT_FOUND = error('ECOSYSTEM_PARTNER_ENTITLEMENT_NOT_FOUND');
+const DELIVERY_NOT_FOUND = error('ECOSYSTEM_WEBHOOK_DELIVERY_NOT_FOUND');
+
+/**
+ * The keys only the `/v2` operations publish (FIX-MGMT-009 Part 2, P2-D2): version 1's closed lists
+ * end before them, and widening a list a client reads is a breaking change (section 31).
+ */
+const versionTwoOnly = (key: unknown): boolean => key === 'WEBHOOK_TEST';
 
 /** The codes every write can answer. */
 const WRITE = [REQUEST_INVALID, IDEMPOTENCY_MISMATCH, WRITE_CONFLICT, WRITE_REJECTED];
@@ -236,59 +244,91 @@ export function ecosystemRoutes(options: EcosystemRoutesOptions): RouteDefinitio
       handle: async (request) =>
         ok(await queries.getPartner(pathId(request, 'partnerId', 'partner_id'))),
     }),
-    route({
-      method: 'GET',
-      path: '/partners/:partnerId/entitlements',
-      operationId: 'getPartnerEntitlements',
-      permission: ECOSYSTEM_PARTNER_READ,
-      errors: [REQUEST_INVALID, PARTNER_NOT_FOUND],
-      handle: async (request) =>
-        ok(await queries.getPartnerEntitlements(pathId(request, 'partnerId', 'partner_id'))),
-    }),
-    route({
-      method: 'POST',
-      path: '/partners/:partnerId/entitlements',
-      operationId: 'grantPartnerEntitlement',
-      permission: ECOSYSTEM_ENTITLEMENT_CHANGE,
-      errors: [...WRITE, PARTNER_NOT_FOUND],
-      handle: async (request) => {
-        const body = readBody(request.body, ['entitlement_key', 'reason_code']);
-        return answered(
-          await commands.grantPartnerEntitlement(transactionOf(request), {
-            actor: actingUser(request),
-            operationId: crypto.randomUUID(),
-            partnerId: pathId(request, 'partnerId', 'partner_id'),
-            entitlementKey: body.entitlement_key,
-            reasonCode: body.reason_code,
-          }),
-        );
-      },
-    }),
-    route({
-      method: 'POST',
-      path: '/partners/:partnerId/entitlements/:entitlementId/revoke',
-      operationId: 'revokePartnerEntitlement',
-      permission: ECOSYSTEM_ENTITLEMENT_CHANGE,
-      versioned: true,
-      errors: [
-        ...WRITE,
-        VERSION_CONFLICT,
-        PARTNER_NOT_FOUND,
-        error('ECOSYSTEM_PARTNER_ENTITLEMENT_NOT_FOUND'),
-      ],
-      handle: async (request) => {
-        const body = readBody(request.body, ['expected_version', 'reason_code']);
-        return answered(
-          await commands.revokePartnerEntitlement(transactionOf(request), {
-            actor: actingUser(request),
-            operationId: crypto.randomUUID(),
-            partnerId: pathId(request, 'partnerId', 'partner_id'),
-            entitlementId: pathId(request, 'entitlementId', 'entitlement_id'),
-            reasonCode: body.reason_code,
-            expectedVersion: request.expectedVersion,
-          }),
-        );
-      },
+    // The entitlement routes, each with its `/v2` successor (FIX-MGMT-009 Part 2, decision P2-D2;
+    // API specification section 31 and the FIX-TECH convention): version 1 publishes a closed key
+    // list without `WEBHOOK_TEST`, so it is retired in place and never answers that key (its list
+    // omits it, its grant refuses it, its revoke answers not found); version 2 publishes every key.
+    ...[false, true].flatMap((v2) => {
+      const suffix = v2 ? '/v2' : '';
+      const id = (name: string) => (v2 ? `${name}V2` : name);
+      return [
+        route({
+          method: 'GET',
+          path: `/partners/:partnerId/entitlements${suffix}`,
+          operationId: id('getPartnerEntitlements'),
+          permission: ECOSYSTEM_PARTNER_READ,
+          errors: [REQUEST_INVALID, PARTNER_NOT_FOUND],
+          handle: async (request) => {
+            const answer = await queries.getPartnerEntitlements(
+              pathId(request, 'partnerId', 'partner_id'),
+            );
+            return ok(
+              v2
+                ? answer
+                : { items: answer.items.filter((e) => !versionTwoOnly(e.entitlement_key)) },
+            );
+          },
+        }),
+        route({
+          method: 'POST',
+          path: `/partners/:partnerId/entitlements${suffix}`,
+          operationId: id('grantPartnerEntitlement'),
+          permission: ECOSYSTEM_ENTITLEMENT_CHANGE,
+          errors: [...WRITE, PARTNER_NOT_FOUND],
+          handle: async (request) => {
+            const body = readBody(request.body, ['entitlement_key', 'reason_code']);
+            if (!v2 && versionTwoOnly(body.entitlement_key))
+              throw requestInvalid(['entitlement_key']);
+            return answered(
+              await commands.grantPartnerEntitlement(transactionOf(request), {
+                actor: actingUser(request),
+                operationId: crypto.randomUUID(),
+                partnerId: pathId(request, 'partnerId', 'partner_id'),
+                entitlementKey: body.entitlement_key,
+                reasonCode: body.reason_code,
+              }),
+            );
+          },
+        }),
+        route({
+          method: 'POST',
+          path: `/partners/:partnerId/entitlements/:entitlementId/revoke${suffix}`,
+          operationId: id('revokePartnerEntitlement'),
+          permission: ECOSYSTEM_ENTITLEMENT_CHANGE,
+          versioned: true,
+          errors: [...WRITE, VERSION_CONFLICT, PARTNER_NOT_FOUND, ENTITLEMENT_NOT_FOUND],
+          handle: async (request) => {
+            const body = readBody(request.body, ['expected_version', 'reason_code']);
+            const partnerId = pathId(request, 'partnerId', 'partner_id');
+            const entitlementId = pathId(request, 'entitlementId', 'entitlement_id');
+            if (!v2) {
+              // version 1 answers a version-2 key as unknown before the command runs, whatever the
+              // entitlement's state or version, so no conflict tells it apart and nothing is
+              // counted as revoked (review M1, M2). The key never changes, so a read before the
+              // command's own transaction decides it.
+              const held = await queries.getPartnerEntitlements(partnerId);
+              const found = held.items.find((e) => e.id === entitlementId);
+              if (found !== undefined && versionTwoOnly(found.entitlement_key)) {
+                throw new AppError(ENTITLEMENT_NOT_FOUND);
+              }
+            }
+            const result = await commands.revokePartnerEntitlement(transactionOf(request), {
+              actor: actingUser(request),
+              operationId: crypto.randomUUID(),
+              partnerId,
+              entitlementId,
+              reasonCode: body.reason_code,
+              expectedVersion: request.expectedVersion,
+            });
+            // defence in depth: should a version-2 key reach here, the refusal rolls the request's
+            // transaction back, so nothing is revoked
+            if (!v2 && versionTwoOnly(result.data.entitlement_key)) {
+              throw new AppError(ENTITLEMENT_NOT_FOUND);
+            }
+            return answered(result);
+          },
+        }),
+      ];
     }),
     route({
       method: 'POST',
@@ -542,20 +582,49 @@ export function ecosystemRoutes(options: EcosystemRoutesOptions): RouteDefinitio
         );
       },
     }),
+    // FIX-MGMT-009 Part 2 (the FIX-ECO-004 D-5 hand-off): the only producer of `WEBHOOK_TEST`. It
+    // moves no integration version, so it is not versioned (as the catalogue sync, D-7).
     route({
-      method: 'GET',
-      path: '/integrations/:integrationId/webhook-deliveries/:deliveryId',
-      operationId: 'getWebhookDelivery',
-      permission: ECOSYSTEM_INTEGRATION_READ,
-      errors: [REQUEST_INVALID, error('ECOSYSTEM_WEBHOOK_DELIVERY_NOT_FOUND')],
-      handle: async (request) =>
-        ok(
-          await queries.getWebhookDelivery(
+      method: 'POST',
+      path: '/integrations/:integrationId/test-deliveries',
+      operationId: 'sendTestDelivery',
+      permission: ECOSYSTEM_INTEGRATION_CONFIGURE,
+      errors: [
+        ...WRITE,
+        INTEGRATION_NOT_FOUND,
+        error('INTEGRATION_WEBHOOK_ENDPOINT_NOT_FOUND'),
+        error('ECOSYSTEM_DELIVERY_NOT_PERMITTED'),
+      ],
+      handle: async (request) => {
+        const body = readBody(request.body, ['webhook_endpoint_id']);
+        return answered(
+          await commands.sendTestDelivery(transactionOf(request), {
+            actor: actingUser(request),
+            integrationId: pathId(request, 'integrationId', 'integration_id'),
+            webhookEndpointId: body.webhook_endpoint_id,
+          }),
+        );
+      },
+    }),
+    // `getWebhookDelivery` is retired in place for `getWebhookDeliveryV2` (P2-D2): version 1 never
+    // answers a `WEBHOOK_TEST` delivery (its closed event list lacks the key)
+    ...[false, true].map((v2) =>
+      route({
+        method: 'GET',
+        path: `/integrations/:integrationId/webhook-deliveries/:deliveryId${v2 ? '/v2' : ''}`,
+        operationId: v2 ? 'getWebhookDeliveryV2' : 'getWebhookDelivery',
+        permission: ECOSYSTEM_INTEGRATION_READ,
+        errors: [REQUEST_INVALID, DELIVERY_NOT_FOUND],
+        handle: async (request) => {
+          const delivery = await queries.getWebhookDelivery(
             pathId(request, 'integrationId', 'integration_id'),
             pathId(request, 'deliveryId', 'delivery_id'),
-          ),
-        ),
-    }),
+          );
+          if (!v2 && versionTwoOnly(delivery.event_type)) throw new AppError(DELIVERY_NOT_FOUND);
+          return ok(delivery);
+        },
+      }),
+    ),
 
     // ---- the OD-W10-14 fallback (FIX-ECO-005 plan section 4, D-1 to D-8) -----------------------
     // The literal `attention-items` segment is matched before `:integrationId` (the router's most

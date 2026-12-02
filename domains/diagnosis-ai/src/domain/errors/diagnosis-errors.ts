@@ -623,3 +623,132 @@ export const DIAGNOSIS_MEDIA_JOB_ERRORS = Object.freeze([
   DIAGNOSIS_MODEL_VERSION_NOT_FOUND,
   DIAGNOSIS_MEDIA_OUTPUT_MISMATCH,
 ]);
+
+const ROLLOUT_OWNER = 'FIX-DIAG-011';
+
+const rolloutRefusal = (
+  code: string,
+  category: 'VALIDATION' | 'POLICY' | 'CONFLICT' | 'NOT_FOUND',
+  status: 404 | 409 | 422,
+  message: string,
+) => defineError({ code, category, status, retryable: false, message, owner: ROLLOUT_OWNER });
+
+/**
+ * The refusals of the AI version registration and rollout commands (FIX-DIAG-011 plan D-14;
+ * founder round 27, OD-W9-17). Fixed text; `details` never carry an id, a reason or a reference.
+ * Each refusal writes nothing.
+ */
+export const DIAGNOSIS_REASON_REQUIRED = rolloutRefusal(
+  'DIAGNOSIS_REASON_REQUIRED',
+  'VALIDATION',
+  422,
+  'A reason is required.',
+);
+/** A rollout names a model, prompt or rule version that is not registered. */
+export const DIAGNOSIS_AI_VERSION_NOT_FOUND = rolloutRefusal(
+  'DIAGNOSIS_AI_VERSION_NOT_FOUND',
+  'NOT_FOUND',
+  404,
+  'The AI version was not found.',
+);
+export const DIAGNOSIS_AI_ROLLOUT_NOT_FOUND = rolloutRefusal(
+  'DIAGNOSIS_AI_ROLLOUT_NOT_FOUND',
+  'NOT_FOUND',
+  404,
+  'The AI rollout was not found.',
+);
+/** One open proposal per environment: decide or decline it first. */
+export const DIAGNOSIS_AI_ROLLOUT_ALREADY_PROPOSED = rolloutRefusal(
+  'DIAGNOSIS_AI_ROLLOUT_ALREADY_PROPOSED',
+  'CONFLICT',
+  409,
+  'An AI rollout is already proposed for this environment.',
+);
+/** The rollout is no longer a proposal (it was approved or declined). */
+export const DIAGNOSIS_AI_ROLLOUT_DECIDED = rolloutRefusal(
+  'DIAGNOSIS_AI_ROLLOUT_DECIDED',
+  'CONFLICT',
+  409,
+  'The AI rollout was already decided.',
+);
+/** OD-W9-17: a prompt or rule change is approved by a second staff member, never the proposer. */
+export const DIAGNOSIS_AI_ROLLOUT_SECOND_PERSON_REQUIRED = rolloutRefusal(
+  'DIAGNOSIS_AI_ROLLOUT_SECOND_PERSON_REQUIRED',
+  'POLICY',
+  409,
+  'A different staff member must approve this AI rollout.',
+);
+/**
+ * FIX-DIAG-011 review M-1 (FIX-ID-009 m-A): the approver no longer holds `ai-rollout.decide` through
+ * an active platform staff grant on an ACTIVE account, re-read and share-locked at approval.
+ */
+export const DIAGNOSIS_AI_ROLLOUT_APPROVER_INELIGIBLE = rolloutRefusal(
+  'DIAGNOSIS_AI_ROLLOUT_APPROVER_INELIGIBLE',
+  'POLICY',
+  409,
+  'You can no longer approve AI rollouts.',
+);
+/**
+ * FIX-DIAG-011 review M-1 (FIX-ID-009 m-2): the proposer no longer holds `ai-rollout.propose` on an
+ * ACTIVE account; the proposal stays PROPOSED, for a decline.
+ */
+export const DIAGNOSIS_AI_ROLLOUT_PROPOSER_INELIGIBLE = rolloutRefusal(
+  'DIAGNOSIS_AI_ROLLOUT_PROPOSER_INELIGIBLE',
+  'POLICY',
+  409,
+  'The person who proposed this AI rollout can no longer propose one. Decline it.',
+);
+/** The active versions changed since the rollout was proposed (or since the caller read them). */
+export const DIAGNOSIS_AI_ROLLOUT_STALE = rolloutRefusal(
+  'DIAGNOSIS_AI_ROLLOUT_STALE',
+  'CONFLICT',
+  409,
+  'The active AI versions changed. Read them again.',
+);
+/** ADR-0016: a provider change is a founder decision with its own ADR, never a rollout. */
+export const DIAGNOSIS_AI_PROVIDER_CHANGE_NOT_A_ROLLOUT = rolloutRefusal(
+  'DIAGNOSIS_AI_PROVIDER_CHANGE_NOT_A_ROLLOUT',
+  'POLICY',
+  422,
+  'A change of AI provider is not a rollout.',
+);
+/**
+ * OD-W9-17 with OD-DIAG-011-01: every model version switch needs the owner's recorded approval and
+ * no mechanism records it yet, so staff cannot activate one (fail closed).
+ */
+export const DIAGNOSIS_AI_MODEL_SWITCH_OWNER_APPROVAL_REQUIRED = rolloutRefusal(
+  'DIAGNOSIS_AI_MODEL_SWITCH_OWNER_APPROVAL_REQUIRED',
+  'POLICY',
+  409,
+  "A model version switch needs the owner's approval, which cannot be recorded here yet.",
+);
+/** The proposal names exactly the active versions: nothing would change. */
+export const DIAGNOSIS_AI_ROLLOUT_NO_CHANGE = rolloutRefusal(
+  'DIAGNOSIS_AI_ROLLOUT_NO_CHANGE',
+  'VALIDATION',
+  422,
+  'The AI rollout changes nothing.',
+);
+/** A rollback restores a rollout of this environment that was once active and is now superseded. */
+export const DIAGNOSIS_AI_ROLLBACK_TARGET_INVALID = rolloutRefusal(
+  'DIAGNOSIS_AI_ROLLBACK_TARGET_INVALID',
+  'VALIDATION',
+  422,
+  'The AI rollout to roll back to cannot be restored.',
+);
+
+export const DIAGNOSIS_AI_ROLLOUT_ERRORS = Object.freeze([
+  DIAGNOSIS_REASON_REQUIRED,
+  DIAGNOSIS_AI_VERSION_NOT_FOUND,
+  DIAGNOSIS_AI_ROLLOUT_NOT_FOUND,
+  DIAGNOSIS_AI_ROLLOUT_ALREADY_PROPOSED,
+  DIAGNOSIS_AI_ROLLOUT_DECIDED,
+  DIAGNOSIS_AI_ROLLOUT_SECOND_PERSON_REQUIRED,
+  DIAGNOSIS_AI_ROLLOUT_APPROVER_INELIGIBLE,
+  DIAGNOSIS_AI_ROLLOUT_PROPOSER_INELIGIBLE,
+  DIAGNOSIS_AI_ROLLOUT_STALE,
+  DIAGNOSIS_AI_PROVIDER_CHANGE_NOT_A_ROLLOUT,
+  DIAGNOSIS_AI_MODEL_SWITCH_OWNER_APPROVAL_REQUIRED,
+  DIAGNOSIS_AI_ROLLOUT_NO_CHANGE,
+  DIAGNOSIS_AI_ROLLBACK_TARGET_INVALID,
+]);

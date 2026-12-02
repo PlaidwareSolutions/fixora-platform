@@ -30,6 +30,8 @@ owns:
     - ModelVersion
     - PromptVersion
     - RuleVersion
+    # Amendment A-53 (2026-12-01, FIX-DIAG-011) adds the AI rollout record (table
+    # diagnosis.ai_rollouts); it is not a section 3 entity, so it is not listed here
 operations:
   # Section 7
   commands:
@@ -64,6 +66,14 @@ operations:
     - CheckCaseSafety
     # Amendment A-20 (2026-11-05): the reviewer-written result for a case held for a person
     - ConcludeHeldCaseWithResult
+    # Amendment A-53 (2026-12-01, FIX-DIAG-011): version registration (closes A-2) and the AI
+    # rollout record (founder round 27, OD-W9-17)
+    - RegisterModelVersion
+    - RegisterPromptVersion
+    - RegisterRuleVersion
+    - ProposeAiRollout
+    - ApproveAiRollout
+    - DeclineAiRollout
   # Section 8
   queries:
     - GetDiagnosticCase
@@ -84,6 +94,11 @@ operations:
     - ListDiagnosticCases
     # Amendment A-50 (2026-11-15): the technician brief's media links (off until OD-W4-15)
     - GetTechnicianBriefMedia
+    # Amendment A-53 (2026-12-01, FIX-DIAG-011): the versions, the rollout record, and the active
+    # rollout the AI worker reads
+    - ListAiVersions
+    - ListAiRollouts
+    - GetActiveAiRollout
   # Section 16
   jobs:
     - ValidateMedia

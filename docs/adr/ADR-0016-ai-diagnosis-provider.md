@@ -20,3 +20,15 @@ The pilot's AI diagnosis provider is **Anthropic**, model **`claude-sonnet-5-5`*
 - The $50 monthly AI ceiling (OD-W2-12) stands, monitored on the progress report.
 - The FD-14 consequences table's "Media sent to AI vendors" row now names Anthropic.
 - If the terms cannot be agreed, the recorded runner-up facts (the committed results) support a fresh founder choice without a rerun.
+
+## Dated note 2026-12-01 (by FIX-DIAG-011; accepted by the founder in founder round 34, 2026-12-01)
+
+**Accepted as written, founder round 34 (`docs/01-business/founder-decisions/founder-round-34.md`).**
+
+FIX-DIAG-011 (`docs/implementation/FIX-DIAG-011-plan.md` D-16) moves the authority over which model, prompt and rule **versions** the analysis runs as from the version ids sealed on the AI worker's environment at activation to the audited AI rollout record of Diagnosis & AI (founder round 27, OD-W9-17). This note records what that changes and what it does not:
+
+- **Unchanged.** The provider and the model this record names. A provider change is not a rollout: the record refuses a model version of another provider than the active set's, and the adapter refuses to send under a rollout naming another provider or model than it runs. Changing either stays a founder decision with a new ADR and a reviewed change of the adapter. The production API key stays the founder's, sealed; `DIAGNOSIS_AI_PROVIDER=none` stays the switch-off; signed terms (OD-W2-09) stay the beta gate.
+- **Changed.** The version ids are no longer read from the worker's environment at start-up (the controlled run of FIX-VS-002 still names its own). The worker reads the active rollout before each call and sends nothing without one.
+- **Owner approval.** OD-W9-17 needs the owner's recorded approval of every model version switch. **Decided, founder round 34 (OD-DIAG-011-01 A):** the approving staff member cites the owner's recorded decision (a record under `docs/01-business/founder-decisions/`) on the rollout, and a model version rollout cannot activate without it. Until that citation is built (plan H-2), the record refuses every model switch, the first rollout of an environment included, so no rollout can be activated and the real provider sends nothing.
+
+**The pull request that adds this note already implements the move** (D-17): once it merges, the deployed worker no longer reads the version ids from its environment and runs only as the active rollout, failing closed (it sends nothing, and a person reviews the case) until a rollout is active. That pull request is therefore for the owner to merge.

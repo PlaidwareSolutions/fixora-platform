@@ -53,7 +53,7 @@ export interface SystemActorRegistry {
  * `version`; no entry is ever removed or changed.
  */
 export const SYSTEM_ACTORS: SystemActorRegistry = Object.freeze({
-  version: 40,
+  version: 41,
   entries: Object.freeze([
     Object.freeze({
       key: 'anonymous',
@@ -931,12 +931,94 @@ export const SYSTEM_ACTORS: SystemActorRegistry = Object.freeze({
       description:
         'The Ecosystem ExternalIdentifierReconciliation job of the integration lane (FIX-ECO-004 plan section 6, D-16): raises an attention item for each external identifier whose Fixora subject is mapped by more than one external id of one source; changes nothing.',
     }),
+    // FIX-GROW-004 Part A (plan D-12): version 40, the six Growth consumers and three jobs
+    Object.freeze({
+      key: 'growth.consent-withdrawn',
+      actor_id: 'ee133010-17b6-4e12-9782-4e872d5c02ad',
+      kind: 'consumer',
+      owner: 'FIX-GROW-004',
+      since: 40,
+      description:
+        "The Growth consumer of CONSENT_WITHDRAWN (FIX-GROW-004 D-5, amendment A-2): on a withdrawn marketing consent, suppresses the person's pending campaign recipients (CANDIDATE or ELIGIBLE) with CONSENT_NOT_GRANTED and publishes CAMPAIGN_RECIPIENT_SUPPRESSED for each; any other consent type is acknowledged with no write.",
+    }),
+    Object.freeze({
+      key: 'growth.preference-changed',
+      actor_id: '8d421475-06e3-40ee-9b2b-6a39bd245208',
+      kind: 'consumer',
+      owner: 'FIX-GROW-004',
+      since: 40,
+      description:
+        "The Growth consumer of COMMUNICATION_PREFERENCE_CHANGED (FIX-GROW-004 D-5, amendment A-2): on the marketing topic switched off on any channel, suppresses the person's pending campaign recipients with PREFERENCE_OPTED_OUT; anything else is acknowledged with no write.",
+    }),
+    Object.freeze({
+      key: 'growth.deletion-due',
+      actor_id: 'b32cbdc8-7af0-49c2-885e-ca805bd2b04c',
+      kind: 'consumer',
+      owner: 'FIX-GROW-004',
+      since: 40,
+      description:
+        "The Growth consumer of USER_DELETION_DUE (FIX-GROW-004 D-5, D-7; ADR-0017 phase 1): records the Growth erasure intent of the user and suppresses the user's pending campaign recipients with ERASURE_REQUESTED; deletes nothing.",
+    }),
+    Object.freeze({
+      key: 'growth.erasure-requested',
+      actor_id: 'b19142a2-c2da-4996-a68d-dc062b1fa5fd',
+      kind: 'consumer',
+      owner: 'FIX-GROW-004',
+      since: 40,
+      description:
+        "The Growth consumer of ACCOUNT_ERASURE_REQUESTED (FIX-GROW-004 D-7, ADR-0017 phase 1): links the Growth erasure intent to the account's intent and generation, re-opening a vetoed one on a higher generation; deletes nothing.",
+    }),
+    Object.freeze({
+      key: 'growth.deletion-cleared',
+      actor_id: '55541de7-cf35-4159-94ed-b66e731e4377',
+      kind: 'consumer',
+      owner: 'FIX-GROW-004',
+      since: 40,
+      description:
+        "The Growth consumer of TRUST_RISK_DELETION_CLEARED (FIX-GROW-004 D-7, ADR-0017 phase 2): stores Trust & Risk's clearance of the account's intent and its window end on the Growth erasure intent; deletes nothing.",
+    }),
+    Object.freeze({
+      key: 'growth.deletion-vetoed',
+      actor_id: '5c524a75-da80-4006-abdc-5ce343607387',
+      kind: 'consumer',
+      owner: 'FIX-GROW-004',
+      since: 40,
+      description:
+        "The Growth consumer of TRUST_RISK_DELETION_VETOED (FIX-GROW-004 D-7, ADR-0017 phase 2): stores Trust & Risk's veto of the account's intent on the Growth erasure intent; deletes nothing.",
+    }),
+    Object.freeze({
+      key: 'growth.evaluate-campaign-audience',
+      actor_id: '5355fc0a-add9-4bed-ad69-515a9f8bdf87',
+      kind: 'job',
+      owner: 'FIX-GROW-004',
+      since: 40,
+      description:
+        "The Growth EvaluateCampaignAudience job of fixora-worker (FIX-GROW-004 D-9, D-10): creates the candidates of each running campaign's run from the audience source and runs EvaluateRecipient on each candidate, evaluating the promotional frequency policy through Trust & Risk EvaluatePolicy; pauses a run that fails (OD-W9-24 A).",
+    }),
+    Object.freeze({
+      key: 'growth.process-campaign-recipients',
+      actor_id: '9606649d-c3c0-4e48-b0e2-d4e94ea900b9',
+      kind: 'job',
+      owner: 'FIX-GROW-004',
+      since: 40,
+      description:
+        'The Growth ProcessCampaignRecipients job of fixora-worker (FIX-GROW-004 D-10): runs RequestCampaignSend on each eligible recipient of each running campaign, rechecking consent, preference and the promotional frequency policy immediately before the send request and writing CAMPAIGN_SEND_REQUESTED in the same transaction; pauses a run that fails (OD-W9-24 A).',
+    }),
+    Object.freeze({
+      key: 'growth.erasure-hard-delete',
+      actor_id: 'ab3cff20-cee3-4622-be86-6b8163b10112',
+      kind: 'job',
+      owner: 'FIX-GROW-004',
+      since: 40,
+      description:
+        "The Growth erasure pass (FIX-GROW-004 D-7, D-8, ADR-0017 phase 3): for a cleared intent past its window, deletes the user's campaign recipients, their attributions and the user's lifecycle state and marks the intent DELETED; staff references, audit and outbox rows are kept. Exposed, not scheduled.",
+    }),
     Object.freeze({
       key: 'intelligence.evaluation-case-created',
       actor_id: '942c8584-a228-486c-9ffd-001a05fc4b55',
       kind: 'consumer',
       owner: 'FIX-INT-004',
-      since: 40,
+      since: 41,
       description:
         'The Intelligence consumer of DIAGNOSTIC_CASE_CREATED (FIX-INT-004 plan D-8): reads the AI training and evaluation consent of the person who created the case, live, and records the case link only when it is granted (OD-W9-14 A); audited by the link, never the person.',
     }),
@@ -945,7 +1027,7 @@ export const SYSTEM_ACTORS: SystemActorRegistry = Object.freeze({
       actor_id: '18a9db02-1002-4d1c-ab11-139e804723ee',
       kind: 'consumer',
       owner: 'FIX-INT-004',
-      since: 40,
+      since: 41,
       description:
         'The Intelligence consumer of AI_ANALYSIS_COMPLETED (FIX-INT-004 plan D-7): records the AI prediction stage of a consented case through RecordModelEvaluation (consent read live under the person lock) and is the actor of its MODEL_EVALUATION_RECORDED event.',
     }),
@@ -954,7 +1036,7 @@ export const SYSTEM_ACTORS: SystemActorRegistry = Object.freeze({
       actor_id: 'd77b18ea-363e-4ee0-9083-59cb7f55bd38',
       kind: 'consumer',
       owner: 'FIX-INT-004',
-      since: 40,
+      since: 41,
       description:
         'The Intelligence consumer of HUMAN_REVIEW_COMPLETED (FIX-INT-004 plan D-9): records the human-review stage of the evaluation its analysis names, once, through RecordModelEvaluation; never the reviewer.',
     }),
@@ -963,7 +1045,7 @@ export const SYSTEM_ACTORS: SystemActorRegistry = Object.freeze({
       actor_id: '372fdbbe-7c37-46cb-b89b-d194b90a34b4',
       kind: 'consumer',
       owner: 'FIX-INT-004',
-      since: 40,
+      since: 41,
       description:
         'The Intelligence consumer of SERVICE_REQUESTED (FIX-INT-004 plan D-9): links the service request to a consented case, only when the case link exists and the consent is still granted.',
     }),
@@ -972,7 +1054,7 @@ export const SYSTEM_ACTORS: SystemActorRegistry = Object.freeze({
       actor_id: 'c1fdba76-b858-4cd3-92c5-e5691a010587',
       kind: 'consumer',
       owner: 'FIX-INT-004',
-      since: 40,
+      since: 41,
       description:
         'The Intelligence consumer of WORK_ORDER_CREATED (FIX-INT-004 plan D-9): links the work order to a consented case through its service request link; never the technician.',
     }),
@@ -981,7 +1063,7 @@ export const SYSTEM_ACTORS: SystemActorRegistry = Object.freeze({
       actor_id: '7699677c-e37c-4183-8ffb-048639ef487e',
       kind: 'consumer',
       owner: 'FIX-INT-004',
-      since: 40,
+      since: 41,
       description:
         'The Intelligence consumer of TECHNICIAN_FINDING_RECORDED (FIX-INT-004 plan D-9, D-10): records the technician-confirmation stage of the case of the work order, once; the finding content is in no event.',
     }),
@@ -990,7 +1072,7 @@ export const SYSTEM_ACTORS: SystemActorRegistry = Object.freeze({
       actor_id: '45902651-b21c-4c04-a1a9-aad575bfb081',
       kind: 'consumer',
       owner: 'FIX-INT-004',
-      since: 40,
+      since: 41,
       description:
         'The Intelligence consumer of SERVICE_OUTCOME_RECORDED (FIX-INT-004 plan D-9, D-10): records the final-outcome stage (the outcome code) of the case of the work order, once.',
     }),
@@ -999,7 +1081,7 @@ export const SYSTEM_ACTORS: SystemActorRegistry = Object.freeze({
       actor_id: 'b2b3a2e8-dfff-4940-89f8-9db3d31c559e',
       kind: 'consumer',
       owner: 'FIX-INT-004',
-      since: 40,
+      since: 41,
       description:
         'The Intelligence consumer of CONSENT_WITHDRAWN for the AI training and evaluation consent (FIX-INT-004 plan D-12; OD-W9-14 placeholder): deletes the evaluation records and links of the person and the facts and value sources of the events those named, under the person lock; audited with counts and the event, never the person.',
     }),
@@ -1008,7 +1090,7 @@ export const SYSTEM_ACTORS: SystemActorRegistry = Object.freeze({
       actor_id: 'b5cd6440-06ca-4e55-ad65-5bc6e802274c',
       kind: 'consumer',
       owner: 'FIX-INT-004',
-      since: 40,
+      since: 41,
       description:
         'The Intelligence consumer of USER_DELETION_DUE (FIX-INT-004 plan D-13; ADR-0017 phase 1): records the erasure tombstone of the user, after which no link or evaluation is written for them.',
     }),
@@ -1017,7 +1099,7 @@ export const SYSTEM_ACTORS: SystemActorRegistry = Object.freeze({
       actor_id: '64cfac6e-211a-4200-ad7c-3e6de0f61545',
       kind: 'consumer',
       owner: 'FIX-INT-004',
-      since: 40,
+      since: 41,
       description:
         'The Intelligence consumer of ACCOUNT_ERASURE_REQUESTED (FIX-INT-004 plan D-13; ADR-0017 phase 1): links the tombstone to the account intent and generation, and re-opens a vetoed tombstone on a higher generation.',
     }),
@@ -1026,7 +1108,7 @@ export const SYSTEM_ACTORS: SystemActorRegistry = Object.freeze({
       actor_id: '434aa4c9-b9e5-4bc6-a73b-dcb25a10eb94',
       kind: 'consumer',
       owner: 'FIX-INT-004',
-      since: 40,
+      since: 41,
       description:
         'The Intelligence consumer of TRUST_RISK_DELETION_CLEARED for the account intent (FIX-INT-004 plan D-13; ADR-0017 phase 2): stores the clearance and its window on the tombstone.',
     }),
@@ -1035,7 +1117,7 @@ export const SYSTEM_ACTORS: SystemActorRegistry = Object.freeze({
       actor_id: '7f01936a-3287-4284-b826-3eefd8a21d3d',
       kind: 'consumer',
       owner: 'FIX-INT-004',
-      since: 40,
+      since: 41,
       description:
         'The Intelligence consumer of TRUST_RISK_DELETION_VETOED for the account intent (FIX-INT-004 plan D-13; ADR-0017 phase 2): stores the veto, so nothing of the person is deleted while a hold stands.',
     }),
@@ -1044,7 +1126,7 @@ export const SYSTEM_ACTORS: SystemActorRegistry = Object.freeze({
       actor_id: '1c10994e-ae2b-4de7-8861-b01bf91d857d',
       kind: 'job',
       owner: 'FIX-INT-004',
-      since: 40,
+      since: 41,
       description:
         'The Intelligence ComputeMetrics job (FIX-INT-004 plan D-4, D-5): records the values of the stored metric definition versions for closed periods from the projection facts, and marks the projection stale (audited) when a late event shows a stored value no longer reflects its source.',
     }),
@@ -1053,7 +1135,7 @@ export const SYSTEM_ACTORS: SystemActorRegistry = Object.freeze({
       actor_id: 'e3ef329f-1b14-40e6-8be5-eb187dfc96df',
       kind: 'job',
       owner: 'FIX-INT-004',
-      since: 40,
+      since: 41,
       description:
         'The Intelligence RebuildAnalyticsProjection job (FIX-INT-004 plan D-6): replays recorded canonical events into a pending or rebuilding projection in source order and completes it only at the source head (invariant 6); audited, and the actor of PROJECTION_REBUILT.',
     }),
@@ -1062,7 +1144,7 @@ export const SYSTEM_ACTORS: SystemActorRegistry = Object.freeze({
       actor_id: 'e54eebea-22a6-4647-971d-ee2c0e02f33b',
       kind: 'job',
       owner: 'FIX-INT-004',
-      since: 40,
+      since: 41,
       description:
         'The Intelligence erasure hard-delete pass (FIX-INT-004 plan D-13; ADR-0017 phase 3; exposed, not scheduled): for a tombstone cleared and past its window, deletes the evaluation records, links, experiment assignments and event-derived facts of the person and marks it deleted; audited with counts.',
     }),

@@ -50,6 +50,11 @@ const POWER_ACTIONS = [
   // list names none, so the stricter rule applies pending the owner's word (as FIX-ENG-002 D-10)
   'activateIntegration',
   'activatePolicyVersion',
+  // FIX-DIAG-011 D-15: approving an AI rollout activates a governed value (the versions the analysis
+  // runs as), as approving or activating a policy version does (OD-HO-001-04 item 6); proposing it
+  // and registering a version are the first half of the same governed change (OD-W8-24 A, as
+  // createMessageTemplateVersion); the founder sees the list grown by five (OD-DIAG-011-03)
+  'approveAiRollout',
   // FIX-PLAT-010 D-10: applying a flag change changes a governed value (OD-W8-24 A), proposed by one
   // staff member and approved by another (founder round 27, OD-W9-18), as approveRoleChange and
   // proposeRoleChange; the founder sees the list grown by two (OD-PLAT-010-01)
@@ -104,10 +109,14 @@ const POWER_ACTIONS = [
   'executeOpsManualAction',
   // FIX-ECO-002 D-3
   'grantPartnerEntitlement',
+  // FIX-MGMT-009 Part 2 (P2-D2): the successor
+  'grantPartnerEntitlementV2',
   // FIX-ECO-002 D-3
   'mapExternalIdentifier',
   'overrideEligibilityBlock',
   'placeRetentionHold',
+  // FIX-DIAG-011 D-15 (as approveAiRollout)
+  'proposeAiRollout',
   // FIX-PLAT-010 D-10 (as approveFeatureFlagRollout)
   'proposeFeatureFlagRollout',
   // FIX-ID-009 D-12 (as approveRoleChange)
@@ -122,6 +131,10 @@ const POWER_ACTIONS = [
   'recoverIntegration',
   // FIX-COM-002 D-14 (OD-W6-08 option A, as capturePayment)
   'refundPayment',
+  // FIX-DIAG-011 D-15 (as approveAiRollout)
+  'registerModelVersion',
+  'registerPromptVersion',
+  'registerRuleVersion',
   // FIX-ECO-002 D-3
   'registerWebhookEndpoint',
   'reinstateUser',
@@ -152,6 +165,8 @@ const POWER_ACTIONS = [
   'reviseTechnicianSkills',
   // FIX-ECO-002 D-3
   'revokePartnerEntitlement',
+  // FIX-MGMT-009 Part 2 (P2-D2): the successor
+  'revokePartnerEntitlementV2',
   'revokeRole',
   // FIX-ECO-002 D-3
   'rotateIntegrationCredential',
@@ -159,6 +174,9 @@ const POWER_ACTIONS = [
   // approving a campaign and starting its run each let a promotional send to real people begin
   // (OD-W9-06: a second staff member approves each send), so each needs a recent sign-in
   'scheduleCampaign',
+  // FIX-MGMT-009 Part 2 (as FIX-ECO-002 D-3): a test delivery to a partner is an Ecosystem staff
+  // mutation
+  'sendTestDelivery',
   'startCampaignRun',
   'suspendUser',
   // FIX-ECO-002 D-3

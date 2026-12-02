@@ -1,0 +1,27 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:fixora:events:growth:campaign_recipient_eligible:v1",
+  "title": "fixora.growth.campaign_recipient_eligible payload, version 1",
+  "description": "A candidate of a running campaign was found eligible from live owning-domain reads (EvaluateRecipient: CANDIDATE -> ELIGIBLE). The person is not named: the recipient id is Growth's own. Registered by FIX-GROW-004 Part A (plan section 3). Identifiers, closed codes and instants only: never a contact address, a consent or preference snapshot, a channel, a template, wording, a locale, quiet hours, a frequency figure, a segment value or a display name (Growth specification invariant 1 and section 18; Canonical Event Catalog section 20).",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["campaign_recipient_id", "campaign_id", "campaign_run_id", "eligible_at"],
+  "properties": {
+    "campaign_recipient_id": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "campaign_id": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "campaign_run_id": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "eligible_at": {
+      "type": "string",
+      "format": "date-time"
+    }
+  }
+}

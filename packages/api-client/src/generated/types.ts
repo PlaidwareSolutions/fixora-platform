@@ -1847,6 +1847,145 @@ export type HumanReviewResponse = {
   readonly requested_at: string;
 };
 
+/** A model version of the provider ADR-0016 names, with the reason. */
+export type RegisterModelVersionRequest = {
+  readonly provider_key: string;
+  readonly model_key: string;
+  readonly version_label: string;
+  readonly reason: string;
+};
+
+/** A prompt version by key, number and content checksum, with the reason. */
+export type RegisterPromptVersionRequest = {
+  readonly prompt_key: string;
+  readonly version_number: number;
+  readonly content_checksum: string;
+  readonly reason: string;
+};
+
+/** A rule version by key, number and content checksum, with the reason. */
+export type RegisterRuleVersionRequest = {
+  readonly rule_key: string;
+  readonly version_number: number;
+  readonly content_checksum: string;
+  readonly reason: string;
+};
+
+/** A registered model version. */
+export type ModelVersionResponse = {
+  readonly model_version_id: string;
+  readonly provider_key: string;
+  readonly model_key: string;
+  readonly version_label: string;
+  readonly created_at: string;
+};
+
+/** A registered prompt version: its key, number and checksum, never its content. */
+export type PromptVersionResponse = {
+  readonly prompt_version_id: string;
+  readonly prompt_key: string;
+  readonly version_number: number;
+  readonly content_checksum: string;
+  readonly created_at: string;
+};
+
+/** A registered rule version: its key, number and checksum, never its content. */
+export type RuleVersionResponse = {
+  readonly rule_version_id: string;
+  readonly rule_key: string;
+  readonly version_number: number;
+  readonly content_checksum: string;
+  readonly created_at: string;
+};
+
+/** The registered model version, and whether this request created it. */
+export type ModelVersionRegistrationResponse = {
+  readonly created: boolean;
+  readonly version: ModelVersionResponse;
+};
+
+/** The registered prompt version, and whether this request created it. */
+export type PromptVersionRegistrationResponse = {
+  readonly created: boolean;
+  readonly version: PromptVersionResponse;
+};
+
+/** The registered rule version, and whether this request created it. */
+export type RuleVersionRegistrationResponse = {
+  readonly created: boolean;
+  readonly version: RuleVersionResponse;
+};
+
+/** The newest registered versions of each kind. */
+export type AiVersionListResponse = {
+  readonly models: readonly ModelVersionResponse[];
+  readonly prompts: readonly PromptVersionResponse[];
+  readonly rules: readonly RuleVersionResponse[];
+};
+
+/** A rollout (kind rollout: the three version ids and the evidence reference) or a rollback (kind rollback: the earlier superseded rollout to return to), against the active rollout the proposer read (null when none is active). */
+export type ProposeAiRolloutRequest = {
+  readonly kind: "rollout" | "rollback";
+  readonly model_version_id?: string;
+  readonly prompt_version_id?: string;
+  readonly rule_version_id?: string;
+  readonly evidence_reference?: string;
+  readonly rollback_to_rollout_id?: string;
+  readonly expected_active_rollout_id: string | null;
+  readonly reason: string;
+};
+
+/** A decision on a proposed rollout at the version read (FIX-API-004), with the reason. */
+export type AiRolloutDecisionRequest = {
+  readonly expected_version: number;
+  readonly reason: string;
+};
+
+/** A rollout record: the version set an environment runs as, who proposed and who decided it. A rollback is its own record. */
+export type AiRolloutResponse = {
+  readonly ai_rollout_id: string;
+  readonly environment: "development" | "staging" | "production";
+  readonly kind: "ROLLOUT" | "ROLLBACK";
+  readonly status: "PROPOSED" | "ACTIVE" | "SUPERSEDED" | "DECLINED";
+  readonly model_version_id: string;
+  readonly prompt_version_id: string;
+  readonly rule_version_id: string;
+  readonly base_rollout_id: string | null;
+  readonly rollback_of_rollout_id: string | null;
+  readonly evidence_reference: string;
+  readonly proposed_by: string;
+  readonly proposed_at: string;
+  readonly decided_by: string | null;
+  readonly decided_at: string | null;
+  readonly superseded_at: string | null;
+  readonly version: number;
+};
+
+/** The active rollout of this environment (null when none) and a page of its rollout history, newest first. */
+export type AiRolloutListResponse = {
+  readonly environment: "development" | "staging" | "production";
+  readonly active: {
+    readonly ai_rollout_id: string;
+    readonly environment: "development" | "staging" | "production";
+    readonly kind: "ROLLOUT" | "ROLLBACK";
+    readonly status: "PROPOSED" | "ACTIVE" | "SUPERSEDED" | "DECLINED";
+    readonly model_version_id: string;
+    readonly prompt_version_id: string;
+    readonly rule_version_id: string;
+    readonly base_rollout_id: string | null;
+    readonly rollback_of_rollout_id: string | null;
+    readonly evidence_reference: string;
+    readonly proposed_by: string;
+    readonly proposed_at: string;
+    readonly decided_by: string | null;
+    readonly decided_at: string | null;
+    readonly superseded_at: string | null;
+    readonly version: number;
+  } | null;
+  readonly rollouts: readonly AiRolloutResponse[];
+  readonly next_after: string | null;
+};
+
 /** The open human reviews, oldest first. */
 export type HumanReviewQueueResponse = {
   readonly reviews: readonly HumanReviewQueueEntry[];
@@ -3771,6 +3910,12 @@ export type GrantEntitlementRequest = {
   readonly reason_code: string;
 };
 
+/** An entitlement key (one of the closed list) and an opaque upper-case reason code. Version 2 (FIX-MGMT-009 Part 2): the key list includes WEBHOOK_TEST. */
+export type GrantEntitlementV2Request = {
+  readonly entitlement_key: "PARTNER_CREATED" | "INTEGRATION_CONFIGURED" | "INTEGRATION_ACTIVATED" | "INTEGRATION_DEGRADED" | "INTEGRATION_DISABLED" | "EXTERNAL_IDENTIFIER_MAPPED" | "WEBHOOK_DELIVERY_FAILED" | "EXTERNAL_CATALOG_SYNCED" | "WEBHOOK_TEST";
+  readonly reason_code: string;
+};
+
 /** The entitlement's version and an opaque upper-case reason code. */
 export type RevokeEntitlementRequest = {
   readonly expected_version: number;
@@ -3790,9 +3935,27 @@ export type EntitlementResponse = {
   readonly version: number;
 };
 
+/** A partner's entitlement; no staff member's id is returned. Version 2 (FIX-MGMT-009 Part 2): the key list includes WEBHOOK_TEST. */
+export type EntitlementV2Response = {
+  readonly id: string;
+  readonly partner_id: string;
+  readonly entitlement_key: "PARTNER_CREATED" | "INTEGRATION_CONFIGURED" | "INTEGRATION_ACTIVATED" | "INTEGRATION_DEGRADED" | "INTEGRATION_DISABLED" | "EXTERNAL_IDENTIFIER_MAPPED" | "WEBHOOK_DELIVERY_FAILED" | "EXTERNAL_CATALOG_SYNCED" | "WEBHOOK_TEST";
+  readonly current: boolean;
+  readonly grant_reason_code: string;
+  readonly granted_at: string;
+  readonly revoke_reason_code: string | null;
+  readonly revoked_at: string | null;
+  readonly version: number;
+};
+
 /** A partner's entitlements, current and revoked. */
 export type EntitlementListResponse = {
   readonly items: readonly EntitlementResponse[];
+};
+
+/** A partner's entitlements, current and revoked. Version 2 (FIX-MGMT-009 Part 2): the key list includes WEBHOOK_TEST. */
+export type EntitlementListV2Response = {
+  readonly items: readonly EntitlementV2Response[];
 };
 
 /** A partner's external id with its provenance and the subject it maps to (the partner, or one of its organizations). */
@@ -3861,6 +4024,11 @@ export type RotateCredentialRequest = {
   readonly expected_version: number;
   readonly add?: RotateCredentialAdd;
   readonly retire_reference_id?: string;
+};
+
+/** The unretired endpoint of this integration the test delivery goes to. */
+export type SendTestDeliveryRequest = {
+  readonly webhook_endpoint_id: string;
 };
 
 /** The catalogue's source label inside the partner's system. */
@@ -4111,6 +4279,18 @@ export type GrowthLifecycleStateResponse = {
   readonly user_id: string;
   readonly state: string;
   readonly state_changed_at: string;
+};
+
+/** A webhook delivery's state and version (no payload). Version 2 (FIX-MGMT-009 Part 2): the key list includes WEBHOOK_TEST. */
+export type WebhookDeliveryV2Response = {
+  readonly id: string;
+  readonly integration_id: string;
+  readonly webhook_endpoint_id: string;
+  readonly event_type: "PARTNER_CREATED" | "INTEGRATION_CONFIGURED" | "INTEGRATION_ACTIVATED" | "INTEGRATION_DEGRADED" | "INTEGRATION_DISABLED" | "EXTERNAL_IDENTIFIER_MAPPED" | "WEBHOOK_DELIVERY_FAILED" | "EXTERNAL_CATALOG_SYNCED" | "WEBHOOK_TEST";
+  readonly state: "PENDING" | "SENT" | "ACKNOWLEDGED" | "RETRYING" | "FAILED_FINAL";
+  readonly state_changed_at: string;
+  readonly version: number;
+  readonly created_at: string;
 };
 
 /** The next definition version of a catalogued metric, against the newest version read, with a reason kept in the audit row only (FIX-INT-002 D-4). The definition itself is the catalogue in code. */
@@ -4525,6 +4705,54 @@ export interface OperationTypes {
     readonly query: undefined;
     readonly body: InviteHouseholdMemberRequest;
     readonly data: HouseholdInvitationResponse;
+  };
+  readonly listAiRollouts: {
+    readonly params: undefined;
+    readonly query: { readonly limit?: number; readonly after?: string; };
+    readonly body: undefined;
+    readonly data: AiRolloutListResponse;
+  };
+  readonly proposeAiRollout: {
+    readonly params: undefined;
+    readonly query: undefined;
+    readonly body: ProposeAiRolloutRequest;
+    readonly data: AiRolloutResponse;
+  };
+  readonly approveAiRollout: {
+    readonly params: { readonly rolloutId: string; };
+    readonly query: undefined;
+    readonly body: AiRolloutDecisionRequest;
+    readonly data: AiRolloutResponse;
+  };
+  readonly declineAiRollout: {
+    readonly params: { readonly rolloutId: string; };
+    readonly query: undefined;
+    readonly body: AiRolloutDecisionRequest;
+    readonly data: AiRolloutResponse;
+  };
+  readonly listAiVersions: {
+    readonly params: undefined;
+    readonly query: undefined;
+    readonly body: undefined;
+    readonly data: AiVersionListResponse;
+  };
+  readonly registerModelVersion: {
+    readonly params: undefined;
+    readonly query: undefined;
+    readonly body: RegisterModelVersionRequest;
+    readonly data: ModelVersionRegistrationResponse;
+  };
+  readonly registerPromptVersion: {
+    readonly params: undefined;
+    readonly query: undefined;
+    readonly body: RegisterPromptVersionRequest;
+    readonly data: PromptVersionRegistrationResponse;
+  };
+  readonly registerRuleVersion: {
+    readonly params: undefined;
+    readonly query: undefined;
+    readonly body: RegisterRuleVersionRequest;
+    readonly data: RuleVersionRegistrationResponse;
   };
   readonly getAnalyticsMetric: {
     readonly params: { readonly metricKey: string; };
@@ -5024,11 +5252,23 @@ export interface OperationTypes {
     readonly body: IntegrationVersionRequest;
     readonly data: IntegrationTestResponse;
   };
+  readonly sendTestDelivery: {
+    readonly params: { readonly integrationId: string; };
+    readonly query: undefined;
+    readonly body: SendTestDeliveryRequest;
+    readonly data: WebhookDeliveryV2Response;
+  };
   readonly getWebhookDelivery: {
     readonly params: { readonly integrationId: string; readonly deliveryId: string; };
     readonly query: undefined;
     readonly body: undefined;
     readonly data: WebhookDeliveryResponse;
+  };
+  readonly getWebhookDeliveryV2: {
+    readonly params: { readonly integrationId: string; readonly deliveryId: string; };
+    readonly query: undefined;
+    readonly body: undefined;
+    readonly data: WebhookDeliveryV2Response;
   };
   readonly registerWebhookEndpoint: {
     readonly params: { readonly integrationId: string; };
@@ -5204,11 +5444,29 @@ export interface OperationTypes {
     readonly body: GrantEntitlementRequest;
     readonly data: EntitlementResponse;
   };
+  readonly getPartnerEntitlementsV2: {
+    readonly params: { readonly partnerId: string; };
+    readonly query: undefined;
+    readonly body: undefined;
+    readonly data: EntitlementListV2Response;
+  };
+  readonly grantPartnerEntitlementV2: {
+    readonly params: { readonly partnerId: string; };
+    readonly query: undefined;
+    readonly body: GrantEntitlementV2Request;
+    readonly data: EntitlementV2Response;
+  };
   readonly revokePartnerEntitlement: {
     readonly params: { readonly partnerId: string; readonly entitlementId: string; };
     readonly query: undefined;
     readonly body: RevokeEntitlementRequest;
     readonly data: EntitlementResponse;
+  };
+  readonly revokePartnerEntitlementV2: {
+    readonly params: { readonly partnerId: string; readonly entitlementId: string; };
+    readonly query: undefined;
+    readonly body: RevokeEntitlementRequest;
+    readonly data: EntitlementV2Response;
   };
   readonly resolveExternalIdentifier: {
     readonly params: { readonly partnerId: string; };

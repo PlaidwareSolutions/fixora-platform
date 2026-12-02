@@ -4,7 +4,8 @@
 > **APPROVED.** The founder approved this sequence, the outline, the lane split, the entry gates and the corrections W5-C1 to W5-C8 in founder round 17 on 2026-11-16 (`docs/01-business/founder-decisions/founder-round-17.md`), deciding OD-W5-01 to OD-W5-16 in the same round. The 23 drafts in `docs/requirements/wave-5/` are READY for planning. Approval does not approve any draft's body, and each still needs its plan. Round 17 approved no early start of lane A; the owner then approved one on 2026-11-23 (entry gate 1): FIX-SVC-001 onward may start before FIX-VS-004 Part 2, and FIX-VS-005 still waits for FIX-VS-004 to be DONE.
 
 **Status:** APPROVED (founder round 17, 2026-11-16). Drafted 2026-11-16.
-**Requirements:** the 23 catalog rows of Wave 5 (outline section 2): FIX-SVC-001 to 005, FIX-RISK-007, FIX-TECH-007 to 012, FIX-TECH-014 to 019, FIX-HO-011 and 012, FIX-CON-009, FIX-VS-005 and 006.
+**Requirements:** the 24 catalog rows of Wave 5 (outline section 2): FIX-SVC-001 to 005, FIX-RISK-007, FIX-TECH-007 to 012, FIX-TECH-014 to 019, FIX-TECH-022, FIX-HO-011 and 012, FIX-CON-009, FIX-VS-005 and 006.
+**Amended 2026-12-02 (owner decision on gap G-P2a-1, `docs/01-business/founder-decisions/owner-decision-2026-12-02-g-p2a-1-work-task-screen.md`):** one row added, FIX-TECH-022 (the technician records a work task), as sequence 22; the former 22 and 23 are now 23 and 24. Nothing else in the approved order changed.
 **Wave:** 5 - Service Execution / Scope Change
 **Authority:** this plan follows `CLAUDE.md`'s order. Real dependencies come from the specifications, ADR-0011's port graph and `docs/execution/wave-5/outline.md`, not the catalog's dependency column (corrections W5-C1 to W5-C5, applied 2026-11-16).
 
@@ -14,7 +15,7 @@ A technician at an assigned visit records their own findings, confirms the scope
 
 ## Count reconciliation
 
-The catalog has 227 rows, 23 in Wave 5: FIX-SVC (5), FIX-RISK-007 (1), FIX-VS-005 and 006 (2), FIX-HO-011 and 012 (2), FIX-TECH-007 to 012 (6), FIX-TECH-014 to 019 (6), FIX-CON-009 (1).
+The catalog has 227 rows, 23 in Wave 5: FIX-SVC (5), FIX-RISK-007 (1), FIX-VS-005 and 006 (2), FIX-HO-011 and 012 (2), FIX-TECH-007 to 012 (6), FIX-TECH-014 to 019 (6), FIX-CON-009 (1). Since 2026-12-02 (owner decision on gap G-P2a-1) the catalog has 256 rows, 24 in Wave 5: FIX-TECH-022 (1) was added.
 
 ## Entry gates
 
@@ -48,8 +49,9 @@ The catalog has 227 rows, 23 in Wave 5: FIX-SVC (5), FIX-RISK-007 (1), FIX-VS-00
 | 19 | `FIX-TECH-015` | PWA install/update behavior | FIX-TECH-001, FIX-HO-001, FIX-TECH-016 |
 | 20 | `FIX-TECH-018` | Location/ETA permission behavior | FIX-TECH-005, FIX-TECH-016, OD-W4-05, OD-W4-06 |
 | 21 | `FIX-TECH-019` | Accessibility and field observability | FIX-TECH-007, FIX-TECH-008, FIX-TECH-009, FIX-TECH-010, FIX-TECH-011, FIX-TECH-012, FIX-TECH-014, FIX-TECH-015, FIX-TECH-016, FIX-TECH-017, FIX-TECH-018, FIX-OBS-002, OD-W5-16 |
-| 22 | `FIX-VS-005` | Service execution end-to-end Vertical Slice | FIX-SVC-001, FIX-SVC-002, FIX-SVC-003, FIX-SVC-004, FIX-SVC-005, FIX-TECH-007, FIX-TECH-008, FIX-TECH-010, FIX-TECH-011, FIX-TECH-012, FIX-TECH-016, FIX-TECH-017, FIX-HO-011, FIX-VS-004, OD-W5-02 |
-| 23 | `FIX-VS-006` | Scope change approval end-to-end Vertical Slice | FIX-VS-005, FIX-TECH-009, FIX-HO-012, OD-W5-02 |
+| 22 | `FIX-TECH-022` | Technician: record a work task (owner decision 2026-12-02, gap G-P2a-1) | FIX-TECH-008, FIX-TECH-009, FIX-TECH-011, FIX-TECH-016, FIX-SVC-002, FIX-SVC-003, FIX-SVC-004, FIX-SVC-005 |
+| 23 | `FIX-VS-005` | Service execution end-to-end Vertical Slice | FIX-SVC-001, FIX-SVC-002, FIX-SVC-003, FIX-SVC-004, FIX-SVC-005, FIX-TECH-007, FIX-TECH-008, FIX-TECH-010, FIX-TECH-011, FIX-TECH-012, FIX-TECH-016, FIX-TECH-017, FIX-TECH-022, FIX-HO-011, FIX-VS-004, OD-W5-02 |
+| 24 | `FIX-VS-006` | Scope change approval end-to-end Vertical Slice | FIX-VS-005, FIX-TECH-009, FIX-HO-012, OD-W5-02 |
 
 ## Notes on the order
 
@@ -61,6 +63,7 @@ The catalog has 227 rows, 23 in Wave 5: FIX-SVC (5), FIX-RISK-007 (1), FIX-VS-00
 - **FIX-TECH-014 (16)** has no Service Execution dependency and may start any time after the entry gates; it sits here only to keep the numbering dependency-ordered.
 - **FIX-TECH-015 (19) after the queue (17).** The update strategy must "migrate or safely reject incompatible pending local state" (Client Experience Standard section 11), which needs the queue to exist.
 - **FIX-TECH-018 (20)** inherits the open Wave 4 location and ETA decisions; with them unanswered it ships the no-location behaviour.
+- **The row added on 2026-12-02 (22).** FIX-TECH-022 depends only on DONE rows, so it may start now. It is in `apps/technician` with an additive Service Execution read, one owner at a time. It must be DONE before FIX-VS-005 and FIX-VS-006 Part 2b, whose browser journey records the task on its screen.
 - **Slice last, in two parts each.** Server-side in CI, then browser and Staging with a forced-failure run, as FIX-VS-001, 003 and 004 did. FIX-VS-005 waits for FIX-VS-004 Part 2 (an arrived technician on Staging).
 - **No payment is built.** The roadmap's payment-adjustment half is Wave 6 evidence unless W5-C6 is decided otherwise.
 - **Not in this wave:** the homeowner sign-off screen (FIX-HO-014) and notifications (Wave 7), payment (Wave 6), the Digital Twin learning slice (FIX-VS-008, Wave 7), the Operations workbenches (Wave 8).
