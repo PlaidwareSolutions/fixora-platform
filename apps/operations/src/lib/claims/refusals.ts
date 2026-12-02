@@ -4,9 +4,9 @@ import { RECENT_SIGN_IN_CODE } from '../access';
 import { REFUSAL_COPY, type RefusalCopy, type RefusalId, refusalOf } from '../review/refusals';
 
 /**
- * What the server's refusal of a claim call means on screen (FIX-OPSW-009 D-8). The stable `code` is
- * read, never the `message`. Each Trust & Risk claim code the routes answer has its own closed id and
- * text; everything else (the staff rules, the client states, the generic codes) is the review
+ * What the server's refusal of a claim, complaint or incident call means on screen (FIX-OPSW-009 D-8;
+ * Part 2 D-17). The stable `code` is read, never the `message`. Each Trust & Risk code the routes
+ * answer has its own closed id and text; everything else (the staff rules, the client states, the generic codes) is the review
  * screens' mapping, which denies by default (`refused`, with the reference).
  *
  * Effects: `keep` (stay, what was typed is kept), `refetch` (the claim is not as shown: read again),
@@ -28,7 +28,16 @@ export type ClaimRefusalId =
   | 'withdrawal_separation'
   | 'source_unavailable'
   | 'write_rejected'
-  | 'recent_sign_in';
+  | 'recent_sign_in'
+  // FIX-OPSW-009 Part 2: the complaint and incident codes
+  | 'complaint_not_found'
+  | 'complaint_changed'
+  | 'categories_not_approved'
+  | 'category_not_listed'
+  | 'incident_not_found'
+  | 'reasons_not_approved'
+  | 'reason_not_listed'
+  | 'occurred_at_invalid';
 
 export type ClaimRefusalEffect = 'keep' | 'refetch' | 'second_factor' | 'step_up' | 'retry';
 
@@ -57,6 +66,16 @@ const BY_CODE: Readonly<Record<string, Mapped>> = Object.freeze({
   CLAIM_OUTCOME_NOT_LISTED: { id: 'outcome_not_listed', effect: 'keep' },
   CLAIM_DECISION_SEPARATION_REQUIRED: { id: 'decision_separation', effect: 'keep' },
   CLAIM_WITHDRAWAL_SEPARATION_REQUIRED: { id: 'withdrawal_separation', effect: 'keep' },
+  COMPLAINT_NOT_FOUND: { id: 'complaint_not_found', effect: 'refetch' },
+  COMPLAINT_TRANSITION_INVALID: { id: 'complaint_changed', effect: 'refetch' },
+  COMPLAINT_WORK_ORDER_UNKNOWN: { id: 'work_order_unknown', effect: 'keep' },
+  COMPLAINT_CATEGORIES_NOT_APPROVED: { id: 'categories_not_approved', effect: 'keep' },
+  COMPLAINT_CATEGORY_NOT_LISTED: { id: 'category_not_listed', effect: 'keep' },
+  INCIDENT_NOT_FOUND: { id: 'incident_not_found', effect: 'refetch' },
+  INCIDENT_WORK_ORDER_UNKNOWN: { id: 'work_order_unknown', effect: 'keep' },
+  INCIDENT_REASONS_NOT_APPROVED: { id: 'reasons_not_approved', effect: 'keep' },
+  INCIDENT_REASON_NOT_LISTED: { id: 'reason_not_listed', effect: 'keep' },
+  INCIDENT_OCCURRED_AT_INVALID: { id: 'occurred_at_invalid', effect: 'keep' },
   RISK_INPUT_SOURCE_UNAVAILABLE: { id: 'source_unavailable', effect: 'retry' },
   RISK_REQUEST_INVALID: { id: 'write_rejected', effect: 'keep' },
   RISK_WRITE_REJECTED: { id: 'write_rejected', effect: 'keep' },
@@ -99,7 +118,7 @@ const CLAIM_COPY: Readonly<Record<ClaimRefusalId, RefusalCopy>> = Object.freeze(
   },
   work_order_unknown: {
     title: 'That work order was not found',
-    body: 'Check the work order identifier. What you typed is kept; no claim was opened.',
+    body: 'Check the work order identifier. What you typed is kept; nothing was opened.',
   },
   outcomes_not_approved: {
     title: 'No approved list of claim outcomes is in force',
@@ -128,6 +147,38 @@ const CLAIM_COPY: Readonly<Record<ClaimRefusalId, RefusalCopy>> = Object.freeze(
   recent_sign_in: {
     title: 'Sign in again to confirm it is you',
     body: 'This step needs a sign-in from the last 15 minutes. Sign in again, then confirm once more. What you typed is kept and nothing was sent twice.',
+  },
+  complaint_not_found: {
+    title: 'That complaint was not found',
+    body: 'Check the identifier. Nothing was changed.',
+  },
+  complaint_changed: {
+    title: 'The complaint is no longer in the step this action needs',
+    body: 'Someone may have moved it. The complaint was read again; check what you see before you act.',
+  },
+  categories_not_approved: {
+    title: 'No approved list of complaint categories is in force',
+    body: 'A complaint can be opened only with a category from an approved list, and none is active yet. What you typed is kept; nothing was opened.',
+  },
+  category_not_listed: {
+    title: 'That category is not on the approved list',
+    body: 'The server refused the category code. Check it. What you typed is kept; nothing was opened.',
+  },
+  incident_not_found: {
+    title: 'That incident was not found',
+    body: 'Check the identifier. Nothing was changed.',
+  },
+  reasons_not_approved: {
+    title: 'No approved list of incident reasons is in force',
+    body: 'An incident can be opened only with a reason from an approved list, and none is active yet. What you typed is kept; nothing was opened.',
+  },
+  reason_not_listed: {
+    title: 'That reason is not on the approved list',
+    body: 'The server refused the reason code. Check it. What you typed is kept; nothing was opened.',
+  },
+  occurred_at_invalid: {
+    title: 'That time cannot be used',
+    body: 'The time it occurred must be a real date and time, and not in the future. What you typed is kept; nothing was opened.',
   },
 });
 

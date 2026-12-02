@@ -6,6 +6,8 @@ import { StateView } from '@fixora/staff-shell';
 
 import {
   CLAIM_READ_PERMISSION,
+  COMPLAINT_READ_PERMISSION,
+  INCIDENT_READ_PERMISSION,
   CREDENTIAL_REVIEW_PERMISSION,
   DIAGNOSIS_REVIEW_PERMISSION,
   DISPATCH_EXCEPTION_PERMISSION,
@@ -82,4 +84,14 @@ export function ServiceExceptionsOnly({ children }: { readonly children: ReactNo
 /** The claim pages' gate: `risk.claim.read` (FIX-OPSW-009 D-1). */
 export function ClaimsOnly({ children }: { readonly children: ReactNode }) {
   return <RequirePermission permission={CLAIM_READ_PERMISSION}>{children}</RequirePermission>;
+}
+
+/** The complaint pages' gate: `risk.complaint.read` (FIX-OPSW-009 Part 2 D-13). */
+export function ComplaintsOnly({ children }: { readonly children: ReactNode }) {
+  return <RequirePermission permission={COMPLAINT_READ_PERMISSION}>{children}</RequirePermission>;
+}
+
+/** The incident pages' gate: `risk.incident.read` (FIX-OPSW-009 Part 2 D-13). */
+export function IncidentsOnly({ children }: { readonly children: ReactNode }) {
+  return <RequirePermission permission={INCIDENT_READ_PERMISSION}>{children}</RequirePermission>;
 }

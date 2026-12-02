@@ -1,6 +1,6 @@
 # FIX-OPSW-009 - Complaint/claim workbench
 
-**Status:** IN PROGRESS
+**Status:** DONE
 **Wave:** 8 - Operations Hardening
 **Sequence:** 25 of 30 (approved, founder round 23 (2026-11-27); see `docs/execution/wave-8/execution-sequence.md`). Waits for FIX-RISK-007 (Wave 5) and FIX-RISK-008, 009 (Wave 6).
 **Priority:** P1
@@ -76,8 +76,8 @@ None (client only; drafts and caches follow amendment A-43 and are non-authorita
 
 ## Acceptance Criteria
 
-- [ ] Every allowed complaint and claim action is reachable and server-confirmed.
-- [ ] With OD-W6-16 on its placeholder, the screen shows that an open claim holds payout and offers no remediation.
+- [x] Every allowed complaint and claim action is reachable and server-confirmed.
+- [x] With OD-W6-16 on its placeholder, the screen shows that an open claim holds payout and offers no remediation.
 
 ## Tests
 

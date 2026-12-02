@@ -994,7 +994,7 @@ Raised by `docs/implementation/FIX-OPS-006-plan.md` (2026-12-02). No founder, le
 - **Placeholder (as built).** A payment case's timeline shows the payment events recorded after Part B merged; the work order's entries are unchanged.
 - **Also recorded (adopted under the owner's standing rule; the owner may reopen).** D-21: a failed payout opens its own case about the payout, not its payment; a claim opens its own case about the claim, not its work order. D-22: the queue is named "Payments" on the Operations screen. FIX-OPS-004 stays IN PROGRESS after Part B: G-OPS-004-2's three manual-action events are this row's (FIX-OPS-002's record hands them back) and are built as Part C after FIX-OPS-006 (plan section 11.6). G-OPS-004-5's job-schedule half (FD-15) does not hold the row.
 
-## 31. Raised at planning: FIX-OPSW-009 (complaint/claim workbench, Part 1: claims)
+## 31. Raised at planning: FIX-OPSW-009 (complaint/claim workbench, Part 1: claims; Part 2: complaints and incidents)
 
 ### G-OPSW-009-1 No approved claim outcome list (owner list; raised by `docs/implementation/FIX-OPSW-009-plan.md`, F4, D-7)
 
@@ -1037,3 +1037,15 @@ Plan: `docs/implementation/FIX-OPSW-014-plan.md`. OD-W8-20 A is adopted (notices
 
 - **Gap.** `API_SSE_MAX_STREAMS` is per API process and shared; there is no cap per person.
 - **Placeholder (as built).** A stream refused for capacity shows "Live refresh is not connected"; the screen works by Refresh.
+
+### G-OPSW-009-3 Complaints and incidents are listed only by work order (lead; raised by `docs/implementation/FIX-OPSW-009-plan.md` Part 2, F7, D-13)
+
+- **Gap.** `listComplaints` and `listIncidents` take only a work order (FIX-RISK-007 D-9, FIX-RISK-008 D-12). No read lists the open complaints or incidents across work orders, so staff find a complaint through its Operations case (the `COMPLAINT_CLAIM` queue links it) or by knowing its work order.
+- **What would close it.** A Trust & Risk staff read of complaints by status (as `listClaims` has), then a status selector on `/ops/complaints`.
+- **Placeholder (as built).** The lists read nothing until a work order identifier is typed; a complaint case in the Operations queue links straight to its workbench.
+
+### G-OPSW-009-4 No approved complaint category or incident reason list (owner lists; OD-W6-15, OD-W5-14; raised by the same plan, F8, D-14)
+
+- **Gap.** A complaint is opened with a category of the active `trust-risk.complaint-categories` version and an incident with a reason of the active `trust-risk.incident-reasons` version. Until the owner approves them the server refuses every open (`COMPLAINT_CATEGORIES_NOT_APPROVED`, `INCIDENT_REASONS_NOT_APPROVED`).
+- **What would close it.** The owner approves both lists (codes only) and they are activated through the policy workflow. The screens need no change; a later change may read a list and offer it as a pick list.
+- **Placeholder (as built).** Codes are typed and checked against the contract's pattern; the server's refusal is shown in plain words and what was typed is kept.

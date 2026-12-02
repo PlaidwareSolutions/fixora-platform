@@ -100,6 +100,17 @@ export const CLAIM_OPEN_PERMISSION = 'risk.claim.open';
 export const CLAIM_PROGRESS_PERMISSION = 'risk.claim.progress';
 export const CLAIM_DECIDE_PERMISSION = 'risk.claim.decide';
 
+/**
+ * The keys of the complaint and incident screens (FIX-OPSW-009 Part 2 D-13; migrations 0069 and
+ * 0076): each `.read` shows its entry and mounts its pages; `.open` and `risk.complaint.advance` only
+ * decide which forms are shown. Presentation only: every command is authorised by its route.
+ */
+export const COMPLAINT_READ_PERMISSION = 'risk.complaint.read';
+export const COMPLAINT_OPEN_PERMISSION = 'risk.complaint.open';
+export const COMPLAINT_ADVANCE_PERMISSION = 'risk.complaint.advance';
+export const INCIDENT_READ_PERMISSION = 'risk.incident.read';
+export const INCIDENT_OPEN_PERMISSION = 'risk.incident.open';
+
 export const NAVIGATION: readonly NavEntry[] = Object.freeze([
   Object.freeze({
     label: 'Operations home',
@@ -137,6 +148,17 @@ export const NAVIGATION: readonly NavEntry[] = Object.freeze([
     label: 'Claims',
     path: '/ops/claims',
     permission: CLAIM_READ_PERMISSION,
+  }),
+  // FIX-OPSW-009 Part 2 D-13: the complaints and incidents of a work order and their workbenches
+  Object.freeze({
+    label: 'Complaints',
+    path: '/ops/complaints',
+    permission: COMPLAINT_READ_PERMISSION,
+  }),
+  Object.freeze({
+    label: 'Incidents',
+    path: '/ops/incidents',
+    permission: INCIDENT_READ_PERMISSION,
   }),
 ]);
 
