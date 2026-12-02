@@ -29,6 +29,8 @@ export interface ManualActionCall {
   readonly actorUserId: string;
   /** The reason the proposal recorded (invariant 3), passed to an owning command that takes one. */
   readonly reasonCode: string;
+  /** FIX-OPS-006 D-7: the input the proposal recorded; the adapter sends exactly it. `{}` for none. */
+  readonly input: Readonly<Record<string, string | number>>;
   /** The action's `execution_operation_id`. */
   readonly idempotencyKey: string;
 }

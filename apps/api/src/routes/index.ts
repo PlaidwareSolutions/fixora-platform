@@ -6,6 +6,10 @@ import {
 } from '@fixora/domain-customer-identity/application';
 import { DISPATCH_ASSIGN } from '@fixora/domain-marketplace-fulfillment/application';
 import {
+  CREDENTIAL_REJECT,
+  CREDENTIAL_VERIFY,
+} from '@fixora/domain-marketplace-supply/application';
+import {
   OPS_CASE_READ,
   type SearchHit,
   type SearchService,
@@ -145,6 +149,10 @@ export const MANUAL_ACTION_OWNING_PERMISSIONS: ManualActionOwningPermissions = O
   DISPATCH_TAKEOVER: DISPATCH_ASSIGN.permission,
   REJECTION_PATH_CONFIRM: WORK_ORDER_REJECTION_PATH_CONFIRM.permission,
   WORK_ORDER_STAFF_CLOSE: WORK_ORDER_ENDED_ASSIGNMENT_CLOSE.permission,
+  // FIX-OPS-006 D-3, D-4: the staff assign and the two credential decisions
+  DISPATCH_ASSIGN: DISPATCH_ASSIGN.permission,
+  CREDENTIAL_VERIFY: CREDENTIAL_VERIFY.permission,
+  CREDENTIAL_REJECT: CREDENTIAL_REJECT.permission,
 });
 
 /**
