@@ -663,6 +663,38 @@ export function createPaymentRepository(): PaymentRepository {
       return Object.freeze(rows.map(toProcessingFee));
     },
 
+    async listCapturesAwaitingProcessingFee(tx: Transaction, input) {
+      const operation = 'listCapturesAwaitingProcessingFee';
+      assertTransaction(tx, operation);
+      assertThat(isRecord(input), operation, 'input', 'an object');
+      assertThat(isProvider(input.provider), operation, 'provider', 'a provider key');
+      assertThat(
+        Number.isSafeInteger(input.limit) && input.limit >= 1 && input.limit <= 1000,
+        operation,
+        'limit',
+        'an integer from 1 to 1000',
+      );
+      // G-COM-002-6: one processing fee per capture (processing_fees_capture_key), so a capture
+      // with a fee is done; a payment a person already holds an item for is not read again
+      const { rows } = await tx.query<CaptureRow>(
+        `SELECT c.id, c.payment_id, c.currency, c.amount_minor::text AS amount_minor,
+                c.provider_reference, c.captured_at, c.created_at
+           FROM commerce.payment_captures c
+           JOIN commerce.payments p ON p.id = c.payment_id
+          WHERE p.provider = $1
+            AND c.provider_reference IS NOT NULL
+            AND NOT EXISTS (
+              SELECT 1 FROM commerce.processing_fees f WHERE f.payment_capture_id = c.id)
+            AND NOT EXISTS (
+              SELECT 1 FROM commerce.reconciliation_items i
+               WHERE i.payment_id = c.payment_id AND i.kind = 'PAYOUT_NOT_CREATED')
+          ORDER BY c.captured_at, c.id
+          LIMIT $2`,
+        [input.provider, input.limit],
+      );
+      return Object.freeze(rows.map(toCapture));
+    },
+
     async requestRefund(tx: Transaction, paymentId, expectedVersion, input) {
       const operation = 'requestRefund';
       assertTransaction(tx, operation);

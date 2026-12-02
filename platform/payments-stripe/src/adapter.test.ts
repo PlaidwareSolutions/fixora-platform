@@ -639,6 +639,8 @@ describe('status reads (SC-7; ADR-0019 PC-5)', () => {
     expect(only(p.sent)).toMatchObject({
       method: 'GET',
       path: '/v1/payment_intents/pi_Fx0000000001',
+      // G-COM-002-6: the capture read asks for Stripe's card fee with the intent (SC-3 item 4)
+      query: { 'expand[0]': 'latest_charge.balance_transaction' },
       account: ACCOUNT,
       idempotencyKey: null,
     });
@@ -649,7 +651,27 @@ describe('status reads (SC-7; ADR-0019 PC-5)', () => {
       providerReference: `${ACCOUNT}/pi_Fx0000000001`,
       amount: USD(14_000n),
       occurredAt: new Date(Date.parse(DATE)),
+      processingFee: USD(436n),
     });
+  });
+
+  test('a captured intent whose balance transaction is not ready reads no fee (G-COM-002-6)', async () => {
+    const captured = object('payment_intent_captured');
+    const p = ports([ok({ ...captured, latest_charge: 'ch_Fx0000000001' })]);
+    const answer = await p.gateway.getPaymentStatus(
+      { subject: 'CAPTURE', providerReference: `${ACCOUNT}/pi_Fx0000000001` },
+      CONTEXT,
+    );
+    expect(answer).toMatchObject({ found: true, status: 'SUCCEEDED', processingFee: null });
+  });
+
+  test('a read of the hold asks for no fee', async () => {
+    const p = ports([ok(object('payment_intent_requires_capture'))]);
+    await p.gateway.getPaymentStatus(
+      { subject: 'AUTHORIZATION', providerReference: `${ACCOUNT}/pi_Fx0000000001` },
+      CONTEXT,
+    );
+    expect(only(p.sent).query).toEqual({});
   });
 
   test('a hold not yet captured is no capture (found: false, never proof)', async () => {
