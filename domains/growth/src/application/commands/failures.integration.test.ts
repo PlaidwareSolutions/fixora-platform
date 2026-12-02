@@ -10,6 +10,7 @@ import { CONSUMED_EVENT_TYPES } from '../../contracts/events.js';
 import { recipientRepository } from '../../infrastructure/repositories/recipient-repository.js';
 import {
   appRejection,
+  deferred,
   useTestDatabase,
 } from '../../infrastructure/repositories/growth.test-support.js';
 import {
@@ -176,7 +177,21 @@ describe('FIX-GROW-005: concurrency, stale versions and duplicate delivery', () 
           operationId: randomUUID(),
         }),
       );
-    await Promise.allSettled([send(), send(), send()]);
+    // force the overlap: every send has read the recipient ELIGIBLE before any may decide
+    const gate = deferred();
+    let waiting = 0;
+    const allWaiting = deferred();
+    w.scripted.onContactRead = () => {
+      waiting += 1;
+      if (waiting === 3) allWaiting.resolve();
+    };
+    w.scripted.frequency = gate.promise.then(() => PERMIT);
+    const racing = Promise.allSettled([send(), send(), send()]);
+    await allWaiting.promise;
+    gate.resolve();
+    await racing;
+    w.scripted.onContactRead = undefined;
+    w.scripted.frequency = PERMIT;
     expect((await w.app.queries.getRecipientStatus(recipient.id)).state).toBe('SEND_REQUESTED');
     expect(await eventsOf(recipient.id, 'CAMPAIGN_SEND_REQUESTED')).toBe(1);
     expect(await auditCount(recipient.id, 'growth.recipient.request_send')).toBe(1);
