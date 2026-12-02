@@ -1,0 +1,56 @@
+[
+  {
+    "event_id": "0f6a9a3e-6c2b-4f0e-9b1a-000000007200",
+    "event_type": "fixora.engagement.notification_delivered",
+    "event_version": 2,
+    "aggregate_type": "Notification",
+    "aggregate_id": "6d1e2f30-4a5b-4c6d-8e7f-000000000101",
+    "occurred_at": "2026-11-25T10:01:00.500Z",
+    "recorded_at": "2026-11-25T12:30:00.120Z",
+    "actor_type": "system",
+    "actor_id": "5a2022a0-9407-4572-8b36-c21067f4b70b",
+    "market_id": null,
+    "correlation_id": "7c1d3e5f-2a4b-4c6d-8e0f-000000007102",
+    "causation_id": null,
+    "payload": {
+      "notification_id": "6d1e2f30-4a5b-4c6d-8e7f-000000000101",
+      "delivery_attempt_id": "6d1e2f30-4a5b-4c6d-8e7f-000000000301",
+      "channel": "IN_APP",
+      "delivered_at": "2026-11-25T10:01:00.500Z",
+      "message_class": "TRANSACTIONAL",
+      "campaign_recipient_id": null,
+      "campaign_send_outcome": null
+    },
+    "metadata": {
+      "producer": "engagement",
+      "schema": "fixora.engagement.notification_delivered.v2"
+    }
+  },
+  {
+    "event_id": "0f6a9a3e-6c2b-4f0e-9b1a-000000007201",
+    "event_type": "fixora.engagement.notification_delivered",
+    "event_version": 2,
+    "aggregate_type": "Notification",
+    "aggregate_id": "6d1e2f30-4a5b-4c6d-8e7f-000000000101",
+    "occurred_at": "2026-11-25T10:01:00.500Z",
+    "recorded_at": "2026-11-25T12:30:00.120Z",
+    "actor_type": "system",
+    "actor_id": "5a2022a0-9407-4572-8b36-c21067f4b70b",
+    "market_id": null,
+    "correlation_id": "7c1d3e5f-2a4b-4c6d-8e0f-000000007102",
+    "causation_id": null,
+    "payload": {
+      "notification_id": "6d1e2f30-4a5b-4c6d-8e7f-000000000101",
+      "delivery_attempt_id": "6d1e2f30-4a5b-4c6d-8e7f-000000000301",
+      "channel": "IN_APP",
+      "delivered_at": "2026-11-25T10:01:00.500Z",
+      "message_class": "PROMOTIONAL",
+      "campaign_recipient_id": "4c1f0a2e-8b3d-4e5f-9a60-000000000104",
+      "campaign_send_outcome": "DELIVERED"
+    },
+    "metadata": {
+      "producer": "engagement",
+      "schema": "fixora.engagement.notification_delivered.v2"
+    }
+  }
+]

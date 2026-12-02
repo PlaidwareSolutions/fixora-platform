@@ -6,7 +6,7 @@ import { useCallback, useEffect, useState } from 'react';
 
 import { useServices } from '../../lib/app-context';
 import { UUID } from '../../lib/dispatch/bodies';
-import { DISPATCH_CASE_LINK } from '../../lib/dispatch/case-link';
+import type { DispatchCaseLink } from '../../lib/dispatch/case-link';
 import { type DispatchDeps, dispatchScope } from '../../lib/dispatch/dispatch-api';
 import {
   type KeptAnswer,
@@ -23,6 +23,7 @@ import {
 import { ShellContext, useShell } from '../../lib/shell-context';
 import { shortRef, when } from '../review/labels';
 import { NotForRealData } from '../review/not-for-real-data';
+import { DispatchCaseLinkSection } from './dispatch-case-link';
 import { type AnsweredRequest, type DispatchContext, DispatchDecision } from './dispatch-forms';
 import { DispatchNotice } from './dispatch-notice';
 import { requestStateLabel } from './labels';
@@ -59,12 +60,16 @@ export function DispatchWorkbenchBody({
   // command; with neither, no command is offered
   const current: AnsweredRequest | undefined = entry ?? answered;
   // from an answer, never the takeover: it needs the listed state and version (review I-2)
-  const offers =
+  const stateOffers =
     entry !== undefined
       ? dispatchOffer(entry.state)
       : answered !== undefined
         ? answerOffer(answered.state)
         : [];
+  // G-OPSW-006-5 (option A): with a case linked, the takeover is done in the case, where it is a
+  // recorded manual action; the direct takeover is withdrawn so the two cannot disagree
+  const throughCase = context.caseLink !== undefined && stateOffers.includes('take_over');
+  const offers = throughCase ? stateOffers.filter((a) => a !== 'take_over') : stateOffers;
   return (
     <>
       <section aria-labelledby="request-title" data-section="request">
@@ -109,7 +114,14 @@ export function DispatchWorkbenchBody({
       <section aria-labelledby="actions-title" data-section="actions">
         <h2 id="actions-title">Actions</h2>
         {notice === undefined ? null : <DispatchNotice refusal={notice} />}
-        {offers.length === 0 ? (
+        {throughCase ? (
+          <p data-testid="take-over-through-case">
+            Take this request over in its case (linked below): propose the dispatch takeover there,
+            so that it is recorded on the case. The takeover is not offered here while a case is
+            linked.
+          </p>
+        ) : null}
+        {offers.length === 0 && !throughCase ? (
           <p data-testid="no-action">No dispatch action is open for this request now.</p>
         ) : null}
         {current === undefined
@@ -169,17 +181,7 @@ export function DispatchWorkbenchBody({
           </ul>
         )}
       </section>
-      <section aria-labelledby="dispatch-case-title" data-section="case-link">
-        <h2 id="dispatch-case-title">Operations case</h2>
-        {/* Part 2 (D-11): the seam is unavailable by type; nothing here opens or changes a case */}
-        <p
-          data-testid="case-link-unavailable"
-          data-available={String(DISPATCH_CASE_LINK.available)}
-        >
-          Linking this exception to an operations case is not available yet (
-          {DISPATCH_CASE_LINK.waitsFor}). Nothing here opens or changes a case.
-        </p>
-      </section>
+      <DispatchCaseLinkSection context={context} />
     </>
   );
 }
@@ -203,6 +205,8 @@ export function DispatchWorkbench({ requestId }: { readonly requestId: string })
   const [blocked, setBlocked] = useState<DispatchRefusal | undefined>(undefined);
   const [notice, setNotice] = useState<DispatchRefusal | undefined>(undefined);
   const [done, setDone] = useState<string | undefined>(undefined);
+  // the case the server named on this screen (Part 2, P2-3): kept until Refresh or a reload
+  const [caseLink, setCaseLink] = useState<DispatchCaseLink | undefined>(undefined);
   const scope = dispatchScope(requestId);
 
   useEffect(() => {
@@ -248,6 +252,8 @@ export function DispatchWorkbench({ requestId }: { readonly requestId: string })
             if (refusal !== undefined) setDone(undefined);
             setNotice(refusal);
           },
+          caseLink,
+          onCaseLink: setCaseLink,
         };
   // actions wait for a failed re-read, a lost connection and a read in flight (D-3)
   const actionsOff = (state.phase === 'ready' && state.stale !== undefined) || offline;
@@ -263,6 +269,8 @@ export function DispatchWorkbench({ requestId }: { readonly requestId: string })
           disabled={busy}
           onClick={() => {
             shell.retryAccess?.();
+            // the case shown is what the server last answered here; Refresh asks it again (P2-3)
+            setCaseLink(undefined);
             refresh();
           }}
         >

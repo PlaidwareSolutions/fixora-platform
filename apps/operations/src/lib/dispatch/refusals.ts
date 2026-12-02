@@ -29,7 +29,9 @@ export type DispatchRefusalId =
   | 'write_rejected'
   | 'policy_unavailable'
   | 'port_unavailable'
-  | 'schedule_refused';
+  | 'schedule_refused'
+  // the case link (Part 2, P2-4)
+  | 'case_not_opened';
 
 export type DispatchRefusalEffect = 'keep' | 'refetch' | 'second_factor' | 'step_up' | 'retry';
 
@@ -69,6 +71,14 @@ const BY_CODE: Readonly<Record<string, Mapped>> = Object.freeze({
   FULFILLMENT_APPOINTMENT_OVERLAP: { id: 'schedule_refused', effect: 'keep' },
   FULFILLMENT_APPOINTMENT_WINDOW_INVALID: { id: 'schedule_refused', effect: 'keep' },
   FULFILLMENT_RESCHEDULE_LIMIT: { id: 'schedule_refused', effect: 'keep' },
+  // `createOpsCase` (Part 2, P2-4). A duplicate that names its case is an answer, not a refusal
+  // (`case-link.ts`); one that names none is refused here, as every other Operations code is
+  OPERATIONS_CASE_DUPLICATE: { id: 'case_not_opened', effect: 'keep' },
+  OPERATIONS_CASE_KIND_UNKNOWN: { id: 'case_not_opened', effect: 'keep' },
+  OPERATIONS_SUBJECT_TYPE_NOT_ALLOWED: { id: 'case_not_opened', effect: 'keep' },
+  OPERATIONS_REQUEST_INVALID: { id: 'case_not_opened', effect: 'keep' },
+  OPERATIONS_WRITE_REJECTED: { id: 'case_not_opened', effect: 'keep' },
+  OPERATIONS_WRITE_CONFLICT: { id: 'case_not_opened', effect: 'keep' },
 });
 
 const CODE = /^[A-Z][A-Z0-9_]{0,63}$/;
@@ -157,6 +167,10 @@ const DISPATCH_COPY: Readonly<Record<DispatchRefusalId, RefusalCopy>> = Object.f
   schedule_refused: {
     title: 'The server refused the schedule this would create',
     body: 'The assignment would conflict with the technician’s schedule rules. Nothing was changed; choose another technician or ask your lead.',
+  },
+  case_not_opened: {
+    title: 'The server did not open a case',
+    body: 'No case was opened and nothing changed on the request. Try once more; if it is refused again, give your lead the reference.',
   },
 });
 

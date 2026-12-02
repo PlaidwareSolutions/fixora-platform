@@ -21,6 +21,11 @@ import {
   WORK_ORDER_STAFF_READ_PERMISSION,
 } from './access';
 import { PICKER_ROLE_KEYS } from './cases/case-api';
+import {
+  DISPATCH_CASE_KIND,
+  DISPATCH_CASE_SUBJECT,
+  OPS_CASE_CREATE_PERMISSION,
+} from './dispatch/case-link';
 
 /**
  * Contract tests (AC-08, AC-11): the one permission the shell tests is in the permission seed for
@@ -365,6 +370,34 @@ describe('the case workspace: permissions, picker and operations (FIX-OPSW-010 D
     for (const role of picker) expect(ROLE_KINDS.get(role), role).toBe('staff');
     // review L-5: the picker reads the staff list, so every picker role must hold user.read
     for (const role of picker) expect(grantedTo(STAFF_USER_READ_PERMISSION), role).toContain(role);
+  });
+
+  it("the dispatch case link: its key, operation, kind and subject are the server's (FIX-OPSW-006 Part 2, P2-1)", () => {
+    const permission = `'${OPS_CASE_CREATE_PERMISSION}'`;
+    expect(
+      statements(allSql, 'identity.permissions').filter((s) => s.includes(permission)),
+    ).toHaveLength(1);
+    for (const cell of statements(allSql, 'identity.household_role_permissions')) {
+      expect(cell).not.toContain(permission);
+    }
+    for (const role of grantedTo(OPS_CASE_CREATE_PERMISSION)) {
+      expect(ROLE_KINDS.get(role), role).toBe('staff');
+    }
+    expect(grantedTo(OPS_CASE_CREATE_PERMISSION).length).toBeGreaterThan(0);
+    const contract = readFileSync(join(ROOT, 'contracts', 'api', 'openapi.yaml'), 'utf8');
+    const at = contract.indexOf(
+      '  /api/v1/manage/ops/cases:\n    post:\n      operationId: createOpsCase\n',
+    );
+    expect(at).toBeGreaterThan(-1);
+    const operation = contract.slice(at, contract.indexOf('\n  /api/', at + 1));
+    expect(operation).toContain(`Permission ${OPS_CASE_CREATE_PERMISSION}.`);
+    expect(operation).toContain('OPERATIONS_CASE_DUPLICATE');
+    // the kind's catalogue entry admits the subject the workbench sends
+    const catalogue = readFileSync(
+      join(ROOT, 'domains', 'operations', 'src', 'domain', 'value-objects', 'catalogue.ts'),
+      'utf8',
+    );
+    expect(catalogue).toContain(`entry('${DISPATCH_CASE_KIND}', ['${DISPATCH_CASE_SUBJECT}'])`);
   });
 
   it('the operations exist in the contract with the paths and methods the workspace calls', () => {

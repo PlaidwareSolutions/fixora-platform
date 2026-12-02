@@ -131,6 +131,13 @@ ports:
     provider: customer-identity
     operation: GetDeliveryAddress
     kind: query
+  # FIX-ENG-007 plan D-4 step 5 (OD-W9-05, hand-off H-6): the promotional contact policy, read at
+  # decision time inside the per-recipient lock; no implementation is composed until a policy
+  # version with founder values exists (the port answers undecided, which refuses)
+  - port: PromotionalContactPolicy
+    provider: trust-risk
+    operation: EvaluatePolicy
+    kind: command
 # Repository & Workspace Specification section 6 and Architecture Constitution section 14; the same
 # for every domain. Per-domain narrowing is not defined by the specifications.
 allowed_dependencies:

@@ -287,6 +287,9 @@ describe('FIX-ID-002 consent, terms and preference commands against a real Postg
       ),
     );
     expect(await facts(user.userId, 'email', 'marketing')).toMatchObject({ consent: 'GRANTED' });
+    // FIX-ENG-007 H-4 item 2: on in_app, the marketing consent is answered as for a transactional
+    // topic: an ACTIVE account that can read its notifications
+    expect(await facts(user.userId, 'in_app', 'marketing')).toMatchObject({ consent: 'GRANTED' });
     // OD-ENG-002-01: the in-app basis is an ACTIVE account; an unverified or closed one is told nothing
     for (const status of ['PENDING_VERIFICATION', 'CLOSED'] as const) {
       const other = await userAt(h(), status);
@@ -303,6 +306,34 @@ describe('FIX-ID-002 consent, terms and preference commands against a real Postg
     );
     expect(await facts(noReader.userId, 'in_app', 'service_updates')).toMatchObject({
       consent: 'UNDECIDED',
+    });
+    // FIX-ENG-007 H-4 item 2: a marketing consent is never GRANTED on in_app without the read
+    // permission, nor on any channel for an account that is not ACTIVE
+    const marketer = await userAt(h(), 'ACTIVE');
+    valueOf(
+      await h().run((tx) =>
+        h().app.commands.grantConsent(tx, { actor: as(marketer.userId), consentType: 'marketing' }),
+      ),
+    );
+    expect(await facts(marketer.userId, 'in_app', 'marketing')).toMatchObject({
+      consent: 'GRANTED',
+    });
+    await db().transaction((tx) =>
+      tx.query('UPDATE identity.role_assignments SET revoked_at = now() WHERE user_id = $1', [
+        marketer.userId,
+      ]),
+    );
+    expect(await facts(marketer.userId, 'in_app', 'marketing')).toMatchObject({
+      consent: 'UNDECIDED',
+    });
+    expect(await facts(marketer.userId, 'email', 'marketing')).toMatchObject({
+      consent: 'GRANTED',
+    });
+    await db().transaction((tx) =>
+      tx.query("UPDATE identity.users SET status = 'SUSPENDED' WHERE id = $1", [marketer.userId]),
+    );
+    expect(await facts(marketer.userId, 'email', 'marketing')).toMatchObject({
+      consent: 'NOT_GRANTED',
     });
     expect(
       await facts('00000000-0000-4000-8000-0000000000aa', 'in_app', 'service_updates'),

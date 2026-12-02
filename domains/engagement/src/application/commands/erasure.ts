@@ -370,6 +370,7 @@ export async function runErasureHardDeletePass(
             delivery_attempts: counts.attempts,
             preferences: counts.preferences,
             review_requests: counts.reviews,
+            promotional_sends: counts.promotionalSends,
           },
         });
         return true;
@@ -399,7 +400,14 @@ export async function runErasureHardDeletePass(
       const counts = await database.transaction((tx) =>
         runtime.erasures.deleteUserRecords(tx, intent.userId),
       );
-      if (counts.notifications + counts.attempts + counts.preferences + counts.reviews > 0) {
+      if (
+        counts.notifications +
+          counts.attempts +
+          counts.preferences +
+          counts.reviews +
+          counts.promotionalSends >
+        0
+      ) {
         swept += 1;
       }
     } catch (error) {
