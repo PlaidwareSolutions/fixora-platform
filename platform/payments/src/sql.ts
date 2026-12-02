@@ -10,7 +10,7 @@ export const PAYMENT_CALLS_TABLE = 'platform.payment_provider_calls';
 export const PAYMENT_CALL_AMOUNTS_TABLE = 'platform.payment_provider_call_amounts';
 
 const COLUMNS =
-  "operation_id::text AS operation_id, operation, provider, request_fingerprint, state, attempt, failure_code, provider_reference, provider_occurred_at, settled_by, settled_event_source, settled_event_id, (state = 'IN_FLIGHT' AND lease_expires_at < clock_timestamp()) AS lease_lapsed";
+  "operation_id::text AS operation_id, operation, provider, request_fingerprint, state, attempt, failure_code, provider_reference, provider_occurred_at, settled_by, settled_event_source, settled_event_id, created_at AS claimed_at, (state = 'IN_FLIGHT' AND lease_expires_at < clock_timestamp()) AS lease_lapsed";
 
 /** The row of an operation id, locked for the rest of the claiming transaction. */
 export const LOCK_CALL_SQL = `SELECT ${COLUMNS} FROM platform.payment_provider_calls WHERE operation_id = $1 FOR UPDATE`;

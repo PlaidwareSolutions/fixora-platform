@@ -184,3 +184,7 @@ The technician's screen (FIX-TECH-009); notifications (Wave 7; OD-W5-07); paymen
 ### 8.4 Not run
 
 The `pwa` browser project (no worker or manifest change; the page classification is held by the unit test); anything deployed; no push, no pull request.
+
+### 8.5 Dated note (2026-12-02): the page now shows the price of the change
+
+D-6 of this plan ("no amount anywhere", OD-W5-04) held while no price was decided for the homeowner. By the owner's decision of 2026-12-02 on gap G-P2a-2 (`docs/01-business/founder-decisions/owner-decision-2026-12-02-g-p2a-2-change-price.md`), FIX-HO-022 shows the technician-confirmed price of each version and the change between them on this page (`docs/implementation/FIX-HO-022-plan.md`). This lane still reads, formats and words no money: the elements come from the money lane, and the source scan pins the hand-off. Every other decision of this plan stands.

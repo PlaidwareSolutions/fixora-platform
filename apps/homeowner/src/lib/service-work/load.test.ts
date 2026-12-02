@@ -5,6 +5,7 @@ import {
   FINDING,
   PART,
   REQUEST,
+  CHANGE,
   V1,
   WO,
   approvalStatus,
@@ -177,6 +178,68 @@ describe('FIX-HO-012 D-9: the change page load and its call bound', () => {
     ]);
   });
 
+  it('FIX-HO-022 D-2: the same body gives the prices of the waiting change, with no call added; none while no change waits', async () => {
+    const priced = fake({
+      getServiceRequest: request('SCHEDULED'),
+      listWorkOrdersForServiceRequest: { work_orders: [workOrder(WO, 'SCOPE_CHANGE_PENDING')] },
+      getCustomerApprovalStatus: approvalStatus('SCOPE_CHANGE_PENDING', {
+        canApprove: true,
+        priced: true,
+      }),
+    });
+    const answer = await loadServiceChange(priced.api, REQUEST, C);
+    expect(priced.calls).toHaveLength(3);
+    expect(answer).toMatchObject({
+      ok: true,
+      data: {
+        kind: 'change',
+        changePrices: { kind: 'prices', changeId: CHANGE, change: { amountMinor: 0n } },
+      },
+    });
+    const unpriced = fake({
+      getServiceRequest: request('SCHEDULED'),
+      listWorkOrdersForServiceRequest: { work_orders: [workOrder(WO, 'SCOPE_CHANGE_PENDING')] },
+      getCustomerApprovalStatus: approvalStatus('SCOPE_CHANGE_PENDING'),
+    });
+    expect(await loadServiceChange(unpriced.api, REQUEST, C)).toMatchObject({
+      ok: true,
+      data: {
+        kind: 'change',
+        changePrices: { kind: 'prices', base: null, proposed: null, change: null },
+      },
+    });
+    const none = fake({
+      getServiceRequest: request('SCHEDULED'),
+      listWorkOrdersForServiceRequest: { work_orders: [workOrder(WO, 'IN_PROGRESS')] },
+      getCustomerApprovalStatus: approvalStatus('IN_PROGRESS', { pending: false }),
+    });
+    expect(await loadServiceChange(none.api, REQUEST, C)).toMatchObject({
+      ok: true,
+      data: { kind: 'change', changePrices: null },
+    });
+  });
+
+  it('FIX-HO-022 D-2: a body whose money cannot be read whole is unreadable as a whole (no words, no answer)', async () => {
+    const body = approvalStatus('SCOPE_CHANGE_PENDING', { canApprove: true, priced: true });
+    const pending = body.pending as Record<string, unknown>;
+    for (const broken of [
+      { ...pending, price_change: { amount_minor: 100, currency: 'USD' } },
+      { ...pending, price_change: null },
+      { ...pending, base_price: null },
+      { ...pending, proposed_price: { total: { amount_minor: 1, currency: 'USD' }, lines: [] } },
+    ]) {
+      const { api } = fake({
+        getServiceRequest: request('SCHEDULED'),
+        listWorkOrdersForServiceRequest: { work_orders: [workOrder(WO, 'SCOPE_CHANGE_PENDING')] },
+        getCustomerApprovalStatus: { ...body, pending: broken },
+      });
+      expect(await loadServiceChange(api, REQUEST, C), JSON.stringify(broken)).toEqual({
+        ok: true,
+        data: { kind: 'unreadable' },
+      });
+    }
+  });
+
   it('no approval read while the request has no technician on it, and none without a work order', async () => {
     const inactive = fake({ getServiceRequest: request('CANCELLED') });
     expect(await loadServiceChange(inactive.api, REQUEST, C)).toEqual({
@@ -223,6 +286,7 @@ describe('FIX-HO-012 D-9: the change page load and its call bound', () => {
       kind: 'change' as const,
       workOrderId: WO,
       view: { outcome, pending: null, canApprove: false, canReject: false },
+      changePrices: null,
     });
     expect(changeRefreshes(view('change_waiting'))).toBe(true);
     expect(changeRefreshes(view('in_progress'))).toBe(true);
