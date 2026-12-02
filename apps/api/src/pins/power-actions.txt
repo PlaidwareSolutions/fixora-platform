@@ -16,6 +16,7 @@ createSkill
 createSuppression
 createTrade
 decideClaim
+defineAnalyticsMetric
 degradeIntegration
 disableIntegration
 evaluatePayoutEligibility

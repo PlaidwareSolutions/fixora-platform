@@ -7,6 +7,7 @@ import type {
   MetricDefinition,
   MetricRepository,
   MetricValue,
+  MetricValueSummary,
 } from '../../domain/aggregates/model.js';
 import {
   INTELLIGENCE_EVENT_PROJECTION_NOT_FOUND,
@@ -89,6 +90,21 @@ const toValue = (row: ValueRow, sourceEventIds: readonly string[]): MetricValue 
     denominator: row.denominator,
     computedAt: row.computed_at,
     sourceEventIds: Object.freeze([...sourceEventIds]),
+    createdAt: row.created_at,
+  });
+
+const toSummary = (row: ValueRow): MetricValueSummary =>
+  Object.freeze({
+    id: row.id,
+    metricDefinitionId: row.metric_definition_id,
+    eventProjectionId: row.event_projection_id,
+    periodStart: row.period_start,
+    periodEnd: row.period_end,
+    marketId: row.market_id,
+    serviceRegionId: row.service_region_id,
+    numerator: row.numerator,
+    denominator: row.denominator,
+    computedAt: row.computed_at,
     createdAt: row.created_at,
   });
 
@@ -312,6 +328,39 @@ export function createMetricRepository(): MetricRepository {
       const values: MetricValue[] = [];
       for (const row of rows) values.push(toValue(row, await sourcesOf(tx, row.id)));
       return Object.freeze(values);
+    },
+
+    async listValueSummaries(tx: Transaction, filter, limit) {
+      const operation = 'listValueSummaries';
+      assertTransaction(tx, operation);
+      assertThat(isRecord(filter), operation, 'filter', 'an object');
+      // read untyped: a caller outside the type system may pass both or neither
+      const given = filter as {
+        readonly metricDefinitionId?: unknown;
+        readonly eventProjectionId?: unknown;
+      };
+      const byDefinition = given.metricDefinitionId !== undefined;
+      const id = byDefinition ? given.metricDefinitionId : given.eventProjectionId;
+      if (!isUuid(id) || (byDefinition && given.eventProjectionId !== undefined)) {
+        throw new TypeError(
+          `${operation}: filter must be exactly one of metricDefinitionId or eventProjectionId, a lowercase uuid`,
+        );
+      }
+      assertThat(
+        filter.serviceRegionOnly === undefined || typeof filter.serviceRegionOnly === 'boolean',
+        operation,
+        'filter.serviceRegionOnly',
+        'a boolean',
+      );
+      assertThat(isPositiveLimit(limit), operation, 'limit', 'an integer from 1 to 1000');
+      const column = byDefinition ? 'metric_definition_id' : 'event_projection_id';
+      const region = filter.serviceRegionOnly === true ? ' AND service_region_id IS NOT NULL' : '';
+      const { rows } = await tx.query<ValueRow>(
+        `SELECT ${VALUE_COLUMNS} FROM intelligence.metric_values
+         WHERE ${column} = $1${region} ORDER BY period_start DESC, id LIMIT $2`,
+        [id, limit],
+      );
+      return Object.freeze(rows.map(toSummary));
     },
 
     async clearMetricValues(tx: Transaction, eventProjectionId) {

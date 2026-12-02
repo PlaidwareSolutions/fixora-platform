@@ -7,7 +7,7 @@ import { describe, expect, test } from 'vitest';
 import * as publicContract from '../../contracts/public.js';
 import {
   boundaryFindings,
-  importFindings,
+  importFindingsFor,
 } from '../../infrastructure/repositories/boundary-scan.test-support.js';
 import { assignmentFor } from './experiment-operations.js';
 import {
@@ -59,7 +59,7 @@ describe('invariant 1: analytics never produces a command to another domain (str
 
   test('no source imports another domain, a queue, a job runner or a transport', () => {
     for (const { name, text } of productionSources) {
-      expect(importFindings(text), name).toEqual([]);
+      expect(importFindingsFor(name, text), name).toEqual([]);
       expect(stripComments(text), name).not.toMatch(TRANSPORT);
     }
   });

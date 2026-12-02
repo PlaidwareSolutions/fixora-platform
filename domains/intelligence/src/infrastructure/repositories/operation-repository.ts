@@ -11,7 +11,9 @@ import { assertTransaction, write } from './sql.js';
 /**
  * The idempotency key of a domain operation (FIX-INT-001 decision D-13). The HTTP store stays
  * FIX-API-003's. FD-14 statement 8 keeps keys 30 days: the retention class
- * `intelligence-aggregate-operation` is registered deferred and FIX-INT-002 activates it with its expiry operation.
+ * `intelligence-aggregate-operation` is registered deferred and FIX-INT-004 activates it with its expiry
+ * operation, with the first consumer that writes a key (FIX-INT-002 plan D-14: the staff commands
+ * write none; HTTP idempotency covers them).
  */
 
 const INSERT_SQL = `INSERT INTO intelligence.aggregate_operations

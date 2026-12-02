@@ -60,3 +60,22 @@ export function importFindings(source: string): string[] {
     .map((m) => m[2] ?? '')
     .filter((s) => !(s.startsWith('.') || s === 'node:crypto' || ALLOWED.test(s)));
 }
+
+/**
+ * FIX-INT-002 (plan D-13): the application layer (`application/**` and the composition-root entry
+ * `contracts/application.ts`) may also import the audit writer, permission definitions and
+ * telemetry. Still no other domain, queue, outbox, job runner or transport; the domain rules and
+ * the repositories keep the narrower list above (they write no audit row and log nothing).
+ */
+const APPLICATION_ALLOWED = /^@fixora\/(platform-audit|platform-auth|platform-observability)$/;
+
+export const isApplicationSource = (name: string): boolean =>
+  name.startsWith('application/') || name === 'contracts/application.ts';
+
+/** `importFindings` for a source at `name` (relative to `src/`), with the application allowance. */
+export function importFindingsFor(name: string, source: string): string[] {
+  const findings = importFindings(source);
+  return isApplicationSource(name)
+    ? findings.filter((s) => !APPLICATION_ALLOWED.test(s))
+    : findings;
+}
