@@ -6,6 +6,7 @@ import {
   proposeAiRollout,
   readAgreement,
   readAi,
+  readCost,
   registerModel,
   registerPrompt,
 } from './ai-api';
@@ -27,6 +28,18 @@ const agreement = (set: typeof SET) => ({
   review_agreement: UNDECIDED,
   technician_confirmed: UNDECIDED,
 });
+const COST = {
+  month: '2026-12',
+  period_start: '2026-12-01T00:00:00.000Z',
+  period_end: '2027-01-01T00:00:00.000Z',
+  currency: 'USD',
+  calls: 3,
+  unpriced_calls: 0,
+  input_units: 900,
+  output_units: 120,
+  cost_micro_usd: 4200,
+  monthly_ceiling_micro_usd: 50_000_000,
+};
 const WITH_PENDING = {
   environment: 'staging',
   active: { ...ACTIVE_SET, ai_rollout_id: ROLLOUT, status: 'ACTIVE' },
@@ -39,22 +52,25 @@ const WITH_PENDING = {
 
 describe('the AI version calls (FIX-MGMT-007 D-2)', () => {
   it('reads the rollouts and the versions together, without a key; either failing fails the read', async () => {
-    const { deps, seen } = await setup([ok(LIST), ok(VERSIONS)]);
+    const { deps, seen } = await setup([ok(LIST), ok(VERSIONS), ok(COST)]);
     const read = await readAi(deps);
     expect(read).toMatchObject({
       ok: true,
       data: {
         rollouts: LIST,
         versions: VERSIONS,
-        evidence: { active: undefined, pending: undefined },
+        evidence: { active: undefined, pending: undefined, cost: { state: 'read', data: COST } },
       },
     });
-    // with no set there is no evidence to read
-    expect(seen.map((s) => `${s.method} ${new URL(s.url).pathname}`)).toEqual([
+    // with no set there are no evaluation figures to read; the month's cost is read, with no month
+    expect(
+      seen.map((s) => `${s.method} ${new URL(s.url).pathname}${new URL(s.url).search}`),
+    ).toEqual([
       'GET /api/v1/manage/ai-rollouts',
       'GET /api/v1/manage/ai-versions',
+      'GET /api/v1/manage/ai-cost',
     ]);
-    expect(seen.map(keyOf)).toEqual([undefined, undefined]);
+    expect(seen.map(keyOf)).toEqual([undefined, undefined, undefined]);
     const failing = await setup([ok(LIST), problem(403, 'AUTH_FORBIDDEN')]);
     expect((await readAi(failing.deps)).ok).toBe(false);
   });
@@ -65,6 +81,7 @@ describe('the AI version calls (FIX-MGMT-007 D-2)', () => {
       ok(VERSIONS),
       ok(agreement(ACTIVE_SET)),
       ok(agreement(SET)),
+      ok(COST),
     ]);
     const read = await readAi(deps);
     expect(read).toMatchObject({
@@ -76,12 +93,12 @@ describe('the AI version calls (FIX-MGMT-007 D-2)', () => {
         },
       },
     });
-    const calls = seen.slice(2).map((s) => new URL(s.url));
+    const calls = seen.slice(2, 4).map((s) => new URL(s.url));
     expect(calls.map((url) => url.pathname)).toEqual(
       Array(2).fill('/api/v1/manage/analytics/model-evaluation-agreement'),
     );
     expect(calls.map((url) => Object.fromEntries(url.searchParams))).toEqual([ACTIVE_SET, SET]);
-    expect(seen.slice(2).map(keyOf)).toEqual([undefined, undefined]);
+    expect(seen.slice(2).map(keyOf)).toEqual([undefined, undefined, undefined]);
   });
 
   it('an evidence read that is refused does not fail the screen: the figures are unread, with the reference and no server prose (B9)', async () => {
@@ -90,10 +107,12 @@ describe('the AI version calls (FIX-MGMT-007 D-2)', () => {
       ok(VERSIONS),
       problem(403, 'AUTH_FORBIDDEN'),
       ok(agreement(SET)),
+      problem(503, 'DATABASE_UNAVAILABLE'),
     ]);
     const read = await readAi(deps);
     expect(read.ok).toBe(true);
     if (!read.ok) return;
+    expect(read.data.evidence.cost).toMatchObject({ state: 'unread' });
     expect(read.data.evidence.active).toEqual({
       state: 'unread',
       reference: expect.stringMatching(/^[0-9a-f-]{36}$/) as string,
@@ -108,6 +127,12 @@ describe('the AI version calls (FIX-MGMT-007 D-2)', () => {
       state: 'unread',
       reference: undefined,
     });
+  });
+
+  it('a cost answer that is not well formed is not shown (B14)', async () => {
+    const { deps } = await setup([ok({ ...COST, cost_micro_usd: -5 }), ok(COST)]);
+    expect(await readCost(deps)).toEqual({ state: 'unread', reference: undefined });
+    expect(await readCost(deps)).toEqual({ state: 'read', data: COST });
   });
 
   it('a proposal always names the active rollout read, null when none (B3)', async () => {

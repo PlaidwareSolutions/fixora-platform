@@ -1,0 +1,106 @@
+import type { AiCostResponse } from '@fixora/api-client';
+
+/**
+ * The words of the AI cost evidence on the AI versions screen (FIX-MGMT-007 Part 2, D-20 to D-22):
+ * what the AI provider cost in one calendar month as this environment recorded it (FIX-DIAG-012),
+ * beside the monthly ceiling the owner decided (OD-W2-12). The ceiling is monitored and never a
+ * hard stop, so nothing here is a control. The figures are the server's sums; the only thing done
+ * to them is to write whole micro-US-dollars as dollars, exactly and without rounding. An answer
+ * that is not well formed is not shown (fail closed).
+ */
+
+const isCount = (value: unknown): value is number =>
+  typeof value === 'number' && Number.isSafeInteger(value) && value >= 0;
+
+const MICRO_PER_USD = 1_000_000;
+
+/**
+ * Whole micro-US-dollars as dollars, exactly: at least two decimal places and as many more as the
+ * amount has, never rounded ("$50.00", "$12.345678"). Undefined for anything that is not a whole,
+ * non-negative amount.
+ */
+export function usd(micro: unknown): string | undefined {
+  if (!isCount(micro)) return undefined;
+  const whole = Math.trunc(micro / MICRO_PER_USD);
+  const fraction = String(micro % MICRO_PER_USD).padStart(6, '0');
+  const kept = fraction.slice(0, 2) + fraction.slice(2).replace(/0+$/, '');
+  return `$${String(whole)}.${kept}`;
+}
+
+const MONTH = /^[2-9][0-9]{3}-(0[1-9]|1[0-2])$/;
+const INSTANT = /^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}/;
+
+export interface CostRow {
+  readonly key: 'cost' | 'ceiling' | 'calls' | 'unpriced' | 'input' | 'output';
+  readonly label: string;
+  readonly text: string;
+}
+
+export interface CostWords {
+  /** The month the figures are of, in UTC. */
+  readonly period: string;
+  readonly rows: readonly CostRow[];
+  /** Said when a recorded answer had no price: the cost is then a floor. */
+  readonly floor: string | undefined;
+  /** Said when the recorded cost is at or over the ceiling. Nothing is said when it is under. */
+  readonly reached: string | undefined;
+}
+
+export const COST_STANDING_TEXT =
+  'The ceiling is monitored and is never a hard stop: no analysis is refused for cost, and nothing on this page changes it. This is the cost recorded in this environment only; an answer the provider billed but that was never recorded is not in it, so the provider’s invoice is the authority.';
+
+export const COST_UNREAD_TEXT =
+  'The AI cost of this month could not be read. Nothing else on this page depends on it.';
+
+/**
+ * A month's cost in words, or undefined when the answer is not well formed. The recorded cost is
+ * never said to be under the ceiling: an answer with no price, or one never recorded, could make
+ * that false. That it has reached the ceiling can only stay true.
+ */
+export function costWords(answer: AiCostResponse): CostWords | undefined {
+  const cost = usd(answer.cost_micro_usd);
+  const ceiling = usd(answer.monthly_ceiling_micro_usd);
+  if (
+    cost === undefined ||
+    ceiling === undefined ||
+    (answer.currency as string) !== 'USD' ||
+    typeof answer.month !== 'string' ||
+    !MONTH.test(answer.month) ||
+    typeof answer.period_start !== 'string' ||
+    !INSTANT.test(answer.period_start) ||
+    typeof answer.period_end !== 'string' ||
+    !INSTANT.test(answer.period_end) ||
+    !isCount(answer.calls) ||
+    !isCount(answer.unpriced_calls) ||
+    !isCount(answer.input_units) ||
+    !isCount(answer.output_units) ||
+    answer.unpriced_calls > answer.calls
+  ) {
+    return undefined;
+  }
+  const day = (instant: string): string => instant.slice(0, 10);
+  const unpriced = answer.unpriced_calls;
+  return {
+    period: `${answer.month}: from ${day(answer.period_start)} up to, not including, ${day(answer.period_end)} (UTC)`,
+    rows: [
+      {
+        key: 'cost',
+        label: 'Recorded cost',
+        text: unpriced > 0 ? `At least ${cost}` : cost,
+      },
+      { key: 'ceiling', label: 'Monthly ceiling', text: ceiling },
+      { key: 'calls', label: 'Provider answers recorded', text: String(answer.calls) },
+      { key: 'unpriced', label: 'Of those, with no price', text: String(unpriced) },
+      { key: 'input', label: 'Units the provider read', text: String(answer.input_units) },
+      { key: 'output', label: 'Units the provider wrote', text: String(answer.output_units) },
+    ],
+    floor:
+      unpriced > 0
+        ? `${String(unpriced)} recorded ${unpriced === 1 ? 'answer has' : 'answers have'} no price, so ${unpriced === 1 ? 'its' : 'their'} cost is unknown and is not in the figure: the recorded cost is a floor.`
+        : undefined,
+    reached:
+      answer.cost_micro_usd >= answer.monthly_ceiling_micro_usd
+        ? 'The recorded cost has reached the monthly ceiling.'
+        : undefined,
+  };
+}

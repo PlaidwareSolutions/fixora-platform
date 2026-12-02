@@ -1,4 +1,5 @@
 import type {
+  AiCostResponse,
   AiRolloutListResponse,
   AiRolloutResponse,
   AiVersionListResponse,
@@ -15,14 +16,16 @@ import {
   readWith,
   submit,
 } from '../commands/command-api';
+import { costWords } from './cost';
 import { type Evidence, ofSet } from './evidence';
 import { type AiRefusal, aiRefusalOf } from './refusals';
 import { type ContentDraft, type ModelDraft, type VersionSet, pendingOf } from './versions';
 
 /**
  * Every call the AI versions screen makes (FIX-MGMT-007 D-2, D-16): the eight FIX-DIAG-011 staff
- * routes under `/api/v1/manage/ai-versions` and `/api/v1/manage/ai-rollouts` and the evidence read
- * of Part 2 (`getModelEvaluationAgreement`, FIX-INT-006), through the shared command layer. The
+ * routes under `/api/v1/manage/ai-versions` and `/api/v1/manage/ai-rollouts` and the two evidence
+ * reads of Part 2 (`getModelEvaluationAgreement`, FIX-INT-006; `getAiCost`, FIX-DIAG-012), through
+ * the shared command layer. The
  * reads take no key. Each command takes one key per submission, reused on a retry of the
  * same body, so a step-up resend is the same request (FIX-API-003). Register, propose and approve
  * are staff power actions; a decline is not.
@@ -36,6 +39,8 @@ export const AI_SCOPE = 'ai';
 export interface AiEvidence {
   readonly active: Evidence<ModelEvaluationAgreementResponse> | undefined;
   readonly pending: Evidence<ModelEvaluationAgreementResponse> | undefined;
+  /** The recorded AI cost of the current month (UTC) of this environment. */
+  readonly cost: Evidence<AiCostResponse>;
 }
 
 /**
@@ -72,9 +77,23 @@ export async function readAgreement(
 }
 
 /**
+ * The recorded AI cost of the server's current month (D-20): no month is sent. A refusal, or an
+ * answer that is not well formed, is said to be unread and does not fail the screen.
+ */
+export async function readCost(deps: CommandDeps): Promise<Evidence<AiCostResponse>> {
+  const read = await readWith(deps, aiRefusalOf, (correlationId) =>
+    deps.api.call('getAiCost', { query: {}, correlationId }),
+  );
+  if (!read.ok) return { state: 'unread', reference: read.refusal.reference };
+  return costWords(read.data) === undefined
+    ? { state: 'unread', reference: undefined }
+    : { state: 'read', data: read.data };
+}
+
+/**
  * The two governing reads, or the first refusal: a set is never shown without the versions that
- * name it. Then the evidence of the set that runs and of the proposal waiting, which never fails
- * the read.
+ * name it. Then the evidence, which never fails the read: the figures of the set that runs and of
+ * the proposal waiting, and the month's cost.
  */
 export async function readAi(deps: CommandDeps): Promise<AiResult<AiView>> {
   const rollouts = await readWith(deps, aiRefusalOf, (correlationId) =>
@@ -90,6 +109,7 @@ export async function readAi(deps: CommandDeps): Promise<AiResult<AiView>> {
   const evidence: AiEvidence = {
     active: active === null ? undefined : await readAgreement(deps, active),
     pending: pending === undefined ? undefined : await readAgreement(deps, pending),
+    cost: await readCost(deps),
   };
   return {
     ok: true,

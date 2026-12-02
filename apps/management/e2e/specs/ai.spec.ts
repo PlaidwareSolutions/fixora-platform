@@ -4,6 +4,7 @@ import {
   ADMIN_B,
   AGREEMENT,
   AI_ME,
+  COST,
   AI_READER_ME,
   AiStub,
   FIRST_ROLLOUT,
@@ -590,13 +591,13 @@ test.describe('the AI versions screen (FIX-MGMT-007)', () => {
       'A figure is shown only when each count it is made of is at least 5',
     );
     // no percentage and no difference: 29 of 37 is 78 per cent, and 4 were not reviewed
-    const text = await page.locator('main').innerText();
+    const text = await page.locator('section[aria-labelledby="ai-active"]').innerText();
     expect(text).not.toMatch(/%|per cent|78|\b4 (were|not)/);
     await axe(page);
     expect(ai.violations).toEqual([]);
   });
 
-  test('an evidence read that is refused leaves the versions and every command as they are, and says the figures could not be read (Part 2, AC-7)', async ({
+  test('evidence reads that are refused leave the versions and every command as they are, and say what could not be read (Part 2, AC-8)', async ({
     page,
   }) => {
     expectConsoleErrors(REFUSED_STATUS);
@@ -612,9 +613,24 @@ test.describe('the AI versions screen (FIX-MGMT-007)', () => {
         },
       },
     });
+    ai.costAnswer = {
+      status: 503,
+      body: {
+        error: {
+          code: 'DATABASE_UNAVAILABLE',
+          message: 'SERVER PROSE THAT MUST NOT BE SHOWN',
+          retryable: true,
+          details: {},
+        },
+      },
+    };
     await enter(page, ai);
     await ready(page);
     await expect(page.getByTestId('active-set')).toContainText(P1);
+    await expect(page.getByTestId('cost-unread')).toContainText(
+      'The AI cost of this month could not be read. Nothing else on this page depends on it. Reference: ',
+    );
+    await expect(page.getByTestId('cost')).toHaveCount(0);
     await expect(page.getByTestId('active-agreement-unread')).toContainText(
       'The evaluation figures of this set could not be read. Nothing else on this page depends on them. Reference: ',
     );
@@ -624,7 +640,60 @@ test.describe('the AI versions screen (FIX-MGMT-007)', () => {
     await proposePrompt(page);
     await expect(page.getByTestId('pending-agreement')).toBeVisible();
     expect(ai.requests.filter((r) => r.path === AGREEMENT).length).toBeGreaterThan(1);
+    expect(ai.requests.filter((r) => r.path === COST).length).toBeGreaterThan(1);
     await axe(page);
+    expect(ai.violations).toEqual([]);
+  });
+  test("shows the month's recorded AI cost beside the monthly ceiling, as a statement with no control; a cost with unpriced answers is a floor and a reached ceiling is said (Part 2, AC-7); axe", async ({
+    page,
+  }) => {
+    const ai = new AiStub();
+    await enter(page, ai);
+    await ready(page);
+    const cost = page.getByTestId('cost');
+    await expect(cost.locator('caption')).toHaveText(
+      'Recorded in this environment for 2026-12: from 2026-12-01 up to, not including, 2027-01-01 (UTC)',
+    );
+    await expect(cost.locator('tbody th')).toHaveText([
+      'Recorded cost',
+      'Monthly ceiling',
+      'Provider answers recorded',
+      'Of those, with no price',
+      'Units the provider read',
+      'Units the provider wrote',
+    ]);
+    await expect(cost.locator('tbody td')).toHaveText([
+      '$12.345678',
+      '$50.00',
+      '320',
+      '0',
+      '812345',
+      '94321',
+    ]);
+    await expect(page.getByTestId('cost-standing')).toContainText(
+      'The ceiling is monitored and is never a hard stop: no analysis is refused for cost',
+    );
+    await expect(page.getByTestId('cost-floor')).toHaveCount(0);
+    await expect(page.getByTestId('cost-reached')).toHaveCount(0);
+    // a statement only: the section holds no control, and nothing says the cost is under the ceiling
+    const section = page.locator('section[aria-labelledby="ai-cost"]');
+    await expect(section.locator('input, select, textarea, button, a')).toHaveCount(0);
+    expect(await section.innerText()).not.toMatch(/under|within|below|remaining|%/i);
+
+    // over the ceiling, with answers that had no price
+    ai.cost = { ...ai.cost, calls: 900, unpriced_calls: 2, cost_micro_usd: 50_000_001 };
+    await page.getByRole('button', { name: 'Read the versions again' }).click();
+    await expect(cost.locator('[data-figure="cost"] td')).toHaveText('At least $50.000001');
+    await expect(page.getByTestId('cost-reached')).toHaveText(
+      'The recorded cost has reached the monthly ceiling.',
+    );
+    await expect(page.getByTestId('cost-floor')).toContainText(
+      '2 recorded answers have no price, so their cost is unknown and is not in the figure',
+    );
+    // reaching the ceiling switches nothing off: the proposal form is still offered
+    await expect(panel(page, 'propose-rollout')).toBeVisible();
+    await axe(page);
+    expect(ai.commands()).toEqual([]);
     expect(ai.violations).toEqual([]);
   });
 });

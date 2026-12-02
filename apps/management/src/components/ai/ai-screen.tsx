@@ -27,7 +27,7 @@ import { useShell } from '../../lib/shell-context';
 import type { Outcome } from '../common/command';
 import { NotForRealData } from '../common/not-for-real-data';
 import { RefusalNotice } from '../common/refusal-notice';
-import { AgreementView } from './ai-evidence';
+import { AgreementView, CostView } from './ai-evidence';
 import {
   type AiFormContext,
   AiOutcomeView,
@@ -45,7 +45,8 @@ import {
  * commands over the eight FIX-DIAG-011 routes. The screen offers a prompt or rule change and a
  * rollback; it holds no control for the model that runs, the provider or the switch-off (AC-3).
  * Part 2 adds the evidence beside the sets: the evaluation figures of the set that runs and of the
- * proposal waiting (FIX-INT-006), as the server answers them.
+ * proposal waiting (FIX-INT-006) and the month's recorded AI cost beside the monthly ceiling
+ * (FIX-DIAG-012), each as the server answers it. The ceiling is monitored: no control changes it.
  */
 
 const REPORT = Object.freeze({ name: 'ai_load_failed', route: '/manage/ai' });
@@ -373,6 +374,7 @@ export function AiScreen() {
               One proposal at a time: a new change can be proposed once this one is decided.
             </p>
           )}
+          <CostView evidence={view.evidence.cost} />
           <History view={view} me={shell.userId} />
           {context === undefined || !canRegister ? null : (
             <section aria-labelledby="ai-register">

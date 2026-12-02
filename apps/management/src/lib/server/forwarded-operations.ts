@@ -73,6 +73,7 @@ export const FORWARDED_OPERATION_IDS = Object.freeze([
   'approveAiRollout',
   'declineAiRollout',
   'getModelEvaluationAgreement',
+  'getAiCost',
   // FIX-MGMT-010: the campaign screens (campaigns-api.ts)
   'listCampaigns',
   'listAudiences',

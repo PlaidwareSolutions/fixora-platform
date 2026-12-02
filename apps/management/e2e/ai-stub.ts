@@ -5,8 +5,9 @@ import { ADMIN_ME, ME_ID, type Recorded } from './geography-stub';
  * A real-shaped stand-in for the eight FIX-DIAG-011 routes the AI versions screen calls
  * (FIX-MGMT-007 AC-2) and the evidence read of Part 2 (`getModelEvaluationAgreement`, FIX-INT-006:
  * one exact version set by its three ids, every figure withheld while no minimum group size is
- * composed, and with one composed a figure shown only when each count it is made of reaches it). It
- * keeps state and answers with the contract's envelopes and codes, applying
+ * composed, and with one composed a figure shown only when each count it is made of reaches it;
+ * `getAiCost`, FIX-DIAG-012: the sums of the server's current month beside the ceiling). It keeps
+ * state and answers with the contract's envelopes and codes, applying
  * the server's rules the screen depends on: one environment; the active rollout the proposer read
  * (`DIAGNOSIS_AI_ROLLOUT_STALE`); a provider change, no change and every model switch refused at
  * proposal (`DIAGNOSIS_AI_PROVIDER_CHANGE_NOT_A_ROLLOUT`, `DIAGNOSIS_AI_ROLLOUT_NO_CHANGE`,
@@ -150,6 +151,19 @@ export const setKey = (set: {
   readonly prompt_version_id: string;
   readonly rule_version_id: string;
 }): string => `${set.model_version_id}|${set.prompt_version_id}|${set.rule_version_id}`;
+export interface StubCost {
+  month: string;
+  period_start: string;
+  period_end: string;
+  currency: string;
+  calls: number;
+  unpriced_calls: number;
+  input_units: number;
+  output_units: number;
+  cost_micro_usd: number;
+  monthly_ceiling_micro_usd: number;
+}
+export const COST = '/api/v1/manage/ai-cost';
 export const AGREEMENT = '/api/v1/manage/analytics/model-evaluation-agreement';
 const SET_FIELDS = ['model_version_id', 'prompt_version_id', 'rule_version_id'] as const;
 
@@ -237,6 +251,21 @@ export class AiStub {
   readonly evaluations = new Map<string, StubEvaluations>();
   /** Answers the evidence read of these sets (`setKey`) instead of the figures: a refusal. */
   readonly agreementAnswers = new Map<string, ApiAnswer>();
+  /** The month's recorded AI cost the server answers (FIX-DIAG-012); a test changes its sums. */
+  cost: StubCost = {
+    month: '2026-12',
+    period_start: '2026-12-01T00:00:00.000Z',
+    period_end: '2027-01-01T00:00:00.000Z',
+    currency: 'USD',
+    calls: 320,
+    unpriced_calls: 0,
+    input_units: 812_345,
+    output_units: 94_321,
+    cost_micro_usd: 12_345_678,
+    monthly_ceiling_micro_usd: 50_000_000,
+  };
+  /** Answers the cost read instead of the sums: a refusal. */
+  costAnswer: ApiAnswer | undefined = undefined;
   private readonly stored = new Map<string, { fingerprint: string; answer: ApiAnswer }>();
 
   /** An environment in which nothing was ever rolled out. */
@@ -356,6 +385,13 @@ export class AiStub {
         prompts: this.prompts.filter((p) => !this.unlisted.has(p.prompt_version_id)),
         rules: this.ruleVersions,
       });
+    }
+    if (method === 'GET' && path === COST) {
+      if (key !== undefined) this.violations.push(`${method} ${path}: a key on a read`);
+      // the screen reads the server's current month: it names none
+      const named = Object.keys(request.query);
+      if (named.length > 0) this.violations.push(`${method} ${path}: query ${named.join(',')}`);
+      return this.costAnswer ?? ok({ ...this.cost });
     }
     if (method === 'GET' && path === AGREEMENT) {
       if (key !== undefined) this.violations.push(`${method} ${path}: a key on a read`);

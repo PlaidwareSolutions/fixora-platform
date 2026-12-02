@@ -1,7 +1,8 @@
 'use client';
 
-import type { ModelEvaluationAgreementResponse } from '@fixora/api-client';
+import type { AiCostResponse, ModelEvaluationAgreementResponse } from '@fixora/api-client';
 
+import { COST_STANDING_TEXT, COST_UNREAD_TEXT, costWords } from '../../lib/ai/cost';
 import {
   type Evidence,
   UNREAD_TEXT,
@@ -12,7 +13,8 @@ import {
 /**
  * The evidence beside a version set (FIX-MGMT-007 Part 2, D-16 to D-18): the three evaluation
  * figures of that exact set, each the server's answer or the words of why it is withheld. No figure
- * is worked out, compared or coloured here, and a read that failed is said to have failed.
+ * is worked out, compared or coloured here, and a read that failed is said to have failed. And the
+ * month's recorded AI cost beside the monthly ceiling (D-20 to D-22), which is monitored only.
  */
 
 export function AgreementView({
@@ -54,5 +56,54 @@ export function AgreementView({
       </table>
       <p data-testid={`${testId}-minimum`}>{agreementMinimumText(evidence.data)}</p>
     </>
+  );
+}
+
+/** The recorded AI cost of the month beside the ceiling. A statement, with no control. */
+export function CostView({ evidence }: { readonly evidence: Evidence<AiCostResponse> }) {
+  const words = evidence.state === 'read' ? costWords(evidence.data) : undefined;
+  return (
+    <section aria-labelledby="ai-cost">
+      <h2 id="ai-cost">AI cost this month</h2>
+      {words === undefined ? (
+        <p className="notice" data-testid="cost-unread">
+          {COST_UNREAD_TEXT}
+          {evidence.state === 'read' || evidence.reference === undefined ? null : (
+            <> Reference: {evidence.reference}.</>
+          )}
+        </p>
+      ) : (
+        <>
+          <table data-testid="cost">
+            <caption>Recorded in this environment for {words.period}</caption>
+            <thead>
+              <tr>
+                <th scope="col">What is summed</th>
+                <th scope="col">Figure</th>
+              </tr>
+            </thead>
+            <tbody>
+              {words.rows.map((row) => (
+                <tr key={row.key} data-figure={row.key}>
+                  <th scope="row">{row.label}</th>
+                  <td>{row.text}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+          {words.reached === undefined ? null : (
+            <p className="notice" data-testid="cost-reached">
+              {words.reached}
+            </p>
+          )}
+          {words.floor === undefined ? null : (
+            <p className="notice" data-testid="cost-floor">
+              {words.floor}
+            </p>
+          )}
+        </>
+      )}
+      <p data-testid="cost-standing">{COST_STANDING_TEXT}</p>
+    </section>
   );
 }
