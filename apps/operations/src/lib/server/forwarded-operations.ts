@@ -75,14 +75,11 @@ export const FORWARDED_OPERATION_IDS = Object.freeze([
   'searchOperationalEntities',
   // FIX-OPSW-004: the case's unified timeline (Operations staff route, a projection; read only)
   'getOpsCaseTimeline',
-<<<<<<< HEAD
+  // FIX-OPSW-012: the audit trails of a case (Platform staff read, administrators only; read only)
+  'listAuditEvents',
   // FIX-OPSW-014: the queue and case streams (Operations staff routes; passed through as they arrive)
   'streamOpsQueueEvents',
   'streamOpsCaseEvents',
-=======
-  // FIX-OPSW-012: the audit trails of a case (Platform staff read, administrators only; read only)
-  'listAuditEvents',
->>>>>>> origin/main
 ] as const satisfies readonly OperationId[]);
 
 /** Method and contract path of each forwarded operation, from the generated operation table. */
