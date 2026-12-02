@@ -14,6 +14,7 @@ export type ManagementOperation = (typeof FORWARDED_OPERATION_IDS)[number];
 export const POWER_OPERATIONS: ReadonlySet<ManagementOperation> = new Set<ManagementOperation>([
   'activateIntegration',
   'activatePolicyVersion',
+  'approveFeatureFlagRollout',
   'approvePolicyVersion',
   'approveRoleChange',
   'assignRole',
@@ -26,6 +27,7 @@ export const POWER_OPERATIONS: ReadonlySet<ManagementOperation> = new Set<Manage
   'degradeIntegration',
   'disableIntegration',
   'grantPartnerEntitlementV2',
+  'proposeFeatureFlagRollout',
   'proposeRoleChange',
   'recoverIntegration',
   'registerWebhookEndpoint',

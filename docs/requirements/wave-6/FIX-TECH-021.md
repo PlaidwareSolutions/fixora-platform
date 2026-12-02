@@ -2,7 +2,7 @@
 
 **Status:** DONE
 **Wave:** 6 - Commerce
-**Sequence:** 12 of 15 (row added 2026-11-26, founder round 21; see `docs/execution/wave-6/execution-sequence.md`). May start as soon as its dependencies are DONE, beside the Commerce lanes.
+**Sequence:** 12 of 16 (row added 2026-11-26, founder round 21; see `docs/execution/wave-6/execution-sequence.md`). May start as soon as its dependencies are DONE, beside the Commerce lanes.
 **Priority:** P0
 **Owner:** platform (client), with service-execution for the server part
 **Participating domains:** Service Execution through the API

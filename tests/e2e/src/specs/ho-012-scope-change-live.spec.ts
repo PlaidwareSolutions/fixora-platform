@@ -233,6 +233,14 @@ test.describe.serial('FIX-HO-012 Scope-change approval and rejection on the real
     await expect(page.getByTestId('change-no-answer')).toBeVisible();
     await expect(page.getByTestId('change-approve')).toHaveCount(0);
     await expect(page.getByTestId('change-reject')).toHaveCount(0);
+    // FIX-HO-022 D-6 (OD-SVC-006-03 option C): the server sends a household member no price
+    await expect(page.getByTestId('change-base-no-price')).toBeVisible();
+    await expect(page.getByTestId('change-proposed-no-price')).toBeVisible();
+    await expect(page.getByTestId('change-price-change')).toHaveAttribute(
+      'data-direction',
+      'unknown',
+    );
+    await expect(page.locator('main')).not.toContainText(/\$|USD|125\.50/);
     await checkAccessibility();
 
     // the creator: the server offers both answers; the page shows the real change
@@ -251,7 +259,11 @@ test.describe.serial('FIX-HO-012 Scope-change approval and rejection on the real
     await expect(page.getByTestId('change-base-text')).toHaveText(pending.base_work_description);
     await expect(page.getByTestId('change-proposed-text')).toHaveText(proposal);
     await expect(page.getByTestId('not-for-release')).toBeVisible();
-    await expect(page.locator('main')).not.toContainText(/price|amount|\$|USD/i);
+    // FIX-HO-022 D-4 (gap G-P2a-2): the creator sees both prices and the change between them, as
+    // the real server serves them (both versions carry the same fixture price here)
+    await expect(page.getByTestId('change-base-price-total')).toHaveText('$125.50');
+    await expect(page.getByTestId('change-proposed-price-total')).toHaveText('$125.50');
+    await expect(page.getByTestId('change-price-change')).toHaveAttribute('data-direction', 'same');
     await checkAccessibility();
 
     // review note-7: Decline first opens its confirm state; go back sends nothing
