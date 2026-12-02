@@ -18,7 +18,7 @@ import { SupplyWorld } from './test-support/supply-world.js';
  * FIX-INT-005 plan D-2 to D-5 (requirement step 1; AC "the authorization matrix is complete and
  * every refused cell is tested"): every Intelligence route against every actor kind over the real
  * HTTP pipeline, PostgreSQL and the real Customer & Identity `Authorizer` with the migrated seeds
- * (only `platform_admin` holds an analytics key). One row per route (6); the inventory holds the
+ * (only `platform_admin` holds an analytics key). One row per route (7, with FIX-MGMT-011's list); the inventory holds the
  * rows equal to the route table. Every kind meets every route: the row names who is ALLOWED and
  * what an allowed call shows; every other kind is DENIED (401 anonymous, the staff session codes,
  * otherwise 403) and no denial writes anything (every `intelligence` table, the Intelligence audit
@@ -118,6 +118,19 @@ const VERSION_SET = Object.freeze({
 
 const ROWS: readonly Row[] = [
   {
+    operationId: 'listAnalyticsCatalog',
+    permission: 'analytics.read',
+    method: 'GET',
+    path: () => '/catalog',
+    power: false,
+    // FIX-MGMT-011 D-2: the metric list, never a count
+    check: (got, f) =>
+      status(got, 200) ??
+      ((got.data.metrics as { metric_key: string }[]).some((m) => m.metric_key === f.metricKey)
+        ? undefined
+        : 'the fixture metric is not listed'),
+  },
+  {
     operationId: 'getAnalyticsMetric',
     permission: 'analytics.read',
     method: 'GET',
@@ -208,7 +221,7 @@ function denial(row: Row, kind: Kind): [number, string] {
 }
 const allowedKinds = (row: Row): readonly Kind[] => (row.power ? ['staff'] : STAFF_SESSION_KINDS);
 
-describe('FIX-INT-005: the Intelligence authorization matrix (7 routes x 10 actor kinds)', () => {
+describe('FIX-INT-005: the Intelligence authorization matrix (8 routes x 10 actor kinds)', () => {
   let api: IdentityApi | undefined;
   const a = (): IdentityApi => {
     if (api === undefined) throw new Error('api not started');
@@ -327,10 +340,10 @@ describe('FIX-INT-005: the Intelligence authorization matrix (7 routes x 10 acto
     await api?.close();
   });
 
-  test('D-3: the matrix covers exactly the 7 Intelligence routes, each with its permission, method and power flag', () => {
+  test('D-3: the matrix covers exactly the 8 Intelligence routes, each with its permission, method and power flag', () => {
     const routes = intelligenceRoutes(stubIntelligenceRoutes());
     expect(ROWS).toHaveLength(routes.length);
-    expect(routes).toHaveLength(7);
+    expect(routes).toHaveLength(8);
     for (const route of routes) {
       const row = ROWS.find((r) => r.operationId === route.operationId);
       expect(row, route.operationId).toBeDefined();
@@ -421,12 +434,12 @@ describe('FIX-INT-005: the Intelligence authorization matrix (7 routes x 10 acto
     }, 120_000);
   }
 
-  test('the matrix ran every cell: 12 allowed and 58 refused, and the counts cannot shrink without this file changing', () => {
+  test('the matrix ran every cell: 14 allowed and 66 refused, and the counts cannot shrink without this file changing', () => {
     const allowed = ROWS.reduce((n, r) => n + allowedKinds(r).length, 0);
-    expect(allowed).toBe(12);
+    expect(allowed).toBe(14);
     expect(executed.allow).toBe(allowed);
     expect(executed.deny).toBe(ROWS.length * KINDS.length - allowed);
-    expect(executed.deny).toBe(58);
+    expect(executed.deny).toBe(66);
   });
 
   test('the five reads answer no person, case, contact data or free text, and the four analytics reads write nothing', async () => {

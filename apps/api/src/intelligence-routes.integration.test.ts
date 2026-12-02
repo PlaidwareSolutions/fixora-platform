@@ -230,6 +230,7 @@ describe('FIX-INT-002 the Intelligence staff routes (as the bootstrap composes t
   });
 
   const everyRoute = (principal: Principal | undefined, projectionKey: string) => [
+    () => get(principal, 'listAnalyticsCatalog', `${BASE}/catalog`),
     () => get(principal, 'getAnalyticsMetric', `${BASE}/metrics/SAFETY_ESCALATIONS`),
     () =>
       get(principal, 'getAnalyticsGeoDensity', `${BASE}/metrics/SAFETY_ESCALATIONS/geo-density`),
@@ -360,6 +361,64 @@ describe('FIX-INT-002 the Intelligence staff routes (as the bootstrap composes t
       `${BASE}/metrics/SAFETY_ESCALATIONS?limit=101`,
     );
     expect([bad.status, bad.code]).toEqual([400, 'INTELLIGENCE_REQUEST_INVALID']);
+  });
+
+  test('ListAnalyticsCatalog (FIX-MGMT-011 D-2): the metric list with what is recorded, the known projection, and no count', async () => {
+    const before = await counts();
+    const first = await get(admin, 'listAnalyticsCatalog', `${BASE}/catalog`);
+    expect(first.status, JSON.stringify(first.body)).toBe(200);
+    const catalog = first.data as {
+      minimum_group_size: number | null;
+      metrics: {
+        metric_key: string;
+        source: string;
+        versions: { definition_version: number; defined_at: string | null }[];
+      }[];
+      projections: { projection_key: string; state: string | null; version: number | null }[];
+    };
+    expect(catalog.minimum_group_size).toBeNull();
+    expect(catalog.metrics.map((m) => m.metric_key)).toEqual([
+      'SAFETY_ESCALATIONS',
+      'HUMAN_REVIEW_RATE',
+      'MANUAL_DISPATCHES',
+      'JOB_OFFER_ACCEPTANCE_RATE',
+      'BOOKING_CONVERSION_RATE',
+    ]);
+    for (const metric of catalog.metrics) {
+      expect(
+        metric.versions.map((v) => v.definition_version),
+        metric.metric_key,
+      ).toEqual([1]);
+    }
+    // what the list says is recorded is what the metric read answers: 200 when recorded, 404 when not
+    for (const metric of catalog.metrics) {
+      const read = await get(admin, 'getAnalyticsMetric', `${BASE}/metrics/${metric.metric_key}`);
+      expect(read.status, metric.metric_key).toBe(
+        metric.versions[0]?.defined_at === null ? 404 : 200,
+      );
+    }
+    expect(
+      catalog.metrics.find((m) => m.metric_key === 'SAFETY_ESCALATIONS')?.versions[0]?.defined_at,
+    ).toMatch(/^\d{4}-\d{2}-\d{2}T/);
+    expect(catalog.projections.map((p) => p.projection_key)).toEqual(['OPERATIONAL_EVENT_COUNTS']);
+    // the projection row, made as the worker makes it, is then listed with its state and version
+    await a().admin.rows(
+      "INSERT INTO intelligence.event_projections (projection_key, state) VALUES ('OPERATIONAL_EVENT_COUNTS', 'PENDING') ON CONFLICT (projection_key) DO NOTHING RETURNING id",
+    );
+    const second = await get(admin, 'listAnalyticsCatalog', `${BASE}/catalog`);
+    const [listed] = (second.data as typeof catalog).projections;
+    const board = await get(
+      admin,
+      'getAnalyticsDashboardProjection',
+      `${BASE}/projections/OPERATIONAL_EVENT_COUNTS`,
+    );
+    expect(listed).toMatchObject({ state: board.data.state, version: board.data.version });
+    expect(JSON.stringify([first.body, second.body])).not.toMatch(
+      /"numerator":|"denominator":|"values"|"status"/,
+    );
+    const bad = await get(admin, 'listAnalyticsCatalog', `${BASE}/catalog?limit=1`);
+    expect([bad.status, bad.code]).toEqual([400, 'INTELLIGENCE_REQUEST_INVALID']);
+    expect({ ...(await counts()) }).toEqual({ ...before });
   });
 
   test('RebuildProjection: CURRENT to REBUILDING under the version read, its values cleared, audited; stale and REBUILDING refused', async () => {

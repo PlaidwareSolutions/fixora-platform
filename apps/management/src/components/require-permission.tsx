@@ -6,6 +6,8 @@ import { StateView } from '@fixora/staff-shell';
 
 import {
   AI_ROLLOUT_READ_PERMISSION,
+  ANALYTICS_READ_PERMISSION,
+  CAMPAIGN_READ_PERMISSION,
   AUDIT_READ_PERMISSION,
   ECOSYSTEM_PARTNER_READ_PERMISSION,
   FEATURE_FLAG_READ_PERMISSION,
@@ -87,4 +89,14 @@ export function FlagsOnly({ children }: { readonly children: ReactNode }) {
 /** The AI versions page's gate: `ai-rollout.read` (FIX-MGMT-007 D-1). */
 export function AiOnly({ children }: { readonly children: ReactNode }) {
   return <RequirePermission permission={AI_ROLLOUT_READ_PERMISSION}>{children}</RequirePermission>;
+}
+
+/** The analytics pages' gate: `analytics.read` (FIX-MGMT-011 D-1). */
+export function AnalyticsOnly({ children }: { readonly children: ReactNode }) {
+  return <RequirePermission permission={ANALYTICS_READ_PERMISSION}>{children}</RequirePermission>;
+}
+
+/** The campaign pages' gate: `campaign.read` (FIX-MGMT-010 D-1). */
+export function CampaignsOnly({ children }: { readonly children: ReactNode }) {
+  return <RequirePermission permission={CAMPAIGN_READ_PERMISSION}>{children}</RequirePermission>;
 }

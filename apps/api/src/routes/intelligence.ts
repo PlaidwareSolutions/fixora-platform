@@ -36,7 +36,9 @@ import { staffAccess } from '../http/staff-access.js';
  * are idempotent (FIX-API-003) with the bounded serialization retry; the rebuild carries
  * `expected_version` (FIX-API-004), and the definition its optional `expected_version` in the body
  * (absent for a first version). The reads are read-only for every domain (invariant 1): every
- * count is withheld until the owner names the minimum group size (OD-W9-15).
+ * count is withheld until the owner names the minimum group size (OD-W9-15). `listAnalyticsCatalog`
+ * (FIX-MGMT-011 D-2) lists the metric list and the known projections for the Management screen: it
+ * reads no fact or value and so carries no count.
  */
 export interface IntelligenceRoutesOptions {
   readonly application: IntelligenceApplication;
@@ -170,6 +172,17 @@ export function intelligenceRoutes(options: IntelligenceRoutesOptions): RouteDef
     pathParam(request, 'projectionKey', 'projection_key', CODE);
 
   return [
+    route({
+      method: 'GET',
+      path: '/catalog',
+      operationId: 'listAnalyticsCatalog',
+      permission: ANALYTICS_READ,
+      errors: [REQUEST_INVALID],
+      handle: async (request) => {
+        readQuery(request, []);
+        return ok(await queries.listAnalyticsCatalog());
+      },
+    }),
     route({
       method: 'GET',
       path: '/metrics/:metricKey',

@@ -193,6 +193,47 @@ G-MGMT-007-2); the provider and the switch-off are configuration (ADR-0016). Eva
 evidence are not shown (Part 2, after FIX-INT-004; G-MGMT-007-1). A rollout never removes human
 review or the deterministic safety rules. Record: `docs/implementation/FIX-MGMT-007-plan.md`.
 
+## The campaign screens (FIX-MGMT-010)
+
+`/manage/campaigns` (gate and navigation: `campaign.read`) lists the campaigns, newest first and a
+page at a time (`listCampaigns`), and the audiences with their criteria in words (`listAudiences`).
+A holder of `campaign.draft` creates a draft (`createCampaign`; the one decided type, the seasonal
+maintenance reminder, is shown and never chosen) and adds a criterion to a new audience or to one no
+campaign version names yet (`createSegment`): the attribute is one of the three open ones (open
+service region, marketing consent, communication preference; equipment type and past service wait
+for counsel, OD-W9-22, and are not offered) and the value is a code or an identifier, never free
+text. `/manage/campaigns/{campaignId}` shows one campaign (`getCampaign`), its versions, its recorded
+decisions and each run's recipient counts (`getCampaignRun`; counts only), and offers the command
+the server accepts from its state: add a version naming an audience (`createCampaignVersion`),
+validate the newest version (`validateCampaign`), approve and schedule with a UTC date and time in
+the future (`scheduleCampaign`; holder of `campaign.approve`, never offered to the campaign's
+creator or validator, and the server refuses every other drafter, OD-W9-06), then start, pause and
+complete (`startCampaignRun`, `pauseCampaign`, `completeCampaign`; holder of `campaign.run`).
+Approving and starting are power actions. No person, recipient, attribution or lifecycle state is
+read or shown (D-11). A validated campaign cannot be withdrawn and a scheduled one cannot be
+cancelled: no route exists (G-MGMT-010-1). The marketing switch is stated, not shown
+(G-MGMT-010-2). Record: `docs/implementation/FIX-MGMT-010-plan.md`.
+
+## The analytics screens (FIX-MGMT-011)
+
+`/manage/analytics` (gate and navigation: `analytics.read`) shows what the platform measures (the
+reviewed metric list, `listAnalyticsCatalog`), the state of the one set of counts every figure is
+worked out from, and the newest figures across the metrics (`getAnalyticsDashboardProjection`, only
+while the counts are up to date). `/manage/analytics/{metricKey}` shows one metric: every listed
+version, its figures by period and place (`getAnalyticsMetric`) and per service region
+(`getAnalyticsGeoDensity`, the finest place a figure exists for). A figure is printed only when the
+server marks it shown; otherwise the cell says why it is withheld, and while the owner has not named
+the minimum group size (OD-W9-15) every figure is withheld and a standing notice says so. The screen
+works out no total, average or percentage of its own; whether shown figures can still reveal a
+withheld one is the server's open question (OD-INT-002-02). A holder of
+`analytics-metric.define` records the next listed version of a metric (`defineAnalyticsMetric`;
+nothing is typed but the reason), and a holder of `analytics-projection.rebuild` starts a rebuild of
+the counts (`rebuildAnalyticsProjection`; the statement says that figures older than the 30 days of
+events the platform holds are lost). Both are power actions. No person, household or model
+evaluation is read or shown (D-10); a metric with no recorded version is not asked for. Platform
+health (FIX-OBS-003) has no staff read and is not shown (G-MGMT-011-1). Record:
+`docs/implementation/FIX-MGMT-011-plan.md`.
+
 ## The access screens (FIX-MGMT-012)
 
 `/manage/access` (gate and navigation: `user.read`) finds an account by exact email
@@ -292,6 +333,18 @@ the source to this table.
 | `ai_load_failed`               | error  | `/manage/ai`                              | its read failed                                                      | the refusal                     |
 | `ai_rollout_changed`           | funnel | `/manage/ai`                              | an AI version command succeeded (section 15 AI rollout)              | `<action>:ok`                   |
 | `ai_rollout_action`            | error  | `/manage/ai`                              | an AI version command was refused or failed                          | `<action>:refused` or `:failed` |
+| `campaigns_opened`             | funnel | `/manage/campaigns`                       | the campaigns list opened                                            |                                 |
+| `campaigns_load_failed`        | error  | `/manage/campaigns`                       | its read, or a read of an older page, failed                         | the refusal                     |
+| `campaign_opened`              | funnel | `/manage/campaigns`                       | one campaign opened (the path's identifier is not sent)              |                                 |
+| `campaign_load_failed`         | error  | `/manage/campaigns`                       | its read failed                                                      | the refusal                     |
+| `campaign_changed`             | funnel | `/manage/campaigns`                       | a campaign or audience command succeeded                             | `<action>:ok`                   |
+| `campaign_action`              | error  | `/manage/campaigns`                       | a campaign or audience command was refused or failed                 | `<action>:refused` or `:failed` |
+| `analytics_opened`             | funnel | `/manage/analytics`                       | the analytics overview opened                                        |                                 |
+| `analytics_load_failed`        | error  | `/manage/analytics`                       | its read failed                                                      | the refusal                     |
+| `analytics_metric_opened`      | funnel | `/manage/analytics`                       | one metric opened (the path's key is not sent)                       |                                 |
+| `analytics_metric_load_failed` | error  | `/manage/analytics`                       | its read failed                                                      | the refusal                     |
+| `analytics_changed`            | funnel | `/manage/analytics`                       | an analytics command succeeded                                       | `<action>:ok`                   |
+| `analytics_action`             | error  | `/manage/analytics`                       | an analytics command was refused or failed                           | `<action>:refused` or `:failed` |
 
 The actions (`<action>` in a state): `update_market`, `rename_service_region`,
 `open_service_region`, `close_service_region`, `replace_coverage`, `reapply_coverage`,
@@ -306,7 +359,10 @@ The actions (`<action>` in a state): `update_market`, `rename_service_region`,
 `retire_endpoint`, `send_test_delivery`, `rotate_credential`, `resolve_item`; `propose_flag_change`,
 `propose_flag_rollback`, `approve_flag_rollout`, `decline_flag_rollout`; `propose_ai_rollout`,
 `propose_ai_rollback`, `approve_ai_rollout`, `decline_ai_rollout`, `register_model_version`,
-`register_prompt_version`, `register_rule_version`. Section 15's AI rollout "started" and "rolled
+`register_prompt_version`, `register_rule_version`; `create_campaign`, `create_segment`,
+`create_campaign_version`, `validate_campaign`, `schedule_campaign`, `start_campaign_run`,
+`pause_campaign`, `complete_campaign`; `define_analytics_metric`,
+`rebuild_analytics_projection`. Section 15's AI rollout "started" and "rolled
 back" are `ai_rollout_changed` with the propose and approve actions; "expanded" has no meaning while
 one version set is live per environment.
 

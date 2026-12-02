@@ -4342,6 +4342,38 @@ export type GrowthSegmentResponse = {
   readonly created_at: string;
 };
 
+/** One campaign of the staff list (FIX-MGMT-010 D-2): the root only. */
+export type GrowthCampaignSummary = {
+  readonly id: string;
+  readonly campaign_type: string;
+  readonly display_name: string;
+  readonly state: string;
+  readonly state_changed_at: string;
+  readonly version: number;
+  readonly created_at: string;
+};
+
+/** A page of campaigns, newest first. */
+export type GrowthCampaignListResponse = {
+  readonly campaigns: readonly GrowthCampaignSummary[];
+  readonly next_after: string | null;
+};
+
+/** An audience definition with its segments (FIX-MGMT-010 D-2). */
+export type GrowthAudience = {
+  readonly id: string;
+  readonly display_name: string;
+  readonly created_at: string;
+  readonly in_use: boolean;
+  readonly segments: readonly GrowthSegmentResponse[];
+};
+
+/** A page of audience definitions, newest first. */
+export type GrowthAudienceListResponse = {
+  readonly audiences: readonly GrowthAudience[];
+  readonly next_after: string | null;
+};
+
 /** A person's lifecycle state (OD-W9-26 A). */
 export type GrowthLifecycleStateResponse = {
   readonly user_id: string;
@@ -4388,6 +4420,37 @@ export type AnalyticsMetricVersion = {
   readonly defined_at: string;
   readonly numerator_events: readonly AnalyticsEventType[];
   readonly denominator_events: readonly AnalyticsEventType[] | null;
+};
+
+/** ListAnalyticsCatalog (FIX-MGMT-011 D-2): the metric list and the known projections. No count, rate or density. */
+export type AnalyticsCatalogResponse = {
+  readonly minimum_group_size: number | null;
+  readonly metrics: readonly AnalyticsCatalogMetric[];
+  readonly projections: readonly AnalyticsCatalogProjection[];
+};
+
+/** One metric of the metric list and every version the list holds for it, oldest first. */
+export type AnalyticsCatalogMetric = {
+  readonly metric_key: AnalyticsCode;
+  readonly source: "INITIAL_DEPLOYMENT_SPECIFICATION_48" | "MASTER_BUSINESS_PLAN";
+  readonly versions: readonly AnalyticsCatalogVersion[];
+};
+
+/** One version of the metric list; defined_at is null while DefineMetric has not recorded it. */
+export type AnalyticsCatalogVersion = {
+  readonly definition_version: number;
+  readonly value_kind: "COUNT" | "RATIO";
+  readonly numerator_events: readonly AnalyticsEventType[];
+  readonly denominator_events: readonly AnalyticsEventType[] | null;
+  readonly defined_at: string | null;
+};
+
+/** One projection the platform feeds; state, state_changed_at and version are null while no row exists for it yet. */
+export type AnalyticsCatalogProjection = {
+  readonly projection_key: AnalyticsCode;
+  readonly state: "PENDING" | "CURRENT" | "STALE" | "REBUILDING" | null;
+  readonly state_changed_at: string | null;
+  readonly version: number | null;
 };
 
 /** A canonical event type of the event registry. */
@@ -4833,6 +4896,12 @@ export interface OperationTypes {
     readonly body: RegisterRuleVersionRequest;
     readonly data: RuleVersionRegistrationResponse;
   };
+  readonly listAnalyticsCatalog: {
+    readonly params: undefined;
+    readonly query: undefined;
+    readonly body: undefined;
+    readonly data: AnalyticsCatalogResponse;
+  };
   readonly getAnalyticsMetric: {
     readonly params: { readonly metricKey: string; };
     readonly query: { readonly definition_version?: number; readonly limit?: number; };
@@ -5157,6 +5226,12 @@ export interface OperationTypes {
     readonly body: undefined;
     readonly data: FraudSignalListResponse;
   };
+  readonly listAudiences: {
+    readonly params: undefined;
+    readonly query: { readonly limit?: number; readonly after?: string; };
+    readonly body: undefined;
+    readonly data: GrowthAudienceListResponse;
+  };
   readonly getCampaignRecipientStatus: {
     readonly params: { readonly campaignRecipientId: string; };
     readonly query: undefined;
@@ -5174,6 +5249,12 @@ export interface OperationTypes {
     readonly query: undefined;
     readonly body: undefined;
     readonly data: GrowthCampaignRunStatusResponse;
+  };
+  readonly listCampaigns: {
+    readonly params: undefined;
+    readonly query: { readonly limit?: number; readonly after?: string; };
+    readonly body: undefined;
+    readonly data: GrowthCampaignListResponse;
   };
   readonly createCampaign: {
     readonly params: undefined;

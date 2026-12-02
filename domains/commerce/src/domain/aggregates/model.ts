@@ -1055,6 +1055,14 @@ export interface PayoutReleaseIntentRepository {
   /** `SELECT ... FOR UPDATE`: every apply runs under the intent's lock. */
   lockReleaseIntent(tx: Transaction, operationId: string): Promise<PayoutReleaseIntent | undefined>;
   listReleaseIntents(tx: Transaction, payoutId: string): Promise<readonly PayoutReleaseIntent[]>;
+  /**
+   * FIX-COM-002 Part 6 (G-COM-002-8): the unresolved release intents with no reconciliation item
+   * asked before the margin, oldest first.
+   */
+  listReleaseSweepCandidates(
+    tx: Transaction,
+    input: { readonly askedBefore: Date; readonly limit: number },
+  ): Promise<readonly PayoutReleaseIntent[]>;
   /** Links the open item once; `linked` is false when one was linked already (it is kept). */
   linkReleaseItem(
     tx: Transaction,

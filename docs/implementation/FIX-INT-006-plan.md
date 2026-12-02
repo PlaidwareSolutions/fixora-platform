@@ -43,7 +43,7 @@ No ADR, no migration, no event, no new permission. One additive staff read.
 | With a size composed in a test, figures at or above it are shown and correct, below it withheld | The N = 5 test of the same file: shown at 12, 6 of 11 and 5; withheld for a remainder of 4, an agreeing part of 4, a set of 4 and an empty set |
 | Agreement counts only reviewed evaluations; the technician figure is a count | `evaluation-repository.integration.test.ts` (5 evaluations, 3 reviewed, 2 agreed, 2 confirmed; a null version id matches no set), `agreement-query.test.ts` (each term at N - 1 and N, the remainder, the undecided minimum) and the N = 5 test |
 | No person, case, evaluation or event identifier | The contract schema (`additionalProperties: false`, three ids the caller sent); the matrix read scan |
-| Only the permitted role | The matrix: 7 routes by 10 actor kinds, 12 allowed and 58 refused; the refusal suite of the routes file |
+| Only the permitted role | The matrix: 8 routes by 10 actor kinds, 14 allowed and 66 refused; the refusal suite of the routes file |
 | Only the exact set; a withdrawn person is not counted | The N = 5 test (another prompt or rule is another group); the repository test (a deletion lowers the counts; one differing id is another set) |
 
 Breaks tried, each caught by the N = 5 test: the remainder check removed; the prompt and rule conditions removed; agreement counted as reviewed; a minimum of 1 used when none is composed (caught by the undecided test).

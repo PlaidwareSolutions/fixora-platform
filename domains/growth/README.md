@@ -30,7 +30,8 @@ rule, economics rules) as an input and fail closed without it. The plan is
 commands, the system recipient commands, the six queries and the ports (Customer & Identity
 contact facts and staff grants, Home Intelligence property region, Trust & Risk frequency
 policy). `@fixora/domain-growth/application` is the composition-root entry; `apps/api` composes
-the port adapters and serves fourteen staff routes under `/api/v1/manage/growth`. Migration
+the port adapters and serves fourteen staff routes under `/api/v1/manage/growth`, and two staff lists added for the
+Management screen (FIX-MGMT-010 D-2: `listCampaigns`, `listAudiences`, both `campaign.read`). Migration
 `0126_growth-campaign-approval.sql` records who drafted, validated and approved, and freezes a
 version from validation; `0127_identity-growth-campaign-permissions.sql` seeds the four
 `campaign.*` permissions to `platform_admin` only. A second staff member approves each campaign

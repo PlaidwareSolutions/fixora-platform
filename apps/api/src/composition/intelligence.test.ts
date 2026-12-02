@@ -33,6 +33,7 @@ describe('FIX-INT-002 the Intelligence composition of fixora-api', () => {
       'getMetric',
       'getModelEvaluation',
       'getModelEvaluationAgreement',
+      'listAnalyticsCatalog',
     ]);
   });
 });

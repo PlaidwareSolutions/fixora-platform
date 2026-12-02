@@ -479,3 +479,29 @@ Commerce `payouts.integration.test.ts`, "Part 5": created then paid (`RELEASE_PE
 - **A held payout fact** (a webhook that arrived before its call was recorded) is re-joined by the provider sweep to payment intents only; a held payout fact is handed to a person by that sweep.
 - **No sweep of unresolved release intents**, and **no person's `READ` or `CONFIRM` for a payout item**: an item opened here is closed with `ResolveReconciliationItem` only.
 - These stay a precondition of composing a payout provider (`PAYMENT_PROVIDER=stripe`), with the `EvaluatePayouts` job (P3-D12). FIX-COM-002 stays IN PROGRESS.
+
+---
+
+# Part 6: the sweep of unresolved payout releases (G-COM-002-8, second piece; 2026-12-02)
+
+## P6-1. Check before building (Part 5 stacked under this)
+
+A release whose after-commit step never ran stayed `RELEASE_PENDING` with no item until someone replayed the same key. A release the provider answered `PENDING` waited for a webhook with no bound. The payment half of `ReconcilePayments` (`sweep.ts`) already solves both for payment intents, record-only.
+
+## P6-2. Decisions
+
+| # | Decision | Chosen | Rejected |
+| --- | --- | --- | --- |
+| P6-D1 | **Record-only advance** | `advancePayoutRelease` takes `recordOnly`: no provider is needed or called and only Fixora's call record is read. Never claimed: one `PROVIDER_CALL_NOT_SENT` item, the intent open, nothing sent. Answered with no Commerce step: applied through the FIX-COM-003 rule, audited under the job's actor. Still `PENDING`: one `PROVIDER_OUTCOME_UNKNOWN` item, the intent open so a late webhook is still applied. Everything else as the advance | The sweep sending the release (a payout is released by a person only, OD-W6-07 A) |
+| P6-D2 | **Where it runs** | `reconcilePayoutReleasesSweep` runs inside the existing `commerce-reconcile-payments` job, after the payment half, with the same margin (10 minutes), batch and actor (`commerce.reconcile-payments`). Its outcome keys carry the prefix `payout_`. No new job or registry entry | A separate scheduled job |
+| P6-D3 | **A failed advance** | One failed attempt hands the intent to a person (`SWEEP_ADVANCE_FAILED`), as the payment half does | Retrying it at the head of every batch |
+
+## P6-3. Acceptance mapped to tests
+
+Commerce `payouts.integration.test.ts`, "Part 6": a release never sent (left alone within the margin; then one item, nothing sent, intent open, not examined again); an answered call applied from the record under the job actor; a call still `PENDING` past the margin (one unknown-outcome item, intent open); the sweep runs with no provider composed.
+
+## P6-4. Still open (the rest of G-COM-002-8)
+
+- The provider sweep does not re-join a held payout fact to its release.
+- No person's `READ` or `CONFIRM` for a payout item (a bound `getPayoutStatus` read; a staff confirmation of a fact that needs one).
+- `EvaluatePayouts` (P3-D12). FIX-COM-002 stays IN PROGRESS.
