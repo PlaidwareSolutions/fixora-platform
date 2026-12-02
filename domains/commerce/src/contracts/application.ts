@@ -54,6 +54,7 @@ import {
   type PayoutCreationSummary,
   createCapturePayoutsSweep,
 } from '../application/commands/payout-creation.js';
+import { reconcilePayoutReleasesSweep } from '../application/commands/payout-sweep.js';
 import {
   type PayoutCommandData,
   type PayoutCommandInput,
@@ -631,7 +632,17 @@ export function composeCommerceApplication(deps: CommerceApplicationDeps): Comme
         claimOnce: ports.claimOnce,
       }),
     jobs: Object.freeze({
-      reconcilePayments: (run?: SweepRun) => reconcilePaymentsSweep(runtime, run),
+      // FIX-COM-002 Part 6 (G-COM-002-8): the payment half, then the payout release half, in one run
+      reconcilePayments: async (run?: SweepRun) => {
+        const payments = await reconcilePaymentsSweep(runtime, run);
+        if (payments.interrupted) return payments;
+        const releases = await reconcilePayoutReleasesSweep(payoutRuntime, run);
+        return Object.freeze({
+          examined: payments.examined + releases.examined,
+          outcomes: Object.freeze({ ...payments.outcomes, ...releases.outcomes }),
+          interrupted: releases.interrupted,
+        });
+      },
       reconcileProviderFacts: (run?: ProviderSweepRun) => reconcileProviderFactsSweep(runtime, run),
       createCapturePayouts: (run?: PayoutCreationRun) =>
         createCapturePayoutsSweep(payoutRuntime, run),

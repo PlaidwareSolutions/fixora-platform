@@ -875,7 +875,8 @@ export async function statusReadScopeOf(
   };
 }
 
-async function recordedOutcome(
+/** The call record as an outcome, without calling the provider; `undefined` when never claimed. */
+export async function recordedOutcome(
   runtime: CommerceRuntime,
   operationId: string,
 ): Promise<CallOutcome | undefined> {
