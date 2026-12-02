@@ -455,3 +455,13 @@ Registered by `docs/implementation/FIX-INT-002-plan.md` (section 6). Neither cha
 - **Question.** OD-W9-15's minimum N is about groups of people (households). Every Intelligence value is a count of canonical events per market or service region (FIX-INT-001 D-6; G-INT-001-1): one household can raise several events, so an event count of N can be fewer than N households. When the owner names N, is it applied to event counts as they are, or does a metric need a distinct-household count first?
 - **Blocks.** Showing any count once N is named. Nothing now: N is not named, so every count is withheld.
 - **Placeholder (fails closed).** `MINIMUM_GROUP_SIZE` is `null` and every value of every read is `WITHHELD` (`MINIMUM_GROUP_SIZE_UNDECIDED`). The row that records N changes that one constant; whether event counts qualify is asked with it, in the same round as OD-W9-15.
+
+## 7. Raised at planning: FIX-MGMT-006 (feature flag management)
+
+Raised by `docs/implementation/FIX-MGMT-006-plan.md`. No founder value is set.
+
+### G-MGMT-006-1 Flag exposure is not shown (lead item; raised by the FIX-MGMT-006 plan, D-11)
+
+- **Question.** The requirement asks to show exposure "where FIX-OBS-002 telemetry provides it" (FIX-PLAT-007 F-12). No read of flag exposure exists: `resolveFlag` returns a `FlagResolution` a caller may record, but nothing records or serves it.
+- **Blocks.** Nothing. The screen says exposure is not shown yet.
+- **Placeholder (fails closed).** No number is shown or inferred. Closing it: a server read of recorded resolutions per flag (a later requirement), then a column on the screen.

@@ -1,6 +1,6 @@
 # FIX-MGMT-006 - Feature flag management
 
-**Status:** READY
+**Status:** DONE
 **Wave:** 9 - Growth + Intelligence
 **Sequence:** 13 of 16 (approved, founder round 27 (2026-11-28); see `docs/execution/wave-9/execution-sequence.md`). Needs the Wave 8 Management shell and FIX-PLAT-010.
 **Priority:** P1
@@ -74,10 +74,10 @@ Every change is idempotent with an expected version; a conflict refetches. `flag
 
 ## Acceptance Criteria
 
-- [ ] A flag rollout and its rollback complete end to end against the FIX-PLAT-010 routes in the browser tests.
-- [ ] A stale version is refused and refetched (tested).
-- [ ] No control appears for a permission, consent or safety rule (tested).
-- [ ] Accessibility checks pass the agreed gates.
+- [x] A flag rollout and its rollback complete end to end against the FIX-PLAT-010 routes in the browser tests.
+- [x] A stale version is refused and refetched (tested).
+- [x] No control appears for a permission, consent or safety rule (tested).
+- [x] Accessibility checks pass the agreed gates.
 
 ## Tests
 
@@ -98,6 +98,10 @@ Set by the plan. Each key rule is broken by hand once and the named test must fa
 OD-W9-18 (adopted A; the second person decided in founder round 27), OD-W9-25.
 
 Register: `docs/execution/wave-9/founder-decisions-needed.md`. No value here is invented.
+
+## Implementation
+
+Plan and implementation record: `docs/implementation/FIX-MGMT-006-plan.md` (decisions D-1 to D-13, acceptance criteria to tests, gap G-MGMT-006-1, break by hand). Client only; the four FIX-PLAT-010 routes as they are. Built and proven on stubs (rule R-1).
 
 ## Definition of Done
 
