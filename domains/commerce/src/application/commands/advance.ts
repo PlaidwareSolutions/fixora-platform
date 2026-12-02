@@ -1,4 +1,4 @@
-import { type Money, money, subtract } from '@fixora/money';
+import { type Money, applyRate, money, subtract } from '@fixora/money';
 import { NEVER_CANCELLED, isProviderFailure } from '@fixora/platform-adapters';
 import { VERSION_CONFLICT, type Transaction } from '@fixora/platform-database';
 import { AppError, isAppError } from '@fixora/platform-errors';
@@ -135,15 +135,26 @@ async function requestOf(
       if (hold?.providerReference === null || hold === undefined) {
         throw new Error('advance: the hold the intent names has no provider reference');
       }
-      return intent.providerOperation === 'capture'
-        ? {
-            operation: 'capture',
-            input: { operationId, authorizationReference: hold.providerReference, amount },
-          }
-        : {
-            operation: 'adjustAuthorization',
-            input: { operationId, authorizationReference: hold.providerReference, amount },
-          };
+      if (intent.providerOperation === 'capture') {
+        // FIX-COM-006 P2-D3 (ADR-0021 SC-3 item 3; OD-W6-05): the provider takes Fixora's fee as its
+        // application fee, computed exactly as the split after the capture is (Commerce section 14):
+        // the rate of the policy version the ask recorded, on the amount captured, rounded down
+        const fee = intent.feePolicy;
+        if (fee === null) throw new Error('advance: a capture intent without its fee policy');
+        return {
+          operation: 'capture',
+          input: {
+            operationId,
+            authorizationReference: hold.providerReference,
+            amount,
+            platformFee: applyRate(amount, fee.rate, 'down'),
+          },
+        };
+      }
+      return {
+        operation: 'adjustAuthorization',
+        input: { operationId, authorizationReference: hold.providerReference, amount },
+      };
     }
     case 'refund': {
       const capture = (await runtime.payments.listCaptures(tx, payment.id))[0];

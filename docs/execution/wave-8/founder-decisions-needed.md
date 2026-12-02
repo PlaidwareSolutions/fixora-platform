@@ -752,6 +752,7 @@ Raised by `docs/implementation/FIX-OPS-004-plan.md` (2026-11-30). No founder, le
 - **What would close it.** Part A2 of FIX-OPS-004 (a second pull request); FIX-OPSW-004 waits for it.
 - **Placeholder.** The case shows its own history and the signals it received; no timeline exists; the SLA runs exist and are not scheduled.
 - **FIX-OPS-005 (2026-12-01).** FIX-OPS-005 proves every Operations route, consumer and job on `main`; the Part A2 consumers and route join that battery in Part A2's own pull request (the matrix inventory fails on a fifteenth route until it has a row), as the requirement says of Part B.
+- **Part A2 (2026-12-01): the timeline half closed.** `operations.timeline_entries`, its consumers in `fixora-worker`, `GetUnifiedTimeline` and the staff route `getOpsCaseTimeline` are built (FIX-OPS-004 plan section 10); FIX-OPSW-004 can read it once that pull request merges. The job-schedule half (`SLAMonitor`, `StaleCaseReminder`) stays open under FD-15.
 
 ## 13. Raised at planning: FIX-MGMT-002 (market and service-region management)
 
@@ -848,3 +849,47 @@ Raised by `docs/implementation/FIX-OPS-002-plan.md` (Part 2, 2026-12-01). No fou
 - **Placeholder (as built).** The Management markets screen keeps the list a replace took away for the rest of the visit, in memory as drafts are, and offers it back as an ordinary replace. After a reload an earlier list is typed by hand.
 - **What would close it.** A Home Intelligence read of a region's coverage versions (or codes in the coverage audit summaries), then a Management row.
 - **Also decided in FIX-MGMT-014 (D-4).** G-MGMT-002-1, G-MGMT-003-1 and G-MGMT-004-1 stay open: the shared confirmation now says on every screen that those commands record no reason, and no reason field is offered that would be discarded.
+
+## 22. Raised at planning: FIX-OPSW-010 (case workspace)
+
+### G-OPSW-010-1 Start, wait and resume cannot be recorded on a case (lead; raised by `docs/implementation/FIX-OPSW-010-plan.md`, D-3)
+
+- **Gap.** The case machine has the rows `ASSIGNED -> IN_PROGRESS` (start), `IN_PROGRESS -> WAITING_EXTERNAL` and `-> WAITING_CUSTOMER` (wait) and `WAITING_* -> IN_PROGRESS` (resume), but no application command and no route serves them. The requirement's business objective names "mark waiting"; its API list does not include an operation for it.
+- **What would close it.** An additive Operations server row: StartCaseWork, AwaitCase (external or customer) and ResumeCaseWork commands and routes, each with the version and a key, under the existing case keys or new ones the plan of that row decides; the workspace then offers them as it offers the others.
+- **Placeholder (as built).** Not offered. The workspace shows the state the server answered and says, in the states those moves would apply to, that they cannot be recorded yet. A case still resolves from ASSIGNED, IN_PROGRESS, ESCALATED and both WAITING states.
+
+## 23. Raised at planning: FIX-OPSW-011 (authorized manual actions)
+
+### G-OPSW-011-1 The rejection-path confirm has no closed reason list (owner; raised by `docs/implementation/FIX-OPSW-011-plan.md`, D-2)
+
+- **Gap.** A proposal needs a reason code (OD-W8-17 A), and the screens offer only a governed list (founder round 34 item 4). `REJECTION_PATH_CONFIRM` (Service Execution `confirmRejectionPath`) takes no reason and no list exists for it, so no code can be offered without inventing one.
+- **Options.** (A) The owner adopts a provisional list for the confirm, as round 34 did for the other staff reasons, in Operations' `MANUAL_ACTION_REASONS`. (B) The proposal of this kind takes a fixed code the owner names.
+- **Engineering recommendation.** A.
+- **Placeholder (as built).** The kind is not offered on the workspace (fail closed). The staff script runbook stays the path until then.
+
+### G-OPSW-011-2 The service-exception lists are not on a screen yet (lead; raised by the same plan, section 1)
+
+- **Gap.** The hand-offs carried into FIX-OPSW-011 ask that the needs-person records, refused completions, unconfirmed rejection paths, work orders whose assignment ended and job failures be shown with a prompt to look. Their staff reads exist (FIX-SVC-007, FIX-PLAT-009, the OD-SVC-003-02 follow-up).
+- **Placeholder.** Part 2 of FIX-OPSW-011, a read-only Operations page, in its own pull request; the requirement is not DONE until it merges.
+- **Closed by FIX-OPSW-011 Part 2 (2026-12-01).** `/ops/exceptions` shows the five lists read only, each with its own key (`work-order.staff-read`, `job-failure.read`), and the Operations home prompts a holder to look (plan section 7).
+
+## 24. Raised at planning: FIX-OPSW-003 (unified operational search)
+
+### G-OPSW-003-1 Exact-address search has no lookup and no named permission (owner; raised by `docs/implementation/FIX-OPSW-003-plan.md`, D-2)
+
+- **Gap.** OD-W8-06 A allows search by exact address for staff holding a named permission. No domain answers an exact-address lookup (Home Intelligence has no staff property read) and no such permission is seeded.
+- **Options.** (A) A Home Intelligence staff lookup by exact normalised address behind a new key the owner names, held by `platform_admin` only, joined to the search port. (B) Keep identifier and email search only.
+- **Engineering recommendation.** A, when a support flow needs it.
+- **Placeholder (as built).** An address is refused `OPERATIONS_SEARCH_KEY_REFUSED` (`unsupported`).
+
+### G-OPSW-003-2 Service requests and properties are not search kinds (lead; raised by the same plan, D-4)
+
+- **Gap.** No staff read of a service request or a property by identifier exists, so the search cannot ask their owners (OD-W8-19 A: each domain answers through its facade).
+- **What would close it.** A staff read by identifier in Marketplace Fulfillment and Home Intelligence, joined to the search port in `apps/api/src/routes/index.ts`.
+- **Placeholder (as built).** Those identifiers find nothing; a work order's result opens its request's dispatch workbench.
+
+### G-OPSW-003-3 The search has no key of its own (lead; raised by the same plan, D-1)
+
+- **Gap.** The search route is gated on `ops-case.read` rather than a search key, so every holder of case read may search (each kind still needs its own read key).
+- **Engineering recommendation.** Keep it until a role should search without reading cases; then seed `ops-search.read`.
+- **Placeholder (as built).** `ops-case.read`.

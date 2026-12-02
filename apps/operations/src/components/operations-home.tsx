@@ -7,6 +7,7 @@ import {
   DIAGNOSIS_REVIEW_PERMISSION,
   DISPATCH_EXCEPTION_PERMISSION,
   OPS_QUEUE_PERMISSION,
+  SERVICE_EXCEPTION_PERMISSIONS,
   holdsAny,
 } from '../lib/access';
 import { useShell } from '../lib/shell-context';
@@ -20,6 +21,9 @@ import { QueueOverview } from './queues/queue-overview';
  *
  * FIX-OPSW-002 D-3: a holder of `ops-queue.read` also sees "My cases" and the queue table, and the AI
  * review link carries the count the server returned; every count is the server's latest answer.
+ *
+ * FIX-OPSW-011 Part 2 D-12: a holder of a service-exception key is prompted to look at those lists.
+ * The home reads none of them (every page read is audited), so it states no count.
  */
 export function OperationsHome() {
   const { permissions = [] } = useShell();
@@ -40,7 +44,13 @@ export function OperationsHome() {
           <Link href="/ops/dispatch">Dispatch exceptions</Link>
         </p>
       ) : null}
-      <p>Case pages are not available yet. (Placeholder text, not for release.)</p>
+      {holdsAny(permissions, SERVICE_EXCEPTION_PERMISSIONS) ? (
+        <p data-testid="exceptions-prompt">
+          <Link href="/ops/exceptions">Service exceptions</Link>: records the server says a person
+          must look at (needs-person records, refused completions, rejection paths awaiting
+          confirmation, work orders whose assignment ended, job failures).
+        </p>
+      ) : null}
     </>
   );
 }

@@ -74,6 +74,8 @@ describe('FIX-SVC-002 application entry', () => {
         'listPendingScopeChanges',
         // FIX-TECH-011 D-3: the section 8 amendment of 2026-11-25 (GetInstalledParts)
         'getInstalledParts',
+        // FIX-TECH-022 D-3: the section 8 amendment of 2026-12-02 (GetWorkTasks)
+        'getWorkTasks',
         // G-TECH-009-1: the section 8 amendment of 2026-11-25 (ListUnconfirmedRejectionPaths)
         'listUnconfirmedRejectionPaths',
         // OD-SVC-003-02: the section 8 amendment of 2026-11-27 (ListWorkOrdersWithEndedAssignment)

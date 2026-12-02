@@ -52,7 +52,7 @@ export function ActionPanel({
       {action.confirming ? (
         <div role="group" aria-label={`Confirm: ${title}`}>
           <p data-testid={`${id}-statement`}>{statement}</p>
-          <button type="button" disabled={disabled} onClick={onConfirm}>
+          <button type="button" disabled={disabled || !valid} onClick={onConfirm}>
             Confirm: {title}
           </button>{' '}
           <button
