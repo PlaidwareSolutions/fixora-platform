@@ -806,6 +806,13 @@ export const RETENTION_CLASSES: RetentionRegistry = Object.freeze([
     'One row per email send claimed against the configured daily and monthly limits (ADR-0020 spend guard): the idempotency key and the claim instant only; no user, address or provider reference.',
     `The claims hold no personal data, and the guard needs at least the current UTC month of them; how long they are kept beyond that is OD-W7-14 with the other engagement records (founder with counsel). ${OD_W7_14_PLACEHOLDER}`,
   ),
+  engagementRecord(
+    'engagement-promotional-send',
+    'engagement.promotional_sends',
+    'CONFIDENTIAL',
+    'One row per Growth campaign send request (FIX-ENG-007 D-3, D-5): the campaign recipient, source event, campaign and run ids (bare Growth identifiers), the recipient user, the campaign type and the settled outcome; no address and no message text.',
+    `Kept while the campaign recipient is kept, and deleted only by account erasure; how long beyond that is OD-W7-14 with the other engagement records and OD-W9-21 for promotional evidence (FIX-ENG-007 D-14, founder with counsel). ${OD_W7_14_PLACEHOLDER}`,
+  ),
   Object.freeze({
     id: 'engagement-aggregate-operation',
     owner: ENGAGEMENT_OWNER,
