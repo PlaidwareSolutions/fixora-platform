@@ -2152,6 +2152,9 @@ importers:
       '@fixora/platform-errors':
         specifier: workspace:*
         version: link:../errors
+      '@fixora/platform-security':
+        specifier: workspace:*
+        version: link:../security
       '@fixora/shared-types':
         specifier: workspace:*
         version: link:../../packages/shared-types

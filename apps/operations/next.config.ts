@@ -10,8 +10,8 @@ import type { NextConfig } from 'next';
 const nextConfig: NextConfig = {
   reactStrictMode: true,
   poweredByHeader: false,
-  // `/` has no page of its own (every page is a client component inside the access gate)
-  redirects: () => Promise.resolve([{ source: '/', destination: '/ops', permanent: false }]),
+  // the `/` redirect is made by the request hook (`src/proxy.ts`), after the edge check: a
+  // redirect configured here would be answered before the hook runs (FIX-SEC-005 Part 3)
 };
 
 export default nextConfig;
