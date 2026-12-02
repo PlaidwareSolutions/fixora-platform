@@ -77,7 +77,7 @@ describe('paymentWebhookRoutes', () => {
     // undefined with PAYMENT_PROVIDER=unselected, the default on every manifest)
     expect(bootstrap.match(/\bpayments\s*:/g)).toHaveLength(1);
     expect(bootstrap).toMatch(
-      /payments === undefined\s*\?\s*\{\}\s*:\s*\{ payments: payments\.webhook\(/,
+      /payments === undefined\s*\?\s*\{\}\s*:\s*\{\s*payments: payments\.webhook\(/,
     );
     expect(bootstrap).toMatch(/const payments = composePayments\(config\.payments, /);
     expect(bootstrap).not.toMatch(/paymentWebhookRoutes|registerPaymentProviders/);

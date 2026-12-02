@@ -1,7 +1,7 @@
 import { type Money, toWire } from '@fixora/money';
 import { SecretValue } from '@fixora/platform-config';
 import { AppError } from '@fixora/platform-errors';
-import type { PaymentFactSubject } from '@fixora/platform-payments';
+import { type PaymentFactSubject, acknowledgedOnlyPayload } from '@fixora/platform-payments';
 import {
   type VerifiedWebhook,
   type WebhookDelivery,
@@ -37,8 +37,12 @@ import { STRIPE_API_VERSION } from './transport.js';
  * - `livemode: true` is refused in every environment (SC-10, OD-W6-09);
  * - the event must be of the pinned API version, from a connected account (`account`), with an id;
  * - only the event types of SC-6 are normalised, into the payload `readPaymentWebhook` reads; any
- *   other type, or a mapped type whose object cannot be read exactly, is `WEBHOOK_PAYLOAD_INVALID`
- *   (never a no-op the receipt would swallow). The type appears in the event, never the content.
+ *   other type, or a mapped type whose object cannot be read exactly, is `WEBHOOK_PAYLOAD_INVALID`.
+ *   The type appears in the event, never the content.
+ * - Two exact cases are acknowledged and not applied (G-COM-006-3, review 2026-12-02): a refund event
+ *   whose refund is still pending, and `payout.created` with no Fixora key (Stripe's own payout
+ *   schedule). Their payload is `acknowledgedOnlyPayload(reason)`: the ingress marks the receipt,
+ *   answers 2xx and changes nothing, so a redelivery storm cannot make Stripe disable the endpoint.
  *
  * The normalised payload holds the subject, the outcome, the composite reference, the amount (ADR-0018
  * wire), the provider's time (`event.created`) and the echoed operation id (SC-5 "Echo"). For a
@@ -147,7 +151,10 @@ function closedStage(status: unknown): DisputeStage {
 }
 
 /** SC-6: the event's payload in the shape `readPaymentWebhook` reads, or a refusal. */
-function normalise(event: Record<string, unknown>, account: string): Normalised {
+/** An event acknowledged and not applied (G-COM-006-3): its reason only. */
+type Acknowledged = ReturnType<typeof acknowledgedOnlyPayload>;
+
+function normalise(event: Record<string, unknown>, account: string): Normalised | Acknowledged {
   const type = event.type;
   const data = event.data;
   const object = isRecord(data) ? data.object : undefined;
@@ -227,9 +234,15 @@ function normalise(event: Record<string, unknown>, account: string): Normalised 
           : status === 'failed' || status === 'canceled'
             ? 'DECLINED'
             : null;
-      // a pending refund is no fact yet: refused, so it is not recorded as settled (open item
-      // G-COM-006-3: an acknowledged-but-pending path); the event of its final status settles it
-      if (outcome === null) throw invalid();
+      if (outcome === null) {
+        // a pending refund is no fact yet: acknowledged and not applied (G-COM-006-3), so Stripe
+        // stops retrying it; the event of its final status settles it. Any other status, a
+        // malformed id or a key of another operation is still refused.
+        if (status !== 'pending' && status !== 'requires_action') throw invalid();
+        reference(['re']);
+        echoOf(['refund'], true);
+        return acknowledgedOnlyPayload('REFUND_PENDING');
+      }
       return fact(
         'REFUND',
         outcome,
@@ -255,6 +268,13 @@ function normalise(event: Record<string, unknown>, account: string): Normalised 
       };
     }
     case 'payout.created':
+      // a payout Stripe's own schedule made carries no Fixora key: acknowledged and not applied
+      // (G-COM-006-3); its `payout.paid` or `payout.failed` reaches Commerce by its reference. A key
+      // of another Fixora operation is still refused.
+      if (echoed === null) {
+        reference(['po']);
+        return acknowledgedOnlyPayload('PAYOUT_NOT_ASKED');
+      }
       return fact(
         'PAYOUT_RELEASE',
         'CONFIRMED',

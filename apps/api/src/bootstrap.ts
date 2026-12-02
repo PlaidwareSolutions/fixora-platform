@@ -670,7 +670,21 @@ export async function startApi(options: ApiBootstrapOptions): Promise<void> {
           // the signature is verified before any statement (ADR-0019 PC-8), then Commerce records it
           ...(payments === undefined
             ? {}
-            : { payments: payments.webhook(commerce.providerWebhooks.recorder, database) }),
+            : {
+                payments: payments.webhook(
+                  commerce.providerWebhooks.recorder,
+                  database,
+                  // G-COM-006-3: an event acknowledged and not applied, by its type and id only
+                  (event) => {
+                    logger.info('payment webhook acknowledged, not applied', {
+                      provider: event.provider,
+                      event_type: event.eventType,
+                      event_id: event.eventId,
+                      reason: event.reason,
+                    });
+                  },
+                ),
+              }),
           // FIX-COM-002: the Commerce payment routes (a provider only with PAYMENT_PROVIDER=stripe)
           commerce: {
             application: commerce,

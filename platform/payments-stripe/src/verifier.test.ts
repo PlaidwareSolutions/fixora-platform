@@ -266,7 +266,7 @@ describe('the mapping (SC-6)', () => {
     });
   });
 
-  test('refunds: succeeded CONFIRMED, failed or canceled DECLINED, pending refused (no fact yet)', async () => {
+  test('refunds: succeeded CONFIRMED, failed or canceled DECLINED, pending acknowledged and not applied (G-COM-006-3)', async () => {
     for (const type of ['refund.created', 'refund.updated']) {
       expect(
         await payloadOf(event(type, object('refund_succeeded'), {}, `fixora.v1.refund.${OP}`)),
@@ -282,9 +282,22 @@ describe('the mapping (SC-6)', () => {
     expect(
       await payloadOf(event('refund.failed', object('refund_succeeded', { status: 'failed' }))),
     ).toMatchObject({ subject: 'REFUND', outcome: 'DECLINED' });
-    expect(await codeOf(verified(event('refund.created', object('refund_pending'))))).toBe(
-      'WEBHOOK_PAYLOAD_INVALID',
-    );
+    // a pending refund is no fact yet: acknowledged (2xx at the ingress), nothing applied
+    for (const status of ['pending', 'requires_action']) {
+      for (const type of ['refund.created', 'refund.updated']) {
+        expect(await payloadOf(event(type, object('refund_pending', { status })))).toEqual({
+          acknowledged_only: 'REFUND_PENDING',
+        });
+      }
+    }
+    // still refused: an unknown status, a malformed id, the key of another operation
+    for (const delivery of [
+      event('refund.created', object('refund_pending', { status: 'mystery' })),
+      event('refund.created', object('refund_pending', { id: 'pi_Fx0000000001' })),
+      event('refund.created', object('refund_pending'), {}, `fixora.v1.capture.${OP}`),
+    ]) {
+      expect(await codeOf(verified(delivery))).toBe('WEBHOOK_PAYLOAD_INVALID');
+    }
   });
 
   test('disputes carry the stage and the disputed charge (SC-3 item 6)', async () => {
@@ -325,7 +338,17 @@ describe('the mapping (SC-6)', () => {
     expect(
       await payloadOf(event('payout.created', payout, {}, `fixora.v1.createPayout.${OP}`)),
     ).toMatchObject({ subject: 'PAYOUT_RELEASE', outcome: 'CONFIRMED', operation_id: OP });
-    expect(await codeOf(verified(event('payout.created', payout)))).toBe('WEBHOOK_PAYLOAD_INVALID');
+    // Stripe's own payout schedule: no Fixora key, acknowledged and not applied (G-COM-006-3)
+    expect(await payloadOf(event('payout.created', payout))).toEqual({
+      acknowledged_only: 'PAYOUT_NOT_ASKED',
+    });
+    // still refused: the key of another Fixora operation, a malformed payout id
+    expect(
+      await codeOf(verified(event('payout.created', payout, {}, `fixora.v1.refund.${OP}`))),
+    ).toBe('WEBHOOK_PAYLOAD_INVALID');
+    expect(
+      await codeOf(verified(event('payout.created', object('payout_pending', { id: 'po_' })))),
+    ).toBe('WEBHOOK_PAYLOAD_INVALID');
     expect(await payloadOf(event('payout.paid', payout))).toMatchObject({
       subject: 'PAYOUT_PAID',
       outcome: 'CONFIRMED',

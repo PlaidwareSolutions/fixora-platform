@@ -15,6 +15,7 @@ import {
 } from '@fixora/platform-payments-stripe';
 
 import type {
+  AcknowledgedPaymentWebhook,
   PaymentWebhookComposition,
   PaymentWebhookRecorder,
 } from '../routes/payments-webhook.js';
@@ -33,8 +34,9 @@ export { paymentsSection };
  *   withheld by code until P2-O4 and G-COM-002-8);
  * - `webhook(recorder, database)`: the `/webhooks/payments/stripe` route's composition with the
  *   Stripe verifier and Commerce's recorder;
- * - `publishableKey`: the non-secret key the payment entry is opened with (P2-D9), for the entry's
- *   answer or the homeowner app (G-COM-002-1 hands it to its client contract).
+ * - `publishableKey`: the non-secret key the payment entry is opened with (P2-D9). The API serves it
+ *   to the client (lead decision 2026-12-02; homeowner-web holds no Stripe variable); the exact field
+ *   on the card-entry answer lands with the switch-on change or FIX-HO-013.
  */
 export interface PaymentComposition {
   readonly providers: RegisteredPaymentProviders;
@@ -42,6 +44,7 @@ export interface PaymentComposition {
   readonly webhook: (
     recorder: PaymentWebhookRecorder,
     database: Database,
+    acknowledged?: (event: AcknowledgedPaymentWebhook) => void,
   ) => PaymentWebhookComposition;
 }
 
@@ -56,7 +59,17 @@ export function composePayments(
   return Object.freeze({
     providers,
     publishableKey: settings.publishableKey,
-    webhook: (recorder: PaymentWebhookRecorder, database: Database) =>
-      Object.freeze({ provider: STRIPE_PROVIDER_NAME, verifier, recorder, database }),
+    webhook: (
+      recorder: PaymentWebhookRecorder,
+      database: Database,
+      acknowledged?: (event: AcknowledgedPaymentWebhook) => void,
+    ) =>
+      Object.freeze({
+        provider: STRIPE_PROVIDER_NAME,
+        verifier,
+        recorder,
+        database,
+        ...(acknowledged === undefined ? {} : { acknowledged }),
+      }),
   });
 }

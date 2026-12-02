@@ -3,7 +3,7 @@ import { createHmac, randomUUID } from 'node:crypto';
 import { money } from '@fixora/money';
 import { NEVER_CANCELLED, isProviderFailure } from '@fixora/platform-adapters';
 import { SecretValue } from '@fixora/platform-config';
-import type { MoneyCallAnswer } from '@fixora/platform-payments';
+import { type MoneyCallAnswer, acknowledgedOnlyReason } from '@fixora/platform-payments';
 
 import { type StripePayeeOnboarding, createStripePaymentProviders } from './adapter.js';
 import { STRIPE_API_VERSION, createStripeClient } from './transport.js';
@@ -280,7 +280,7 @@ export async function main(argv: readonly string[], env: NodeJS.ProcessEnv): Pro
             .digest('hex');
           let outcome: string;
           try {
-            await verifier.verify(
+            const verified = await verifier.verify(
               {
                 rawBody: new TextEncoder().encode(body),
                 header: (name) =>
@@ -288,7 +288,11 @@ export async function main(argv: readonly string[], env: NodeJS.ProcessEnv): Pro
               },
               CONTEXT,
             );
-            outcome = `${event.type} mapped`;
+            const acknowledged = acknowledgedOnlyReason(verified.payload);
+            outcome =
+              acknowledged === null
+                ? `${event.type} mapped`
+                : `${event.type} acknowledged (${acknowledged})`;
           } catch {
             outcome = `${event.type} refused`;
           }
