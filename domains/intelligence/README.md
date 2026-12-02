@@ -32,6 +32,19 @@ is refused until a consent reader is composed (OD-W9-14). `apps/api` serves six 
 `/api/v1/manage/analytics`, held by `platform_admin` only. No event, consumer or job (FIX-INT-004).
 The plan is `docs/implementation/FIX-INT-002-plan.md`.
 
+**FIX-INT-004 (events, consumers and jobs).** Migration `_intelligence-evaluation-links-and-erasure.sql`
+adds `intelligence.evaluation_links` and `intelligence.erasure_intents`. The domain publishes
+`MODEL_EVALUATION_RECORDED` and `PROJECTION_REBUILT` (version 1, through the outbox, in the
+transaction of the write) and consumes eighteen registered events with twenty consumers: eight
+projection consumers (`ProjectCanonicalEvents`), seven evaluation consumers (`EvaluateModels`), the
+consent withdrawal and the four ADR-0017 erasure consumers. `ComputeMetrics` and
+`RebuildAnalyticsProjection` are scheduled jobs; the erasure hard-delete pass is exposed and not
+scheduled. `createIntelligenceWorker` (the `./application` entry) composes all of it for
+`fixora-worker`, which supplies the outbox, the live consent reader (Customer & Identity's
+`getEffectiveConsent`) and the canonical event source of a rebuild (the recorded outbox rows).
+What is not built, each with its reason, is in `src/contracts/events.ts` and pinned by
+`src/contracts/deferred.test.ts`. The plan is `docs/implementation/FIX-INT-004-plan.md`.
+
 ## State machines
 
 | Machine         | Moves (operation)                                                                                                                                             |
@@ -92,19 +105,23 @@ The plan is `docs/implementation/FIX-INT-002-plan.md`.
   and erasure paths; their repositories expose that delete. Facts and metric value sources are
   pseudonymous (each names a canonical event that names a person): they are `CONFIDENTIAL`, and
   `deleteBySourceEvents` removes them by source event for the same paths, keeping metric values
-  as de-identified counts. Erasure is not activated for real
-  users before FIX-INT-004 is merged (`docs/runbooks/account-erasure.md`).
+  as de-identified counts. Since FIX-INT-004 the withdrawal consumer deletes at once and the
+  erasure pass deletes for a cleared tombstone past its window; the pass is not scheduled until
+  the runbook's gate (`docs/runbooks/account-erasure.md`).
 
 ## Boundary
 
 - The public surface is the exports map only. `@fixora/domain-intelligence` resolves to
   `src/contracts/public.ts` (the closed vocabularies), and `@fixora/domain-intelligence/events`
-  resolves to `src/contracts/events.ts` (empty until FIX-INT-004). `@fixora/domain-intelligence/application`
+  resolves to `src/contracts/events.ts` (the two published events, the consumed event types and the
+  reasons for what is not built). `@fixora/domain-intelligence/application`
   resolves to `src/contracts/application.ts`, the composition root `apps/` alone imports. The
   `domain/`, `application/` and `infrastructure/` layers are internal and cannot be imported by
   another package.
-- The application layer may also import `platform-audit`, `platform-auth` and
-  `platform-observability`; `boundary.test.ts` holds that list.
+- The application layer may also import `platform-audit`, `platform-auth`,
+  `platform-observability` and, since FIX-INT-004, `event-types`, `platform-events`,
+  `platform-idempotency`, `platform-outbox`, `platform-retention` and `platform-scheduler`;
+  `boundary.test.ts` holds that list.
 - No dependency on another domain package. The repositories take the caller's `Transaction`.
   `boundary.test.ts` scans the SQL text and imports.
 - Other domains never write the `intelligence` schema, and this domain never writes theirs.
@@ -117,5 +134,7 @@ The plan is `docs/implementation/FIX-INT-002-plan.md`.
   - the static column scan and the boundary scan
   - retention and transaction checks
 - `pnpm test:integration` runs the schema, projection, metric, experiment and evaluation suites,
-  and the application suite (`src/application/commands/application.integration.test.ts`).
+  the application suite (`src/application/commands/application.integration.test.ts`) and the
+  FIX-INT-004 suites beside it: `jobs` (the projection consumers and the two jobs),
+  `evaluation-consumers` and `erasure`.
   Set `DATABASE_URL` to the dedicated test database first.

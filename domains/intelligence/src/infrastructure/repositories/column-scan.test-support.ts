@@ -14,10 +14,14 @@ export const FORBIDDEN_NAME =
   /(^|_)(media|photo|image|video|audio|recording|transcript|transcripts|text|note|notes|comment|comments|description|summary|narrative|reason|body|content|message|payload|label|title|name|email|phone|sms|address|contact|street|postal|zip|community|household|property|location|lat|lng|latitude|longitude|geo|geom|cell|consent|consents|preference|preferences|target|band|colour|color|threshold|goal|minimum|min|suppressed|suppression|anonymity|amount|price|fee|currency|revenue|cost|score|rank|rating|forecast|forecasts|demand|supply|feature)(_|$)/;
 
 /**
- * The one column allowed past `FORBIDDEN_NAME`: the instant of the live consent read at evaluation
+ * The one column name allowed past `FORBIDDEN_NAME`: the instant of the live consent read at evaluation
  * time (OD-W9-14 placeholder; decision D-11). It holds a time, never a consent record.
  */
-export const ALLOWED_NAMES: ReadonlySet<string> = new Set(['model_evaluations.consent_checked_at']);
+export const ALLOWED_NAMES: ReadonlySet<string> = new Set([
+  'model_evaluations.consent_checked_at',
+  // FIX-INT-004 D-8: the same instant on a link, written only after a granted read
+  'evaluation_links.consent_checked_at',
+]);
 
 /**
  * Column types that could carry a free-form document, a blob, a list or money. `numeric` is
@@ -32,7 +36,7 @@ export const ALLOWED_NUMERIC: ReadonlySet<string> = new Set([
 ]);
 
 /**
- * The exact columns of the nine `intelligence` tables and their types as the migration writes them
+ * The exact columns of the eleven `intelligence` tables (nine of FIX-INT-001, two of FIX-INT-004) and their types as the migration writes them
  * (FIX-INT-001 plan section 3, D-5 to D-13; the FIX-ECO-001 review D1 pin). Both tests hold the
  * schema equal to this list, so any later column (a note, a contact address, a threshold, a
  * location) fails until it is reviewed and added here on purpose.
@@ -132,6 +136,32 @@ export const EXPECTED_COLUMNS: Readonly<Record<string, readonly (readonly [strin
     ['operation_id', 'uuid'],
     ['command', 'text'],
     ['recorded_at', 'timestamptz'],
+  ],
+  // FIX-INT-004 D-8, D-9 (migration `_intelligence-evaluation-links-and-erasure.sql`)
+  evaluation_links: [
+    ['id', 'uuid'],
+    ['link_kind', 'text'],
+    ['reference_id', 'uuid'],
+    ['diagnostic_case_id', 'uuid'],
+    ['subject_user_id', 'uuid'],
+    ['source_event_id', 'uuid'],
+    ['consent_checked_at', 'timestamptz'],
+    ['created_at', 'timestamptz'],
+  ],
+  // FIX-INT-004 D-13 (ADR-0017; the FIX-ENG-004 and FIX-GROW-004 tombstone)
+  erasure_intents: [
+    ['id', 'uuid'],
+    ['user_id', 'uuid'],
+    ['account_intent_id', 'uuid'],
+    ['generation', 'integer'],
+    ['phase', 'text'],
+    ['requested_at', 'timestamptz'],
+    ['erasable_from', 'timestamptz'],
+    ['decided_at', 'timestamptz'],
+    ['deleted_at', 'timestamptz'],
+    ['version', 'integer'],
+    ['created_at', 'timestamptz'],
+    ['updated_at', 'timestamptz'],
   ],
 };
 
