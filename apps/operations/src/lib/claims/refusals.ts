@@ -150,7 +150,7 @@ const CLAIM_COPY: Readonly<Record<ClaimRefusalId, RefusalCopy>> = Object.freeze(
   },
   complaint_not_found: {
     title: 'That complaint was not found',
-    body: 'Check the identifier. The complaint was read again.',
+    body: 'Check the identifier. Nothing was changed.',
   },
   complaint_changed: {
     title: 'The complaint is no longer in the step this action needs',
@@ -166,7 +166,7 @@ const CLAIM_COPY: Readonly<Record<ClaimRefusalId, RefusalCopy>> = Object.freeze(
   },
   incident_not_found: {
     title: 'That incident was not found',
-    body: 'Check the identifier. The incident was read again.',
+    body: 'Check the identifier. Nothing was changed.',
   },
   reasons_not_approved: {
     title: 'No approved list of incident reasons is in force',

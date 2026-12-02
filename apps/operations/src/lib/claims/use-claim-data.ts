@@ -75,15 +75,12 @@ export function useRead<T>(
 ): ReadState<T> {
   const deps = useClaimDeps();
   const { reporter } = useServices();
-  const [state, setState] = useState<Loaded<T>>({ phase: 'loading' });
-  // another read (another state, work order or id): what was shown is not its answer, so it goes
-  const [readOf, setReadOf] = useState(() => read);
-  if (readOf !== read) {
-    setReadOf(() => read);
-    setState({ phase: 'loading' });
-  }
+  // each answer is held with the read it answers: when the read changes (another state, work order
+  // or id), an earlier answer, or one still arriving for the earlier read, is never shown for it
+  type Read = typeof read;
+  const [held, setHeld] = useState<{ readonly of: Read; readonly loaded: Loaded<T> } | undefined>();
+  const [answered, setAnswered] = useState<{ readonly of: Read; readonly tick: number }>();
   const [tick, setTick] = useState(0);
-  const [answered, setAnswered] = useState(-1);
   const latest = useRef(0);
   const refresh = useCallback(() => {
     setTick((value) => value + 1);
@@ -95,9 +92,9 @@ export function useRead<T>(
     const run = ++latest.current;
     void read(deps).then((result) => {
       if (run !== latest.current) return;
-      setAnswered(tick);
+      setAnswered({ of: read, tick });
       if (result.ok) {
-        setState({ phase: 'ready', data: result.data });
+        setHeld({ of: read, loaded: { phase: 'ready', data: result.data } });
         return;
       }
       const { refusal } = result;
@@ -108,18 +105,21 @@ export function useRead<T>(
         state: refusal.id,
         correlationId: refusal.reference,
       });
-      setState((previous) =>
-        previous.phase === 'ready'
-          ? { phase: 'ready', data: previous.data, stale: refusal }
-          : { phase: 'failed', refusal },
+      setHeld((previous) =>
+        previous?.of === read && previous.loaded.phase === 'ready'
+          ? { of: read, loaded: { phase: 'ready', data: previous.loaded.data, stale: refusal } }
+          : { of: read, loaded: { phase: 'failed', refusal } },
       );
     });
   }, [deps, read, tick, reporter, report]);
 
   return {
-    state,
+    state: held !== undefined && held.of === read ? held.loaded : { phase: 'loading' },
     refresh,
-    busy: deps !== undefined && read !== undefined && answered !== tick,
+    busy:
+      deps !== undefined &&
+      read !== undefined &&
+      !(answered?.of === read && answered.tick === tick),
     offline,
   };
 }
