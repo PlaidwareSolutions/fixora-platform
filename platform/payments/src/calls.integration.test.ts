@@ -508,11 +508,34 @@ describe('FIX-COM-006 provider-call record against a real PostgreSQL', () => {
     expect((await resolve({ found: false })).kind).toBe('UNRESOLVED');
     expect((await resolve(found({ status: 'PENDING', amount: null }))).kind).toBe('UNRESOLVED');
     expect((await resolve(found({ amount: USD(299n) }))).kind).toBe('UNRESOLVED');
-    // the read was bound to the operation id, since the record holds no reference yet
-    expect(fake.sentInputs('getPaymentStatus')[0]).toEqual({
+    // the read was bound to the operation id, since the record holds no reference yet; it carries
+    // the record's own claim time (FIX-COM-006 P2-D3, ADR-0021 SC-7) and no scope the caller did
+    // not give
+    const before = Date.now();
+    const first = fake.sentInputs('getPaymentStatus')[0] as Record<string, unknown>;
+    expect(first).toEqual({
       operationId: call.input.operationId,
       subject: 'CAPTURE',
+      notBefore: expect.any(Date) as unknown,
     });
+    expect((first.notBefore as Date).getTime()).toBeLessThanOrEqual(before);
+    // P2-D3: the caller's recorded scope travels with a read by operation id, and only with one
+    fake.scripts.getPaymentStatus.script(succeed({ found: false }));
+    await resolvePaymentCall(db(), fake.providers, call.input.operationId, CONTEXT, {
+      accountReference: 'acct_1',
+      paymentReference: 'acct_1/pi_1',
+    });
+    expect(fake.sentInputs('getPaymentStatus').at(-1)).toMatchObject({
+      operationId: call.input.operationId,
+      accountReference: 'acct_1',
+      paymentReference: 'acct_1/pi_1',
+      notBefore: first.notBefore,
+    });
+    await expect(
+      resolvePaymentCall(db(), fake.providers, call.input.operationId, CONTEXT, {
+        accountReference: 'acct 1',
+      }),
+    ).rejects.toThrow(TypeError);
     const resolved = await resolve(found({}));
     expect(resolved.kind).toBe('RESOLVED');
     if (resolved.kind === 'RESOLVED' && resolved.result.status === 'SUCCEEDED') {
