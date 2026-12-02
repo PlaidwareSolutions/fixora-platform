@@ -24,6 +24,7 @@ import {
   NOTICE_CONSUMERS,
   PREFERENCE_CHANGED_CONSUMER,
   CAMPAIGN_SEND_CONSUMER,
+  REFERRAL_ATTRIBUTION_CONSUMER,
   REVIEW_REQUEST_CONSUMER,
 } from './consumers.js';
 import {
@@ -1175,6 +1176,25 @@ describe('FIX-ENG-005: the Engagement failure battery', () => {
               requested_at: '2026-12-08T09:02:00.000Z',
             }),
           };
+        case REFERRAL_ATTRIBUTION_CONSUMER: {
+          // FIX-ENG-008 Part B: a sign-up through another person's referral link
+          const referral = await uow((tx) =>
+            app().commands.createReferral(tx, { actor: { type: 'user', userId: record } }),
+          );
+          return {
+            users: [user, record],
+            event: envelope(
+              T.USER_REGISTERED,
+              {
+                user_id: user,
+                account_status: 'PENDING_VERIFICATION',
+                user_version: 1,
+                referral_reference: referral.data.reference,
+              },
+              { event_version: 2 },
+            ),
+          };
+        }
         default:
           throw new Error(`no scenario for ${name}`);
       }
@@ -1185,17 +1205,18 @@ describe('FIX-ENG-005: the Engagement failure battery', () => {
       PREFERENCE_CHANGED_CONSUMER,
       REVIEW_REQUEST_CONSUMER,
       CAMPAIGN_SEND_CONSUMER,
+      REFERRAL_ATTRIBUTION_CONSUMER,
       PRIVACY_EXPORT_CONSUMER,
       ...Object.values(ERASURE_CONSUMERS),
     ];
 
-    test('the battery covers every consumer the worker composes (14), and nothing else', () => {
+    test('the battery covers every consumer the worker composes (15), and nothing else', () => {
       expect([...CONSUMERS].sort()).toEqual(
         all()
           .map((c) => c.name)
           .sort(),
       );
-      expect(CONSUMERS).toHaveLength(14);
+      expect(CONSUMERS).toHaveLength(15);
     });
 
     test.each(CONSUMERS)(

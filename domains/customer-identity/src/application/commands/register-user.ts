@@ -49,6 +49,22 @@ export interface RegisterUserInput {
   readonly identity: AuthIdentity;
   /** The request body: empty. */
   readonly body?: unknown;
+  /**
+   * FIX-ENG-008 Part B (plan D-6): the opaque referral reference the sign-up carried, as received.
+   * Any value: one of the wrong shape is treated exactly as none and never fails a sign-up.
+   */
+  readonly referralReference?: unknown;
+}
+
+/**
+ * The shape of a referral reference (Engagement issues them: 20 random bytes as base64url).
+ * Customer & Identity checks the shape only and never learns whose it is or whether it exists.
+ */
+export const REFERRAL_REFERENCE_SHAPE = /^[A-Za-z0-9_-]{27}$/;
+
+/** The reference when it has the shape, otherwise `undefined`: never an error. */
+export function referralReferenceOf(value: unknown): string | undefined {
+  return typeof value === 'string' && REFERRAL_REFERENCE_SHAPE.test(value) ? value : undefined;
 }
 
 /** The registered User: internal id, account status and version. */
@@ -72,6 +88,7 @@ export function registerUser(
       throw new TypeError('RegisterUser: input.identity must be a verified { provider, subject }');
     }
     readBody(input.body, []);
+    const referralReference = referralReferenceOf(input.referralReference);
     const { store } = runtime;
     await store.lockRegistration(tx, input.identity);
     const lookup = await store.findUserIdByIdentity(tx, input.identity);
@@ -140,7 +157,13 @@ export function registerUser(
           eventType: 'USER_REGISTERED',
           aggregateType: 'user',
           aggregateId: user.id,
-          facts: { user_id: user.id, account_status: user.status },
+          // the reference is kept in this event and its outbox row only: no column, no audit
+          // detail, no log line (FIX-ENG-008 D-6)
+          facts: {
+            user_id: user.id,
+            account_status: user.status,
+            ...(referralReference === undefined ? {} : { referral_reference: referralReference }),
+          },
         },
         additionalEvents: [
           {

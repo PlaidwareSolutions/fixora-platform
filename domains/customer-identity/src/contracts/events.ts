@@ -44,14 +44,18 @@ export interface CustomerIdentityEventIdentity {
   readonly version: number;
 }
 
-const identity = (constant: string): CustomerIdentityEventIdentity =>
+const identity = (constant: string, version = 1): CustomerIdentityEventIdentity =>
   Object.freeze({
     constant,
     eventType: `fixora.customer_identity.${constant.toLowerCase()}`,
-    version: 1,
+    version,
   });
 
-export const USER_REGISTERED = identity('USER_REGISTERED');
+/**
+ * Version 2 (FIX-ENG-008 Part B, plan D-6): version 1 plus the optional opaque referral reference
+ * the sign-up carried. Version 1 stays registered and is no longer published.
+ */
+export const USER_REGISTERED = identity('USER_REGISTERED', 2);
 export const USER_VERIFIED = identity('USER_VERIFIED');
 export const USER_SUSPENDED = identity('USER_SUSPENDED');
 /** `ReinstateUser` (specification amendment of 2026-11-02). */

@@ -16,6 +16,7 @@ import { derivedOperationId } from '../../domain/value-objects/operation-ids.js'
 import { isDeliveryChannel } from '../../domain/value-objects/vocabulary.js';
 import { canReadInApp } from './delivery-facts.js';
 import { createNotificationCommand, queueNotificationCommand } from './notification-commands.js';
+import { attributeReferralCommand } from './referral-commands.js';
 import { requestReviewCommand } from './review-commands.js';
 import type { EngagementRuntime } from './runtime.js';
 
@@ -370,6 +371,42 @@ async function onCustomerSignedOff(
 }
 
 /**
+ * `USER_REGISTERED` -> the attribution of a sign-up to a referral (FIX-ENG-008 plan D-7; OD-W9-09
+ * option B). A sign-up with no reference is skipped without a read. Otherwise `AttributeReferral`
+ * decides: an unknown or malformed reference, the referrer's own, a person or an event already
+ * attributed and a person under erasure change nothing and fail nothing, so no reference, however
+ * it was made, can leave this event retrying or tell anyone whether a reference exists (the
+ * sign-up was answered before this ran). The log line carries the closed outcome code only:
+ * never the reference, the referral or the person.
+ */
+export const REFERRAL_ATTRIBUTION_CONSUMER = 'engagement.user-registered';
+
+async function onUserRegistered(
+  runtime: EngagementRuntime,
+  tx: Transaction,
+  event: EventEnvelope,
+): Promise<ConsumerEffect> {
+  const name = REFERRAL_ATTRIBUTION_CONSUMER;
+  const eventId = eventIdOf(name, event);
+  const payload = payloadOf(name, event);
+  const referredUserId = uuidOf(name, payload, 'user_id');
+  if (!Object.hasOwn(payload, 'referral_reference')) return 'skipped';
+  const occurredAt = new Date(event.occurred_at);
+  if (Number.isNaN(occurredAt.getTime())) {
+    throw new TypeError(`${name}: occurred_at is not an instant`);
+  }
+  const { outcome } = await attributeReferralCommand(runtime, tx, {
+    actor: { type: 'system', id: actorIdOf(runtime, name) },
+    reference: payload.referral_reference,
+    referredUserId,
+    sourceEventId: eventId,
+    attributedAt: occurredAt,
+  });
+  logged(runtime, name, outcome === 'ATTRIBUTED' ? 'applied' : 'skipped', { reason: outcome });
+  return outcome === 'ATTRIBUTED' ? 'applied' : 'skipped';
+}
+
+/**
  * `CAMPAIGN_SEND_REQUESTED` -> promotional notices (FIX-ENG-007 plan D-3; the interface agreed with
  * FIX-GROW-004 Part A, I-1). One send per campaign recipient whatever the event; for each channel of
  * the promotional catalogue entry with a current promotional template version, one notice created
@@ -510,6 +547,14 @@ export function createEngagementConsumers(runtime: EngagementRuntime): readonly 
       eventType: CONSUMED_EVENT_TYPES.CAMPAIGN_SEND_REQUESTED,
       versions: [1],
       handle: (tx, event) => onCampaignSendRequested(runtime, tx, event),
+    }),
+    defineEventConsumer({
+      name: REFERRAL_ATTRIBUTION_CONSUMER,
+      eventType: CONSUMED_EVENT_TYPES.USER_REGISTERED,
+      // version 1 carries no reference: accepted and skipped, so a row written before the change
+      // is settled and never parked
+      versions: [1, 2],
+      handle: (tx, event) => onUserRegistered(runtime, tx, event),
     }),
   ]);
 }

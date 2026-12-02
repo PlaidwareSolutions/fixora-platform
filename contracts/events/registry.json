@@ -18,6 +18,18 @@
       "retention_class": "delivered-outbox-event"
     },
     {
+      "constant": "USER_REGISTERED",
+      "event_type": "fixora.customer_identity.user_registered",
+      "owner": "customer-identity",
+      "version": 2,
+      "classification": "business_fact",
+      "status": "registered",
+      "payload_schema": "customer-identity/user_registered.v2.schema.json",
+      "examples": "customer-identity/user_registered.v2.examples.json",
+      "pii_classification": "CONFIDENTIAL",
+      "retention_class": "delivered-outbox-event"
+    },
+    {
       "constant": "USER_VERIFIED",
       "event_type": "fixora.customer_identity.user_verified",
       "owner": "customer-identity",
