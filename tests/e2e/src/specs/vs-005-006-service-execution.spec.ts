@@ -534,8 +534,18 @@ test.describe
     await expect(home.page).toHaveURL(`${WEB_ORIGIN}/service/${requestId}/scope-change`);
     await expect(home.page.getByTestId('change-base-text')).toHaveText(firstScope);
     await expect(home.page.getByTestId('change-proposed-text')).toHaveText(words);
+    // FIX-VS-006 section 8 item 2 (gap G-P2a-2, FIX-HO-022): the homeowner sees both prices and the
+    // change between them before approving, and the change once more in the confirm state
+    await expect(home.page.getByTestId('change-base-price-total')).toHaveText('$125.50');
+    await expect(home.page.getByTestId('change-proposed-price-total')).toHaveText('$145.50');
+    await expect(home.page.getByTestId('change-price-change')).toHaveText(
+      'Approving this change raises the total by $20.00.',
+    );
     await home.page.getByTestId('change-approve').click();
     await expect(home.page.getByTestId('change-confirm')).toHaveAttribute('data-answer', 'approve');
+    await expect(home.page.getByTestId('confirm-price-change')).toHaveText(
+      'Approving this change raises the total by $20.00.',
+    );
     await home.page.getByTestId('change-confirm-send').click();
     await expect(home.page.getByTestId('change-outcome')).toHaveText(
       'Fixora recorded your approval of the change.',

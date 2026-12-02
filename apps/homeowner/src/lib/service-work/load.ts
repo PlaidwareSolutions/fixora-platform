@@ -1,6 +1,7 @@
 import type { ApiClient } from '@fixora/api-client';
 
 import { readRequest } from '../booking/request-view';
+import { type ChangePrices, changePricesOf } from '../payment/change-price';
 import type { LoadAnswer } from '../property-dashboard/use-revalidating-load';
 import { type CompletedWorkView, parseCompletedWork } from './completion';
 import { type WorkOutcome, workChanges, workCompleted } from './work-status';
@@ -17,7 +18,7 @@ import {
  * The loads of the homeowner's service screens (FIX-HO-011 D-4, D-10; FIX-HO-012 D-9). Each is one
  * function of the API client so its calls per refresh are pinned by `load.test.ts` (lesson 8): the
  * request page adds ONE call (the work-order list); the scope screen makes FOUR (the request, the
- * list, the scope, the history); the change page THREE (the request, the list, the approval status);
+ * list, the scope, the history); the change page THREE (the request, the list, the approval status; FIX-HO-022 adds no call);
  * the completion page (FIX-HO-014 D-4) TWO before completion and FIVE once the work is completed (the
  * request, the list, the findings, the parts, the outcome).
  * Nothing here decides anything the server did not say.
@@ -101,7 +102,13 @@ export type ServiceChange =
   | { readonly kind: 'inactive' }
   | { readonly kind: 'none' }
   | { readonly kind: 'unreadable' }
-  | { readonly kind: 'change'; readonly workOrderId: string; readonly view: ChangeView };
+  | {
+      readonly kind: 'change';
+      readonly workOrderId: string;
+      readonly view: ChangeView;
+      /** FIX-HO-022: what the server sent of the waiting change's money; null while none waits. */
+      readonly changePrices: ChangePrices | null;
+    };
 
 /** FIX-HO-012: the change page's read: the request, its current work order, then its approval status. */
 export async function loadServiceChange(
@@ -133,10 +140,12 @@ export async function loadServiceChange(
   });
   if (!status.ok) return status;
   const parsed = parseApprovalStatus(status.data, workOrderId);
-  return {
-    ok: true,
-    data: parsed.kind === 'change' ? { kind: 'change', workOrderId, view: parsed.view } : parsed,
-  };
+  if (parsed.kind !== 'change') return { ok: true, data: parsed };
+  // FIX-HO-022 D-2: the same body through the money lane's allowlist; a body it cannot read whole,
+  // or one that speaks of another change than the page shows, is unreadable as a whole
+  const changePrices = changePricesOf(status.data, parsed.view.pending?.id ?? null);
+  if (changePrices === undefined) return { ok: true, data: { kind: 'unreadable' } };
+  return { ok: true, data: { kind: 'change', workOrderId, view: parsed.view, changePrices } };
 }
 
 /** D-9: the change page keeps asking while a work order may appear or can still move. */

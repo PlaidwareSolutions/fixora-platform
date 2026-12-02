@@ -2,7 +2,7 @@
 
 **Status:** DONE
 **Wave:** 6 - Commerce
-**Sequence:** 02 of 15 (approved 2026-11-23; see `docs/execution/wave-6/execution-sequence.md`). Early start approved (round 18) alongside Wave 5, after FIX-COM-001; Wave 5 keeps priority.
+**Sequence:** 02 of 16 (approved 2026-11-23; see `docs/execution/wave-6/execution-sequence.md`). Early start approved (round 18) alongside Wave 5, after FIX-COM-001; Wave 5 keeps priority.
 **Priority:** P0
 **Owner:** commerce
 **Participating domains:** Commerce
