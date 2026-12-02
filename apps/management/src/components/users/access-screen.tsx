@@ -136,6 +136,7 @@ function UserList({
   readonly roleKey: string;
 }) {
   const deps = useCommandDeps();
+  const { reporter } = useServices();
   const filter = useMemo(() => ({ status, roleKey }), [status, roleKey]);
   const [users, setUsers] = useState<readonly StaffUserResponse[]>([]);
   const [next, setNext] = useState<string | null | undefined>(undefined);
@@ -145,6 +146,14 @@ function UserList({
     (result: UsersResult<StaffUserPageResponse>, after: string | undefined): void => {
       setBusy(false);
       if (!result.ok) {
+        // reported as the screen's other reads are (FIX-MGMT-015 D-5; section 20)
+        reporter.report({
+          kind: 'error',
+          name: REPORT.name,
+          route: REPORT.route,
+          state: result.refusal.id,
+          correlationId: result.refusal.reference,
+        });
         setRefusal(result.refusal);
         return;
       }
@@ -152,7 +161,7 @@ function UserList({
       setUsers((now) => (after === undefined ? result.data.users : [...now, ...result.data.users]));
       setNext(result.data.next_after);
     },
-    [],
+    [reporter],
   );
   useEffect(() => {
     if (deps === undefined) return;

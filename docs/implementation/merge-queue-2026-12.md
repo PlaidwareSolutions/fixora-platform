@@ -90,8 +90,10 @@ _batchable_ (not a draft, this repository, CI passed on its own head, `mergeable
 behind, unstable or dirty, and no unresolved review conversation, counted through GraphQL), the
 queue builds one combined head instead of updating the first entry: `main`, then each entry merged
 in, in queue order. A progress-report-only conflict is resolved with `main`'s reconcile exactly as
-in step 2a; a conflict in any other file (for example the system-actor registry), or a symbolic
-link, ends the batch before that entry. With at least two members, it pushes the head to its own
+in step 2a; a conflict in any other file (for example the system-actor registry), a symbolic
+link, or a migration version that `main` already has or an earlier member adds, ends the batch
+before that entry (amended 2026-12-02, after batch #606 failed CI on a member whose `0128` `main`
+already held). With at least two members, it pushes the head to its own
 branch `merge-queue/batch-<numbers>` and opens a pull request for it whose body records the members,
 their heads and the `main` it was built on. CI runs once on that pull request.
 
