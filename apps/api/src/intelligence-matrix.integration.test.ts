@@ -402,17 +402,62 @@ describe('FIX-INT-005: the Intelligence authorization matrix (6 routes x 10 acto
     expect(executed.deny).toBe(49);
   });
 
-  test('a read answers no person, case or free text, and no read writes: the three analytics reads leave every table as it was', async () => {
+  test('the four reads answer no person, case, contact data or free text, and the three analytics reads write nothing', async () => {
     const f = await seed();
+    // a stored value and a stored evaluation, so the answers are not empty
+    await a().admin.rows(
+      `INSERT INTO intelligence.metric_values
+         (metric_definition_id, event_projection_id, period_start, period_end, market_id,
+          numerator, computed_at)
+       SELECT d.id, $2, '2026-11-01T00:00:00Z', '2026-11-02T00:00:00Z', $3, 7, '2026-11-02T06:00:00Z'
+         FROM intelligence.metric_definitions d WHERE d.metric_key = $1 RETURNING id`,
+      [METRIC, f.projectionId, randomUUID()],
+    );
+    const subject = randomUUID();
+    const diagnosticCase = randomUUID();
+    const [evaluation] = await a().admin.rows<{ id: string }>(
+      `INSERT INTO intelligence.model_evaluations
+         (diagnostic_case_id, subject_user_id, consent_checked_at, prediction_outcome,
+          prediction_classification, prediction_confidence, prediction_source_event_id, predicted_at)
+       VALUES ($1, $2, now(), 'RESULT_READY', 'WATER_HEATER', 0.8125, $3, now()) RETURNING id`,
+      [diagnosticCase, subject, randomUUID()],
+    );
+    const stored: Fixture = { ...f, evaluationId: evaluation?.id ?? '' };
     const before = await fingerprint();
     for (const row of ROWS.filter((r) => r.method === 'GET')) {
-      const got = await call(principals.staff, row.operationId, 'GET', row.path(f));
-      expect(row.check(got, f), row.operationId).toBeUndefined();
+      const got = await call(principals.staff, row.operationId, 'GET', row.path(stored));
+      expect(got.status, `${row.operationId}: ${JSON.stringify(got.body)}`).toBe(200);
       const text = JSON.stringify(got.body);
       expect(text, row.operationId).not.toMatch(
         /user_id|subject|diagnostic_case|email|phone|address|free_text|notes|media/i,
       );
+      expect(text.includes(subject), row.operationId).toBe(false);
+      expect(text.includes(diagnosticCase), row.operationId).toBe(false);
+      if (row.operationId === 'getAnalyticsMetric') {
+        // the stored value is in the answer, withheld (OD-W9-15: no minimum group size is named)
+        expect((got.data.values as unknown[]).length, text).toBeGreaterThan(0);
+        expect(text).not.toContain('"numerator":7');
+      }
+      if (row.operationId === 'getModelEvaluation') {
+        expect(got.data.id).toBe(stored.evaluationId);
+      } else {
+        // an analytics read writes nothing; the evaluation read writes its one audit row
+        expect(await fingerprint(), row.operationId).toBe(before);
+      }
     }
-    expect(await fingerprint()).toBe(before);
+  });
+
+  test('the seeds: only platform_admin holds an analytics key, so no other seeded role is an allowed kind', async () => {
+    const holders = await a().admin.rows<{ pair: string }>(
+      `SELECT r.key || ' ' || p.key AS pair FROM identity.role_permissions l
+         JOIN identity.roles r ON r.id = l.role_id JOIN identity.permissions p ON p.id = l.permission_id
+        WHERE p.key LIKE 'analytics%' ORDER BY 1`,
+    );
+    expect(holders.map((h) => h.pair)).toEqual([
+      'platform_admin analytics-evaluation.read',
+      'platform_admin analytics-metric.define',
+      'platform_admin analytics-projection.rebuild',
+      'platform_admin analytics.read',
+    ]);
   });
 });

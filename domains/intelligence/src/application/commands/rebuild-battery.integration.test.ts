@@ -17,6 +17,7 @@ import { METRIC_CATALOG } from '../../domain/value-objects/metric-catalog.js';
 import { metricRepository } from '../../infrastructure/repositories/metric-repository.js';
 import { projectionRepository } from '../../infrastructure/repositories/projection-repository.js';
 import {
+  deferred,
   newId,
   useTestDatabase,
 } from '../../infrastructure/repositories/intelligence.test-support.js';
@@ -291,7 +292,8 @@ describe('FIX-INT-005: rebuild equality and a rebuild racing new events', () => 
       expect(result.outcome).toBe('interrupted');
       // while it rebuilds, the watermark only moves forward and the facts are a prefix
       expect((await facts()).length).toBe(Math.min(60, runs * TEST_JOB_SETTINGS.pageSize));
-      if (runs > 40) throw new Error('the rebuild does not end');
+      // one step a run: the replay's pages, then the values, three a step
+      if (runs > 20 + 200) throw new Error('the rebuild does not end');
     }
     expect(runs).toBeGreaterThan(20);
     expect((await stored()).values).toEqual(before.values);
@@ -327,20 +329,41 @@ describe('FIX-INT-005: rebuild equality and a rebuild racing new events', () => 
       make('AI_ANALYSIS_COMPLETED', at(10, 2), MARKET_A),
     ];
     for (const envelope of racing) h.source.add(envelope);
-    const [result, ...outcomes] = await Promise.all([
-      rebuildJob(),
-      ...racing.map((envelope) => consume(envelope)),
-    ]);
+    // the job's next step holds the projection FOR UPDATE while its source read waits on the gate;
+    // the five consumers start meanwhile and queue behind that lock (review m-7: gated, not timed)
+    const gate = deferred();
+    const reached = deferred();
+    const readAfter = h.source.readAfter.bind(h.source);
+    let gated = false;
+    h.source.readAfter = async (tx, input) => {
+      if (!gated) {
+        gated = true;
+        reached.resolve();
+        await gate.promise;
+      }
+      return readAfter(tx, input);
+    };
+    const running = rebuildJob();
+    await reached.promise;
+    let landed = 0;
+    const consuming = racing.map((envelope) =>
+      consume(envelope).then((outcome) => {
+        landed += 1;
+        return outcome;
+      }),
+    );
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    // none lands while the step holds the lock
+    expect(landed).toBe(0);
+    gate.resolve();
+    const [result, ...outcomes] = await Promise.all([running, ...consuming]);
+    h.source.readAfter = readAfter;
     expect(tally(result).failed).toBe(0);
     expect(outcomes.map((o) => o.outcome)).toEqual(racing.map(() => 'applied'));
-    // a rebuild that completed before a racing consumer committed is behind by that fact only:
-    // the compute job sees it (stale) and staff rebuild; either way nothing is lost or doubled
-    if ((await projection()).state !== 'CURRENT') await rebuildJob();
-    const afterRace = await computeJob();
-    if (tally(afterRace).marked_stale === 1) {
-      await staffRebuild();
-      await rebuildJob();
-    }
+    // they committed between the job's steps, before any value was computed: the rebuild
+    // completes with them counted and nothing is stale
+    expect(tally(result).completed).toBe(1);
+    expect((await projection()).state).toBe('CURRENT');
     await expectFaithful();
     expect(h.source.events).toHaveLength(69);
     for (const envelope of [behind, ahead, recordedOnly, ...racing]) {
@@ -385,6 +408,7 @@ describe('FIX-INT-005: rebuild equality and a rebuild racing new events', () => 
     await rebuildJob(2);
     const cut = { facts: await factContent(), version: (await projection()).version };
     h.source.refuse = true;
+    const logged = h.sink.records.length;
     const failed = await rebuildJob();
     expect(failed).toMatchObject({
       outcome: 'partial',
@@ -392,6 +416,16 @@ describe('FIX-INT-005: rebuild equality and a rebuild racing new events', () => 
     });
     expect(await factContent()).toEqual(cut.facts);
     expect(await projection()).toMatchObject({ state: 'REBUILDING', version: cut.version });
+    // OD-W9-24 as built: the failure is the run's result (the scheduler's run record) and one
+    // warning with the job and the code; no audit row, no event, no value of the failure
+    const warnings = h.sink.records.slice(logged).filter((r) => r.level === 'warn');
+    expect(warnings).toHaveLength(1);
+    expect(warnings[0]).toMatchObject({
+      message: 'intelligence job step failed',
+      job: 'intelligence.rebuild-analytics-projection',
+      error_code: 'INTERNAL',
+    });
+    expect(JSON.stringify(warnings[0])).not.toContain('the source refuses');
     // not served while it is not CURRENT
     expect(tally(await computeJob()).values_written).toBe(0);
     h.source.refuse = false;

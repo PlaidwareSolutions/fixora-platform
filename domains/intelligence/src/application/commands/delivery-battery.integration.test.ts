@@ -13,7 +13,6 @@ import {
   EXPECTED_COLUMN_LINES,
   FORBIDDEN_NAME,
   FORBIDDEN_TYPE,
-  columnLines,
 } from '../../infrastructure/repositories/column-scan.test-support.js';
 import {
   RollBack,
@@ -162,10 +161,14 @@ describe('FIX-INT-005: duplicate delivery over the twenty consumers, consent at 
       analysis: newId(),
       serviceRequest: newId(),
       workOrder: newId(),
+      reviewer: newId(),
     };
     h.consent.grant(ids.user);
-    const of = (eventType: string, at: number, payload: Record<string, unknown>) =>
-      envelopeOf({ eventType, occurredAt: hour(at), payload: { ...payload, ...NEEDLES } });
+    // as a real event: the envelope's actor is the person who acted
+    const of = (eventType: string, at: number, payload: Record<string, unknown>) => ({
+      ...envelopeOf({ eventType, occurredAt: hour(at), payload: { ...payload, ...NEEDLES } }),
+      actor_id: ids.user,
+    });
     const e = {
       caseCreated: of(T.DIAGNOSTIC_CASE_CREATED, 1, {
         diagnostic_case_id: ids.diagnosticCase,
@@ -183,7 +186,7 @@ describe('FIX-INT-005: duplicate delivery over the twenty consumers, consent at 
       humanReview: of(T.HUMAN_REVIEW_COMPLETED, 3, {
         analysis_id: ids.analysis,
         outcome: 'SAFETY_ESCALATION',
-        reviewer: newId(),
+        reviewer: ids.reviewer,
       }),
       serviceRequested: of(T.SERVICE_REQUESTED, 4, {
         diagnostic_case_id: ids.diagnosticCase,
@@ -328,16 +331,21 @@ describe('FIX-INT-005: duplicate delivery over the twenty consumers, consent at 
       const before = await counts(single.diagnosticCase);
       const untouched = await fingerprint();
       expect(await send(name, single.event)).toBe('applied');
-      const once = delta(before, await counts(single.diagnosticCase));
+      const afterOnce = await counts(single.diagnosticCase);
+      const once = delta(before, afterOnce);
       const applied = await fingerprint();
       // the event did something: a redelivery that writes nothing proves nothing otherwise
       expect(applied).not.toBe(untouched);
 
+      // the counts include the announcements of the case's evaluation, which the fingerprint of
+      // the `intelligence` tables cannot see (review M-4)
       expect(await send(name, single.event)).toBe('duplicate');
       expect(await fingerprint()).toBe(applied);
+      expect(await counts(single.diagnosticCase)).toEqual(afterOnce);
       // past the marker horizon the handler runs again: its own keys hold
       expect(await unmarked(name, single.event)).toBe('skipped');
       expect(await fingerprint()).toBe(applied);
+      expect(await counts(single.diagnosticCase)).toEqual(afterOnce);
 
       const pair = await prepare(name);
       const beforePair = await counts(pair.diagnosticCase);
@@ -348,6 +356,21 @@ describe('FIX-INT-005: duplicate delivery over the twenty consumers, consent at 
       ]);
       expect([...outcomes].sort()).toEqual(['applied', 'duplicate', 'duplicate']);
       expect(delta(beforePair, await counts(pair.diagnosticCase))).toEqual(once);
+
+      // two handlers at once with no marker between them: only the handler's own keys and locks
+      // decide, and still one application is written
+      const bare = await prepare(name);
+      const beforeBare = await counts(bare.diagnosticCase);
+      const settled = await Promise.allSettled([
+        unmarked(name, bare.event),
+        unmarked(name, bare.event),
+      ]);
+      const effects = settled
+        .filter((r): r is PromiseFulfilledResult<'applied' | 'skipped'> => r.status === 'fulfilled')
+        .map((r) => r.value);
+      // the other is skipped, or refused on the row's key and retried by the runner
+      expect(effects.filter((e) => e === 'applied')).toHaveLength(1);
+      expect(delta(beforeBare, await counts(bare.diagnosticCase))).toEqual(once);
     }, 60_000);
   }
 
@@ -452,10 +475,17 @@ describe('FIX-INT-005: duplicate delivery over the twenty consumers, consent at 
     ] as const) {
       for (const [field, needle] of Object.entries(NEEDLES)) {
         expect(text.includes(needle), `${field} in ${where}`).toBe(false);
-        expect(text.includes(field), `${field} (the key) in ${where}`).toBe(false);
+        // a table row has no key names; the other three are JSON
+        if (where !== 'a table') {
+          expect(text.includes(field), `${field} (the key) in ${where}`).toBe(false);
+        }
       }
     }
     // the person: in the person-linked tables only, never in an audit row, an event or a log line
+    // the staff reviewer of the human review is a person too, and is kept nowhere at all
+    expect(
+      [rows.text, auditText, announced, logs].some((text) => text.includes(l.ids.reviewer)),
+    ).toBe(false);
     for (const person of [l.ids.user, p.userId]) {
       for (const [where, text] of [
         ['an audit row', auditText],
@@ -485,6 +515,7 @@ describe('FIX-INT-005: duplicate delivery over the twenty consumers, consent at 
       column_name: string;
       data_type: string;
     }
+    const pinned = new Set(EXPECTED_COLUMN_LINES.map((line) => line.slice(0, line.indexOf(' '))));
     const scan = async (tx: Parameters<Parameters<ReturnType<typeof db>['transaction']>[0]>[0]) => {
       const { rows } = await tx.query<Column>(
         `SELECT table_name, column_name, data_type FROM information_schema.columns
@@ -507,12 +538,18 @@ describe('FIX-INT-005: duplicate delivery over the twenty consumers, consent at 
           )
           .map((c) => `${c.table_name}.${c.column_name}`)
           .sort(),
-        unpinned: rows.length - EXPECTED_COLUMN_LINES.length,
-        lines: columnLines(rows.map((c) => [c.table_name, c.column_name, 'x'] as const)).length,
+        // against the pinned list itself: any column it does not hold, whatever its name
+        unpinned: rows
+          .map((c) => `${c.table_name}.${c.column_name}`)
+          .filter((c) => !pinned.has(c))
+          .sort(),
+        missing: [...pinned].filter(
+          (c) => !rows.some((r) => `${r.table_name}.${r.column_name}` === c),
+        ),
       };
     };
     const clean = await db().transaction(scan);
-    expect(clean).toMatchObject({ named: [], typed: [], unpinned: 0 });
+    expect(clean).toMatchObject({ named: [], typed: [], unpinned: [], missing: [] });
 
     // added by hand inside a transaction that is rolled back: the schema is never changed
     let dirty: Awaited<ReturnType<typeof scan>> | undefined;
@@ -535,7 +572,13 @@ describe('FIX-INT-005: duplicate delivery over the twenty consumers, consent at 
       'model_evaluations.reviewer_note',
     ]);
     expect(dirty?.typed).toEqual(['metric_values.detail']);
-    expect(dirty?.unpinned).toBe(5);
+    expect(dirty?.unpinned).toEqual([
+      'analytics_facts.street_address',
+      'evaluation_links.contact_email',
+      'metric_values.detail',
+      'metric_values.extra_code',
+      'model_evaluations.reviewer_note',
+    ]);
     expect(await db().transaction(scan)).toEqual(clean);
   });
 });

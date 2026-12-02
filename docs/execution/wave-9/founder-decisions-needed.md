@@ -443,7 +443,7 @@ Carried from earlier registers and relevant here (references only, section 3): O
 
 - **Question.** `RebuildAnalyticsProjection` replays the recorded outbox rows, which the platform keeps 30 days after delivery (FD-14 statement 8). Is a durable canonical event source needed before analytics are relied on, and who owns it (OD-W9-12)?
 - **Blocks.** Nothing in FIX-INT-004. Any use of metric history older than 30 days after a rebuild.
-- **Placeholder (fails closed).** A staff rebuild is a power action, audited with a reason, and deletes the old facts and values; history older than the outbox holds is not re-derived and is not shown as if it were. No outbox index serves the replay order; the read is bounded by its page size (a known limit while volumes are small).
+- **Placeholder (fails closed).** A staff rebuild needs its own platform key (`analytics-projection.rebuild`, held by `platform_admin` only) and the staff session rules, is audited with a reason, and deletes the old facts and values (corrected 2026-12-02 by the FIX-INT-005 review: earlier text said "is a power action", which the route never was; see G-INT-005-3); history older than the outbox holds is not re-derived and is not shown as if it were. No outbox index serves the replay order; the read is bounded by its page size (a known limit while volumes are small).
 
 ### G-INT-004-2 A case is evaluated only with consent at case creation and at every write (lead item; raised by the FIX-INT-004 plan, section 10)
 
@@ -490,11 +490,18 @@ Carried from earlier registers and relevant here (references only, section 3): O
 - **Blocks.** Nothing in the build.
 - **Placeholder (fails closed).** As built: the delivery every recorded event gets records the fact, and `ComputeMetrics` marks the projection `STALE` when the day was already computed, so it is not served until staff rebuild (proved in `rebuild-battery.integration.test.ts`). The fact stays missing only if that delivery is dead-lettered and never redelivered. Recommended: keep, and revisit with the real load; a settle margin on the replay is the engineering fix if it is ever seen.
 
-### G-INT-005-2 A canonical event source that never answers holds the projection lock (lead item; raised by the FIX-INT-005 record, section 7)
+### G-INT-005-2 Nothing bounds a rebuild step that waits on its source (lead item; raised by the FIX-INT-005 record, section 7; corrected at its review, M-1)
 
-- **Question.** While a rebuild step waits on its source it holds its transaction and the `FOR UPDATE` lock on the projection. No service path waits on it, but Intelligence's own projection consumers, a consent withdrawal and the erasure pass do. Should the source read carry its own deadline?
-- **Blocks.** Nothing in the build.
-- **Placeholder.** As built: the composed source is a query on the outbox table in the same transaction, bounded by the database statement timeout. Recommended: a per-port deadline as an engineering setting if the source ever moves behind a network port (the position of G-GROW-005-2).
+- **Question.** While a rebuild step waits on its source it holds its transaction and the `FOR UPDATE` lock on the projection. The run bound is checked only between steps, the scheduler sets no statement timeout for a job, and the database driver sets none. Should a job step carry `SET LOCAL statement_timeout` (or the scheduler set one for every job)?
+- **What waits.** No service path (proved in `isolation.integration.test.ts`). Intelligence's own projection consumers, a consent withdrawal and the erasure pass do: they lock the projection `SHARE`. The consumers run under the consumer runner's lock timeout, so they fail and are retried towards the failure record; a long enough stall is therefore the one way the "delivery never arrives" case of G-INT-005-1 is reached.
+- **Blocks.** Nothing in the build. Relying on the rebuild at volume (the replay order has no index, G-INT-004-1).
+- **Placeholder.** As built: unbounded. Recommended: a statement timeout on the job step as an engineering setting, set by the scheduler so every domain's jobs get it (FIX-DATA-007 owner).
+
+### G-INT-005-3 Is `RebuildProjection` a staff power action? (owner list, ADR-0014 decision 2; raised by the FIX-INT-005 review, M-2)
+
+- **Question.** FIX-INT-002 (plan D-10) made `DefineMetric` a power action (OD-INT-002-01) and `RebuildProjection` not, because a rebuild re-derives the same content from the canonical events. That reason holds only while the outbox still has the events: after 30 days (G-INT-004-1) a rebuild deletes history that is not re-derived. Should it need a sign-in within 15 minutes?
+- **Blocks.** Nothing in the build. The management screen that offers the rebuild (FIX-MGMT-011).
+- **Placeholder.** As built and as the FIX-INT-005 matrix pins it: not a power action; it needs `analytics-projection.rebuild` (`platform_admin` only), two factor kinds, the staff session age, an expected version and a reason, and it is audited. Recommended: yes, add it to the power-action list; the list is the owner's, so it is not changed here. The matrix row flips with one flag.
 
 
 

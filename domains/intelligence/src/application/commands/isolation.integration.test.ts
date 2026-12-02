@@ -39,10 +39,15 @@ import { projectionConsumerName } from './projection-consumers.js';
  *
  * - The scheduler runs each job in a loop of its own (FIX-DATA-007): while the rebuild job waits
  *   on a source that does not answer, with its transaction and its lock on the projection held, a
- *   stand-in service job (a committed write to a table of its own, as a service path does) keeps
- *   its interval. Every relation lock of the waiting Intelligence backend is on an `intelligence`
- *   relation (or a catalog), so no service table waits on it. What does wait is Intelligence's
- *   own: a projection consumer of the same instant, which lands when the job lets go.
+ *   stand-in service job on the same scheduler keeps its interval (the loops are independent; the
+ *   stand-in writes a table of its own, so this part shows scheduling, not locking). The locking
+ *   part is the inventory: every relation lock of the waiting Intelligence backend is on an
+ *   `intelligence` relation (or a catalog), none stronger than a row-level mode, and it holds no
+ *   advisory lock, so no service table waits on it. What does wait is Intelligence's own: a
+ *   projection consumer of the same instant, which lands when the job lets go.
+ *   **With the scripted source.** The composed source (`apps/worker`) reads the outbox table in
+ *   the job's transaction, which adds an `ACCESS SHARE` lock on that one platform table: a read
+ *   lock that no insert, update or delete of an outbox row waits on.
  * - A full table (PostgreSQL's `disk_full`, raised by a trigger for the test): the consumer's
  *   delivery fails and is kept for the runner's retry, the job run ends `partial` with a code, and
  *   the service stand-in commits throughout. Space back, the same delivery and the next run succeed.
@@ -158,6 +163,22 @@ describe('FIX-INT-005: failure isolation from the service paths', () => {
       expect(
         locks.rows.filter((row) => row.schema !== 'intelligence' && row.schema !== 'pg_catalog'),
       ).toEqual([]);
+      // and none of them is a table lock: row-level work only, which no other table's writer and
+      // no reader of an `intelligence` table waits on
+      expect(
+        [...new Set(locks.rows.map((row) => row.mode))].filter(
+          (mode) => !['AccessShareLock', 'RowShareLock', 'RowExclusiveLock'].includes(mode),
+        ),
+      ).toEqual([]);
+      // the job takes no advisory lock (the person's lock is the consumers', never a job's)
+      const advisory = await handle.db().transaction((tx) =>
+        tx.query<{ n: string }>(
+          `SELECT count(*)::text AS n FROM pg_locks l JOIN pg_stat_activity a ON a.pid = l.pid
+            WHERE l.locktype = 'advisory' AND a.state = 'idle in transaction'
+              AND a.query ILIKE '%intelligence.%' AND a.pid <> pg_backend_pid()`,
+        ),
+      );
+      expect(advisory.rows[0]?.n).toBe('0');
 
       // Intelligence's own consumer of the same instant waits on the projection row
       const facts = await factCount();

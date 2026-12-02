@@ -106,7 +106,9 @@ describe('FIX-INT-001 D-19: the source touches only the intelligence schema', ()
 const everySource = readdirSync(root, { recursive: true, encoding: 'utf8' })
   .filter((name) => name.endsWith('.ts'))
   .map((name) => ({ name, text: readFileSync(`${root}${name}`, 'utf8') }));
-const SPECIFIER = /(?<![\w$.])(?:from\s*|import\s*(?:\(\s*)?)(['"`])([^'"`\n$]+)\1/g;
+// an import, a dynamic import, a `require(...)` and a mocked module (`vi.mock('...')`)
+const SPECIFIER =
+  /(?:(?<![\w$.])(?:from\s*|import\s*(?:\(\s*)?)|\b(?:require|mock|doMock|importActual)\s*\(\s*)(['"`])([^'"`\n$]+)\1/g;
 /** Imports of `source` at `name` that name another domain or leave `src/`. */
 function foreignDomainImports(name: string, source: string): string[] {
   return [...stripComments(source).matchAll(SPECIFIER)]
@@ -158,6 +160,10 @@ describe('FIX-INT-005 invariant 1: no Intelligence module imports another domain
     }
     expect(
       foreignDomainImports(at, `const m = await import('${scope}domain-growth/application');`),
+    ).toHaveLength(1);
+    expect(foreignDomainImports(at, `const m = require('${scope}domain-growth');`)).toHaveLength(1);
+    expect(
+      foreignDomainImports(at, `vi.mock('${scope}domain-commerce/application');`),
     ).toHaveLength(1);
     // own modules and the platform are not findings
     expect(foreignDomainImports(at, from('../../contracts/events.js'))).toEqual([]);
