@@ -69,3 +69,6 @@ No blocker. One major and three minors, all addressed in this pull request.
 | m-3 | The remainder rule had no unit test | `agreement-query.test.ts` over a scripted repository |
 | nits | A repeated check in the query; requirement sections left at "Set by the plan" | Simplified; the sections filled |
 
+## Amendment 2026-12-02 (OD-W9-15 decided: 10)
+
+D-3 is superseded in two points by `docs/implementation/OD-W9-15-minimum-group-size-record.md`: a group is counted in distinct homeowners and not in records (R-1), and every shown count is rounded down to a multiple of the minimum (R-2, R-3), which settles G-INT-006-1. The composed minimum is 10.

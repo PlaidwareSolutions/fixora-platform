@@ -32,7 +32,7 @@ import {
  *   FD-14 statement 8; lead item G-INT-004-1).
  *
  * The job settings are engineering constants of this deployable (no worker variable), never a
- * founder, legal or commercial value. `MINIMUM_GROUP_SIZE` is `null` (OD-W9-15 undecided); the
+ * founder, legal or commercial value. `MINIMUM_GROUP_SIZE` is the owner's 10 (OD-W9-15); the
  * worker serves no read, and it is passed only because every composition must state it.
  */
 export const INTELLIGENCE_JOB_SETTINGS = validateIntelligenceJobSettings(

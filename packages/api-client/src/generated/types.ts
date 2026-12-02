@@ -4525,7 +4525,7 @@ export type AnalyticsMetricValue = {
   readonly projection_state: "PENDING" | "CURRENT" | "STALE" | "REBUILDING";
 };
 
-/** GetMetric (FIX-INT-002): a catalogued metric, its defined versions and one page of the values of one version. minimum_group_size is null while the owner has not named it (OD-W9-15: every value withheld). */
+/** GetMetric (FIX-INT-002): a catalogued metric, its defined versions and one page of the values of one version. minimum_group_size is null while the minimum for event counts is undecided (OD-W9-15, G-INT-002-1: every value withheld). */
 export type AnalyticsMetricResponse = {
   readonly metric_key: AnalyticsCode;
   readonly definition_version: number;
@@ -4598,12 +4598,13 @@ export type AnalyticsEvaluationStage = {
   readonly recorded_at: string;
 } | null;
 
-/** GetModelEvaluationAgreement (FIX-INT-006): the figures of one exact AI version set, each under the minimum group size (OD-W9-15: minimum_group_size is null while the owner has not named it, and every value is withheld). Never a person, a diagnostic case id, an evaluation id or a source event id. */
+/** GetModelEvaluationAgreement (FIX-INT-006): the figures of one exact AI version set, each under the minimum group size of 10 distinct homeowners the owner named (OD-W9-15) and, when shown, rounded down to a multiple of rounded_to (G-INT-006-1). Never a person, a diagnostic case id, an evaluation id or a source event id. */
 export type ModelEvaluationAgreementResponse = {
   readonly model_version_id: string;
   readonly prompt_version_id: string;
   readonly rule_version_id: string;
   readonly minimum_group_size: number | null;
+  readonly rounded_to: number | null;
   readonly evaluations: AnalyticsDisplayedValue;
   readonly review_agreement: AnalyticsDisplayedValue;
   readonly technician_confirmed: AnalyticsDisplayedValue;

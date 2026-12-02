@@ -93,7 +93,11 @@ export { INTELLIGENCE_ERRORS } from '../domain/errors/intelligence-errors.js';
 export { INTELLIGENCE_RULE_ERRORS } from '../domain/errors/intelligence-rule-errors.js';
 export { METRIC_CATALOG } from '../domain/value-objects/metric-catalog.js';
 export type { MetricCatalogEntry } from '../domain/value-objects/metric-catalog.js';
-export { MINIMUM_GROUP_SIZE, WITHHELD_REASONS } from '../domain/value-objects/suppression.js';
+export {
+  EVENT_COUNT_MINIMUM_GROUP_SIZE,
+  MINIMUM_GROUP_SIZE,
+  WITHHELD_REASONS,
+} from '../domain/value-objects/suppression.js';
 export type { DisplayedValue, WithheldReason } from '../domain/value-objects/suppression.js';
 export {
   KNOWN_PROJECTION_KEYS,
@@ -149,10 +153,16 @@ export interface IntelligenceApplicationDeps {
   readonly logger: Logger;
   readonly telemetry?: Telemetry;
   /**
-   * OD-W9-15: the owner's minimum group size. REQUIRED, so a composition states it: `null` on main
-   * (`MINIMUM_GROUP_SIZE`), and every count, rate and density is withheld until the owner names it.
+   * OD-W9-15: the owner's minimum group size, in people. REQUIRED, so a composition states it: 10
+   * on main (`MINIMUM_GROUP_SIZE`); `null` withholds every figure of the evaluation agreement read.
    */
   readonly minimumGroupSize: number | null;
+  /**
+   * The minimum the metric reads apply to event counts. Absent on main, which is `null`
+   * (`EVENT_COUNT_MINIMUM_GROUP_SIZE`; G-INT-002-1 undecided): every metric value is withheld. Only
+   * a suite states one, to prove the boundary.
+   */
+  readonly eventCountMinimumGroupSize?: number | null;
   /**
    * OD-W9-14: the live consent read `RecordModelEvaluation` needs; none by default, so every
    * evaluation record is refused. Only `createIntelligenceWorker` requires one (FIX-INT-004 D-15).
@@ -213,6 +223,14 @@ function composeIntelligenceRuntime(deps: IntelligenceApplicationDeps): Intellig
       'composeIntelligenceApplication: minimumGroupSize must be null (OD-W9-15 undecided) or a whole number from 1',
     );
   }
+  if (
+    deps.eventCountMinimumGroupSize !== undefined &&
+    !isMinimumGroupSize(deps.eventCountMinimumGroupSize)
+  ) {
+    throw new TypeError(
+      'composeIntelligenceApplication: eventCountMinimumGroupSize must be null (G-INT-002-1 undecided) or a whole number from 1',
+    );
+  }
   if (deps.evaluationConsent !== undefined && typeof deps.evaluationConsent !== 'function') {
     throw new TypeError('composeIntelligenceApplication: evaluationConsent must be a function');
   }
@@ -241,6 +259,7 @@ function composeIntelligenceRuntime(deps: IntelligenceApplicationDeps): Intellig
     eventSource: source,
     systemActors: registry ?? SYSTEM_ACTORS,
     minimumGroupSize: deps.minimumGroupSize,
+    eventCountMinimumGroupSize: deps.eventCountMinimumGroupSize ?? null,
     evaluationConsent: deps.evaluationConsent,
     logger: deps.logger.child({ domain: 'intelligence' }),
     counter: telemetry.counter(INTELLIGENCE_COMMANDS_COUNTER),

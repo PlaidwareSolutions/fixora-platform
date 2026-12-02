@@ -318,13 +318,31 @@ describe('FIX-INT-001: the evaluation and operation repositories', () => {
       reviewed: 0,
       agreedWithReview: 0,
       technicianConfirmed: 0,
+      evaluationSubjects: 0,
+      reviewedSubjects: 0,
+      agreedSubjects: 0,
+      disagreedSubjects: 0,
+      technicianSubjects: 0,
     });
     const leaving = newId();
+    const twice = newId();
     await record('RESULT_READY', { review: 'RESULT_READY', technician: true });
     await record('RESULT_READY', { review: 'HUMAN_REVIEW_REQUIRED' });
     await record('SAFETY_ESCALATION', { review: 'SAFETY_ESCALATION' }, { subjectUserId: leaving });
     await record('RESULT_READY', { technician: true });
     await record('RESULT_READY');
+    // one homeowner with two cases: two records in each group, one person (OD-W9-15 record R-1)
+    await record(
+      'RESULT_READY',
+      { review: 'RESULT_READY', technician: true },
+      { subjectUserId: twice },
+    );
+    await record(
+      'RESULT_READY',
+      { review: 'RESULT_READY', technician: true },
+      { subjectUserId: twice },
+    );
+    await record('RESULT_READY', { review: 'UNSUPPORTED' }, { subjectUserId: twice });
     // other sets: one id different, or a version the event did not carry
     await record('RESULT_READY', { review: 'RESULT_READY' }, { modelVersionId: newId() });
     await record('RESULT_READY', { review: 'RESULT_READY' }, { promptVersionId: newId() });
@@ -332,17 +350,27 @@ describe('FIX-INT-001: the evaluation and operation repositories', () => {
     await record('RESULT_READY', { review: 'RESULT_READY' }, { ruleVersionId: null });
     await record('RESULT_READY', { review: 'RESULT_READY' }, { modelVersionId: null });
     expect(await counts()).toEqual({
-      evaluations: 5,
-      reviewed: 3,
-      agreedWithReview: 2,
-      technicianConfirmed: 2,
+      evaluations: 8,
+      reviewed: 6,
+      agreedWithReview: 4,
+      technicianConfirmed: 4,
+      evaluationSubjects: 6,
+      reviewedSubjects: 4,
+      agreedSubjects: 3,
+      disagreedSubjects: 2,
+      technicianSubjects: 3,
     });
     await inTx((tx) => evaluations.deleteEvaluationsOfSubject(tx, leaving));
     expect(await counts()).toEqual({
-      evaluations: 4,
-      reviewed: 2,
-      agreedWithReview: 1,
-      technicianConfirmed: 2,
+      evaluations: 7,
+      reviewed: 5,
+      agreedWithReview: 3,
+      technicianConfirmed: 4,
+      evaluationSubjects: 5,
+      reviewedSubjects: 3,
+      agreedSubjects: 2,
+      disagreedSubjects: 2,
+      technicianSubjects: 3,
     });
     await expect(
       inTx((tx) => evaluations.countAgreement(tx, { ...set, ruleVersionId: 'not-a-uuid' })),

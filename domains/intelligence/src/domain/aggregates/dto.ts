@@ -47,7 +47,7 @@ export interface MetricView {
   /** The version whose values are listed: the one asked for, or the newest defined. */
   readonly definition_version: number;
   readonly value_kind: MetricValueKind;
-  /** OD-W9-15: `null` while the owner has not named it (every value withheld). */
+  /** The minimum the metric reads apply to event counts: `null` (G-INT-002-1; every value withheld). */
   readonly minimum_group_size: number | null;
   readonly versions: readonly MetricVersionView[];
   readonly values: readonly MetricReadValueView[];
@@ -126,8 +126,14 @@ export interface ModelEvaluationAgreementView {
   readonly model_version_id: string;
   readonly prompt_version_id: string;
   readonly rule_version_id: string;
-  /** OD-W9-15: `null` while the owner has not named it (every value withheld). */
+  /** OD-W9-15: the owner's minimum, in distinct homeowners (10); `null` withholds every value. */
   readonly minimum_group_size: number | null;
+  /**
+   * Every shown count is rounded down to a multiple of this (the minimum), and the agreement's
+   * numerator is its share of the rounded total at the nearest multiple (G-INT-006-1); `null` when
+   * no minimum is composed.
+   */
+  readonly rounded_to: number | null;
   /** The evaluations recorded under the set (a count: no denominator). */
   readonly evaluations: DisplayedValue;
   /**

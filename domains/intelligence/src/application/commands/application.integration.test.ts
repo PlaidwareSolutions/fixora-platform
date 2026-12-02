@@ -60,6 +60,7 @@ describe('FIX-INT-002: Intelligence commands and queries', () => {
       database: db(),
       logger,
       minimumGroupSize: N,
+      eventCountMinimumGroupSize: N,
       clock: () => clockAt,
       evaluationConsent: (subject) =>
         consent === undefined ? Promise.reject(new Error('unset')) : consent(subject),

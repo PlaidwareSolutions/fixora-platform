@@ -274,12 +274,26 @@ export function createEvaluationRepository(): EvaluationRepository {
             readonly reviewed: string;
             readonly agreed: string;
             readonly technician: string;
+            readonly evaluation_subjects: string;
+            readonly reviewed_subjects: string;
+            readonly agreed_subjects: string;
+            readonly disagreed_subjects: string;
+            readonly technician_subjects: string;
           }
         >(
           `SELECT count(*) AS evaluations,
                   count(review_outcome) AS reviewed,
                   count(*) FILTER (WHERE review_outcome = prediction_outcome) AS agreed,
-                  count(technician_finding_code) AS technician
+                  count(technician_finding_code) AS technician,
+                  count(DISTINCT subject_user_id) AS evaluation_subjects,
+                  count(DISTINCT subject_user_id) FILTER (WHERE review_outcome IS NOT NULL)
+                    AS reviewed_subjects,
+                  count(DISTINCT subject_user_id) FILTER (WHERE review_outcome = prediction_outcome)
+                    AS agreed_subjects,
+                  count(DISTINCT subject_user_id) FILTER (WHERE review_outcome <> prediction_outcome)
+                    AS disagreed_subjects,
+                  count(DISTINCT subject_user_id) FILTER (WHERE technician_finding_code IS NOT NULL)
+                    AS technician_subjects
              FROM intelligence.model_evaluations
             WHERE model_version_id = $1 AND prompt_version_id = $2 AND rule_version_id = $3`,
           [versions.modelVersionId, versions.promptVersionId, versions.ruleVersionId],
@@ -291,6 +305,11 @@ export function createEvaluationRepository(): EvaluationRepository {
         reviewed: Number(row.reviewed),
         agreedWithReview: Number(row.agreed),
         technicianConfirmed: Number(row.technician),
+        evaluationSubjects: Number(row.evaluation_subjects),
+        reviewedSubjects: Number(row.reviewed_subjects),
+        agreedSubjects: Number(row.agreed_subjects),
+        disagreedSubjects: Number(row.disagreed_subjects),
+        technicianSubjects: Number(row.technician_subjects),
       });
     },
 

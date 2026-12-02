@@ -542,8 +542,9 @@ export interface StartIdentityApiOptions {
   /** FIX-OPS-002 D-13: the escalation reasons a suite composes; none by default (OD-OPS-002-01). */
   readonly operationsEscalationReasons?: readonly string[];
   /**
-   * FIX-INT-002 (OD-W9-15): the minimum group size a suite composes to prove the boundary; absent,
-   * the bootstrap's composition (`null`: every count withheld).
+   * FIX-INT-002 (OD-W9-15): the minimum group size a suite composes to prove the boundary, for
+   * people and for event counts alike; absent, the bootstrap's composition (10 homeowners for the
+   * evaluation agreement; none for event counts, so every metric value withheld).
    */
   readonly intelligenceMinimumGroupSize?: number;
   /**
@@ -1339,6 +1340,7 @@ export async function startIdentityApi(
                   database: faults,
                   logger,
                   minimumGroupSize: options.intelligenceMinimumGroupSize,
+                  eventCountMinimumGroupSize: options.intelligenceMinimumGroupSize,
                 }),
               },
         // FIX-GROW-002: the Growth routes over the harness's database; no freshness bound and no

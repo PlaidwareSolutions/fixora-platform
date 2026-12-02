@@ -78,8 +78,16 @@ export interface IntelligenceRuntime {
   readonly eventSource: CanonicalEventSource | undefined;
   /** FIX-INT-004 D-16: the registry the consumers and jobs take their actor ids from. */
   readonly systemActors: SystemActorRegistry;
-  /** OD-W9-15: the owner's minimum group size; `null` on main, so every count is withheld. */
+  /**
+   * OD-W9-15: the owner's minimum group size, in people (10 on main). It governs the reads that
+   * count people: the evaluation agreement. `null` withholds every figure.
+   */
   readonly minimumGroupSize: number | null;
+  /**
+   * The minimum the metric reads apply to event counts: `null` on main (G-INT-002-1 undecided), so
+   * every metric value is withheld.
+   */
+  readonly eventCountMinimumGroupSize: number | null;
   /** OD-W9-14: absent on main, so every evaluation record is refused (`UNVERIFIED`). */
   readonly evaluationConsent: EvaluationConsentReader | undefined;
   readonly logger: Logger;

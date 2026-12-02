@@ -454,6 +454,15 @@ export interface EvaluationAgreementCounts {
   readonly agreedWithReview: number;
   /** Those with a technician confirmation stage (a count: the stage holds no finding, G-INT-004-5). */
   readonly technicianConfirmed: number;
+  /**
+   * The distinct homeowners in each group above, and in the reviewed that did not agree: the size
+   * of the group in people, which the minimum group size is about (OD-W9-15; record R-1).
+   */
+  readonly evaluationSubjects: number;
+  readonly reviewedSubjects: number;
+  readonly agreedSubjects: number;
+  readonly disagreedSubjects: number;
+  readonly technicianSubjects: number;
 }
 
 /** The three stages recorded after the prediction, each once. */
