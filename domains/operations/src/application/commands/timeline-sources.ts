@@ -376,6 +376,9 @@ export const TIMELINE_SOURCES: readonly TimelineSource[] = Object.freeze([
   ),
   source('commerce', 'fixora.commerce.refund_requested', [1], ['work_order_id', 'payment_id']),
   source('commerce', 'fixora.commerce.refund_completed', [1], ['work_order_id', 'payment_id']),
+  // FIX-COM-002 Part 12: a dispute the provider opened or closed on a payment
+  source('commerce', 'fixora.commerce.dispute_opened', [1], ['work_order_id', 'payment_id']),
+  source('commerce', 'fixora.commerce.dispute_resolved', [1], ['work_order_id', 'payment_id']),
   // FIX-OPS-004 Part B (plan D-24): the payout and reconciliation facts name a payment or a payout
   source('commerce', 'fixora.commerce.payout_eligible', [1], ['payment_id', 'payout_id']),
   source('commerce', 'fixora.commerce.payout_held', [1], ['payment_id', 'payout_id']),
