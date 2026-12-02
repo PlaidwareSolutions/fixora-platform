@@ -11,12 +11,12 @@ import { describe, expect, test } from 'vitest';
  * person-linked classes name FIX-GROW-004's erasure participant. HONEST LIMIT: this test cannot
  * detect FIX-GROW-002 never activating the idempotency-key class, nor FIX-GROW-004 never building
  * the participant; those obligations are the plan's hand-offs (section 6). FIX-GROW-004 activated
- * the key class (D-14) and added the deferred tombstone class (migration `0131`).
+ * the key class (D-14) and added the deferred tombstone class (migration `0133`).
  */
 const migrations = fileURLToPath(
   new URL('../../../../../platform/database/migrations/', import.meta.url),
 );
-// the foundation and FIX-GROW-004's erasure tombstones (`0131`)
+// the foundation and FIX-GROW-004's erasure tombstones (`0133`)
 const files = readdirSync(migrations).filter(
   (name) =>
     name.endsWith('_growth-foundation.sql') || name.endsWith('_growth-events-and-erasure.sql'),

@@ -25,7 +25,8 @@ import { ANALYSIS_PROMPT } from './prompt.js';
  *   and transcripts are the evidence). Nothing is sent but the evidence of the request (FD-14
  *   statement 7 is the contract's to carry; this adapter only sends the minimum).
  * - The model returns only the content of its analysis. The adapter fills in what is **not** the
- *   model's to say: the provider key, the three registered version ids, the property-context version
+ *   model's to say: the provider key, the three registered version ids (the active rollout's, which
+ *   the request carries since FIX-DIAG-011; a request without them is refused before any send), the property-context version
  *   and the input references (exactly the evidence it sent). A model that names any of them, adds a
  *   key or shapes anything wrongly yields an answer the orchestrator records as `MALFORMED_OUTPUT`.
  *   The domain stays the strict validator (`RecordAIAnalysis`).
@@ -55,11 +56,6 @@ export interface RequestLimits {
 export interface AnthropicProviderOptions {
   readonly apiKey: SecretValue;
   readonly price: ModelPrice;
-  readonly versions: {
-    readonly modelVersionId: string;
-    readonly promptVersionId: string;
-    readonly ruleVersionId: string;
-  };
   readonly limits: RequestLimits;
   /** Test seam: the HTTP boundary. `fetch` by default; no test ever reaches the network. */
   readonly fetch?: typeof fetch;
@@ -158,7 +154,7 @@ export function createAnthropicProvider(
   options: AnthropicProviderOptions,
 ): MultimodalReasoningProvider {
   assertLimits(options.limits);
-  const { apiKey, price, versions, limits } = options;
+  const { apiKey, price, limits } = options;
   // review M-1(c): under a test runner the ambient network is never an option; the seam is required
   if (options.fetch === undefined && process.env.VITEST !== undefined) {
     throw new TypeError('createAnthropicProvider: options.fetch is required under a test runner');
@@ -205,6 +201,10 @@ export function createAnthropicProvider(
 
   return Object.freeze({
     async analyze(request: AnalysisRequest, call: PortCall): Promise<ProviderAnswer> {
+      // FIX-DIAG-011 D-17: the versions are the active rollout's, read by the orchestrator just
+      // before this call; without them nothing is sent (a request it will never accept)
+      const versions = request.versions;
+      if (versions === undefined) throw new AppError(AI_PROVIDER_REJECTED);
       const { body, references } = buildRequest(request);
       let response: Response;
       try {

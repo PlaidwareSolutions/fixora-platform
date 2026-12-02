@@ -1,7 +1,11 @@
 import { ConfigError, loadServerConfig } from '@fixora/platform-config';
 import { describe, expect, test } from 'vitest';
 
-import { aiProviderSelectionFrom, diagnosisAiSection } from './config.js';
+import {
+  aiProviderSelectionFrom,
+  controlledRunVersionsFrom,
+  diagnosisAiSection,
+} from './config.js';
 
 const RUNTIME = {
   APP_ENV: 'development',
@@ -47,28 +51,45 @@ describe('DIAGNOSIS_AI_PROVIDER selection (plan P2-1)', () => {
     expect(() => select({ DIAGNOSIS_AI_PROVIDER: 'fake' })).toThrow(ConfigError);
   });
 
-  test('the real provider, with the key and the three registered version ids', () => {
-    const chosen = select({
-      DIAGNOSIS_AI_PROVIDER: 'anthropic',
-      DIAGNOSIS_ANTHROPIC_API_KEY: KEY,
-      ...IDS,
-    });
+  test('the real provider, with the key; FIX-DIAG-011 D-17: the versions are the rollout record, not variables', () => {
+    const chosen = select({ DIAGNOSIS_AI_PROVIDER: 'anthropic', DIAGNOSIS_ANTHROPIC_API_KEY: KEY });
     expect(chosen.provider).toBe('anthropic');
     if (chosen.provider !== 'anthropic') throw new Error('unreachable');
     expect(chosen.apiKey.reveal()).toBe(KEY);
-    expect(chosen.versions).toEqual({
+    // the version-id variables are no longer part of the selection, set or not
+    expect(Object.keys(chosen).sort()).toEqual(['apiKey', 'provider']);
+    expect(
+      Object.keys(
+        select({ DIAGNOSIS_AI_PROVIDER: 'anthropic', DIAGNOSIS_ANTHROPIC_API_KEY: KEY, ...IDS }),
+      ).sort(),
+    ).toEqual(['apiKey', 'provider']);
+  });
+
+  test('FIX-DIAG-011 D-17: the controlled run alone needs the three version ids, each missing one named by key', () => {
+    const load = (extra: Record<string, string>) =>
+      loadServerConfig({ source: { ...RUNTIME, ...extra }, sections: [diagnosisAiSection] }).config
+        .diagnosisAi;
+    expect(controlledRunVersionsFrom(load(IDS))).toEqual({
       modelVersionId: IDS.DIAGNOSIS_AI_MODEL_VERSION_ID,
       promptVersionId: IDS.DIAGNOSIS_AI_PROMPT_VERSION_ID,
       ruleVersionId: IDS.DIAGNOSIS_AI_RULE_VERSION_ID,
     });
+    try {
+      controlledRunVersionsFrom(load({}));
+      throw new Error('expected a configuration error');
+    } catch (error) {
+      expect(error).toBeInstanceOf(ConfigError);
+      expect((error as ConfigError).findings.map((f) => `${f.code} ${f.key}`).sort()).toEqual([
+        'CONFIG_MISSING DIAGNOSIS_AI_MODEL_VERSION_ID',
+        'CONFIG_MISSING DIAGNOSIS_AI_PROMPT_VERSION_ID',
+        'CONFIG_MISSING DIAGNOSIS_AI_RULE_VERSION_ID',
+      ]);
+    }
   });
 
-  test('fail closed: every missing value is its own finding, named by key, never by value', () => {
+  test('fail closed: a missing key is a finding, named by key, never by value', () => {
     const findings = refusal({ DIAGNOSIS_AI_PROVIDER: 'anthropic' });
     expect(findings.map((f) => `${f.code} ${f.key}`).sort()).toEqual([
-      'CONFIG_MISSING DIAGNOSIS_AI_MODEL_VERSION_ID',
-      'CONFIG_MISSING DIAGNOSIS_AI_PROMPT_VERSION_ID',
-      'CONFIG_MISSING DIAGNOSIS_AI_RULE_VERSION_ID',
       'CONFIG_MISSING DIAGNOSIS_ANTHROPIC_API_KEY',
     ]);
     // only the key unset

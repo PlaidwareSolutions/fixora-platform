@@ -43,7 +43,7 @@ through the outbox in their state change's transaction (`application/commands/gr
 the composition requires an outbox). `fixora-worker` composes six consumers: a marketing consent
 withdrawal or marketing switched off suppresses the person's pending recipients, and four ADR-0017
 erasure consumers keep the tombstone `growth.erasure_intents` (migration
-`0131_growth-events-and-erasure.sql`). It also schedules `growth-evaluate-campaign-audience` and
+`0133_growth-events-and-erasure.sql`). It also schedules `growth-evaluate-campaign-audience` and
 `growth-process-campaign-recipients`, and exposes the erasure pass without scheduling it. No
 candidate source exists yet, so the audience job pauses a running campaign (`RUN_FAILED`,
 G-GROW-004-2). What is not built is listed with its reason in `src/contracts/events.ts` and
@@ -80,7 +80,7 @@ pinned by `deferred.test.ts`. The plan is `docs/implementation/FIX-GROW-004-plan
   instant, written once. A refusal names its reason, and only a refusal does.
 - **Lifecycle (OD-W9-26 A).** Five states derivable from registered events; never a score.
 - **Nothing is deleted except by erasure (OD-W9-21).** Every entity table refuses TRUNCATE and is
-  a deferred retention class. Since FIX-GROW-004 (migration `0131`), campaign recipients,
+  a deferred retention class. Since FIX-GROW-004 (migration `0133`), campaign recipients,
   attributions and lifecycle states admit DELETE only for a person whose erasure intent is CLEARED
   past its window, or DELETED; every other table refuses DELETE. The staff columns are kept. The
   idempotency-key class `growth-aggregate-operation` is active at 30 days.
