@@ -29817,6 +29817,56 @@ paths:
         - ECOSYSTEM_WEBHOOK_DELIVERY_NOT_FOUND
         - INTEGRATION_REQUEST_INVALID
         - INTERNAL_UNEXPECTED
+  /api/v1/manage/analytics/catalog:
+    get:
+      operationId: listAnalyticsCatalog
+      summary: 'List the analytics metric list and projections (staff, administrators only)'
+      description: 'ListAnalyticsCatalog (FIX-MGMT-011 D-2): the metric list in code (OD-W9-13 A), each metric with every version the list holds and the instant that version was recorded (null while it is not), and the projections the platform feeds with their state and version (null while no row exists yet), with the minimum group size as composed (null until the owner names it, OD-W9-15). It tells a staff screen which keys the other analytics reads accept. It reads no fact and no value, so it carries no count, rate or density. Read only; no query parameter. Staff route: two factors and the staff session. Permission analytics.read (platform_admin only).'
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: 'OK.'
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - data
+                  - meta
+                additionalProperties: false
+                properties:
+                  data:
+                    $ref: '#/components/schemas/AnalyticsCatalogResponse'
+                  meta:
+                    $ref: '#/components/schemas/ResponseMeta'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+      x-fixora-error-codes:
+        - API_ACTOR_NOT_REGISTERED
+        - API_REQUEST_TIMEOUT
+        - AUTH_AUTHORIZER_UNAVAILABLE
+        - AUTH_CREDENTIAL_EXPIRED
+        - AUTH_CREDENTIAL_INVALID
+        - AUTH_FORBIDDEN
+        - AUTH_MULTI_FACTOR_REQUIRED
+        - AUTH_PROVIDER_UNAVAILABLE
+        - AUTH_REQUIRED
+        - AUTH_SESSION_TOO_OLD
+        - DATABASE_COMMIT_UNKNOWN
+        - DATABASE_SERIALIZATION_FAILURE
+        - DATABASE_STATEMENT_FAILED
+        - DATABASE_UNAVAILABLE
+        - INTELLIGENCE_REQUEST_INVALID
+        - INTERNAL_UNEXPECTED
   /api/v1/manage/analytics/metrics/{metricKey}:
     get:
       operationId: getAnalyticsMetric
@@ -41574,6 +41624,110 @@ components:
           maxItems: 64
           items:
             $ref: '#/components/schemas/AnalyticsEventType'
+    AnalyticsCatalogResponse:
+      description: 'ListAnalyticsCatalog (FIX-MGMT-011 D-2): the metric list and the known projections. No count, rate or density.'
+      type: object
+      required:
+        - minimum_group_size
+        - metrics
+        - projections
+      additionalProperties: false
+      properties:
+        minimum_group_size:
+          type:
+            - integer
+            - 'null'
+          minimum: 1
+        metrics:
+          type: array
+          maxItems: 64
+          items:
+            $ref: '#/components/schemas/AnalyticsCatalogMetric'
+        projections:
+          type: array
+          maxItems: 16
+          items:
+            $ref: '#/components/schemas/AnalyticsCatalogProjection'
+    AnalyticsCatalogMetric:
+      description: 'One metric of the metric list and every version the list holds for it, oldest first.'
+      type: object
+      required:
+        - metric_key
+        - source
+        - versions
+      additionalProperties: false
+      properties:
+        metric_key:
+          $ref: '#/components/schemas/AnalyticsCode'
+        source:
+          type: string
+          enum: [INITIAL_DEPLOYMENT_SPECIFICATION_48, MASTER_BUSINESS_PLAN]
+        versions:
+          type: array
+          maxItems: 64
+          items:
+            $ref: '#/components/schemas/AnalyticsCatalogVersion'
+    AnalyticsCatalogVersion:
+      description: 'One version of the metric list; defined_at is null while DefineMetric has not recorded it.'
+      type: object
+      required:
+        - definition_version
+        - value_kind
+        - numerator_events
+        - denominator_events
+        - defined_at
+      additionalProperties: false
+      properties:
+        definition_version:
+          type: integer
+          minimum: 1
+        value_kind:
+          type: string
+          enum: [COUNT, RATIO]
+        numerator_events:
+          type: array
+          maxItems: 64
+          items:
+            $ref: '#/components/schemas/AnalyticsEventType'
+        denominator_events:
+          type:
+            - array
+            - 'null'
+          maxItems: 64
+          items:
+            $ref: '#/components/schemas/AnalyticsEventType'
+        defined_at:
+          type:
+            - string
+            - 'null'
+          format: date-time
+    AnalyticsCatalogProjection:
+      description: 'One projection the platform feeds; state, state_changed_at and version are null while no row exists for it yet.'
+      type: object
+      required:
+        - projection_key
+        - state
+        - state_changed_at
+        - version
+      additionalProperties: false
+      properties:
+        projection_key:
+          $ref: '#/components/schemas/AnalyticsCode'
+        state:
+          type:
+            - string
+            - 'null'
+          enum: [PENDING, CURRENT, STALE, REBUILDING, null]
+        state_changed_at:
+          type:
+            - string
+            - 'null'
+          format: date-time
+        version:
+          type:
+            - integer
+            - 'null'
+          minimum: 1
     AnalyticsEventType:
       description: 'A canonical event type of the event registry.'
       type: string
