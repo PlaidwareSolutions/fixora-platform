@@ -99,7 +99,7 @@ describe('FIX-ENG-004: events through the outbox, and the delivery jobs', () => 
     expect(sent?.payload_json).toMatchObject({ consent_basis: 'NOT_REQUIRED', attempt_number: 1 });
     expect(sent?.actor_id).toBe(actorOf('engagement.send-notification').id);
     for (const row of rows)
-      expect(JSON.stringify(row.payload_json)).not.toMatch(/recipient|user_id/);
+      expect(JSON.stringify(row.payload_json)).not.toMatch(/(?<!campaign_)recipient|user_id/);
   });
 
   test('AC-1: a command rolled back after its append writes no event, and a failing append rolls the state change back', async () => {

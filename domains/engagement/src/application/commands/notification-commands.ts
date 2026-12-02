@@ -13,7 +13,8 @@ import { ENGAGEMENT_NOTIFICATION_NOT_FOUND } from '../../domain/errors/engagemen
 import { moveTarget } from '../../domain/state-machines/common.js';
 import {
   type DeliveryFacts,
-  deliveryEligibility,
+  type PromotionalFacts,
+  eligibilityOf,
   readRetryPolicy,
 } from '../../domain/state-machines/delivery-rules.js';
 import {
@@ -25,6 +26,7 @@ import {
   queueNotification,
   recordDelivered,
   recordDeliveryFailed,
+  refusePromotional,
   resendNotification,
   retryStep,
   scheduleRetry,
@@ -135,11 +137,20 @@ export function createNotificationCommand(
       invalid.push('channel');
     const related = input.relatedRecordId ?? null;
     if (related !== null && !isUuid(related)) invalid.push('related_record_id');
+    // FIX-ENG-007 D-2: a promotional notice is always about its campaign recipient
+    if (entry?.messageClass === 'PROMOTIONAL' && related === null)
+      invalid.push('related_record_id');
     if (!isUuid(input.sourceEventId)) invalid.push('source_event_id');
     if (invalid.length > 0 || entry === undefined || !isDeliveryChannel(input.channel)) {
       throw requestInvalid(invalid);
     }
     const channel = input.channel;
+    // FIX-ENG-007 D-5 (review 2026-12-02 minor 4): a promotional notice settles through its send
+    // row, so one is created only for a recorded send (the consumer records it first)
+    if (entry.messageClass === 'PROMOTIONAL') {
+      const send = await runtime.promotionalSends.findByCampaignRecipient(tx, related as string);
+      if (send === undefined) throw requestInvalid(['related_record_id']);
+    }
     // invariant 4: the notice names the latest version of its catalogue template on its channel
     const template = await runtime.templates.findTemplate(tx, entry.templateKey, channel);
     const versions =
@@ -154,6 +165,7 @@ export function createNotificationCommand(
       relatedRecordType: related === null ? null : entry.relatedRecordType,
       relatedRecordId: related as string | null,
       sourceEventId: input.sourceEventId as string,
+      messageClass: entry.messageClass,
     });
     if (!created) return resultOf('unchanged', notification);
     // FIX-ENG-004 D-2: NOTIFICATION_CREATED in this transaction
@@ -174,6 +186,7 @@ export function createNotificationCommand(
         version: notification.version,
         notification_type: notification.notificationType,
         channel: notification.channel,
+        message_class: notification.messageClass,
       },
     });
     return resultOf('created', notification);
@@ -283,6 +296,92 @@ async function deliveryFactsOf(
   return Object.freeze({ consent, preference, suppressions, quietHours });
 }
 
+/**
+ * FIX-ENG-007 D-4: the promotional recheck's facts, at decision time. The mode first: `OFF` needs no
+ * other fact (nothing is read, so a port outage never delays the refusal). Otherwise a transaction
+ * advisory lock on the recipient is taken before anything is read, so two promotional notices for
+ * one person are decided one at a time; then the marketing consent and preference through the port
+ * (topic `marketing`), the G-HO-017-2 switch-on basis on `EMAIL`, the suppressions, the quiet-hours
+ * configuration and the promotional contact policy. Any port failure is the port being unavailable:
+ * nothing is written and the job retries.
+ */
+async function promotionalFactsOf(
+  runtime: EngagementRuntime,
+  tx: Transaction,
+  n: Notification,
+  topic: string,
+  operation: string,
+): Promise<PromotionalFacts | { readonly mode: 'OFF' }> {
+  if (runtime.promotionalDelivery === 'OFF') return Object.freeze({ mode: 'OFF' as const });
+  await runtime.promotionalSends.lockRecipient(tx, n.recipientUserId);
+  const { consent, preference: stored } = await readContactFacts(runtime.contactFacts, n, topic, {
+    logger: runtime.logger,
+    operation,
+  });
+  const preference = await honouredPreference(runtime, tx, n, stored);
+  const suppressions = await runtime.suppressions.listSuppressions(tx, n.recipientUserId);
+  let quietHours;
+  let policy: unknown;
+  try {
+    quietHours = await runtime.quietHours.current(n.channel);
+    policy = await runtime.promotionalPolicy.evaluate({
+      userId: n.recipientUserId,
+      channel: n.channel,
+      notificationId: n.id,
+    });
+  } catch {
+    throw new AppError(ENGAGEMENT_PORT_UNAVAILABLE);
+  }
+  return Object.freeze({
+    mode: runtime.promotionalDelivery,
+    consent,
+    preference,
+    suppressions,
+    quietHours,
+    policy,
+  });
+}
+
+/** The facts of a notice's recheck: promotional or transactional (D-13: the latter unchanged). */
+function factsOf(
+  runtime: EngagementRuntime,
+  tx: Transaction,
+  n: Notification,
+  topic: string,
+  operation: string,
+): Promise<unknown> {
+  return n.messageClass === 'PROMOTIONAL'
+    ? promotionalFactsOf(runtime, tx, n, topic, operation)
+    : deliveryFactsOf(runtime, tx, n, topic);
+}
+
+/**
+ * FIX-ENG-007 D-7: a refused promotional notice ends `FAILED_FINAL` (`NOT_ELIGIBLE`), not escalated;
+ * the sink settles its send when every notice of it is final (D-6).
+ */
+async function refusePromotionalNotice(
+  runtime: EngagementRuntime,
+  tx: Transaction,
+  name: string,
+  actor: CommandActor,
+  n: Notification,
+  facts: unknown,
+): Promise<Result> {
+  const { change, transition } = refusePromotional(n, { facts });
+  const saved = await runtime.notifications.saveNotification(tx, change);
+  await handOver(runtime, tx, name, [transition], actor);
+  await auditMove(runtime, tx, actor, 'engagement.notification.refused-promotional', n, saved, {
+    reason: transition.finalReason ?? null,
+    eligibility_reason: transition.eligibilityReason ?? null,
+    escalate: false,
+  });
+  return resultOf('changed', saved, {
+    ...(transition.eligibilityReason === undefined
+      ? {}
+      : { withheld_reason: transition.eligibilityReason }),
+  });
+}
+
 export function sendMessageCommand(
   runtime: EngagementRuntime,
   tx: Transaction,
@@ -304,10 +403,14 @@ export function sendMessageCommand(
     moveTarget(NOTIFICATION_MACHINE, n.state, operation);
     const entry = catalogueEntry(n.notificationType);
     if (entry === undefined) throw requestInvalid(['notification_type']);
-    const facts = await deliveryFactsOf(runtime, tx, n, entry.topic);
+    const facts = await factsOf(runtime, tx, n, entry.topic, name);
     // D-6: the operation's own recheck, before any write; a refusal writes no attempt, leaves the
     // notice QUEUED (OD-ENG-003-01) and records why
-    const eligibility = deliveryEligibility(n, facts, operation);
+    const eligibility = eligibilityOf(n, facts, operation);
+    // FIX-ENG-007 D-7: a refused promotional notice ends at once (no withheld mark)
+    if (!eligibility.eligible && n.messageClass === 'PROMOTIONAL') {
+      return refusePromotionalNotice(runtime, tx, name, actor, n, facts);
+    }
     if (!eligibility.eligible) {
       // review hand-off: one withheld row per notice and reason, however often the send is retried
       // (a deterministic operation id in the idempotency table; bounded by its 30-day retention)
@@ -588,7 +691,7 @@ export function retryNotificationCommand(
     moveTarget(NOTIFICATION_MACHINE, n.state, 'resendNotification');
     const entry = catalogueEntry(n.notificationType);
     if (entry === undefined) throw requestInvalid(['notification_type']);
-    const facts = await deliveryFactsOf(runtime, tx, n, entry.topic);
+    const facts = await factsOf(runtime, tx, n, entry.topic, name);
     if (retryStep(n, facts) === 'abandonRetry') {
       const { change, transition } = abandonRetry(n, { facts });
       const saved = await runtime.notifications.saveNotification(tx, change);
@@ -596,7 +699,8 @@ export function retryNotificationCommand(
       await auditMove(runtime, tx, actor, 'engagement.notification.failed-final', n, saved, {
         reason: transition.finalReason ?? null,
         eligibility_reason: transition.eligibilityReason ?? null,
-        escalate: true,
+        // FIX-ENG-007 D-8: a promotional refusal is not escalated
+        escalate: transition.escalate ?? true,
       });
       return resultOf('changed', saved);
     }

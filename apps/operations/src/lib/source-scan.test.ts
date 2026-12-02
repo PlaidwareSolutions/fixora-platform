@@ -117,7 +117,7 @@ describe('source scans', () => {
     expect(loose).toEqual([]);
   });
 
-  it('calls exactly the operations of the shell, the review screens, (FIX-OPSW-007) the credential review screens, (FIX-OPSW-006) the dispatch screens, (FIX-OPSW-002) the queue screens, (FIX-OPSW-010) the case workspace and (FIX-OPSW-011) the service-exception lists and (FIX-OPSW-003) the search, only from lib/ (AC-11; the admission check reads the queue, FIX-SEC-004 D7)', () => {
+  it('calls exactly the operations of the shell, the review screens, (FIX-OPSW-007) the credential review screens, (FIX-OPSW-006) the dispatch screens, (FIX-OPSW-002) the queue screens, (FIX-OPSW-010) the case workspace and (FIX-OPSW-011) the service-exception lists and (FIX-OPSW-003) the search and (FIX-OPSW-004) the timeline, only from lib/ (AC-11; the admission check reads the queue, FIX-SEC-004 D7)', () => {
     const calls = SOURCES.flatMap(({ path, text }) =>
       [...text.matchAll(/\.call\(\s*'([A-Za-z]+)'/g)].map((m) => `${path}:${m[1] ?? ''}`),
     ).sort();
@@ -192,12 +192,16 @@ describe('source scans', () => {
         'lib/review/review-api.ts:routeHeldCaseToReview',
         'lib/review/review-api.ts:startHumanReview',
         ...credentials,
+        // FIX-OPSW-006 Part 2: the dispatch case link, one command
+        'lib/dispatch/case-link.ts:createOpsCase',
         ...dispatch,
         ...queues,
         ...cases,
         ...exceptions,
         // FIX-OPSW-003: the operational search, one POST read
         'lib/search/search-api.ts:searchOperationalEntities',
+        // FIX-OPSW-004: the case's unified timeline, one read (a projection)
+        'lib/cases/timeline.ts:getOpsCaseTimeline',
       ].sort(),
     );
   });

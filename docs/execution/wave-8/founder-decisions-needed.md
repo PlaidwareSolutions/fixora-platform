@@ -714,6 +714,20 @@ Raised by `docs/implementation/FIX-OPS-003-plan.md` (2026-11-30). No founder, le
 - **Gap.** No staff route states who is assigned to a request, its open offer or whether a visit is under way, so the screen cannot say before a takeover whom it affects or that it will be refused.
 - **Placeholder.** The takeover's statement says it is refused while a visit is under way; the server's `VISIT_UNDER_WAY` refusal is shown with the runbook's instruction (OD-FUL-008-01 is the founder item for that case).
 
+### G-OPSW-006-4 No read finds an Operations case by its subject (lead; raised by the FIX-OPSW-006 plan, Part 2, P2-F2)
+
+- **Gap.** No staff route answers "the working case about this service request". The dispatch workbench therefore cannot show an existing case when it opens; it learns one only from the duplicate refusal of `createOpsCase`.
+- **What would close it.** An Operations staff read of the working cases of a subject (a contract change of the Operations domain).
+- **Placeholder (as built).** One command, "Open or find the case": it opens the case or shows the one the server's duplicate refusal names. Nothing is looked up before the person asks.
+
+### G-OPSW-006-5 A dispatch action done on the workbench is not a manual action of the case (decided; raised by the FIX-OPSW-006 plan, Part 2, P2-F3, and its review)
+
+- **Decided 2026-12-02: A, under the owner's standing rule** (the recommended option on every decision that is not Production, spend, an owner-only value or irreversible). While a case is linked on the workbench, the workbench's own takeover is withdrawn and the screen points to the case, where the takeover is a `DISPATCH_TAKEOVER` manual action (duty `STANDARD`: one person, a reason, a recent sign-in at execution). The takeover and the case's record then agree.
+- **Gap.** The requirement's step 5 says to "record the action as a `ManualAction`". The takeover is a manual-action kind, but the workbench's direct takeover (the FIX-FUL-008 power action) writes none. Start matching, generate, offer, escalate and assign are not manual-action kinds. Fulfillment audits every one of these commands either way.
+- **Options.** (A) With a case linked, the takeover is done in the case only. (B) The direct takeover stays beside a linked case and step 5 is narrowed to the link. (C) The workbench never takes over; always through a case.
+- **What stays open.** Without a linked case the direct takeover is still offered: no read finds a case by its subject (G-OPSW-006-4), and a request must be recoverable without one (the staff script's leg). The other dispatch actions need their own kinds: a row for manual actions with recorded input, dispatch assign among them, is proposed as FIX-OPS-006 in pull request #645.
+- **As built.** `DispatchWorkbenchBody` drops the takeover from what it offers while `caseLink` is set and says where it is done; Refresh forgets the link and asks the server again.
+
 ## 12. Raised at planning: FIX-OPS-004 (Operations canonical events and consumers, Part A1)
 
 Raised by `docs/implementation/FIX-OPS-004-plan.md` (2026-11-30). No founder, legal or commercial value is registered or named.
@@ -767,6 +781,8 @@ Raised by `docs/implementation/FIX-OPS-004-plan.md` (2026-11-30). No founder, le
 Raised by `docs/implementation/FIX-OPS-002-plan.md` (Part 2, 2026-12-01). No founder, legal or commercial value is registered or named. G-OPS-004-2 is unchanged: the three manual-action events stay pending (the requirement publishes no event; FIX-OPS-004 attaches them). G-OPS-003-3 is narrowed: the port contract is built (a repeat of the same operation id is answered without a second effect; only a refusal raised before anything committed is `REJECTED`); the re-ask job and what a person does with an unresolved action remain. Two paths leave an action `EXECUTING` for that person: an unresolved answer (logged at error level and counted `unresolved`), and a claim that committed but whose call never ran (the request deadline fired, or the process stopped, between the commit and the after-commit step). The second is not logged; it is found only by reading actions `EXECUTING` for longer than the port timeout, which the re-ask job or a staff list must do. A replay of the execute answers the stored `202` and never calls again, by design (a second call could change an owning record the action already recorded as refused).
 
 ### G-OPS-002-4 The manual-action kinds that need more than the record and the reason (lead; product mechanics; raised by the FIX-OPS-002 Part 2 plan, D-21)
+
+**Decided 2026-12-02: option A** under the owner's standing rule (`docs/01-business/founder-decisions/owner-decision-2026-12-02-g-ops-002-4-manual-action-input.md`); built as the new row FIX-OPS-006, before FIX-VS-009.
 
 - **Gap.** OD-W8-17 A lists the dispatch assign (it names a technician), the credential decisions (a decision body) and the eligibility override (its scope and reason text) among the first kinds. `operations.manual_actions` records the kind, the record, the reason and the steps only, so a proposal cannot fix what those commands also need, and an authorizer could not see it.
 - **Options.** (A) An expand migration adding a recorded-input column (a closed, kind-specific JSON shape validated by the kind's declaration, shown as "what will change" at authorization, FIX-OPS-001 D-8), then one row per kind with its port. (B) Those actions stay on their owning routes and the staff script (no manual action).
@@ -893,6 +909,14 @@ Raised by `docs/implementation/FIX-OPS-002-plan.md` (Part 2, 2026-12-01). No fou
 - **Gap.** The search route is gated on `ops-case.read` rather than a search key, so every holder of case read may search (each kind still needs its own read key).
 - **Engineering recommendation.** Keep it until a role should search without reading cases; then seed `ops-search.read`.
 - **Placeholder (as built).** `ops-case.read`.
+
+## 25. Raised at planning: FIX-OPSW-004 (customer/property/service timeline)
+
+### G-OPSW-004-1 No read answers one timeline entry's detail (lead; raised by `docs/implementation/FIX-OPSW-004-plan.md`, F3)
+
+- **Gap.** The requirement's primary flow asks for an entry's detail on request from the owning domain's existing staff read. The owning domains' staff reads are by record, not by event, and every entry's subject is the case's own subject, which the workspace already shows.
+- **What would close it.** A staff read of one event's detail in each owning domain, under OD-W8-06 A (anything personal only on an explicit logged reveal).
+- **Placeholder (as built).** Each entry shows its kind, version, producing domain, time and identifiers only.
 
 ## 29. Raised at planning: FIX-OPSW-014 (realtime queue refresh)
 

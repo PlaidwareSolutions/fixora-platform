@@ -183,8 +183,10 @@ The takeover (`takeOverServiceRequest`) is a staff power action and cannot be un
 shows the sign-in form in place, as for the credential screens' block clear; the typed code is kept and
 the same request is sent again after the sign-in. A visit under way is refused by the server and the
 screen says no operation resolves it today (OD-FUL-008-01). The link to an operations case is Part 2
-(FIX-OPS-002) and is shown as not available (`src/lib/dispatch/case-link.ts`). Rule R-1 applies: on
-stubs only.
+(`src/lib/dispatch/case-link.ts`): one confirmed command opens the request's dispatch case or shows the
+working one the server names, as a link to the case workspace, where a takeover is
+proposed and carried out as a recorded manual action; while a case is linked the workbench withdraws its
+own takeover (G-OPSW-006-5, option A). Rule R-1 applies: on stubs only.
 
 ## Live refresh (FIX-OPSW-014; OD-W8-20 A)
 
