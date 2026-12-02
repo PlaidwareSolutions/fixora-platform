@@ -297,7 +297,8 @@ export interface IntelligenceWorker {
 /** The Intelligence side of `fixora-worker` (FIX-INT-004 D-15) over one runtime. */
 export function createIntelligenceWorker(options: IntelligenceWorkerOptions): IntelligenceWorker {
   for (const required of ['outbox', 'evaluationConsent', 'eventSource'] as const) {
-    if (options[required] === undefined) {
+    // a JavaScript caller, or a composition that lost a dependency: found at start, not at a write
+    if ((options as Partial<IntelligenceWorkerOptions>)[required] === undefined) {
       throw new TypeError(`createIntelligenceWorker: ${required} is required (FIX-INT-004 D-15)`);
     }
   }

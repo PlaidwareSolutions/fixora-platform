@@ -370,7 +370,7 @@ export function createComputeMetricsJob(deps: IntelligenceJobDeps): ScheduledJob
     runBoundMs: settings.runBoundMs,
     run: (context: JobRunContext): Promise<JobRunResult> =>
       runSteps(deps, context, COMPUTE_METRICS_JOB, async (tx, tally) => {
-        let projection = await lockedProjection(runtime, tx);
+        const projection = await lockedProjection(runtime, tx);
         // a projection being built or rebuilt is the rebuild job's; a stale one waits for staff
         if (projection.state !== SERVABLE_PROJECTION_STATE) return false;
         const definitions = await storedDefinitions(runtime, tx);
@@ -404,7 +404,7 @@ export function createComputeMetricsJob(deps: IntelligenceJobDeps): ScheduledJob
         tally.written += computed.written;
         const newest = await runtime.projections.newestFact(tx, projection.id);
         if (newest !== undefined && isAfter(newest, projection)) {
-          projection = await runtime.projections.advanceWatermark(tx, {
+          await runtime.projections.advanceWatermark(tx, {
             id: projection.id,
             expectedVersion: projection.version,
             sourceEventId: newest.sourceEventId,

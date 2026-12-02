@@ -495,7 +495,6 @@ describe('FIX-INT-004: EvaluateModels and the consent withdrawal', () => {
     );
     expect(after.get(2)?.humanReview).toMatchObject({ code: 'SAFETY_ESCALATION' });
     expect(after.get(3)?.humanReview).toBeNull();
-    void laterAnalysis;
   });
 
   test('a correction, a review of no analysis and another consent type are skipped; a malformed event is refused and writes nothing', async () => {
@@ -606,7 +605,9 @@ describe('FIX-INT-004: EvaluateModels and the consent withdrawal', () => {
     const event = withdrawal(l.ids.user);
     expect(await send(CONSENT_WITHDRAWN_CONSUMER, event)).toBe('applied');
     // the value stays as a de-identified count; only the person's source reference is gone
-    expect(await run((tx) => metricRepository.loadMetricValue(tx, value.metricValue.id))).toMatchObject({
+    expect(
+      await run((tx) => metricRepository.loadMetricValue(tx, value.metricValue.id)),
+    ).toMatchObject({
       numerator: 2,
       sourceEventIds: [other.e.prediction.event_id],
     });

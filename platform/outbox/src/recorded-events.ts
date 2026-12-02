@@ -50,7 +50,7 @@ function assertEventTypes(value: unknown, where: string): asserts value is reado
     !value.every((type) => typeof type === 'string' && EVENT_TYPE.test(type))
   ) {
     throw new TypeError(
-      `${where}: eventTypes must be 1 to ${RECORDED_EVENT_TYPES_LIMIT} fixora.<domain>.<fact> event types`,
+      `${where}: eventTypes must be 1 to ${String(RECORDED_EVENT_TYPES_LIMIT)} fixora.<domain>.<fact> event types`,
     );
   }
 }

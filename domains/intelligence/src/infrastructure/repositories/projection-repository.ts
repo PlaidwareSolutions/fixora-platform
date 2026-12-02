@@ -349,7 +349,8 @@ export function createProjectionRepository(): ProjectionRepository {
       const operation = 'lockProjection';
       assertTransaction(tx, operation);
       assertThat(isUuid(id), operation, 'id', 'a lowercase uuid');
-      assertThat(mode === 'SHARE' || mode === 'UPDATE', operation, 'mode', 'SHARE or UPDATE');
+      const asked: unknown = mode;
+      assertThat(asked === 'SHARE' || asked === 'UPDATE', operation, 'mode', 'SHARE or UPDATE');
       const row = (
         await tx.query<ProjectionRow>(
           `${SELECT_SQL} ${mode === 'SHARE' ? 'FOR SHARE' : 'FOR UPDATE'}`,
