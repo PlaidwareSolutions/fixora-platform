@@ -383,6 +383,10 @@ describe('FIX-COM-004 Part 1: the Commerce consumers and the sweep in fixora-wor
     expect(
       sink.records.find((r) => r.message === 'commerce reconcile-provider-facts run'),
     ).toMatchObject({ facts: 0, intents: 0, provider_composed: false, interrupted: false });
+    // G-COM-002-6: the same job then runs the payout creation sweep; with no provider it reads nothing
+    expect(
+      sink.records.find((r) => r.message === 'commerce create-capture-payouts run'),
+    ).toMatchObject({ captures: 0, provider_composed: false, interrupted: false });
     await expect(
       runner.process({ id: 'y', name: 'other', data: {}, attempt: 1, final: true }),
     ).rejects.toThrow(TypeError);

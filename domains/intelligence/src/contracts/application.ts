@@ -11,7 +11,25 @@
  */
 import { type AuditEventInput, recordAuditEvent } from '@fixora/platform-audit';
 import type { Database, Transaction } from '@fixora/platform-database';
+import { SYSTEM_ACTORS, type SystemActorRegistry } from '@fixora/platform-events';
+import type { EventConsumer } from '@fixora/platform-idempotency';
 import { type Logger, NOOP_TELEMETRY, type Telemetry } from '@fixora/platform-observability';
+import type { Outbox } from '@fixora/platform-outbox';
+import type { ScheduledJob } from '@fixora/platform-scheduler';
+
+import { createErasureConsumers } from '../application/commands/erasure-consumers.js';
+import {
+  type ErasurePassResult,
+  runErasureHardDeletePass,
+} from '../application/commands/erasure-pass.js';
+import { createEvaluationConsumers } from '../application/commands/evaluation-consumers.js';
+import {
+  type IntelligenceJobSettings,
+  createComputeMetricsJob,
+  createRebuildProjectionJob,
+} from '../application/commands/jobs.js';
+import { createProjectionConsumers } from '../application/commands/projection-consumers.js';
+import type { CanonicalEvent, CanonicalEventSource } from '../application/ports/ports.js';
 
 import {
   type EvaluationCommandResult,
@@ -48,7 +66,10 @@ import type {
   ModelEvaluationView,
 } from '../domain/aggregates/dto.js';
 import { isMinimumGroupSize } from '../domain/value-objects/suppression.js';
+import { experimentRepository } from '../infrastructure/repositories/experiment-repository.js';
 import {
+  erasureRepository,
+  evaluationLinkRepository,
   evaluationRepository,
   metricRepository,
   projectionRepository,
@@ -71,6 +92,12 @@ export { MINIMUM_GROUP_SIZE, WITHHELD_REASONS } from '../domain/value-objects/su
 export type { DisplayedValue, WithheldReason } from '../domain/value-objects/suppression.js';
 export { VALUE_PAGE_DEFAULT, VALUE_PAGE_LIMIT } from '../application/queries/queries.js';
 export { MAX_REASON_LENGTH } from '../application/commands/runtime.js';
+export {
+  DEFAULT_INTELLIGENCE_JOB_SETTINGS,
+  validateIntelligenceJobSettings,
+} from '../application/commands/jobs.js';
+export { INTELLIGENCE_EVENT_ERRORS } from '../domain/errors/intelligence-event-errors.js';
+export type { FactPosition } from '../domain/aggregates/model.js';
 export type {
   DashboardProjectionView,
   DashboardValueView,
@@ -87,9 +114,13 @@ export type {
   RegionDensityView,
 } from '../domain/aggregates/dto.js';
 export type {
+  CanonicalEvent,
+  CanonicalEventSource,
   DefineMetricInput,
+  ErasurePassResult,
   EvaluationCommandResult,
   EvaluationConsentReader,
+  IntelligenceJobSettings,
   MetricCommandResult,
   MetricQuery,
   ProjectionCommandResult,
@@ -109,9 +140,15 @@ export interface IntelligenceApplicationDeps {
   readonly minimumGroupSize: number | null;
   /**
    * OD-W9-14: the live consent read `RecordModelEvaluation` needs; none by default, so every
-   * evaluation record is refused until FIX-INT-004 binds the Customer & Identity read.
+   * evaluation record is refused. Only `createIntelligenceWorker` requires one (FIX-INT-004 D-15).
    */
   readonly evaluationConsent?: EvaluationConsentReader;
+  /** FIX-INT-004 D-15: the transactional outbox; a command that announces an event needs it. */
+  readonly outbox?: Outbox;
+  /** FIX-INT-004 D-6: the rebuild job's source. */
+  readonly eventSource?: CanonicalEventSource;
+  /** The actor registry (ADR-0012 R4); the platform's by default. A suite passes its own. */
+  readonly systemActors?: SystemActorRegistry;
   readonly clock?: () => Date;
 }
 
@@ -149,9 +186,7 @@ export interface IntelligenceApplication {
   };
 }
 
-export function composeIntelligenceApplication(
-  deps: IntelligenceApplicationDeps,
-): IntelligenceApplication {
+function composeIntelligenceRuntime(deps: IntelligenceApplicationDeps): IntelligenceRuntime {
   if (!Object.hasOwn(deps, 'minimumGroupSize') || !isMinimumGroupSize(deps.minimumGroupSize)) {
     throw new TypeError(
       'composeIntelligenceApplication: minimumGroupSize must be null (OD-W9-15 undecided) or a whole number from 1',
@@ -160,18 +195,44 @@ export function composeIntelligenceApplication(
   if (deps.evaluationConsent !== undefined && typeof deps.evaluationConsent !== 'function') {
     throw new TypeError('composeIntelligenceApplication: evaluationConsent must be a function');
   }
+  if (deps.outbox !== undefined && typeof deps.outbox.append !== 'function') {
+    throw new TypeError('composeIntelligenceApplication: outbox must be an Outbox');
+  }
+  const source = deps.eventSource;
+  if (
+    source !== undefined &&
+    (typeof source.readAfter !== 'function' || typeof source.readNewest !== 'function')
+  ) {
+    throw new TypeError(
+      'composeIntelligenceApplication: eventSource must be a CanonicalEventSource',
+    );
+  }
   const telemetry = deps.telemetry ?? NOOP_TELEMETRY;
-  const runtime: IntelligenceRuntime = Object.freeze({
+  const registry = deps.systemActors;
+  return Object.freeze({
     projections: projectionRepository,
     metrics: metricRepository,
     evaluations: evaluationRepository,
+    links: evaluationLinkRepository,
+    erasures: erasureRepository,
+    experiments: experimentRepository,
+    outbox: deps.outbox,
+    eventSource: source,
+    systemActors: registry ?? SYSTEM_ACTORS,
     minimumGroupSize: deps.minimumGroupSize,
     evaluationConsent: deps.evaluationConsent,
     logger: deps.logger.child({ domain: 'intelligence' }),
     counter: telemetry.counter(INTELLIGENCE_COMMANDS_COUNTER),
-    audit: (tx: Transaction, input: AuditEventInput) => recordAuditEvent(tx, input),
+    audit: (tx: Transaction, input: AuditEventInput) =>
+      recordAuditEvent(tx, input, registry === undefined ? {} : { registry }),
     clock: deps.clock ?? (() => new Date()),
   });
+}
+
+export function composeIntelligenceApplication(
+  deps: IntelligenceApplicationDeps,
+): IntelligenceApplication {
+  const runtime = composeIntelligenceRuntime(deps);
   const read = <T>(work: (tx: Transaction) => Promise<T>): Promise<T> => {
     if (deps.database === undefined) {
       return Promise.reject(new Error('an Intelligence query needs the composition database'));
@@ -199,5 +260,57 @@ export function composeIntelligenceApplication(
         return read((tx) => getModelEvaluation(runtime, tx, actor, evaluationId));
       },
     }),
+  });
+}
+
+export interface IntelligenceWorkerOptions extends Omit<
+  IntelligenceApplicationDeps,
+  'database' | 'outbox' | 'evaluationConsent' | 'eventSource'
+> {
+  /** The worker's database: the jobs' and the pass's transactions. */
+  readonly database: Pick<Database, 'transaction'>;
+  /** REQUIRED (D-15): a worker composition cannot drop an event. */
+  readonly outbox: Outbox;
+  /** REQUIRED (D-15; OD-W9-14): the live Customer & Identity consent read. */
+  readonly evaluationConsent: EvaluationConsentReader;
+  /** REQUIRED (D-6): the rebuild's source of recorded canonical events. */
+  readonly eventSource: CanonicalEventSource;
+  /** Validated engineering settings of the two jobs (`validateIntelligenceJobSettings`). */
+  readonly jobs: IntelligenceJobSettings;
+}
+
+export interface IntelligenceWorker {
+  /** `ProjectCanonicalEvents`: the eight projection consumers (D-2). */
+  readonly projectionConsumers: readonly EventConsumer[];
+  /** `EvaluateModels` (seven) and the consent withdrawal (D-7 to D-12). */
+  readonly evaluationConsumers: readonly EventConsumer[];
+  /** The four ADR-0017 consumers (D-13). */
+  readonly erasureConsumers: readonly EventConsumer[];
+  readonly computeMetricsJob: ScheduledJob;
+  readonly rebuildProjectionJob: ScheduledJob;
+  /** ADR-0017 phase 3, exposed and not scheduled (D-13; the runbook's step). */
+  readonly runErasureHardDeletePass: (options: {
+    readonly batchSize: number;
+  }) => Promise<ErasurePassResult>;
+}
+
+/** The Intelligence side of `fixora-worker` (FIX-INT-004 D-15) over one runtime. */
+export function createIntelligenceWorker(options: IntelligenceWorkerOptions): IntelligenceWorker {
+  for (const required of ['outbox', 'evaluationConsent', 'eventSource'] as const) {
+    // a JavaScript caller, or a composition that lost a dependency: found at start, not at a write
+    if ((options as Partial<IntelligenceWorkerOptions>)[required] === undefined) {
+      throw new TypeError(`createIntelligenceWorker: ${required} is required (FIX-INT-004 D-15)`);
+    }
+  }
+  const runtime = composeIntelligenceRuntime(options);
+  const jobDeps = { runtime, database: options.database, settings: options.jobs };
+  return Object.freeze({
+    projectionConsumers: createProjectionConsumers(runtime),
+    evaluationConsumers: createEvaluationConsumers(runtime),
+    erasureConsumers: createErasureConsumers(runtime),
+    computeMetricsJob: createComputeMetricsJob(jobDeps),
+    rebuildProjectionJob: createRebuildProjectionJob(jobDeps),
+    runErasureHardDeletePass: (pass: { readonly batchSize: number }) =>
+      runErasureHardDeletePass(runtime, options.database, pass),
   });
 }
