@@ -4335,6 +4335,38 @@ export type GrowthSegmentResponse = {
   readonly created_at: string;
 };
 
+/** One campaign of the staff list (FIX-MGMT-010 D-2): the root only. */
+export type GrowthCampaignSummary = {
+  readonly id: string;
+  readonly campaign_type: string;
+  readonly display_name: string;
+  readonly state: string;
+  readonly state_changed_at: string;
+  readonly version: number;
+  readonly created_at: string;
+};
+
+/** A page of campaigns, newest first. */
+export type GrowthCampaignListResponse = {
+  readonly campaigns: readonly GrowthCampaignSummary[];
+  readonly next_after: string | null;
+};
+
+/** An audience definition with its segments (FIX-MGMT-010 D-2). */
+export type GrowthAudience = {
+  readonly id: string;
+  readonly display_name: string;
+  readonly created_at: string;
+  readonly in_use: boolean;
+  readonly segments: readonly GrowthSegmentResponse[];
+};
+
+/** A page of audience definitions, newest first. */
+export type GrowthAudienceListResponse = {
+  readonly audiences: readonly GrowthAudience[];
+  readonly next_after: string | null;
+};
+
 /** A person's lifecycle state (OD-W9-26 A). */
 export type GrowthLifecycleStateResponse = {
   readonly user_id: string;
@@ -5133,6 +5165,12 @@ export interface OperationTypes {
     readonly body: undefined;
     readonly data: FraudSignalListResponse;
   };
+  readonly listAudiences: {
+    readonly params: undefined;
+    readonly query: { readonly limit?: number; readonly after?: string; };
+    readonly body: undefined;
+    readonly data: GrowthAudienceListResponse;
+  };
   readonly getCampaignRecipientStatus: {
     readonly params: { readonly campaignRecipientId: string; };
     readonly query: undefined;
@@ -5150,6 +5188,12 @@ export interface OperationTypes {
     readonly query: undefined;
     readonly body: undefined;
     readonly data: GrowthCampaignRunStatusResponse;
+  };
+  readonly listCampaigns: {
+    readonly params: undefined;
+    readonly query: { readonly limit?: number; readonly after?: string; };
+    readonly body: undefined;
+    readonly data: GrowthCampaignListResponse;
   };
   readonly createCampaign: {
     readonly params: undefined;

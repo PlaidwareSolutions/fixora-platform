@@ -97,7 +97,14 @@ function readBody(body: unknown, allowed: readonly string[]): Readonly<Record<st
   return record;
 }
 
-/** No query parameter is read by any Growth route. */
+/** The staff lists read `limit` and `after` only (FIX-MGMT-010 D-2). */
+function pageQuery(request: ApiRequest): { readonly limit: unknown; readonly after: unknown } {
+  const keys = [...new Set(request.query.keys())].filter((k) => k !== 'limit' && k !== 'after');
+  if (keys.length > 0) throw requestInvalid(keys.sort());
+  return { limit: request.query.get('limit'), after: request.query.get('after') };
+}
+
+/** No query parameter is read by any other Growth route. */
 function noQuery(request: ApiRequest): void {
   const keys = [...new Set(request.query.keys())];
   if (keys.length > 0) throw requestInvalid(keys.sort());
@@ -189,6 +196,22 @@ export function growthRoutes(options: GrowthRoutesOptions): RouteDefinition[] {
         });
         return created(result.data);
       },
+    }),
+    route({
+      method: 'GET',
+      path: '/campaigns',
+      operationId: 'listCampaigns',
+      permission: CAMPAIGN_READ,
+      errors: [REQUEST_INVALID],
+      handle: async (request) => ok(await queries.listCampaigns(pageQuery(request))),
+    }),
+    route({
+      method: 'GET',
+      path: '/audiences',
+      operationId: 'listAudiences',
+      permission: CAMPAIGN_READ,
+      errors: [REQUEST_INVALID],
+      handle: async (request) => ok(await queries.listAudiences(pageQuery(request))),
     }),
     route({
       method: 'GET',
