@@ -1,4 +1,4 @@
--- 0137_operations-manual-action-input.sql (FIX-OPS-006)
+-- 0138_operations-manual-action-input.sql (FIX-OPS-006)
 -- owner: operations
 --
 -- The recorded input of a manual action (plan docs/implementation/FIX-OPS-006-plan.md D-1, D-2;
