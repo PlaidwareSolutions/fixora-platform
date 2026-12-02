@@ -396,6 +396,30 @@ Carried from earlier registers and relevant here (references only, section 3): O
 - **Blocks.** Recording attribution facts. Not Part A's events, consumers or jobs.
 - **Placeholder (fails closed).** Not built; listed as not built with its reason (pinned by `deferred.test.ts`); no fact is recorded. Recommended: Part B builds the job and the `WORK_COMPLETED` consumer.
 
+### G-GROW-004-5 The erasure pass re-sweeps one batch a pass (lead item; raised by the FIX-GROW-004 Part A review, 2026-12-02)
+
+- **Question.** The re-sweep removes a row written for a person after their erasure (a delivery already running) for every `DELETED` tombstone inside the consumer redelivery horizon, but it reads at most `batchSize` of them a pass, newest first. With more erasures inside the horizon than one batch, the older ones are not re-swept by that pass, and while the newest batch stays inside the horizon never. Should the re-sweep page across the whole horizon?
+- **Blocks.** Nothing in Part A; the account-erasure path is switched off (`docs/runbooks/account-erasure.md`).
+- **Placeholder (fails closed).** Recorded, not changed. A late row stays until its person is re-swept; the person is never messaged (the tombstone suppresses, G-GROW-004-8). Recommended: page the re-sweep by keyset across the horizon.
+
+### G-GROW-004-6 A tombstone opened again after DELETED (lead item; inherited from FIX-ENG-004, recorded by the FIX-GROW-004 Part A review)
+
+- **Question.** `openIntent`'s conflict target covers only an open tombstone (`phase <> 'DELETED'`). A `USER_DELETION_DUE` redelivered after its marker expired, or an `ACCOUNT_ERASURE_REQUESTED` with an unseen intent id, for a person already `DELETED` opens a second, `REQUESTED` tombstone that no Trust & Risk decision may follow. Should a `DELETED` tombstone answer such an event instead?
+- **Blocks.** Nothing in Part A.
+- **Placeholder (fails closed).** Recorded, not changed (Engagement's copy behaves the same). The person stays suppressed; a stray `REQUESTED` row stays. Recommended: decide once for Engagement and Growth.
+
+### G-GROW-004-7 A new account intent after a vetoed one (lead item; inherited from FIX-ENG-004, recorded by the FIX-GROW-004 Part A review)
+
+- **Question.** `ACCOUNT_ERASURE_REQUESTED` with a new account intent id for a person whose open tombstone is `VETOED` under another intent is refused as a contract fault (`TypeError`), retried by the runner until dead-lettered, instead of re-opening or replacing the tombstone. May Customer & Identity open a new intent after a veto, and should the participants follow it?
+- **Blocks.** Nothing in Part A.
+- **Placeholder (fails closed).** Recorded, not changed. The person stays suppressed; the delivery needs an operator. Recommended: decide with Customer & Identity, then re-open under the new id in both participants.
+
+### G-GROW-004-8 A vetoed tombstone still excludes the person (lead item; inherited from FIX-ENG-004, recorded by the FIX-GROW-004 Part A review)
+
+- **Question.** `hasErasureIntent` counts every tombstone, a `VETOED` one included, so a person whose erasure was vetoed is never selected or sent to again (the audience job, and since the review `EvaluateRecipient` and `RequestCampaignSend`). Is that the intended reading?
+- **Blocks.** Nothing in Part A.
+- **Placeholder (fails closed).** The stricter reading: fewer messages, never more. Recommended: the lead confirms it, or narrows it to open, non-vetoed tombstones in both participants.
+
 ### G-INT-001-1 Metrics that count distinct households (lead item; raised by the FIX-INT-001 plan, section 5)
 
 - **Question.** Some candidate metrics of OD-W9-13 (the business plan's "repeat rate", "referral rate") count distinct households or people, not events. A distinct count needs a stable key per household in `intelligence`, which OD-W9-15 and section 18 ("minimize PII") argue against, and the key would be person-linked (erasure, OD-W9-21).
