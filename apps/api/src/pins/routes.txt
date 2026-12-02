@@ -215,7 +215,9 @@ leaveWaitlist
 listAiRollouts
 listAiVersions
 listAttentionItems
+listAudiences
 listAuditEvents
+listCampaigns
 listCaseServiceRequests
 listClaimableTechnicians
 listClaims

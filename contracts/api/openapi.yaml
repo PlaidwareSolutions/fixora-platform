@@ -28785,6 +28785,71 @@ paths:
         - INTEGRATION_REQUEST_INVALID
         - INTERNAL_UNEXPECTED
   /api/v1/manage/growth/campaigns:
+    get:
+      operationId: listCampaigns
+      summary: 'List campaigns (staff)'
+      description: 'ListCampaigns (FIX-MGMT-010 D-2): the campaigns of every state, newest first, a page at a time, as summaries (the root only: no drafter, decision, version or run; read one with GetCampaign). Names no person. Permission campaign.read (platform_admin only, OD-W9-06). A staff route: two sign-in factors and the staff session age; not a power action.'
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: limit
+          in: query
+          required: false
+          description: 'The page size: a whole number from 1 to 100; 50 when absent.'
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+        - name: after
+          in: query
+          required: false
+          description: 'The next_after of the page before: only older campaigns are answered.'
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: 'OK.'
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - data
+                  - meta
+                additionalProperties: false
+                properties:
+                  data:
+                    $ref: '#/components/schemas/GrowthCampaignListResponse'
+                  meta:
+                    $ref: '#/components/schemas/ResponseMeta'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+      x-fixora-error-codes:
+        - API_ACTOR_NOT_REGISTERED
+        - API_REQUEST_TIMEOUT
+        - AUTH_AUTHORIZER_UNAVAILABLE
+        - AUTH_CREDENTIAL_EXPIRED
+        - AUTH_CREDENTIAL_INVALID
+        - AUTH_FORBIDDEN
+        - AUTH_MULTI_FACTOR_REQUIRED
+        - AUTH_PROVIDER_UNAVAILABLE
+        - AUTH_REQUIRED
+        - AUTH_SESSION_TOO_OLD
+        - DATABASE_COMMIT_UNKNOWN
+        - DATABASE_SERIALIZATION_FAILURE
+        - DATABASE_STATEMENT_FAILED
+        - DATABASE_UNAVAILABLE
+        - GROWTH_REQUEST_INVALID
+        - INTERNAL_UNEXPECTED
     post:
       operationId: createCampaign
       summary: 'Create a campaign draft (staff)'
@@ -29802,6 +29867,72 @@ paths:
         - DATABASE_UNAVAILABLE
         - GROWTH_REQUEST_INVALID
         - GROWTH_SEGMENT_NOT_FOUND
+        - INTERNAL_UNEXPECTED
+  /api/v1/manage/growth/audiences:
+    get:
+      operationId: listAudiences
+      summary: 'List audience definitions (staff)'
+      description: 'ListAudiences (FIX-MGMT-010 D-2): the audience definitions, newest first, a page at a time, each with its segments (the closed allowlist of OD-W9-07) and whether a campaign version names it (it then gains no segment). Names no person. Permission campaign.read (platform_admin only, OD-W9-06). A staff route: two sign-in factors and the staff session age; not a power action.'
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: limit
+          in: query
+          required: false
+          description: 'The page size: a whole number from 1 to 100; 50 when absent.'
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+        - name: after
+          in: query
+          required: false
+          description: 'The next_after of the page before: only older audience definitions are answered.'
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: 'OK.'
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - data
+                  - meta
+                additionalProperties: false
+                properties:
+                  data:
+                    $ref: '#/components/schemas/GrowthAudienceListResponse'
+                  meta:
+                    $ref: '#/components/schemas/ResponseMeta'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+      x-fixora-error-codes:
+        - API_ACTOR_NOT_REGISTERED
+        - API_REQUEST_TIMEOUT
+        - AUTH_AUTHORIZER_UNAVAILABLE
+        - AUTH_CREDENTIAL_EXPIRED
+        - AUTH_CREDENTIAL_INVALID
+        - AUTH_FORBIDDEN
+        - AUTH_MULTI_FACTOR_REQUIRED
+        - AUTH_PROVIDER_UNAVAILABLE
+        - AUTH_REQUIRED
+        - AUTH_SESSION_TOO_OLD
+        - DATABASE_COMMIT_UNKNOWN
+        - DATABASE_SERIALIZATION_FAILURE
+        - DATABASE_STATEMENT_FAILED
+        - DATABASE_UNAVAILABLE
+        - GROWTH_REQUEST_INVALID
         - INTERNAL_UNEXPECTED
   /api/v1/manage/growth/lifecycle-states/{userId}:
     get:
@@ -38550,14 +38681,15 @@ components:
         entry:
           $ref: '#/components/schemas/PaymentEntry'
     PaymentEntry:
-      description: "The provider's card entry, one shape for both kinds. PROVIDER_HOSTED_FIELDS: the app opens the provider's browser library with handle (the provider's short-lived client handle, never a secret key) and, when present, provider_account (the provider account the entry belongs to: the payee's under direct charges); url is null. PROVIDER_HOSTED_PAGE: the app sends the payer to url (https, on the provider's domain), and the return is a prompt to refetch the payment, never a result; handle and provider_account are null."
+      description: "The provider's card entry, one shape for both kinds. PROVIDER_HOSTED_FIELDS: the app opens the provider's browser library with client_key (the provider's public browser key, never a secret key; null when the deployment has none, and then no entry can be opened), handle (the provider's short-lived client handle, never a secret key) and, when present, provider_account (the provider account the entry belongs to: the payee's under direct charges); url is null. PROVIDER_HOSTED_PAGE: the app sends the payer to url (https, on the provider's domain), and the return is a prompt to refetch the payment, never a result; handle, provider_account and client_key are null."
       type: object
-      required: [kind, handle, provider_account, url, valid_until]
+      required: [kind, handle, provider_account, client_key, url, valid_until]
       additionalProperties: false
       properties:
         kind: { type: string, enum: [PROVIDER_HOSTED_FIELDS, PROVIDER_HOSTED_PAGE] }
         handle: { type: [string, 'null'], minLength: 1, maxLength: 512 }
         provider_account: { type: [string, 'null'], pattern: '^[\x21-\x7e]{1,255}$' }
+        client_key: { type: [string, 'null'], pattern: '^[\x21-\x7e]{1,255}$' }
         url: { type: [string, 'null'], format: uri }
         valid_until: { type: string, format: date-time }
     PaymentVersionRequest:
@@ -40761,6 +40893,7 @@ components:
           target_type,
           target_id,
           reason_code,
+          recorded_input,
           state,
           proposed_by_user_id,
           proposed_at,
@@ -40778,6 +40911,8 @@ components:
         target_type: { type: string }
         target_id: { type: string, format: uuid }
         reason_code: { type: string }
+        recorded_input:
+          $ref: '#/components/schemas/OpsManualActionInput'
         state:
           { type: string, enum: [PROPOSED, AUTHORIZED, EXECUTING, SUCCEEDED, FAILED, REJECTED] }
         proposed_by_user_id: { type: string, format: uuid }
@@ -40788,19 +40923,36 @@ components:
         outcome_code: { type: [string, 'null'] }
         finished_at: { type: [string, 'null'], format: date-time }
         version: { type: integer, minimum: 1 }
+    OpsManualActionInput:
+      description: "What a manual action's owning command is sent beyond the record, the person and the reason (FIX-OPS-006 D-1, D-2): a closed object per kind, checked at the proposal and never changed after it. DISPATCH_ASSIGN: assignee_technician_id (a uuid). CREDENTIAL_VERIFY and CREDENTIAL_REJECT: credential_version (the credential's version the proposer read). Every other kind: an empty object."
+      type: object
+      additionalProperties:
+        type: [string, integer]
+        minimum: 1
+        maxLength: 36
     ProposeOpsManualActionRequest:
-      description: 'A manual action proposed on a working case at the case version the client read (FIX-API-004; FIX-OPS-002 D-20): one declared kind, the record of its owning domain it changes, and a reason code (OD-W8-17 A).'
+      description: 'A manual action proposed on a working case at the case version the client read (FIX-API-004; FIX-OPS-002 D-20): one declared kind, the record of its owning domain it changes, and a reason code (OD-W8-17 A). A kind that needs more names it in input (FIX-OPS-006): exactly the fields of its kind, else 400 OPERATIONS_REQUEST_INVALID; a kind that needs none sends no input or an empty one.'
       type: object
       required: [action_kind, target_type, target_id, reason_code, expected_version]
       additionalProperties: false
       properties:
         action_kind:
           type: string
-          enum: [DISPATCH_TAKEOVER, REJECTION_PATH_CONFIRM, WORK_ORDER_STAFF_CLOSE]
-        target_type: { type: string, enum: [SERVICE_REQUEST, WORK_ORDER] }
+          enum:
+            [
+              DISPATCH_TAKEOVER,
+              REJECTION_PATH_CONFIRM,
+              WORK_ORDER_STAFF_CLOSE,
+              DISPATCH_ASSIGN,
+              CREDENTIAL_VERIFY,
+              CREDENTIAL_REJECT,
+            ]
+        target_type: { type: string, enum: [SERVICE_REQUEST, WORK_ORDER, CREDENTIAL] }
         target_id: { type: string, format: uuid }
         reason_code: { type: string, pattern: '^[A-Z][A-Z0-9_]{0,63}$' }
         expected_version: { type: integer, minimum: 1 }
+        input:
+          $ref: '#/components/schemas/OpsManualActionInput'
     OpsManualActionVersionRequest:
       description: 'A manual-action command at the action version the client read (FIX-API-004).'
       type: object
@@ -41568,6 +41720,55 @@ components:
         attribute: { type: string }
         attribute_value: { type: [string, 'null'] }
         created_at: { type: string, format: date-time }
+    GrowthCampaignSummary:
+      description: 'One campaign of the staff list (FIX-MGMT-010 D-2): the root only.'
+      type: object
+      required: [id, campaign_type, display_name, state, state_changed_at, version, created_at]
+      additionalProperties: false
+      properties:
+        id: { type: string, format: uuid }
+        campaign_type: { type: string }
+        display_name: { type: string }
+        state: { type: string }
+        state_changed_at: { type: string, format: date-time }
+        version: { type: integer, minimum: 1 }
+        created_at: { type: string, format: date-time }
+    GrowthCampaignListResponse:
+      description: 'A page of campaigns, newest first.'
+      type: object
+      required: [campaigns, next_after]
+      additionalProperties: false
+      properties:
+        campaigns:
+          type: array
+          items:
+            $ref: '#/components/schemas/GrowthCampaignSummary'
+        next_after: { type: [string, 'null'], format: uuid }
+    GrowthAudience:
+      description: 'An audience definition with its segments (FIX-MGMT-010 D-2).'
+      type: object
+      required: [id, display_name, created_at, in_use, segments]
+      additionalProperties: false
+      properties:
+        id: { type: string, format: uuid }
+        display_name: { type: string }
+        created_at: { type: string, format: date-time }
+        in_use: { type: boolean }
+        segments:
+          type: array
+          items:
+            $ref: '#/components/schemas/GrowthSegmentResponse'
+    GrowthAudienceListResponse:
+      description: 'A page of audience definitions, newest first.'
+      type: object
+      required: [audiences, next_after]
+      additionalProperties: false
+      properties:
+        audiences:
+          type: array
+          items:
+            $ref: '#/components/schemas/GrowthAudience'
+        next_after: { type: [string, 'null'], format: uuid }
     GrowthLifecycleStateResponse:
       description: "A person's lifecycle state (OD-W9-26 A)."
       type: object

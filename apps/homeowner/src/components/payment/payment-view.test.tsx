@@ -8,7 +8,7 @@ import type { EntryResult } from '../../lib/payment/entry';
 import { parseAuthorizedScope, parsePayment, type PaymentView } from '../../lib/payment/read';
 import { NOT_FOR_RELEASE, STATUS_COPY } from '../../lib/payment/status';
 import { render, testServices } from '../../lib/test-services';
-import { EntryUnavailable, PaymentEntry } from './payment-entry';
+import { EntryUnavailable, PROVIDER_ENTRY_WORDS, PaymentEntry } from './payment-entry';
 import { PaymentLink } from './payment-link';
 import {
   NoticeView,
@@ -185,7 +185,11 @@ describe('FIX-HO-013 D-5, D-6, D-8: the offer, the entry and the notices', () =>
 
   it('AC-5: the fixture entry has no field at all and hands back only an opaque reference or a cancel', () => {
     const results: EntryResult[] = [];
-    const tree = PaymentEntry({ kind: 'fixture', busy: false, onResult: (r) => results.push(r) });
+    const tree = PaymentEntry({
+      entry: { kind: 'fixture' },
+      busy: false,
+      onResult: (r) => results.push(r),
+    });
     const html = renderToStaticMarkup(tree);
     expect(html).not.toMatch(/<input|<form|<textarea|<select/);
     (find(tree, 'payment-entry-fixture')?.props.onClick as () => void)();
@@ -196,15 +200,66 @@ describe('FIX-HO-013 D-5, D-6, D-8: the offer, the entry and the notices', () =>
   });
 
   it('MINOR-4: the unavailable entry names the contact, offers nothing and never says something was sent', () => {
-    for (const html of [
-      renderToStaticMarkup(<PaymentEntry kind="unavailable" busy={false} onResult={noop} />),
-      renderToStaticMarkup(<EntryUnavailable />),
-    ]) {
+    for (const html of [renderToStaticMarkup(<EntryUnavailable />)]) {
       expect(html).toContain('Card entry is not available in this app yet');
       expect(html).toContain('data-testid="payment-support"');
       expect(html).not.toContain('<button');
       expect(html).not.toMatch(/was sent/i);
     }
+  });
+
+  it("Part 2, P2-3, AC-5: the provider entry has no field of Fixora's: a container for the provider's frames, its words and two buttons", () => {
+    const html = renderToStaticMarkup(
+      <PaymentEntry
+        entry={{
+          kind: 'provider',
+          entry: {
+            handle: 'seti_1_secret_test',
+            clientKey: 'pk_test_1',
+            account: 'acct_1',
+            validUntil: 1,
+          },
+        }}
+        busy={false}
+        onResult={noop}
+        open={() => Promise.resolve(undefined)}
+      />,
+    );
+    expect(html).not.toMatch(/<input|<form|<textarea|<select|<iframe/);
+    expect(html).toContain('data-entry="provider"');
+    expect(html).toContain('data-testid="payment-entry-fields"');
+    expect(html).toContain(PROVIDER_ENTRY_WORDS.intro);
+    // nothing of the entry is written into the page
+    expect(html).not.toMatch(/seti_1|pk_test_1|acct_1/);
+    // until the provider's fields are ready, the card cannot be confirmed; cancel always works
+    expect(html).toMatch(/data-testid="payment-entry-confirm" disabled=""/);
+    expect(html).toMatch(/data-testid="payment-entry-cancel">/);
+    for (const words of Object.values(PROVIDER_ENTRY_WORDS)) {
+      expect(words).not.toMatch(/authorized|approved|successful|paid/i);
+    }
+  });
+
+  it('Part 2, P2-2, P2-6: the entry notices never say a payment happened; the entry step-up asks to open card entry again', () => {
+    const unavailable = renderToStaticMarkup(<NoticeView notice={{ kind: 'entry_unavailable' }} />);
+    expect(unavailable).toContain(COMMAND_WORDS.entryUnavailable);
+    expect(unavailable).toContain('data-notice="entry_unavailable"');
+    expect(unavailable).toContain('data-testid="payment-support"');
+    const again = renderToStaticMarkup(
+      <NoticeView notice={{ kind: 'entry_try_again', reference: 'corr-9' }} />,
+    );
+    expect(again).toContain(COMMAND_WORDS.entryTryAgain);
+    expect(again).toContain('Reference: corr-9.');
+    const stepUp = renderToStaticMarkup(<StepUp step="entry" busy={false} onResend={noop} />);
+    expect(stepUp).toContain('data-step="entry"');
+    expect(stepUp).toContain(COMMAND_WORDS.entryStepUp);
+    expect(stepUp).toContain(COMMAND_WORDS.entryReopen);
+    expect(stepUp).not.toContain(COMMAND_WORDS.resend + '<');
+    // review MINOR-5: the card was taken, the device was offline: the reference is kept
+    const kept = renderToStaticMarkup(<StepUp step="offline" busy={false} onResend={noop} />);
+    expect(kept).toContain(COMMAND_WORDS.keptOfflineHeading);
+    expect(kept).toContain('nothing was sent');
+    expect(kept).toContain('You do not need to enter your card again');
+    expect(kept).toContain(COMMAND_WORDS.resend);
   });
 
   it('MAJOR-1: an unsettled send says it could not confirm, never "nothing was sent", with the reference and the contact', () => {

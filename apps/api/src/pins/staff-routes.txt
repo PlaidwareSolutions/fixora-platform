@@ -101,7 +101,9 @@ grantPropertyAccess
 listAiRollouts
 listAiVersions
 listAttentionItems
+listAudiences
 listAuditEvents
+listCampaigns
 listClaims
 listComplaints
 listEndedAssignmentWorkOrders

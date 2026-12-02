@@ -56,6 +56,7 @@ export function action(
     targetType: 'TEST_RECORD',
     targetId: TARGET_ID,
     reasonCode: 'TEST_REASON',
+    recordedInput: Object.freeze({}),
     proposedByUserId: PROPOSER,
     proposedAt: T0,
     state,

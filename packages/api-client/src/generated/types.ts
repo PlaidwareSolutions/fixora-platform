@@ -2849,11 +2849,12 @@ export type PaymentEntryResponse = {
   readonly entry: PaymentEntry;
 };
 
-/** The provider's card entry, one shape for both kinds. PROVIDER_HOSTED_FIELDS: the app opens the provider's browser library with handle (the provider's short-lived client handle, never a secret key) and, when present, provider_account (the provider account the entry belongs to: the payee's under direct charges); url is null. PROVIDER_HOSTED_PAGE: the app sends the payer to url (https, on the provider's domain), and the return is a prompt to refetch the payment, never a result; handle and provider_account are null. */
+/** The provider's card entry, one shape for both kinds. PROVIDER_HOSTED_FIELDS: the app opens the provider's browser library with client_key (the provider's public browser key, never a secret key; null when the deployment has none, and then no entry can be opened), handle (the provider's short-lived client handle, never a secret key) and, when present, provider_account (the provider account the entry belongs to: the payee's under direct charges); url is null. PROVIDER_HOSTED_PAGE: the app sends the payer to url (https, on the provider's domain), and the return is a prompt to refetch the payment, never a result; handle, provider_account and client_key are null. */
 export type PaymentEntry = {
   readonly kind: "PROVIDER_HOSTED_FIELDS" | "PROVIDER_HOSTED_PAGE";
   readonly handle: string | null;
   readonly provider_account: string | null;
+  readonly client_key: string | null;
   readonly url: string | null;
   readonly valid_until: string;
 };
@@ -3907,6 +3908,7 @@ export type OpsManualActionView = {
   readonly target_type: string;
   readonly target_id: string;
   readonly reason_code: string;
+  readonly recorded_input: OpsManualActionInput;
   readonly state: "PROPOSED" | "AUTHORIZED" | "EXECUTING" | "SUCCEEDED" | "FAILED" | "REJECTED";
   readonly proposed_by_user_id: string;
   readonly proposed_at: string;
@@ -3918,13 +3920,17 @@ export type OpsManualActionView = {
   readonly version: number;
 };
 
-/** A manual action proposed on a working case at the case version the client read (FIX-API-004; FIX-OPS-002 D-20): one declared kind, the record of its owning domain it changes, and a reason code (OD-W8-17 A). */
+/** What a manual action's owning command is sent beyond the record, the person and the reason (FIX-OPS-006 D-1, D-2): a closed object per kind, checked at the proposal and never changed after it. DISPATCH_ASSIGN: assignee_technician_id (a uuid). CREDENTIAL_VERIFY and CREDENTIAL_REJECT: credential_version (the credential's version the proposer read). Every other kind: an empty object. */
+export type OpsManualActionInput = Readonly<Record<string, unknown>>;
+
+/** A manual action proposed on a working case at the case version the client read (FIX-API-004; FIX-OPS-002 D-20): one declared kind, the record of its owning domain it changes, and a reason code (OD-W8-17 A). A kind that needs more names it in input (FIX-OPS-006): exactly the fields of its kind, else 400 OPERATIONS_REQUEST_INVALID; a kind that needs none sends no input or an empty one. */
 export type ProposeOpsManualActionRequest = {
-  readonly action_kind: "DISPATCH_TAKEOVER" | "REJECTION_PATH_CONFIRM" | "WORK_ORDER_STAFF_CLOSE";
-  readonly target_type: "SERVICE_REQUEST" | "WORK_ORDER";
+  readonly action_kind: "DISPATCH_TAKEOVER" | "REJECTION_PATH_CONFIRM" | "WORK_ORDER_STAFF_CLOSE" | "DISPATCH_ASSIGN" | "CREDENTIAL_VERIFY" | "CREDENTIAL_REJECT";
+  readonly target_type: "SERVICE_REQUEST" | "WORK_ORDER" | "CREDENTIAL";
   readonly target_id: string;
   readonly reason_code: string;
   readonly expected_version: number;
+  readonly input?: OpsManualActionInput;
 };
 
 /** A manual-action command at the action version the client read (FIX-API-004). */
@@ -4343,6 +4349,38 @@ export type GrowthSegmentResponse = {
   readonly attribute: string;
   readonly attribute_value: string | null;
   readonly created_at: string;
+};
+
+/** One campaign of the staff list (FIX-MGMT-010 D-2): the root only. */
+export type GrowthCampaignSummary = {
+  readonly id: string;
+  readonly campaign_type: string;
+  readonly display_name: string;
+  readonly state: string;
+  readonly state_changed_at: string;
+  readonly version: number;
+  readonly created_at: string;
+};
+
+/** A page of campaigns, newest first. */
+export type GrowthCampaignListResponse = {
+  readonly campaigns: readonly GrowthCampaignSummary[];
+  readonly next_after: string | null;
+};
+
+/** An audience definition with its segments (FIX-MGMT-010 D-2). */
+export type GrowthAudience = {
+  readonly id: string;
+  readonly display_name: string;
+  readonly created_at: string;
+  readonly in_use: boolean;
+  readonly segments: readonly GrowthSegmentResponse[];
+};
+
+/** A page of audience definitions, newest first. */
+export type GrowthAudienceListResponse = {
+  readonly audiences: readonly GrowthAudience[];
+  readonly next_after: string | null;
 };
 
 /** A person's lifecycle state (OD-W9-26 A). */
@@ -5143,6 +5181,12 @@ export interface OperationTypes {
     readonly body: undefined;
     readonly data: FraudSignalListResponse;
   };
+  readonly listAudiences: {
+    readonly params: undefined;
+    readonly query: { readonly limit?: number; readonly after?: string; };
+    readonly body: undefined;
+    readonly data: GrowthAudienceListResponse;
+  };
   readonly getCampaignRecipientStatus: {
     readonly params: { readonly campaignRecipientId: string; };
     readonly query: undefined;
@@ -5160,6 +5204,12 @@ export interface OperationTypes {
     readonly query: undefined;
     readonly body: undefined;
     readonly data: GrowthCampaignRunStatusResponse;
+  };
+  readonly listCampaigns: {
+    readonly params: undefined;
+    readonly query: { readonly limit?: number; readonly after?: string; };
+    readonly body: undefined;
+    readonly data: GrowthCampaignListResponse;
   };
   readonly createCampaign: {
     readonly params: undefined;

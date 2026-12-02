@@ -460,6 +460,7 @@ describe('G-COM-002-1 (plan D-2, D-5, D-6, D-11): the payer card entry route', (
             kind: 'PROVIDER_HOSTED_FIELDS',
             handle: 'seti_1_secret_test',
             provider_account: 'acct_1',
+            client_key: 'pk_test_1',
             url: null,
             valid_until: '2026-12-01T10:00:00.000Z',
           },
@@ -529,6 +530,7 @@ describe('G-COM-002-1 (plan D-2, D-5, D-6, D-11): the payer card entry route', (
     const names = data.flatMap((schema) => propertyNames(schema));
     expect([...new Set(names)].sort()).toEqual(
       [
+        'client_key',
         'entry',
         'handle',
         'kind',
@@ -539,8 +541,9 @@ describe('G-COM-002-1 (plan D-2, D-5, D-6, D-11): the payer card entry route', (
         'valid_until',
       ].sort(),
     );
+    // FIX-HO-013 P2-1: the one key answered is the provider's public browser key
     const entry = names.filter((n) => /reference|customer|secret|key$/i.test(n));
-    expect(entry).toEqual([]);
+    expect(entry).toEqual(['client_key']);
   });
 });
 
