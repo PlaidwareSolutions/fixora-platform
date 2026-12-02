@@ -669,3 +669,34 @@ Raised by `docs/implementation/FIX-MGMT-010-plan.md`. No founder value is set.
 - **Question.** None for the founder. `listCampaigns` and `listAudiences` order by creation time with no index for it, and the audience list reads each audience's criteria separately.
 - **Blocks.** Nothing while these staff-only tables are small; a page is at most 100 rows.
 - **Placeholder.** None needed. Closing it: an index migration and a single criteria read in a later Growth change.
+
+## 11. Raised at planning: FIX-MGMT-011 (analytics/marketplace-health dashboards)
+
+Raised by `docs/implementation/FIX-MGMT-011-plan.md`. No founder value is set.
+
+### G-MGMT-011-1 Platform health has no staff read (plan D-1, F-2)
+
+- **Question.** None for the founder. The Management specification's route table names a platform health page; FIX-OBS-003's workflow-health metrics are engineering telemetry with no staff HTTP read.
+- **Blocks.** Nothing: engineering reads those metrics in the monitoring tool.
+- **Placeholder (fails closed).** No health page and no navigation entry exist. Closing it: a staff read of workflow health (a platform requirement), then the page.
+
+### G-MGMT-011-2 Waitlist demand has no metric (hand-off HOME6-F2; OD-W8-11)
+
+- **Question.** None new: OD-W8-11 and OD-W9-15 ask the owner for the minimum group size. The reviewed metric list (OD-W9-13 A) holds no waitlist metric.
+- **Blocks.** Nothing today: no waitlist figure is shown anywhere.
+- **Placeholder (fails closed).** Nothing is shown. Closing it: a listed metric for waitlist demand, which then shows under the same small-group rule; HOME6-F2 stays open until then.
+
+### G-MGMT-011-3 Places are shown by identifier (plan D-10)
+
+- **Question.** None for the founder. A figure's market or service region is shown by a short identifier, not its name: the analytics reads carry identifiers only, and the names need `geography.read`, which an analytics reader may not hold.
+- **Blocks.** Nothing while every figure is withheld; a reader can match the identifier on the Markets page.
+- **Placeholder.** The full identifier is the cell's title. Closing it: names in the analytics answers, or a join on the screen for a holder of `geography.read`.
+
+### G-MGMT-011-4 Only the newest page of figures is reachable (plan D-3)
+
+- **Question.** None for the founder. The three value reads answer one page (50, at most 100) with `has_more` and no cursor.
+- **Blocks.** Nothing while every figure is withheld.
+- **Placeholder.** The screen says when only the newest are shown. The metric page shows the figures of the newest recorded version only; no metric has a second version today. Closing it: a cursor on the three reads (an Intelligence change), then "show older" and a version choice.
+
+Related, already registered: G-INT-004-3 (values are per market only, so "By service region" lists nothing until an event carries a region) and OD-INT-002-02 (whether shown figures may reveal a withheld one; the screen adds no arithmetic and makes no promise).
+

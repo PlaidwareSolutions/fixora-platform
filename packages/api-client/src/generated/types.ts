@@ -4422,6 +4422,37 @@ export type AnalyticsMetricVersion = {
   readonly denominator_events: readonly AnalyticsEventType[] | null;
 };
 
+/** ListAnalyticsCatalog (FIX-MGMT-011 D-2): the metric list and the known projections. No count, rate or density. */
+export type AnalyticsCatalogResponse = {
+  readonly minimum_group_size: number | null;
+  readonly metrics: readonly AnalyticsCatalogMetric[];
+  readonly projections: readonly AnalyticsCatalogProjection[];
+};
+
+/** One metric of the metric list and every version the list holds for it, oldest first. */
+export type AnalyticsCatalogMetric = {
+  readonly metric_key: AnalyticsCode;
+  readonly source: "INITIAL_DEPLOYMENT_SPECIFICATION_48" | "MASTER_BUSINESS_PLAN";
+  readonly versions: readonly AnalyticsCatalogVersion[];
+};
+
+/** One version of the metric list; defined_at is null while DefineMetric has not recorded it. */
+export type AnalyticsCatalogVersion = {
+  readonly definition_version: number;
+  readonly value_kind: "COUNT" | "RATIO";
+  readonly numerator_events: readonly AnalyticsEventType[];
+  readonly denominator_events: readonly AnalyticsEventType[] | null;
+  readonly defined_at: string | null;
+};
+
+/** One projection the platform feeds; state, state_changed_at and version are null while no row exists for it yet. */
+export type AnalyticsCatalogProjection = {
+  readonly projection_key: AnalyticsCode;
+  readonly state: "PENDING" | "CURRENT" | "STALE" | "REBUILDING" | null;
+  readonly state_changed_at: string | null;
+  readonly version: number | null;
+};
+
 /** A canonical event type of the event registry. */
 export type AnalyticsEventType = string;
 
@@ -4853,6 +4884,12 @@ export interface OperationTypes {
     readonly query: undefined;
     readonly body: RegisterRuleVersionRequest;
     readonly data: RuleVersionRegistrationResponse;
+  };
+  readonly listAnalyticsCatalog: {
+    readonly params: undefined;
+    readonly query: undefined;
+    readonly body: undefined;
+    readonly data: AnalyticsCatalogResponse;
   };
   readonly getAnalyticsMetric: {
     readonly params: { readonly metricKey: string; };
