@@ -226,6 +226,8 @@ describe('FIX-ENG-007 Part B: the unsubscribe routes over the real pipeline', ()
     const link = token(seeded.notificationId);
     const first = await post({ token: link });
     expect(first.status).toBe(200);
+    // plan section 9: never cached
+    expect(first.headers.get('cache-control')).toBe('no-store');
     expect(((await first.json()) as { data: unknown }).data).toEqual({ unsubscribed: true });
     expect(await suppressionsOf(seeded.userId)).toEqual([
       { channel: 'EMAIL', scope: 'MARKETING' },

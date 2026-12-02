@@ -72,6 +72,8 @@ operations:
     - ProposeRoleChange
     - ApproveRoleChange
     - DeclineRoleChange
+    # amendment of 2026-12-02 (FIX-ENG-007 Part B, hand-off H-4): Engagement's opt-out forward job only
+    - RecordMarketingOptOut
   # Section 8
   queries:
     - GetCurrentUserContext

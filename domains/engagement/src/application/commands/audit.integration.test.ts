@@ -16,6 +16,11 @@ import {
   useTestDatabase,
 } from '../../infrastructure/repositories/engagement.test-support.js';
 import { ENGAGEMENT_WORKFLOW_HEALTH_INSTRUMENTS } from '../queries/workflow-health.js';
+import {
+  UNSUBSCRIBE_PURPOSE,
+  issueUnsubscribeToken,
+  readUnsubscribeKeyring,
+} from '../../domain/value-objects/unsubscribe-token.js';
 import { CAMPAIGN_SEND_CONSUMER, NOTICE_CONSUMERS } from './consumers.js';
 import {
   SETTINGS,
@@ -68,7 +73,13 @@ const AUDIT_ACTIONS = Object.freeze([
   'engagement.promotional.request-recorded',
   'engagement.notification.refused-promotional',
   'engagement.promotional.settled',
+  // FIX-ENG-007 Part B
+  'engagement.unsubscribe.applied',
+  'engagement.marketing-opt-out.forwarded',
+  'engagement.marketing-opt-out.stale',
 ]);
+// the unsubscribe token's purpose claim shares the dotted shape; it is a claim, not an action
+const NOT_ACTIONS = new Set<string>([UNSUBSCRIBE_PURPOSE]);
 
 const SUBJECT_NEEDLE = 'NEEDLE-subject-wording-51ad';
 const BODY_NEEDLE = 'NEEDLE-body wording 9c2e';
@@ -91,14 +102,18 @@ describe('FIX-ENG-005: the Engagement audit inventory and the forbidden-content 
   const uow = <T>(work: (tx: Transaction) => Promise<T>) => inContext(() => inTx(work));
   const app = () => world().app;
 
-  test('the inventory: the audit actions the sources write are exactly the 25 this suite proves', () => {
+  test('the inventory: the audit actions the sources write are exactly the 28 this suite proves', () => {
     const found = new Set<string>();
     // G-ENG-005-3: the workflow health gauges share the dotted shape; they are metrics, not actions
     const metrics = new Set(ENGAGEMENT_WORKFLOW_HEALTH_INSTRUMENTS.map(({ name }) => name));
     for (const file of sources(SRC)) {
       for (const literal of literalsOf(readFileSync(file, 'utf8'))) {
         // an action has two dots (`engagement.<resource>.<verb>`); actor keys and file names have one
-        if (/^engagement\.[a-z_-]+\.[a-z_-]+$/.test(literal) && !metrics.has(literal)) {
+        if (
+          /^engagement\.[a-z_-]+\.[a-z_-]+$/.test(literal) &&
+          !metrics.has(literal) &&
+          !NOT_ACTIONS.has(literal)
+        ) {
           found.add(literal);
         }
       }
@@ -330,6 +345,51 @@ describe('FIX-ENG-005: the Engagement audit inventory and the forbidden-content 
       }),
     );
     await runJob(world().worker.sendNotificationJob);
+
+    // FIX-ENG-007 Part B: the person uses the unsubscribe link of that notice (applied); the
+    // forward to Customer & Identity fails past the stale age (stale), then succeeds (forwarded)
+    const promoted = people.at(-1) ?? '';
+    const promotionalNotice = await uow(
+      async (tx) =>
+        (
+          await tx.query<{ id: string }>(
+            `SELECT id FROM engagement.notifications
+             WHERE recipient_user_id = $1 AND message_class = 'PROMOTIONAL'`,
+            [promoted],
+          )
+        ).rows[0]?.id,
+    );
+    if (promotionalNotice === undefined) throw new Error('no promotional notice');
+    const keyring = readUnsubscribeKeyring(`k1:${Buffer.alloc(32, 0x2b).toString('base64')}`);
+    let identityDown = true;
+    const linked = newWorld(db, {
+      extra: {
+        unsubscribeLinks: { keyring, lifetimeSeconds: 3600, baseUrl: null, postUrl: null },
+        marketingOptOut: {
+          recordMarketingOptOut: () =>
+            identityDown ? Promise.reject(new Error('unavailable')) : Promise.resolve(undefined),
+        },
+      },
+    });
+    const unsubscribeToken = issueUnsubscribeToken(keyring, {
+      notificationId: promotionalNotice,
+      issuedAt: linked.now,
+      lifetimeSeconds: 3600,
+    });
+    await inContext(() => linked.app.unsubscribeFromMarketing({ token: unsubscribeToken }));
+    await inContext(() =>
+      linked.app.unsubscribeFromMarketing({ token: `${unsubscribeToken}x` }),
+    ).catch(() => undefined);
+    linked.now = new Date(linked.now.getTime() + 3_600_000);
+    await runJob(linked.worker.marketingOptOutForwardJob);
+    identityDown = false;
+    await runJob(linked.worker.marketingOptOutForwardJob);
+    // B20: the token, whole or in part, reaches no log line (applied or refused)
+    const linkedLog = JSON.stringify(linked.logs.records);
+    expect(linkedLog).toContain('engagement unsubscribe link');
+    for (const part of [unsubscribeToken, ...unsubscribeToken.split('.').slice(2), promoted]) {
+      expect(linkedLog).not.toContain(part);
+    }
 
     // every row of every actor that may write one
     const rows: AuditEventRow[] = [];

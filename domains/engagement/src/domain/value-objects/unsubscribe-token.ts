@@ -35,7 +35,7 @@ export const MAX_UNSUBSCRIBE_LINK_LIFETIME_SECONDS = 63_072_000;
 
 const KEY_ID = /^[a-z0-9]{1,16}$/;
 const BASE64URL = /^[A-Za-z0-9_-]+$/;
-const KEYRING = Symbol('engagement.unsubscribe.keyring');
+const KEYRING = Symbol('engagement:unsubscribe-keyring');
 
 interface SigningKey {
   readonly id: string;

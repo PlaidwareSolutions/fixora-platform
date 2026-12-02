@@ -232,6 +232,12 @@ Forged, tampered, truncated or re-encoded tokens, a token for another purpose or
 | G-ENG-007-5 (new)                  | A complaint about a promotional email suppresses `ALL` on `EMAIL` (FIX-ENG-006 D-11), stopping transactional email too                                                          | Stricter: less contact                                                                               | Keep; counsel M-5 item 4                                                                                     |
 | G-ENG-007-6 (new)                  | A send request has no deliver-by instant; one consumed late (after an outage) is still delivered if every recheck passes                                                        | The recheck still applies                                                                            | No field in v1; Growth may add an expiry with OD-W9-05                                                       |
 | G-ENG-007-7 (new)                  | `GetContactFacts` answers the marketing consent without the account status (H-4 item 2)                                                                                         | Part A is not built before the amendment fixes it                                                    | Fix in the amendment                                                                                         |
+| G-ENG-007-8 (Part B)               | The unsubscribe routes are not rate-limited by client address (no trusted client address, OD-SEC-002-07; no limit value, OD-SEC-002-01) | The MAC is verified before any statement; bounded body; a valid link changes nothing after its first use | Build with OD-SEC-002-07 and a decided limit |
+| G-ENG-007-9 (Part B)               | A one-click route and `ENGAGEMENT_UNSUBSCRIBE_POST_URL` were added beyond D-10 (RFC 8058 posts a form body) | No address: no link, no promotional email | Keep |
+| G-ENG-007-10 (Part B)              | ADR-0011 S3 amended for the forwarded opt-out (this plan said "No ADR") | The validator allows the port for Engagement only | Owner reviews the amendment with the pull request |
+| G-ENG-007-11 (Part B)              | H-4 item 3 (`RecordMarketingOptOut`) built in this row | n/a | Keep |
+| G-ENG-007-12 (Part B)              | The unsubscribe footer wording (OD-W9-22) | `null`: `live` refuses the email hand-off | Counsel |
+| G-ENG-007-13 (Part B)              | A second unsubscribe after a later opt-in is not forwarded again | The suppression stays: nothing promotional is sent | Decide with the lift rule (OD-ENG-001-03) |
 
 Registered at build in `docs/execution/wave-9/founder-decisions-needed.md` section 2 (d). Nothing here invents a channel switch, cap, window, lifetime, wording or cost.
 
@@ -252,3 +258,40 @@ Branch `claude/project-thread-p8kywg-b` on the FIX-GROW-004 Part A branch (#624)
 | Minor 5: any well-formed `PERMIT` is accepted whatever its `policyName`                                                                                                 | Left for H-6: the requirement that declares the policy (OD-W9-05) pins the name and the freshness; today no port answers anything but `null`                                                            |
 | Minor 6: `fixora-api` composes Engagement with the default mode `OFF`, so a staff retry of a promotional notice through the API is refused while the worker runs `test` | Left as the conservative direction; recorded here. Part B reads the same setting in the API if the retry route must agree                                                                               |
 | Minor 7: the `reject_delete_unless_erased` comment; the port kind                                                                                                       | Comment refreshed in 0134; `kind: command` kept, as every `EvaluatePolicy` port declares (Commerce, Diagnosis)                                                                                          |
+
+## 15. Part B build record (2026-12-02)
+
+Branch `claude/project-thread-p8kywg-2`, stacked on Part A (#637). Numbers at build: migration `0137_engagement-marketing-opt-out.sql`, system-actor registry version 42 (`engagement.marketing-opt-out-forward`, a job; `engagement.unsubscribe-link`, the route's actor). Both are re-derived if another row lands first.
+
+**Built as planned (D-10, D-11, D-14 to D-16).** The token (`unsubscribe-token.ts`: `v1.<key id>.<payload>.<mac>`, HMAC-SHA256, a current and an optional previous key, the MAC compared in constant time before the payload is read, the canonical payload only); `UnsubscribeFromMarketing` in one transaction (the `MARKETING` suppression per channel under derived ids, `SUPPRESSION_CREATED` for the new ones, the opt-out request, one audit row when something was applied; every refusal the one `ENGAGEMENT_UNSUBSCRIBE_LINK_INVALID`); the table `engagement.marketing_opt_out_requests` (one row per person, each mark written once, deleted only by the erasure pass, in the privacy export, retention class `engagement-marketing-opt-out-request` deferred on OD-W7-14); the job `engagement.marketing-opt-out-forward` over the `MarketingOptOut` port; Customer & Identity's `RecordMarketingOptOut`; the promotional email hand-off (marketing sender, `List-Unsubscribe` and `List-Unsubscribe-Post`, the footer and the link in the body, each refused before the address read and the spend claim when missing); the configuration category `engagement_unsubscribe` composed by `fixora-api` (verifies) and `fixora-worker` (signs); the two anonymous routes and their OpenAPI operations.
+
+**Where the build differs from sections 4 and 9** (each registered as a gap in section 12 and in `docs/execution/wave-9/founder-decisions-needed.md`):
+
+| Difference | Why | Gap |
+| --- | --- | --- |
+| No rate limit by client address on the routes | No trusted client address (OD-SEC-002-07) and no limit value (OD-SEC-002-01); a limit on a forgeable address stops nobody. The MAC check before any statement is the bound | G-ENG-007-8 |
+| A second route `POST /api/v1/engagement/unsubscribe/one-click` and the setting `ENGAGEMENT_UNSUBSCRIBE_POST_URL` | RFC 8058: a mail provider posts a form body to the address in `List-Unsubscribe`, with the token in that address | G-ENG-007-9 |
+| ADR-0011 amended ("the forwarded opt-out") | A synchronous cross-domain command is allowed only by name (S3, `PORT_COMMAND_ALLOWLIST`); section 1's "No ADR" missed it | G-ENG-007-10 |
+| `RecordMarketingOptOut` built here, on the worker's pool in its own transaction | H-4 item 3 had no owner scheduled; the job calls it while holding no transaction, so the call never waits on a connection its caller holds (P1's purpose) | G-ENG-007-11 |
+| The footer wording is `null`; `test` mode uses an interim line | Counsel's wording (OD-W9-22) | G-ENG-007-12 |
+| The command switches off only preferences last changed at or before the instant the link was used | A late or repeated forward must never undo a later opt-in the person made | section 4, D-11 |
+| The unsubscribe result is counted on `engagement.commands`; the stale age reuses the delivery settings' | No new metric or setting was needed | section 12 note |
+| The first anonymous routes that publish an error catalogue | `api.contract.test.ts` now names them, so another anonymous route that answers errors is a visible decision | none |
+
+**Hand-offs left open.** H-5 (the homeowner page behind the link, and the `marketing` row on the preferences screen); H-9 (the owner seals `ENGAGEMENT_UNSUBSCRIBE_SIGNING_KEYS` with the same value on `fixora-api` and `fixora-worker`; nothing is in a manifest); OD-W9-22 (lifetime and wording), OD-W9-23 (the marketing sender). With none of them set, no promotional email leaves and every unsubscribe request is refused alike.
+
+**Break by hand (section 10, B14 to B22), each mutation applied once and reverted:**
+
+| Id | Mutation | Failed, as it must |
+| --- | --- | --- |
+| B14 | The constant-time MAC comparison removed | `unsubscribe-token.test.ts` (forged, tampered and unknown-key cases) |
+| B15 | The expiry check removed | `unsubscribe-token.test.ts`; `apps/api/src/engagement-unsubscribe.integration.test.ts` (the expired link is no longer refused like the others) |
+| B16 | The later opt-in no longer refuses | `unsubscribe.integration.test.ts` (B16) |
+| B17 | The unsubscribe suppresses scope `ALL` | `unsubscribe.integration.test.ts` (the service notice is no longer delivered) |
+| B18 | An unknown notice answers differently | `apps/api/src/engagement-unsubscribe.integration.test.ts` (the refusals are no longer alike) |
+| B19 | The opt-out request not written with the suppression | `unsubscribe.integration.test.ts` (D-10, D-11, D-14) |
+| B20 | The token written to a log line | `audit.integration.test.ts` and `apps/api/src/engagement-unsubscribe.integration.test.ts`. A field named `token` is also redacted by the platform logger, so the mutation used another field name |
+| B21 | The erasure pass leaves the opt-out request | `unsubscribe.integration.test.ts` (D-14). Part A's B21 (`promotional_sends`) is in `promotional.integration.test.ts` |
+| B22 | A promotional email handed off without the link | `unsubscribe.integration.test.ts` (the hand-off refusals) |
+
+**Independent review (tier HIGH) and `/security-review`:** REVIEW_RECORD

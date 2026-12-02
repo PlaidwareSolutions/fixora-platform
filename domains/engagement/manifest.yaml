@@ -43,6 +43,8 @@ operations:
     - CreateReferral
     # Amendment 2026-11-25 (FIX-ENG-002; outline A-3): the inbox read mark
     - MarkNotificationRead
+    # Amendment 2026-12-02 (FIX-ENG-007 Part B; plan D-10): the marketing unsubscribe link
+    - UnsubscribeFromMarketing
   # Section 8
   queries:
     - GetNotifications
@@ -58,6 +60,8 @@ operations:
   # Section 16
   jobs:
     - SendNotification
+    # Amendment 2026-12-02 (FIX-ENG-007 Part B; plan D-11): the opt-out reaches Customer & Identity
+    - ForwardMarketingOptOut
     - RetryDelivery
     - ProcessProviderDeliveryWebhook
     - RequestReview
@@ -137,6 +141,12 @@ ports:
   - port: PromotionalContactPolicy
     provider: trust-risk
     operation: EvaluatePolicy
+    kind: command
+  # FIX-ENG-007 plan D-11 (hand-off H-4): the opt-out an unsubscribe link asked for, forwarded by
+  # the job outside any Engagement transaction; Engagement never writes `identity`
+  - port: MarketingOptOut
+    provider: customer-identity
+    operation: RecordMarketingOptOut
     kind: command
 # Repository & Workspace Specification section 6 and Architecture Constitution section 14; the same
 # for every domain. Per-domain narrowing is not defined by the specifications.
