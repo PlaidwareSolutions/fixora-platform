@@ -346,13 +346,17 @@ describe('FIX-OPS-004 Part A1: the case intake against PostgreSQL', () => {
     const consumer = consumerOf(def.consumer);
     const runId = newId();
     const campaignId = newId();
-    const event = signalFor(def, runId, { campaign_id: campaignId });
+    // the envelope is about the campaign, as Growth writes it
+    const event = {
+      ...signalFor(def, runId, { campaign_id: campaignId }),
+      aggregate_id: campaignId,
+    };
     await deliver(event, consumer);
     // the same run failing again (another code, another event) links to the working case
-    const again = signalFor(def, runId, {
-      campaign_id: campaignId,
-      failure_code: 'STEP_CONTRACT_FAULT',
-    });
+    const again = {
+      ...signalFor(def, runId, { campaign_id: campaignId, failure_code: 'STEP_CONTRACT_FAULT' }),
+      aggregate_id: campaignId,
+    };
     await deliver(again, consumer);
     const cases = await casesAbout(runId, 'CAMPAIGN_RUN');
     expect(cases).toHaveLength(1);
@@ -360,7 +364,8 @@ describe('FIX-OPS-004 Part A1: the case intake against PostgreSQL', () => {
     if (opened === undefined) throw new Error('no case');
     expect(opened).toMatchObject({ caseKind: 'CAMPAIGN', state: 'OPEN' });
     expect((await signalsOf(opened.id)).map((s) => s.effect)).toEqual(['OPENED', 'LINKED']);
-    // the case and its event name the run by reference: no campaign, no failure code, no instant
+    // the case and its event name the run by reference: no campaign and no failure code (the signal
+    // record keeps the event's id and instant, as for every signal)
     const stored = JSON.stringify([
       opened,
       await signalsOf(opened.id),

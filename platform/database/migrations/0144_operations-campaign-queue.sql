@@ -1,7 +1,7 @@
 -- 0144_operations-campaign-queue.sql (FIX-GROW-006)
 -- owner: operations
 --
--- The Operations campaign queue (plan docs/implementation/FIX-GROW-006-plan.md D-5; OD-W8-15 option
+-- The Operations campaign queue (plan docs/implementation/FIX-GROW-006-plan.md D-4; OD-W8-15 option
 -- A, adopted by the lead and reported in founder round 23: one queue per case kind "as producers
 -- exist"; OD-W9-24 A: a failed campaign run reaches a person through Operations). Growth's run
 -- failure event (CAMPAIGN_RUN_FAILED) is now published, so the CAMPAIGN kind and its queue arrive.

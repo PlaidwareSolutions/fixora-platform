@@ -16,6 +16,7 @@ import {
 } from '../../infrastructure/repositories/growth.test-support.js';
 import {
   PERMIT,
+  REASON,
   type Scheduled,
   TEST_FRESHNESS,
   UNDECIDED,
@@ -24,6 +25,7 @@ import {
   jobContext,
   job,
   newStaff,
+  staff,
   running,
   withContext,
 } from './application.test-support.js';
@@ -153,6 +155,42 @@ describe('FIX-GROW-004: the Growth jobs', () => {
     // the next run, with the outbox back, pauses and announces it once
     await runJob(good, 'evaluate');
     expect(await campaignState(good, run)).toBe('PAUSED');
+    expect(
+      (await readOutboxEvents(handle.db(), { aggregateId: run.campaignId })).filter(
+        (e) => e.event_type === 'fixora.growth.campaign_run_failed',
+      ),
+    ).toHaveLength(1);
+    const after = await readAuditEvents(handle.db(), {
+      actorId: systemActorId(EVALUATE_AUDIENCE_JOB, SYSTEM_ACTORS),
+    });
+    expect(after.filter((a) => a.resource_id === run.campaignId).map((a) => a.action)).toEqual([
+      'growth.campaign.run_failed',
+    ]);
+  });
+
+  test("FIX-GROW-006 AC-1: a campaign a staff member paused first is not the job's to fail: no event, no run-failure audit row", async () => {
+    const w = composeWorkerFor(handle.db());
+    const people = newStaff(w.scripted);
+    const run = await running(w.app, inTx, people);
+    await inTx((tx) =>
+      w.app.commands.pauseCampaign(tx, {
+        actor: staff(people.approver),
+        campaignId: run.campaignId,
+        expectedVersion: run.version,
+        reason: REASON,
+      }),
+    );
+    await runJob(w, 'evaluate');
+    await runJob(w, 'process');
+    expect(
+      (await readOutboxEvents(handle.db(), { aggregateId: run.campaignId })).map(
+        (e) => e.event_type,
+      ),
+    ).not.toContain('fixora.growth.campaign_run_failed');
+    const audit = await readAuditEvents(handle.db(), {
+      actorId: systemActorId(EVALUATE_AUDIENCE_JOB, SYSTEM_ACTORS),
+    });
+    expect(audit.filter((a) => a.resource_id === run.campaignId)).toEqual([]);
   });
 
   test('D-10: a scripted source creates the candidates of the region page by page, skips a tombstoned person, and evaluates under recorded derived keys', async () => {
@@ -241,7 +279,7 @@ describe('FIX-GROW-004: the Growth jobs', () => {
         event.event_type === 'fixora.growth.campaign_send_requested'
           ? Promise.reject(new TypeError('the send request is not a send request'))
           : real.append(tx, event),
-    } as unknown as Outbox;
+    };
     const w = composeWorkerFor(handle.db(), { consentFreshness: TEST_FRESHNESS, outbox: faulty });
     const run = await running(w.app, inTx, newStaff(w.scripted));
     const id = await eligibleRecipient(w, run);

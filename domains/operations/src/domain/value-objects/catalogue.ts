@@ -9,7 +9,7 @@
  * The kinds are those OD-W8-15 A lists whose producers are merged. The payment kind arrived with
  * Commerce's failure events (FIX-OPS-004 Part B, plan D-22; migration `operations-payment-queue`).
  * FIX-OPS-004 may add a subject type to a kind as its consumers need one. The campaign kind
- * arrived with Growth's run failure event (FIX-GROW-006, plan D-5; migration
+ * arrived with Growth's run failure event (FIX-GROW-006, plan D-4; migration
  * `operations-campaign-queue`; OD-W9-24 A).
  */
 export interface CaseKindEntry {
@@ -39,7 +39,7 @@ export const CASE_KINDS: readonly CaseKindEntry[] = Object.freeze([
   // subject is Commerce's record by reference, never an amount or a state (FIX-OPS-004 D-22)
   entry('PAYMENT', ['PAYMENT', 'PAYOUT']),
   // Growth: a campaign run a job paused on a terminal failure (CAMPAIGN_RUN_FAILED); the subject is
-  // Growth's run by reference, never a recipient or a person (FIX-GROW-006 D-5)
+  // Growth's run by reference, never a recipient or a person (FIX-GROW-006 D-4)
   entry('CAMPAIGN', ['CAMPAIGN_RUN']),
 ]);
 

@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { readFileSync } from 'node:fs';
 
 import { SYSTEM_ACTORS, systemActorId } from '@fixora/platform-events';
 import { createOutbox } from '@fixora/platform-outbox';
@@ -151,6 +152,19 @@ describe('FIX-GROW-004 D-1, D-4: the built events pass the registered contracts'
       expect(event).toMatchObject({ aggregate_type: 'Campaign', aggregate_id: paused.id });
       await expect(append(event)).resolves.toBeDefined();
     }
+  });
+
+  test('FIX-GROW-006: the registered schema admits exactly the closed run-failure codes', () => {
+    const schema = JSON.parse(
+      readFileSync(
+        new URL(
+          '../../../../../contracts/events/growth/campaign_run_failed.v1.schema.json',
+          import.meta.url,
+        ),
+        'utf8',
+      ),
+    ) as { properties: { failure_code: { enum: string[] } } };
+    expect([...schema.properties.failure_code.enum].sort()).toEqual([...RUN_FAILURE_CODES].sort());
   });
 
   test('FIX-GROW-006 D-2: a staff actor, a campaign not paused, a closed run, another run or an open code announce no failed run', () => {
