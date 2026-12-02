@@ -1307,20 +1307,7 @@ describe('the real retention registry (FD-14 statement 8)', () => {
         'engagement-erasure-intent',
         // FIX-ENG-006 D-9: the email spend guard's claims
         'engagement-email-send-claim',
-      ].map((id): [string, unknown] => [id, expect.stringContaining('OD-W7-14') as unknown]),
-      // FIX-RISK-007 D-12: the incident record waits for OD-RISK-007-01
-      ['risk-incident', expect.stringContaining('OD-RISK-007-01')],
-      ...[
-        'engagement-message-template',
-        'engagement-template-version',
-        'engagement-notification',
-        'engagement-delivery-attempt',
-        'engagement-preference-projection',
-        'engagement-suppression',
-        'engagement-review',
-        // FIX-ENG-004 D-12: the erasure tombstones
-        'engagement-erasure-intent',
-        // FIX-ENG-006 D-9: the email spend guard's claims
+        // FIX-ENG-007 D-17: the promotional send records
         'engagement-promotional-send',
       ].map((id): [string, unknown] => [id, expect.stringContaining('OD-W7-14') as unknown]),
       // FIX-RISK-007 D-12: the incident record waits for OD-RISK-007-01
