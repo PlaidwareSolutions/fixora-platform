@@ -596,7 +596,10 @@ export async function startApi(options: ApiBootstrapOptions): Promise<void> {
         completedWork: createServiceExecutionCompletedWork({ database: decisionDatabase }),
       }),
       // FIX-COM-006 Part 2: the Stripe ports, only when PAYMENT_PROVIDER=stripe
-      ...(payments === undefined ? {} : { providers: payments.providers }),
+      // FIX-HO-013 Part 2 (P2-1): the public browser key the card-entry answer carries
+      ...(payments === undefined
+        ? {}
+        : { providers: payments.providers, entryClientKey: payments.publishableKey }),
     });
     // FIX-ENG-002 (ADR-0011 S2, P1; plan D-5, D-8, D-14): the Engagement application. Its
     // ContactFacts port reads Customer & Identity's facade on the decision pool, so every send reads

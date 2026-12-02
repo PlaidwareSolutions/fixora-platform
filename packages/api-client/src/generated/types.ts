@@ -2849,11 +2849,12 @@ export type PaymentEntryResponse = {
   readonly entry: PaymentEntry;
 };
 
-/** The provider's card entry, one shape for both kinds. PROVIDER_HOSTED_FIELDS: the app opens the provider's browser library with handle (the provider's short-lived client handle, never a secret key) and, when present, provider_account (the provider account the entry belongs to: the payee's under direct charges); url is null. PROVIDER_HOSTED_PAGE: the app sends the payer to url (https, on the provider's domain), and the return is a prompt to refetch the payment, never a result; handle and provider_account are null. */
+/** The provider's card entry, one shape for both kinds. PROVIDER_HOSTED_FIELDS: the app opens the provider's browser library with client_key (the provider's public browser key, never a secret key; null when the deployment has none, and then no entry can be opened), handle (the provider's short-lived client handle, never a secret key) and, when present, provider_account (the provider account the entry belongs to: the payee's under direct charges); url is null. PROVIDER_HOSTED_PAGE: the app sends the payer to url (https, on the provider's domain), and the return is a prompt to refetch the payment, never a result; handle, provider_account and client_key are null. */
 export type PaymentEntry = {
   readonly kind: "PROVIDER_HOSTED_FIELDS" | "PROVIDER_HOSTED_PAGE";
   readonly handle: string | null;
   readonly provider_account: string | null;
+  readonly client_key: string | null;
   readonly url: string | null;
   readonly valid_until: string;
 };
