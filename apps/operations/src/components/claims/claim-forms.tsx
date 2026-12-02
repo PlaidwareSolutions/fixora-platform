@@ -168,7 +168,11 @@ function EvidenceForm({
             })
           : recordEvidence(deps, scope, claimId, chosen, id)
       }
-      done={() => 'The evidence reference is recorded.'}
+      done={() => {
+        setKind('');
+        setReference('');
+        return 'The evidence reference is recorded.';
+      }}
     >
       <label htmlFor="claim-evidence-kind">Kind of record</label>
       <select

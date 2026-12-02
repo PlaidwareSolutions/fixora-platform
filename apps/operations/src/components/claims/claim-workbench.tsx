@@ -7,7 +7,7 @@ import { useEffect, useState } from 'react';
 
 import { useServices } from '../../lib/app-context';
 import { claimScope, isUuid } from '../../lib/claims/claim-api';
-import { claimOffer, holdsPayout } from '../../lib/claims/offer';
+import { claimOffer, claimOfferFor, holdsPayout } from '../../lib/claims/offer';
 import type { ClaimRefusal } from '../../lib/claims/refusals';
 import { useClaim, useClaimDeps } from '../../lib/claims/use-claim-data';
 import { ShellContext, useShell } from '../../lib/shell-context';
@@ -39,7 +39,7 @@ export function PayoutHold({
   }
   return (
     <p className="notice" data-testid="payout-hold" data-holds="true">
-      While this claim is open, the payout of its work order is held (the current rule: any open
+      While this claim is open, the payout of its work order is held (the placeholder rule: any open
       claim holds the payout). This screen shows no payout and moves no money, and no remediation
       (rework, refund, credit or insurance) can be started from it.
     </p>
@@ -56,7 +56,9 @@ export function ClaimBody({
   readonly notice: ClaimRefusal | undefined;
 }) {
   const { claim, evidence, steps } = data;
-  const offers = claimOffer(claim.status);
+  const { permissions = [] } = useShell();
+  const allowed = claimOffer(claim.status);
+  const offers = claimOfferFor(claim.status, permissions);
   return (
     <>
       <section aria-labelledby="claim-title" data-section="claim">
@@ -129,8 +131,15 @@ export function ClaimBody({
       <section aria-labelledby="actions-title" data-section="actions">
         <h2 id="actions-title">Actions</h2>
         {notice === undefined ? null : <ClaimNotice refusal={notice} />}
-        {offers.length === 0 ? (
+        {allowed.length === 0 ? (
           <p data-testid="no-action">No action is open for a closed claim.</p>
+        ) : null}
+        {allowed.length > 0 && offers.length < allowed.length ? (
+          <p className="hint" data-testid="not-your-action">
+            {offers.length === 0
+              ? 'Your account cannot act on a claim in this state.'
+              : 'Some actions for this state are not shown: your account cannot use them.'}
+          </p>
         ) : null}
         {offers.map((action) => (
           <ClaimActionForm

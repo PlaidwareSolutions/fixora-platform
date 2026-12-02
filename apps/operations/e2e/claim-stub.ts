@@ -312,7 +312,8 @@ export class ClaimStub {
     const incidents = this.workOrders.get(wo);
     if (incidents === undefined) return err(404, 'CLAIM_WORK_ORDER_UNKNOWN');
     if (incident !== null && !incidents.includes(incident)) {
-      return err(409, 'CLAIM_INCIDENT_MISMATCH');
+      const known = [...this.workOrders.values()].some((list) => list.includes(incident));
+      return known ? err(409, 'CLAIM_INCIDENT_MISMATCH') : err(404, 'CLAIM_INCIDENT_UNKNOWN');
     }
     this.counter += 1;
     const now = new Date().toISOString();
@@ -352,7 +353,7 @@ export class ClaimStub {
         kind === 'WORK_ORDER'
           ? this.workOrders.has(reference)
           : [...this.workOrders.values()].some((list) => list.includes(reference));
-      if (!known) return err(422, 'CLAIM_EVIDENCE_REFERENCE_UNKNOWN');
+      if (!known) return err(422, 'CLAIM_EVIDENCE_REFERENCE_UNKNOWN', { kind });
       if (
         kind === 'INCIDENT' &&
         !(this.workOrders.get(c.work_order_id) ?? []).includes(reference)
@@ -370,11 +371,8 @@ export class ClaimStub {
         recorded_at: new Date().toISOString(),
       };
       c.evidence.push(evidence);
+      // only the first reference moves the claim (and its version); a later one changes neither
       if (c.status === 'OPEN') this.move(c, 'EVIDENCE_GATHERING');
-      else {
-        c.version += 1;
-        c.updated_at = evidence.recorded_at;
-      }
       return ok({ claim: this.view(c), evidence }, 201);
     }
     if (body.expected_version !== c.version) return err(409, 'VERSION_CONFLICT');

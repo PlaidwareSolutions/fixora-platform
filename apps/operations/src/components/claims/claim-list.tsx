@@ -4,6 +4,7 @@ import { StateView } from '@fixora/staff-shell';
 import Link from 'next/link';
 import { useEffect, useState } from 'react';
 
+import { CLAIM_OPEN_PERMISSION, holdsAny } from '../../lib/access';
 import { useServices } from '../../lib/app-context';
 import {
   CLAIM_STATUSES,
@@ -61,7 +62,13 @@ function OpenById() {
   );
 }
 
-function OpenClaimForm({ onBlock }: { readonly onBlock: (refusal: ClaimRefusal) => void }) {
+function OpenClaimForm({
+  onBlock,
+  onOpened,
+}: {
+  readonly onBlock: (refusal: ClaimRefusal) => void;
+  readonly onOpened: () => void;
+}) {
   const deps = useClaimDeps();
   const [opened, setOpened] = useState<string | undefined>(undefined);
   const [workOrder, setWorkOrder] = useDraft(`${OPEN_SCOPE}:work-order`);
@@ -91,7 +98,7 @@ function OpenClaimForm({ onBlock }: { readonly onBlock: (refusal: ClaimRefusal) 
         id="claim-open"
         reportAs="open_claim"
         title="Open a claim on a work order"
-        statement="This opens a claim of damage, injury or defective work on the work order, optionally naming one of its incidents. No category, amount or text is taken. While the claim is open, the payout of the work order is held (the current rule: any open claim holds the payout); no block, suspension or notification follows."
+        statement="This opens a claim of damage, injury or defective work on the work order, optionally naming one of its incidents. No category, amount or text is taken. While the claim is open, the payout of the work order is held (the placeholder rule: any open claim holds the payout); no block, suspension or notification follows."
         valid={isUuid(wo) && (inc === '' || isUuid(inc))}
         send={() => openClaim(deps, wo, inc)}
         done={(data) => {
@@ -99,6 +106,7 @@ function OpenClaimForm({ onBlock }: { readonly onBlock: (refusal: ClaimRefusal) 
           setIncident('');
           // a link, not a redirect: the person moves when they choose (no programmatic navigation)
           setOpened(data.claim_id);
+          onOpened();
           return 'The claim is open.';
         }}
       >
@@ -240,9 +248,12 @@ export function ClaimList() {
         claim case links to its claim.
       </p>
       <OpenById />
-      <ShellContext.Provider value={{ ...shell, staleLists: offline, readingAgain: false }}>
-        <OpenClaimForm onBlock={setBlocked} />
-      </ShellContext.Provider>
+      {holdsAny(shell.permissions ?? [], CLAIM_OPEN_PERMISSION) ? (
+        // opening does not depend on the list, so only a lost connection switches it off (D-3)
+        <ShellContext.Provider value={{ ...shell, staleLists: offline, readingAgain: false }}>
+          <OpenClaimForm onBlock={setBlocked} onOpened={refresh} />
+        </ShellContext.Provider>
+      ) : null}
     </>
   );
 }

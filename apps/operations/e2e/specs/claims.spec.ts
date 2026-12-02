@@ -346,3 +346,78 @@ test('an unknown claim says so, from the server’s code', async ({ page }) => {
   await axe(page);
   noViolations(cs);
 });
+
+test('open a claim with no incident: incident_id is null and the list shows the new claim', async ({
+  page,
+}) => {
+  const cs = new ClaimStub();
+  cs.workOrders.set(workOrderId(2), []);
+  await enter(page, cs, '/ops/claims');
+  await expect(page.getByTestId('claim-list-empty')).toBeVisible();
+  await panel(page, 'claim-open').getByLabel('Work order identifier').fill(workOrderId(2));
+  await confirm(page, 'claim-open');
+  await expect(page.getByTestId('opened-claim')).toBeVisible();
+  await expect(page.locator('[data-section="claim-list"] tbody tr')).toHaveCount(1);
+  expect(posts(cs).map((r) => r.body)).toEqual([
+    { work_order_id: workOrderId(2), incident_id: null },
+  ]);
+  noViolations(cs);
+});
+
+test('a reader alone is not offered the open form or any claim action', async ({ page }) => {
+  const cs = new ClaimStub();
+  cs.claims = [stubClaim(1, { status: 'REVIEW', version: 3 })];
+  await enter(page, cs, '/ops/claims', meWith(['risk.claim.read']));
+  await expect(page.locator('[data-section="claim-list"] tbody tr')).toHaveCount(0);
+  await expect(panel(page, 'claim-open')).toHaveCount(0);
+  await page.goto(workbench(1));
+  await expect(status(page)).toHaveText('In review');
+  await expect(page.getByTestId('not-your-action')).toBeVisible();
+  await expect(page.locator('[data-section="actions"] [data-action]')).toHaveCount(0);
+  await axe(page);
+  expect(posts(cs)).toHaveLength(0);
+  noViolations(cs);
+});
+
+test('the opener’s withdrawal is refused and shown; a withdrawal without a fresh sign-in is sent again with the same key', async ({
+  page,
+}) => {
+  expectConsoleErrors(REFUSED_STATUS);
+  const cs = new ClaimStub();
+  cs.claims = [stubClaim(1, { status: 'OPEN', openedBy: ME_ID }), stubClaim(2, { status: 'OPEN' })];
+  await enter(page, cs, workbench(1));
+  await confirm(page, 'claim-withdraw');
+  await expect(refusal(page)).toHaveAttribute('data-refusal', 'withdrawal_separation');
+  expect(cs.find(claimId(1))?.status).toBe('OPEN');
+
+  cs.recentSignIn = false;
+  await page.goto(workbench(2));
+  await expect(status(page)).toHaveText('Open');
+  await confirm(page, 'claim-withdraw');
+  await expect(page.locator('[data-state="recent_sign_in_required"]')).toBeVisible();
+  cs.recentSignIn = true;
+  await signInWithEmailCode(page);
+  await confirm(page, 'claim-withdraw');
+  await decided(page, 'withdrawn');
+  const sent = cs.requestsTo(new RegExp(`${claimId(2)}/withdrawal$`));
+  expect(sent).toHaveLength(2);
+  expect(sent[1]?.key).toBe(sent[0]?.key);
+  expect(cs.find(claimId(2))?.status).toBe('CLOSED');
+  noViolations(cs);
+});
+
+test('an unknown incident reference is refused with its own text', async ({ page }) => {
+  expectConsoleErrors(REFUSED_STATUS);
+  const cs = new ClaimStub();
+  cs.workOrders.set(workOrderId(1), []);
+  cs.claims = [stubClaim(1, { status: 'EVIDENCE_GATHERING', version: 2 })];
+  await enter(page, cs, workbench(1));
+  const evidence = panel(page, 'claim-evidence');
+  await evidence.getByLabel('Kind of record').selectOption('INCIDENT');
+  await evidence.getByLabel('Its identifier').fill(incidentId(9));
+  await confirm(page, 'claim-evidence');
+  await expect(refusal(page)).toHaveAttribute('data-refusal', 'evidence_reference_unknown');
+  await expect(refusal(page)).toContainText('no record of that kind');
+  await expect(evidence.getByLabel('Its identifier')).toHaveValue(incidentId(9));
+  noViolations(cs);
+});

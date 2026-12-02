@@ -35,7 +35,7 @@ The row is DONE when Part 2 merges.
 | D-3 | Data | The list and the claim are read on open, refresh, tab visible and back online; a failed re-read keeps what is shown, says so and switches actions off; offline and a read in flight switch actions off (amendment A-43) | A timer |
 | D-4 | What is offered | `claimOffer(status)` in `src/lib/claims/offer.ts`: `OPEN` evidence, withdraw; `EVIDENCE_GATHERING` evidence, submit for review, withdraw; `REVIEW` decide; `DECISION` the remediation step; `REMEDIATION` close; `CLOSED` nothing. A test ties it to the domain's chain. The server decides every command | Offering every command always |
 | D-5 | Confirmation and versions | The shared `ActionPanel`: the effect first, nothing sent before Confirm, fields locked, the expected version from the last read, the panel keyed by it; `VERSION_CONFLICT` and every state refusal re-read | |
-| D-6 | Payout and remediation (AC-2) | While the claim is not `CLOSED` the screen says: "While this claim is open, the payout of its work order is held (the current rule: any open claim holds the payout). This screen shows no payout and moves no money." The remediation step's statement says it records only that the claim moved to its remediation step and that no rework, refund, credit or insurance action exists here. No money or payout control exists | Hiding the remediation step (the claim could never close: every claim passes it) |
+| D-6 | Payout and remediation (AC-2) | While the claim is not `CLOSED` the screen says: "While this claim is open, the payout of its work order is held (the placeholder rule: any open claim holds the payout). This screen shows no payout and moves no money." The remediation step's statement says it records only that the claim moved to its remediation step and that no rework, refund, credit or insurance action exists here. No money or payout control exists | Hiding the remediation step (the claim could never close: every claim passes it) |
 | D-7 | Outcome and references | The outcome code is typed and checked against the server's pattern; evidence is a kind (`WORK_ORDER`, `INCIDENT`) and an id checked as a uuid; open takes a work order id and an optional incident id. Nothing else is taken (no free text: OD-W6-16) | A pick list (none exists: G-OPSW-009-1) |
 | D-8 | Refusals | `src/lib/claims/refusals.ts`: a closed id, an effect and plain text per claim code (not found, transition, conflict, evidence already recorded or unknown, incident unknown or mismatched, work order unknown, outcomes not approved, outcome not listed, decision and withdrawal separation, input source unavailable); the generic codes fall back to the review mapping (deny by default) | Server prose |
 | D-9 | Power actions | Decide, close and withdraw: on `AUTH_RECENT_SIGN_IN_REQUIRED` the shared notice and the gate's sign-in, the typed outcome kept, the same key resent (FIX-OPSW-007 D-10) | |
@@ -70,9 +70,23 @@ Part 2 (complaints, incidents); claims policy, categories and targets (OD-W6-16)
 | Access and navigation | `CLAIM_*_PERMISSION` and the "Claims" entry in `src/lib/access.ts`; `ClaimsOnly` in `src/components/require-permission.tsx`; the home link; the nine ids in `src/lib/server/forwarded-operations.ts` |
 | Case link (D-10) | `src/components/cases/case-workspace.tsx` |
 | Unit and contract tests | `src/lib/claims/*.test.ts` (offer tied to the domain chain, refusals, bodies), `src/components/claims/claim-workbench.test.tsx`, `src/components/cases/cases.test.tsx` (the link), `src/lib/seed.contract.test.ts` (the four keys: declared once, `platform_admin` only, no household cell; each operation's key in the contract), `src/lib/access.test.ts`, `src/lib/source-scan.test.ts` |
-| Browser suite | `e2e/claim-stub.ts`, `e2e/specs/claims.spec.ts` (11 tests, axe on the list and the workbench) |
+| Browser suite | `e2e/claim-stub.ts`, `e2e/specs/claims.spec.ts` (15 tests, axe on the list and the workbench) |
 
 Deviations from section 3, adopted under the standing rule:
 
 - **D-1.** A new claim is not opened by a redirect: the source scan forbids programmatic navigation, so the list shows a link to the claim it just opened.
 - **D-9 wording.** The decide and withdraw statements say that the opener is refused in Production: the server relaxes both separations in Development and Staging (`relaxesProductionRules`).
+- **D-4 by key.** Each form is shown only to a holder of its route's key (`ACTION_KEY`, tied to the contract by `offer.test.ts`): open on `risk.claim.open`, decide on `risk.claim.decide`, the rest on `risk.claim.progress`. A person whose keys allow nothing in the state is told so. Presentation only.
+- **D-3 on the list.** Opening a claim does not depend on the list, so only a lost connection switches the open form off; a successful open reads the list again.
+
+### Review record (HIGH, independent)
+
+No critical or high finding. Medium: the unknown-reference text named a work order for an unknown incident (now neutral); the claim keys did not gate the forms (now they do). Low, all applied: an exact forward-step check in `offer.test.ts`; the stub's unknown incident on open, the evidence refusal's `kind` and the version of a later evidence reference now match the server; the list re-reads after an open; the evidence fields clear after a recorded reference; "the placeholder rule" in the payout statement. Four browser tests added (open with no incident, a reader alone, the withdrawal's separation and fresh sign-in, an unknown incident reference).
+
+### Hand-breaks (each caught, then restored)
+
+1. `REVIEW` also offers withdraw: `offer.test.ts`, `claim-workbench.test.tsx` fail.
+2. A step sends `expected_version + 1`: `claim-api.test.ts` fails.
+3. The payout hold only while `OPEN`: five unit tests fail.
+4. `withdrawClaim` dropped from the forwarded list: `source-scan.test.ts` fails.
+5. The step-up notice not raised: the browser test of the decision's fresh sign-in fails.

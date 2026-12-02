@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 
 import { CLAIM_STATUSES } from './claim-api';
-import { STEP_TARGET, claimOffer, holdsPayout } from './offer';
+import { ACTION_KEY, STEP_TARGET, claimOffer, claimOfferFor, holdsPayout } from './offer';
 
 /**
  * The offers (FIX-OPSW-009 D-4) and the contract test that holds them to the Trust & Risk claim
@@ -36,14 +36,16 @@ describe('the claim offers (D-4)', () => {
         expect(STEP_TARGET[action], `${status} ${action}`).toBe(chain[chain.indexOf(status) + 1]);
       }
     }
-    // every state but CLOSED offers the step to the next one (EVIDENCE_GATHERING through review)
-    expect(chain.slice(1).map((s) => claimOffer(s).length > 0)).toEqual([
-      true,
-      true,
-      true,
-      true,
-      false,
-    ]);
+    // every state from EVIDENCE_GATHERING to REMEDIATION offers the step to the next one, exactly
+    for (const status of chain.slice(1, -1)) {
+      const next = chain[chain.indexOf(status) + 1];
+      const forward = claimOffer(status).filter(
+        (a) => a !== 'withdraw' && a !== 'evidence' && STEP_TARGET[a] === next,
+      );
+      expect(forward, status).toHaveLength(1);
+    }
+    // OPEN moves on by its first evidence
+    expect(claimOffer('OPEN')).toContain('evidence');
   });
 
   it('withdrawal is offered exactly where the domain allows it', () => {
@@ -68,5 +70,36 @@ describe('the claim offers (D-4)', () => {
   it('a closed claim offers nothing and is the only state that does not hold the payout (D-6)', () => {
     expect(claimOffer('CLOSED')).toEqual([]);
     expect(CLAIM_STATUSES.filter((s) => !holdsPayout(s))).toEqual(['CLOSED']);
+  });
+});
+
+describe('the offers by key (D-4; presentation only, the server authorises each command)', () => {
+  it('names the contract key of each action', () => {
+    const contract = readFileSync(join(ROOT, 'contracts', 'api', 'openapi.yaml'), 'utf8');
+    const OPERATION = {
+      evidence: 'recordClaimEvidence',
+      review: 'submitClaimForReview',
+      decide: 'decideClaim',
+      remediation: 'startClaimRemediation',
+      close: 'closeClaim',
+      withdraw: 'withdrawClaim',
+    } as const;
+    for (const [action, operation] of Object.entries(OPERATION)) {
+      const at = contract.indexOf(`operationId: ${operation}\n`);
+      expect(at, operation).toBeGreaterThan(-1);
+      expect(/risk\.claim\.[a-z]+/.exec(contract.slice(at, at + 2500))?.[0]).toBe(
+        ACTION_KEY[action as keyof typeof OPERATION],
+      );
+    }
+  });
+
+  it('offers only what the state allows and the list holds a key for', () => {
+    expect(claimOfferFor('REVIEW', ['risk.claim.read', 'risk.claim.progress'])).toEqual([]);
+    expect(claimOfferFor('REVIEW', ['risk.claim.decide'])).toEqual(['decide']);
+    expect(claimOfferFor('EVIDENCE_GATHERING', ['risk.claim.progress'])).toEqual([
+      'evidence',
+      'review',
+      'withdraw',
+    ]);
   });
 });

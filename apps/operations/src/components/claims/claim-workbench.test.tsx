@@ -14,11 +14,17 @@ import { ClaimBody } from './claim-workbench';
  * version conflict are proved in the browser suite (`e2e/specs/claims.spec.ts`).
  */
 const noop = (): void => undefined;
+const ALL_KEYS = ['risk.claim.read', 'risk.claim.progress', 'risk.claim.decide'];
 const ME = '0c1d2e3f-4a5b-4c6d-8e7f-000000900901';
 
 function body(
   data: ReturnType<typeof detail>,
-  options: { stale?: boolean; reading?: boolean; notice?: ClaimRefusal } = {},
+  options: {
+    stale?: boolean;
+    reading?: boolean;
+    notice?: ClaimRefusal;
+    permissions?: readonly string[];
+  } = {},
 ): string {
   const { services } = testServices(scriptedProvider(), CONFIGURED);
   const deps = { drafts: services.drafts } as unknown as ClaimDeps;
@@ -29,7 +35,7 @@ function body(
         userId: ME,
         staleLists: options.stale,
         readingAgain: options.reading,
-        permissions: ['risk.claim.read'],
+        permissions: options.permissions ?? ALL_KEYS,
       }}
     >
       <ClaimBody
@@ -164,5 +170,23 @@ describe('actions off while the read is stale or in flight (D-3)', () => {
     const markup = body(detail({ status: 'DECISION' }), options);
     expect(markup).toContain('Review and confirm');
     expect(enabledConfirms(markup)).toBe(0);
+  });
+});
+
+describe('the actions by the person’s keys (D-4)', () => {
+  it('a reader alone is offered nothing and told why; a decider is offered the decision only', () => {
+    const read = body(detail({ status: 'REVIEW' }), { permissions: ['risk.claim.read'] });
+    expect(read).not.toContain('data-action=');
+    expect(read).toContain('Your account cannot act on a claim in this state.');
+    expect(read).not.toContain('data-testid="no-action"');
+    const progress = body(detail({ status: 'EVIDENCE_GATHERING' }), {
+      permissions: ['risk.claim.read', 'risk.claim.decide'],
+    });
+    expect(progress).not.toContain('data-action=');
+    const decide = body(detail({ status: 'REVIEW' }), {
+      permissions: ['risk.claim.read', 'risk.claim.decide'],
+    });
+    expect(has(decide, 'claim-decide')).toBe(true);
+    expect(decide).not.toContain('not-your-action');
   });
 });

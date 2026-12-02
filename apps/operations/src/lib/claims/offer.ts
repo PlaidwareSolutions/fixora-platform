@@ -20,6 +20,22 @@ const OFFER: Readonly<Record<ClaimStatus, readonly ClaimAction[]>> = Object.free
 
 export const claimOffer = (status: ClaimStatus): readonly ClaimAction[] => OFFER[status];
 
+/** The key whose holder is offered each action (FIX-OPSW-009 D-4; the contract's route keys). */
+export const ACTION_KEY: Readonly<Record<ClaimAction, string>> = Object.freeze({
+  evidence: 'risk.claim.progress',
+  review: 'risk.claim.progress',
+  decide: 'risk.claim.decide',
+  remediation: 'risk.claim.progress',
+  close: 'risk.claim.progress',
+  withdraw: 'risk.claim.progress',
+});
+
+/** What the state allows and the person's list holds a key for. Presentation only. */
+export const claimOfferFor = (
+  status: ClaimStatus,
+  permissions: readonly string[],
+): readonly ClaimAction[] => OFFER[status].filter((a) => permissions.includes(ACTION_KEY[a]));
+
 /** The state each step moves a claim to (the withdrawal and the decision named apart). */
 export const STEP_TARGET: Readonly<Record<ClaimAction, ClaimStatus>> = Object.freeze({
   evidence: 'EVIDENCE_GATHERING',

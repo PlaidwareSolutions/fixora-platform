@@ -87,7 +87,7 @@ const CLAIM_COPY: Readonly<Record<ClaimRefusalId, RefusalCopy>> = Object.freeze(
   },
   evidence_reference_unknown: {
     title: 'That reference was not found',
-    body: 'The server found no work order with that identifier. Check it. What you typed is kept; nothing was recorded.',
+    body: 'The server found no record of that kind with that identifier. Check the kind and the identifier. What you typed is kept; nothing was recorded.',
   },
   incident_unknown: {
     title: 'That incident was not found',
