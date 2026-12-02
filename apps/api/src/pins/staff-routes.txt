@@ -154,6 +154,7 @@ proposeOpsManualAction
 proposeRoleChange
 rebuildAnalyticsProjection
 reconcilePayment
+reconcilePayout
 recordBackgroundCheck
 recordClaimEvidence
 recordCustomerSignoff
@@ -197,6 +198,8 @@ startComplaintInvestigation
 startCredentialVerification
 startHumanReview
 startMatching
+streamOpsCaseEvents
+streamOpsQueueEvents
 submitClaimForReview
 suspendTechnician
 suspendUser

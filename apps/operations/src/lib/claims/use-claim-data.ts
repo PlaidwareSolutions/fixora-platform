@@ -21,6 +21,8 @@ import type { ClaimRefusal } from './refusals';
  * while the browser is offline (amendment A-43). Nothing is cached anywhere else.
  */
 
+const CLAIM_LOAD = Object.freeze({ name: 'claim_load_failed', route: '/ops/claims' });
+
 export const useClaimDeps = (): ClaimDeps | undefined => useReviewDeps();
 
 export type Loaded<T> =
@@ -63,15 +65,22 @@ function useRefreshTriggers(refresh: () => void): boolean {
   return offline;
 }
 
-/** One read that may be repeated; the latest answer wins, a failure after a success is `stale`. */
-function useRead<T>(
+/**
+ * One read that may be repeated; the latest answer wins, a failure after a success is `stale`. Shared
+ * by the complaint and incident screens (FIX-OPSW-009 Part 2).
+ */
+export function useRead<T>(
   read: ((deps: ClaimDeps) => Promise<ClaimResult<T>>) | undefined,
+  report: { readonly name: string; readonly route: string } = CLAIM_LOAD,
 ): ReadState<T> {
   const deps = useClaimDeps();
   const { reporter } = useServices();
-  const [state, setState] = useState<Loaded<T>>({ phase: 'loading' });
+  // each answer is held with the read it answers: when the read changes (another state, work order
+  // or id), an earlier answer, or one still arriving for the earlier read, is never shown for it
+  type Read = typeof read;
+  const [held, setHeld] = useState<{ readonly of: Read; readonly loaded: Loaded<T> } | undefined>();
+  const [answered, setAnswered] = useState<{ readonly of: Read; readonly tick: number }>();
   const [tick, setTick] = useState(0);
-  const [answered, setAnswered] = useState(-1);
   const latest = useRef(0);
   const refresh = useCallback(() => {
     setTick((value) => value + 1);
@@ -83,31 +92,34 @@ function useRead<T>(
     const run = ++latest.current;
     void read(deps).then((result) => {
       if (run !== latest.current) return;
-      setAnswered(tick);
+      setAnswered({ of: read, tick });
       if (result.ok) {
-        setState({ phase: 'ready', data: result.data });
+        setHeld({ of: read, loaded: { phase: 'ready', data: result.data } });
         return;
       }
       const { refusal } = result;
       reporter.report({
         kind: 'error',
-        name: 'claim_load_failed',
-        route: '/ops/claims',
+        name: report.name,
+        route: report.route,
         state: refusal.id,
         correlationId: refusal.reference,
       });
-      setState((previous) =>
-        previous.phase === 'ready'
-          ? { phase: 'ready', data: previous.data, stale: refusal }
-          : { phase: 'failed', refusal },
+      setHeld((previous) =>
+        previous?.of === read && previous.loaded.phase === 'ready'
+          ? { of: read, loaded: { phase: 'ready', data: previous.loaded.data, stale: refusal } }
+          : { of: read, loaded: { phase: 'failed', refusal } },
       );
     });
-  }, [deps, read, tick, reporter]);
+  }, [deps, read, tick, reporter, report]);
 
   return {
-    state,
+    state: held !== undefined && held.of === read ? held.loaded : { phase: 'loading' },
     refresh,
-    busy: deps !== undefined && read !== undefined && answered !== tick,
+    busy:
+      deps !== undefined &&
+      read !== undefined &&
+      !(answered?.of === read && answered.tick === tick),
     offline,
   };
 }

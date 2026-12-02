@@ -1,0 +1,31 @@
+[
+  {
+    "event_id": "0f6a9a3e-6c2b-4f0e-9b1a-000000400012",
+    "event_type": "fixora.operations.manual_action_executed",
+    "event_version": 1,
+    "aggregate_type": "ManualAction",
+    "aggregate_id": "6b7c8d9e-0f1a-4b2c-8d3e-000000400701",
+    "occurred_at": "2026-12-02T15:00:01.000Z",
+    "recorded_at": "2026-12-02T15:00:01.040Z",
+    "actor_type": "user",
+    "actor_id": "3f2a1b0c-9d8e-4f7a-8b6c-000000400501",
+    "market_id": null,
+    "correlation_id": "7c1d3e5f-2a4b-4c6d-8e0f-000000400012",
+    "causation_id": null,
+    "payload": {
+      "manual_action_id": "6b7c8d9e-0f1a-4b2c-8d3e-000000400701",
+      "ops_case_id": "0c1d2e3f-4a5b-4c6d-8e7f-000000400101",
+      "action_kind": "EXAMPLE_KIND",
+      "target_type": "EXAMPLE_RECORD",
+      "target_id": "1a2b3c4d-5e6f-4a7b-8c9d-000000400801",
+      "state": "SUCCEEDED",
+      "execution_operation_id": "5a6b7c8d-9e0f-4a1b-8c2d-000000400901",
+      "outcome_code": "APPLIED",
+      "action_version": 4
+    },
+    "metadata": {
+      "producer": "operations",
+      "schema": "fixora.operations.manual_action_executed.v1"
+    }
+  }
+]

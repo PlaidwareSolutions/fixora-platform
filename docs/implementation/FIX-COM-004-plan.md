@@ -495,3 +495,5 @@ Break by hand (re-review): the `NOT_APPLIED` comparison removed, the conflict re
 - the claim's `beforeSend` check withholds the send when the intent was closed first.
 
 Tests are in `commands.integration.test.ts`, under "two overlapping advances". No status changes.
+
+**Pointer (2026-12-02): `EvaluatePayouts` built by FIX-COM-002 Part 9** (`docs/implementation/FIX-COM-002-plan.md`, Part 9, on its branch): it runs inside the `commerce.reconcile-payments` job. `ReleaseEligiblePayouts` stays not built (OD-W6-07 A) and `RetryFailedPayout` waits on OD-COM-003-03.

@@ -288,7 +288,7 @@ No ADR: no technology, deployable, queue or vendor; the new ports are depth 1 ov
 | P3-D9 | **Events** (FIX-COM-004's, built here because their producers are) | Registered at version 1, `CONFIDENTIAL`, retention `delivered-outbox-event`, aggregate `Payout`: **`PAYOUT_ELIGIBLE`** (`markPayoutEligible`), **`PAYOUT_HELD`** (`placePayoutHold`), **`PAYOUT_RELEASED`** (`confirmPayoutRelease`), **`PAYOUT_FAILED`** (`failPayoutRelease`). Payload: `payout_id`, `payment_id`, `payee_organization_id`, `amount` (ADR-0018 M-7 object), `payout_state`; `occurred_at` the payout's `state_changed_at`. Never a provider reference, a fee, a reason or a payee reference. `requestPayoutRelease` is `NO_EVENT` (section 9 names no event for a pending ask, as `requestCapture`). **`PAYOUT_PAID` stays `pending`** and `confirmPayoutPaid` stays `PART_2`: its only source is a later provider fact (G-COM-002-8), and a schema with no writer is a guess (FIX-COM-004 D-4) | Registering `PAYOUT_PAID` now; an event for the release request (none is catalogued) |
 | P3-D10 | **Authorization** (ADR-0012) | Two keys in `0118`: `payout.evaluate`, `payout.release` (platform keys, `platform_admin` only, the spec names no other role); both staff power actions (`POWER_ACTIONS` +2). The staff read takes the existing `payment.staff-read` (the same staff holders; no third key) | A contractor or technician key (OD-W6-20 A: payout status reads for them are `GetTechnicianEarnings`, not built here) |
 | P3-D11 | **Staff read** | `GET /api/v1/manage/payouts/{payoutId}` (`getPayoutAsStaff`, `payment.staff-read`): the payout (ids, amount, share, processing fee, state, version, times) and its release intents (operation id, resolution, item). No provider reference or payee reference | |
-| P3-D12 | **`EvaluatePayouts` job** | **Not built now.** No payout can exist in any environment (G-COM-002-6), so the job would find nothing; and run from `fixora-worker` it needs the composition of the policy and block-state ports there. It is built with payout creation, under the same command (`evaluatePayoutEligibility` with a system actor), and is never a release | Wiring an empty job now |
+| P3-D12 | **`EvaluatePayouts` job** | **Built by Part 9 (2026-12-02, below).** Earlier text: **Not built now.** No payout can exist in any environment (G-COM-002-6), so the job would find nothing; and run from `fixora-worker` it needs the composition of the policy and block-state ports there. It is built with payout creation, under the same command (`evaluatePayoutEligibility` with a system actor), and is never a release | Wiring an empty job now |
 | P3-D13 | **Actors** | No new system actor: the release's after-commit advance writes under `commerce.provider-answer`, whose registry description is "applies a provider's answer to Fixora's own call after the command committed" (D-5); evaluations and releases are a person's | A payout-specific actor (a registry bump for the same role) |
 | P3-D14 | **Composition** | `fixora-api` composes the block-state port over Trust & Risk's reader on the decision pool, and declares `commerce.payout-release`; `fixora-worker` declares the policy. **No provider is composed** (OD-W6-17): evaluation runs (every payout would be `PAYEE_STATUS`- or rule-blocked anyway), release refuses before any write | |
 | P3-D15 | **Retention, specification, register** | Two deferred retention classes, `commerce-payee-provider-reference` (`CONFIDENTIAL`) and `commerce-payout-release-intent` (`CONFIDENTIAL`), blocked by OD-W6-14. A dated Commerce amendment (sections 7, 9, 11, 14, 15). Register: OD-W6-07 built; G-COM-004-2 built (the read); G-COM-004-3 half built (missing facts unknown; the Trust & Risk claim read stays open); new G-COM-002-6, G-COM-002-7, G-COM-002-8; OD-COM-002-03 extended | |
@@ -530,3 +530,66 @@ Commerce `payouts.integration.test.ts`, "Part 7": the created report ahead of it
 
 - No person's `READ` or `CONFIRM` for a payout item (a bound `getPayoutStatus` read; a staff confirmation of a fact that needs one).
 - `EvaluatePayouts` (P3-D12). FIX-COM-002 stays IN PROGRESS.
+
+---
+
+# Part 8: a person reads or confirms a release call (`ReconcilePayout`; G-COM-002-8, last piece; 2026-12-02)
+
+## P8-1. Check before building (Part 7 stacked under this)
+
+- A release whose call ended unknown, or whose lost answer a webhook or a read settled, opens one item and stays open (Parts 3, 5 and 6). `ResolveReconciliationItem` refuses an item whose release is still open (`INTENT_OPEN`), and nothing else could settle it: the payout stayed `RELEASE_PENDING` for good.
+- `ReconcilePayment` (FIX-COM-002 D-6) is the pattern: `READ` after the commit, `CONFIRM` by a staff member through the FIX-COM-003 rules. `confirmPayoutRelease` and `failPayoutRelease` already take a confirmer.
+- `resolvePaymentCall` (platform payments) reads any money call bound to its operation, a payout through `getPayoutStatus`. It settles only a call whose outcome is unknown or whose lease lapsed; a call the provider answered `PENDING` is not open to it.
+
+## P8-2. Decisions
+
+| # | Decision | Chosen | Rejected |
+| --- | --- | --- | --- |
+| P8-D1 | **Command and route** | `ReconcilePayout`: `POST /api/v1/manage/payouts/{payoutId}/reconcile`, body `expected_version` (the payout's), `operation_id`, `action` (`READ` or `CONFIRM`), `reason`. Permission `payment.reconcile`, staff, a power action (two factors, a sign-in within 15 minutes), as `reconcilePayment`. Never the payer of the payment, never a member of the payee company, for both actions | A second permission; folding payouts into the payment route (its path and version are the payment's) |
+| P8-D2 | **`READ` sends nothing** | Audited in the request; after the commit `advancePayoutRelease` runs with `read`: Fixora's call record is read as the sweep reads it. Never claimed: one `PROVIDER_CALL_NOT_SENT` item, the intent open. Unknown: the provider's record is read bound to that call, with the payee's account as its scope; what it settles goes through the advance's rule, so a read-settled fact keeps its item for `CONFIRM` and nothing moves. A read the provider cannot answer settles nothing. It writes under the person who asked | A `READ` that re-sends `createPayout` (a payout is released by `ReleasePayout` only, OD-W6-07 A) |
+| P8-D3 | **`CONFIRM`** | Under the release intent's lock: the call record must hold a confirmed or declined fact that needs a person. The source is Commerce's record of the webhook for this payout's payment, or the reconciliation item for a read. `confirmPayoutRelease` or `failPayoutRelease` runs with the person as confirmer: `RELEASED` or `FAILED`, the intent `APPLIED`, the item resolved by that person, the move handed over under that person. A fact the rules refuse moves nothing and hands the intent over (`result: RECONCILIATION`) | Setting a state by hand |
+| P8-D4 | **Refusals** | `COMMERCE_PROVIDER_NOT_CONFIGURED` with no provider composed; `COMMERCE_PAYOUT_NOT_FOUND`; `COMMERCE_INTENT_NOT_FOUND` when the operation is not this payout's release; `COMMERCE_RECONCILIATION_NOT_APPLICABLE` with `RESOLVED`, `OPEN` (still unknown), `NOTHING_TO_CONFIRM`, `NOT_CONFIRMABLE`, `EVENT_NOT_RECORDED` | |
+| P8-D5 | **Audit** | `payout.reconcile.read` and `payout.reconcile.confirm`, each with the reason and the operation id; the confirmation adds the item, the confirmer, the result and the provider event when a webhook is the source. No amount or provider reference | |
+| P8-D6 | **A replayed key** | A replayed `READ` reads again under the same person and sends nothing; a replayed `CONFIRM` runs nothing | |
+
+## P8-3. Acceptance mapped to tests
+
+- Commerce `payouts.integration.test.ts`, "Part 8": `READ` then `CONFIRM` (`RELEASED` under the person, the item resolved by that person, both audit rows, nothing sent again, a second `CONFIRM` refused); a declined read then `CONFIRM` (`FAILED`); a read that settles nothing or that the provider cannot answer (`CONFIRM` refused `OPEN`, nothing moves); a `READ` of a release never sent (one item, no provider call); refusals (another payout's operation, a stale version, an unknown action, a payee member, a pending call).
+- API `routes/commerce.test.ts`: `READ` answers 202 and reads after the commit under the person, `CONFIRM` answers 200 with no step, a replay reads again; the route takes no amount. `commerce-matrix.integration.test.ts`: the eighteenth row (staff with two factors and a recent sign-in only). Pins: `routes.txt`, `staff-routes.txt`, `power-actions.txt`. OpenAPI: `reconcilePayout`, `ReconcilePayoutRequest`, `result` on `PayoutCommandResponse`; 390 operations.
+
+## P8-4. Still open
+
+- **A release the provider answered `PENDING` and never reported on** (register G-COM-002-10): `READ` cannot settle it, because the platform's bound read settles only an unknown call (ADR-0019 PC-5). The sweep hands it to a person after 10 minutes and a late webhook is still applied. Reading a pending call by its reference needs an ADR-0019 amendment.
+- `EvaluatePayouts` (P3-D12). FIX-COM-002 stays IN PROGRESS.
+
+---
+
+# Part 9: the `EvaluatePayouts` job (P3-D12; 2026-12-02)
+
+## P9-1. Check before building (facts read on `origin/main` after Part 8, #662)
+
+- Part 4 creates each payout `NOT_ELIGIBLE` and nothing evaluated it but a person, one payout at a time (`EvaluatePayoutEligibility`, P3-D5). FIX-COM-004 lists the job `EvaluatePayouts` (its primary flow 4); P3-D12 deferred it to "with payout creation".
+- The evaluation needs the release rule (the declared policy `commerce.payout-release`, read from Trust & Risk) and the payee's block state (Trust & Risk). `fixora-worker` composed neither for Commerce: both adapters lived in `apps/api` only.
+- OD-W6-07 option A: a person releases each payout. `requestPayoutRelease` refuses a non-person actor, and `sources.test.ts` holds that no job reaches it.
+
+## P9-2. Decisions
+
+| # | Decision | Chosen | Rejected |
+| --- | --- | --- | --- |
+| P9-D1 | **Where it runs** | Inside the `commerce.reconcile-payments` job of `fixora-worker`, after the payment and payout sweeps of the same run, under that job's actor (`commerce.reconcile-payments`). A run the earlier sweeps report interrupted does not start it. Its counts join the run summary with the prefix `evaluation_` | A new queue job and trigger (a second schedule for the same cadence); the `reconcile-provider-facts` job (it reads the provider; this job reads Fixora's records only) |
+| P9-D2 | **What one evaluation does** | One transaction per payout: load it (moved meanwhile: counted `evaluation_already_evaluated`), read the inputs of P3-D3, evaluate. **Eligible:** `markPayoutEligible` then `placePayoutHold`, saved on the version read, `PAYOUT_ELIGIBLE` and `PAYOUT_HELD` handed to the outbox, one audit row `payout.eligibility.evaluate` with the rule's name and version, under the job's actor. **Not eligible:** nothing moves and nothing is written; the reasons are counted (`evaluation_reason_<reason>`) | An audit row for each not-eligible pass (one row per payout per run, for nothing that changed; the person's command still audits its own evaluation) |
+| P9-D3 | **The rule is asked last** | The other inputs are evaluated first with no rule; only a payout they all hold for asks Trust & Risk for the rule version. No active version: `RELEASE_RULE_UNCONFIGURED`, nothing moves | Asking the policy for every payout on every run |
+| P9-D4 | **It never releases** | The job ends at `HOLD`. It imports no release path; the source scan of P3-D8 still holds one caller of `requestPayoutRelease` | A `ReleaseEligiblePayouts` job (OD-W6-07 A) |
+| P9-D5 | **Batches** | `listPayoutsAwaitingEvaluation`: payouts in the machine's initial state by id, 100 a run, after the id the last run stopped at. The position is kept in memory only: a restart or another replica starts from the first again, which repeats an evaluation and changes nothing. A batch shorter than the limit ends the walk; the next run starts from the first | A stored cursor (a table for a position that is safe to lose) |
+| P9-D6 | **Failures** | A write conflict is counted (`evaluation_conflict`) and the payout is looked at on a later run. Any other error is counted `evaluation_failed`, logged by code with no id, and fails the run after the batch finishes; one payout's failure does not stop the others. An unreadable block state is such a failure: the payout stays `NOT_ELIGIBLE` | Stopping the batch at the first error |
+| P9-D7 | **Worker composition** | `fixora-worker` builds Commerce's policy and risk-hold ports from the Trust & Risk facade on its decision pool, with the declared policies it already holds. Without them (a test composing no evaluation) the ports fail closed as before | Importing the API's composition modules into the worker |
+
+## P9-3. Acceptance mapped to tests
+
+- Commerce `payouts.integration.test.ts`, "Part 9": an eligible payout is held under the job's actor with both events and the audit row; a payout whose inputs do not hold stays put and the reasons are counted; no rule version; an unreadable risk hold is a counted failure and the payout stays; batches walk by id, start again after the end, and stop before a run when asked.
+- Worker `commerce-worker.integration.test.ts`: the job's summary carries `evaluation_examined`; with the Trust & Risk reads composed a created payout is held by a job run; an interrupted run.
+- `transaction-required.test.ts`: 64 repository methods. `sources.test.ts`: no state literal in the repository (the query binds the machine's initial state).
+
+## P9-4. Still open
+
+- G-COM-002-10 (a pending release never reported on), G-COM-002-7 (payee onboarding), F-6 and OD-COM-003-03 (`FAILED` has no exit, so no `RetryFailedPayout`). FIX-COM-002 stays IN PROGRESS.

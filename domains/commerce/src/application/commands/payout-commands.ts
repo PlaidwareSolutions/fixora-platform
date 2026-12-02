@@ -146,7 +146,7 @@ export async function getPayoutAsStaff(
 export async function releaseRuleOf(
   runtime: PayoutRuntime,
   payout: Payout,
-  actor: UserActor,
+  actor: UserActor | { readonly type: 'system'; readonly id: string },
 ): Promise<PayoutReleaseRule | null> {
   if (runtime.policy === undefined) return null;
   let decision;
@@ -157,7 +157,7 @@ export async function releaseRuleOf(
       scope: { geography: {} },
       context: { payout_id: payout.id },
       operationId: runtime.newId(),
-      actor: { type: 'user', id: actor.userId },
+      actor: 'userId' in actor ? { type: 'user', id: actor.userId } : actor,
     });
   } catch (error) {
     if (isAppError(error) && error.code === 'POLICY_UNRESOLVED' && isNoActiveVersion(error)) {
@@ -236,7 +236,7 @@ export async function eligibilityFactsOf(
   });
 }
 
-async function loadPayoutForStaff(
+export async function loadPayoutForStaff(
   runtime: PayoutRuntime,
   tx: Transaction,
   id: string,
@@ -256,7 +256,7 @@ const eligibilityDto = (result: EligibilityResult) =>
         : { policy_name: result.rule.policyName, policy_version: result.rule.policyVersion },
   });
 
-async function auditPayout(
+export async function auditPayout(
   runtime: PayoutRuntime,
   tx: Transaction,
   input: {
@@ -291,11 +291,15 @@ export interface PayoutCommandData {
   readonly eligibility?: ReturnType<typeof eligibilityDto>;
   /** The provider call the release asked for. */
   readonly request?: { readonly operation_id: string; readonly status: 'WAITING' };
+  /** `ReconcilePayout` CONFIRM: what the confirmed fact did. */
+  readonly result?: 'APPLIED' | 'ALREADY_APPLIED' | 'RECONCILIATION';
 }
 
 /** The follow-up of a release: the intent the route advances after the commit. */
 export interface PayoutFollowUp {
   readonly operationId: string;
+  /** Part 8: a person's READ; nothing is sent, the provider's record of the call is read. */
+  readonly read?: boolean;
 }
 
 export interface PayoutCommandResult {

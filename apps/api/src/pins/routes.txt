@@ -294,6 +294,7 @@ proposeOpsManualAction
 proposeRoleChange
 rebuildAnalyticsProjection
 reconcilePayment
+reconcilePayout
 recordBackgroundCheck
 recordClaimEvidence
 recordCustomerConcern
@@ -368,6 +369,8 @@ startCredentialVerification
 startHumanReview
 startMatching
 startWork
+streamOpsCaseEvents
+streamOpsQueueEvents
 submitClaimForReview
 submitContractorCredential
 submitDiagnosticCase
@@ -381,6 +384,8 @@ syncExternalCatalog
 takeOverServiceRequest
 testIntegration
 triageComplaint
+unsubscribeFromMarketing
+unsubscribeFromMarketingOneClick
 updateCommunicationPreference
 updateContractorProfile
 updateMarket

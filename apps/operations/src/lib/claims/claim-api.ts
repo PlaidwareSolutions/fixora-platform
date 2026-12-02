@@ -53,7 +53,8 @@ export const OUTCOME_PATTERN = /^[A-Z][A-Z0-9_]{0,63}$/;
 export const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 export const isUuid = (text: string): boolean => UUID.test(text);
 
-function readWith<T>(
+/** One read of a Trust & Risk staff route (claims, complaints, incidents: FIX-OPSW-009). */
+export function readWith<T>(
   deps: ClaimDeps,
   send: (correlationId: string) => Promise<ApiResult<T>>,
 ): Promise<ClaimResult<T>> {
@@ -93,7 +94,8 @@ const isExpiredForCommand = (answer: ApiResult<unknown>): boolean =>
   !(!answer.ok && answer.failure.kind === 'api' && answer.failure.code === RECENT_SIGN_IN_CODE) &&
   isExpiredAnswer(answer);
 
-async function submit<T>(
+/** One confirmed Trust & Risk command (claims, complaints, incidents: FIX-OPSW-009). */
+export async function submit<T>(
   deps: ClaimDeps,
   scope: string,
   body: unknown,
@@ -117,7 +119,7 @@ async function submit<T>(
   return { ok: false, refusal: claimRefusalOf(outcome.failure) };
 }
 
-const keyed = (intent: Intent) => ({
+export const keyed = (intent: Intent) => ({
   idempotencyKey: intent.idempotencyKey,
   correlationId: intent.correlationId,
 });

@@ -69,6 +69,15 @@ import {
   releasePayoutCommand,
 } from '../application/commands/payout-commands.js';
 import {
+  type ReconcilePayoutInput,
+  reconcilePayoutCommand,
+} from '../application/commands/payout-reconcile.js';
+import {
+  type PayoutEvaluationRun,
+  type PayoutEvaluationSummary,
+  createEvaluatePayoutsSweep,
+} from '../application/commands/payout-evaluation.js';
+import {
   RECONCILE_ACTIONS,
   type ReconcilePaymentInput,
   type ResolveReconciliationItemData,
@@ -314,8 +323,11 @@ export type {
   PayoutCommandInput,
   PayoutCommandResult,
   PayoutDto,
+  PayoutEvaluationRun,
+  PayoutEvaluationSummary,
   PayoutFollowUp,
   ReconcilePaymentInput,
+  ReconcilePayoutInput,
   ReleasePayoutInput,
   StaffPayoutDto,
   RefundDto,
@@ -394,6 +406,14 @@ export interface CommerceApplication {
       tx: Transaction,
       input: ReleasePayoutInput,
     ) => Promise<PayoutCommandResult>;
+    /**
+     * FIX-COM-002 Part 8 (G-COM-002-8): a person's `READ` or `CONFIRM` for one release's provider
+     * call; nothing is sent and no state is set by hand.
+     */
+    readonly reconcilePayout: (
+      tx: Transaction,
+      input: ReconcilePayoutInput,
+    ) => Promise<PayoutCommandResult>;
   };
   /**
    * G-COM-002-1 (plan D-1, D-2): `PreparePaymentEntry`, the payer's card entry. It takes no
@@ -405,12 +425,13 @@ export interface CommerceApplication {
   };
   /**
    * FIX-COM-002 Part 3 (P3-D7): the follow-up of a release, run once its transaction committed,
-   * outside any transaction. Idempotent and re-runnable; a replayed key passes `noResend`.
+   * outside any transaction. Idempotent and re-runnable; a replayed key passes `noResend`. Part 8:
+   * a READ's follow-up (`followUp.read`) sends nothing and writes under the person who asked.
    */
   readonly payoutCalls: {
     readonly advance: (
       followUp: PayoutFollowUp,
-      options?: { readonly noResend?: boolean },
+      options?: { readonly noResend?: boolean; readonly resolverUserId?: string },
     ) => Promise<AdvanceOutcome>;
   };
   /**
@@ -487,6 +508,12 @@ export interface CommerceApplication {
      * the provider sweep. Reads the provider, never sends a call, and releases nothing.
      */
     readonly createCapturePayouts: (run?: PayoutCreationRun) => Promise<PayoutCreationSummary>;
+    /**
+     * FIX-COM-002 Part 9 (`EvaluatePayouts`): evaluates each payout still `NOT_ELIGIBLE` and holds
+     * the eligible ones for a person's release. It never releases and never calls a provider.
+     * Without the policy and risk ports composed, nothing is eligible.
+     */
+    readonly evaluatePayouts: (run?: PayoutEvaluationRun) => Promise<PayoutEvaluationSummary>;
   };
   /**
    * FIX-COM-004 Part 2 (P2-D4, P2-D8): `ProcessProviderWebhook`, the `PaymentWebhookRecorder` the
@@ -578,14 +605,27 @@ export function composeCommerceApplication(deps: CommerceApplicationDeps): Comme
       evaluatePayoutEligibility: (tx, input) =>
         evaluatePayoutEligibilityCommand(payoutRuntime, tx, input),
       releasePayout: (tx, input) => releasePayoutCommand(payoutRuntime, tx, input),
+      reconcilePayout: (tx, input) => reconcilePayoutCommand(payoutRuntime, tx, input),
     } satisfies CommerceApplication['commands']),
     payoutCalls: Object.freeze({
-      advance: (followUp: PayoutFollowUp, options: { readonly noResend?: boolean } = {}) =>
-        advancePayoutRelease(payoutRuntime, followUp.operationId, {
-          ...(options.noResend === true ? { noResend: true } : {}),
-          // P3-D13: what the after-commit step writes is the system actor's
-          actor: PROVIDER_ANSWER_ACTOR,
-        }),
+      advance: (
+        followUp: PayoutFollowUp,
+        options: { readonly noResend?: boolean; readonly resolverUserId?: string } = {},
+      ) =>
+        followUp.read === true
+          ? advancePayoutRelease(payoutRuntime, followUp.operationId, {
+              read: true,
+              // a staff READ's advance writes under that person (as the payment READ does)
+              actor:
+                options.resolverUserId === undefined
+                  ? PROVIDER_ANSWER_ACTOR
+                  : { type: 'user', id: options.resolverUserId },
+            })
+          : advancePayoutRelease(payoutRuntime, followUp.operationId, {
+              ...(options.noResend === true ? { noResend: true } : {}),
+              // P3-D13: what the after-commit step writes is the system actor's
+              actor: PROVIDER_ANSWER_ACTOR,
+            }),
     }),
     providerCalls: Object.freeze({
       advance: (
@@ -651,6 +691,7 @@ export function composeCommerceApplication(deps: CommerceApplicationDeps): Comme
       },
       reconcileProviderFacts: (run?: ProviderSweepRun) =>
         reconcileProviderFactsSweep(runtime, run, payoutRuntime),
+      evaluatePayouts: createEvaluatePayoutsSweep(payoutRuntime),
       createCapturePayouts: (run?: PayoutCreationRun) =>
         createCapturePayoutsSweep(payoutRuntime, run),
     }),

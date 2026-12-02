@@ -1,6 +1,10 @@
 'use client';
 
-import type { OpsCaseViewResponse } from '@fixora/api-client';
+import type {
+  OpsCaseViewResponse,
+  StatusStreamEvent,
+  StreamingApiClient,
+} from '@fixora/api-client';
 import Link from 'next/link';
 import { useCallback, useEffect, useState } from 'react';
 
@@ -20,6 +24,8 @@ import {
 import { OPS_ESCALATION_REASONS } from '../../lib/reason-codes';
 import { caseStateLabel } from '../../lib/queues/filters';
 import { ShellContext, useShell } from '../../lib/shell-context';
+import { useLiveRefresh, useStreamOpener } from '../../lib/use-live-refresh';
+import { LiveStatus } from '../live-status';
 import { shortRef, when } from '../review/labels';
 import { NotForRealData } from '../review/not-for-real-data';
 import { AuditHistorySection } from './audit-history';
@@ -82,6 +88,18 @@ export function CaseDetails({
                   data-testid="claim-link"
                 >
                   Open the claim workbench
+                </Link>
+              </>
+            ) : null}
+            {c.subject_type === 'COMPLAINT' ? (
+              // FIX-OPSW-009 Part 2 D-18: a route, no call; the complaint page checks its own key
+              <>
+                {' '}
+                <Link
+                  href={`/ops/complaints/${encodeURIComponent(c.subject_id)}`}
+                  data-testid="complaint-link"
+                >
+                  Open the complaint workbench
                 </Link>
               </>
             ) : null}
@@ -227,6 +245,19 @@ export function CaseWorkspace({ caseId }: { readonly caseId: string }) {
     refreshAge();
   }, [refreshCase, refreshActions, refreshTimeline, refreshAge]);
   const deps = useCaseDeps();
+  // FIX-OPSW-014 D-8: the case's stream, opened once the first read answered; it only reads the
+  // case and its manual actions again
+  const openCaseStream = useCallback(
+    (api: StreamingApiClient, onEvent: (event: StatusStreamEvent) => void) =>
+      api.openStatusStream('streamOpsCaseEvents', { params: { caseId }, onEvent }),
+    [caseId],
+  );
+  const live = useLiveRefresh({
+    open: useStreamOpener(deps?.api, openCaseStream, state.phase === 'ready'),
+    refresh,
+    busy,
+    route: '/ops/cases',
+  });
   const shell = useShell();
   const { reporter, session, notices } = useServices();
   const [notice, setNotice] = useState<CaseRefusal | undefined>(undefined);
@@ -292,12 +323,14 @@ export function CaseWorkspace({ caseId }: { readonly caseId: string }) {
           onClick={() => {
             shell.retryAccess?.();
             refresh();
+            live.reconnect();
             if (offer.assign) staff.refresh();
           }}
         >
           Refresh
         </button>
       </p>
+      <LiveStatus state={live.state} />
       {offline ? (
         <p className="notice" role="status" data-testid="offline">
           You are offline. Every action is switched off; the case is read again when you are back

@@ -66,7 +66,9 @@ export type SystemOperation =
   | 'GrantPropertyAccess'
   | 'EraseUser'
   // FIX-ID-008 (plan D-4): no production key until OD-ID-008-01 names a verifier
-  | 'VerifyContactAddress';
+  | 'VerifyContactAddress'
+  // FIX-ENG-007 (hand-off H-4 item 3): Engagement's opt-out forward job only
+  | 'RecordMarketingOptOut';
 
 /**
  * Test-only (D10): a registry and per-operation keys that replace the production ones, in the

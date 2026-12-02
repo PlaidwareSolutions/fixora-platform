@@ -514,3 +514,24 @@ Recorded under the delegated authority of the engineering lead for spec amendmen
 - **To a person.** Any other payout fact opens one reconciliation item naming the payout, the event and the operation, and moves nothing: an unknown fact, one that needs confirmation, a rule refusal, a report about a payout not yet released, a failure reported after the release, or a disagreement with what was applied.
 - **Event.** `PAYOUT_PAID` version 1 is registered, with the five fields of the other payout events and `payout_state: PAID`.
 
+---
+
+# Amendment 2026-12-02: FIX-COM-002 Parts 6 to 8 (payout release reconciliation; sections 7, 9, 14 and 15)
+
+Recorded under the delegated authority of the engineering lead for spec amendments (`docs/implementation/FIX-COM-002-plan.md`, decisions P6-D1 to P6-D3, P7-D1 to P7-D3 and P8-D1 to P8-D6), ADR-0019 (PC-5, PC-5a option B, PC-7, PC-9) and ADR-0021 (SC-6, SC-7). The text above is unchanged; this amendment adds to it.
+
+- **Job `ReconcilePayments`, payout half.** After the payment half, unresolved release requests older than 10 minutes are advanced from Fixora's call record only. A release never sent, or still pending, opens one reconciliation item and stays open; an answered call is applied. Nothing is sent.
+- **Job `ReconcileProviderFacts` and payouts.** A payout fact held at receipt is re-joined to its release and applied with the rules of `ProcessProviderWebhook`.
+- **Section 7: `ReconcilePayout` (Mutation).** The payout half of `ReconcilePayment`, for one release request. A staff member with two factors within 15 minutes, never the payer and never a member of the payee company, asks for a `READ` or gives a `CONFIRM`, with a reason. `READ` sends nothing: after the commit an unknown release call is read from the provider's own record, bound to that call. `CONFIRM` applies a fact that a read or a recorded webhook established for a lost answer: `RELEASED` or `FAILED`, the release request resolved, its reconciliation item closed by that person. Nobody sets a payout state by hand. Route `POST /api/v1/manage/payouts/{payoutId}/reconcile`, permission `payment.reconcile`; the expected version is the payout's.
+- **Section 15.** `payout.reconcile.read` and `payout.reconcile.confirm`, each with the reason and the operation id; the confirmation adds the item, the confirmer, the result and the provider event when a webhook is its source.
+- **Not built (register G-COM-002-10).** A release the provider answered `PENDING` and never reported on is not settled by a `READ`.
+
+---
+
+# Amendment 2026-12-02: FIX-COM-002 Part 9 (the `EvaluatePayouts` job; section 14)
+
+Recorded under the delegated authority of the engineering lead for spec amendments (`docs/implementation/FIX-COM-002-plan.md`, decisions P9-D1 to P9-D7) and OD-W6-07 option A. The text above is unchanged; this amendment adds to it.
+
+- **Job `EvaluatePayouts`.** It runs inside each run of `ReconcilePayments`, after its sweeps. Each payout still `NOT_ELIGIBLE` is evaluated with the inputs and the rule of `EvaluatePayoutEligibility`, 100 a run. An eligible payout moves to `ELIGIBLE` and then `HOLD` in one transaction, with `PAYOUT_ELIGIBLE`, `PAYOUT_HELD` and one audit row `payout.eligibility.evaluate` under the job's system actor. A payout that is not eligible is left as it is and nothing is written.
+- **It never releases.** A held payout waits for a person's `ReleasePayout`. `ReleaseEligiblePayouts` stays not built.
+- **Fail closed.** No active release rule, or a block state that cannot be read, leaves the payout `NOT_ELIGIBLE`.

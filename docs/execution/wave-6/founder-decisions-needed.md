@@ -419,6 +419,8 @@ Not a founder decision by itself. A payout pays one payee share less the capture
 
 **Built 2026-12-02 by FIX-COM-002 Part 4 (on its branch; `docs/implementation/FIX-COM-002-plan.md` P4-D1 to P4-D7).** A pass of the `commerce.reconcile-provider-facts` job reads the provider's record of each confirmed capture by its reference, records the provider's card fee and creates the payout `NOT_ELIGIBLE`. It fails closed to one `PAYOUT_NOT_CREATED` item for a person, with no payout, when the provider shows another amount, when the payee share does not exceed the fee (F-6, open), or when the fee is still unreadable 24 hours after the capture. Nothing becomes eligible or is released by it. **Still open:** no environment composes a provider or has an active fee version, so no capture and no payout exists yet; a `PAYOUT_NOT_CREATED` item has no retry command; `EvaluatePayouts` (P3-D12) and G-COM-002-8 follow.
 
+**`EvaluatePayouts` built 2026-12-02 by FIX-COM-002 Part 9 (on its branch; plan P9-D1 to P9-D7).** Each run of the `commerce.reconcile-payments` job evaluates the payouts still `NOT_ELIGIBLE` and holds the eligible ones for a person. It never releases (OD-W6-07 A).
+
 **Seen by technicians since FIX-TECH-013 (on its branch):** while no payout exists, every completed job on `/earnings` reads "No payout recorded yet"; the screen's payout words were tested against payouts built through the repositories only (plan section 0).
 
 **Seen by contractor administrators since FIX-CON-010 (on its branch):** while no payout exists, `/payouts` reads "No payout recorded yet" and offers no export; the amounts, states and the export were tested against payouts built through the repositories and mocked answers only (plan section 0).
@@ -436,6 +438,12 @@ Not a founder decision. The release's own answer is applied by its after-commit 
 **Sweep built 2026-12-02 by FIX-COM-002 Part 6 (on its branch; plan P6-D1 to P6-D3).** The `commerce-reconcile-payments` job now also advances unresolved payout releases record-only: a release never sent or still pending past 10 minutes opens one item and stays open; an answered call is applied from the record. **Still open:** the re-join of a held payout fact, and a person's `READ` or `CONFIRM` for a payout item.
 
 **Re-join built 2026-12-02 by FIX-COM-002 Part 7 (on its branch; plan P7-D1 to P7-D3).** The provider sweep now re-joins a payout fact held at receipt to its release and applies it with the rules the webhook recorder uses. **Still open:** a person's `READ` or `CONFIRM` for a payout item.
+
+**Person's READ and CONFIRM built 2026-12-02 by FIX-COM-002 Part 8 (on its branch; plan P8-D1 to P8-D6).** `ReconcilePayout` (`POST /api/v1/manage/payouts/{payoutId}/reconcile`, permission `payment.reconcile`, staff with two factors and a recent sign-in, never the payer or a payee member): `READ` sends nothing and reads the provider's record of an unknown release call after the commit; `CONFIRM` applies a fact that needs a person through the payout rules (`RELEASED` or `FAILED`) and closes the item. **G-COM-002-8 is built.** What remains is G-COM-002-10 below.
+
+### G-COM-002-10 A release the provider answered `PENDING` and never reported on cannot be settled by a read (lead item; raised by the FIX-COM-002 Part 8 plan, P8-4)
+
+Not a founder decision. `createPayout` answers `PENDING` (ADR-0021 SC-7) and a webhook settles it. If no webhook ever arrives, the sweep opens one `PROVIDER_OUTCOME_UNKNOWN` item after 10 minutes and the release stays open; a late webhook is still applied. A person's `READ` cannot settle it: `resolvePaymentCall` reads only a call whose outcome is unknown or whose lease lapsed (ADR-0019 PC-5), and `ResolveReconciliationItem` refuses an item whose release is open. **Remedy:** an ADR-0019 amendment that lets a bound read by the recorded reference settle a `PENDING` money call, then the same `READ`. **Precondition of live keys, not of the Staging switch-on:** the provider retries a webhook for days, and the kept-fact sweep re-joins a late one.
 
 ### G-COM-002-9 An unknown customer-reference outcome holds the payer with no reconciliation item and no staff close (lead item; raised by the G-COM-002-1 build and its review). **Blocks live keys.**
 

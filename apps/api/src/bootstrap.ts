@@ -91,6 +91,7 @@ import {
 import { createEventRedeliveries } from './composition/event-redeliveries.js';
 import { composeIntelligenceRoutes } from './composition/intelligence.js';
 import { createPlatformRecordReads } from './composition/platform-records.js';
+import { createLocalStatusNotifier } from '@fixora/platform-realtime';
 import { composeGrowthPorts } from './composition/growth.js';
 import {
   COMMERCE_DECIDED_VALUE_POLICIES,
@@ -119,6 +120,10 @@ import {
 } from './composition/engagement.js';
 import { composeEcosystem } from './composition/ecosystem.js';
 import { composeEmailWebhook, emailProviderSection } from './composition/email-webhook.js';
+import {
+  composeUnsubscribeLinks,
+  engagementUnsubscribeSection,
+} from './composition/engagement-unsubscribe.js';
 import { composePayments, paymentsSection } from './composition/payments.js';
 import {
   composeDiagnosis,
@@ -253,10 +258,13 @@ export async function startApi(options: ApiBootstrapOptions): Promise<void> {
       optionalStorageSection,
       privacyExportSection,
       emailProviderSection,
+      engagementUnsubscribeSection,
       paymentsSection,
     ],
   });
   const settings = apiSettingsFrom(config.api, config.runtime.APP_ENV);
+  // FIX-ENG-007 D-10: refused here, before anything opens, when the sealed keys are malformed
+  const unsubscribeLinks = composeUnsubscribeLinks(config.engagement_unsubscribe);
   // FIX-COM-006 Part 2 (P2-D9, P2-D10; ADR-0021): the payment provider, refused here before anything
   // opens when `PAYMENT_PROVIDER=stripe` and a key is missing, malformed or live; with `unselected`
   // (the default) nothing is composed and Commerce keeps COMMERCE_PROVIDER_NOT_CONFIGURED
@@ -605,6 +613,8 @@ export async function startApi(options: ApiBootstrapOptions): Promise<void> {
       telemetry,
       outbox,
       contactFacts: createEngagementContactFactsAdapter(identityFacade),
+      // FIX-ENG-007 D-10: the keyring that verifies an unsubscribe link; absent, every link is refused
+      ...(unsubscribeLinks === undefined ? {} : { unsubscribeLinks }),
     });
     // FIX-ECO-002 (plan D-9, D-10, D-17): the Ecosystem staff application on the request pool. No
     // partner adapter is composed (OD-W10-03 A); the credential variables are read by name only from
@@ -723,6 +733,12 @@ export async function startApi(options: ApiBootstrapOptions): Promise<void> {
           // pool, no cross-domain call (ADR-0011 P1). No escalation reason exists until the owner
           // names the list (OD-OPS-002-01), so every escalation is refused
           operations: {
+            // FIX-OPSW-014 D-2, D-4: the queue and case streams exist only where this process has its
+            // stream settings; one process-local notifier (a change made in another process is seen
+            // at the next `sync`, G-OPSW-014-1)
+            ...(settings.stream === undefined
+              ? {}
+              : { stream: { notifier: createLocalStatusNotifier() } }),
             application: composeOperationsApplication({
               database,
               logger,

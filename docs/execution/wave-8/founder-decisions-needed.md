@@ -745,6 +745,7 @@ Raised by `docs/implementation/FIX-OPS-004-plan.md` (2026-11-30). No founder, le
 - **Gap.** `MANUAL_ACTION_PROPOSED`, `MANUAL_ACTION_EXECUTED` and `MANUAL_ACTION_FAILED` have no command that publishes them (FIX-OPS-002 Part 2, G-OPS-002-1); `SLA_AT_RISK` has nothing to publish while no SLA target exists (OD-W8-05 B). A signal linked to a case publishes nothing: the catalog has no event for it.
 - **What would close it.** FIX-OPS-002 Part 2 registers the three manual-action events with the commands that write them; the row that records the FD-15 values registers `SLA_AT_RISK`. An event for a link needs the catalog (not proposed).
 - **Placeholder (as built).** The four stay `pending` in `contracts/events/registry.json`; the link is recorded on the case (`operations.ops_case_signals`) and audited.
+- **Narrowed 2026-12-02 (FIX-OPS-004 Part C, plan section 11.7).** The three manual-action events are registered and written by the proposal and the recorded finish of the execution. `SLA_AT_RISK` and the link event remain as above.
 
 ### G-OPS-004-3 A suspended technician's open work reaches no case (lead; raised by the FIX-OPS-004 plan, D-4; FIX-SUP-004 H-4)
 
@@ -993,7 +994,7 @@ Raised by `docs/implementation/FIX-OPS-006-plan.md` (2026-12-02). No founder, le
 - **Placeholder (as built).** A payment case's timeline shows the payment events recorded after Part B merged; the work order's entries are unchanged.
 - **Also recorded (adopted under the owner's standing rule; the owner may reopen).** D-21: a failed payout opens its own case about the payout, not its payment; a claim opens its own case about the claim, not its work order. D-22: the queue is named "Payments" on the Operations screen. FIX-OPS-004 stays IN PROGRESS after Part B: G-OPS-004-2's three manual-action events are this row's (FIX-OPS-002's record hands them back) and are built as Part C after FIX-OPS-006 (plan section 11.6). G-OPS-004-5's job-schedule half (FD-15) does not hold the row.
 
-## 31. Raised at planning: FIX-OPSW-009 (complaint/claim workbench, Part 1: claims)
+## 31. Raised at planning: FIX-OPSW-009 (complaint/claim workbench, Part 1: claims; Part 2: complaints and incidents)
 
 ### G-OPSW-009-1 No approved claim outcome list (owner list; raised by `docs/implementation/FIX-OPSW-009-plan.md`, F4, D-7)
 
@@ -1006,3 +1007,45 @@ Raised by `docs/implementation/FIX-OPS-006-plan.md` (2026-12-02). No founder, le
 - **Gap.** The payout hold is Commerce's, from `CLAIM_OPENED` (FIX-COM-004). No staff read tells the claim workbench whether, or which, payout is held for its work order.
 - **What would close it.** A Commerce staff read of a work order's payout and its holds, shown on the claim workbench (FIX-OPSW-008 is the natural owner of the screen).
 - **Placeholder (as built).** While the claim is not `CLOSED` the screen states the current rule (any open claim holds the payout) without a figure, and that it moves no money.
+
+## 29. Raised at planning: FIX-OPSW-014 (realtime queue refresh)
+
+Plan: `docs/implementation/FIX-OPSW-014-plan.md`. OD-W8-20 A is adopted (notices, then an authoritative read; no polling interval). Nothing here is a founder, legal or commercial value.
+
+### G-OPSW-014-1 Notices do not cross processes (lead; plan D-4)
+
+- **Gap.** The notifier is process-local (FIX-API-006 D7). A case the worker's intake opens or links, or a command another API replica served, sends no notice to this process's streams.
+- **What would close it.** The Redis fan-out behind the same port, with the API's Redis connection, in its own change.
+- **Placeholder (as built).** Such a change is seen at the next `sync` (every reconnect, at the latest when the stream's lifetime ends), on Refresh, on focus and on `online`.
+
+### G-OPSW-014-2 Live refresh is off until an environment sets its three stream values (owner; plan D-2)
+
+- **Gap.** The two stream routes are mounted only where the API process has `API_SSE_HEARTBEAT_MS`, `API_SSE_MAX_LIFETIME_MS` and `API_SSE_MAX_STREAMS`. No environment sets them, and none is set by this change.
+- **What the owner sets, per environment.** The heartbeat (at least 1000 ms, below the idle timeout of the edge in front of the API and of the Operations application); the stream lifetime (at least 10000 ms, longer than the heartbeat; the longest a change made in another process stays unseen on an untouched screen, G-OPSW-014-1); the most open streams per API process (at least 1; one per open queue or case screen).
+- **Placeholder (as built).** Without them the routes do not exist, the application's server answers "no stream", and the screens work as before, by Refresh, focus and reconnection.
+
+### G-OPSW-014-3 The stream is unproven through a deployed edge (lead; plan D-11)
+
+- **Gap.** The pass-through of the application's server is proven on loopback only.
+- **What would close it.** In the first environment that sets the three values: one `changed` event seen in the browser before the stream ends.
+
+### G-OPSW-014-4 A dormant environment is asked once per screen opening (lead)
+
+- **Placeholder (as built).** One request per opening of a queue or case screen, answered 204. A public setting would remove it and add a fourth value to set.
+
+### G-OPSW-014-5 One cap for all staff (lead)
+
+- **Gap.** `API_SSE_MAX_STREAMS` is per API process and shared; there is no cap per person.
+- **Placeholder (as built).** A stream refused for capacity shows "Live refresh is not connected"; the screen works by Refresh.
+
+### G-OPSW-009-3 Complaints and incidents are listed only by work order (lead; raised by `docs/implementation/FIX-OPSW-009-plan.md` Part 2, F7, D-13)
+
+- **Gap.** `listComplaints` and `listIncidents` take only a work order (FIX-RISK-007 D-9, FIX-RISK-008 D-12). No read lists the open complaints or incidents across work orders, so staff find a complaint through its Operations case (the `COMPLAINT_CLAIM` queue links it) or by knowing its work order.
+- **What would close it.** A Trust & Risk staff read of complaints by status (as `listClaims` has), then a status selector on `/ops/complaints`.
+- **Placeholder (as built).** The lists read nothing until a work order identifier is typed; a complaint case in the Operations queue links straight to its workbench.
+
+### G-OPSW-009-4 No approved complaint category or incident reason list (owner lists; OD-W6-15, OD-W5-14; raised by the same plan, F8, D-14)
+
+- **Gap.** A complaint is opened with a category of the active `trust-risk.complaint-categories` version and an incident with a reason of the active `trust-risk.incident-reasons` version. Until the owner approves them the server refuses every open (`COMPLAINT_CATEGORIES_NOT_APPROVED`, `INCIDENT_REASONS_NOT_APPROVED`).
+- **What would close it.** The owner approves both lists (codes only) and they are activated through the policy workflow. The screens need no change; a later change may read a list and offer it as a pick list.
+- **Placeholder (as built).** Codes are typed and checked against the contract's pattern; the server's refusal is shown in plain words and what was typed is kept.

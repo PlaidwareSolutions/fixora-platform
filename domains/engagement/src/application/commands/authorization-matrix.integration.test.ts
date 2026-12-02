@@ -453,6 +453,8 @@ describe('FIX-ENG-005: the Engagement command-level authorization matrix', () =>
         'retryDelivery',
         'runtime',
         'transitionSink',
+        // FIX-ENG-007 D-10: anonymous by design; its authority is the signed token (its own suite)
+        'unsubscribeFromMarketing',
       ].sort(),
     );
     const keys = [

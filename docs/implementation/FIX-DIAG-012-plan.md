@@ -35,7 +35,7 @@ No ADR, no event, no new permission, no new error code. One expand migration, on
 
 ## 3. What is built
 
-- Migration `0140_diagnosis-ai-provider-calls.sql` (`diagnosis.ai_provider_calls`; renumbered from 0139 at merge), the table in the test database's list, the retention class.
+- Migration `0141_diagnosis-ai-provider-calls.sql` (`diagnosis.ai_provider_calls`; renumbered from 0139 at merge), the table in the test database's list, the retention class.
 - `aiProviderCallRepository` (`record`, `totals`), `recordAiProviderCall`, `getAiCost`, the constant; exposed as `application.commands.recordAiProviderCall` and `application.queries.getAiCost`.
 - The worker's write and its failure counter (`apps/ai-worker/src/analysis/orchestrator.ts`).
 - One entry on the money-column allowlist of the architecture suite (D-11), with its tests.

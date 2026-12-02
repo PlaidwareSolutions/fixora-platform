@@ -493,6 +493,13 @@ describe('the real retention registry (FD-14 statement 8)', () => {
         'CONFIDENTIAL',
       ],
       [
+        'engagement-marketing-opt-out-request',
+        'deferred',
+        '@fixora/domain-engagement',
+        'engagement.marketing_opt_out_requests',
+        'CONFIDENTIAL',
+      ],
+      [
         'engagement-aggregate-operation',
         'active',
         '@fixora/domain-engagement',
@@ -1340,6 +1347,8 @@ describe('the real retention registry (FD-14 statement 8)', () => {
         'engagement-email-send-claim',
         // FIX-ENG-007 D-17: the promotional send records
         'engagement-promotional-send',
+        // FIX-ENG-007 D-11: the opt-out requests of the unsubscribe link
+        'engagement-marketing-opt-out-request',
       ].map((id): [string, unknown] => [id, expect.stringContaining('OD-W7-14') as unknown]),
       // FIX-RISK-007 D-12: the incident record waits for OD-RISK-007-01
       ['risk-incident', expect.stringContaining('OD-RISK-007-01')],

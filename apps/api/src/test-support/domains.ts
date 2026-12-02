@@ -5,6 +5,7 @@
  * composed over a database whose every transaction rejects, so a handler that did run would fail
  * loudly instead of touching anything. Test-only: excluded from the build.
  */
+import { createLocalStatusNotifier } from '@fixora/platform-realtime';
 import { createCustomerIdentityApplication } from '@fixora/domain-customer-identity/application';
 import { createDiagnosisApplication } from '@fixora/domain-diagnosis-ai/application';
 import { composeEcosystemApplication } from '@fixora/domain-ecosystem/application';
@@ -238,6 +239,22 @@ export function stubEcosystemRoutes(): ApiDomains['ecosystem'] {
       logger,
       database: NO_DATABASE,
       outbox: NO_OUTBOX,
+    }),
+  });
+}
+
+/**
+ * The stub domains of a process that has its stream settings (FIX-OPSW-014 D-2): the route table
+ * then holds the Operations queue and case streams. For the suites that hold the whole route table
+ * to the contract; a server built from it needs `settings.stream`.
+ */
+export function stubApiDomainsWithStreams(): ApiDomains {
+  const domains = stubApiDomains();
+  return Object.freeze({
+    ...domains,
+    operations: Object.freeze({
+      ...domains.operations,
+      stream: { notifier: createLocalStatusNotifier() },
     }),
   });
 }

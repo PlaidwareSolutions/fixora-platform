@@ -68,6 +68,13 @@ export const emailProviderSection = defineSection('emailProvider', {
       owner: OWNER,
     })
     .optional(),
+  EMAIL_PROVIDER_MARKETING_FROM_ADDRESS: field
+    .string({
+      description:
+        'The marketing sender address, on its own sending subdomain (OD-W9-23); absent: no promotional email is sent',
+      owner: 'FIX-ENG-007',
+    })
+    .optional(),
   EMAIL_PROVIDER_WEBHOOK_TOLERANCE_SECONDS: field
     .integer({
       description: 'How far a delivery webhook timestamp may be from now, in seconds',
@@ -110,6 +117,8 @@ export type EmailSenderSelection =
       readonly provider: 'resend';
       readonly apiKey: SecretValue;
       readonly from: string;
+      /** FIX-ENG-007 D-12 (OD-W9-23): the marketing sender, or `null` (no promotional email). */
+      readonly marketingFrom: string | null;
       readonly limits: EmailSendLimits | null;
     };
 
@@ -194,6 +203,36 @@ export function emailSenderSelectionFrom(
       );
     }
   }
+  const marketingFrom = config.EMAIL_PROVIDER_MARKETING_FROM_ADDRESS;
+  if (marketingFrom !== undefined) {
+    const domain = ADDRESS.exec(marketingFrom)?.[1];
+    if (domain === undefined) {
+      findings.push(
+        finding(
+          'CONFIG_INVALID',
+          'EMAIL_PROVIDER_MARKETING_FROM_ADDRESS',
+          'must be a plain address',
+        ),
+      );
+    } else if (domain === UNTOUCHED_APEX || domain.endsWith(`.${UNTOUCHED_APEX}`)) {
+      findings.push(
+        finding(
+          'CONFIG_INVALID',
+          'EMAIL_PROVIDER_MARKETING_FROM_ADDRESS',
+          'must be on the separate Fixora sending domain, never plaidware.com (ADR-0020)',
+        ),
+      );
+    } else if (marketingFrom === from) {
+      // ADR-0020 / OD-W9-23: a marketing stream apart from the service one
+      findings.push(
+        finding(
+          'CONFIG_INVALID',
+          'EMAIL_PROVIDER_MARKETING_FROM_ADDRESS',
+          'must differ from the service sender address',
+        ),
+      );
+    }
+  }
   const daily = config.EMAIL_PROVIDER_DAILY_SEND_LIMIT;
   const monthly = config.EMAIL_PROVIDER_MONTHLY_SEND_LIMIT;
   if (daily !== undefined && monthly !== undefined && daily > monthly) {
@@ -212,6 +251,7 @@ export function emailSenderSelectionFrom(
     provider: 'resend',
     apiKey,
     from,
+    marketingFrom: marketingFrom ?? null,
     limits: daily === undefined || monthly === undefined ? null : Object.freeze({ daily, monthly }),
   });
 }

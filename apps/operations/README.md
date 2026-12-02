@@ -18,7 +18,9 @@ and workbench (`/ops/credentials`, `/ops/credentials/{technicianId}`). Record:
 **FIX-OPSW-006** Part 1 adds the dispatch exception list and workbench (`/ops/dispatch`,
 `/ops/dispatch/{requestId}`). Record: `docs/implementation/FIX-OPSW-006-plan.md`.
 **FIX-OPSW-009** Part 1 adds the claims list and the claim workbench (`/ops/claims`,
-`/ops/claims/{claimId}`). Record: `docs/implementation/FIX-OPSW-009-plan.md`.
+`/ops/claims/{claimId}`); Part 2 the complaints and incidents of a work order and their screens
+(`/ops/complaints`, `/ops/complaints/{complaintId}`, `/ops/incidents`, `/ops/incidents/{incidentId}`).
+Record: `docs/implementation/FIX-OPSW-009-plan.md`.
 
 > **Rule R-1: this application must not go live and no staff member may use real data in it until
 > FIX-SEC-005 is complete (it took over FIX-SEC-004 Part 4, W8-C3), the live proof (AC-14) is recorded
@@ -211,6 +213,40 @@ refusal is shown (G-OPSW-009-1). Decide, close and withdraw are power actions: o
 decision and withdrawal are refused by the server in Production and shown. Rule R-1 applies: on stubs
 only.
 
+## Live refresh (FIX-OPSW-014; OD-W8-20 A)
+
+The queue page and the case workspace open a status stream once their first read answered
+(`src/lib/use-live-refresh.ts`): `streamOpsQueueEvents` and `streamOpsCaseEvents`, through this
+application's own server like every call (the forwarder passes a declared stream through as it
+arrives; the browser sends its cookie and holds no credential). A stream only says "read again":
+every `sync` and every `changed` calls the screen's own read, and the reader hands over nothing a
+notice carried, so nothing is shown that a read did not answer. There is no timer: a stream the
+server ended is opened again at once; a broken or refused one is opened again when the browser is
+back online, when the tab is visible again or on Refresh. One line says whether live refresh is
+connected. The API mounts the two streams only where its three `API_SSE_*` values are set; without
+them this application's server answers "no stream" and the screens work by Refresh as before. No
+value is set by this application. Notices do not cross API processes yet: a case the worker opens is
+seen at the next `sync`, Refresh, focus or reconnection (G-OPSW-014-1).
+
+## The complaints and incidents (FIX-OPSW-009 Part 2)
+
+Trust & Risk lists complaints and incidents by work order only, so `/ops/complaints` and
+`/ops/incidents` read nothing until a work order identifier is typed (`listComplaints`, `listIncidents`:
+at most 50, newest first; the screen says when more exist; G-OPSW-009-3). Each page also opens a new
+record on a work order: a complaint with what it is about (the job, the technician or the contractor)
+and a typed category code; an incident with a typed reason code and when it occurred (the browser's
+time zone, sent as an instant with an offset). No text and no party is taken, and no list of codes is
+read or shown: until the owner approves the category and reason lists the server refuses every open and
+the refusal is shown (G-OPSW-009-4). `/ops/complaints/{complaintId}` offers the one step the state
+allows (`complaintOffer` in `src/lib/complaints/offer.ts`, held by `offer.test.ts` to the domain's
+machine: triage, investigate, propose a resolution, resolve, close), to a holder of
+`risk.complaint.advance`; a step carries no content and each statement says nothing follows from it
+(OD-W6-15 placeholder). `/ops/incidents/{incidentId}` shows the record; an incident has no step. Eleven
+Trust & Risk operations are called, only from `src/lib/complaints/complaint-api.ts` and
+`src/lib/incidents/incident-api.ts`, with the claim screens' mechanics and refusal texts. The pages
+mount on `risk.complaint.read` and `risk.incident.read`; the case workspace links a `COMPLAINT` case to
+its workbench. Rule R-1 applies: on stubs only.
+
 ## Configuration
 
 Runtime keys as for every web client (`.env.example`). The keys below are optional because no Railway
@@ -252,7 +288,8 @@ server does:
 - In the browser, `@fixora/auth-client/server-session` talks only to `/session`, and the API client
   calls this origin with `credentials: 'same-origin'`. No vendor SDK is loaded, and the CSP's
   `connect-src` is `'self'`. Signed evidence links are still fetched by the browser from the storage
-  origin; nothing streams or uploads through the layer.
+  origin; nothing uploads through the layer, and the only answers passed through as they arrive are
+  the two status streams of live refresh (below).
 - The API, its CORS policy and its lack of CSRF controls do not change; the API still decides every
   factor, age and recency rule. The layer grants nothing.
 
