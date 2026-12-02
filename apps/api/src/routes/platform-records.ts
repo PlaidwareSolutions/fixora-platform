@@ -21,9 +21,13 @@ import { staffAccess } from '../http/staff-access.js';
  * `identity-platform-record-read-permissions`); `ops_agent` and every other role hold neither. Both
  * declare the staff session rules (two factor kinds, the staff session age) and are not power
  * actions. The query is closed: every parameter is exact and shaped (uuids, codes, instants), an
- * unknown or repeated parameter is refused, and nothing is read or written for a refused query. No
- * route here writes, edits or deletes an audit row or a job failure: each read writes only its own
- * audit row (the composition module).
+ * unknown or repeated parameter is refused, and nothing is read or written for a refused query.
+ *
+ * Since FIX-MGMT-013 (D-4, D-5; founder round 31, OD-PLAT-009-01 A) a third route, the POST
+ * `revealAuditEvent`, shows one audit row's reason and summaries: its own permission
+ * (`audit-event.reveal`, `platform_admin` only), a staff power action with a reason. No route here
+ * edits or deletes an audit row or a job failure: each read and each reveal writes only its own
+ * audit row (the composition module), and a reveal's row never copies the text it showed.
  */
 
 const OWNER = 'FIX-PLAT-009';
@@ -42,10 +46,22 @@ export const JOB_FAILURE_READ = definePermission({
     'Read the persistent job and delivery failures: identifiers, codes, counts and times (OD-W5-02 option B).',
 });
 
+/**
+ * The per-row reveal of an audit row's reason and summaries (FIX-MGMT-013 D-4; founder round 31,
+ * OD-PLAT-009-01 A), held by `platform_admin` only (migration `identity-audit-event-reveal-permission`).
+ */
+export const AUDIT_EVENT_REVEAL = definePermission({
+  key: 'audit-event.reveal',
+  owner: 'FIX-MGMT-013',
+  description:
+    "Reveal one audit row's reason and before and after summaries; every reveal is itself audited (OD-PLAT-009-01 A).",
+});
+
 /** The permissions this module declares, in the shape the authorization matrix reads. */
 export const PLATFORM_RECORD_PERMISSIONS = Object.freeze([
   Object.freeze({ permission: AUDIT_EVENT_READ, resourceType: null }),
   Object.freeze({ permission: JOB_FAILURE_READ, resourceType: null }),
+  Object.freeze({ permission: AUDIT_EVENT_REVEAL, resourceType: null }),
 ]);
 
 export const PLATFORM_RECORD_QUERY_INVALID = defineError({
@@ -60,6 +76,37 @@ export const PLATFORM_RECORD_QUERY_INVALID = defineError({
 });
 
 export const PLATFORM_RECORD_ERRORS = Object.freeze([PLATFORM_RECORD_QUERY_INVALID]);
+
+export const PLATFORM_RECORD_NOT_FOUND = defineError({
+  code: 'PLATFORM_RECORD_NOT_FOUND',
+  category: 'NOT_FOUND',
+  status: 404,
+  retryable: false,
+  message: 'No such audit record.',
+  owner: 'FIX-MGMT-013',
+  description:
+    'The audit id is not a uuid or names no audit row; nothing was revealed and nothing was written.',
+});
+
+export const PLATFORM_RECORD_REASON_REQUIRED = defineError({
+  code: 'PLATFORM_RECORD_REASON_REQUIRED',
+  category: 'VALIDATION',
+  status: 422,
+  retryable: false,
+  message: 'A reason is required.',
+  owner: 'FIX-MGMT-013',
+  description:
+    'The body must be exactly { reason }: not blank, at most 500 characters, no control character; details.fields names the bad fields. Nothing was revealed or written.',
+});
+
+export const AUDIT_REVEAL_ERRORS = Object.freeze([
+  PLATFORM_RECORD_NOT_FOUND,
+  PLATFORM_RECORD_REASON_REQUIRED,
+]);
+
+/** The reveal's reason: the bounds of every staff reason (FIX-ID-009, `IDENTITY_REASON_REQUIRED`). */
+export const MAX_REVEAL_REASON_LENGTH = 500;
+const CONTROL = /\p{Cc}/u;
 
 export interface PlatformRecordRoutesOptions {
   readonly reads: PlatformRecordReads;
@@ -174,6 +221,15 @@ function checkPairAndWindow(
 ): void {
   const [left, right] = pair;
   if ((values[left] === undefined) !== (values[right] === undefined)) bad.push(left, right);
+  checkWindow(values, bad, window);
+}
+
+/** A window whose bounds are out of order is refused. */
+function checkWindow(
+  values: Readonly<Record<string, string>>,
+  bad: string[],
+  window: readonly [string, string],
+): void {
   const [from, before] = window;
   for (const key of window) {
     const value = values[key];
@@ -196,18 +252,20 @@ export function readAuditEventQuery(request: ApiRequest): AuditEventQuery {
     occurred_before: instantRule,
     after: uuid,
   });
-  checkPairAndWindow(
-    values,
-    bad,
-    ['resource_type', 'resource_id'],
-    ['occurred_from', 'occurred_before'],
-  );
+  // FIX-MGMT-013 D-2: a type alone is an area; an id still needs its type
+  if (values.resource_id !== undefined && values.resource_type === undefined) {
+    bad.push('resource_type', 'resource_id');
+  }
+  checkWindow(values, bad, ['occurred_from', 'occurred_before']);
   if (bad.length > 0) throw invalid(bad);
   const query: {
     -readonly [K in keyof AuditEventQuery]: AuditEventQuery[K];
   } = {};
-  if (values.resource_type !== undefined && values.resource_id !== undefined) {
-    query.resource = { type: values.resource_type, id: values.resource_id };
+  if (values.resource_type !== undefined) {
+    query.resource =
+      values.resource_id === undefined
+        ? { type: values.resource_type }
+        : { type: values.resource_type, id: values.resource_id };
   }
   if (values.actor_id !== undefined) query.actorId = values.actor_id;
   if (values.action !== undefined) query.action = values.action;
@@ -247,6 +305,38 @@ export function readJobFailureQuery(request: ApiRequest): JobFailureQuery {
   return Object.freeze(query);
 }
 
+/** The reveal's path id: a uuid, lower-cased; anything else is an unknown row (nothing read). */
+export function revealedAuditId(request: ApiRequest): string {
+  const value = request.params.auditId;
+  if (value === undefined || !UUID.test(value)) throw new AppError(PLATFORM_RECORD_NOT_FOUND);
+  return value.toLowerCase();
+}
+
+/** The reveal's body: exactly `{ reason }`, held to the staff reason bounds. */
+export function readRevealReason(request: ApiRequest): string {
+  const body: unknown = request.body;
+  const fields: string[] = [];
+  if (typeof body !== 'object' || body === null || Array.isArray(body)) {
+    throw new AppError(PLATFORM_RECORD_REASON_REQUIRED, { details: { fields: ['reason'] } });
+  }
+  for (const key of Object.keys(body)) if (key !== 'reason') fields.push(key);
+  const reason: unknown = (body as Record<string, unknown>).reason;
+  if (
+    typeof reason !== 'string' ||
+    reason.trim() === '' ||
+    reason.length > MAX_REVEAL_REASON_LENGTH ||
+    CONTROL.test(reason)
+  ) {
+    fields.push('reason');
+  }
+  if (fields.length > 0 || typeof reason !== 'string') {
+    throw new AppError(PLATFORM_RECORD_REASON_REQUIRED, {
+      details: { fields: [...new Set(fields)].sort() },
+    });
+  }
+  return reason;
+}
+
 export function platformRecordRoutes(options: PlatformRecordRoutesOptions): RouteDefinition[] {
   const { reads } = options;
   return [
@@ -269,6 +359,26 @@ export function platformRecordRoutes(options: PlatformRecordRoutesOptions): Rout
       errors: PLATFORM_RECORD_ERRORS,
       handle: async (request) =>
         ok(await reads.listJobFailures(viewer(request), readJobFailureQuery(request))),
+    }),
+    // FIX-MGMT-013 D-4 (founder round 31, OD-PLAT-009-01 A): one row's reason and summaries, shown
+    // to a `platform_admin` only; a power action with a reason (D-5, OD-MGMT-013-01, the contact
+    // reveal's rule of founder round 33); the reveal writes its own audit row, never the text shown
+    defineRoute({
+      method: 'POST',
+      path: `${API_PREFIX}/manage/audit/:auditId/reveal`,
+      operationId: 'revealAuditEvent',
+      auth: 'authenticated',
+      body: 'json',
+      access: staffAccess({ permission: AUDIT_EVENT_REVEAL }, { powerAction: true }),
+      errors: AUDIT_REVEAL_ERRORS,
+      handle: async (request) =>
+        ok(
+          await reads.revealAuditEvent(
+            viewer(request),
+            revealedAuditId(request),
+            readRevealReason(request),
+          ),
+        ),
     }),
   ];
 }

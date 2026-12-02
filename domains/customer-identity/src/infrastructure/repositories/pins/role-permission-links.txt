@@ -1,5 +1,6 @@
 contractor_admin contractor.agreement.accept
 contractor_admin contractor.job-report.read
+contractor_admin contractor.payout-report.read
 contractor_admin contractor.read
 contractor_admin contractor.update
 contractor_admin credential.evidence.upload
@@ -74,6 +75,7 @@ platform_admin analytics-metric.define
 platform_admin analytics-projection.rebuild
 platform_admin analytics.read
 platform_admin audit-event.read
+platform_admin audit-event.reveal
 platform_admin background-check.record
 platform_admin campaign.approve
 platform_admin campaign.draft

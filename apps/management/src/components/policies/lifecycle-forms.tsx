@@ -3,6 +3,7 @@
 import type { PolicyVersionResponse, RetiredPolicyVersionResponse } from '@fixora/api-client';
 import type { ReactNode } from 'react';
 
+import type { ManagementOperation } from '../../lib/commands/power-actions';
 import { useDraft } from '../../lib/commands/use-draft';
 import {
   activateVersion,
@@ -32,9 +33,6 @@ import { type FormContext, POLICY_REPORTS } from './version-form';
  * actions (a sign-in from the last 15 minutes, offered in place by the shared command). Who may
  * approve is the server's: the screen says the rule and shows the server's refusal.
  */
-
-export const POWER_TEXT =
-  'This is a power action: the server asks for a sign-in from the last 15 minutes, and if yours is older you are asked to sign in again first; what you typed is kept.';
 
 const APPROVER_RULE =
   'A version is approved by an administrator other than its author. In Staging and Production the author is always refused; in Development an administrator who is the only one allowed to approve may approve their own version, and the reason is recorded.';
@@ -95,7 +93,7 @@ type Answer = PolicyVersionResponse | RetiredPolicyVersionResponse;
 interface StepSpec {
   readonly title: string;
   readonly reportAs: string;
-  readonly power: boolean;
+  readonly operation: ManagementOperation;
   readonly statement: (reason: string) => ReactNode;
   readonly send: (reason: string) => Promise<PoliciesResult<Answer>>;
   readonly done: (data: Answer) => string;
@@ -113,7 +111,7 @@ function specFor(step: LifecycleStep, props: StepProps): StepSpec {
       return {
         title: `Validate ${version.policy_version}`,
         reportAs: 'validate_policy_version',
-        power: false,
+        operation: 'validatePolicyVersion',
         statement: () => (
           <p>
             This checks the values of the draft <strong>{label}</strong> against the policy as the
@@ -128,7 +126,7 @@ function specFor(step: LifecycleStep, props: StepProps): StepSpec {
       return {
         title: `Approve ${version.policy_version}`,
         reportAs: 'approve_policy_version',
-        power: true,
+        operation: 'approvePolicyVersion',
         statement: (reason) => (
           <>
             <p>
@@ -151,7 +149,7 @@ function specFor(step: LifecycleStep, props: StepProps): StepSpec {
       return {
         title: `Activate ${version.policy_version}`,
         reportAs: 'activate_policy_version',
-        power: true,
+        operation: 'activatePolicyVersion',
         blockedBy: start.backDated
           ? `Its stored start, ${instantText(start.from)}, is in the past, and a version is never back-dated: activation would be refused. Create a new version with a period that starts now or later.`
           : start.endNotAfterStart
@@ -199,7 +197,7 @@ function specFor(step: LifecycleStep, props: StepProps): StepSpec {
       return {
         title: `Retire ${version.policy_version}`,
         reportAs: 'retire_policy_version',
-        power: true,
+        operation: 'retirePolicyVersion',
         statement: (reason) => (
           <>
             <p>
@@ -229,7 +227,7 @@ function specFor(step: LifecycleStep, props: StepProps): StepSpec {
       return {
         title: `Abandon ${version.policy_version}`,
         reportAs: 'abandon_policy_version',
-        power: true,
+        operation: 'retirePolicyVersion',
         statement: (reason) => (
           <p>
             This abandons <strong>{label}</strong>, which was never in force, with the reason{' '}
@@ -264,12 +262,9 @@ export function LifecycleStepForm(props: StepProps & { readonly step: LifecycleS
       reportAs={spec.reportAs}
       title={spec.title}
       level={4}
-      statement={
-        <>
-          {spec.statement(reason)}
-          {spec.power ? <p>{POWER_TEXT}</p> : null}
-        </>
-      }
+      operation={spec.operation}
+      reason={needsReason ? reason : null}
+      statement={spec.statement(reason)}
       valid={valid}
       send={() => spec.send(reason)}
       done={(data, replayed) => {

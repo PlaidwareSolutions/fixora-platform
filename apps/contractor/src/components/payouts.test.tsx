@@ -1,0 +1,113 @@
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { renderToStaticMarkup } from 'react-dom/server';
+import { describe, expect, it } from 'vitest';
+
+import type { OrgView } from '../lib/org-context';
+import { type PayoutReport, readPayouts } from '../lib/payouts';
+import { render, testServices } from '../lib/test-services';
+import { NONE_YET, PayoutsBody, PayoutsFrame } from './payouts';
+
+const ORG = '33333333-3333-4333-8333-333333333333';
+const noop = () => undefined;
+const report = (payouts: unknown[] = [], over: Record<string, unknown> = {}): PayoutReport => {
+  const read = readPayouts(
+    {
+      contractor_id: ORG,
+      as_of: '2026-12-01T14:05:09.123Z',
+      has_more: false,
+      payouts,
+      ...over,
+    },
+    ORG,
+  );
+  if (read === undefined) throw new Error('fixture unreadable');
+  return read;
+};
+const row = {
+  payout_id: '44444444-4444-4444-8444-444444444441',
+  work_order_id: '66666666-6666-4666-8666-666666666661',
+  status: 'FAILED',
+  status_changed_at: '2026-11-30T10:00:00.000Z',
+  recorded_at: '2026-11-29T09:00:00.000Z',
+  amount: { amount_minor: 8_200, currency: 'USD' },
+};
+const ready = (role: 'contractor_admin' | 'technician'): OrgView => ({
+  phase: 'ready',
+  organizationId: ORG,
+  name: 'Acme',
+  role,
+});
+const body = (display: Parameters<typeof PayoutsBody>[0]['display']) =>
+  renderToStaticMarkup(<PayoutsBody display={display} onExport={noop} onRetry={noop} />);
+
+describe('the payouts screen (FIX-CON-010)', () => {
+  it('shows each payout: status in words, the amount paid out, a table with a caption', () => {
+    const markup = body({ kind: 'current', report: report([row]) });
+    expect(markup).toContain('<caption>Payouts to your company</caption>');
+    expect(markup).toContain('The payout did not go through. Contact Fixora support');
+    expect(markup).toContain('82.00 USD');
+    expect(markup).toContain('As Fixora answered at');
+    expect(markup).toContain('data-testid="payouts-export"');
+  });
+
+  it('none recorded: the empty state, and nothing to export (G-COM-002-6)', () => {
+    const markup = body({ kind: 'current', report: report() });
+    expect(markup).toContain(NONE_YET);
+    expect(markup).not.toContain('payouts-export');
+  });
+
+  it('a stale report is marked "Not current" with the time Fixora answered, and the export is withdrawn (D-7, D-9)', () => {
+    for (const reason of ['offline', 'read_failed', 'checking'] as const) {
+      const markup = body({ kind: 'stale', report: report([row]), reason });
+      expect(markup).toContain('Not current.');
+      expect(markup).toContain('2026-12-01, 14:05 UTC');
+      expect(markup).not.toContain('payouts-export');
+      expect(markup).not.toContain('payouts-current');
+      expect(markup).toContain('82.00 USD');
+    }
+  });
+
+  it('older payouts beyond the bound are said to be left out of the screen and the export', () => {
+    expect(body({ kind: 'current', report: report([row], { has_more: true }) })).toContain(
+      'Older payouts are not listed here or in the export.',
+    );
+  });
+
+  it('a refusal or an unreadable answer shows nothing of any report', () => {
+    const refused = body({ kind: 'refused' });
+    expect(refused).toContain('The payout report is not available');
+    expect(refused).not.toContain('USD');
+    expect(body({ kind: 'unreadable' })).not.toContain('<table');
+  });
+
+  it('a technician-role view mounts the refusal and not the panel that reads the server (D-2)', () => {
+    let calls = 0;
+    const { services } = testServices();
+    const counted = {
+      ...services,
+      api: {
+        call: () => {
+          calls += 1;
+          return Promise.reject(new Error('no network'));
+        },
+      },
+    } as typeof services;
+    const technician = render(counted, <PayoutsFrame view={ready('technician')} retry={noop} />);
+    expect(technician).toContain('The payout report is not available');
+    expect(technician).not.toContain('<h1>Payouts</h1>');
+    const admin = render(counted, <PayoutsFrame view={ready('contractor_admin')} retry={noop} />);
+    expect(admin).toContain('<h1>Payouts</h1>');
+    expect(admin).toContain('data-state="loading"');
+    expect(calls).toBe(0);
+  });
+
+  it('D-11: no payout action; the only controls are the export and the re-read; nothing stored', () => {
+    const source = readFileSync(join(import.meta.dirname, 'payouts.tsx'), 'utf8');
+    expect(source.match(/<button/g)).toHaveLength(2);
+    expect(source).not.toMatch(/<form|<input|<select|<a\s/);
+    expect(source.match(/api\.call\(/g)).toHaveLength(1);
+    expect(source).toContain("api.call('listContractorPayouts'");
+    expect(source).not.toMatch(/Storage|indexedDB|caches\./);
+  });
+});

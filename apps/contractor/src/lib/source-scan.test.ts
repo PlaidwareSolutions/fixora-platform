@@ -56,6 +56,20 @@ describe('the contractor app source', () => {
     expect(openers.map(({ path }) => path.slice(ROOT.length + 1))).toEqual(['lib/uploader.ts']);
   });
 
+  it('holds no payout action and calls no payout command (FIX-CON-010 D-11; specification sections 11 and 23)', () => {
+    for (const { path, text } of files) {
+      expect(text, path).not.toMatch(
+        /releasePayout|evaluatePayoutEligibility|createPayment|capturePayment|refundPayment|authorizePayment|reconcilePayment|resolveReconciliationItem|Request payout/,
+      );
+    }
+    // the one Commerce read of the app is the payout report, in one file
+    const readers = files.filter(({ text }) => text.includes("'listContractorPayouts'"));
+    expect(readers.map(({ path }) => path.slice(ROOT.length + 1))).toEqual([
+      'components/payouts.tsx',
+      'lib/payouts.ts',
+    ]);
+  });
+
   it('holds no control to verify, reject or override a credential, and calls no staff route (FIX-CON-005: a contractor administrator cannot override eligibility)', () => {
     for (const { path, text } of files) {
       expect(text, path).not.toMatch(

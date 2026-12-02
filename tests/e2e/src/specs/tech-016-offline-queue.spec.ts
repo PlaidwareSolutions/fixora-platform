@@ -86,7 +86,20 @@ async function stored(page: Page, key = QUEUE_KEY): Promise<string | null> {
   try {
     return await page.evaluate((k) => localStorage.getItem(k), key);
   } catch {
-    return UNREADABLE;
+    // The page may stay on a document whose storage is never readable: a sign-out made offline
+    // navigates to a page the browser cannot load, so it rests on its own error document. The
+    // browser context still holds every origin's storage; read the key there instead of waiting
+    // for a document that will not come.
+    try {
+      const state = await page.context().storageState();
+      for (const origin of state.origins) {
+        const item = origin.localStorage.find((entry) => entry.name === key);
+        if (item !== undefined) return item.value;
+      }
+      return null;
+    } catch {
+      return UNREADABLE;
+    }
   }
 }
 async function queued(page: Page): Promise<Stored['operations']> {

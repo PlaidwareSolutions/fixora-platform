@@ -77,7 +77,7 @@ import { routeErrorCodes } from './http/route-errors.js';
 import { API_PREFIX, ROUTE_GRAMMAR, UNVERSIONED_PREFIXES } from './http/router.js';
 import { homeRoutes } from './routes/home.js';
 import { apiRoutes } from './routes/index.js';
-import { PLATFORM_RECORD_ERRORS } from './routes/platform-records.js';
+import { AUDIT_REVEAL_ERRORS, PLATFORM_RECORD_ERRORS } from './routes/platform-records.js';
 import { stubApiDomains } from './test-support/domains.js';
 
 /**
@@ -142,6 +142,8 @@ const CATALOG = createErrorCatalog([
   ...POLICY_ERRORS,
   // FIX-PLAT-009: the staff reads of platform records
   ...PLATFORM_RECORD_ERRORS,
+  // FIX-MGMT-013 D-4: the per-row reveal of an audit row
+  ...AUDIT_REVEAL_ERRORS,
   // FIX-PLAT-010: the feature flag administration
   ...FEATURE_FLAG_ERRORS,
   // G-PLAT-EVT-REDELIVER-1: the operator's event redelivery (the outbox package owns the codes)

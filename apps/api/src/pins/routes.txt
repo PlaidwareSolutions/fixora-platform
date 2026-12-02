@@ -212,6 +212,7 @@ listClaimableTechnicians
 listClaims
 listComplaints
 listContractorCredentials
+listContractorPayouts
 listDiagnosticCases
 listEndedAssignmentWorkOrders
 listEquipment
@@ -322,6 +323,7 @@ retirePolicyVersion
 retireSkill
 retireTrade
 retireWebhookEndpoint
+revealAuditEvent
 revealUserContactDetails
 reviseTechnicianSkills
 revokeOrganizationInvitation

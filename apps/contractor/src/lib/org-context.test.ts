@@ -154,6 +154,7 @@ describe('navigation (D-8)', () => {
       '/insurance',
       '/team',
       '/jobs',
+      '/payouts',
     ]);
     expect(navFor('technician').map((e) => e.href)).toEqual(['/dashboard']);
     for (const entry of NAV) expect(entry.roles.length).toBeGreaterThan(0);
@@ -183,6 +184,12 @@ describe('navigation (D-8)', () => {
     expect(offersSection('contractor_admin', '/jobs')).toBe(true);
     expect(offersSection('technician', '/jobs')).toBe(false);
     expect(navFor('technician').some((entry) => entry.href === '/jobs')).toBe(false);
+  });
+
+  it('offers the payout report to the administrator only, from the same table as the menu (FIX-CON-010 D-2)', () => {
+    expect(offersSection('contractor_admin', '/payouts')).toBe(true);
+    expect(offersSection('technician', '/payouts')).toBe(false);
+    expect(navFor('technician').some((entry) => entry.href === '/payouts')).toBe(false);
   });
 
   it('offers the roster to the administrator only, from the same table as the menu (FIX-CON-003)', () => {

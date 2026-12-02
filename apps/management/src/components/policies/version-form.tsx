@@ -1,6 +1,7 @@
 'use client';
 
-import { type ReactNode, useState } from 'react';
+import type { DraftStore } from '@fixora/staff-shell';
+import { type ReactNode, useEffect, useRef, useState } from 'react';
 
 import { useDraft } from '../../lib/commands/use-draft';
 import type { ActionReportNames } from '../../lib/commands/use-action';
@@ -11,6 +12,7 @@ import {
   SCOPE_REASON_TEXT,
 } from '../../lib/policies/refusals';
 import { type ScopeKind, scopeOf, scopeText } from '../../lib/policies/scope';
+import type { VersionSeed } from '../../lib/policies/seed';
 import {
   EMPTY_FIELD,
   type FieldText,
@@ -34,7 +36,127 @@ import {
  * statement of exactly what will be created before "Confirm". Every field is a draft kept in memory
  * (a refusal or a sign-in keeps it). A refusal the server explains by field is shown at that field.
  * Nothing here edits an existing version: there is no such command (FIX-RISK-002 H-11).
+ *
+ * A rollback (FIX-MGMT-014 D-5; OD-W8-22 A) fills this form from an earlier version
+ * (`seedVersionDraft`): the drafts are written before the form mounts again, the source is kept as a
+ * draft too (a sign-in keeps it), and the statement names it. What is sent is still a new draft.
  */
+
+/** The draft-store key of one field of a policy's draft form. */
+const draftKey = (policyName: string, field: string): string =>
+  `${POLICIES_SCOPE}:new:${policyName}:${field}`;
+
+/** The source a seeded draft names: the version label and what was left out, as JSON text. */
+interface SeedSource {
+  readonly version: string;
+  readonly notCopied: readonly string[];
+  readonly dropped: readonly string[];
+  readonly scopeToChoose: boolean;
+}
+
+/**
+ * Writes a seed into the draft form's drafts (FIX-MGMT-014 D-5). The window is cleared: it was the
+ * earlier version's own. The form reads the drafts when it mounts, so the caller remounts it after.
+ */
+export function seedVersionDraft(
+  drafts: Pick<DraftStore, 'set'>,
+  policyName: string,
+  version: string,
+  seed: VersionSeed,
+): void {
+  const key = (field: string): string => draftKey(policyName, field);
+  drafts.set(key('scope-kind'), seed.scope.kind);
+  drafts.set(key('country'), seed.scope.country);
+  drafts.set(key('state'), seed.scope.state);
+  drafts.set(key('node'), seed.scope.node);
+  drafts.set(key('from'), '');
+  drafts.set(key('to'), '');
+  drafts.set(key('values'), JSON.stringify(seed.fields));
+  const source: SeedSource = {
+    version,
+    notCopied: seed.notCopied,
+    dropped: seed.dropped,
+    scopeToChoose: seed.scopeToChoose,
+  };
+  drafts.set(key('source'), JSON.stringify(source));
+}
+
+function sourceOf(json: string): SeedSource | undefined {
+  if (json === '') return undefined;
+  try {
+    const parsed = JSON.parse(json) as Partial<SeedSource>;
+    const names = (list: unknown): readonly string[] =>
+      Array.isArray(list) ? list.filter((name): name is string => typeof name === 'string') : [];
+    return typeof parsed.version === 'string'
+      ? {
+          version: parsed.version,
+          notCopied: names(parsed.notCopied),
+          dropped: names(parsed.dropped),
+          scopeToChoose: parsed.scopeToChoose === true,
+        }
+      : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/** Where a seeded draft came from, and what of it was not copied (FIX-MGMT-014 D-5, D-9). */
+function SourceNotice({
+  id,
+  source,
+  focus,
+  onFocused,
+  onClear,
+}: {
+  readonly id: string;
+  readonly source: SeedSource;
+  readonly focus: boolean;
+  readonly onFocused: (() => void) | undefined;
+  readonly onClear: () => void;
+}) {
+  const ref = useRef<HTMLElement>(null);
+  useEffect(() => {
+    if (!focus) return;
+    ref.current?.focus();
+    onFocused?.();
+  }, [focus, onFocused]);
+  return (
+    <section
+      ref={ref}
+      tabIndex={-1}
+      className="notice-box"
+      aria-labelledby={`${id}-source-title`}
+      data-testid={`${id}-source`}
+    >
+      <h3 id={`${id}-source-title`}>Started from {source.version}</h3>
+      <p>
+        The values and scope of {source.version} are filled in below. Change what you need: this is
+        a new draft, which goes through validation, approval by another administrator and activation
+        like any other. {source.version} itself is not changed. Its window is not copied.
+      </p>
+      {source.notCopied.length > 0 ? (
+        <p data-testid={`${id}-source-not-copied`}>
+          Left empty, because the field cannot hold the stored value exactly or there was none:{' '}
+          {source.notCopied.join(', ')}.
+        </p>
+      ) : null}
+      {source.dropped.length > 0 ? (
+        <p data-testid={`${id}-source-dropped`}>
+          Not copied, because the policy no longer declares them: {source.dropped.join(', ')}.
+        </p>
+      ) : null}
+      {source.scopeToChoose ? (
+        <p data-testid={`${id}-source-scope`}>
+          Its market or service region is not among those offered here (they may still be reading,
+          or you cannot read them): choose the scope again.
+        </p>
+      ) : null}
+      <button type="button" className="secondary" onClick={onClear}>
+        Start from empty instead
+      </button>
+    </section>
+  );
+}
 
 export const POLICY_REPORTS: ActionReportNames = Object.freeze({
   ok: 'policy_version_changed',
@@ -238,11 +360,16 @@ export function VersionForm({
   policyName,
   parameters,
   options,
+  focusSource = false,
+  onSourceFocused,
 }: {
   readonly context: FormContext;
   readonly policyName: string;
   readonly parameters: Readonly<Record<string, ParameterKind>>;
   readonly options: ScopeOptions;
+  /** The form was just filled from an earlier version: its notice takes focus. */
+  readonly focusSource?: boolean;
+  readonly onSourceFocused?: () => void;
 }) {
   const base = `${POLICIES_SCOPE}:new:${policyName}`;
   const id = 'create-version';
@@ -255,11 +382,32 @@ export function VersionForm({
   const [from, setFrom, resetFrom] = useDraft(`${base}:from`);
   const [to, setTo, resetTo] = useDraft(`${base}:to`);
   const [fieldsJson, setFieldsJson, resetFields] = useDraft(`${base}:values`, '{}');
+  const [sourceJson, , resetSource] = useDraft(`${base}:source`);
+  const source = sourceOf(sourceJson);
+  const resets = [
+    resetKind,
+    resetCountry,
+    resetState,
+    resetNode,
+    resetFrom,
+    resetTo,
+    resetFields,
+    resetSource,
+  ];
   const fields = fieldsFrom(fieldsJson, names);
   const setField = (name: string, field: FieldText): void => {
     setFieldsJson(JSON.stringify({ ...fields, [name]: field }));
   };
   const [refused, setRefused] = useState<PolicyRefusal | undefined>(undefined);
+  // an answer that arrives after this form was replaced (filled from another version) must not
+  // clear the drafts the new form now shows
+  const mounted = useRef(true);
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
 
   const scopeKind =
     (['global', 'country', 'state', 'market', 'service_region'] as const).find((k) => k === kind) ??
@@ -311,6 +459,11 @@ export function VersionForm({
   const statement: ReactNode =
     scope.ok && window.ok && values !== undefined ? (
       <>
+        {source === undefined ? null : (
+          <p data-testid={`${id}-from-source`}>
+            It is authored from <strong>{source.version}</strong>, which is not changed.
+          </p>
+        )}
         <p>
           This creates a new <strong>draft</strong> version of <code>{policyName}</code>. A draft
           decides nothing: it is in force only after it is validated, approved by someone other than
@@ -342,6 +495,8 @@ export function VersionForm({
       reports={POLICY_REPORTS}
       id={id}
       reportAs="create_policy_version"
+      operation="createPolicyVersion"
+      reason={null}
       title={`Create a draft version of ${policyName}`}
       level={2}
       statement={statement}
@@ -355,23 +510,27 @@ export function VersionForm({
         })
       }
       done={(data, replayed) => {
-        for (const reset of [
-          resetKind,
-          resetCountry,
-          resetState,
-          resetNode,
-          resetFrom,
-          resetTo,
-          resetFields,
-        ]) {
-          reset();
-        }
+        if (mounted.current) for (const reset of resets) reset();
         return {
           title: `Draft ${data.policy_version} was created`,
           detail: `${policyName} ${data.policy_version} is a draft.${applied(replayed)}`,
         };
       }}
     >
+      {source === undefined ? null : (
+        <SourceNotice
+          id={id}
+          source={source}
+          focus={focusSource}
+          onFocused={onSourceFocused}
+          onClear={() => {
+            for (const reset of resets) reset();
+            setRefused(undefined);
+            // the notice is gone: the first field takes focus
+            document.getElementById(`${scopeId}-kind`)?.focus();
+          }}
+        />
+      )}
       <fieldset aria-describedby={scopeServer === undefined ? undefined : `${scopeId}-server`}>
         <legend>Scope</legend>
         <label htmlFor={`${scopeId}-kind`}>Where this version applies</label>

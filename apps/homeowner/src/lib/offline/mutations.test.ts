@@ -62,13 +62,14 @@ describe('every state-changing operation is classified (the list is a decision)'
     }
   });
 
-  it('T-MU-3 the critical list covers booking, cancellation, scope approval, sign-off and policy and safety decisions', () => {
+  it('T-MU-3 the critical list covers booking, cancellation, scope approval, sign-off, payment and policy and safety decisions', () => {
     const reasons = Object.values(CRITICAL_MUTATIONS).join(' | ');
     for (const word of [
       'booking',
       'cancellation',
       'scope approval',
       'sign-off',
+      'payment',
       'policy',
       'safety',
     ]) {

@@ -7,6 +7,19 @@ export type ResponseMeta = {
   readonly correlation_id: string;
 };
 
+/** Why the audit row's reason and summaries are revealed, for the reveal's own audit row only (FIX-MGMT-013 D-4). */
+export type RevealAuditEventRequest = {
+  readonly reason: string;
+};
+
+/** One audit row's free text, as stored (FIX-MGMT-013 D-4; OD-PLAT-009-01 A). Shown once to the administrator who asked; the reveal is audited. */
+export type RevealedAuditEventResponse = {
+  readonly audit_id: string;
+  readonly reason: string | null;
+  readonly before_summary: unknown;
+  readonly after_summary: unknown;
+};
+
 /** One page of platform audit events, newest first (FIX-PLAT-009). Identifiers, actions, resource types and times only; never a reason or a summary. */
 export type AuditEventListResponse = {
   readonly audit_events: ReadonlyArray<{
@@ -2866,6 +2879,21 @@ export type PaymentStatusResponse = {
   } | null;
 };
 
+/** The payouts paid to one company, newest recorded first, with each payout's status and the amount paid out (FIX-CON-010; OD-W6-20 option A). No payee share, processing fee, platform fee, payment, provider or reference. */
+export type ContractorPayoutsResponse = {
+  readonly contractor_id: string;
+  readonly as_of: string;
+  readonly has_more: boolean;
+  readonly payouts: ReadonlyArray<{
+    readonly payout_id: string;
+    readonly work_order_id: string;
+    readonly status: "NOT_ELIGIBLE" | "ELIGIBLE" | "HOLD" | "RELEASE_PENDING" | "RELEASED" | "PAID" | "FAILED";
+    readonly status_changed_at: string;
+    readonly recorded_at: string;
+    readonly amount: PositiveMoney;
+  }>;
+};
+
 /** The caller's own completed jobs in one company, each with the state of every payout of that job paid to that company (FIX-TECH-013). Status only: no amount, share, fee, currency, payment, payout id, provider or payee reference (OD-W6-20 option A under FD-11). */
 export type TechnicianEarningsResponse = {
   readonly contractor_id: string;
@@ -4318,6 +4346,12 @@ export interface OperationTypes {
     readonly body: undefined;
     readonly data: ContractorJobReportResponse;
   };
+  readonly listContractorPayouts: {
+    readonly params: { readonly contractorId: string; };
+    readonly query: undefined;
+    readonly body: undefined;
+    readonly data: ContractorPayoutsResponse;
+  };
   readonly updateContractorProfile: {
     readonly params: { readonly contractorId: string; };
     readonly query: undefined;
@@ -4533,6 +4567,12 @@ export interface OperationTypes {
     readonly query: { readonly resource_type?: string; readonly resource_id?: string; readonly actor_id?: string; readonly action?: string; readonly occurred_from?: string; readonly occurred_before?: string; readonly after?: string; };
     readonly body: undefined;
     readonly data: AuditEventListResponse;
+  };
+  readonly revealAuditEvent: {
+    readonly params: { readonly auditId: string; };
+    readonly query: undefined;
+    readonly body: RevealAuditEventRequest;
+    readonly data: RevealedAuditEventResponse;
   };
   readonly listClaims: {
     readonly params: undefined;
