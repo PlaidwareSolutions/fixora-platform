@@ -950,6 +950,22 @@ describe('a forwarded stream (FIX-OPSW-014 D-11)', () => {
     expect(await refused.json()).toMatchObject({ error: { code: 'AUTH_FORBIDDEN' } });
   });
 
+  it('an API without the stream answers "no stream" (204), any other 404 stays a 404', async () => {
+    const s = setup();
+    const notFound = (code: string) =>
+      JSON.stringify({ error: { code, message: 'x', retryable: false, details: {} } });
+    s.upstream.answer = { status: 404, body: notFound('API_ROUTE_NOT_FOUND') };
+    const none = await s.layer.forward(get(PATH));
+    expect(none.status).toBe(204);
+    expect(await none.text()).toBe('');
+    expect(none.headers.get('cache-control')).toBe('no-store');
+    s.upstream.answer = { status: 404, body: notFound('OPERATIONS_CASE_NOT_FOUND') };
+    expect((await s.layer.forward(get(PATH))).status).toBe(404);
+    // an ordinary operation's route-not-found is not rewritten
+    s.upstream.answer = { status: 404, body: notFound('API_ROUTE_NOT_FOUND') };
+    expect((await s.layer.forward(get('/api/v1/me'))).status).toBe(404);
+  });
+
   it('a 200 that is no event stream is refused as unavailable, and its call ended', async () => {
     const s = setup();
     let aborted = false;

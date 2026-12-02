@@ -150,8 +150,8 @@ describe('createLiveConnection (FIX-OPSW-014 D-6, D-7)', () => {
     }
   });
 
-  it('404 (no streams on this server) and 403 switch live refresh off for the screen, silently', async () => {
-    for (const status of [404, 403]) {
+  it('no stream on this server (404, or 204 from the app server) and 403 switch live refresh off, silently', async () => {
+    for (const status of [404, 204, 403]) {
       const h = harness();
       h.connection.start();
       await h.last().finish({ kind: 'refused', status });

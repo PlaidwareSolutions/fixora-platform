@@ -23,8 +23,9 @@ import { useServices } from './app-context';
  * - a stream that failed, was refused, or ended sooner than `MIN_STREAM_LIFE_MS` after it opened is
  *   not retried by itself: it is opened again when the browser reports `online`, when the tab becomes
  *   visible, or on Refresh, each of which already reads again;
- * - 404 (the server has no streams, plan D-2) and 403 switch live refresh off until the screen is
- *   opened again, and the screen works as it did before this row.
+ * - "no stream here" (404 from the API, 204 from this application's server for the same, plan D-2
+ *   and D-11) and 403 switch live refresh off until the screen is opened again, and the screen
+ *   works as it did before this row.
  */
 
 /** `off`: not available here. `on`: a stream is open. `lost`: it was open or wanted and is not now. */
@@ -111,7 +112,8 @@ export function createLiveConnection(input: LiveConnectionInput): LiveConnection
       if (current !== stream) return;
       current = undefined;
       if (over || end.kind === 'closed') return;
-      if (end.kind === 'refused' && (end.status === 404 || end.status === 403)) {
+      // 204 is the application server's "the API has no such stream"; 404 the API's own
+      if (end.kind === 'refused' && [204, 403, 404].includes(end.status)) {
         over = true;
         input.onState('off');
         return;

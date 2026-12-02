@@ -614,6 +614,18 @@ export function createStaffSessionLayer(options: StaffSessionLayerOptions): Staf
       if (upstream.status >= 300 && upstream.status < 400) {
         return apiError(503, 'API_NOT_READY', true, setCookie);
       }
+      // FIX-OPSW-014 D-11: an API that has no such stream (its routes are mounted only where its
+      // stream settings are set) is not an error of this application: the browser is told "no
+      // stream" without a failed request in its console. Only the API's own route-not-found.
+      if (
+        operation.stream &&
+        upstream.status === 404 &&
+        errorCodeOf(text) === 'API_ROUTE_NOT_FOUND'
+      ) {
+        const none = baseHeaders();
+        if (setCookie !== undefined) none.append('set-cookie', setCookie);
+        return new Response(null, { status: 204, headers: none });
+      }
       // D14: the API's refusal for the staff session's age ends the session here too
       if (
         upstream.status === 401 &&

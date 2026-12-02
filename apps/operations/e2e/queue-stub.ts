@@ -1,4 +1,4 @@
-import type { ApiAnswer, ApiRequestView, MeAnswer } from './fixtures';
+import type { ApiAnswer, ApiRequestView, MeAnswer, StubStreamConnection } from './fixtures';
 
 /**
  * A real-shaped stand-in for the Operations queue routes the queue screens call (FIX-OPSW-002). It
@@ -85,6 +85,30 @@ export class QueueStub {
   private readonly stored = new Map<string, { fingerprint: string; answer: ApiAnswer }>();
   /** A case another person takes the moment before the agent's take lands (a race). */
   takenByOtherFirst: string | undefined;
+  /**
+   * FIX-OPSW-014: whether this server has the queue stream. Off, the `/events` path is 404, as a
+   * server without its stream settings (plan D-2).
+   */
+  streams = false;
+  /** What opening a stream answers instead of the stream, once (a refusal). */
+  streamRefusal: ApiAnswer | undefined;
+  readonly openStreams: { readonly queue: number; readonly connection: StubStreamConnection }[] =
+    [];
+
+  /** Another person changed something in the queue: the server says so, and nothing more. */
+  notifyQueue(queue: number, extra: Record<string, unknown> = {}): void {
+    for (const open of this.openStreams) {
+      if (open.queue !== queue) continue;
+      open.connection.write(
+        `event: changed\ndata: ${JSON.stringify({ resource: { type: 'ops-queue', id: queueId(queue) }, ...extra })}\n\n`,
+      );
+    }
+  }
+
+  /** The live streams, the ones the client or the stub closed left out. */
+  liveStreams(): StubStreamConnection[] {
+    return this.openStreams.map((open) => open.connection).filter((c) => !c.closed);
+  }
 
   requestsTo(pattern: RegExp): Recorded[] {
     return this.requests.filter((r) => pattern.test(`${r.method} ${r.path}`));
@@ -141,6 +165,30 @@ export class QueueStub {
           };
         }),
       });
+    }
+    const events = /^\/api\/v1\/manage\/ops\/queues\/([0-9a-f-]{36})\/events$/.exec(path);
+    if (events !== null) {
+      if (!this.streams) return err(404, 'API_ROUTE_NOT_FOUND'); // as the real router
+      if (request.headers.accept !== 'text/event-stream') {
+        this.violations.push(`${path}: accept ${String(request.headers.accept)}`);
+      }
+      if (Object.keys(query).length > 0) this.violations.push(`${path}: query`);
+      if (this.streamRefusal !== undefined) {
+        const refusal = this.streamRefusal;
+        this.streamRefusal = undefined;
+        return refusal;
+      }
+      const queue = QUEUE_KEYS.findIndex((_, i) => queueId(i) === events[1]);
+      return {
+        status: 200,
+        body: undefined,
+        stream: (connection) => {
+          this.openStreams.push({ queue, connection });
+          connection.write(
+            `event: sync\ndata: ${JSON.stringify({ resource: { type: 'ops-queue', id: events[1] } })}\n\n`,
+          );
+        },
+      };
     }
     const m = /^\/api\/v1\/manage\/ops\/queues\/([0-9a-f-]{36})\/cases$/.exec(path);
     if (m !== null) {
