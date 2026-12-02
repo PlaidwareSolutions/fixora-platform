@@ -50,6 +50,7 @@ import {
 import {
   createContactConsumers,
   createErasureConsumers,
+  createSendOutcomeConsumers,
 } from '../application/commands/consumers.js';
 import {
   type ErasurePassResult,
@@ -89,6 +90,7 @@ export {
   ACCOUNT_SOURCE_DOMAIN,
   CONTACT_CONSUMERS,
   ERASURE_CONSUMERS,
+  SEND_OUTCOME_CONSUMERS,
 } from '../application/commands/consumers.js';
 export {
   ERASURE_HARD_DELETE_ACTOR,
@@ -336,6 +338,8 @@ export interface GrowthWorker {
   readonly consumers: readonly EventConsumer[];
   /** The four erasure consumers (D-7). */
   readonly erasureConsumers: readonly EventConsumer[];
+  /** The two send-outcome consumers (Part B; FIX-ENG-007 I-2). */
+  readonly sendOutcomeConsumers: readonly EventConsumer[];
   readonly evaluateCampaignAudienceJob: ScheduledJob;
   readonly processCampaignRecipientsJob: ScheduledJob;
   /** ADR-0017 phase 3, exposed and not scheduled (D-7; the runbook's step 2). */
@@ -358,6 +362,7 @@ export function createGrowthWorker(options: GrowthWorkerOptions): GrowthWorker {
   return Object.freeze({
     consumers: createContactConsumers(runtime),
     erasureConsumers: createErasureConsumers(runtime),
+    sendOutcomeConsumers: createSendOutcomeConsumers(runtime),
     evaluateCampaignAudienceJob: createEvaluateCampaignAudienceJob(jobDeps),
     processCampaignRecipientsJob: createProcessCampaignRecipientsJob(jobDeps),
     runErasureHardDeletePass: (pass: { readonly batchSize: number }) =>

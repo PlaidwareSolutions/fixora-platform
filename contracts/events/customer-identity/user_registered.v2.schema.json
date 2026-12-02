@@ -1,0 +1,28 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:fixora:events:customer_identity:user_registered:v2",
+  "title": "fixora.customer_identity.user_registered payload, version 2",
+  "description": "Version 1 plus the optional opaque referral reference the sign-up carried (FIX-ENG-008 Part B, plan D-6). The reference is shape-checked only: Customer & Identity does not know whose it is or whether it exists, keeps it in this event and nowhere else, and omits it when the sign-up carried none or one of the wrong shape. Identifiers, closed values and keys only.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["user_id", "account_status", "user_version"],
+  "properties": {
+    "user_id": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "account_status": {
+      "type": "string",
+      "enum": ["PENDING_VERIFICATION"]
+    },
+    "user_version": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "referral_reference": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9_-]{27}$",
+      "description": "An opaque referral share reference issued by Engagement; not a credential and not a person."
+    }
+  }
+}

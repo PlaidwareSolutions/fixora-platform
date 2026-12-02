@@ -2267,6 +2267,15 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "name": "referral_reference",
+            "in": "query",
+            "required": false,
+            "description": "The opaque reference of a referral share link the person followed (FIX-ENG-008 Part B). Checked for shape only: a value of the wrong shape, an unknown one or none at all gives the same sign-up and the same answer.",
+            "schema": {
+              "type": "string"
+            }
           }
         ],
         "responses": {

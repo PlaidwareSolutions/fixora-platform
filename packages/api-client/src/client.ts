@@ -50,9 +50,13 @@ type Types<Id extends OperationId> = OperationTypes[Id];
 type ParamsField<P> = [P] extends [undefined]
   ? { readonly params?: undefined }
   : { readonly params: P };
+// a query whose every parameter is optional may be left out (FIX-ENG-008 Part B: an optional
+// parameter added to an operation breaks no caller)
 type QueryField<Q> = [Q] extends [undefined]
   ? { readonly query?: undefined }
-  : { readonly query: Q };
+  : Partial<Q> extends Q
+    ? { readonly query?: Q }
+    : { readonly query: Q };
 type BodyField<B> = [B] extends [undefined] ? { readonly body?: undefined } : { readonly body: B };
 type KeyField<Id extends OperationId> = (typeof OPERATIONS)[Id]['idempotent'] extends true
   ? { readonly idempotencyKey: string }

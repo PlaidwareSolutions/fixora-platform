@@ -79,4 +79,6 @@ export const CONSUMED_EVENT_TYPES = Object.freeze({
   TRUST_RISK_DELETION_VETOED: 'fixora.trust_risk.trust_risk_deletion_vetoed',
   // FIX-ENG-007 plan D-3: Growth's send request (FIX-GROW-004 Part A), one per campaign recipient
   CAMPAIGN_SEND_REQUESTED: 'fixora.growth.campaign_send_requested',
+  // FIX-ENG-008 Part B (plan D-7): a sign-up, which may carry a referral reference (version 2)
+  USER_REGISTERED: 'fixora.customer_identity.user_registered',
 } as const);

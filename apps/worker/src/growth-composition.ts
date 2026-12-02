@@ -14,8 +14,9 @@ import type { Logger, Telemetry } from '@fixora/platform-observability';
 import type { Outbox } from '@fixora/platform-outbox';
 
 /**
- * The Growth side of `fixora-worker` (FIX-GROW-004 Part A plan D-5, D-7, D-9, D-10, D-13): the six
- * consumers and the two recipient jobs over the worker's outbox. The ports read on the DECISION
+ * The Growth side of `fixora-worker` (FIX-GROW-004 Part A plan D-5, D-7, D-9, D-10, D-13; Part B
+ * plan section 13): the six Part A consumers, the two send-outcome consumers of Part B and the two
+ * recipient jobs over the worker's outbox. The ports read on the DECISION
  * pool (ADR-0011 P1) through the providers' public facades: Customer & Identity's contact facts and
  * Trust & Risk's `evaluatePolicy` (the frequency policy, OD-W9-05: undeclared, so `UNDECIDED`).
  *
