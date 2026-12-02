@@ -100,10 +100,16 @@ export async function scopeHistoryOf(
   tx: Transaction,
   workOrderId: string,
 ): Promise<ScopeHistory> {
-  // one statement at a time on the caller's transaction
-  const versions = await runtime.workOrders.listScopeVersions(tx, workOrderId);
-  const confirmations = await runtime.workOrders.listScopeConfirmations(tx, workOrderId);
+  // One statement at a time on the caller's transaction. Under READ COMMITTED each statement sees
+  // what was committed when it started, so a racing command can commit between the reads. The rows
+  // that NAME versions (changes, confirmations) are read first and the append-only versions last:
+  // every version a confirmation or change names was committed with it, so the later read finds it
+  // and the history stays whole (`assertScopeHistory`). Read the other way, a scope confirmed
+  // between the reads named a version the history lacked: a TypeError, a 500 to the racing loser
+  // instead of its VERSION_CONFLICT (the FIX-VS-005 test 2c flake, 2026-12-02).
   const changes = await runtime.scopeChanges.listScopeChanges(tx, workOrderId);
+  const confirmations = await runtime.workOrders.listScopeConfirmations(tx, workOrderId);
+  const versions = await runtime.workOrders.listScopeVersions(tx, workOrderId);
   return Object.freeze({ versions, confirmations, changes });
 }
 
