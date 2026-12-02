@@ -1,0 +1,35 @@
+import {
+  type IntelligenceApplicationDeps,
+  MINIMUM_GROUP_SIZE,
+  composeIntelligenceApplication,
+} from '@fixora/domain-intelligence/application';
+import type { Database } from '@fixora/platform-database';
+import type { Logger, Telemetry } from '@fixora/platform-observability';
+
+import type { IntelligenceRoutesOptions } from '../routes/intelligence.js';
+
+/**
+ * FIX-INT-002 (plan D-6, D-13): what `fixora-api` composes for the Intelligence staff routes, on the
+ * request pool (no cross-domain call, ADR-0011 P1). The minimum group size is the domain's
+ * `MINIMUM_GROUP_SIZE`, `null` while OD-W9-15 is open, so every count is withheld; no evaluation
+ * consent reader is bound (the API records no evaluation: `RecordModelEvaluation` is FIX-INT-004's
+ * worker consumer). `intelligence.test.ts` pins both.
+ */
+export function intelligenceDeps(base: {
+  readonly database: Pick<Database, 'transaction'>;
+  readonly logger: Logger;
+  readonly telemetry?: Telemetry;
+}): IntelligenceApplicationDeps {
+  return Object.freeze({
+    database: base.database,
+    logger: base.logger,
+    ...(base.telemetry === undefined ? {} : { telemetry: base.telemetry }),
+    minimumGroupSize: MINIMUM_GROUP_SIZE,
+  });
+}
+
+export function composeIntelligenceRoutes(
+  base: Parameters<typeof intelligenceDeps>[0],
+): IntelligenceRoutesOptions {
+  return Object.freeze({ application: composeIntelligenceApplication(intelligenceDeps(base)) });
+}

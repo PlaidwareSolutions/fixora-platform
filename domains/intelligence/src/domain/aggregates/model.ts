@@ -158,6 +158,29 @@ export interface MetricValue {
   readonly createdAt: Date;
 }
 
+/**
+ * A stored value without the events it counted (FIX-INT-002 plan D-7): what a staff read needs. The
+ * source event ids are pseudonymous (each names a canonical event that names a person in its
+ * producer's records) and never leave the domain on a read.
+ */
+export type MetricValueSummary = Omit<MetricValue, 'sourceEventIds'>;
+
+/**
+ * Which values a summary read lists (FIX-INT-002 plan D-7): exactly one of the definition version
+ * or the projection, and with `serviceRegionOnly` only the values of a service region.
+ */
+export type MetricValueFilter =
+  | {
+      readonly metricDefinitionId: string;
+      readonly eventProjectionId?: undefined;
+      readonly serviceRegionOnly?: boolean;
+    }
+  | {
+      readonly eventProjectionId: string;
+      readonly metricDefinitionId?: undefined;
+      readonly serviceRegionOnly?: boolean;
+    };
+
 export interface NewMetricValue {
   readonly id?: string;
   readonly metricDefinitionId: string;
@@ -209,6 +232,15 @@ export interface MetricRepository {
     metricDefinitionId: string,
     limit: number,
   ): Promise<readonly MetricValue[]>;
+  /**
+   * FIX-INT-002 (plan D-7): the values of one definition version or one projection, newest period
+   * first, without their sources; `limit` 1 to 1000.
+   */
+  listValueSummaries(
+    tx: Transaction,
+    filter: MetricValueFilter,
+    limit: number,
+  ): Promise<readonly MetricValueSummary[]>;
   /**
    * Deletes every value computed from the projection, with its sources, for a rebuild.
    * `INTELLIGENCE_PROJECTION_NOT_REBUILDING` unless the projection is `REBUILDING`.
