@@ -425,6 +425,15 @@ export interface PayoutRepository {
     payeeOrganizationId: string,
     limit: number,
   ): Promise<readonly PayoutOfPayee[]>;
+  /**
+   * FIX-COM-002 Part 9 (the `EvaluatePayouts` job): the payouts still `NOT_ELIGIBLE`, by id, after
+   * `afterId` when given, at most `limit` (1 to 500). A run that reads fewer than `limit` has reached
+   * the end and starts again from the first.
+   */
+  listPayoutsAwaitingEvaluation(
+    tx: Transaction,
+    input: { readonly afterId?: string; readonly limit: number },
+  ): Promise<readonly Payout[]>;
 }
 
 /** FIX-CON-010: one payout as its payee company's report reads it. */
