@@ -449,3 +449,33 @@ No requirement status changes.
 - **A `PAYOUT_NOT_CREATED` item has no retry command.** A person resolves it by hand; a capture handed over as unreadable is not read again. A retry is a follow-up with G-COM-002-8.
 - **Not reachable in any environment yet:** no provider is composed (`PAYMENT_PROVIDER` unset) and no fee version is active (P2-O5), so no capture exists.
 - **Next:** `RecordPayoutStatus`, the payout half of the sweep and `PAYOUT_PAID` (G-COM-002-8); the `EvaluatePayouts` job (P3-D12). FIX-COM-002 stays IN PROGRESS.
+
+---
+
+# Part 5: a payout fact from a webhook is applied (G-COM-002-8, first half; 2026-12-02)
+
+## P5-1. Check before building (Part 4 stacked under this)
+
+- **The release's own answer is `PENDING`.** ADR-0021 SC-7: `createPayout` answers `PENDING` with the payout's reference; `payout.created` (`PAYOUT_RELEASE`, with the echoed key) and `payout.paid`, `payout.failed` or `payout.canceled` (`PAYOUT_PAID`, joined by the payout's reference) settle it. So with Stripe the after-commit advance always leaves the release intent open, and only a webhook can move the payout on.
+- **What happened to those facts before.** The webhook recorder looked for a payment intent under the fact's operation id, found none (a release intent is another table) and kept the fact. Nothing applied it; no payout could reach `RELEASED` or `PAID` from a webhook.
+- **The rules exist.** `confirmPayoutRelease`, `failPayoutRelease` and `confirmPayoutPaid` (FIX-COM-003) take a fact with a `PROVIDER_EVENT` source; `PAYOUT_PAID` was catalogued and pending.
+
+## P5-2. Decisions
+
+| # | Decision | Chosen | Rejected |
+| --- | --- | --- | --- |
+| P5-D1 | **Where** | The webhook recorder (`ProcessProviderWebhook`), in the receipt's transaction: a payout fact with a recorded ask locks the release intent under that operation id, as a payment fact locks its payment intent. `applyPayoutFact` in `payout-facts.ts` decides | A second route or recorder |
+| P5-D2 | **Open intent** | `PAYOUT_RELEASE` is applied as the advance applies the call's answer: confirmed `RELEASED` (the reference written once), declined `FAILED`; the intent resolves `APPLIED`; audited `payout.provider-answer.apply` under the webhook's system actor. A fact that contradicts the call's own recorded answer is never applied (`PROVIDER_ANSWER_CONFLICT`) | A webhook overruling the call's answer (PC-9) |
+| P5-D3 | **Applied intent** | `PAYOUT_PAID` confirmed moves the `RELEASED` payout to `PAID`. The same fact again changes nothing. A release fact is compared and never applied | |
+| P5-D4 | **Everything else reaches a person, and nothing moves** | One reconciliation item naming the payout, the event and the operation: an unknown fact or one that needs confirmation (the open intent stays open with it); a rule refusal (`PROVIDER_FACT_REFUSED`); a paid or failed report about a payout whose release is not applied yet (`PROVIDER_FACT_REFUSED`, `PROVIDER_DECLINED`; the intent is handed over); a failure reported after the release (`PROVIDER_DECLINED`: `RELEASED` has no exit to `FAILED`, OD-COM-003-03); any disagreement with what was applied (`PROVIDER_ANSWER_CONFLICT`). An intent already with a person keeps a later fact with its open item, or opens an item of its own once that item is resolved | Applying a paid report to a payout not yet `RELEASED` in one step; inventing a `RELEASED -> FAILED` move |
+| P5-D5 | **`PAYOUT_PAID` version 1 is registered** | The same five fields as the other payout events (`payout_state: PAID`); the sink's row for `confirmPayoutPaid` announces it | |
+
+## P5-3. Acceptance mapped to tests
+
+Commerce `payouts.integration.test.ts`, "Part 5": created then paid (`RELEASE_PENDING -> RELEASED -> PAID`, both moves and audit rows under the webhook actor, repeats change nothing); a declined release (`FAILED`); a paid report with another amount (one conflict item, still `RELEASED`); a failure after release (one `PROVIDER_DECLINED` item); a paid report before the release is applied (handed over; the later created report is kept with that item); a created report with another amount (refused, handed over). `outbox-sink.test.ts`: `confirmPayoutPaid` announces `PAYOUT_PAID`. `events:validate`: 155 registered contracts.
+
+## P5-4. Still open (the rest of G-COM-002-8)
+
+- **A held payout fact** (a webhook that arrived before its call was recorded) is re-joined by the provider sweep to payment intents only; a held payout fact is handed to a person by that sweep.
+- **No sweep of unresolved release intents**, and **no person's `READ` or `CONFIRM` for a payout item**: an item opened here is closed with `ResolveReconciliationItem` only.
+- These stay a precondition of composing a payout provider (`PAYMENT_PROVIDER=stripe`), with the `EvaluatePayouts` job (P3-D12). FIX-COM-002 stays IN PROGRESS.
