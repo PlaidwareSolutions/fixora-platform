@@ -33,7 +33,16 @@ import {
   isCampaignType,
   isTriggerType,
 } from '../../domain/value-objects/vocabulary.js';
-import { assertTransaction, bumpCampaign, insertOne, saveVersioned, write } from './sql.js';
+import {
+  STATE_KEYSET_ORDER,
+  assertTransaction,
+  bumpCampaign,
+  insertOne,
+  saveVersioned,
+  stateKeysetCondition,
+  stateKeysetParams,
+  write,
+} from './sql.js';
 
 /**
  * The Campaign repository (FIX-GROW-001 decisions D-1, D-5 to D-9). The campaign is saved by
@@ -548,7 +557,7 @@ export function createCampaignRepository(): CampaignRepository {
       });
     },
 
-    async listCampaignsInState(tx: Transaction, state, limit) {
+    async listCampaignsInState(tx: Transaction, state, limit, after) {
       const operation = 'listCampaignsInState';
       assertTransaction(tx, operation);
       assertThat(isCampaignState(state), operation, 'state', 'a campaign state');
@@ -558,10 +567,12 @@ export function createCampaignRepository(): CampaignRepository {
         'limit',
         'an integer from 1 to 500',
       );
+      const [afterAt, afterId] = stateKeysetParams(after, operation);
       const { rows } = await tx.query<CampaignRow>(
         `SELECT ${CAMPAIGN_COLUMNS} FROM growth.campaigns
-         WHERE state = $1 ORDER BY state_changed_at, id LIMIT $2`,
-        [state, limit],
+         WHERE state = $1 AND ${stateKeysetCondition(3, 4)}
+         ORDER BY ${STATE_KEYSET_ORDER} LIMIT $2`,
+        [state, limit, afterAt, afterId],
       );
       return Object.freeze(rows.map(toCampaign));
     },

@@ -4,7 +4,7 @@ import type { Transaction } from '@fixora/platform-database';
 import { isAppError } from '@fixora/platform-errors';
 import type { JobRunContext, JobRunResult, ScheduledJob } from '@fixora/platform-scheduler';
 
-import type { Campaign, CampaignRun } from '../../domain/aggregates/model.js';
+import type { Campaign, CampaignRun, StateKeyset } from '../../domain/aggregates/model.js';
 import { GROWTH_CAMPAIGN_NOT_RUNNING } from '../../domain/errors/growth-application-errors.js';
 import { GROWTH_SEND_NOT_PERMITTED } from '../../domain/errors/growth-rule-errors.js';
 import { type RunFailureCode, pauseCampaignOnRunFailure } from './campaign-commands.js';
@@ -20,10 +20,11 @@ import type { AudienceCandidatesPort } from '../ports/ports.js';
  * - `EvaluateCampaignAudience` (`growth.evaluate-campaign-audience`): for each `RUNNING` campaign
  *   and its open run, read the audience's `OPEN_SERVICE_REGION` segment, create the candidates the
  *   `AudienceCandidates` source returns (one per run and person; none for a person with an erasure
- *   tombstone), then `EvaluateRecipient` one page of `CANDIDATE` recipients.
+ *   tombstone; a person whose tombstone lands meanwhile is suppressed by the command), then
+ *   `EvaluateRecipient` one page of `CANDIDATE` recipients (more while a page leaves one behind).
  * - `ProcessCampaignRecipients` (`growth.process-campaign-recipients`): `RequestCampaignSend` one
- *   page of `ELIGIBLE` recipients of each `RUNNING` campaign, the frequency policy evaluated again
- *   for each. While the consent-freshness bound is undecided (G-GROW-003-1) the first refusal
+ *   page of `ELIGIBLE` recipients of each `RUNNING` campaign (more while a page leaves one
+ *   behind), the frequency policy evaluated again for each. While the consent-freshness bound is undecided (G-GROW-003-1) the first refusal
  *   (`CONSENT_FRESHNESS_UNDECIDED`) holds the campaign's step for this run: nothing moves.
  *
  * **Idempotency.** Every step runs under an operation id derived from (job, recipient, state),
@@ -36,6 +37,14 @@ import type { AudienceCandidatesPort } from '../ports/ports.js';
  * malformed answer or a broken invariant), or no or a refusing candidate source, pauses the
  * campaign (`PAUSED`, cause `RUN_FAILED`) with one audit row `growth.campaign.run_failed` naming
  * the code; it is never retried. The numbers are engineering settings, never founder values.
+ *
+ * **Paging (review finding 4).** Campaigns and recipients are read by keyset (state-change instant,
+ * id), never only the first page: a run visits every `RUNNING` campaign, page by page, and when a
+ * page of recipients holds one that stayed in its state (a step that failed and will be retried)
+ * the run reads on past it, so a block of recipients that keep failing never starves the rest; a
+ * page that all moved leaves the next to the next run. **Isolation.** Any other failure while one
+ * campaign is worked on (a database error creating its candidates, reading its run or its page) is
+ * logged with its code and counted (`partial`), and the run goes on with the next campaign.
  */
 
 export const EVALUATE_AUDIENCE_JOB = 'growth.evaluate-campaign-audience';
@@ -228,7 +237,15 @@ async function step(
   }
 }
 
-/** One page of a campaign's recipients in `pending` through `command`; `true` when interrupted. */
+const keysetOf = (row: { readonly stateChangedAt: Date; readonly id: string }): StateKeyset => ({
+  stateChangedAt: row.stateChangedAt,
+  id: row.id,
+});
+
+/**
+ * A page of a campaign's recipients in `pending` through `command`, then the pages past it while a
+ * full page left a recipient in `pending` (review finding 4); `true` when interrupted.
+ */
 async function processPage(
   deps: GrowthJobDeps,
   context: JobRunContext,
@@ -240,31 +257,43 @@ async function processPage(
   command: typeof evaluateRecipientCommand,
   tally: Tally,
 ): Promise<boolean> {
-  const page = await deps.database.transaction((tx) =>
-    deps.runtime.repositories.recipients.listRecipientsInState(
-      tx,
-      run.id,
-      pending,
-      deps.settings.pageSize,
-    ),
-  );
-  for (const recipient of page) {
-    if (stopped(context)) return true;
-    const outcome = await step(deps, job, actor, recipient.id, pending, command, tally);
-    if (outcome === 'changed') tally.changed += 1;
-    else if (outcome === 'unchanged') tally.unchanged += 1;
-    else if (outcome === 'failed') tally.failed += 1;
-    else if (outcome === 'held') {
-      // G-GROW-003-1: no send can be requested until the bound is decided; nothing moved
-      tally.held += 1;
-      return false;
-    } else if (outcome === 'stop') return false;
-    else {
-      await pauseOnFailure(deps, actor, campaign, 'STEP_CONTRACT_FAULT', tally);
-      return false;
+  let after: StateKeyset | undefined;
+  for (;;) {
+    const cursor = after;
+    const page = await deps.database.transaction((tx) =>
+      deps.runtime.repositories.recipients.listRecipientsInState(
+        tx,
+        run.id,
+        pending,
+        deps.settings.pageSize,
+        cursor,
+      ),
+    );
+    let stayed = false;
+    for (const recipient of page) {
+      if (stopped(context)) return true;
+      const outcome = await step(deps, job, actor, recipient.id, pending, command, tally);
+      if (outcome === 'changed') tally.changed += 1;
+      else if (outcome === 'unchanged') {
+        tally.unchanged += 1;
+        stayed = true;
+      } else if (outcome === 'failed') {
+        tally.failed += 1;
+        stayed = true;
+      } else if (outcome === 'held') {
+        // G-GROW-003-1: no send can be requested until the bound is decided; nothing moved
+        tally.held += 1;
+        return false;
+      } else if (outcome === 'stop') return false;
+      else {
+        await pauseOnFailure(deps, actor, campaign, 'STEP_CONTRACT_FAULT', tally);
+        return false;
+      }
     }
+    const last = page.at(-1);
+    if (!stayed || last === undefined || page.length < deps.settings.pageSize) return false;
+    after = keysetOf(last);
   }
-  return false;
 }
 
 /** The candidates of a run from the source; `false` when the campaign was paused instead. */
@@ -340,6 +369,7 @@ async function createCandidates(
         await pauseOnFailure(deps, actor, campaign, 'STEP_CONTRACT_FAULT', tally);
         return false;
       }
+      // anything else (a database error) is this campaign's, retried on the next run (isolation)
       throw error;
     }
     if (answer.next === null) return true;
@@ -347,23 +377,51 @@ async function createCandidates(
   }
 }
 
+/**
+ * Every `RUNNING` campaign with an open run, page by page (review finding 4); a failure while one
+ * is worked on is recorded and the run goes on with the next. `true` when interrupted.
+ */
 async function eachRunningCampaign(
   deps: GrowthJobDeps,
   context: JobRunContext,
+  job: string,
   work: (campaign: Campaign, run: CampaignRun) => Promise<boolean>,
   tally: Tally,
 ): Promise<boolean> {
-  const campaigns = await deps.database.transaction((tx) =>
-    deps.runtime.repositories.campaigns.listCampaignsInState(tx, 'RUNNING', deps.settings.pageSize),
-  );
-  for (const campaign of campaigns) {
-    if (stopped(context)) return true;
-    const run = await deps.database.transaction((tx) => openRun(deps.runtime, tx, campaign.id));
-    if (run === undefined) continue;
-    tally.campaigns += 1;
-    if (await work(campaign, run)) return true;
+  let after: StateKeyset | undefined;
+  for (;;) {
+    const cursor = after;
+    const campaigns = await deps.database.transaction((tx) =>
+      deps.runtime.repositories.campaigns.listCampaignsInState(
+        tx,
+        'RUNNING',
+        deps.settings.pageSize,
+        cursor,
+      ),
+    );
+    for (const campaign of campaigns) {
+      if (stopped(context)) return true;
+      try {
+        const run = await deps.database.transaction((tx) => openRun(deps.runtime, tx, campaign.id));
+        if (run === undefined) continue;
+        tally.campaigns += 1;
+        if (await work(campaign, run)) return true;
+      } catch (error) {
+        // isolation: this campaign is retried on the next run; the others are not held up
+        const code = isAppError(error) ? error.code : 'INTERNAL';
+        tally.failed += 1;
+        tally.codes.add(code);
+        warn(deps.runtime, 'growth job campaign failed', {
+          job,
+          error_code: code,
+          aggregate_type: 'Campaign',
+        });
+      }
+    }
+    const last = campaigns.at(-1);
+    if (last === undefined || campaigns.length < deps.settings.pageSize) return false;
+    after = keysetOf(last);
   }
-  return false;
 }
 
 export function createEvaluateCampaignAudienceJob(deps: GrowthJobDeps): ScheduledJob {
@@ -377,6 +435,7 @@ export function createEvaluateCampaignAudienceJob(deps: GrowthJobDeps): Schedule
       const interrupted = await eachRunningCampaign(
         deps,
         context,
+        EVALUATE_AUDIENCE_JOB,
         async (campaign, run) => {
           const proceed = await createCandidates(deps, context, actor, campaign, run, tally);
           if (!proceed) return false;
@@ -411,6 +470,7 @@ export function createProcessCampaignRecipientsJob(deps: GrowthJobDeps): Schedul
       const interrupted = await eachRunningCampaign(
         deps,
         context,
+        PROCESS_RECIPIENTS_JOB,
         (campaign, run) =>
           processPage(
             deps,

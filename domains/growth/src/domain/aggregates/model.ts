@@ -255,12 +255,26 @@ export interface CampaignRepository {
    * definition's and each of its segments'.
    */
   listVersionDrafters(tx: Transaction, campaignVersionId: string): Promise<VersionDrafters>;
-  /** FIX-GROW-004 D-10: up to `limit` campaigns in the state, oldest state change first. */
+  /**
+   * FIX-GROW-004 D-10: up to `limit` campaigns in the state, oldest state change first; with
+   * `after`, only those past that keyset (review finding 4: a job pages past every campaign).
+   */
   listCampaignsInState(
     tx: Transaction,
     state: CampaignState,
     limit: number,
+    after?: StateKeyset,
   ): Promise<readonly Campaign[]>;
+}
+
+/**
+ * FIX-GROW-004 review finding 4: a keyset cursor over rows ordered by state-change instant (to the
+ * millisecond a `Date` holds) and id: the last row of the page before. A job pages past rows that
+ * stay in the state (a step that keeps failing) instead of reading the same first page each time.
+ */
+export interface StateKeyset {
+  readonly stateChangedAt: Date;
+  readonly id: string;
 }
 
 // campaign run aggregate (decision D-10) -------------------------------------------------------
@@ -359,11 +373,13 @@ export interface RecipientRepository {
     campaignRunId: string,
     recipientUserId: string,
   ): Promise<CampaignRecipient | undefined>;
+  /** Oldest state change first; with `after`, only those past that keyset (review finding 4). */
   listRecipientsInState(
     tx: Transaction,
     campaignRunId: string,
     state: RecipientState,
     limit: number,
+    after?: StateKeyset,
   ): Promise<readonly CampaignRecipient[]>;
   /** `GROWTH_WRITE_CONFLICT` when the recipient is no longer in `expectedState`. */
   saveRecipientState(tx: Transaction, change: RecipientStateChange): Promise<CampaignRecipient>;

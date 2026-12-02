@@ -306,4 +306,115 @@ describe('FIX-GROW-004: the Growth jobs', () => {
     await running(next.app, inTx, newStaff(next.scripted));
     expect((await runJob(next, 'evaluate', true)).outcome).toBe('interrupted');
   });
+  // review finding 4: paging past recipients that keep failing, and per-campaign isolation ------
+
+  /**
+   * A test-only trigger: a write to `growth.campaign_recipients` whose person or run is listed
+   * (with the operation) fails in the database, as a real database error would. Dropped after.
+   */
+  async function withBlockedWrites(
+    work: (block: (key: string, op: 'INSERT' | 'UPDATE') => Promise<void>) => Promise<void>,
+  ) {
+    await inTx(async (tx) => {
+      await tx.query(
+        'CREATE TABLE public.growth_test_blocked (key uuid NOT NULL, op text NOT NULL)',
+      );
+      await tx.query(`CREATE FUNCTION public.growth_test_block() RETURNS trigger LANGUAGE plpgsql AS $f$
+        BEGIN
+          IF EXISTS (SELECT 1 FROM public.growth_test_blocked b
+                     WHERE b.op = TG_OP AND b.key IN (NEW.recipient_user_id, NEW.campaign_run_id)) THEN
+            RAISE EXCEPTION 'growth test: the write is blocked';
+          END IF;
+          RETURN NEW;
+        END $f$`);
+      await tx.query(`CREATE TRIGGER growth_test_block BEFORE INSERT OR UPDATE
+        ON growth.campaign_recipients FOR EACH ROW EXECUTE FUNCTION public.growth_test_block()`);
+    });
+    try {
+      await work(async (key, op) => {
+        await inTx((tx) =>
+          tx.query('INSERT INTO public.growth_test_blocked (key, op) VALUES ($1, $2)', [key, op]),
+        );
+      });
+    } finally {
+      await inTx(async (tx) => {
+        await tx.query('DROP TRIGGER growth_test_block ON growth.campaign_recipients');
+        await tx.query('DROP FUNCTION public.growth_test_block()');
+        await tx.query('DROP TABLE public.growth_test_blocked');
+      });
+    }
+  }
+
+  const PAGE_OF_TWO = { intervalMs: 60_000, runBoundMs: 45_000, pageSize: 2 };
+
+  test('review finding 4: a full page of recipients that keep failing does not starve the rest; campaigns are read past the first page', async () => {
+    await withBlockedWrites(async (block) => {
+      const w = composeWorkerFor(handle.db(), {
+        audienceCandidates: scriptedSource([[]]),
+        jobs: PAGE_OF_TWO,
+      });
+      const staffUsers = newStaff(w.scripted);
+      // at least two RUNNING campaigns ahead of this one: the first campaign page never reaches it
+      await running(w.app, inTx, staffUsers);
+      await running(w.app, inTx, staffUsers);
+      const run = await running(w.app, inTx, staffUsers);
+      w.scripted.frequency = UNDECIDED;
+      const make = async () => {
+        const userId = randomUUID();
+        const propertyId = randomUUID();
+        w.scripted.reachable(userId, propertyId);
+        const { recipient } = await inTx((tx) =>
+          recipientRepository.createRecipient(tx, {
+            campaignRunId: run.runId,
+            recipientUserId: userId,
+            propertyId,
+          }),
+        );
+        return { id: recipient.id, userId };
+      };
+      // the two oldest CANDIDATEs fill the first page and fail every time
+      const stuck = [await make(), await make()];
+      const rest = await make();
+      for (const r of stuck) await block(r.userId, 'UPDATE');
+
+      const result = await runJob(w, 'evaluate');
+      expect(result.outcome).toBe('partial');
+      expect((result.summary as { failed: number }).failed).toBeGreaterThanOrEqual(2);
+      expect((await w.app.queries.getRecipientStatus(rest.id)).state).toBe('SUPPRESSED');
+      for (const r of stuck) {
+        expect((await w.app.queries.getRecipientStatus(r.id)).state).toBe('CANDIDATE');
+      }
+      // the next run reads past them again and still writes nothing for them
+      await runJob(w, 'evaluate');
+      for (const r of stuck) {
+        expect(await readOutboxEvents(handle.db(), { aggregateId: r.id })).toEqual([]);
+      }
+    });
+  });
+
+  test("review finding 4: a database error creating one campaign's candidates is recorded and the run goes on with the next campaign; nothing is paused", async () => {
+    await withBlockedWrites(async (block) => {
+      const person = { userId: randomUUID(), propertyId: randomUUID() };
+      const w = composeWorkerFor(handle.db(), { audienceCandidates: scriptedSource([[person]]) });
+      const staffUsers = newStaff(w.scripted);
+      w.scripted.reachable(person.userId, person.propertyId);
+      w.scripted.frequency = UNDECIDED;
+      const failing = await running(w.app, inTx, staffUsers);
+      const healthy = await running(w.app, inTx, staffUsers);
+      await block(failing.runId, 'INSERT');
+
+      const result = await runJob(w, 'evaluate');
+      expect(result.outcome).toBe('partial');
+      expect((result.summary as { error_codes: string[] }).error_codes.length).toBeGreaterThan(0);
+      expect(await recipientsOf(failing)).toEqual([]);
+      expect(await campaignState(w, failing)).toBe('RUNNING');
+      const rows = await recipientsOf(healthy);
+      expect(rows.map((r) => [r.recipient_user_id, r.state])).toEqual([
+        [person.userId, 'SUPPRESSED'],
+      ]);
+      const warned = w.sink.records.filter((r) => r.message === 'growth job campaign failed');
+      expect(warned.length).toBeGreaterThan(0);
+      expect(JSON.stringify(warned)).not.toContain(person.userId);
+    });
+  });
 });

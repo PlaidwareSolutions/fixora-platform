@@ -17,7 +17,13 @@ import {
   isRecipientState,
   isRefusedRecipientState,
 } from '../../domain/value-objects/vocabulary.js';
-import { assertTransaction, write } from './sql.js';
+import {
+  STATE_KEYSET_ORDER,
+  assertTransaction,
+  stateKeysetCondition,
+  stateKeysetParams,
+  write,
+} from './sql.js';
 
 /**
  * The CampaignRecipient repository (FIX-GROW-001 decisions D-1, D-11). A recipient is a person by
@@ -152,7 +158,7 @@ export function createRecipientRepository(): RecipientRepository {
       return row === undefined ? undefined : toRecipient(row);
     },
 
-    async listRecipientsInState(tx: Transaction, campaignRunId, state, limit) {
+    async listRecipientsInState(tx: Transaction, campaignRunId, state, limit, after) {
       const operation = 'listRecipientsInState';
       assertTransaction(tx, operation);
       assertThat(isUuid(campaignRunId), operation, 'campaignRunId', 'a lowercase uuid');
@@ -163,10 +169,12 @@ export function createRecipientRepository(): RecipientRepository {
         'limit',
         `an integer from 1 to ${String(MAX_PAGE)}`,
       );
+      const [afterAt, afterId] = stateKeysetParams(after, operation);
       const { rows } = await tx.query<RecipientRow>(
         `SELECT ${COLUMNS} FROM growth.campaign_recipients
-         WHERE campaign_run_id = $1 AND state = $2 ORDER BY state_changed_at, id LIMIT $3`,
-        [campaignRunId, state, limit],
+         WHERE campaign_run_id = $1 AND state = $2 AND ${stateKeysetCondition(4, 5)}
+         ORDER BY ${STATE_KEYSET_ORDER} LIMIT $3`,
+        [campaignRunId, state, limit, afterAt, afterId],
       );
       return Object.freeze(rows.map(toRecipient));
     },
