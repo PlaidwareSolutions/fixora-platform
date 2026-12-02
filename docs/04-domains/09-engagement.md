@@ -453,3 +453,10 @@ CREATED -> ATTRIBUTED
 - **Section 7, Command contract.** `AttributeReferral` (Mutation) is run by a registered system actor only (the consumer of the registration event, Part B) and has no route: an unknown or malformed reference, the referrer's own reference, a person already attributed, and a person under erasure are no-ops, never refusals.
 - **Section 13, API.** `GET /api/v1/referral`, `POST /api/v1/referral` and `POST /api/v1/referral/shared`, each for the signed-in homeowner's own referral (`referral.read`, `referral.create`). No staff route (G-ENG-008-4).
 - **Not built.** The reward and what qualifies; an expiry; a staff view; the homeowner share screen and the sign-up landing (homeowner client); Growth's consumer of the referral events (Growth lane).
+
+# Amendment 2026-12-02: The attribution of a sign-up (FIX-ENG-008 Part B)
+
+Recorded under the owner's standing delegation for specification amendments (2026-11-03) when FIX-ENG-008 Part B was built (`docs/implementation/FIX-ENG-008-plan.md`, decision D-7). The text above is unchanged.
+
+- **Section 10, Events consumed.** `USER_REGISTERED` (Customer & Identity, versions 1 and 2), by the consumer `engagement.user-registered` under its own registered system actor. A sign-up that carried a referral reference runs `AttributeReferral` with the event's id and instant; a sign-up without one, and a version 1 event, are settled without a read. Every outcome that is not an attribution (a malformed or unknown reference, the person's own, a person or event already attributed, a person under erasure) is settled as skipped and never retried or refused: the sign-up was answered before the event was consumed, so no reference can change it or reveal whether a reference exists. The log line carries the closed outcome code only.
+- **Section 11, Dependencies.** None added: no synchronous call in either direction.

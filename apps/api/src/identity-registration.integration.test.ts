@@ -51,6 +51,67 @@ describe('FIX-ID-002 registration and the actor step through the API', () => {
       )[0]?.n ?? '0',
     );
 
+  test('FIX-ENG-008 D-6: a referral reference on the sign-up is carried by the registration event only; a malformed one, a well-formed unknown one and none at all give the same answer', async () => {
+    const reference = 'Qw8_-'.repeat(5) + 'Zz';
+    const signUp = async (query: string) => {
+      const principal = a().principal();
+      a().authorizer.allow([grant(principal, 'account.register')]);
+      const got = await a().call({
+        operationId: 'registerUser',
+        method: 'POST',
+        path: `/api/v1/registrations${query}`,
+        principal,
+        key: `referral-sign-up-${String(Math.random()).slice(2)}`,
+      });
+      const userId = String(got.data.user_id);
+      const [event] = await a().faults.transaction(
+        async (tx) =>
+          (
+            await tx.query<{ event_version: number; payload_json: Record<string, unknown> }>(
+              `SELECT event_version, payload_json FROM platform.outbox_events
+              WHERE aggregate_id = $1 AND event_type = 'fixora.customer_identity.user_registered'`,
+              [userId],
+            )
+          ).rows,
+      );
+      return { got, userId, event };
+    };
+    const none = await signUp('');
+    const valid = await signUp(`?referral_reference=${reference}`);
+    const malformed = await signUp('?referral_reference=not%20a%20reference');
+    const repeated = await signUp(`?referral_reference=x&referral_reference=${reference}`);
+    const shape = (r: Awaited<ReturnType<typeof signUp>>) =>
+      JSON.stringify([
+        r.got.status,
+        Object.keys(r.got.data).sort(),
+        r.got.data.account_status,
+        r.got.data.version,
+        r.got.headers.get('content-type'),
+        r.got.headers.get('cache-control'),
+      ]);
+    expect(none.got.status).toBe(201);
+    for (const other of [valid, malformed, repeated]) expect(shape(other)).toBe(shape(none));
+    // the answer never echoes the reference
+    expect(JSON.stringify(valid.got.body)).not.toContain(reference);
+    expect(valid.event).toEqual({
+      event_version: 2,
+      payload_json: {
+        user_id: valid.userId,
+        account_status: 'PENDING_VERIFICATION',
+        user_version: 1,
+        referral_reference: reference,
+      },
+    });
+    for (const other of [none, malformed, repeated]) {
+      expect(other.event?.event_version).toBe(2);
+      expect(Object.keys(other.event?.payload_json ?? {}).sort()).toEqual([
+        'account_status',
+        'user_id',
+        'user_version',
+      ]);
+    }
+  });
+
   test('AC-02, AC-10; FIX-ID-005 D8: one transaction writes user, reference, profile, the automatic homeowner assignment, one audit row per change and the idempotency record', async () => {
     const principal = a().principal();
     a().authorizer.allow([grant(principal, 'account.register')]);
