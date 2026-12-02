@@ -121,6 +121,9 @@ const POWER_ACTIONS = [
   'proposeFeatureFlagRollout',
   // FIX-ID-009 D-12 (as approveRoleChange)
   'proposeRoleChange',
+  // FIX-INT-005 review M-2 (G-INT-005-3, OD-W8-24 A): a rebuild deletes every fact and value and
+  // re-derives only what the event source still holds; the founder sees the list grown by one
+  'rebuildAnalyticsProjection',
   // FIX-COM-002 D-14 (OD-W6-08 option A, as capturePayment)
   'reconcilePayment',
   'reconcilePayout',

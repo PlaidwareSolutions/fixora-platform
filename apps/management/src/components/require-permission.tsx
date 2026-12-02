@@ -5,6 +5,7 @@ import type { ReactNode } from 'react';
 import { StateView } from '@fixora/staff-shell';
 
 import {
+  AI_ROLLOUT_READ_PERMISSION,
   AUDIT_READ_PERMISSION,
   ECOSYSTEM_PARTNER_READ_PERMISSION,
   FEATURE_FLAG_READ_PERMISSION,
@@ -81,4 +82,9 @@ export function FlagsOnly({ children }: { readonly children: ReactNode }) {
   return (
     <RequirePermission permission={FEATURE_FLAG_READ_PERMISSION}>{children}</RequirePermission>
   );
+}
+
+/** The AI versions page's gate: `ai-rollout.read` (FIX-MGMT-007 D-1). */
+export function AiOnly({ children }: { readonly children: ReactNode }) {
+  return <RequirePermission permission={AI_ROLLOUT_READ_PERMISSION}>{children}</RequirePermission>;
 }

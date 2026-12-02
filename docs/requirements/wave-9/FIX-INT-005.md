@@ -1,6 +1,6 @@
 # FIX-INT-005 - Intelligence Platform: authorization, policy, audit and failure tests
 
-**Status:** READY
+**Status:** DONE
 **Wave:** 9 - Growth + Intelligence
 **Sequence:** 11 of 16 (approved, founder round 27 (2026-11-28); see `docs/execution/wave-9/execution-sequence.md`).
 **Priority:** P0
