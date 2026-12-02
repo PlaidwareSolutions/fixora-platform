@@ -1,8 +1,14 @@
 import {
+  COMMERCE_DECIDED_VALUE_POLICIES,
   RECONCILE_PAYMENTS_SETTINGS,
   RECONCILE_PROVIDER_FACTS_SETTINGS,
   composeCommerceApplication,
 } from '@fixora/domain-commerce/application';
+import {
+  type DeclaredPolicies,
+  createEligibilityBlockStateReader,
+  createTrustRiskFacade,
+} from '@fixora/domain-trust-risk';
 import type { Database } from '@fixora/platform-database';
 import type { RegisteredPaymentProviders } from '@fixora/platform-payments';
 import { isAppError } from '@fixora/platform-errors';
@@ -38,6 +44,12 @@ import type { JobRunContext, JobRunResult, ScheduledJob } from '@fixora/platform
  * - G-COM-002-6 (FIX-COM-002 Part 4): the same job then runs `CreateCapturePayouts`, which reads the
  *   provider's fee of each confirmed capture and creates its payout `NOT_ELIGIBLE`. With no provider
  *   composed it reads nothing and reports so.
+ * - FIX-COM-002 Part 9 (`EvaluatePayouts`): the scheduled `commerce-reconcile-payments` job then
+ *   evaluates the payouts still `NOT_ELIGIBLE` and holds the eligible ones for a person's release.
+ *   It reads Trust & Risk's release rule and the payee's block state on the DECISION pool
+ *   (ADR-0011 P1), through the provider's public entry, as `fixora-api` composes them. Without the
+ *   decision pool and the declared policies (the tests' plain composition) nothing is eligible. It
+ *   never releases and calls no provider.
  */
 export const RECONCILE_PAYMENTS_JOB_NAME = 'commerce-reconcile-payments';
 
@@ -104,12 +116,86 @@ export function createCommerceWorker(deps: {
    * absent, every provider call refuses with COMMERCE_PROVIDER_NOT_CONFIGURED.
    */
   readonly providers?: RegisteredPaymentProviders;
+  /**
+   * FIX-COM-002 Part 9: what the payout evaluation reads of Trust & Risk, on the decision pool.
+   * Absent: no release rule and no risk hold can be read, so no payout becomes eligible.
+   */
+  readonly payoutEvaluation?: {
+    readonly decisionDatabase: Database;
+    readonly declared: DeclaredPolicies;
+    readonly serviceVersion: string;
+  };
 }): CommerceWorker {
+  const evaluation = deps.payoutEvaluation;
+  const trustRisk =
+    evaluation === undefined
+      ? undefined
+      : createTrustRiskFacade({
+          database: evaluation.decisionDatabase,
+          declared: evaluation.declared,
+          logger: deps.logger,
+          telemetry: deps.telemetry,
+          serviceVersion: evaluation.serviceVersion,
+          decidedValuesPolicies: COMMERCE_DECIDED_VALUE_POLICIES,
+        });
+  const blocks =
+    evaluation === undefined
+      ? undefined
+      : createEligibilityBlockStateReader({
+          database: evaluation.decisionDatabase,
+          logger: deps.logger,
+        });
   const commerce = composeCommerceApplication({
     database: deps.database,
     logger: deps.logger,
     telemetry: deps.telemetry,
     outbox: deps.outbox,
+    ...(trustRisk === undefined
+      ? {}
+      : {
+          // the adapter shape `fixora-api` composes (apps/api/src/composition/commerce.ts)
+          policy: Object.freeze({
+            evaluate: (request: {
+              readonly policyName: string;
+              readonly subject: { readonly type: string; readonly id: string };
+              readonly scope: unknown;
+              readonly context: unknown;
+              readonly operationId: string;
+              readonly actor: { readonly type: 'user' | 'system'; readonly id: string };
+            }) =>
+              trustRisk.evaluatePolicy({
+                policyName: request.policyName,
+                subject: request.subject,
+                scope: request.scope,
+                context: request.context,
+                operationId: request.operationId,
+                actor: request.actor,
+              }),
+            valuesOf: async (decision: {
+              readonly policyName: string;
+              readonly policyVersion: string;
+            }) =>
+              (
+                await trustRisk.readDecidedPolicyValues({
+                  policyName: decision.policyName,
+                  policyVersion: decision.policyVersion,
+                })
+              ).values,
+          }),
+        }),
+    ...(blocks === undefined
+      ? {}
+      : {
+          // the payee organization IS the contractor (FD-11); only the literal CLEAR lets one through
+          riskHolds: Object.freeze({
+            payeeBlockState: async (payeeOrganizationId: string) =>
+              (
+                await blocks.stateOf({
+                  subjects: [{ type: 'contractor', id: payeeOrganizationId }],
+                })
+              ).state,
+          }),
+        }),
     ...(deps.providers === undefined ? {} : { providers: deps.providers }),
     ...(deps.clock === undefined ? {} : { clock: deps.clock }),
   });
@@ -140,13 +226,25 @@ export function createCommerceWorker(deps: {
     runBoundMs: RECONCILE_PAYMENTS_SETTINGS.runBoundMs,
     async run(context: JobRunContext): Promise<JobRunResult> {
       try {
-        const summary = await commerce.jobs.reconcilePayments({
-          shouldStop: () => context.signal.aborted || context.boundReached(),
-        });
-        const failed = summary.outcomes.failed ?? 0;
+        const shouldStop = (): boolean => context.signal.aborted || context.boundReached();
+        const summary = await commerce.jobs.reconcilePayments({ shouldStop });
+        // FIX-COM-002 Part 9: then the payouts still NOT_ELIGIBLE are evaluated, within the same
+        // bound; the eligible ones are held for a person's release and nothing is released
+        const evaluated = summary.interrupted
+          ? undefined
+          : await commerce.jobs.evaluatePayouts({ shouldStop });
+        const failed =
+          (summary.outcomes.failed ?? 0) + (evaluated?.outcomes.evaluation_failed ?? 0);
+        const interrupted = summary.interrupted || evaluated?.interrupted === true;
         return Object.freeze({
-          outcome: summary.interrupted ? 'interrupted' : failed > 0 ? 'partial' : 'succeeded',
-          summary: { examined: summary.examined, ...summary.outcomes },
+          outcome: interrupted ? 'interrupted' : failed > 0 ? 'partial' : 'succeeded',
+          summary: {
+            examined: summary.examined,
+            ...summary.outcomes,
+            ...(evaluated === undefined
+              ? {}
+              : { evaluation_examined: evaluated.examined, ...evaluated.outcomes }),
+          },
         });
       } catch (error) {
         return Object.freeze({

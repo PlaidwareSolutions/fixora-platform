@@ -716,3 +716,10 @@ Recorded under the delegated authority of the engineering lead for spec amendmen
 Recorded under the delegated authority of the engineering lead for spec amendments, under the owner's decision on gap G-P2a-1 (2026-12-02); the text above is unchanged and reads together with this note (`docs/implementation/FIX-TECH-022-plan.md`, decision D-3).
 
 - **Section 14, Technician API Surface.** Beside the task record (built as `POST /api/v1/technician/work-orders/{workOrderId}/tasks`, `recordWorkTask`), the technician reads the work tasks of the work order at `GET /api/v1/technician/work-orders/{workOrderId}/tasks` (`getWorkTasksAsTechnician`, query `GetWorkTasks`, permission `technician.work-order.read`): every task, no price, whether the record accepts a task now and the scope version it is recorded under. The paths of section 14 stay illustrative; the published contract is `contracts/api/openapi.yaml`.
+
+# Amendment 2026-12-02: FIX-DIAG-012 (the AI cost read)
+
+Recorded under the delegated authority of the engineering lead for spec amendments, on the decision on gap G-MGMT-007-1 (2026-12-02); the text above is unchanged and reads together with this note (`docs/implementation/FIX-DIAG-012-plan.md`, decisions D-5 to D-7).
+
+- **Staff API surface.** `GET /api/v1/manage/ai-cost` (`getAiCost`, query `GetAiCost`, permission `ai-rollout.read`, `platform_admin` only) answers, for one calendar month in UTC (`month=YYYY-MM`; absent, the current month), the recorded AI provider calls, those with no price, the units, the summed cost in whole micro-US-dollars and the monthly ceiling (OD-W2-12). Sums only: no case, person or call. A malformed or repeated `month`, or any other query parameter, is `DIAGNOSIS_REQUEST_INVALID`. A plain read: no recent sign-in and no audit row.
+

@@ -35,7 +35,8 @@ describe('FIX-COM-001: every repository method refuses a call outside a transact
     // FIX-TECH-013: the payout statuses of work orders (one)
     // FIX-CON-010: the payouts of a payee company (one)
     // G-COM-002-6: the captures awaiting their processing fee (one)
-    expect(entries).toHaveLength(63);
+    // FIX-COM-002 Part 9: the payouts awaiting evaluation (one)
+    expect(entries).toHaveLength(64);
   });
 
   test.each(entries)('$name', async ({ call }) => {

@@ -73,6 +73,11 @@ import {
   reconcilePayoutCommand,
 } from '../application/commands/payout-reconcile.js';
 import {
+  type PayoutEvaluationRun,
+  type PayoutEvaluationSummary,
+  createEvaluatePayoutsSweep,
+} from '../application/commands/payout-evaluation.js';
+import {
   RECONCILE_ACTIONS,
   type ReconcilePaymentInput,
   type ResolveReconciliationItemData,
@@ -318,6 +323,8 @@ export type {
   PayoutCommandInput,
   PayoutCommandResult,
   PayoutDto,
+  PayoutEvaluationRun,
+  PayoutEvaluationSummary,
   PayoutFollowUp,
   ReconcilePaymentInput,
   ReconcilePayoutInput,
@@ -501,6 +508,12 @@ export interface CommerceApplication {
      * the provider sweep. Reads the provider, never sends a call, and releases nothing.
      */
     readonly createCapturePayouts: (run?: PayoutCreationRun) => Promise<PayoutCreationSummary>;
+    /**
+     * FIX-COM-002 Part 9 (`EvaluatePayouts`): evaluates each payout still `NOT_ELIGIBLE` and holds
+     * the eligible ones for a person's release. It never releases and never calls a provider.
+     * Without the policy and risk ports composed, nothing is eligible.
+     */
+    readonly evaluatePayouts: (run?: PayoutEvaluationRun) => Promise<PayoutEvaluationSummary>;
   };
   /**
    * FIX-COM-004 Part 2 (P2-D4, P2-D8): `ProcessProviderWebhook`, the `PaymentWebhookRecorder` the
@@ -678,6 +691,7 @@ export function composeCommerceApplication(deps: CommerceApplicationDeps): Comme
       },
       reconcileProviderFacts: (run?: ProviderSweepRun) =>
         reconcileProviderFactsSweep(runtime, run, payoutRuntime),
+      evaluatePayouts: createEvaluatePayoutsSweep(payoutRuntime),
       createCapturePayouts: (run?: PayoutCreationRun) =>
         createCapturePayoutsSweep(payoutRuntime, run),
     }),

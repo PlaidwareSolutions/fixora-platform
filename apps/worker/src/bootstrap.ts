@@ -693,6 +693,13 @@ export async function startWorker(options: WorkerBootstrapOptions): Promise<void
           outbox,
           signal: options.signal,
           ...(paymentProviders === undefined ? {} : { providers: paymentProviders }),
+          // FIX-COM-002 Part 9: the payout evaluation reads the release rule and the payee's block
+          // state of Trust & Risk on the decision pool
+          payoutEvaluation: {
+            decisionDatabase,
+            declared: declaredPolicies,
+            serviceVersion: identity.service_version,
+          },
         });
         // FIX-ID-006 Part C: each contributing domain writes its own section of a requested export
         const exportSection =
