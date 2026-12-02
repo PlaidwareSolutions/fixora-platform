@@ -309,6 +309,7 @@ function QueuePageForFilters({
   const live = useLiveRefresh({
     open: useStreamOpener(deps?.api, openQueueStream, state.phase === 'ready'),
     refresh,
+    busy,
     route: '/ops/queues',
   });
   const shell = useShell();

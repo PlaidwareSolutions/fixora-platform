@@ -311,7 +311,8 @@ describe('the staff-route declaration (AC-01)', () => {
     // A stream cannot declare the staff rules on its route. Its decision goes through the one
     // authoriser of the request (`enforceStaffGrantStrength`), which refuses an allow made through a
     // staff grant without the staff factors and session age; its keys are staff-only (the seed half
-    // of D1). `operations-streams.integration.test.ts` proves both refusals on the real pipeline.
+    // of D1). `operations-streams.integration.test.ts` proves both refusals (one factor, a session past the
+    // staff age) on the real pipeline.
     // The literal list: a stream added under /manage is a reviewed change of this test too.
     const streams = staff.filter((route) => route.stream !== undefined);
     expect(streams.map((route) => route.operationId).sort()).toEqual([

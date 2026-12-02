@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { BearerCredential } from '../credential.js';
 import { STAFF_SESSION_MAX_AGE_MS } from '../recent.js';
-import { BEARER_RENEW_MS, createStaffSessionLayer } from './layer.js';
+import { BEARER_RENEW_MS, MAX_STREAMS_PER_SESSION, createStaffSessionLayer } from './layer.js';
 import type { ProviderSession, ServerSignInProvider } from './port.js';
 import { createSessionStore } from './store.js';
 
@@ -938,6 +938,96 @@ describe('a forwarded stream (FIX-OPSW-014 D-11)', () => {
     s.provider.refreshAnswer = 'ended';
     await s.layer.forward(get('/api/v1/me', key));
     expect(up.aborted).toBe(true);
+  });
+
+  it('a stream ends itself when its session reaches its end, though no call comes', async () => {
+    vi.useFakeTimers();
+    try {
+      const s = setup();
+      const key = await signIn(s);
+      const up = openUpstream(s);
+      await s.layer.forward(get(PATH, key));
+      await vi.advanceTimersByTimeAsync(STAFF_SESSION_MAX_AGE_MS - 1);
+      expect(up.aborted).toBe(false);
+      await vi.advanceTimersByTimeAsync(1);
+      expect(up.aborted).toBe(true);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('a session that ended while the API answered gets no stream', async () => {
+    const s = setup();
+    const key = await signIn(s);
+    let aborted = false;
+    s.upstream.respond = async (init) => {
+      init?.signal?.addEventListener('abort', () => {
+        aborted = true;
+      });
+      // the person signs out in another tab before the answer arrives
+      await s.layer.session(post('/session/sign-out', {}, key));
+      return new Response(new ReadableStream<Uint8Array>(), {
+        status: 200,
+        headers: { 'content-type': 'text/event-stream' },
+      });
+    };
+    const answer = await s.layer.forward(get(PATH, key));
+    expect(answer.status).toBe(503);
+    expect(aborted).toBe(true);
+    expect(answer.headers.get('set-cookie')).toContain('Max-Age=0');
+  });
+
+  it('a browser that left while the API answered gets no stream, and nothing is kept', async () => {
+    const s = setup();
+    const up = openUpstream(s);
+    const left = new AbortController();
+    left.abort();
+    const answer = await s.layer.forward(new Request(`${ORIGIN}${PATH}`, { signal: left.signal }));
+    expect(answer.status).toBe(503);
+    expect(up.aborted).toBe(true);
+  });
+
+  it('one session holds at most the bound of open streams; one that ends frees a place', async () => {
+    const s = setup();
+    const key = await signIn(s);
+    const opened: Response[] = [];
+    for (let n = 0; n < MAX_STREAMS_PER_SESSION; n += 1) {
+      openUpstream(s);
+      opened.push(await s.layer.forward(get(PATH, key)));
+    }
+    expect(opened.every((response) => response.status === 200)).toBe(true);
+    const extra = openUpstream(s);
+    const refused = await s.layer.forward(get(PATH, key));
+    expect(refused.status).toBe(503);
+    expect(await refused.json()).toMatchObject({ error: { code: 'API_STREAM_CAPACITY' } });
+    expect(extra.aborted).toBe(true);
+    // a browser that gives one up, by cancelling or by leaving, frees its place
+    await opened[0]?.body?.cancel();
+    openUpstream(s);
+    expect((await s.layer.forward(get(PATH, key))).status).toBe(200);
+    // another session is not counted with it
+    const other = setup();
+    const otherKey = await signIn(other);
+    openUpstream(other);
+    expect((await other.layer.forward(get(PATH, otherKey))).status).toBe(200);
+  });
+
+  it('a page of another site or origin cannot open a stream; an ordinary read is as before', async () => {
+    const s = setup();
+    const key = await signIn(s);
+    const before = s.upstream.requests.length;
+    for (const site of ['cross-site', 'same-site', 'none']) {
+      const answer = await s.layer.forward(get(PATH, key, { 'sec-fetch-site': site }));
+      expect(answer.status, site).toBe(403);
+    }
+    expect(s.upstream.requests).toHaveLength(before);
+    openUpstream(s);
+    expect(
+      (await s.layer.forward(get(PATH, key, { 'sec-fetch-site': 'same-origin' }))).status,
+    ).toBe(200);
+    s.upstream.respond = undefined;
+    const read = await s.layer.forward(get('/api/v1/me', key, { 'sec-fetch-site': 'cross-site' }));
+    expect(read.status).toBe(200);
   });
 
   it('a refusal of a stream is read whole and answered as any other', async () => {

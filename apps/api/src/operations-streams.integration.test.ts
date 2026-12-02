@@ -17,7 +17,7 @@ import {
  * - a staff member with the key opens the queue and the case stream, receives `sync`, then `changed`
  *   after a command by another staff member; a notice holds the resource type, its id and a version,
  *   nothing else;
- * - no credential is 401, no key is 403, a staff session with one factor is refused (the stream's
+ * - no credential is 401, no key is 403, a staff session with one factor or past the staff age is refused (the stream's
  *   decision goes through the staff-grant rule, plan D-10), a malformed id is 404; none opens a stream;
  * - a refused command and a replayed answer publish nothing;
  * - a new connection always starts with `sync`, whatever was missed.
@@ -184,6 +184,13 @@ describe('FIX-OPSW-014: the Operations queue and case streams', () => {
           emailVerified: false,
           sessionStartedAt: new Date().toISOString(),
         },
+        // two factors, but the staff session began nine hours ago (the limit is eight)
+        'too-old': {
+          authenticatedAt: new Date().toISOString(),
+          factors: ['email_code', 'totp'],
+          emailVerified: false,
+          sessionStartedAt: new Date(Date.now() - 9 * 3_600_000).toISOString(),
+        },
       },
     });
     const first = await activeUser(a());
@@ -302,7 +309,7 @@ describe('FIX-OPSW-014: the Operations queue and case streams', () => {
     ]);
   });
 
-  test('no credential, no key, one staff factor or a malformed id opens no stream', async () => {
+  test('no credential, no key, one staff factor, a session past the staff age or a malformed id opens no stream', async () => {
     const id = randomUUID();
     for (const path of [`/queues/${id}/events`, `/cases/${id}/events`]) {
       const anonymous = await stream(path, undefined);
@@ -314,6 +321,11 @@ describe('FIX-OPSW-014: the Operations queue and case streams', () => {
       expect(weak.status, path).toBe(401);
       expect(weak.body, path).toContain('AUTH_MULTI_FACTOR_REQUIRED');
       expect(anonymous.body, path).not.toContain('AUTH_MULTI_FACTOR_REQUIRED');
+      // and through a session past the staff age: refused by the same rule
+      const old = await stream(path, sessionAs(watcher, 'too-old'));
+      expect(old.status, path).toBe(401);
+      expect(old.body, path).toContain('AUTH_SESSION_TOO_OLD');
+      expect(old.events, path).toEqual([]);
       for (const refusal of [anonymous, keyless, weak]) {
         expect(refusal.contentType, path).toContain('application/json');
         expect(refusal.events, path).toEqual([]);

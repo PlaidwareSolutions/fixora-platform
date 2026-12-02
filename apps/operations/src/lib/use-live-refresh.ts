@@ -16,6 +16,11 @@ import { useServices } from './app-context';
  * every `sync` and every `changed` calls the screen's own read, and what is shown is that read's
  * answer, never a notice's content (the reader hands none over).
  *
+ * Notices are coalesced by the read itself: while the screen's read is in flight a further event only
+ * marks that another read is owed, and one read follows when the first has answered. So a burst of
+ * notices never discards a read before it answers, and the screen's actions (which wait for a read
+ * in flight) are not held off by other people's activity for longer than two reads.
+ *
  * There is no timer and no retry by time:
  * - the stream is opened once the screen's first read has answered;
  * - `ended` (the server closed a stream that had opened: its lifetime, a deploy) reconnects at once,
@@ -45,6 +50,8 @@ export interface LiveRefreshInput {
   readonly open: OpenLiveStream | undefined;
   /** The screen's own read. */
   readonly refresh: () => void;
+  /** Whether a read of the screen is in flight (`useRead`'s `busy`). */
+  readonly busy: boolean;
   /** The screen's route, for the two reports. */
   readonly route: string;
   /** Test seam: the clock `MIN_STREAM_LIFE_MS` is measured on. */
@@ -73,6 +80,8 @@ export function useStreamOpener(
 export interface LiveConnectionInput {
   readonly open: OpenLiveStream;
   readonly refresh: () => void;
+  /** Whether a read of the screen is in flight now. */
+  readonly busy: () => boolean;
   readonly onState: (state: LiveState) => void;
   readonly report: (name: 'live_refresh_connected' | 'live_refresh_lost') => void;
   readonly now: () => number;
@@ -81,6 +90,8 @@ export interface LiveConnectionInput {
 export interface LiveConnection {
   /** Opens the stream unless one is open or live refresh is over for this screen. */
   start(): void;
+  /** The screen's read answered: the one read owed for the events that arrived meanwhile is made. */
+  settled(): void;
   /** The screen closed: the stream is closed and nothing more is heard or reported. */
   stop(): void;
 }
@@ -89,6 +100,17 @@ export interface LiveConnection {
 export function createLiveConnection(input: LiveConnectionInput): LiveConnection {
   let current: StatusStream | undefined;
   let over = false; // the screen closed, or the server said there is no stream for this person
+  let reading = false; // a read this connection asked for has not answered yet
+  let owed = false; // an event arrived while a read was in flight
+  // D-7: a notice only triggers the read the screen already makes
+  function read(): void {
+    if (reading || input.busy()) {
+      owed = true;
+      return;
+    }
+    reading = true;
+    input.refresh();
+  }
   function start(): void {
     if (over || current !== undefined) return;
     const openedAt = input.now();
@@ -103,8 +125,7 @@ export function createLiveConnection(input: LiveConnectionInput): LiveConnection
         input.onState('on');
         input.report('live_refresh_connected');
       }
-      // D-7: a notice only triggers the read the screen already makes
-      input.refresh();
+      read();
     });
     heard.stream = stream;
     current = stream;
@@ -128,8 +149,15 @@ export function createLiveConnection(input: LiveConnectionInput): LiveConnection
   }
   return {
     start,
+    settled() {
+      reading = false;
+      if (over || !owed) return;
+      owed = false;
+      read();
+    },
     stop() {
       over = true;
+      owed = false;
       const stream = current;
       current = undefined;
       stream?.close();
@@ -149,15 +177,25 @@ export function useLiveRefresh(input: LiveRefreshInput): LiveRefresh {
     refresh.current = input.refresh;
     now.current = input.now ?? Date.now;
   }, [input.refresh, input.now]);
+  const busy = useRef(input.busy);
   const connect = useRef<() => void>(() => undefined);
+  const settled = useRef<() => void>(() => undefined);
+  // the read answered (or one began): tell the connection, which makes the read it owes
+  useEffect(() => {
+    busy.current = input.busy;
+    if (!input.busy) settled.current();
+  }, [input.busy]);
 
   useEffect(() => {
     if (open === undefined) return;
     const connection = createLiveConnection({
       open,
       refresh: () => {
+        // in flight from this call on, before the next render says so
+        busy.current = true;
         refresh.current();
       },
+      busy: () => busy.current,
       onState: (state) => {
         setHeld({ of: open, state });
       },
@@ -174,6 +212,9 @@ export function useLiveRefresh(input: LiveRefreshInput): LiveRefresh {
       connection.start();
     };
     connect.current = start;
+    settled.current = () => {
+      connection.settled();
+    };
     const onVisible = (): void => {
       if (document.visibilityState === 'visible') start();
     };
@@ -182,6 +223,7 @@ export function useLiveRefresh(input: LiveRefreshInput): LiveRefresh {
     start();
     return () => {
       connect.current = () => undefined;
+      settled.current = () => undefined;
       document.removeEventListener('visibilitychange', onVisible);
       window.removeEventListener('online', start);
       connection.stop();

@@ -20,7 +20,9 @@ function harness() {
   const reports: string[] = [];
   const clock = { now: 1_000_000 };
   let reads = 0;
+  const read = { busy: false };
   const connection = createLiveConnection({
+    busy: () => read.busy,
     open: (onEvent) => {
       let resolve: (end: StatusStreamEnd) => void = () => undefined;
       const done = new Promise<StatusStreamEnd>((r) => {
@@ -49,6 +51,7 @@ function harness() {
     },
     refresh: () => {
       reads += 1;
+      read.busy = true;
     },
     onState: (state) => states.push(state),
     report: (name) => reports.push(name),
@@ -59,7 +62,12 @@ function harness() {
     if (stream === undefined) throw new Error('no stream was opened');
     return stream;
   };
-  return { connection, streams, states, reports, clock, reads: () => reads, last };
+  /** The screen's read answered, as `useRead` reports it. */
+  const answer = (): void => {
+    read.busy = false;
+    connection.settled();
+  };
+  return { connection, streams, states, reports, clock, read, answer, reads: () => reads, last };
 }
 
 describe('createLiveConnection (FIX-OPSW-014 D-6, D-7)', () => {
@@ -73,14 +81,44 @@ describe('createLiveConnection (FIX-OPSW-014 D-6, D-7)', () => {
     expect(h.states).toEqual(['on']);
     expect(h.reports).toEqual(['live_refresh_connected']);
     expect(h.reads()).toBe(1);
+    h.answer();
     h.last().emit('changed');
+    h.answer();
     h.last().emit('changed');
+    h.answer();
     expect(h.reads()).toBe(3);
     // a second start while a stream is open opens nothing
     h.connection.start();
     expect(h.streams).toHaveLength(1);
     await Promise.resolve();
     expect(h.states).toEqual(['on']);
+  });
+
+  it('a burst of notices never discards a read in flight: one read is owed, and made when it answers', async () => {
+    const h = harness();
+    h.connection.start();
+    h.last().emit('sync');
+    expect(h.reads()).toBe(1);
+    for (let n = 0; n < 50; n += 1) h.last().emit('changed');
+    expect(h.reads()).toBe(1);
+    h.answer();
+    expect(h.reads()).toBe(2);
+    // nothing arrived during the second read: nothing more is owed
+    h.answer();
+    expect(h.reads()).toBe(2);
+    // a read the screen itself started (a command's, Refresh) is waited for in the same way
+    h.read.busy = true;
+    h.last().emit('changed');
+    h.last().emit('changed');
+    expect(h.reads()).toBe(2);
+    h.answer();
+    expect(h.reads()).toBe(3);
+    // after the screen closed, an owed read is not made
+    h.last().emit('changed');
+    h.connection.stop();
+    h.answer();
+    expect(h.reads()).toBe(3);
+    await Promise.resolve();
   });
 
   it('a changed before the first sync is not a stream this screen trusts: no read', () => {
@@ -95,6 +133,7 @@ describe('createLiveConnection (FIX-OPSW-014 D-6, D-7)', () => {
     const h = harness();
     h.connection.start();
     h.last().emit('sync');
+    h.answer();
     h.clock.now += MIN_STREAM_LIFE_MS;
     await h.last().finish({ kind: 'ended' });
     expect(h.streams).toHaveLength(2);

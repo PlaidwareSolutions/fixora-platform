@@ -218,6 +218,7 @@ export function CaseWorkspace({ caseId }: { readonly caseId: string }) {
   const live = useLiveRefresh({
     open: useStreamOpener(deps?.api, openCaseStream, state.phase === 'ready'),
     refresh,
+    busy,
     route: '/ops/cases',
   });
   const shell = useShell();

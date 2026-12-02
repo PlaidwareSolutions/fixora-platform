@@ -78,6 +78,12 @@ export const MAX_SESSION_BODY_BYTES = 4 * 1024;
 /** The most of an API answer the forwarder reads; larger is refused as unavailable. Not a policy. */
 export const MAX_UPSTREAM_BODY_BYTES = 1024 * 1024;
 export const UPSTREAM_TIMEOUT_MS = 15_000;
+/**
+ * The most forwarded streams one session holds open at a time (a few screens in a few tabs); another
+ * is refused until one ends. An implementation bound, so that one browser cannot spend the API's
+ * per-process stream cap; not a policy.
+ */
+export const MAX_STREAMS_PER_SESSION = 8;
 
 const CODE = /^\d{6}$/;
 const MAX_EMAIL_LENGTH = 254;
@@ -225,7 +231,8 @@ export function createStaffSessionLayer(options: StaffSessionLayerOptions): Staf
   const streams = new Map<string, Set<AbortController>>();
   function endStreams(key: string): void {
     const id = storeDigest(key);
-    for (const open of streams.get(id) ?? []) open.abort();
+    // the abort ends each stream's read, which forgets it (and its timer) by itself
+    for (const open of [...(streams.get(id) ?? [])]) open.abort();
     streams.delete(id);
   }
   /** One renewal at a time per session, by the store digest of its key (calls share it). */
@@ -497,13 +504,41 @@ export function createStaffSessionLayer(options: StaffSessionLayerOptions): Staf
       controller.abort();
       return apiError(503, 'API_NOT_READY', true, setCookie);
     }
+    // the browser left while the API answered: nothing to pass, nothing to remember
+    if (request.signal.aborted) {
+      controller.abort();
+      return apiError(503, 'API_NOT_READY', true, setCookie);
+    }
+    // the session ended while the API answered (a sign-out, the age refusal of another call): its
+    // streams were ended then, and this one must not start under a key nothing will end
+    const entry = key === undefined ? undefined : store.get(key);
+    if (key !== undefined && entry?.kind !== 'session') {
+      controller.abort();
+      return apiError(503, 'API_NOT_READY', true, cleared());
+    }
     const id = key === undefined ? undefined : storeDigest(key);
     if (id !== undefined) {
       const open = streams.get(id) ?? new Set<AbortController>();
+      if (open.size >= MAX_STREAMS_PER_SESSION) {
+        controller.abort();
+        return apiError(503, 'API_STREAM_CAPACITY', true, setCookie);
+      }
       streams.set(id, open);
       open.add(controller);
     }
+    // the store drops a session at its end without a call here, so the stream ends itself then
+    const atSessionEnd =
+      entry?.kind === 'session'
+        ? setTimeout(
+            () => {
+              controller.abort();
+            },
+            Math.max(0, entry.endsAt - now()),
+          )
+        : undefined;
+    if (typeof atSessionEnd === 'object') atSessionEnd.unref();
     const forget = (): void => {
+      clearTimeout(atSessionEnd);
       request.signal.removeEventListener('abort', leave);
       if (id === undefined) return;
       const open = streams.get(id);
@@ -511,10 +546,10 @@ export function createStaffSessionLayer(options: StaffSessionLayerOptions): Staf
       if (open?.size === 0) streams.delete(id);
     };
     const leave = (): void => {
+      forget();
       controller.abort();
     };
     request.signal.addEventListener('abort', leave, { once: true });
-    if (request.signal.aborted) controller.abort();
     const reader: ReadableStreamDefaultReader<Uint8Array> = source.getReader();
     const passed = new ReadableStream<Uint8Array>({
       async pull(sink) {
@@ -558,6 +593,15 @@ export function createStaffSessionLayer(options: StaffSessionLayerOptions): Staf
       if (operation === undefined) return apiError(404, 'API_ROUTE_NOT_FOUND', false);
       if (!sameOriginRequest(request, origin)) {
         return apiError(403, 'API_CORS_ORIGIN_NOT_ALLOWED', false);
+      }
+      // FIX-OPSW-014 D-11: a stream is a GET that holds a connection of the API for its lifetime, so
+      // a page of another origin may not open one with the person's cookie (a browser says where a
+      // request comes from; a caller that is not a browser carries nobody's cookie)
+      if (operation.stream) {
+        const site = request.headers.get('sec-fetch-site');
+        if (site !== null && site !== 'same-origin') {
+          return apiError(403, 'API_CORS_ORIGIN_NOT_ALLOWED', false);
+        }
       }
       let body: string | undefined;
       if (BODY_METHODS.has(method)) {
