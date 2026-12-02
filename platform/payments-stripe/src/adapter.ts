@@ -154,6 +154,21 @@ function answeredAt(value: Obj, fallback: () => Date): Date {
   return Number.isFinite(time) ? new Date(time) : fallback();
 }
 
+/**
+ * The composite reference of an object Stripe answered, when its id has one of `kinds` as prefix;
+ * any other id is an answer Fixora cannot read (never a `TypeError` that would read as unclear).
+ */
+function referenceOf(
+  account: string,
+  value: Obj,
+  kinds: readonly string[],
+  operation: string,
+): string {
+  const id = parseObjectId(stringField(value, 'id', operation), kinds);
+  if (id === null || !isAccountId(account)) throw failure('PROVIDER_INVALID_RESPONSE', operation);
+  return composite(account, id);
+}
+
 function positive(amount: Money | null, operation: string): Money {
   if (amount === null || amount.amountMinor < 1n) {
     throw failure('PROVIDER_INVALID_RESPONSE', operation);
@@ -176,12 +191,12 @@ const CUSTOMER = ['cus'];
 const REFUND = ['re'];
 const PAYOUT = ['po'];
 const PAYMENT_METHOD = ['pm'];
+const SETUP_INTENT = ['seti'];
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
 /** A PaymentIntent's status for a first hold or a raise (SC-6, SC-8). */
 function holdAnswer(intent: Obj, account: string, operation: string, at: Date): MoneyCallAnswer {
-  const id = stringField(intent, 'id', operation);
-  const reference = composite(account, id);
+  const reference = referenceOf(account, intent, PAYMENT_INTENT, operation);
   switch (intent.status) {
     case 'requires_capture':
       return moneyAnswer(
@@ -374,7 +389,7 @@ export function createStripePaymentProviders(options: StripePaymentProviderOptio
         ),
       );
       return Object.freeze({
-        customerReference: composite(account, stringField(customer, 'id', operation)),
+        customerReference: referenceOf(account, customer, CUSTOMER, operation),
         occurredAt: createdAt(customer, operation),
       });
     },
@@ -404,7 +419,7 @@ export function createStripePaymentProviders(options: StripePaymentProviderOptio
       const created = createdAt(intent, operation);
       const entry = {
         kind: 'PROVIDER_HOSTED_FIELDS' as const,
-        entryReference: composite(customer.account, stringField(intent, 'id', operation)),
+        entryReference: referenceOf(customer.account, intent, SETUP_INTENT, operation),
         clientToken: stringField(intent, 'client_secret', operation),
         // G-COM-002-1 (#613): the account the browser library is opened with
         accountReference: customer.account,
@@ -513,7 +528,7 @@ export function createStripePaymentProviders(options: StripePaymentProviderOptio
           },
         ),
       );
-      const reference = composite(hold.account, stringField(intent, 'id', operation));
+      const reference = referenceOf(hold.account, intent, PAYMENT_INTENT, operation);
       const at = answeredAt(intent, clock);
       if (intent.status === 'processing') return moneyAnswer('PENDING', reference, null, at);
       if (intent.status !== 'succeeded') throw failure('PROVIDER_INVALID_RESPONSE', operation);
@@ -553,7 +568,7 @@ export function createStripePaymentProviders(options: StripePaymentProviderOptio
         ),
       );
       const status = refundStatus(refund, operation);
-      const reference = composite(captured.account, stringField(refund, 'id', operation));
+      const reference = referenceOf(captured.account, refund, REFUND, operation);
       const refunded = fromStripeAmount(refund.amount, refund.currency);
       return moneyAnswer(
         status,
@@ -634,7 +649,7 @@ export function createStripePaymentProviders(options: StripePaymentProviderOptio
 
   function intentRead(subject: PaymentFactSubject, intent: Obj, account: string): StatusAnswer {
     const operation = 'getPaymentStatus';
-    const reference = composite(account, stringField(intent, 'id', operation));
+    const reference = referenceOf(account, intent, PAYMENT_INTENT, operation);
     const at = answeredAt(intent, () => createdAt(intent, operation));
     const read = (status: MoneyCallStatus, amount: Money | null): StatusAnswer =>
       Object.freeze({
@@ -690,7 +705,7 @@ export function createStripePaymentProviders(options: StripePaymentProviderOptio
       found: true,
       subject: 'REFUND',
       status,
-      providerReference: composite(account, stringField(refund, 'id', operation)),
+      providerReference: referenceOf(account, refund, REFUND, operation),
       amount: status === 'SUCCEEDED' ? positive(amount, operation) : amount,
       occurredAt: createdAt(refund, operation),
     });
@@ -704,7 +719,7 @@ export function createStripePaymentProviders(options: StripePaymentProviderOptio
       found: true,
       subject: 'PAYOUT_RELEASE',
       status,
-      providerReference: composite(account, stringField(payout, 'id', operation)),
+      providerReference: referenceOf(account, payout, PAYOUT, operation),
       amount: status === 'SUCCEEDED' ? positive(amount, operation) : amount,
       occurredAt: createdAt(payout, operation),
     });
@@ -725,11 +740,9 @@ export function createStripePaymentProviders(options: StripePaymentProviderOptio
           {
             controller: onboarding.controller,
             country: onboarding.country,
-            // OD-W6-11: Fixora keeps the account reference only; Stripe collects the rest
-            metadata: {
-              ...metadataOf(input.operationId),
-              fixora_organization_id: input.payeeOrganizationId,
-            },
+            // OD-W6-11: Fixora keeps the account reference only; Stripe collects the rest. SC-4:
+            // the operation id only (the call record names the organization)
+            metadata: metadataOf(input.operationId),
           },
           { idempotencyKey: key },
         ),
@@ -827,7 +840,7 @@ export function createStripePaymentProviders(options: StripePaymentProviderOptio
       const paid = fromStripeAmount(answer.amount, answer.currency);
       return moneyAnswer(
         status,
-        composite(account, stringField(answer, 'id', operation)),
+        referenceOf(account, answer, PAYOUT, operation),
         status === 'SUCCEEDED' ? positive(paid, operation) : paid,
         createdAt(answer, operation),
       );

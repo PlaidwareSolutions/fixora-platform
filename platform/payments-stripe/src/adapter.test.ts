@@ -291,6 +291,24 @@ describe('authorize (SC-2 direct charge, SC-6, SC-8)', () => {
     expect(p.sent).toHaveLength(0);
   });
 
+  test('an answered object id of the wrong kind or shape is PROVIDER_INVALID_RESPONSE, never a TypeError', async () => {
+    for (const id of ['ch_Fx0000000001', 'pi_', 'pi_Fx/0001', 42]) {
+      const p = ports([ok(object('payment_intent_requires_capture', { id }))]);
+      expect(await failureCode(p.gateway.authorize(AUTHORIZE, CONTEXT)), String(id)).toBe(
+        'PROVIDER_INVALID_RESPONSE',
+      );
+    }
+    const refund = ports([ok(object('refund_succeeded', { id: 'pi_Fx0000000001' }))]);
+    expect(
+      await failureCode(
+        refund.gateway.refund(
+          { operationId: OP, captureReference: `${ACCOUNT}/pi_Fx0000000001`, amount: USD(100n) },
+          CONTEXT,
+        ),
+      ),
+    ).toBe('PROVIDER_INVALID_RESPONSE');
+  });
+
   test('a manual-capture intent answered as succeeded cannot be read: PROVIDER_INVALID_RESPONSE', async () => {
     const p = ports([ok(object('payment_intent_requires_capture', { status: 'succeeded' }))]);
     expect(await failureCode(p.gateway.authorize(AUTHORIZE, CONTEXT))).toBe(
@@ -656,9 +674,12 @@ describe('payees and payouts (SC-7; P2-D10; G-COM-002-8)', () => {
         'controller[stripe_dashboard][type]': 'express',
         country: 'US',
         'metadata[fixora_operation_id]': OP,
-        'metadata[fixora_organization_id]': '00000000-0000-4000-8000-0000000000aa',
       },
     });
+    // SC-4: the operation id is the only metadata sent (no organization, no person)
+    expect(Object.keys(p.sent[0]?.form ?? {}).filter((k) => k.startsWith('metadata'))).toEqual([
+      'metadata[fixora_operation_id]',
+    ]);
     expect(p.sent[1]).toMatchObject({
       path: '/v1/account_links',
       form: { account: ACCOUNT, type: 'account_onboarding' },
