@@ -53,7 +53,7 @@ export interface SystemActorRegistry {
  * `version`; no entry is ever removed or changed.
  */
 export const SYSTEM_ACTORS: SystemActorRegistry = Object.freeze({
-  version: 41,
+  version: 42,
   entries: Object.freeze([
     Object.freeze({
       key: 'anonymous',
@@ -1022,6 +1022,25 @@ export const SYSTEM_ACTORS: SystemActorRegistry = Object.freeze({
       since: 41,
       description:
         "The Engagement consumer of CAMPAIGN_SEND_REQUESTED v1 (FIX-ENG-007 plan D-3): in the runner's transaction, records one promotional send per campaign recipient and creates and queues one PROMOTIONAL notice per channel with a current promotional template version; reads no consent or preference at creation (every check is the delivery recheck, D-4) and writes only engagement rows, their audit rows and needs-person rows.",
+    }),
+    // FIX-ENG-007 Part B: version 42
+    Object.freeze({
+      key: 'engagement.marketing-opt-out-forward',
+      actor_id: 'd52fe063-505e-477f-b5d9-760580af7553',
+      kind: 'job',
+      owner: 'FIX-ENG-007',
+      since: 42,
+      description:
+        "The scheduled Engagement job that forwards a marketing opt-out (FIX-ENG-007 plan D-11): for each opt-out request an unsubscribe link wrote, calls Customer & Identity's RecordMarketingOptOut through the MarketingOptOut port, marks the request forwarded once, and records once for a person a request it could not forward; the only system actor RecordMarketingOptOut accepts. It writes only engagement rows and their audit rows.",
+    }),
+    Object.freeze({
+      key: 'engagement.unsubscribe-link',
+      actor_id: 'c711affc-f344-47db-ba43-1fb99a69f15f',
+      kind: 'automation',
+      owner: 'FIX-ENG-007',
+      since: 42,
+      description:
+        "The marketing unsubscribe link (FIX-ENG-007 plan D-10, D-15): the actor of UnsubscribeFromMarketing, which an unauthenticated request reaches only with a token Engagement signed for one promotional notice; it creates MARKETING suppressions for that notice's recipient, their SUPPRESSION_CREATED events, one opt-out request and one audit row, and nothing else. It is not the anonymous actor: the audit names the mechanism.",
     }),
   ]),
 });

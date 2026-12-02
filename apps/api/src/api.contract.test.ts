@@ -223,12 +223,18 @@ describe('the API and its OpenAPI contract', () => {
       contract.operations.map((operation) => [operation.operationId, operation]),
     );
     let published = 0;
+    const unpublished: string[] = [];
+    const anonymousPublished: string[] = [];
     for (const route of ROUTES) {
       const operation = byId.get(route.operationId);
       expect(operation, route.operationId).toBeDefined();
       if (operation === undefined) continue;
       // every authorised route publishes its catalog; the anonymous probes and root may omit it
-      if (route.access === undefined && operation.errorCodes.length === 0) continue;
+      if (route.access === undefined && operation.errorCodes.length === 0) {
+        unpublished.push(route.operationId);
+        continue;
+      }
+      if (route.access === undefined) anonymousPublished.push(route.operationId);
       published += 1;
       const codes = routeErrorCodes(route);
       expect(operation.errorCodes, route.operationId).toEqual(codes);
@@ -250,12 +256,18 @@ describe('the API and its OpenAPI contract', () => {
         expect(answered.has(status), `${route.operationId} ${status} is answered`).toBe(true);
       }
     }
-    expect(published).toBe(ROUTES.filter((route) => route.access !== undefined).length);
+    // An anonymous route that can refuse publishes its catalog like an authorised one. Each is named
+    // here, so a new anonymous route that answers errors is a decision someone made (FIX-ENG-007
+    // D-10: the unsubscribe link, whose signed token is the whole authority).
+    expect(anonymousPublished.sort()).toEqual([
+      'unsubscribeFromMarketing',
+      'unsubscribeFromMarketingOneClick',
+    ]);
+    expect(published).toBe(
+      ROUTES.filter((route) => route.access !== undefined).length + anonymousPublished.length,
+    );
     // Which routes exist and which are unpublished are pinned by name, one per line (src/pins/,
     // docs/implementation/derived-count-pins-plan.md); the published total is derived from them.
-    const unpublished = ROUTES.filter((route) => route.access === undefined).map(
-      (route) => route.operationId,
-    );
     expect(
       sortedNames(unpublished),
       pinMessage(pin('unpublished-operations'), unpublished, UPDATE_PINS),

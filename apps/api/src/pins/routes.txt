@@ -373,6 +373,8 @@ syncExternalCatalog
 takeOverServiceRequest
 testIntegration
 triageComplaint
+unsubscribeFromMarketing
+unsubscribeFromMarketingOneClick
 updateCommunicationPreference
 updateContractorProfile
 updateMarket

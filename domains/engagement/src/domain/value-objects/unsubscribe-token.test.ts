@@ -55,7 +55,7 @@ describe('the unsubscribe token', () => {
     // the canonical payload: the forge helper and the issuer agree byte for byte
     expect(forge(CLAIMS)).toBe(token);
     const payload = JSON.parse(
-      Buffer.from(token.split('.')[2] as string, 'base64url').toString('utf8'),
+      Buffer.from(token.split('.')[2] ?? '', 'base64url').toString('utf8'),
     ) as Record<string, unknown>;
     expect(Object.keys(payload)).toEqual(['p', 'n', 't', 'iat', 'exp']);
   });
@@ -63,7 +63,7 @@ describe('the unsubscribe token', () => {
   test('B14: a forged, tampered, truncated or re-encoded token is refused', () => {
     const token = issue();
     const [v, k, payload, mac] = token.split('.') as [string, string, string, string];
-    const other = issue(ring, '7d0c2b1a-5e4f-4a3b-8c2d-1e0f9a8b7c6d').split('.')[2] as string;
+    const other = issue(ring, '7d0c2b1a-5e4f-4a3b-8c2d-1e0f9a8b7c6d').split('.')[2] ?? '';
     const flipped = `${mac.slice(0, -1)}${mac.endsWith('A') ? 'B' : 'A'}`;
     for (const bad of [
       `${v}.${k}.${other}.${mac}`, // another notice under this MAC
@@ -91,9 +91,11 @@ describe('the unsubscribe token', () => {
     }
     // a MAC whose last character carries other unused bits decodes to the same bytes: refused
     const last = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_';
-    const twin = last[(last.indexOf(mac.at(-1) as string) ^ 1) as number] as string;
+    const twin = last[last.indexOf(mac.at(-1) ?? '') ^ 1] ?? '';
     const respelled = `${v}.${k}.${payload}.${mac.slice(0, -1)}${twin}`;
-    if (Buffer.from(respelled.split('.')[3] as string, 'base64url').equals(Buffer.from(mac, 'base64url'))) {
+    if (
+      Buffer.from(respelled.split('.')[3] ?? '', 'base64url').equals(Buffer.from(mac, 'base64url'))
+    ) {
       expect(verifyUnsubscribeToken(ring, respelled, during)).toBeUndefined();
     }
   });
@@ -118,9 +120,15 @@ describe('the unsubscribe token', () => {
     ]) {
       expect(verifyUnsubscribeToken(ring, forge(claims), during)).toBeUndefined();
     }
-    expect(verifyUnsubscribeToken(ring, forge(null, 'a1', undefined, '{not json'), during)).toBeUndefined();
     expect(
-      verifyUnsubscribeToken(ring, forge(null, 'a1', undefined, ` ${JSON.stringify(CLAIMS)}`), during),
+      verifyUnsubscribeToken(ring, forge(null, 'a1', undefined, '{not json'), during),
+    ).toBeUndefined();
+    expect(
+      verifyUnsubscribeToken(
+        ring,
+        forge(null, 'a1', undefined, ` ${JSON.stringify(CLAIMS)}`),
+        during,
+      ),
     ).toBeUndefined();
     const v2 = forge(CLAIMS).replace(/^v1/, 'v2');
     expect(verifyUnsubscribeToken(ring, v2, during)).toBeUndefined();

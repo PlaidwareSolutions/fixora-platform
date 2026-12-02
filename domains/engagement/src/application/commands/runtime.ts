@@ -10,6 +10,7 @@ import type {
   NotificationRepository,
   OperationRepository,
   PreferenceChange,
+  MarketingOptOutRepository,
   PromotionalSendRepository,
   ReviewRepository,
   SuppressionRepository,
@@ -32,6 +33,8 @@ import type { ContactFactsPort } from '../ports/contact-facts.js';
 import type { DeliveryAddressPort, EmailChannel } from '../ports/email-channel.js';
 import type { QuietHoursConfigurationPort } from '../ports/quiet-hours.js';
 import type { PromotionalContactPolicyPort } from '../ports/promotional-policy.js';
+import type { MarketingOptOutPort } from '../ports/marketing-opt-out.js';
+import type { UnsubscribeLinks } from '../ports/unsubscribe-links.js';
 import type { PromotionalDeliveryMode } from '../../domain/state-machines/delivery-rules.js';
 import type { NoticeRecipientsPort } from '../ports/recipients.js';
 import type { NeedsPersonFlag, TransitionSink } from '../ports/transition-sink.js';
@@ -120,6 +123,21 @@ export interface EngagementRuntime {
   readonly promotionalPolicy: PromotionalContactPolicyPort;
   /** FIX-ENG-007 D-12: the promotional delivery mode (`OFF` by default everywhere). */
   readonly promotionalDelivery: PromotionalDeliveryMode;
+  /** FIX-ENG-007 D-10: the unsubscribe link's keyring and settings; absent, no link verifies or is issued. */
+  readonly unsubscribeLinks: UnsubscribeLinks | undefined;
+  /** FIX-ENG-007 D-11: the opt-out requests an unsubscribe link wrote. */
+  readonly marketingOptOuts: MarketingOptOutRepository;
+  /** FIX-ENG-007 D-11: Customer & Identity's `RecordMarketingOptOut`; absent, nothing is forwarded. */
+  readonly marketingOptOut: MarketingOptOutPort | undefined;
+  /**
+   * FIX-ENG-007 D-10 (B16): whether the person switched `marketing` ON, on any channel, after the
+   * instant, as Engagement's projection last saw it. Read ONLY by `unsubscribe.ts` and ONLY to
+   * refuse a link issued before a later opt-in: it can never permit a send.
+   */
+  readonly marketingEnabledSince: (
+    tx: Transaction,
+    request: { readonly userId: string; readonly since: Date },
+  ) => Promise<boolean>;
   readonly transitions: TransitionSink;
   readonly logger: Logger;
   readonly counter: Counter;

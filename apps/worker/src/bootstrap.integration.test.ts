@@ -527,6 +527,7 @@ describe('fixora-worker bootstrap against real services', () => {
         // FIX-ENG-006 D-9: the email spend guard's claims, deferred (OD-W7-14)
         'engagement-email-send-claim',
         'engagement-promotional-send', // FIX-ENG-007 D-14
+        'engagement-marketing-opt-out-request', // FIX-ENG-007 D-11
         // FIX-RISK-007 D-12: the incident record, deferred (OD-RISK-007-01)
         'risk-incident',
         // FIX-RISK-008 D-15: the complaint records, deferred (OD-RISK-008-03)

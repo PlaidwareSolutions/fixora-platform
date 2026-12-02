@@ -91,7 +91,7 @@ const keysOf = (keyring: UnsubscribeKeyring): readonly SigningKey[] => {
   if (!Array.isArray(keys) || keys.length === 0) {
     throw new TypeError('unsubscribe token: a keyring of readUnsubscribeKeyring is required');
   }
-  return keys;
+  return keys as readonly SigningKey[];
 };
 
 const macOf = (key: SigningKey, signed: string): Buffer =>
@@ -118,7 +118,8 @@ export function issueUnsubscribeToken(
     readonly lifetimeSeconds: number;
   },
 ): string {
-  const key = keysOf(keyring)[0] as SigningKey;
+  const key = keysOf(keyring)[0];
+  if (key === undefined) throw new TypeError('issueUnsubscribeToken: the keyring holds no key');
   if (!isUuid(input.notificationId)) {
     throw new TypeError('issueUnsubscribeToken: notificationId must be a lowercase uuid');
   }
