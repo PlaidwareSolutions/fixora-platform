@@ -64,6 +64,13 @@ const OUT_OF_AREA = Object.freeze({
   line1: '77 Faraway Meadow Road',
   postal_code: UNCOVERED_ZIP,
 });
+/**
+ * This suite runs the real worker, whose consumers write a marker row as they reach each event, so
+ * a count of the idempotency table could change between two reads with nothing wrong (the flake of
+ * AC-10: one marker of a sign-up's `USER_REGISTERED` arrived after the first count). The records
+ * the suite's own calls write are still counted.
+ */
+const WORKER_COUNTS = Object.freeze({ excludeConsumerMarkers: true });
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
 function redisUrl(): string {
@@ -504,7 +511,7 @@ describe('FIX-VS-001 part 1: Account + Property, server side', () => {
 
   test('AC-03: a fault after the state change and before commit leaves no property, audit or outbox row', async () => {
     const owner = await signUp();
-    const before = await homeRowCounts(a().admin);
+    const before = await homeRowCounts(a().admin, WORKER_COUNTS);
     let auditWritten = false;
     let outboxWritten = false;
     a().faults.onStatement((sql) => {
@@ -526,7 +533,7 @@ describe('FIX-VS-001 part 1: Account + Property, server side', () => {
     expect([failed.status, failed.code]).toEqual([500, 'INTERNAL_UNEXPECTED']);
     // the state change, the audit insert and the outbox insert all ran, then none committed
     expect([auditWritten, outboxWritten]).toEqual([true, true]);
-    expect(await homeRowCounts(a().admin)).toEqual(before);
+    expect(await homeRowCounts(a().admin, WORKER_COUNTS)).toEqual(before);
     // the same call without the fault then succeeds once: nothing was half-recorded
     const retried = await create(owner);
     expect(retried.status).toBe(201);
@@ -557,7 +564,7 @@ describe('FIX-VS-001 part 1: Account + Property, server side', () => {
     const propertyId = created.data.property_id as string;
     await awaitGrant(owner, propertyId);
 
-    const before = await homeRowCounts(a().admin);
+    const before = await homeRowCounts(a().admin, WORKER_COUNTS);
     const anonymous = await a().call({
       operationId: 'createProperty',
       method: 'POST',
@@ -573,7 +580,7 @@ describe('FIX-VS-001 part 1: Account + Property, server side', () => {
     });
     expect([anonymous.status, anonymous.code]).toEqual([401, expect.any(String)]);
     expect([forbidden.status, forbidden.code]).toEqual([403, 'AUTH_FORBIDDEN']);
-    expect(await homeRowCounts(a().admin)).toEqual(before);
+    expect(await homeRowCounts(a().admin, WORKER_COUNTS)).toEqual(before);
 
     // another household's property answers exactly as a missing one
     const hidden = await getProperty(stranger.principal, propertyId);
@@ -589,7 +596,7 @@ describe('FIX-VS-001 part 1: Account + Property, server side', () => {
         ),
       );
     expect(scrub(hidden)).toEqual(scrub(missing));
-    expect(await homeRowCounts(a().admin)).toEqual(before);
+    expect(await homeRowCounts(a().admin, WORKER_COUNTS)).toEqual(before);
   });
 
   test('AC-06: the same PROPERTY_CREATED delivered again changes nothing and leaves one marker', async () => {
@@ -755,11 +762,11 @@ describe('FIX-VS-001 part 1: Account + Property, server side', () => {
         principal: person.principal,
         body: { postal_code: UNCOVERED_ZIP },
       });
-    const before = await homeRowCounts(a().admin);
+    const before = await homeRowCounts(a().admin, WORKER_COUNTS);
     const refused = await join();
     expect([refused.status, refused.code]).toEqual([422, 'HOME_WAITLIST_CONSENT_REQUIRED']);
     expect((await entries())[0]?.n).toBe('0');
-    expect(await homeRowCounts(a().admin)).toEqual(before);
+    expect(await homeRowCounts(a().admin, WORKER_COUNTS)).toEqual(before);
 
     const granted = await a().call({
       operationId: 'grantConsent',
