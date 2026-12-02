@@ -321,9 +321,14 @@ describe('FIX-OPS-001 AC-2: the ManualAction repository', () => {
     );
     expect(withInput.recordedInput).toEqual(input);
     expect((await inTx((tx) => repo.loadAction(tx, withInput.id)))?.recordedInput).toEqual(input);
-    expect(
-      (await inTx((tx) => repo.listActionsForCase(tx, opsCase.id))).map((a) => a.recordedInput),
-    ).toEqual([{}, input]);
+    // both were proposed at one instant, so the list's order between them is by id: compare by id
+    const listed = await inTx((tx) => repo.listActionsForCase(tx, opsCase.id));
+    expect(new Map(listed.map((a) => [a.id, a.recordedInput]))).toEqual(
+      new Map<string, unknown>([
+        [none.id, {}],
+        [withInput.id, input],
+      ]),
+    );
     // a later step keeps it
     const authorized = await inTx((tx) =>
       repo.saveAction(tx, {
