@@ -91,7 +91,7 @@ describe('FIX-COM-004 Part 1: Commerce events through the outbox writer', () => 
     appended.filter((e) => e.event_type === `fixora.commerce.${suffix}`);
 
   async function created(job: Job): Promise<PaymentCommandData> {
-    await inTx((tx) => seedProfile(tx, job.payerUserId, fake.providers.provider));
+    await inTx((tx) => seedProfile(tx, job, fake.providers.provider));
     const result = await inTx((tx) =>
       app.commands.createPayment(tx, {
         actor: person(job.payerUserId),
@@ -162,7 +162,7 @@ describe('FIX-COM-004 Part 1: Commerce events through the outbox writer', () => 
 
   test('a failing append rolls the creation back: no payment, no audit row', async () => {
     const job = seedJob(world);
-    await inTx((tx) => seedProfile(tx, job.payerUserId, fake.providers.provider));
+    await inTx((tx) => seedProfile(tx, job, fake.providers.provider));
     failAppend = 'fixora.commerce.payment_created';
     await expect(
       inTx((tx) =>

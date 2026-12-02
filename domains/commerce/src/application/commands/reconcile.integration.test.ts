@@ -68,7 +68,7 @@ describe('FIX-COM-002 Part 1: ReconcilePayment for the payment calls', () => {
 
   /** A payment whose authorization call timed out: AUTHORIZATION_PENDING with an open item. */
   async function timedOut(job: Job): Promise<{ paymentId: string; operationId: string }> {
-    await inTx((tx) => seedProfile(tx, job.payerUserId, fake.providers.provider));
+    await inTx((tx) => seedProfile(tx, job, fake.providers.provider));
     const createdPayment = await inTx((tx) =>
       app.commands.createPayment(tx, {
         actor: person(job.payerUserId),
@@ -219,7 +219,7 @@ describe('FIX-COM-002 Part 1: ReconcilePayment for the payment calls', () => {
 
   test('an authorization the provider did not take (PROVIDER_UNAVAILABLE) is never sent again from the record, which keeps no payment method (G-COM-002-2)', async () => {
     const job = seedJob(world);
-    await inTx((tx) => seedProfile(tx, job.payerUserId, fake.providers.provider));
+    await inTx((tx) => seedProfile(tx, job, fake.providers.provider));
     const createdPayment = await inTx((tx) =>
       app.commands.createPayment(tx, {
         actor: person(job.payerUserId),
@@ -262,7 +262,7 @@ describe('FIX-COM-002 Part 1: ReconcilePayment for the payment calls', () => {
 
   test('an authorization whose call was never recorded (the after-commit step was lost) is never sent from the record', async () => {
     const job = seedJob(world);
-    await inTx((tx) => seedProfile(tx, job.payerUserId, fake.providers.provider));
+    await inTx((tx) => seedProfile(tx, job, fake.providers.provider));
     const createdPayment = await inTx((tx) =>
       app.commands.createPayment(tx, {
         actor: person(job.payerUserId),
@@ -290,7 +290,7 @@ describe('FIX-COM-002 Part 1: ReconcilePayment for the payment calls', () => {
 
   /** An asked authorization whose call timed out at the provider, with no Commerce step applied. */
   async function askedUnknown(job: Job) {
-    await inTx((tx) => seedProfile(tx, job.payerUserId, fake.providers.provider));
+    await inTx((tx) => seedProfile(tx, job, fake.providers.provider));
     const createdPayment = await inTx((tx) =>
       app.commands.createPayment(tx, {
         actor: person(job.payerUserId),
@@ -354,7 +354,7 @@ describe('FIX-COM-002 Part 1: ReconcilePayment for the payment calls', () => {
       registerPaymentProviders({ gateway: gateway, payouts: fake.payouts }),
       { telemetry: recordingTelemetry },
     );
-    await inTx((tx) => seedProfile(tx, job.payerUserId, fake.providers.provider));
+    await inTx((tx) => seedProfile(tx, job, fake.providers.provider));
     const createdPayment = await inTx((tx) =>
       held.commands.createPayment(tx, {
         actor: person(job.payerUserId),
@@ -492,7 +492,7 @@ describe('FIX-COM-002 Part 1: ReconcilePayment for the payment calls', () => {
 
   test("review round 2, B1: a READ ahead of the first call's claim, then that call's answer: one item, and the answer is applied", async () => {
     const job = seedJob(world);
-    await inTx((tx) => seedProfile(tx, job.payerUserId, fake.providers.provider));
+    await inTx((tx) => seedProfile(tx, job, fake.providers.provider));
     const createdPayment = await inTx((tx) =>
       app.commands.createPayment(tx, {
         actor: person(job.payerUserId),

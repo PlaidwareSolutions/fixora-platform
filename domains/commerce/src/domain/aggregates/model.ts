@@ -675,6 +675,11 @@ export interface CustomerPaymentProfileReference {
   readonly id: string;
   readonly payerUserId: string;
   readonly provider: string;
+  /**
+   * G-COM-002-1 (ADR-0021 SC-2 option A, direct charges): the payee contractor company on whose
+   * provider account the customer was created; a payer has one reference per provider and payee.
+   */
+  readonly payeeOrganizationId: string;
   readonly providerCustomerReference: string;
   readonly createdAt: Date;
 }
@@ -683,11 +688,12 @@ export interface NewCustomerPaymentProfileReference {
   readonly id?: string;
   readonly payerUserId: string;
   readonly provider: string;
+  readonly payeeOrganizationId: string;
   readonly providerCustomerReference: string;
 }
 
 export interface CustomerPaymentProfileRepository {
-  /** A second reference of the payer at the provider is `COMMERCE_WRITE_CONFLICT`. */
+  /** A second reference of the payer at the provider for the payee is `COMMERCE_WRITE_CONFLICT`. */
   recordProfileReference(
     tx: Transaction,
     input: NewCustomerPaymentProfileReference,
@@ -696,7 +702,56 @@ export interface CustomerPaymentProfileRepository {
     tx: Transaction,
     payerUserId: string,
     provider: string,
+    payeeOrganizationId: string,
   ): Promise<CustomerPaymentProfileReference | undefined>;
+}
+
+/** G-COM-002-1 (plan D-3): the resolution of a customer-reference ask, written once. */
+export const CUSTOMER_REFERENCE_RESOLUTIONS = Object.freeze(['RECORDED', 'NOT_APPLIED'] as const);
+export type CustomerReferenceResolution = (typeof CUSTOMER_REFERENCE_RESOLUTIONS)[number];
+
+/**
+ * What a payer's `PreparePaymentEntry` asked the provider for when it created the payer's customer
+ * reference on the payee's account (G-COM-002-1 plan D-3; ADR-0019 PC-1, PC-4), recorded before the
+ * call under the operation id the provider receives. What was asked is fixed; the resolution is
+ * written once. At most one open ask per payer, provider and payee.
+ */
+export interface CustomerReferenceIntent {
+  readonly operationId: string;
+  readonly payerUserId: string;
+  readonly provider: string;
+  readonly payeeOrganizationId: string;
+  readonly payeeProviderReferenceId: string;
+  readonly paymentId: string;
+  readonly askedAt: Date;
+  readonly resolution: CustomerReferenceResolution | null;
+  readonly resolvedAt: Date | null;
+}
+
+export type NewCustomerReferenceIntent = Omit<CustomerReferenceIntent, 'resolution' | 'resolvedAt'>;
+
+export interface CustomerReferenceIntentRepository {
+  /** A second open ask of the same payer, provider and payee is `COMMERCE_WRITE_CONFLICT`. */
+  recordIntent(
+    tx: Transaction,
+    input: NewCustomerReferenceIntent,
+  ): Promise<CustomerReferenceIntent>;
+  /** The open ask of a payer, provider and payee, if any. */
+  loadOpenIntent(
+    tx: Transaction,
+    payerUserId: string,
+    provider: string,
+    payeeOrganizationId: string,
+  ): Promise<CustomerReferenceIntent | undefined>;
+  /** One ask by its operation id, locked for the caller's transaction. */
+  lockIntent(tx: Transaction, operationId: string): Promise<CustomerReferenceIntent | undefined>;
+  /** Writes the resolution once; a resolved ask is refused by the schema. */
+  resolveIntent(
+    tx: Transaction,
+    operationId: string,
+    resolution: CustomerReferenceResolution,
+    resolvedAt: Date,
+  ): Promise<CustomerReferenceIntent>;
 }
 
 // idempotency key -------------------------------------------------------------------------------

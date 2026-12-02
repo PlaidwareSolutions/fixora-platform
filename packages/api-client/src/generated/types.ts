@@ -2700,6 +2700,25 @@ export type PositiveMoney = {
 /** CreatePayment takes nothing from the client: the payer, the payee, the currency and the price are read by the server (FIX-COM-002 D-7, D-8). Send an empty object. */
 export type CreatePaymentRequest = Readonly<Record<string, never>>;
 
+/** PreparePaymentEntry takes nothing from the client: the payment, its payer and its payee are read by the server (G-COM-002-1). Send an empty object. */
+export type PreparePaymentEntryRequest = Readonly<Record<string, never>>;
+
+/** The provider's card entry of a payment (G-COM-002-1): the provider label and the entry. Never the payer's customer reference, the entry's own reference or any key. */
+export type PaymentEntryResponse = {
+  readonly payment_id: string;
+  readonly provider: string;
+  readonly entry: PaymentEntry;
+};
+
+/** The provider's card entry, one shape for both kinds. PROVIDER_HOSTED_FIELDS: the app opens the provider's browser library with handle (the provider's short-lived client handle, never a secret key) and, when present, provider_account (the provider account the entry belongs to: the payee's under direct charges); url is null. PROVIDER_HOSTED_PAGE: the app sends the payer to url (https, on the provider's domain), and the return is a prompt to refetch the payment, never a result; handle and provider_account are null. */
+export type PaymentEntry = {
+  readonly kind: "PROVIDER_HOSTED_FIELDS" | "PROVIDER_HOSTED_PAGE";
+  readonly handle: string | null;
+  readonly provider_account: string | null;
+  readonly url: string | null;
+  readonly valid_until: string;
+};
+
 /** A payment command at the version the client read (FIX-API-004). No amount: a hold is the approved price and a charge is the held price, both read by the server. */
 export type PaymentVersionRequest = {
   readonly expected_version: number;
@@ -5686,6 +5705,12 @@ export interface OperationTypes {
     readonly query: undefined;
     readonly body: AuthorizePaymentRequest;
     readonly data: PaymentCommandResponse;
+  };
+  readonly preparePaymentEntry: {
+    readonly params: { readonly paymentId: string; };
+    readonly query: undefined;
+    readonly body: PreparePaymentEntryRequest;
+    readonly data: PaymentEntryResponse;
   };
   readonly getRefund: {
     readonly params: { readonly paymentId: string; readonly refundId: string; };

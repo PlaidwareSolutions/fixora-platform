@@ -83,7 +83,7 @@ describe('FIX-COM-002 Part 1: the payment commands', () => {
     inTx(async (tx: Transaction) => (await tx.query(sql, params as never)).rows as R[]);
 
   async function created(job: Job): Promise<PaymentCommandData> {
-    await inTx((tx) => seedProfile(tx, job.payerUserId, fake.providers.provider));
+    await inTx((tx) => seedProfile(tx, job, fake.providers.provider));
     const result = await inTx((tx) =>
       app.commands.createPayment(tx, {
         actor: person(job.payerUserId),
@@ -428,6 +428,26 @@ describe('FIX-COM-002 Part 1: the payment commands', () => {
         ),
       );
       expect(noProfile.code).toBe('COMMERCE_PAYMENT_METHOD_NOT_READY');
+      // G-COM-002-1 (ADR-0021 SC-2 A): a customer on ANOTHER payee's account is not this payment's
+      await inTx((tx) =>
+        seedProfile(
+          tx,
+          { payerUserId: other.payerUserId, payeeOrganizationId: randomUUID() },
+          fake.providers.provider,
+          'acct_other/cus_1',
+        ),
+      );
+      const otherPayee = await appRejection(
+        inTx((tx) =>
+          app.commands.authorizePayment(tx, {
+            actor: person(other.payerUserId),
+            paymentId: created2.data.payment.id,
+            expectedVersion: created2.data.payment.version,
+            paymentMethodReference: 'pm_test_1',
+          }),
+        ),
+      );
+      expect(otherPayee.code).toBe('COMMERCE_PAYMENT_METHOD_NOT_READY');
       expect(
         await rows('SELECT 1 FROM commerce.provider_call_intents WHERE payment_id = ANY($1)', [
           [payment.id, created2.data.payment.id],
@@ -1047,7 +1067,7 @@ describe('FIX-COM-002 Part 1: the payment commands', () => {
     test('CreatePayment is refused for a cancelled work order, and nothing is written', async () => {
       const job = seedJob(world);
       cancel(job);
-      await inTx((tx) => seedProfile(tx, job.payerUserId, fake.providers.provider));
+      await inTx((tx) => seedProfile(tx, job, fake.providers.provider));
       const error = await appRejection(
         inTx((tx) =>
           app.commands.createPayment(tx, {
@@ -1156,7 +1176,7 @@ describe('FIX-COM-002 Part 1: the payment commands', () => {
     test('OD-COM-004-01 (owner 2026-11-28): a CLOSED work order refuses create, authorize, raise and capture', async () => {
       const fresh = seedJob(world);
       cancel(fresh, 'CLOSED');
-      await inTx((tx) => seedProfile(tx, fresh.payerUserId, fake.providers.provider));
+      await inTx((tx) => seedProfile(tx, fresh, fake.providers.provider));
       const notCreated = await appRejection(
         inTx((tx) =>
           app.commands.createPayment(tx, {
