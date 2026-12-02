@@ -145,6 +145,12 @@ export function createNotificationCommand(
       throw requestInvalid(invalid);
     }
     const channel = input.channel;
+    // FIX-ENG-007 D-5 (review 2026-12-02 minor 4): a promotional notice settles through its send
+    // row, so one is created only for a recorded send (the consumer records it first)
+    if (entry.messageClass === 'PROMOTIONAL') {
+      const send = await runtime.promotionalSends.findByCampaignRecipient(tx, related as string);
+      if (send === undefined) throw requestInvalid(['related_record_id']);
+    }
     // invariant 4: the notice names the latest version of its catalogue template on its channel
     const template = await runtime.templates.findTemplate(tx, entry.templateKey, channel);
     const versions =

@@ -237,4 +237,5 @@ COMMENT ON TABLE engagement.promotional_sends IS 'CONFIDENTIAL: one Growth send 
 COMMENT ON COLUMN engagement.promotional_sends.recipient_user_id IS 'CONFIDENTIAL: the Customer & Identity user the campaign asked to reach; never logged.';
 -- engagement.promotional_sends.campaign_recipient_id: INTERNAL: the Growth campaign recipient (a bare id); the key of the send.
 -- engagement.promotional_sends.settled_outcome: INTERNAL: DELIVERED, REFUSED or FAILED, written once with settled_at (FIX-ENG-007 D-6).
+COMMENT ON FUNCTION engagement.reject_delete_unless_erased() IS 'FIX-ENG-004 D-12, FIX-ENG-007 D-14: a row of notifications, delivery_attempts, preference_projections, reviews or promotional_sends is deleted only on the ADR-0017 erasure path (reuses the _no_delete constraint names).';
 COMMENT ON FUNCTION engagement.promotional_sends_guard() IS 'FIX-ENG-007 D-5, D-6: identity fixed; the settlement written once.';

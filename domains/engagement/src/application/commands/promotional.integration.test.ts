@@ -6,7 +6,10 @@ import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 
 import { CONSUMED_EVENT_TYPES } from '../../contracts/events.js';
 import { PROMOTIONAL_CATALOGUE } from '../../domain/value-objects/catalogue.js';
-import { useTestDatabase } from '../../infrastructure/repositories/engagement.test-support.js';
+import {
+  constraintOf,
+  useTestDatabase,
+} from '../../infrastructure/repositories/engagement.test-support.js';
 import { CAMPAIGN_SEND_CONSUMER, CONSUMER_NEEDS_PERSON_ACTION } from './consumers.js';
 import { ERASURE_CONSUMERS } from './erasure.js';
 import {
@@ -188,6 +191,11 @@ describe('FIX-ENG-007 Part A: promotional delivery from Growth', () => {
       campaign_recipient_id: send?.campaign_recipient_id,
       campaign_send_outcome: 'REFUSED',
     });
+    // D-8 (review major 1): a refusal waits for nobody, so the FAILED_FINAL backlog does not count it
+    const health = await inTx((tx: Transaction) =>
+      offWorld().app.runtime.notifications.readNotificationHealth(tx),
+    );
+    expect(health.filter((row) => row.backlog === 'FAILED_FINAL')).toEqual([]);
   });
 
   test('D-4: test mode, recorded consent, enabled preference and a permitting policy: delivered in-app, settled DELIVERED', async () => {
@@ -294,7 +302,7 @@ describe('FIX-ENG-007 Part A: promotional delivery from Growth', () => {
       inTx((tx: Transaction) =>
         tx.query('DELETE FROM engagement.promotional_sends WHERE id = $1', [send.id]),
       ),
-    ).rejects.toThrow();
+    ).rejects.toSatisfy((e) => constraintOf(e) === 'promotional_sends_no_delete');
     await expect(
       inTx((tx: Transaction) =>
         tx.query(
@@ -302,7 +310,22 @@ describe('FIX-ENG-007 Part A: promotional delivery from Growth', () => {
           [send.id],
         ),
       ),
-    ).rejects.toThrow();
+    ).rejects.toSatisfy((e) => constraintOf(e) === 'promotional_sends_settled_fixed');
     expect((await sendsFor(recipient))[0]?.settled_outcome).toBe('REFUSED');
+    // a promotional notice is created only for a recorded send (review minor 4)
+    await expect(
+      inContext(() =>
+        inTx((tx: Transaction) =>
+          offWorld().app.commands.createNotification(tx, {
+            actor: { type: 'system', id: actorOf(CAMPAIGN_SEND_CONSUMER).id },
+            recipientUserId: recipient,
+            notificationType: entry.notificationType,
+            channel: 'IN_APP',
+            relatedRecordId: newId(),
+            sourceEventId: newId(),
+          }),
+        ),
+      ),
+    ).rejects.toMatchObject({ code: 'ENGAGEMENT_REQUEST_INVALID' });
   });
 });

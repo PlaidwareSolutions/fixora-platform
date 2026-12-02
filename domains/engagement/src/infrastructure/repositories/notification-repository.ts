@@ -201,9 +201,13 @@ const IN_STATE_SQL = `SELECT ${NOTIFICATION_COLUMNS} FROM engagement.notificatio
 // person when it is SENT ($2) and its latest attempt holds an answer outside the resolved outcomes
 // ($3, derived from the domain's classifyOutcome); an open attempt (no answer yet) is not counted.
 // The states are bound, never written as literals here (FIX-ENG-003 AC-3, `sources.test.ts`).
+// FIX-ENG-007 D-8: a promotional notice refused at the recheck ($4, $5) ended as designed and
+// waits for nobody, so it is not counted.
 const HEALTH_SQL = `SELECT 'FAILED_FINAL' AS backlog, n.channel, count(*)::integer AS count,
     min(n.state_changed_at) AS oldest_at
-  FROM engagement.notifications n WHERE n.state = $1 GROUP BY n.channel
+  FROM engagement.notifications n
+  WHERE n.state = $1 AND NOT (n.message_class = $4 AND n.final_reason = $5)
+  GROUP BY n.channel
   UNION ALL
   SELECT 'NEEDS_PERSON' AS backlog, n.channel, count(*)::integer AS count,
     min(a.outcome_recorded_at) AS oldest_at
@@ -216,6 +220,8 @@ const HEALTH_SQL = `SELECT 'FAILED_FINAL' AS backlog, n.channel, count(*)::integ
 /** The terminal failure, and the state in which an unmapped answer leaves a notice (FIX-ENG-003 D-5). */
 const HEALTH_FINAL: NotificationState = 'FAILED_FINAL';
 const HEALTH_AWAITING: NotificationState = 'SENT';
+const HEALTH_PROMOTIONAL: MessageClass = 'PROMOTIONAL';
+const HEALTH_REFUSED: FinalReason = 'NOT_ELIGIBLE';
 /** The outcomes that resolve an attempt (a delivery or a failure); any other answer needs a person. */
 const RESOLVED_OUTCOMES: readonly string[] = Object.freeze(
   DELIVERY_OUTCOMES.filter((outcome) => classifyOutcome(outcome) !== 'UNRESOLVED'),
@@ -659,6 +665,8 @@ export function createNotificationRepository(): NotificationRepository {
         HEALTH_FINAL,
         HEALTH_AWAITING,
         RESOLVED_OUTCOMES,
+        HEALTH_PROMOTIONAL,
+        HEALTH_REFUSED,
       ]);
       return Object.freeze(rows.map(toHealthRow));
     },

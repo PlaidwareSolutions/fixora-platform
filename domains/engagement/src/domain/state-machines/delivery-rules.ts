@@ -345,6 +345,12 @@ export function promotionalEligibility(
   facts: unknown,
   operation: string,
 ): Eligibility {
+  assertThat(
+    notification.messageClass === 'PROMOTIONAL',
+    operation,
+    'notification',
+    'a promotional notice (D-13: the transactional rule is deliveryEligibility)',
+  );
   assertThat(isRecord(facts), operation, 'facts', 'the promotional facts');
   const f = facts as Record<string, unknown>;
   assertThat(
