@@ -1,0 +1,44 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:fixora:events:commerce:payout_paid:v1",
+  "title": "fixora.commerce.payout_paid payload, version 1",
+  "description": "The payment provider reported the released payout as paid to the payee (ADR-0019; ADR-0021 SC-6; FIX-COM-003 confirmPayoutPaid); payout_state is PAID. Registered by FIX-COM-002 Part 5 (plan P5-D5, G-COM-002-8); appended through the transactional outbox in the transaction of the change. Identifiers, a closed state, and the payout amount only: never a provider reference, token or account field, a fee, a reason text or a staff note (Commerce specification sections 9 and 18).",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["payout_id", "payment_id", "payee_organization_id", "amount", "payout_state"],
+  "properties": {
+    "payout_id": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "payment_id": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "payee_organization_id": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "amount": {
+      "type": "object",
+      "description": "The payout amount (ADR-0018 M-7: a positive whole number of minor units and the ISO 4217 code), exactly as stored.",
+      "required": ["amount_minor", "currency"],
+      "additionalProperties": false,
+      "properties": {
+        "amount_minor": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 9007199254740991
+        },
+        "currency": {
+          "type": "string",
+          "pattern": "^[A-Z]{3}$"
+        }
+      }
+    },
+    "payout_state": {
+      "type": "string",
+      "enum": ["PAID"]
+    }
+  }
+}

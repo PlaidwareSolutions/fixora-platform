@@ -7,6 +7,7 @@ import type { Payment, Payout } from '../../domain/aggregates/model.js';
 import {
   PAYOUT_ELIGIBLE,
   PAYOUT_FAILED,
+  PAYOUT_PAID,
   PAYOUT_HELD,
   PAYOUT_RELEASED,
 } from '../../contracts/events.js';
@@ -88,19 +89,19 @@ describe('FIX-COM-004 D-3: the record table', () => {
     expect(Object.keys(EVENT_OF_RECORD).sort()).toEqual(expected);
   });
 
-  test('the pending asks announce nothing; disputes and the paid payout wait for a later part', () => {
+  test('the pending asks announce nothing; disputes wait for a later part', () => {
     expect(EVENT_OF_RECORD['Payment:requestAuthorization']).toBe(NO_EVENT);
     expect(EVENT_OF_RECORD['Payment:requestCapture']).toBe(NO_EVENT);
     expect(EVENT_OF_RECORD['Payment:openDispute']).toBe(PART_2);
     // FIX-COM-002 Part 3 (P3-D9): the person's release ask announces nothing; the four payout
-    // moves announce their v1 events; PAYOUT_PAID has no producer yet (G-COM-002-8)
+    // moves announce their v1 events; Part 5 (G-COM-002-8) adds PAYOUT_PAID
     expect(PAYOUT_OPERATIONS.map((op) => [op, EVENT_OF_RECORD[`Payout:${op}`]])).toEqual([
       ['markPayoutEligible', PAYOUT_ELIGIBLE],
       ['placePayoutHold', PAYOUT_HELD],
       ['requestPayoutRelease', NO_EVENT],
       ['confirmPayoutRelease', PAYOUT_RELEASED],
       ['failPayoutRelease', PAYOUT_FAILED],
-      ['confirmPayoutPaid', PART_2],
+      ['confirmPayoutPaid', PAYOUT_PAID],
     ]);
     expect(EVENT_OF_RECORD['Payment:confirmAuthorization']).toEqual({
       by: BY_FACT,
@@ -134,7 +135,8 @@ describe('FIX-COM-004 D-3: the record table', () => {
     ).rejects.toThrow(/has no entry in the event table/);
   });
 
-  test.each(['Payment:openDispute', 'Payout:confirmPayoutPaid'])(
+  // FIX-COM-002 Part 5 registered PAYOUT_PAID; the dispute event still waits
+  test.each(['Payment:openDispute'])(
     '%s is refused until Part 2 registers its event',
     async (key) => {
       const [aggregate, operation] = key.split(':') as [string, string];

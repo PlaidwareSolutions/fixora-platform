@@ -144,6 +144,15 @@ describe('source scans', () => {
         'lib/flags/flags-api.ts:proposeFeatureFlagRollout',
         'lib/flags/flags-api.ts:approveFeatureFlagRollout',
         'lib/flags/flags-api.ts:declineFeatureFlagRollout',
+        // FIX-MGMT-007: the AI versions screen
+        'lib/ai/ai-api.ts:listAiVersions',
+        'lib/ai/ai-api.ts:listAiRollouts',
+        'lib/ai/ai-api.ts:registerModelVersion',
+        'lib/ai/ai-api.ts:registerPromptVersion',
+        'lib/ai/ai-api.ts:registerRuleVersion',
+        'lib/ai/ai-api.ts:proposeAiRollout',
+        'lib/ai/ai-api.ts:approveAiRollout',
+        'lib/ai/ai-api.ts:declineAiRollout',
         // FIX-MGMT-012: the access screens
         'lib/users/users-api.ts:listRoles',
         'lib/users/users-api.ts:listUsers',

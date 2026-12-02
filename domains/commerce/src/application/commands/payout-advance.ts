@@ -59,14 +59,14 @@ export interface PayoutAdvanceOptions {
   readonly actor?: CommerceEventActor;
 }
 
-function differenceOf(intent: PayoutReleaseIntent, fact: PaymentProviderFact | null): Money {
+export function differenceOf(intent: PayoutReleaseIntent, fact: PaymentProviderFact | null): Money {
   const reported = fact?.amount ?? null;
   if (reported?.currency !== intent.amount.currency) return money(0n, intent.amount.currency);
   return subtract(reported, intent.amount);
 }
 
 /** One item per intent (Part 1 D-5): an intent already holding one keeps it. */
-async function openItem(
+export async function openItem(
   runtime: PayoutRuntime,
   tx: Transaction,
   intent: PayoutReleaseIntent,
@@ -76,6 +76,8 @@ async function openItem(
     readonly resolve: boolean;
     readonly actor: CommerceEventActor;
     readonly fact?: PaymentProviderFact | null;
+    /** Part 5 (G-COM-002-8): the provider event whose fact opened the item. */
+    readonly providerEventId?: string;
   },
 ): Promise<AdvanceOutcome> {
   let itemId = intent.reconciliationItemId;
@@ -86,6 +88,9 @@ async function openItem(
       kind,
       paymentId: payout.paymentId,
       payoutId: payout.id,
+      ...(options.providerEventId === undefined
+        ? {}
+        : { providerEventId: options.providerEventId }),
       difference: differenceOf(intent, options.fact ?? null),
       detectedAt: runtime.clock(),
     });
