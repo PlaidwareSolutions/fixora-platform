@@ -4,7 +4,11 @@ import { scanWorkspace } from '../scan.js';
 import { makeFixture, removeFixture } from '../test-support/fixture.js';
 import { formatViolation } from '../violation.js';
 import { deployableTestingImportRule } from './deployable-testing-import.js';
-import { type GovernedVendorSdk, vendorSdkSingleModuleRule } from './vendor-sdk.js';
+import {
+  GOVERNED_VENDOR_SDKS,
+  type GovernedVendorSdk,
+  vendorSdkSingleModuleRule,
+} from './vendor-sdk.js';
 
 const GOVERNED: readonly GovernedVendorSdk[] = [
   {
@@ -95,6 +99,47 @@ describe('ARCH_DEPLOYABLE_TESTING_IMPORT', () => {
     expect(deployableTestingImportRule(result).map((v) => v.path)).toEqual([
       'apps/api/src/bootstrap.ts',
       'apps/api/src/http/server.ts',
+    ]);
+  });
+});
+
+describe('ARCH_VENDOR_SDK_SINGLE_MODULE for the Stripe server SDK (FIX-COM-006 Part 2, ADR-0021 SC-1)', () => {
+  const stripe = GOVERNED_VENDOR_SDKS.filter((entry) => entry.vendor === 'stripe');
+
+  test('the SDK is governed to the client module of the payments adapter package', () => {
+    expect(stripe).toEqual([
+      {
+        vendor: 'stripe',
+        modulePrefix: 'stripe',
+        adapterModule: 'platform/payments-stripe/src/transport.ts',
+        allowedModules: ['apps/homeowner/src/lib/payment/entry.ts'],
+      },
+    ]);
+  });
+
+  test('an import of the SDK by any other module, the adapter package included, is rejected', () => {
+    const pkg = JSON.stringify({
+      name: '@fixora/platform-payments-stripe',
+      version: '0.0.0',
+      private: true,
+      type: 'module',
+      exports: { '.': './dist/index.js' },
+    });
+    const result = scan({
+      'platform/payments-stripe/package.json': pkg,
+      'platform/payments-stripe/tsconfig.json': JSON.stringify({
+        extends: '@fixora/tsconfig/node.json',
+      }),
+      'platform/payments-stripe/src/transport.ts':
+        "import Stripe from 'stripe';\nexport const s = Stripe;\n",
+      'platform/payments-stripe/src/adapter.ts':
+        "import Stripe from 'stripe';\nexport const a = Stripe;\n",
+      'packages/shared/src/other.ts':
+        "import type Stripe from 'stripe';\nexport type X = Stripe;\n",
+    });
+    expect(vendorSdkSingleModuleRule(result, stripe).map((v) => v.path)).toEqual([
+      'packages/shared/src/other.ts',
+      'platform/payments-stripe/src/adapter.ts',
     ]);
   });
 });

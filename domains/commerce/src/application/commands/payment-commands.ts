@@ -233,10 +233,12 @@ export async function authorizePaymentCommand(
     const price = await approvedPriceOf(runtime, payment.workOrderId, payment.currency);
     if (payment.provider !== providers.provider)
       throw new AppError(COMMERCE_PAYMENT_METHOD_NOT_READY);
+    // G-COM-002-1 (ADR-0021 SC-2 A): the payer's customer on the payee's account
     const profile = await runtime.profiles.loadProfileReference(
       tx,
       payment.payerUserId,
       payment.provider,
+      payment.payeeOrganizationId,
     );
     if (profile === undefined) throw new AppError(COMMERCE_PAYMENT_METHOD_NOT_READY);
     requireExpectedVersion(payment.version, input.expectedVersion);

@@ -206,7 +206,7 @@ describe('FIX-COM-004 Part 3: the provider sweep (ReconcileProviderFacts)', () =
   }
 
   async function created(job: Job) {
-    await inTx((tx) => seedProfile(tx, job.payerUserId, fake.providers.provider));
+    await inTx((tx) => seedProfile(tx, job, fake.providers.provider));
     return (
       await inTx((tx) =>
         app.commands.createPayment(tx, {

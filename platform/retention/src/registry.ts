@@ -721,6 +721,13 @@ export const RETENTION_CLASSES: RetentionRegistry = Object.freeze([
     'CONFIDENTIAL',
     'What a person asked the payment provider to pay out, recorded before the call under its operation id, with the rule version it used, who asked, and its resolution (no row deleted).',
   ),
+  // G-COM-002-1 (plan D-3; migration 0127): the asks of a payer's customer reference at the provider
+  commerceRecord(
+    'commerce-customer-reference-intent',
+    'commerce.customer_reference_intents',
+    'CONFIDENTIAL',
+    "What a payer's card entry asked the payment provider for when it created the payer's customer reference on the payee's account, recorded before the call under its operation id, with its resolution; no reference, card or bank field (no row deleted).",
+  ),
   Object.freeze({
     id: 'commerce-aggregate-operation',
     owner: COMMERCE_OWNER,

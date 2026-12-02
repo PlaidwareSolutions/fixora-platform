@@ -2727,6 +2727,49 @@ describe('verify', () => {
       );
     });
 
+    test('the payment provider ships merged and off: unselected on the API and the worker, the keys sealed by name only, and required live only with stripe (FIX-COM-006 Part 2)', () => {
+      for (const file of ['development.json', 'staging.json']) {
+        const shipped = JSON.parse(readFileSync(join(repoRoot, 'deploy', 'railway', file), 'utf8'));
+        const shippedApi = byName(shipped, 'fixora-api');
+        const shippedWorker = byName(shipped, 'fixora-worker');
+        assert.equal(shippedApi.variables.PAYMENT_PROVIDER, 'unselected', file);
+        assert.equal(shippedWorker.variables.PAYMENT_PROVIDER, 'unselected', file);
+        for (const name of [
+          'PAYMENT_PROVIDER_SECRET',
+          'PAYMENT_WEBHOOK_SECRET',
+          'PAYMENT_PUBLISHABLE_KEY',
+        ]) {
+          assert.ok(shippedApi.sealedVariables.includes(name), `${file} api seals ${name}`);
+          assert.equal(Object.hasOwn(shippedApi.variables, name), false, `${file} ${name}`);
+        }
+        // the worker seals the server key and the publishable key the owner set on it (2026-12-02),
+        // never the webhook secret: it receives no webhook
+        assert.ok(shippedWorker.sealedVariables.includes('PAYMENT_PROVIDER_SECRET'), file);
+        assert.ok(shippedWorker.sealedVariables.includes('PAYMENT_PUBLISHABLE_KEY'), file);
+        assert.equal(shippedWorker.sealedVariables.includes('PAYMENT_WEBHOOK_SECRET'), false);
+      }
+      const KEY = 'PAYMENT_WEBHOOK_SECRET';
+      const manifest = copy(IDS);
+      const api = byName(manifest, 'fixora-api');
+      api.variables.PAYMENT_PROVIDER = 'unselected';
+      if (!api.sealedVariables.includes(KEY)) api.sealedVariables.push(KEY);
+      const state = appliedState(manifest);
+      unseal(state, 'fixora-api', [KEY]);
+      const off = run('verify', manifest, fakeRailway(state));
+      assert.equal(off.code, 0, off.output);
+      api.variables.PAYMENT_PROVIDER = 'stripe';
+      const onState = appliedState(manifest);
+      unseal(onState, 'fixora-api', [KEY]);
+      const on = run('verify', manifest, fakeRailway(onState));
+      assert.equal(on.code, 1);
+      assert.ok(
+        on.output.includes(
+          `RAILWAY_DRIFT fixora-api: sealed variable ${KEY} is not set while PAYMENT_PROVIDER is stripe`,
+        ),
+        on.output,
+      );
+    });
+
     const AI_KEY = 'DIAGNOSIS_ANTHROPIC_API_KEY';
 
     test('the AI provider ships merged and off in both environments: none, with the sealed key slot named (FIX-DIAG-007 Part 2)', () => {
@@ -3736,6 +3779,11 @@ describe('deploy/railway/production.json (FIX-DEP-003)', () => {
       'RAILWAY_PRODUCTION fixora-worker',
     ],
     [
+      'a payment provider (FIX-COM-006 Part 2)',
+      (m) => (byName(m, 'fixora-api').variables.PAYMENT_PROVIDER = 'stripe'),
+      'RAILWAY_PRODUCTION fixora-api',
+    ],
+    [
       'diagnosis processing on',
       (m) => (byName(m, 'fixora-ai-worker').variables.DIAGNOSIS_PROCESSING = 'on'),
       'RAILWAY_PRODUCTION fixora-ai-worker',
@@ -3765,6 +3813,9 @@ describe('deploy/railway/production.json (FIX-DEP-003)', () => {
       ['fixora-api', 'AUTH_PROVIDER'],
       ['fixora-api', 'EMAIL_PROVIDER'],
       ['fixora-worker', 'EMAIL_PROVIDER'],
+      ['fixora-api', 'PAYMENT_PROVIDER'],
+      ['fixora-api', 'PAYMENT_PROVIDER_SECRET'],
+      ['fixora-worker', 'PAYMENT_PROVIDER_SECRET'],
       ['fixora-worker', 'FULFILLMENT_MATCHING_ENABLED'],
       ['fixora-ai-worker', 'DIAGNOSIS_PROCESSING'],
       ['fixora-ai-worker', 'DIAGNOSIS_AI_PROVIDER'],
