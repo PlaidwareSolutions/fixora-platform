@@ -64,7 +64,7 @@ const ready = async (page: Page): Promise<void> => {
 async function switchPerson(page: Page, ai: AiStub, stubs: Stubs, userId: string) {
   ai.actor = userId;
   stubs.me = aiMe(userId);
-  await page.context().clearCookies();
+  await signOut(page);
   await page.goto('/manage/ai');
   await signInWithEmailCode(page);
   await ready(page);
@@ -97,6 +97,17 @@ async function proposePrompt(page: Page, reason = 'Clearer wording for leaks'): 
   await page.locator(`#${id}-evidence`).fill('EVAL-42');
   await review(page, id, reason);
   await confirm(page, id, 'The change was proposed');
+  // the read that follows a success has answered: the proposal is shown
+  await expect(page.getByTestId('pending-set')).toBeVisible();
+}
+
+/**
+ * No read is in flight. A test signs a person out by clearing the cookies; a read still running
+ * then would reach the stub with no credential, which is the test's doing, not the screen's.
+ */
+async function signOut(page: Page): Promise<void> {
+  await expect(page.getByRole('button', { name: 'Read the versions again' })).toBeEnabled();
+  await page.context().clearCookies();
 }
 
 test.describe('the AI versions screen (FIX-MGMT-007 Part 1)', () => {
@@ -279,7 +290,7 @@ test.describe('the AI versions screen (FIX-MGMT-007 Part 1)', () => {
     const rolloutId = ai.pending()?.ai_rollout_id ?? '';
     // the screen believes another person is signed in; the server knows it is the proposer
     stubs.me = aiMe(ADMIN_B);
-    await page.context().clearCookies();
+    await signOut(page);
     await page.goto('/manage/ai');
     await signInWithEmailCode(page);
     await ready(page);
@@ -332,7 +343,7 @@ test.describe('the AI versions screen (FIX-MGMT-007 Part 1)', () => {
     second.applyBehind(PROMPT_1, RULE_2);
     second.actor = ADMIN_B;
     stubs.me = aiMe(ADMIN_B);
-    await page.context().clearCookies();
+    await signOut(page);
     await page.goto('/manage/ai');
     await signInWithEmailCode(page);
     await ready(page);
@@ -497,7 +508,7 @@ test.describe('the AI versions screen (FIX-MGMT-007 Part 1)', () => {
     const refused = new AiStub();
     stubs.handler = refused.handler;
     stubs.me = NO_AI_ME;
-    await page.context().clearCookies();
+    await signOut(page);
     await page.goto('/manage/ai');
     await signInWithEmailCode(page);
     await expect(
