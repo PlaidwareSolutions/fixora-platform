@@ -437,6 +437,25 @@ export interface NewModelEvaluation {
   readonly prediction: PredictionStage;
 }
 
+/** One exact AI version set, by reference to Diagnosis & AI's version records (FIX-INT-006). */
+export interface EvaluationVersionSet {
+  readonly modelVersionId: string;
+  readonly promptVersionId: string;
+  readonly ruleVersionId: string;
+}
+
+/** The stored counts of one version set's evaluations (FIX-INT-006 plan D-2): counts only. */
+export interface EvaluationAgreementCounts {
+  /** Evaluations recorded under the set. */
+  readonly evaluations: number;
+  /** Those with a human review stage. */
+  readonly reviewed: number;
+  /** Those reviewed whose prediction outcome equals the review's outcome. */
+  readonly agreedWithReview: number;
+  /** Those with a technician confirmation stage (a count: the stage holds no finding, G-INT-004-5). */
+  readonly technicianConfirmed: number;
+}
+
 /** The three stages recorded after the prediction, each once. */
 export type LaterStage = 'humanReview' | 'technicianConfirmation' | 'finalOutcome';
 
@@ -458,6 +477,14 @@ export interface EvaluationRepository {
     value: CodedStage,
   ): Promise<{ readonly evaluation: ModelEvaluation; readonly recorded: boolean }>;
   loadEvaluation(tx: Transaction, id: string): Promise<ModelEvaluation | undefined>;
+  /**
+   * The counts of the evaluations stored now under one exact version set (FIX-INT-006): no row, no
+   * person, no case. A set with no evaluation answers zeros.
+   */
+  countAgreement(
+    tx: Transaction,
+    versions: EvaluationVersionSet,
+  ): Promise<EvaluationAgreementCounts>;
   listEvaluationsOfCase(
     tx: Transaction,
     diagnosticCaseId: string,

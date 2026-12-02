@@ -53,7 +53,7 @@ export interface SystemActorRegistry {
  * `version`; no entry is ever removed or changed.
  */
 export const SYSTEM_ACTORS: SystemActorRegistry = Object.freeze({
-  version: 42,
+  version: 43,
   entries: Object.freeze([
     Object.freeze({
       key: 'anonymous',
@@ -1158,6 +1158,35 @@ export const SYSTEM_ACTORS: SystemActorRegistry = Object.freeze({
       since: 42,
       description:
         'The Intelligence erasure hard-delete pass (FIX-INT-004 plan D-13; ADR-0017 phase 3; exposed, not scheduled): for a tombstone cleared and past its window, deletes the evaluation records, links, experiment assignments and event-derived facts of the person and marks it deleted; audited with counts.',
+    }),
+    // FIX-OPS-004 Part B (plan D-23): version 43, the Operations case intake of Commerce's money
+    // failures and Trust & Risk's claims (renumbered at merge if another change takes 43)
+    Object.freeze({
+      key: 'operations.payment-capture-failed',
+      actor_id: '835bbd01-11ef-40da-be4c-76848f0bd8df',
+      kind: 'consumer',
+      owner: 'operations',
+      since: 43,
+      description:
+        "The Operations case intake of PAYMENT_CAPTURE_FAILED v1 (Commerce) (FIX-OPS-004 Part B, plan D-21, D-23; OD-W8-14 A): opens a PAYMENT case about the payment in its kind's queue, or links the signal to the working case of that kind about that subject; the actor of the case, its signal record, its audit row and its OPS_CASE_CREATED. It assigns no person, moves no money and reads no other schema.",
+    }),
+    Object.freeze({
+      key: 'operations.payout-failed',
+      actor_id: '965327be-e2bc-46c9-8c64-4678ffa50c8b',
+      kind: 'consumer',
+      owner: 'operations',
+      since: 43,
+      description:
+        "The Operations case intake of PAYOUT_FAILED v1 (Commerce) (FIX-OPS-004 Part B, plan D-21, D-23; OD-W8-14 A): opens a PAYMENT case about the payout in its kind's queue, or links the signal to the working case of that kind about that subject; the actor of the case, its signal record, its audit row and its OPS_CASE_CREATED. It assigns no person, moves no money and reads no other schema.",
+    }),
+    Object.freeze({
+      key: 'operations.claim-opened',
+      actor_id: '88cfd9d6-272b-493b-b11d-a1993d9f812c',
+      kind: 'consumer',
+      owner: 'operations',
+      since: 43,
+      description:
+        "The Operations case intake of CLAIM_OPENED v1 (Trust & Risk) (FIX-OPS-004 Part B, plan D-21, D-23; OD-W8-14 A): opens a COMPLAINT_CLAIM case about the claim in its kind's queue, or links the signal to the working case of that kind about that subject; the actor of the case, its signal record, its audit row and its OPS_CASE_CREATED. It assigns no person, decides nothing of the claim and reads no other schema.",
     }),
   ]),
 });
