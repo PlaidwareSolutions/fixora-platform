@@ -3,7 +3,12 @@ import { randomUUID } from 'node:crypto';
 import { type Money, money } from '@fixora/money';
 import type { Database, Transaction } from '@fixora/platform-database';
 import { type AuditEventInput, recordAuditEvent } from '@fixora/platform-audit';
-import { NOOP_TELEMETRY, createLogger, createMemorySink } from '@fixora/platform-observability';
+import {
+  NOOP_TELEMETRY,
+  type Telemetry,
+  createLogger,
+  createMemorySink,
+} from '@fixora/platform-observability';
 import type { RegisteredPaymentProviders } from '@fixora/platform-payments';
 import { noActiveVersionError } from '@fixora/platform-policy';
 
@@ -158,6 +163,8 @@ export function composeFor(
     readonly noRiskPort?: boolean;
     /** FIX-TECH-013: the caller's completed work in a company (absent: not composed). */
     readonly technicianWork?: TechnicianWorkPort;
+    /** FIX-COM-006 Part 2 (P2-D13): a recording telemetry instead of none. */
+    readonly telemetry?: Telemetry;
   } = {},
 ): CommerceApplication {
   const logger = createLogger({
@@ -170,6 +177,7 @@ export function composeFor(
   return composeCommerceApplication({
     database,
     logger,
+    ...(options.telemetry === undefined ? {} : { telemetry: options.telemetry }),
     ...(providers === undefined ? {} : { providers }),
     approvedScope: {
       approvedScope: (workOrderId) => {

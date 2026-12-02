@@ -8,7 +8,7 @@ import {
 import * as testing from '@fixora/platform-database/testing';
 import type { Transaction } from '@fixora/platform-database';
 import { readAuditEvents } from '@fixora/platform-audit/testing';
-import { runWithContext } from '@fixora/platform-observability';
+import { createTelemetry, runWithContext } from '@fixora/platform-observability';
 import { readPaymentCall, registerPaymentProviders } from '@fixora/platform-payments';
 import {
   type ScriptedPaymentProvider,
@@ -315,6 +315,18 @@ describe('FIX-COM-002 Part 1: ReconcilePayment for the payment calls', () => {
    * deterministic (CI run 46230548152 flaked on the order "the READ after the call's unclear
    * answer"): the call is held in flight by a gate until the test releases it.
    */
+  const metrics: Readonly<Record<string, string>>[] = [];
+  const recordingTelemetry = createTelemetry({
+    identity: { service_name: 'fixora-api', service_version: 'test', environment: 'development' },
+    exporter: {
+      export: (record) => {
+        if (record.kind === 'metric' && record.name === 'commerce.commands') {
+          metrics.push(record.labels);
+        }
+      },
+    },
+  });
+
   async function askedUnknownHeld(job: Job) {
     let open: () => void = () => undefined;
     const gate = new Promise<void>((resolve) => {
@@ -340,6 +352,7 @@ describe('FIX-COM-002 Part 1: ReconcilePayment for the payment calls', () => {
       handle.db(),
       world,
       registerPaymentProviders({ gateway: gateway, payouts: fake.payouts }),
+      { telemetry: recordingTelemetry },
     );
     await inTx((tx) => seedProfile(tx, job.payerUserId, fake.providers.provider));
     const createdPayment = await inTx((tx) =>
@@ -387,6 +400,7 @@ describe('FIX-COM-002 Part 1: ReconcilePayment for the payment calls', () => {
           scriptedFailure(PROVIDER_UNAVAILABLE, 'getPaymentStatus'),
         );
       }
+      metrics.length = 0;
       const outcome = await held.providerCalls.advance(followUpOf(readAsk), {
         resolverUserId: STAFF,
       });
@@ -396,6 +410,14 @@ describe('FIX-COM-002 Part 1: ReconcilePayment for the payment calls', () => {
         resolved: false,
       });
       await exactlyOneItem(paymentId);
+      // G-COM-002-5 (FIX-COM-006 Part 2, P2-D13): the unsettled read is counted by its error code
+      const unsettled = metrics.filter(
+        (labels) => labels.operation === 'ReconcilePaymentRead' && labels.result === 'unsettled',
+      );
+      expect(unsettled, read_).toHaveLength(1);
+      if (read_ === 'unavailable') {
+        expect(unsettled[0]?.error_code).toBe('PROVIDER_UNAVAILABLE');
+      }
     }
   });
 
