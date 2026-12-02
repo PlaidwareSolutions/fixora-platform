@@ -21,7 +21,7 @@ import { assertTransaction, saveVersioned, write } from './sql.js';
  * The erasure intents and a user's records (FIX-GROW-004 plan D-7; ADR-0017; FD-14 statements 2
  * and 3; the FIX-ENG-004 shape). The intent is the Growth tombstone of the user's account erasure
  * and follows the account's own intent: written by compare-and-set, its phase moves held by the
- * guard of migration `0130`. The delete removes the user's attributions, campaign recipients and
+ * guard of migration `0131`. The delete removes the user's attributions, campaign recipients and
  * lifecycle state, and the database admits it only while the user has a CLEARED intent past its
  * window, or a DELETED one (`growth.reject_delete_unless_erased`). The staff columns of campaigns,
  * versions, audiences and segments are never touched (plan D-8).

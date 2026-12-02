@@ -90,6 +90,9 @@ const POWER_ACTIONS = [
   'createTrade',
   // FIX-RISK-009 review MINOR-6; OD-RISK-009-03 (3), founder round 25 (as closeClaim)
   'decideClaim',
+  // FIX-INT-002 D-11 (OD-W8-24 A): a metric definition version changes what every later value
+  // means, as createMessageTemplateVersion; the founder sees the list grown by one (OD-INT-002-01)
+  'defineAnalyticsMetric',
   // FIX-ECO-002 D-3
   'degradeIntegration',
   // FIX-ECO-002 D-3

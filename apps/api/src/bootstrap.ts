@@ -84,6 +84,7 @@ import {
   composeFlagSource,
 } from './composition/feature-flags.js';
 import { createEventRedeliveries } from './composition/event-redeliveries.js';
+import { composeIntelligenceRoutes } from './composition/intelligence.js';
 import { createPlatformRecordReads } from './composition/platform-records.js';
 import { composeGrowthPorts } from './composition/growth.js';
 import {
@@ -726,6 +727,10 @@ export async function startApi(options: ApiBootstrapOptions): Promise<void> {
               }),
             }),
           },
+          // FIX-INT-002 (plan D-13): the Intelligence staff routes on the request pool, no
+          // cross-domain call (ADR-0011 P1); no minimum group size is composed (OD-W9-15), so every
+          // count is withheld, and no evaluation consent reader (FIX-INT-004)
+          intelligence: composeIntelligenceRoutes({ database, logger, telemetry }),
           // FIX-CON-009 (plan D-2; ADR-0011 S2, P1): the job report, three owner reads on the
           // decision pool: Supply's technician rows, Fulfillment's assignment counts (the lookups of
           // the decision-pool instance) and Service Execution's work-order counts

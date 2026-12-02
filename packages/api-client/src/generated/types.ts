@@ -4113,6 +4113,159 @@ export type GrowthLifecycleStateResponse = {
   readonly state_changed_at: string;
 };
 
+/** The next definition version of a catalogued metric, against the newest version read, with a reason kept in the audit row only (FIX-INT-002 D-4). The definition itself is the catalogue in code. */
+export type DefineAnalyticsMetricRequest = {
+  readonly expected_version?: number;
+  readonly reason: string;
+};
+
+/** A projection rebuild at the version read, with a reason kept in the audit row only (FIX-INT-002 D-5). */
+export type RebuildAnalyticsProjectionRequest = {
+  readonly expected_version: number;
+  readonly reason: string;
+};
+
+/** A value as a staff read shows it (FIX-INT-002 D-6; OD-W9-15). status SHOWN carries numerator and denominator (null for a count) and no reason; status WITHHELD carries only its reason: no numerator, no denominator, no value. One flat object because the response checker implements no oneOf; the domain tests hold the two shapes apart. */
+export type AnalyticsDisplayedValue = {
+  readonly status: "SHOWN" | "WITHHELD";
+  readonly numerator?: number;
+  readonly denominator?: number | null;
+  readonly reason?: "MINIMUM_GROUP_SIZE_UNDECIDED" | "BELOW_MINIMUM_GROUP_SIZE" | "PROJECTION_NOT_CURRENT";
+};
+
+/** One definition version of a metric: its value kind and the canonical event types it counts (FIX-INT-002 D-3). */
+export type AnalyticsMetricVersion = {
+  readonly definition_version: number;
+  readonly value_kind: "COUNT" | "RATIO";
+  readonly defined_at: string;
+  readonly numerator_events: readonly AnalyticsEventType[];
+  readonly denominator_events: readonly AnalyticsEventType[] | null;
+};
+
+/** A canonical event type of the event registry. */
+export type AnalyticsEventType = string;
+
+/** A closed code (upper-case letters, digits and underscores). */
+export type AnalyticsCode = string;
+
+/** The definition version DefineMetric recorded (FIX-INT-002 D-4). */
+export type AnalyticsMetricDefinitionResponse = {
+  readonly metric_definition: {
+    readonly id: string;
+    readonly metric_key: AnalyticsCode;
+    readonly definition_version: number;
+    readonly value_kind: "COUNT" | "RATIO";
+    readonly defined_at: string;
+    readonly numerator_events: readonly AnalyticsEventType[];
+    readonly denominator_events: readonly AnalyticsEventType[] | null;
+  };
+};
+
+/** One stored value of a metric: its period, its market or service region (or neither; never finer), the projection it was computed from and that projection state, and the value as shown (FIX-INT-002 D-6, D-7). */
+export type AnalyticsMetricValue = {
+  readonly period_start: string;
+  readonly period_end: string;
+  readonly market_id: string | null;
+  readonly service_region_id: string | null;
+  readonly computed_at: string;
+  readonly value: AnalyticsDisplayedValue;
+  readonly projection_key: AnalyticsCode;
+  readonly projection_state: "PENDING" | "CURRENT" | "STALE" | "REBUILDING";
+};
+
+/** GetMetric (FIX-INT-002): a catalogued metric, its defined versions and one page of the values of one version. minimum_group_size is null while the owner has not named it (OD-W9-15: every value withheld). */
+export type AnalyticsMetricResponse = {
+  readonly metric_key: AnalyticsCode;
+  readonly definition_version: number;
+  readonly value_kind: "COUNT" | "RATIO";
+  readonly minimum_group_size: number | null;
+  readonly versions: readonly AnalyticsMetricVersion[];
+  readonly values: readonly AnalyticsMetricValue[];
+  readonly has_more: boolean;
+};
+
+/** One service region value of GetGeoDensity (FIX-INT-002 D-6): a stored value whose place is a service region. */
+export type AnalyticsRegionDensity = {
+  readonly period_start: string;
+  readonly period_end: string;
+  readonly market_id: string | null;
+  readonly service_region_id: string;
+  readonly computed_at: string;
+  readonly value: AnalyticsDisplayedValue;
+  readonly projection_key: AnalyticsCode;
+  readonly projection_state: "PENDING" | "CURRENT" | "STALE" | "REBUILDING";
+};
+
+/** GetGeoDensity (FIX-INT-002 D-6): one page of the values of one metric version per service region, never finer (OD-W9-15). */
+export type AnalyticsGeoDensityResponse = {
+  readonly metric_key: AnalyticsCode;
+  readonly definition_version: number;
+  readonly level: "SERVICE_REGION";
+  readonly minimum_group_size: number | null;
+  readonly regions: readonly AnalyticsRegionDensity[];
+  readonly has_more: boolean;
+};
+
+/** One value of a dashboard projection: the metric and version it is a value of, its period and place, and the value as shown. */
+export type AnalyticsDashboardValue = {
+  readonly period_start: string;
+  readonly period_end: string;
+  readonly market_id: string | null;
+  readonly service_region_id: string | null;
+  readonly computed_at: string;
+  readonly value: AnalyticsDisplayedValue;
+  readonly metric_key: AnalyticsCode;
+  readonly definition_version: number;
+};
+
+/** GetDashboardProjection (FIX-INT-002 D-7): a projection, its state and version, and its values only while it is CURRENT (served_as_current). */
+export type AnalyticsDashboardProjectionResponse = {
+  readonly projection_key: AnalyticsCode;
+  readonly state: "PENDING" | "CURRENT" | "STALE" | "REBUILDING";
+  readonly served_as_current: boolean;
+  readonly state_changed_at: string;
+  readonly version: number;
+  readonly minimum_group_size: number | null;
+  readonly values: readonly AnalyticsDashboardValue[];
+  readonly has_more: boolean;
+};
+
+/** RebuildProjection (FIX-INT-002 D-5): the projection as the command left it (REBUILDING). */
+export type AnalyticsProjectionCommandResponse = {
+  readonly projection: {
+    readonly projection_key: AnalyticsCode;
+    readonly state: "PENDING" | "CURRENT" | "STALE" | "REBUILDING";
+    readonly version: number;
+    readonly state_changed_at: string;
+  };
+};
+
+/** A later stage of a model evaluation: its closed code and instant. */
+export type AnalyticsEvaluationStage = {
+  readonly code: AnalyticsCode;
+  readonly recorded_at: string;
+} | null;
+
+/** GetModelEvaluation (FIX-INT-002 D-6; OD-W9-14): structured fields only; never the person, the diagnostic case id (a join key to one household's case), a source event id, media or free text. */
+export type ModelEvaluationResponse = {
+  readonly id: string;
+  readonly consent_checked_at: string;
+  readonly prediction: {
+    readonly outcome: AnalyticsCode;
+    readonly classification: string | null;
+    readonly confidence: number | null;
+    readonly model_version_id: string | null;
+    readonly prompt_version_id: string | null;
+    readonly rule_version_id: string | null;
+    readonly predicted_at: string;
+  };
+  readonly human_review: AnalyticsEvaluationStage;
+  readonly technician_confirmation: AnalyticsEvaluationStage;
+  readonly final_outcome: AnalyticsEvaluationStage;
+  readonly created_at: string;
+  readonly updated_at: string;
+};
+
 /** The path parameters, request body and success `data` type of every operation, by operation id. */
 export interface OperationTypes {
   readonly getApiRoot: {
@@ -4372,6 +4525,42 @@ export interface OperationTypes {
     readonly query: undefined;
     readonly body: InviteHouseholdMemberRequest;
     readonly data: HouseholdInvitationResponse;
+  };
+  readonly getAnalyticsMetric: {
+    readonly params: { readonly metricKey: string; };
+    readonly query: { readonly definition_version?: number; readonly limit?: number; };
+    readonly body: undefined;
+    readonly data: AnalyticsMetricResponse;
+  };
+  readonly getAnalyticsGeoDensity: {
+    readonly params: { readonly metricKey: string; };
+    readonly query: { readonly definition_version?: number; readonly limit?: number; };
+    readonly body: undefined;
+    readonly data: AnalyticsGeoDensityResponse;
+  };
+  readonly defineAnalyticsMetric: {
+    readonly params: { readonly metricKey: string; };
+    readonly query: undefined;
+    readonly body: DefineAnalyticsMetricRequest;
+    readonly data: AnalyticsMetricDefinitionResponse;
+  };
+  readonly getModelEvaluation: {
+    readonly params: { readonly evaluationId: string; };
+    readonly query: undefined;
+    readonly body: undefined;
+    readonly data: ModelEvaluationResponse;
+  };
+  readonly getAnalyticsDashboardProjection: {
+    readonly params: { readonly projectionKey: string; };
+    readonly query: { readonly limit?: number; };
+    readonly body: undefined;
+    readonly data: AnalyticsDashboardProjectionResponse;
+  };
+  readonly rebuildAnalyticsProjection: {
+    readonly params: { readonly projectionKey: string; };
+    readonly query: undefined;
+    readonly body: RebuildAnalyticsProjectionRequest;
+    readonly data: AnalyticsProjectionCommandResponse;
   };
   readonly listAuditEvents: {
     readonly params: undefined;

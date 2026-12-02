@@ -477,3 +477,29 @@ Registered by `docs/implementation/FIX-PLAT-010-plan.md` (section 4). Neither ch
 
 - **Resolved 2026-12-01 in the FIX-PLAT-010 review (plan D-16).** At approval, the approver's own `feature-flag.decide` grant is share-locked and re-read, and the proposer must still hold `feature-flag.propose` through an active platform staff role on an `ACTIVE` account, as the staff role change does (FIX-ID-009 review m-2, m-A). Otherwise the approval is refused (`FEATURE_FLAG_APPROVER_INELIGIBLE` or `FEATURE_FLAG_PROPOSER_INELIGIBLE`, 409) and the rollout stays PROPOSED for a decline. Customer & Identity answers the check through its composition-root entry (`application.staffGrants.lockActiveStaffGrant`); the flag package reads no identity table (ADR-0012 R11).
 - **Was.** The flag store did not re-check the proposer, so a rollout proposed by someone whose `platform_admin` role was later removed could still be approved.
+
+## 6. Raised at planning: FIX-INT-002 (Intelligence commands and queries)
+
+Registered by `docs/implementation/FIX-INT-002-plan.md` (section 6). Neither changes a decision above.
+
+### OD-INT-002-01 A new staff power action: defining a metric version (owner; process; told under OD-W8-24 A)
+
+- **Adopted by the lead under OD-W8-24 option A (2026-12-01); the founder is told, as the rule requires.**
+- **Question.** Must a staff member have signed in within 15 minutes to define the next version of a metric?
+- **Why.** OD-W8-24 A makes every new command that changes a governed value a power action, added to `POWER_ACTIONS` (`apps/api/src/staff-routes.test.ts`) with the founder told. A metric definition version changes what every later value of that metric means (as a message template version does). Rebuilding a projection re-derives the same content from the canonical events and changes no definition, so it is not one.
+- **Options.** (A) DefineMetric is a power action; RebuildProjection is not. (B) Both. (C) Neither.
+- **Engineering recommendation.** A (built). **Placeholder:** A.
+
+### OD-INT-002-02 Complement and secondary suppression before any count is shown (owner; privacy mechanics; ask, with OD-W9-15)
+
+- **Question.** Once the minimum group size N is named, is "each count a value is made of reaches N" enough, or must complement and secondary suppression also be applied before any value is shown?
+- **Why.** The primary rule alone leaks small groups. Complement: a ratio of 9 of 10 at N = 5 is shown (both terms reach 5) and reveals a group of 1 (the 10 - 9 who did not). Differencing: a market total minus the shown service regions of that market reveals a withheld region's count. Both were raised by the FIX-INT-002 review (M-2).
+- **Blocks.** Showing any count once N is named.
+- **Options.** (A) Require both: a ratio is shown only when its complement also reaches N, and a withheld cell forces enough related cells withheld that no total reveals it. (B) Complement only. (C) Neither (the primary rule alone).
+- **Engineering recommendation.** A. **Placeholder (fails closed):** everything stays withheld (`MINIMUM_GROUP_SIZE` is `null`); naming N alone does not show a value until this is answered.
+
+### G-INT-002-1 Event counts and the minimum group size (lead item; raised by the FIX-INT-002 plan, section 6)
+
+- **Question.** OD-W9-15's minimum N is about groups of people (households). Every Intelligence value is a count of canonical events per market or service region (FIX-INT-001 D-6; G-INT-001-1): one household can raise several events, so an event count of N can be fewer than N households. When the owner names N, is it applied to event counts as they are, or does a metric need a distinct-household count first?
+- **Blocks.** Showing any count once N is named. Nothing now: N is not named, so every count is withheld.
+- **Placeholder (fails closed).** `MINIMUM_GROUP_SIZE` is `null` and every value of every read is `WITHHELD` (`MINIMUM_GROUP_SIZE_UNDECIDED`). The row that records N changes that one constant; whether event counts qualify is asked with it, in the same round as OD-W9-15.
