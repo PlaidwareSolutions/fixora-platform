@@ -16,7 +16,7 @@ import {
   useTestDatabase,
 } from '../../infrastructure/repositories/engagement.test-support.js';
 import { ENGAGEMENT_WORKFLOW_HEALTH_INSTRUMENTS } from '../queries/workflow-health.js';
-import { NOTICE_CONSUMERS } from './consumers.js';
+import { CAMPAIGN_SEND_CONSUMER, NOTICE_CONSUMERS } from './consumers.js';
 import {
   SETTINGS,
   STAFF,
@@ -64,6 +64,10 @@ const AUDIT_ACTIONS = Object.freeze([
   'engagement.erasure.vetoed',
   'engagement.erasure.deleted',
   'engagement.privacy_export.section_written',
+  // FIX-ENG-007 Part A
+  'engagement.promotional.request-recorded',
+  'engagement.notification.refused-promotional',
+  'engagement.promotional.settled',
 ]);
 
 const SUBJECT_NEEDLE = 'NEEDLE-subject-wording-51ad';
@@ -87,7 +91,7 @@ describe('FIX-ENG-005: the Engagement audit inventory and the forbidden-content 
   const uow = <T>(work: (tx: Transaction) => Promise<T>) => inContext(() => inTx(work));
   const app = () => world().app;
 
-  test('the inventory: the audit actions the sources write are exactly the 22 this suite proves', () => {
+  test('the inventory: the audit actions the sources write are exactly the 25 this suite proves', () => {
     const found = new Set<string>();
     // G-ENG-005-3: the workflow health gauges share the dotted shape; they are metrics, not actions
     const metrics = new Set(ENGAGEMENT_WORKFLOW_HEALTH_INSTRUMENTS.map(({ name }) => name));
@@ -299,6 +303,33 @@ describe('FIX-ENG-005: the Engagement audit inventory and the forbidden-content 
       }),
     );
     await deliver(db, erasure('erasureRequested'), requested(held, heldIntent, 2));
+
+    // FIX-ENG-007: a promotional send (off, the default): request-recorded, refused-promotional,
+    // settled
+    await uow((tx) =>
+      app().commands.createTemplateVersion(tx, {
+        actor: STAFF,
+        operationId: newId(),
+        templateKey: 'PROMOTIONAL_SEASONAL_MAINTENANCE_REMINDER',
+        channel: 'IN_APP',
+        subject: SUBJECT_NEEDLE,
+        body: BODY_NEEDLE,
+      }),
+    );
+    await deliver(
+      db,
+      consumerNamed(world().worker.consumers, CAMPAIGN_SEND_CONSUMER),
+      envelope(CONSUMED_EVENT_TYPES.CAMPAIGN_SEND_REQUESTED, {
+        campaign_recipient_id: newId(),
+        campaign_id: newId(),
+        campaign_run_id: newId(),
+        recipient_user_id: person(),
+        property_id: newId(),
+        campaign_type: 'SEASONAL_MAINTENANCE_REMINDER',
+        requested_at: '2026-12-08T09:02:00.000Z',
+      }),
+    );
+    await runJob(world().worker.sendNotificationJob);
 
     // every row of every actor that may write one
     const rows: AuditEventRow[] = [];

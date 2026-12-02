@@ -51,13 +51,14 @@ The catalog has 242 rows, 30 in Wave 8: FIX-OPS-001 to 005 (5), FIX-VS-009 (1), 
 | - | FIX-ID-009 (approved, W8-C5) | Customer & Identity: staff administration reads and the Wave 8 staff roles | FIX-ID-002, FIX-ID-005, FIX-SEC-004, ADR-0012, OD-W8-03, OD-W8-06 |
 | 17 | `FIX-OPSW-003` | Unified operational search | FIX-OPS-002, FIX-OPS-005, FIX-ID-009, OD-W8-06, OD-W8-19 |
 | - | FIX-PLAT-009 (approved, W8-C4) | Staff reads of platform records: audit events and job failures | FIX-SEC-003, FIX-EVT-003, FIX-ID-005, OD-W8-08 |
+| - | FIX-OPS-006 (added 2026-12-02, gap G-OPS-002-4) | Operations: manual actions with recorded input | FIX-OPS-002, FIX-OPS-003, FIX-OPS-004, FIX-OPS-005, FIX-OPSW-011, FIX-FUL-005, FIX-FUL-008, FIX-SUP-004, FIX-SUP-007, FIX-ENG-004, OD-W8-04, OD-W8-17 |
 | 18 | `FIX-OPSW-012` | Audit history UX | FIX-PLAT-009, FIX-OPS-002, FIX-OPSW-011, OD-W8-08 |
 | 19 | `FIX-OPSW-013` | SLA-at-risk visibility | FIX-OPS-004, FIX-OPSW-002, OD-W8-05 |
 | 20 | `FIX-OPSW-014` | Realtime queue refresh | FIX-API-006, FIX-OPS-004, FIX-OPSW-002, OD-W8-20 |
 | 21 | `FIX-MGMT-012` | Access/role administration | FIX-MGMT-001, FIX-ID-009, OD-W8-03 |
 | 22 | `FIX-MGMT-013` | Audit/change history | FIX-MGMT-001, FIX-PLAT-009, OD-W8-08 |
 | 23 | `FIX-MGMT-014` | Rollback/confirmation UX | FIX-MGMT-002, FIX-MGMT-003, FIX-MGMT-005, FIX-MGMT-012, OD-W8-22 |
-| 24 | `FIX-VS-009` | Operations exception handling | FIX-OPS-001, FIX-OPS-002, FIX-OPS-003, FIX-OPS-004, FIX-OPS-005, FIX-OPSW-002, FIX-OPSW-006, FIX-OPSW-010, FIX-OPSW-011, FIX-SEC-005, OD-W8-13, OD-W8-14 |
+| 24 | `FIX-VS-009` | Operations exception handling | FIX-OPS-001, FIX-OPS-002, FIX-OPS-003, FIX-OPS-004, FIX-OPS-005, FIX-OPSW-002, FIX-OPSW-006, FIX-OPSW-010, FIX-OPSW-011, FIX-OPS-006, FIX-SEC-005, OD-W8-13, OD-W8-14 |
 | 25 | `FIX-OPSW-009` | Complaint/claim workbench | FIX-RISK-007, FIX-RISK-008, FIX-RISK-009, FIX-OPS-004, FIX-OPSW-010, OD-W8-04, OD-W8-06 |
 | 26 | `FIX-OPSW-008` | Payment/payout exception workbench | FIX-COM-002, FIX-COM-004, FIX-COM-005, FIX-OPS-004, FIX-OPSW-011, OD-W8-04, OD-W8-17, OD-W8-24 |
 | 27 | `FIX-OPSW-015` | Accessibility/security baseline | FIX-OPSW-002, FIX-OPSW-003, FIX-OPSW-004, FIX-OPSW-006, FIX-OPSW-007, FIX-OPSW-010, FIX-OPSW-011, FIX-OPSW-012, FIX-OPSW-013, FIX-OPSW-014, FIX-SEC-005, FIX-OBS-002, OD-W8-26 |
@@ -76,6 +77,7 @@ Rows of other waves named above that are not merged on `main` (checked against t
 - **Timeline and search after cases.** Both are projections (invariant 4); they need the consumers of FIX-OPS-004 and the privacy answer OD-W8-06.
 - **Audit last among the reads.** FIX-PLAT-009 (approved, W8-C4) gives FIX-OPSW-012 and FIX-MGMT-013 their read; it changes a platform package that every domain writes to, so it waits for a quiet slot.
 - **Slice before the Wave 6 workbenches.** FIX-VS-009 proves the exit gate with failures whose producers exist (a matching failure, a credential rejection, a failed notice); it does not wait for Commerce.
+- **FIX-OPS-006 before the slice (added 2026-12-02, gap G-OPS-002-4 A, under the owner's standing rule).** The slice's three named sources are resolved by a dispatch assign, a credential decision and a notice re-send, which need a recorded input on the manual action; the row adds them as kinds before FIX-VS-009 proves them. Unnumbered, as the W8-C3 to W8-C8 rows, so no other row is renumbered.
 - **Wave 6 workbenches last.** FIX-OPSW-009 and 008 start when their Wave 5 and 6 producers merge; FIX-OPSW-008 is required before real money (Wave 11), not before the Wave 8 exit (W8-C11).
 - **Baselines last in their lanes.** As FIX-TECH-019 and FIX-HO-020: they audit the screens that exist. If FIX-OPSW-008 or 009 is still waiting on Wave 6, FIX-OPSW-015 covers the merged screens and the late ones carry their own checks (the plan records it).
 - **One owner per application.** `apps/operations` and `apps/management` each have one owner at a time; lanes B and C run in parallel with each other.

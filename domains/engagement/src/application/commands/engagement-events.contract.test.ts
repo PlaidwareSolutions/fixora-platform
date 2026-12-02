@@ -69,6 +69,8 @@ const notification: Notification = {
   withheldAt: null,
   withheldReason: null,
   staleFlaggedAt: null,
+  messageClass: 'TRANSACTIONAL',
+  finalReason: null,
   version: 3,
   createdAt: T,
   updatedAt: T2,
@@ -104,6 +106,7 @@ const suppression: Suppression = {
   userId: id(99),
   channel: 'EMAIL',
   reasonCode: 'NEEDLE_REASON',
+  scope: 'ALL',
   effectiveAt: T,
   createdAt: T,
 };
@@ -198,7 +201,7 @@ const envelopeOf = (input: OutboxEventInput, payload: Record<string, unknown> = 
 });
 
 describe('FIX-ENG-004: the Engagement events (seven since FIX-HO-014 Part 4)', () => {
-  test('the seven are registered at version 1, owned by Engagement, INTERNAL, with the outbox retention class; the other four stay pending', () => {
+  test('the seven are registered at version 1 (two also at version 2, FIX-ENG-007), owned by Engagement, INTERNAL, with the outbox retention class; the other four stay pending', () => {
     const raw = JSON.parse(readFileSync(`${root}/contracts/events/registry.json`, 'utf8')) as {
       events: {
         constant: string;
@@ -215,7 +218,14 @@ describe('FIX-ENG-004: the Engagement events (seven since FIX-HO-014 Part 4)', (
         .filter((e) => e.status === 'registered')
         .map((e) => e.constant)
         .sort(),
-    ).toEqual(ENGAGEMENT_EVENTS.map((e) => e.constant).sort());
+    ).toEqual(
+      [
+        ...ENGAGEMENT_EVENTS.map((e) => e.constant),
+        // FIX-ENG-007 D-6: v1 stays registered beside v2 (the replay of older events)
+        'NOTIFICATION_DELIVERED',
+        'NOTIFICATION_FAILED',
+      ].sort(),
+    );
     expect(
       own
         .filter((e) => e.status === 'pending')
@@ -223,8 +233,10 @@ describe('FIX-ENG-004: the Engagement events (seven since FIX-HO-014 Part 4)', (
         .sort(),
     ).toEqual(['MESSAGE_DELIVERED', 'MESSAGE_SENT', 'REFERRAL_CREATED', 'REFERRAL_QUALIFIED']);
     for (const e of own.filter((x) => x.status === 'registered')) {
+      const v2 = e.constant === 'NOTIFICATION_DELIVERED' || e.constant === 'NOTIFICATION_FAILED';
+      expect(v2 ? [1, 2] : [1], e.constant).toContain(e.version);
       expect([e.version, e.pii_classification, e.retention_class], e.constant).toEqual([
-        1,
+        e.version,
         'INTERNAL',
         'delivered-outbox-event',
       ]);
@@ -257,7 +269,9 @@ describe('FIX-ENG-004: the Engagement events (seven since FIX-HO-014 Part 4)', (
       expect(JSON.stringify(input.payload), name).not.toContain('NEEDLE');
       expect(JSON.stringify(input.payload), name).not.toContain(id(99));
       for (const [key, value] of Object.entries(input.payload)) {
-        expect(FORBIDDEN.test(key), `${name}.${key}`).toBe(false);
+        // FIX-ENG-007 D-6: the Growth campaign recipient record's id, not a person
+        if (key !== 'campaign_recipient_id')
+          expect(FORBIDDEN.test(key), `${name}.${key}`).toBe(false);
         const scalar =
           value === null ||
           typeof value === 'number' ||

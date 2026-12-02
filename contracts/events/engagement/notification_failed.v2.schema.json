@@ -1,0 +1,198 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:fixora:events:engagement:notification_failed:v2",
+  "title": "fixora.engagement.notification_failed payload, version 2",
+  "description": "A delivery failed. Version 2 (FIX-ENG-007 plan D-6, D-8) is version 1 plus message_class, campaign_recipient_id and campaign_send_outcome, published for every notice. final false: an attempt failed (outcome_code FAILED_TRANSIENT or FAILED_PERMANENT) and the retry rule decides next; it never settles a campaign send. final true: the notification ended FAILED_FINAL with final_reason; escalate is true for every final failure except a PROMOTIONAL notice refused by the recheck (final_reason NOT_ELIGIBLE: a person said no, the policy is undecided or the channel is off, none of which is a communication failure). The two campaign fields are non-null on exactly one event per promotional send, the event of the move that settles it (REFUSED when every notice of the send was refused by the recheck, FAILED otherwise); every other event carries null and Growth ignores it. The pairings are held by the schema. Identifiers, closed codes and instants only: never a recipient id, a subject or body, template wording, a provider reference, an address or free text (Engagement specification sections 9 and 18; Canonical Event Catalog section 20).",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "notification_id",
+    "delivery_attempt_id",
+    "channel",
+    "final",
+    "outcome_code",
+    "final_reason",
+    "escalate",
+    "failed_at",
+    "message_class",
+    "campaign_recipient_id",
+    "campaign_send_outcome"
+  ],
+  "properties": {
+    "notification_id": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "delivery_attempt_id": {
+      "type": ["string", "null"],
+      "format": "uuid"
+    },
+    "channel": {
+      "type": "string",
+      "enum": ["IN_APP", "EMAIL"]
+    },
+    "final": {
+      "type": "boolean"
+    },
+    "outcome_code": {
+      "type": ["string", "null"],
+      "enum": ["FAILED_TRANSIENT", "FAILED_PERMANENT", null]
+    },
+    "final_reason": {
+      "type": ["string", "null"],
+      "enum": [
+        "FAILURE_PERMANENT",
+        "RETRY_POLICY_UNCONFIGURED",
+        "RETRY_BUDGET_EXHAUSTED",
+        "NOT_ELIGIBLE",
+        null
+      ]
+    },
+    "escalate": {
+      "type": "boolean"
+    },
+    "failed_at": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "message_class": {
+      "type": "string",
+      "enum": ["TRANSACTIONAL", "PROMOTIONAL"]
+    },
+    "campaign_recipient_id": {
+      "type": ["string", "null"],
+      "format": "uuid"
+    },
+    "campaign_send_outcome": {
+      "type": ["string", "null"],
+      "enum": ["REFUSED", "FAILED", null]
+    }
+  },
+  "allOf": [
+    {
+      "if": {
+        "properties": {
+          "final": {
+            "const": true
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "outcome_code": {
+            "type": "null"
+          },
+          "final_reason": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "final": {
+            "const": false
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "outcome_code": {
+            "type": "string"
+          },
+          "final_reason": {
+            "type": "null"
+          },
+          "escalate": {
+            "const": false
+          },
+          "delivery_attempt_id": {
+            "type": "string"
+          },
+          "campaign_recipient_id": {
+            "type": "null"
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "final": {
+            "const": true
+          },
+          "message_class": {
+            "const": "PROMOTIONAL"
+          },
+          "final_reason": {
+            "const": "NOT_ELIGIBLE"
+          }
+        },
+        "required": ["final", "message_class", "final_reason"]
+      },
+      "then": {
+        "properties": {
+          "escalate": {
+            "const": false
+          }
+        }
+      },
+      "else": {
+        "if": {
+          "properties": {
+            "final": {
+              "const": true
+            }
+          }
+        },
+        "then": {
+          "properties": {
+            "escalate": {
+              "const": true
+            }
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "message_class": {
+            "const": "TRANSACTIONAL"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "campaign_recipient_id": {
+            "type": "null"
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "campaign_recipient_id": {
+            "type": "null"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "campaign_send_outcome": {
+            "type": "null"
+          }
+        }
+      },
+      "else": {
+        "properties": {
+          "campaign_send_outcome": {
+            "type": "string"
+          }
+        }
+      }
+    }
+  ]
+}
