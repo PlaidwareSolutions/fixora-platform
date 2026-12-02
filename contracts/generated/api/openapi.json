@@ -1238,6 +1238,115 @@
         ]
       }
     },
+    "/api/v1/payments/{paymentId}/payment-entry": {
+      "post": {
+        "operationId": "preparePaymentEntry",
+        "summary": "Prepare the card entry of my payment",
+        "description": "PreparePaymentEntry (G-COM-002-1; ADR-0021 SC-2 option A, direct charges): the payer of a CREATED payment asks for the payment provider's own card entry. The server reuses, or creates once on the payee's provider account, the payer's customer reference at the provider (never answered) and makes a fresh, short-lived entry for every request. The answer carries only what card entry needs: provider-hosted fields (the provider's client handle, never a secret key, and the provider account the entry belongs to) or a provider-hosted page address, with its validity. No card data is sent or answered. Not idempotent and no Idempotency-Key: the provider is called outside any transaction, a repeated request never creates a second customer, and every entry is new. The payer only, with a recent sign-in; anyone else, and an unknown payment, is refused 403 alike. Permission payment.authorize.",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "paymentId",
+            "in": "path",
+            "required": true,
+            "description": "The payment id.",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PreparePaymentEntryRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Created: a new payment entry at the provider.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data",
+                    "meta"
+                  ],
+                  "additionalProperties": false,
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/PaymentEntryResponse"
+                    },
+                    "meta": {
+                      "$ref": "#/components/schemas/ResponseMeta"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        },
+        "x-fixora-error-codes": [
+          "API_ACTOR_NOT_REGISTERED",
+          "API_BODY_INVALID_JSON",
+          "API_BODY_TOO_LARGE",
+          "API_REQUEST_TIMEOUT",
+          "API_UNSUPPORTED_MEDIA_TYPE",
+          "AUTH_AUTHORIZER_UNAVAILABLE",
+          "AUTH_CREDENTIAL_EXPIRED",
+          "AUTH_CREDENTIAL_INVALID",
+          "AUTH_FORBIDDEN",
+          "AUTH_MULTI_FACTOR_REQUIRED",
+          "AUTH_PROVIDER_UNAVAILABLE",
+          "AUTH_RECENT_SIGN_IN_REQUIRED",
+          "AUTH_REQUIRED",
+          "AUTH_SESSION_TOO_OLD",
+          "COMMERCE_APPROVED_PRICE_UNAVAILABLE",
+          "COMMERCE_OPERATION_NOT_ALLOWED_IN_STATE",
+          "COMMERCE_PARTIES_UNAVAILABLE",
+          "COMMERCE_PAYMENT_ENTRY_HELD",
+          "COMMERCE_PAYMENT_ENTRY_UNAVAILABLE",
+          "COMMERCE_PAYMENT_METHOD_NOT_READY",
+          "COMMERCE_PORT_UNAVAILABLE",
+          "COMMERCE_PROVIDER_NOT_CONFIGURED",
+          "COMMERCE_REQUEST_INVALID",
+          "COMMERCE_WRITE_CONFLICT",
+          "COMMERCE_WRITE_REJECTED",
+          "DATABASE_COMMIT_UNKNOWN",
+          "DATABASE_SERIALIZATION_FAILURE",
+          "DATABASE_STATEMENT_FAILED",
+          "DATABASE_UNAVAILABLE",
+          "INTERNAL_UNEXPECTED"
+        ]
+      }
+    },
     "/api/v1/payments/{paymentId}/authorize": {
       "post": {
         "operationId": "authorizePayment",
@@ -53732,6 +53841,82 @@
         "type": "object",
         "additionalProperties": false,
         "properties": {}
+      },
+      "PreparePaymentEntryRequest": {
+        "description": "PreparePaymentEntry takes nothing from the client: the payment, its payer and its payee are read by the server (G-COM-002-1). Send an empty object.",
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {}
+      },
+      "PaymentEntryResponse": {
+        "description": "The provider's card entry of a payment (G-COM-002-1): the provider label and the entry. Never the payer's customer reference, the entry's own reference or any key.",
+        "type": "object",
+        "required": [
+          "payment_id",
+          "provider",
+          "entry"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "payment_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "provider": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9-]{0,31}$"
+          },
+          "entry": {
+            "$ref": "#/components/schemas/PaymentEntry"
+          }
+        }
+      },
+      "PaymentEntry": {
+        "description": "The provider's card entry, one shape for both kinds. PROVIDER_HOSTED_FIELDS: the app opens the provider's browser library with handle (the provider's short-lived client handle, never a secret key) and, when present, provider_account (the provider account the entry belongs to: the payee's under direct charges); url is null. PROVIDER_HOSTED_PAGE: the app sends the payer to url (https, on the provider's domain), and the return is a prompt to refetch the payment, never a result; handle and provider_account are null.",
+        "type": "object",
+        "required": [
+          "kind",
+          "handle",
+          "provider_account",
+          "url",
+          "valid_until"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": [
+              "PROVIDER_HOSTED_FIELDS",
+              "PROVIDER_HOSTED_PAGE"
+            ]
+          },
+          "handle": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "minLength": 1,
+            "maxLength": 512
+          },
+          "provider_account": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "pattern": "^[\\x21-\\x7e]{1,255}$"
+          },
+          "url": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uri"
+          },
+          "valid_until": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
       },
       "PaymentVersionRequest": {
         "description": "A payment command at the version the client read (FIX-API-004). No amount: a hold is the approved price and a charge is the held price, both read by the server.",

@@ -279,6 +279,7 @@ overrideEligibilityBlock
 overrideTechnicianAvailability
 pauseCampaign
 placeRetentionHold
+preparePaymentEntry
 previewPolicy
 proposeAiRollout
 proposeComplaintResolution
