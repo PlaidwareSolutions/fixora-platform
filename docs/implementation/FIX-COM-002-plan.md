@@ -530,3 +530,35 @@ Commerce `payouts.integration.test.ts`, "Part 7": the created report ahead of it
 
 - No person's `READ` or `CONFIRM` for a payout item (a bound `getPayoutStatus` read; a staff confirmation of a fact that needs one).
 - `EvaluatePayouts` (P3-D12). FIX-COM-002 stays IN PROGRESS.
+
+---
+
+# Part 8: a person reads or confirms a release call (`ReconcilePayout`; G-COM-002-8, last piece; 2026-12-02)
+
+## P8-1. Check before building (Part 7 stacked under this)
+
+- A release whose call ended unknown, or whose lost answer a webhook or a read settled, opens one item and stays open (Parts 3, 5 and 6). `ResolveReconciliationItem` refuses an item whose release is still open (`INTENT_OPEN`), and nothing else could settle it: the payout stayed `RELEASE_PENDING` for good.
+- `ReconcilePayment` (FIX-COM-002 D-6) is the pattern: `READ` after the commit, `CONFIRM` by a staff member through the FIX-COM-003 rules. `confirmPayoutRelease` and `failPayoutRelease` already take a confirmer.
+- `resolvePaymentCall` (platform payments) reads any money call bound to its operation, a payout through `getPayoutStatus`. It settles only a call whose outcome is unknown or whose lease lapsed; a call the provider answered `PENDING` is not open to it.
+
+## P8-2. Decisions
+
+| # | Decision | Chosen | Rejected |
+| --- | --- | --- | --- |
+| P8-D1 | **Command and route** | `ReconcilePayout`: `POST /api/v1/manage/payouts/{payoutId}/reconcile`, body `expected_version` (the payout's), `operation_id`, `action` (`READ` or `CONFIRM`), `reason`. Permission `payment.reconcile`, staff, a power action (two factors, a sign-in within 15 minutes), as `reconcilePayment`. Never the payer of the payment, never a member of the payee company, for both actions | A second permission; folding payouts into the payment route (its path and version are the payment's) |
+| P8-D2 | **`READ` sends nothing** | Audited in the request; after the commit `advancePayoutRelease` runs with `read`: Fixora's call record is read as the sweep reads it. Never claimed: one `PROVIDER_CALL_NOT_SENT` item, the intent open. Unknown: the provider's record is read bound to that call, with the payee's account as its scope; what it settles goes through the advance's rule, so a read-settled fact keeps its item for `CONFIRM` and nothing moves. A read the provider cannot answer settles nothing. It writes under the person who asked | A `READ` that re-sends `createPayout` (a payout is released by `ReleasePayout` only, OD-W6-07 A) |
+| P8-D3 | **`CONFIRM`** | Under the release intent's lock: the call record must hold a confirmed or declined fact that needs a person. The source is Commerce's record of the webhook for this payout's payment, or the reconciliation item for a read. `confirmPayoutRelease` or `failPayoutRelease` runs with the person as confirmer: `RELEASED` or `FAILED`, the intent `APPLIED`, the item resolved by that person, the move handed over under that person. A fact the rules refuse moves nothing and hands the intent over (`result: RECONCILIATION`) | Setting a state by hand |
+| P8-D4 | **Refusals** | `COMMERCE_PROVIDER_NOT_CONFIGURED` with no provider composed; `COMMERCE_PAYOUT_NOT_FOUND`; `COMMERCE_INTENT_NOT_FOUND` when the operation is not this payout's release; `COMMERCE_RECONCILIATION_NOT_APPLICABLE` with `RESOLVED`, `OPEN` (still unknown), `NOTHING_TO_CONFIRM`, `NOT_CONFIRMABLE`, `EVENT_NOT_RECORDED` | |
+| P8-D5 | **Audit** | `payout.reconcile.read` and `payout.reconcile.confirm`, each with the reason and the operation id; the confirmation adds the item, the confirmer, the result and the provider event when a webhook is the source. No amount or provider reference | |
+| P8-D6 | **A replayed key** | A replayed `READ` reads again under the same person and sends nothing; a replayed `CONFIRM` runs nothing | |
+
+## P8-3. Acceptance mapped to tests
+
+- Commerce `payouts.integration.test.ts`, "Part 8": `READ` then `CONFIRM` (`RELEASED` under the person, the item resolved by that person, both audit rows, nothing sent again, a second `CONFIRM` refused); a declined read then `CONFIRM` (`FAILED`); a read that settles nothing or that the provider cannot answer (`CONFIRM` refused `OPEN`, nothing moves); a `READ` of a release never sent (one item, no provider call); refusals (another payout's operation, a stale version, an unknown action, a payee member, a pending call).
+- API `routes/commerce.test.ts`: `READ` answers 202 and reads after the commit under the person, `CONFIRM` answers 200 with no step, a replay reads again; the route takes no amount. `commerce-matrix.integration.test.ts`: the eighteenth row (staff with two factors and a recent sign-in only). Pins: `routes.txt`, `staff-routes.txt`, `power-actions.txt`. OpenAPI: `reconcilePayout`, `ReconcilePayoutRequest`, `result` on `PayoutCommandResponse`; 390 operations.
+
+## P8-4. Still open
+
+- **A release the provider answered `PENDING` and never reported on** (register G-COM-002-10): `READ` cannot settle it, because the platform's bound read settles only an unknown call (ADR-0019 PC-5). The sweep hands it to a person after 10 minutes and a late webhook is still applied. Reading a pending call by its reference needs an ADR-0019 amendment.
+- `EvaluatePayouts` (P3-D12). FIX-COM-002 stays IN PROGRESS.
+

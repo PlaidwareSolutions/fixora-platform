@@ -174,10 +174,13 @@ export interface UserAccountRepository {
   lockUsersForShare(tx: Transaction, userIds: readonly string[]): Promise<readonly LockedUser[]>;
   /**
    * Invariant 4 (FIX-ID-003 D7): disables every enabled marketing preference of the user and
-   * returns those it disabled, by channel and topic. The caller holds the user-row lock.
+   * returns those it disabled, by channel and topic. The caller holds the user-row lock. With
+   * `asOf` (FIX-ENG-007 H-4 item 3) only a preference last changed at or before that instant is
+   * disabled, so an opt-out recorded late never undoes a later choice of the person.
    */
   disableMarketingPreferences(
     tx: Transaction,
     userId: string,
+    asOf?: Date,
   ): Promise<readonly CommunicationPreference[]>;
 }

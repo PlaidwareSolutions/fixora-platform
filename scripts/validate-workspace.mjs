@@ -331,7 +331,8 @@ const MANIFEST_SHAPE = Object.freeze({
  * query`) or commands (`kind: command`). A synchronous command is allowed only on this list, which
  * cites ADR-0011 S3: in Wave 1 it holds Trust & Risk `EvaluatePolicy` alone; the S3 manual-action
  * amendment (2026-12-01, FIX-OPS-002 Part 2) adds three owning-domain staff commands that only
- * Operations (`consumer`) may declare. That Trust & Risk
+ * Operations (`consumer`) may declare; the forwarded opt-out amendment (2026-12-02, FIX-ENG-007
+ * Part B) adds Customer & Identity `RecordMarketingOptOut` for Engagement only. That Trust & Risk
  * declares no port, and that the declared port graph is acyclic (S4), are `ARCH_DOMAIN_CYCLE`'s.
  */
 export const PORT_COMMAND_ALLOWLIST = Object.freeze([
@@ -350,6 +351,14 @@ export const PORT_COMMAND_ALLOWLIST = Object.freeze([
       adr: 'ADR-0011 S3 manual-action amendment',
     }),
   ),
+  // ADR-0011 amendment 2026-12-02 (FIX-ENG-007 Part B, plan D-11): the opt-out an unsubscribe link
+  // asked for, forwarded by Engagement's job to Customer & Identity's own command; Engagement only
+  Object.freeze({
+    consumer: 'engagement',
+    provider: 'customer-identity',
+    operation: 'RecordMarketingOptOut',
+    adr: 'ADR-0011 S3 forwarded opt-out amendment',
+  }),
 ]);
 export const PORT_KINDS = Object.freeze(['query', 'command']);
 const PORT_KEYS = Object.freeze(['port', 'provider', 'operation', 'kind']);

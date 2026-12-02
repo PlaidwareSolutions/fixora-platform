@@ -436,3 +436,9 @@ Recorded under founder round 23, OD-W8-01 option A (correction W8-C14: the speci
 - **Section 3, queues (OD-W8-15 A).** The `PAYMENT` queue joins the six, for the `PAYMENT` case kind, whose subject is a Commerce payment or payout by reference (never an amount, a payee or a state).
 - **Consumed events (section 10; OD-W8-14 A).** The case intake also consumes `PAYMENT_CAPTURE_FAILED` (a `PAYMENT` case about the payment), `PAYOUT_FAILED` (a `PAYMENT` case about the payout) and `CLAIM_OPENED` (a `COMPLAINT_CLAIM` case about the claim), with the linking rule of Part A1. A case moves no money and decides nothing of a claim; the Commerce and Trust & Risk commands stay the only way to act (FIX-OPSW-008, FIX-OPSW-009).
 - **The timeline (Part A2).** A payment and a payout are case subjects, so the Commerce events that name them (`payment_id`, `payout_id`) are projected for them, identifiers only.
+
+# Amendment 2026-12-02: FIX-OPS-004 Part C (the manual-action events)
+
+Recorded under the owner's standing rule. The text above is unchanged and reads together with this note, which records `docs/implementation/FIX-OPS-004-plan.md` section 11.7 (D-26 to D-28).
+
+- **Published events (section 9).** `MANUAL_ACTION_PROPOSED`, `MANUAL_ACTION_EXECUTED` and `MANUAL_ACTION_FAILED` v1 are registered and written through the outbox in the transaction of their state change: the proposal, and the recorded finish of the owning-domain call (`SUCCEEDED` is executed; `FAILED` and `REJECTED` are failed, the state named). Authorizing and claiming the execution publish nothing. Identifiers, closed codes, the state and the versions only; never the recorded input. `SLA_AT_RISK` stays pending while no SLA target exists (OD-W8-05).

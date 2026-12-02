@@ -321,11 +321,26 @@ describe('source scans', () => {
   it('forwards exactly the operations the app calls, and nothing else (FIX-SEC-005 D8)', async () => {
     const called = new Set(
       SOURCES.flatMap(({ text }) =>
-        [...text.matchAll(/\.call\(\s*'([A-Za-z]+)'/g)].map((m) => m[1] ?? ''),
+        // a call, or (FIX-OPSW-014) a stream opened
+        [...text.matchAll(/\.(?:call|openStatusStream)\(\s*'([A-Za-z]+)'/g)].map((m) => m[1] ?? ''),
       ),
     );
     const { FORWARDED_OPERATION_IDS } = await import('./server/forwarded-operations');
     expect([...FORWARDED_OPERATION_IDS].sort()).toEqual([...called].sort());
+  });
+
+  it('live refresh has no timer and shows nothing a notice carried (FIX-OPSW-014 D-6, D-7)', () => {
+    const text = SOURCES.find((source) => source.path === 'lib/use-live-refresh.ts')?.text ?? '';
+    const code = text.replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/.*$/gm, '');
+    expect(code).not.toBe('');
+    expect(code).not.toMatch(/setTimeout|setInterval|requestAnimationFrame|requestIdleCallback/);
+    // the reader hands over the event's kind only; nothing here reads a version or a resource
+    expect(code).not.toMatch(/\.version|\.resource|\.data\b/);
+    // the streams are opened in two places, each through the hook
+    expect(hits(/openStatusStream\(/).sort()).toEqual([
+      'components/cases/case-workspace.tsx',
+      'components/queues/queue-page.tsx',
+    ]);
   });
 
   it('the server composition is reached only from the server route handlers and the settings loader', () => {

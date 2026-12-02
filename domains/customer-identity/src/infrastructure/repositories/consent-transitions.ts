@@ -1,5 +1,8 @@
 import type { Transaction } from '@fixora/platform-database';
+import { isAppError } from '@fixora/platform-errors';
 import { isRecord } from '@fixora/shared-types';
+
+import { IDENTITY_USER_NOT_FOUND } from '../../domain/errors/identity-errors.js';
 
 import type {
   ConsentKey,
@@ -91,6 +94,31 @@ async function runConsent(
     result.audit.before,
     result.audit.after,
   );
+}
+
+/**
+ * `RecordMarketingOptOut` (FIX-ENG-007 hand-off H-4 item 3): under the user-row lock, disables every
+ * enabled marketing preference the person had not changed after `occurredAt` (the instant they used
+ * an unsubscribe link) and returns those it disabled. Nothing to disable, an unknown user and an
+ * erased one all answer an empty list: the opt-out is already true, and a replay changes nothing.
+ * Disabling needs no consent and no account status: it only ever narrows contact.
+ */
+export async function runRecordMarketingOptOut(
+  tx: Transaction,
+  input: { readonly userId: string; readonly occurredAt: Date },
+): Promise<readonly CommunicationPreference[]> {
+  const operation = 'RecordMarketingOptOut';
+  if (!isRecord(input)) throw new TypeError(`${operation}: input must be an object`);
+  const userId = assertUuid(input.userId, operation, 'input.userId');
+  let locked;
+  try {
+    locked = await lockUsersForChange(tx, [userId]);
+  } catch (error) {
+    if (isAppError(error) && error.code === IDENTITY_USER_NOT_FOUND.code) return Object.freeze([]);
+    throw error;
+  }
+  if (locked.some((user) => user.id === userId && user.erased)) return Object.freeze([]);
+  return userAccountRepository.disableMarketingPreferences(tx, userId, input.occurredAt);
 }
 
 export function runGrantConsent(

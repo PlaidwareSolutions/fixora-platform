@@ -32,6 +32,7 @@ proposeFeatureFlagRollout
 proposeRoleChange
 rebuildAnalyticsProjection
 reconcilePayment
+reconcilePayout
 recordCustomerSignoff
 recoverIntegration
 refundPayment

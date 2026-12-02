@@ -111,6 +111,8 @@ const EVENTS_OF_OPERATION: Readonly<Record<string, readonly string[]>> = {
   submitTechnicianCredential: ['fixora.marketplace_supply.credential_submitted'],
   rejectCredential: [EVENT.CREDENTIAL_REJECTED],
   assignOpsCase: ['fixora.operations.ops_case_assigned'],
+  // FIX-OPS-004 Part C: a proposal publishes MANUAL_ACTION_PROPOSED in its own transaction
+  proposeOpsManualAction: ['fixora.operations.manual_action_proposed'],
   resolveOpsCase: ['fixora.operations.ops_case_resolved'],
   setContractorServiceZones: ['fixora.marketplace_supply.service_zone_changed'],
   setMyAvailability: ['fixora.marketplace_supply.technician_availability_changed'],
@@ -2106,6 +2108,23 @@ describe('FIX-VS-009 part 1: operations exception intake, refused, timed-out and
       (e) => e.status !== null && e.status < 300 && e.correlation_id !== null,
     );
     const seen = new Set<string>();
+    // FIX-OPS-004 Part C: the after-commit step of an execute publishes MANUAL_ACTION_EXECUTED for a
+    // SUCCEEDED answer and MANUAL_ACTION_FAILED for a FAILED or REJECTED one, under the execute call's
+    // correlation id; an action still EXECUTING (the port never answered) has published neither
+    const executedBy = new Map(
+      [...callsOf].flatMap(([id, calls]) =>
+        calls.executed === undefined ? [] : [[calls.executed, id] as const],
+      ),
+    );
+    const finishedEventsOf = async (correlationId: string | null): Promise<string[]> => {
+      const id = correlationId === null ? undefined : executedBy.get(correlationId);
+      if (id === undefined) throw new Error(`no execute tracked for ${String(correlationId)}`);
+      const state = (await actionRow(id))?.state;
+      if (state === 'SUCCEEDED') return ['fixora.operations.manual_action_executed'];
+      if (state === 'FAILED' || state === 'REJECTED')
+        return ['fixora.operations.manual_action_failed'];
+      return [];
+    };
     for (const hop of hops) {
       const events = await sql<{ event_type: string; actor_type: string; actor_id: string | null }>(
         "SELECT event_type, actor_type, actor_id FROM platform.outbox_events WHERE correlation_id = $1 AND actor_type <> 'system' ORDER BY recorded_at, id",
@@ -2115,10 +2134,9 @@ describe('FIX-VS-009 part 1: operations exception intake, refused, timed-out and
         expect([hop.step, e.actor_type, e.actor_id]).toEqual([hop.step, 'user', hop.actor_user_id]);
       }
       const expected =
-        EVENTS_OF_STEP[hop.step] ??
-        (hop.operation === 'executeOpsManualAction'
-          ? []
-          : (EVENTS_OF_OPERATION[hop.operation] ?? []));
+        hop.operation === 'executeOpsManualAction'
+          ? [...(EVENTS_OF_STEP[hop.step] ?? []), ...(await finishedEventsOf(hop.correlation_id))]
+          : (EVENTS_OF_OPERATION[hop.operation] ?? []);
       expect([hop.step, events.map((e) => e.event_type)]).toEqual([hop.step, expected]);
       for (const type of expected) seen.add(type);
     }
@@ -2126,7 +2144,12 @@ describe('FIX-VS-009 part 1: operations exception intake, refused, timed-out and
     expect([...seen].sort()).toEqual(
       [
         ...new Set(
-          [...Object.values(EVENTS_OF_OPERATION), ...Object.values(EVENTS_OF_STEP)].flat(),
+          [
+            ...Object.values(EVENTS_OF_OPERATION),
+            ...Object.values(EVENTS_OF_STEP),
+            // both answers of an execute occur in this proof (FIX-OPS-004 Part C)
+            ['fixora.operations.manual_action_executed', 'fixora.operations.manual_action_failed'],
+          ].flat(),
         ),
       ].sort(),
     );

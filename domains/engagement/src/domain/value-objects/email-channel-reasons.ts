@@ -9,7 +9,8 @@
  * subject or body, or one the adapter refuses as malformed: review m-1). The provider's answer:
  * `PROVIDER_REJECTED`, `PROVIDER_UNAVAILABLE`. A delivery fact: `PROVIDER_BOUNCED`,
  * `PROVIDER_FAILED`. FIX-ENG-007 D-1: `UNSUBSCRIBE_LINK_UNCONFIGURED` (a promotional email is never
- * handed off before Part B gives it its unsubscribe link).
+ * handed off without its unsubscribe link: no keyring, lifetime, address or footer wording) and
+ * `PROMOTIONAL_EMAIL_STREAM_UNCONFIGURED` (D-12: no marketing sender, OD-W9-23).
  */
 export const EMAIL_CHANNEL_REASONS = Object.freeze([
   'EMAIL_CHANNEL_OFF',
@@ -24,6 +25,7 @@ export const EMAIL_CHANNEL_REASONS = Object.freeze([
   'PROVIDER_BOUNCED',
   'PROVIDER_FAILED',
   'UNSUBSCRIBE_LINK_UNCONFIGURED',
+  'PROMOTIONAL_EMAIL_STREAM_UNCONFIGURED',
 ] as const);
 export type EmailChannelReason = (typeof EMAIL_CHANNEL_REASONS)[number];
 

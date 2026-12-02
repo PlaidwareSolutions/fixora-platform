@@ -18,7 +18,7 @@ import { type ApiServer, createApiServer } from './http/server.js';
 import { STAFF_SESSION_RULES } from './http/staff-access.js';
 import { apiRoutes } from './routes/index.js';
 import { createStubActorResolver } from './test-support/access.js';
-import { stubApiDomains } from './test-support/domains.js';
+import { stubApiDomainsWithStreams } from './test-support/domains.js';
 
 /**
  * The guard against forgetting (FIX-SEC-004 Part 1 step 4, AC-01) and the refusals on every staff
@@ -33,7 +33,7 @@ import { stubApiDomains } from './test-support/domains.js';
 const ROUTES = apiRoutes(
   { service_name: 'fixora-api', service_version: 'staff-routes', environment: 'development' },
   { checks: [], checkTimeoutMs: 100, draining: () => false },
-  stubApiDomains(),
+  stubApiDomainsWithStreams(),
 );
 const STAFF_PREFIX = '/api/v1/manage/';
 const isStaff = (path: string): boolean => path.startsWith(STAFF_PREFIX);
@@ -126,6 +126,7 @@ const POWER_ACTIONS = [
   'rebuildAnalyticsProjection',
   // FIX-COM-002 D-14 (OD-W6-08 option A, as capturePayment)
   'reconcilePayment',
+  'reconcilePayout',
   // FIX-SVC-002 review M5: a sign-off a person records at the homeowner's instruction (OD-W5-09).
   // The founder's list does not name it; the lead applied the stricter rule (fail closed) pending
   // the owner's word, recorded in docs/implementation/FIX-SVC-002-plan.md
@@ -226,7 +227,8 @@ describe('the staff-route declaration (AC-01)', () => {
   });
 
   test('every staff route declares two factor kinds and the staff session age', () => {
-    for (const route of staff) {
+    // a stream declares no `access` (the test below names the staff streams and what holds them)
+    for (const route of staff.filter((candidate) => candidate.stream === undefined)) {
       expect(route.access?.requiredFactors, route.operationId).toBe(
         STAFF_SESSION_RULES.requiredFactors,
       );
@@ -309,8 +311,23 @@ describe('the staff-route declaration (AC-01)', () => {
     expect(technicianKeyViolations([...ROUTES, unflagged])).toEqual(['probeTechnicianEligibility']);
   });
 
-  test('no stream route sits under /manage: a stream cannot declare the staff rules yet (D10)', () => {
-    for (const route of staff) expect(route.stream, route.operationId).toBeUndefined();
+  test('the streams under /manage are the two Operations ones, held by the staff-grant rule (FIX-OPSW-014 D-10)', () => {
+    // A stream cannot declare the staff rules on its route. Its decision goes through the one
+    // authoriser of the request (`enforceStaffGrantStrength`), which refuses an allow made through a
+    // staff grant without the staff factors and session age; its keys are staff-only (the seed half
+    // of D1). `operations-streams.integration.test.ts` proves both refusals (one factor, a session past the
+    // staff age) on the real pipeline.
+    // The literal list: a stream added under /manage is a reviewed change of this test too.
+    const streams = staff.filter((route) => route.stream !== undefined);
+    expect(streams.map((route) => route.operationId).sort()).toEqual([
+      'streamOpsCaseEvents',
+      'streamOpsQueueEvents',
+    ]);
+    expect(streams.map((route) => route.stream?.permission.key).sort()).toEqual([
+      'ops-case.read',
+      'ops-queue.read',
+    ]);
+    for (const route of streams) expect(route.stream?.scope, route.operationId).toBe('platform');
   });
 });
 
@@ -427,7 +444,12 @@ beforeAll(async () => {
     actorResolver: createStubActorResolver(),
     database: UNREACHABLE_DATABASE,
     wallClock: () => NOW,
-    settings: { bodyLimitBytes: 4096, requestTimeoutMs: 5000 },
+    settings: {
+      bodyLimitBytes: 4096,
+      requestTimeoutMs: 5000,
+      // the route table holds the Operations streams (FIX-OPSW-014)
+      stream: { heartbeatMs: 1000, maxLifetimeMs: 60_000, maxStreams: 4 },
+    },
   });
   const address = await server.listen(0);
   base = `http://127.0.0.1:${String(address.port)}`;
@@ -574,7 +596,12 @@ function serverFor(authorizer: Authorizer, routes: typeof ROUTES): ApiServer {
     actorResolver: createStubActorResolver(),
     database: UNREACHABLE_DATABASE,
     wallClock: () => NOW,
-    settings: { bodyLimitBytes: 4096, requestTimeoutMs: 5000 },
+    settings: {
+      bodyLimitBytes: 4096,
+      requestTimeoutMs: 5000,
+      // the route table holds the Operations streams (FIX-OPSW-014)
+      stream: { heartbeatMs: 1000, maxLifetimeMs: 60_000, maxStreams: 4 },
+    },
   });
 }
 

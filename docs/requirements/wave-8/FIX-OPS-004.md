@@ -1,6 +1,6 @@
 # FIX-OPS-004 - Operations: canonical events and consumers
 
-**Status:** IN PROGRESS
+**Status:** DONE
 **Wave:** 8 - Operations Hardening
 **Sequence:** 04 of 30 (approved, founder round 23 (2026-11-27); see `docs/execution/wave-8/execution-sequence.md`). Two parts: Part A (producers merged today), Part B (Commerce and claims, Wave 6).
 **Priority:** P0

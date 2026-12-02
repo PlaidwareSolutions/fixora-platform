@@ -782,7 +782,15 @@ export function createRequestListener(deps: PipelineDependencies): RequestListen
         if (resource === undefined) throw new AppError(API_ROUTE_NOT_FOUND);
         // Authorised before any byte, under the deadline; refusals are the standard envelope (D2, D3).
         await underDeadline(
-          authorize({ principal, permission: stream.permission, resource }, { authorizer }),
+          authorize(
+            {
+              principal,
+              permission: stream.permission,
+              // FIX-OPSW-014 D-1: a platform-wide key is checked on no resource
+              ...(stream.scope === 'platform' ? {} : { resource }),
+            },
+            { authorizer },
+          ),
           controller.signal,
         );
         // a client that left during authorisation gets no stream, and none opens once shutdown began

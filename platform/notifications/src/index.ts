@@ -6,8 +6,11 @@
  */
 export {
   EMAIL_DELIVERY_KINDS,
+  EMAIL_STREAMS,
   isEmailProvider,
+  isEmailStreamValid,
   isEmailToken,
+  isListUnsubscribeUrl,
   readEmailDeliveryFact,
   readEmailSendReceipt,
 } from './email.js';
@@ -18,4 +21,11 @@ export type {
   EmailMessage,
   EmailProvider,
   EmailSendReceipt,
+  EmailStream,
 } from './email.js';
+export {
+  type EngagementUnsubscribeConfig,
+  type UnsubscribeLinkSettings,
+  engagementUnsubscribeSection,
+  unsubscribeLinkSettingsFrom,
+} from './unsubscribe-config.js';

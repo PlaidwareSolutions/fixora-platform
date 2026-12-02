@@ -9,7 +9,8 @@ import { composeEmailChannel } from './email-composition.js';
  * and plan D-4: `none` composes no channel whatever else is set; `resend` without the switch-on
  * record (on main) refuses the start; nothing here can reach the network (a counting `fetch`).
  */
-const config = (provider: 'none' | 'resend'): EmailProviderConfig => ({
+const config = (provider: 'none' | 'resend', marketingFrom?: string): EmailProviderConfig => ({
+  EMAIL_PROVIDER_MARKETING_FROM_ADDRESS: marketingFrom,
   EMAIL_PROVIDER: provider,
   EMAIL_PROVIDER_SECRET: new SecretValue('re_test_key'),
   EMAIL_PROVIDER_WEBHOOK_SECRET: undefined,
@@ -50,5 +51,12 @@ describe('FIX-ENG-006: the worker email channel composition', () => {
     expect(channel?.limits).toEqual({ daily: 100, monthly: 3000 });
     expect(channel?.sender.name).toBe('resend');
     expect(calls).toBe(0);
+  });
+
+  test('FIX-ENG-007 D-12: the marketing stream exists only with a marketing sender of its own', () => {
+    const compose = (marketingFrom?: string) =>
+      composeEmailChannel(config('resend', marketingFrom), 'staging', { switchOn: ON });
+    expect(compose()?.marketingStream).toBe(false);
+    expect(compose('offers@news.fixora.example')?.marketingStream).toBe(true);
   });
 });

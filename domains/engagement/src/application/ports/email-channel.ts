@@ -31,6 +31,10 @@ export interface EmailSenderPort {
       readonly subject: string;
       readonly text: string;
       readonly idempotencyKey: string;
+      /** FIX-ENG-007 H-7: `MARKETING` for a promotional notice (the separate sender). */
+      readonly stream?: 'TRANSACTIONAL' | 'MARKETING';
+      /** FIX-ENG-007 H-7: the one-click endpoint of a promotional notice (RFC 8058). */
+      readonly listUnsubscribe?: { readonly url: string };
     },
     context: {
       readonly correlationId: string;
@@ -48,5 +52,10 @@ export interface EmailSendLimits {
 /** What a composition that switches email on passes in; absent, the channel is off. */
 export interface EmailChannel {
   readonly sender: EmailSenderPort;
+  /**
+   * FIX-ENG-007 D-12 (OD-W9-23): whether the composition has a marketing sender. Absent or `false`,
+   * a promotional email is refused `PROMOTIONAL_EMAIL_STREAM_UNCONFIGURED` before the spend claim.
+   */
+  readonly marketingStream?: boolean;
   readonly limits: EmailSendLimits | null;
 }

@@ -34,9 +34,12 @@ export function composeEmailChannel(
     sender: createResendEmailProvider({
       apiKey: selection.apiKey,
       from: selection.from,
+      marketingFrom: selection.marketingFrom,
       appEnv,
       ...(options.fetch === undefined ? {} : { fetch: options.fetch }),
     }),
+    // FIX-ENG-007 D-12 (OD-W9-23): no marketing sender, no promotional email
+    marketingStream: selection.marketingFrom !== null,
     limits: selection.limits,
   });
 }

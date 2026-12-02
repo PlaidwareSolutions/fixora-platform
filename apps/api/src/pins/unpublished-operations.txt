@@ -1,3 +1,5 @@
 getApiRoot
 getHealthLive
 getHealthReady
+streamOpsCaseEvents
+streamOpsQueueEvents
