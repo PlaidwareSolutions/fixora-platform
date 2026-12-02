@@ -15,6 +15,7 @@ import {
   PAYOUT_EVALUATE,
   PAYOUT_RELEASE,
   type PayoutFollowUp,
+  CONTRACTOR_PAYOUT_REPORT_READ,
   TECHNICIAN_EARNINGS_READ,
 } from '@fixora/domain-commerce/application';
 import { AUTH_FORBIDDEN } from '@fixora/platform-auth';
@@ -47,7 +48,7 @@ import { staffAccess } from '../http/staff-access.js';
 export interface CommerceRoutesOptions {
   readonly application: CommerceApplication;
   /**
-   * FIX-TECH-013 (plan D-3): Supply's confirmation that the company a technician route names exists
+   * FIX-TECH-013 (plan D-3), FIX-CON-010: Supply's confirmation that the company a route names exists
    * (the organization the permission is decided in, ADR-0012 R9). Absent: the company resolves to
    * nothing and every caller is refused.
    */
@@ -138,7 +139,7 @@ export function commerceRoutes(options: CommerceRoutesOptions | undefined): Rout
     readonly operationId: string;
     readonly permission: CommercePermission;
     /** Who the route is for: the resource the permission is checked on. */
-    readonly audience: 'payer' | 'staff' | 'technician-contractor';
+    readonly audience: 'payer' | 'staff' | 'technician-contractor' | 'contractor';
     readonly versioned?: boolean;
     readonly recent?: boolean;
     readonly errors: readonly ErrorDefinition[];
@@ -160,6 +161,8 @@ export function commerceRoutes(options: CommerceRoutesOptions | undefined): Rout
       ...(input.audience === 'technician-contractor'
         ? { organization: companyOfPath, sessionAge: 'technician' as const }
         : {}),
+      // FIX-CON-010 (plan D-3): the company the path names, with the ordinary partner session rules
+      ...(input.audience === 'contractor' ? { organization: companyOfPath } : {}),
       ...(input.recent === true ? { recentAuthentication: true } : {}),
     });
     return defineRoute({
@@ -316,6 +319,17 @@ export function commerceRoutes(options: CommerceRoutesOptions | undefined): Rout
             pathId(request, 'contractorId', 'contractor_id'),
           ),
         ),
+    }),
+    // ---- contractor (FIX-CON-010: the company's own payouts, amounts and statuses) ---------------
+    route({
+      method: 'GET',
+      path: '/contractors/:contractorId/payouts',
+      operationId: 'listContractorPayouts',
+      permission: CONTRACTOR_PAYOUT_REPORT_READ,
+      audience: 'contractor',
+      errors: READ_ERRORS,
+      handle: async (request) =>
+        ok(await queries.getContractorPayouts(pathId(request, 'contractorId', 'contractor_id'))),
     }),
     // ---- homeowner (the payer only; OD-W6-18 option A) ----------------------------------------
     route({

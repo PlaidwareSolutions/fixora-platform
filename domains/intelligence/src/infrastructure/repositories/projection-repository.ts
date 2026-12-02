@@ -8,7 +8,11 @@ import type {
   EventProjection,
   ProjectionRepository,
 } from '../../domain/aggregates/model.js';
-import { INTELLIGENCE_EVENT_PROJECTION_NOT_FOUND } from '../../domain/errors/intelligence-errors.js';
+import {
+  INTELLIGENCE_EVENT_PROJECTION_NOT_FOUND,
+  INTELLIGENCE_WRITE_CONFLICT,
+} from '../../domain/errors/intelligence-errors.js';
+import { isMintedChange } from '../../domain/state-machines/changes.js';
 import {
   assertThat,
   isCode,
@@ -36,8 +40,9 @@ import {
  * The EventProjection repository (FIX-INT-001 decisions D-1, D-5, D-6; invariants 2 and 6). The
  * projection is the versioned root, saved by compare-and-set; its analytics facts are derived rows
  * recorded idempotently against their source event and cleared only while the projection is
- * `REBUILDING`, so a rebuild can re-derive them. Which state moves are legal is FIX-INT-003's; which
- * events are projected is FIX-INT-004's.
+ * `REBUILDING`, so a rebuild can re-derive them. A state is saved only from a change a FIX-INT-003
+ * operation minted (its decision D-2): which moves are legal is the machine's. Which events are
+ * projected is FIX-INT-004's.
  */
 
 const PROJECTION_COLUMNS =
@@ -149,12 +154,25 @@ export function createProjectionRepository(): ProjectionRepository {
       const operation = 'saveProjectionState';
       assertTransaction(tx, operation);
       assertThat(isRecord(change), operation, 'change', 'an object');
+      // FIX-INT-003 D-2: only a change a state-machine operation returned, unchanged
+      assertThat(
+        isMintedChange(change),
+        operation,
+        'change',
+        'a change minted by a projection operation',
+      );
       assertThat(isUuid(change.id), operation, 'id', 'a lowercase uuid');
       assertThat(
         isVersionNumber(change.expectedVersion),
         operation,
         'expectedVersion',
         'a positive integer',
+      );
+      assertThat(
+        isProjectionState(change.expectedState),
+        operation,
+        'expectedState',
+        'a projection state',
       );
       assertThat(isProjectionState(change.state), operation, 'state', 'a projection state');
       const current = (await tx.query<ProjectionRow>(SELECT_SQL, [change.id])).rows[0];
@@ -174,10 +192,18 @@ export function createProjectionRepository(): ProjectionRepository {
           last_source_event_id = CASE WHEN $4 THEN NULL ELSE last_source_event_id END,
           last_source_occurred_at = CASE WHEN $4 THEN NULL ELSE last_source_occurred_at END,
           updated_at = now(), version = version + 1
-          WHERE id = $1 AND version = $3 RETURNING version`,
-        updateParams: [change.id, change.state, change.expectedVersion, clears],
+          WHERE id = $1 AND version = $3 AND state = $5 RETURNING version`,
+        updateParams: [
+          change.id,
+          change.state,
+          change.expectedVersion,
+          clears,
+          change.expectedState,
+        ],
         currentVersionSql: SELECT_VERSION_SQL,
         notFound: INTELLIGENCE_EVENT_PROJECTION_NOT_FOUND,
+        // FIX-INT-003 D-2: at the version read but no longer in the state read
+        notApplied: INTELLIGENCE_WRITE_CONFLICT,
       });
       return reload(tx, operation, change.id);
     },

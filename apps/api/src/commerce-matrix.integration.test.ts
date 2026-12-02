@@ -28,7 +28,7 @@ import { type Company, type Person, SupplyWorld } from './test-support/supply-wo
  * actor kind over the real HTTP pipeline, the real PostgreSQL, the real Customer & Identity
  * `Authorizer` with the migrated seeds, the real Service Execution, Fulfillment, Supply and Trust &
  * Risk reads, and the scripted payment provider. One row per route (16; FIX-TECH-013 added the
- * technician's earnings read, G-COM-002-1 the payer's card entry). Every actor kind meets every
+ * technician's earnings read, G-COM-002-1 the payer's card entry, FIX-CON-010 the company's payout report). Every actor kind meets every
  * route: the row names who is ALLOWED and what an allowed call answers; every other kind is DENIED
  * (401 anonymous, the staff session codes on the staff rows, 401 `AUTH_RECENT_SIGN_IN_REQUIRED` for
  * a stale sign-in on a recent-sign-in row, otherwise the one non-participant answer) and no denial
@@ -602,6 +602,19 @@ describe('FIX-COM-005 the Commerce authorization matrix (16 routes x 16 actor ki
       path: () => `/technician/contractors/${company.id}/earnings`,
       // staffPayeeMember holds the technician role in the company but no technician row: refused
       allow: { who: ['tech'], status: 200 },
+    },
+    // ---- the contractor (FIX-CON-010): the company's own payouts, amounts and statuses ----------
+    {
+      operationId: 'listContractorPayouts',
+      permission: 'contractor.payout-report.read',
+      staff: false,
+      method: 'GET',
+      recent: false,
+      stage: 'WORK_ORDER',
+      path: () => `/contractors/${company.id}/payouts`,
+      // the payee company's administrator only; its technician, another company's administrator
+      // and staff who are members of the payee company are refused
+      allow: { who: ['payeeAdmin'], status: 200 },
     },
     {
       operationId: 'getPaymentAsStaff',

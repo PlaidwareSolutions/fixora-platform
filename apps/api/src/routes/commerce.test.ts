@@ -44,6 +44,8 @@ const OPERATIONS = [
   'getMyEarnings',
   // G-COM-002-1 (plan D-11): the payer's card entry
   'preparePaymentEntry',
+  // FIX-CON-010 (plan D-3): the company's payout report
+  'listContractorPayouts',
 ];
 
 function operation(id: string): Schema {
@@ -494,5 +496,67 @@ describe('G-COM-002-1 (plan D-2, D-5, D-6, D-11): the payer card entry route', (
     );
     const entry = names.filter((n) => /reference|customer|secret|key$/i.test(n));
     expect(entry).toEqual([]);
+  });
+});
+
+describe('FIX-CON-010: listContractorPayouts (plan D-2 to D-6)', () => {
+  const COMPANY = '00000000-0000-4000-8000-0000000000c1';
+  const asked: unknown[][] = [];
+  const known = new Set([COMPANY]);
+  const application = {
+    commands: {},
+    queries: {
+      getContractorPayouts: (...args: unknown[]) => {
+        asked.push(args);
+        return Promise.resolve({
+          contractor_id: COMPANY,
+          as_of: 'x',
+          has_more: false,
+          payouts: [],
+        });
+      },
+    },
+    providerCalls: {},
+    payoutCalls: {},
+  } as never;
+  const route = commerceRoutes({
+    application,
+    contractorExists: (id) => Promise.resolve(known.has(id)),
+  }).find((r) => r.operationId === 'listContractorPayouts');
+  if (route === undefined) throw new Error('listContractorPayouts is not mounted');
+  const request = (contractorId: string) =>
+    ({ params: { contractorId }, actor: { kind: 'user', id: COMPANY } }) as never;
+
+  test('a GET on the administrator key, decided in the path company, ordinary session rules', async () => {
+    expect(route.method).toBe('GET');
+    expect(route.path).toBe('/api/v1/contractors/:contractorId/payouts');
+    expect(route.access?.permission.key).toBe('contractor.payout-report.read');
+    expect(route.access?.sessionAge).toBeUndefined();
+    expect(route.access?.recentAuthentication ?? false).toBe(false);
+    const organization = route.access?.organization;
+    expect(await organization?.(request(COMPANY))).toBe(COMPANY);
+    expect(await organization?.(request('00000000-0000-4000-8000-0000000000c2'))).toBeUndefined();
+    const bare = commerceRoutes({ application }).find(
+      (r) => r.operationId === 'listContractorPayouts',
+    );
+    expect(await bare?.access?.organization?.(request(COMPANY))).toBeUndefined();
+  });
+
+  test('the query is asked for the path company only', async () => {
+    await route.handle(request(COMPANY));
+    expect(asked.at(-1)).toEqual([COMPANY]);
+    await expect(route.handle(request('not-a-uuid'))).rejects.toMatchObject({
+      code: 'COMMERCE_REQUEST_INVALID',
+    });
+  });
+
+  test('the published answer names the amount paid out and no share, fee, payment, provider or reference (D-6)', () => {
+    const names = responseSchemas(operation('listContractorPayouts')).flatMap((schema) =>
+      propertyNames(schema),
+    );
+    expect(names).toContain('amount_minor');
+    expect(
+      names.filter((name) => /fee|share|payment|payee|provider|reference/i.test(name)),
+    ).toEqual([]);
   });
 });

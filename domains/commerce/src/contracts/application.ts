@@ -141,6 +141,12 @@ import type {
   StaffPaymentDto,
 } from '../application/queries/dto.js';
 import {
+  type ContractorPayoutDto,
+  type ContractorPayoutsDto,
+  PAYOUT_REPORT_LIMIT,
+  getContractorPayouts,
+} from '../application/queries/contractor-payouts.js';
+import {
   EARNINGS_JOB_LIMIT,
   type EarningsJobDto,
   type EarningsPayoutDto,
@@ -181,6 +187,7 @@ export {
   PAYOUT_EVALUATE,
   PAYOUT_RELEASE,
   TECHNICIAN_EARNINGS_READ,
+  CONTRACTOR_PAYOUT_REPORT_READ,
   type CommercePermission,
 } from '../application/commands/permissions.js';
 export {
@@ -277,6 +284,9 @@ export type {
 // FIX-TECH-013: the technician's earnings read
 export { EARNINGS_JOB_LIMIT };
 export type { EarningsJobDto, EarningsPayoutDto, TechnicianEarningsDto };
+// FIX-CON-010: the company's payout report
+export { PAYOUT_REPORT_LIMIT };
+export type { ContractorPayoutDto, ContractorPayoutsDto };
 export type {
   AdvanceOutcome,
   AuthorizePaymentInput,
@@ -414,6 +424,11 @@ export interface CommerceApplication {
       viewer: { readonly userId: string },
       contractorId: string,
     ) => Promise<TechnicianEarningsDto>;
+    /**
+     * FIX-CON-010 (`GetContractorPayouts`): the payouts paid to one company, newest first, with
+     * their statuses and the amount paid out (OD-W6-20 A). The route authorises the company.
+     */
+    readonly getContractorPayouts: (contractorId: string) => Promise<ContractorPayoutsDto>;
     readonly getPaymentStatus: (
       viewer: { readonly kind: 'payer'; readonly userId: string },
       workOrderId: string,
@@ -581,6 +596,8 @@ export function composeCommerceApplication(deps: CommerceApplicationDeps): Comme
           viewer,
           contractorId,
         ),
+      getContractorPayouts: (contractorId: string) =>
+        getContractorPayouts({ ...runtime, payoutRecords: payoutRepository }, contractorId),
       getPaymentStatus: (viewer: { readonly kind: 'payer'; readonly userId: string }, id: string) =>
         getPaymentStatus(runtime, viewer, id),
       getRefund: (viewer: PaymentViewer, paymentId: string, refundId: string) =>

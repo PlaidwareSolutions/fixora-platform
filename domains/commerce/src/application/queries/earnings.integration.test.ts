@@ -25,6 +25,10 @@ import {
 } from '../commands/application.test-support.js';
 import type { TechnicianCompletedWork } from '../ports/ports.js';
 
+/** Masks UUIDs so a word check over a JSON body never matches random hex ("fee" is valid hex). */
+const withoutIds = (json: string): string =>
+  json.replace(/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/gi, '<id>');
+
 /**
  * FIX-TECH-013 (`GetTechnicianEarnings`, plan D-2 to D-8; section 3) on a real PostgreSQL. No
  * command creates a payout yet (G-COM-002-6), so payouts are seeded through Commerce's repositories
@@ -202,7 +206,9 @@ describe('FIX-TECH-013: GetTechnicianEarnings', () => {
     for (const payout of answer.jobs[0]?.payouts ?? []) {
       expect(Object.keys(payout).sort()).toEqual(['status', 'status_changed_at']);
     }
-    expect(JSON.stringify(answer)).not.toMatch(/amount|minor|USD|fee|share|po_|payment|payee/i);
+    expect(withoutIds(JSON.stringify(answer))).not.toMatch(
+      /amount|minor|USD|fee|share|po_|payment|payee/i,
+    );
   });
 
   test("another company's payout on my work order is never listed; another technician's job is never mine", async () => {
