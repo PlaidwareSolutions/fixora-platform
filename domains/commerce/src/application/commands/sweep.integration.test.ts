@@ -16,7 +16,7 @@ import {
   scriptedFailure,
   succeed,
 } from '@fixora/platform-payments/testing';
-import { basisPoints } from '@fixora/money';
+import { applyRate, basisPoints } from '@fixora/money';
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from 'vitest';
 
 import type { CommerceApplication, PaymentCommandData } from '../../contracts/application.js';
@@ -235,7 +235,13 @@ describe('FIX-COM-004 Part 1: the ReconcilePayments sweep (record-only)', () => 
       fake.providers,
       {
         operation: 'capture',
-        input: { operationId: captureId, authorizationReference: 'pi_1', amount: job.price },
+        input: {
+          operationId: captureId,
+          authorizationReference: 'pi_1',
+          amount: job.price,
+          // the fee the capture's ask is rebuilt with (P2-D3): the recorded rate, rounded down
+          platformFee: applyRate(job.price, basisPoints(TEST_FEE_BPS), 'down'),
+        },
       },
       { correlationId: 'test', cancellation: NEVER_CANCELLED },
     );

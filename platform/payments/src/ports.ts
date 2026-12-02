@@ -32,6 +32,18 @@ export interface MoneyCallAnswer {
   readonly providerReference: ProviderReference | null;
   readonly amount: Money | null;
   readonly occurredAt: Date;
+  /**
+   * ADR-0021 SC-3 item 3 (FIX-COM-006 P2-D3): on a succeeded capture, the provider's own card
+   * processing fee, when it can already be read; `null` (or absent from an adapter) otherwise. A
+   * provider fact for Commerce's record, never computed by Fixora.
+   */
+  readonly processingFee?: Money | null;
+  /**
+   * ADR-0021, OD-W6-06 in part (2026-12-01: the platform fee is returned in proportion on every
+   * refund): on a succeeded refund, the part of the platform fee the provider returned, when it can
+   * already be read; `null` (or absent) otherwise. Reported by the provider, never computed by Fixora.
+   */
+  readonly platformFeeReturned?: Money | null;
 }
 
 /** The provider's customer, for whom a payment method is entered on the provider's own page or fields. */
@@ -108,6 +120,13 @@ export interface CaptureInput {
   readonly operationId: string;
   readonly authorizationReference: ProviderReference;
   readonly amount: Money;
+  /**
+   * ADR-0021 SC-3 item 3 (FIX-COM-006 P2-D3): Fixora's platform fee on this capture, which the
+   * provider takes as its application fee. Computed by Commerce from the `commerce.platform-fee`
+   * version the capture's ask recorded (OD-W6-05: rounded down), never by an adapter. Same currency
+   * as `amount`, from zero to `amount`.
+   */
+  readonly platformFee: Money;
 }
 
 export interface RefundInput {
