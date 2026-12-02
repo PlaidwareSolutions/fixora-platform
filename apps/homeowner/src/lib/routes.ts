@@ -85,7 +85,13 @@ export const ROUTES = Object.freeze({
  * status, a client secret). Their query is never remembered for after sign-in (`Protected`), and the
  * proxy gives them `Referrer-Policy: no-referrer`, as the reset page's token (FIX-HO-021).
  */
-const QUERY_NOT_KEPT: readonly RegExp[] = Object.freeze([/^\/service\/[^/]+\/payment\/?$/]);
+const PAYMENT_PATH = /^\/service\/[^/]+\/payment\/?$/;
+const QUERY_NOT_KEPT: readonly RegExp[] = Object.freeze([PAYMENT_PATH]);
+
+/** Whether this path is the payment page (the one page that may load the card provider's fields). */
+export function isPaymentPath(path: string): boolean {
+  return PAYMENT_PATH.test(path);
+}
 
 /** Whether this path's query may be kept (remembered or sent on in a referrer). */
 export function keepsQuery(path: string): boolean {

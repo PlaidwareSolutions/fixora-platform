@@ -45,13 +45,20 @@ import {
  * transaction: the command opens short transactions of its own (each writes `commerce` and the
  * `platform` audit only, ADR-0011 T1), and each provider call runs through `callPaymentProvider`
  * outside any transaction (ADR-0019 PC-4), after its ask is committed. The answer carries what card
- * entry needs and nothing else: never the customer reference, the entry reference or any key.
+ * entry needs and nothing else: never the customer reference, the entry reference or a secret key.
+ * The provider's public browser key (FIX-HO-013 Part 2, P2-1) is answered for hosted fields only; it
+ * is a composition value, never stored, logged or audited here.
  */
 
 /** What the entry command needs beyond the payment runtime. */
 export interface PaymentEntryRuntime extends CommerceRuntime {
   readonly customerReferences: CustomerReferenceIntentRepository;
   readonly payeeReferences: PayeeReferenceRepository;
+  /**
+   * The provider's public browser key the hosted fields are opened with (FIX-HO-013 P2-1), from the
+   * deployable's composition; absent with the scripted provider. Never a secret key.
+   */
+  readonly entryClientKey?: string | undefined;
 }
 
 export interface PreparePaymentEntryInput {
@@ -71,6 +78,8 @@ export interface PaymentEntryView {
   readonly handle: string | null;
   /** Hosted fields: the provider account the entry belongs to (direct charges), or null. */
   readonly provider_account: string | null;
+  /** Hosted fields: the provider's public browser key (never a secret key), or null. Else null. */
+  readonly client_key: string | null;
   /** Hosted page: the provider's https address. Else null. */
   readonly url: string | null;
   readonly valid_until: string;
@@ -315,12 +324,13 @@ async function customerReferenceOf(
   throw held();
 }
 
-function viewOf(entry: PaymentEntry): PaymentEntryView {
+function viewOf(entry: PaymentEntry, clientKey: string | undefined): PaymentEntryView {
   if (entry.kind === 'PROVIDER_HOSTED_FIELDS') {
     return Object.freeze({
       kind: entry.kind,
       handle: entry.clientToken,
       provider_account: entry.accountReference,
+      client_key: clientKey ?? null,
       url: null,
       valid_until: entry.expiresAt.toISOString(),
     });
@@ -329,6 +339,7 @@ function viewOf(entry: PaymentEntry): PaymentEntryView {
     kind: entry.kind,
     handle: null,
     provider_account: null,
+    client_key: null,
     url: entry.url,
     valid_until: entry.expiresAt.toISOString(),
   });
@@ -376,7 +387,7 @@ export async function preparePaymentEntryCommand(
       return Object.freeze({
         payment_id: payment.id,
         provider: providers.provider,
-        entry: viewOf(outcome.result.answer as PaymentEntry),
+        entry: viewOf(outcome.result.answer as PaymentEntry, runtime.entryClientKey),
       });
     }
     warn(
