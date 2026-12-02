@@ -2,7 +2,11 @@ import { inspect } from 'node:util';
 
 import { money } from '@fixora/money';
 import { NEVER_CANCELLED, isProviderFailure } from '@fixora/platform-adapters';
-import { PAYMENT_CALL_LEASE_SECONDS, registerPaymentProviders } from '@fixora/platform-payments';
+import {
+  type CreateCustomerReferenceInput,
+  PAYMENT_CALL_LEASE_SECONDS,
+  registerPaymentProviders,
+} from '@fixora/platform-payments';
 import { describe, expect, test } from 'vitest';
 
 import { type StripePayeeOnboarding, createStripePaymentProviders } from './adapter.js';
@@ -95,7 +99,7 @@ describe('the client (ADR-0021 SC-1, plan P2-D4, P2-D5)', () => {
   test('every request carries the pinned API version and the key only in Authorization', async () => {
     const p = ports([ok(object('customer'))]);
     await p.gateway.createCustomerReference(
-      { operationId: OP, customerId: OP, payeeReference: ACCOUNT } as never,
+      { operationId: OP, customerId: OP, payeeReference: ACCOUNT },
       CONTEXT,
     );
     const sent = only(p.sent);
@@ -108,7 +112,7 @@ describe('the client (ADR-0021 SC-1, plan P2-D4, P2-D5)', () => {
     expect(
       await failureCode(
         p.gateway.createCustomerReference(
-          { operationId: OP, customerId: OP, payeeReference: ACCOUNT } as never,
+          { operationId: OP, customerId: OP, payeeReference: ACCOUNT },
           ABORTED,
         ),
       ),
@@ -125,7 +129,7 @@ describe('createCustomerReference (SC-3 item 1)', () => {
         operationId: OP,
         customerId: '00000000-0000-4000-8000-0000000000ff',
         payeeReference: ACCOUNT,
-      } as never,
+      },
       CONTEXT,
     );
     const sent = only(p.sent);
@@ -143,7 +147,7 @@ describe('createCustomerReference (SC-3 item 1)', () => {
     });
   });
 
-  test('without the payee account (the port on main) it is refused before any send', async () => {
+  test('a missing or malformed payee account is refused before any send (defensive)', async () => {
     for (const payeeReference of [undefined, '', 'cus_1', 'acct_1/cus_1']) {
       const p = ports([ok(object('customer'))]);
       expect(
@@ -153,7 +157,7 @@ describe('createCustomerReference (SC-3 item 1)', () => {
               operationId: OP,
               customerId: OP,
               ...(payeeReference === undefined ? {} : { payeeReference }),
-            },
+            } as CreateCustomerReferenceInput,
             CONTEXT,
           ),
         ),

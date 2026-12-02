@@ -140,7 +140,7 @@ export async function main(argv: readonly string[], env: NodeJS.ProcessEnv): Pro
       'createCustomerReference (on the connected account)',
       () =>
         gateway.createCustomerReference(
-          { operationId: randomUUID(), customerId: randomUUID(), payeeReference: account } as never,
+          { operationId: randomUUID(), customerId: randomUUID(), payeeReference: account },
           CONTEXT,
         ),
       () => 'created',

@@ -112,7 +112,7 @@ describe('ARCH_VENDOR_SDK_SINGLE_MODULE for the Stripe server SDK (FIX-COM-006 P
         vendor: 'stripe',
         modulePrefix: 'stripe',
         adapterModule: 'platform/payments-stripe/src/transport.ts',
-        allowedModules: [],
+        allowedModules: ['apps/homeowner/src/lib/payment/entry.ts'],
       },
     ]);
   });

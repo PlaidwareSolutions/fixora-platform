@@ -11,7 +11,6 @@ export {
 } from './adapter.js';
 export type {
   StripeCaptureInput,
-  StripeCreateCustomerReferenceInput,
   StripePayeeOnboarding,
   StripePaymentProviderOptions,
   StripeReadExtensions,

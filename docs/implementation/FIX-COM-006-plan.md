@@ -416,6 +416,8 @@ P2-O1 (the account), P2-O2 (keys: set on 2026-12-02 except the webhook secret; w
 
 ### When G-COM-002-1 (#613) merges
 
+Items 1 to 3 were made on the continuation branch with #613 merged in (2026-12-02); item 4 is a follow-up pull request, so the adapter can merge with every capability still switched off.
+
 1. `createCustomerReference`: `payeeReference` is required by the port; drop `StripeCreateCustomerReferenceInput` and its cast in the tests and the smoke run (the adapter's refusal stays as a defensive check).
 2. `createPaymentEntry`: the answer's `accountReference` is then read by the port's validator (no adapter change); the client gets the publishable key from the API (lead decision above), not from the homeowner app's configuration; #613's contract is not changed on this branch.
 3. The tests' `as never` casts on those inputs become typed.

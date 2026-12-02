@@ -55,18 +55,17 @@ import {
  * ADR-0011 T1). It never computes a fee: the platform fee arrives from Commerce's active
  * `commerce.platform-fee` version (SC-3 item 3), and Stripe returns its own card fee.
  *
- * **Port shape (main, before G-COM-002-1 / #613).** The port on `main` lacks three of SC-3's inputs.
- * The adapter reads each as an optional extension of the port input and **refuses the call before
- * anything is sent** (`PROVIDER_REJECTED`, nothing applied) while it is absent:
+ * **Port shape.** The port requires `payeeReference` on `createCustomerReference` (SC-3 item 1,
+ * G-COM-002-1); the adapter still refuses a malformed one before any send. The port lacks two of
+ * SC-3's inputs (P2-D3, a follow-up). The adapter reads each as an optional extension of the port
+ * input and **refuses the call before anything is sent** (`PROVIDER_REJECTED`, nothing applied)
+ * while it is absent:
  *
- * - `createCustomerReference` needs `payeeReference` (the connected account; SC-3 item 1, made
- *   required by #613);
  * - `capture` needs `platformFee` (SC-3 item 3; the Commerce row that passes it is a hand-off);
  * - a status read by operation id needs `accountReference` (SC-7; its port shape is the plan's).
  *
- * Answers carry the further SC-3 fields the port on `main` does not read yet (`accountReference` on a
- * hosted-fields entry, as #613 requires; `processingFee` on a capture). The port's validators copy
- * only the fields they know, so the extra fields are dropped until the port reads them.
+ * Answers carry `processingFee` on a capture, which the port does not read yet; the port's
+ * validators copy only the fields they know, so it is dropped until P2-D3 lands.
  *
  * **Withheld (fail closed):**
  * - `onboardPayee` until the connected-account configuration is decided (`payeeOnboarding`), which
@@ -74,11 +73,6 @@ import {
  * - `createPayout` and `getPayoutStatus` unless `payouts: 'enabled'` (G-COM-002-8; P2-D10).
  * - No method submits, updates or closes a dispute (SC-11, OD-W6-13); a source scan holds it.
  */
-
-/** SC-3 item 1 (#613 makes it required): the payee's connected account. */
-export type StripeCreateCustomerReferenceInput = CreateCustomerReferenceInput & {
-  readonly payeeReference?: string;
-};
 
 /** SC-3 item 3: the platform fee Commerce computed from the active fee policy version. */
 export type StripeCaptureInput = CaptureInput & { readonly platformFee?: Money };
@@ -402,7 +396,7 @@ export function createStripePaymentProviders(options: StripePaymentProviderOptio
     provider: STRIPE_PROVIDER_NAME,
 
     async createCustomerReference(
-      input: StripeCreateCustomerReferenceInput,
+      input: CreateCustomerReferenceInput,
       context: ProviderCallContext,
     ): Promise<CustomerReferenceAnswer> {
       const operation = 'createCustomerReference';

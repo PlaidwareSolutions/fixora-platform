@@ -61,13 +61,13 @@ export const GOVERNED_VENDOR_SDKS: readonly GovernedVendorSdk[] = Object.freeze(
     ]),
   }),
   // FIX-COM-006 Part 2 (ADR-0021 SC-1, plan P2-D1): the Stripe server SDK, imported only by the
-  // client module of the payments adapter package; no web client names the vendor until the
-  // payment entry (FIX-HO-013) adds its composition module here
+  // client module of the payments adapter package; the one web-client module that names the vendor
+  // is the homeowner app's payment entry port (FIX-HO-013 D-6, hand-off H-2), its composition module
   Object.freeze({
     vendor: 'stripe',
     modulePrefix: 'stripe',
     adapterModule: 'platform/payments-stripe/src/transport.ts',
-    allowedModules: Object.freeze([]),
+    allowedModules: Object.freeze(['apps/homeowner/src/lib/payment/entry.ts']),
   }),
 ]);
 
