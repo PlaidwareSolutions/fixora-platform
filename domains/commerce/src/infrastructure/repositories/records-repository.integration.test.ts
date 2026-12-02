@@ -671,18 +671,34 @@ describe('FIX-COM-001: the record repositories', () => {
     });
   });
 
-  describe('customer payment profile references (OD-W6-18 option A; D-15)', () => {
-    test('one per payer and provider, unique provider customer id, append only', async () => {
+  describe('customer payment profile references (OD-W6-18 option A; D-15; G-COM-002-1)', () => {
+    test('one per payer, provider and payee (ADR-0021 SC-2 A), unique provider customer id, append only', async () => {
       const payer = newId();
+      const payee = newId();
       const reference = await inTx((tx) =>
         profiles.recordProfileReference(tx, {
           payerUserId: payer,
           provider: PROVIDER,
-          providerCustomerReference: 'cus_1',
+          payeeOrganizationId: payee,
+          providerCustomerReference: 'acct_1/cus_1',
         }),
       );
-      expect(await inTx((tx) => profiles.loadProfileReference(tx, payer, PROVIDER))).toEqual(
+      expect(reference.payeeOrganizationId).toBe(payee);
+      expect(await inTx((tx) => profiles.loadProfileReference(tx, payer, PROVIDER, payee))).toEqual(
         reference,
+      );
+      // another payee's account holds another customer of the same payer
+      expect(
+        await inTx((tx) => profiles.loadProfileReference(tx, payer, PROVIDER, newId())),
+      ).toBeUndefined();
+      const other = newId();
+      await inTx((tx) =>
+        profiles.recordProfileReference(tx, {
+          payerUserId: payer,
+          provider: PROVIDER,
+          payeeOrganizationId: other,
+          providerCustomerReference: 'acct_2/cus_1',
+        }),
       );
       expect(
         await refusal(
@@ -690,13 +706,14 @@ describe('FIX-COM-001: the record repositories', () => {
             profiles.recordProfileReference(tx, {
               payerUserId: payer,
               provider: PROVIDER,
-              providerCustomerReference: 'cus_2',
+              payeeOrganizationId: payee,
+              providerCustomerReference: 'acct_1/cus_2',
             }),
           ),
         ),
       ).toEqual({
         code: 'COMMERCE_WRITE_CONFLICT',
-        constraint: 'customer_payment_profile_references_payer_key',
+        constraint: 'customer_payment_profile_references_payer_payee_key',
       });
       expect(
         await refusal(
@@ -704,7 +721,8 @@ describe('FIX-COM-001: the record repositories', () => {
             profiles.recordProfileReference(tx, {
               payerUserId: newId(),
               provider: PROVIDER,
-              providerCustomerReference: 'cus_1',
+              payeeOrganizationId: payee,
+              providerCustomerReference: 'acct_1/cus_1',
             }),
           ),
         ),

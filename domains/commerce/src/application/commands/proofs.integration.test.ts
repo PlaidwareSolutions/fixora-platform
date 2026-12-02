@@ -167,7 +167,7 @@ describe('FIX-COM-005 Part 1: the Commerce failure, concurrency, policy and fall
 
   // ---- fixtures ---------------------------------------------------------------------------------
   async function created(job: Job): Promise<PaymentCommandData> {
-    await inTx((tx) => seedProfile(tx, job.payerUserId, fake.providers.provider));
+    await inTx((tx) => seedProfile(tx, job, fake.providers.provider));
     return (
       await inTx((tx) =>
         app.commands.createPayment(tx, {

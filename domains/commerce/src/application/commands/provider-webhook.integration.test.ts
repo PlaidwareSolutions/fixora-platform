@@ -196,7 +196,7 @@ describe('FIX-COM-004 Part 2: the provider webhook recorder (ProcessProviderWebh
   }
 
   async function created(job: Job, using: CommerceApplication = app) {
-    await inTx((tx) => seedProfile(tx, job.payerUserId, fake.providers.provider));
+    await inTx((tx) => seedProfile(tx, job, fake.providers.provider));
     return (
       await inTx((tx) =>
         using.commands.createPayment(tx, {

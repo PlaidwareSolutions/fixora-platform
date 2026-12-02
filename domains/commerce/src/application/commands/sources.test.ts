@@ -34,6 +34,8 @@ const PROVIDER_CALLERS: ReadonlySet<string> = new Set([
   'commands/provider-sweep.ts',
   // FIX-COM-002 Part 3 (P3-D7): the payout release's advance, run after the person's ask committed
   'commands/payout-advance.ts',
+  // G-COM-002-1 (plan D-2): the card entry's two non-money calls, each in no transaction
+  'commands/payment-entry.ts',
 ]);
 
 /** The index ranges inside the parentheses of every `.transaction(` call. */
@@ -147,7 +149,23 @@ describe('FIX-COM-002: the application layer reaches the provider only outside a
       [...text.matchAll(/\bcallPaymentProvider\s*\(/g)].map(() => name),
     );
     // FIX-COM-002 Part 3 (P3-D7): the payout release's advance is the second send site, held below
-    expect(sends).toEqual(['commands/advance.ts', 'commands/payout-advance.ts']);
+    // G-COM-002-1: the card entry sends two calls that move no money and need no chargeability
+    // check; held below to exactly those two operations
+    expect(sends).toEqual([
+      'commands/advance.ts',
+      'commands/payment-entry.ts',
+      'commands/payment-entry.ts',
+      'commands/payout-advance.ts',
+    ]);
+    const entry = sources.find((s) => s.name === 'commands/payment-entry.ts');
+    if (entry === undefined) throw new Error('scan missed payment-entry.ts');
+    expect(
+      [
+        ...entry.text.matchAll(
+          /callPaymentProvider\(\s*database,\s*providers,\s*\{\s*operation: '(\w+)'/g,
+        ),
+      ].map((m) => m[1]),
+    ).toEqual(['createCustomerReference', 'createPaymentEntry']);
     const advance = sources.find((s) => s.name === 'commands/advance.ts');
     if (advance === undefined) throw new Error('scan missed advance.ts');
     expect(advance.text).toMatch(

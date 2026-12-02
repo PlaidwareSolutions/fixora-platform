@@ -190,11 +190,12 @@ describe('FIX-COM-002 Part 1: the Commerce routes', () => {
     propertyId = String(property.data.property_id);
     await grantHousehold(a(), propertyId, owner.householdId);
     workOrderId = await pricedWorkOrder(1);
-    // the payer's customer reference at the provider (G-COM-002-1: no command creates one yet)
+    // the payee's account at the provider (seen active by onboarding); the payer's customer on it is
+    // made by preparePaymentEntry (G-COM-002-1, ADR-0021 direct charges)
     await sql(
-      `INSERT INTO commerce.customer_payment_profile_references (payer_user_id, provider, provider_customer_reference)
-       VALUES ($1, $2, 'cus_fixture')`,
-      [owner.userId, fake.providers.provider],
+      `INSERT INTO commerce.payee_provider_references (payee_organization_id, provider, provider_payee_reference, recorded_at)
+       VALUES ($1, $2, 'acct_fixture', now())`,
+      [company.id, fake.providers.provider],
     );
   }, 180_000);
   afterAll(async () => {
@@ -232,6 +233,71 @@ describe('FIX-COM-002 Part 1: the Commerce routes', () => {
         ),
       ),
     ).toEqual(deny);
+  });
+
+  test('preparePaymentEntry (G-COM-002-1): a stale sign-in and every non-payer are refused; the payer gets only what card entry needs, on the payee account', async () => {
+    const path = `/payments/${paymentId}/payment-entry`;
+    const deny = answer(await call('preparePaymentEntry', 'POST', path, stranger));
+    expect(deny.status).toBe(403);
+    expect((deny.error as { code: string }).code).toBe('AUTH_FORBIDDEN');
+    for (const who of [member.principal, company.tech.principal, other.admin.principal]) {
+      expect(answer(await call('preparePaymentEntry', 'POST', path, who))).toEqual(deny);
+    }
+    const stale = await call(
+      'preparePaymentEntry',
+      'POST',
+      path,
+      sessionAs(owner.principal, 'stale'),
+    );
+    expect(stale.code).toBe('AUTH_RECENT_SIGN_IN_REQUIRED');
+    const closed = await call('preparePaymentEntry', 'POST', path, owner.principal, {
+      amount: usd(1),
+    });
+    expect(closed.status).toBe(400);
+    expect(fake.scripts.createCustomerReference.callCount).toBe(0);
+    expect(fake.scripts.createPaymentEntry.callCount).toBe(0);
+
+    const validUntil = new Date(Date.now() + 30 * 60_000);
+    fake.scripts.createCustomerReference.script(
+      succeed({ customerReference: 'acct_fixture/cus_fixture', occurredAt: new Date() }),
+    );
+    fake.scripts.createPaymentEntry.script(
+      succeed({
+        kind: 'PROVIDER_HOSTED_FIELDS',
+        entryReference: 'seti_fixture',
+        clientToken: 'seti_fixture_secret_test',
+        accountReference: 'acct_fixture',
+        expiresAt: validUntil,
+      }),
+    );
+    const prepared = await call('preparePaymentEntry', 'POST', path, owner.principal);
+    expect(prepared.status, JSON.stringify(prepared.body)).toBe(201);
+    expect(prepared.headers.get('cache-control')).toMatch(/no-store/);
+    expect(prepared.data).toEqual({
+      payment_id: paymentId,
+      provider: fake.providers.provider,
+      entry: {
+        kind: 'PROVIDER_HOSTED_FIELDS',
+        handle: 'seti_fixture_secret_test',
+        provider_account: 'acct_fixture',
+        url: null,
+        valid_until: validUntil.toISOString(),
+      },
+    });
+    expect(JSON.stringify(prepared.body)).not.toMatch(/cus_fixture|"seti_fixture"/);
+    expect(fake.sentInputs('createCustomerReference')).toEqual([
+      expect.objectContaining({ customerId: owner.userId, payeeReference: 'acct_fixture' }),
+    ]);
+    const profile = await sql(
+      'SELECT provider_customer_reference, payee_organization_id::text AS payee FROM commerce.customer_payment_profile_references WHERE payer_user_id = $1',
+      [owner.userId],
+    );
+    expect(profile).toEqual([
+      { provider_customer_reference: 'acct_fixture/cus_fixture', payee: company.id },
+    ]);
+    // the payment itself is unchanged: entry prepares the card, authorizePayment holds it
+    const read = await call('getPayment', 'GET', `/payments/${paymentId}`, owner.principal);
+    expect(read.data).toMatchObject({ state: 'CREATED' });
   });
 
   test('authorizePayment: an amount from the client is refused; a stale sign-in is refused; the payer is held for the approved price, once per key', async () => {

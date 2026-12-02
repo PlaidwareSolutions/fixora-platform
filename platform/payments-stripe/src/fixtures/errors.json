@@ -1,0 +1,136 @@
+{
+  "_note": "Stripe error bodies by the rows of ADR-0021 SC-8 (FIX-COM-006 Part 2). Messages are placeholders: no mapping reads them.",
+  "card_declined": {
+    "status": 402,
+    "body": {
+      "error": {
+        "type": "card_error",
+        "code": "card_declined",
+        "decline_code": "generic_decline",
+        "message": "fixture message, never read",
+        "payment_intent": {
+          "id": "pi_Fx0000000009",
+          "object": "payment_intent",
+          "status": "requires_payment_method"
+        }
+      }
+    }
+  },
+  "rate_limited": {
+    "status": 429,
+    "body": {
+      "error": {
+        "type": "invalid_request_error",
+        "code": "rate_limit",
+        "message": "fixture message, never read"
+      }
+    }
+  },
+  "invalid_request": {
+    "status": 400,
+    "body": {
+      "error": {
+        "type": "invalid_request_error",
+        "code": "parameter_invalid_integer",
+        "message": "fixture message, never read"
+      }
+    }
+  },
+  "not_found": {
+    "status": 404,
+    "body": {
+      "error": {
+        "type": "invalid_request_error",
+        "code": "resource_missing",
+        "message": "fixture message, never read"
+      }
+    }
+  },
+  "authentication": {
+    "status": 401,
+    "body": {
+      "error": {
+        "type": "invalid_request_error",
+        "message": "fixture message, never read"
+      }
+    }
+  },
+  "permission": {
+    "status": 403,
+    "body": {
+      "error": {
+        "type": "invalid_request_error",
+        "code": "secret_key_required",
+        "message": "fixture message, never read"
+      }
+    }
+  },
+  "conflict": {
+    "status": 409,
+    "body": {
+      "error": {
+        "type": "invalid_request_error",
+        "code": "lock_timeout",
+        "message": "fixture message, never read"
+      }
+    }
+  },
+  "idempotency": {
+    "status": 400,
+    "body": {
+      "error": {
+        "type": "idempotency_error",
+        "message": "fixture message, never read"
+      }
+    }
+  },
+  "server_error": {
+    "status": 500,
+    "body": {
+      "error": {
+        "type": "api_error",
+        "message": "fixture message, never read"
+      }
+    }
+  },
+  "balance_insufficient": {
+    "status": 400,
+    "body": {
+      "error": {
+        "type": "invalid_request_error",
+        "code": "balance_insufficient",
+        "message": "fixture message, never read"
+      }
+    }
+  },
+  "unexpected_state": {
+    "status": 400,
+    "body": {
+      "error": {
+        "type": "invalid_request_error",
+        "code": "payment_intent_unexpected_state",
+        "message": "fixture message, never read"
+      }
+    }
+  },
+  "already_captured": {
+    "status": 400,
+    "body": {
+      "error": {
+        "type": "invalid_request_error",
+        "code": "charge_already_captured",
+        "message": "fixture message, never read"
+      }
+    }
+  },
+  "already_refunded": {
+    "status": 400,
+    "body": {
+      "error": {
+        "type": "invalid_request_error",
+        "code": "charge_already_refunded",
+        "message": "fixture message, never read"
+      }
+    }
+  }
+}

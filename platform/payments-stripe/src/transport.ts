@@ -1,0 +1,228 @@
+import {
+  PROVIDER_INVALID_RESPONSE,
+  PROVIDER_OUTCOME_UNKNOWN,
+  PROVIDER_REJECTED,
+  PROVIDER_UNAVAILABLE,
+  type ProviderFailureCode,
+  providerFailure,
+} from '@fixora/platform-adapters';
+import type { ErrorDefinition } from '@fixora/platform-errors';
+import { PAYMENT_CALL_LEASE_SECONDS } from '@fixora/platform-payments';
+import Stripe from 'stripe';
+
+/**
+ * The Stripe client and the failure mapping (ADR-0021 SC-1, SC-8; ADR-0019 PC-3 to PC-6).
+ *
+ * This is the one module of the repository that imports the Stripe server SDK
+ * (`ARCH_VENDOR_SDK_SINGLE_MODULE`); the adapter and the smoke run reach it only through here.
+ *
+ * - The SDK runs with a pinned API version, `maxNetworkRetries: 0`, no telemetry header (it would
+ *   carry earlier request ids), and a request timeout held below the provider-call lease
+ *   (`STRIPE_REQUEST_TIMEOUT_MS`). `stripe@23` still retries once, whatever that setting, when the
+ *   fetch fails with a top-level `ECONNRESET` or `EPIPE` (it sends the same `Idempotency-Key`). So
+ *   that every send is the one attempt ADR-0019 records, the fetch wrapper replaces every failure
+ *   after the request may have been written by `StripeRequestMaybeSent`, which carries no code: the
+ *   SDK never resends it, and a test pins one fetch per send.
+ * - Its HTTP client is the SDK's fetch client over an injected `fetch`: tests replay recorded
+ *   answers through it, so every request shape is asserted without a network (plan P2-3).
+ * - A connection that failed **before** the request was written (the name did not resolve, the
+ *   connection was refused or never opened) is marked as not sent and becomes `PROVIDER_UNAVAILABLE`;
+ *   a timeout or a connection dropped later is `PROVIDER_OUTCOME_UNKNOWN` (PC-3's strict reading).
+ * - No mapping reads Stripe's free-text message, and no Stripe error, message or request id is
+ *   attached to the failure: only the static provider label and port method (SC-8).
+ */
+
+export const STRIPE_PROVIDER_NAME = 'stripe';
+
+/**
+ * The API version the adapter and the webhook endpoint use (SC-1): the one the pinned SDK
+ * (`stripe@23.1.0`) is generated against. Changing it is a reviewed change with the endpoint's.
+ */
+export const STRIPE_API_VERSION = '2026-10-28.endive';
+
+/**
+ * Plan P2-D5 (ADR-0019 PC-6), engineering constants: one request's timeout, the most requests one
+ * mutating port method makes (`onboardPayee`: the account, then its onboarding link), and the
+ * margin kept for the time between the claim and the send. A test holds
+ * `MAX_REQUESTS_PER_CALL * STRIPE_REQUEST_TIMEOUT_MS + CLAIM_TO_SEND_MARGIN_MS` below the lease.
+ */
+export const STRIPE_REQUEST_TIMEOUT_MS = 30_000;
+export const MAX_REQUESTS_PER_CALL = 2;
+export const CLAIM_TO_SEND_MARGIN_MS = 30_000;
+
+/** The lease the deadline is held below (re-exported for the test that holds it). */
+export const PROVIDER_CALL_LEASE_MS = PAYMENT_CALL_LEASE_SECONDS * 1000;
+
+/** The fetch the adapter sends through: the global one in a deployable, a recorder in tests. */
+export type StripeFetch = (url: string, init: RequestInit) => Promise<Response>;
+
+/** Marks a failure that provably happened before anything was written to the connection. */
+export class StripeRequestNotSent extends Error {
+  constructor() {
+    super('the request to the payment provider was not sent');
+    this.name = 'StripeRequestNotSent';
+  }
+}
+
+/**
+ * Error codes of Node's fetch (undici) and resolver that happen before a byte of the request is
+ * written. Anything else (a reset, a closed socket, a timeout) may come after the send.
+ */
+const NOT_SENT_CODES: ReadonlySet<string> = new Set([
+  'ENOTFOUND',
+  'EAI_AGAIN',
+  'ECONNREFUSED',
+  'ENETUNREACH',
+  'EHOSTUNREACH',
+  'UND_ERR_CONNECT_TIMEOUT',
+]);
+
+function codeOf(value: unknown): string | undefined {
+  if (typeof value !== 'object' || value === null) return undefined;
+  const code = (value as { code?: unknown }).code;
+  return typeof code === 'string' ? code : undefined;
+}
+
+/** True only when every reason the fetch gives is a before-send failure. */
+export function failedBeforeSend(error: unknown): boolean {
+  if (typeof error !== 'object' || error === null) return false;
+  const cause = (error as { cause?: unknown }).cause;
+  const direct = codeOf(error) ?? codeOf(cause);
+  if (direct !== undefined) return NOT_SENT_CODES.has(direct);
+  // happy eyeballs: one reason per address tried
+  const errors = (cause as { errors?: unknown } | undefined)?.errors;
+  return (
+    Array.isArray(errors) &&
+    errors.length > 0 &&
+    errors.every((item) => {
+      const code = codeOf(item);
+      return code !== undefined && NOT_SENT_CODES.has(code);
+    })
+  );
+}
+
+/**
+ * Marks a failure after the request may have been written (a reset, a closed socket). It has no
+ * `code`, so the SDK's retry of a closed connection never fires (one fetch per send).
+ */
+export class StripeRequestMaybeSent extends Error {
+  constructor() {
+    super('the request to the payment provider may have been sent');
+    this.name = 'StripeRequestMaybeSent';
+  }
+}
+
+function classifiedFetch(fetchFn: StripeFetch): StripeFetch {
+  return async (url, init) => {
+    try {
+      return await fetchFn(url, init);
+    } catch (error) {
+      if (failedBeforeSend(error)) throw new StripeRequestNotSent();
+      // the SDK's own timeout aborts the fetch: kept as it is, so the SDK reports its timeout
+      if (error instanceof Error && error.name === 'AbortError') throw error;
+      throw new StripeRequestMaybeSent();
+    }
+  };
+}
+
+/** The SDK client type the adapter names (no other module imports the SDK). */
+export type StripeClient = Stripe;
+
+/** The one Stripe client of a composed adapter. The key never leaves this closure. */
+export function createStripeClient(secretKey: string, fetchFn: StripeFetch): StripeClient {
+  return new Stripe(secretKey, {
+    apiVersion: STRIPE_API_VERSION,
+    maxNetworkRetries: 0,
+    timeout: STRIPE_REQUEST_TIMEOUT_MS,
+    telemetry: false,
+    httpClient: Stripe.createFetchHttpClient(classifiedFetch(fetchFn) as typeof fetch),
+  });
+}
+
+const DEFINITIONS: Readonly<Record<ProviderFailureCode, ErrorDefinition>> = Object.freeze({
+  PROVIDER_UNAVAILABLE,
+  PROVIDER_REJECTED,
+  PROVIDER_OUTCOME_UNKNOWN,
+  PROVIDER_INVALID_RESPONSE,
+});
+
+/** The port failure for `operation`, with the static labels only (no cause: SC-8). */
+export function failure(code: ProviderFailureCode, operation: string): Error {
+  return providerFailure(DEFINITIONS[code], { provider: STRIPE_PROVIDER_NAME, operation });
+}
+
+/** What a Stripe error means for the port (SC-8). */
+export type StripeErrorMeaning =
+  /** A card decline: the provider answered and nothing is held. */
+  | { readonly kind: 'CARD_DECLINED'; readonly paymentIntentId: string | null }
+  /** The account's balance cannot cover a payout (SC-7): an answer, not a failure. */
+  | { readonly kind: 'BALANCE_INSUFFICIENT' }
+  /** The object a read names does not exist on that account: not proof of anything (PC-5). */
+  | { readonly kind: 'NOT_FOUND' }
+  | { readonly kind: 'FAILURE'; readonly code: ProviderFailureCode };
+
+function field(value: unknown, key: string): unknown {
+  return typeof value === 'object' && value !== null
+    ? (value as Record<string, unknown>)[key]
+    : undefined;
+}
+
+/**
+ * SC-8, by HTTP status, Stripe's error type and code only, never its message:
+ *
+ * | Stripe answer | Meaning |
+ * | --- | --- |
+ * | a connection failure before the send | `PROVIDER_UNAVAILABLE` |
+ * | a timeout, a connection dropped after the send | `PROVIDER_OUTCOME_UNKNOWN` |
+ * | `idempotency_error` (any status), `409` | `PROVIDER_OUTCOME_UNKNOWN` |
+ * | `400` `payment_intent_unexpected_state`, `charge_already_captured`, `charge_already_refunded` | `PROVIDER_OUTCOME_UNKNOWN` (an earlier send of the same intent may have acted) |
+ * | `429` | `PROVIDER_UNAVAILABLE` |
+ * | `402` `card_error` | a decline (an answer for `authorize` and `adjustAuthorization`) |
+ * | `400` `balance_insufficient` | a declined payout (an answer for `createPayout`) |
+ * | `404` | not found (a read), else `PROVIDER_REJECTED` |
+ * | `400`, `401`, `402` (not a card), `403` | `PROVIDER_REJECTED` |
+ * | `5xx`, anything else, anything thrown that is not a Stripe error | `PROVIDER_OUTCOME_UNKNOWN` |
+ */
+const STATE_CODES: ReadonlySet<string> = new Set([
+  'payment_intent_unexpected_state',
+  'charge_already_captured',
+  'charge_already_refunded',
+]);
+
+export function meaningOf(error: unknown): StripeErrorMeaning {
+  if (!(error instanceof Stripe.errors.StripeError)) {
+    return { kind: 'FAILURE', code: 'PROVIDER_OUTCOME_UNKNOWN' };
+  }
+  if (error.type === 'StripeConnectionError') {
+    return {
+      kind: 'FAILURE',
+      code:
+        error.detail instanceof StripeRequestNotSent
+          ? 'PROVIDER_UNAVAILABLE'
+          : 'PROVIDER_OUTCOME_UNKNOWN',
+    };
+  }
+  const status = error.statusCode;
+  if (error.rawType === 'idempotency_error' || error.type === 'StripeIdempotencyError') {
+    return { kind: 'FAILURE', code: 'PROVIDER_OUTCOME_UNKNOWN' };
+  }
+  if (status === 409) return { kind: 'FAILURE', code: 'PROVIDER_OUTCOME_UNKNOWN' };
+  // the object is not in the state the call needs: on a capture or a refund this is also what an
+  // earlier send that did act looks like (a key Stripe has pruned), so it proves nothing applied
+  if (status === 400 && error.code !== undefined && STATE_CODES.has(error.code)) {
+    return { kind: 'FAILURE', code: 'PROVIDER_OUTCOME_UNKNOWN' };
+  }
+  if (status === 429) return { kind: 'FAILURE', code: 'PROVIDER_UNAVAILABLE' };
+  if (status === 402 && error.rawType === 'card_error') {
+    const id = field(error.payment_intent, 'id');
+    return { kind: 'CARD_DECLINED', paymentIntentId: typeof id === 'string' ? id : null };
+  }
+  if (status === 400 && error.code === 'balance_insufficient') {
+    return { kind: 'BALANCE_INSUFFICIENT' };
+  }
+  if (status === 404) return { kind: 'NOT_FOUND' };
+  if (status === 400 || status === 401 || status === 402 || status === 403) {
+    return { kind: 'FAILURE', code: 'PROVIDER_REJECTED' };
+  }
+  return { kind: 'FAILURE', code: 'PROVIDER_OUTCOME_UNKNOWN' };
+}
