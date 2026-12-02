@@ -1,0 +1,87 @@
+# FIX-VS-009 - Implementation Plan (Operations exception handling, Part 1)
+
+**Requirement:** `docs/requirements/wave-8/FIX-VS-009.md` (Wave 8, sequence 24 of 30, P0; owner `operations`). **Review tier: HIGH** (section 1).
+**Branch:** `claude/project-thread-jha3lg-b` from `origin/main` (2026-12-02).
+**Delivery in parts (as FIX-VS-003 to FIX-VS-005):** Part 1, the server-side proof in CI against real PostgreSQL and Redis, in two steps: **Part 1a** (this branch) proves every leg the merged code can carry; **Part 1b** adds the resolution legs of the three named sources once FIX-OPS-006 (manual actions with recorded input) merges. Part 2, the browser and Staging run behind Cloudflare Access (section 8 is its checklist; it needs FIX-SEC-005 Part 3, FIX-OPSW-006 and the OD-W8-13 owner actions). **The requirement stays IN PROGRESS after Part 1**; Part 2 sets DONE.
+**Decision rule:** the owner's standing rule (take the recommended option on every decision that is not Production, spend, an owner-only value or irreversible). No founder, legal or commercial value is set or invented; every policy version in the proof is a test fixture authored through Trust & Risk's own commands (the FIX-VS-004 shapes).
+
+## 1. Tier
+
+HIGH. Part 1 adds integration suites and this plan only (no route, command, consumer, migration, permission or event), but the slice proves staff authority over other domains' records through a manual action, a section 13.3 HIGH trigger (authorization and audit across domains). Three review lenses: authorization and duty, exactly-once and failure semantics, evidence and data hygiene.
+
+## 2. Understanding (facts read on `main`, 2026-12-02)
+
+- **Intake (FIX-OPS-004 Part A1, merged):** the worker's Operations case intake consumes `MANUAL_DISPATCH_REQUIRED` (kind `DISPATCH`, subject `SERVICE_REQUEST`), `CREDENTIAL_REJECTED` and `CREDENTIAL_EXPIRED` (kind `CREDENTIAL`, subject `TECHNICIAN` or `CONTRACTOR`), `NOTIFICATION_FAILED` with `escalate` (kind `NOTIFICATION_FAILURE`, subject `NOTIFICATION`) and `SAFETY_ESCALATED` (kind `SAFETY`). One case per subject and kind (OD-W8-14 A); every signal is recorded; the case is routed to its queue in the creating transaction (`QueueRouting`). `apps/worker/src/operations-intake.integration.test.ts` proves each signal from an appended envelope; nothing yet proves it from the real producer's command.
+- **Manual actions (FIX-OPS-002 Part 2, merged):** three kinds with ports: `DISPATCH_TAKEOVER` (Fulfillment `takeOverServiceRequest`, `SERVICE_REQUEST`, only from `ASSIGNED` or `SCHEDULED`), `REJECTION_PATH_CONFIRM` and `WORK_ORDER_STAFF_CLOSE` (Service Execution, `WORK_ORDER`). Propose, authorize, execute; the claim (`EXECUTING`) commits before the port call; `APPLIED` -> `SUCCEEDED`, a non-retryable owning refusal -> `REJECTED` with the owning code; a timeout or unknown answer leaves it `EXECUTING` (`MANUAL_ACTION_PORT_TIMEOUT_MS`). `ops_agent` holds the three keys (founder round 34); execute also needs the owning key and a recent sign-in.
+- **Gap found while planning (decided 2026-12-02, G-OPS-002-4 A):** the three named sources are resolved by commands that need input (Fulfillment `assignTechnician` names a technician; Supply `verifyCredential` / `rejectCredential` take a decision; a failed notice needs a re-send). No kind carries input, so no manual action can resolve them today. FIX-OPS-006 adds them; FIX-VS-009 depends on it.
+- **Test harness:** `startIdentityApi` composes the real Operations routes with the real ports (`switchablePorts`: each port replaceable per kind and counted, FIX-OPS-005 D-9) and an optional port timeout.
+
+## 3. "Set by the plan" decisions
+
+| ID | Section | Decision | Alternatives rejected |
+| --- | --- | --- | --- |
+| D-1 | Where Part 1 lives | One suite `apps/api/src/vs-009-operations-exceptions.integration.test.ts` over `startIdentityApi` (real pipeline, real `Authorizer`, real Fulfillment, Supply, Engagement and Operations applications) and a real `fixora-worker` child process over real PostgreSQL and Redis (the FIX-VS-005 shape), under `pnpm test:integration` | A worker-only suite (no staff routes) |
+| D-2 | Sources from real producers | Each failure is produced by its owning domain's own command or job, never an appended envelope: matching that finds no candidate (`MANUAL_DISPATCH_REQUIRED`), a staff credential rejection (`CREDENTIAL_REJECTED`), a notice whose delivery fails with escalation (`NOTIFICATION_FAILED`, the FIX-VS-010 fake email provider set to fail) | Envelopes appended by the test (already proved by FIX-OPS-004) |
+| D-3 | One case per source | Each source opens exactly one case in its queue, with one signal record and one `OPS_CASE_CREATED`; the correlation id of the producing request reaches the case's audit and outbox rows | |
+| D-4 | Duplicates | Redelivery through the real pipeline (the FIX-VS-005 D-7 technique): the same event as a new job and with the processed marker deleted; and a second failure of the same subject: one case, a second signal record on it, no second `OPS_CASE_CREATED` | One delivery only |
+| D-5 | A person takes the case | An `ops_agent` (synthetic) assigns the case to themselves through `POST /manage/ops/cases/{id}/assign`; the case moves `OPEN -> ASSIGNED`, audited | |
+| D-6 | Refused action (Part 1a) | On the `DISPATCH` case: `DISPATCH_TAKEOVER` proposed, authorized and executed against the request, which is in `MANUAL_DISPATCH` (not `ASSIGNED` or `SCHEDULED`): Fulfillment refuses, the action is `REJECTED` with the owning code, the request row and its version are unchanged, no Fulfillment event, the case stays open and shows the refused action in its history | A fake refusing port (would not prove the owning rule) |
+| D-7 | Timeout (Part 1a) | The `DISPATCH_TAKEOVER` port replaced (D-9 of FIX-OPS-005) by one that never answers, with the harness's short port timeout: the action stays `EXECUTING`, unresolved is counted and logged at error level, nothing in Fulfillment changes; restoring the port does not resume it (a person reconciles, G-OPS-003-3) | |
+| D-8 | Forced failure of the owning command | D-6 is the forced failure on the slice's own case (acceptance criterion 3); Part 1b adds a credential decision refused because the credential moved between proposal and execution (`VERSION_CONFLICT`, record unchanged) | A database fault (proves the platform, not the rule) |
+| D-9 | Resolution legs (Part 1b, after FIX-OPS-006) | `DISPATCH`: a dispatch assign naming an eligible technician, the request assigned, the case resolved. `CREDENTIAL`: a credential verify or reject with its decision, the case resolved. `NOTIFICATION_FAILURE`: the re-send (or FIX-OPS-006's recorded alternative), the case resolved. Each through the owning command, audited in both domains, the owning event once | Resolving the cases without an action (would not meet the exit gate) |
+| D-10 | Authorization | Each actor through its own session. Negative: a homeowner, a technician and a contractor administrator on the case and action routes; an `ops_agent` without the owning key on execute (403, action stays `AUTHORIZED`); a stale sign-in on execute (401 `AUTH_RECENT_SIGN_IN_REQUIRED`) | Re-proving the FIX-OPS-005 matrix |
+| D-11 | No table edits | The suite writes rows only for its synthetic identities and fixture policy versions (the FIX-VS-004 harness helpers); every state change after setup is a command through a route or the worker; a final check compares each touched record's audit trail with its commands | |
+| D-12 | Evidence | Every step recorded by `act()` or `note()` (number, scenario, step, actor, operation, status, code, outcome, time, correlation id), printed by the last test and written to `VS009_EVIDENCE_FILE` when set (the FIX-VS-005 D-10 shape) | |
+| D-13 | Status | IN PROGRESS on `main` after Part 1a and 1b; Part 2 sets DONE | |
+
+## 4. Acceptance criteria to tests
+
+| Criterion | Test | Part |
+| --- | --- | --- |
+| CI run of every confirmed source passes, including duplicate delivery and a refused action | D-2 to D-7 for the three sources (intake, duplicates, take, refused takeover, timeout); D-9 resolutions | 1a and 1b |
+| Staging run through the Operations screens with real sign-in behind Cloudflare Access | not here (section 8) | 2 |
+| A forced failure of the owning command leaves the record unchanged and the action `FAILED` or `REJECTED`, visible to the person | D-6 (and D-8 in 1b); the history read shows it | 1a, 1b, again in 2 |
+| Completion record lists sources proved, sources handed on, staff-script legs retired | section 7 now; the record at Part 2 | 1 and 2 |
+
+## 5. Open decisions and gaps (nothing invented)
+
+| ID | State here |
+| --- | --- |
+| OD-W8-04 | Duties as built (`STANDARD` for the three kinds); FIX-OPS-006 sets the new kinds' duties from OD-W8-04 and OD-W8-17 |
+| OD-W8-13 | Owner actions for Staging (hostname, Cloudflare Access, allow-lists): Part 2 only |
+| OD-W8-14 | Decided A: one case per subject and kind (D-4 proves it) |
+| OD-W8-27 | Part 2: no staff-script step for legs whose screens exist |
+| G-OPS-002-4 | Decided A (2026-12-02): FIX-OPS-006; Part 1b waits for it |
+| G-OPS-003-3 | A timed-out action waits for a person (D-7 proves it stays `EXECUTING`) |
+
+## 6. Test matrix (Part 1a)
+
+| # | Scenario | Expectation |
+| --- | --- | --- |
+| 1 | Matching finds no candidate | `MANUAL_DISPATCH_REQUIRED` once; one `DISPATCH` case in its queue |
+| 2 | Staff rejects a credential | `CREDENTIAL_REJECTED` once; one `CREDENTIAL` case |
+| 3 | A notice fails with escalation | `NOTIFICATION_FAILED` once; one `NOTIFICATION_FAILURE` case |
+| 4 | Each event redelivered (new job; marker deleted) and a second failure of the same subject | one case each; signals recorded; no second `OPS_CASE_CREATED` |
+| 5 | `ops_agent` takes each case | `ASSIGNED`, audited |
+| 6 | Takeover on the `MANUAL_DISPATCH` request | `REJECTED` with Fulfillment's code; request unchanged; case open; history shows it |
+| 7 | Takeover port never answers | `EXECUTING`; unresolved logged; nothing changed |
+| 8 | Negative actors (D-10) | refused, nothing written |
+| 9 | Evidence table | every step has a correlation id; the cases' audit and outbox rows carry it |
+
+## 7. Sources proved and handed on (completion record draft)
+
+- Proved in Part 1 (once 1b lands): `MANUAL_DISPATCH_REQUIRED`, `CREDENTIAL_REJECTED`, `NOTIFICATION_FAILED`. Intake-only in Part 1a: the three, plus the refused and timed-out action legs.
+- Handed on: payment and claim exceptions (FIX-OPSW-008, 009; Wave 6 producers), `SAFETY_ESCALATED` (a safety case has no resolving manual action in Wave 8).
+- Staff-script legs retired: listed at Part 2 (OD-W8-27).
+
+## 8. Part 2 checklist (Staging; for the owner session)
+
+1. Owner actions OD-W8-13 done (hostname, Cloudflare Access, allow-lists); FIX-SEC-005 Part 3 live.
+2. Synthetic Staging identities: a homeowner, a technician with a credential to reject, an `ops_agent` with two factors, a second staff member where a duty needs one.
+3. Each Part 1 scenario through the Operations screens (queue dashboard, case, manual action) with real sign-in; no staff-script step where a screen exists.
+4. A forced failure of the owning command, visible to the person on the action history.
+5. Evidence: correlation ids through the API log, the audit and outbox rows; test data cleaned as the run sheet says.
+
+## 9. Completion record
+
+Filled in when built.
