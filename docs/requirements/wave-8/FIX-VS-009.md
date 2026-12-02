@@ -1,6 +1,6 @@
 # FIX-VS-009 - Operations exception handling
 
-**Status:** READY
+**Status:** IN PROGRESS
 **Wave:** 8 - Operations Hardening
 **Sequence:** 24 of 30 (approved, founder round 23 (2026-11-27); see `docs/execution/wave-8/execution-sequence.md`). Two parts: CI, then browsers and Staging with real sign-in.
 **Priority:** P0
