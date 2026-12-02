@@ -77,6 +77,8 @@ describe('the analytics words and rules (FIX-MGMT-011 D-4 to D-8)', () => {
     expect(minimumText(null)).toBe(WITHHELD_STANDING_TEXT);
     expect(minimumText(null)).toContain('withheld until the owner names');
     expect(minimumText(10)).toContain('at least 10');
+    // the minimum alone is not a guarantee (OD-INT-002-02 is open): the words promise none
+    expect(minimumText(10)).not.toMatch(/cannot|never|guarantee/);
   });
 
   it('a place is a service region, a market or all markets, and never finer', () => {

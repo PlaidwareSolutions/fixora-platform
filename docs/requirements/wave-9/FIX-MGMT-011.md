@@ -69,7 +69,7 @@ None.
 
 ## Data Changes
 
-None (client only).
+None in the client. The server gains one read (`listAnalyticsCatalog`, plan D-2) and no table or migration.
 
 ## Idempotency, Concurrency, Audit, Observability, Security, Ops Fallback
 

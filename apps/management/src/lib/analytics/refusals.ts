@@ -61,7 +61,7 @@ const OWN_COPY: Readonly<Record<AnalyticsRefusalId, RefusalCopy>> = Object.freez
   },
   projection_not_found: {
     title: 'Those counts do not exist yet',
-    body: 'They are created when the first counted event is recorded. What is shown was read again.',
+    body: 'They are created when the scheduled calculation first runs. What is shown was read again.',
   },
   metric_up_to_date: {
     title: 'Every listed version of this metric is already recorded',

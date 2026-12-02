@@ -15,7 +15,8 @@ import { ADMIN_ME, ME_ID, type Recorded } from './geography-stub';
  * (`AUTH_RECENT_SIGN_IN_REQUIRED` while `recentSignIn` is false) and idempotency. Anything else the
  * screens send, a model evaluation above all, is a violation a test asserts is empty. Not modelled,
  * because no test depends on it: the scheduled jobs that compute values and end a rebuild, and
- * pages beyond the first. Rule R-1: stubs only.
+ * pages beyond the first. The stub stores values of a service region so that the region table is
+ * exercised; the server computes none today (G-INT-004-3). Rule R-1: stubs only.
  */
 
 const NIL = '00000000-0000-4000-8000-000000000000';
@@ -31,10 +32,12 @@ const KEYS = [
   'analytics-projection.rebuild',
 ];
 const data = (ADMIN_ME.body as { data: Record<string, unknown> }).data;
-const me = (permissions: readonly string[]): MeAnswer => ({
+export const analyticsMe = (permissions: readonly string[]): MeAnswer => ({
   status: 200,
   body: { data: { ...data, user_id: ME_ID, permissions }, meta: {} },
 });
+
+const me = analyticsMe;
 
 export const ANALYTICS_ME = me(KEYS);
 /** Reads the analytics, may change nothing. */

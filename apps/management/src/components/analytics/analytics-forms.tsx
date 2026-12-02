@@ -293,7 +293,7 @@ export function DefineForm({
     <ReasonCommand<AnalyticsMetricDefinitionResponse>
       context={context}
       id="define-metric"
-      scope={metric.metric_key}
+      scope={`${metric.metric_key}:${String(next.definition_version)}`}
       reportAs="define_analytics_metric"
       operation="defineAnalyticsMetric"
       title={`Record version ${String(next.definition_version)}`}
@@ -306,18 +306,19 @@ export function DefineForm({
             {kindWords(next.value_kind).toLowerCase()}, <Events version={next} />.
           </p>
           <p>
-            A recorded version is never edited or removed. Figures are worked out for it from then
-            on, by the scheduled job
+            A recorded version is never edited or removed. The scheduled calculation works out its
+            figures, only while the counts are up to date, for each closed day the platform still
+            holds events for
             {recorded === undefined
               ? '.'
-              : `, and the figures of version ${String(recorded)} stay as they are.`}
+              : `. The figures of version ${String(recorded)} are kept, and this page then shows those of the new version only.`}
           </p>
         </>
       }
       send={(reason) => defineMetric(context.deps, metric.metric_key, recorded, reason)}
       done={(data) => ({
         title: 'The version was recorded',
-        detail: `Version ${String(data.metric_definition.definition_version)} of ${metricWords(data.metric_definition.metric_key)} is recorded. Its figures appear after the next scheduled calculation.`,
+        detail: `Version ${String(data.metric_definition.definition_version)} of ${metricWords(data.metric_definition.metric_key)} is recorded. Its figures are worked out by the scheduled calculation while the counts are up to date.`,
       })}
     />
   );
@@ -327,9 +328,12 @@ export function DefineForm({
 export function RebuildForm({
   context,
   projection,
+  onStarted,
 }: {
   readonly context: AnalyticsFormContext;
   readonly projection: AnalyticsCatalogProjection & { readonly version: number };
+  /** The server has deleted the figures: the screen stops showing the ones it read (review m-5). */
+  readonly onStarted: () => void;
 }) {
   return (
     <ReasonCommand<AnalyticsProjectionCommandResponse>
@@ -359,10 +363,13 @@ export function RebuildForm({
           reason,
         )
       }
-      done={(data) => ({
-        title: 'The rebuild was started',
-        detail: `The counts are now ${projectionStateWords(data.projection.state).toLowerCase()}. No figure is shown until the rebuild ends.`,
-      })}
+      done={(data) => {
+        onStarted();
+        return {
+          title: 'The rebuild was started',
+          detail: `The counts are now ${projectionStateWords(data.projection.state).toLowerCase()}. No figure is shown until the rebuild ends.`,
+        };
+      }}
     />
   );
 }

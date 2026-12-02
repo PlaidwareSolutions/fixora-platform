@@ -8,7 +8,7 @@
 ## 1. What exists on `main` (verified)
 
 - Six staff routes under `/api/v1/manage/analytics` (FIX-INT-002, FIX-INT-005): `getAnalyticsMetric`, `getAnalyticsGeoDensity`, `getAnalyticsDashboardProjection` (key `analytics.read`), `defineAnalyticsMetric` (`analytics-metric.define`), `rebuildAnalyticsProjection` (`analytics-projection.rebuild`) and `getModelEvaluation` (`analytics-evaluation.read`). Every key is held by `platform_admin` only. Both commands are staff power actions.
-- The metric list is code (`METRIC_CATALOG`, OD-W9-13 A): five event-count metrics, each one version, with no target, band or colour. One projection, `OPERATIONAL_EVENT_COUNTS`, made by the worker with the first counted event.
+- The metric list is code (`METRIC_CATALOG`, OD-W9-13 A): five event-count metrics, each one version, with no target, band or colour. One projection, `OPERATIONAL_EVENT_COUNTS`, made by the worker when a consumer or a scheduled job first runs.
 - Every count is a `DisplayedValue` the server decides: `WITHHELD` while the owner has not named the minimum group size (`null` on main: every value withheld), `WITHHELD` below it, and `WITHHELD` when its projection is not `CURRENT`. Nothing finer than a service region exists.
 - A rebuild deletes every fact and value and re-derives only what the canonical event source still holds (30 days, G-INT-004-1).
 - **No route lists the metrics or the projection** (finding F-1): `getAnalyticsMetric` answers 404 for a listed metric with no recorded version, and a screen would have to hold the keys itself.
@@ -56,4 +56,18 @@
 
 ## 6. Independent review (HIGH, with a security read)
 
-Recorded below when done.
+An independent reviewer read the three commits on 2026-12-02. No privacy or authorization defect: the added read carries no count, person or place and is authorised and tested as the other analytics reads; the client prints no withheld number, fails closed and does no arithmetic; the commands send the versions the server expects.
+
+| Finding | Resolution |
+| --- | --- |
+| M-1 DONE without its ledger row and sync | Row added and report synced in the completing pull request |
+| m-1 Copy promised more than the minimum gives (OD-INT-002-02 open) | The promise removed; the README names the open question |
+| m-2 "No counted event" untrue for missing counts | Now "the scheduled calculation has not run" |
+| m-3 Out-of-date counts unexplained | The notice says they stay so until rebuilt |
+| m-4 "Figures appear after the next calculation" inexact | Statement and outcome say: only while the counts are up to date, for each closed day still held |
+| m-5 Figures stayed on screen after a rebuild started | Hidden as soon as the command answers, also when the re-read fails (browser test) |
+| m-6 Older version's figures unreachable; draft key without the version | Statement says the page then shows the new version only; draft keyed by version; G-MGMT-011-4 extended |
+| m-7 Test gaps | Single-key holders tested; leak checks read the markup; the counts moved between the two reads; the stub's region rows cross-referenced to G-INT-004-3 |
+| Nits | "Data Changes" corrected; the cell title and row headers left (G-MGMT-011-3) |
+
+The marketplace-health half of the title is not delivered: platform health has no staff read (G-MGMT-011-1). The acceptance criteria were set by this plan, as the requirement directs.

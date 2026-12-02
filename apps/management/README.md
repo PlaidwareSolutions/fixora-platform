@@ -224,7 +224,8 @@ version, its figures by period and place (`getAnalyticsMetric`) and per service 
 (`getAnalyticsGeoDensity`, the finest place a figure exists for). A figure is printed only when the
 server marks it shown; otherwise the cell says why it is withheld, and while the owner has not named
 the minimum group size (OD-W9-15) every figure is withheld and a standing notice says so. The screen
-works out no total, average or percentage, so nothing shown can reveal a withheld cell. A holder of
+works out no total, average or percentage of its own; whether shown figures can still reveal a
+withheld one is the server's open question (OD-INT-002-02). A holder of
 `analytics-metric.define` records the next listed version of a metric (`defineAnalyticsMetric`;
 nothing is typed but the reason), and a holder of `analytics-projection.rebuild` starts a rebuild of
 the counts (`rebuildAnalyticsProjection`; the statement says that figures older than the 30 days of

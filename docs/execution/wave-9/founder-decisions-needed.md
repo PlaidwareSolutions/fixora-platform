@@ -696,5 +696,7 @@ Raised by `docs/implementation/FIX-MGMT-011-plan.md`. No founder value is set.
 
 - **Question.** None for the founder. The three value reads answer one page (50, at most 100) with `has_more` and no cursor.
 - **Blocks.** Nothing while every figure is withheld.
-- **Placeholder.** The screen says when only the newest are shown. Closing it: a cursor on the three reads (an Intelligence change), then "show older".
+- **Placeholder.** The screen says when only the newest are shown. The metric page shows the figures of the newest recorded version only; no metric has a second version today. Closing it: a cursor on the three reads (an Intelligence change), then "show older" and a version choice.
+
+Related, already registered: G-INT-004-3 (values are per market only, so "By service region" lists nothing until an event carries a region) and OD-INT-002-02 (whether shown figures may reveal a withheld one; the screen adds no arithmetic and makes no promise).
 

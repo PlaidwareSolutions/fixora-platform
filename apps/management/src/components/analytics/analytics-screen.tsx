@@ -54,12 +54,17 @@ function Counts({
   context,
   canRebuild,
   kindOf,
+  cleared,
+  onStarted,
 }: {
   readonly projection: AnalyticsCatalogProjection;
   readonly board: AnalyticsDashboardProjectionResponse | undefined;
   readonly context: AnalyticsFormContext | undefined;
   readonly canRebuild: boolean;
   readonly kindOf: (metricKey: string, version: number | undefined) => string;
+  /** A rebuild was started from this read: its figures are deleted on the server (review m-5). */
+  readonly cleared: boolean;
+  readonly onStarted: () => void;
 }) {
   // the read of the counts themselves is the newer of the two
   const state = board?.state ?? projection.state;
@@ -78,7 +83,11 @@ function Counts({
         <dt>Since</dt>
         <dd>{at(changed)}</dd>
       </dl>
-      {board === undefined ? null : board.served_as_current ? (
+      {cleared ? (
+        <p className="notice" data-testid="counts-cleared">
+          A rebuild was started: the figures read before it are no longer shown.
+        </p>
+      ) : board === undefined ? null : board.served_as_current ? (
         <ValueTable
           testId="newest-figures"
           caption="The newest figures of every metric, newest period first"
@@ -89,10 +98,21 @@ function Counts({
       ) : (
         <p className="notice" data-testid="counts-not-current">
           No figure is shown while the counts are {projectionStateWords(state).toLowerCase()}.
+          {state === 'STALE'
+            ? ' They stay out of date until they are rebuilt: an event arrived late for a day already worked out.'
+            : ''}
         </p>
       )}
-      {context === undefined || !canRebuild || !mayRebuild(state) || version === null ? null : (
-        <RebuildForm context={context} projection={{ ...projection, state, version }} />
+      {context === undefined ||
+      cleared ||
+      !canRebuild ||
+      !mayRebuild(state) ||
+      version === null ? null : (
+        <RebuildForm
+          context={context}
+          projection={{ ...projection, state, version }}
+          onStarted={onStarted}
+        />
       )}
     </section>
   );
@@ -162,6 +182,8 @@ export function AnalyticsScreen() {
   );
   const [outcome, setOutcome] = useState<Outcome<AnalyticsRefusal> | undefined>(undefined);
   const [blocked, setBlocked] = useState<AnalyticsRefusal | undefined>(undefined);
+  // the read a rebuild was started from; a newer read is a new object and shows what it holds
+  const [rebuiltFrom, setRebuiltFrom] = useState<AnalyticsView | undefined>(undefined);
 
   useEffect(() => {
     reporter.report({ kind: 'funnel', name: 'analytics_opened', route: ROUTE });
@@ -250,6 +272,10 @@ export function AnalyticsScreen() {
               context={context}
               canRebuild={canRebuild}
               kindOf={kindOf}
+              cleared={rebuiltFrom === view}
+              onStarted={() => {
+                setRebuiltFrom(view);
+              }}
             />
           ))}
           <Metrics view={view} />

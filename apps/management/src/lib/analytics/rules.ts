@@ -23,7 +23,7 @@ export const WITHHELD_STANDING_TEXT =
 export function minimumText(minimum: number | null): string {
   return minimum === null
     ? WITHHELD_STANDING_TEXT
-    : `A figure is shown only when each count it is made of is at least ${String(minimum)}. A smaller one is withheld, so that it cannot point to one household.`;
+    : `A figure is shown only when each count it is made of is at least ${String(minimum)}. A smaller one is withheld. These pages add no arithmetic of their own.`;
 }
 
 const METRIC_WORDS: Readonly<Record<string, string>> = Object.freeze({
@@ -62,7 +62,7 @@ type ProjectionState = AnalyticsCatalogProjection['state'];
 
 export const projectionStateWords = (state: ProjectionState): string =>
   state === null
-    ? 'Not created yet: no counted event has been recorded'
+    ? 'Not created yet: the scheduled calculation has not run'
     : state === 'PENDING'
       ? 'Waiting for its first build'
       : state === 'CURRENT'

@@ -6,6 +6,7 @@ import {
   AnalyticsStub,
   NO_ANALYTICS_ME,
   PROJECTION,
+  analyticsMe,
 } from '../analytics-stub';
 import {
   type MeAnswer,
@@ -92,8 +93,11 @@ async function confirm(page: Page, id: string, outcome: string | RegExp): Promis
 const figures = (page: Page, table: string): Promise<string[]> =>
   page.getByTestId(table).getByTestId('figure').allTextContents();
 
-const mainText = async (page: Page): Promise<string> =>
-  (await page.locator('main').textContent()) ?? '';
+/** The text and every attribute: a withheld count in a title or a data attribute is a leak too. */
+const mainText = async (page: Page): Promise<string> => {
+  const main = page.locator('main');
+  return `${(await main.textContent()) ?? ''}\n${await main.innerHTML()}`;
+};
 
 test.describe('the analytics screens (FIX-MGMT-011)', () => {
   test('as main composes it every figure is withheld: the list, the state of the counts and no number (AC-1); axe', async ({
@@ -123,7 +127,7 @@ test.describe('the analytics screens (FIX-MGMT-011)', () => {
     await expect(page.locator('[data-shown="yes"]')).toHaveCount(0);
     const text = await mainText(page);
     for (const number of STORED) expect(text, number).not.toContain(number);
-    expect(text).not.toMatch(/%|average|total/i);
+    expect((await page.locator('main').textContent()) ?? '').not.toMatch(/%|average|total/i);
     // the only control is the reason of the rebuild
     expect(
       await page
@@ -176,7 +180,7 @@ test.describe('the analytics screens (FIX-MGMT-011)', () => {
     const text = await mainText(page);
     // the counts below the minimum (3; 2 of 5120) are nowhere, and nothing is worked out
     expect(text).not.toContain('5120');
-    expect(text).not.toMatch(/%|average|total/i);
+    expect((await page.locator('main').textContent()) ?? '').not.toMatch(/%|average|total/i);
     const places = await page
       .getByTestId('newest-figures')
       .locator('tbody tr td:nth-child(3)')
@@ -200,7 +204,7 @@ test.describe('the analytics screens (FIX-MGMT-011)', () => {
     await page.goto(HOME);
     await homeReady(page, 'STALE');
     await expect(page.getByTestId('counts-not-current')).toContainText(
-      'No figure is shown while the counts are out of date',
+      'No figure is shown while the counts are out of date. They stay out of date until they are rebuilt',
     );
     await expect(page.getByTestId('newest-figures')).toHaveCount(0);
     await axe(page);
@@ -245,7 +249,7 @@ test.describe('the analytics screens (FIX-MGMT-011)', () => {
     await expect(page.locator('#define-metric-reason')).toHaveValue('');
     const second = await review(page, 'define-metric', 'Meaning changed in review');
     await expect(second).toContainText('This records version 2 of');
-    await expect(second).toContainText('the figures of version 1 stay as they are');
+    await expect(second).toContainText('The figures of version 1 are kept');
     await confirm(page, 'define-metric', 'Version 2 of Manual dispatches is recorded');
     expect(analytics.commands()[1]?.body).toEqual({
       expected_version: 1,
@@ -317,9 +321,31 @@ test.describe('the analytics screens (FIX-MGMT-011)', () => {
     await expect(page.getByText('The analytics could not be read again')).toHaveCount(0);
     await expect(trigger(page, 'rebuild-projection')).toBeEnabled();
 
+    // the re-read after the rebuild fails: the figures read before it are still not shown (m-5)
+    stubs.handler = (request) =>
+      request.method === 'GET'
+        ? {
+            status: 503,
+            body: {
+              error: {
+                code: 'DATABASE_UNAVAILABLE',
+                message: 'SERVER PROSE',
+                retryable: true,
+                details: {},
+              },
+            },
+          }
+        : answer(request);
     await trigger(page, 'rebuild-projection').click();
     await confirm(page, 'rebuild-projection', 'The rebuild was started');
+    await expect(page.getByText('The analytics could not be read again')).toBeVisible();
+    await expect(page.getByTestId('counts-cleared')).toBeVisible();
+    await expect(page.getByTestId('newest-figures')).toHaveCount(0);
+    await expect(panel(page, 'rebuild-projection')).toHaveCount(0);
+    stubs.handler = answer;
+    await page.getByRole('button', { name: READ_ALL }).click();
     await homeReady(page, 'REBUILDING');
+    await expect(page.getByTestId('counts-cleared')).toHaveCount(0);
     await expect(page.getByTestId('counts-state')).toHaveText('Being rebuilt');
     await expect(page.getByTestId('counts-not-current')).toBeVisible();
     await expect(page.getByTestId('newest-figures')).toHaveCount(0);
@@ -339,8 +365,22 @@ test.describe('the analytics screens (FIX-MGMT-011)', () => {
   }) => {
     expectConsoleErrors(REFUSED_STATUS);
     const analytics = new AnalyticsStub();
-    await enter(page, analytics);
+    // the counts move between the screen's two reads: the rebuild names the version of the later
+    // one, the read of the counts themselves (review m-7c)
+    let moved = false;
+    const stubs = await stub(page, ANALYTICS_ME);
+    stubs.handler = (request) => {
+      const answer = analytics.handler(request);
+      if (!moved && request.path.startsWith(`${BASE}/catalog`)) {
+        moved = true;
+        analytics.moveBehind('CURRENT');
+      }
+      return answer;
+    };
+    await page.goto(HOME);
+    await signInWithEmailCode(page);
     await homeReady(page, 'CURRENT');
+    stubs.handler = analytics.handler;
     analytics.recentSignIn = false;
     await review(page, 'rebuild-projection', 'After the incident');
     await press(page, 'rebuild-projection');
@@ -356,6 +396,7 @@ test.describe('the analytics screens (FIX-MGMT-011)', () => {
     const [first, second] = analytics.commands();
     expect(second?.key).toBe(first?.key);
     expect(second?.body).toEqual(first?.body);
+    expect(first?.body).toEqual({ expected_version: 4, reason: 'After the incident' });
     expect(analytics.projection?.state).toBe('REBUILDING');
     expect(analytics.violations).toEqual([]);
   });
@@ -375,6 +416,33 @@ test.describe('the analytics screens (FIX-MGMT-011)', () => {
     await page.goto(`${HOME}/MANUAL_DISPATCHES`);
     await metricReady(page, 'Manual dispatches');
     await expect(page.locator('[data-action]')).toHaveCount(0);
+
+    // each command is offered to the holder of its own key only (review m-7a)
+    for (const [key, onHome, onMetric] of [
+      ['analytics-metric.define', 0, 1],
+      ['analytics-projection.rebuild', 1, 0],
+    ] as const) {
+      const own = new AnalyticsStub();
+      stubs.handler = own.handler;
+      stubs.me = analyticsMe(['policy-version.read', 'analytics.read', key]);
+      await settled(page, READ_ONE);
+      await page.context().clearCookies();
+      await page.goto(HOME);
+      await signInWithEmailCode(page);
+      await homeReady(page, 'CURRENT');
+      await expect(panel(page, 'rebuild-projection')).toHaveCount(onHome);
+      await page.goto(`${HOME}/MANUAL_DISPATCHES`);
+      await metricReady(page, 'Manual dispatches');
+      await expect(panel(page, 'define-metric')).toHaveCount(onMetric);
+      expect(own.violations).toEqual([]);
+    }
+    stubs.handler = analytics.handler;
+    stubs.me = ANALYTICS_READER_ME;
+    await settled(page, READ_ONE);
+    await page.context().clearCookies();
+    await page.goto(HOME);
+    await signInWithEmailCode(page);
+    await homeReady(page, 'NONE');
 
     // not a key: nothing is read; a key the list does not hold: only the list is read
     const before = analytics.requests.length;
