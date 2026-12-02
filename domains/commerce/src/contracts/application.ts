@@ -49,6 +49,13 @@ import {
   advancePayoutRelease,
 } from '../application/commands/payout-advance.js';
 import {
+  CREATE_CAPTURE_PAYOUTS_SETTINGS,
+  type PayoutCreationRun,
+  type PayoutCreationSummary,
+  createCapturePayoutsSweep,
+} from '../application/commands/payout-creation.js';
+import { reconcilePayoutReleasesSweep } from '../application/commands/payout-sweep.js';
+import {
   type PayoutCommandData,
   type PayoutCommandInput,
   type PayoutCommandResult,
@@ -61,6 +68,10 @@ import {
   getPayoutAsStaff,
   releasePayoutCommand,
 } from '../application/commands/payout-commands.js';
+import {
+  type ReconcilePayoutInput,
+  reconcilePayoutCommand,
+} from '../application/commands/payout-reconcile.js';
 import {
   RECONCILE_ACTIONS,
   type ReconcilePaymentInput,
@@ -246,6 +257,8 @@ export {
   RECONCILE_PAYMENTS_SETTINGS,
   RECONCILE_PROVIDER_FACTS_ACTOR,
   RECONCILE_PROVIDER_FACTS_SETTINGS,
+  // G-COM-002-6: the payout creation sweep's settings
+  CREATE_CAPTURE_PAYOUTS_SETTINGS,
   // re-review N-4: the work-order states Commerce knows, held equal to Service Execution's in apps/api
   WORK_ORDER_STATES_KNOWN,
   WORK_ORDER_STATES_REFUSING_CHARGE,
@@ -254,6 +267,8 @@ export type {
   CommerceConsumedEvent,
   CommerceConsumerEffect,
   CommerceEventConsumer,
+  PayoutCreationRun,
+  PayoutCreationSummary,
   ProviderSweepRun,
   ProviderSweepSummary,
   ProviderWebhookOutcome,
@@ -305,6 +320,7 @@ export type {
   PayoutDto,
   PayoutFollowUp,
   ReconcilePaymentInput,
+  ReconcilePayoutInput,
   ReleasePayoutInput,
   StaffPayoutDto,
   RefundDto,
@@ -324,6 +340,11 @@ export interface CommerceApplicationDeps {
    * until a provider is chosen (OD-W6-17); tests compose the scripted fake.
    */
   readonly providers?: RegisteredPaymentProviders;
+  /**
+   * The provider's public browser key that `PreparePaymentEntry` answers with hosted fields
+   * (FIX-HO-013 Part 2, P2-1). Composition only: never stored, logged or audited. Never a secret key.
+   */
+  readonly entryClientKey?: string;
   /** Service Execution's approved scope, on the decision pool. Absent: commands fail closed. */
   readonly approvedScope?: ApprovedScopePort;
   /** Fulfillment and Supply's payer and payee, on the decision pool. Absent: creation fails closed. */
@@ -378,6 +399,14 @@ export interface CommerceApplication {
       tx: Transaction,
       input: ReleasePayoutInput,
     ) => Promise<PayoutCommandResult>;
+    /**
+     * FIX-COM-002 Part 8 (G-COM-002-8): a person's `READ` or `CONFIRM` for one release's provider
+     * call; nothing is sent and no state is set by hand.
+     */
+    readonly reconcilePayout: (
+      tx: Transaction,
+      input: ReconcilePayoutInput,
+    ) => Promise<PayoutCommandResult>;
   };
   /**
    * G-COM-002-1 (plan D-1, D-2): `PreparePaymentEntry`, the payer's card entry. It takes no
@@ -389,12 +418,13 @@ export interface CommerceApplication {
   };
   /**
    * FIX-COM-002 Part 3 (P3-D7): the follow-up of a release, run once its transaction committed,
-   * outside any transaction. Idempotent and re-runnable; a replayed key passes `noResend`.
+   * outside any transaction. Idempotent and re-runnable; a replayed key passes `noResend`. Part 8:
+   * a READ's follow-up (`followUp.read`) sends nothing and writes under the person who asked.
    */
   readonly payoutCalls: {
     readonly advance: (
       followUp: PayoutFollowUp,
-      options?: { readonly noResend?: boolean },
+      options?: { readonly noResend?: boolean; readonly resolverUserId?: string },
     ) => Promise<AdvanceOutcome>;
   };
   /**
@@ -465,6 +495,12 @@ export interface CommerceApplication {
      * provider is composed (none is, OD-W6-17). Never sends a call.
      */
     readonly reconcileProviderFacts: (run?: ProviderSweepRun) => Promise<ProviderSweepSummary>;
+    /**
+     * G-COM-002-6 (FIX-COM-002 Part 4): records the provider's card fee of each confirmed capture
+     * and creates its payout `NOT_ELIGIBLE`. `fixora-worker` runs it on the `payments` queue after
+     * the provider sweep. Reads the provider, never sends a call, and releases nothing.
+     */
+    readonly createCapturePayouts: (run?: PayoutCreationRun) => Promise<PayoutCreationSummary>;
   };
   /**
    * FIX-COM-004 Part 2 (P2-D4, P2-D8): `ProcessProviderWebhook`, the `PaymentWebhookRecorder` the
@@ -538,6 +574,7 @@ export function composeCommerceApplication(deps: CommerceApplicationDeps): Comme
     ...runtime,
     customerReferences: customerReferenceIntentRepository,
     payeeReferences: payeeReferenceRepository,
+    entryClientKey: deps.entryClientKey,
   });
   return Object.freeze({
     paymentEntry: Object.freeze({
@@ -555,14 +592,27 @@ export function composeCommerceApplication(deps: CommerceApplicationDeps): Comme
       evaluatePayoutEligibility: (tx, input) =>
         evaluatePayoutEligibilityCommand(payoutRuntime, tx, input),
       releasePayout: (tx, input) => releasePayoutCommand(payoutRuntime, tx, input),
+      reconcilePayout: (tx, input) => reconcilePayoutCommand(payoutRuntime, tx, input),
     } satisfies CommerceApplication['commands']),
     payoutCalls: Object.freeze({
-      advance: (followUp: PayoutFollowUp, options: { readonly noResend?: boolean } = {}) =>
-        advancePayoutRelease(payoutRuntime, followUp.operationId, {
-          ...(options.noResend === true ? { noResend: true } : {}),
-          // P3-D13: what the after-commit step writes is the system actor's
-          actor: PROVIDER_ANSWER_ACTOR,
-        }),
+      advance: (
+        followUp: PayoutFollowUp,
+        options: { readonly noResend?: boolean; readonly resolverUserId?: string } = {},
+      ) =>
+        followUp.read === true
+          ? advancePayoutRelease(payoutRuntime, followUp.operationId, {
+              read: true,
+              // a staff READ's advance writes under that person (as the payment READ does)
+              actor:
+                options.resolverUserId === undefined
+                  ? PROVIDER_ANSWER_ACTOR
+                  : { type: 'user', id: options.resolverUserId },
+            })
+          : advancePayoutRelease(payoutRuntime, followUp.operationId, {
+              ...(options.noResend === true ? { noResend: true } : {}),
+              // P3-D13: what the after-commit step writes is the system actor's
+              actor: PROVIDER_ANSWER_ACTOR,
+            }),
     }),
     providerCalls: Object.freeze({
       advance: (
@@ -615,15 +665,40 @@ export function composeCommerceApplication(deps: CommerceApplicationDeps): Comme
         claimOnce: ports.claimOnce,
       }),
     jobs: Object.freeze({
-      reconcilePayments: (run?: SweepRun) => reconcilePaymentsSweep(runtime, run),
-      reconcileProviderFacts: (run?: ProviderSweepRun) => reconcileProviderFactsSweep(runtime, run),
+      // FIX-COM-002 Part 6 (G-COM-002-8): the payment half, then the payout release half, in one run
+      reconcilePayments: async (run?: SweepRun) => {
+        const payments = await reconcilePaymentsSweep(runtime, run);
+        if (payments.interrupted) return payments;
+        const releases = await reconcilePayoutReleasesSweep(payoutRuntime, run);
+        return Object.freeze({
+          examined: payments.examined + releases.examined,
+          outcomes: Object.freeze({ ...payments.outcomes, ...releases.outcomes }),
+          interrupted: releases.interrupted,
+        });
+      },
+      reconcileProviderFacts: (run?: ProviderSweepRun) =>
+        reconcileProviderFactsSweep(runtime, run, payoutRuntime),
+      createCapturePayouts: (run?: PayoutCreationRun) =>
+        createCapturePayoutsSweep(payoutRuntime, run),
     }),
     providerWebhooks: Object.freeze({
       record: (transaction: Transaction, delivery: PaymentWebhookFact) =>
-        recordProviderWebhook(runtime, runtime.providerEvents, transaction, delivery),
+        recordProviderWebhook(
+          runtime,
+          runtime.providerEvents,
+          transaction,
+          delivery,
+          payoutRuntime,
+        ),
       recorder: Object.freeze({
         record: async (transaction: Transaction, delivery: PaymentWebhookFact) => {
-          await recordProviderWebhook(runtime, runtime.providerEvents, transaction, delivery);
+          await recordProviderWebhook(
+            runtime,
+            runtime.providerEvents,
+            transaction,
+            delivery,
+            payoutRuntime,
+          );
         },
       }),
     }),

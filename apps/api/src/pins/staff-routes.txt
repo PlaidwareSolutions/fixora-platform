@@ -74,6 +74,7 @@ getIntegrationStatus
 getLifecycleState
 getMatchCandidates
 getModelEvaluation
+getModelEvaluationAgreement
 getNotificationDeliveryStatus
 getOpsCase
 getOpsCaseManualActions
@@ -100,8 +101,11 @@ grantPartnerEntitlementV2
 grantPropertyAccess
 listAiRollouts
 listAiVersions
+listAnalyticsCatalog
 listAttentionItems
+listAudiences
 listAuditEvents
+listCampaigns
 listClaims
 listComplaints
 listEndedAssignmentWorkOrders
@@ -149,6 +153,7 @@ proposeOpsManualAction
 proposeRoleChange
 rebuildAnalyticsProjection
 reconcilePayment
+reconcilePayout
 recordBackgroundCheck
 recordClaimEvidence
 recordCustomerSignoff
@@ -192,6 +197,8 @@ startComplaintInvestigation
 startCredentialVerification
 startHumanReview
 startMatching
+streamOpsCaseEvents
+streamOpsQueueEvents
 submitClaimForReview
 suspendTechnician
 suspendUser

@@ -22,9 +22,11 @@ import {
   recordSucceeded,
   startExecution,
 } from '../../domain/state-machines/manual-action-machine.js';
+import { checkRecordedInput } from '../../domain/state-machines/invariants.js';
 import { isCode, isUuid, isVersionNumber } from '../../domain/value-objects/checks.js';
 import { operationsLogContext } from '../../domain/value-objects/log-context.js';
 import type { ManualActionCall } from '../ports/manual-action-ports.js';
+import { manualActionFinishedEvent, manualActionProposedEvent } from './manual-action-events.js';
 import {
   type CommandResult,
   type OperationsRuntime,
@@ -153,6 +155,8 @@ export interface ProposeManualActionInput {
   readonly targetType: unknown;
   readonly targetId: unknown;
   readonly reasonCode: unknown;
+  /** FIX-OPS-006 D-2: the kind's input as the body sent it; absent is none. */
+  readonly recordedInput?: unknown;
 }
 
 /**
@@ -192,6 +196,15 @@ export function proposeManualActionCommand(
     ) {
       invalid.push('reason_code');
     }
+    // FIX-OPS-006 D-2: exactly the declared kind's input; a kind that is not declared is the
+    // machine's OPERATIONS_MANUAL_ACTION_KIND_UNKNOWN below
+    const declaration = runtime.manualActionKinds.find((k) => k.kind === input.actionKind);
+    if (
+      declaration !== undefined &&
+      checkRecordedInput(declaration, input.recordedInput) === undefined
+    ) {
+      invalid.push('input');
+    }
     if (invalid.length > 0 || actionId === undefined) throw requestInvalid(invalid);
     const current = await loadCase(runtime, tx, input.caseId as string);
     requireExpectedVersion(current.version, input.expectedVersion as number);
@@ -203,6 +216,7 @@ export function proposeManualActionCommand(
         targetType: input.targetType as string,
         targetId: input.targetId as string,
         reasonCode: input.reasonCode as string,
+        recordedInput: input.recordedInput,
         proposedByUserId: actor.userId,
         proposedAt: runtime.clock(),
         caseState: current.state,
@@ -228,10 +242,17 @@ export function proposeManualActionCommand(
         target_type: action.targetType,
         target_id: action.targetId,
         reason_code: action.reasonCode,
+        // FIX-OPS-006 D-6: each recorded field under its own name (`input_..._id`,
+        // `input_..._version`): identifiers and versions only, by the declaration's own rule
+        ...Object.fromEntries(
+          Object.entries(action.recordedInput).map(([name, value]) => [`input_${name}`, value]),
+        ),
         ops_case_id: current.id,
         case_version: savedCase.version,
       },
     });
+    // FIX-OPS-004 Part C (D-26): in the same transaction, after the audit row
+    await runtime.outbox.append(tx, manualActionProposedEvent(action, actor, savedCase.version));
     return {
       outcome: 'created' as const,
       aggregateId: action.id,
@@ -372,6 +393,7 @@ export function executeManualActionCommand(
         targetId: call.targetId,
         actorUserId: target.actor.userId,
         reasonCode: saved.reasonCode,
+        input: saved.recordedInput,
         idempotencyKey: call.idempotencyKey,
       }),
     };
@@ -443,6 +465,7 @@ export async function completeManualActionExecution(
         targetId: action.targetId,
         actorUserId: call.actorUserId,
         reasonCode: action.reasonCode,
+        input: action.recordedInput,
         idempotencyKey: call.idempotencyKey,
       });
     });
@@ -495,6 +518,12 @@ export async function completeManualActionExecution(
           outcome_code: saved.outcomeCode,
         },
       });
+      // FIX-OPS-004 Part C (D-27): the finish and its event commit or roll back together; a failed
+      // append leaves the action EXECUTING for a person, as any unrecorded answer (G-OPS-003-3)
+      await runtime.outbox.append(
+        tx,
+        manualActionFinishedEvent(saved, { type: 'user', userId: call.actorUserId }),
+      );
       runtime.counter.add(1, { operation: 'ExecuteManualAction', result: saved.state });
       return saved.state as 'SUCCEEDED' | 'FAILED' | 'REJECTED';
     });

@@ -35,11 +35,15 @@ describe('FIX-HO-013 source scans', () => {
     expect(files.map(short).sort()).toEqual(
       [
         'app/service/[requestId]/payment/page.tsx',
+        // FIX-HO-022: the prices of a scope change, shown on the change page by this lane's elements
+        'components/payment/change-price.tsx',
         'components/payment/payment-entry.tsx',
         'components/payment/payment-link.tsx',
         'components/payment/payment-screen.tsx',
         'components/payment/payment-view.tsx',
+        'lib/payment/change-price.ts',
         'lib/payment/commands.ts',
+        'lib/payment/document.ts',
         'lib/payment/entry.ts',
         'lib/payment/funnel.ts',
         'lib/payment/load.ts',
@@ -79,19 +83,30 @@ describe('FIX-HO-013 source scans', () => {
     }
   });
 
-  it('D-8: the two commands are sent only from commands.ts, through the command book; nothing else is sent', () => {
+  it('D-8, Part 2 P2-2: the two commands and the card-entry request are sent only from commands.ts, through the command book; nothing else is sent', () => {
     for (const f of files) {
       const t = code(f);
       if (!f.endsWith('lib/payment/commands.ts'))
-        expect(/createPayment|authorizePayment|adjustAuthorization|idempotencyKey/.test(t), f).toBe(
-          false,
-        );
+        expect(
+          /createPayment|authorizePayment|preparePaymentEntry|adjustAuthorization|idempotencyKey/.test(
+            t,
+          ),
+          f,
+        ).toBe(false);
       if (!f.endsWith('lib/payment/commands.ts') && !f.endsWith('lib/payment/load.ts'))
         expect(t.includes('api.call'), f).toBe(false);
     }
     const commands = named('lib/payment/commands.ts');
     expect(commands).toContain("'createPayment'");
     expect(commands).toContain("'authorizePayment'");
+    expect(commands).toContain("'preparePaymentEntry'");
+    // the card-entry request carries no key (the contract: every entry is new)
+    const entrySend = commands.slice(
+      commands.indexOf('export function sendEntry('),
+      commands.indexOf('export type EntryRequestResult'),
+    );
+    expect(entrySend).toContain("api.call('preparePaymentEntry'");
+    expect(entrySend).not.toContain('idempotencyKey');
     expect(commands).not.toMatch(/adjustAuthorization|capturePayment|refundPayment/);
     expect(commands).toMatch(/if \(!deps\.online\(\)\) return \{ kind: 'offline' \}/);
     const screen = named('components/payment/payment-screen.tsx');
@@ -167,17 +182,77 @@ describe('FIX-HO-013 source scans', () => {
     expect(screen).toContain('void send(live.target, live.reference);');
     // "nothing was sent" is the offline pre-check's alone
     const commands = named('lib/payment/commands.ts');
-    expect(commands.match(/return \{ kind: 'offline' \}/g)).toHaveLength(2);
+    // (Part 2: the card-entry request has the same pre-check, and moves no money)
+    expect(commands.match(/return \{ kind: 'offline' \}/g)).toHaveLength(3);
   });
 
   it('review round 2026-12-01 MINOR-4: where there is no card entry, nothing is offered or sent', () => {
     const screen = named('components/payment/payment-screen.tsx');
     expect(screen).toMatch(
-      /if \(sending\.current \|\| data\.kind !== 'payment' \|\| entryKind === 'unavailable'\) return;/,
+      /if \(sending\.current \|\| data\.kind !== 'payment' \|\| entryOffer === 'unavailable'\) return;/,
     );
     expect(screen).toContain(
-      "stepUp === undefined && entryKind !== 'unavailable' ? offerOf(data) : 'none'",
+      "waiting === undefined && entryStepUp === undefined && entryOffer !== 'unavailable'",
     );
+    expect(screen).toContain("if (sending.current || entryOffer === 'unavailable') return;");
+  });
+
+  it("Part 2, P2-2, P2-3: an entry is opened only with the server's answer; the fixture only where the server has no provider, in development", () => {
+    const screen = named('components/payment/payment-screen.tsx');
+    // the only two places an entry opens
+    expect(screen.match(/setEntering\(\{/g)).toHaveLength(2);
+    expect(screen).toContain(
+      "if (answer.kind === 'provider') setEntering({ target, entry: answer });",
+    );
+    const fallback = screen.slice(
+      screen.indexOf("if (result.kind === 'not_configured') {"),
+      screen.indexOf("if (result.kind === 'try_again') {"),
+    );
+    expect(fallback).toContain("if (fallbackKindFor(settings.appEnv) === 'fixture') {");
+    expect(fallback).toContain("setEntering({ target, entry: { kind: 'fixture' } });");
+    const entry = named('lib/payment/entry.ts');
+    expect(entry).toContain("return appEnv === 'production' ? 'unavailable' : 'ask';");
+    expect(entry).toContain("return appEnv === 'development' ? 'fixture' : 'unavailable';");
+    expect(entry).toContain("if (!clientKey.startsWith('pk_')) return UNUSABLE;");
+  });
+
+  it("Part 2, P2-3, P2-5: the vendor and its library are named in entry.ts only; the provider's words and the entry's values go nowhere", () => {
+    for (const f of files) {
+      const t = code(f);
+      if (!f.endsWith('lib/payment/entry.ts')) {
+        expect(/stripe/i.test(t), f).toBe(false);
+        expect(/createElement\(|\.handle\b|clientKey|clientSecret/.test(t), f).toBe(false);
+      }
+      // the provider's error text is never read: only whether there was one
+      expect(/error\.message|\.message\b|error\.code|decline_code/.test(t), f).toBe(false);
+    }
+    const entry = named('lib/payment/entry.ts');
+    // one script element, from the one constant address; nothing else is created or fetched
+    expect(entry.match(/createElement\(/g)).toHaveLength(1);
+    expect(entry).toContain("host.document.createElement('script')");
+    expect(entry).toContain('script.src = PROVIDER_LIBRARY;');
+    expect(entry).toContain("export const PROVIDER_LIBRARY = 'https://js.stripe.com/v3/';");
+  });
+
+  it('Part 2 review MAJOR-1: the payment page is always a loaded document: the link is plain, and a page reached by a route change loads itself', () => {
+    const link = named('components/payment/payment-link.tsx');
+    expect(link).not.toMatch(/next\/link|<Link\b|useRouter/);
+    expect(link).toContain('<a href={ROUTES.servicePayment(requestId)}');
+    const screen = named('components/payment/payment-screen.tsx');
+    expect(screen).toContain(
+      "if (loadedAsPaymentPage(window.performance.getEntriesByType('navigation'))) return;",
+    );
+    expect(screen).toContain('window.location.replace(window.location.pathname);');
+  });
+
+  it('Part 2 review MINOR-2, MINOR-3, MINOR-5: cancel is never blocked by a confirmation, a late answer is dropped, and an offline send keeps the reference', () => {
+    const entry = named('components/payment/payment-entry.tsx');
+    expect(entry).toContain('if (!shown.current) return;');
+    expect(entry).not.toContain(
+      'disabled={busy || working}\n        onClick={() => {\n          shown',
+    );
+    const screen = named('components/payment/payment-screen.tsx');
+    expect(screen).toContain("setStepUp({ target, reference, reason: 'offline' });");
   });
 
   it('D-12: the page writes no kept read for offline viewing', () => {

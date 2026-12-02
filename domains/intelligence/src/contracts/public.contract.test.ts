@@ -32,8 +32,23 @@ describe('FIX-INT-001 public contract surface (AC-4)', () => {
     expect(strip('./public.ts')).not.toMatch(/Dto\b|dto\.js/);
   });
 
-  test('the events entry exports nothing: events and consumers arrive with FIX-INT-004', async () => {
+  test('the events entry exports identities, event types and reasons only: no callable but factTypeOf (FIX-INT-004)', async () => {
     const events = await import('./events.js');
-    expect(Object.keys(events)).toEqual([]);
+    expect(Object.keys(events).sort()).toEqual([
+      'CONSUMED_EVENT_TYPES',
+      'INTELLIGENCE_CONSUMERS_NOT_BUILT',
+      'INTELLIGENCE_EVENTS',
+      'INTELLIGENCE_EVENTS_NOT_REGISTERED',
+      'INTELLIGENCE_EVENT_AGGREGATES',
+      'INTELLIGENCE_JOBS_NOT_BUILT',
+      'INTELLIGENCE_PRODUCER',
+      'MODEL_EVALUATION_RECORDED',
+      'OPERATIONAL_EVENT_COUNTS',
+      'PROJECTED_EVENT_TYPES',
+      'PROJECTION_REBUILT',
+      'factTypeOf',
+    ]);
+    const callables = Object.entries(events).filter(([, value]) => typeof value === 'function');
+    expect(callables.map(([name]) => name)).toEqual(['factTypeOf']);
   });
 });

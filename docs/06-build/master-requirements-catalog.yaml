@@ -702,6 +702,15 @@ requirements:
   deps: 'FIX-DIAG-002, FIX-DIAG-005, FIX-DIAG-007, FIX-ID-005, FIX-SEC-003'
   priority: P1
   status: PLANNED
+- id: FIX-DIAG-012
+  title: 'Diagnosis & AI: AI provider cost record and its staff read'
+  category: Domain
+  wave: 9
+  owner: diagnosis-ai
+  clients: '-'
+  deps: 'FIX-DIAG-002, FIX-DIAG-005, FIX-DIAG-007, FIX-DIAG-011, FIX-ID-005, FIX-SEC-003'
+  priority: P1
+  status: PLANNED
 - id: FIX-SUP-001
   title: 'Marketplace Supply: schema, aggregate and repository foundation'
   category: Domain
@@ -1314,6 +1323,15 @@ requirements:
   deps: 'FIX-INT-002, FIX-INT-004, FIX-ID-005, FIX-RISK-002'
   priority: P0
   status: PLANNED
+- id: FIX-INT-006
+  title: 'Intelligence Platform: model evaluation agreement read'
+  category: Domain
+  wave: 9
+  owner: intelligence
+  clients: '-'
+  deps: 'FIX-INT-002, FIX-INT-004, FIX-INT-005, FIX-ID-005'
+  priority: P1
+  status: PLANNED
 - id: FIX-ECO-001
   title: 'Ecosystem Platform: schema, aggregate and repository foundation'
   category: Domain
@@ -1419,7 +1437,7 @@ requirements:
   wave: 5
   owner: service-execution
   clients: Homeowner/Technician/Ops
-  deps: 'FIX-VS-005, FIX-TECH-009, FIX-HO-012'
+  deps: 'FIX-VS-005, FIX-TECH-009, FIX-HO-012, FIX-HO-022'
   priority: P0
   status: PLANNED
 - id: FIX-VS-007
@@ -1663,6 +1681,15 @@ requirements:
   owner: platform
   clients: Homeowner
   deps: FIX-HO-001,FIX-ID-005,FIX-SEC-002
+  priority: P0
+  status: PLANNED
+- id: FIX-HO-022
+  title: 'Homeowner: the price of a scope change on the change page'
+  category: Client
+  wave: 6
+  owner: platform
+  clients: Homeowner
+  deps: 'FIX-HO-012, FIX-SVC-006, FIX-TECH-021'
   priority: P0
   status: PLANNED
 - id: FIX-TECH-001
@@ -2166,7 +2193,7 @@ requirements:
   wave: 9
   owner: platform
   clients: Management
-  deps: 'FIX-MGMT-001, FIX-MGMT-014, FIX-SEC-005, FIX-DIAG-007, FIX-DIAG-011, FIX-INT-002, FIX-INT-004'
+  deps: 'FIX-MGMT-001, FIX-MGMT-014, FIX-SEC-005, FIX-DIAG-007, FIX-DIAG-011, FIX-DIAG-012, FIX-INT-002, FIX-INT-004, FIX-INT-006'
   priority: P1
   status: PLANNED
 - id: FIX-MGMT-008

@@ -1,4 +1,4 @@
-import type { ApiClient } from '@fixora/api-client';
+import { type ApiClient, type StreamingApiClient, canOpenStreams } from '@fixora/api-client';
 import type { SessionController } from '@fixora/auth-client';
 
 import { SESSION_TOO_OLD_CODE } from './access.js';
@@ -12,6 +12,9 @@ import type { ClientReporter } from './reporting.js';
  * the next sign-in starts a new provider session, which a sign-in over the old one would not (the
  * provider adds a factor to the session it holds, and the start time stays). The answer itself is
  * returned unchanged; the server decided, this only follows it.
+ *
+ * A client that opens status streams keeps that (FIX-OPSW-014 D-5): a stream carries no answer to
+ * judge, and a refused one is followed by the screen's own read, which this guard sees.
  */
 const routeSegment = (): string =>
   typeof window === 'undefined' ? '/' : `/${window.location.pathname.split('/')[1] ?? ''}`;
@@ -23,7 +26,11 @@ export function guardSessionLimit(
   reporter: Pick<ClientReporter, 'report'>,
 ): ApiClient {
   let ending = false;
+  const streams: Partial<Pick<StreamingApiClient, 'openStatusStream'>> = canOpenStreams(api)
+    ? { openStatusStream: (operation, input) => api.openStatusStream(operation, input) }
+    : {};
   return Object.freeze({
+    ...streams,
     async call(...args: Parameters<ApiClient['call']>) {
       const result = await api.call(...args);
       if (

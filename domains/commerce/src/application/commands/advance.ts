@@ -75,6 +75,9 @@ export const RECONCILIATION_KINDS = Object.freeze([
   'SWEEP_ADVANCE_FAILED',
   // re-review N-1: a call not sent because the work order was cancelled or its state unknown
   'WORK_ORDER_NOT_CHARGEABLE',
+  // G-COM-002-6: a capture whose payout the creation sweep could not create (the provider's record
+  // shows no fee or another amount, or the payee share does not exceed the fee, F-6)
+  'PAYOUT_NOT_CREATED',
 ] as const);
 export type ReconciliationKind = (typeof RECONCILIATION_KINDS)[number];
 
@@ -872,7 +875,8 @@ export async function statusReadScopeOf(
   };
 }
 
-async function recordedOutcome(
+/** The call record as an outcome, without calling the provider; `undefined` when never claimed. */
+export async function recordedOutcome(
   runtime: CommerceRuntime,
   operationId: string,
 ): Promise<CallOutcome | undefined> {

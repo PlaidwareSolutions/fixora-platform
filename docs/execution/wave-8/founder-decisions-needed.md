@@ -745,6 +745,7 @@ Raised by `docs/implementation/FIX-OPS-004-plan.md` (2026-11-30). No founder, le
 - **Gap.** `MANUAL_ACTION_PROPOSED`, `MANUAL_ACTION_EXECUTED` and `MANUAL_ACTION_FAILED` have no command that publishes them (FIX-OPS-002 Part 2, G-OPS-002-1); `SLA_AT_RISK` has nothing to publish while no SLA target exists (OD-W8-05 B). A signal linked to a case publishes nothing: the catalog has no event for it.
 - **What would close it.** FIX-OPS-002 Part 2 registers the three manual-action events with the commands that write them; the row that records the FD-15 values registers `SLA_AT_RISK`. An event for a link needs the catalog (not proposed).
 - **Placeholder (as built).** The four stay `pending` in `contracts/events/registry.json`; the link is recorded on the case (`operations.ops_case_signals`) and audited.
+- **Narrowed 2026-12-02 (FIX-OPS-004 Part C, plan section 11.7).** The three manual-action events are registered and written by the proposal and the recorded finish of the execution. `SLA_AT_RISK` and the link event remain as above.
 
 ### G-OPS-004-3 A suspended technician's open work reaches no case (lead; raised by the FIX-OPS-004 plan, D-4; FIX-SUP-004 H-4)
 
@@ -788,6 +789,7 @@ Raised by `docs/implementation/FIX-OPS-002-plan.md` (Part 2, 2026-12-01). No fou
 - **Options.** (A) An expand migration adding a recorded-input column (a closed, kind-specific JSON shape validated by the kind's declaration, shown as "what will change" at authorization, FIX-OPS-001 D-8), then one row per kind with its port. (B) Those actions stay on their owning routes and the staff script (no manual action).
 - **Engineering recommendation.** A, in a later Wave 8 row once the manual-action screen (FIX-OPSW-011) shows what will change.
 - **Placeholder (as built, fails closed).** Three kinds exist (the takeover, the rejection-path confirm, the stranded work-order close); every other kind is refused `OPERATIONS_MANUAL_ACTION_KIND_UNKNOWN`. The stranded-review hand-over (OD-OPSW-005-03 (b)) still waits for Diagnosis's command.
+- **Built by FIX-OPS-006 (2026-12-02).** The recorded-input column and three kinds: the dispatch assign and the credential verify and reject (plan `docs/implementation/FIX-OPS-006-plan.md`). The eligibility override and the stranded-review hand-over stay refused; the notice re-send is G-OPS-006-1.
 
 ### G-OPS-005-1 "Refused and audited": a refusal is logged, not audited (lead; requirement wording; raised by the FIX-OPS-005 plan, D-6)
 
@@ -918,3 +920,120 @@ Raised by `docs/implementation/FIX-OPS-002-plan.md` (Part 2, 2026-12-01). No fou
 - **What would close it.** A staff read of one event's detail in each owning domain, under OD-W8-06 A (anything personal only on an explicit logged reveal).
 - **Placeholder (as built).** Each entry shows its kind, version, producing domain, time and identifiers only.
 
+## 26. Raised at planning: FIX-OPSW-012 (audit history UX)
+
+### G-OPSW-012-1 An audit row's reason is not revealed in Operations (lead; raised by `docs/implementation/FIX-OPSW-012-plan.md`, D-7)
+
+- **Gap.** The requirement's primary flow lists "reason where allowed". The audit list never carries a reason or a summary (OD-PLAT-009-01 A); the per-row reveal is a power action whose screen is Management's `/manage/audit` (FIX-MGMT-013), out of this requirement's scope.
+- **Options.** (A) Keep one reveal screen in Management and link to it from the case's trail once the two apps share a session (FIX-SEC-005). (B) Add the reveal to the Operations trail as well.
+- **Engineering recommendation.** A.
+- **Placeholder (as built).** Each row says whether a reason and the states before and after are recorded, never their text.
+
+### G-OPSW-012-2 A case's audit trail is crowded by its own view records (lead; raised by the review of FIX-OPSW-012)
+
+- **Gap.** Every read of a case writes `operations.case.viewed` under `ops_case`, and the workspace reads the case on open, on return to the tab and after each command. The first page of a busy case's trail can be mostly views; the audit read filters by one exact action only.
+- **What would close it.** A filter on `listAuditEvents` that leaves an action out (or selects by prefix), a Platform row with its own plan; the trail then offers "changes only".
+- **Placeholder (as built).** The hint says the trail includes each time staff opened the case; older pages are read on request.
+
+## 28. Raised at planning: FIX-OPS-006 (manual actions with recorded input)
+
+Raised by `docs/implementation/FIX-OPS-006-plan.md` (2026-12-02). No founder, legal or commercial value is invented: the one list reused below is the owner's own.
+
+### G-OPS-006-1 A failed notice cannot be sent again by a person (owner; raised by the FIX-OPS-006 plan, D-5)
+
+- **Gap.** The requirement names a notice re-send among the new kinds. Engagement has no staff command that re-sends a notice, and OD-W7-19 A decided that after `FAILED_FINAL` nothing moves or resends it.
+- **Options.** (A) Keep OD-W7-19 A: a notification-failure case is resolved by a person without a manual action (the note and the resolution record what was done outside the platform). (B) Reverse OD-W7-19 A for staff: a new Engagement command and state edge, then a kind for it.
+- **Engineering recommendation.** A.
+- **Placeholder (as built).** A. No kind exists for a notice; a proposal of one is refused `OPERATIONS_MANUAL_ACTION_KIND_UNKNOWN`.
+
+### G-OPS-006-2 The case workspace does not read a technician's credentials (lead; raised by the same plan, D-8)
+
+- **Gap.** A credential case is about a technician or a contractor. The credential kinds need the credential's identifier and its version, and the case workspace has no read of them.
+- **What would close it.** A staff read of a technician's credentials in the case workspace (or a link from the credential workbench that opens the proposal with both values).
+- **Placeholder (as built).** The person types the credential's identifier and version as the credential workbench shows them. The server checks the shape, and Supply refuses a credential that does not exist or changed.
+
+### G-OPS-006-3 The reason of an assign and of a verify (owner; raised by the same plan, D-3, D-4)
+
+- **Gap.** A proposal needs a reason code (OD-W8-17 A) and the screens offer only an approved list (founder round 34 item 4). Fulfillment's assign and Supply's verify take no reason, so no list exists for either.
+- **Options.** (A) The owner names a list for each. (B) The assign reuses Fulfillment's approved dispatch escalation list (`STAFF_DISPATCH_ESCALATION_REASONS`: the reasons a person is asked to dispatch); the verify waits for the owner's list.
+- **Engineering recommendation.** B until the owner names lists.
+- **Placeholder (as built).** B. The assign's proposal is checked against the dispatch escalation list at the server and offered from it on the screen. The verify takes any well-formed code through the API (as the rejection-path confirm does, G-OPSW-011-1) and is not offered on the screen.
+
+### G-OPS-006-4 An owning domain's own-company rule sees the executor only (lead; raised by the FIX-OPS-006 review, finding 3)
+
+- **Gap.** Supply refuses a credential decision by a person of the credential's own company, and Fulfillment an assign to the caller's own technician row. A manual action sends the executor as the actor, so the rule holds for the executor (tested). The proposer and the authorizer are not checked: a person the rule bars may propose and authorize, and a colleague who holds the owning key executes.
+- **Why it is bounded.** The executor holds the kind's owning key, confirms the full target and the recorded input, and is the accountable actor in the owning domain's audit; the action's own audit names the proposer and the authorizer.
+- **What would close it.** A read port per owning domain that answers whether a person may decide on the record, asked at authorization for the proposer and the authorizer.
+- **Placeholder (as built).** The executor only.
+
+### G-OPS-006-5 An assign is likelier than the earlier kinds to stay `EXECUTING` (lead; raised by the same review, finding 5)
+
+- **Gap.** Fulfillment's assign reads Supply and the policy source, and each can answer "unavailable" (retryable). The port reads that as an unknown answer and the action stays `EXECUTING` with nothing committed; no command reconciles it (G-OPS-003-3), and the screen does not offer the kind again on that case meanwhile.
+- **Placeholder (as built).** As every unknown answer: the action stays `EXECUTING` for a person. The direct assign on the dispatch workbench remains available.
+
+## 27. Raised at planning: FIX-OPSW-013 (SLA-at-risk visibility)
+
+### G-OPSW-013-1 No at-risk status exists to show (owner; raised by `docs/implementation/FIX-OPSW-013-plan.md`, D-4)
+
+- **Gap.** OD-W8-05 was decided B (age only): no FD-15 target is named, `GetSLAStatus` answers an age and no status, and `SLAMonitor` is not scheduled. The requirement's second flow step ("the server's at-risk status") has nothing to show.
+- **What would close it.** The owner names the targets (OD-W8-05); the Operations domain then answers the status in `GetSLAStatus` and the queue reads, and the screens show what the server says.
+- **Placeholder (as built).** Age only, from the server's measure; no mark, band, colour or goal anywhere.
+
+### G-OPSW-013-2 The queue screens word ages against the browser's clock (engineering; raised by the FIX-OPSW-013 review, item 5)
+
+- **Gap.** `ListOpsQueues` and `listOpsQueueCases` answer the opened time and no server-measured age, so the queue screens (FIX-OPSW-002, `ageOf`) word the age from the browser's clock. The case's own section (FIX-OPSW-013) uses the server's `age_seconds`. A browser with a wrong clock shows a queue age that differs from the case's.
+- **What would close it.** The Operations queue reads answer `age_seconds` with `measured_at` (a contract change of the Operations domain), and the queue screens show that.
+- **Placeholder (as built).** Unchanged queue screens: the age there is display wording only, carries no mark and decides nothing.
+
+## 30. Raised at planning: FIX-OPS-004 Part B (the Commerce and claims signals)
+
+### G-OPS-004-6 Payment and payout timeline entries start at Part B (lead; raised by `docs/implementation/FIX-OPS-004-plan.md`, D-24)
+
+- **Gap.** Part B makes a payment and a payout case subjects, so the timeline projects Commerce events for them from the day it merges. Events the projection recorded before carry `WORK_ORDER` entries only; their `PAYMENT` and `PAYOUT` entries appear only after a rebuild of the projection from the outbox.
+- **What would close it.** A rebuild of `operations.timeline_entries` from the outbox (the projection is rebuildable by design, OD-W8-18 C), run once if any payment event predates the merge on an environment staff use. No real money has moved (OD-W6-08), so none is needed today.
+- **Placeholder (as built).** A payment case's timeline shows the payment events recorded after Part B merged; the work order's entries are unchanged.
+- **Also recorded (adopted under the owner's standing rule; the owner may reopen).** D-21: a failed payout opens its own case about the payout, not its payment; a claim opens its own case about the claim, not its work order. D-22: the queue is named "Payments" on the Operations screen. FIX-OPS-004 stays IN PROGRESS after Part B: G-OPS-004-2's three manual-action events are this row's (FIX-OPS-002's record hands them back) and are built as Part C after FIX-OPS-006 (plan section 11.6). G-OPS-004-5's job-schedule half (FD-15) does not hold the row.
+
+## 31. Raised at planning: FIX-OPSW-009 (complaint/claim workbench, Part 1: claims)
+
+### G-OPSW-009-1 No approved claim outcome list (owner list; raised by `docs/implementation/FIX-OPSW-009-plan.md`, F4, D-7)
+
+- **Gap.** A claim is decided with an outcome code of the active `trust-risk.claim-outcomes` version. No version is approved (OD-W6-16 is on its placeholder), so the server refuses every decision with `CLAIM_OUTCOMES_NOT_APPROVED`, and no claim can pass `DECISION` outside a fixture.
+- **What would close it.** The owner approves the claim outcome list (codes only) and it is activated through the policy workflow. The workbench then needs no change; a later change may read the list and offer it as a pick list.
+- **Placeholder (as built).** The outcome is typed as an upper-case code and checked against the contract's pattern; the server's refusal is shown in plain words.
+
+### G-OPSW-009-2 No read states a payout's hold per claim (lead; raised by the same plan, F6, D-6)
+
+- **Gap.** The payout hold is Commerce's, from `CLAIM_OPENED` (FIX-COM-004). No staff read tells the claim workbench whether, or which, payout is held for its work order.
+- **What would close it.** A Commerce staff read of a work order's payout and its holds, shown on the claim workbench (FIX-OPSW-008 is the natural owner of the screen).
+- **Placeholder (as built).** While the claim is not `CLOSED` the screen states the current rule (any open claim holds the payout) without a figure, and that it moves no money.
+
+## 29. Raised at planning: FIX-OPSW-014 (realtime queue refresh)
+
+Plan: `docs/implementation/FIX-OPSW-014-plan.md`. OD-W8-20 A is adopted (notices, then an authoritative read; no polling interval). Nothing here is a founder, legal or commercial value.
+
+### G-OPSW-014-1 Notices do not cross processes (lead; plan D-4)
+
+- **Gap.** The notifier is process-local (FIX-API-006 D7). A case the worker's intake opens or links, or a command another API replica served, sends no notice to this process's streams.
+- **What would close it.** The Redis fan-out behind the same port, with the API's Redis connection, in its own change.
+- **Placeholder (as built).** Such a change is seen at the next `sync` (every reconnect, at the latest when the stream's lifetime ends), on Refresh, on focus and on `online`.
+
+### G-OPSW-014-2 Live refresh is off until an environment sets its three stream values (owner; plan D-2)
+
+- **Gap.** The two stream routes are mounted only where the API process has `API_SSE_HEARTBEAT_MS`, `API_SSE_MAX_LIFETIME_MS` and `API_SSE_MAX_STREAMS`. No environment sets them, and none is set by this change.
+- **What the owner sets, per environment.** The heartbeat (at least 1000 ms, below the idle timeout of the edge in front of the API and of the Operations application); the stream lifetime (at least 10000 ms, longer than the heartbeat; the longest a change made in another process stays unseen on an untouched screen, G-OPSW-014-1); the most open streams per API process (at least 1; one per open queue or case screen).
+- **Placeholder (as built).** Without them the routes do not exist, the application's server answers "no stream", and the screens work as before, by Refresh, focus and reconnection.
+
+### G-OPSW-014-3 The stream is unproven through a deployed edge (lead; plan D-11)
+
+- **Gap.** The pass-through of the application's server is proven on loopback only.
+- **What would close it.** In the first environment that sets the three values: one `changed` event seen in the browser before the stream ends.
+
+### G-OPSW-014-4 A dormant environment is asked once per screen opening (lead)
+
+- **Placeholder (as built).** One request per opening of a queue or case screen, answered 204. A public setting would remove it and add a fourth value to set.
+
+### G-OPSW-014-5 One cap for all staff (lead)
+
+- **Gap.** `API_SSE_MAX_STREAMS` is per API process and shared; there is no cap per person.
+- **Placeholder (as built).** A stream refused for capacity shows "Live refresh is not connected"; the screen works by Refresh.

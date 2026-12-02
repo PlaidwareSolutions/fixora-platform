@@ -244,6 +244,9 @@ export const SECTION_SOURCES = Object.freeze({
   emailProviderSection: 'platform/notifications/src/resend/config.ts',
   // FIX-ENG-007 (plan D-12): the promotional delivery mode, off unless set; never in a manifest yet
   engagementPromotionalSection: 'apps/worker/src/engagement-promotional-config.ts',
+  // FIX-ENG-007 (plan D-10): the unsubscribe link, composed by fixora-worker (signs) and fixora-api
+  // (verifies); every key optional, the signing keys sealed by the owner; never in a manifest yet
+  engagementUnsubscribeSection: 'platform/notifications/src/unsubscribe-config.ts',
   // FIX-COM-006 Part 2 (plan P2-D9): composed by fixora-api (the ports, the webhook and the
   // publishable key) and fixora-worker (the ports only)
   paymentsSection: 'platform/payments-stripe/src/config.ts',

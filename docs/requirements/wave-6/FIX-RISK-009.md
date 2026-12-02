@@ -2,7 +2,7 @@
 
 **Status:** DONE
 **Wave:** 6 - Commerce
-**Sequence:** 07 of 15 (approved 2026-11-23; see `docs/execution/wave-6/execution-sequence.md`). Before FIX-COM-004, which consumes its events (W6-C2 reverses the catalog's FIX-COM-004 dependency).
+**Sequence:** 07 of 16 (approved 2026-11-23; see `docs/execution/wave-6/execution-sequence.md`). Before FIX-COM-004, which consumes its events (W6-C2 reverses the catalog's FIX-COM-004 dependency).
 **Priority:** P0
 **Owner:** trust-risk
 **Participating domains:** Trust & Risk, Marketplace Supply (the `CLAIM_OPENED` consumer named by W6-C6)

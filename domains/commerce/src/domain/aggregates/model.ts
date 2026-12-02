@@ -290,6 +290,14 @@ export interface PaymentRepository {
     input: NewProcessingFee,
   ): Promise<UnderVersion<'processingFee', ProcessingFee>>;
   listProcessingFees(tx: Transaction, paymentId: string): Promise<readonly ProcessingFee[]>;
+  /**
+   * G-COM-002-6: the captures of one provider that carry a provider reference and no processing
+   * fee yet, and whose payment holds no `PAYOUT_NOT_CREATED` item (a person has it). Oldest first.
+   */
+  listCapturesAwaitingProcessingFee(
+    tx: Transaction,
+    input: { readonly provider: string; readonly limit: number },
+  ): Promise<readonly PaymentCapture[]>;
 
   requestRefund(
     tx: Transaction,
@@ -1047,6 +1055,14 @@ export interface PayoutReleaseIntentRepository {
   /** `SELECT ... FOR UPDATE`: every apply runs under the intent's lock. */
   lockReleaseIntent(tx: Transaction, operationId: string): Promise<PayoutReleaseIntent | undefined>;
   listReleaseIntents(tx: Transaction, payoutId: string): Promise<readonly PayoutReleaseIntent[]>;
+  /**
+   * FIX-COM-002 Part 6 (G-COM-002-8): the unresolved release intents with no reconciliation item
+   * asked before the margin, oldest first.
+   */
+  listReleaseSweepCandidates(
+    tx: Transaction,
+    input: { readonly askedBefore: Date; readonly limit: number },
+  ): Promise<readonly PayoutReleaseIntent[]>;
   /** Links the open item once; `linked` is false when one was linked already (it is kept). */
   linkReleaseItem(
     tx: Transaction,

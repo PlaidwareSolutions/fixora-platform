@@ -2849,11 +2849,12 @@ export type PaymentEntryResponse = {
   readonly entry: PaymentEntry;
 };
 
-/** The provider's card entry, one shape for both kinds. PROVIDER_HOSTED_FIELDS: the app opens the provider's browser library with handle (the provider's short-lived client handle, never a secret key) and, when present, provider_account (the provider account the entry belongs to: the payee's under direct charges); url is null. PROVIDER_HOSTED_PAGE: the app sends the payer to url (https, on the provider's domain), and the return is a prompt to refetch the payment, never a result; handle and provider_account are null. */
+/** The provider's card entry, one shape for both kinds. PROVIDER_HOSTED_FIELDS: the app opens the provider's browser library with client_key (the provider's public browser key, never a secret key; null when the deployment has none, and then no entry can be opened), handle (the provider's short-lived client handle, never a secret key) and, when present, provider_account (the provider account the entry belongs to: the payee's under direct charges); url is null. PROVIDER_HOSTED_PAGE: the app sends the payer to url (https, on the provider's domain), and the return is a prompt to refetch the payment, never a result; handle, provider_account and client_key are null. */
 export type PaymentEntry = {
   readonly kind: "PROVIDER_HOSTED_FIELDS" | "PROVIDER_HOSTED_PAGE";
   readonly handle: string | null;
   readonly provider_account: string | null;
+  readonly client_key: string | null;
   readonly url: string | null;
   readonly valid_until: string;
 };
@@ -2878,6 +2879,14 @@ export type RefundPaymentRequest = {
 
 /** A staff reconciliation of one provider call of the payment (FIX-COM-002 D-6): its operation id, READ or CONFIRM, and a reason recorded in the audit. */
 export type ReconcilePaymentRequest = {
+  readonly expected_version: number;
+  readonly operation_id: string;
+  readonly action: "READ" | "CONFIRM";
+  readonly reason: string;
+};
+
+/** A staff reconciliation of one release call of the payout (FIX-COM-002 Part 8): the payout's version, the release request's operation id, READ or CONFIRM, and a reason recorded in the audit. */
+export type ReconcilePayoutRequest = {
   readonly expected_version: number;
   readonly operation_id: string;
   readonly action: "READ" | "CONFIRM";
@@ -2991,7 +3000,7 @@ export type PayoutEligibility = {
   } | null;
 };
 
-/** What a payout command answers: the payout as it now is, the evaluation, and for a release the request it recorded (WAITING until the call is applied after the commit). */
+/** What a payout command answers: the payout as it now is, the evaluation, for a release or a reconciliation READ the request (WAITING until the call is applied or read after the commit), and for a reconciliation CONFIRM its result. */
 export type PayoutCommandResponse = {
   readonly payout: PayoutResponse;
   readonly eligibility?: PayoutEligibility;
@@ -2999,6 +3008,7 @@ export type PayoutCommandResponse = {
     readonly operation_id: string;
     readonly status: "WAITING";
   };
+  readonly result?: "APPLIED" | "ALREADY_APPLIED" | "RECONCILIATION";
 };
 
 /** One release request of a payout (FIX-COM-002 Part 3, P3-D7): when it was asked, how it was resolved (APPLIED or RECONCILIATION; null while open) and its reconciliation item, if any. */
@@ -3635,6 +3645,14 @@ export type UnreadNotificationCountResponse = {
   readonly unread_count: number;
 };
 
+export type MarketingUnsubscribeRequest = {
+  readonly token: string;
+};
+
+export type MarketingUnsubscribeResponse = {
+  readonly unsubscribed: boolean;
+};
+
 /** A notification command at the version the client read (FIX-API-004). */
 export type NotificationVersionRequest = {
   readonly expected_version: number;
@@ -3739,8 +3757,8 @@ export type NotificationDeliveryStatusResponse = {
 
 /** A new Operations case (FIX-OPS-002 D-3): a case kind of the closed catalogue and a record of another domain by reference. The subject type must be one the kind allows. */
 export type CreateOpsCaseRequest = {
-  readonly case_kind: "DISPATCH" | "CREDENTIAL" | "SERVICE_RECOVERY" | "NOTIFICATION_FAILURE" | "SAFETY" | "COMPLAINT_CLAIM";
-  readonly subject_type: "CLAIM" | "COMPLAINT" | "DIAGNOSTIC_CASE" | "NOTIFICATION" | "SERVICE_REQUEST" | "TECHNICIAN" | "WORK_ORDER";
+  readonly case_kind: "DISPATCH" | "CREDENTIAL" | "SERVICE_RECOVERY" | "NOTIFICATION_FAILURE" | "SAFETY" | "COMPLAINT_CLAIM" | "PAYMENT";
+  readonly subject_type: "CLAIM" | "COMPLAINT" | "CONTRACTOR" | "DIAGNOSTIC_CASE" | "NOTIFICATION" | "PAYMENT" | "PAYOUT" | "SERVICE_REQUEST" | "TECHNICIAN" | "WORK_ORDER";
   readonly subject_id: string;
 };
 
@@ -3898,6 +3916,7 @@ export type OpsManualActionView = {
   readonly target_type: string;
   readonly target_id: string;
   readonly reason_code: string;
+  readonly recorded_input: OpsManualActionInput;
   readonly state: "PROPOSED" | "AUTHORIZED" | "EXECUTING" | "SUCCEEDED" | "FAILED" | "REJECTED";
   readonly proposed_by_user_id: string;
   readonly proposed_at: string;
@@ -3909,13 +3928,17 @@ export type OpsManualActionView = {
   readonly version: number;
 };
 
-/** A manual action proposed on a working case at the case version the client read (FIX-API-004; FIX-OPS-002 D-20): one declared kind, the record of its owning domain it changes, and a reason code (OD-W8-17 A). */
+/** What a manual action's owning command is sent beyond the record, the person and the reason (FIX-OPS-006 D-1, D-2): a closed object per kind, checked at the proposal and never changed after it. DISPATCH_ASSIGN: assignee_technician_id (a uuid). CREDENTIAL_VERIFY and CREDENTIAL_REJECT: credential_version (the credential's version the proposer read). Every other kind: an empty object. */
+export type OpsManualActionInput = Readonly<Record<string, unknown>>;
+
+/** A manual action proposed on a working case at the case version the client read (FIX-API-004; FIX-OPS-002 D-20): one declared kind, the record of its owning domain it changes, and a reason code (OD-W8-17 A). A kind that needs more names it in input (FIX-OPS-006): exactly the fields of its kind, else 400 OPERATIONS_REQUEST_INVALID; a kind that needs none sends no input or an empty one. */
 export type ProposeOpsManualActionRequest = {
-  readonly action_kind: "DISPATCH_TAKEOVER" | "REJECTION_PATH_CONFIRM" | "WORK_ORDER_STAFF_CLOSE";
-  readonly target_type: "SERVICE_REQUEST" | "WORK_ORDER";
+  readonly action_kind: "DISPATCH_TAKEOVER" | "REJECTION_PATH_CONFIRM" | "WORK_ORDER_STAFF_CLOSE" | "DISPATCH_ASSIGN" | "CREDENTIAL_VERIFY" | "CREDENTIAL_REJECT";
+  readonly target_type: "SERVICE_REQUEST" | "WORK_ORDER" | "CREDENTIAL";
   readonly target_id: string;
   readonly reason_code: string;
   readonly expected_version: number;
+  readonly input?: OpsManualActionInput;
 };
 
 /** A manual-action command at the action version the client read (FIX-API-004). */
@@ -4336,6 +4359,38 @@ export type GrowthSegmentResponse = {
   readonly created_at: string;
 };
 
+/** One campaign of the staff list (FIX-MGMT-010 D-2): the root only. */
+export type GrowthCampaignSummary = {
+  readonly id: string;
+  readonly campaign_type: string;
+  readonly display_name: string;
+  readonly state: string;
+  readonly state_changed_at: string;
+  readonly version: number;
+  readonly created_at: string;
+};
+
+/** A page of campaigns, newest first. */
+export type GrowthCampaignListResponse = {
+  readonly campaigns: readonly GrowthCampaignSummary[];
+  readonly next_after: string | null;
+};
+
+/** An audience definition with its segments (FIX-MGMT-010 D-2). */
+export type GrowthAudience = {
+  readonly id: string;
+  readonly display_name: string;
+  readonly created_at: string;
+  readonly in_use: boolean;
+  readonly segments: readonly GrowthSegmentResponse[];
+};
+
+/** A page of audience definitions, newest first. */
+export type GrowthAudienceListResponse = {
+  readonly audiences: readonly GrowthAudience[];
+  readonly next_after: string | null;
+};
+
 /** A person's lifecycle state (OD-W9-26 A). */
 export type GrowthLifecycleStateResponse = {
   readonly user_id: string;
@@ -4382,6 +4437,37 @@ export type AnalyticsMetricVersion = {
   readonly defined_at: string;
   readonly numerator_events: readonly AnalyticsEventType[];
   readonly denominator_events: readonly AnalyticsEventType[] | null;
+};
+
+/** ListAnalyticsCatalog (FIX-MGMT-011 D-2): the metric list and the known projections. No count, rate or density. */
+export type AnalyticsCatalogResponse = {
+  readonly minimum_group_size: number | null;
+  readonly metrics: readonly AnalyticsCatalogMetric[];
+  readonly projections: readonly AnalyticsCatalogProjection[];
+};
+
+/** One metric of the metric list and every version the list holds for it, oldest first. */
+export type AnalyticsCatalogMetric = {
+  readonly metric_key: AnalyticsCode;
+  readonly source: "INITIAL_DEPLOYMENT_SPECIFICATION_48" | "MASTER_BUSINESS_PLAN";
+  readonly versions: readonly AnalyticsCatalogVersion[];
+};
+
+/** One version of the metric list; defined_at is null while DefineMetric has not recorded it. */
+export type AnalyticsCatalogVersion = {
+  readonly definition_version: number;
+  readonly value_kind: "COUNT" | "RATIO";
+  readonly numerator_events: readonly AnalyticsEventType[];
+  readonly denominator_events: readonly AnalyticsEventType[] | null;
+  readonly defined_at: string | null;
+};
+
+/** One projection the platform feeds; state, state_changed_at and version are null while no row exists for it yet. */
+export type AnalyticsCatalogProjection = {
+  readonly projection_key: AnalyticsCode;
+  readonly state: "PENDING" | "CURRENT" | "STALE" | "REBUILDING" | null;
+  readonly state_changed_at: string | null;
+  readonly version: number | null;
 };
 
 /** A canonical event type of the event registry. */
@@ -4487,6 +4573,17 @@ export type AnalyticsEvaluationStage = {
   readonly code: AnalyticsCode;
   readonly recorded_at: string;
 } | null;
+
+/** GetModelEvaluationAgreement (FIX-INT-006): the figures of one exact AI version set, each under the minimum group size (OD-W9-15: minimum_group_size is null while the owner has not named it, and every value is withheld). Never a person, a diagnostic case id, an evaluation id or a source event id. */
+export type ModelEvaluationAgreementResponse = {
+  readonly model_version_id: string;
+  readonly prompt_version_id: string;
+  readonly rule_version_id: string;
+  readonly minimum_group_size: number | null;
+  readonly evaluations: AnalyticsDisplayedValue;
+  readonly review_agreement: AnalyticsDisplayedValue;
+  readonly technician_confirmed: AnalyticsDisplayedValue;
+};
 
 /** GetModelEvaluation (FIX-INT-002 D-6; OD-W9-14): structured fields only; never the person, the diagnostic case id (a join key to one household's case), a source event id, media or free text. */
 export type ModelEvaluationResponse = {
@@ -4738,6 +4835,18 @@ export interface OperationTypes {
     readonly body: SubmitDiagnosticCaseRequest;
     readonly data: SubmittedDiagnosticCaseResponse;
   };
+  readonly unsubscribeFromMarketing: {
+    readonly params: undefined;
+    readonly query: undefined;
+    readonly body: MarketingUnsubscribeRequest;
+    readonly data: MarketingUnsubscribeResponse;
+  };
+  readonly unsubscribeFromMarketingOneClick: {
+    readonly params: undefined;
+    readonly query: { readonly token: string; };
+    readonly body: undefined;
+    readonly data: MarketingUnsubscribeResponse;
+  };
   readonly acceptHouseholdInvitation: {
     readonly params: { readonly invitationId: string; };
     readonly query: undefined;
@@ -4816,6 +4925,12 @@ export interface OperationTypes {
     readonly body: RegisterRuleVersionRequest;
     readonly data: RuleVersionRegistrationResponse;
   };
+  readonly listAnalyticsCatalog: {
+    readonly params: undefined;
+    readonly query: undefined;
+    readonly body: undefined;
+    readonly data: AnalyticsCatalogResponse;
+  };
   readonly getAnalyticsMetric: {
     readonly params: { readonly metricKey: string; };
     readonly query: { readonly definition_version?: number; readonly limit?: number; };
@@ -4833,6 +4948,12 @@ export interface OperationTypes {
     readonly query: undefined;
     readonly body: DefineAnalyticsMetricRequest;
     readonly data: AnalyticsMetricDefinitionResponse;
+  };
+  readonly getModelEvaluationAgreement: {
+    readonly params: undefined;
+    readonly query: { readonly model_version_id: string; readonly prompt_version_id: string; readonly rule_version_id: string; };
+    readonly body: undefined;
+    readonly data: ModelEvaluationAgreementResponse;
   };
   readonly getModelEvaluation: {
     readonly params: { readonly evaluationId: string; };
@@ -5134,6 +5255,12 @@ export interface OperationTypes {
     readonly body: undefined;
     readonly data: FraudSignalListResponse;
   };
+  readonly listAudiences: {
+    readonly params: undefined;
+    readonly query: { readonly limit?: number; readonly after?: string; };
+    readonly body: undefined;
+    readonly data: GrowthAudienceListResponse;
+  };
   readonly getCampaignRecipientStatus: {
     readonly params: { readonly campaignRecipientId: string; };
     readonly query: undefined;
@@ -5151,6 +5278,12 @@ export interface OperationTypes {
     readonly query: undefined;
     readonly body: undefined;
     readonly data: GrowthCampaignRunStatusResponse;
+  };
+  readonly listCampaigns: {
+    readonly params: undefined;
+    readonly query: { readonly limit?: number; readonly after?: string; };
+    readonly body: undefined;
+    readonly data: GrowthCampaignListResponse;
   };
   readonly createCampaign: {
     readonly params: undefined;
@@ -5416,6 +5549,12 @@ export interface OperationTypes {
     readonly body: EscalateOpsCaseRequest;
     readonly data: OpsCaseCommandResponse;
   };
+  readonly streamOpsCaseEvents: {
+    readonly params: { readonly caseId: string; };
+    readonly query: undefined;
+    readonly body: undefined;
+    readonly data: undefined;
+  };
   readonly getOpsCaseManualActions: {
     readonly params: { readonly caseId: string; };
     readonly query: undefined;
@@ -5475,6 +5614,12 @@ export interface OperationTypes {
     readonly query: { readonly limit?: number; readonly state?: "OPEN" | "ASSIGNED" | "IN_PROGRESS" | "WAITING_EXTERNAL" | "WAITING_CUSTOMER" | "RESOLVED" | "ESCALATED"; readonly assignee?: "me" | "unassigned"; readonly order?: "oldest" | "newest"; };
     readonly body: undefined;
     readonly data: OpsQueueCasePageResponse;
+  };
+  readonly streamOpsQueueEvents: {
+    readonly params: { readonly queueId: string; };
+    readonly query: undefined;
+    readonly body: undefined;
+    readonly data: undefined;
   };
   readonly searchOperationalEntities: {
     readonly params: undefined;
@@ -5594,6 +5739,12 @@ export interface OperationTypes {
     readonly params: { readonly payoutId: string; };
     readonly query: undefined;
     readonly body: PaymentVersionRequest;
+    readonly data: PayoutCommandResponse;
+  };
+  readonly reconcilePayout: {
+    readonly params: { readonly payoutId: string; };
+    readonly query: undefined;
+    readonly body: ReconcilePayoutRequest;
     readonly data: PayoutCommandResponse;
   };
   readonly releasePayout: {

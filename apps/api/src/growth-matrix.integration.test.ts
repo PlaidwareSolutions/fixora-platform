@@ -19,7 +19,7 @@ import { SupplyWorld } from './test-support/supply-world.js';
  * complete and every refused cell is tested"): every Growth route against every actor kind over
  * the real HTTP pipeline, PostgreSQL, the real Customer & Identity `Authorizer` with the migrated
  * seeds (OD-W9-06: only `platform_admin` holds the campaign keys) and the real staff-grant port.
- * One row per route (14); the inventory holds the rows equal to the route table. Every kind meets
+ * One row per route (16: the fourteen of FIX-GROW-002 and the two staff lists of FIX-MGMT-010); the inventory holds the rows equal to the route table. Every kind meets
  * every route: the row names who is ALLOWED and what an allowed call shows; every other kind is
  * DENIED (401 anonymous, the staff session codes, otherwise 403) and no denial writes anything
  * (every `growth` table, the Growth audit rows and the Growth outbox rows). Within a row every 403
@@ -255,6 +255,22 @@ const ROWS: readonly Row[] = [
     ok: 201,
   },
   {
+    operationId: 'listCampaigns',
+    permission: 'campaign.read',
+    method: 'GET',
+    path: () => '/campaigns',
+    power: false,
+    ok: 200,
+  },
+  {
+    operationId: 'listAudiences',
+    permission: 'campaign.read',
+    method: 'GET',
+    path: () => '/audiences',
+    power: false,
+    ok: 200,
+  },
+  {
     operationId: 'getSegment',
     permission: 'campaign.read',
     method: 'GET',
@@ -282,7 +298,7 @@ function denial(row: Row, kind: Kind): [number, string] {
 }
 const allowedKinds = (row: Row): readonly Kind[] => (row.power ? ['staff'] : STAFF_SESSION_KINDS);
 
-describe('FIX-GROW-005: the Growth authorization matrix (14 routes x 10 actor kinds)', () => {
+describe('FIX-GROW-005: the Growth authorization matrix (16 routes x 10 actor kinds)', () => {
   let api: IdentityApi | undefined;
   const a = (): IdentityApi => {
     if (api === undefined) throw new Error('api not started');
@@ -496,10 +512,10 @@ describe('FIX-GROW-005: the Growth authorization matrix (14 routes x 10 actor ki
     await api?.close();
   });
 
-  test('D-3: the matrix covers exactly the 14 Growth routes, each with its permission, method and power flag', () => {
+  test('D-3: the matrix covers exactly the 16 Growth routes, each with its permission, method and power flag', () => {
     const routes = growthRoutes(stubGrowthRoutes());
     expect(ROWS).toHaveLength(routes.length);
-    expect(routes).toHaveLength(14);
+    expect(routes).toHaveLength(16);
     for (const route of routes) {
       const row = ROWS.find((r) => r.operationId === route.operationId);
       expect(row, route.operationId).toBeDefined();

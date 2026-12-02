@@ -117,6 +117,29 @@ export interface ModelEvaluationView {
   readonly updated_at: string;
 }
 
+/**
+ * GetModelEvaluationAgreement (FIX-INT-006): the figures of one exact AI version set. It carries no
+ * person, case, evaluation or event identifier, only the three version ids the caller sent and
+ * three values under the minimum group size.
+ */
+export interface ModelEvaluationAgreementView {
+  readonly model_version_id: string;
+  readonly prompt_version_id: string;
+  readonly rule_version_id: string;
+  /** OD-W9-15: `null` while the owner has not named it (every value withheld). */
+  readonly minimum_group_size: number | null;
+  /** The evaluations recorded under the set (a count: no denominator). */
+  readonly evaluations: DisplayedValue;
+  /**
+   * Agreement with the human review: evaluations whose prediction outcome equals the review's
+   * outcome, over the evaluations reviewed. Withheld also when the disagreeing remainder is below
+   * the minimum (plan D-3).
+   */
+  readonly review_agreement: DisplayedValue;
+  /** The evaluations a technician confirmed (a count, not an agreement: G-INT-004-5). */
+  readonly technician_confirmed: DisplayedValue;
+}
+
 /** The answer of RebuildProjection: the projection as the command left it. */
 export interface ProjectionCommandView {
   readonly projection_key: string;
@@ -129,4 +152,35 @@ export interface ProjectionCommandView {
 export interface EvaluationRecordView {
   readonly evaluation_id: string;
   readonly written: boolean;
+}
+
+/** One version of the metric list, with the instant it was recorded, or `null` while it is not. */
+export interface CatalogVersionView {
+  readonly definition_version: number;
+  readonly value_kind: MetricValueKind;
+  readonly numerator_events: readonly string[];
+  readonly denominator_events: readonly string[] | null;
+  readonly defined_at: string | null;
+}
+
+/** One metric of the metric list and every version the list holds for it. */
+export interface CatalogMetricView {
+  readonly metric_key: string;
+  readonly source: 'INITIAL_DEPLOYMENT_SPECIFICATION_48' | 'MASTER_BUSINESS_PLAN';
+  readonly versions: readonly CatalogVersionView[];
+}
+
+/** One projection the code knows; its state fields are `null` while no row exists for it yet. */
+export interface CatalogProjectionView {
+  readonly projection_key: string;
+  readonly state: ProjectionState | null;
+  readonly state_changed_at: string | null;
+  readonly version: number | null;
+}
+
+/** ListAnalyticsCatalog (FIX-MGMT-011 D-2): what can be read, with no count, rate or density. */
+export interface AnalyticsCatalogView {
+  readonly minimum_group_size: number | null;
+  readonly metrics: readonly CatalogMetricView[];
+  readonly projections: readonly CatalogProjectionView[];
 }

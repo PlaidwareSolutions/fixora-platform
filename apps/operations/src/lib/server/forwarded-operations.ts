@@ -75,11 +75,33 @@ export const FORWARDED_OPERATION_IDS = Object.freeze([
   'searchOperationalEntities',
   // FIX-OPSW-004: the case's unified timeline (Operations staff route, a projection; read only)
   'getOpsCaseTimeline',
+  // FIX-OPSW-012: the audit trails of a case (Platform staff read, administrators only; read only)
+  'listAuditEvents',
+  // FIX-OPSW-013: the case's age as the server measures it (Operations staff read)
+  'getOpsCaseSlaStatus',
+  // FIX-OPSW-009: the claims list and the claim workbench (Trust & Risk staff routes; the server decides)
+  'listClaims',
+  'getClaim',
+  'openClaim',
+  'recordClaimEvidence',
+  'submitClaimForReview',
+  'decideClaim',
+  'startClaimRemediation',
+  'closeClaim',
+  'withdrawClaim',
+  // FIX-OPSW-014: the queue and case streams (Operations staff routes; passed through as they arrive)
+  'streamOpsQueueEvents',
+  'streamOpsCaseEvents',
 ] as const satisfies readonly OperationId[]);
 
 /** Method and contract path of each forwarded operation, from the generated operation table. */
 export const FORWARDED_OPERATIONS: readonly ForwardedOperation[] = Object.freeze(
   FORWARDED_OPERATION_IDS.map((id) =>
-    Object.freeze({ method: OPERATIONS[id].method, path: OPERATIONS[id].path }),
+    Object.freeze({
+      method: OPERATIONS[id].method,
+      path: OPERATIONS[id].path,
+      // FIX-OPSW-014 D-11: the contract's own mark decides what is passed through as a stream
+      ...(OPERATIONS[id].stream ? { stream: true } : {}),
+    }),
   ),
 );

@@ -39,6 +39,7 @@ describe('FIX-ENG-004 D-14, AC-5: what is built and what is handed on', () => {
       'ProcessProviderDeliveryWebhook',
       'RequestReview',
       'ConversationRetention',
+      'ForwardMarketingOptOut',
     ]);
     expect([...ENGAGEMENT_JOBS_BUILT, ...Object.keys(ENGAGEMENT_JOBS_NOT_BUILT)].sort()).toEqual(
       [...jobs].sort(),

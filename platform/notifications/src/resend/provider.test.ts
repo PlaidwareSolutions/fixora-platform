@@ -144,4 +144,75 @@ describe('FIX-ENG-006: the Resend sender', () => {
     }
     expect(calls).toHaveLength(0);
   });
+
+  test('FIX-ENG-007 H-7: a marketing message goes from the marketing sender with the one-click headers', async () => {
+    const { calls, fake } = recorder(() =>
+      Promise.resolve(new Response(JSON.stringify({ id: 'em_77b1' }), { status: 200 })),
+    );
+    const url =
+      'https://api.fixora.example/api/v1/engagement/unsubscribe/one-click?token=v1.a1.x.y';
+    const marketing = createResendEmailProvider({
+      apiKey: new SecretValue(KEY),
+      from: 'notices@send.fixora.example',
+      marketingFrom: 'news@offers.fixora.example',
+      appEnv: 'staging',
+      fetch: fake,
+    });
+    await marketing.send({ ...message(), stream: 'MARKETING', listUnsubscribe: { url } }, CONTEXT);
+    await marketing.send(message(), CONTEXT);
+    const bodies = calls.map((c) => JSON.parse(c.init.body as string) as Record<string, unknown>);
+    expect(bodies[0]).toMatchObject({
+      from: 'news@offers.fixora.example',
+      headers: {
+        'List-Unsubscribe': `<${url}>`,
+        'List-Unsubscribe-Post': 'List-Unsubscribe=One-Click',
+      },
+    });
+    // a service message is unchanged: the service sender and no header
+    expect(bodies[1]).toEqual({
+      from: 'notices@send.fixora.example',
+      to: ['delivered@resend.dev'],
+      subject: message().subject,
+      text: message().text,
+    });
+  });
+
+  test('FIX-ENG-007 B22: no marketing message without its endpoint, and none on the service stream', async () => {
+    const { calls, fake } = recorder(() =>
+      Promise.resolve(new Response(JSON.stringify({ id: 'em_1' }), { status: 200 })),
+    );
+    const url = 'https://api.fixora.example/u?token=t';
+    const withStream = createResendEmailProvider({
+      apiKey: new SecretValue(KEY),
+      from: 'notices@send.fixora.example',
+      marketingFrom: 'news@offers.fixora.example',
+      appEnv: 'staging',
+      fetch: fake,
+    });
+    for (const bad of [
+      { ...message(), stream: 'MARKETING' },
+      {
+        ...message(),
+        stream: 'MARKETING',
+        listUnsubscribe: { url: 'http://api.fixora.example/u' },
+      },
+      { ...message(), stream: 'MARKETING', listUnsubscribe: { url: `${url}>,<https://x.example` } },
+      { ...message(), stream: 'MARKETING', listUnsubscribe: { url: `${url}\r\nBcc: a@b.example` } },
+      { ...message(), stream: 'MARKETING', listUnsubscribe: {} },
+      { ...message(), stream: 'PROMO', listUnsubscribe: { url } },
+      { ...message(), listUnsubscribe: { url: 'mailto:stop@fixora.example' } },
+    ]) {
+      await expect(withStream.send(bad as never, CONTEXT)).rejects.toBeInstanceOf(TypeError);
+    }
+    // no marketing sender composed: refused before any call, never sent from the service sender
+    expect(
+      await codeOf(
+        provider(fake).send(
+          { ...message(), stream: 'MARKETING', listUnsubscribe: { url } },
+          CONTEXT,
+        ),
+      ),
+    ).toBe('PROVIDER_REJECTED');
+    expect(calls).toHaveLength(0);
+  });
 });

@@ -298,3 +298,18 @@ The first and only use is Service Execution's `service.refused_completions` (FIX
 - The port graph stays acyclic (S4): no domain declares a port to Operations, and neither Marketplace Fulfillment nor Service Execution reaches Operations by a port.
 
 Any further kind needs its own manifest entry and allowlist line, in the pull request that declares it.
+
+## Amendment 2026-12-02: the forwarded opt-out (FIX-ENG-007 Part B)
+
+*Amendment, 2026-12-02 (FIX-ENG-007 Part B; plan decision D-11, hand-off H-4; recorded by engineering under the owner's standing delegation, for the owner's review with the pull request that declares it).* **S3 exception: the forwarded opt-out.** Besides `EvaluatePolicy` and the manual-action execution, Engagement may declare one `kind: command` port to Customer & Identity's `RecordMarketingOptOut`, when all of the following hold:
+
+- The port is declared in `domains/engagement/manifest.yaml` (`MarketingOptOut`) and the pair (provider, operation) is on the validator's allowlist **for the consumer `engagement` only** (`PORT_COMMAND_ALLOWLIST` in `scripts/validate-workspace.mjs`); no other domain may declare it.
+- The call is never made by a request and never inside an Engagement transaction. The unsubscribe link commits Engagement's own half first, in one transaction: the `MARKETING` suppressions, which alone stop every later promotional notice at once, and the opt-out request row. The job `engagement.marketing-opt-out-forward` makes the call afterwards, holding no connection (P1), and records the answer in a transaction of its own.
+- The call is half of a business effect (the person's `marketing` preference, owned by Customer & Identity), so it is idempotent **per opt-out request**, not per attempt: its operation id is derived from the request row, and the owning command switches off only the preferences last changed at or before the instant the link was used. A repeat, and a call that arrives after the person switched marketing on again, change nothing.
+- The owning command runs in Customer & Identity's own transaction (T1), through its own application, with its own audit row and its own `COMMUNICATION_PREFERENCE_CHANGED` events. It accepts only the registered system actor `engagement.marketing-opt-out-forward`; no route reaches it.
+- S6 is read strictly: only a resolved answer marks the request forwarded. A rejection, a timeout or an unknown outcome leaves it unforwarded; the next run calls again under the same operation id, and a request still unforwarded after the engineering stale age is recorded once for a person (`engagement.marketing-opt-out.stale`). The opt-out is never assumed applied in Customer & Identity, and it is already in force in Engagement.
+- The port graph stays acyclic (S4): Customer & Identity declares no port on Engagement.
+
+**Why not an event.** Customer & Identity consuming `SUPPRESSION_CREATED` was rejected by the plan (the event names no person and must not). A new event naming the person would work and needs no S3 exception; the port was chosen because the plan was approved with it, the call needs an answer Engagement can record and surface when it stays unanswered, and the opt-out evidence then lives in one row. Replacing the port by an event later removes this exception without changing either domain's data.
+
+Any further command needs its own manifest entry, allowlist line and amendment, in the pull request that declares it.

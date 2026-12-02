@@ -2,7 +2,12 @@ import { type ReactElement, type ReactNode, isValidElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
 
+import { money } from '@fixora/money';
+
+import type { ChangePrices } from '../../lib/payment/change-price';
+import { readPrice } from '../../lib/payment/money';
 import type { ChangeView } from '../../lib/service-work/read';
+import { CHANGE_PRICE_WORDS } from '../payment/change-price';
 import { ScopeDetails } from './scope-view';
 import type { Answer } from '../../lib/service-work/decision';
 import {
@@ -38,10 +43,48 @@ const view = (over: Partial<ChangeView> = {}): ChangeView => ({
   canReject: false,
   ...over,
 });
-const render = (v: ChangeView, busy = false) =>
+/** FIX-HO-022: what the server sends a reader it shows no price to (every field null). */
+const NO_PRICES: ChangePrices = {
+  kind: 'prices',
+  changeId: pending.id,
+  base: null,
+  proposed: null,
+  change: null,
+};
+const usd = (minor: number) => ({ amount_minor: minor, currency: 'USD' });
+const priceOf = (labor: number, materials?: number) => {
+  const read = readPrice({
+    total: usd(labor + (materials ?? 0)),
+    lines: [
+      { kind: 'LABOR', amount: usd(labor) },
+      ...(materials === undefined ? [] : [{ kind: 'MATERIALS', amount: usd(materials) }]),
+    ],
+  });
+  if (read === undefined) throw new Error('fixture price');
+  return read;
+};
+const prices = (base: number, proposed: number, materials?: number): ChangePrices => ({
+  kind: 'prices',
+  changeId: pending.id,
+  base: priceOf(base),
+  proposed: priceOf(proposed, materials),
+  change: money(BigInt(proposed + (materials ?? 0) - base), 'USD'),
+});
+/**
+ * The page without the money lane's elements (FIX-HO-022): what is left is this lane's own words,
+ * which still carry no money word.
+ */
+const ownWords = (html: string): string =>
+  html
+    .replace(/<dl data-testid="change-(?:base|proposed)-price">.*?<\/dl>/g, '')
+    .replace(/<p data-testid="change-(?:base|proposed)-no-price">.*?<\/p>/g, '')
+    .replace(/<p id="[^"]*" data-testid="(?:change|confirm)-price-change"[^>]*>.*?<\/p>/g, '')
+    .replace(/ aria-describedby="confirm-price-change"/g, '');
+const render = (v: ChangeView, busy = false, changePrices: ChangePrices = NO_PRICES) =>
   renderToStaticMarkup(
     <ChangeDetails
       view={v}
+      changePrices={v.pending === null ? null : changePrices}
       stale={false}
       onRetry={noop}
       scopeHref="/service/x/scope"
@@ -109,7 +152,7 @@ describe('FIX-HO-012 D-3, D-4: the change page', () => {
       renderToStaticMarkup(<DecisionNotice notice={{ kind: 'conflict', changeId: pending.id }} />),
       renderToStaticMarkup(<DecisionStepUp />),
     ]) {
-      expect(MONEY.test(html), html).toBe(false);
+      expect(MONEY.test(ownWords(html)), html).toBe(false);
       expect(PROMISE.test(html), html).toBe(false);
       expect(html).not.toMatch(/role="status"|data-state=|class="state"/);
     }
@@ -188,6 +231,7 @@ function controls(over: Partial<DecisionControlsProps> = {}) {
     canReject: true,
     busy: false,
     confirming: undefined,
+    changePrices: NO_PRICES,
     onChoose: (answer: Answer) => calls.push(`choose:${answer}`),
     onConfirm: () => calls.push('confirm'),
     onBack: () => calls.push('back'),
@@ -216,6 +260,93 @@ describe('review minor-1: each button is tied to its own answer', () => {
   });
 });
 
+describe('FIX-HO-022 (gap G-P2a-2): the prices of the change', () => {
+  it('D-4: shows each version price under its words, lines then total, and says the change once', () => {
+    const html = render(
+      view({ canApprove: true, canReject: true }),
+      false,
+      prices(12500, 15000, 3550),
+    );
+    expect(html).toMatch(
+      /change-base-text.*change-base-price".*Labor.*\$125\.00.*change-base-price-total">\$125\.00.*change-proposed-text/,
+    );
+    expect(html).toMatch(
+      /change-proposed-text.*change-proposed-price-labor">\$150\.00.*change-proposed-price-materials">\$35\.50.*change-proposed-price-total">\$185\.50/,
+    );
+    expect(html).toContain(CHANGE_PRICE_WORDS.higher('$60.50'));
+    expect(html).toContain('data-testid="change-price-change" data-direction="higher"');
+    expect(html.match(/data-testid="change-price-change"/g)).toHaveLength(1);
+    // the answer wording beside it is still marked not for release, and nothing is promised
+    expect(html).toContain(DECISION_NOT_FOR_RELEASE);
+    expect(PROMISE.test(html), html).toBe(false);
+  });
+
+  it('D-4: a lower total and an equal total are said as such, with a positive amount or none', () => {
+    const lower = render(view(), false, prices(15000, 12500));
+    expect(lower).toContain(CHANGE_PRICE_WORDS.lower('$25.00'));
+    expect(lower).toContain('data-direction="lower"');
+    expect(lower).not.toContain('-$');
+    const same = render(view(), false, prices(12500, 12500));
+    expect(same).toContain(CHANGE_PRICE_WORDS.same);
+    expect(same).toContain('data-direction="same"');
+  });
+
+  it('D-6: a reader the server sends no price to is told so for each version and for the change; no amount is shown', () => {
+    const html = render(view());
+    expect(html).toContain('data-testid="change-base-no-price"');
+    expect(html).toContain('data-testid="change-proposed-no-price"');
+    expect(html).toContain('data-testid="change-price-change" data-direction="unknown"');
+    expect(html).not.toContain('$');
+    expect(html).not.toContain('price-total');
+    const half = render(view(), false, { ...NO_PRICES, proposed: priceOf(15000) });
+    expect(half).toContain('data-testid="change-base-no-price"');
+    expect(half).toContain('change-proposed-price-total">$150.00');
+    expect(half).toContain(CHANGE_PRICE_WORDS.noChange);
+  });
+
+  it('D-5: the confirm state of an approval says the change again; a decline does not', () => {
+    const changePrices = prices(12500, 15000);
+    const approve = renderToStaticMarkup(controls({ confirming: 'approve', changePrices }).tree);
+    expect(approve).toContain('data-testid="confirm-price-change" data-direction="higher"');
+    expect(approve).toContain(CHANGE_PRICE_WORDS.higher('$25.00'));
+    const reject = renderToStaticMarkup(controls({ confirming: 'reject', changePrices }).tree);
+    expect(reject).not.toContain('confirm-price-change');
+    expect(reject).not.toContain('$');
+  });
+
+  it('review finding 2, 3: the page hands the prices to the confirm state, and the confirm control is described by the sentence', () => {
+    const html = renderToStaticMarkup(
+      <ChangeDetails
+        view={view({ canApprove: true, canReject: true })}
+        changePrices={prices(12500, 15000)}
+        stale={false}
+        onRetry={noop}
+        scopeHref="/service/x/scope"
+        busy={false}
+        confirming="approve"
+        onChoose={noop}
+        onConfirm={noop}
+        onBack={noop}
+      />,
+    );
+    expect(html).toContain('id="confirm-price-change"');
+    expect(html).toContain(CHANGE_PRICE_WORDS.higher('$25.00'));
+    expect(html).toMatch(
+      /data-testid="change-confirm-send" aria-describedby="confirm-price-change"/,
+    );
+    const decline = renderToStaticMarkup(
+      controls({ confirming: 'reject', changePrices: prices(12500, 15000) }).tree,
+    );
+    expect(decline).not.toContain('aria-describedby');
+  });
+
+  it('review nit 4: each price list is named for its version', () => {
+    const html = render(view(), false, prices(12500, 15000));
+    expect(html).toContain('aria-label="Price of the scope approved now"');
+    expect(html).toContain('aria-label="Price of the scope the change proposes"');
+  });
+});
+
 describe('review note-7: the confirm state (lead-adopted 2026-11-27)', () => {
   it('names the answer, keeps the not-for-release mark, offers confirm and go back, and hides the two answer buttons', () => {
     for (const answer of ['approve', 'reject'] as const) {
@@ -229,7 +360,7 @@ describe('review note-7: the confirm state (lead-adopted 2026-11-27)', () => {
       expect(html).not.toContain('data-testid="change-reject"');
       // focus target: the heading is focusable (the screen moves focus to it when it opens)
       expect(html).toMatch(/<h2 id="change-confirm-heading" tabindex="-1">/);
-      expect(MONEY.test(html)).toBe(false);
+      expect(MONEY.test(ownWords(html))).toBe(false);
     }
     expect(CONFIRM_WORDS.reject.heading).toBe('You are about to decline this change');
   });

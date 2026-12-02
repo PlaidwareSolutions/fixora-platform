@@ -716,7 +716,8 @@ describe('FIX-DEP-007 migration gate against a real PostgreSQL', () => {
       expect(await snapshot()).toEqual(stored);
       // the engagement schema is created empty: nothing is projected or backfilled from Identity
       // (nine tables since FIX-ENG-004's engagement.erasure_intents; ten since FIX-ENG-006's
-      // engagement.email_send_claims; eleven since FIX-ENG-007's engagement.promotional_sends)
+      // engagement.email_send_claims; eleven since FIX-ENG-007's engagement.promotional_sends;
+      // twelve since its Part B's engagement.marketing_opt_out_requests)
       expect(
         await ta().rows<{ tables: string; rows: string }>(
           `SELECT count(*)::text AS tables,
@@ -725,7 +726,7 @@ describe('FIX-DEP-007 migration gate against a real PostgreSQL', () => {
                    + (SELECT count(*) FROM engagement.reviews))::text AS rows
            FROM information_schema.tables WHERE table_schema = 'engagement'`,
         ),
-      ).toEqual([{ tables: '11', rows: '0' }]);
+      ).toEqual([{ tables: '12', rows: '0' }]);
       await db().awaitMigrations({ waitMs: 0 });
     } finally {
       await rm(scratch, { recursive: true, force: true });
@@ -1002,10 +1003,12 @@ describe('FIX-DEP-007 migration gate against a real PostgreSQL', () => {
                    + (SELECT count(*) FROM intelligence.metric_value_sources)
                    + (SELECT count(*) FROM intelligence.experiments)
                    + (SELECT count(*) FROM intelligence.experiment_assignments)
-                   + (SELECT count(*) FROM intelligence.model_evaluations))::text AS rows
+                   + (SELECT count(*) FROM intelligence.model_evaluations)
+                   + (SELECT count(*) FROM intelligence.evaluation_links)
+                   + (SELECT count(*) FROM intelligence.erasure_intents))::text AS rows
            FROM information_schema.tables WHERE table_schema = 'intelligence'`,
         ),
-      ).toEqual([{ tables: '9', rows: '0' }]);
+      ).toEqual([{ tables: '11', rows: '0' }]);
       await db().awaitMigrations({ waitMs: 0 });
     } finally {
       await rm(scratch, { recursive: true, force: true });

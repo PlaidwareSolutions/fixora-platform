@@ -11,6 +11,7 @@ import {
   PAYMENT_CREATED,
   PAYOUT_ELIGIBLE,
   PAYOUT_FAILED,
+  PAYOUT_PAID,
   PAYOUT_HELD,
   PAYOUT_RELEASED,
   type PaymentAuthorizationFailedPayloadV1,
@@ -86,8 +87,8 @@ export const EVENT_OF_RECORD: Readonly<Record<string, RecordEntry>> = Object.fre
   'Payout:requestPayoutRelease': NO_EVENT,
   'Payout:confirmPayoutRelease': PAYOUT_RELEASED,
   'Payout:failPayoutRelease': PAYOUT_FAILED,
-  // PAYOUT_PAID has no producer until a later provider fact is applied (G-COM-002-8)
-  'Payout:confirmPayoutPaid': PART_2,
+  // FIX-COM-002 Part 5 (P5-D5, G-COM-002-8): a provider fact about a released payout
+  'Payout:confirmPayoutPaid': PAYOUT_PAID,
 });
 
 /** The event each fact announces. */
@@ -288,6 +289,7 @@ const PAYOUT_EVENT_STATE: ReadonlyMap<CommerceEventIdentity, string> = new Map([
   [PAYOUT_HELD, 'HOLD'],
   [PAYOUT_RELEASED, 'RELEASED'],
   [PAYOUT_FAILED, 'FAILED'],
+  [PAYOUT_PAID, 'PAID'],
 ]);
 
 /** The event a record announces by itself, from the payment or payout as saved. */

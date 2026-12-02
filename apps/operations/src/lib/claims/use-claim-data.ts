@@ -1,0 +1,128 @@
+'use client';
+
+import type { ClaimDetailResponse, ClaimListResponse } from '@fixora/api-client';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+
+import { useServices } from '../app-context';
+import { useReviewDeps } from '../review/use-review-data';
+import {
+  type ClaimDeps,
+  type ClaimResult,
+  type ClaimStatus,
+  readClaim,
+  readClaims,
+} from './claim-api';
+import type { ClaimRefusal } from './refusals';
+
+/**
+ * The reads of the claim screens (FIX-OPSW-009 D-3). Read when the screen opens, when the tab becomes
+ * visible again, when the browser comes back online and on a refresh; there is no timer. A failed
+ * re-read keeps what is shown and says so (`stale`); actions are off until a read answers again, and
+ * while the browser is offline (amendment A-43). Nothing is cached anywhere else.
+ */
+
+export const useClaimDeps = (): ClaimDeps | undefined => useReviewDeps();
+
+export type Loaded<T> =
+  | { readonly phase: 'loading' }
+  | { readonly phase: 'ready'; readonly data: T; readonly stale?: ClaimRefusal }
+  | { readonly phase: 'failed'; readonly refusal: ClaimRefusal };
+
+export interface ReadState<T> {
+  readonly state: Loaded<T>;
+  readonly refresh: () => void;
+  /** A read is in flight. */
+  readonly busy: boolean;
+  readonly offline: boolean;
+}
+
+function useRefreshTriggers(refresh: () => void): boolean {
+  const [offline, setOffline] = useState(
+    () => typeof navigator !== 'undefined' && !navigator.onLine,
+  );
+  useEffect(() => {
+    const onVisible = (): void => {
+      if (document.visibilityState === 'visible') refresh();
+    };
+    const onOnline = (): void => {
+      setOffline(false);
+      refresh();
+    };
+    const onOffline = (): void => {
+      setOffline(true);
+    };
+    document.addEventListener('visibilitychange', onVisible);
+    window.addEventListener('online', onOnline);
+    window.addEventListener('offline', onOffline);
+    return () => {
+      document.removeEventListener('visibilitychange', onVisible);
+      window.removeEventListener('online', onOnline);
+      window.removeEventListener('offline', onOffline);
+    };
+  }, [refresh]);
+  return offline;
+}
+
+/** One read that may be repeated; the latest answer wins, a failure after a success is `stale`. */
+function useRead<T>(
+  read: ((deps: ClaimDeps) => Promise<ClaimResult<T>>) | undefined,
+): ReadState<T> {
+  const deps = useClaimDeps();
+  const { reporter } = useServices();
+  const [state, setState] = useState<Loaded<T>>({ phase: 'loading' });
+  const [tick, setTick] = useState(0);
+  const [answered, setAnswered] = useState(-1);
+  const latest = useRef(0);
+  const refresh = useCallback(() => {
+    setTick((value) => value + 1);
+  }, []);
+  const offline = useRefreshTriggers(refresh);
+
+  useEffect(() => {
+    if (deps === undefined || read === undefined) return;
+    const run = ++latest.current;
+    void read(deps).then((result) => {
+      if (run !== latest.current) return;
+      setAnswered(tick);
+      if (result.ok) {
+        setState({ phase: 'ready', data: result.data });
+        return;
+      }
+      const { refusal } = result;
+      reporter.report({
+        kind: 'error',
+        name: 'claim_load_failed',
+        route: '/ops/claims',
+        state: refusal.id,
+        correlationId: refusal.reference,
+      });
+      setState((previous) =>
+        previous.phase === 'ready'
+          ? { phase: 'ready', data: previous.data, stale: refusal }
+          : { phase: 'failed', refusal },
+      );
+    });
+  }, [deps, read, tick, reporter]);
+
+  return {
+    state,
+    refresh,
+    busy: deps !== undefined && read !== undefined && answered !== tick,
+    offline,
+  };
+}
+
+/** The claims in one state (the Trust & Risk staff list). */
+export function useClaimList(status: ClaimStatus): ReadState<ClaimListResponse> {
+  const read = useCallback((d: ClaimDeps) => readClaims(d, status), [status]);
+  return useRead(read);
+}
+
+/** One claim with its evidence and steps; `undefined` reads nothing (an id that is not a uuid). */
+export function useClaim(claimId: string | undefined): ReadState<ClaimDetailResponse> {
+  const read = useMemo(
+    () => (claimId === undefined ? undefined : (d: ClaimDeps) => readClaim(d, claimId)),
+    [claimId],
+  );
+  return useRead(read);
+}

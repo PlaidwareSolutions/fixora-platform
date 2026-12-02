@@ -192,6 +192,75 @@ describe('stream route declarations (D2)', () => {
   });
 });
 
+describe('a stream of a platform-wide key (FIX-OPSW-014 D-1)', () => {
+  test('scope is "resource" or "platform" when given', () => {
+    const base = {
+      permission: READ_WORK_ORDER,
+      resource: () => ({ type: 'work_order', id: '1' }),
+      notifier: createLocalStatusNotifier(),
+    };
+    expect(streamRoute(undefined, { stream: base }).stream?.scope).toBeUndefined();
+    expect(streamRoute(undefined, { stream: { ...base, scope: 'platform' } }).stream?.scope).toBe(
+      'platform',
+    );
+    expect(() => streamRoute(undefined, { stream: { ...base, scope: 'all' as never } })).toThrow(
+      TypeError,
+    );
+  });
+
+  test('the key is decided on no resource, the stream still hears only its own record', async () => {
+    const asked: unknown[] = [];
+    const notifier = createLocalStatusNotifier();
+    const server = createApiServer({
+      router: createRouter([
+        streamRoute(notifier, {
+          stream: {
+            permission: READ_WORK_ORDER,
+            scope: 'platform',
+            resource: (request) => ({ type: 'work_order', id: request.params.id ?? '' }),
+            notifier,
+          },
+        }),
+      ]),
+      logger: createLogger({ identity, sink: createMemorySink() }),
+      actorResolver: createStubActorResolver(),
+      provider: createFakeAuthenticationProvider({
+        credentials: { 'token-1': { subject: 'user-1' }, 'token-2': { subject: 'user-2' } },
+      }),
+      authorizer: {
+        name: 'platform-only',
+        decide: (request) => {
+          asked.push(request.resource);
+          const allowed =
+            request.resource === undefined && request.principal.identity.subject === 'user-1';
+          return Promise.resolve({ kind: allowed ? 'allow' : 'deny' });
+        },
+      },
+      settings: {
+        bodyLimitBytes: 1024,
+        requestTimeoutMs: 1000,
+        stream: { heartbeatMs: 60, maxLifetimeMs: 2000, maxStreams: 5 },
+      },
+    });
+    open.push(server);
+    const base = `http://127.0.0.1:${String((await server.listen(0)).port)}`;
+    const denied = await fetch(`${base}/api/v1/work-orders/wo-1/events`, {
+      headers: { authorization: 'Bearer token-2' },
+    });
+    expect(denied.status).toBe(403);
+    const stream = await connect(base);
+    expect(stream.response.status).toBe(200);
+    await stream.until((text) => text.includes('event: sync'));
+    expect(asked).toEqual([undefined, undefined]);
+    notifier.publish({ resource: { type: 'work_order', id: 'wo-2' } });
+    notifier.publish({ resource: { type: 'work_order', id: 'wo-1' }, version: 3 });
+    const text = await stream.until((value) => value.includes('event: changed'));
+    expect(text).toContain('"id":"wo-1"},"version":3');
+    expect(text).not.toContain('wo-2');
+    await stream.close();
+  });
+});
+
 describe('opening a stream (D3)', () => {
   test('no credential, no grant, another resource, or HEAD: the standard error envelope and nothing subscribed', async () => {
     const h = await start();

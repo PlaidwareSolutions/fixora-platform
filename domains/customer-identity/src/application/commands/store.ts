@@ -23,6 +23,7 @@ import {
   runAcceptTerms,
   runGrantConsent,
   runSetCommunicationPreference,
+  runRecordMarketingOptOut,
   runWithdrawConsent,
 } from '../../infrastructure/repositories/consent-transitions.js';
 import {
@@ -62,6 +63,7 @@ export interface IdentityStore {
   readonly runWithdrawConsent: typeof runWithdrawConsent;
   readonly runAcceptTerms: typeof runAcceptTerms;
   readonly runSetCommunicationPreference: typeof runSetCommunicationPreference;
+  readonly runRecordMarketingOptOut: typeof runRecordMarketingOptOut;
   readonly runSetContactAddress: typeof runSetContactAddress;
   readonly runVerifyContactAddress: typeof runVerifyContactAddress;
   readonly runAssignRole: typeof runAssignRole;
@@ -113,6 +115,7 @@ export const IDENTITY_STORE: IdentityStore = Object.freeze({
   runWithdrawConsent,
   runAcceptTerms,
   runSetCommunicationPreference,
+  runRecordMarketingOptOut,
   runSetContactAddress,
   runVerifyContactAddress,
   runAssignRole,

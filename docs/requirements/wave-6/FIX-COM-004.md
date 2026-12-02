@@ -2,7 +2,7 @@
 
 **Status:** IN PROGRESS
 **Wave:** 6 - Commerce
-**Sequence:** 08 of 15 (approved 2026-11-23; see `docs/execution/wave-6/execution-sequence.md`). After FIX-RISK-009, whose claim events it consumes (W6-C2).
+**Sequence:** 08 of 16 (approved 2026-11-23; see `docs/execution/wave-6/execution-sequence.md`). After FIX-RISK-009, whose claim events it consumes (W6-C2).
 **Priority:** P0
 **Owner:** commerce
 **Participating domains:** Commerce, Service Execution, Trust & Risk, Marketplace Supply (consumer named by W6-C6), Customer & Identity (account erasure)

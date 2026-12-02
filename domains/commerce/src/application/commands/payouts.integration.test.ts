@@ -13,13 +13,17 @@ import { runWithContext } from '@fixora/platform-observability';
 import {
   callPaymentProvider,
   readPaymentCall,
+  readPaymentWebhook,
   registerPaymentProviders,
 } from '@fixora/platform-payments';
 import {
   type ScriptedPaymentProvider,
   createScriptedPaymentProvider,
+  paymentWebhookData,
   scriptedFailure,
   succeed,
+  recordTestWebhookReceipt,
+  verifiedPaymentWebhook,
 } from '@fixora/platform-payments/testing';
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from 'vitest';
 
@@ -37,6 +41,7 @@ import {
   createCapturedPayment,
   useTestDatabase,
 } from '../../infrastructure/repositories/commerce.test-support.js';
+import { COMMERCE_SYSTEM_ACTORS } from './actors.js';
 import { consumedFactRepository } from '../../infrastructure/repositories/consumed-fact-repository.js';
 import { paymentRepository } from '../../infrastructure/repositories/payment-repository.js';
 import {
@@ -932,6 +937,618 @@ describe('FIX-COM-002 Part 3: payout evaluation and person-initiated release', (
       expect(releasedEvent).toMatchObject({
         actor_type: 'system',
         payload: { payout_state: 'RELEASED' },
+      });
+    });
+  });
+
+  describe('Part 5 (G-COM-002-8): a payout fact from a verified webhook', () => {
+    const EVENT_TIME = new Date('2026-11-27T10:05:00.000Z');
+    const WEBHOOK_ACTOR = COMMERCE_SYSTEM_ACTORS['commerce.provider-webhook'];
+
+    /** The route's two steps in one transaction: the fact read, then Commerce's record. */
+    async function deliver(data: {
+      readonly subject: 'PAYOUT_RELEASE' | 'PAYOUT_PAID';
+      readonly outcome: 'CONFIRMED' | 'DECLINED';
+      readonly providerReference: string;
+      readonly amountMinor?: bigint | null;
+      readonly operationId?: string | null;
+    }): Promise<{ disposition: string; reconciliationItemId: string | null }> {
+      const eventId = `evt_${randomUUID()}`;
+      const verified = await verifiedPaymentWebhook(
+        eventId,
+        paymentWebhookData({
+          subject: data.subject,
+          outcome: data.outcome,
+          providerReference: data.providerReference,
+          amount: data.amountMinor === null ? null : usd(data.amountMinor ?? 8_700n),
+          operationId: data.operationId ?? null,
+          occurredAt: EVENT_TIME,
+        }),
+      );
+      return inTx(async (tx) => {
+        // the platform receipt the route writes first; the sweep restores a kept fact only with it
+        await recordTestWebhookReceipt(tx, fake.providers.provider, eventId);
+        const delivery = await readPaymentWebhook(tx, verified, fake.providers.provider);
+        const outcome = await app.providerWebhooks.record(tx, delivery);
+        if (outcome.kind !== 'RECORDED') throw new Error('a duplicate delivery');
+        return {
+          disposition: outcome.disposition,
+          reconciliationItemId: outcome.reconciliationItemId,
+        };
+      });
+    }
+
+    /** A release whose call the provider answered PENDING with the payout's reference (SC-7). */
+    async function releasePending(): Promise<{
+      s: Seeded;
+      operationId: string;
+      reference: string;
+    }> {
+      const s = await held();
+      const followUp = followUpOf(await release(s.payout.id));
+      const reference = `po_${randomUUID().slice(0, 8)}`;
+      fake.scripts.createPayout.script(
+        succeed({
+          status: 'PENDING',
+          providerReference: reference,
+          amount: null,
+          occurredAt: PROVIDER_TIME,
+        }),
+      );
+      expect(await app.payoutCalls.advance(followUp)).toEqual({
+        kind: 'WAITING',
+        reason: 'PENDING',
+      });
+      expect((await payoutNow(s.payout.id)).state).toBe('RELEASE_PENDING');
+      world.recorded.length = 0;
+      return { s, operationId: followUp.operationId, reference };
+    }
+    const itemsOf = (payoutId: string) =>
+      rows<{ id: string; kind: string; status: string; provider_event_id: string | null }>(
+        'SELECT id, kind, status, provider_event_id FROM commerce.reconciliation_items WHERE payout_id = $1 ORDER BY detected_at, id',
+        [payoutId],
+      );
+    const movesOf = () =>
+      world.recorded.flatMap((entry) =>
+        entry.records.map((record) => [record.operation, record.to, entry.actor.id]),
+      );
+
+    test('created, then paid: RELEASE_PENDING -> RELEASED -> PAID, each move handed over under the webhook actor', async () => {
+      const { s, operationId, reference } = await releasePending();
+
+      const created = await deliver({
+        subject: 'PAYOUT_RELEASE',
+        outcome: 'CONFIRMED',
+        providerReference: reference,
+        operationId,
+      });
+      expect(created).toEqual({ disposition: 'APPLIED', reconciliationItemId: null });
+      const releasedPayout = await payoutNow(s.payout.id);
+      expect(releasedPayout).toMatchObject({
+        state: 'RELEASED',
+        providerPayoutReference: reference,
+      });
+      expect((await intents(s.payout.id))[0]).toMatchObject({ resolution: 'APPLIED' });
+
+      // the paid report carries no key: it joins the release's call by the payout's reference
+      const paid = await deliver({
+        subject: 'PAYOUT_PAID',
+        outcome: 'CONFIRMED',
+        providerReference: reference,
+      });
+      expect(paid).toEqual({ disposition: 'APPLIED', reconciliationItemId: null });
+      expect((await payoutNow(s.payout.id)).state).toBe('PAID');
+      expect(movesOf()).toEqual([
+        ['confirmPayoutRelease', 'RELEASED', WEBHOOK_ACTOR],
+        ['confirmPayoutPaid', 'PAID', WEBHOOK_ACTOR],
+      ]);
+      const audit = (await readAuditEvents(db(), { actorId: WEBHOOK_ACTOR })).filter(
+        (row) => row.resource_id === s.payout.id,
+      );
+      expect(audit.map((row) => row.action)).toEqual([
+        'payout.provider-answer.apply',
+        'payout.provider-answer.apply',
+      ]);
+      expect(await itemsOf(s.payout.id)).toEqual([]);
+
+      // the same reports again change nothing
+      world.recorded.length = 0;
+      expect(
+        await deliver({
+          subject: 'PAYOUT_PAID',
+          outcome: 'CONFIRMED',
+          providerReference: reference,
+        }),
+      ).toEqual({ disposition: 'ALREADY_APPLIED', reconciliationItemId: null });
+      expect(
+        await deliver({
+          subject: 'PAYOUT_RELEASE',
+          outcome: 'CONFIRMED',
+          providerReference: reference,
+          operationId,
+        }),
+      ).toEqual({ disposition: 'ALREADY_APPLIED', reconciliationItemId: null });
+      expect(world.recorded).toEqual([]);
+      expect((await payoutNow(s.payout.id)).state).toBe('PAID');
+    });
+
+    test('a declined release: FAILED, the intent applied', async () => {
+      const { s, operationId, reference } = await releasePending();
+      expect(
+        await deliver({
+          subject: 'PAYOUT_RELEASE',
+          outcome: 'DECLINED',
+          providerReference: reference,
+          amountMinor: null,
+          operationId,
+        }),
+      ).toEqual({ disposition: 'APPLIED', reconciliationItemId: null });
+      expect((await payoutNow(s.payout.id)).state).toBe('FAILED');
+      expect((await intents(s.payout.id))[0]).toMatchObject({ resolution: 'APPLIED' });
+      expect(movesOf()).toEqual([['failPayoutRelease', 'FAILED', WEBHOOK_ACTOR]]);
+    });
+
+    test('a paid report with another amount moves nothing and opens one item naming the event', async () => {
+      const { s, operationId, reference } = await releasePending();
+      await deliver({
+        subject: 'PAYOUT_RELEASE',
+        outcome: 'CONFIRMED',
+        providerReference: reference,
+        operationId,
+      });
+      const paid = await deliver({
+        subject: 'PAYOUT_PAID',
+        outcome: 'CONFIRMED',
+        providerReference: reference,
+        amountMinor: 8_000n,
+      });
+      expect(paid.disposition).toBe('RECONCILIATION');
+      expect((await payoutNow(s.payout.id)).state).toBe('RELEASED');
+      const items = await itemsOf(s.payout.id);
+      expect(items).toHaveLength(1);
+      expect(items[0]).toMatchObject({ kind: 'PROVIDER_ANSWER_CONFLICT', status: 'OPEN' });
+      expect(items[0]?.provider_event_id).not.toBeNull();
+      expect(items[0]?.id).toBe(paid.reconciliationItemId);
+    });
+
+    test('a failure reported after the release has no state: one PROVIDER_DECLINED item, the payout stays RELEASED', async () => {
+      const { s, operationId, reference } = await releasePending();
+      await deliver({
+        subject: 'PAYOUT_RELEASE',
+        outcome: 'CONFIRMED',
+        providerReference: reference,
+        operationId,
+      });
+      const failed = await deliver({
+        subject: 'PAYOUT_PAID',
+        outcome: 'DECLINED',
+        providerReference: reference,
+        amountMinor: null,
+      });
+      expect(failed.disposition).toBe('RECONCILIATION');
+      expect((await payoutNow(s.payout.id)).state).toBe('RELEASED');
+      expect((await itemsOf(s.payout.id)).map((item) => item.kind)).toEqual(['PROVIDER_DECLINED']);
+    });
+
+    test('a paid report before the release is applied goes to a person; the later created report is kept with that item', async () => {
+      const { s, operationId, reference } = await releasePending();
+      const paid = await deliver({
+        subject: 'PAYOUT_PAID',
+        outcome: 'CONFIRMED',
+        providerReference: reference,
+      });
+      expect(paid.disposition).toBe('RECONCILIATION');
+      expect((await payoutNow(s.payout.id)).state).toBe('RELEASE_PENDING');
+      expect((await intents(s.payout.id))[0]).toMatchObject({
+        resolution: 'RECONCILIATION',
+        reconciliationItemId: paid.reconciliationItemId,
+      });
+      expect((await itemsOf(s.payout.id)).map((item) => item.kind)).toEqual([
+        'PROVIDER_FACT_REFUSED',
+      ]);
+      expect(
+        await deliver({
+          subject: 'PAYOUT_RELEASE',
+          outcome: 'CONFIRMED',
+          providerReference: reference,
+          operationId,
+        }),
+      ).toEqual({ disposition: 'KEPT', reconciliationItemId: paid.reconciliationItemId });
+      expect((await payoutNow(s.payout.id)).state).toBe('RELEASE_PENDING');
+      expect(await itemsOf(s.payout.id)).toHaveLength(1);
+    });
+
+    test('a created report with another amount is refused by the rule: one item, the intent handed over', async () => {
+      const { s, operationId, reference } = await releasePending();
+      const created = await deliver({
+        subject: 'PAYOUT_RELEASE',
+        outcome: 'CONFIRMED',
+        providerReference: reference,
+        amountMinor: 9_999n,
+        operationId,
+      });
+      expect(created.disposition).toBe('RECONCILIATION');
+      expect((await payoutNow(s.payout.id)).state).toBe('RELEASE_PENDING');
+      expect((await intents(s.payout.id))[0]).toMatchObject({ resolution: 'RECONCILIATION' });
+      expect((await itemsOf(s.payout.id)).map((item) => item.kind)).toEqual([
+        'PROVIDER_FACT_REFUSED',
+      ]);
+      expect(movesOf()).toEqual([]);
+    });
+
+    describe('Part 7 (G-COM-002-8): a payout fact held at receipt is re-joined by the provider sweep', () => {
+      const SWEEP_ACTOR = COMMERCE_SYSTEM_ACTORS['commerce.reconcile-provider-facts'];
+      const sweepFacts = () =>
+        app.jobs.reconcileProviderFacts({ now: new Date(world.now.getTime() + 60_000) });
+      const answerPending = (reference: string) => {
+        fake.scripts.createPayout.script(
+          succeed({
+            status: 'PENDING',
+            providerReference: reference,
+            amount: null,
+            occurredAt: PROVIDER_TIME,
+          }),
+        );
+      };
+
+      test('the created report ahead of its call: held, then applied under the sweep actor; a second run changes nothing', async () => {
+        const s = await held();
+        const followUp = followUpOf(await release(s.payout.id));
+        const reference = `po_${randomUUID().slice(0, 8)}`;
+        // the webhook first: no call record yet
+        expect(
+          await deliver({
+            subject: 'PAYOUT_RELEASE',
+            outcome: 'CONFIRMED',
+            providerReference: reference,
+            operationId: followUp.operationId,
+          }),
+        ).toEqual({ disposition: 'HELD', reconciliationItemId: null });
+        expect((await payoutNow(s.payout.id)).state).toBe('RELEASE_PENDING');
+
+        answerPending(reference);
+        expect(await app.payoutCalls.advance(followUp)).toEqual({
+          kind: 'WAITING',
+          reason: 'PENDING',
+        });
+        world.recorded.length = 0;
+
+        const summary = await sweepFacts();
+        expect(summary.outcomes.fact_applied).toBe(1);
+        expect(await payoutNow(s.payout.id)).toMatchObject({
+          state: 'RELEASED',
+          providerPayoutReference: reference,
+        });
+        expect((await intents(s.payout.id))[0]).toMatchObject({ resolution: 'APPLIED' });
+        expect(movesOf()).toEqual([['confirmPayoutRelease', 'RELEASED', SWEEP_ACTOR]]);
+        const audit = (await readAuditEvents(db(), { actorId: SWEEP_ACTOR })).filter(
+          (row) => row.resource_id === s.payout.id,
+        );
+        expect(audit.map((row) => row.action)).toEqual(['payout.provider-answer.apply']);
+        expect(await itemsOf(s.payout.id)).toEqual([]);
+
+        world.recorded.length = 0;
+        expect((await sweepFacts()).outcomes.fact_applied).toBeUndefined();
+        expect(world.recorded).toEqual([]);
+        expect(fake.scripts.createPayout.callCount).toBe(1);
+      });
+
+      test('a paid report held ahead of the release: one item for a person, nothing moves', async () => {
+        const s = await held();
+        const followUp = followUpOf(await release(s.payout.id));
+        const reference = `po_${randomUUID().slice(0, 8)}`;
+        // no call holds this reference yet, so the report joins nothing
+        expect(
+          await deliver({
+            subject: 'PAYOUT_PAID',
+            outcome: 'CONFIRMED',
+            providerReference: reference,
+          }),
+        ).toEqual({ disposition: 'HELD', reconciliationItemId: null });
+
+        answerPending(reference);
+        await app.payoutCalls.advance(followUp);
+        world.recorded.length = 0;
+
+        const summary = await sweepFacts();
+        expect(summary.outcomes.fact_reconciliation).toBe(1);
+        expect((await payoutNow(s.payout.id)).state).toBe('RELEASE_PENDING');
+        expect((await itemsOf(s.payout.id)).map((item) => [item.kind, item.status])).toEqual([
+          ['PROVIDER_FACT_REFUSED', 'OPEN'],
+        ]);
+        expect((await intents(s.payout.id))[0]).toMatchObject({ resolution: 'RECONCILIATION' });
+        expect(movesOf()).toEqual([]);
+      });
+    });
+  });
+
+  describe('Part 6 (G-COM-002-8): the sweep of unresolved payout releases (record-only)', () => {
+    const PAST_MARGIN = 11 * 60_000;
+    const sweepAt = (offsetMs: number) =>
+      app.jobs.reconcilePayments({ now: new Date(world.now.getTime() + offsetMs), batch: 1000 });
+    const itemsOf = (payoutId: string) =>
+      rows<{ id: string; kind: string; status: string }>(
+        'SELECT id, kind, status FROM commerce.reconciliation_items WHERE payout_id = $1 ORDER BY detected_at, id',
+        [payoutId],
+      );
+    const sendDirectly = (s: Seeded, operationId: string) =>
+      runWithContext({ correlation_id: randomUUID() }, () =>
+        callPaymentProvider(
+          db(),
+          fake.providers,
+          {
+            operation: 'createPayout',
+            input: {
+              operationId,
+              payeeReference: `acct_${s.payeeOrganizationId.slice(0, 8)}`,
+              amount: usd(8_700n),
+            },
+          },
+          { correlationId: randomUUID(), cancellation: NEVER_CANCELLED },
+        ),
+      );
+
+    test('a release whose after-commit step never ran: one PROVIDER_CALL_NOT_SENT item, nothing sent, the intent open', async () => {
+      const s = await held();
+      const followUp = followUpOf(await release(s.payout.id));
+      // within the margin the intent is left alone
+      await sweepAt(60_000);
+      expect(await itemsOf(s.payout.id)).toEqual([]);
+
+      const summary = await sweepAt(PAST_MARGIN);
+      expect(summary.outcomes.payout_item_provider_call_not_sent).toBeGreaterThanOrEqual(1);
+      expect(fake.scripts.createPayout.callCount).toBe(0);
+      expect((await itemsOf(s.payout.id)).map((item) => item.kind)).toEqual([
+        'PROVIDER_CALL_NOT_SENT',
+      ]);
+      expect((await intents(s.payout.id))[0]).toMatchObject({
+        operationId: followUp.operationId,
+        resolution: null,
+      });
+      expect((await payoutNow(s.payout.id)).state).toBe('RELEASE_PENDING');
+      // an intent with an item is not examined again
+      await sweepAt(PAST_MARGIN * 2);
+      expect(await itemsOf(s.payout.id)).toHaveLength(1);
+    });
+
+    test('an answered call with no Commerce step is applied from the record under the job actor', async () => {
+      const s = await held();
+      const followUp = followUpOf(await release(s.payout.id));
+      fake.scripts.createPayout.script(released('SUCCEEDED', 8_700n));
+      await sendDirectly(s, followUp.operationId);
+      expect((await payoutNow(s.payout.id)).state).toBe('RELEASE_PENDING');
+      world.recorded.length = 0;
+
+      const summary = await sweepAt(PAST_MARGIN);
+      expect(summary.outcomes.payout_applied).toBeGreaterThanOrEqual(1);
+      expect(fake.scripts.createPayout.callCount).toBe(1);
+      expect((await payoutNow(s.payout.id)).state).toBe('RELEASED');
+      expect((await intents(s.payout.id))[0]).toMatchObject({ resolution: 'APPLIED' });
+      expect(world.recorded.at(-1)?.actor).toEqual({
+        type: 'system',
+        id: COMMERCE_SYSTEM_ACTORS['commerce.reconcile-payments'],
+      });
+      expect(await itemsOf(s.payout.id)).toEqual([]);
+    });
+
+    test('a call still PENDING past the margin goes to a person; the intent stays open', async () => {
+      const s = await held();
+      const followUp = followUpOf(await release(s.payout.id));
+      fake.scripts.createPayout.script(
+        succeed({
+          status: 'PENDING',
+          providerReference: `po_${randomUUID().slice(0, 8)}`,
+          amount: null,
+          occurredAt: PROVIDER_TIME,
+        }),
+      );
+      expect(await app.payoutCalls.advance(followUp)).toEqual({
+        kind: 'WAITING',
+        reason: 'PENDING',
+      });
+      const summary = await sweepAt(PAST_MARGIN);
+      expect(summary.outcomes.payout_item_provider_outcome_unknown).toBeGreaterThanOrEqual(1);
+      expect((await itemsOf(s.payout.id)).map((item) => item.kind)).toEqual([
+        'PROVIDER_OUTCOME_UNKNOWN',
+      ]);
+      expect((await intents(s.payout.id))[0]).toMatchObject({ resolution: null });
+      expect((await payoutNow(s.payout.id)).state).toBe('RELEASE_PENDING');
+      expect(fake.scripts.createPayout.callCount).toBe(1);
+    });
+
+    test('with no provider composed the sweep still runs: it reads only the call record', async () => {
+      const s = await held();
+      await release(s.payout.id);
+      const without = composeFor(db(), world, undefined);
+      const summary = await without.jobs.reconcilePayments({
+        now: new Date(world.now.getTime() + PAST_MARGIN),
+        batch: 1000,
+      });
+      expect(summary.outcomes.payout_item_provider_call_not_sent).toBeGreaterThanOrEqual(1);
+      expect((await itemsOf(s.payout.id)).map((item) => item.kind)).toEqual([
+        'PROVIDER_CALL_NOT_SENT',
+      ]);
+    });
+  });
+
+  describe('Part 8 (G-COM-002-8): a person reads or confirms a release call (ReconcilePayout)', () => {
+    const reconcile = async (
+      payoutId: string,
+      operationId: string,
+      action: 'READ' | 'CONFIRM',
+      actor = STAFF,
+    ): Promise<PayoutCommandResult> => {
+      const current = await payoutNow(payoutId);
+      return inTx((tx) =>
+        app.commands.reconcilePayout(tx, {
+          actor: person(actor),
+          payoutId,
+          operationId,
+          action,
+          reason: 'test reconcile',
+          expectedVersion: current.version,
+        }),
+      );
+    };
+    const itemsOf = (payoutId: string) =>
+      rows<{ kind: string; status: string; resolved_by_user_id: string | null }>(
+        'SELECT kind, status, resolved_by_user_id FROM commerce.reconciliation_items WHERE payout_id = $1 ORDER BY detected_at, id',
+        [payoutId],
+      );
+    /** A release whose call ended unknown: one item, the intent open. */
+    async function unknownRelease(): Promise<{ s: Seeded; operationId: string }> {
+      const s = await held();
+      const followUp = followUpOf(await release(s.payout.id));
+      fake.scripts.createPayout.script(scriptedFailure(PROVIDER_OUTCOME_UNKNOWN, 'createPayout'));
+      await app.payoutCalls.advance(followUp);
+      world.recorded.length = 0;
+      return { s, operationId: followUp.operationId };
+    }
+    const providerShows = (status: 'SUCCEEDED' | 'DECLINED' | 'PENDING', reference: string) => {
+      fake.scripts.getPayoutStatus.script(
+        succeed({
+          found: true,
+          subject: 'PAYOUT_RELEASE',
+          status,
+          providerReference: reference,
+          amount: usd(8_700n),
+          occurredAt: PROVIDER_TIME,
+        }),
+      );
+    };
+
+    test('READ then CONFIRM: the provider shows the payout, a person confirms it, RELEASED under that person; nothing is sent again', async () => {
+      const { s, operationId } = await unknownRelease();
+      const reference = `po_${randomUUID().slice(0, 8)}`;
+
+      const read = await reconcile(s.payout.id, operationId, 'READ');
+      expect(read.outcome).toBe('unchanged');
+      expect(read.followUp).toEqual({ operationId, read: true });
+      providerShows('SUCCEEDED', reference);
+      expect(
+        await app.payoutCalls.advance(followUpOf(read), { resolverUserId: STAFF }),
+      ).toMatchObject({ kind: 'RECONCILIATION', resolved: false });
+      // a read-settled fact moves nothing until a person confirms it (PC-5a B)
+      expect((await payoutNow(s.payout.id)).state).toBe('RELEASE_PENDING');
+      expect((await intents(s.payout.id))[0]).toMatchObject({ resolution: null });
+
+      const confirmed = await reconcile(s.payout.id, operationId, 'CONFIRM');
+      expect(confirmed).toMatchObject({ outcome: 'changed', data: { result: 'APPLIED' } });
+      expect(await payoutNow(s.payout.id)).toMatchObject({
+        state: 'RELEASED',
+        providerPayoutReference: reference,
+      });
+      expect((await intents(s.payout.id))[0]).toMatchObject({ resolution: 'APPLIED' });
+      expect(await itemsOf(s.payout.id)).toEqual([
+        { kind: 'PROVIDER_OUTCOME_UNKNOWN', status: 'RESOLVED', resolved_by_user_id: STAFF },
+      ]);
+      expect(
+        world.recorded.flatMap((entry) =>
+          entry.records.map((record) => [record.operation, record.to, entry.actor.id]),
+        ),
+      ).toEqual([['confirmPayoutRelease', 'RELEASED', STAFF]]);
+      const audit = (await readAuditEvents(db(), { actorId: STAFF })).filter(
+        (row) => row.resource_id === s.payout.id && row.action.startsWith('payout.reconcile'),
+      );
+      expect(audit.map((row) => row.action)).toEqual([
+        'payout.reconcile.read',
+        'payout.reconcile.confirm',
+      ]);
+      expect(fake.scripts.createPayout.callCount).toBe(1);
+
+      // settled: a second CONFIRM or READ is refused
+      await expect(reconcile(s.payout.id, operationId, 'CONFIRM')).rejects.toMatchObject({
+        code: 'COMMERCE_RECONCILIATION_NOT_APPLICABLE',
+      });
+    });
+
+    test('READ of a declined payout, then CONFIRM: FAILED', async () => {
+      const { s, operationId } = await unknownRelease();
+      const read = await reconcile(s.payout.id, operationId, 'READ');
+      providerShows('DECLINED', `po_${randomUUID().slice(0, 8)}`);
+      await app.payoutCalls.advance(followUpOf(read), { resolverUserId: STAFF });
+      const confirmed = await reconcile(s.payout.id, operationId, 'CONFIRM');
+      expect(confirmed.data.result).toBe('APPLIED');
+      expect((await payoutNow(s.payout.id)).state).toBe('FAILED');
+    });
+
+    test('a read that settles nothing leaves the call unknown: CONFIRM is refused (OPEN), nothing moves', async () => {
+      const { s, operationId } = await unknownRelease();
+      const read = await reconcile(s.payout.id, operationId, 'READ');
+      providerShows('PENDING', `po_${randomUUID().slice(0, 8)}`);
+      await app.payoutCalls.advance(followUpOf(read), { resolverUserId: STAFF });
+      await expect(reconcile(s.payout.id, operationId, 'CONFIRM')).rejects.toMatchObject({
+        code: 'COMMERCE_RECONCILIATION_NOT_APPLICABLE',
+        details: { reason: 'OPEN' },
+      });
+      // the provider cannot answer: the same
+      const again = await reconcile(s.payout.id, operationId, 'READ');
+      fake.scripts.getPayoutStatus.script(scriptedFailure(PROVIDER_UNAVAILABLE, 'getPayoutStatus'));
+      await app.payoutCalls.advance(followUpOf(again), { resolverUserId: STAFF });
+      expect((await payoutNow(s.payout.id)).state).toBe('RELEASE_PENDING');
+      expect((await intents(s.payout.id))[0]).toMatchObject({ resolution: null });
+      expect((await itemsOf(s.payout.id)).map((item) => item.status)).toEqual(['OPEN']);
+      expect(fake.scripts.createPayout.callCount).toBe(1);
+    });
+
+    test('a READ of a release never sent sends nothing: one PROVIDER_CALL_NOT_SENT item, the intent open', async () => {
+      const s = await held();
+      const followUp = followUpOf(await release(s.payout.id));
+      const read = await reconcile(s.payout.id, followUp.operationId, 'READ');
+      expect(
+        await app.payoutCalls.advance(followUpOf(read), { resolverUserId: STAFF }),
+      ).toMatchObject({ kind: 'RECONCILIATION', reconciliationKind: 'PROVIDER_CALL_NOT_SENT' });
+      expect(fake.scripts.createPayout.callCount).toBe(0);
+      expect(fake.scripts.getPayoutStatus.callCount).toBe(0);
+      expect((await intents(s.payout.id))[0]).toMatchObject({ resolution: null });
+    });
+
+    test('refusals: another payout, a stale version, an unknown action, a call answered with nothing to confirm', async () => {
+      const { s, operationId } = await unknownRelease();
+      const other = await held();
+      await expect(reconcile(other.payout.id, operationId, 'READ')).rejects.toMatchObject({
+        code: 'COMMERCE_INTENT_NOT_FOUND',
+      });
+      await expect(
+        inTx((tx) =>
+          app.commands.reconcilePayout(tx, {
+            actor: person(STAFF),
+            payoutId: s.payout.id,
+            operationId,
+            action: 'READ',
+            reason: 'test reconcile',
+            expectedVersion: 1,
+          }),
+        ),
+      ).rejects.toMatchObject({ code: 'VERSION_CONFLICT' });
+      await expect(
+        reconcile(s.payout.id, operationId, 'SET' as unknown as 'READ'),
+      ).rejects.toMatchObject({ code: 'COMMERCE_REQUEST_INVALID' });
+
+      // a member of the company being paid is refused before anything is read or written
+      const member = randomUUID();
+      world.memberships.set(member, [s.payeeOrganizationId]);
+      await expect(reconcile(s.payout.id, operationId, 'READ', member)).rejects.toMatchObject({
+        code: 'COMMERCE_ACTOR_NOT_PERMITTED',
+      });
+
+      // a pending call holds no fact to confirm
+      const pending = await held();
+      const followUp = followUpOf(await release(pending.payout.id));
+      fake.scripts.createPayout.script(
+        succeed({
+          status: 'PENDING',
+          providerReference: `po_${randomUUID().slice(0, 8)}`,
+          amount: null,
+          occurredAt: PROVIDER_TIME,
+        }),
+      );
+      await app.payoutCalls.advance(followUp);
+      await expect(
+        reconcile(pending.payout.id, followUp.operationId, 'CONFIRM'),
+      ).rejects.toMatchObject({
+        code: 'COMMERCE_RECONCILIATION_NOT_APPLICABLE',
+        details: { reason: 'NOTHING_TO_CONFIRM' },
       });
     });
   });

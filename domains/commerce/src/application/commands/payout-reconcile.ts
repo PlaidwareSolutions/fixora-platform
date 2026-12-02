@@ -1,0 +1,233 @@
+import type { Transaction } from '@fixora/platform-database';
+import { AppError } from '@fixora/platform-errors';
+import { type PaymentProviderFact, readPaymentCall } from '@fixora/platform-payments';
+
+import type { PayoutReleaseIntent } from '../../domain/aggregates/model.js';
+import {
+  COMMERCE_INTENT_NOT_FOUND,
+  COMMERCE_RECONCILIATION_NOT_APPLICABLE,
+} from '../../domain/errors/commerce-application-errors.js';
+import type { FactSource } from '../../domain/state-machines/common.js';
+import {
+  confirmPayoutRelease,
+  failPayoutRelease,
+} from '../../domain/state-machines/payout-operations.js';
+import { asksReconciliation, closeItem, isWriteConflict } from './advance.js';
+import { reasonText } from './payment-commands.js';
+import { openItem } from './payout-advance.js';
+import {
+  type PayoutCommandResult,
+  type PayoutRuntime,
+  auditPayout,
+  loadPayoutForStaff,
+  toPayoutDto,
+} from './payout-commands.js';
+import {
+  handOver,
+  notParticipant,
+  observed,
+  organizationsOf,
+  personActor,
+  personOf,
+  readId,
+  requestInvalid,
+  requireExpectedVersion,
+  requireProviders,
+  userActor,
+} from './runtime.js';
+
+/**
+ * `ReconcilePayout` (FIX-COM-002 Part 8, plan P8-D1 to P8-D6; G-COM-002-8; ADR-0019 PC-5, PC-5a
+ * option B; OD-W6-08 option A, OD-W6-25 option A): the payout half of `ReconcilePayment`, for one
+ * release's provider call. Staff only, a power action (the route). Nobody sets a state by hand and
+ * nothing is sent:
+ *
+ * - `READ`: audited here; after the commit the provider's own record of that call is read, bound to
+ *   it (`advancePayoutRelease` with `read`). A fact a read settles always needs a person.
+ * - `CONFIRM`: the fact the call record holds, when it needs a person, is applied by the FIX-COM-003
+ *   rules with this person as the confirmer: a confirmed release moves the payout to `RELEASED`, a
+ *   declined one to `FAILED`. The intent is resolved and its item closed by that person. A fact the
+ *   rules refuse moves nothing and hands the intent over (`RECONCILIATION`).
+ *
+ * Never the payer of the payment and never a member of the company being paid. `expected_version`
+ * is the payout's.
+ */
+export interface ReconcilePayoutInput {
+  readonly actor: unknown;
+  readonly payoutId: unknown;
+  readonly operationId: unknown;
+  readonly action: unknown;
+  readonly reason: unknown;
+  readonly expectedVersion?: unknown;
+}
+
+const notApplicable = (reason: string): AppError =>
+  new AppError(COMMERCE_RECONCILIATION_NOT_APPLICABLE, { details: { reason } });
+
+async function intentOf(
+  runtime: PayoutRuntime,
+  tx: Transaction,
+  payoutId: string,
+  operationId: string,
+): Promise<PayoutReleaseIntent> {
+  // FOR UPDATE, as every advance, the webhook recorder and the sweeps lock it
+  const intent = await runtime.releaseIntents.lockReleaseIntent(tx, operationId);
+  if (intent?.payoutId !== payoutId) throw new AppError(COMMERCE_INTENT_NOT_FOUND);
+  if (intent.resolution !== null) throw notApplicable('RESOLVED');
+  return intent;
+}
+
+/**
+ * The source of the fact to confirm: a provider read keeps the item as its source; a verified
+ * webhook is confirmed only with Commerce's own record of that event for this payout's payment.
+ */
+async function sourceOf(
+  runtime: PayoutRuntime,
+  tx: Transaction,
+  fact: PaymentProviderFact,
+  paymentId: string,
+  itemId: string,
+): Promise<{ readonly source: FactSource; readonly providerEventId: string | null }> {
+  const origin = fact.origin;
+  if (origin.kind === 'PROVIDER_READ') {
+    return {
+      source: { kind: 'RECONCILIATION', reconciliationItemId: itemId },
+      providerEventId: null,
+    };
+  }
+  if (origin.kind !== 'PROVIDER_EVENT' || !origin.source.startsWith('payments.')) {
+    throw notApplicable('NOT_CONFIRMABLE');
+  }
+  const provider = origin.source.slice('payments.'.length);
+  const event = await runtime.providerEvents.loadProviderEvent(tx, provider, origin.eventId);
+  if (event?.paymentId !== paymentId) throw notApplicable('EVENT_NOT_RECORDED');
+  return {
+    source: { kind: 'PROVIDER_EVENT', providerEventId: event.id, eventId: event.providerEventId },
+    providerEventId: event.id,
+  };
+}
+
+export async function reconcilePayoutCommand(
+  runtime: PayoutRuntime,
+  tx: Transaction,
+  input: ReconcilePayoutInput,
+): Promise<PayoutCommandResult> {
+  const name = 'ReconcilePayout';
+  const actor = userActor(input.actor, name);
+  const payoutId = readId(input.payoutId, 'payout_id');
+  return observed(runtime, name, payoutId, async () => {
+    const operationId = readId(input.operationId, 'operation_id');
+    const action = input.action;
+    if (action !== 'READ' && action !== 'CONFIRM') throw requestInvalid(['action']);
+    const reason = reasonText(input.reason);
+    requireProviders(runtime);
+    const payout = await loadPayoutForStaff(runtime, tx, payoutId);
+    requireExpectedVersion(payout.version, input.expectedVersion);
+    // never a member of the company being paid, and never the payer, read before the first write
+    if ((await organizationsOf(runtime, actor.userId)).includes(payout.payeeOrganizationId)) {
+      throw notParticipant();
+    }
+    const payment = await runtime.payments.loadPayment(tx, payout.paymentId);
+    if (payment === undefined) throw new Error('ReconcilePayout: the payout names no payment');
+    if (actor.userId === payment.payerUserId) throw notParticipant();
+    const intent = await intentOf(runtime, tx, payoutId, operationId);
+
+    if (action === 'READ') {
+      await auditPayout(runtime, tx, {
+        actor,
+        action: 'payout.reconcile.read',
+        before: payout,
+        after: payout,
+        reason,
+        extra: { operation_id: operationId },
+      });
+      return Object.freeze({
+        outcome: 'unchanged' as const,
+        aggregateId: payoutId,
+        data: Object.freeze({
+          payout: toPayoutDto(payout),
+          request: Object.freeze({ operation_id: operationId, status: 'WAITING' as const }),
+        }),
+        followUp: Object.freeze({ operationId, read: true }),
+      });
+    }
+
+    // CONFIRM: PC-5a option B. The recorded result, from the call record (PC-8)
+    const result = await readPaymentCall(tx, operationId);
+    if (result === undefined) throw notApplicable('NOTHING_TO_CONFIRM');
+    if (result.status === 'UNKNOWN') throw notApplicable('OPEN');
+    if (result.status !== 'SUCCEEDED' && result.status !== 'DECLINED') {
+      throw notApplicable('NOTHING_TO_CONFIRM');
+    }
+    const fact = result.fact;
+    if (fact?.needsConfirmation !== true) throw notApplicable('NOTHING_TO_CONFIRM');
+    let itemId = intent.reconciliationItemId;
+    if (itemId === null) {
+      const opened = await openItem(runtime, tx, intent, payout, 'CONFIRMATION_REQUIRED', {
+        resolve: false,
+        actor: personActor(actor),
+        fact,
+      });
+      itemId = opened.kind === 'RECONCILIATION' ? opened.reconciliationItemId : null;
+    }
+    if (itemId === null) throw new Error('ReconcilePayout: no reconciliation item to resolve');
+    const { source, providerEventId } = await sourceOf(runtime, tx, fact, payout.paymentId, itemId);
+    const moveInput = {
+      fact: { evidence: fact, source },
+      askedUnder: operationId,
+      confirmer: personOf(actor),
+    };
+    let applied;
+    let kind: 'APPLIED' | 'ALREADY_APPLIED' | 'RECONCILIATION';
+    let after = payout;
+    try {
+      applied =
+        fact.outcome === 'DECLINED'
+          ? failPayoutRelease(payout, moveInput)
+          : confirmPayoutRelease(payout, moveInput);
+    } catch (error) {
+      if (isWriteConflict(error) || !asksReconciliation(error)) throw error;
+      applied = undefined;
+    }
+    if (applied === undefined) {
+      // the rules refused the confirmed fact: nothing moves, the intent is handed over with its item
+      await runtime.releaseIntents.resolveReleaseIntent(tx, operationId, {
+        resolution: 'RECONCILIATION',
+        resolvedAt: runtime.clock(),
+      });
+      kind = 'RECONCILIATION';
+    } else {
+      await runtime.releaseIntents.resolveReleaseIntent(tx, operationId, {
+        resolution: 'APPLIED',
+        resolvedAt: runtime.clock(),
+      });
+      if (applied.outcome === 'ALREADY_APPLIED') {
+        kind = 'ALREADY_APPLIED';
+      } else {
+        after = await runtime.payoutRecords.savePayout(tx, applied.change);
+        await handOver(runtime, tx, name, applied.transitions, personActor(actor));
+        kind = 'APPLIED';
+      }
+      await closeItem(runtime, tx, itemId, actor.userId);
+    }
+    await auditPayout(runtime, tx, {
+      actor,
+      action: 'payout.reconcile.confirm',
+      before: payout,
+      after,
+      reason,
+      extra: {
+        operation_id: operationId,
+        reconciliation_item_id: itemId,
+        confirmed_by_user_id: actor.userId,
+        ...(providerEventId === null ? {} : { provider_event_id: providerEventId }),
+        result: kind,
+      },
+    });
+    return Object.freeze({
+      outcome: kind === 'APPLIED' ? ('changed' as const) : ('unchanged' as const),
+      aggregateId: payoutId,
+      data: Object.freeze({ payout: toPayoutDto(after), result: kind }),
+    });
+  });
+}

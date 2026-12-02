@@ -242,8 +242,15 @@ escalation and, on creation, the subject record of another domain), the case kin
 code, the state and the case version. Never note text, a subject's own detail or contact data. The
 producers are the Operations case commands (staff) and, for `ops_case_created`, the Operations case
 intake consumers (registered system actors; the outbox fills `causation_id` from the consumer's unit of work, which is the failure signal's event id). No consumer
-exists yet. `MANUAL_ACTION_PROPOSED`, `MANUAL_ACTION_EXECUTED`, `MANUAL_ACTION_FAILED` and
-`SLA_AT_RISK` stay `pending` (G-OPS-004-2).
+exists yet. `SLA_AT_RISK` stays `pending` while no SLA target exists (OD-W8-05).
+
+FIX-OPS-004 Part C registers `fixora.operations.manual_action_proposed`, `manual_action_executed` and
+`manual_action_failed` v1 the same way (aggregate `ManualAction`, **`CONFIDENTIAL`**,
+`delivered-outbox-event`): the action, its case, kind, target by reference and version; the proposal
+adds the reason code, the state and the case version, the finish the state (`SUCCEEDED`, or `FAILED` /
+`REJECTED` on the failed event), the execution operation id and the owning domain's outcome code. Never
+the recorded input. Written by the proposal and by the recorded finish of the execution, each in its
+own transaction; authorizing and claiming publish nothing.
 
 ## Registry metadata: `pii_classification` and `retention_class`
 

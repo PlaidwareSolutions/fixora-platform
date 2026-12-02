@@ -128,6 +128,45 @@ export interface ProjectionRepository {
     tx: Transaction,
     sourceEventIds: readonly string[],
   ): Promise<{ readonly deleted: number }>;
+  /**
+   * FIX-INT-004 D-1: the projection of the key, created `PENDING` when absent. A concurrent create
+   * inserts nothing and leaves the transaction usable.
+   */
+  ensureProjection(tx: Transaction, projectionKey: string): Promise<EventProjection>;
+  /**
+   * FIX-INT-004 D-2, D-4 (the FIX-INT-002 hand-off): the projection under a row lock. A fact
+   * writer takes `SHARE`; a job that reads the facts to compute, or moves the state, takes
+   * `UPDATE`, so it waits for every writer in flight and no fact lands while it works.
+   */
+  lockProjection(
+    tx: Transaction,
+    id: string,
+    mode: 'SHARE' | 'UPDATE',
+  ): Promise<EventProjection | undefined>;
+  /** FIX-INT-004 D-3: the newest fact by (instant, source event), or `undefined` with no fact. */
+  newestFact(tx: Transaction, eventProjectionId: string): Promise<FactPosition | undefined>;
+  /**
+   * FIX-INT-004 D-4: the facts of the given types in `[periodStart, periodEnd)` and one market
+   * (`null`: the facts naming no market), as type and source event.
+   */
+  listFactsInPeriod(
+    tx: Transaction,
+    input: FactPeriodQuery,
+  ): Promise<readonly { readonly factType: string; readonly sourceEventId: string }[]>;
+}
+
+/** A position in source order: the instant (to the millisecond) and the event. */
+export interface FactPosition {
+  readonly sourceEventId: string;
+  readonly occurredAt: Date;
+}
+
+export interface FactPeriodQuery {
+  readonly eventProjectionId: string;
+  readonly factTypes: readonly string[];
+  readonly periodStart: Date;
+  readonly periodEnd: Date;
+  readonly marketId: string | null;
 }
 
 // metric definition (decision D-7) and metric value aggregates (decision D-8) -------------------
@@ -257,6 +296,32 @@ export interface MetricRepository {
     tx: Transaction,
     sourceEventIds: readonly string[],
   ): Promise<{ readonly deleted: number }>;
+  /**
+   * FIX-INT-004 D-4: the UTC days before `closedBefore`, with their market, that hold a fact of
+   * `periodFactTypes` in the projection and no value of the definition yet; oldest first.
+   */
+  listUncomputedPeriods(
+    tx: Transaction,
+    input: {
+      readonly eventProjectionId: string;
+      readonly metricDefinitionId: string;
+      readonly periodFactTypes: readonly string[];
+      readonly closedBefore: Date;
+      readonly limit: number;
+    },
+  ): Promise<readonly { readonly periodStart: Date; readonly marketId: string | null }[]>;
+  /**
+   * FIX-INT-004 D-5: whether a fact of `factTypes` lies in the period and market of a stored value
+   * of the definition that did not count it (an event applied after the value was written).
+   */
+  hasUncountedFact(
+    tx: Transaction,
+    input: {
+      readonly eventProjectionId: string;
+      readonly metricDefinitionId: string;
+      readonly factTypes: readonly string[];
+    },
+  ): Promise<boolean>;
 }
 
 // experiment aggregate: the experiment and its assignments (decisions D-9, D-10) ---------------
@@ -372,6 +437,25 @@ export interface NewModelEvaluation {
   readonly prediction: PredictionStage;
 }
 
+/** One exact AI version set, by reference to Diagnosis & AI's version records (FIX-INT-006). */
+export interface EvaluationVersionSet {
+  readonly modelVersionId: string;
+  readonly promptVersionId: string;
+  readonly ruleVersionId: string;
+}
+
+/** The stored counts of one version set's evaluations (FIX-INT-006 plan D-2): counts only. */
+export interface EvaluationAgreementCounts {
+  /** Evaluations recorded under the set. */
+  readonly evaluations: number;
+  /** Those with a human review stage. */
+  readonly reviewed: number;
+  /** Those reviewed whose prediction outcome equals the review's outcome. */
+  readonly agreedWithReview: number;
+  /** Those with a technician confirmation stage (a count: the stage holds no finding, G-INT-004-5). */
+  readonly technicianConfirmed: number;
+}
+
 /** The three stages recorded after the prediction, each once. */
 export type LaterStage = 'humanReview' | 'technicianConfirmation' | 'finalOutcome';
 
@@ -393,6 +477,14 @@ export interface EvaluationRepository {
     value: CodedStage,
   ): Promise<{ readonly evaluation: ModelEvaluation; readonly recorded: boolean }>;
   loadEvaluation(tx: Transaction, id: string): Promise<ModelEvaluation | undefined>;
+  /**
+   * The counts of the evaluations stored now under one exact version set (FIX-INT-006): no row, no
+   * person, no case. A set with no evaluation answers zeros.
+   */
+  countAgreement(
+    tx: Transaction,
+    versions: EvaluationVersionSet,
+  ): Promise<EvaluationAgreementCounts>;
   listEvaluationsOfCase(
     tx: Transaction,
     diagnosticCaseId: string,
@@ -405,6 +497,119 @@ export interface EvaluationRepository {
     tx: Transaction,
     subjectUserId: string,
   ): Promise<{ readonly deleted: number }>;
+  /**
+   * FIX-INT-004 D-12 (FIX-INT-001 review a): the canonical events the person's evaluation records
+   * name (the prediction and every recorded stage), distinct.
+   */
+  sourceEventsOfSubject(tx: Transaction, subjectUserId: string): Promise<readonly string[]>;
+}
+
+// evaluation links (FIX-INT-004 D-8, D-9; OD-W9-14) --------------------------------------------
+
+export const EVALUATION_LINK_KINDS = Object.freeze([
+  'DIAGNOSTIC_CASE',
+  'SERVICE_REQUEST',
+  'WORK_ORDER',
+  /** The AI analysis a prediction event completed: how a review naming the analysis finds it. */
+  'ANALYSIS',
+] as const);
+export type EvaluationLinkKind = (typeof EVALUATION_LINK_KINDS)[number];
+
+/**
+ * For a person who granted the AI training and evaluation consent: the case they created, or a
+ * service request or work order that followed it, by reference. Written only after a live consent
+ * read; deleted on withdrawal and erasure.
+ */
+export interface EvaluationLink {
+  readonly id: string;
+  readonly linkKind: EvaluationLinkKind;
+  readonly referenceId: string;
+  readonly diagnosticCaseId: string;
+  readonly subjectUserId: string;
+  readonly sourceEventId: string;
+  readonly consentCheckedAt: Date;
+  readonly createdAt: Date;
+}
+
+export interface NewEvaluationLink {
+  readonly linkKind: EvaluationLinkKind;
+  readonly referenceId: string;
+  readonly diagnosticCaseId: string;
+  readonly subjectUserId: string;
+  readonly sourceEventId: string;
+  readonly consentCheckedAt: Date;
+}
+
+export interface EvaluationLinkRepository {
+  /**
+   * A transaction lock on the person (D-12): every evaluation writer and the withdrawal and
+   * erasure deletes take it first, so a write never lands after the deletion that should remove it.
+   */
+  lockSubject(tx: Transaction, subjectUserId: string): Promise<void>;
+  /** Idempotent per kind and reference: a redelivery returns the first with `created: false`. */
+  recordLink(
+    tx: Transaction,
+    input: NewEvaluationLink,
+  ): Promise<{ readonly link: EvaluationLink; readonly created: boolean }>;
+  findLink(
+    tx: Transaction,
+    linkKind: EvaluationLinkKind,
+    referenceId: string,
+  ): Promise<EvaluationLink | undefined>;
+  /** The canonical events the person's links were derived from, distinct. */
+  sourceEventsOfSubject(tx: Transaction, subjectUserId: string): Promise<readonly string[]>;
+  deleteLinksOfSubject(
+    tx: Transaction,
+    subjectUserId: string,
+  ): Promise<{ readonly deleted: number }>;
+}
+
+// erasure intents (FIX-INT-004 D-13; ADR-0017) --------------------------------------------------
+
+export type ErasurePhase = 'REQUESTED' | 'CLEARED' | 'VETOED' | 'DELETED';
+
+/** The Intelligence tombstone of a user's account erasure; it follows the account's own intent. */
+export interface ErasureIntent {
+  readonly id: string;
+  readonly userId: string;
+  readonly accountIntentId: string | null;
+  readonly generation: number;
+  readonly phase: ErasurePhase;
+  readonly requestedAt: Date;
+  readonly erasableFrom: Date | null;
+  readonly decidedAt: Date | null;
+  readonly deletedAt: Date | null;
+  readonly version: number;
+}
+
+export type ErasureIntentChange = Omit<ErasureIntent, 'userId'>;
+
+export interface ErasureRepository {
+  findIntentByAccountIntent(
+    tx: Transaction,
+    accountIntentId: string,
+  ): Promise<ErasureIntent | undefined>;
+  /** The user's open tombstone, created `REQUESTED` when none is open (a replay creates nothing). */
+  openIntent(
+    tx: Transaction,
+    input: {
+      readonly userId: string;
+      readonly accountIntentId: string | null;
+      readonly generation: number;
+      readonly requestedAt: Date;
+    },
+  ): Promise<{ readonly created: boolean; readonly intent: ErasureIntent }>;
+  /** Compare-and-set on the version; the phase moves are the schema guard's. */
+  saveIntent(tx: Transaction, change: ErasureIntentChange): Promise<ErasureIntent>;
+  lockIntent(tx: Transaction, id: string): Promise<ErasureIntent | undefined>;
+  /** Whether the user has any tombstone, whatever its phase (the stricter reading). */
+  hasErasureIntent(tx: Transaction, userId: string): Promise<boolean>;
+  listErasable(tx: Transaction, asOf: Date, limit: number): Promise<readonly ErasureIntent[]>;
+  listRecentlyErased(
+    tx: Transaction,
+    since: Date,
+    limit: number,
+  ): Promise<readonly ErasureIntent[]>;
 }
 
 // idempotency key (decision D-13) ---------------------------------------------------------------

@@ -419,3 +419,26 @@ Recorded under founder round 23, OD-W8-06 option A and OD-W8-19 option A (lead-a
 - **The answer.** Kind, identifier and status, and a work order's service request; never a name, an address, an amount or the text.
 - **Audit.** `operations.search.performed` per accepted search: the key kind and the hits per kind, never the text. A refused key writes nothing. Customer & Identity audits its own reads.
 - **Not searched (G-OPSW-003-1, G-OPSW-003-2).** Exact address, service requests and properties.
+
+# Amendment 2026-12-02: FIX-OPS-006 (manual actions with recorded input)
+
+Recorded under the owner's standing rule (gap G-OPS-002-4, option A; `docs/01-business/founder-decisions/owner-decision-2026-12-02-g-ops-002-4-manual-action-input.md`). The text above is unchanged and reads together with this note. It records the plan `docs/implementation/FIX-OPS-006-plan.md`.
+
+- **The recorded input (invariant 3; D-1, D-2).** A manual action records what its owning command is sent beyond the record, the person and the reason: a closed object per kind, of identifiers and record versions only. It is checked against the kind's declaration at the proposal (any other shape is refused and nothing is written) and can never change afterwards. The authorizer sees it, the audit row of the proposal holds it, and the executor sends exactly it.
+- **Three more kinds (invariant 2; D-3, D-4).** The dispatch assign (Marketplace Fulfillment, a service request; the technician is recorded), and the credential verify and reject (Marketplace Supply, a credential; the credential's version the proposer read is recorded). Each is one person with a recorded reason. A credential that changed after the proposal is Supply's version conflict: the action ends `REJECTED` and nothing is read again.
+- **Reasons (G-OPS-006-3).** A reject's reason is checked at the proposal against Supply's rejection list; an assign's against Fulfillment's dispatch escalation list (provisional).
+- **Not built (G-OPS-006-1).** No kind re-sends a notice: OD-W7-19 A stands, and a notification-failure case is resolved by a person without a manual action.
+
+# Amendment 2026-12-02: FIX-OPS-004 Part B (the Commerce and claims signals)
+
+Recorded under founder round 23, OD-W8-01 option A (correction W8-C14: the specification amendments land as dated notes with wording closed at planning), OD-W8-14 option A and OD-W8-15 option A (lead-adopted). The text above is unchanged and reads together with this note, which records the plan `docs/implementation/FIX-OPS-004-plan.md` section 11 (decisions D-21 to D-25). It adds one case kind and its queue (an expand migration), three consumers and their system actors; no route, permission, event or job.
+
+- **Section 3, queues (OD-W8-15 A).** The `PAYMENT` queue joins the six, for the `PAYMENT` case kind, whose subject is a Commerce payment or payout by reference (never an amount, a payee or a state).
+- **Consumed events (section 10; OD-W8-14 A).** The case intake also consumes `PAYMENT_CAPTURE_FAILED` (a `PAYMENT` case about the payment), `PAYOUT_FAILED` (a `PAYMENT` case about the payout) and `CLAIM_OPENED` (a `COMPLAINT_CLAIM` case about the claim), with the linking rule of Part A1. A case moves no money and decides nothing of a claim; the Commerce and Trust & Risk commands stay the only way to act (FIX-OPSW-008, FIX-OPSW-009).
+- **The timeline (Part A2).** A payment and a payout are case subjects, so the Commerce events that name them (`payment_id`, `payout_id`) are projected for them, identifiers only.
+
+# Amendment 2026-12-02: FIX-OPS-004 Part C (the manual-action events)
+
+Recorded under the owner's standing rule. The text above is unchanged and reads together with this note, which records `docs/implementation/FIX-OPS-004-plan.md` section 11.7 (D-26 to D-28).
+
+- **Published events (section 9).** `MANUAL_ACTION_PROPOSED`, `MANUAL_ACTION_EXECUTED` and `MANUAL_ACTION_FAILED` v1 are registered and written through the outbox in the transaction of their state change: the proposal, and the recorded finish of the owning-domain call (`SUCCEEDED` is executed; `FAILED` and `REJECTED` are failed, the state named). Authorizing and claiming the execution publish nothing. Identifiers, closed codes, the state and the versions only; never the recorded input. `SLA_AT_RISK` stays pending while no SLA target exists (OD-W8-05).

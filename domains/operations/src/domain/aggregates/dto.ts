@@ -92,6 +92,8 @@ export interface ManualActionView {
   readonly target_type: string;
   readonly target_id: string;
   readonly reason_code: string;
+  /** FIX-OPS-006 D-6: what the authorizer approves beyond the record and the reason. */
+  readonly recorded_input: Readonly<Record<string, string | number>>;
   readonly state: string;
   readonly proposed_by_user_id: string;
   readonly proposed_at: string;
@@ -185,6 +187,7 @@ export const toManualActionView = (m: ManualAction): ManualActionView =>
     target_type: m.targetType,
     target_id: m.targetId,
     reason_code: m.reasonCode,
+    recorded_input: Object.freeze({ ...m.recordedInput }),
     state: m.state,
     proposed_by_user_id: m.proposedByUserId,
     proposed_at: iso(m.proposedAt),

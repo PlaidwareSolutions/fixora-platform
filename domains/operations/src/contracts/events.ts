@@ -4,11 +4,11 @@
  * The "./events" entry point of the exports map. The canonical events this domain publishes are
  * declared in `manifest.yaml`. Since FIX-OPS-004 Part A1 (plan D-8) the five case events are
  * registered (`contracts/events/operations/*.v1.schema.json`) and written through the outbox in the
- * transaction of their state change; `MANUAL_ACTION_PROPOSED`, `MANUAL_ACTION_EXECUTED`,
- * `MANUAL_ACTION_FAILED` and `SLA_AT_RISK` stay pending (G-OPS-004-2).
+ * transaction of their state change. Since Part C (plan D-26 to D-28) the three manual-action events
+ * are registered and written the same way; `SLA_AT_RISK` stays pending (G-OPS-004-2).
  *
  * Consumed: the held report of the ADR-0017 account-deletion run consumes `ACCOUNT_ERASURE_REQUESTED`
- * (G-OPS-001-1, reporting half); the case intake consumes the failure signals of plan D-2.
+ * (G-OPS-001-1, reporting half); the case intake consumes the failure signals of plan D-2 (Part A1) and D-21 (Part B).
  *
  * Types and constants only: no runtime dependency, no `Transaction`.
  */
@@ -19,6 +19,10 @@ export const CONSUMED_EVENT_TYPES = Object.freeze({
   CREDENTIAL_EXPIRED: 'fixora.marketplace_supply.credential_expired',
   NOTIFICATION_FAILED: 'fixora.engagement.notification_failed',
   SAFETY_ESCALATED: 'fixora.diagnosis_ai.safety_escalated',
+  // FIX-OPS-004 Part B (plan D-21): Commerce's money failures and Trust & Risk's claims
+  PAYMENT_CAPTURE_FAILED: 'fixora.commerce.payment_capture_failed',
+  PAYOUT_FAILED: 'fixora.commerce.payout_failed',
+  CLAIM_OPENED: 'fixora.trust_risk.claim_opened',
 } as const);
 
 /** The identity of a registered event: its catalog constant, type and payload version. */
@@ -45,6 +49,18 @@ export const OPS_CASE_RESOLVED = identity(
   'fixora.operations.ops_case_resolved',
 );
 export const OPS_CASE_CLOSED = identity('OPS_CASE_CLOSED', 'fixora.operations.ops_case_closed');
+export const MANUAL_ACTION_PROPOSED = identity(
+  'MANUAL_ACTION_PROPOSED',
+  'fixora.operations.manual_action_proposed',
+);
+export const MANUAL_ACTION_EXECUTED = identity(
+  'MANUAL_ACTION_EXECUTED',
+  'fixora.operations.manual_action_executed',
+);
+export const MANUAL_ACTION_FAILED = identity(
+  'MANUAL_ACTION_FAILED',
+  'fixora.operations.manual_action_failed',
+);
 
 /** The registered Operations events, in catalog order. */
 export const OPERATIONS_PUBLISHED_EVENTS: readonly OperationsEventIdentity[] = Object.freeze([
@@ -53,6 +69,9 @@ export const OPERATIONS_PUBLISHED_EVENTS: readonly OperationsEventIdentity[] = O
   OPS_CASE_ESCALATED,
   OPS_CASE_RESOLVED,
   OPS_CASE_CLOSED,
+  MANUAL_ACTION_PROPOSED,
+  MANUAL_ACTION_EXECUTED,
+  MANUAL_ACTION_FAILED,
 ]);
 
 /** The state a case is in after each event (a type, never a value: the case's saved state is sent). */
@@ -95,4 +114,42 @@ export interface OpsCaseResolvedPayload extends CaseEventBase {
 
 export interface OpsCaseClosedPayload extends CaseEventBase {
   readonly state: OpsCaseClosedState;
+}
+
+/**
+ * The manual-action events (FIX-OPS-004 Part C, D-26 to D-28): identifiers, closed codes, the state
+ * and the action's version only. Never the recorded input, a note or anything of the target but its
+ * type and id.
+ */
+export type ManualActionProposedState = 'PROPOSED';
+export type ManualActionExecutedState = 'SUCCEEDED';
+export type ManualActionFailedState = 'FAILED' | 'REJECTED';
+
+interface ManualActionEventBase {
+  readonly manual_action_id: string;
+  readonly ops_case_id: string | null;
+  readonly action_kind: string;
+  readonly target_type: string;
+  readonly target_id: string;
+  readonly action_version: number;
+}
+
+export interface ManualActionProposedPayload extends ManualActionEventBase {
+  readonly reason_code: string;
+  readonly state: ManualActionProposedState;
+  /** The served case's version after the proposal claimed it (FIX-OPS-002 D-20). */
+  readonly case_version: number;
+}
+
+export interface ManualActionExecutedPayload extends ManualActionEventBase {
+  readonly state: ManualActionExecutedState;
+  readonly execution_operation_id: string;
+  readonly outcome_code: string;
+}
+
+/** D-27: the owning domain answered a failure (`FAILED`) or refused the call (`REJECTED`). */
+export interface ManualActionFailedPayload extends ManualActionEventBase {
+  readonly state: ManualActionFailedState;
+  readonly execution_operation_id: string;
+  readonly outcome_code: string;
 }

@@ -49,7 +49,12 @@ import { createOutbox } from '@fixora/platform-outbox';
 
 import { createMarketplaceSupplyFacade } from '@fixora/domain-marketplace-supply';
 import {
+  CREDENTIAL_REJECTION_REASONS,
+  type SupplyApplication,
+} from '@fixora/domain-marketplace-supply/application';
+import {
   type FulfillmentApplication,
+  STAFF_DISPATCH_ESCALATION_REASONS,
   STAFF_TAKEOVER_REASONS,
 } from '@fixora/domain-marketplace-fulfillment/application';
 import {
@@ -86,6 +91,7 @@ import {
 import { createEventRedeliveries } from './composition/event-redeliveries.js';
 import { composeIntelligenceRoutes } from './composition/intelligence.js';
 import { createPlatformRecordReads } from './composition/platform-records.js';
+import { createLocalStatusNotifier } from '@fixora/platform-realtime';
 import { composeGrowthPorts } from './composition/growth.js';
 import {
   COMMERCE_DECIDED_VALUE_POLICIES,
@@ -114,6 +120,10 @@ import {
 } from './composition/engagement.js';
 import { composeEcosystem } from './composition/ecosystem.js';
 import { composeEmailWebhook, emailProviderSection } from './composition/email-webhook.js';
+import {
+  composeUnsubscribeLinks,
+  engagementUnsubscribeSection,
+} from './composition/engagement-unsubscribe.js';
 import { composePayments, paymentsSection } from './composition/payments.js';
 import {
   composeDiagnosis,
@@ -248,10 +258,13 @@ export async function startApi(options: ApiBootstrapOptions): Promise<void> {
       optionalStorageSection,
       privacyExportSection,
       emailProviderSection,
+      engagementUnsubscribeSection,
       paymentsSection,
     ],
   });
   const settings = apiSettingsFrom(config.api, config.runtime.APP_ENV);
+  // FIX-ENG-007 D-10: refused here, before anything opens, when the sealed keys are malformed
+  const unsubscribeLinks = composeUnsubscribeLinks(config.engagement_unsubscribe);
   // FIX-COM-006 Part 2 (P2-D9, P2-D10; ADR-0021): the payment provider, refused here before anything
   // opens when `PAYMENT_PROVIDER=stripe` and a key is missing, malformed or live; with `unselected`
   // (the default) nothing is composed and Commerce keeps COMMERCE_PROVIDER_NOT_CONFIGURED
@@ -584,7 +597,10 @@ export async function startApi(options: ApiBootstrapOptions): Promise<void> {
         completedWork: createServiceExecutionCompletedWork({ database: decisionDatabase }),
       }),
       // FIX-COM-006 Part 2: the Stripe ports, only when PAYMENT_PROVIDER=stripe
-      ...(payments === undefined ? {} : { providers: payments.providers }),
+      // FIX-HO-013 Part 2 (P2-1): the public browser key the card-entry answer carries
+      ...(payments === undefined
+        ? {}
+        : { providers: payments.providers, entryClientKey: payments.publishableKey }),
     });
     // FIX-ENG-002 (ADR-0011 S2, P1; plan D-5, D-8, D-14): the Engagement application. Its
     // ContactFacts port reads Customer & Identity's facade on the decision pool, so every send reads
@@ -597,6 +613,8 @@ export async function startApi(options: ApiBootstrapOptions): Promise<void> {
       telemetry,
       outbox,
       contactFacts: createEngagementContactFactsAdapter(identityFacade),
+      // FIX-ENG-007 D-10: the keyring that verifies an unsubscribe link; absent, every link is refused
+      ...(unsubscribeLinks === undefined ? {} : { unsubscribeLinks }),
     });
     // FIX-ECO-002 (plan D-9, D-10, D-17): the Ecosystem staff application on the request pool. No
     // partner adapter is composed (OD-W10-03 A); the credential variables are read by name only from
@@ -715,6 +733,12 @@ export async function startApi(options: ApiBootstrapOptions): Promise<void> {
           // pool, no cross-domain call (ADR-0011 P1). No escalation reason exists until the owner
           // names the list (OD-OPS-002-01), so every escalation is refused
           operations: {
+            // FIX-OPSW-014 D-2, D-4: the queue and case streams exist only where this process has its
+            // stream settings; one process-local notifier (a change made in another process is seen
+            // at the next `sync`, G-OPSW-014-1)
+            ...(settings.stream === undefined
+              ? {}
+              : { stream: { notifier: createLocalStatusNotifier() } }),
             application: composeOperationsApplication({
               database,
               logger,
@@ -729,6 +753,7 @@ export async function startApi(options: ApiBootstrapOptions): Promise<void> {
                 database,
                 fulfillment,
                 serviceExecution,
+                supply,
               }),
               // founder round 34 item 4: the takeover's reason is checked at propose against the
               // list Fulfillment enforces, so no approved action fails on its reason
@@ -950,8 +975,15 @@ export interface ManualActionOwners {
   /** The request pool: every owning command runs in a transaction of its own. */
   readonly database: Pick<Database, 'transaction'>;
   readonly fulfillment: {
-    readonly commands: Pick<FulfillmentApplication['commands'], 'takeOverServiceRequest'>;
+    readonly commands: Pick<
+      FulfillmentApplication['commands'],
+      'takeOverServiceRequest' | 'assignTechnician'
+    >;
     readonly queries: Pick<FulfillmentApplication['queries'], 'getServiceRequest'>;
+  };
+  /** FIX-OPS-006 D-4: the two staff decisions on a credential. */
+  readonly supply: {
+    readonly commands: Pick<SupplyApplication['commands'], 'verifyCredential' | 'rejectCredential'>;
   };
   readonly serviceExecution: {
     readonly commands: Pick<
@@ -997,10 +1029,15 @@ const actorOf = (call: ManualActionCall) => ({ type: 'user' as const, userId: ca
  */
 export const MANUAL_ACTION_REASONS: Readonly<Record<string, readonly string[]>> = Object.freeze({
   DISPATCH_TAKEOVER: STAFF_TAKEOVER_REASONS,
+  // FIX-OPS-006 (G-OPS-006-3, provisional): the assign takes no reason of its own, so the proposal
+  // takes one of Fulfillment's approved reasons a person is asked to dispatch for
+  DISPATCH_ASSIGN: STAFF_DISPATCH_ESCALATION_REASONS,
+  // FIX-OPS-006 D-4: the reject's reason is Supply's closed list, refused at the proposal
+  CREDENTIAL_REJECT: CREDENTIAL_REJECTION_REASONS,
 });
 
 export function createManualActionPorts(owners: ManualActionOwners): ManualActionPorts {
-  const { database, fulfillment, serviceExecution } = owners;
+  const { database, fulfillment, serviceExecution, supply } = owners;
   const inTx = <T>(work: (tx: Transaction) => Promise<T>): Promise<T> => database.transaction(work);
   return Object.freeze({
     // FIX-FUL-008: the takeover compares the request's version. The proposal recorded the intent
@@ -1042,5 +1079,65 @@ export function createManualActionPorts(owners: ManualActionOwners): ManualActio
         }),
       ),
     ),
+    // FIX-OPS-006 D-3: the technician is the one the proposal recorded and the authorizer saw.
+    // Fulfillment decides the rest: MANUAL_DISPATCH only, eligibility checked again, never the
+    // executor's own technician row. The request is read first for one reason only: a request
+    // Fulfillment does not hold is its NOT_FOUND, a refusal, and never an unknown answer that
+    // leaves the action EXECUTING (the command records its operation against the request before
+    // it loads it). Nothing of the read is sent on
+    DISPATCH_ASSIGN: adapter(async (call) => {
+      await fulfillment.queries.getServiceRequest(call.targetId);
+      await inTx((tx) =>
+        fulfillment.commands.assignTechnician(tx, {
+          actor: actorOf(call),
+          operationId: call.idempotencyKey,
+          requestId: call.targetId,
+          assigneeTechnicianId: recordedText(call, 'assignee_technician_id'),
+        }),
+      );
+    }),
+    // FIX-OPS-006 D-4: the credential at the version the proposer read. A credential that changed
+    // since is Supply's VERSION_CONFLICT, a refusal: nothing is read again here
+    CREDENTIAL_VERIFY: adapter((call) =>
+      inTx((tx) =>
+        supply.commands.verifyCredential(tx, {
+          actor: actorOf(call),
+          operationId: call.idempotencyKey,
+          credentialId: call.targetId,
+          body: { expected_version: recordedNumber(call, 'credential_version') },
+        }),
+      ),
+    ),
+    CREDENTIAL_REJECT: adapter((call) =>
+      inTx((tx) =>
+        supply.commands.rejectCredential(tx, {
+          actor: actorOf(call),
+          operationId: call.idempotencyKey,
+          credentialId: call.targetId,
+          body: {
+            expected_version: recordedNumber(call, 'credential_version'),
+            reason_code: call.reasonCode,
+          },
+        }),
+      ),
+    ),
   });
+}
+
+/**
+ * A field of the recorded input (FIX-OPS-006 D-7). The proposal checked the shape against the kind's
+ * declaration, so a missing or mistyped field here is a programming error: it throws before any
+ * owning call, which leaves the action `EXECUTING` for a person, never a guess.
+ */
+function recordedText(call: ManualActionCall, field: string): string {
+  const value = call.input[field];
+  if (typeof value !== 'string') throw new TypeError(`manual action input ${field} is not text`);
+  return value;
+}
+
+function recordedNumber(call: ManualActionCall, field: string): number {
+  const value = call.input[field];
+  if (typeof value !== 'number')
+    throw new TypeError(`manual action input ${field} is not a number`);
+  return value;
 }

@@ -29,6 +29,48 @@ export interface EmailMessage {
   readonly text: string;
   /** 1 to 256 visible ASCII characters, derived from the caller's attempt record. */
   readonly idempotencyKey: string;
+  /**
+   * FIX-ENG-007 hand-off H-7: the sending stream. Absent or `TRANSACTIONAL`: the adapter's service
+   * sender. `MARKETING`: the adapter's separate marketing sender (a provider without one refuses
+   * the message), and `listUnsubscribe` is then required.
+   */
+  readonly stream?: EmailStream;
+  /**
+   * The one-click unsubscribe endpoint of a marketing message (RFC 8058): an absolute `https` URL
+   * the adapter puts in `List-Unsubscribe` with `List-Unsubscribe-Post: List-Unsubscribe=One-Click`.
+   * It carries the caller's opaque token and is never logged, returned or put on an error.
+   */
+  readonly listUnsubscribe?: { readonly url: string };
+}
+
+export const EMAIL_STREAMS = Object.freeze(['TRANSACTIONAL', 'MARKETING'] as const);
+export type EmailStream = (typeof EMAIL_STREAMS)[number];
+
+/** An absolute `https` URL of at most 2,000 visible ASCII characters with no `<`, `>` or comma. */
+export function isListUnsubscribeUrl(value: unknown): value is string {
+  if (typeof value !== 'string' || !/^https:\/\/[\x21-\x7e]{1,1992}$/.test(value)) return false;
+  if (/[<>,]/.test(value)) return false;
+  try {
+    return new URL(value).protocol === 'https:';
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * The stream and unsubscribe rules every adapter applies before any call: a marketing message
+ * without its one-click endpoint is never sent (FIX-ENG-007 B22), and the endpoint is well-formed.
+ */
+export function isEmailStreamValid(message: {
+  readonly stream?: unknown;
+  readonly listUnsubscribe?: unknown;
+}): boolean {
+  const { stream, listUnsubscribe } = message;
+  if (stream !== undefined && !(EMAIL_STREAMS as readonly unknown[]).includes(stream)) return false;
+  if (listUnsubscribe !== undefined) {
+    if (!isRecord(listUnsubscribe) || !isListUnsubscribeUrl(listUnsubscribe.url)) return false;
+  }
+  return stream !== 'MARKETING' || listUnsubscribe !== undefined;
 }
 
 export interface EmailSendReceipt {

@@ -143,6 +143,10 @@ export type {
 } from '../application/ports/ports.js';
 export type {
   AttributionListView,
+  AudienceListView,
+  AudienceView,
+  CampaignListView,
+  CampaignSummaryView,
   CampaignRunStatusView,
   CampaignRunView,
   CampaignVersionView,

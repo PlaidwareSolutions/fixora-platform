@@ -493,6 +493,13 @@ describe('the real retention registry (FD-14 statement 8)', () => {
         'CONFIDENTIAL',
       ],
       [
+        'engagement-marketing-opt-out-request',
+        'deferred',
+        '@fixora/domain-engagement',
+        'engagement.marketing_opt_out_requests',
+        'CONFIDENTIAL',
+      ],
+      [
         'engagement-aggregate-operation',
         'active',
         '@fixora/domain-engagement',
@@ -951,6 +958,21 @@ describe('the real retention registry (FD-14 statement 8)', () => {
         '@fixora/domain-intelligence',
         'intelligence.aggregate_operations',
         'INTERNAL',
+      ],
+      // FIX-INT-004 D-14: the evaluation links and the erasure tombstones, deferred
+      [
+        'intelligence-evaluation-link',
+        'deferred',
+        '@fixora/domain-intelligence',
+        'intelligence.evaluation_links',
+        'CONFIDENTIAL',
+      ],
+      [
+        'intelligence-erasure-intent',
+        'deferred',
+        '@fixora/domain-intelligence',
+        'intelligence.erasure_intents',
+        'CONFIDENTIAL',
       ], // G-SUP-DEL-1 (found 2026-11-29): every other supply table, deferred (OD-W3-09, OD-SUP-RET-01)
       [
         'supply-trade',
@@ -1317,6 +1339,8 @@ describe('the real retention registry (FD-14 statement 8)', () => {
         'engagement-email-send-claim',
         // FIX-ENG-007 D-17: the promotional send records
         'engagement-promotional-send',
+        // FIX-ENG-007 D-11: the opt-out requests of the unsubscribe link
+        'engagement-marketing-opt-out-request',
       ].map((id): [string, unknown] => [id, expect.stringContaining('OD-W7-14') as unknown]),
       // FIX-RISK-007 D-12: the incident record waits for OD-RISK-007-01
       ['risk-incident', expect.stringContaining('OD-RISK-007-01')],
@@ -1399,8 +1423,9 @@ describe('the real retention registry (FD-14 statement 8)', () => {
         'growth-lifecycle-state',
         'growth-erasure-intent',
       ].map((id): [string, unknown] => [id, expect.stringContaining('OD-W9-21') as unknown]),
-      // FIX-INT-001 D-15: every intelligence record waits for OD-W9-21; the key for FIX-INT-004
-      // (FIX-INT-002 plan D-14: the staff commands write no domain operation key)
+      // FIX-INT-001 D-15: every intelligence record waits for OD-W9-21 (FIX-INT-004 D-14 added the
+      // links and the tombstones); the key class for the first command that writes a key (FIX-INT-004
+      // plan D-14: no command of FIX-INT-002 or FIX-INT-004 writes one)
       ...[
         'intelligence-event-projection',
         'intelligence-analytics-fact',
@@ -1411,7 +1436,10 @@ describe('the real retention registry (FD-14 statement 8)', () => {
         'intelligence-experiment-assignment',
         'intelligence-model-evaluation',
       ].map((id): [string, unknown] => [id, expect.stringContaining('OD-W9-21') as unknown]),
-      ['intelligence-aggregate-operation', expect.stringContaining('FIX-INT-004')],
+      ['intelligence-aggregate-operation', expect.stringContaining('FIX-INT-004 plan D-14')],
+      ...['intelligence-evaluation-link', 'intelligence-erasure-intent'].map(
+        (id): [string, unknown] => [id, expect.stringContaining('OD-W9-21') as unknown],
+      ),
       ...[
         'supply-trade',
         'supply-skill',

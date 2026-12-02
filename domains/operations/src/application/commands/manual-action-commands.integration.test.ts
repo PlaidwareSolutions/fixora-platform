@@ -72,6 +72,15 @@ const KINDS: readonly ManualActionKindDeclaration[] = Object.freeze([
     targetType: 'PAYMENT',
     duty: 'MONEY',
   },
+  // FIX-OPS-006 D-2: a kind whose owning command needs a recorded input
+  {
+    kind: 'TEST_ASSIGN',
+    owningDomain: 'marketplace-fulfillment',
+    operation: 'assignTechnician',
+    targetType: 'SERVICE_REQUEST',
+    duty: 'STANDARD',
+    input: { assignee_technician_id: 'uuid', request_version: 'version' },
+  },
   {
     kind: 'TEST_NO_PORT',
     owningDomain: 'service-execution',
@@ -119,6 +128,7 @@ describe('FIX-OPS-002 Part 2: manual-action commands', () => {
         TEST_OVERRIDE: port('TEST_OVERRIDE'),
         TEST_ROLE_CHANGE: port('TEST_ROLE_CHANGE'),
         TEST_MONEY: port('TEST_MONEY'),
+        TEST_ASSIGN: port('TEST_ASSIGN'),
       },
       manualActionPortTimeoutMs: 200,
     });
@@ -283,6 +293,99 @@ describe('FIX-OPS-002 Part 2: manual-action commands', () => {
     ).toEqual([]);
   });
 
+  test('FIX-OPS-006: the input is recorded with the proposal, audited, and is what the claim and the completion send', async () => {
+    const actor = user();
+    const opened = await openCase(actor);
+    const technician = newId();
+    const input = { assignee_technician_id: technician, request_version: 4 };
+    const proposed = await run((tx) =>
+      app.commands.proposeManualAction(tx, {
+        actor,
+        caseId: opened.id,
+        expectedVersion: opened.version,
+        actionId: newId(),
+        actionKind: 'TEST_ASSIGN',
+        targetType: 'SERVICE_REQUEST',
+        targetId: newId(),
+        reasonCode: 'CUSTOMER_REQUEST',
+        recordedInput: input,
+      }),
+    );
+    const action = proposed.data.manual_action;
+    expect(action.recorded_input).toEqual(input);
+    expect((await loadAction(action.id))?.recordedInput).toEqual(input);
+    const audit = (await auditsOf(actor.userId)).find(
+      (r) => r.action === 'operations.manual-action.proposed',
+    );
+    // each field under its own name, so the summary holds identifiers and versions by its keys
+    expect(audit?.after_summary).toMatchObject({
+      input_assignee_technician_id: technician,
+      input_request_version: 4,
+    });
+
+    const authorized = await run((tx) =>
+      app.commands.authorizeManualAction(tx, {
+        actor,
+        actionId: action.id,
+        expectedVersion: action.version,
+        signedInRecently: false,
+      }),
+    );
+    // what the authorizer is shown is what was proposed
+    expect(authorized.data.manual_action.recorded_input).toEqual(input);
+    const claimed = await claim(actor, action.id, authorized.data.manual_action.version);
+    expect(claimed.call.input).toEqual(input);
+    expect(await ctx(() => app.completeManualActionExecution(claimed.call))).toBe('SUCCEEDED');
+    expect(callsFor(action.target_id).map((c) => c.call.input)).toEqual([input]);
+    const history = await ctx(() => app.queries.getManualActionHistory(opened.id));
+    expect(history.manual_actions.map((a) => a.recorded_input)).toEqual([input]);
+  });
+
+  test('FIX-OPS-006: an input of any other shape than the kind’s is OPERATIONS_REQUEST_INVALID naming input, writing nothing', async () => {
+    const actor = user();
+    const opened = await openCase(actor);
+    const technician = newId();
+    const attempt = (actionKind: string, recordedInput: unknown) =>
+      appRejection(
+        run((tx) =>
+          app.commands.proposeManualAction(tx, {
+            actor,
+            caseId: opened.id,
+            expectedVersion: opened.version,
+            actionId: newId(),
+            actionKind,
+            targetType: 'SERVICE_REQUEST',
+            targetId: newId(),
+            reasonCode: 'CUSTOMER_REQUEST',
+            ...(recordedInput === undefined ? {} : { recordedInput }),
+          }),
+        ),
+      );
+    for (const [kind, bad] of [
+      ['TEST_ASSIGN', undefined],
+      ['TEST_ASSIGN', {}],
+      ['TEST_ASSIGN', { assignee_technician_id: technician }],
+      ['TEST_ASSIGN', { assignee_technician_id: technician, request_version: 4, more: 1 }],
+      ['TEST_ASSIGN', { assignee_technician_id: 'x', request_version: 4 }],
+      ['TEST_ASSIGN', { assignee_technician_id: technician, request_version: 0 }],
+      ['TEST_ASSIGN', { assignee_technician_id: technician, request_version: '4' }],
+      ['TEST_ASSIGN', [technician, 4]],
+      ['TEST_ASSIGN', null],
+      ['TEST_ASSIGN', 'text'],
+      ['TEST_TAKEOVER', { assignee_technician_id: technician }],
+    ] as const) {
+      const error = await attempt(kind, bad);
+      expect(error.code, JSON.stringify(bad)).toBe('OPERATIONS_REQUEST_INVALID');
+      expect(JSON.stringify(error.details), JSON.stringify(bad)).toContain('input');
+    }
+    expect((await run((tx) => opsCaseRepository.loadCase(tx, opened.id)))?.version).toBe(
+      opened.version,
+    );
+    expect(
+      (await auditsOf(actor.userId)).filter((r) => r.resource_type === 'manual_action'),
+    ).toEqual([]);
+  });
+
   test('a port for an undeclared kind, or a port that is not a function, is a composition error', () => {
     const repositoryRoot = findRepositoryRoot(process.cwd());
     if (repositoryRoot === undefined) throw new Error('no repository root');
@@ -395,6 +498,8 @@ describe('FIX-OPS-002 Part 2: manual-action commands', () => {
       targetId: action.target_id,
       actorUserId: actor.userId,
       reasonCode: 'CUSTOMER_REQUEST',
+      // a kind that declares no input sends an empty one
+      input: {},
       idempotencyKey: stored?.executionOperationId,
     });
 
@@ -700,5 +805,194 @@ describe('FIX-OPS-002 Part 2: manual-action commands', () => {
     });
     expect(callsFor(proposed.manual_action.target_id)).toEqual([]);
     expect(await traceOf(id, [actor.userId])).toBe(before);
+  });
+
+  // FIX-OPS-004 Part C (plan D-26 to D-28): the three manual-action events --------------------------
+
+  const eventsOf = async (actionId: string) =>
+    (await readOutboxEvents(db(), { aggregateId: actionId })).map((e) => ({
+      type: e.event_type,
+      actor: e.actor_id,
+      payload: e.payload_json as Record<string, unknown>,
+    }));
+
+  test('Part C D-26: a proposal appends MANUAL_ACTION_PROPOSED with it; authorizing and claiming append nothing', async () => {
+    const actor = user();
+    const { manual_action: action, case: served } = await propose(actor);
+    expect(await eventsOf(action.id)).toEqual([
+      {
+        type: 'fixora.operations.manual_action_proposed',
+        actor: actor.userId,
+        payload: {
+          manual_action_id: action.id,
+          ops_case_id: served.id,
+          action_kind: 'TEST_TAKEOVER',
+          target_type: 'SERVICE_REQUEST',
+          target_id: action.target_id,
+          reason_code: 'CUSTOMER_REQUEST',
+          state: 'PROPOSED',
+          action_version: 1,
+          case_version: served.version,
+        },
+      },
+    ]);
+    const authorizedAction = await run((tx) =>
+      app.commands.authorizeManualAction(tx, {
+        actor,
+        actionId: action.id,
+        expectedVersion: action.version,
+        signedInRecently: false,
+      }),
+    );
+    await claim(actor, action.id, authorizedAction.data.manual_action.version);
+    expect((await eventsOf(action.id)).map((e) => e.type)).toEqual([
+      'fixora.operations.manual_action_proposed',
+    ]);
+  });
+
+  test('Part C D-27: APPLIED appends MANUAL_ACTION_EXECUTED; REFUSED and FAILED append MANUAL_ACTION_FAILED naming the state; no answer appends nothing', async () => {
+    const finish = async (answer: Answer | undefined) => {
+      const actor = user();
+      const action = await authorized(actor);
+      if (answer !== undefined) answers.set('TEST_TAKEOVER', answer);
+      try {
+        const claimed = await claim(actor, action.id, action.version);
+        await ctx(() => app.completeManualActionExecution(claimed.call));
+        const stored = await loadAction(action.id);
+        const events = await eventsOf(action.id);
+        return { actor, stored, events, operation: claimed.call.idempotencyKey };
+      } finally {
+        answers.delete('TEST_TAKEOVER');
+      }
+    };
+    const applied = await finish(undefined);
+    expect(applied.events.map((e) => e.type)).toEqual([
+      'fixora.operations.manual_action_proposed',
+      'fixora.operations.manual_action_executed',
+    ]);
+    expect(applied.events[1]).toMatchObject({
+      actor: applied.actor.userId,
+      payload: {
+        state: 'SUCCEEDED',
+        outcome_code: 'APPLIED',
+        execution_operation_id: applied.operation,
+        action_version: applied.stored?.version,
+      },
+    });
+    for (const [result, state] of [
+      ['REFUSED', 'REJECTED'],
+      ['FAILED', 'FAILED'],
+    ] as const) {
+      const ended = await finish((call) =>
+        Promise.resolve({
+          result,
+          outcomeCode: 'OWNING_CODE',
+          executionOperationId: call.idempotencyKey,
+        }),
+      );
+      expect(ended.stored?.state).toBe(state);
+      expect(ended.events.map((e) => e.type)).toEqual([
+        'fixora.operations.manual_action_proposed',
+        'fixora.operations.manual_action_failed',
+      ]);
+      expect(ended.events[1]?.payload).toMatchObject({ state, outcome_code: 'OWNING_CODE' });
+    }
+    const unanswered = await finish(() => Promise.resolve(undefined));
+    expect(unanswered.stored?.state).toBe('EXECUTING');
+    expect(unanswered.events.map((e) => e.type)).toEqual([
+      'fixora.operations.manual_action_proposed',
+    ]);
+  });
+
+  test('Part C atomicity: an outbox that refuses the event rolls back the proposal and the recorded finish', async () => {
+    const repositoryRoot = findRepositoryRoot(process.cwd());
+    if (repositoryRoot === undefined) throw new Error('no repository root');
+    const real = createOutbox({ contracts: loadEventContracts({ repositoryRoot }) });
+    let refuse = '';
+    const refusing = {
+      append: (tx: Transaction, input: Parameters<typeof real.append>[1]) =>
+        input.event_type === refuse
+          ? Promise.reject(new Error('outbox refused'))
+          : real.append(tx, input),
+    };
+    const broken = composeOperationsApplication({
+      outbox: refusing,
+      database: db(),
+      logger,
+      escalationReasons: [],
+      clock: () => clockAt,
+      manualActionKinds: KINDS,
+      manualActionPorts: { TEST_TAKEOVER: port('TEST_TAKEOVER') },
+      manualActionPortTimeoutMs: 200,
+    });
+    const actor = user();
+    const opened = await openCase(actor);
+    const id = newId();
+    refuse = 'fixora.operations.manual_action_proposed';
+    await expect(
+      run((tx) =>
+        broken.commands.proposeManualAction(tx, {
+          actor,
+          caseId: opened.id,
+          expectedVersion: opened.version,
+          actionId: id,
+          actionKind: 'TEST_TAKEOVER',
+          targetType: 'SERVICE_REQUEST',
+          targetId: newId(),
+          reasonCode: 'CUSTOMER_REQUEST',
+        }),
+      ),
+    ).rejects.toThrow();
+    expect(await loadAction(id)).toBeUndefined();
+    const unchanged = await run((tx) => opsCaseRepository.loadCase(tx, opened.id));
+    expect(unchanged?.version).toBe(opened.version);
+    expect(
+      (await auditsOf(actor.userId)).filter((r) => r.resource_type === 'manual_action'),
+    ).toEqual([]);
+
+    // the finish: the answer is not recorded, the action stays EXECUTING for a person
+    refuse = 'fixora.operations.manual_action_executed';
+    const action = await authorized(actor);
+    const claimed = await claim(actor, action.id, action.version);
+    expect(await ctx(() => broken.completeManualActionExecution(claimed.call))).toBe(
+      'AWAITING_RECONCILIATION',
+    );
+    expect((await loadAction(action.id))?.state).toBe('EXECUTING');
+    expect((await eventsOf(action.id)).map((e) => e.type)).toEqual([
+      'fixora.operations.manual_action_proposed',
+    ]);
+    // the finish's audit row rolled back with it, and the port was called once
+    expect(
+      (await auditsOf(actor.userId))
+        .filter((r) => r.resource_id === action.id)
+        .map((r) => r.action)
+        .sort(),
+    ).toEqual([
+      'operations.manual-action.authorized',
+      'operations.manual-action.execution-started',
+      'operations.manual-action.proposed',
+    ]);
+    expect(callsFor(action.target_id)).toHaveLength(1);
+
+    // the failed path rolls back the same way
+    refuse = 'fixora.operations.manual_action_failed';
+    const refused = await authorized(actor);
+    answers.set('TEST_TAKEOVER', (call) =>
+      Promise.resolve({
+        result: 'REFUSED',
+        outcomeCode: 'OWNING_CODE',
+        executionOperationId: call.idempotencyKey,
+      }),
+    );
+    try {
+      const again = await claim(actor, refused.id, refused.version);
+      expect(await ctx(() => broken.completeManualActionExecution(again.call))).toBe(
+        'AWAITING_RECONCILIATION',
+      );
+    } finally {
+      answers.delete('TEST_TAKEOVER');
+    }
+    expect((await loadAction(refused.id))?.state).toBe('EXECUTING');
+    expect(callsFor(refused.target_id)).toHaveLength(1);
   });
 });

@@ -1390,6 +1390,45 @@
       ]
     },
     {
+      "operationId": "unsubscribeFromMarketing",
+      "method": "POST",
+      "path": "/api/v1/engagement/unsubscribe",
+      "security": [],
+      "idempotent": false,
+      "versioned": false,
+      "stream": false,
+      "errorCodes": [
+        "API_BODY_INVALID_JSON",
+        "API_BODY_TOO_LARGE",
+        "API_REQUEST_TIMEOUT",
+        "API_UNSUPPORTED_MEDIA_TYPE",
+        "DATABASE_COMMIT_UNKNOWN",
+        "DATABASE_SERIALIZATION_FAILURE",
+        "DATABASE_STATEMENT_FAILED",
+        "DATABASE_UNAVAILABLE",
+        "ENGAGEMENT_UNSUBSCRIBE_LINK_INVALID",
+        "INTERNAL_UNEXPECTED"
+      ]
+    },
+    {
+      "operationId": "unsubscribeFromMarketingOneClick",
+      "method": "POST",
+      "path": "/api/v1/engagement/unsubscribe/one-click",
+      "security": [],
+      "idempotent": false,
+      "versioned": false,
+      "stream": false,
+      "errorCodes": [
+        "API_REQUEST_TIMEOUT",
+        "DATABASE_COMMIT_UNKNOWN",
+        "DATABASE_SERIALIZATION_FAILURE",
+        "DATABASE_STATEMENT_FAILED",
+        "DATABASE_UNAVAILABLE",
+        "ENGAGEMENT_UNSUBSCRIBE_LINK_INVALID",
+        "INTERNAL_UNEXPECTED"
+      ]
+    },
+    {
       "operationId": "acceptHouseholdInvitation",
       "method": "POST",
       "path": "/api/v1/household-invitations/{invitationId}/accept",
@@ -1882,6 +1921,35 @@
       ]
     },
     {
+      "operationId": "listAnalyticsCatalog",
+      "method": "GET",
+      "path": "/api/v1/manage/analytics/catalog",
+      "security": [
+        "bearerAuth"
+      ],
+      "idempotent": false,
+      "versioned": false,
+      "stream": false,
+      "errorCodes": [
+        "API_ACTOR_NOT_REGISTERED",
+        "API_REQUEST_TIMEOUT",
+        "AUTH_AUTHORIZER_UNAVAILABLE",
+        "AUTH_CREDENTIAL_EXPIRED",
+        "AUTH_CREDENTIAL_INVALID",
+        "AUTH_FORBIDDEN",
+        "AUTH_MULTI_FACTOR_REQUIRED",
+        "AUTH_PROVIDER_UNAVAILABLE",
+        "AUTH_REQUIRED",
+        "AUTH_SESSION_TOO_OLD",
+        "DATABASE_COMMIT_UNKNOWN",
+        "DATABASE_SERIALIZATION_FAILURE",
+        "DATABASE_STATEMENT_FAILED",
+        "DATABASE_UNAVAILABLE",
+        "INTELLIGENCE_REQUEST_INVALID",
+        "INTERNAL_UNEXPECTED"
+      ]
+    },
+    {
       "operationId": "getAnalyticsMetric",
       "method": "GET",
       "path": "/api/v1/manage/analytics/metrics/{metricKey}",
@@ -1986,6 +2054,35 @@
       ]
     },
     {
+      "operationId": "getModelEvaluationAgreement",
+      "method": "GET",
+      "path": "/api/v1/manage/analytics/model-evaluation-agreement",
+      "security": [
+        "bearerAuth"
+      ],
+      "idempotent": false,
+      "versioned": false,
+      "stream": false,
+      "errorCodes": [
+        "API_ACTOR_NOT_REGISTERED",
+        "API_REQUEST_TIMEOUT",
+        "AUTH_AUTHORIZER_UNAVAILABLE",
+        "AUTH_CREDENTIAL_EXPIRED",
+        "AUTH_CREDENTIAL_INVALID",
+        "AUTH_FORBIDDEN",
+        "AUTH_MULTI_FACTOR_REQUIRED",
+        "AUTH_PROVIDER_UNAVAILABLE",
+        "AUTH_REQUIRED",
+        "AUTH_SESSION_TOO_OLD",
+        "DATABASE_COMMIT_UNKNOWN",
+        "DATABASE_SERIALIZATION_FAILURE",
+        "DATABASE_STATEMENT_FAILED",
+        "DATABASE_UNAVAILABLE",
+        "INTELLIGENCE_REQUEST_INVALID",
+        "INTERNAL_UNEXPECTED"
+      ]
+    },
+    {
       "operationId": "getModelEvaluation",
       "method": "GET",
       "path": "/api/v1/manage/analytics/model-evaluations/{evaluationId}",
@@ -2067,6 +2164,7 @@
         "AUTH_FORBIDDEN",
         "AUTH_MULTI_FACTOR_REQUIRED",
         "AUTH_PROVIDER_UNAVAILABLE",
+        "AUTH_RECENT_SIGN_IN_REQUIRED",
         "AUTH_REQUIRED",
         "AUTH_SESSION_TOO_OLD",
         "DATABASE_COMMIT_UNKNOWN",
@@ -3930,6 +4028,35 @@
       ]
     },
     {
+      "operationId": "listAudiences",
+      "method": "GET",
+      "path": "/api/v1/manage/growth/audiences",
+      "security": [
+        "bearerAuth"
+      ],
+      "idempotent": false,
+      "versioned": false,
+      "stream": false,
+      "errorCodes": [
+        "API_ACTOR_NOT_REGISTERED",
+        "API_REQUEST_TIMEOUT",
+        "AUTH_AUTHORIZER_UNAVAILABLE",
+        "AUTH_CREDENTIAL_EXPIRED",
+        "AUTH_CREDENTIAL_INVALID",
+        "AUTH_FORBIDDEN",
+        "AUTH_MULTI_FACTOR_REQUIRED",
+        "AUTH_PROVIDER_UNAVAILABLE",
+        "AUTH_REQUIRED",
+        "AUTH_SESSION_TOO_OLD",
+        "DATABASE_COMMIT_UNKNOWN",
+        "DATABASE_SERIALIZATION_FAILURE",
+        "DATABASE_STATEMENT_FAILED",
+        "DATABASE_UNAVAILABLE",
+        "GROWTH_REQUEST_INVALID",
+        "INTERNAL_UNEXPECTED"
+      ]
+    },
+    {
       "operationId": "getCampaignRecipientStatus",
       "method": "GET",
       "path": "/api/v1/manage/growth/campaign-recipients/{campaignRecipientId}",
@@ -4015,6 +4142,35 @@
         "DATABASE_STATEMENT_FAILED",
         "DATABASE_UNAVAILABLE",
         "GROWTH_CAMPAIGN_RUN_NOT_FOUND",
+        "GROWTH_REQUEST_INVALID",
+        "INTERNAL_UNEXPECTED"
+      ]
+    },
+    {
+      "operationId": "listCampaigns",
+      "method": "GET",
+      "path": "/api/v1/manage/growth/campaigns",
+      "security": [
+        "bearerAuth"
+      ],
+      "idempotent": false,
+      "versioned": false,
+      "stream": false,
+      "errorCodes": [
+        "API_ACTOR_NOT_REGISTERED",
+        "API_REQUEST_TIMEOUT",
+        "AUTH_AUTHORIZER_UNAVAILABLE",
+        "AUTH_CREDENTIAL_EXPIRED",
+        "AUTH_CREDENTIAL_INVALID",
+        "AUTH_FORBIDDEN",
+        "AUTH_MULTI_FACTOR_REQUIRED",
+        "AUTH_PROVIDER_UNAVAILABLE",
+        "AUTH_REQUIRED",
+        "AUTH_SESSION_TOO_OLD",
+        "DATABASE_COMMIT_UNKNOWN",
+        "DATABASE_SERIALIZATION_FAILURE",
+        "DATABASE_STATEMENT_FAILED",
+        "DATABASE_UNAVAILABLE",
         "GROWTH_REQUEST_INVALID",
         "INTERNAL_UNEXPECTED"
       ]
@@ -5747,6 +5903,18 @@
       ]
     },
     {
+      "operationId": "streamOpsCaseEvents",
+      "method": "GET",
+      "path": "/api/v1/manage/ops/cases/{caseId}/events",
+      "security": [
+        "bearerAuth"
+      ],
+      "idempotent": false,
+      "versioned": false,
+      "stream": true,
+      "errorCodes": []
+    },
+    {
       "operationId": "getOpsCaseManualActions",
       "method": "GET",
       "path": "/api/v1/manage/ops/cases/{caseId}/manual-actions",
@@ -6125,6 +6293,18 @@
         "OPERATIONS_QUEUE_NOT_FOUND",
         "OPERATIONS_REQUEST_INVALID"
       ]
+    },
+    {
+      "operationId": "streamOpsQueueEvents",
+      "method": "GET",
+      "path": "/api/v1/manage/ops/queues/{queueId}/events",
+      "security": [
+        "bearerAuth"
+      ],
+      "idempotent": false,
+      "versioned": false,
+      "stream": true,
+      "errorCodes": []
     },
     {
       "operationId": "searchOperationalEntities",
@@ -6892,6 +7072,61 @@
         "COMMERCE_PORT_UNAVAILABLE",
         "COMMERCE_PRECONDITION_NOT_MET",
         "COMMERCE_PROVIDER_NOT_CONFIGURED",
+        "COMMERCE_REQUEST_INVALID",
+        "COMMERCE_WRITE_CONFLICT",
+        "COMMERCE_WRITE_REJECTED",
+        "DATABASE_COMMIT_UNKNOWN",
+        "DATABASE_SERIALIZATION_FAILURE",
+        "DATABASE_STATEMENT_FAILED",
+        "DATABASE_UNAVAILABLE",
+        "EXPECTED_VERSION_INVALID",
+        "EXPECTED_VERSION_REQUIRED",
+        "IDEMPOTENCY_KEY_INVALID",
+        "IDEMPOTENCY_KEY_REQUIRED",
+        "IDEMPOTENCY_KEY_REUSED",
+        "IDEMPOTENCY_REQUEST_IN_PROGRESS",
+        "INTERNAL_UNEXPECTED",
+        "VERSION_CONFLICT"
+      ]
+    },
+    {
+      "operationId": "reconcilePayout",
+      "method": "POST",
+      "path": "/api/v1/manage/payouts/{payoutId}/reconcile",
+      "security": [
+        "bearerAuth"
+      ],
+      "idempotent": true,
+      "versioned": true,
+      "stream": false,
+      "errorCodes": [
+        "API_ACTOR_NOT_REGISTERED",
+        "API_BODY_INVALID_JSON",
+        "API_BODY_TOO_LARGE",
+        "API_REQUEST_TIMEOUT",
+        "API_UNSUPPORTED_MEDIA_TYPE",
+        "AUTH_AUTHORIZER_UNAVAILABLE",
+        "AUTH_CREDENTIAL_EXPIRED",
+        "AUTH_CREDENTIAL_INVALID",
+        "AUTH_FORBIDDEN",
+        "AUTH_MULTI_FACTOR_REQUIRED",
+        "AUTH_PROVIDER_UNAVAILABLE",
+        "AUTH_RECENT_SIGN_IN_REQUIRED",
+        "AUTH_REQUIRED",
+        "AUTH_SESSION_TOO_OLD",
+        "COMMERCE_AMOUNT_NOT_ALLOWED",
+        "COMMERCE_APPROVED_PRICE_UNAVAILABLE",
+        "COMMERCE_IDEMPOTENCY_MISMATCH",
+        "COMMERCE_INTENT_NOT_FOUND",
+        "COMMERCE_INVALID_STATE_TRANSITION",
+        "COMMERCE_OPERATION_NOT_ALLOWED_IN_STATE",
+        "COMMERCE_PAYOUT_NOT_FOUND",
+        "COMMERCE_PORT_UNAVAILABLE",
+        "COMMERCE_PRECONDITION_NOT_MET",
+        "COMMERCE_PROVIDER_FACT_REQUIRED",
+        "COMMERCE_PROVIDER_NOT_CONFIGURED",
+        "COMMERCE_PROVIDER_OUTCOME_NOT_ESTABLISHED",
+        "COMMERCE_RECONCILIATION_NOT_APPLICABLE",
         "COMMERCE_REQUEST_INVALID",
         "COMMERCE_WRITE_CONFLICT",
         "COMMERCE_WRITE_REJECTED",

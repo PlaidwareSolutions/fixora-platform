@@ -181,6 +181,8 @@ import {
   createTechnicianWorkAdapter,
 } from '../composition/commerce.js';
 import { supplyRoutesForTests } from './supply-api.js';
+import { createLocalStatusNotifier } from '@fixora/platform-realtime';
+import type { StreamSettings } from '../http/stream.js';
 
 const IDENTITY = Object.freeze({
   service_name: 'fixora-api',
@@ -596,6 +598,8 @@ export interface StartIdentityApiOptions {
    * `declared` must include the Fulfillment and technician compliance definitions.
    */
   readonly fulfillmentReal?: { readonly clock?: () => Date };
+  /** FIX-OPSW-014: mounts the Operations queue and case streams with these settings; none by default. */
+  readonly operationsStream?: StreamSettings;
   /**
    * FIX-SVC-002: what a Service Execution suite injects into the real application (the object
    * store, the evidence limits, the policy port, the outcome codes); absent, each fails closed as
@@ -1065,6 +1069,8 @@ export async function startIdentityApi(
   // FIX-SVC-002: the real Service Execution application; its Fulfillment port reads a Fulfillment
   // instance over the same database (one pool in this harness) and its technician port the real
   // Supply facade, as the bootstrap composes them
+  const operationsNotifier =
+    options.operationsStream === undefined ? undefined : createLocalStatusNotifier();
   const serviceFulfillment = composeFulfillmentApplication({
     database: faults,
     logger,
@@ -1078,6 +1084,25 @@ export async function startIdentityApi(
     logger,
     telemetry: riskTelemetry,
     outbox,
+  });
+  // The Fulfillment application behind the routes. FIX-OPS-006: the manual-action ports call this
+  // one, as the bootstrap passes its routed application, so an assign meets the same ports a route's
+  // assign does
+  const routedFulfillment = composeFulfillmentApplication({
+    database: faults,
+    logger,
+    telemetry: riskTelemetry,
+    outbox, // FIX-FUL-004: the same real outbox, so a route's events are validated
+    // FIX-FUL-006: the zone port over Home Intelligence on the decision pool, as the bootstrap
+    regionTimeZones: zonePort,
+    // FIX-FUL-009 second review item 5: with the real ports the shared wiring is the only wiring
+    // (no port replaced after it); without them, the signed-in user's own technician through the
+    // real Supply facade over the fault harness (FIX-FUL-002 Part B), and no policy or pool
+    ...(fulfillmentPorts ?? {
+      technicians: createTechnicianIdentityAdapter(
+        createMarketplaceSupplyFacade({ database: faults }),
+      ),
+    }),
   });
   // FIX-DIAG-010 review item 3 (ADR-0011 P1): the booking's Diagnosis read on the decision pool
   const diagnosisBooking = createDiagnosisBookingReader({ database: decision });
@@ -1279,6 +1304,8 @@ export async function startIdentityApi(
         // FIX-OPS-002 Part 1: the Operations routes over the harness's database; the escalation
         // reasons are the suite's (none by default, as the bootstrap: OD-OPS-002-01)
         operations: {
+          // FIX-OPSW-014 D-2: the streams exist only with their settings, as the bootstrap
+          ...(operationsNotifier === undefined ? {} : { stream: { notifier: operationsNotifier } }),
           application: composeOperationsApplication({
             database: faults,
             logger,
@@ -1288,8 +1315,9 @@ export async function startIdentityApi(
               options.operationsManualActionPorts ??
                 createManualActionPorts({
                   database: faults,
-                  fulfillment: serviceFulfillment,
+                  fulfillment: routedFulfillment,
                   serviceExecution: serviceExecution.application,
+                  supply: supply.application,
                 }),
             ),
             ...(options.operationsManualActionPortTimeoutMs === undefined
@@ -1361,22 +1389,7 @@ export async function startIdentityApi(
         // candidate pool composed (every policy-gated command fails closed); the facts are read through
         // the Diagnosis and Home Intelligence applications of the same harness (ADR-0011 S4)
         fulfillment: {
-          application: composeFulfillmentApplication({
-            database: faults,
-            logger,
-            telemetry: riskTelemetry,
-            outbox, // FIX-FUL-004: the same real outbox, so a route's events are validated
-            // FIX-FUL-006: the zone port over Home Intelligence on the decision pool, as the bootstrap
-            regionTimeZones: zonePort,
-            // FIX-FUL-009 second review item 5: with the real ports the shared wiring is the only wiring
-            // (no port replaced after it); without them, the signed-in user's own technician through the
-            // real Supply facade over the fault harness (FIX-FUL-002 Part B), and no policy or pool
-            ...(fulfillmentPorts ?? {
-              technicians: createTechnicianIdentityAdapter(
-                createMarketplaceSupplyFacade({ database: faults }),
-              ),
-            }),
-          }),
+          application: routedFulfillment,
           contractorOfTechnician: async (technicianId) =>
             (
               await createMarketplaceSupplyFacade({ database: faults }).technicianAffiliation(
@@ -1433,7 +1446,11 @@ export async function startIdentityApi(
     // ADR-0014 decision 4 as in production; it acts only when a sign-in reports the email verified
     accountVerifier: composition.accountVerifier,
     telemetry: riskTelemetry,
-    settings: { bodyLimitBytes: 16_384, requestTimeoutMs: options.requestTimeoutMs ?? 10_000 },
+    settings: {
+      bodyLimitBytes: 16_384,
+      requestTimeoutMs: options.requestTimeoutMs ?? 10_000,
+      ...(options.operationsStream === undefined ? {} : { stream: options.operationsStream }),
+    },
   });
   const base = `http://127.0.0.1:${String((await server.listen(0)).port)}`;
   const contract = loadApiContract({ repositoryRoot, baseline: false });

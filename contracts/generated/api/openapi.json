@@ -900,6 +900,162 @@
         ]
       }
     },
+    "/api/v1/manage/payouts/{payoutId}/reconcile": {
+      "post": {
+        "operationId": "reconcilePayout",
+        "summary": "Reconcile a payout release call (staff)",
+        "description": "ReconcilePayout for one release's provider call (FIX-COM-002 Part 8; G-COM-002-8; ADR-0019 PC-5, PC-5a option B; OD-W6-08 option A, OD-W6-25 option A). Nothing is sent and no state is set by hand. READ (202): after the commit Fixora's record of the call is read and a call whose outcome is unknown is settled from the provider's own record, bound to that call; a fact a read settles is never applied without a person. CONFIRM (200): a fact that a provider read or a recorded provider webhook established is applied with the caller as the confirming staff member (never the payer, never a member of the payee company): RELEASED or FAILED; the release request is resolved and its reconciliation item closed. Refused (COMMERCE_PROVIDER_NOT_CONFIGURED) while no payout provider is composed. expected_version is the payout's. Staff, two factors, a sign-in within 15 minutes; a reason is audited. Permission payment.reconcile.",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "payoutId",
+            "in": "path",
+            "required": true,
+            "description": "The payout id.",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "description": "The client key of this mutation (FIX-API-003): a retry with the same key and body within 30 days (FD-14 statement 8) replays the stored result and calls the provider no second time; another body is refused 409; after 30 days the key is forgotten and a retry is a new request.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReconcilePayoutRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "CONFIRM: the confirmed fact is applied in this request; `result` names what the rules did with it.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data",
+                    "meta"
+                  ],
+                  "additionalProperties": false,
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/PayoutCommandResponse"
+                    },
+                    "meta": {
+                      "$ref": "#/components/schemas/ResponseMeta"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "202": {
+            "description": "Accepted: the request is recorded; the provider call follows the commit (read the outcome with getPayoutAsStaff).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data",
+                    "meta"
+                  ],
+                  "additionalProperties": false,
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/PayoutCommandResponse"
+                    },
+                    "meta": {
+                      "$ref": "#/components/schemas/ResponseMeta"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        },
+        "x-fixora-error-codes": [
+          "API_ACTOR_NOT_REGISTERED",
+          "API_BODY_INVALID_JSON",
+          "API_BODY_TOO_LARGE",
+          "API_REQUEST_TIMEOUT",
+          "API_UNSUPPORTED_MEDIA_TYPE",
+          "AUTH_AUTHORIZER_UNAVAILABLE",
+          "AUTH_CREDENTIAL_EXPIRED",
+          "AUTH_CREDENTIAL_INVALID",
+          "AUTH_FORBIDDEN",
+          "AUTH_MULTI_FACTOR_REQUIRED",
+          "AUTH_PROVIDER_UNAVAILABLE",
+          "AUTH_RECENT_SIGN_IN_REQUIRED",
+          "AUTH_REQUIRED",
+          "AUTH_SESSION_TOO_OLD",
+          "COMMERCE_AMOUNT_NOT_ALLOWED",
+          "COMMERCE_APPROVED_PRICE_UNAVAILABLE",
+          "COMMERCE_IDEMPOTENCY_MISMATCH",
+          "COMMERCE_INTENT_NOT_FOUND",
+          "COMMERCE_INVALID_STATE_TRANSITION",
+          "COMMERCE_OPERATION_NOT_ALLOWED_IN_STATE",
+          "COMMERCE_PAYOUT_NOT_FOUND",
+          "COMMERCE_PORT_UNAVAILABLE",
+          "COMMERCE_PRECONDITION_NOT_MET",
+          "COMMERCE_PROVIDER_FACT_REQUIRED",
+          "COMMERCE_PROVIDER_NOT_CONFIGURED",
+          "COMMERCE_PROVIDER_OUTCOME_NOT_ESTABLISHED",
+          "COMMERCE_RECONCILIATION_NOT_APPLICABLE",
+          "COMMERCE_REQUEST_INVALID",
+          "COMMERCE_WRITE_CONFLICT",
+          "COMMERCE_WRITE_REJECTED",
+          "DATABASE_COMMIT_UNKNOWN",
+          "DATABASE_SERIALIZATION_FAILURE",
+          "DATABASE_STATEMENT_FAILED",
+          "DATABASE_UNAVAILABLE",
+          "EXPECTED_VERSION_INVALID",
+          "EXPECTED_VERSION_REQUIRED",
+          "IDEMPOTENCY_KEY_INVALID",
+          "IDEMPOTENCY_KEY_REQUIRED",
+          "IDEMPOTENCY_KEY_REUSED",
+          "IDEMPOTENCY_REQUEST_IN_PROGRESS",
+          "INTERNAL_UNEXPECTED",
+          "VERSION_CONFLICT"
+        ]
+      }
+    },
     "/api/v1/manage/payouts/{payoutId}/release": {
       "post": {
         "operationId": "releasePayout",
@@ -32594,6 +32750,133 @@
         ]
       }
     },
+    "/api/v1/engagement/unsubscribe": {
+      "post": {
+        "operationId": "unsubscribeFromMarketing",
+        "summary": "Unsubscribe from marketing messages",
+        "description": "UnsubscribeFromMarketing (FIX-ENG-007 plan D-10): applies the unsubscribe link of one promotional message. Anonymous: the signed token is the whole authority and names no person. A valid token stops every later promotional message to that person on every channel and records the opt-out; service messages are untouched. The answer is the same whether this is the first use or a repeat. Every refused token (malformed, forged, expired, unknown, issued before a later opt-in) answers the one ENGAGEMENT_UNSUBSCRIBE_LINK_INVALID with no details. A GET changes nothing and is not routed.",
+        "security": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MarketingUnsubscribeRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data",
+                    "meta"
+                  ],
+                  "additionalProperties": false,
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/MarketingUnsubscribeResponse"
+                    },
+                    "meta": {
+                      "$ref": "#/components/schemas/ResponseMeta"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        },
+        "x-fixora-error-codes": [
+          "API_BODY_INVALID_JSON",
+          "API_BODY_TOO_LARGE",
+          "API_REQUEST_TIMEOUT",
+          "API_UNSUPPORTED_MEDIA_TYPE",
+          "DATABASE_COMMIT_UNKNOWN",
+          "DATABASE_SERIALIZATION_FAILURE",
+          "DATABASE_STATEMENT_FAILED",
+          "DATABASE_UNAVAILABLE",
+          "ENGAGEMENT_UNSUBSCRIBE_LINK_INVALID",
+          "INTERNAL_UNEXPECTED"
+        ]
+      }
+    },
+    "/api/v1/engagement/unsubscribe/one-click": {
+      "post": {
+        "operationId": "unsubscribeFromMarketingOneClick",
+        "summary": "Unsubscribe from marketing messages (one click)",
+        "description": "UnsubscribeFromMarketing as the one-click endpoint a promotional email names in List-Unsubscribe (RFC 8058; FIX-ENG-007 plan D-10, hand-off H-7): the token travels in the query and the form body a mail provider posts is not read. Anonymous. Same effect, same fixed answer and same single refusal as unsubscribeFromMarketing.",
+        "security": [],
+        "parameters": [
+          {
+            "name": "token",
+            "in": "query",
+            "required": true,
+            "description": "The unsubscribe token of the promotional message, exactly as issued.",
+            "schema": {
+              "type": "string",
+              "maxLength": 512
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data",
+                    "meta"
+                  ],
+                  "additionalProperties": false,
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/MarketingUnsubscribeResponse"
+                    },
+                    "meta": {
+                      "$ref": "#/components/schemas/ResponseMeta"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        },
+        "x-fixora-error-codes": [
+          "API_REQUEST_TIMEOUT",
+          "DATABASE_COMMIT_UNKNOWN",
+          "DATABASE_SERIALIZATION_FAILURE",
+          "DATABASE_STATEMENT_FAILED",
+          "DATABASE_UNAVAILABLE",
+          "ENGAGEMENT_UNSUBSCRIBE_LINK_INVALID",
+          "INTERNAL_UNEXPECTED"
+        ]
+      }
+    },
     "/api/v1/notifications": {
       "get": {
         "operationId": "listNotifications",
@@ -34661,6 +34944,58 @@
         ]
       }
     },
+    "/api/v1/manage/ops/queues/{queueId}/events": {
+      "get": {
+        "operationId": "streamOpsQueueEvents",
+        "summary": "Watch a queue for changes (staff)",
+        "description": "FIX-OPSW-014 (OD-W8-20 A): a status stream of one Operations queue: a case of the queue was opened, moved, assigned, noted or had a manual action step. The first event of every connection is sync (read the resource now); each later changed event says only that it changed (its type, its id and, for a case, its version) and never carries state: read it again. A heartbeat comment keeps an idle stream open, and the stream ends at its maximum lifetime, after which the client reconnects and is authorised again. A change made by another process may send no event; it is seen at the next sync. The route exists only where the process has its three stream settings; elsewhere it answers 404 and the screen keeps its manual refresh. An id that is not a lower-case uuid is 404. Permission ops-queue.read. A staff route: two sign-in factors and the staff session age.",
+        "x-fixora-stream": "sse",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "queueId",
+            "in": "path",
+            "required": true,
+            "description": "The record id.",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The status stream: sync, then changed events.",
+            "content": {
+              "text/event-stream": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        }
+      }
+    },
     "/api/v1/manage/ops/cases": {
       "post": {
         "operationId": "createOpsCase",
@@ -34851,6 +35186,58 @@
           "OPERATIONS_CASE_NOT_FOUND",
           "OPERATIONS_REQUEST_INVALID"
         ]
+      }
+    },
+    "/api/v1/manage/ops/cases/{caseId}/events": {
+      "get": {
+        "operationId": "streamOpsCaseEvents",
+        "summary": "Watch a case for changes (staff)",
+        "description": "FIX-OPSW-014 (OD-W8-20 A): a status stream of one Operations case: the case, its assignments, escalations, notes or manual actions changed. The first event of every connection is sync (read the resource now); each later changed event says only that it changed (its type, its id and, for a case, its version) and never carries state: read it again. A heartbeat comment keeps an idle stream open, and the stream ends at its maximum lifetime, after which the client reconnects and is authorised again. A change made by another process may send no event; it is seen at the next sync. The route exists only where the process has its three stream settings; elsewhere it answers 404 and the screen keeps its manual refresh. An id that is not a lower-case uuid is 404. Permission ops-case.read. A staff route: two sign-in factors and the staff session age.",
+        "x-fixora-stream": "sse",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "caseId",
+            "in": "path",
+            "required": true,
+            "description": "The record id.",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The status stream: sync, then changed events.",
+            "content": {
+              "text/event-stream": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        }
       }
     },
     "/api/v1/manage/ops/cases/{caseId}/sla-status": {
@@ -39617,6 +40004,97 @@
       }
     },
     "/api/v1/manage/growth/campaigns": {
+      "get": {
+        "operationId": "listCampaigns",
+        "summary": "List campaigns (staff)",
+        "description": "ListCampaigns (FIX-MGMT-010 D-2): the campaigns of every state, newest first, a page at a time, as summaries (the root only: no drafter, decision, version or run; read one with GetCampaign). Names no person. Permission campaign.read (platform_admin only, OD-W9-06). A staff route: two sign-in factors and the staff session age; not a power action.",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "description": "The page size: a whole number from 1 to 100; 50 when absent.",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100
+            }
+          },
+          {
+            "name": "after",
+            "in": "query",
+            "required": false,
+            "description": "The next_after of the page before: only older campaigns are answered.",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data",
+                    "meta"
+                  ],
+                  "additionalProperties": false,
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/GrowthCampaignListResponse"
+                    },
+                    "meta": {
+                      "$ref": "#/components/schemas/ResponseMeta"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        },
+        "x-fixora-error-codes": [
+          "API_ACTOR_NOT_REGISTERED",
+          "API_REQUEST_TIMEOUT",
+          "AUTH_AUTHORIZER_UNAVAILABLE",
+          "AUTH_CREDENTIAL_EXPIRED",
+          "AUTH_CREDENTIAL_INVALID",
+          "AUTH_FORBIDDEN",
+          "AUTH_MULTI_FACTOR_REQUIRED",
+          "AUTH_PROVIDER_UNAVAILABLE",
+          "AUTH_REQUIRED",
+          "AUTH_SESSION_TOO_OLD",
+          "DATABASE_COMMIT_UNKNOWN",
+          "DATABASE_SERIALIZATION_FAILURE",
+          "DATABASE_STATEMENT_FAILED",
+          "DATABASE_UNAVAILABLE",
+          "GROWTH_REQUEST_INVALID",
+          "INTERNAL_UNEXPECTED"
+        ]
+      },
       "post": {
         "operationId": "createCampaign",
         "summary": "Create a campaign draft (staff)",
@@ -41021,6 +41499,99 @@
         ]
       }
     },
+    "/api/v1/manage/growth/audiences": {
+      "get": {
+        "operationId": "listAudiences",
+        "summary": "List audience definitions (staff)",
+        "description": "ListAudiences (FIX-MGMT-010 D-2): the audience definitions, newest first, a page at a time, each with its segments (the closed allowlist of OD-W9-07) and whether a campaign version names it (it then gains no segment). Names no person. Permission campaign.read (platform_admin only, OD-W9-06). A staff route: two sign-in factors and the staff session age; not a power action.",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "description": "The page size: a whole number from 1 to 100; 50 when absent.",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100
+            }
+          },
+          {
+            "name": "after",
+            "in": "query",
+            "required": false,
+            "description": "The next_after of the page before: only older audience definitions are answered.",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data",
+                    "meta"
+                  ],
+                  "additionalProperties": false,
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/GrowthAudienceListResponse"
+                    },
+                    "meta": {
+                      "$ref": "#/components/schemas/ResponseMeta"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        },
+        "x-fixora-error-codes": [
+          "API_ACTOR_NOT_REGISTERED",
+          "API_REQUEST_TIMEOUT",
+          "AUTH_AUTHORIZER_UNAVAILABLE",
+          "AUTH_CREDENTIAL_EXPIRED",
+          "AUTH_CREDENTIAL_INVALID",
+          "AUTH_FORBIDDEN",
+          "AUTH_MULTI_FACTOR_REQUIRED",
+          "AUTH_PROVIDER_UNAVAILABLE",
+          "AUTH_REQUIRED",
+          "AUTH_SESSION_TOO_OLD",
+          "DATABASE_COMMIT_UNKNOWN",
+          "DATABASE_SERIALIZATION_FAILURE",
+          "DATABASE_STATEMENT_FAILED",
+          "DATABASE_UNAVAILABLE",
+          "GROWTH_REQUEST_INVALID",
+          "INTERNAL_UNEXPECTED"
+        ]
+      }
+    },
     "/api/v1/manage/growth/lifecycle-states/{userId}": {
       "get": {
         "operationId": "getLifecycleState",
@@ -41199,6 +41770,76 @@
           "DATABASE_UNAVAILABLE",
           "ECOSYSTEM_WEBHOOK_DELIVERY_NOT_FOUND",
           "INTEGRATION_REQUEST_INVALID",
+          "INTERNAL_UNEXPECTED"
+        ]
+      }
+    },
+    "/api/v1/manage/analytics/catalog": {
+      "get": {
+        "operationId": "listAnalyticsCatalog",
+        "summary": "List the analytics metric list and projections (staff, administrators only)",
+        "description": "ListAnalyticsCatalog (FIX-MGMT-011 D-2): the metric list in code (OD-W9-13 A), each metric with every version the list holds and the instant that version was recorded (null while it is not), and the projections the platform feeds with their state and version (null while no row exists yet), with the minimum group size as composed (null until the owner names it, OD-W9-15). It tells a staff screen which keys the other analytics reads accept. It reads no fact and no value, so it carries no count, rate or density. Read only; no query parameter. Staff route: two factors and the staff session. Permission analytics.read (platform_admin only).",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data",
+                    "meta"
+                  ],
+                  "additionalProperties": false,
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/AnalyticsCatalogResponse"
+                    },
+                    "meta": {
+                      "$ref": "#/components/schemas/ResponseMeta"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        },
+        "x-fixora-error-codes": [
+          "API_ACTOR_NOT_REGISTERED",
+          "API_REQUEST_TIMEOUT",
+          "AUTH_AUTHORIZER_UNAVAILABLE",
+          "AUTH_CREDENTIAL_EXPIRED",
+          "AUTH_CREDENTIAL_INVALID",
+          "AUTH_FORBIDDEN",
+          "AUTH_MULTI_FACTOR_REQUIRED",
+          "AUTH_PROVIDER_UNAVAILABLE",
+          "AUTH_REQUIRED",
+          "AUTH_SESSION_TOO_OLD",
+          "DATABASE_COMMIT_UNKNOWN",
+          "DATABASE_SERIALIZATION_FAILURE",
+          "DATABASE_STATEMENT_FAILED",
+          "DATABASE_UNAVAILABLE",
+          "INTELLIGENCE_REQUEST_INVALID",
           "INTERNAL_UNEXPECTED"
         ]
       }
@@ -41642,7 +42283,7 @@
       "post": {
         "operationId": "rebuildAnalyticsProjection",
         "summary": "Start the rebuild of an analytics projection (privileged)",
-        "description": "RebuildProjection (FIX-INT-002 D-5; FIX-INT-003): under the version read, moves a CURRENT projection to STALE and then to REBUILDING, or a STALE one to REBUILDING, and in the same transaction deletes every analytics fact and metric value computed from it, so nothing of the old content is served while it is re-derived from the canonical events (the worker re-derives it: FIX-INT-004). A PENDING or REBUILDING projection is refused 409 INTELLIGENCE_INVALID_STATE_TRANSITION; a stale expected_version is VERSION_CONFLICT (409, details.current_version); an unknown key is 404. The reason is kept in the audit row only. Staff route: two factors and the staff session. Permission analytics-projection.rebuild (platform_admin only).",
+        "description": "RebuildProjection (FIX-INT-002 D-5; FIX-INT-003): under the version read, moves a CURRENT projection to STALE and then to REBUILDING, or a STALE one to REBUILDING, and in the same transaction deletes every analytics fact and metric value computed from it, so nothing of the old content is served while it is re-derived from the canonical events (the worker re-derives it: FIX-INT-004). A PENDING or REBUILDING projection is refused 409 INTELLIGENCE_INVALID_STATE_TRANSITION; a stale expected_version is VERSION_CONFLICT (409, details.current_version); an unknown key is 404. The reason is kept in the audit row only. A power action (OD-W8-24 A, G-INT-005-3: the rebuild deletes content the event source may no longer hold): two factors, the staff session and a sign-in within 15 minutes. Permission analytics-projection.rebuild (platform_admin only).",
         "security": [
           {
             "bearerAuth": []
@@ -41737,6 +42378,7 @@
           "AUTH_FORBIDDEN",
           "AUTH_MULTI_FACTOR_REQUIRED",
           "AUTH_PROVIDER_UNAVAILABLE",
+          "AUTH_RECENT_SIGN_IN_REQUIRED",
           "AUTH_REQUIRED",
           "AUTH_SESSION_TOO_OLD",
           "DATABASE_COMMIT_UNKNOWN",
@@ -41757,6 +42399,108 @@
           "INTELLIGENCE_WRITE_REJECTED",
           "INTERNAL_UNEXPECTED",
           "VERSION_CONFLICT"
+        ]
+      }
+    },
+    "/api/v1/manage/analytics/model-evaluation-agreement": {
+      "get": {
+        "operationId": "getModelEvaluationAgreement",
+        "summary": "Read the agreement figures of one AI version set (staff, administrators only)",
+        "description": "GetModelEvaluationAgreement (FIX-INT-006; OD-W9-14, OD-W9-15): for one exact AI version set (model, prompt and rule version id, all three required), three figures of the model evaluations stored now: the evaluations recorded, the evaluations whose prediction outcome equals the human review outcome over the evaluations reviewed, and the evaluations a technician confirmed (a count, not an agreement). Every figure is withheld until the owner names the minimum group size (minimum_group_size is null and each value is WITHHELD with reason MINIMUM_GROUP_SIZE_UNDECIDED); once named, a figure is shown only when each count it is made of is at least that size, and the agreement also only when the disagreeing remainder is (BELOW_MINIMUM_GROUP_SIZE otherwise). A set with no evaluation answers the same shape and is never reported as unknown. Never a person, a diagnostic case id, an evaluation id or a source event id. No route lists version sets. A missing, repeated, malformed or unknown query parameter is 400 INTELLIGENCE_REQUEST_INVALID. Read only. Staff route: two factors and the staff session. Permission analytics.read (platform_admin only).",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "model_version_id",
+            "in": "query",
+            "required": true,
+            "description": "The model version id of the set (a Diagnosis & AI version record, by reference).",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "prompt_version_id",
+            "in": "query",
+            "required": true,
+            "description": "The prompt version id of the set (a Diagnosis & AI version record, by reference).",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "rule_version_id",
+            "in": "query",
+            "required": true,
+            "description": "The rule version id of the set (a Diagnosis & AI version record, by reference).",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data",
+                    "meta"
+                  ],
+                  "additionalProperties": false,
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/ModelEvaluationAgreementResponse"
+                    },
+                    "meta": {
+                      "$ref": "#/components/schemas/ResponseMeta"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        },
+        "x-fixora-error-codes": [
+          "API_ACTOR_NOT_REGISTERED",
+          "API_REQUEST_TIMEOUT",
+          "AUTH_AUTHORIZER_UNAVAILABLE",
+          "AUTH_CREDENTIAL_EXPIRED",
+          "AUTH_CREDENTIAL_INVALID",
+          "AUTH_FORBIDDEN",
+          "AUTH_MULTI_FACTOR_REQUIRED",
+          "AUTH_PROVIDER_UNAVAILABLE",
+          "AUTH_REQUIRED",
+          "AUTH_SESSION_TOO_OLD",
+          "DATABASE_COMMIT_UNKNOWN",
+          "DATABASE_SERIALIZATION_FAILURE",
+          "DATABASE_STATEMENT_FAILED",
+          "DATABASE_UNAVAILABLE",
+          "INTELLIGENCE_REQUEST_INVALID",
+          "INTERNAL_UNEXPECTED"
         ]
       }
     },
@@ -53953,12 +54697,13 @@
         }
       },
       "PaymentEntry": {
-        "description": "The provider's card entry, one shape for both kinds. PROVIDER_HOSTED_FIELDS: the app opens the provider's browser library with handle (the provider's short-lived client handle, never a secret key) and, when present, provider_account (the provider account the entry belongs to: the payee's under direct charges); url is null. PROVIDER_HOSTED_PAGE: the app sends the payer to url (https, on the provider's domain), and the return is a prompt to refetch the payment, never a result; handle and provider_account are null.",
+        "description": "The provider's card entry, one shape for both kinds. PROVIDER_HOSTED_FIELDS: the app opens the provider's browser library with client_key (the provider's public browser key, never a secret key; null when the deployment has none, and then no entry can be opened), handle (the provider's short-lived client handle, never a secret key) and, when present, provider_account (the provider account the entry belongs to: the payee's under direct charges); url is null. PROVIDER_HOSTED_PAGE: the app sends the payer to url (https, on the provider's domain), and the return is a prompt to refetch the payment, never a result; handle, provider_account and client_key are null.",
         "type": "object",
         "required": [
           "kind",
           "handle",
           "provider_account",
+          "client_key",
           "url",
           "valid_until"
         ],
@@ -53980,6 +54725,13 @@
             "maxLength": 512
           },
           "provider_account": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "pattern": "^[\\x21-\\x7e]{1,255}$"
+          },
+          "client_key": {
             "type": [
               "string",
               "null"
@@ -54058,6 +54810,39 @@
       },
       "ReconcilePaymentRequest": {
         "description": "A staff reconciliation of one provider call of the payment (FIX-COM-002 D-6): its operation id, READ or CONFIRM, and a reason recorded in the audit.",
+        "type": "object",
+        "required": [
+          "expected_version",
+          "operation_id",
+          "action",
+          "reason"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "expected_version": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "operation_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "action": {
+            "type": "string",
+            "enum": [
+              "READ",
+              "CONFIRM"
+            ]
+          },
+          "reason": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 500
+          }
+        }
+      },
+      "ReconcilePayoutRequest": {
+        "description": "A staff reconciliation of one release call of the payout (FIX-COM-002 Part 8): the payout's version, the release request's operation id, READ or CONFIRM, and a reason recorded in the audit.",
         "type": "object",
         "required": [
           "expected_version",
@@ -54574,7 +55359,7 @@
         }
       },
       "PayoutCommandResponse": {
-        "description": "What a payout command answers: the payout as it now is, the evaluation, and for a release the request it recorded (WAITING until the call is applied after the commit).",
+        "description": "What a payout command answers: the payout as it now is, the evaluation, for a release or a reconciliation READ the request (WAITING until the call is applied or read after the commit), and for a reconciliation CONFIRM its result.",
         "type": "object",
         "required": [
           "payout"
@@ -54606,6 +55391,15 @@
                 ]
               }
             }
+          },
+          "result": {
+            "description": "ReconcilePayout CONFIRM: what the confirmed fact did (RECONCILIATION: the rules refused it and the release request stays with a person).",
+            "type": "string",
+            "enum": [
+              "APPLIED",
+              "ALREADY_APPLIED",
+              "RECONCILIATION"
+            ]
           }
         }
       },
@@ -57662,6 +58456,33 @@
           }
         }
       },
+      "MarketingUnsubscribeRequest": {
+        "type": "object",
+        "required": [
+          "token"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "token": {
+            "type": "string",
+            "maxLength": 512,
+            "description": "The unsubscribe token of the promotional message, exactly as issued."
+          }
+        }
+      },
+      "MarketingUnsubscribeResponse": {
+        "type": "object",
+        "required": [
+          "unsubscribed"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "unsubscribed": {
+            "type": "boolean",
+            "description": "Always true: the person receives no further marketing messages."
+          }
+        }
+      },
       "NotificationVersionRequest": {
         "description": "A notification command at the version the client read (FIX-API-004).",
         "type": "object",
@@ -58171,7 +58992,8 @@
               "SERVICE_RECOVERY",
               "NOTIFICATION_FAILURE",
               "SAFETY",
-              "COMPLAINT_CLAIM"
+              "COMPLAINT_CLAIM",
+              "PAYMENT"
             ]
           },
           "subject_type": {
@@ -58179,8 +59001,11 @@
             "enum": [
               "CLAIM",
               "COMPLAINT",
+              "CONTRACTOR",
               "DIAGNOSTIC_CASE",
               "NOTIFICATION",
+              "PAYMENT",
+              "PAYOUT",
               "SERVICE_REQUEST",
               "TECHNICIAN",
               "WORK_ORDER"
@@ -58816,6 +59641,7 @@
           "target_type",
           "target_id",
           "reason_code",
+          "recorded_input",
           "state",
           "proposed_by_user_id",
           "proposed_at",
@@ -58844,6 +59670,9 @@
           },
           "reason_code": {
             "type": "string"
+          },
+          "recorded_input": {
+            "$ref": "#/components/schemas/OpsManualActionInput"
           },
           "state": {
             "type": "string",
@@ -58904,8 +59733,20 @@
           }
         }
       },
+      "OpsManualActionInput": {
+        "description": "What a manual action's owning command is sent beyond the record, the person and the reason (FIX-OPS-006 D-1, D-2): a closed object per kind, checked at the proposal and never changed after it. DISPATCH_ASSIGN: assignee_technician_id (a uuid). CREDENTIAL_VERIFY and CREDENTIAL_REJECT: credential_version (the credential's version the proposer read). Every other kind: an empty object.",
+        "type": "object",
+        "additionalProperties": {
+          "type": [
+            "string",
+            "integer"
+          ],
+          "minimum": 1,
+          "maxLength": 36
+        }
+      },
       "ProposeOpsManualActionRequest": {
-        "description": "A manual action proposed on a working case at the case version the client read (FIX-API-004; FIX-OPS-002 D-20): one declared kind, the record of its owning domain it changes, and a reason code (OD-W8-17 A).",
+        "description": "A manual action proposed on a working case at the case version the client read (FIX-API-004; FIX-OPS-002 D-20): one declared kind, the record of its owning domain it changes, and a reason code (OD-W8-17 A). A kind that needs more names it in input (FIX-OPS-006): exactly the fields of its kind, else 400 OPERATIONS_REQUEST_INVALID; a kind that needs none sends no input or an empty one.",
         "type": "object",
         "required": [
           "action_kind",
@@ -58921,14 +59762,18 @@
             "enum": [
               "DISPATCH_TAKEOVER",
               "REJECTION_PATH_CONFIRM",
-              "WORK_ORDER_STAFF_CLOSE"
+              "WORK_ORDER_STAFF_CLOSE",
+              "DISPATCH_ASSIGN",
+              "CREDENTIAL_VERIFY",
+              "CREDENTIAL_REJECT"
             ]
           },
           "target_type": {
             "type": "string",
             "enum": [
               "SERVICE_REQUEST",
-              "WORK_ORDER"
+              "WORK_ORDER",
+              "CREDENTIAL"
             ]
           },
           "target_id": {
@@ -58942,6 +59787,9 @@
           "expected_version": {
             "type": "integer",
             "minimum": 1
+          },
+          "input": {
+            "$ref": "#/components/schemas/OpsManualActionInput"
           }
         }
       },
@@ -60695,6 +61543,129 @@
           }
         }
       },
+      "GrowthCampaignSummary": {
+        "description": "One campaign of the staff list (FIX-MGMT-010 D-2): the root only.",
+        "type": "object",
+        "required": [
+          "id",
+          "campaign_type",
+          "display_name",
+          "state",
+          "state_changed_at",
+          "version",
+          "created_at"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "campaign_type": {
+            "type": "string"
+          },
+          "display_name": {
+            "type": "string"
+          },
+          "state": {
+            "type": "string"
+          },
+          "state_changed_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "version": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "GrowthCampaignListResponse": {
+        "description": "A page of campaigns, newest first.",
+        "type": "object",
+        "required": [
+          "campaigns",
+          "next_after"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "campaigns": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/GrowthCampaignSummary"
+            }
+          },
+          "next_after": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          }
+        }
+      },
+      "GrowthAudience": {
+        "description": "An audience definition with its segments (FIX-MGMT-010 D-2).",
+        "type": "object",
+        "required": [
+          "id",
+          "display_name",
+          "created_at",
+          "in_use",
+          "segments"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "display_name": {
+            "type": "string"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "in_use": {
+            "type": "boolean"
+          },
+          "segments": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/GrowthSegmentResponse"
+            }
+          }
+        }
+      },
+      "GrowthAudienceListResponse": {
+        "description": "A page of audience definitions, newest first.",
+        "type": "object",
+        "required": [
+          "audiences",
+          "next_after"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "audiences": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/GrowthAudience"
+            }
+          },
+          "next_after": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          }
+        }
+      },
       "GrowthLifecycleStateResponse": {
         "description": "A person's lifecycle state (OD-W9-26 A).",
         "type": "object",
@@ -60906,6 +61877,160 @@
             "items": {
               "$ref": "#/components/schemas/AnalyticsEventType"
             }
+          }
+        }
+      },
+      "AnalyticsCatalogResponse": {
+        "description": "ListAnalyticsCatalog (FIX-MGMT-011 D-2): the metric list and the known projections. No count, rate or density.",
+        "type": "object",
+        "required": [
+          "minimum_group_size",
+          "metrics",
+          "projections"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "minimum_group_size": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 1
+          },
+          "metrics": {
+            "type": "array",
+            "maxItems": 64,
+            "items": {
+              "$ref": "#/components/schemas/AnalyticsCatalogMetric"
+            }
+          },
+          "projections": {
+            "type": "array",
+            "maxItems": 16,
+            "items": {
+              "$ref": "#/components/schemas/AnalyticsCatalogProjection"
+            }
+          }
+        }
+      },
+      "AnalyticsCatalogMetric": {
+        "description": "One metric of the metric list and every version the list holds for it, oldest first.",
+        "type": "object",
+        "required": [
+          "metric_key",
+          "source",
+          "versions"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "metric_key": {
+            "$ref": "#/components/schemas/AnalyticsCode"
+          },
+          "source": {
+            "type": "string",
+            "enum": [
+              "INITIAL_DEPLOYMENT_SPECIFICATION_48",
+              "MASTER_BUSINESS_PLAN"
+            ]
+          },
+          "versions": {
+            "type": "array",
+            "maxItems": 64,
+            "items": {
+              "$ref": "#/components/schemas/AnalyticsCatalogVersion"
+            }
+          }
+        }
+      },
+      "AnalyticsCatalogVersion": {
+        "description": "One version of the metric list; defined_at is null while DefineMetric has not recorded it.",
+        "type": "object",
+        "required": [
+          "definition_version",
+          "value_kind",
+          "numerator_events",
+          "denominator_events",
+          "defined_at"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "definition_version": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "value_kind": {
+            "type": "string",
+            "enum": [
+              "COUNT",
+              "RATIO"
+            ]
+          },
+          "numerator_events": {
+            "type": "array",
+            "maxItems": 64,
+            "items": {
+              "$ref": "#/components/schemas/AnalyticsEventType"
+            }
+          },
+          "denominator_events": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "maxItems": 64,
+            "items": {
+              "$ref": "#/components/schemas/AnalyticsEventType"
+            }
+          },
+          "defined_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          }
+        }
+      },
+      "AnalyticsCatalogProjection": {
+        "description": "One projection the platform feeds; state, state_changed_at and version are null while no row exists for it yet.",
+        "type": "object",
+        "required": [
+          "projection_key",
+          "state",
+          "state_changed_at",
+          "version"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "projection_key": {
+            "$ref": "#/components/schemas/AnalyticsCode"
+          },
+          "state": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "enum": [
+              "PENDING",
+              "CURRENT",
+              "STALE",
+              "REBUILDING",
+              null
+            ]
+          },
+          "state_changed_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "version": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 1
           }
         }
       },
@@ -61366,6 +62491,50 @@
           "recorded_at": {
             "type": "string",
             "format": "date-time"
+          }
+        }
+      },
+      "ModelEvaluationAgreementResponse": {
+        "description": "GetModelEvaluationAgreement (FIX-INT-006): the figures of one exact AI version set, each under the minimum group size (OD-W9-15: minimum_group_size is null while the owner has not named it, and every value is withheld). Never a person, a diagnostic case id, an evaluation id or a source event id.",
+        "type": "object",
+        "required": [
+          "model_version_id",
+          "prompt_version_id",
+          "rule_version_id",
+          "minimum_group_size",
+          "evaluations",
+          "review_agreement",
+          "technician_confirmed"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "model_version_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "prompt_version_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "rule_version_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "minimum_group_size": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 1
+          },
+          "evaluations": {
+            "$ref": "#/components/schemas/AnalyticsDisplayedValue"
+          },
+          "review_agreement": {
+            "$ref": "#/components/schemas/AnalyticsDisplayedValue"
+          },
+          "technician_confirmed": {
+            "$ref": "#/components/schemas/AnalyticsDisplayedValue"
           }
         }
       },

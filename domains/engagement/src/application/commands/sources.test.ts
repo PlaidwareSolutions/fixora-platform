@@ -104,4 +104,21 @@ describe('D-18: the fact builder reads Customer & Identity through its port only
       commands.indexOf('honouredPreference('),
     );
   });
+
+  test('FIX-ENG-007 D-10 (B16): the one refusing read of a later opt-in is made by unsubscribe.ts alone, and it can only refuse', () => {
+    for (const { name, code } of sources) {
+      if (name === 'commands/unsubscribe.ts' || name === 'commands/runtime.ts') continue;
+      expect(code, name).not.toMatch(/marketingEnabledSince/);
+    }
+    const unsubscribe = sources.find((s) => s.name === 'commands/unsubscribe.ts')?.code ?? '';
+    // its one use is a guard that refuses: it never decides to send or to suppress
+    expect(unsubscribe.match(/marketingEnabledSince/g)).toHaveLength(1);
+    expect(unsubscribe).toMatch(
+      /if \(await runtime\.marketingEnabledSince\([^)]*\)\) \{\s*return refuse\(runtime\);/,
+    );
+    // and the MAC is verified before the first statement
+    expect(unsubscribe.indexOf('verifyUnsubscribeToken(')).toBeLessThan(
+      unsubscribe.indexOf('loadNotification('),
+    );
+  });
 });

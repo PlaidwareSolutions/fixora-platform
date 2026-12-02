@@ -1,4 +1,4 @@
-import type { ApiAnswer, ApiRequestView, MeAnswer } from './fixtures';
+import type { ApiAnswer, ApiRequestView, MeAnswer, StubStreamConnection } from './fixtures';
 
 /**
  * A real-shaped stand-in for the Operations case routes and the staff read the case workspace calls
@@ -19,34 +19,42 @@ export const CASE_ID = '00000801-0000-4000-8000-000000000000';
 export const QUEUE_ID = '00000700-0000-4000-8000-000000000000';
 export const SUBJECT_ID = '00000301-0000-4000-8000-000000000000';
 
-export const CASE_AGENT_ME: MeAnswer = {
+const AGENT_PERMISSIONS = [
+  'diagnostic.review.read',
+  'ops-queue.read',
+  'ops-case.read',
+  'ops-case.assign',
+  'ops-case.escalate',
+  'ops-case.note.add',
+  'ops-case.resolve',
+  'ops-case.close',
+  'user.read',
+  'ops-manual-action.propose',
+  'ops-manual-action.authorize',
+  'ops-manual-action.execute',
+  'dispatch.assign',
+  'credential.reject',
+];
+
+const meOf = (userId: string, permissions: readonly string[]): MeAnswer => ({
   status: 200,
   body: {
     data: {
       registered: true,
-      user_id: AGENT_ID,
+      user_id: userId,
       account_status: 'ACTIVE',
       version: 1,
       households: [],
-      permissions: [
-        'diagnostic.review.read',
-        'ops-queue.read',
-        'ops-case.read',
-        'ops-case.assign',
-        'ops-case.escalate',
-        'ops-case.note.add',
-        'ops-case.resolve',
-        'ops-case.close',
-        'user.read',
-        'ops-manual-action.propose',
-        'ops-manual-action.authorize',
-        'ops-manual-action.execute',
-        'dispatch.assign',
-      ],
+      permissions,
     },
     meta: {},
   },
-};
+});
+
+export const CASE_AGENT_ME: MeAnswer = meOf(AGENT_ID, AGENT_PERMISSIONS);
+
+/** An administrator: the agent's keys and the audit read (OD-W8-08 A). */
+export const CASE_ADMIN_ME: MeAnswer = meOf(ADMIN_ID, [...AGENT_PERMISSIONS, 'audit-event.read']);
 
 const ESCALATION_REASONS = [
   'SAFETY_CONCERN',
@@ -110,6 +118,7 @@ export interface StubAction {
   target_type: string;
   target_id: string;
   reason_code: string;
+  recorded_input: Record<string, unknown>;
   state: string;
   proposed_by_user_id: string;
   proposed_at: string;
@@ -150,6 +159,46 @@ export interface StubTimelineEntry {
   occurred_at: string;
 }
 
+export interface StubAuditRow {
+  audit_id: string;
+  actor_type: 'user' | 'system' | 'anonymous' | null;
+  actor_id: string | null;
+  action: string | null;
+  resource_type: string | null;
+  resource_id: string | null;
+  request_id: string | null;
+  correlation_id: string | null;
+  occurred_at: string;
+  reason_recorded: boolean;
+  before_recorded: boolean;
+  after_recorded: boolean;
+  withheld: string[];
+}
+
+/** An audit row of the stub (FIX-OPSW-012), about `resourceType` and `resourceId`. */
+export const auditRow = (
+  n: number,
+  resourceType: string,
+  resourceId: string,
+  action: string,
+  over: Partial<StubAuditRow> = {},
+): StubAuditRow => ({
+  audit_id: `00000${String(400 + n).padStart(3, '0')}-0000-4000-8000-000000000000`,
+  actor_type: 'user',
+  actor_id: ADMIN_ID,
+  action,
+  resource_type: resourceType,
+  resource_id: resourceId,
+  request_id: NIL,
+  correlation_id: NIL,
+  occurred_at: `2026-12-01T07:${String(n % 60).padStart(2, '0')}:00.000Z`,
+  reason_recorded: false,
+  before_recorded: true,
+  after_recorded: true,
+  withheld: [],
+  ...over,
+});
+
 /** A timeline entry about the stub case's subject. */
 export const timelineEntry = (
   n: number,
@@ -166,7 +215,19 @@ export const timelineEntry = (
   occurred_at: `2026-12-01T08:${String(n % 60).padStart(2, '0')}:00.000Z`,
 });
 
+export const CASE_SUBJECT_ID = '00000301-0000-4000-8000-000000000000';
+
+/** The kinds that record an input (FIX-OPS-006 D-2), with the one field each takes. */
+const INPUT_OF: Readonly<Record<string, string>> = {
+  DISPATCH_ASSIGN: 'assignee_technician_id',
+  CREDENTIAL_VERIFY: 'credential_version',
+  CREDENTIAL_REJECT: 'credential_version',
+};
+
 export class CaseStub {
+  /** What the case is about; a credential case is about a technician. */
+  caseKind = 'DISPATCH';
+  subjectType = 'SERVICE_REQUEST';
   state = 'OPEN';
   version = 1;
   assignments: Assignment[] = [];
@@ -191,6 +252,14 @@ export class CaseStub {
   timeline: StubTimelineEntry[] = [];
   /** The page size the stub answers with; the screen asks for 50 (the server's limit). */
   timelinePageSize = 50;
+  /** The server's measure of the case's age (FIX-OPSW-013); a test moves it between reads. */
+  ageSeconds = 12_610;
+  measuredAt = '2026-12-01T12:30:10.000Z';
+  /** The platform audit rows, newest first (FIX-OPSW-012); the read answers those of one resource. */
+  audit: StubAuditRow[] = [];
+  auditPageSize = 50;
+  /** The caller holds `audit-event.read` (an administrator); otherwise the audit read is refused. */
+  auditAllowed = true;
   readonly requests: Recorded[] = [];
   readonly violations: string[] = [];
   failNext: { match: RegExp; answer: ApiAnswer } | undefined;
@@ -198,6 +267,31 @@ export class CaseStub {
   changedByOtherFirst = false;
   private readonly stored = new Map<string, { fingerprint: string; answer: ApiAnswer }>();
   private counter = 0;
+  /** FIX-OPSW-014: whether this server has the case stream; off, `/events` is 404 (plan D-2). */
+  streams = false;
+  readonly openStreams: StubStreamConnection[] = [];
+
+  /** The server says the case changed, and nothing more. */
+  notifyCase(): void {
+    for (const connection of this.openStreams) {
+      connection.write(
+        `event: changed\ndata: ${JSON.stringify({ resource: { type: 'ops-case', id: CASE_ID }, version: this.version })}\n\n`,
+      );
+    }
+  }
+
+  /** Another person adds a note: the case changes on the server, and its stream says so. */
+  noteByOther(text: string): void {
+    this.counter += 1;
+    this.notes.push({
+      id: this.next(),
+      author_user_id: OTHER_ID,
+      body_text: text,
+      written_at: this.at(),
+    });
+    this.version += 1;
+    this.notifyCase();
+  }
 
   requestsTo(pattern: RegExp): Recorded[] {
     return this.requests.filter((r) => pattern.test(`${r.method} ${r.path}`));
@@ -235,9 +329,9 @@ export class CaseStub {
   private summary() {
     return {
       id: CASE_ID,
-      case_kind: 'DISPATCH',
-      subject_type: 'SERVICE_REQUEST',
-      subject_id: SUBJECT_ID,
+      case_kind: this.caseKind,
+      subject_type: this.subjectType,
+      subject_id: CASE_SUBJECT_ID,
       ops_queue_id: QUEUE_ID,
       state: this.state,
       state_changed_at: '2026-12-01T09:00:00.000Z',
@@ -258,6 +352,31 @@ export class CaseStub {
         }
       }
       return ok({ case_id: CASE_ID, manual_actions: this.actions });
+    }
+    if (path === `/api/v1/manage/ops/cases/${CASE_ID}/sla-status`) {
+      if (Object.keys(query).length > 0) this.violations.push(`${path}: query`);
+      return ok({
+        case_id: CASE_ID,
+        state: this.state,
+        opened_at: '2026-12-01T09:00:00.000Z',
+        measured_at: this.measuredAt,
+        age_seconds: this.ageSeconds,
+      });
+    }
+    if (path === '/api/v1/manage/audit') {
+      const keys = Object.keys(query).sort().join(',');
+      if (keys !== 'resource_id,resource_type' && keys !== 'after,resource_id,resource_type') {
+        this.violations.push(`${path}: query ${JSON.stringify(query)}`);
+      }
+      if (!this.auditAllowed) return err(403, 'FORBIDDEN');
+      const rows = this.audit.filter(
+        (r) => r.resource_type === query.resource_type && r.resource_id === query.resource_id,
+      );
+      const from =
+        typeof query.after === 'string' ? rows.findIndex((r) => r.audit_id === query.after) + 1 : 0;
+      const page = rows.slice(from, from + this.auditPageSize);
+      const more = from + page.length < rows.length;
+      return ok({ audit_events: page, next_after: more ? (page.at(-1)?.audit_id ?? null) : null });
     }
     if (path === `/api/v1/manage/ops/cases/${CASE_ID}/timeline`) {
       const keys = Object.keys(query).sort();
@@ -286,6 +405,26 @@ export class CaseStub {
         escalations: this.escalations,
         notes: this.notes,
       });
+    }
+    // a stream this stub does not serve (the queue's): as the real router without the route
+    if (path.endsWith('/events') && path !== `/api/v1/manage/ops/cases/${CASE_ID}/events`) {
+      return err(404, 'API_ROUTE_NOT_FOUND');
+    }
+    if (path === `/api/v1/manage/ops/cases/${CASE_ID}/events`) {
+      if (!this.streams) return err(404, 'API_ROUTE_NOT_FOUND'); // as the real router
+      if (request.headers.accept !== 'text/event-stream') {
+        this.violations.push(`${path}: accept ${String(request.headers.accept)}`);
+      }
+      return {
+        status: 200,
+        body: undefined,
+        stream: (connection) => {
+          this.openStreams.push(connection);
+          connection.write(
+            `event: sync\ndata: ${JSON.stringify({ resource: { type: 'ops-case', id: CASE_ID } })}\n\n`,
+          );
+        },
+      };
     }
     if (path.startsWith('/api/v1/manage/ops/cases/')) return err(404, 'OPERATIONS_CASE_NOT_FOUND');
     if (path === '/api/v1/manage/users') {
@@ -316,7 +455,10 @@ export class CaseStub {
     const command = m?.[2] ?? '';
     if (m === null) this.violations.push(`${method} ${path}: not an Operations case route`);
     const record = (body ?? {}) as Record<string, unknown>;
-    const fields = Object.keys(record).sort();
+    // a proposal may carry `input` (FIX-OPS-006); its shape is checked with the kind below
+    const fields = Object.keys(record)
+      .filter((f) => !(command === 'manual-actions' && f === 'input'))
+      .sort();
     if (JSON.stringify(fields) !== JSON.stringify(BODY_FIELDS[command] ?? [])) {
       this.violations.push(`${method} ${path}: body fields ${JSON.stringify(fields)}`);
     }
@@ -449,8 +591,28 @@ export class CaseStub {
       case 'manual-actions': {
         if (!WORKING.includes(this.state))
           return err(409, 'OPERATIONS_MANUAL_ACTION_CASE_NOT_OPEN');
-        if (record.target_id !== '00000301-0000-4000-8000-000000000000') {
+        // a kind on the case's own record type names the case's subject, never another record
+        if (record.target_type === this.subjectType && record.target_id !== CASE_SUBJECT_ID) {
           this.violations.push(`propose: target ${String(record.target_id)}`);
+        }
+        const wanted = INPUT_OF[String(record.action_kind)];
+        const input = (record.input ?? {}) as Record<string, unknown>;
+        const sent = Object.keys(input);
+        if (JSON.stringify(sent) !== JSON.stringify(wanted === undefined ? [] : [wanted])) {
+          // the server refuses any other shape and writes nothing
+          return err(400, 'OPERATIONS_REQUEST_INVALID');
+        }
+        // each value of its type, as the server checks it: a lower-case uuid, or an integer from 1
+        const value = wanted === undefined ? undefined : input[wanted];
+        const typed =
+          wanted === undefined ||
+          (wanted.endsWith('_version')
+            ? typeof value === 'number' && Number.isSafeInteger(value) && value >= 1
+            : typeof value === 'string' &&
+              /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(value));
+        if (!typed) return err(400, 'OPERATIONS_REQUEST_INVALID');
+        if ('input' in record && wanted === undefined) {
+          this.violations.push('propose: input sent for a kind that takes none');
         }
         const id = this.next();
         this.actions.push({
@@ -459,6 +621,7 @@ export class CaseStub {
           target_type: String(record.target_type),
           target_id: String(record.target_id),
           reason_code: String(record.reason_code),
+          recorded_input: input,
           state: 'PROPOSED',
           proposed_by_user_id: AGENT_ID,
           proposed_at: this.at(),

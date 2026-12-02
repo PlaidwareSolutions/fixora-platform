@@ -145,6 +145,7 @@ getJobOffer
 getLifecycleState
 getMatchCandidates
 getModelEvaluation
+getModelEvaluationAgreement
 getMyAvailability
 getMyCredentialStatus
 getMyEarnings
@@ -214,8 +215,11 @@ joinWaitlist
 leaveWaitlist
 listAiRollouts
 listAiVersions
+listAnalyticsCatalog
 listAttentionItems
+listAudiences
 listAuditEvents
+listCampaigns
 listCaseServiceRequests
 listClaimableTechnicians
 listClaims
@@ -289,6 +293,7 @@ proposeOpsManualAction
 proposeRoleChange
 rebuildAnalyticsProjection
 reconcilePayment
+reconcilePayout
 recordBackgroundCheck
 recordClaimEvidence
 recordCustomerConcern
@@ -363,6 +368,8 @@ startCredentialVerification
 startHumanReview
 startMatching
 startWork
+streamOpsCaseEvents
+streamOpsQueueEvents
 submitClaimForReview
 submitContractorCredential
 submitDiagnosticCase
@@ -376,6 +383,8 @@ syncExternalCatalog
 takeOverServiceRequest
 testIntegration
 triageComplaint
+unsubscribeFromMarketing
+unsubscribeFromMarketingOneClick
 updateCommunicationPreference
 updateContractorProfile
 updateMarket

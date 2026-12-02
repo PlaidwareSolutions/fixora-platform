@@ -79,7 +79,7 @@ import { API_PREFIX, ROUTE_GRAMMAR, UNVERSIONED_PREFIXES } from './http/router.j
 import { homeRoutes } from './routes/home.js';
 import { apiRoutes } from './routes/index.js';
 import { AUDIT_REVEAL_ERRORS, PLATFORM_RECORD_ERRORS } from './routes/platform-records.js';
-import { stubApiDomains } from './test-support/domains.js';
+import { stubApiDomains, stubApiDomainsWithStreams } from './test-support/domains.js';
 
 /**
  * The gate that keeps the running API and the published contract equal (FIX-API-002, decision D7):
@@ -97,7 +97,7 @@ const identity = {
 } as const;
 
 const HEALTH = { checks: [], checkTimeoutMs: 100, draining: () => false };
-const ROUTES = apiRoutes(identity, HEALTH, stubApiDomains());
+const ROUTES = apiRoutes(identity, HEALTH, stubApiDomainsWithStreams());
 const pin = (name: string) => new URL(`./pins/${name}.txt`, import.meta.url);
 const UPDATE_PINS =
   'cd apps/api && FIXORA_UPDATE_PINS=1 ./node_modules/.bin/vitest run src/api.contract.test.ts src/staff-routes.test.ts';
@@ -223,12 +223,18 @@ describe('the API and its OpenAPI contract', () => {
       contract.operations.map((operation) => [operation.operationId, operation]),
     );
     let published = 0;
+    const unpublished: string[] = [];
+    const anonymousPublished: string[] = [];
     for (const route of ROUTES) {
       const operation = byId.get(route.operationId);
       expect(operation, route.operationId).toBeDefined();
       if (operation === undefined) continue;
       // every authorised route publishes its catalog; the anonymous probes and root may omit it
-      if (route.access === undefined && operation.errorCodes.length === 0) continue;
+      if (route.access === undefined && operation.errorCodes.length === 0) {
+        unpublished.push(route.operationId);
+        continue;
+      }
+      if (route.access === undefined) anonymousPublished.push(route.operationId);
       published += 1;
       const codes = routeErrorCodes(route);
       expect(operation.errorCodes, route.operationId).toEqual(codes);
@@ -250,12 +256,18 @@ describe('the API and its OpenAPI contract', () => {
         expect(answered.has(status), `${route.operationId} ${status} is answered`).toBe(true);
       }
     }
-    expect(published).toBe(ROUTES.filter((route) => route.access !== undefined).length);
+    // An anonymous route that can refuse publishes its catalog like an authorised one. Each is named
+    // here, so a new anonymous route that answers errors is a decision someone made (FIX-ENG-007
+    // D-10: the unsubscribe link, whose signed token is the whole authority).
+    expect(anonymousPublished.sort()).toEqual([
+      'unsubscribeFromMarketing',
+      'unsubscribeFromMarketingOneClick',
+    ]);
+    expect(published).toBe(
+      ROUTES.filter((route) => route.access !== undefined).length + anonymousPublished.length,
+    );
     // Which routes exist and which are unpublished are pinned by name, one per line (src/pins/,
     // docs/implementation/derived-count-pins-plan.md); the published total is derived from them.
-    const unpublished = ROUTES.filter((route) => route.access === undefined).map(
-      (route) => route.operationId,
-    );
     expect(
       sortedNames(unpublished),
       pinMessage(pin('unpublished-operations'), unpublished, UPDATE_PINS),

@@ -27,6 +27,7 @@ import {
 } from '@fixora/platform-auth';
 import { VERSION_CONFLICT } from '@fixora/platform-database';
 import { AppError, type ErrorDefinition } from '@fixora/platform-errors';
+import type { StatusNotifier } from '@fixora/platform-realtime';
 import type { JsonValue } from '@fixora/shared-types';
 
 import {
@@ -51,7 +52,16 @@ import { staffAccess } from '../http/staff-access.js';
  */
 export interface OperationsRoutesOptions {
   readonly application: OperationsApplication;
+  /**
+   * FIX-OPSW-014 D-2: the notifier of the queue and case streams. Present only where the process has
+   * its stream settings; without it the two `/events` routes are not mounted and nothing is published.
+   */
+  readonly stream?: { readonly notifier: StatusNotifier };
 }
+
+/** The stream resource types of FIX-OPSW-014 D-1. */
+export const OPS_QUEUE_STREAM = 'ops-queue';
+export const OPS_CASE_STREAM = 'ops-case';
 
 /**
  * FIX-OPS-002 Part 2 (plan D-26): the permission of each kind's owning staff route, by kind.
@@ -99,6 +109,9 @@ const CASE_NOT_FOUND = error('OPERATIONS_CASE_NOT_FOUND');
 const MOVE_NOT_ALLOWED = error('OPERATIONS_CASE_MOVE_NOT_ALLOWED');
 const WRITE_CONFLICT = error('OPERATIONS_WRITE_CONFLICT');
 const WRITE_REJECTED = error('OPERATIONS_WRITE_REJECTED');
+
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  typeof value === 'object' && value !== null && !Array.isArray(value);
 
 function requestInvalid(fields: readonly string[]): AppError {
   return new AppError(REQUEST_INVALID, { details: { fields: [...fields] } });
@@ -177,6 +190,60 @@ export function operationsRoutes(
   searchOf: OperationalSearchOf,
 ): RouteDefinition[] {
   const { commands, queries } = options.application;
+  const notifier = options.stream?.notifier;
+
+  /**
+   * FIX-OPSW-014 D-3: says that a case, and the queue it is in, changed. Called only after the
+   * command's transaction committed. A notice holds the resource type, its id and the case's version,
+   * nothing of the case. Publishing never fails a request: the stream is a hint, and every screen
+   * reads again on its next `sync`.
+   */
+  function publishCaseChanged(data: unknown, withVersion = true): void {
+    if (notifier === undefined) return;
+    const summary = isRecord(data) && isRecord(data.case) ? data.case : undefined;
+    if (summary === undefined || typeof summary.id !== 'string' || !UUID.test(summary.id)) return;
+    try {
+      notifier.publish({
+        resource: { type: OPS_CASE_STREAM, id: summary.id },
+        ...(withVersion && typeof summary.version === 'number' ? { version: summary.version } : {}),
+      });
+      const queueId = summary.ops_queue_id;
+      if (typeof queueId === 'string' && UUID.test(queueId)) {
+        notifier.publish({ resource: { type: OPS_QUEUE_STREAM, id: queueId } });
+      }
+    } catch {
+      // a notifier fault is never the command's
+    }
+  }
+
+  /** A stream of one record's notices (D-1): a platform key, the path's id, 404 for any other id. */
+  function stream(
+    path: string,
+    operationId: string,
+    permission: OperationsPermission,
+    type: string,
+    param: string,
+  ): RouteDefinition[] {
+    if (notifier === undefined) return [];
+    return [
+      defineRoute({
+        method: 'GET',
+        path: `${API_PREFIX}/manage/ops${path}`,
+        operationId,
+        auth: 'authenticated',
+        stream: {
+          permission: permission.permission,
+          scope: 'platform',
+          // a malformed id is no resource: the pipeline answers 404 before it authorises
+          resource: (request) => {
+            const id = request.params[param];
+            return { type, id: id !== undefined && UUID.test(id) ? id : '' };
+          },
+          notifier,
+        },
+      }),
+    ];
+  }
 
   function route(input: {
     readonly method: 'GET' | 'POST';
@@ -190,7 +257,21 @@ export function operationsRoutes(
     readonly resource?: (request: ApiRequest) => Promise<undefined>;
     readonly errors: readonly ErrorDefinition[];
     readonly handle: (request: ApiRequest) => Promise<ApiResponse>;
+    /** The handler publishes its own notices (the execute route, around its owning call). */
+    readonly publishesItself?: boolean;
   }): RouteDefinition {
+    // FIX-OPSW-014 D-3: every command says the case changed once its transaction committed; a
+    // replayed answer runs no handler, so it publishes nothing
+    const handle =
+      notifier === undefined || input.method !== 'POST' || input.publishesItself === true
+        ? input.handle
+        : async (request: ApiRequest): Promise<ApiResponse> => {
+            const response = await input.handle(request);
+            request.afterCommit?.(() => {
+              publishCaseChanged('data' in response ? response.data : undefined);
+            });
+            return response;
+          };
     return defineRoute({
       method: input.method,
       path: `${API_PREFIX}/manage/ops${input.path}`,
@@ -213,7 +294,7 @@ export function operationsRoutes(
         { powerAction: input.power === true },
       ),
       errors: input.errors,
-      handle: input.handle,
+      handle,
     });
   }
 
@@ -495,6 +576,8 @@ export function operationsRoutes(
           'target_id',
           'reason_code',
           'expected_version',
+          // FIX-OPS-006 D-2: the kind's input; its shape is the kind's declaration, checked by the command
+          'input',
         ]);
         const result = await commands.proposeManualAction(transactionOf(request), {
           actor: actingUser(request),
@@ -505,6 +588,7 @@ export function operationsRoutes(
           targetType: body.target_type,
           targetId: body.target_id,
           reasonCode: body.reason_code,
+          recordedInput: body.input,
         });
         return created(result.data);
       },
@@ -561,6 +645,7 @@ export function operationsRoutes(
         return undefined;
       },
       errors: actionCommandErrors,
+      publishesItself: true,
       handle: async (request) => {
         readBody(request.body, ['expected_version']);
         const result = await commands.executeManualAction(transactionOf(request), {
@@ -577,10 +662,30 @@ export function operationsRoutes(
           throw new Error('the manual-action execute route was reached without afterCommit');
         }
         request.afterCommit(async () => {
-          await options.application.completeManualActionExecution(call);
+          // FIX-OPSW-014 D-3: the claim is visible now, and the recorded result when it is known
+          publishCaseChanged(result.data);
+          try {
+            await options.application.completeManualActionExecution(call);
+          } finally {
+            publishCaseChanged(result.data, false);
+          }
         });
         return accepted(result.data);
       },
     }),
+    ...stream(
+      '/queues/:queueId/events',
+      'streamOpsQueueEvents',
+      OPS_QUEUE_READ,
+      OPS_QUEUE_STREAM,
+      'queueId',
+    ),
+    ...stream(
+      '/cases/:caseId/events',
+      'streamOpsCaseEvents',
+      OPS_CASE_READ,
+      OPS_CASE_STREAM,
+      'caseId',
+    ),
   ];
 }

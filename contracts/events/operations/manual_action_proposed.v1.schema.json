@@ -1,0 +1,60 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:fixora:events:operations:manual_action_proposed:v1",
+  "title": "fixora.operations.manual_action_proposed payload, version 1",
+  "description": "A staff member proposed a manual action on an Operations case (ProposeManualAction). action_kind is a declared kind, target_type and target_id name the owning domain's record by reference, reason_code is the proposer's reason code (checked against the owning domain's closed list where the kind has one), case_version is the served case's version after the proposal claimed it. Registered by FIX-OPS-004 Part C (plan D-26 to D-28; G-OPS-004-2). Appended by Operations in the transaction of the state change it announces; a refused or rolled-back command appends none. Identifiers, closed codes, a state and the action's version only: never the recorded input, a note, or anything of the target but its type and id.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "manual_action_id",
+    "ops_case_id",
+    "action_kind",
+    "target_type",
+    "target_id",
+    "reason_code",
+    "state",
+    "action_version",
+    "case_version"
+  ],
+  "properties": {
+    "manual_action_id": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "ops_case_id": {
+      "type": ["string", "null"],
+      "format": "uuid"
+    },
+    "action_kind": {
+      "type": "string",
+      "maxLength": 64,
+      "pattern": "^[A-Z][A-Z0-9_]{0,63}$"
+    },
+    "target_type": {
+      "type": "string",
+      "maxLength": 64,
+      "pattern": "^[A-Z][A-Z0-9_]{0,63}$"
+    },
+    "target_id": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "action_version": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "reason_code": {
+      "type": "string",
+      "maxLength": 64,
+      "pattern": "^[A-Z][A-Z0-9_]{0,63}$"
+    },
+    "state": {
+      "type": "string",
+      "enum": ["PROPOSED"]
+    },
+    "case_version": {
+      "type": "integer",
+      "minimum": 1
+    }
+  }
+}

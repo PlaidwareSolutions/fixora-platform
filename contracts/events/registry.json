@@ -1391,7 +1391,11 @@
       "owner": "commerce",
       "version": 1,
       "classification": "business_fact",
-      "status": "pending"
+      "status": "registered",
+      "payload_schema": "commerce/payout_paid.v1.schema.json",
+      "examples": "commerce/payout_paid.v1.examples.json",
+      "pii_classification": "CONFIDENTIAL",
+      "retention_class": "delivered-outbox-event"
     },
     {
       "constant": "PAYOUT_FAILED",
@@ -1939,7 +1943,11 @@
       "owner": "operations",
       "version": 1,
       "classification": "business_fact",
-      "status": "pending"
+      "status": "registered",
+      "payload_schema": "operations/manual_action_proposed.v1.schema.json",
+      "examples": "operations/manual_action_proposed.v1.examples.json",
+      "pii_classification": "CONFIDENTIAL",
+      "retention_class": "delivered-outbox-event"
     },
     {
       "constant": "MANUAL_ACTION_EXECUTED",
@@ -1947,7 +1955,11 @@
       "owner": "operations",
       "version": 1,
       "classification": "business_fact",
-      "status": "pending"
+      "status": "registered",
+      "payload_schema": "operations/manual_action_executed.v1.schema.json",
+      "examples": "operations/manual_action_executed.v1.examples.json",
+      "pii_classification": "CONFIDENTIAL",
+      "retention_class": "delivered-outbox-event"
     },
     {
       "constant": "MANUAL_ACTION_FAILED",
@@ -1955,7 +1967,11 @@
       "owner": "operations",
       "version": 1,
       "classification": "business_fact",
-      "status": "pending"
+      "status": "registered",
+      "payload_schema": "operations/manual_action_failed.v1.schema.json",
+      "examples": "operations/manual_action_failed.v1.examples.json",
+      "pii_classification": "CONFIDENTIAL",
+      "retention_class": "delivered-outbox-event"
     },
     {
       "constant": "SLA_AT_RISK",
@@ -1995,7 +2011,11 @@
       "owner": "intelligence",
       "version": 1,
       "classification": "business_fact",
-      "status": "pending"
+      "status": "registered",
+      "payload_schema": "intelligence/model_evaluation_recorded.v1.schema.json",
+      "examples": "intelligence/model_evaluation_recorded.v1.examples.json",
+      "pii_classification": "CONFIDENTIAL",
+      "retention_class": "delivered-outbox-event"
     },
     {
       "constant": "DEMAND_FORECAST_GENERATED",
@@ -2019,7 +2039,11 @@
       "owner": "intelligence",
       "version": 1,
       "classification": "business_fact",
-      "status": "pending"
+      "status": "registered",
+      "payload_schema": "intelligence/projection_rebuilt.v1.schema.json",
+      "examples": "intelligence/projection_rebuilt.v1.examples.json",
+      "pii_classification": "INTERNAL",
+      "retention_class": "delivered-outbox-event"
     },
     {
       "constant": "PARTNER_CREATED",

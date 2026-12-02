@@ -28,13 +28,17 @@ import { staffAccess } from '../http/staff-access.js';
  * route under `/api/v1/manage/analytics` with the staff session rules (two factor kinds, the staff
  * session age), authorised on its own platform key before any transaction opens; the keys are held
  * by `platform_admin` only (OD-W9-06 shape). No homeowner, technician, contractor or partner route
- * exists. `DefineMetric` is a staff power action (OD-W8-24 A, registered as OD-INT-002-01: a
- * definition version changes what every later value means, as a message template version does);
- * `RebuildProjection` is not (it re-derives the same content from canonical events). Both POSTs
+ * exists. Both commands are staff power actions (OD-W8-24 A). `DefineMetric` since FIX-INT-002
+ * (OD-INT-002-01: a definition version changes what every later value means, as a message template
+ * version does). `RebuildProjection` since FIX-INT-005 (G-INT-005-3): a rebuild deletes every fact
+ * and value and re-derives only what the canonical event source still holds, so history older than
+ * the source keeps (30 days, G-INT-004-1) is gone for good. Both POSTs
  * are idempotent (FIX-API-003) with the bounded serialization retry; the rebuild carries
  * `expected_version` (FIX-API-004), and the definition its optional `expected_version` in the body
  * (absent for a first version). The reads are read-only for every domain (invariant 1): every
- * count is withheld until the owner names the minimum group size (OD-W9-15).
+ * count is withheld until the owner names the minimum group size (OD-W9-15). `listAnalyticsCatalog`
+ * (FIX-MGMT-011 D-2) lists the metric list and the known projections for the Management screen: it
+ * reads no fact or value and so carries no count.
  */
 export interface IntelligenceRoutesOptions {
   readonly application: IntelligenceApplication;
@@ -137,7 +141,7 @@ export function intelligenceRoutes(options: IntelligenceRoutesOptions): RouteDef
     readonly operationId: string;
     readonly permission: IntelligencePermission;
     readonly versioned?: boolean;
-    /** OD-W8-24 A: a sign-in within 15 minutes (DefineMetric only; OD-INT-002-01). */
+    /** OD-W8-24 A: a sign-in within 15 minutes (OD-INT-002-01, G-INT-005-3). */
     readonly power?: boolean;
     readonly errors: readonly ErrorDefinition[];
     readonly handle: (request: ApiRequest) => Promise<ApiResponse>;
@@ -168,6 +172,17 @@ export function intelligenceRoutes(options: IntelligenceRoutesOptions): RouteDef
     pathParam(request, 'projectionKey', 'projection_key', CODE);
 
   return [
+    route({
+      method: 'GET',
+      path: '/catalog',
+      operationId: 'listAnalyticsCatalog',
+      permission: ANALYTICS_READ,
+      errors: [REQUEST_INVALID],
+      handle: async (request) => {
+        readQuery(request, []);
+        return ok(await queries.listAnalyticsCatalog());
+      },
+    }),
     route({
       method: 'GET',
       path: '/metrics/:metricKey',
@@ -236,6 +251,7 @@ export function intelligenceRoutes(options: IntelligenceRoutesOptions): RouteDef
       operationId: 'rebuildAnalyticsProjection',
       permission: ANALYTICS_PROJECTION_REBUILD,
       versioned: true,
+      power: true,
       errors: [
         REQUEST_INVALID,
         PROJECTION_NOT_FOUND,
@@ -254,6 +270,31 @@ export function intelligenceRoutes(options: IntelligenceRoutesOptions): RouteDef
           body: request.body,
         });
         return ok(result.data);
+      },
+    }),
+    // FIX-INT-006: an aggregate of one exact version set, on the aggregate key (it returns no
+    // person, case or record id); its own path, so it is never read as an evaluation id
+    route({
+      method: 'GET',
+      path: '/model-evaluation-agreement',
+      operationId: 'getModelEvaluationAgreement',
+      permission: ANALYTICS_READ,
+      errors: [REQUEST_INVALID],
+      handle: async (request) => {
+        const names = ['model_version_id', 'prompt_version_id', 'rule_version_id'] as const;
+        readQuery(request, names);
+        const [modelVersionId, promptVersionId, ruleVersionId] = names.map((name) =>
+          request.query.get(name),
+        );
+        const invalid = names.filter((name) => !UUID.test(request.query.get(name) ?? ''));
+        if (invalid.length > 0) throw requestInvalid(invalid);
+        return ok(
+          await queries.getModelEvaluationAgreement({
+            modelVersionId,
+            promptVersionId,
+            ruleVersionId,
+          }),
+        );
       },
     }),
     route({

@@ -28,6 +28,7 @@ import {
   projectionIn,
   useTestDatabase,
 } from '../../infrastructure/repositories/intelligence.test-support.js';
+import { PREDICTION_ACTOR, testOutbox } from './application.test-support.js';
 
 /**
  * FIX-INT-002 against a real PostgreSQL (plan section 5): the three commands and four queries over
@@ -62,6 +63,8 @@ describe('FIX-INT-002: Intelligence commands and queries', () => {
       clock: () => clockAt,
       evaluationConsent: (subject) =>
         consent === undefined ? Promise.reject(new Error('unset')) : consent(subject),
+      // FIX-INT-004 D-15: a composition that records an evaluation announces it
+      outbox: testOutbox(),
     });
   });
 
@@ -314,6 +317,65 @@ describe('FIX-INT-002: Intelligence commands and queries', () => {
       expect(old).toMatchObject({ state: 'STALE', served_as_current: false, values: [] });
     });
 
+    test('ListAnalyticsCatalog: every metric of the list, recorded or not; the projection null until its row exists', async () => {
+      const before = await ctx(() => main.queries.listAnalyticsCatalog());
+      expect(before.minimum_group_size).toBeNull();
+      expect((await ctx(() => named.queries.listAnalyticsCatalog())).minimum_group_size).toBe(N);
+      expect(before.metrics.map((m) => [m.metric_key, m.versions.length])).toEqual([
+        ['SAFETY_ESCALATIONS', 1],
+        ['HUMAN_REVIEW_RATE', 1],
+        ['MANUAL_DISPATCHES', 1],
+        ['JOB_OFFER_ACCEPTANCE_RATE', 1],
+        ['BOOKING_CONVERSION_RATE', 1],
+      ]);
+      for (const metric of before.metrics) {
+        const recorded = await versionsOf(metric.metric_key);
+        expect(
+          metric.versions.map((v) => v.defined_at),
+          metric.metric_key,
+        ).toEqual([recorded[0] === undefined ? null : recorded[0].createdAt.toISOString()]);
+      }
+      // this suite defines MANUAL_DISPATCHES and never JOB_OFFER_ACCEPTANCE_RATE
+      const dispatches = before.metrics.find((m) => m.metric_key === 'MANUAL_DISPATCHES');
+      expect(dispatches).toMatchObject({
+        source: 'INITIAL_DEPLOYMENT_SPECIFICATION_48',
+        versions: [
+          {
+            definition_version: 1,
+            value_kind: 'COUNT',
+            numerator_events: ['fixora.marketplace_fulfillment.manual_dispatch_required'],
+            denominator_events: null,
+          },
+        ],
+      });
+      expect(dispatches?.versions[0]?.defined_at).not.toBeNull();
+      expect(
+        before.metrics.find((m) => m.metric_key === 'JOB_OFFER_ACCEPTANCE_RATE')?.versions[0]
+          ?.defined_at,
+      ).toBeNull();
+      expect(before.projections).toEqual([
+        {
+          projection_key: 'OPERATIONAL_EVENT_COUNTS',
+          state: null,
+          state_changed_at: null,
+          version: null,
+        },
+      ]);
+      const made = await run((tx) =>
+        projectionRepository.ensureProjection(tx, 'OPERATIONAL_EVENT_COUNTS'),
+      );
+      const after = await ctx(() => main.queries.listAnalyticsCatalog());
+      expect(after.projections).toEqual([
+        {
+          projection_key: 'OPERATIONAL_EVENT_COUNTS',
+          state: 'PENDING',
+          state_changed_at: made.stateChangedAt.toISOString(),
+          version: made.version,
+        },
+      ]);
+      expect(JSON.stringify(after)).not.toMatch(/"numerator":|"denominator":/);
+    });
+
     test('read refusals: unlisted key, undefined version, unknown projection, bad limit', async () => {
       expect((await appRejection(ctx(() => main.queries.getMetric('REPEAT_RATE')))).code).toBe(
         'INTELLIGENCE_METRIC_NOT_IN_CATALOG',
@@ -446,6 +508,7 @@ describe('FIX-INT-002: Intelligence commands and queries', () => {
     const prediction = () => {
       const p = newPrediction();
       return {
+        actor: PREDICTION_ACTOR,
         stage: 'AI_PREDICTION' as const,
         diagnosticCaseId: p.diagnosticCaseId,
         subjectUserId: p.subjectUserId,
@@ -489,6 +552,7 @@ describe('FIX-INT-002: Intelligence commands and queries', () => {
       const again = await record(named, input);
       expect(again.data).toEqual({ evaluation_id: opened.data.evaluation_id, written: false });
       const review = {
+        actor: PREDICTION_ACTOR,
         stage: 'HUMAN_REVIEW' as const,
         evaluationId: opened.data.evaluation_id,
         value: { code: 'CONFIRMED', sourceEventId: newId(), at: later(5) },
@@ -497,6 +561,7 @@ describe('FIX-INT-002: Intelligence commands and queries', () => {
       expect((await record(named, review)).data.written).toBe(false);
       const merged = await appRejection(
         record(named, {
+          actor: PREDICTION_ACTOR,
           stage: 'FINAL_OUTCOME',
           evaluationId: opened.data.evaluation_id,
           value: { code: 'RESOLVED', sourceEventId: input.prediction.sourceEventId, at: later(9) },
@@ -506,6 +571,7 @@ describe('FIX-INT-002: Intelligence commands and queries', () => {
       consent = () => Promise.resolve('NOT_GRANTED');
       const withdrawn = await appRejection(
         record(named, {
+          actor: PREDICTION_ACTOR,
           stage: 'TECHNICIAN_CONFIRMATION',
           evaluationId: opened.data.evaluation_id,
           value: { code: 'IGNITER_REPLACED', sourceEventId: newId(), at: later(7) },
@@ -558,6 +624,7 @@ describe('FIX-INT-002: Intelligence commands and queries', () => {
     // RecordModelEvaluation, refused (no reader) and written (granted), then GetModelEvaluation
     const p = newPrediction({ diagnosticCaseId: NEEDLE_CASE, subjectUserId: NEEDLE_SUBJECT });
     const input = {
+      actor: PREDICTION_ACTOR,
       stage: 'AI_PREDICTION' as const,
       diagnosticCaseId: p.diagnosticCaseId,
       subjectUserId: p.subjectUserId,

@@ -1,4 +1,4 @@
-import type { ApiClient, ApiResult } from '@fixora/api-client';
+import { type ApiClient, type ApiResult, canOpenStreams } from '@fixora/api-client';
 import { describe, expect, it } from 'vitest';
 
 import { createNoticeStore } from './notices.js';
@@ -72,5 +72,36 @@ describe('guardSessionLimit', () => {
       api.call('listHumanReviewQueue', {}),
     ]);
     expect(signOuts).toHaveLength(1);
+  });
+});
+
+describe('guardSessionLimit and status streams (FIX-OPSW-014 D-5)', () => {
+  const guard = (inner: ApiClient) =>
+    guardSessionLimit(inner, { signOut: () => Promise.resolve() }, createNoticeStore(), {
+      report: () => undefined,
+    });
+
+  it('a client that opens streams still does behind the guard, with its arguments unchanged', () => {
+    const seen: unknown[][] = [];
+    const stream = { done: Promise.resolve({ kind: 'closed' as const }), close: () => undefined };
+    const inner = {
+      call: () => Promise.resolve(refused('X')),
+      openStatusStream: (...args: unknown[]) => {
+        seen.push(args);
+        return stream;
+      },
+    } as unknown as ApiClient;
+    const api = guard(inner);
+    expect(canOpenStreams(api)).toBe(true);
+    if (!canOpenStreams(api)) return;
+    const onEvent = (): void => undefined;
+    const input = { params: { queueId: 'q' }, onEvent };
+    expect(api.openStatusStream('streamOpsQueueEvents', input)).toBe(stream);
+    expect(seen).toEqual([['streamOpsQueueEvents', input]]);
+  });
+
+  it('a client without streams gains none', () => {
+    const api = guard({ call: () => Promise.resolve(refused('X')) } as unknown as ApiClient);
+    expect(canOpenStreams(api)).toBe(false);
   });
 });

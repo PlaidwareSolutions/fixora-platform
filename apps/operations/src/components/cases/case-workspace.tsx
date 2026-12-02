@@ -1,6 +1,10 @@
 'use client';
 
-import type { OpsCaseViewResponse } from '@fixora/api-client';
+import type {
+  OpsCaseViewResponse,
+  StatusStreamEvent,
+  StreamingApiClient,
+} from '@fixora/api-client';
 import Link from 'next/link';
 import { useCallback, useEffect, useState } from 'react';
 
@@ -11,6 +15,7 @@ import type { CaseRefusal } from '../../lib/cases/refusals';
 import {
   type CaseRead,
   useCase,
+  useCaseAge,
   useCaseDeps,
   useManualActions,
   useStaff,
@@ -19,8 +24,12 @@ import {
 import { OPS_ESCALATION_REASONS } from '../../lib/reason-codes';
 import { caseStateLabel } from '../../lib/queues/filters';
 import { ShellContext, useShell } from '../../lib/shell-context';
+import { useLiveRefresh, useStreamOpener } from '../../lib/use-live-refresh';
+import { LiveStatus } from '../live-status';
 import { shortRef, when } from '../review/labels';
 import { NotForRealData } from '../review/not-for-real-data';
+import { AuditHistorySection } from './audit-history';
+import { CaseAgeSection } from './case-age';
 import { CaseNotice } from './case-notice';
 import { ManualActionsSection } from './manual-actions';
 import { TimelineSection } from './timeline-section';
@@ -70,6 +79,18 @@ export function CaseDetails({
           <dt>About</dt>
           <dd>
             <code>{c.subject_type}</code> <code>{shortRef(c.subject_id)}</code>
+            {c.subject_type === 'CLAIM' ? (
+              // FIX-OPSW-009 D-10: a route, no call; the claim page checks its own key
+              <>
+                {' '}
+                <Link
+                  href={`/ops/claims/${encodeURIComponent(c.subject_id)}`}
+                  data-testid="claim-link"
+                >
+                  Open the claim workbench
+                </Link>
+              </>
+            ) : null}
           </dd>
           <dt>Held by</dt>
           <dd data-testid="case-assignee">
@@ -202,12 +223,29 @@ export function CaseWorkspace({ caseId }: { readonly caseId: string }) {
   const busy = caseBusy || actions.busy;
   const refreshActions = actions.refresh;
   const refreshTimeline = timeline.read.refresh;
+  // FIX-OPSW-013 D-1: the server's measure of the case's age, read with the case; never a gate
+  const age = useCaseAge(caseId);
+  const refreshAge = age.refresh;
   const refresh = useCallback(() => {
     refreshCase();
     refreshActions();
     refreshTimeline();
-  }, [refreshCase, refreshActions, refreshTimeline]);
+    refreshAge();
+  }, [refreshCase, refreshActions, refreshTimeline, refreshAge]);
   const deps = useCaseDeps();
+  // FIX-OPSW-014 D-8: the case's stream, opened once the first read answered; it only reads the
+  // case and its manual actions again
+  const openCaseStream = useCallback(
+    (api: StreamingApiClient, onEvent: (event: StatusStreamEvent) => void) =>
+      api.openStatusStream('streamOpsCaseEvents', { params: { caseId }, onEvent }),
+    [caseId],
+  );
+  const live = useLiveRefresh({
+    open: useStreamOpener(deps?.api, openCaseStream, state.phase === 'ready'),
+    refresh,
+    busy,
+    route: '/ops/cases',
+  });
   const shell = useShell();
   const { reporter, session, notices } = useServices();
   const [notice, setNotice] = useState<CaseRefusal | undefined>(undefined);
@@ -273,12 +311,14 @@ export function CaseWorkspace({ caseId }: { readonly caseId: string }) {
           onClick={() => {
             shell.retryAccess?.();
             refresh();
+            live.reconnect();
             if (offer.assign) staff.refresh();
           }}
         >
           Refresh
         </button>
       </p>
+      <LiveStatus state={live.state} />
       {offline ? (
         <p className="notice" role="status" data-testid="offline">
           You are offline. Every action is switched off; the case is read again when you are back
@@ -299,6 +339,7 @@ export function CaseWorkspace({ caseId }: { readonly caseId: string }) {
             <CaseNotice refusal={state.stale} />
           ) : null}
           <CaseDetails view={view} userId={shell.userId} />
+          <CaseAgeSection age={age} />
           <ShellContext.Provider value={{ ...shell, staleLists: actionsOff, readingAgain: busy }}>
             {/* review M-1: a re-read that changes the version or the holder is a new set of panels, so a
                 confirmation started on what was read before is dropped and never sent at the new
@@ -319,6 +360,23 @@ export function CaseWorkspace({ caseId }: { readonly caseId: string }) {
             />
           </ShellContext.Provider>
           <TimelineSection timeline={timeline} />
+          {/* FIX-OPSW-012: administrators only; read on request, never with the case */}
+          <AuditHistorySection
+            deps={deps}
+            view={view}
+            actions={actions.state.phase === 'ready' ? actions.state.data : undefined}
+            permissions={shell.permissions ?? []}
+            userId={shell.userId}
+            offline={offline}
+            onRefusal={(refusal) => {
+              // review M-3: a sign-in the audit read asks for goes to the gate, as a command's does;
+              // nothing else about the case changes
+              if (refusal.effect === 'step_up') {
+                notices.raise('recent_sign_in_required');
+                session.markExpired();
+              }
+            }}
+          />
         </>
       )}
     </>

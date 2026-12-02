@@ -166,6 +166,8 @@ export function composeFor(
     readonly technicianWork?: TechnicianWorkPort;
     /** FIX-COM-006 Part 2 (P2-D13): a recording telemetry instead of none. */
     readonly telemetry?: Telemetry;
+    /** FIX-HO-013 Part 2 (P2-1): the provider's public browser key of the card-entry answer. */
+    readonly entryClientKey?: string;
   } = {},
 ): CommerceApplication {
   const logger = createLogger({
@@ -180,6 +182,7 @@ export function composeFor(
     logger,
     ...(options.telemetry === undefined ? {} : { telemetry: options.telemetry }),
     ...(providers === undefined ? {} : { providers }),
+    ...(options.entryClientKey === undefined ? {} : { entryClientKey: options.entryClientKey }),
     approvedScope: {
       approvedScope: (workOrderId) => {
         note();

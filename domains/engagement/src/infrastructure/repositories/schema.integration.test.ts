@@ -67,6 +67,8 @@ describe('FIX-ENG-001 AC-1, AC-2, AC-4: the engagement schema', () => {
         'email_send_claims',
         // FIX-ENG-007 D-5: a record of the Notification aggregate, not a section 3 entity
         'promotional_sends',
+        // FIX-ENG-007 D-11: the unsubscribe link's opt-out request, forwarded to Customer & Identity
+        'marketing_opt_out_requests',
       ].sort(),
     );
     expect(tables.some((name) => /conversation|message$|messages|referral/.test(name))).toBe(false);
@@ -218,7 +220,7 @@ describe('FIX-ENG-001 AC-1, AC-2, AC-4: the engagement schema', () => {
       `SELECT c.relname AS name, obj_description(c.oid) AS comment
        FROM pg_class c WHERE c.relnamespace = 'engagement'::regnamespace AND c.relkind = 'r'`,
     );
-    expect(comments).toHaveLength(11);
+    expect(comments).toHaveLength(12);
     const level = (name: string) => comments.find((r) => r.name === name)?.comment?.split(':')[0];
     for (const row of comments) {
       expect(row.comment, row.name).toMatch(/^(INTERNAL|CONFIDENTIAL|RESTRICTED):/);
@@ -241,6 +243,8 @@ describe('FIX-ENG-001 AC-1, AC-2, AC-4: the engagement schema', () => {
       'erasure_intents',
       // FIX-ENG-007 D-5
       'promotional_sends',
+      // FIX-ENG-007 D-11
+      'marketing_opt_out_requests',
     ]) {
       expect(level(name), name).toBe('CONFIDENTIAL');
     }
@@ -269,6 +273,8 @@ describe('FIX-ENG-001 AC-1, AC-2, AC-4: the engagement schema', () => {
         'reviews.requested_of_user_id',
         // FIX-ENG-007 D-5 (the engagement-promotional-delivery migration)
         'promotional_sends.recipient_user_id',
+        // FIX-ENG-007 D-11 (the engagement-marketing-opt-out migration)
+        'marketing_opt_out_requests.user_id',
         // FIX-HO-014 P4-2 (the engagement-review-answers migration)
         ...FEEDBACK_QUESTION_KEYS.map((key) => `reviews.answer_${key}`),
       ].sort(),
@@ -386,6 +392,15 @@ describe('FIX-ENG-001 AC-1, AC-2, AC-4: the engagement schema', () => {
         'settled_at',
         'settled_outcome',
       ],
+      // FIX-ENG-007 D-11: the person and three instants; no token, notice or address
+      marketing_opt_out_requests: [
+        'id',
+        'user_id',
+        'requested_at',
+        'forwarded_at',
+        'stale_flagged_at',
+        'created_at',
+      ],
       reviews: [
         'id',
         'work_order_id',
@@ -440,6 +455,7 @@ describe('FIX-ENG-001 AC-1, AC-2, AC-4: the engagement schema', () => {
     for (const table of Object.values(ENTITY_TABLES)) expect(guarded.has(table), table).toBe(true);
     // FIX-ENG-007 D-5, D-14: deleted only by the erasure pass
     expect(guarded.has('promotional_sends')).toBe(true);
+    expect(guarded.has('marketing_opt_out_requests')).toBe(true);
     expect(guarded.has('aggregate_operations')).toBe(false);
   });
 

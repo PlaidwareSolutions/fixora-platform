@@ -40,6 +40,8 @@ const OPERATIONS = [
   'evaluatePayoutEligibility',
   'releasePayout',
   'getPayoutAsStaff',
+  // FIX-COM-002 Part 8 (G-COM-002-8): a person's READ or CONFIRM for one release call
+  'reconcilePayout',
   // FIX-TECH-013 (plan D-3): the technician's own earnings
   'getMyEarnings',
   // G-COM-002-1 (plan D-11): the payer's card entry
@@ -130,6 +132,7 @@ describe('FIX-COM-002: no Commerce route accepts or returns card data', () => {
     'createPayment',
     'evaluatePayoutEligibility',
     'releasePayout',
+    'reconcilePayout',
   ])(
     '%s takes no amount: the server reads the approved or held price (or the fixed payout amount)',
     (id) => {
@@ -256,6 +259,8 @@ describe('review round 2, B2: exactly the six provider commands re-run their adv
       'authorizePayment',
       'capturePayment',
       'reconcilePayment',
+      // FIX-COM-002 Part 8: a replayed READ reads again and sends nothing
+      'reconcilePayout',
       'refundPayment',
       // FIX-COM-002 Part 3 (P3-D7): the release's createPayout call, never re-sent on a replay
       'releasePayout',
@@ -278,6 +283,17 @@ describe('FIX-COM-002 Part 3: the release asks the provider only after its commi
         }),
       evaluatePayoutEligibility: () =>
         Promise.resolve({ outcome: 'changed', aggregateId: 'x', data: { payout: {} } }),
+      reconcilePayout: (_tx: unknown, input: { readonly action: unknown }) =>
+        Promise.resolve(
+          input.action === 'READ'
+            ? {
+                outcome: 'unchanged',
+                aggregateId: 'x',
+                data: { payout: {}, request: { operation_id: OPERATION, status: 'WAITING' } },
+                followUp: { operationId: OPERATION, read: true },
+              }
+            : { outcome: 'changed', aggregateId: 'x', data: { payout: {}, result: 'APPLIED' } },
+        ),
     },
     queries: {},
     providerCalls: { advance: () => Promise.reject(new Error('not a payment call')) },
@@ -337,6 +353,35 @@ describe('FIX-COM-002 Part 3: the release asks the provider only after its commi
         request({ expected_version: 3, reason: 'r', amount: { amount_minor: 1, currency: 'USD' } }),
       ),
     ).rejects.toMatchObject({ code: 'COMMERCE_REQUEST_INVALID', details: { fields: ['amount'] } });
+  });
+
+  test('Part 8: a payout READ answers 202 and reads after the commit under the person; CONFIRM answers 200 with no step; a replay reads again', async () => {
+    const USER = '00000000-0000-4000-8000-000000000013';
+    const body = { expected_version: 3, operation_id: OPERATION, reason: 'looked at it' };
+    const before = committed.length;
+    const read = await byId('reconcilePayout').handle(request({ ...body, action: 'READ' }));
+    expect(read.status).toBe(202);
+    expect(committed).toHaveLength(before + 1);
+    await committed.at(-1)?.();
+    expect(advances.at(-1)).toEqual([
+      { operationId: OPERATION, read: true },
+      { resolverUserId: USER },
+    ]);
+    const confirm = await byId('reconcilePayout').handle(request({ ...body, action: 'CONFIRM' }));
+    expect(confirm.status).toBe(200);
+    expect(committed).toHaveLength(before + 1);
+    await byId('reconcilePayout').afterReplay?.(request({}), {
+      payout: {},
+      request: { operation_id: OPERATION, status: 'WAITING' },
+    });
+    expect(advances.at(-1)).toEqual([
+      { operationId: OPERATION, read: true },
+      { resolverUserId: USER },
+    ]);
+    // a replayed CONFIRM names no request: nothing runs
+    const count = advances.length;
+    await byId('reconcilePayout').afterReplay?.(request({}), { payout: {}, result: 'APPLIED' });
+    expect(advances).toHaveLength(count);
   });
 });
 
@@ -415,6 +460,7 @@ describe('G-COM-002-1 (plan D-2, D-5, D-6, D-11): the payer card entry route', (
             kind: 'PROVIDER_HOSTED_FIELDS',
             handle: 'seti_1_secret_test',
             provider_account: 'acct_1',
+            client_key: 'pk_test_1',
             url: null,
             valid_until: '2026-12-01T10:00:00.000Z',
           },
@@ -484,6 +530,7 @@ describe('G-COM-002-1 (plan D-2, D-5, D-6, D-11): the payer card entry route', (
     const names = data.flatMap((schema) => propertyNames(schema));
     expect([...new Set(names)].sort()).toEqual(
       [
+        'client_key',
         'entry',
         'handle',
         'kind',
@@ -494,8 +541,9 @@ describe('G-COM-002-1 (plan D-2, D-5, D-6, D-11): the payer card entry route', (
         'valid_until',
       ].sort(),
     );
+    // FIX-HO-013 P2-1: the one key answered is the provider's public browser key
     const entry = names.filter((n) => /reference|customer|secret|key$/i.test(n));
-    expect(entry).toEqual([]);
+    expect(entry).toEqual(['client_key']);
   });
 });
 

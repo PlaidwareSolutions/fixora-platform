@@ -13,6 +13,10 @@ import {
   test,
 } from '../fixtures';
 import { EcosystemStub, NO_PARTNERS_ME, PARTNERS_ME } from '../ecosystem-stub';
+import { AI_ME, AiStub, NO_AI_ME } from '../ai-stub';
+import { ANALYTICS_ME, AnalyticsStub, NO_ANALYTICS_ME } from '../analytics-stub';
+import { CAMPAIGNS_ME, CampaignsStub, NO_CAMPAIGNS_ME, SEEDED_CAMPAIGN } from '../campaigns-stub';
+import { FLAGS_ME, FlagsStub, NO_FLAGS_ME } from '../flags-stub';
 import { ADMIN_ME, GeographyStub, NO_GEOGRAPHY_ME } from '../geography-stub';
 import { POLICY_ADMIN_ME, PoliciesStub, VETO } from '../policies-stub';
 import { NO_TRADES_ME, TRADES_ME, TradesStub } from '../trades-stub';
@@ -89,6 +93,66 @@ const SCREENS: readonly Screen[] = [
     handler: () => new EcosystemStub().handler,
     read: /^\/api\/v1\/manage\/partners$/,
     failedReport: 'partners_load_failed',
+  },
+  {
+    name: 'flags',
+    path: '/manage/flags',
+    heading: 'Feature flags',
+    me: FLAGS_ME,
+    refusedMe: NO_FLAGS_ME,
+    handler: () => new FlagsStub().handler,
+    read: /^\/api\/v1\/manage\/feature-flags$/,
+    failedReport: 'flags_load_failed',
+  },
+  {
+    name: 'ai',
+    path: '/manage/ai',
+    heading: 'AI versions',
+    me: AI_ME,
+    refusedMe: NO_AI_ME,
+    handler: () => new AiStub().handler,
+    read: /^\/api\/v1\/manage\/ai-rollouts(\?|$)/,
+    failedReport: 'ai_load_failed',
+  },
+  {
+    name: 'campaigns',
+    path: '/manage/campaigns',
+    heading: 'Campaigns',
+    me: CAMPAIGNS_ME,
+    refusedMe: NO_CAMPAIGNS_ME,
+    handler: () => CampaignsStub.seeded().handler,
+    read: /^\/api\/v1\/manage\/growth\/campaigns(\?|$)/,
+    failedReport: 'campaigns_load_failed',
+  },
+  {
+    name: 'campaign',
+    path: `/manage/campaigns/${SEEDED_CAMPAIGN}`,
+    heading: 'Autumn heating check',
+    me: CAMPAIGNS_ME,
+    refusedMe: NO_CAMPAIGNS_ME,
+    handler: () => CampaignsStub.seeded().handler,
+    read: new RegExp(`^/api/v1/manage/growth/campaigns/${SEEDED_CAMPAIGN}$`),
+    failedReport: 'campaign_load_failed',
+  },
+  {
+    name: 'analytics',
+    path: '/manage/analytics',
+    heading: 'Analytics',
+    me: ANALYTICS_ME,
+    refusedMe: NO_ANALYTICS_ME,
+    handler: () => new AnalyticsStub().handler,
+    read: /^\/api\/v1\/manage\/analytics\/catalog$/,
+    failedReport: 'analytics_load_failed',
+  },
+  {
+    name: 'analytics metric',
+    path: '/manage/analytics/SAFETY_ESCALATIONS',
+    heading: 'Safety escalations',
+    me: ANALYTICS_ME,
+    refusedMe: NO_ANALYTICS_ME,
+    handler: () => new AnalyticsStub().handler,
+    read: /^\/api\/v1\/manage\/analytics\/metrics\/SAFETY_ESCALATIONS$/,
+    failedReport: 'analytics_metric_load_failed',
   },
   {
     name: 'access',
