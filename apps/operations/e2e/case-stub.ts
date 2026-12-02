@@ -1,4 +1,4 @@
-import type { ApiAnswer, ApiRequestView, MeAnswer } from './fixtures';
+import type { ApiAnswer, ApiRequestView, MeAnswer, StubStreamConnection } from './fixtures';
 
 /**
  * A real-shaped stand-in for the Operations case routes and the staff read the case workspace calls
@@ -267,6 +267,31 @@ export class CaseStub {
   changedByOtherFirst = false;
   private readonly stored = new Map<string, { fingerprint: string; answer: ApiAnswer }>();
   private counter = 0;
+  /** FIX-OPSW-014: whether this server has the case stream; off, `/events` is 404 (plan D-2). */
+  streams = false;
+  readonly openStreams: StubStreamConnection[] = [];
+
+  /** The server says the case changed, and nothing more. */
+  notifyCase(): void {
+    for (const connection of this.openStreams) {
+      connection.write(
+        `event: changed\ndata: ${JSON.stringify({ resource: { type: 'ops-case', id: CASE_ID }, version: this.version })}\n\n`,
+      );
+    }
+  }
+
+  /** Another person adds a note: the case changes on the server, and its stream says so. */
+  noteByOther(text: string): void {
+    this.counter += 1;
+    this.notes.push({
+      id: this.next(),
+      author_user_id: OTHER_ID,
+      body_text: text,
+      written_at: this.at(),
+    });
+    this.version += 1;
+    this.notifyCase();
+  }
 
   requestsTo(pattern: RegExp): Recorded[] {
     return this.requests.filter((r) => pattern.test(`${r.method} ${r.path}`));
@@ -380,6 +405,26 @@ export class CaseStub {
         escalations: this.escalations,
         notes: this.notes,
       });
+    }
+    // a stream this stub does not serve (the queue's): as the real router without the route
+    if (path.endsWith('/events') && path !== `/api/v1/manage/ops/cases/${CASE_ID}/events`) {
+      return err(404, 'API_ROUTE_NOT_FOUND');
+    }
+    if (path === `/api/v1/manage/ops/cases/${CASE_ID}/events`) {
+      if (!this.streams) return err(404, 'API_ROUTE_NOT_FOUND'); // as the real router
+      if (request.headers.accept !== 'text/event-stream') {
+        this.violations.push(`${path}: accept ${String(request.headers.accept)}`);
+      }
+      return {
+        status: 200,
+        body: undefined,
+        stream: (connection) => {
+          this.openStreams.push(connection);
+          connection.write(
+            `event: sync\ndata: ${JSON.stringify({ resource: { type: 'ops-case', id: CASE_ID } })}\n\n`,
+          );
+        },
+      };
     }
     if (path.startsWith('/api/v1/manage/ops/cases/')) return err(404, 'OPERATIONS_CASE_NOT_FOUND');
     if (path === '/api/v1/manage/users') {
