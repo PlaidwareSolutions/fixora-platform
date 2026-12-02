@@ -29,7 +29,9 @@ import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 import { UNSELECTED_PROVIDER } from './http/authentication.js';
 import { createRouter } from './http/router.js';
 import { type ApiServer, createApiServer } from './http/server.js';
+import { ecosystemRoutes } from './routes/ecosystem.js';
 import { integrationWebhookRoutes } from './routes/integrations-webhook.js';
+import { stubEcosystemRoutes } from './test-support/domains.js';
 import { createPropertyCall, grantHousehold, homeowner } from './test-support/home-api.js';
 import {
   type CallResult,
@@ -72,6 +74,9 @@ const SIGNING_B = 'vs012-canary-signing-b-0123456789abcdef-0123456789abcd';
 const CANARIES = [INBOUND_SECRET, SIGNING_A, SIGNING_B] as const;
 const ACTIVE_FROM = new Date('2026-11-01T00:00:00Z');
 const RETRY = { maxAttempts: 2, backoffMs: [50] };
+/** The lane's deadline on one partner call: far beyond the test, so the gate alone ends a hang. */
+const DEADLINE_MS = 30_000;
+const HANG_MS = 10_000;
 const minutes = (n: number): string => new Date(Date.now() - n * 60_000).toISOString();
 const SESSIONS = {
   stale: {
@@ -87,6 +92,36 @@ const SESSIONS = {
  * endpoint, an entitlement, a connection test, a recovery, a test delivery and a resolution are
  * audited but emit nothing (as FIX-ECO-002 and FIX-ECO-004 built them).
  */
+/** Every staff mutation leaves exactly one audit row under its own correlation id; a read or a replay leaves none. */
+const AUDITS_OF_STEP: Record<string, number> = Object.fromEntries(
+  [
+    'create partner',
+    'create integration',
+    'register endpoint',
+    'reference the signing credential',
+    'reference the inbound credential',
+    'configure',
+    'test (partner answers)',
+    'grant the health-event entitlement',
+    'activate',
+    'grant the test-event entitlement',
+    'send the test event',
+    'map an external identifier',
+    'send the test event (partner down)',
+    'resolve the item with a code',
+    'degrade',
+    'recover',
+    'add the new signing reference',
+    'send the test event during the overlap',
+    'retire the old signing reference',
+    'send the test event after the old reference is retired',
+    'queue a test event before disabling',
+    'disable',
+  ].map((step) => [step, 1]),
+);
+const STAFF_HOPS = 27;
+/** 1 disallowed destination, 1 send while disabled, 4 actors on 30 routes, 1 stale session on 19 mutations. */
+const REFUSALS = 141;
 const EVENTS_OF_STEP: Record<string, readonly string[]> = {
   'create partner': ['fixora.ecosystem.partner_created'],
   configure: ['fixora.ecosystem.integration_configured'],
@@ -142,7 +177,14 @@ describe('FIX-VS-012 part 1: partner integration and webhook flow end to end (se
   let server: ApiServer | undefined;
   let base = '';
   const laneSink = createMemorySink();
+  /** While set, a scripted `slow` answer waits for it instead of its timer (the partner-down gate). */
+  let gate: Promise<void> | undefined;
   const received: Received[] = [];
+  /**
+   * Partner calls made with no scripted answer left. The lane counts a throwing adapter as an
+   * ambiguous answer, so without this an empty script would pass for a scripted outage.
+   */
+  const unscripted: string[] = [];
   const responses: string[] = [];
   const evidence: Evidence[] = [];
   let scenario = 'setup';
@@ -219,8 +261,9 @@ describe('FIX-VS-012 part 1: partner integration and webhook flow end to end (se
     return result;
   };
 
-  const runJob = (name: string) =>
-    runWithContext({ correlation_id: randomUUID() }, () => {
+  /** Runs one lane job by hand and holds it to its summary: a unit that throws is never hidden. */
+  const runJob = async (name: string, summary: Record<string, number>): Promise<void> => {
+    const result = await runWithContext({ correlation_id: randomUUID() }, () => {
       const job = lane.integrationJobs.find((candidate) => candidate.name === name);
       if (job === undefined) return Promise.reject(new Error(`no job ${name}`));
       const context: JobRunContext = Object.freeze({
@@ -231,6 +274,11 @@ describe('FIX-VS-012 part 1: partner integration and webhook flow end to end (se
       });
       return job.run(context);
     });
+    expect([name, result]).toEqual([
+      name,
+      { outcome: 'succeeded', summary: { failed: 0, ...summary } },
+    ]);
+  };
   const delivery = async (id: string) => {
     const [row] = await sql<{ state: string; attempts_made: number }>(
       'SELECT state, attempts_made FROM ecosystem.webhook_deliveries WHERE id = $1',
@@ -248,16 +296,27 @@ describe('FIX-VS-012 part 1: partner integration and webhook flow end to end (se
       { webhook_endpoint_id: endpointId },
       key,
     );
-  /** Ecosystem's rows, its audit rows and every outbox row: unchanged by a refusal. */
+  const ECOSYSTEM_TABLES = [
+    'partners',
+    'partner_organizations',
+    'integrations',
+    'webhook_endpoints',
+    'integration_credential_refs',
+    'partner_entitlements',
+    'webhook_deliveries',
+    'external_identifiers',
+    'external_catalog_refs',
+    'sync_checkpoints',
+    'attention_items',
+  ] as const;
+  /** Every row of every Ecosystem table, the Ecosystem audit rows and the outbox: unchanged by a refusal. */
   const written = async (): Promise<string> =>
     JSON.stringify(
       await sql(
-        `SELECT (SELECT count(*) FROM ecosystem.partners)::text AS partners,
-                (SELECT count(*) FROM ecosystem.integrations)::text AS integrations,
-                (SELECT coalesce(sum(version), 0) FROM ecosystem.integrations)::text AS versions,
-                (SELECT count(*) FROM ecosystem.partner_entitlements)::text AS entitlements,
-                (SELECT count(*) FROM ecosystem.webhook_deliveries)::text AS deliveries,
-                (SELECT count(*) FROM ecosystem.external_identifiers)::text AS identifiers,
+        `SELECT ${ECOSYSTEM_TABLES.map(
+          (table) =>
+            `(SELECT coalesce(md5(string_agg(t::text, ',' ORDER BY t::text)), '') FROM ecosystem.${table} t) AS ${table}`,
+        ).join(', ')},
                 (SELECT count(*) FROM platform.audit_events WHERE action LIKE 'ecosystem.%')::text AS audit,
                 (SELECT count(*) FROM platform.outbox_events)::text AS outbox`,
       ),
@@ -269,8 +328,15 @@ describe('FIX-VS-012 part 1: partner integration and webhook flow end to end (se
       partner: PARTNER,
       inboundKeyring: keyringOf(INBOUND_SECRET),
       now: () => new Date(),
+      sleep: (ms) =>
+        gate ??
+        new Promise<void>((resolve) => {
+          setTimeout(resolve, ms);
+        }),
     });
-    // The receiver (D-2): it holds its own copies of the signing values, never the lane's keyring.
+    // The receiver (D-2a): it holds its own copies of the signing values, never the lane's keyring.
+    // In script mode no transport signs, so `signed` means only that the lane resolved a keyring;
+    // what is proven is WHICH referenced value that keyring holds.
     // The lane hands the adapter the bytes and the keyring it resolved from the reference; the
     // receiver signs those bytes as the transport would and verifies them against each of its own
     // values, then answers what the scenario scripted.
@@ -300,11 +366,28 @@ describe('FIX-VS-012 part 1: partner integration and webhook flow end to end (se
         verifiesWithA: verifies(SIGNING_A),
         verifiesWithB: verifies(SIGNING_B),
       });
-      return scripted.deliver(request, context);
+      try {
+        return scripted.deliver(request, context);
+      } catch (error) {
+        unscripted.push('deliver');
+        throw error;
+      }
+    };
+    const testConnection: ScriptedPartner['testConnection'] = (context) => {
+      try {
+        return scripted.testConnection(context);
+      } catch (error) {
+        unscripted.push('testConnection');
+        throw error;
+      }
     };
     partner = new Proxy({} as ScriptedPartner, {
       get: (_target, property) =>
-        property === 'deliver' ? deliver : (Reflect.get(scripted, property) as unknown),
+        property === 'deliver'
+          ? deliver
+          : property === 'testConnection'
+            ? testConnection
+            : (Reflect.get(scripted, property) as unknown),
     });
     api = await startIdentityApi({
       sessions: SESSIONS,
@@ -312,7 +395,7 @@ describe('FIX-VS-012 part 1: partner integration and webhook flow end to end (se
         adapters: [partner],
         secrets,
         resolveDestination: () => Promise.resolve([{ address: '93.184.216.34', family: 4 }]),
-        partnerCallTimeoutMs: 200,
+        partnerCallTimeoutMs: DEADLINE_MS,
       },
     });
     world = new SupplyWorld(a());
@@ -334,7 +417,7 @@ describe('FIX-VS-012 part 1: partner integration and webhook flow end to end (se
       logger,
       adapters: [partner],
       secrets,
-      partnerCallTimeoutMs: 200,
+      partnerCallTimeoutMs: DEADLINE_MS,
       jobs: { delivery: RETRY },
     });
     server = createApiServer({
@@ -545,8 +628,10 @@ describe('FIX-VS-012 part 1: partner integration and webhook flow end to end (se
       `${at}/webhook-endpoints`,
       { expected_version: version, url: 'https://10.0.0.5/in' },
     );
-    expect(disallowed.status, JSON.stringify(disallowed.body)).toBeGreaterThanOrEqual(400);
-    expect(disallowed.code).toMatch(/^INTEGRATION_/);
+    expect([disallowed.status, disallowed.code], JSON.stringify(disallowed.body)).toEqual([
+      422,
+      'INTEGRATION_ENDPOINT_REFUSED',
+    ]);
     expect(await written()).toBe(before);
     const registered = ok(
       await act(
@@ -654,7 +739,7 @@ describe('FIX-VS-012 part 1: partner integration and webhook flow end to end (se
   });
 
   // ---- 3 -----------------------------------------------------------------------------------------
-  test('3. the entitled test event leaves once, signed; the receiver verifies it with its own value; ACKNOWLEDGED only from the confirmed answer; a replay leaves one delivery', async () => {
+  test('3. the entitled test event leaves once under the referenced signing credential; the receiver verifies it with its own copy of the value; ACKNOWLEDGED only from the confirmed answer; a replay leaves one delivery', async () => {
     scenario = '3 outbound';
     const key = randomUUID();
     const queued = ok(await sendTest('send the test event', key), 201);
@@ -670,7 +755,7 @@ describe('FIX-VS-012 part 1: partner integration and webhook flow end to end (se
     // nothing has been confirmed yet, so nothing is acknowledged
     expect(await delivery(firstDeliveryId)).toMatchObject({ state: 'PENDING', attempts_made: 0 });
     partner.script('deliver', answer.success(200));
-    await runJob(ECOSYSTEM_JOBS.DELIVER_WEBHOOK.name);
+    await runJob(ECOSYSTEM_JOBS.DELIVER_WEBHOOK.name, { scanned: 1, acknowledged: 1 });
     const mine = received.filter((r) => r.deliveryId === firstDeliveryId);
     expect(mine).toHaveLength(1);
     expect(mine[0]).toMatchObject({ signed: true, verifiesWithA: true, verifiesWithB: false });
@@ -686,8 +771,8 @@ describe('FIX-VS-012 part 1: partner integration and webhook flow end to end (se
       attempts_made: 1,
     });
     // an acknowledged delivery is never sent again
-    await runJob(ECOSYSTEM_JOBS.DELIVER_WEBHOOK.name);
-    await runJob(ECOSYSTEM_JOBS.WEBHOOK_DELIVERY_RETRY.name);
+    await runJob(ECOSYSTEM_JOBS.DELIVER_WEBHOOK.name, { scanned: 0 });
+    await runJob(ECOSYSTEM_JOBS.WEBHOOK_DELIVERY_RETRY.name, { scanned: 0 });
     expect(received.filter((r) => r.deliveryId === firstDeliveryId)).toHaveLength(1);
     const read = ok(
       await act(
@@ -747,7 +832,7 @@ describe('FIX-VS-012 part 1: partner integration and webhook flow end to end (se
     expect(made).toHaveLength(1);
     expect(made[0]?.state).toBe('PENDING');
     partner.script('deliver', answer.success(200));
-    await runJob(ECOSYSTEM_JOBS.DELIVER_WEBHOOK.name);
+    await runJob(ECOSYSTEM_JOBS.DELIVER_WEBHOOK.name, { scanned: 1, acknowledged: 1 });
     expect((await health())[0]?.state).toBe('ACKNOWLEDGED');
     const got = received.filter((r) => r.deliveryId === made[0]?.id);
     expect(got).toHaveLength(1);
@@ -762,8 +847,10 @@ describe('FIX-VS-012 part 1: partner integration and webhook flow end to end (se
         'SELECT kind FROM ecosystem.attention_items WHERE integration_id = $1 ORDER BY raised_at',
         [integrationId],
       );
+    const probesBefore = partner.calls.testConnection;
     partner.script('testConnection', answer.success({ healthy: true }));
-    await runJob(ECOSYSTEM_JOBS.PARTNER_HEALTH_CHECK.name);
+    await runJob(ECOSYSTEM_JOBS.PARTNER_HEALTH_CHECK.name, { scanned: 1, passed: 1 });
+    expect(partner.calls.testConnection).toBe(probesBefore + 1);
     expect(await items()).toEqual([]);
   });
 
@@ -855,7 +942,7 @@ describe('FIX-VS-012 part 1: partner integration and webhook flow end to end (se
   });
 
   // ---- 5 and 6 -----------------------------------------------------------------------------------
-  test('5 and 6b. the partner down: RETRYING, the core journey unchanged, then FAILED_FINAL in the list a person resolves; an ambiguous answer is never success', async () => {
+  test('5 and 6b. the partner down: the core journey is unchanged while the partner calls hang and again after FAILED_FINAL; a lost answer is never success; a person resolves the item', async () => {
     scenario = '5 outage';
     const integrationBefore = await sql(
       'SELECT state, version FROM ecosystem.integrations WHERE id = $1',
@@ -863,18 +950,59 @@ describe('FIX-VS-012 part 1: partner integration and webhook flow end to end (se
     );
     const queued = ok(await sendTest('send the test event (partner down)'), 201);
     failedDeliveryId = String(queued.data.id);
-    partner.script('deliver', answer.timeout<number>());
-    await runJob(ECOSYSTEM_JOBS.DELIVER_WEBHOOK.name);
-    expect(await delivery(failedDeliveryId)).toMatchObject({ state: 'RETRYING', attempts_made: 1 });
-
-    // the core journey while the delivery is failing (D-7)
-    downPrint = await coreJourney('partner down');
+    // The partner is down: the delivery and the health probe both hang until the gate opens, then
+    // time out. The gate opens only after the core journey has finished, so no clock decides it.
+    let open = (): void => undefined;
+    gate = new Promise<void>((resolve) => {
+      open = resolve;
+    });
+    partner.script('deliver', answer.slow(HANG_MS, answer.timeout<number>()));
+    partner.script('testConnection', answer.slow(HANG_MS, answer.timeout()));
+    const probesBefore = partner.calls.testConnection;
+    let lanesDone = 0;
+    const done = <T>(value: T): T => {
+      lanesDone += 1;
+      return value;
+    };
+    const delivering = runJob(ECOSYSTEM_JOBS.DELIVER_WEBHOOK.name, {
+      scanned: 1,
+      retrying: 1,
+    }).then(done);
+    const probing = runJob(ECOSYSTEM_JOBS.PARTNER_HEALTH_CHECK.name, {
+      scanned: 1,
+      raised: 1,
+    }).then(done);
+    // a failure of either job must not leave the other, or the gate, hanging
+    const lanes = Promise.allSettled([delivering, probing]);
+    try {
+      const waitUntil = Date.now() + 10_000;
+      while (
+        (received.filter((r) => r.deliveryId === failedDeliveryId).length === 0 ||
+          partner.calls.testConnection === probesBefore) &&
+        Date.now() < waitUntil
+      ) {
+        await new Promise((resolve) => setTimeout(resolve, 20));
+      }
+      expect(received.filter((r) => r.deliveryId === failedDeliveryId)).toHaveLength(1);
+      expect(partner.calls.testConnection).toBe(probesBefore + 1);
+      // the core journey while both partner calls are held (D-7)
+      downPrint = await coreJourney('partner calls hanging');
+      // both lane jobs are still inside their partner call: the core journey never waited for them
+      expect(lanesDone).toBe(0);
+    } finally {
+      gate = undefined;
+      open();
+    }
     expect(downPrint).toBe(healthyPrint);
+    for (const settled of await lanes) {
+      if (settled.status === 'rejected') throw settled.reason;
+    }
     scenario = '5 outage';
+    expect(await delivery(failedDeliveryId)).toMatchObject({ state: 'RETRYING', attempts_made: 1 });
     await new Promise((resolve) => setTimeout(resolve, 100));
     // the answer is lost: ambiguous, so it is a failed attempt, never an acknowledgement
     partner.script('deliver', answer.lostAnswer<number>());
-    await runJob(ECOSYSTEM_JOBS.WEBHOOK_DELIVERY_RETRY.name);
+    await runJob(ECOSYSTEM_JOBS.WEBHOOK_DELIVERY_RETRY.name, { scanned: 1, failed_final: 1 });
     expect(await delivery(failedDeliveryId)).toMatchObject({
       state: 'FAILED_FINAL',
       attempts_made: 2,
@@ -886,16 +1014,19 @@ describe('FIX-VS-012 part 1: partner integration and webhook flow end to end (se
       [failedDeliveryId],
     );
     expect(failed).toEqual([{ actor_type: 'system' }]);
-    // PartnerHealthCheck with the partner down: one item for a person, raised once, never twice
+    // PartnerHealthCheck again with the partner still down: the item is not raised a second time
     const probes = () =>
       sql<{ reason_code: string }>(
         "SELECT reason_code FROM ecosystem.attention_items WHERE integration_id = $1 AND kind = 'PARTNER_HEALTH_CHECK_FAILED'",
         [integrationId],
       );
-    partner.script('testConnection', answer.timeout(), answer.timeout());
-    await runJob(ECOSYSTEM_JOBS.PARTNER_HEALTH_CHECK.name);
-    await runJob(ECOSYSTEM_JOBS.PARTNER_HEALTH_CHECK.name);
+    partner.script('testConnection', answer.timeout());
+    await runJob(ECOSYSTEM_JOBS.PARTNER_HEALTH_CHECK.name, { scanned: 1, already_raised: 1 });
+    expect(partner.calls.testConnection).toBe(probesBefore + 2);
     expect(await probes()).toEqual([{ reason_code: 'TEST_AMBIGUOUS' }]);
+    // the core journey once more, with the delivery FAILED_FINAL and both items open
+    expect(await coreJourney('delivery failed for good')).toBe(healthyPrint);
+    scenario = '5 outage';
     // no automatic degrade (OD-W10-11 A): the integration did not move
     expect(
       await sql('SELECT state, version FROM ecosystem.integrations WHERE id = $1', [integrationId]),
@@ -949,7 +1080,7 @@ describe('FIX-VS-012 part 1: partner integration and webhook flow end to end (se
   }, 120_000);
 
   // ---- 7 -----------------------------------------------------------------------------------------
-  test('7. degrade, recover, rotate the signing reference (the old value no longer verifies), disable (nothing further is attempted)', async () => {
+  test('7. degrade, recover, rotate the signing reference (both values verify during the overlap, only the new one once the old is retired), disable (nothing further is attempted)', async () => {
     scenario = '7 lifecycle';
     const at = `/manage/integrations/${integrationId}`;
     const degraded = ok(
@@ -969,14 +1100,23 @@ describe('FIX-VS-012 part 1: partner integration and webhook flow end to end (se
     expect(recovered.data.state).toBe('ACTIVE');
     version = Number(recovered.data.version);
 
+    /** Sends one test event to the answering partner and answers which values verify it. */
+    const verifiedBy = async (step: string) => {
+      const sent = ok(await sendTest(step), 201);
+      partner.script('deliver', answer.success(200));
+      await runJob(ECOSYSTEM_JOBS.DELIVER_WEBHOOK.name, { scanned: 1, acknowledged: 1 });
+      const seen = received.filter((r) => r.deliveryId === String(sent.data.id));
+      expect(seen).toHaveLength(1);
+      return { old: seen[0]?.verifiesWithA, new: seen[0]?.verifiesWithB };
+    };
     const status = ok(await act('read the references', staff(), 'getIntegrationStatus', 'GET', at));
     const old = (
       status.data.references as { id: string; purpose: string; retired_at: string | null }[]
     ).find((r) => r.purpose === 'OUTBOUND_SIGNING' && r.retired_at === null);
     expect(old).toBeDefined();
-    const rotated = ok(
+    const added = ok(
       await act(
-        'rotate the signing reference',
+        'add the new signing reference',
         staff(),
         'rotateIntegrationCredential',
         'POST',
@@ -988,18 +1128,31 @@ describe('FIX-VS-012 part 1: partner integration and webhook flow end to end (se
             webhook_endpoint_id: endpointId,
             variable_name: VAR_SIGNING_B,
           },
-          retire_reference_id: old?.id,
         },
       ),
     );
-    version = Number(rotated.data.version);
-    const afterRotation = ok(await sendTest('send the test event after rotation'), 201);
-    partner.script('deliver', answer.success(200));
-    await runJob(ECOSYSTEM_JOBS.DELIVER_WEBHOOK.name);
-    const seen = received.filter((r) => r.deliveryId === String(afterRotation.data.id));
-    expect(seen).toHaveLength(1);
-    // a receiver still holding the old value refuses the signature; the new value verifies it
-    expect(seen[0]).toMatchObject({ signed: true, verifiesWithA: false, verifiesWithB: true });
+    version = Number(added.data.version);
+    // the overlap: a receiver holding either value verifies the delivery
+    expect(await verifiedBy('send the test event during the overlap')).toEqual({
+      old: true,
+      new: true,
+    });
+    const retired = ok(
+      await act(
+        'retire the old signing reference',
+        staff(),
+        'rotateIntegrationCredential',
+        'POST',
+        `${at}/credential-rotations`,
+        { expected_version: version, retire_reference_id: old?.id },
+      ),
+    );
+    version = Number(retired.data.version);
+    // retired: a receiver still holding the old value refuses the signature; the new value verifies
+    expect(await verifiedBy('send the test event after the old reference is retired')).toEqual({
+      old: false,
+      new: true,
+    });
 
     // disable with one delivery still queued: it is never attempted, and no new one is accepted
     const queued = ok(await sendTest('queue a test event before disabling'), 201);
@@ -1012,90 +1165,82 @@ describe('FIX-VS-012 part 1: partner integration and webhook flow end to end (se
     expect(disabled.data.state).toBe('DISABLED');
     version = Number(disabled.data.version);
     const attempts = received.length;
-    await runJob(ECOSYSTEM_JOBS.DELIVER_WEBHOOK.name);
-    await runJob(ECOSYSTEM_JOBS.WEBHOOK_DELIVERY_RETRY.name);
+    // the lane refuses it before any send and says so in its summary: it did not crash on it
+    await runJob(ECOSYSTEM_JOBS.DELIVER_WEBHOOK.name, { scanned: 1, refused_before_send: 1 });
+    await runJob(ECOSYSTEM_JOBS.WEBHOOK_DELIVERY_RETRY.name, { scanned: 0 });
     expect(received).toHaveLength(attempts);
-    expect((await delivery(String(queued.data.id)))?.state).not.toBe('ACKNOWLEDGED');
+    expect(await delivery(String(queued.data.id))).toMatchObject({
+      state: 'FAILED_FINAL',
+      attempts_made: 0,
+    });
     const refused = await sendTest('send the test event while disabled');
     expect([refused.status, refused.code]).toEqual([422, 'ECOSYSTEM_DELIVERY_NOT_PERMITTED']);
   });
 
   // ---- 8 -----------------------------------------------------------------------------------------
-  test('8a. anonymous, a homeowner, a technician, an ops_agent and a stale staff session are refused on every route and leave nothing', async () => {
+  test('8a. anonymous, a homeowner, a technician, an ops_agent and a stale staff session are refused on every one of the 30 Ecosystem routes and leave nothing', async () => {
     scenario = '8 negative authorization';
-    const owner = await activeUser(a());
+    const owner = await homeowner(a());
     const company = await world.company();
     const ops = await activeUser(a());
     await sql(
       "INSERT INTO identity.role_assignments (user_id, role_id, scope_type) SELECT $1, id, 'platform' FROM identity.roles WHERE key = 'ops_agent'",
       [ops.userId],
     );
-    const i = `/manage/integrations/${integrationId}`;
-    const p = `/manage/partners/${partnerId}`;
+    // every route the Ecosystem module registers, with this journey's own ids in its path
+    const ids: Record<string, string> = {
+      partnerId,
+      integrationId,
+      endpointId,
+      deliveryId: firstDeliveryId,
+      entitlementId: randomUUID(),
+      attentionItemId: randomUUID(),
+      referenceId: randomUUID(),
+    };
     const v = { expected_version: version };
-    const routes: readonly (readonly [string, 'GET' | 'POST', string, unknown?])[] = [
-      ['listPartners', 'GET', '/manage/partners'],
-      [
-        'createPartner',
-        'POST',
-        '/manage/partners',
-        { partner_key: 'p-refused', display_name: 'X' },
-      ],
-      ['getPartnerEntitlementsV2', 'GET', `${p}/entitlements/v2`],
-      [
-        'grantPartnerEntitlementV2',
-        'POST',
-        `${p}/entitlements/v2`,
-        { entitlement_key: 'WEBHOOK_TEST', reason_code: 'SCRIPTED_TEST' },
-      ],
-      [
-        'mapExternalIdentifier',
-        'POST',
-        `${p}/external-identifiers`,
-        {
-          external_source: 'crm',
-          external_id: 'ACC-9',
-          source_version: 'v1',
-          subject_type: 'PARTNER',
-        },
-      ],
-      ['listIntegrations', 'GET', '/manage/integrations'],
-      [
-        'createIntegration',
-        'POST',
-        '/manage/integrations',
-        { partner_id: partnerId, adapter_key: 'scripted-partner' },
-      ],
-      ['getIntegrationStatus', 'GET', i],
-      ['configureIntegration', 'POST', `${i}/configure`, v],
-      ['testIntegration', 'POST', `${i}/test`, v],
-      ['activateIntegration', 'POST', `${i}/activate`, v],
-      ['degradeIntegration', 'POST', `${i}/degrade`, { ...v, reason_code: 'PARTNER_SLOW' }],
-      ['recoverIntegration', 'POST', `${i}/recover`, { ...v, reason_code: 'PARTNER_RECOVERED' }],
-      ['disableIntegration', 'POST', `${i}/disable`, { ...v, reason_code: 'TEST_FINISHED' }],
-      [
-        'registerWebhookEndpoint',
-        'POST',
-        `${i}/webhook-endpoints`,
-        { ...v, url: 'https://hooks.acme-partner.com/two' },
-      ],
-      ['retireWebhookEndpoint', 'POST', `${i}/webhook-endpoints/${endpointId}/retire`, v],
-      [
-        'rotateIntegrationCredential',
-        'POST',
-        `${i}/credential-rotations`,
-        { ...v, add: { purpose: 'INBOUND_VERIFICATION', variable_name: VAR_INBOUND } },
-      ],
-      ['sendTestDelivery', 'POST', `${i}/test-deliveries`, { webhook_endpoint_id: endpointId }],
-      ['getWebhookDeliveryV2', 'GET', `${i}/webhook-deliveries/${firstDeliveryId}/v2`],
-      ['listAttentionItems', 'GET', '/manage/integrations/attention-items?limit=5'],
-      [
-        'resolveAttentionItem',
-        'POST',
-        `/manage/integrations/attention-items/${randomUUID()}/resolve`,
-        { resolution_code: 'PARTNER_CONTACTED' },
-      ],
-    ];
+    const bodies: Record<string, unknown> = {
+      createPartner: { partner_key: 'p-refused', display_name: 'X' },
+      grantPartnerEntitlementV2: { entitlement_key: 'WEBHOOK_TEST', reason_code: 'SCRIPTED_TEST' },
+      mapExternalIdentifier: {
+        external_source: 'crm',
+        external_id: 'ACC-9',
+        source_version: 'v1',
+        subject_type: 'PARTNER',
+      },
+      createIntegration: { partner_id: partnerId, adapter_key: 'scripted-partner' },
+      configureIntegration: v,
+      testIntegration: v,
+      activateIntegration: v,
+      degradeIntegration: { ...v, reason_code: 'PARTNER_SLOW' },
+      recoverIntegration: { ...v, reason_code: 'PARTNER_RECOVERED' },
+      disableIntegration: { ...v, reason_code: 'TEST_FINISHED' },
+      registerWebhookEndpoint: { ...v, url: 'https://hooks.acme-partner.com/two' },
+      retireWebhookEndpoint: v,
+      rotateIntegrationCredential: {
+        ...v,
+        add: { purpose: 'INBOUND_VERIFICATION', variable_name: VAR_INBOUND },
+      },
+      sendTestDelivery: { webhook_endpoint_id: endpointId },
+      resolveAttentionItem: { resolution_code: 'PARTNER_CONTACTED' },
+    };
+    const routes = ecosystemRoutes(stubEcosystemRoutes()).map((route) => {
+      const path = route.path
+        .replace(/^\/api\/v1/, '')
+        .replace(/:([A-Za-z]+)/g, (_all, name: string) => {
+          const id = ids[name];
+          if (id === undefined) throw new Error(`no id for :${name}`);
+          return id;
+        });
+      return [
+        route.operationId,
+        route.method as 'GET' | 'POST',
+        path,
+        // the pipeline asks a versioned mutation for its version before it authorises, so each has one
+        bodies[route.operationId] ?? v,
+      ] as const;
+    });
+    expect(routes).toHaveLength(30);
+    expect(routes.filter(([, method]) => method === 'POST')).toHaveLength(19);
     const before = await written();
     const calls = partner.calls.testConnection;
     const refusedActors: readonly Actor[] = [
@@ -1132,35 +1277,64 @@ describe('FIX-VS-012 part 1: partner integration and webhook flow end to end (se
     expect(partner.calls.testConnection).toBe(calls);
   }, 120_000);
 
-  test('8b. every successful staff hop traces to its own events by that actor; every refusal leaves none', async () => {
+  test('8b. every successful staff hop traces to exactly its own events and audit rows, by that actor; every refusal leaves neither', async () => {
     const hops = evidence.filter(
       (e) => e.status < 300 && e.operation !== 'getAppointment' && e.actor === 'platform-admin',
     );
-    expect(hops.length).toBeGreaterThanOrEqual(20);
-    /** Every event each staff step left, by its own correlation id; a step absent here left none. */
-    const left: Record<string, string[]> = {};
+    /** What each staff step left under its own correlation id; a step absent here left none. */
+    const events: Record<string, string[]> = {};
+    const audits: Record<string, number> = {};
     for (const hop of hops) {
       expect(hop.correlation_id, hop.step).not.toBeNull();
-      const events = await sql<{ event_type: string; actor_type: string; actor_id: string | null }>(
+      for (const e of await sql<{
+        event_type: string;
+        actor_type: string;
+        actor_id: string | null;
+      }>(
         'SELECT event_type, actor_type, actor_id FROM platform.outbox_events WHERE correlation_id = $1',
         [hop.correlation_id],
-      );
-      for (const e of events) {
+      )) {
         expect([hop.step, e.actor_type, e.actor_id]).toEqual([hop.step, 'user', hop.actor_user_id]);
-        (left[hop.step] ??= []).push(e.event_type);
+        (events[hop.step] ??= []).push(e.event_type);
+      }
+      for (const row of await sql<{ actor_id: string | null; action: string }>(
+        'SELECT actor_id, action FROM platform.audit_events WHERE correlation_id = $1',
+        [hop.correlation_id],
+      )) {
+        expect([hop.step, row.actor_id, row.action.startsWith('ecosystem.')]).toEqual([
+          hop.step,
+          hop.actor_user_id,
+          true,
+        ]);
+        audits[hop.step] = (audits[hop.step] ?? 0) + 1;
       }
     }
-    for (const types of Object.values(left)) types.sort();
-    expect(left).toEqual(EVENTS_OF_STEP);
-    const refusals = evidence.filter((e) => e.status >= 400 && e.correlation_id !== null);
-    expect(refusals.length).toBeGreaterThanOrEqual(80);
-    const ids = refusals.flatMap((e) => (e.correlation_id === null ? [] : [e.correlation_id]));
-    expect(
-      await sql(
-        'SELECT event_type FROM platform.outbox_events WHERE correlation_id = ANY($1::uuid[])',
-        [`{${ids.join(',')}}`],
-      ),
-    ).toEqual([]);
+    for (const types of Object.values(events)) types.sort();
+    expect(events).toEqual(EVENTS_OF_STEP);
+    expect(audits).toEqual(AUDITS_OF_STEP);
+    expect(hops).toHaveLength(STAFF_HOPS);
+    // every refusal carries a correlation id, and none of them left an event or an audit row
+    const refusals = evidence.filter((e) => e.status >= 400);
+    expect(refusals).toHaveLength(REFUSALS);
+    const ids = refusals.map((e) => e.correlation_id);
+    expect(ids.every((id) => id !== null)).toBe(true);
+    for (const table of ['platform.outbox_events', 'platform.audit_events']) {
+      expect(
+        await sql(`SELECT 1 FROM ${table} WHERE correlation_id::text = ANY($1::text[])`, [
+          `{${ids.join(',')}}`,
+        ]),
+        table,
+      ).toEqual([]);
+    }
+    // OD-W10-04 A: every consumer that makes a delivery takes an Ecosystem event, so no core event
+    // can ever become one
+    const makers = lane.consumers.filter((c) =>
+      (Object.values(DELIVERY_CONSUMERS) as string[]).includes(c.name),
+    );
+    expect(makers).toHaveLength(Object.values(DELIVERY_CONSUMERS).length);
+    for (const consumer of makers) {
+      expect(consumer.eventType.startsWith('fixora.ecosystem.'), consumer.name).toBe(true);
+    }
     // OD-W10-04 A: only Ecosystem's own health event and the test event ever left for the partner
     const types = new Set(
       received.map((r) => (JSON.parse(r.body) as { event_type: string }).event_type),
@@ -1192,10 +1366,20 @@ describe('FIX-VS-012 part 1: partner integration and webhook flow end to end (se
       responses: everywhere.responses ?? '',
       deliveries: everywhere.deliveries ?? '',
       'lane logs': laneSink.records.map((r) => JSON.stringify(r)).join('\n'),
+      // the API's own lines for the Ecosystem routes (the core journey's lines legitimately name its ids)
+      'api logs': a()
+        .sink.records.map((r) => JSON.stringify(r))
+        .filter((line) => /\/manage\/(partners|integrations)/.test(line))
+        .join('\n'),
       audit: await rows("platform.audit_events r WHERE action LIKE 'ecosystem.%'"),
       outbox: await rows("platform.outbox_events r WHERE event_type LIKE 'fixora.ecosystem.%'"),
     };
+    // neither log haystack is empty by accident: each holds a line it must hold
+    expect(ecosystemOnly['lane logs']).toContain('receiveIntegrationWebhook');
+    expect(ecosystemOnly['lane logs']).toContain('ecosystem deliveries created');
+    expect(ecosystemOnly['api logs']).toContain('sendTestDelivery');
     for (const [where, text] of Object.entries(ecosystemOnly)) {
+      expect(text.length, where).toBeGreaterThan(0);
       for (const id of personal) {
         expect(text.includes(id), `a core identifier in ${where}`).toBe(false);
       }
@@ -1212,7 +1396,9 @@ describe('FIX-VS-012 part 1: partner integration and webhook flow end to end (se
     process.stdout.write(
       `FIX-VS-012 part 1 evidence (${String(evidence.length)} hops)\n${lines.join('\n')}\n`,
     );
-    expect(evidence.length).toBeGreaterThan(100);
+    expect(evidence).toHaveLength(174);
     expect(new Set(evidence.map((e) => e.n)).size).toBe(evidence.length);
+    // every partner call of the run was one a scenario scripted
+    expect(unscripted).toEqual([]);
   });
 });
