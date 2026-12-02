@@ -57,7 +57,7 @@ describe('invariant 1: analytics never produces a command to another domain (str
     expect(productionSources.some((s) => s.name.startsWith('domain/state-machines/'))).toBe(true);
   });
 
-  test('no source imports another domain, a queue, a job runner or a transport', () => {
+  test('no source imports another domain, a queue client or a transport', () => {
     for (const { name, text } of productionSources) {
       expect(importFindingsFor(name, text), name).toEqual([]);
       expect(stripComments(text), name).not.toMatch(TRANSPORT);

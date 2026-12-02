@@ -95,6 +95,13 @@ export type {
   PendingRedeliveriesPosition,
   PublishedEvent,
 } from './redelivery.js';
+// FIX-INT-004 D-6: the replay read of recorded events (reference, type, instant and market only)
+export {
+  RECORDED_EVENT_TYPES_LIMIT,
+  readNewestRecordedEventOfTypes,
+  readRecordedEventsOfTypes,
+} from './recorded-events.js';
+export type { RecordedEvent, RecordedEventPosition } from './recorded-events.js';
 export { createOutbox } from './outbox.js';
 export type { Outbox, OutboxEventInput, OutboxOptions } from './outbox.js';
 export { OUTBOX_TABLE } from './sql.js';

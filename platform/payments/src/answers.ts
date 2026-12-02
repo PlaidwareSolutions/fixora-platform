@@ -204,6 +204,9 @@ export function readStatusAnswer(
   }
   const amount = optionalAmount(answer.amount);
   if (status === 'SUCCEEDED' && amount === null) return invalid();
+  // G-COM-002-6: the provider's card fee is a fact about a succeeded capture only
+  const processingFee = feeWithin(answer.processingFee, status, amount);
+  if (processingFee !== null && subject !== 'CAPTURE') return invalid();
   return Object.freeze({
     found: true,
     subject: subject as PaymentFactSubject,
@@ -211,6 +214,7 @@ export function readStatusAnswer(
     providerReference: reference(answer.providerReference),
     amount,
     occurredAt: instant(answer.occurredAt),
+    processingFee,
   });
 }
 

@@ -1995,7 +1995,11 @@
       "owner": "intelligence",
       "version": 1,
       "classification": "business_fact",
-      "status": "pending"
+      "status": "registered",
+      "payload_schema": "intelligence/model_evaluation_recorded.v1.schema.json",
+      "examples": "intelligence/model_evaluation_recorded.v1.examples.json",
+      "pii_classification": "CONFIDENTIAL",
+      "retention_class": "delivered-outbox-event"
     },
     {
       "constant": "DEMAND_FORECAST_GENERATED",
@@ -2019,7 +2023,11 @@
       "owner": "intelligence",
       "version": 1,
       "classification": "business_fact",
-      "status": "pending"
+      "status": "registered",
+      "payload_schema": "intelligence/projection_rebuilt.v1.schema.json",
+      "examples": "intelligence/projection_rebuilt.v1.examples.json",
+      "pii_classification": "INTERNAL",
+      "retention_class": "delivered-outbox-event"
     },
     {
       "constant": "PARTNER_CREATED",

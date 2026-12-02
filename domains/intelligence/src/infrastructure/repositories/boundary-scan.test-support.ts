@@ -64,10 +64,14 @@ export function importFindings(source: string): string[] {
 /**
  * FIX-INT-002 (plan D-13): the application layer (`application/**` and the composition-root entry
  * `contracts/application.ts`) may also import the audit writer, permission definitions and
- * telemetry. Still no other domain, queue, outbox, job runner or transport; the domain rules and
- * the repositories keep the narrower list above (they write no audit row and log nothing).
+ * telemetry. Since FIX-INT-004 (plan D-15) it also imports the platform abstractions its consumers
+ * and jobs run under: the event envelope types, the system-actor registry, the consumer marker, the
+ * transactional outbox, the retention registry (the erasure re-sweep horizon) and the scheduler's
+ * job contract. Still no other domain, queue client or transport; the domain rules and the
+ * repositories keep the narrower list above (they write no audit row, no event and log nothing).
  */
-const APPLICATION_ALLOWED = /^@fixora\/(platform-audit|platform-auth|platform-observability)$/;
+const APPLICATION_ALLOWED =
+  /^@fixora\/(platform-audit|platform-auth|platform-observability|event-types|platform-events|platform-idempotency|platform-outbox|platform-retention|platform-scheduler)$/;
 
 export const isApplicationSource = (name: string): boolean =>
   name.startsWith('application/') || name === 'contracts/application.ts';
