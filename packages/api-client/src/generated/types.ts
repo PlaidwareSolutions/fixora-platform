@@ -5415,6 +5415,12 @@ export interface OperationTypes {
     readonly body: EscalateOpsCaseRequest;
     readonly data: OpsCaseCommandResponse;
   };
+  readonly streamOpsCaseEvents: {
+    readonly params: { readonly caseId: string; };
+    readonly query: undefined;
+    readonly body: undefined;
+    readonly data: undefined;
+  };
   readonly getOpsCaseManualActions: {
     readonly params: { readonly caseId: string; };
     readonly query: undefined;
@@ -5474,6 +5480,12 @@ export interface OperationTypes {
     readonly query: { readonly limit?: number; readonly state?: "OPEN" | "ASSIGNED" | "IN_PROGRESS" | "WAITING_EXTERNAL" | "WAITING_CUSTOMER" | "RESOLVED" | "ESCALATED"; readonly assignee?: "me" | "unassigned"; readonly order?: "oldest" | "newest"; };
     readonly body: undefined;
     readonly data: OpsQueueCasePageResponse;
+  };
+  readonly streamOpsQueueEvents: {
+    readonly params: { readonly queueId: string; };
+    readonly query: undefined;
+    readonly body: undefined;
+    readonly data: undefined;
   };
   readonly searchOperationalEntities: {
     readonly params: undefined;

@@ -34661,6 +34661,58 @@
         ]
       }
     },
+    "/api/v1/manage/ops/queues/{queueId}/events": {
+      "get": {
+        "operationId": "streamOpsQueueEvents",
+        "summary": "Watch a queue for changes (staff)",
+        "description": "FIX-OPSW-014 (OD-W8-20 A): a status stream of one Operations queue: a case of the queue was opened, moved, assigned, noted or had a manual action step. The first event of every connection is sync (read the resource now); each later changed event says only that it changed (its type, its id and, for a case, its version) and never carries state: read it again. A heartbeat comment keeps an idle stream open, and the stream ends at its maximum lifetime, after which the client reconnects and is authorised again. A change made by another process may send no event; it is seen at the next sync. The route exists only where the process has its three stream settings; elsewhere it answers 404 and the screen keeps its manual refresh. An id that is not a lower-case uuid is 404. Permission ops-queue.read. A staff route: two sign-in factors and the staff session age.",
+        "x-fixora-stream": "sse",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "queueId",
+            "in": "path",
+            "required": true,
+            "description": "The record id.",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The status stream: sync, then changed events.",
+            "content": {
+              "text/event-stream": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        }
+      }
+    },
     "/api/v1/manage/ops/cases": {
       "post": {
         "operationId": "createOpsCase",
@@ -34851,6 +34903,58 @@
           "OPERATIONS_CASE_NOT_FOUND",
           "OPERATIONS_REQUEST_INVALID"
         ]
+      }
+    },
+    "/api/v1/manage/ops/cases/{caseId}/events": {
+      "get": {
+        "operationId": "streamOpsCaseEvents",
+        "summary": "Watch a case for changes (staff)",
+        "description": "FIX-OPSW-014 (OD-W8-20 A): a status stream of one Operations case: the case, its assignments, escalations, notes or manual actions changed. The first event of every connection is sync (read the resource now); each later changed event says only that it changed (its type, its id and, for a case, its version) and never carries state: read it again. A heartbeat comment keeps an idle stream open, and the stream ends at its maximum lifetime, after which the client reconnects and is authorised again. A change made by another process may send no event; it is seen at the next sync. The route exists only where the process has its three stream settings; elsewhere it answers 404 and the screen keeps its manual refresh. An id that is not a lower-case uuid is 404. Permission ops-case.read. A staff route: two sign-in factors and the staff session age.",
+        "x-fixora-stream": "sse",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "caseId",
+            "in": "path",
+            "required": true,
+            "description": "The record id.",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The status stream: sync, then changed events.",
+            "content": {
+              "text/event-stream": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        }
       }
     },
     "/api/v1/manage/ops/cases/{caseId}/sla-status": {

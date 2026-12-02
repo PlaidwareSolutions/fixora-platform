@@ -363,6 +363,8 @@ startCredentialVerification
 startHumanReview
 startMatching
 startWork
+streamOpsCaseEvents
+streamOpsQueueEvents
 submitClaimForReview
 submitContractorCredential
 submitDiagnosticCase
