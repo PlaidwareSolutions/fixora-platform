@@ -933,3 +933,17 @@ Raised by `docs/implementation/FIX-OPS-002-plan.md` (Part 2, 2026-12-01). No fou
 - **What would close it.** A filter on `listAuditEvents` that leaves an action out (or selects by prefix), a Platform row with its own plan; the trail then offers "changes only".
 - **Placeholder (as built).** The hint says the trail includes each time staff opened the case; older pages are read on request.
 
+## 27. Raised at planning: FIX-OPSW-013 (SLA-at-risk visibility)
+
+### G-OPSW-013-1 No at-risk status exists to show (owner; raised by `docs/implementation/FIX-OPSW-013-plan.md`, D-4)
+
+- **Gap.** OD-W8-05 was decided B (age only): no FD-15 target is named, `GetSLAStatus` answers an age and no status, and `SLAMonitor` is not scheduled. The requirement's second flow step ("the server's at-risk status") has nothing to show.
+- **What would close it.** The owner names the targets (OD-W8-05); the Operations domain then answers the status in `GetSLAStatus` and the queue reads, and the screens show what the server says.
+- **Placeholder (as built).** Age only, from the server's measure; no mark, band, colour or goal anywhere.
+
+### G-OPSW-013-2 The queue screens word ages against the browser's clock (engineering; raised by the FIX-OPSW-013 review, item 5)
+
+- **Gap.** `ListOpsQueues` and `listOpsQueueCases` answer the opened time and no server-measured age, so the queue screens (FIX-OPSW-002, `ageOf`) word the age from the browser's clock. The case's own section (FIX-OPSW-013) uses the server's `age_seconds`. A browser with a wrong clock shows a queue age that differs from the case's.
+- **What would close it.** The Operations queue reads answer `age_seconds` with `measured_at` (a contract change of the Operations domain), and the queue screens show that.
+- **Placeholder (as built).** Unchanged queue screens: the age there is display wording only, carries no mark and decides nothing.
+
