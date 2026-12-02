@@ -1,0 +1,42 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:fixora:events:growth:campaign_scheduled:v1",
+  "title": "fixora.growth.campaign_scheduled payload, version 1",
+  "description": "A second staff member approved the validated version and the campaign's run was created with the date staff picked (ScheduleCampaign, the approval step; OD-W9-06). Registered by FIX-GROW-004 Part A (plan section 3). Identifiers, closed codes and instants only: never a contact address, a consent or preference snapshot, a channel, a template, wording, a locale, quiet hours, a frequency figure, a segment value or a display name (Growth specification invariant 1 and section 18; Canonical Event Catalog section 20).",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "campaign_id",
+    "campaign_type",
+    "campaign_version_id",
+    "campaign_run_id",
+    "scheduled_for",
+    "approved_at"
+  ],
+  "properties": {
+    "campaign_id": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "campaign_type": {
+      "type": "string",
+      "enum": ["SEASONAL_MAINTENANCE_REMINDER"]
+    },
+    "campaign_version_id": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "campaign_run_id": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "scheduled_for": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "approved_at": {
+      "type": "string",
+      "format": "date-time"
+    }
+  }
+}

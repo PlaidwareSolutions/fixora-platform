@@ -713,6 +713,8 @@ export async function startApi(options: ApiBootstrapOptions): Promise<void> {
               database,
               logger,
               telemetry,
+              // FIX-GROW-004 D-3: the six events, in the transaction of their state change
+              outbox,
               ports: composeGrowthPorts({
                 contactFacts: identityFacade,
                 propertyRegion: {

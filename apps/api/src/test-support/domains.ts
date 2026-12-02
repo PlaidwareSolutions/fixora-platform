@@ -197,6 +197,7 @@ export function stubGrowthRoutes(): ApiDomains['growth'] {
     application: composeGrowthApplication({
       logger,
       database: NO_DATABASE,
+      outbox: NO_OUTBOX,
       ports: {
         contact: { readMarketingContact: refuse },
         region: { readPropertyRegion: refuse },
