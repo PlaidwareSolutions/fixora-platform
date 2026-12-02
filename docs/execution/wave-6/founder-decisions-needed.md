@@ -278,6 +278,8 @@ These go to counsel as one package, like the counsel brief of 2026-11 (`docs/01-
 
 **Technician half built 2026-12-01 by FIX-TECH-013 (on its branch; `docs/implementation/FIX-TECH-013-plan.md` D-2).** `/earnings` and `getMyEarnings` show the technician's own completed jobs (newest first, at most 50) and each job's payout status for the technician's own company as payee, never an amount: the answer has no amount field, so nothing can leak if a reading changes. Option A's "amounts when the technician is the payee" is never true under OD-W6-02 option B (the payee is always the contractor company, FD-11), so option A and the placeholder build the same thing. No new item. The contractor administrator's `/contractor/payouts` and the export are not built.
 
+**Contractor half built 2026-12-01 by FIX-CON-010 (on its branch; `docs/implementation/FIX-CON-010-plan.md` D-2, D-6, D-7).** `/payouts` and `listContractorPayouts` show the company's own payouts (newest first, at most 100) with each payout's status and the amount paid out, exportable as CSV (built in the browser from the current answer; formula cells escaped). Read by the `contractor_admin` role only (`contractor.payout-report.read`, migration 0126); a technician of the company and staff are refused. The amount is the payout's own recorded amount (the share less the processing fee), with no payout adjustment applied or listed (`commerce.payout_adjustments` is not read). The payee share and processing-fee breakdown is not shown (the narrow reading of "payout amounts"; it follows OD-W6-05 and the provider's fee). New lead items G-CON-010-1 and G-CON-010-2.
+
 ### OD-W6-21 Payee onboarding in Wave 6 (product mechanic and sequence; links W3-C5, OD-W6-11)
 
 **Option A (lead-adopted under the owner's standing delegation (2026-11-03), recorded with round 18; the founder may overrule).**
@@ -414,6 +416,8 @@ Not a founder decision; behaviour unchanged. The bound status read a staff `READ
 Not a founder decision by itself. A payout pays one payee share less the capture's processing fee (FD-11, FIX-COM-001 D-29). The share needs a `commerce.platform-fee` version (OD-W6-05: no percentage is decided) and the processing fee is the amount the provider reports for the capture, which no port answer carries (no provider is chosen, OD-W6-17). **Now:** nothing creates a payout in any environment; the Part 3 tests build payouts through the repositories. **Remedy:** the chosen provider's capture answer (or a balance read) carries the fee, FIX-COM-006 Part 2 normalises it, and a step after `confirmCapture` records it and creates the payout `NOT_ELIGIBLE`; the `EvaluatePayouts` job follows (P3-D12). Owner: the lead.
 
 **Seen by technicians since FIX-TECH-013 (on its branch):** while no payout exists, every completed job on `/earnings` reads "No payout recorded yet"; the screen's payout words were tested against payouts built through the repositories only (plan section 0).
+
+**Seen by contractor administrators since FIX-CON-010 (on its branch):** while no payout exists, `/payouts` reads "No payout recorded yet" and offers no export; the amounts, states and the export were tested against payouts built through the repositories and mocked answers only (plan section 0).
 
 ### G-COM-002-7 No command records a payee's provider reference (lead item, with OD-W6-21; raised by the FIX-COM-002 Part 3 plan, P3-D4)
 
@@ -672,6 +676,14 @@ Not a founder decision by itself. Under OD-W6-03 the card is held at on-site sco
 ### G-COM-006-2 The webhook receipt-marker window for Stripe (lead item; adopted under the owner's standing rule; raised by ADR-0021 SC-9 and the FIX-COM-006 Part 2 plan, P2-D12)
 
 Not a founder decision; adopted 2026-12-01 by the lead under the owner's standing delegation (2026-11-03), the recommended option, the owner may overrule. FD-14 keeps a webhook receipt marker 30 days only if the provider's redelivery horizon is shorter. Stripe retries automatically for up to three days in live mode; manual resend reaches 15 days from the Dashboard and 30 days from the command line (evidence table criterion 5), so the command-line horizon is not shorter. **Adopted:** `webhook-receipt-marker` is activated at **30 days** by FIX-COM-006 Part 2 (a reviewed registry change citing the evidence table), with the operating rule that **the Stripe command-line resend is not used**; Dashboard resends stay within their 15 days. Commerce's own record of a provider event, unique per provider event id, is the second guard. **Until Part 2 merges:** the class stays deferred (markers keep a null `expires_at`, nothing purged). Owner: the lead.
+
+### G-CON-010-1 Who in a contractor company reads the payout report (lead item, with OD-W6-20; raised by the FIX-CON-010 plan, D-2)
+
+Not a founder decision yet. The Contractor App Specification section 17 asks that "financial reports require appropriate role" without naming it, and the company has two partner roles only (`contractor_admin`, `technician`). **Now (fails closed):** `contractor.payout-report.read` is held by `contractor_admin` only; the amount shown is each payout's own amount, with no adjustment applied; the answer is all or nothing (amounts and statuses together), and a technician sees only their own jobs' statuses on `/earnings` (FIX-TECH-013). **Open:** whether an office or finance role should read the report, and whether a member without it should see statuses without amounts; either is a role or permission change (a migration, ADR-0012 R17) and a product decision. Owner: the lead, the founder if a new role is wanted.
+
+### G-CON-010-2 The payout report's export is logged by the client only (lead item; raised by the FIX-CON-010 plan, D-12)
+
+Not a founder decision. The specification asks that "download/export actions should be logged where appropriate" (section 17). **Now:** the CSV is built in the browser from the current answer; the client reports `payout_report_exported` (name only) and the server's read is not audited (no partner read is). **Remedy, if the lead wants a server record:** an audit row per `listContractorPayouts` read (the FIX-PLAT-009 staff-read pattern), or a server export route that audits; neither changes what the company sees. Owner: the lead.
 
 ## 3. Carried from earlier waves (references only; each stays open in its own register)
 
