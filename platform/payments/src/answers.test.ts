@@ -114,9 +114,31 @@ describe('the other answers', () => {
         kind: 'PROVIDER_HOSTED_FIELDS',
         entryReference: 'seti_1',
         clientToken: 'seti_1_token_abc',
+        accountReference: null,
         expiresAt: AT,
       }).kind,
     ).toBe('PROVIDER_HOSTED_FIELDS');
+    // G-COM-002-1 (ADR-0021 SC-2 A): the account the entry belongs to is stated, or null
+    expect(
+      readPaymentEntry({
+        kind: 'PROVIDER_HOSTED_FIELDS',
+        entryReference: 'acct_1/seti_1',
+        clientToken: 'seti_1_secret_abc',
+        accountReference: 'acct_1',
+        expiresAt: AT,
+      }),
+    ).toMatchObject({ accountReference: 'acct_1', clientToken: 'seti_1_secret_abc' });
+    for (const accountReference of [undefined, '', 'acct with space', 7]) {
+      invalid(() =>
+        readPaymentEntry({
+          kind: 'PROVIDER_HOSTED_FIELDS',
+          entryReference: 'seti_1',
+          clientToken: 'seti_1_token_abc',
+          ...(accountReference === undefined ? {} : { accountReference }),
+          expiresAt: AT,
+        }),
+      );
+    }
     for (const url of [
       'http://pay.provider.example/',
       'https://user:pass@pay.provider.example/',

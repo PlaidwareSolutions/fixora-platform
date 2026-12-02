@@ -11,6 +11,7 @@ import {
   allPages,
   batchable,
   ciState,
+  newestRun,
   decide,
   gitHub,
   isMovedRefusal,
@@ -762,6 +763,53 @@ describe('batches', () => {
     assert.deepEqual([invalid.type, invalid.number], ['drop-batch', 95]);
   });
 
+  test('a batch whose CI failed on its first attempt has its failed jobs re-run once, then is failed', async () => {
+    const entries = [green(1, A), green(2, B)];
+    const failed = (attempt) => batch({ ci: 'failure', ciRun: { id: 777, attempt } });
+    const first = decide(state(entries, { batches: [failed(1)] }));
+    assert.deepEqual([first.type, first.number, first.runId], ['rerun-batch', 90, 777]);
+    assert.equal(decide(state(entries, { batches: [failed(2)] })).type, 'fail-batch');
+    assert.deepEqual(newestRun([{ id: 5, run_attempt: 2 }, { id: 9 }]), { id: 9, attempt: 1 });
+    assert.equal(newestRun([]), null);
+
+    const ok = fakeClient({ 'POST actions/runs/777/rerun-failed-jobs': 201 });
+    const log = await advance(ok, {
+      read: reader(entries, { batches: [failed(1)] }),
+      sleep: noSleep,
+    });
+    assert.deepEqual(writes(ok), ['POST actions/runs/777/rerun-failed-jobs']);
+    assert.match(log.at(-1), /re-ran the failed jobs/);
+
+    const transient = fakeClient({ 'POST actions/runs/777/rerun-failed-jobs': 503 });
+    await advance(transient, { read: reader(entries, { batches: [failed(1)] }), sleep: noSleep });
+    assert.deepEqual(writes(transient), ['POST actions/runs/777/rerun-failed-jobs']);
+
+    // refused because an earlier run of the queue already started the re-run: wait, close nothing
+    const under = fakeClient(
+      { 'POST actions/runs/777/rerun-failed-jobs': 403 },
+      { 'actions/runs/777': { status: 'queued', run_attempt: 2 } },
+    );
+    await advance(under, { read: reader(entries, { batches: [failed(1)] }), sleep: noSleep });
+    assert.deepEqual(writes(under), ['POST actions/runs/777/rerun-failed-jobs']);
+
+    // refused outright (a token without Actions write): the batch is failed as before
+    const refused = fakeClient(
+      { 'POST actions/runs/777/rerun-failed-jobs': 403 },
+      { 'actions/runs/777': { status: 'completed', run_attempt: 1 }, 'pulls/90': { body: 'b' } },
+    );
+    let reads = 0;
+    await advance(refused, {
+      read: async () => state(entries, { batches: (reads += 1) === 1 ? [failed(1)] : [] }),
+      sleep: noSleep,
+    });
+    assert.deepEqual(writes(refused).slice(0, 4), [
+      'POST actions/runs/777/rerun-failed-jobs',
+      'PATCH pulls/90',
+      'POST issues/90/comments',
+      'DELETE git/refs/heads/merge-queue/batch-1-2',
+    ]);
+  });
+
   test('a batch is not merged when main moved after the read, and a refusal retries or fails it', async () => {
     const moved = fakeClient({}, { 'branches/main': { commit: { sha: 'n'.repeat(40) } } });
     await advance(moved, {
@@ -899,6 +947,7 @@ describe('batches', () => {
       { number: 2, headSha: B },
     ]);
     assert.equal(read.batches[0].ci, 'pending');
+    assert.deepEqual(read.batches[0].ciRun, { id: 6, attempt: 1 });
     assert.equal(read.failedBatch.failed, true);
     assert.equal(read.main, 'success');
   });

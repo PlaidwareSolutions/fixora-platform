@@ -433,6 +433,68 @@ describe('FIX-SVC-002: the commands and queries on real PostgreSQL', () => {
       });
     });
 
+    test('FIX-TECH-022 D-3: GetWorkTasks lists every task and states what RecordWorkTask accepts now, under which version', async () => {
+      fresh();
+      const party = seedAssignment(world, { appointmentState: 'ARRIVED' });
+      const tech = { kind: 'TECHNICIAN' as const, userId: party.technicianUserId };
+      const staff = { kind: 'STAFF' as const, userId: STAFF };
+      const household = { kind: 'HOMEOWNER' as const, userId: party.homeownerUserId };
+      const id = (await create(party)).aggregateId;
+      await inTx((tx) => app.commands.acceptWorkOrder(tx, asTech(party, id)));
+      // before work starts: nothing may be recorded, no version is named
+      expect(await app.queries.getWorkTasks(tech, id)).toEqual({
+        work_order_id: id,
+        tasks: [],
+        work_order_version: (await app.queries.getWorkOrder(tech, id)).version,
+        can_record_task: false,
+        scope_version_id: null,
+      });
+      await inTx((tx) =>
+        app.commands.confirmScope(
+          tx,
+          asTech(party, id, { workDescription: 'Clear the drain.', price: TEST_PRICE }),
+        ),
+      );
+      await inTx((tx) => app.commands.startWork(tx, asTech(party, id)));
+      const open = await app.queries.getWorkTasks(tech, id);
+      const current = await app.queries.getCurrentScope(tech, id);
+      expect(open).toMatchObject({ tasks: [], can_record_task: true });
+      // the version named is the one the command takes: recording under it is accepted
+      expect(current.current).not.toBeNull();
+      expect(open.scope_version_id).toBe(current.current?.id);
+      const first = await inTx((tx) =>
+        app.commands.recordWorkTask(
+          tx,
+          asTech(party, id, {
+            scopeVersionId: open.scope_version_id,
+            description: 'Cleared the trap.',
+            completedAt: new Date(),
+          }),
+        ),
+      );
+      const one = await app.queries.getWorkTasks(tech, id);
+      expect(one.tasks).toEqual([first.data.work_task]);
+      expect(one.work_order_version).toBe(first.data.work_order.version);
+      expect(one.scope_version_id).toBe(open.scope_version_id);
+      // staff (no route reaches this query; the domain answers like the sibling reads): the tasks, no offer
+      expect(await app.queries.getWorkTasks(staff, id)).toMatchObject({
+        tasks: one.tasks,
+        can_record_task: false,
+        scope_version_id: null,
+      });
+      // a household viewer is refused as a non-participant (plan D-3)
+      expect(await codeOf(app.queries.getWorkTasks(household, id))).toBe(
+        'SERVICE_ACTOR_NOT_PERMITTED',
+      );
+      // a pending change stops all work (invariant 3): listed, nothing offered, no version named
+      await pendingChange(party, id);
+      expect(await app.queries.getWorkTasks(tech, id)).toMatchObject({
+        tasks: one.tasks,
+        can_record_task: false,
+        scope_version_id: null,
+      });
+    });
+
     test('bad input is a 400 naming the field, never a 500 from the repository', async () => {
       fresh();
       const party = seedAssignment(world);

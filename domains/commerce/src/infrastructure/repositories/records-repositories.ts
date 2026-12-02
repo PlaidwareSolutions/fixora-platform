@@ -740,12 +740,14 @@ export function createProviderEventRepository(): ProviderEventRepository {
 
 // customer payment profile reference ------------------------------------------------------------
 
-const PROFILE_COLUMNS = 'id, payer_user_id, provider, provider_customer_reference, created_at';
+const PROFILE_COLUMNS =
+  'id, payer_user_id, provider, payee_organization_id, provider_customer_reference, created_at';
 
 interface ProfileRow extends QueryRow {
   readonly id: string;
   readonly payer_user_id: string;
   readonly provider: string;
+  readonly payee_organization_id: string;
   readonly provider_customer_reference: string;
   readonly created_at: Date;
 }
@@ -755,6 +757,7 @@ const toProfile = (row: ProfileRow): CustomerPaymentProfileReference =>
     id: row.id,
     payerUserId: row.payer_user_id,
     provider: row.provider,
+    payeeOrganizationId: row.payee_organization_id,
     providerCustomerReference: row.provider_customer_reference,
     createdAt: row.created_at,
   });
@@ -770,6 +773,12 @@ export function createCustomerPaymentProfileRepository(): CustomerPaymentProfile
       assertThat(isUuid(input.payerUserId), operation, 'payerUserId', 'a lowercase uuid');
       assertThat(isProvider(input.provider), operation, 'provider', 'a provider key');
       assertThat(
+        isUuid(input.payeeOrganizationId),
+        operation,
+        'payeeOrganizationId',
+        'a lowercase uuid',
+      );
+      assertThat(
         isProviderReference(input.providerCustomerReference),
         operation,
         'providerCustomerReference',
@@ -779,23 +788,30 @@ export function createCustomerPaymentProfileRepository(): CustomerPaymentProfile
         tx,
         operation,
         `INSERT INTO commerce.customer_payment_profile_references
-           (id, payer_user_id, provider, provider_customer_reference)
-         VALUES ($1, $2, $3, $4) RETURNING ${PROFILE_COLUMNS}`,
-        [id, input.payerUserId, input.provider, input.providerCustomerReference],
+           (id, payer_user_id, provider, payee_organization_id, provider_customer_reference)
+         VALUES ($1, $2, $3, $4, $5) RETURNING ${PROFILE_COLUMNS}`,
+        [
+          id,
+          input.payerUserId,
+          input.provider,
+          input.payeeOrganizationId,
+          input.providerCustomerReference,
+        ],
       );
       return toProfile(row);
     },
 
-    async loadProfileReference(tx: Transaction, payerUserId, provider) {
+    async loadProfileReference(tx: Transaction, payerUserId, provider, payeeOrganizationId) {
       const operation = 'loadProfileReference';
       assertTransaction(tx, operation);
       assertThat(isUuid(payerUserId), operation, 'payerUserId', 'a lowercase uuid');
       assertThat(isProvider(provider), operation, 'provider', 'a provider key');
+      assertThat(isUuid(payeeOrganizationId), operation, 'payeeOrganizationId', 'a lowercase uuid');
       const row = (
         await tx.query<ProfileRow>(
           `SELECT ${PROFILE_COLUMNS} FROM commerce.customer_payment_profile_references
-           WHERE payer_user_id = $1 AND provider = $2`,
-          [payerUserId, provider],
+           WHERE payer_user_id = $1 AND provider = $2 AND payee_organization_id = $3`,
+          [payerUserId, provider, payeeOrganizationId],
         )
       ).rows[0];
       return row === undefined ? undefined : toProfile(row);

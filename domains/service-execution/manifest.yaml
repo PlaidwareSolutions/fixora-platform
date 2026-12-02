@@ -73,6 +73,8 @@ operations:
     - ListRefusedCompletions
     # Amendment 2026-11-29 (FIX-HO-014 Part 3): the staff list of the open homeowner statements
     - ListOpenCustomerConcerns
+    # Amendment 2026-12-02 (FIX-TECH-022 D-3): the technician's read of the work tasks
+    - GetWorkTasks
   # Section 16
   jobs:
     - CompletionEvidenceValidation

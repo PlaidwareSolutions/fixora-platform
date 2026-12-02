@@ -25,6 +25,7 @@ import {
 import { clearActionIntentsOnSignOut } from './action-intents';
 import { clearFindingIntentsOnSignOut } from './finding-intents';
 import { clearPartIntentsOnSignOut } from './part-intents';
+import { clearTaskIntentsOnSignOut } from './task-intents';
 import { clearScopeChangeIntentsOnSignOut } from './scope-change-intents';
 import { clearScopeIntentsOnSignOut } from './scope-intents';
 import { type NoticeName, type NoticeStore, createNoticeStore } from './notices';
@@ -114,6 +115,8 @@ function build(settings: ClientSettings): AppServices {
   clearScopeChangeIntentsOnSignOut(session);
   // FIX-TECH-011 D-6 (OD-W5-12 option A): and so do its part sends
   clearPartIntentsOnSignOut(session);
+  // FIX-TECH-022 D-6 (OD-W5-12 option A): and so do its task sends
+  clearTaskIntentsOnSignOut(session);
   // FIX-TECH-OWNER-BIND: and so do the appointment, availability, profile and visit-time sends and
   // the offer responses (both stores are owner-bound as well)
   clearActionIntentsOnSignOut(session);

@@ -345,6 +345,8 @@ describe('FIX-SVC-005: the command-level authorization matrix (21 commands, 10 q
     'getScopeHistory',
     'getTechnicianFindings',
     'getInstalledParts',
+    // FIX-TECH-022 D-3
+    'getWorkTasks',
     'getCompletionEvidence',
     'getServiceOutcome',
     'getCustomerApprovalStatus',
@@ -912,6 +914,7 @@ describe('FIX-SVC-005: the command-level authorization matrix (21 commands, 10 q
       'getScopeHistory',
       'getTechnicianFindings',
       'getInstalledParts',
+      'getWorkTasks',
       'getCompletionEvidence',
       'getServiceOutcome',
       'getCustomerApprovalStatus',
@@ -922,6 +925,8 @@ describe('FIX-SVC-005: the command-level authorization matrix (21 commands, 10 q
     const HOMEOWNER_REFUSED = new Set([
       'getTechnicianFindings',
       'getInstalledParts',
+      // FIX-TECH-022 D-3: no household task view is asked for
+      'getWorkTasks',
       'getCompletionEvidence',
     ]);
 

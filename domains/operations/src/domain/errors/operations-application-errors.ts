@@ -79,6 +79,21 @@ export const OPERATIONS_QUEUE_NOT_FOUND = defineError({
   owner: OWNER,
 });
 
+/**
+ * FIX-OPSW-003 D-2 (OD-W8-06 A): a search by a key the caller may not use. `details.key` is
+ * `unsupported` (not an identifier or an email) or `email_not_permitted` (an email from a caller
+ * without `user.find-by-email`); the text is never echoed.
+ */
+export const OPERATIONS_SEARCH_KEY_REFUSED = defineError({
+  code: 'OPERATIONS_SEARCH_KEY_REFUSED',
+  category: 'VALIDATION',
+  status: 400,
+  retryable: false,
+  message: 'Search by this key is not allowed.',
+  owner: 'FIX-OPSW-003',
+  description: 'details.key is unsupported or email_not_permitted; nothing was searched.',
+});
+
 export const OPERATIONS_APPLICATION_ERRORS = Object.freeze([
   OPERATIONS_REQUEST_INVALID,
   OPERATIONS_CASE_KIND_UNKNOWN,
@@ -87,4 +102,5 @@ export const OPERATIONS_APPLICATION_ERRORS = Object.freeze([
   OPERATIONS_CASE_MOVE_NOT_ALLOWED,
   OPERATIONS_CASE_DUPLICATE,
   OPERATIONS_QUEUE_NOT_FOUND,
+  OPERATIONS_SEARCH_KEY_REFUSED,
 ]);

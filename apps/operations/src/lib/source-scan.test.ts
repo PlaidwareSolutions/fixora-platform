@@ -117,7 +117,7 @@ describe('source scans', () => {
     expect(loose).toEqual([]);
   });
 
-  it('calls exactly the operations of the shell, the review screens, (FIX-OPSW-007) the credential review screens, (FIX-OPSW-006) the dispatch screens and (FIX-OPSW-002) the queue screens, only from lib/ (AC-11; the admission check reads the queue, FIX-SEC-004 D7)', () => {
+  it('calls exactly the operations of the shell, the review screens, (FIX-OPSW-007) the credential review screens, (FIX-OPSW-006) the dispatch screens, (FIX-OPSW-002) the queue screens, (FIX-OPSW-010) the case workspace and (FIX-OPSW-011) the service-exception lists and (FIX-OPSW-003) the search, only from lib/ (AC-11; the admission check reads the queue, FIX-SEC-004 D7)', () => {
     const calls = SOURCES.flatMap(({ path, text }) =>
       [...text.matchAll(/\.call\(\s*'([A-Za-z]+)'/g)].map((m) => `${path}:${m[1] ?? ''}`),
     ).sort();
@@ -145,6 +145,19 @@ describe('source scans', () => {
     const queues = ['assignOpsCase', 'listOpsQueueCases', 'listOpsQueues'].map(
       (operation) => `lib/queues/queues-api.ts:${operation}`,
     );
+    const cases = [
+      'addOpsCaseNote',
+      'assignOpsCase',
+      'authorizeOpsManualAction',
+      'closeOpsCase',
+      'escalateOpsCase',
+      'executeOpsManualAction',
+      'getOpsCase',
+      'getOpsCaseManualActions',
+      'listUsers',
+      'proposeOpsManualAction',
+      'resolveOpsCase',
+    ].map((operation) => `lib/cases/case-api.ts:${operation}`);
     const dispatch = [
       'assignTechnician',
       'escalateManualDispatch',
@@ -156,6 +169,14 @@ describe('source scans', () => {
       'startMatching',
       'takeOverServiceRequest',
     ].map((operation) => `lib/dispatch/dispatch-api.ts:${operation}`);
+    // FIX-OPSW-011 Part 2: the service-exception lists, reads only
+    const exceptions = [
+      'listEndedAssignmentWorkOrders',
+      'listJobFailures',
+      'listNeedsPersonRecords',
+      'listRefusedCompletions',
+      'listUnconfirmedRejectionPaths',
+    ].map((operation) => `lib/exceptions/exceptions-api.ts:${operation}`);
     expect(calls).toEqual(
       [
         'lib/load-access.ts:getCurrentUserContext',
@@ -173,6 +194,10 @@ describe('source scans', () => {
         ...credentials,
         ...dispatch,
         ...queues,
+        ...cases,
+        ...exceptions,
+        // FIX-OPSW-003: the operational search, one POST read
+        'lib/search/search-api.ts:searchOperationalEntities',
       ].sort(),
     );
   });
@@ -234,11 +259,26 @@ describe('source scans', () => {
   });
 
   it('holds no role name: who is staff comes from the server, as a permission', () => {
-    expect(
-      hits(
-        /platform_admin|ops_agent|ai_reviewer|finance_operator|market_admin|risk_claims_operator|homeowner/i,
-      ),
-    ).toEqual([]);
+    const roleName =
+      /platform_admin|ops_agent|ai_reviewer|finance_operator|market_admin|risk_claims_operator|homeowner/i;
+    // FIX-OPSW-010 D-2 (G-OPS-002-3 A): the assignee picker's read filter, the one exception. It
+    // decides which users the picker lists, never what anyone may do; `seed.contract.test.ts` ties it
+    // to the roles the seed grants the case keys.
+    // FIX-OPSW-011: Service Execution's close reason `HOMEOWNER_CANCELLED_MID_VISIT` is a reason
+    // code, not a role; its one line is the other allowed match.
+    expect(hits(roleName).sort()).toEqual(['lib/cases/case-api.ts', 'lib/reason-codes.ts']);
+    const linesOf = (path: string): string[] =>
+      (SOURCES.find((source) => source.path === path)?.text ?? '')
+        .replace(/\/\*[\s\S]*?\*\//g, '')
+        .split('\n')
+        .filter((line) => roleName.test(line))
+        .map((line) => line.trim());
+    expect(linesOf('lib/cases/case-api.ts')).toEqual([
+      "export const PICKER_ROLE_KEYS = Object.freeze(['ops_agent', 'platform_admin'] as const);",
+    ]);
+    expect(linesOf('lib/reason-codes.ts')).toEqual([
+      "option('HOMEOWNER_CANCELLED_MID_VISIT', 'Homeowner cancelled mid-visit'),",
+    ]);
   });
 
   it('names no vendor outside the composition and configuration modules', () => {

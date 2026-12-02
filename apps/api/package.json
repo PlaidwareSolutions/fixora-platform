@@ -43,6 +43,7 @@
     "@fixora/platform-observability": "workspace:*",
     "@fixora/platform-outbox": "workspace:*",
     "@fixora/platform-payments": "workspace:*",
+    "@fixora/platform-payments-stripe": "workspace:*",
     "@fixora/platform-policy": "workspace:*",
     "@fixora/platform-realtime": "workspace:*",
     "@fixora/platform-security": "workspace:*",

@@ -76,6 +76,7 @@ function stores(
     scope: none,
     scopeChange: none,
     part: none,
+    task: none,
     action: createActionIntentStore(storage, { now, generateId: ids() }),
     offer: createIntentStore(storage, { now, generateId: ids() }),
     ...over,

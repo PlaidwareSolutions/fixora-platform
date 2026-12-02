@@ -109,7 +109,10 @@ their heads and the `main` it was built on. CI runs once on that pull request.
   a minute for that, then removes each label and comments. It never closes a member: one GitHub has
   not marked merged yet gets a note saying where it landed, and one pushed to after the batch was
   read gets a note that its newer commits did not land and need the label again.
-- **Failed** (any failure, including a migration number two members both took): the queue closes it,
+- **Failed once** (amended 2026-12-02): when the batch's first CI attempt fails, the queue re-runs
+  its failed jobs once (`rerun-failed-jobs`, needs Actions write on the token) and waits. A refusal
+  of that re-run fails the batch as below.
+- **Failed** (after that one re-run; any failure, including a migration number two members both took): the queue closes it,
   records the failure in its body, and its members go one at a time (steps 1 to 5) until each has
   merged, been ejected or been pushed to. One at a time finds the culprit: the first member is
   tested alone on `main`, and a later one is tested on the `main` that holds the earlier ones, so a
@@ -158,7 +161,8 @@ with it the deploy).
      `fixora-platform`. Expiration: 90 days (or your choice; the queue stops, harmlessly, when it
      expires).
    - Repository permissions: **Contents** read and write, **Pull requests** read and write,
-     **Issues** read and write, **Workflows** read and write, **Actions** read (Metadata read is
+     **Issues** read and write, **Workflows** read and write, **Actions** read and write (the write lets the queue re-run a
+     failed batch's failed jobs once; owner granted it 2026-12-02. Metadata read is
      automatic). Workflows is needed because GitHub refuses a token without it any merge that adds
      or changes a file under `.github/workflows/`, including merging `main` into a branch.
 2. The repository, **Settings**, **Secrets and variables**, **Actions**, **New repository secret**:

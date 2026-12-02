@@ -144,7 +144,7 @@ Run on `req/FIX-VS-006-part1` against PostgreSQL (database `fixora_vs006`) and R
 ### 10.4 Findings (not fixed here)
 
 - **G-P2a-2: the homeowner never sees a price on the change page.** Section 8 item 2 reads "the homeowner sees both prices and approves". Since G-VS-005-1 (adopted provisionally 2026-12-01) every scope version, the changed one included, carries the technician's price, and the server serves both prices to the creator (`getCustomerApprovalStatus`), but the FIX-HO-012 screen drops them by design (no price was decided for the homeowner when it was built). The journey asserts the page shows no amount. For the owner: either item 2 drops "both prices" (the homeowner approves the words; the prices stay test data the technician sees), or a homeowner price display is decided and built before Part 2b. Nothing invented here.
-- G-P2a-1 (FIX-VS-005 plan 10.4): no task screen; the task after the approval and the refused one under V1 go through the route.
+- G-P2a-1 (FIX-VS-005 plan 10.4): no task screen; the task after the approval and the refused one under V1 go through the route. Decided 2026-12-02: FIX-TECH-022 (pull request #631) adds the task screen; on Staging (Part 2b) the task after the approval is recorded on it under V2, and the refusal under V1 stays a route call (the screen sends only the scope version the server names).
 
 ### 10.5 Completion record (Part 2a)
 

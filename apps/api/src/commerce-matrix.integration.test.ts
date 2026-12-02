@@ -27,8 +27,8 @@ import { type Company, type Person, SupplyWorld } from './test-support/supply-wo
  * FIX-COM-005 Part 1 (plan D-1 to D-7, D-11, D-12; section 3): every Commerce route against every
  * actor kind over the real HTTP pipeline, the real PostgreSQL, the real Customer & Identity
  * `Authorizer` with the migrated seeds, the real Service Execution, Fulfillment, Supply and Trust &
- * Risk reads, and the scripted payment provider. One row per route (16; FIX-TECH-013 added the
- * technician's earnings read, FIX-CON-010 the company's payout report). Every actor kind meets every
+ * Risk reads, and the scripted payment provider. One row per route (17; FIX-TECH-013 added the
+ * technician's earnings read, G-COM-002-1 the payer's card entry, FIX-CON-010 the company's payout report). Every actor kind meets every
  * route: the row names who is ALLOWED and what an allowed call answers; every other kind is DENIED
  * (401 anonymous, the staff session codes on the staff rows, 401 `AUTH_RECENT_SIGN_IN_REQUIRED` for
  * a stale sign-in on a recent-sign-in row, otherwise the one non-participant answer) and no denial
@@ -147,7 +147,7 @@ const answer = (r: CallResult) =>
     r.headers.get('idempotency-replayed'),
   ]);
 
-describe('FIX-COM-005 the Commerce authorization matrix (16 routes x 16 actor kinds)', () => {
+describe('FIX-COM-005 the Commerce authorization matrix (17 routes x 16 actor kinds)', () => {
   let api: IdentityApi | undefined;
   const a = (): IdentityApi => {
     if (api === undefined) throw new Error('api not started');
@@ -200,11 +200,12 @@ describe('FIX-COM-005 the Commerce authorization matrix (16 routes x 16 actor ki
     const property = await createPropertyCall(a(), owner.principal, owner.householdId);
     propertyId = String(property.data.property_id);
     await grantHousehold(a(), propertyId, owner.householdId);
-    // the payer's customer reference at the provider (G-COM-002-1: no command creates one yet)
+    // the payer's customer reference on the payee's provider account (G-COM-002-1; ADR-0021 SC-2
+    // A), recorded directly: PreparePaymentEntry reuses it, so its row asks for an entry only
     await sql(
-      `INSERT INTO commerce.customer_payment_profile_references (payer_user_id, provider, provider_customer_reference)
-       VALUES ($1, $2, 'cus_fixture_matrix')`,
-      [owner.userId, fake.providers.provider],
+      `INSERT INTO commerce.customer_payment_profile_references (payer_user_id, provider, payee_organization_id, provider_customer_reference)
+       VALUES ($1, $2, $3, 'cus_fixture_matrix')`,
+      [owner.userId, fake.providers.provider, company.id],
     );
     const opsAgent = await world.user();
     await sql(
@@ -394,6 +395,8 @@ describe('FIX-COM-005 the Commerce authorization matrix (16 routes x 16 actor ki
       'platform_fees',
       'provider_call_intents',
       'reconciliation_items',
+      // G-COM-002-1: the asks of the payer's customer reference
+      'customer_reference_intents',
     ]) {
       children.push(
         await sql(`SELECT * FROM commerce.${table} WHERE payment_id = ANY($1::uuid[]) ORDER BY 1`, [
@@ -476,6 +479,17 @@ describe('FIX-COM-005 the Commerce authorization matrix (16 routes x 16 actor ki
       path: (s) => `/payments/${s.paymentId}/authorize`,
       body: (s) => ({ ...versioned(s), payment_method_reference: 'pm_test_matrix' }),
       allow: { who: ['payer'], status: 202 },
+    },
+    {
+      // G-COM-002-1 (plan D-6): card entry, on the authorize key, the payer with a recent sign-in
+      operationId: 'preparePaymentEntry',
+      permission: 'payment.authorize',
+      staff: false,
+      method: 'POST',
+      recent: true,
+      stage: 'CREATED',
+      path: (s) => `/payments/${s.paymentId}/payment-entry`,
+      allow: { who: ['payer'], status: 201 },
     },
     {
       operationId: 'adjustAuthorization',
@@ -640,9 +654,9 @@ describe('FIX-COM-005 the Commerce authorization matrix (16 routes x 16 actor ki
     return forbiddenReference;
   };
 
-  test('the inventory: the matrix covers exactly the 16 Commerce routes, each with the permission it declares; the staff rows are exactly the /manage ones', () => {
+  test('the inventory: the matrix covers exactly the 17 Commerce routes, each with the permission it declares; the staff rows are exactly the /manage ones', () => {
     const routes = commerceRoutes(stubCommerceRoutes());
-    expect(ROWS).toHaveLength(16);
+    expect(ROWS).toHaveLength(17);
     expect(new Map(ROWS.map((r) => [r.operationId, r.permission]))).toEqual(
       new Map(
         routes.map((r) => [
@@ -701,6 +715,17 @@ describe('FIX-COM-005 the Commerce authorization matrix (16 routes x 16 actor ki
       // then each allowed kind, on a fresh fixture of its own
       for (const kind of row.allow.who) {
         const fresh = kind === row.allow.who[0] ? s : await seed(row.stage);
+        if (row.operationId === 'preparePaymentEntry') {
+          fake.scripts.createPaymentEntry.script(
+            succeed({
+              kind: 'PROVIDER_HOSTED_FIELDS',
+              entryReference: `seti_${randomUUID().slice(0, 8)}`,
+              clientToken: 'seti_matrix_secret',
+              accountReference: 'acct_matrix',
+              expiresAt: new Date(Date.now() + 1_800_000),
+            }),
+          );
+        }
         if (row.operationId === 'authorizePayment') {
           fake.scripts.authorize.script(
             succeed({

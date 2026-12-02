@@ -1,0 +1,53 @@
+# @fixora/platform-payments-stripe
+
+The Stripe Connect adapter of the payments ports (FIX-COM-006 Part 2; ADR-0021). Server-only. The
+only module of the repository that imports the Stripe server SDK (`src/transport.ts`,
+`ARCH_VENDOR_SDK_SINGLE_MODULE`). Logs nothing.
+
+| Export                                                                   | What it is                                                                                                         |
+| ------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------ |
+| `createStripePaymentProviders`                                           | `PaymentGateway` and `MarketplacePayoutProvider` over direct charges with an application fee (SC-2 option A)       |
+| `composeStripePaymentPorts`                                              | what a deployable composes: onboarding and payouts withheld by code (P2-O4, G-COM-002-8)                           |
+| `createStripeWebhookVerifier`                                            | the `Stripe-Signature` verifier in Fixora code (`hmacSha256`, `signaturesEqual`, 300 s) and the SC-6 event mapping |
+| `paymentsSection`, `paymentApiSettingsFrom`, `paymentWorkerSettingsFrom` | the `payments` configuration section; live keys refused in every environment until OD-W6-09 is lifted              |
+
+## What it does and never does
+
+- Every object of a payment is created on the payee's connected account; references are composites
+  `acct_…/<id>`.
+- Every mutating call sends `Idempotency-Key: fixora.v1.<operation>.<operationId>` and
+  `metadata.fixora_operation_id`. The SDK never retries (`maxNetworkRetries: 0`); a request times out
+  after 30 s, and a test holds two requests plus a 30 s margin below the 120 s provider-call lease.
+- Amounts are minor units on both sides (USD only); nothing is scaled or rounded.
+- It never computes a fee: the platform fee comes from Commerce's active `commerce.platform-fee`
+  version; refunds always set `refund_application_fee` so Stripe returns the fee in proportion.
+- It has no call that writes a dispute (SC-11).
+- No Stripe message, request id or key is put in a failure; only the static labels.
+
+## Withheld until decided (fail closed, nothing sent)
+
+- `capture` without `platformFee`, `createCustomerReference` without `payeeReference`, and a status
+  read by operation id without `accountReference` (the port on `main` lacks them; see the plan).
+- `onboardPayee` until the connected-account configuration is decided (P2-O4).
+- `createPayout` and `getPayoutStatus` until G-COM-002-8.
+
+## Configuration (`payments`)
+
+| Key                       | Service                       | Kind                                               |
+| ------------------------- | ----------------------------- | -------------------------------------------------- |
+| `PAYMENT_PROVIDER`        | `fixora-api`, `fixora-worker` | manifest value, `unselected` (default) or `stripe` |
+| `PAYMENT_PROVIDER_SECRET` | `fixora-api`, `fixora-worker` | sealed; a test restricted key `rk_test_…`          |
+| `PAYMENT_WEBHOOK_SECRET`  | `fixora-api`                  | sealed; the endpoint's `whsec_…`                   |
+| `PAYMENT_PUBLISHABLE_KEY` | `fixora-api`                  | sealed name, not a secret; `pk_test_…`             |
+
+## Sandbox smoke run (manual, never in CI)
+
+```sh
+pnpm --filter @fixora/platform-payments-stripe build
+STRIPE_SMOKE_SECRET_KEY=… STRIPE_SMOKE_WEBHOOK_SECRET=… \
+  pnpm --filter @fixora/platform-payments-stripe smoke --require-credentials
+```
+
+Without both variables it prints `SKIPPED` (and fails with `--require-credentials`). Optional:
+`STRIPE_SMOKE_CONNECTED_ACCOUNT`, an onboarded test connected account, without which the payment
+steps are recorded as skipped. The printed record has step names, outcomes and timings only.
