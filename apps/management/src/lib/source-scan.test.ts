@@ -153,6 +153,8 @@ describe('source scans', () => {
         'lib/ai/ai-api.ts:proposeAiRollout',
         'lib/ai/ai-api.ts:approveAiRollout',
         'lib/ai/ai-api.ts:declineAiRollout',
+        'lib/ai/ai-api.ts:getModelEvaluationAgreement',
+        'lib/ai/ai-api.ts:getAiCost',
         // FIX-MGMT-010: the campaign screens
         'lib/campaigns/campaigns-api.ts:listCampaigns',
         'lib/campaigns/campaigns-api.ts:listAudiences',

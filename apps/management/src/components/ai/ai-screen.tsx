@@ -6,6 +6,7 @@ import { useEffect, useState } from 'react';
 
 import { holds } from '../../lib/access';
 import { type AiView, readAi } from '../../lib/ai/ai-api';
+import { EVIDENCE_STANDING_TEXT, unreadStates } from '../../lib/ai/evidence';
 import { type AiRefusal, aiCopy } from '../../lib/ai/refusals';
 import {
   AI_ROLLOUT_DECIDE_PERMISSION,
@@ -26,6 +27,7 @@ import { useShell } from '../../lib/shell-context';
 import type { Outcome } from '../common/command';
 import { NotForRealData } from '../common/not-for-real-data';
 import { RefusalNotice } from '../common/refusal-notice';
+import { AgreementView, CostView } from './ai-evidence';
 import {
   type AiFormContext,
   AiOutcomeView,
@@ -42,7 +44,9 @@ import {
  * analysis runs as, the proposal waiting for a second person, the rollout history, and the governed
  * commands over the eight FIX-DIAG-011 routes. The screen offers a prompt or rule change and a
  * rollback; it holds no control for the model that runs, the provider or the switch-off (AC-3).
- * Evaluation and cost evidence are not shown: no read of them exists yet (gap G-MGMT-007-1).
+ * Part 2 adds the evidence beside the sets: the evaluation figures of the set that runs and of the
+ * proposal waiting (FIX-INT-006) and the month's recorded AI cost beside the monthly ceiling
+ * (FIX-DIAG-012), each as the server answers it. The ceiling is monitored: no control changes it.
  */
 
 const REPORT = Object.freeze({ name: 'ai_load_failed', route: '/manage/ai' });
@@ -94,6 +98,13 @@ function Pending({
       </dl>
       <h3>Proposed versions</h3>
       <SetView set={rollout} view={view} testId="pending-set" />
+      {view.evidence.pending === undefined ? null : (
+        <AgreementView
+          evidence={view.evidence.pending}
+          of="the proposed versions"
+          testId="pending-agreement"
+        />
+      )}
       {current ? null : (
         <p className="notice" data-testid="pending-stale">
           The versions that run changed since this was proposed: it can no longer be approved.
@@ -202,6 +213,20 @@ export function AiScreen() {
     reporter.report({ kind: 'funnel', name: 'ai_opened', route: '/manage/ai' });
   }, [reporter]);
   useReadWhenActionsReturn(shell.actionsAllowed, refresh);
+  // an evidence read that failed does not fail the screen, so it is reported here (Part 2, D-19)
+  const evidence = state.phase === 'ready' ? state.data.evidence : undefined;
+  useEffect(() => {
+    if (evidence === undefined) return;
+    for (const unread of unreadStates(evidence)) {
+      reporter.report({
+        kind: 'error',
+        name: 'ai_evidence_unread',
+        route: '/manage/ai',
+        state: unread.state,
+        ...(unread.reference === undefined ? {} : { correlationId: unread.reference }),
+      });
+    }
+  }, [evidence, reporter]);
 
   const readRefusal =
     state.phase === 'failed' ? state.refusal : state.phase === 'ready' ? state.stale : undefined;
@@ -261,10 +286,8 @@ export function AiScreen() {
         approval cannot be recorded yet, so the server refuses a model switch. Switching the
         analysis off: that is the service&rsquo;s own configuration.
       </p>
-      <p className="notice" data-testid="no-evidence">
-        Evaluation results and the cost against the monthly ceiling are not shown yet: no read of
-        them exists. A proposal carries a reference to the evidence, which the approver reads where
-        it is kept.
+      <p className="notice" data-testid="evidence-note">
+        {EVIDENCE_STANDING_TEXT}
       </p>
       {outcome === undefined ? null : <AiOutcomeView outcome={outcome} />}
       <p>
@@ -311,6 +334,13 @@ export function AiScreen() {
             ) : (
               <>
                 <SetView set={active} view={view} testId="active-set" />
+                {view.evidence.active === undefined ? null : (
+                  <AgreementView
+                    evidence={view.evidence.active}
+                    of="the versions running now"
+                    testId="active-agreement"
+                  />
+                )}
                 <p data-testid="active-since">
                   Since {at(active.decided_at)}, approved by{' '}
                   {active.decided_by === null ? 'nobody' : who(active.decided_by, shell.userId)}.
@@ -358,6 +388,7 @@ export function AiScreen() {
               One proposal at a time: a new change can be proposed once this one is decided.
             </p>
           )}
+          <CostView evidence={view.evidence.cost} />
           <History view={view} me={shell.userId} />
           {context === undefined || !canRegister ? null : (
             <section aria-labelledby="ai-register">

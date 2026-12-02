@@ -175,7 +175,7 @@ with an optional percentage: no flag control exists for a permission, consent or
 (Architecture Constitution section 13). A flag cannot be created here, and exposure is not shown (no
 read exists, G-MGMT-006-1). Record: `docs/implementation/FIX-MGMT-006-plan.md`.
 
-## The AI versions screen (FIX-MGMT-007, Part 1)
+## The AI versions screen (FIX-MGMT-007)
 
 `/manage/ai` (gate and navigation: `ai-rollout.read`) shows the model, prompt and rule version set
 live in the environment the server names (`listAiRollouts`, `listAiVersions`; other environments are
@@ -189,9 +189,19 @@ or model version (`registerPromptVersion`, `registerRuleVersion`, `registerModel
 changes nothing that runs; the model's provider is the active model's, never typed. Register, propose
 and approve are power actions. No control changes the model in use, the provider or the switch-off:
 a model change needs the owner's approval, which has no mechanism yet (OD-DIAG-011-01,
-G-MGMT-007-2); the provider and the switch-off are configuration (ADR-0016). Evaluation and cost
-evidence are not shown (Part 2, after FIX-INT-004; G-MGMT-007-1). A rollout never removes human
-review or the deterministic safety rules. Record: `docs/implementation/FIX-MGMT-007-plan.md`.
+G-MGMT-007-2); the provider and the switch-off are configuration (ADR-0016). A rollout never removes human
+review or the deterministic safety rules.
+
+Evidence (Part 2) is shown beside the sets and decides nothing. The set that runs and the proposal
+waiting each show the three evaluation figures of that exact set (`getModelEvaluationAgreement`,
+FIX-INT-006): a figure is the counts the server sent ("29 of 37") or the words of why it is
+withheld, never zero and never a percentage; on main every figure is withheld until the owner names
+the minimum group size (OD-W9-15). The month's recorded AI cost (`getAiCost`, FIX-DIAG-012; the
+server's current month, this environment only) is shown beside the $50 monthly ceiling (OD-W2-12)
+as a statement with no control: the ceiling is monitored and never a hard stop. A cost with unpriced
+answers is said to be a floor, a reached ceiling is said, and nothing says the cost is under it. An
+evidence read that is refused or malformed is said to be unread (`ai_evidence_unread`) and never
+fails the screen or switches a command off. Record: `docs/implementation/FIX-MGMT-007-plan.md`.
 
 ## The campaign screens (FIX-MGMT-010)
 
@@ -331,6 +341,7 @@ the source to this table.
 | `flag_action`                  | error  | `/manage/flags`                           | a flag command was refused or failed                                 | `<action>:refused` or `:failed` |
 | `ai_opened`                    | funnel | `/manage/ai`                              | the AI versions screen opened                                        |                                 |
 | `ai_load_failed`               | error  | `/manage/ai`                              | its read failed                                                      | the refusal                     |
+| `ai_evidence_unread`           | error  | `/manage/ai`                              | an evaluation or cost evidence read failed (the screen still shows)  | `<read>:<refusal>`              |
 | `ai_rollout_changed`           | funnel | `/manage/ai`                              | an AI version command succeeded (section 15 AI rollout)              | `<action>:ok`                   |
 | `ai_rollout_action`            | error  | `/manage/ai`                              | an AI version command was refused or failed                          | `<action>:refused` or `:failed` |
 | `campaigns_opened`             | funnel | `/manage/campaigns`                       | the campaigns list opened                                            |                                 |
