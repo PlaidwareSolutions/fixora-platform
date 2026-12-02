@@ -1369,7 +1369,7 @@ export const RETENTION_CLASSES: RetentionRegistry = Object.freeze([
     'intelligence.analytics_facts',
     'CONFIDENTIAL',
     'Derived facts: a type, the source canonical event by reference, when it occurred and the market or service region. Pseudonymous: no person column, but the source event names a person in its producer records.',
-    'How long facts are kept is asked in the OD-W9-22 annex (OD-W9-21). Pseudonymous, so person-linked for erasure (FIX-INT-001 review M-1): a rebuild of its projection deletes and re-derives it (invariant 6), and the FIX-INT-004 erasure and withdrawal paths (USER_DELETION_DUE, ADR-0017; CONSENT_WITHDRAWN) delete it by source event through deleteBySourceEvents, which is not called yet.',
+    'How long facts are kept is asked in the OD-W9-22 annex (OD-W9-21). Pseudonymous, so person-linked for erasure (FIX-INT-001 review M-1): a rebuild of its projection deletes and re-derives it (invariant 6), and the FIX-INT-004 erasure and withdrawal paths (the ADR-0017 hard-delete pass; CONSENT_WITHDRAWN) delete it by source event through deleteBySourceEvents, for the events the evaluation records and links of the person named.',
   ),
   intelligenceRecord(
     'intelligence-metric-definition',
@@ -1390,7 +1390,7 @@ export const RETENTION_CLASSES: RetentionRegistry = Object.freeze([
     'intelligence.metric_value_sources',
     'CONFIDENTIAL',
     'The canonical events a metric value counted, by reference (invariant 2). Pseudonymous: each event names a person in its producer records.',
-    'How long sources are kept is asked in the OD-W9-22 annex (OD-W9-21). Pseudonymous, so person-linked for erasure (FIX-INT-001 review M-1): deleted with its value, or by source event by the FIX-INT-004 erasure and withdrawal paths (USER_DELETION_DUE, ADR-0017; CONSENT_WITHDRAWN) through deleteBySourceEvents, which keep the value as a de-identified count; not called yet.',
+    'How long sources are kept is asked in the OD-W9-22 annex (OD-W9-21). Pseudonymous, so person-linked for erasure (FIX-INT-001 review M-1): deleted with its value, or by source event by the FIX-INT-004 erasure and withdrawal paths (the ADR-0017 hard-delete pass; CONSENT_WITHDRAWN) through deleteBySourceEvents, which keep the value as a de-identified count.',
   ),
   intelligenceRecord(
     'intelligence-experiment',
@@ -1404,14 +1404,14 @@ export const RETENTION_CLASSES: RetentionRegistry = Object.freeze([
     'intelligence.experiment_assignments',
     'CONFIDENTIAL',
     'The variant one person was assigned in one experiment version, by Customer & Identity user id (none exists while OD-W9-11 A stands).',
-    'How long assignments are kept is asked in the OD-W9-22 annex (OD-W9-21). Person-linked: the schema admits row DELETE for the FIX-INT-004 erasure path (USER_DELETION_DUE, ADR-0017), which is not built yet.',
+    'How long assignments are kept is asked in the OD-W9-22 annex (OD-W9-21). Person-linked: the FIX-INT-004 erasure pass (ADR-0017 phase 3, exposed and not scheduled until the runbook gate) deletes the assignments of an erased person.',
   ),
   intelligenceRecord(
     'intelligence-model-evaluation',
     'intelligence.model_evaluations',
     'CONFIDENTIAL',
     'AI predictions of consenting homeowners compared stage by stage with the human review, the technician finding and the final outcome: codes, a confidence and event references only (OD-W9-14).',
-    'How long evaluation records are kept is asked in the OD-W9-22 annex (OD-W9-21). Person-linked: until counsel answers OD-W9-14, a withdrawal of the AI training and evaluation consent deletes the person, and so does erasure; the schema admits row DELETE for those FIX-INT-004 paths (CONSENT_WITHDRAWN, USER_DELETION_DUE), which are not built yet.',
+    'How long evaluation records are kept is asked in the OD-W9-22 annex (OD-W9-21). Person-linked: until counsel answers OD-W9-14, a withdrawal of the AI training and evaluation consent deletes the person, and so does erasure; the FIX-INT-004 withdrawal consumer (CONSENT_WITHDRAWN) deletes them at once and its erasure pass (ADR-0017 phase 3) deletes them for a cleared tombstone past its window.',
   ),
   Object.freeze({
     id: 'intelligence-aggregate-operation',
@@ -1424,8 +1424,23 @@ export const RETENTION_CLASSES: RetentionRegistry = Object.freeze([
     reason:
       'FD-14 statement 8 decides the window (a domain operation key is a stored idempotency key: 30 days after recorded_at, as FIX-SUP-004 D-12 and FIX-FUL-004 D-16 read it), but the class stays dark because no expiry operation exists yet: it is activated with { days: 30 }, its operation exported by the domain and bound in apps/worker/src/retention.ts, by one reviewed registry change.',
     blockedBy:
-      'FIX-INT-004 (the expiry operation and its worker binding, with the first consumer that writes a key; FIX-INT-002 plan D-14 moved it from FIX-INT-002, whose staff commands write none)',
+      'The first Intelligence command that writes an operation key, with its expiry operation and worker binding (FIX-INT-004 plan D-14: none does yet; every write of FIX-INT-002 and FIX-INT-004 is idempotent by its own key, so the table is empty)',
   }),
+  // FIX-INT-004 (plan D-14): the evaluation links and the erasure tombstones, deferred
+  intelligenceRecord(
+    'intelligence-evaluation-link',
+    'intelligence.evaluation_links',
+    'CONFIDENTIAL',
+    'For a person who granted the AI training and evaluation consent: the diagnostic case they created and the service request and work order that followed it, by reference, with the source event and the instant of the live consent read (OD-W9-14; FIX-INT-004 D-8, D-9).',
+    'How long links are kept is asked in the OD-W9-22 annex (OD-W9-21). Person-linked: written only after a granted live consent read; the withdrawal consumer (CONSENT_WITHDRAWN) deletes them at once and the erasure pass (ADR-0017 phase 3) deletes them for a cleared tombstone past its window.',
+  ),
+  intelligenceRecord(
+    'intelligence-erasure-intent',
+    'intelligence.erasure_intents',
+    'CONFIDENTIAL',
+    "Tombstones of a user's account erasure as Intelligence follows it (ADR-0017; FIX-INT-004 D-13): the user reference, the account intent followed, the phase and its instants.",
+    "A tombstone is the record that the person's intelligence records were erased; it is kept, like Customer & Identity's deletion intents and Engagement's tombstones, and how long is asked in the OD-W9-22 annex.",
+  ),
   // G-SUP-DEL-1 (found 2026-11-29): every other table of the supply schema, deferred (OD-W3-09
   // for the documents, OD-SUP-RET-01 for the rest); the key class above is active (FIX-SUP-004 D-12)
   supplyRecord(

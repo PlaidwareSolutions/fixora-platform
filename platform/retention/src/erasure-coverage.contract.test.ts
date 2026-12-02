@@ -67,13 +67,10 @@ const COVERAGE: Readonly<Record<string, Coverage>> = Object.freeze({
   // FIX-GROW-004 Part A (2026-12-01, plan D-7): the ADR-0017 participant erases the person's
   // recipients, attributions and lifecycle state (amendment A-2, OD-W9-21)
   growth: { role: 'participant' },
-  // FIX-INT-001 (2026-12-01, plan D-15): the intelligence tables exist and are empty; the ADR-0017
-  // participant that erases person-linked rows is FIX-INT-004's (USER_DELETION_DUE, OD-W9-21)
-  intelligence: {
-    role: 'exempt',
-    reason:
-      'FIX-INT-004 builds the Intelligence erasure participant (USER_DELETION_DUE; ADR-0017) and the OD-W9-14 withdrawal deletion (CONSENT_WITHDRAWN); until it is merged the runbook forbids activating erasure for real users',
-  },
+  // FIX-INT-004 (2026-12-02, plan D-12, D-13): the ADR-0017 participant erases the person's
+  // evaluation records, links and experiment assignments and the facts and value sources of the
+  // events those named; CONSENT_WITHDRAWN deletes the same at once (OD-W9-14, OD-W9-21)
+  intelligence: { role: 'participant' },
 });
 
 /** The `consumes:` list of a domain manifest (a top-level YAML sequence of bare names). */

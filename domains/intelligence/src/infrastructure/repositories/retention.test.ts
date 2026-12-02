@@ -9,26 +9,34 @@ import { describe, expect, test } from 'vitest';
  * intelligence migration creates has exactly one retention class, owned by this package and
  * deferred, so nothing in the schema is ever expired by the job until a reviewed registry change
  * activates its class. The person-linked classes name FIX-INT-004's deletion paths. HONEST LIMIT:
- * this test cannot detect FIX-INT-002 never activating the idempotency-key class, nor FIX-INT-004
- * never building the withdrawal and erasure paths; those obligations are the plan's hand-offs
- * (section 6).
+ * this test cannot detect the idempotency-key class never being activated; the withdrawal and
+ * erasure paths the reasons name are FIX-INT-004's, proved by `evaluation-consumers` and
+ * `erasure` integration suites.
  */
 const migrations = fileURLToPath(
   new URL('../../../../../platform/database/migrations/', import.meta.url),
 );
-const file = readdirSync(migrations).find((name) => name.endsWith('_intelligence-foundation.sql'));
-const sql = readFileSync(`${migrations}${file ?? 'missing'}`, 'utf8');
+// the foundation and the FIX-INT-004 tables; found by name, so a renumbering does not break this
+const files = readdirSync(migrations).filter((name) => /^\d{4}_intelligence-.*\.sql$/.test(name));
+const sql = files.map((name) => readFileSync(`${migrations}${name}`, 'utf8')).join('\n');
 const tables = [...sql.matchAll(/^CREATE TABLE (intelligence\.[a-z_]+) \(/gm)].map(
   (m) => m[1] ?? '',
 );
 const intelligence = RETENTION_CLASSES.filter((entry) => entry.table.startsWith('intelligence.'));
-const PERSON_LINKED = ['intelligence.model_evaluations', 'intelligence.experiment_assignments'];
+const PERSON_LINKED = [
+  'intelligence.model_evaluations',
+  'intelligence.experiment_assignments',
+  'intelligence.evaluation_links',
+];
+/** FIX-INT-004 D-13: the record that a person was erased; kept, as the other domains' tombstones. */
+const TOMBSTONES = ['intelligence.erasure_intents'];
 /** Review M-1: no person column, but each row names a canonical event that names a person. */
 const PSEUDONYMOUS = ['intelligence.analytics_facts', 'intelligence.metric_value_sources'];
 
 describe('FIX-INT-001 D-15: one deferred retention class per intelligence table', () => {
-  test('the migration creates the nine tables', () => {
-    expect(tables).toHaveLength(9);
+  test('the migrations create the eleven tables', () => {
+    expect(files).toHaveLength(2);
+    expect(tables).toHaveLength(11);
   });
 
   test('every table has exactly one class, and every intelligence class names a table of the migration', () => {
@@ -64,11 +72,16 @@ describe('FIX-INT-001 D-15: one deferred retention class per intelligence table'
         continue;
       }
       if (PERSON_LINKED.includes(entry.table)) {
-        expect(entry.reason, entry.id).toMatch(/FIX-INT-004[\s\S]*USER_DELETION_DUE/);
+        expect(entry.reason, entry.id).toMatch(
+          /Person-linked[\s\S]*erasure pass \(ADR-0017 phase 3/,
+        );
+        expect(entry.classification, entry.id).toBe('CONFIDENTIAL');
+      } else if (TOMBSTONES.includes(entry.table)) {
+        expect(entry.reason, entry.id).toMatch(/tombstone[\s\S]*erased[\s\S]*kept/);
         expect(entry.classification, entry.id).toBe('CONFIDENTIAL');
       } else if (PSEUDONYMOUS.includes(entry.table)) {
         expect(entry.reason, entry.id).toMatch(
-          /Pseudonymous[\s\S]*FIX-INT-004[\s\S]*USER_DELETION_DUE[\s\S]*deleteBySourceEvents/,
+          /Pseudonymous[\s\S]*FIX-INT-004[\s\S]*ADR-0017[\s\S]*CONSENT_WITHDRAWN[\s\S]*deleteBySourceEvents/,
         );
         expect(entry.classification, entry.id).toBe('CONFIDENTIAL');
       } else {
@@ -76,9 +89,13 @@ describe('FIX-INT-001 D-15: one deferred retention class per intelligence table'
       }
     }
     const evaluation = intelligence.find((e) => e.table === 'intelligence.model_evaluations');
-    expect(evaluation?.status === 'deferred' ? evaluation.reason : '').toMatch(
-      /OD-W9-14[\s\S]*withdrawal[\s\S]*CONSENT_WITHDRAWN/,
-    );
+    for (const table of ['intelligence.model_evaluations', 'intelligence.evaluation_links']) {
+      const entry = intelligence.find((e) => e.table === table);
+      expect(entry?.status === 'deferred' ? entry.reason : '', table).toMatch(
+        /withdrawal consumer \(CONSENT_WITHDRAWN\) deletes them at once/,
+      );
+    }
+    expect(evaluation?.status === 'deferred' ? evaluation.reason : '').toMatch(/OD-W9-14/);
   });
 
   test('each class carries the classification of its table comment', () => {
