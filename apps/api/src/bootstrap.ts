@@ -49,7 +49,12 @@ import { createOutbox } from '@fixora/platform-outbox';
 
 import { createMarketplaceSupplyFacade } from '@fixora/domain-marketplace-supply';
 import {
+  CREDENTIAL_REJECTION_REASONS,
+  type SupplyApplication,
+} from '@fixora/domain-marketplace-supply/application';
+import {
   type FulfillmentApplication,
+  STAFF_DISPATCH_ESCALATION_REASONS,
   STAFF_TAKEOVER_REASONS,
 } from '@fixora/domain-marketplace-fulfillment/application';
 import {
@@ -738,6 +743,7 @@ export async function startApi(options: ApiBootstrapOptions): Promise<void> {
                 database,
                 fulfillment,
                 serviceExecution,
+                supply,
               }),
               // founder round 34 item 4: the takeover's reason is checked at propose against the
               // list Fulfillment enforces, so no approved action fails on its reason
@@ -959,8 +965,15 @@ export interface ManualActionOwners {
   /** The request pool: every owning command runs in a transaction of its own. */
   readonly database: Pick<Database, 'transaction'>;
   readonly fulfillment: {
-    readonly commands: Pick<FulfillmentApplication['commands'], 'takeOverServiceRequest'>;
+    readonly commands: Pick<
+      FulfillmentApplication['commands'],
+      'takeOverServiceRequest' | 'assignTechnician'
+    >;
     readonly queries: Pick<FulfillmentApplication['queries'], 'getServiceRequest'>;
+  };
+  /** FIX-OPS-006 D-4: the two staff decisions on a credential. */
+  readonly supply: {
+    readonly commands: Pick<SupplyApplication['commands'], 'verifyCredential' | 'rejectCredential'>;
   };
   readonly serviceExecution: {
     readonly commands: Pick<
@@ -1006,10 +1019,15 @@ const actorOf = (call: ManualActionCall) => ({ type: 'user' as const, userId: ca
  */
 export const MANUAL_ACTION_REASONS: Readonly<Record<string, readonly string[]>> = Object.freeze({
   DISPATCH_TAKEOVER: STAFF_TAKEOVER_REASONS,
+  // FIX-OPS-006 (G-OPS-006-3, provisional): the assign takes no reason of its own, so the proposal
+  // takes one of Fulfillment's approved reasons a person is asked to dispatch for
+  DISPATCH_ASSIGN: STAFF_DISPATCH_ESCALATION_REASONS,
+  // FIX-OPS-006 D-4: the reject's reason is Supply's closed list, refused at the proposal
+  CREDENTIAL_REJECT: CREDENTIAL_REJECTION_REASONS,
 });
 
 export function createManualActionPorts(owners: ManualActionOwners): ManualActionPorts {
-  const { database, fulfillment, serviceExecution } = owners;
+  const { database, fulfillment, serviceExecution, supply } = owners;
   const inTx = <T>(work: (tx: Transaction) => Promise<T>): Promise<T> => database.transaction(work);
   return Object.freeze({
     // FIX-FUL-008: the takeover compares the request's version. The proposal recorded the intent
@@ -1051,5 +1069,65 @@ export function createManualActionPorts(owners: ManualActionOwners): ManualActio
         }),
       ),
     ),
+    // FIX-OPS-006 D-3: the technician is the one the proposal recorded and the authorizer saw.
+    // Fulfillment decides the rest: MANUAL_DISPATCH only, eligibility checked again, never the
+    // executor's own technician row. The request is read first for one reason only: a request
+    // Fulfillment does not hold is its NOT_FOUND, a refusal, and never an unknown answer that
+    // leaves the action EXECUTING (the command records its operation against the request before
+    // it loads it). Nothing of the read is sent on
+    DISPATCH_ASSIGN: adapter(async (call) => {
+      await fulfillment.queries.getServiceRequest(call.targetId);
+      await inTx((tx) =>
+        fulfillment.commands.assignTechnician(tx, {
+          actor: actorOf(call),
+          operationId: call.idempotencyKey,
+          requestId: call.targetId,
+          assigneeTechnicianId: recordedText(call, 'assignee_technician_id'),
+        }),
+      );
+    }),
+    // FIX-OPS-006 D-4: the credential at the version the proposer read. A credential that changed
+    // since is Supply's VERSION_CONFLICT, a refusal: nothing is read again here
+    CREDENTIAL_VERIFY: adapter((call) =>
+      inTx((tx) =>
+        supply.commands.verifyCredential(tx, {
+          actor: actorOf(call),
+          operationId: call.idempotencyKey,
+          credentialId: call.targetId,
+          body: { expected_version: recordedNumber(call, 'credential_version') },
+        }),
+      ),
+    ),
+    CREDENTIAL_REJECT: adapter((call) =>
+      inTx((tx) =>
+        supply.commands.rejectCredential(tx, {
+          actor: actorOf(call),
+          operationId: call.idempotencyKey,
+          credentialId: call.targetId,
+          body: {
+            expected_version: recordedNumber(call, 'credential_version'),
+            reason_code: call.reasonCode,
+          },
+        }),
+      ),
+    ),
   });
+}
+
+/**
+ * A field of the recorded input (FIX-OPS-006 D-7). The proposal checked the shape against the kind's
+ * declaration, so a missing or mistyped field here is a programming error: it throws before any
+ * owning call, which leaves the action `EXECUTING` for a person, never a guess.
+ */
+function recordedText(call: ManualActionCall, field: string): string {
+  const value = call.input[field];
+  if (typeof value !== 'string') throw new TypeError(`manual action input ${field} is not text`);
+  return value;
+}
+
+function recordedNumber(call: ManualActionCall, field: string): number {
+  const value = call.input[field];
+  if (typeof value !== 'number')
+    throw new TypeError(`manual action input ${field} is not a number`);
+  return value;
 }

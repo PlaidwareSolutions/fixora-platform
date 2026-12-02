@@ -14,6 +14,7 @@ import {
   T3,
   TARGET_ID,
   TEST_KINDS,
+  kindFor,
   action,
   answer,
 } from './fixtures.test-support.js';
@@ -351,9 +352,27 @@ describe('proposeAction (invariants 2 and 3)', () => {
       targetType: 'TEST_RECORD',
       targetId: TARGET_ID,
       reasonCode: 'TEST_REASON',
+      recordedInput: {},
       proposedByUserId: PROPOSER,
       proposedAt: T0,
     });
+  });
+
+  test("FIX-OPS-006 D-2: the proposal carries the kind's checked input; a wrong shape is never proposed", () => {
+    const ID = '00000000-0000-4000-8000-0000000000aa';
+    const kind = { ...kindFor('STANDARD'), input: { technician_id: 'uuid' as const } };
+    const kinds = [kind];
+    const input = { ...base, actionKind: kind.kind };
+    const proposal = proposeAction({ ...input, recordedInput: { technician_id: ID } }, kinds);
+    expect(proposal.recordedInput).toEqual({ technician_id: ID });
+    expect(Object.isFrozen(proposal.recordedInput)).toBe(true);
+    for (const wrong of [undefined, {}, { technician_id: 'x' }, { technician_id: ID, more: 1 }]) {
+      expect(() => proposeAction({ ...input, recordedInput: wrong }, kinds)).toThrow(TypeError);
+    }
+    // a kind that declares none refuses an input it was sent
+    expect(() =>
+      proposeAction({ ...base, recordedInput: { technician_id: ID } }, TEST_KINDS),
+    ).toThrow(TypeError);
   });
 
   test('each refusal has its code', () => {
