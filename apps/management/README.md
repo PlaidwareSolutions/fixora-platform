@@ -187,6 +187,20 @@ OD-PLAT-009-01 A): a power action with a reason, recorded by the server without 
 once and kept nowhere. Every read and every reveal writes its own audit row. Record:
 `docs/implementation/FIX-MGMT-013-plan.md`.
 
+## One confirmation and rollback (FIX-MGMT-014)
+
+Every mutation on every screen goes through `Command` (`src/components/common/command.tsx`), which
+requires the contract operation it sends and the reason it records (`null` when the command takes
+none). Under each statement the confirmation says the same things everywhere
+(`ConfirmationFacts`): the reason recorded, or that the command records none; the sign-in rule when
+the server makes the operation a power action (`src/lib/commands/power-actions.ts`, held equal to
+the server's list pinned in `apps/api/src/pins/power-actions.txt`); and that the change is a new
+entry in the audit history, never an edit of one. The server still enforces the sign-in on the
+command. Rollback is a new governed change (OD-W8-22 A): "Start a new draft from <version>" fills
+the draft form from an earlier policy version, which then goes through the whole lifecycle; after a
+coverage replace, the list it took away can be put back as a new replace; a role is revoked. Record:
+`docs/implementation/FIX-MGMT-014-plan.md`.
+
 ## Pages hold no data
 
 Every component file under `src/app/` except the root layout is a client component, not async, with

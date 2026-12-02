@@ -1,6 +1,6 @@
 # FIX-CON-010 - Earnings/payout reporting
 
-**Status:** READY
+**Status:** IN PROGRESS
 **Wave:** 6 - Commerce  
 **Sequence:** 14 of 15 (approved 2026-11-23; see `docs/execution/wave-6/execution-sequence.md`); moved out of Wave 3 by correction W3-C3 (founder round 8, 2026-11-08)  
 **Priority:** P1  

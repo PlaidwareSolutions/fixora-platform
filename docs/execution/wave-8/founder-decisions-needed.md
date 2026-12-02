@@ -316,6 +316,7 @@ Carried from earlier registers and relevant here (references only, section 3): O
 - **Options.** (A) Rollback is a new governed change that restores the earlier values (for policy, a new version authored from the earlier one through the full lifecycle and PE-19); no history is edited and no new command is added. (B) A dedicated "reactivate the previous version" command (a Trust & Risk amendment and ADR-0010 note). (C) No rollback screen.
 - **Engineering recommendation.** A.
 - **Placeholder (superseded by the adoption; kept for the record).** C: the screens show history; restoring is done by authoring a change by hand.
+- **Built (FIX-MGMT-014, `docs/implementation/FIX-MGMT-014-plan.md`, D-5 to D-7).** Policy: "Start a new draft from <version>" fills the draft form with that version's values and scope; it is sent as a new draft (`createPolicyVersion`) and goes through validation, approval and activation. Coverage: the list a replace took away is offered back as a new replace (gap G-MGMT-014-1: no read returns an older list). Roles: revoke. No command was added and no history is edited.
 
 ### OD-W8-23 Trade and skill retirement (product mechanics; carried G-SUP-006-1, FIX-DIAG-010 H-3)
 
@@ -838,3 +839,12 @@ Raised by `docs/implementation/FIX-OPS-002-plan.md` (Part 2, 2026-12-01). No fou
 - **Options.** (A) Yes, as the founder set for the contact reveal in round 33 (OD-ID-009-02 point 2): a reason kept in the reveal's audit row only, and a power action. (B) A reason only. (C) Neither.
 - **Engineering recommendation.** A (fail closed: the same rule as the other reveal of personal detail).
 - **As built.** A: `revealAuditEvent` takes `{ reason }` (`PLATFORM_RECORD_REASON_REQUIRED`) and is in `POWER_ACTIONS` (`apps/api/src/staff-routes.test.ts`).
+
+## 21. Raised at planning: FIX-MGMT-014 (rollback and confirmation UX)
+
+### G-MGMT-014-1 No read returns an earlier ZIP coverage list (lead; raised by `docs/implementation/FIX-MGMT-014-plan.md`, D-6)
+
+- **Gap.** OD-W8-22 A asks that coverage be rolled back by re-applying an earlier list. `updateServiceRegionCoverage` answers only the new list, and its audit row's summaries record counts, not codes, so no read returns a list from before the current one.
+- **Placeholder (as built).** The Management markets screen keeps the list a replace took away for the rest of the visit, in memory as drafts are, and offers it back as an ordinary replace. After a reload an earlier list is typed by hand.
+- **What would close it.** A Home Intelligence read of a region's coverage versions (or codes in the coverage audit summaries), then a Management row.
+- **Also decided in FIX-MGMT-014 (D-4).** G-MGMT-002-1, G-MGMT-003-1 and G-MGMT-004-1 stay open: the shared confirmation now says on every screen that those commands record no reason, and no reason field is offered that would be discarded.

@@ -83,6 +83,12 @@ test.describe('the policy lifecycle (FIX-MGMT-005)', () => {
     // validate: no reason, not a power action
     const validate = await act(page, `validate-${v2}`);
     await expect(validate).toContainText('content is fixed');
+    await expect(
+      page.getByTestId(`validate-${v2}-facts`).locator('[data-fact="no-reason"]'),
+    ).toBeVisible();
+    await expect(
+      page.getByTestId(`validate-${v2}-facts`).locator('[data-fact="power"]'),
+    ).toHaveCount(0);
     await confirm(page, `validate-${v2}`);
     await expect(page.getByTestId('outcome')).toContainText('The version was validated');
     await expect(state(page, 'v2')).toHaveText('Validated');
@@ -167,6 +173,10 @@ test.describe('the policy lifecycle (FIX-MGMT-005)', () => {
     const statement = await act(page, `retire-${V1_ID}`, 'End of trial');
     // v1 is in force: retiring it stops its values, and with no other version the policy fails closed
     await expect(statement).toContainText('fails closed');
+    // the shared confirmation (FIX-MGMT-014 D-1): the reason recorded and the sign-in rule
+    const facts = page.getByTestId(`retire-${V1_ID}-facts`);
+    await expect(facts.getByTestId(`retire-${V1_ID}-facts-reason`)).toHaveText('End of trial');
+    await expect(facts.locator('[data-fact="power"]')).toContainText('sign-in from the last 15');
     await confirm(page, `retire-${V1_ID}`);
     await expect(page.getByLabel('Work email')).toBeVisible();
     ps.recentSignIn = true;

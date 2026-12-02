@@ -156,6 +156,13 @@ test.describe('the markets screen (FIX-MGMT-002)', () => {
       '00002\n00003\n00004',
     );
 
+    // the shared confirmation: no geography command records a reason, and none is a power action
+    await review(page, `reapply-${REGION_ID}`);
+    const facts = page.getByTestId(`reapply-${REGION_ID}-facts`);
+    await expect(facts.locator('[data-fact="no-reason"]')).toBeVisible();
+    await expect(facts.locator('[data-fact="power"]')).toHaveCount(0);
+    await panel(page, `reapply-${REGION_ID}`).getByRole('button', { name: 'Go back' }).click();
+
     // re-applying the current list: the same list, the next coverage version
     const reapply = `reapply-${REGION_ID}`;
     await expect(await review(page, reapply)).toContainText(
@@ -167,6 +174,42 @@ test.describe('the markets screen (FIX-MGMT-002)', () => {
     expect(posts(gs).map((r) => r.body)).toEqual([
       { expected_version: 3, postal_codes: ['00002', '00003', '00004'] },
       { expected_version: 4, postal_codes: ['00002', '00003', '00004'] },
+    ]);
+    expect(gs.violations).toEqual([]);
+  });
+
+  test('after a replace, the list it replaced can be put back as a new change (FIX-MGMT-014 D-6)', async ({
+    page,
+  }) => {
+    const gs = new GeographyStub();
+    await enter(page, gs);
+    await ready(page);
+    const region = page.locator(`[data-region="${REGION_ID}"]`);
+    const zips = region.getByLabel(/ZIP codes of "Fixture region"/);
+    const id = `coverage-${REGION_ID}`;
+    // nothing to put back before a change
+    await expect(page.getByTestId(`${id}-put-back`)).toHaveCount(0);
+    await zips.fill('00002 00003');
+    await review(page, id);
+    await confirm(page, id);
+    await expect(page.getByTestId('outcome')).toContainText('now covers 2 ZIP codes');
+    await expect(zips).toHaveValue('00002\n00003');
+
+    // put back: the field is filled, and nothing is sent before review and "Confirm"
+    await page.getByTestId(`${id}-put-back`).click();
+    await expect(zips).toHaveValue('00001\n00002');
+    expect(posts(gs)).toHaveLength(1);
+    const statement = await review(page, id);
+    await expect(statement.locator('[data-zips="added"]')).toHaveText('Added (1): 00001');
+    await expect(statement.locator('[data-zips="removed"]')).toHaveText('Removed (1): 00003');
+    await confirm(page, id);
+    await expect(page.getByTestId('outcome')).toContainText('now covers 2 ZIP codes');
+    await expect(zips).toHaveValue('00001\n00002');
+    // the change put back is itself offered back
+    await expect(page.getByTestId(`${id}-put-back`)).toContainText('(2 codes)');
+    expect(posts(gs).map((r) => r.body)).toEqual([
+      { expected_version: 3, postal_codes: ['00002', '00003'] },
+      { expected_version: 4, postal_codes: ['00001', '00002'] },
     ]);
     expect(gs.violations).toEqual([]);
   });

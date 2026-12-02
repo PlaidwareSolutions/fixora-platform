@@ -297,6 +297,41 @@ describe('the service worker script', () => {
     expect(sw.stored()).toEqual([]);
   });
 
+  it('FIX-HO-013 D-12: the payment page is never stored, even when its answer allows caching, and the payment API is never intercepted', async () => {
+    const page = `${ORIGIN}/service/0b7f6a4e-3c1d-4e2f-9a8b-7c6d5e4f3a2b/payment`;
+    const sw = worker({
+      network: () =>
+        Promise.resolve(
+          new Response('<html>a payment page</html>', {
+            status: 200,
+            headers: { 'content-type': 'text/html', 'cache-control': 'public, max-age=600' },
+          }),
+        ),
+    });
+    expect(await (await sw.dispatchFetch(page, { mode: 'navigate' }))?.text()).toContain(
+      'a payment page',
+    );
+    await sw.dispatchFetch(`${page}?redirect_status=succeeded`, { mode: 'navigate' });
+    for (const [url, method] of [
+      [`${API}/api/v1/payments/0b7f6a4e-3c1d-4e2f-9a8b-7c6d5e4f3a2b`, 'GET'],
+      [`${API}/api/v1/work-orders/0b7f6a4e-3c1d-4e2f-9a8b-7c6d5e4f3a2b/payment-status`, 'GET'],
+      [`${API}/api/v1/payments/0b7f6a4e-3c1d-4e2f-9a8b-7c6d5e4f3a2b/authorize`, 'POST'],
+      [`${API}/api/v1/work-orders/0b7f6a4e-3c1d-4e2f-9a8b-7c6d5e4f3a2b/payments`, 'POST'],
+      [`${page}?_rsc=1a2b`, 'GET'],
+    ] as const) {
+      expect(await sw.dispatchFetch(url, { method }), `${method} ${url}`).toBeUndefined();
+    }
+    expect(sw.stored()).toEqual([]);
+    // offline: the plain offline page, never a kept or earlier payment page
+    const offline = worker({ network: () => Promise.reject(new TypeError('offline')) });
+    const answer = await offline.dispatchFetch(page, { mode: 'navigate' });
+    expect(answer?.status).toBe(503);
+    const html = (await answer?.text()) ?? '';
+    expect(html).toContain('Fixora needs a connection to show this page.');
+    expect(html).not.toContain('a payment page');
+    expect(offline.stored()).toEqual([]);
+  });
+
   it('keeps a build file cache-first in this build’s cache (T-SW-8)', async () => {
     const sw = worker({});
     const url = `${ORIGIN}/_next/static/chunks/app-1234.js`;

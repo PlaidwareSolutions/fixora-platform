@@ -164,6 +164,23 @@ function dispatch(path: string, refused: boolean): { status: number; body: unkno
       },
     });
   }
+  // FIX-CON-010: two payouts, so the table and the export are on screen
+  if (path === `/contractors/${ORG}/payouts`) {
+    const row = (n: number, status: string) => ({
+      payout_id: `44444444-4444-4444-8444-00000000000${String(n)}`,
+      work_order_id: `66666666-6666-4666-8666-00000000000${String(n)}`,
+      status,
+      status_changed_at: '2026-11-30T10:00:00.000Z',
+      recorded_at: '2026-11-29T09:00:00.000Z',
+      amount: { amount_minor: 8200 + n, currency: 'USD' },
+    });
+    return ok({
+      contractor_id: ORG,
+      as_of: '2026-12-01T14:05:00.000Z',
+      has_more: false,
+      payouts: [row(1, 'HOLD'), row(2, 'PAID')],
+    });
+  }
   if (path === `/contractors/${ORG}/service-zone-options`) {
     return ok({
       regions: [
@@ -403,6 +420,13 @@ const SCREENS: readonly Screen[] = [
     ready: heading('Jobs'),
     marker: { selector: 'table.counts tbody tr', min: 20 },
   },
+  {
+    name: 'payout report',
+    path: '/payouts',
+    signedIn: true,
+    ready: heading('Payouts'),
+    marker: { selector: '[data-testid="payout-row"]', min: 2 },
+  },
 ];
 
 /** The route table must name every page the app serves (a new screen cannot skip the baseline). */
@@ -456,7 +480,7 @@ test('baseline at 320px: a refused company screen (error state)', async ({ page 
   await page.setViewportSize(PHONE);
   await mockApi(page, true);
   await signIn(page);
-  for (const path of ['/technicians', '/credentials', '/availability', '/jobs']) {
+  for (const path of ['/technicians', '/credentials', '/availability', '/jobs', '/payouts']) {
     await page.goto(path);
     await expect(page.getByRole('alert').or(page.getByRole('status')).first()).toBeVisible();
     await axe(page, `refused ${path}`);
