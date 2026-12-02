@@ -20,7 +20,7 @@
 | --- | --- | --- | --- |
 | D-1 | Routes and gate | `/manage/campaigns` (the list, create, the audiences) and `/manage/campaigns/{campaignId}` (one campaign); navigation "Campaigns"; gate `campaign.read`. Each form is shown only to a holder of its own key; every route authorises again | One long page |
 | D-2 | The missing lists (F-1) | Two additive reads in Growth, the minimum for a usable screen (the FIX-MGMT-012 `listRoles` precedent): **`listCampaigns`** (`GET /manage/growth/campaigns`: id, type, name, state, state change, version, created; newest first, 50 a page, keyset `after`) and **`listAudiences`** (`GET /manage/growth/audiences`: each definition with its segments and whether a campaign version names it; newest first, 50 a page). Both `campaign.read`, staff, no personal data, no migration, no permission, no event | Opening a campaign by a pasted identifier only |
-| D-3 | Calls | The sixteen routes through the shared command layer (`src/lib/campaigns/campaigns-api.ts`). The recipient status, the attributions and the lifecycle state are per person and are not on these screens (D-11) | |
+| D-3 | Calls | Twelve of the sixteen routes through the shared command layer (`src/lib/campaigns/campaigns-api.ts`): the two lists, `createCampaign`, `getCampaign`, `createCampaignVersion`, `validateCampaign`, `scheduleCampaign`, `startCampaignRun`, `pauseCampaign`, `completeCampaign`, `getCampaignRun` and `createSegment`. `getSegment` is not needed (the audience list carries the criteria). The recipient status, the attributions and the lifecycle state are per person and are not on these screens (D-11) | |
 | D-4 | Create a campaign | Display name and reason. The type is the one decided type, shown, not chosen | A type picker with one entry |
 | D-5 | Audience | The audiences read are listed with their criteria in words. "Add a criterion": a new audience (display name) or an existing one that no campaign version names yet; the attribute from the three open ones (open service region, marketing consent, communication preference); the two gated attributes are named as waiting for counsel and not offered; the value is a code or reference (none for marketing consent), checked as the server does | Offering gated attributes; free-form queries |
 | D-6 | Version | On a draft campaign: choose an audience from those read; the statement says the audience can gain no criterion afterwards | |
@@ -29,7 +29,7 @@
 | D-9 | Run | Start (power action), pause, complete, each offered only in the state the server allows it from, each stating what it does. The statement of "start" says sends begin for recipients who pass the consent and eligibility checks at that moment, and that nothing promotional is delivered while marketing is switched off | A cancel control (no route) |
 | D-10 | Run status | Each run with its counts per recipient state (`getCampaignRun`), as counts only | Recipient rows |
 | D-11 | People | No person is searched, listed or shown: no recipient, attribution or lifecycle read is on these screens. Staff are shown as "you" or a short account id | A recipient lookup |
-| D-12 | Refusals | Every `GROWTH_*` code of the sixteen routes mapped to closed copy, held to the contract by a test. No server prose reaches the screen | |
+| D-12 | Refusals | Every `GROWTH_*` code of the twelve routes (nineteen codes) mapped to closed copy, held to the contract by a test. No server prose reaches the screen | |
 | D-13 | Standing notices | Campaigns are information only, no offers (OD-W9-08 A); nothing promotional is delivered until counsel answers and the owner switches marketing on; a second person approves every send; a validated campaign cannot return to draft and a scheduled one cannot be cancelled here (G-GROW-002-4) | |
 | D-14 | Analytics | `campaigns_opened`, `campaigns_load_failed`, `campaign_opened`, `campaign_load_failed`, `campaign_changed`, `campaign_action`; README catalogue rows | |
 | D-15 | Real data | Rule R-1: proven on stubs, not-for-real-data notice | |
@@ -54,4 +54,36 @@
 
 ## 5. Implementation record
 
-Not started.
+**Server (Growth, additive; no migration, permission or event).** `listCampaigns` and `listAudienceDefinitions` on the repositories (keyset on `(created_at, id)`, newest first), the `listCampaigns` and `listAudiences` queries (page 1 to 100, default 50; `after` a uuid), the DTOs `GrowthCampaignSummary` and `GrowthAudience` (with `in_use`), two `GET` routes under `/api/v1/manage/growth` on `campaign.read`, the route pins, the contract and the generated client. Tests: `domains/growth/src/application/queries/list-queries.integration.test.ts` (order, paging, bounds, no growth row written), `apps/api/src/growth-routes.integration.test.ts` (authorization and HTTP), `growth-matrix.integration.test.ts` (16 routes), `transaction-required.test.ts`.
+
+**Client (`apps/management`).** `src/lib/campaigns/rules.ts` (the closed attributes, the state machine as offered commands, who may approve, the UTC instant), `refusals.ts` (nineteen codes), `campaigns-api.ts` (twelve operations), each with tests; `src/components/campaigns/campaign-forms.tsx` (eight confirmed commands), `campaigns-screen.tsx` (the lists, older pages, create, add a criterion), `campaign-screen.tsx` (one campaign, its versions, decisions, run counts and next step); pages `src/app/manage/campaigns/page.tsx` and `[campaignId]/page.tsx`; `access.ts` (`CAMPAIGN_READ_PERMISSION`, navigation "Campaigns"), `CampaignsOnly`, the home link, twelve forwarded operations, two power operations (`scheduleCampaign`, `startCampaignRun`), the source scan, the README section and catalogue rows. Browser: `e2e/campaigns-stub.ts` (stateful, the server's rules), `e2e/specs/campaigns.spec.ts` (7), two entries in the axe baseline.
+
+**Deviations from the plan.**
+
+- D-8a: the approval is also withheld from the campaign's creator, whom the server does not refuse unless they wrote the version, the audience or a criterion. The screen is the stricter of the two; the server stays the authority.
+- D-5a: a criterion's audience is chosen from the 50 newest audiences; an older one cannot be extended or named from the screen, and the screen says so when the list is cut.
+- D-9a: a paused campaign can only be completed: the server has no resume transition, and the statement of "pause" says so.
+
+**Acceptance criteria as proven.**
+
+| AC | Tests |
+| --- | --- |
+| AC-1 | server integration tests above; browser "lists the campaigns and the audiences ..." and "with nothing yet both lists say so; older campaigns are read a page at a time ..." |
+| AC-2 | browser "a campaign goes from a draft to a completed run, drafted by one administrator and approved by another" (every body and `expected_version` asserted) |
+| AC-3 | `rules.test.ts` "never offers the approval to the creator, the validator or an unknown person"; browser AC-2 test (not offered) and "the server's second-person refusal is shown when an approval is forced, and when the approver wrote the audience" |
+| AC-4 | browser list test (the exact control list, the three attribute options, no person read); `rules.test.ts` "offers the three open attributes and never a gated one" |
+| AC-5 | browser "a campaign that changed since it was read is refused, read again and what was typed is kept; offline and a stale read switch every change off" |
+| AC-6 | axe in every browser test and `baseline.spec.ts` "campaigns" and "campaign" (ready, offline, read failing, refused) |
+| Power actions | browser "without a recent sign-in the sign-in opens in place ..."; `power-actions.test.ts` |
+
+**Break by hand (each run, then reverted):**
+
+| # | Broken | Failed |
+| --- | --- | --- |
+| B1 | `mayApprove` returns true for everyone | `rules.test.ts` "never offers the approval to the creator, the validator or an unknown person (AC-3, B1)" |
+| B2 | `EQUIPMENT_TYPE` added to the offered attributes | `rules.test.ts` "offers the three open attributes and never a gated one (AC-4, B2)" |
+| B3 | `expected_version` dropped from the run commands | `campaigns-api.test.ts` "every command on a campaign names the version of the campaign read (B3)" |
+| B4 | pause offered in every state | `rules.test.ts` "offers each command only from a state the server accepts it from (B4)" |
+| B5 | `GROWTH_DRAFTER_UNKNOWN` removed from the mapping | `refusals.test.ts` "maps every Growth code the twelve routes declare, and no other (B5)" |
+| B6 | `listCampaigns` put on `campaign.draft` | `growth-matrix.integration.test.ts` "the matrix covers exactly the 16 Growth routes, each with its permission ..." |
+| B7 | the campaign list ordered oldest first | `list-queries.integration.test.ts` "campaigns of every state, newest first, as summaries; a page ends with the next keyset" |
