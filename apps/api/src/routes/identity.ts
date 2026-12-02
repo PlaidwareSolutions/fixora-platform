@@ -354,6 +354,9 @@ export function identityRoutes(application: CustomerIdentityApplication): RouteD
         return answer(
           await commands.registerUser(transactionOf(request), {
             identity: request.principal.identity,
+            // FIX-ENG-008 Part B (D-6): optional and opaque, a query parameter so that no client
+            // has to send a body; a value of the wrong shape changes nothing about the sign-up
+            referralReference: request.query.get('referral_reference') ?? undefined,
           }),
         );
       },

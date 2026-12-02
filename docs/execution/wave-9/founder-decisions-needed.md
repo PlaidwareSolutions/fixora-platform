@@ -195,6 +195,7 @@ Carried from earlier registers and relevant here (references only, section 3): O
 ### OD-W9-15 Minimum group size for counts and density (founder with counsel; privacy; ask, question 5; HOME6-F2)
 
 - **Decided, founder round 27 (2026-11-28): not named.** No count, rate or density is shown at any level until the owner names the minimum. The placeholder below stands.
+- **Decided by the owner, 2026-12-02 (decision card in the Management lane's thread): B with N = 10.** A count, rate or density is shown only when each count it is made of is at least 10, at service region or market level only; no breakdown below the service region in the pilot. Counsel has not reviewed the number. Not yet composed: the server still answers every figure as withheld until the Intelligence composition sets the minimum, and the differencing questions that ride with this decision (G-INT-006-1: complements inside one answer, and the same figure read at two instants) are for the lane that composes it to settle first.
 - **Question.** Below what number of households or homes must a count, rate, density or map cell be hidden on a staff dashboard?
 - **Why.** The pilot zone is two ZIPs and six communities (FD-01 F-4); small cells can identify a household. HOME6-F2 left the question open.
 - **Blocks.** FIX-INT-002 (`GetGeoDensity`, `GetDashboardProjection`), FIX-MGMT-011 (moved here by round 23) and FIX-MGMT-007's evaluation evidence.
@@ -420,6 +421,12 @@ Carried from earlier registers and relevant here (references only, section 3): O
 - **Blocks.** Nothing in Part A.
 - **Placeholder (fails closed).** The stricter reading: fewer messages, never more. Recommended: the lead confirms it, or narrows it to open, non-vetoed tombstones in both participants.
 
+### G-GROW-004-9 Attribution is not built in Part B (lead item; raised by the FIX-GROW-004 Part B build, 2026-12-02)
+
+- **Question.** Hand-off H-2 asked Part B to build `AttributionProjection` and the `WORK_COMPLETED` consumer "facts only". With OD-W9-10 deferred there is no rule relating a completed work to a send, so even a fact would link a person's work to a campaign by a rule nobody decided. Is leaving all three (the projection, the consumer, `CAMPAIGN_CONVERTED`) to the requirement that decides OD-W9-10 accepted?
+- **Blocks.** Conversion reporting (FIX-MGMT-010's conversion column stays empty). Nothing in sending.
+- **Placeholder (fails closed).** Nothing is recorded; `SENT` is the last state a recipient reaches. Recommended: decide OD-W9-10 (the attribution window and the qualifying event), then build the three together.
+
 ### G-GROW-005-1 Engagement's suppression list is not read by Growth (lead item; raised by the FIX-GROW-005 plan, section 8)
 
 - **Question.** Growth's suppression input is the campaign version's suppression rules (none can be written) and the FIX-GROW-004 consumers of a marketing withdrawal or switch-off. A suppression a staff member creates in Engagement (`createSuppression`) is not read by Growth, so a send can be requested for that person and is refused only at delivery. Is the delivery-side recheck the intended single point?
@@ -597,7 +604,7 @@ Registered by `docs/implementation/FIX-INT-002-plan.md` (section 6). Neither cha
 - **G-ENG-007-1 The outcome carrier.** Growth reads the outcome on the settling `NOTIFICATION_DELIVERED` v2 or `NOTIFICATION_FAILED` v2 (`campaign_send_outcome`), not on `NOTIFICATION_SENT` as the requirement text says (on `EMAIL`, sent precedes the provider's answer). **Placeholder:** built as the settling v2 events (Lane 5 agreed the shape, hand-off H-2). A new catalogued event stays the fallback.
 - **G-ENG-007-2 The unsubscribe token names the notice, not the person.** Part B. **Placeholder:** the notice id (D-10).
 - **G-ENG-007-3 A quiet-hours refusal ends the notice.** Once OD-W9-05 names a window, deferring may be wanted. **Placeholder (fails closed):** ended `NOT_ELIGIBLE`, settled `REFUSED`; decided with OD-W9-05 (H-6).
-- **G-ENG-007-4 Intake refusals never settle.** An unknown campaign type, or no promotional template on any channel, records a row for a person and sends nothing; Growth's recipient stays `SEND_REQUESTED`. **Placeholder:** Growth Part B treats an unsettled recipient at run completion as ambiguous, never `SENT`.
+- **G-ENG-007-4 Intake refusals never settle.** An unknown campaign type, or no promotional template on any channel, records a row for a person and sends nothing; Growth's recipient stays `SEND_REQUESTED`. **Placeholder:** Growth Part B treats an unsettled recipient at run completion as ambiguous, never `SENT`. **Built so by FIX-GROW-004 Part B (plan P-6):** the recipient stays `SEND_REQUESTED`, also after the campaign completes; no wait turns it into a failure, because no such value is decided. There is no sweep or count of such recipients beyond the run's counts by state; a wait after which one is reported to a person needs a decided value.
 - **G-ENG-007-5 A complaint about a promotional email suppresses every email.** FIX-ENG-006 D-11 suppresses `ALL` on `EMAIL`. **Placeholder:** keep (stricter, less contact) until counsel's M-5 item 4.
 - **G-ENG-007-6 A send request has no deliver-by instant.** One consumed late is still delivered if every recheck passes. **Placeholder:** the recheck still applies; Growth may add an expiry with OD-W9-05.
 - **G-ENG-007-7 The marketing consent ignored the account status.** **Closed by the Part A build:** `GetContactFacts` answers `GRANTED` for `marketing` only for an `ACTIVE` account and, on `in_app`, only with `notification.read` (hand-off H-4 item 2), proven in the Customer & Identity consent suite.
@@ -620,7 +627,9 @@ Registered by `docs/implementation/FIX-INT-002-plan.md` (section 6). Neither cha
 - **G-ENG-008-3 An expiry of a referral link (owner).** **Placeholder:** none; `EXPIRED` is not stored and no job runs.
 - **G-ENG-008-4 A staff view of referrals (owner with counsel).** **Placeholder:** none; no staff route or permission reads a referral or an attribution.
 - **G-ENG-008-5 The retention period of referral and attribution records (counsel, OD-W9-21).** **Placeholder:** two deferred retention classes; rows leave only by account erasure (ADR-0017).
-- **Blocks.** Nothing now. Until Part B merges no sign-up carries a reference, so no referral is attributed.
+- **G-ENG-008-6 The reference travels as a query parameter of the sign-up call (lead; Part B build, 2026-12-02).** The application logs the path without its query, but an edge or proxy access log may keep the full address. The reference is not a credential and names no person; such a log would show that a sign-up came through some link, never whose. **Placeholder:** accepted; moved to a header or a body field if counsel's annex (OD-W9-22) asks.
+- **G-ENG-008-7 The homeowner share screen and the sign-up landing (homeowner client, its own row).** Not built here. **Placeholder:** the server side is complete; until the landing passes the reference no real sign-up is attributed.
+- **Blocks.** Nothing now.
 
 ## 7. Raised at planning: FIX-DIAG-011 (AI version registration and the AI rollout record)
 

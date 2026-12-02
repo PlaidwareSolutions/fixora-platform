@@ -88,6 +88,9 @@ consumes:
   - ACCOUNT_ERASURE_REQUESTED
   - TRUST_RISK_DELETION_CLEARED
   - TRUST_RISK_DELETION_VETOED
+  # Amendment 2026-12-02 (FIX-GROW-004 Part B; FIX-ENG-007 I-2): the outcome of a requested send
+  - NOTIFICATION_DELIVERED
+  - NOTIFICATION_FAILED
 # Section 11, verbatim. Targets are not resolved to package names here: no package-level dependency
 # between domains exists in FIX-REPO-004 (see domains/README.md).
 sync_dependencies:

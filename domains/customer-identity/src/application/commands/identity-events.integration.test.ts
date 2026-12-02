@@ -486,6 +486,84 @@ describe('FIX-ID-004 Customer & Identity events against a real PostgreSQL', () =
     expect(await rows(assignment?.id ?? '')).toHaveLength(1);
   });
 
+  test('FIX-ENG-008 D-6: a referral reference of the right shape rides on USER_REGISTERED v2 and nowhere else; any other value gives exactly the sign-up a person with none gets', async () => {
+    const app = h().app;
+    const reference = 'Ab3_-'.repeat(5) + 'Zz';
+    const signUp = async (referralReference?: unknown) => {
+      const identity = newIdentity();
+      const registered = await inRequest((tx) =>
+        app.commands.registerUser(tx, {
+          identity,
+          ...(referralReference === undefined ? {} : { referralReference }),
+        }),
+      );
+      const userId = registered.value.data.user_id;
+      const [event] = await rows(userId);
+      return { registered, userId, event };
+    };
+    const plain = await signUp();
+    expect(plain.event?.event_version).toBe(2);
+    expect(Object.keys(plain.event?.payload_json ?? {}).sort()).toEqual([
+      'account_status',
+      'user_id',
+      'user_version',
+    ]);
+    const referred = await signUp(reference);
+    expect(referred.registered.value.outcome).toBe('created');
+    expect(referred.event?.payload_json).toEqual({
+      user_id: referred.userId,
+      account_status: 'PENDING_VERIFICATION',
+      user_version: 1,
+      referral_reference: reference,
+    });
+    // the same answer shape as a sign-up with none
+    expect(Object.keys(referred.registered.value.data).sort()).toEqual(
+      Object.keys(plain.registered.value.data).sort(),
+    );
+    // kept nowhere else in Customer & Identity: no column of any identity table, no audit row
+    const found = await db().transaction(async (tx) => {
+      const tables = await tx.query<{ t: string }>(
+        "SELECT table_name AS t FROM information_schema.tables WHERE table_schema = 'identity' AND table_type = 'BASE TABLE'",
+      );
+      const hits: string[] = [];
+      for (const { t } of tables.rows) {
+        const r = await tx.query<{ n: string }>(
+          `SELECT count(*) AS n FROM identity.${t} x WHERE x::text LIKE '%' || $1 || '%'`,
+          [reference],
+        );
+        if (Number(r.rows[0]?.n) > 0) hits.push(t);
+      }
+      return hits;
+    });
+    expect(found).toEqual([]);
+    const audits = await readAuditEvents(db(), {
+      actorId: referred.userId,
+    });
+    expect(audits.length).toBeGreaterThan(0);
+    expect(JSON.stringify(audits)).not.toContain(reference);
+    // a value of the wrong shape never fails or changes a sign-up
+    for (const bad of [
+      '',
+      'short',
+      `${reference}A`,
+      `${reference.slice(0, 26)}!`,
+      ` ${reference.slice(1)}`,
+      42,
+      null,
+      { reference },
+      [reference],
+      "' OR 1=1 --",
+    ]) {
+      const got = await signUp(bad);
+      expect(got.registered.value.outcome, JSON.stringify(bad)).toBe('created');
+      expect(got.event?.payload_json, JSON.stringify(bad)).toEqual({
+        user_id: got.userId,
+        account_status: 'PENDING_VERIFICATION',
+        user_version: 1,
+      });
+    }
+  });
+
   test('a failure after the append rolls the state change, the audit row and the outbox row back together', async () => {
     const app = h().app;
     const identity = newIdentity();

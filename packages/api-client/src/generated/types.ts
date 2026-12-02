@@ -6565,7 +6565,7 @@ export interface OperationTypes {
   };
   readonly registerUser: {
     readonly params: undefined;
-    readonly query: undefined;
+    readonly query: { readonly referral_reference?: string; };
     readonly body: undefined;
     readonly data: UserAccountResponse;
   };

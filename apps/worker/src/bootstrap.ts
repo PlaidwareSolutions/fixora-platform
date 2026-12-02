@@ -753,6 +753,8 @@ export async function startWorker(options: WorkerBootstrapOptions): Promise<void
           // FIX-GROW-004 D-5, D-7: the two contact consumers and the four erasure consumers
           ...growth.consumers,
           ...growth.erasureConsumers,
+          // FIX-GROW-004 Part B: the two consumers of Engagement's settling events
+          ...growth.sendOutcomeConsumers,
           // FIX-INT-004 D-2, D-7 to D-13: derived analytics only; a failure here is recorded per
           // consumer and never reaches a producer's transaction (specification section 17)
           ...intelligence.projectionConsumers,

@@ -39,6 +39,7 @@ const contractsDir = join(root, 'contracts/events');
 interface RegistryEntry {
   constant: string;
   owner: string;
+  version: number;
   status: string;
   payload_schema?: string;
   examples?: string;
@@ -222,15 +223,24 @@ const PRODUCED: readonly (readonly [IdentityEventFacts, EventActor])[] = [
 
 describe('the registered contracts (AC-01)', () => {
   test('all twenty-seven events are registered with a schema, examples and both registry fields (D5)', () => {
-    expect(entries.map((entry) => entry.constant)).toEqual(
-      CUSTOMER_IDENTITY_EVENTS.map((event) => event.constant),
-    );
+    // FIX-ENG-008 Part B: USER_REGISTERED is published at version 2; version 1 stays registered
+    // (rows written before the change are still dispatched) and has no producer
+    const superseded = (entry: { constant: string; version: number }) =>
+      entry.constant === 'USER_REGISTERED' && entry.version === 1;
+    expect(
+      entries.filter((entry) => !superseded(entry)).map((e) => [e.constant, e.version]),
+    ).toEqual(CUSTOMER_IDENTITY_EVENTS.map((event) => [event.constant, event.version]));
+    expect(entries.filter(superseded)).toHaveLength(1);
     const confidential = ['CONSENT_GRANTED', 'CONSENT_WITHDRAWN', 'TERMS_ACCEPTED'];
     for (const entry of entries) {
       expect(entry.status).toBe('registered');
       expect(entry.retention_class).toBe('delivered-outbox-event');
+      // version 2 of the registration carries the sign-up's referral reference
       expect(entry.pii_classification).toBe(
-        confidential.includes(entry.constant) ? 'CONFIDENTIAL' : 'INTERNAL',
+        confidential.includes(entry.constant) ||
+          (entry.constant === 'USER_REGISTERED' && entry.version === 2)
+          ? 'CONFIDENTIAL'
+          : 'INTERNAL',
       );
       expect(
         contracts.byType.get(`fixora.customer_identity.${entry.constant.toLowerCase()}`),

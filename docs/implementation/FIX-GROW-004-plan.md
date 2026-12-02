@@ -179,3 +179,50 @@ Each key rule broken once by a scripted one-edit mutation (applied, the named su
 Done and committed: the six registered events (contracts, examples, registry entries, `@fixora/event-types`), the event builders and writer (`application/events/growth-events.ts`) wired into every command, the required outbox at composition (D-3), system-actor registry version 40 (nine actors), the two contact consumers and the four erasure consumers (`application/events/consumers.ts`), the two jobs and the erasure pass (`application/jobs/`), the key expiry operation and the active `growth-aggregate-operation` class, the deferred `growth-erasure-intent` class, migration `0130_growth-events-and-erasure.sql`, the erasure repository and the new repository methods, the moved port adapters (D-13), the Trust & Risk `EVALUATE_SYSTEM_ACTOR_KEYS` change, the erasure-coverage row (participant), the worker composition (`apps/worker/src/growth-composition.ts`: region and staff-grant ports are refusing stubs, no candidate source; consumers and both jobs wired, the pass not scheduled), the API compositions passing the outbox, the manifest `consumes` additions and the not-built lists in `contracts/events.ts`. Growth unit (304) and integration suites pass on a private PostgreSQL, including the new `growth-events.integration.test.ts` (7) and `consumers.integration.test.ts` (5).
 
 Left: `erasure.integration.test.ts` (tombstone flow, pass, staff columns kept, out of order, veto, window not passed), `jobs.integration.test.ts` (no source pauses with audit; scripted source creates candidates and skips a tombstoned person; frequency undecided suppresses; freshness undecided holds; contract fault pauses), a retention-operation test, `deferred.test.ts` (not-built lists against the manifest and registry); the worker suites (`bindings.test.ts`, `bootstrap.integration.test.ts` deferred-class list, retention-deferred), the platform retention/database/trust-risk/apps suites, `eslint`, `prettier --check`, `test:architecture`, `workspace:validate`, `events:validate`, `contracts:generate`/`validate`, `node --test scripts/*.test.mjs`, `progress-metrics --check`; the dated `10-growth.md` amendment, README and runbook paragraphs, the Wave 9 register entries G-GROW-004-1..4; sections 9 and 10 of this plan (break-by-hand and completion record). Plan text to correct: D-13 (the worker composes the region and staff-grant ports as refusing stubs, since Home's property read is an application entry), D-10 (the jobs record their derived operation keys in `growth.aggregate_operations`). No failing test is known at this commit; the cross-package suites above have not been run yet.
+
+## 13. Part B (2026-12-02): the outcome of a requested send
+
+Requirement step 4 and its acceptance ("a provider timeout never moves a recipient to `SENT`"), hand-off H-2, the interface FIX-ENG-007 I-2. Tier HIGH (a consumer that changes state on another domain's event); one independent review with the security review. No migration, no route, no new event.
+
+**Decisions.**
+
+| # | Decision | Why |
+| --- | --- | --- |
+| P-1 | Two consumers under their own registered system actors (registry version 46): `growth.notification-delivered` (`NOTIFICATION_DELIVERED`) and `growth.notification-failed` (`NOTIFICATION_FAILED`), versions 1 and 2 | I-2 names the two carriers. Version 1 has no campaign field and is skipped, so a row written before version 2 settles and is never parked |
+| P-2 | Only the event that names a recipient is an outcome. On the delivered event `DELIVERED` is `recordSent`; on the failed event `REFUSED` and `FAILED` are `recordSendFailure` (`ENGAGEMENT_REFUSED`, `ENGAGEMENT_FAILED`). Any other code, and a code on the wrong event, moves nothing | Section 17: ambiguity never becomes assumed success. `NOTIFICATION_SENT` is not read at all (it precedes the provider's answer) |
+| P-3 | A recipient Growth does not hold is skipped, never retried | It was erased, or was never Growth's; no later delivery could find it, so a retry would never end |
+| P-4 | A recipient no longer `SEND_REQUESTED` is skipped | Idempotent by state past the marker; no `SENT -> FAILED` (FIX-GROW-003 D-5); the first outcome stands |
+| P-5 | No event is published for sent or failed; one audit row per move under the consumer's actor, with the outcome code and no person | Section 9 names none; `EVENT_OF_RECORD` keeps `NO_EVENT` |
+| P-6 | **G-ENG-007-4 decided:** a send that is never settled stays `SEND_REQUESTED`, also after its campaign completes; a late outcome is still recorded. No timeout moves it | A wait after which an unsettled send counts as failed would be an invented threshold; `SEND_REQUESTED` is the honest state of an unknown outcome. A person who needs the list reads the run's counts by state |
+| P-7 | `AttributionProjection`, the `WORK_COMPLETED` consumer and `CAMPAIGN_CONVERTED` are **not built here** (differs from H-2) | OD-W9-10 is deferred: no rule says which completed work relates to which send, so even a "fact only" would link records by a rule nobody decided. Recorded as G-GROW-004-9; the requirement deciding OD-W9-10 builds all three. Until then `SENT` is the last state a recipient reaches |
+
+**Built.** `onSendOutcome` and `createSendOutcomeConsumers` (`application/commands/consumers.ts`); `GrowthWorker.sendOutcomeConsumers`, composed in `fixora-worker`; the two consumed event types; the manifest's `consumes`; the two actors in `platform/events/src/actors.ts` and `contracts/schemas/system-actors.json`.
+
+**Tests (`send-outcomes.integration.test.ts`, real PostgreSQL).** The fixtures are valid registered version 2 events. `DELIVERED` moves to `SENT`, `REFUSED` and `FAILED` to `FAILED` with the matching reason, each with one audit row and no event; duplicate, concurrent and marker-less deliveries change nothing. **AC-4:** a failed attempt that is not final (the timeout), a final failure that names no recipient, a transactional delivery, a version 1 event, every code that is not the event's own, and an unknown recipient leave the recipient `SEND_REQUESTED` and write nothing; `SENT` is final against a later failure. An outcome for a `CANDIDATE` or `ELIGIBLE` recipient moves nothing. A malformed reference is a contract fault. A delivery racing a failure settles once. A completed campaign leaves the unsettled send as it is and still records a late outcome.
+
+**Break by hand, each applied once and reverted (the suite above):**
+
+| # | Mutation | Failed |
+| --- | --- | --- |
+| B-1 | `FAILED` on the delivered event counts as accepted | AC-4 |
+| B-2 | A `null` recipient reference is read on | AC-4 |
+| B-3 | The `SEND_REQUESTED` check removed | six tests (the moves, AC-4, the never-requested case, the race) |
+| B-4 | An unknown recipient is an error instead of skipped | AC-4 |
+| B-5 | `REFUSED` recorded with the failure reason | the `REFUSED` test |
+| B-6 | The message class and `final` checks removed | AC-4 |
+
+**Acceptance.** AC-4 is met. With Part A's AC-1, AC-2, AC-3 and AC-5 the requirement is complete as scoped by the decisions on record; what stays unbuilt is named with its open decision (G-GROW-004-1 to 4 and 9).
+
+**Review (2026-12-02, one independent HIGH-tier pass with the security review).** No blocker and no major finding: no path was found where anything but Engagement's exact `DELIVERED` settling event gives `SENT`.
+
+| Id | Finding | What was done |
+| --- | --- | --- |
+| m-1 | The race test did not assert that exactly one contender won, nor redeliver the loser's own event | Rewritten: one applied; the loser is skipped or rejected with `GROWTH_WRITE_CONFLICT`, and its own redelivery changes nothing |
+| m-2 | The recipient is read without a lock, so a concurrent move or an erasure between the read and the save is a retryable error, not a skip | Left: the transaction and its marker roll back, the runner retries and the retry skips (bounded). The conflict path is asserted by the race test; the erasure interleaving is not reproduced in a test |
+| m-3 | The handler trusted the schema for the message class and `final` | It now also requires `PROMOTIONAL`, and `final` on the failed event (mutation B-6) |
+| m-4 | Several AC-4 cases are not schema-valid events | Said so in the test: they prove the handler does not rely on the runner's validation |
+| m-5 | Nothing proved the worker composes the two consumers | `apps/worker` `bootstrap.integration.test.ts` names both |
+| n-1 | Any code in the same deployable can append an event of another domain's type to the outbox | A property of the platform, not of this change; worst case one recipient settled once. Not reachable from outside |
+| n-2 | A send Engagement never settles (an intake refusal, a notice left for a person, one channel failed and the other open) stays `SEND_REQUESTED` with no sweep or metric | Decision P-6; added to G-ENG-007-4 |
+| n-3 | `SENT` means at least one channel delivered: an in-app delivery settles the send even if the email later fails | As I-2 defines it; stated in the specification amendment |
+

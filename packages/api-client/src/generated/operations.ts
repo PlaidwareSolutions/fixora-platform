@@ -4516,7 +4516,7 @@ export const OPERATIONS = {
     method: "POST",
     path: "/api/v1/registrations",
     pathParams: [],
-    queryParams: [],
+    queryParams: ["referral_reference"],
     security: ["bearerAuth"],
     idempotent: true,
     versioned: false,

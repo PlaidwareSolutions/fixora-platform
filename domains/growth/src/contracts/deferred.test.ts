@@ -53,7 +53,7 @@ describe('FIX-GROW-004 Part A: what is built and what is deferred, each with why
     ).toEqual([...pending].sort());
   });
 
-  test('consumed: the six built consumers and the six not built, together the manifest', () => {
+  test('consumed: the eight built consumers and the six not built, together the manifest', () => {
     const consumed = listOf('consumes');
     const built = Object.keys(CONSUMED_EVENT_TYPES);
     const notBuilt = Object.keys(GROWTH_CONSUMERS_NOT_BUILT);
