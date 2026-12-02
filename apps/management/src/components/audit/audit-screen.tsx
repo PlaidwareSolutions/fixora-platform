@@ -275,6 +275,7 @@ function AuditList({
   readonly onBlock: (refusal: AuditRefusal) => void;
 }) {
   const deps = useCommandDeps();
+  const { reporter } = useServices();
   const [events, setEvents] = useState<readonly AuditEvent[]>([]);
   const [next, setNext] = useState<string | null | undefined>(undefined);
   const [refusal, setRefusal] = useState<AuditRefusal | undefined>(undefined);
@@ -283,6 +284,14 @@ function AuditList({
     (result: AuditResult<AuditEventListResponse>, after: string | undefined): void => {
       setBusy(false);
       if (!result.ok) {
+        // a failed read is reported as the other screens' reads are (FIX-MGMT-015 D-5; section 20)
+        reporter.report({
+          kind: 'error',
+          name: 'audit_load_failed',
+          route: LIST_ROUTE,
+          state: result.refusal.id,
+          correlationId: result.refusal.reference,
+        });
         if (result.refusal.effect === 'second_factor') onBlock(result.refusal);
         setRefusal(result.refusal);
         return;
@@ -293,7 +302,7 @@ function AuditList({
       );
       setNext(result.data.next_after);
     },
-    [onBlock],
+    [onBlock, reporter],
   );
   // each first-page read starts a new generation: an answer of an older one (a first page or a
   // "show older entries" still in flight when the filter was applied again) is dropped
