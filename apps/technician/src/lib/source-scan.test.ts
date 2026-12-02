@@ -15,6 +15,7 @@ import { FINDINGS_OPERATIONS } from './findings';
 import { JOB_OPERATIONS } from './jobs';
 import { OFFER_ACTION_OPERATIONS } from './offer-actions';
 import { PARTS_OPERATIONS } from './parts';
+import { TASKS_OPERATIONS } from './tasks';
 import { OFFER_OPERATIONS } from './offers';
 import { PROFILE_ACTION_OPERATIONS } from './profile-onboarding';
 import { SCOPE_OPERATIONS } from './scope';
@@ -122,6 +123,8 @@ describe('FIX-TECH-001 source scans', () => {
           ...SCOPE_CHANGE_OPERATIONS,
           // FIX-TECH-011: the job's installed parts and recording one
           ...PARTS_OPERATIONS,
+          // FIX-TECH-022: the job's work tasks and recording one
+          ...TASKS_OPERATIONS,
           // FIX-TECH-010: the job's evidence, requesting an upload slot and attaching the photo
           ...EVIDENCE_OPERATIONS,
           // FIX-TECH-012: the completion statement (the evidence read) and completing the work
@@ -278,6 +281,10 @@ describe('FIX-TECH-001 source scans', () => {
       'lib/parts.ts',
       'lib/part-intents.ts',
       'components/parts.tsx',
+      // FIX-TECH-022 joins the same scans
+      'lib/tasks.ts',
+      'lib/task-intents.ts',
+      'components/tasks.tsx',
       // FIX-TECH-020 joins the same scans (no rule restated, no request id on screen)
       'lib/jobs.ts',
       'lib/visit-time.ts',
@@ -731,7 +738,7 @@ describe('FIX-TECH-008 scope source scans', () => {
     // screen; FIX-TECH-010 D-1 its evidence screen
     for (const attribute of screen.matchAll(/href=\{([^}]*)\}|href="([^"]*)"/g)) {
       expect(attribute[1] ?? '', attribute[0]).toMatch(
-        /^(ROUTES\.jobs|ROUTES\.schedule|findings|changes|parts|evidence|complete)$/,
+        /^(ROUTES\.jobs|ROUTES\.schedule|findings|changes|parts|tasks|evidence|complete)$/,
       );
     }
     expect(screen).toMatch(/const findings = findingsPath\(requestId\);/);
@@ -1723,6 +1730,7 @@ describe('G-CMD-RETRY-PERSON-1: every send is bound to the person of its mounted
     'components/profile-onboarding.tsx',
     'components/scope-change.tsx',
     'components/scope.tsx',
+    'components/tasks.tsx',
     'components/visit-time.tsx',
   ];
 

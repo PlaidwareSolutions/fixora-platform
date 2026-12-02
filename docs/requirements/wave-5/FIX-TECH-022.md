@@ -1,6 +1,6 @@
 # FIX-TECH-022 - Technician: record a work task
 
-**Status:** READY
+**Status:** DONE
 **Wave:** 5 - Service Execution / Scope Change
 **Sequence:** 22 of 24 (row added 2026-12-02 by the owner's decision on gap G-P2a-1; see `docs/execution/wave-5/execution-sequence.md`). May start now: every dependency is DONE.
 **Priority:** P0
