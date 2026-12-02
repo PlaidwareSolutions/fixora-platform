@@ -126,6 +126,15 @@ requirements:
   deps: 'FIX-SEC-003, FIX-EVT-003, FIX-ID-005'
   priority: P1
   status: PLANNED
+- id: FIX-PLAT-011
+  title: 'Worker: non-production fixture composition for the FIX-VS-011 Staging run'
+  category: Platform
+  wave: 9
+  owner: platform
+  clients: '-'
+  deps: 'FIX-GROW-004, FIX-GROW-005, FIX-ENG-007, FIX-EVT-003B, FIX-DEP-007'
+  priority: P0
+  status: PLANNED
 - id: FIX-PLAT-010
   title: 'Feature flag store and governed write path (W9-C4)'
   category: Platform
@@ -1224,6 +1233,15 @@ requirements:
   deps: 'FIX-GROW-002, FIX-GROW-004, FIX-ID-005, FIX-RISK-002, FIX-SEC-003'
   priority: P0
   status: PLANNED
+- id: FIX-GROW-006
+  title: 'Growth & Demand Orchestration: a failed campaign run opens an Operations case'
+  category: Domain
+  wave: 9
+  owner: growth
+  clients: Operations
+  deps: 'FIX-GROW-004, FIX-OPS-002, FIX-OPS-004'
+  priority: P0
+  status: PLANNED
 - id: FIX-OPS-001
   title: 'Operations: schema, aggregate and repository foundation'
   category: Domain
@@ -1482,7 +1500,7 @@ requirements:
   wave: 9
   owner: growth
   clients: Homeowner/Management
-  deps: 'FIX-GROW-001, FIX-GROW-002, FIX-GROW-003, FIX-GROW-004, FIX-GROW-005, FIX-ENG-005, FIX-ENG-006, FIX-ENG-007, FIX-ID-008, FIX-HO-017, FIX-MGMT-010'
+  deps: 'FIX-GROW-001, FIX-GROW-002, FIX-GROW-003, FIX-GROW-004, FIX-GROW-005, FIX-ENG-005, FIX-ENG-006, FIX-ENG-007, FIX-ID-008, FIX-HO-017, FIX-MGMT-010, FIX-GROW-006, FIX-PLAT-011'
   priority: P0
   status: PLANNED
 - id: FIX-VS-012
