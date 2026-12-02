@@ -76,6 +76,51 @@ export interface ManualActionKindDeclaration {
   readonly operation: string;
   readonly targetType: string;
   readonly duty: Duty;
+  /**
+   * FIX-OPS-006 D-2: the closed input the kind's owning command needs beyond the record, the
+   * person and the reason, by field name. Left out, the kind takes none (`{}`).
+   */
+  readonly input?: Readonly<Record<string, InputFieldType>>;
+}
+
+/** The types an input field may have: a lower-case uuid, or a record version (an integer from 1). */
+export const INPUT_FIELD_TYPES = Object.freeze(['uuid', 'version'] as const);
+export type InputFieldType = (typeof INPUT_FIELD_TYPES)[number];
+
+const INPUT_FIELD_NAME = /^[a-z][a-z0-9_]{0,63}$/;
+/** No kind needs more; the column bounds the whole object (migration 0136). */
+export const INPUT_FIELDS_MAX = 8;
+
+const fieldValid = (type: InputFieldType, value: unknown): boolean =>
+  type === 'uuid' ? isUuid(value) : Number.isSafeInteger(value) && (value as number) >= 1;
+
+/**
+ * The proposal's input against the kind's declaration (FIX-OPS-006 D-2): a plain object holding
+ * exactly the declared fields, each of its type. Answers the checked, frozen object, or `undefined`
+ * for any other shape (a missing or extra field, a wrong type, not an object). A kind that declares
+ * none takes `{}`, and a proposal that sends none is read as `{}`.
+ */
+export function checkRecordedInput(
+  declaration: ManualActionKindDeclaration,
+  input: unknown,
+): Readonly<Record<string, string | number>> | undefined {
+  const declared = declaration.input ?? {};
+  const names = Object.keys(declared);
+  const given = input === undefined ? {} : input;
+  if (typeof given !== 'object' || given === null || Array.isArray(given)) return undefined;
+  if (Object.getPrototypeOf(given) !== Object.prototype) return undefined;
+  const sent = given as Record<string, unknown>;
+  const keys = Object.keys(sent);
+  if (keys.length !== names.length) return undefined;
+  const checked: Record<string, string | number> = {};
+  for (const name of names) {
+    const type = declared[name];
+    if (type === undefined || !Object.hasOwn(sent, name) || !fieldValid(type, sent[name])) {
+      return undefined;
+    }
+    checked[name] = sent[name] as string | number;
+  }
+  return Object.freeze(checked);
 }
 
 /**
@@ -113,9 +158,50 @@ export const MANUAL_ACTION_KINDS: readonly ManualActionKindDeclaration[] = Objec
     targetType: 'WORK_ORDER',
     duty: 'STANDARD',
   }),
+  // FIX-OPS-006 D-3: the staff assign of a request in MANUAL_DISPATCH to the recorded technician;
+  // Fulfillment checks eligibility again and refuses the caller's own row
+  Object.freeze({
+    kind: 'DISPATCH_ASSIGN',
+    owningDomain: 'marketplace-fulfillment',
+    operation: 'assignTechnician',
+    targetType: 'SERVICE_REQUEST',
+    duty: 'STANDARD',
+    input: Object.freeze({ assignee_technician_id: 'uuid' }),
+  }),
+  // FIX-OPS-006 D-4: the staff decision on a credential at the version the proposer read, so a
+  // credential that changed since is Supply's VERSION_CONFLICT, never a silent re-read
+  Object.freeze({
+    kind: 'CREDENTIAL_VERIFY',
+    owningDomain: 'marketplace-supply',
+    operation: 'verifyCredential',
+    targetType: 'CREDENTIAL',
+    duty: 'STANDARD',
+    input: Object.freeze({ credential_version: 'version' }),
+  }),
+  // the reject's reason is the action's own, checked at the proposal against Supply's list
+  Object.freeze({
+    kind: 'CREDENTIAL_REJECT',
+    owningDomain: 'marketplace-supply',
+    operation: 'rejectCredential',
+    targetType: 'CREDENTIAL',
+    duty: 'STANDARD',
+    input: Object.freeze({ credential_version: 'version' }),
+  }),
 ]);
 
 const OPERATION_NAME = /^[a-z][A-Za-z0-9]{1,63}$/;
+
+function inputDeclarationValid(input: ManualActionKindDeclaration['input']): boolean {
+  if (input === undefined) return true;
+  const entries = Object.entries(input);
+  return (
+    entries.length <= INPUT_FIELDS_MAX &&
+    entries.every(
+      ([name, type]) =>
+        INPUT_FIELD_NAME.test(name) && (INPUT_FIELD_TYPES as readonly string[]).includes(type),
+    )
+  );
+}
 
 /** A list of declarations is well formed: every field valid, each kind once. A bad list is a programming error. */
 export function validateKindDeclarations(
@@ -129,7 +215,8 @@ export function validateKindDeclarations(
       typeof k.operation === 'string' &&
       OPERATION_NAME.test(k.operation) &&
       isCode(k.targetType) &&
-      isDuty(k.duty);
+      isDuty(k.duty) &&
+      inputDeclarationValid(k.input);
     if (!valid) throw new TypeError(`validateKindDeclarations: ${k.kind} is malformed`);
     if (seen.has(k.kind)) throw new TypeError(`validateKindDeclarations: ${k.kind} twice`);
     seen.add(k.kind);
