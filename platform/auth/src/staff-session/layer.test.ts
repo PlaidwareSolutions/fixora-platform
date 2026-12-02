@@ -861,6 +861,7 @@ describe('a forwarded stream (FIX-OPSW-014 D-11)', () => {
     expect(response.headers.get('content-type')).toBe('text/event-stream; charset=utf-8');
     expect(response.headers.get('cache-control')).toBe('no-store');
     expect(response.headers.get('x-request-id')).toBe('req-stream');
+    expect(response.headers.get('x-accel-buffering')).toBe('no');
     expect(response.headers.get('set-cookie')).toBeNull();
     expect(response.headers.get('x-internal')).toBeNull();
     const sent = s.upstream.requests.at(-1);

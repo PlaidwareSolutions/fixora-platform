@@ -186,6 +186,21 @@ screen says no operation resolves it today (OD-FUL-008-01). The link to an opera
 (FIX-OPS-002) and is shown as not available (`src/lib/dispatch/case-link.ts`). Rule R-1 applies: on
 stubs only.
 
+## Live refresh (FIX-OPSW-014; OD-W8-20 A)
+
+The queue page and the case workspace open a status stream once their first read answered
+(`src/lib/use-live-refresh.ts`): `streamOpsQueueEvents` and `streamOpsCaseEvents`, through this
+application's own server like every call (the forwarder passes a declared stream through as it
+arrives; the browser sends its cookie and holds no credential). A stream only says "read again":
+every `sync` and every `changed` calls the screen's own read, and the reader hands over nothing a
+notice carried, so nothing is shown that a read did not answer. There is no timer: a stream the
+server ended is opened again at once; a broken or refused one is opened again when the browser is
+back online, when the tab is visible again or on Refresh. One line says whether live refresh is
+connected. The API mounts the two streams only where its three `API_SSE_*` values are set; without
+them this application's server answers "no stream" and the screens work by Refresh as before. No
+value is set by this application. Notices do not cross API processes yet: a case the worker opens is
+seen at the next `sync`, Refresh, focus or reconnection (G-OPSW-014-1).
+
 ## Configuration
 
 Runtime keys as for every web client (`.env.example`). The keys below are optional because no Railway
@@ -227,7 +242,8 @@ server does:
 - In the browser, `@fixora/auth-client/server-session` talks only to `/session`, and the API client
   calls this origin with `credentials: 'same-origin'`. No vendor SDK is loaded, and the CSP's
   `connect-src` is `'self'`. Signed evidence links are still fetched by the browser from the storage
-  origin; nothing streams or uploads through the layer.
+  origin; nothing uploads through the layer, and the only answers passed through as they arrive are
+  the two status streams of live refresh (below).
 - The API, its CORS policy and its lack of CSRF controls do not change; the API still decides every
   factor, age and recency rule. The layer grants nothing.
 

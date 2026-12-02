@@ -261,6 +261,10 @@ export class CaseStub {
         notes: this.notes,
       });
     }
+    // a stream this stub does not serve (the queue's): as the real router without the route
+    if (path.endsWith('/events') && path !== `/api/v1/manage/ops/cases/${CASE_ID}/events`) {
+      return err(404, 'API_ROUTE_NOT_FOUND');
+    }
     if (path === `/api/v1/manage/ops/cases/${CASE_ID}/events`) {
       if (!this.streams) return err(404, 'API_ROUTE_NOT_FOUND'); // as the real router
       if (request.headers.accept !== 'text/event-stream') {

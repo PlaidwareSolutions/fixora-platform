@@ -540,6 +540,8 @@ export function createStaffSessionLayer(options: StaffSessionLayerOptions): Staf
     });
     const out = baseHeaders();
     out.set('content-type', EVENT_STREAM_CONTENT_TYPE);
+    // as the API says it: a proxy in front of this application must not hold the events back
+    out.set('x-accel-buffering', 'no');
     for (const name of ['x-request-id', 'x-correlation-id']) {
       const value = upstream.headers.get(name);
       if (value !== null) out.set(name, value);
