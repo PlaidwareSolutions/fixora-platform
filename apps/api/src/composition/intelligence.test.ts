@@ -32,6 +32,7 @@ describe('FIX-INT-002 the Intelligence composition of fixora-api', () => {
       'getGeoDensity',
       'getMetric',
       'getModelEvaluation',
+      'listAnalyticsCatalog',
     ]);
   });
 });
