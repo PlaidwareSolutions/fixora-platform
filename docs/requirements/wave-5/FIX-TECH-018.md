@@ -2,7 +2,7 @@
 
 **Status:** DONE
 **Wave:** 5 - Service Execution / Scope Change
-**Sequence:** 20 of 23 (approved 2026-11-16; see `docs/execution/wave-5/execution-sequence.md`). Inherits the Wave 4 location and ETA decisions (OD-W4-05, OD-W4-06), decided option A for the alpha in founder round 31 (2026-11-29) and to be decided again before the invited beta.
+**Sequence:** 20 of 24 (approved 2026-11-16; see `docs/execution/wave-5/execution-sequence.md`). Inherits the Wave 4 location and ETA decisions (OD-W4-05, OD-W4-06), decided option A for the alpha in founder round 31 (2026-11-29) and to be decided again before the invited beta.
 **Priority:** P1
 **Owner:** platform
 **Participating domains:** Marketplace Fulfillment through the API
