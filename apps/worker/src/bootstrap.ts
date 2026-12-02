@@ -28,6 +28,7 @@ import {
   ENGAGEMENT_AGGREGATE_OPERATION_RETENTION,
   createEngagementWorkflowHealthSampler,
 } from '@fixora/domain-engagement/application';
+import { GROWTH_AGGREGATE_OPERATION_RETENTION } from '@fixora/domain-growth/application';
 import {
   ECOSYSTEM_AGGREGATE_OPERATION_RETENTION,
   ECOSYSTEM_JOB_SETTINGS,
@@ -165,6 +166,7 @@ import {
 } from './fulfillment-config.js';
 import { composeFulfillmentPorts } from './fulfillment-composition.js';
 import { composeEngagementWorker } from './engagement-composition.js';
+import { composeGrowthWorker } from './growth-composition.js';
 import { composeEmailChannel, emailProviderSection } from './email-composition.js';
 import { createEligibilityBlockPort } from './supply-blocks.js';
 import { createRequirementsPort } from './supply-requirements.js';
@@ -183,7 +185,8 @@ import {
  * composition module may reach two domains' application entries, the operation keys of Marketplace
  * Supply (FIX-SUP-004 D-12), Marketplace Fulfillment (FIX-FUL-004 D-16; FD-14 statement 8, 30 days)
  * and Service Execution (FIX-SVC-004 D-12; the same 30 days), Engagement (FIX-ENG-004 D-13; the same
- * 30 days), Ecosystem (FIX-ECO-002 D-16; the same 30 days) and Customer & Identity's finished
+ * 30 days), Ecosystem (FIX-ECO-002 D-16; the same 30 days), Growth (FIX-GROW-004 D-14; the same 30
+ * days) and Customer & Identity's finished
  * privacy exports (FIX-ID-006 Part C; founder round 15, 7 days).
  * Exactly one per active class of `RETENTION_CLASSES` (`bindings.test.ts`).
  */
@@ -196,6 +199,8 @@ export const RETENTION_BINDINGS: RetentionBindings = Object.freeze({
   'engagement-aggregate-operation': ENGAGEMENT_AGGREGATE_OPERATION_RETENTION,
   // FIX-ECO-002 D-16: the Ecosystem operation keys, 30 days (FD-14 statement 8)
   'ecosystem-aggregate-operation': ECOSYSTEM_AGGREGATE_OPERATION_RETENTION,
+  // FIX-GROW-004 D-14: the Growth operation keys, 30 days (FD-14 statement 8)
+  'growth-aggregate-operation': GROWTH_AGGREGATE_OPERATION_RETENTION,
   // FIX-ID-006 Part C: READY exports past 7 days become EXPIRED; the cleanup job deletes their objects
   'identity-privacy-export': PRIVACY_EXPORT_RETENTION,
 });
@@ -668,6 +673,19 @@ export async function startWorker(options: WorkerBootstrapOptions): Promise<void
           telemetry,
           secrets: options.source,
         });
+        // FIX-GROW-004 Part A (D-5, D-7, D-10, D-13): the Growth consumers (suppression on a
+        // person's marketing consent or preference event; the ADR-0017 erasure participant) and its
+        // two recipient jobs over the worker's outbox, the ports on the DECISION pool. The erasure
+        // pass is exposed and NEVER scheduled here (the runbook gate, as Engagement's)
+        const growth = composeGrowthWorker({
+          database,
+          decisionDatabase,
+          declared: declaredPolicies,
+          serviceVersion: identity.service_version,
+          logger,
+          telemetry,
+          outbox,
+        });
         const eventConsumers = [
           ...customerIdentity.consumers,
           ...(exportSection === undefined
@@ -684,6 +702,9 @@ export async function startWorker(options: WorkerBootstrapOptions): Promise<void
           ...serviceExecution.consumers,
           ...engagement.consumers,
           ...engagement.erasureConsumers,
+          // FIX-GROW-004 D-5, D-7: the two contact consumers and the four erasure consumers
+          ...growth.consumers,
+          ...growth.erasureConsumers,
           // G-OPS-001-1 (reporting half; founder round 31): the Operations held report of the
           // ADR-0017 run, one audit row per account intent and generation; it erases nothing
           ...createOperationsWorker().consumers,
@@ -795,6 +816,9 @@ export async function startWorker(options: WorkerBootstrapOptions): Promise<void
           // FIX-ENG-004 D-9, D-10: the first in-app send (and the stale-SENT check), and the retry
           engagement.sendNotificationJob,
           engagement.retryDeliveryJob,
+          // FIX-GROW-004 D-10: EvaluateCampaignAudience and ProcessCampaignRecipients
+          growth.evaluateCampaignAudienceJob,
+          growth.processCampaignRecipientsJob,
           // FIX-COM-004 D-7: ReconcilePayments part 1 (record-only; never calls a provider)
           commerce.reconcilePaymentsJob,
           // FIX-COM-004 Part 3 (P3-D11): one `payments` queue job per slot for the provider sweep

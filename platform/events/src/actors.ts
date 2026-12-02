@@ -53,7 +53,7 @@ export interface SystemActorRegistry {
  * `version`; no entry is ever removed or changed.
  */
 export const SYSTEM_ACTORS: SystemActorRegistry = Object.freeze({
-  version: 39,
+  version: 40,
   entries: Object.freeze([
     Object.freeze({
       key: 'anonymous',
@@ -930,6 +930,88 @@ export const SYSTEM_ACTORS: SystemActorRegistry = Object.freeze({
       since: 39,
       description:
         'The Ecosystem ExternalIdentifierReconciliation job of the integration lane (FIX-ECO-004 plan section 6, D-16): raises an attention item for each external identifier whose Fixora subject is mapped by more than one external id of one source; changes nothing.',
+    }),
+    // FIX-GROW-004 Part A (plan D-12): version 40, the six Growth consumers and three jobs
+    Object.freeze({
+      key: 'growth.consent-withdrawn',
+      actor_id: 'ee133010-17b6-4e12-9782-4e872d5c02ad',
+      kind: 'consumer',
+      owner: 'FIX-GROW-004',
+      since: 40,
+      description:
+        "The Growth consumer of CONSENT_WITHDRAWN (FIX-GROW-004 D-5, amendment A-2): on a withdrawn marketing consent, suppresses the person's pending campaign recipients (CANDIDATE or ELIGIBLE) with CONSENT_NOT_GRANTED and publishes CAMPAIGN_RECIPIENT_SUPPRESSED for each; any other consent type is acknowledged with no write.",
+    }),
+    Object.freeze({
+      key: 'growth.preference-changed',
+      actor_id: '8d421475-06e3-40ee-9b2b-6a39bd245208',
+      kind: 'consumer',
+      owner: 'FIX-GROW-004',
+      since: 40,
+      description:
+        "The Growth consumer of COMMUNICATION_PREFERENCE_CHANGED (FIX-GROW-004 D-5, amendment A-2): on the marketing topic switched off on any channel, suppresses the person's pending campaign recipients with PREFERENCE_OPTED_OUT; anything else is acknowledged with no write.",
+    }),
+    Object.freeze({
+      key: 'growth.deletion-due',
+      actor_id: 'b32cbdc8-7af0-49c2-885e-ca805bd2b04c',
+      kind: 'consumer',
+      owner: 'FIX-GROW-004',
+      since: 40,
+      description:
+        "The Growth consumer of USER_DELETION_DUE (FIX-GROW-004 D-5, D-7; ADR-0017 phase 1): records the Growth erasure intent of the user and suppresses the user's pending campaign recipients with ERASURE_REQUESTED; deletes nothing.",
+    }),
+    Object.freeze({
+      key: 'growth.erasure-requested',
+      actor_id: 'b19142a2-c2da-4996-a68d-dc062b1fa5fd',
+      kind: 'consumer',
+      owner: 'FIX-GROW-004',
+      since: 40,
+      description:
+        "The Growth consumer of ACCOUNT_ERASURE_REQUESTED (FIX-GROW-004 D-7, ADR-0017 phase 1): links the Growth erasure intent to the account's intent and generation, re-opening a vetoed one on a higher generation; deletes nothing.",
+    }),
+    Object.freeze({
+      key: 'growth.deletion-cleared',
+      actor_id: '55541de7-cf35-4159-94ed-b66e731e4377',
+      kind: 'consumer',
+      owner: 'FIX-GROW-004',
+      since: 40,
+      description:
+        "The Growth consumer of TRUST_RISK_DELETION_CLEARED (FIX-GROW-004 D-7, ADR-0017 phase 2): stores Trust & Risk's clearance of the account's intent and its window end on the Growth erasure intent; deletes nothing.",
+    }),
+    Object.freeze({
+      key: 'growth.deletion-vetoed',
+      actor_id: '5c524a75-da80-4006-abdc-5ce343607387',
+      kind: 'consumer',
+      owner: 'FIX-GROW-004',
+      since: 40,
+      description:
+        "The Growth consumer of TRUST_RISK_DELETION_VETOED (FIX-GROW-004 D-7, ADR-0017 phase 2): stores Trust & Risk's veto of the account's intent on the Growth erasure intent; deletes nothing.",
+    }),
+    Object.freeze({
+      key: 'growth.evaluate-campaign-audience',
+      actor_id: '5355fc0a-add9-4bed-ad69-515a9f8bdf87',
+      kind: 'job',
+      owner: 'FIX-GROW-004',
+      since: 40,
+      description:
+        "The Growth EvaluateCampaignAudience job of fixora-worker (FIX-GROW-004 D-9, D-10): creates the candidates of each running campaign's run from the audience source and runs EvaluateRecipient on each candidate, evaluating the promotional frequency policy through Trust & Risk EvaluatePolicy; pauses a run that fails (OD-W9-24 A).",
+    }),
+    Object.freeze({
+      key: 'growth.process-campaign-recipients',
+      actor_id: '9606649d-c3c0-4e48-b0e2-d4e94ea900b9',
+      kind: 'job',
+      owner: 'FIX-GROW-004',
+      since: 40,
+      description:
+        'The Growth ProcessCampaignRecipients job of fixora-worker (FIX-GROW-004 D-10): runs RequestCampaignSend on each eligible recipient of each running campaign, rechecking consent, preference and the promotional frequency policy immediately before the send request and writing CAMPAIGN_SEND_REQUESTED in the same transaction; pauses a run that fails (OD-W9-24 A).',
+    }),
+    Object.freeze({
+      key: 'growth.erasure-hard-delete',
+      actor_id: 'ab3cff20-cee3-4622-be86-6b8163b10112',
+      kind: 'job',
+      owner: 'FIX-GROW-004',
+      since: 40,
+      description:
+        "The Growth erasure pass (FIX-GROW-004 D-7, D-8, ADR-0017 phase 3): for a cleared intent past its window, deletes the user's campaign recipients, their attributions and the user's lifecycle state and marks the intent DELETED; staff references, audit and outbox rows are kept. Exposed, not scheduled.",
     }),
   ]),
 });

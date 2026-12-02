@@ -6,6 +6,7 @@ import { StateView } from '@fixora/staff-shell';
 
 import {
   AUDIT_READ_PERMISSION,
+  ECOSYSTEM_PARTNER_READ_PERMISSION,
   GEOGRAPHY_READ_PERMISSION,
   POLICY_VERSION_READ_PERMISSION,
   TRADE_MANAGE_PERMISSION,
@@ -54,6 +55,13 @@ export function TradesOnly({ children }: { readonly children: ReactNode }) {
 export function PoliciesOnly({ children }: { readonly children: ReactNode }) {
   return (
     <RequirePermission permission={POLICY_VERSION_READ_PERMISSION}>{children}</RequirePermission>
+  );
+}
+
+/** The partners page's gate: `ecosystem.partner.read` (FIX-MGMT-009 D-1). */
+export function PartnersOnly({ children }: { readonly children: ReactNode }) {
+  return (
+    <RequirePermission permission={ECOSYSTEM_PARTNER_READ_PERMISSION}>{children}</RequirePermission>
   );
 }
 

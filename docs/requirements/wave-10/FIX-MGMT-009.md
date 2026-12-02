@@ -1,6 +1,6 @@
 # FIX-MGMT-009 - Partner/integration administration
 
-**Status:** READY
+**Status:** DONE
 **Wave:** 10 - Ecosystem
 **Sequence:** 07 of 8 (approved, founder round 24 (2026-11-27); see `docs/execution/wave-10/execution-sequence.md`). Moved from Wave 9 by correction W10-C4. Waits for FIX-MGMT-001 (Wave 8); its live use waits for FIX-SEC-005 (Wave 8).
 **Priority:** P1

@@ -11,6 +11,7 @@ import {
   after,
   at,
   audienceRead,
+  campaign,
   evaluationFacts,
   observedEvent,
   recipient,
@@ -58,16 +59,27 @@ const TRANSPORT =
 
 describe('invariant 1: Growth decides who, why and when; Engagement decides how', () => {
   test('a send request carries references only, never a channel, address, template or content', () => {
-    const request = sendRequestFor(recipient('SEND_REQUESTED'), run('open'));
+    const request = sendRequestFor(recipient('SEND_REQUESTED'), run('open'), campaign('RUNNING'));
+    // FIX-GROW-004 D-4: the references and the campaign type (the WHY), as agreed with FIX-ENG-007
     expect(Object.keys(request).sort()).toEqual(
       [
         'campaignId',
         'campaignRecipientId',
         'campaignRunId',
+        'campaignType',
         'propertyId',
         'recipientUserId',
       ].sort(),
     );
+    expect(request.campaignType).toBe('SEASONAL_MAINTENANCE_REMINDER');
+    // the run's own campaign only
+    expect(() =>
+      sendRequestFor(
+        recipient('SEND_REQUESTED'),
+        run('open'),
+        campaign('RUNNING', { id: randomUUID() }),
+      ),
+    ).toThrow(TypeError);
     expect(deliveryDetailFindings(request)).toEqual([]);
     expect(Object.isFrozen(request)).toBe(true);
   });
