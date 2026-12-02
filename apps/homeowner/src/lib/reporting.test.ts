@@ -52,7 +52,15 @@ describe('the client reporter (AC-16; FIX-HO-020 D-3 to D-6)', () => {
 
   it('D-3: drops a name outside the catalog, a name of the other kind, and an optional field outside its row', () => {
     const { seen, reporter } = capture();
-    reporter.report({ kind: 'funnel', name: 'payment_ui_opened', route: '/home' });
+    // FIX-HO-013: a payment outcome is never an event
+    reporter.report({ kind: 'funnel', name: 'payment_authorized', route: '/home' });
+    reporter.report({ kind: 'error', name: 'payment_ui_opened', route: '/home' });
+    reporter.report({
+      kind: 'funnel',
+      name: 'payment_ui_opened',
+      route: '/home',
+      state: 'authorized',
+    });
     reporter.report({ kind: 'error', name: 'sign_in_started', route: '/home' });
     reporter.report({ kind: 'funnel', name: 'sign_in_started', route: '/home', state: 'offline' });
     reporter.report({ kind: 'funnel', name: 'review_submitted', route: '/home', state: 'empty' });
@@ -156,8 +164,9 @@ describe('the property funnel (K1; FIX-HO-020: no market id)', () => {
     expect(new Set(FUNNEL_EVENTS).size).toBe(FUNNEL_EVENTS.length);
     // 48 until FIX-HO-020, which adds the five service events (scope change viewed, approved,
     // rejected; signed off; review submitted) and `feature_flag_exposed`, and catalogues FIX-HO-010's
-    // `appointment_rescheduled` and `appointment_cancelled` (review M1)
-    expect(FUNNEL_EVENTS).toHaveLength(56);
+    // `appointment_rescheduled` and `appointment_cancelled` (review M1); FIX-HO-013 adds
+    // `payment_ui_opened`
+    expect(FUNNEL_EVENTS).toHaveLength(57);
   });
 
   it('pins the three first-task events of the install offer to the event list (FIX-HO-018, review m8)', async () => {

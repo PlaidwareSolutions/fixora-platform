@@ -197,6 +197,11 @@ test.describe('the access screens (FIX-MGMT-012)', () => {
     await expect(page.getByTestId(`approve-${request}-not-offered`)).toBeVisible();
     await expect(panel(page, `approve-${request}`)).toHaveCount(0);
     await expect(panel(page, `decline-${request}`)).toHaveCount(1);
+    // the shared confirmation (FIX-MGMT-014 D-1): a decline records its reason and is no power action
+    const declined = await review(page, `decline-${request}`, 'Not needed');
+    await expect(declined.getByTestId(`decline-${request}-facts-reason`)).toHaveText('Not needed');
+    await expect(declined.locator('[data-fact="power"]')).toHaveCount(0);
+    await panel(page, `decline-${request}`).getByRole('button', { name: 'Go back' }).click();
     await axe(page);
 
     await switchPerson(page, as, stubs, ADMIN_B, '/manage/access');

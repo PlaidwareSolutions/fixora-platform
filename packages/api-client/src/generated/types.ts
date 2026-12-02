@@ -2879,6 +2879,21 @@ export type PaymentStatusResponse = {
   } | null;
 };
 
+/** The payouts paid to one company, newest recorded first, with each payout's status and the amount paid out (FIX-CON-010; OD-W6-20 option A). No payee share, processing fee, platform fee, payment, provider or reference. */
+export type ContractorPayoutsResponse = {
+  readonly contractor_id: string;
+  readonly as_of: string;
+  readonly has_more: boolean;
+  readonly payouts: ReadonlyArray<{
+    readonly payout_id: string;
+    readonly work_order_id: string;
+    readonly status: "NOT_ELIGIBLE" | "ELIGIBLE" | "HOLD" | "RELEASE_PENDING" | "RELEASED" | "PAID" | "FAILED";
+    readonly status_changed_at: string;
+    readonly recorded_at: string;
+    readonly amount: PositiveMoney;
+  }>;
+};
+
 /** The caller's own completed jobs in one company, each with the state of every payout of that job paid to that company (FIX-TECH-013). Status only: no amount, share, fee, currency, payment, payout id, provider or payee reference (OD-W6-20 option A under FD-11). */
 export type TechnicianEarningsResponse = {
   readonly contractor_id: string;
@@ -4177,6 +4192,12 @@ export interface OperationTypes {
     readonly query: undefined;
     readonly body: undefined;
     readonly data: ContractorJobReportResponse;
+  };
+  readonly listContractorPayouts: {
+    readonly params: { readonly contractorId: string; };
+    readonly query: undefined;
+    readonly body: undefined;
+    readonly data: ContractorPayoutsResponse;
   };
   readonly updateContractorProfile: {
     readonly params: { readonly contractorId: string; };

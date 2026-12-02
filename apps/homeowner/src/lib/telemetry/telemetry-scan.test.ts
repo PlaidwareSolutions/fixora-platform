@@ -76,9 +76,20 @@ describe('FIX-HO-020 D-3: the event catalog is the source of truth', () => {
     }
   });
 
-  it("T-TS-3 FIX-HO-013's `payment_ui_opened` is neither catalogued nor reported (W7-C10)", () => {
-    expect(eventOf('payment_ui_opened')).toBeUndefined();
-    for (const f of files) expect(code(f).includes('payment_ui_opened'), at(f)).toBe(false);
+  it("T-TS-3 FIX-HO-013's `payment_ui_opened` is the one payment event: a funnel with no field, reported only by the payment funnel; no payment outcome is an event", () => {
+    expect(eventOf('payment_ui_opened')).toEqual({
+      kind: 'funnel',
+      means: 'the payment page showed the payment of a work order',
+      fields: [],
+    });
+    const payment = Object.keys(TELEMETRY_EVENTS).filter((name) =>
+      /pay|charge|refund|card/.test(name),
+    );
+    expect(payment).toEqual(['payment_ui_opened']);
+    const reporters = files
+      .filter((f) => !f.endsWith('telemetry/events.ts') && code(f).includes('payment_ui_opened'))
+      .map(at);
+    expect(reporters).toEqual(['lib/payment/funnel.ts']);
   });
 
   it('T-TS-4 every literal report object carries only the optional fields of its row', () => {

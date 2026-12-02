@@ -114,6 +114,27 @@ const PAYOUT_STATUSES_SQL = `SELECT p.id AS payout_id, m.work_order_id, p.state,
   WHERE m.work_order_id = ANY($1::uuid[]) AND p.payee_organization_id = $2
   ORDER BY m.work_order_id, p.created_at, p.id`;
 
+/**
+ * FIX-CON-010 (plan D-5, D-6): the payee company's own payouts. The payee filter is the whole
+ * authorization of the rows; only the amount paid out is selected (no share, fee or reference).
+ */
+const PAYOUTS_OF_PAYEE_SQL = `SELECT p.id AS payout_id, m.work_order_id, p.state, p.state_changed_at,
+  p.created_at, p.amount_minor::text AS amount_minor, p.currency
+  FROM commerce.payouts p JOIN commerce.payments m ON m.id = p.payment_id
+  WHERE p.payee_organization_id = $1
+  ORDER BY p.created_at DESC, p.id DESC
+  LIMIT $2`;
+
+interface PayoutOfPayeeRow extends QueryRow {
+  readonly payout_id: string;
+  readonly work_order_id: string;
+  readonly state: string;
+  readonly state_changed_at: Date;
+  readonly created_at: Date;
+  readonly amount_minor: string;
+  readonly currency: string;
+}
+
 interface PayoutStatusRow extends QueryRow {
   readonly payout_id: string;
   readonly work_order_id: string;
@@ -293,6 +314,36 @@ export function createPayoutRepository(): PayoutRepository {
             payoutId: row.payout_id,
             state: row.state,
             stateChangedAt: row.state_changed_at,
+          });
+        }),
+      );
+    },
+
+    async listPayoutsOfPayee(tx: Transaction, payeeOrganizationId, limit) {
+      const operation = 'listPayoutsOfPayee';
+      assertTransaction(tx, operation);
+      assertThat(isUuid(payeeOrganizationId), operation, 'payeeOrganizationId', 'a lowercase uuid');
+      assertThat(
+        Number.isSafeInteger(limit) && limit >= 1 && limit <= 101,
+        operation,
+        'limit',
+        'an integer from 1 to 101',
+      );
+      const rows = (
+        await tx.query<PayoutOfPayeeRow>(PAYOUTS_OF_PAYEE_SQL, [payeeOrganizationId, limit])
+      ).rows;
+      return Object.freeze(
+        rows.map((row) => {
+          if (!isPayoutState(row.state)) {
+            throw new TypeError(`${operation}: unknown payout state ${row.state}`);
+          }
+          return Object.freeze({
+            payoutId: row.payout_id,
+            workOrderId: row.work_order_id,
+            state: row.state,
+            stateChangedAt: row.state_changed_at,
+            createdAt: row.created_at,
+            amount: amountOf(row.amount_minor, row.currency),
           });
         }),
       );

@@ -1,5 +1,6 @@
 import { type NextRequest, NextResponse } from 'next/server';
 
+import { keepsQuery } from './lib/routes';
 import { securityHeaders } from './lib/security-headers';
 import { loadClientSettings } from './lib/server-settings';
 import { providerOrigins } from './lib/sign-in-provider';
@@ -12,7 +13,12 @@ import { providerOrigins } from './lib/sign-in-provider';
  */
 /** The one path that may use the camera and microphone. */
 const ROUTES_CAPTURE = '/diagnose/capture';
-/** The one path whose address carries a token (FIX-HO-021 password reset): it sends no referrer. */
+/**
+ * The path whose address carries a token (FIX-HO-021 password reset) sends no referrer; so does
+ * every path whose query must not be kept (`keepsQuery`: the card provider's return to the payment
+ * page, FIX-HO-013 review round 2026-12-01 MAJOR-2), so its own scripts and styles never carry the
+ * query in `Referer` before the page removes it.
+ */
 const ROUTES_TOKEN = '/reset-password';
 
 export function proxy(request: NextRequest): NextResponse {
@@ -23,7 +29,8 @@ export function proxy(request: NextRequest): NextResponse {
     apiOrigin: settings.apiBaseUrl,
     storageOrigin: settings.storageOrigin,
     allowCapture: request.nextUrl.pathname === ROUTES_CAPTURE,
-    carriesToken: request.nextUrl.pathname === ROUTES_TOKEN,
+    carriesToken:
+      request.nextUrl.pathname === ROUTES_TOKEN || !keepsQuery(request.nextUrl.pathname),
     provider: providerOrigins(settings.authProvider),
     developmentRuntime: process.env.NODE_ENV === 'development',
   });
