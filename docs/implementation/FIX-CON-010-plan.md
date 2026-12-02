@@ -1,0 +1,125 @@
+# FIX-CON-010 - Phase 1 Plan and Implementation Record (contractor: payout report)
+
+**Requirement:** `docs/requirements/wave-6/FIX-CON-010.md` (Wave 6, sequence 14 of 15, P1; owner platform; app `apps/contractor`, Commerce through the API).
+**Review tier:** **STANDARD** for the screen (presentation); the server half is a new authorized Commerce query that answers **amounts**, a new organization-typed permission (migration) and a new route, so the reviewer is asked to give it a **HIGH** look (authorization: another company's payouts, or amounts to a member without the right, must never be returned).
+**Branch / worktree:** `local/con010`, `/home/claude/wt-con010`, from the lane branch `claude/project-thread-rd8831` at `123f6e36` (FIX-TECH-013, PR #593, in the merge queue). Committed locally, not pushed (the lead pushes). Migration, provisional (renumbered by the queue if another lane merges first, operating model 13.6): **`0129_identity-contractor-payout-report-permission.sql`** (owner `customer-identity`).
+**Decision rule:** the owner's standing rule (2026-12-01): every decision below is the recommended option, **lead-adopted**; the lead may overturn any in review. No founder, legal or commercial value is set. The owner's decisions of 2026-12-01 on the provider (OD-W6-17) and the platform fee (OD-W6-05) are neither composed nor activated, and nothing here depends on them.
+**Binding:** OD-W6-20 option A (lead-adopted 2026-11-23: contractor administrators see own-organization payout amounts and statuses, exportable as CSV); FD-11 and OD-W6-02 option B (the payee is the contractor company); G-COM-002-6 (no payout is created yet); Contractor App Specification sections 4, 5 (`/contractor/payouts`), 7 (journey 5: "Commerce remains financial truth"), 8 (Payouts: Commerce, read/report status), 10, 11 (no offline payout action), 12, 15 (`payout_report_viewed/exported`), 17 ("Financial reports require appropriate role", "Download/export actions should be logged where appropriate"), 23 (no direct payout manipulation); API and Contract Specification section 16 (`GET /api/v1/contractors/{id}/payouts`); Client Experience Standard sections 10 (payment state is never blindly cached), 14, 20, 25; ADR-0011 (S2, S6, T2), ADR-0012 (R9, R10, R11, R16, R17), ADR-0013, ADR-0014; FIX-CON-001 (shell, role derivation, navigation table), FIX-CON-003 (`offersSection`), FIX-CON-009 (the organization-typed administrator-only report: D-4, D-5, P2-D1 to P2-D8); FIX-TECH-013 (the closest precedent: query, route, permission migration, stale display, E2E Commerce composition).
+
+## 0. Deviation from the stated precondition (lead scope decision, recorded)
+
+The requirement's dependencies include FIX-COM-002, FIX-COM-004 and FIX-COM-005, which are **IN PROGRESS** (they wait on OD-W6-17, OD-W6-05 and OD-COM-003-03 being composed or activated). **Lead decision, under the owner's standing rule (the same decision as for FIX-COM-005 and FIX-TECH-013):** FIX-CON-010 is built now on the scope that exists.
+
+- **No payout is created in any environment yet (G-COM-002-6).** The screen therefore shows "No payout recorded yet" in every environment; that is the true server answer, not a client placeholder.
+- The read and the screen are proved against payouts **seeded through Commerce's repositories in tests** (the FIX-COM-002 Part 3 and FIX-TECH-013 precedent), in every payout state.
+- **FIX-CON-010 is not marked DONE** by this branch: it stays **IN PROGRESS** until every dependency is DONE, and is then closed by the pull request that confirms the read against a created payout.
+
+## 1. Check before building (facts read at `123f6e36`)
+
+| Item | Fact |
+| --- | --- |
+| A contractor payout read | None. Commerce section 8 lists `GetPayout` (built as the staff view, `getPayoutAsStaff`) and `GetTechnicianEarnings` (status only, FIX-TECH-013); nothing answers a payee company its payouts |
+| Route | API specification section 16 names `GET /api/v1/contractors/{id}/payouts`; not in `contracts/api/openapi.yaml` |
+| Payee | `commerce.payouts.payee_organization_id` is the contractor company (FD-11); index `payouts_payee_state_idx (payee_organization_id, state)` exists |
+| Amounts on a payout | `amount_minor` (what is paid out), `payee_share_minor`, `processing_fee_minor` (`amount = share - processing fee`, D-29), `currency` (USD only, `payouts_currency_supported`) |
+| Roles in a contractor company | Two partner roles only: `contractor_admin` and `technician` (migration 0030; founder round 8: more than one administrator is allowed). No owner, office-manager or finance role exists. Every company report and administration key (`contractor.job-report.read`, `organization-member.list`, `credential.read`) is held by `contractor_admin` only |
+| Client patterns | `NAV` and `offersSection` (one table for menu and screen), `useOrganization`, `StateView`, `reporting.ts` funnel names, source scan; the technician app's `lib/earnings.ts` (`earningsDisplay`, `watchConnectivity`) for stale display and reconnect |
+| E2E | `apps/api/src/test-support/e2e-server.ts` composes Commerce since FIX-TECH-013; a `con-0NN-*.spec.ts` file runs in the `chromium` project unless it is a `con-009-*-live` file, so `scripts/ci-suites.mjs` needs no change |
+
+No ADR: no technology, deployable, vendor or boundary change; the read is Commerce reading its own tables.
+
+## 2. Decisions
+
+| ID | Decision | Adopted (**lead-adopted**) | Options rejected |
+| --- | --- | --- | --- |
+| D-1 | **Scope** | Section 0. Built: the Commerce query `GetContractorPayouts`, its repository read, one permission, the route, the OpenAPI entry and generated client, the `/payouts` screen with CSV export and its navigation row. Nothing that moves money; no payout action of any kind | Waiting for payout creation (the read can be proved now against seeded payouts) |
+| D-2 | **Who sees amounts (the role rule)** | **Only a holder of the new key `contractor.payout-report.read`, held by `contractor_admin` only.** The answer is all or nothing: a caller who may read it sees the company's payout amounts and statuses; anyone else (a technician of the company, another company's members, a homeowner, staff) is refused with the one `AUTH_FORBIDDEN` and sees neither. The specifications name "appropriate role" (section 17) and "contractor administrators" (requirement actor; OD-W6-20 A) and no finance role exists, so the narrowest reading that fails closed is the administrator only. A technician's own view is `/earnings` (FIX-TECH-013, status only). Registered as **G-CON-010-1** (whether a finance or office role should read the report, and whether a member without it should see statuses, is a product decision not made here) | Every member of the company (a technician would see the company's money: wider than OD-W6-20 A); a second, status-only key for technicians at company level (would show colleagues' jobs; no decision asks for it); a new finance role (a role is an ADR-0012 and product change); a role check inside the query (a second authorization mechanism beside the Authorizer, FIX-CON-009 D-5 (b)) |
+| D-3 | **Route** | **`GET /api/v1/contractors/{contractorId}/payouts`**, `listContractorPayouts`, as API specification section 16 names it (no amendment needed). The organization is the path's company, confirmed to exist through Supply before the permission is decided (ADR-0012 R9; the FIX-CON-009 and FIX-TECH-013 `contractorExists` shape), so an unknown company and another company both answer 403. Ordinary partner session rules; no recent sign-in (a read; the job report's precedent) | A query parameter for the company; `/contractor/payouts` with the company resolved from the caller (a person in two companies would see one silently) |
+| D-4 | **Permission** | New key **`contractor.payout-report.read`**, organization-typed, held by `contractor_admin` only, in **`0129_identity-contractor-payout-report-permission.sql`** (owner `customer-identity`, R11; the `0070` and `0124` shape). Declared by Commerce (`CONTRACTOR_PAYOUT_REPORT_READ`). No staff role holds it (staff read one payout through `getPayoutAsStaff`) | Reusing `contractor.job-report.read` (Supply's key, another meaning; a Commerce route authorizing another domain's key, R16) |
+| D-5 | **`GetContractorPayouts` (Commerce)** | `queries.getContractorPayouts(contractorId)`. One transaction on the request pool; repository read **`listPayoutsOfPayee(tx, payeeOrganizationId, limit)`**: payouts joined to their payment, **`payee_organization_id` = the path's company**, newest recorded first (`created_at DESC, id DESC`), at most `limit`, selecting only the payout id, the payment's work order id, the state, `state_changed_at`, `created_at`, `amount_minor` and `currency`. The query asks for **101** and answers 100 with `has_more`. No other domain is read | A port to confirm the caller's membership (the Authorizer already decided it in the path's company); paging with a cursor (no reconciliation period or page size is decided; the bound is an engineering one, said on screen) |
+| D-6 | **Answer** | `{ contractor_id, as_of, has_more, payouts: [{ payout_id, work_order_id, status, status_changed_at, recorded_at, amount: { amount_minor, currency } }] }`; `amount` is what is paid out to the company. **No payee share, processing fee, platform fee, payment id, capture id, provider, provider or payee reference, reason or version.** `additionalProperties: false` at every level | The share and processing-fee breakdown (OD-W6-20 A says "payout amounts"; the breakdown follows OD-W6-05 and the provider's fee, neither activated: the narrow reading; added later by a contract change if the lead wants it); the provider's payout reference (no command records one, G-COM-002-7) |
+| D-7 | **CSV export** | **Client-side from the read**: the file holds exactly the rows the screen shows from the current answer, nothing the server did not send. Columns: `Payout reference`, `Work order reference`, `Status`, `Status code`, `Amount`, `Currency`, `Status changed (UTC)`, `Recorded (UTC)`, and a first row `Report as of (UTC)`. Amount is the exact decimal text of `@fixora/money` (`125.50`), never a float. **Injection guard:** a cell whose first character is `=`, `+`, `-`, `@`, a tab or a carriage return is prefixed with `'`; every cell is quoted (RFC 4180, inner quotes doubled); lines end CRLF. The file is a `Blob` handed to the browser through an object URL, revoked at once; nothing stored. **Export is offered only for a current answer** (D-9): never from a list marked not current | A server CSV route (a second authorized surface and contract for the same data, a content type the API pipeline does not serve; nothing the client file cannot hold); exporting a stale list (a stale financial file looks authoritative) |
+| D-8 | **Screen `/payouts`** | `NAV` row "Payouts" for `contractor_admin` only; gate `offersSection(role, ROUTES.payouts)` so a technician sees the refusal without a request (FIX-CON-009 P2-D1). Heading "Payouts", a scope sentence (paid to your company, as Fixora records them), "as of" time, a table of the rows (recorded, work order reference, status in words, amount, status changed), "Export CSV" and "Check with Fixora again". Empty: "No payout recorded yet". `has_more`: "Showing the newest 100 payouts; older payouts are not listed here or in the export." **No payout action**: no control beyond those two buttons (source scan) | The illustrative `/contractor/payouts` path (no other contractor route has the prefix, FIX-CON-009 P2-D1); totals or sums (a derived figure the server did not answer) |
+| D-9 | **Stale display and re-reading** | The technician precedent (FIX-TECH-013 D-11; Client Experience Standard section 20): read on open; re-read on reconnect (`online`, a read only); by hand. No polling. The last good answer is kept in component memory only: when a later read fails or the device is offline it stays on screen **marked "Not current"** with its `as_of`, and **export is withdrawn**; a refusal (403, session expired, restricted) drops the list. A read that succeeds replaces it | Dropping the list on a failed re-read (FIX-CON-009 P2-D7: counts; here the requirement's reporting surface benefits from seeing the last answer, marked); polling |
+| D-10 | **Words** | `PAYOUT_STATUS_WORDS`, server state to words: `NOT_ELIGIBLE` "Not ready for payout yet"; `ELIGIBLE`, `HOLD` "Waiting for Fixora to release it"; `RELEASE_PENDING` "Being sent to your company"; `RELEASED` "Sent to your company"; `PAID` "Paid to your company"; `FAILED` "The payout did not go through. Contact Fixora support". The CSV carries the code beside the words. An answer out of contract (an unknown state, an unsupported currency, another company's id) is unreadable: nothing of it is shown | Raw codes on screen |
+| D-11 | **No device storage, no payout action** | Nothing of the answer is written to any storage; the source scan holds no storage API and no payout command operation in the app | Caching for offline viewing (payment state, section 10) |
+| D-12 | **Analytics, audit, events** | Funnel names `payout_report_viewed` and `payout_report_exported` (names only, section 15). No server audit of the read (a read is not audited, as `GetPayment`), no event. Registered as **G-CON-010-2**: section 17's "export should be logged where appropriate" is met by the client report only; a server audit row for a financial report read is a decision for the lead | A server audit per read (no decision asks for it; it would be the only audited partner read) |
+| D-13 | **Accessibility** | A table with a caption and column headers; a polite live region for the "as of" line and the not-current notice (text, not colour); 44 px buttons; axe in the browser specs | |
+| D-14 | **Tests** | Section 3 | |
+
+## 3. Acceptance mapped to tests
+
+| Criterion | Test |
+| --- | --- |
+| The company's own payouts, every state, with amounts; none recorded is an empty list | `domains/commerce` `contractor-payouts.integration.test.ts` (payouts seeded through the repositories in every state, newest first, the bound and `has_more`) |
+| Another company's payouts never listed; only the named fields | the same suite (a payout to another company is absent; exact keys at every level) and `apps/api` `api.contract.test.ts` |
+| Who may read: the company's administrator only | `apps/api` `contractor-payouts.integration.test.ts` (real migrations, Authorizer, seeds: the administrator 200; a technician of the company, another company's administrator, an unknown company, a homeowner and staff 403); `commerce-matrix` row; `authorization-matrix` pin |
+| Screen: words, amounts, empty, stale shown as stale with export withdrawn, no payout action | `apps/contractor` `lib/payouts.test.ts`, `components/payouts.test.tsx`, `source-scan.test.ts`, `org-context.test.ts`, `reporting.test.ts` |
+| CSV: exactly the shown rows, injection guard, quoting | `lib/payouts.test.ts` (`payoutsCsv`, `csvCell`) |
+| Browser | `con-010-payouts-states.spec.ts` (mocked, contract-checked: every state, empty, a failed re-read made stale and export withdrawn, refusal, export file content and injection guard, 360 px, axe) and `con-010-payouts.spec.ts` (unmocked: the administrator sees "No payout recorded yet", a technician-role member is refused) |
+
+## 4. Register
+
+| Id | Entry |
+| --- | --- |
+| G-CON-010-1 | New lead item: the payout report is read by `contractor_admin` only (D-2); a finance or office role, or a status-only view for other members, needs a product decision |
+| G-CON-010-2 | New lead item: the export is reported by the client only; a server audit of the report read is not built (D-12) |
+| OD-W6-20 | Note: contractor half built by FIX-CON-010 (amount paid out and status, CSV); share and fee breakdown not shown |
+| G-COM-002-6 | Note: until a payout is created, `/payouts` shows "No payout recorded yet" |
+
+## 5. Implementation record (2026-12-01, branch `local/con010`, not pushed)
+
+**Status:** IN PROGRESS (section 0): built and tested against seeded payouts and mocked answers; DONE only when FIX-COM-002, 004 and 005 are DONE and a pull request confirms the read against a created payout.
+
+### 5.1 Built
+
+| Area | What |
+| --- | --- |
+| Identity | `0129_identity-contractor-payout-report-permission.sql`: `contractor.payout-report.read` (organization), granted to `contractor_admin` only; pins updated |
+| Commerce | `PayoutRepository.listPayoutsOfPayee` (payee filter in SQL; only the amount paid out selected), `queries.getContractorPayouts`, `CONTRACTOR_PAYOUT_REPORT_READ`, `PAYOUT_REPORT_LIMIT = 100`; spec amendment appended; 5 integration tests |
+| API | `GET /api/v1/contractors/{contractorId}/payouts` (`listContractorPayouts`; the company confirmed through Supply, the `companyOfPath` of FIX-TECH-013); OpenAPI entry (`ContractorPayoutsResponse`, `additionalProperties: false`, amount `PositiveMoney`) and generated client; route pins, Commerce matrix row (16 routes), authorization matrix pin; 3 route unit tests, 3 integration tests. The path is the API specification's own, so no API specification amendment |
+| Contractor app | `/payouts` (`PayoutsScreen`, `PayoutsFrame`, `PayoutsBody`), `lib/payouts.ts` (`readPayouts`, `amountText`, `PAYOUT_STATUS_WORDS`, `payoutsDisplay`, `csvCell`, `payoutsCsv`, `watchConnectivity`), `NAV` row, route, funnel names, README; source scan (no payout command, one Commerce read) |
+| Browser | `con-010-payouts-states.spec.ts` (mocked, contract-checked) and `con-010-payouts.spec.ts` (unmocked); both in the `chromium` project, so `scripts/ci-suites.mjs` needs no change. `con-001` (navigation) and `con-012` (baseline: axe, overflow, 44 px targets, refused state) gain the new entry and screen |
+
+### 5.2 Deltas from the plan
+
+- Amounts are formatted by `lib/payouts.ts` `amountText` (text slicing of the integer, USD only) rather than `@fixora/money`: adding the workspace dependency to the contractor app needs a lockfile change that could not be resolved offline here. The rule is the same (exact decimal text, no float arithmetic, an unsupported currency is refused) and it is pinned by unit tests.
+- The table scrolls inside a focusable region on a narrow screen (the 360 px and 320 px checks).
+
+### 5.3 Checks
+
+| Check | Result |
+| --- | --- |
+| `db:validate` | OK, 129 migrations (0001..0129) |
+| Commerce unit / contract / integration | 565 / 5 / 298 passed |
+| Customer & Identity unit; seeds integration (pins) | 217; 6 passed |
+| `apps/api` unit / contract | 1515 / 7 passed |
+| `apps/api` integration: `contractor-payouts`, `commerce-matrix`, `authorization-matrix` | 30 passed |
+| `apps/contractor` unit; typecheck; lint | 276 passed (22 new); clean |
+| `tests/architecture` | 287 passed |
+| `platform/api-contract` tests; `contracts:validate` | 76 passed, 1 failed (pre-existing, below); OK, 350 operations, generated artefacts current |
+| Browser, `chromium`: `con-010`, `con-001`, `con-012` | 60 passed (local Chromium) |
+| Prettier on every changed file | clean |
+
+The one `platform/api-contract` failure is not this branch's: its baseline comparison reads `origin/main`, which has `/api/v1/manage/roles` and `StaffRoleListResponse` from another lane that the lane branch does not have yet, so it reports them "removed". This branch adds operations only.
+
+### 5.4 Broken by hand (each restored after)
+
+| Guard broken | Caught by |
+| --- | --- |
+| Payee filter removed from `PAYOUTS_OF_PAYEE_SQL` (another company's payouts) | Commerce `contractor-payouts.integration.test.ts`: "another company's payouts are never listed" |
+| Migration 0129 also grants `technician` (a role without the amount right) | `apps/api` `contractor-payouts.integration.test.ts`: "refused alike: a technician of the company ..." |
+| `csvCell` formula guard emptied (CSV injection) | `lib/payouts.test.ts`: "guards every cell a spreadsheet would run as a formula" |
+| `payoutsDisplay` shows a failed re-read's last report as current (stale display) | `lib/payouts.test.ts`: "a failed re-read after a good answer keeps the report, marked stale" |
+| A "Request payout" button added to the screen (payout action) | `source-scan.test.ts` and `components/payouts.test.tsx` (2 tests) |
+
+### 5.5 Review round 1 (HIGH review: changes requested; security sound)
+
+- Merged the lane branch (FIX-TECH-013 now holds `0125`) and `origin/main`; this migration was renumbered **`0126_identity-contractor-payout-report-permission.sql`**. After `origin/main` took `0126` and `0127` (Growth), it is renumbered again to **`0128_identity-contractor-payout-report-permission.sql`**. Main then took `0128` (audit-event reveal permission), so it is now **`0129_identity-contractor-payout-report-permission.sql`**.
+- Blocker 1: the Commerce amendment bullet now reads `- **Section 8, Query contract.** \`GetContractorPayouts\` ...`, and `domains/commerce/manifest.yaml` lists `GetContractorPayouts` under `queries:` (after the specification's list, as the amendment reader appends it).
+- Blocker 2: the redundant `String()` in `listPayoutsOfPayee` removed; eslint clean in Commerce, Customer & Identity, `apps/api` and `apps/contractor`.
+- Minor 3: `PayoutsPanel` is keyed by the organization, and `payoutsDisplay` and `nextLastGood` ignore a kept report of another company.
+- Minor 4: an unreadable answer clears the kept report (`nextLastGood`), with tests.
+- Info 5: the register says the amount is the payout's own amount with no adjustment.
+- Option 6: the CSV guard is `/^[\s"']*[=+\-@\t\r]/`, with tests.
+- Checks after the round: `db:validate` 126 migrations; Commerce unit 565, payouts integration 5; `apps/api` payouts, Commerce matrix and authorization matrix 30; contractor unit 279; architecture 287; `platform/api-contract` 77 (the earlier baseline failure is gone after the merge); `contracts:validate` OK, 351 operations; workspace script tests 362 passed; prettier clean.

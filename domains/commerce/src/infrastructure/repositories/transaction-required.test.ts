@@ -33,7 +33,8 @@ describe('FIX-COM-001: every repository method refuses a call outside a transact
     // FIX-COM-004 Part 3: the provider sweep's facts (list, load, record, awaiting: four) and the
     // examinations of unknown calls (candidates, claim and outcome: three; review M-1)
     // FIX-TECH-013: the payout statuses of work orders (one)
-    expect(entries).toHaveLength(61);
+    // FIX-CON-010: the payouts of a payee company (one)
+    expect(entries).toHaveLength(62);
   });
 
   test.each(entries)('$name', async ({ call }) => {
