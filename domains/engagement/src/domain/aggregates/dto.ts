@@ -42,6 +42,8 @@ export const toNotificationDto = (n: Notification): NotificationDto =>
 export interface InboxNotificationDto {
   readonly id: string;
   readonly notification_type: string;
+  /** FIX-ENG-007 D-16: a promotional notice is marked in the inbox. */
+  readonly message_class: 'TRANSACTIONAL' | 'PROMOTIONAL';
   /** The Customer & Identity topic it was delivered under (OD-W7-18 option A). */
   readonly topic: string | null;
   readonly related_record: { readonly type: string; readonly id: string } | null;
@@ -59,6 +61,7 @@ export const toInboxNotificationDto = (entry: InboxEntry): InboxNotificationDto 
   return Object.freeze({
     id: n.id,
     notification_type: n.notificationType,
+    message_class: n.messageClass,
     topic: catalogueEntry(n.notificationType)?.topic ?? null,
     related_record:
       n.relatedRecordType === null || n.relatedRecordId === null

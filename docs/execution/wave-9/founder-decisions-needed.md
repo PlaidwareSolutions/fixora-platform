@@ -504,6 +504,17 @@ Registered by `docs/implementation/FIX-INT-002-plan.md` (section 6). Neither cha
 - **Blocks.** Showing any count once N is named. Nothing now: N is not named, so every count is withheld.
 - **Placeholder (fails closed).** `MINIMUM_GROUP_SIZE` is `null` and every value of every read is `WITHHELD` (`MINIMUM_GROUP_SIZE_UNDECIDED`). The row that records N changes that one constant; whether event counts qualify is asked with it, in the same round as OD-W9-15.
 
+### G-ENG-007-1 to G-ENG-007-7 The promotional delivery gaps (lead items; raised by the FIX-ENG-007 plan, section 12; registered at the Part A build, 2026-12-02)
+
+- **G-ENG-007-1 The outcome carrier.** Growth reads the outcome on the settling `NOTIFICATION_DELIVERED` v2 or `NOTIFICATION_FAILED` v2 (`campaign_send_outcome`), not on `NOTIFICATION_SENT` as the requirement text says (on `EMAIL`, sent precedes the provider's answer). **Placeholder:** built as the settling v2 events (Lane 5 agreed the shape, hand-off H-2). A new catalogued event stays the fallback.
+- **G-ENG-007-2 The unsubscribe token names the notice, not the person.** Part B. **Placeholder:** the notice id (D-10).
+- **G-ENG-007-3 A quiet-hours refusal ends the notice.** Once OD-W9-05 names a window, deferring may be wanted. **Placeholder (fails closed):** ended `NOT_ELIGIBLE`, settled `REFUSED`; decided with OD-W9-05 (H-6).
+- **G-ENG-007-4 Intake refusals never settle.** An unknown campaign type, or no promotional template on any channel, records a row for a person and sends nothing; Growth's recipient stays `SEND_REQUESTED`. **Placeholder:** Growth Part B treats an unsettled recipient at run completion as ambiguous, never `SENT`.
+- **G-ENG-007-5 A complaint about a promotional email suppresses every email.** FIX-ENG-006 D-11 suppresses `ALL` on `EMAIL`. **Placeholder:** keep (stricter, less contact) until counsel's M-5 item 4.
+- **G-ENG-007-6 A send request has no deliver-by instant.** One consumed late is still delivered if every recheck passes. **Placeholder:** the recheck still applies; Growth may add an expiry with OD-W9-05.
+- **G-ENG-007-7 The marketing consent ignored the account status.** **Closed by the Part A build:** `GetContactFacts` answers `GRANTED` for `marketing` only for an `ACTIVE` account and, on `in_app`, only with `notification.read` (hand-off H-4 item 2), proven in the Customer & Identity consent suite.
+- **Blocks.** Nothing reaches a real person in any case: `ENGAGEMENT_PROMOTIONAL_DELIVERY` is `off` everywhere, `PROMOTIONAL_SWITCH_ON` is `null` and no promotional contact policy version exists (every recheck refuses).
+
 ## 7. Raised at planning: FIX-DIAG-011 (AI version registration and the AI rollout record)
 
 Registered by `docs/implementation/FIX-DIAG-011-plan.md` (section 4). None changes a decision above; OD-W9-17 stays as decided in founder round 27.
