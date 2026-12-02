@@ -1,6 +1,6 @@
 # FIX-GROW-005 - Growth & Demand Orchestration: authorization, policy, audit and failure tests
 
-**Status:** READY
+**Status:** DONE
 **Wave:** 9 - Growth + Intelligence
 **Sequence:** 09 of 16 (approved, founder round 27 (2026-11-28); see `docs/execution/wave-9/execution-sequence.md`). Runs on FIX-GROW-004 Part A; Part B's consumers join its duplicate-delivery battery as Part B lands.
 **Priority:** P0

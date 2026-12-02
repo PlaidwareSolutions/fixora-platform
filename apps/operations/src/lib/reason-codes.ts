@@ -4,7 +4,7 @@
  * lists are provisional and may be edited later. The server holds the authority: Fulfillment
  * (`STAFF_DISPATCH_ESCALATION_REASONS`, `STAFF_TAKEOVER_REASONS`) and Supply
  * (`CREDENTIAL_REJECTION_REASONS`, `PAYMENT_READINESS_REASONS`, `TECHNICIAN_REJECTION_REASONS`,
- * `TECHNICIAN_SUSPENSION_REASONS`) refuse any other code. `reason-codes.contract.test.ts` ties each
+ * `TECHNICIAN_SUSPENSION_REASONS`) and Operations (`ESCALATION_REASONS`) refuse any other code. `reason-codes.contract.test.ts` ties each
  * list here to the server's, so the screen never offers a code the server refuses.
  *
  * The labels are plain readings of the codes, placeholder text not for release.
@@ -59,6 +59,33 @@ export const TECHNICIAN_SUSPENSION_REASONS: readonly ReasonOption[] = Object.fre
   option('SAFETY_INCIDENT_UNDER_REVIEW', 'Safety incident under review'),
   option('COMPLAINT_UNDER_REVIEW', 'Complaint under review'),
   option('CONTRACTOR_REQUEST', 'Contractor request'),
+]);
+
+/**
+ * Operations case escalation (FIX-OPSW-010 D-2): the owner's list `ESCALATION_REASONS`
+ * (OD-OPS-002-01, adopted provisionally by founder round 34 item 4).
+ */
+export const OPS_ESCALATION_REASONS: readonly ReasonOption[] = Object.freeze([
+  option('SAFETY_CONCERN', 'Safety concern'),
+  option('CUSTOMER_COMPLAINT', 'Customer complaint'),
+  option('PAYMENT_ISSUE', 'Payment issue'),
+  option('TECHNICAL_FAULT', 'Technical fault'),
+  option('POLICY_QUESTION', 'Policy question'),
+  option('DEADLINE_AT_RISK', 'Deadline at risk'),
+  option('NEEDS_ADMINISTRATOR', 'Needs an administrator'),
+]);
+
+/**
+ * The staff close of a work order whose assignment ended (FIX-OPSW-011 D-2): Service Execution's
+ * `SERVICE_CLOSE_REASONS_PROVISIONAL` (OD-SVC-003-03 D, founder round 25), checked by the owning
+ * command.
+ */
+export const WORK_ORDER_CLOSE_REASONS: readonly ReasonOption[] = Object.freeze([
+  option('HOMEOWNER_CANCELLED_MID_VISIT', 'Homeowner cancelled mid-visit'),
+  option('TECHNICIAN_COULD_NOT_CONTINUE', 'Technician could not continue'),
+  option('DUPLICATE_WORK_ORDER', 'Duplicate work order'),
+  option('OPENED_IN_ERROR', 'Opened in error'),
+  option('OTHER', 'Other'),
 ]);
 
 /** Whether `value` is one of `options`: a submission is enabled only then. */

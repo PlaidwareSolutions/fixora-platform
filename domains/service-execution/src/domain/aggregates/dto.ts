@@ -265,6 +265,20 @@ export interface InstalledPartsDto {
   readonly correctable_part_ids: readonly string[];
 }
 
+/**
+ * `GetWorkTasks` (FIX-TECH-022 D-3): every work task of a work order in the repository's order, and
+ * what `RecordWorkTask` accepts now, read in the same transaction and computed by the command's own
+ * rule (`workTaskWriteOptions`): `scope_version_id` is the version a task is recorded under now, null
+ * exactly when `can_record_task` is false. No price (OD-W5-04). Technician only.
+ */
+export interface WorkTasksDto {
+  readonly work_order_id: string;
+  readonly tasks: readonly WorkTaskDto[];
+  readonly work_order_version: number;
+  readonly can_record_task: boolean;
+  readonly scope_version_id: string | null;
+}
+
 export interface TechnicianFindingsDto {
   readonly work_order_id: string;
   readonly findings: readonly TechnicianFindingDto[];

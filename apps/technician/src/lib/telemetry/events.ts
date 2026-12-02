@@ -98,6 +98,9 @@ export const TELEMETRY_EVENTS = Object.freeze({
   // FIX-TECH-011: parts
   parts_viewed: funnel('the parts screen loaded'),
   installed_part_recorded: funnel('Fixora recorded a part'),
+  // FIX-TECH-022: work tasks
+  tasks_viewed: funnel('the tasks screen loaded'),
+  work_task_recorded: funnel('Fixora recorded a work task'),
   // FIX-TECH-012: completion
   completion_viewed: funnel('the completion screen loaded'),
   completion_attempted: funnel('the completion was sent'),
