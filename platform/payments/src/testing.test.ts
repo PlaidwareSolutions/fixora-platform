@@ -12,7 +12,7 @@ import { isAppError } from '@fixora/platform-errors';
 import { describe, expect, test } from 'vitest';
 
 import { PAYMENT_GATEWAY_METHODS, PAYOUT_PROVIDER_METHODS } from './ports.js';
-import { readBoundStatus, readPayeeStatus } from './reads.js';
+import { readBoundStatus, readCaptureProcessingFee, readPayeeStatus } from './reads.js';
 import {
   PAYMENT_PORT_METHODS,
   SCRIPTED_PROVIDER,
@@ -110,6 +110,56 @@ describe('status reads through registered ports, bound to an operation (ADR-0019
       CONTEXT,
     ).catch((e: unknown) => e);
     expect((other as { code?: string }).code).toBe('PROVIDER_INVALID_RESPONSE');
+  });
+
+  test("G-COM-002-6: a recorded capture's fee is read by its reference, or it is not known yet", async () => {
+    const fake = createScriptedPaymentProvider();
+    const found = {
+      found: true,
+      subject: 'CAPTURE',
+      status: 'SUCCEEDED',
+      providerReference: 'acct_1/pi_1',
+      amount: money(1_000n, 'USD'),
+      occurredAt: AT,
+    };
+    const query = { providerReference: 'acct_1/pi_1' };
+    fake.scripts.getPaymentStatus.script(
+      succeed({ ...found, processingFee: money(59n, 'USD') }),
+      // no fee yet; not found; still pending; another reference: each is "not known yet"
+      succeed(found),
+      succeed({ found: false }),
+      succeed({ ...found, status: 'PENDING', amount: null }),
+      succeed({ ...found, providerReference: 'acct_1/pi_2', processingFee: money(59n, 'USD') }),
+      scriptedFailure(PROVIDER_UNAVAILABLE, 'getPaymentStatus'),
+    );
+    expect(await readCaptureProcessingFee(fake.providers, query, CONTEXT)).toEqual({
+      amount: money(1_000n, 'USD'),
+      processingFee: money(59n, 'USD'),
+    });
+    expect(fake.sentInputs('getPaymentStatus')).toEqual([
+      { subject: 'CAPTURE', providerReference: 'acct_1/pi_1' },
+    ]);
+    for (let i = 0; i < 4; i += 1) {
+      expect(await readCaptureProcessingFee(fake.providers, query, CONTEXT)).toBeNull();
+    }
+    // a provider failure is the read's failure, never "no fee"
+    const failed = await readCaptureProcessingFee(fake.providers, query, CONTEXT).catch(
+      (e: unknown) => e,
+    );
+    expect(isProviderFailure(failed)).toBe(true);
+    // refused before any call: no reference, or unregistered ports
+    const before = fake.scripts.getPaymentStatus.callCount;
+    await expect(
+      readCaptureProcessingFee(fake.providers, {} as never, CONTEXT),
+    ).rejects.toBeInstanceOf(TypeError);
+    await expect(
+      readCaptureProcessingFee(
+        { provider: 'x', gateway: fake.gateway, payouts: fake.payouts },
+        query,
+        CONTEXT,
+      ),
+    ).rejects.toBeInstanceOf(TypeError);
+    expect(fake.scripts.getPaymentStatus.callCount).toBe(before);
   });
 
   test('a read is bound to an operation id or a reference; anything else is refused before any call', () => {

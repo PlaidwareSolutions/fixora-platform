@@ -223,6 +223,11 @@ export type StatusAnswer =
       readonly providerReference: ProviderReference;
       readonly amount: Money | null;
       readonly occurredAt: Date;
+      /**
+       * G-COM-002-6 (ADR-0021 SC-3 item 4): on a read of a succeeded capture, the provider's own
+       * card processing fee, when its record already shows it; `null` or absent otherwise.
+       */
+      readonly processingFee?: Money | null;
     };
 
 /** Payment-side port (section 41). */

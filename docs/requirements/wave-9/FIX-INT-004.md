@@ -1,6 +1,6 @@
 # FIX-INT-004 - Intelligence Platform: canonical events and consumers
 
-**Status:** READY
+**Status:** DONE
 **Wave:** 9 - Growth + Intelligence
 **Sequence:** 08 of 16 (approved, founder round 27 (2026-11-28); see `docs/execution/wave-9/execution-sequence.md`).
 **Priority:** P0

@@ -69,3 +69,15 @@ export const SETTLE_REDISPATCH_SQL =
 
 export const READ_OPEN_JOB_FAILURE_KEYS_SQL =
   "SELECT job_type, job_id FROM platform.job_failures WHERE status = 'open' AND job_type = ANY($1::text[]) AND job_id = ANY($2::text[])";
+
+/**
+ * FIX-INT-004 (plan D-6): the recorded rows of the given event types in source order (the instant
+ * to the millisecond, then the id), after a position. Published or not: a committed row is a fact
+ * that happened, and a reader that replays must not miss one the dispatcher has yet to mark. Only
+ * the reference, type, instant and market are read: never the payload, the actor or the metadata.
+ */
+export const READ_RECORDED_EVENTS_OF_TYPES_SQL =
+  "SELECT id, event_type, date_trunc('milliseconds', occurred_at) AS occurred_at, market_id FROM platform.outbox_events WHERE event_type = ANY($1::text[]) AND (date_trunc('milliseconds', occurred_at), id) > ($2::timestamptz, $3::uuid) ORDER BY date_trunc('milliseconds', occurred_at), id LIMIT $4";
+
+export const READ_NEWEST_RECORDED_EVENT_OF_TYPES_SQL =
+  "SELECT id, date_trunc('milliseconds', occurred_at) AS occurred_at FROM platform.outbox_events WHERE event_type = ANY($1::text[]) ORDER BY date_trunc('milliseconds', occurred_at) DESC, id DESC LIMIT 1";
