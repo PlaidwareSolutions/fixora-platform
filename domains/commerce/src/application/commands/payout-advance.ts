@@ -28,6 +28,7 @@ import {
   asksReconciliation,
   callRecordedSince,
   intentStillOpen,
+  recordedOutcome,
   isWithheld,
   isWriteConflict,
 } from './advance.js';
@@ -57,6 +58,13 @@ export interface PayoutAdvanceOptions {
   readonly noResend?: boolean;
   /** The actor of what the advance writes; `commerce.provider-answer` by default (P3-D13). */
   readonly actor?: CommerceEventActor;
+  /**
+   * Part 6 (G-COM-002-8), the sweep: no provider is needed and none is called; only Fixora's call
+   * record is read. A call never claimed opens `PROVIDER_CALL_NOT_SENT` (the intent stays open); a
+   * recorded answer is applied or reconciled as the advance does; a call still `PENDING` past the
+   * sweep's margin goes to a person as an unknown outcome, the intent open for a late webhook.
+   */
+  readonly recordOnly?: boolean;
 }
 
 export function differenceOf(intent: PayoutReleaseIntent, fact: PaymentProviderFact | null): Money {
@@ -124,6 +132,7 @@ async function applyPayoutOutcome(
   operationId: string,
   outcome: CallOutcome,
   actor: CommerceEventActor,
+  recordOnly = false,
 ): Promise<AdvanceOutcome> {
   const intent = await runtime.releaseIntents.lockReleaseIntent(tx, operationId);
   if (intent === undefined) throw new Error('payout advance: the intent vanished');
@@ -149,6 +158,8 @@ async function applyPayoutOutcome(
   const result = outcome.result;
   switch (result.status) {
     case 'PENDING':
+      // the sweep: nothing settled the pending call within the margin; a person looks
+      if (recordOnly) return item('PROVIDER_OUTCOME_UNKNOWN', false);
       return Object.freeze({ kind: 'WAITING', reason: 'PENDING' });
     case 'NOT_APPLIED':
       // not taken, or refused: a person decides what follows; nothing is sent again here
@@ -315,8 +326,37 @@ async function advanceInContext(
   options: PayoutAdvanceOptions,
 ): Promise<AdvanceOutcome> {
   const database = requireDatabase(runtime);
-  const providers = requireProviders(runtime);
+  const recordOnly = options.recordOnly === true;
   const actor = options.actor ?? PROVIDER_ANSWER_ACTOR;
+  if (recordOnly) {
+    const resolution = await database.transaction(async (tx) => {
+      const intent = await runtime.releaseIntents.loadReleaseIntent(tx, operationId);
+      if (intent === undefined)
+        throw new TypeError('advancePayoutRelease: no intent under this id');
+      return intent.resolution;
+    });
+    if (resolution !== null) return Object.freeze({ kind: 'RESOLVED' as const, resolution });
+    const recorded = await recordedOutcome(runtime, operationId);
+    if (recorded === undefined) {
+      // never claimed, so never sent (PC-3); the sweep sends nothing. The intent stays open, so the
+      // answer of a call still on its way is applied, not lost
+      return database.transaction(async (tx) => {
+        const intent = await runtime.releaseIntents.lockReleaseIntent(tx, operationId);
+        if (intent === undefined) throw new Error('payout advance: the intent vanished');
+        if (intent.resolution !== null) {
+          return Object.freeze({ kind: 'RESOLVED' as const, resolution: intent.resolution });
+        }
+        const payout = await runtime.payoutRecords.loadPayout(tx, intent.payoutId);
+        if (payout === undefined) throw new Error('payout advance: the intent names no payout');
+        return openItem(runtime, tx, intent, payout, 'PROVIDER_CALL_NOT_SENT', {
+          resolve: false,
+          actor,
+        });
+      });
+    }
+    return applySettled(runtime, operationId, recorded, actor, true);
+  }
+  const providers = requireProviders(runtime);
   const prepared = await database.transaction((tx) => prepare(runtime, tx, operationId));
   if (prepared.kind === 'RESOLVED') return Object.freeze(prepared);
   if (prepared.provider !== providers.provider) {
@@ -350,11 +390,22 @@ async function advanceInContext(
       return Object.freeze(closed);
     }
   }
-  const settled = outcome;
+  return applySettled(runtime, operationId, outcome, actor, false);
+}
+
+/** The outcome applied in a transaction of its own; a write conflict re-runs the rule once. */
+async function applySettled(
+  runtime: PayoutRuntime,
+  operationId: string,
+  settled: CallOutcome,
+  actor: CommerceEventActor,
+  recordOnly: boolean,
+): Promise<AdvanceOutcome> {
+  const database = requireDatabase(runtime);
   for (let attempt = 0; attempt < 2; attempt += 1) {
     try {
       return await database.transaction((tx) =>
-        applyPayoutOutcome(runtime, tx, operationId, settled, actor),
+        applyPayoutOutcome(runtime, tx, operationId, settled, actor, recordOnly),
       );
     } catch (error) {
       if (!isWriteConflict(error)) throw error;

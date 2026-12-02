@@ -77,6 +77,8 @@ export const FORWARDED_OPERATION_IDS = Object.freeze([
   'getOpsCaseTimeline',
   // FIX-OPSW-012: the audit trails of a case (Platform staff read, administrators only; read only)
   'listAuditEvents',
+  // FIX-OPSW-013: the case's age as the server measures it (Operations staff read)
+  'getOpsCaseSlaStatus',
   // FIX-OPSW-014: the queue and case streams (Operations staff routes; passed through as they arrive)
   'streamOpsQueueEvents',
   'streamOpsCaseEvents',

@@ -647,3 +647,25 @@ Raised by `docs/implementation/FIX-MGMT-007-plan.md`. No founder value is set.
 - **Question.** None new: OD-DIAG-011-01 was decided in founder round 34 (the approver cites the owner's recorded decision). The mechanism is not built, so the server refuses every model version switch, the first rollout of an environment included.
 - **Blocks.** Activating any version set through Management in an environment that has none.
 - **Placeholder (fails closed).** The screen offers no model choice and says why. Closing it: the server mechanism (hand-off H-2 of the FIX-DIAG-011 plan), then a model choice and the owner decision reference on the proposal form.
+
+## 10. Raised at planning: FIX-MGMT-010 (campaign/growth configuration)
+
+Raised by `docs/implementation/FIX-MGMT-010-plan.md`. No founder value is set.
+
+### G-MGMT-010-1 A validated campaign cannot be withdrawn and a scheduled one cannot be cancelled (plan D-9, D-13)
+
+- **Question.** None new: G-GROW-002-4 records that no command returns a validated campaign to draft, and no route cancels a scheduled campaign (the state machine has the transition; nothing exposes it).
+- **Blocks.** Nothing today: nothing is sent until a run is started by hand, and nothing promotional is delivered while marketing is off.
+- **Placeholder (fails closed).** The screen offers neither control and says so on a validated and on a scheduled campaign. Closing it: the two server commands (a Growth requirement), then the controls.
+
+### G-MGMT-010-2 The marketing switch is stated, not shown (plan D-13)
+
+- **Question.** None new: OD-W9-03 C and OD-W9-22 hold promotional delivery until counsel answers and the owner switches marketing on. No read of the switch's position exists.
+- **Blocks.** Nothing. Every screen and the statements of create, approve and start say that nothing promotional is delivered until then.
+- **Placeholder (fails closed).** The rule is stated; no position is shown or inferred. Closing it: a server read of the switch, then its position on the screen.
+
+### G-MGMT-010-3 The two list reads have no supporting index (engineering; review m-6)
+
+- **Question.** None for the founder. `listCampaigns` and `listAudiences` order by creation time with no index for it, and the audience list reads each audience's criteria separately.
+- **Blocks.** Nothing while these staff-only tables are small; a page is at most 100 rows.
+- **Placeholder.** None needed. Closing it: an index migration and a single criteria read in a later Growth change.

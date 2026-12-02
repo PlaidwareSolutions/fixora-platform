@@ -311,3 +311,26 @@ test('a confirmation started before a re-read that changed the case is dropped, 
   expect(posts(cs)).toHaveLength(0);
   expect(cs.violations).toEqual([]);
 });
+
+test('the case shows the server’s measure of its age and reads it again with the case (FIX-OPSW-013)', async ({
+  page,
+}) => {
+  const cs = new CaseStub();
+  await enter(page, cs);
+  const age = page.locator('[data-section="case-age"]');
+  await expect(age.getByTestId('case-age')).toHaveText('3 hours');
+  await expect(age.getByTestId('case-age-measured')).toHaveText('2026-12-01 12:30 UTC');
+  // age only: no control and no mark of lateness on the case or its age (OD-W8-05 B); the
+  // escalation reasons are the only place the words may appear
+  await expect(age.locator('button, a, form, input')).toHaveCount(0);
+  for (const part of [age, page.locator('[data-section="case"]')]) {
+    await expect(part.getByText(/at risk|overdue|\bSLA\b/i)).toHaveCount(0);
+  }
+  // the server's next measure is shown after the case is read again; the browser's clock is not used
+  cs.ageSeconds = 259_200;
+  cs.measuredAt = '2026-12-04T09:00:00.000Z';
+  await page.getByRole('button', { name: 'Refresh' }).click();
+  await expect(age.getByTestId('case-age')).toHaveText('3 days');
+  await expect(age.getByTestId('case-age-measured')).toHaveText('2026-12-04 09:00 UTC');
+  expect(cs.violations).toEqual([]);
+});
