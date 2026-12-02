@@ -419,6 +419,8 @@ Not a founder decision by itself. A payout pays one payee share less the capture
 
 **Built 2026-12-02 by FIX-COM-002 Part 4 (on its branch; `docs/implementation/FIX-COM-002-plan.md` P4-D1 to P4-D7).** A pass of the `commerce.reconcile-provider-facts` job reads the provider's record of each confirmed capture by its reference, records the provider's card fee and creates the payout `NOT_ELIGIBLE`. It fails closed to one `PAYOUT_NOT_CREATED` item for a person, with no payout, when the provider shows another amount, when the payee share does not exceed the fee (F-6, open), or when the fee is still unreadable 24 hours after the capture. Nothing becomes eligible or is released by it. **Still open:** no environment composes a provider or has an active fee version, so no capture and no payout exists yet; a `PAYOUT_NOT_CREATED` item has no retry command; `EvaluatePayouts` (P3-D12) and G-COM-002-8 follow.
 
+**`EvaluatePayouts` built 2026-12-02 by FIX-COM-002 Part 9 (on its branch; plan P9-D1 to P9-D7).** Each run of the `commerce.reconcile-payments` job evaluates the payouts still `NOT_ELIGIBLE` and holds the eligible ones for a person. It never releases (OD-W6-07 A).
+
 **Seen by technicians since FIX-TECH-013 (on its branch):** while no payout exists, every completed job on `/earnings` reads "No payout recorded yet"; the screen's payout words were tested against payouts built through the repositories only (plan section 0).
 
 **Seen by contractor administrators since FIX-CON-010 (on its branch):** while no payout exists, `/payouts` reads "No payout recorded yet" and offers no export; the amounts, states and the export were tested against payouts built through the repositories and mocked answers only (plan section 0).

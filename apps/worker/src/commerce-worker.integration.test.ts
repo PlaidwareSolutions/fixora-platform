@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 
+import { createDeclaredPolicies } from '@fixora/domain-trust-risk';
 import { SecretValue } from '@fixora/platform-config';
 import { type Database, createDatabase } from '@fixora/platform-database';
 import {
@@ -32,6 +33,7 @@ import {
   createCommerceWorker,
   reconcileProviderFactsJobId,
 } from './commerce-worker.js';
+import { COMMERCE_POLICY_DEFINITIONS } from './commerce-policy-definitions.js';
 import { createConsumerRouter } from './consumers.js';
 
 /**
@@ -322,7 +324,39 @@ describe('FIX-COM-004 Part 1: the Commerce consumers and the sweep in fixora-wor
       runBoundMs: job.runBoundMs,
       boundReached: () => false,
     });
-    expect(ran).toEqual({ outcome: 'succeeded', summary: { examined: 0 } });
+    // FIX-COM-002 Part 9: the same run then evaluates the payouts still NOT_ELIGIBLE (none here)
+    expect(ran).toEqual({ outcome: 'succeeded', summary: { examined: 0, evaluation_examined: 0 } });
+  });
+
+  test('FIX-COM-002 Part 9: with the Trust & Risk reads composed on the decision pool the job still runs and releases nothing', async () => {
+    const composed = createCommerceWorker({
+      database: db(),
+      logger,
+      telemetry: NOOP_TELEMETRY,
+      outbox,
+      payoutEvaluation: {
+        decisionDatabase: db(),
+        declared: createDeclaredPolicies([...COMMERCE_POLICY_DEFINITIONS]),
+        serviceVersion: 'test',
+      },
+    });
+    const job = composed.reconcilePaymentsJob;
+    const ran = await job.run({
+      signal: new AbortController().signal,
+      correlationId: randomUUID(),
+      runBoundMs: job.runBoundMs,
+      boundReached: () => false,
+    });
+    expect(ran).toEqual({ outcome: 'succeeded', summary: { examined: 0, evaluation_examined: 0 } });
+    // a run asked to stop before it begins evaluates nothing
+    const stopped = await job.run({
+      signal: AbortSignal.abort(),
+      correlationId: randomUUID(),
+      runBoundMs: job.runBoundMs,
+      boundReached: () => false,
+    });
+    expect(stopped.outcome).toBe('interrupted');
+    expect(stopped.summary).toMatchObject({ evaluation_examined: 0 });
   });
 
   test('Part 3 (P3-D11): the trigger adds one payments job per slot; a failing queue is a failed run', async () => {
