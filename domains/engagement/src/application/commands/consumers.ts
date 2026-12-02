@@ -1,3 +1,5 @@
+import { randomUUID } from 'node:crypto';
+
 import type { EventEnvelope } from '@fixora/event-types';
 import type { Transaction } from '@fixora/platform-database';
 import { isAppError } from '@fixora/platform-errors';
@@ -6,6 +8,7 @@ import {
   type EventConsumer,
   defineEventConsumer,
 } from '@fixora/platform-idempotency';
+import { runWithContext } from '@fixora/platform-observability';
 
 import { CONSUMED_EVENT_TYPES } from '../../contracts/events.js';
 import { ENGAGEMENT_TEMPLATE_NOT_CONFIGURED } from '../../domain/errors/engagement-application-errors.js';
@@ -372,12 +375,14 @@ async function onCustomerSignedOff(
 
 /**
  * `USER_REGISTERED` -> the attribution of a sign-up to a referral (FIX-ENG-008 plan D-7; OD-W9-09
- * option B). A sign-up with no reference is skipped without a read. Otherwise `AttributeReferral`
+ * option B). A sign-up with no reference is settled without a read. Otherwise `AttributeReferral`
  * decides: an unknown or malformed reference, the referrer's own, a person or an event already
  * attributed and a person under erasure change nothing and fail nothing, so no reference, however
  * it was made, can leave this event retrying or tell anyone whether a reference exists (the
  * sign-up was answered before this ran). The log line carries the closed outcome code only:
- * never the reference, the referral or the person.
+ * never the reference, the referral or the person. The attribution runs under a correlation of
+ * its own and every event answers the runner `applied`, so no audit row or log line of it can be
+ * joined to the sign-up's own records (review M1).
  */
 export const REFERRAL_ATTRIBUTION_CONSUMER = 'engagement.user-registered';
 
@@ -390,20 +395,27 @@ async function onUserRegistered(
   const eventId = eventIdOf(name, event);
   const payload = payloadOf(name, event);
   const referredUserId = uuidOf(name, payload, 'user_id');
-  if (!Object.hasOwn(payload, 'referral_reference')) return 'skipped';
+  // one effect for every event, so the runner's line (which names the event, and so the person)
+  // never tells a referred sign-up from any other (review M1)
+  if (!Object.hasOwn(payload, 'referral_reference')) return 'applied';
   const occurredAt = new Date(event.occurred_at);
   if (Number.isNaN(occurredAt.getTime())) {
     throw new TypeError(`${name}: occurred_at is not an instant`);
   }
-  const { outcome } = await attributeReferralCommand(runtime, tx, {
-    actor: { type: 'system', id: actorIdOf(runtime, name) },
-    reference: payload.referral_reference,
-    referredUserId,
-    sourceEventId: eventId,
-    attributedAt: occurredAt,
+  // The attribution runs as a journey of its own: under the event's correlation its audit row and
+  // log line would be joinable to the sign-up's own audit row, which names the new person (review
+  // M1; OD-W9-09 option B). A fresh correlation and no causation: nothing here leads back.
+  await runWithContext({ correlation_id: randomUUID() }, async () => {
+    const { outcome } = await attributeReferralCommand(runtime, tx, {
+      actor: { type: 'system', id: actorIdOf(runtime, name) },
+      reference: payload.referral_reference,
+      referredUserId,
+      sourceEventId: eventId,
+      attributedAt: occurredAt,
+    });
+    logged(runtime, name, outcome === 'ATTRIBUTED' ? 'applied' : 'skipped', { reason: outcome });
   });
-  logged(runtime, name, outcome === 'ATTRIBUTED' ? 'applied' : 'skipped', { reason: outcome });
-  return outcome === 'ATTRIBUTED' ? 'applied' : 'skipped';
+  return 'applied';
 }
 
 /**

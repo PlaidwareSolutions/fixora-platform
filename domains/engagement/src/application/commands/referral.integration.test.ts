@@ -4,6 +4,8 @@ import { readAuditEvents } from '@fixora/platform-audit/testing';
 import type { QueryParam, Transaction } from '@fixora/platform-database';
 import * as testing from '@fixora/platform-database/testing';
 import { readOutboxEvents } from '@fixora/platform-outbox/testing';
+import { consumeOnce } from '@fixora/platform-idempotency';
+import { continueCorrelation, runWithContext } from '@fixora/platform-observability';
 import { createPrivacyExportStorage } from '@fixora/platform-storage';
 import { createMemoryObjectBytesStore } from '@fixora/platform-storage/testing';
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
@@ -606,7 +608,7 @@ describe('FIX-ENG-008 Part A: referrals as a share link', () => {
       const [first, concurrent] = await Promise.all([deliver(db, c, event), deliver(db, c, event)]);
       expect([first.outcome, concurrent.outcome].sort()).toEqual(['applied', 'duplicate']);
       expect((await deliver(db, c, event)).outcome).toBe('duplicate');
-      expect(await uow((tx) => c.handle(tx, event))).toBe('skipped');
+      expect(await uow((tx) => c.handle(tx, event))).toBe('applied');
       const rows = (
         await uow((tx) =>
           tx.query<{ referred_user_id: string; source_event_id: string; at: Date }>(
@@ -647,19 +649,36 @@ describe('FIX-ENG-008 Part A: referrals as a share link', () => {
       for (const [label, event] of cases) {
         const delivered = await deliver(db, c, event);
         expect([delivered.outcome, 'result' in delivered ? delivered.result : null], label).toEqual(
-          ['applied', 'skipped'],
+          ['applied', 'applied'],
         );
       }
       expect(await fingerprint(db, READERS, [referrer])).toBe(before);
       expect(await rowOf(made.aggregateId)).toMatchObject({ state: 'CREATED', version: 1 });
     });
 
-    test('no log line of the consumer carries the reference, the referral or either person', async () => {
+    test('no log line of the consumer carries the reference, the referral or either person; run as the worker runs it, no audit row or log line of the attribution carries the sign-up’s correlation or its event (review M1)', async () => {
       const referrer = newId();
       const made = await create(referrer);
       const joined = newId();
-      await deliver(db, consumer(), registered(joined, made.data.reference));
-      await deliver(db, consumer(), registered(newId(), 'Y'.repeat(27)));
+      const event = registered(joined, made.data.reference);
+      const c = consumer();
+      // the runner's unit of work: the event's correlation, the event as causation
+      const delivered = await runWithContext(
+        continueCorrelation(
+          { correlation_id: event.correlation_id },
+          { causation_id: event.event_id },
+        ),
+        () =>
+          db().transaction((tx) =>
+            consumeOnce(tx, { consumer: c.name, event }, (handlerTx) => c.handle(handlerTx, event)),
+          ),
+      );
+      expect(delivered).toMatchObject({ outcome: 'applied', result: 'applied' });
+      await deliver(db, c, registered(newId(), 'Y'.repeat(27)));
+      const audit = await auditOf(actorOf(c.name).id, made.aggregateId);
+      expect(audit.map((r) => r.action)).toEqual(['engagement.referral.attributed']);
+      expect(audit[0]?.correlation_id).toMatch(/^[0-9a-f-]{36}$/);
+      expect(audit[0]?.correlation_id).not.toBe(event.correlation_id);
       const lines = world().logs.records.filter(
         (r) => (r as { consumer?: string }).consumer === REFERRAL_ATTRIBUTION_CONSUMER,
       );
@@ -673,9 +692,12 @@ describe('FIX-ENG-008 Part A: referrals as a share link', () => {
         joined,
         referrer,
         made.aggregateId,
+        event.correlation_id,
+        event.event_id,
       ]) {
         expect(text).not.toContain(needle);
       }
+      expect(JSON.stringify(audit)).not.toContain(event.event_id);
     });
   });
 });

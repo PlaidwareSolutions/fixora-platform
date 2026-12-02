@@ -90,7 +90,11 @@ describe('FIX-ID-002 registration and the actor step through the API', () => {
         r.got.headers.get('cache-control'),
       ]);
     expect(none.got.status).toBe(201);
-    for (const other of [valid, malformed, repeated]) expect(shape(other)).toBe(shape(none));
+    const headerNames = (r: Awaited<ReturnType<typeof signUp>>) => [...r.got.headers.keys()].sort();
+    for (const other of [valid, malformed, repeated]) {
+      expect(shape(other)).toBe(shape(none));
+      expect(headerNames(other)).toEqual(headerNames(none));
+    }
     // the answer never echoes the reference
     expect(JSON.stringify(valid.got.body)).not.toContain(reference);
     expect(valid.event).toEqual({
@@ -110,6 +114,43 @@ describe('FIX-ID-002 registration and the actor step through the API', () => {
         'user_version',
       ]);
     }
+
+    // a replay with the same key and reference is the stored answer; a repeat registration with a
+    // new key and a reference is the existing user and writes no second event (review m6)
+    const principal = a().principal();
+    a().authorizer.allow([grant(principal, 'account.register')]);
+    const post = (key: string, query: string) =>
+      a().call({
+        operationId: 'registerUser',
+        method: 'POST',
+        path: `/api/v1/registrations${query}`,
+        principal,
+        key,
+      });
+    const first = await post('referral-replay-key-0001', `?referral_reference=${reference}`);
+    // registered now: the self resource is the user
+    a().authorizer.allow([
+      grant(principal, 'account.register'),
+      grant(principal, 'account.register', { type: 'user', id: String(first.data.user_id) }),
+    ]);
+    const replay = await post('referral-replay-key-0001', `?referral_reference=${reference}`);
+    expect([first.status, replay.status]).toEqual([201, 201]);
+    expect(replay.headers.get('idempotency-replayed')).toBe('true');
+    expect(replay.data).toEqual(first.data);
+    const again = await post('referral-replay-key-0002', `?referral_reference=${reference}`);
+    expect(again.status).toBe(200);
+    expect(again.data.user_id).toBe(first.data.user_id);
+    const events = await a().faults.transaction(
+      async (tx) =>
+        (
+          await tx.query<{ n: string }>(
+            `SELECT count(*) AS n FROM platform.outbox_events
+              WHERE aggregate_id = $1 AND event_type = 'fixora.customer_identity.user_registered'`,
+            [String(first.data.user_id)],
+          )
+        ).rows[0]?.n,
+    );
+    expect(Number(events)).toBe(1);
   });
 
   test('AC-02, AC-10; FIX-ID-005 D8: one transaction writes user, reference, profile, the automatic homeowner assignment, one audit row per change and the idempotency record', async () => {

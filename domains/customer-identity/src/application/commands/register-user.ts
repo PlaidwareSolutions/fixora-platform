@@ -158,7 +158,8 @@ export function registerUser(
           aggregateType: 'user',
           aggregateId: user.id,
           // the reference is kept in this event and its outbox row only: no column, no audit
-          // detail, no log line (FIX-ENG-008 D-6)
+          // detail, no log line (FIX-ENG-008 D-6). The HTTP idempotency record holds a one-way
+          // fingerprint of the whole request, the query included, for its lifetime (plan A-10)
           facts: {
             user_id: user.id,
             account_status: user.status,

@@ -1231,7 +1231,9 @@ describe('FIX-ENG-005: the Engagement failure battery', () => {
         expect((await deliver(db, c, event)).outcome).toBe('duplicate');
         // a delivery past the marker's horizon reaches the handler with no marker at all
         const again = await uow((tx) => c.handle(tx, event));
-        expect(again).toBe('skipped');
+        // the referral consumer answers one effect for every event (FIX-ENG-008 review M1); the
+        // unchanged fingerprint below is what proves the redelivery wrote nothing
+        expect(again).toBe(name === REFERRAL_ATTRIBUTION_CONSUMER ? 'applied' : 'skipped');
         expect(await fp(users)).toBe(once);
       },
     );
