@@ -1,4 +1,13 @@
-import { type Money, fromWire, isPositive, sum, toDecimalString } from '@fixora/money';
+import {
+  type Money,
+  fromWire,
+  isNegative,
+  isPositive,
+  isZero,
+  negate,
+  sum,
+  toDecimalString,
+} from '@fixora/money';
 
 /**
  * The payment lane's money (FIX-HO-013 D-17; ADR-0018 M-14, M-16). The ONLY module of this app that
@@ -78,6 +87,39 @@ export function readPrice(value: unknown): PriceView | undefined {
     lines: Object.freeze(lines.map((line) => Object.freeze(line))),
     total,
   });
+}
+
+/**
+ * FIX-HO-022 D-3: the signed change between two prices exactly as Fixora sent it (ADR-0018 M-6): an
+ * amount of the prices' currency that, with the base total, makes exactly the proposed total. The
+ * change is the server's; this only CHECKS it, so a change that does not agree with the two prices
+ * beside it is not shown at all.
+ */
+export function readPriceChange(
+  value: unknown,
+  base: PriceView,
+  proposed: PriceView,
+): Money | undefined {
+  try {
+    const change = fromWire(value);
+    if (base.total.currency !== proposed.total.currency) return undefined;
+    if (change.currency !== base.total.currency) return undefined;
+    const exact = sum(change.currency, [base.total, change]);
+    return exact.amountMinor === proposed.total.amountMinor ? change : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/** Which way a signed change moves the price, and its size as a positive amount for display. */
+export type PriceChangeView =
+  { readonly direction: 'same' } | { readonly direction: 'higher' | 'lower'; readonly by: string };
+
+export function describePriceChange(change: Money): PriceChangeView {
+  if (isZero(change)) return Object.freeze({ direction: 'same' });
+  return isNegative(change)
+    ? Object.freeze({ direction: 'lower', by: formatAmount(negate(change)) })
+    : Object.freeze({ direction: 'higher', by: formatAmount(change) });
 }
 
 /**
