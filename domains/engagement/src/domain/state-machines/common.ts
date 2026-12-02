@@ -37,6 +37,11 @@ export const ELIGIBILITY_REASONS = Object.freeze([
   'CONSENT_NOT_GRANTED',
   'PREFERENCE_NOT_ENABLED',
   'QUIET_HOURS_UNCONFIGURED',
+  // FIX-ENG-007 plan D-4: the promotional recheck's own refusals
+  'PROMOTIONAL_DELIVERY_OFF',
+  'PROMOTIONAL_POLICY_UNDECIDED',
+  'PROMOTIONAL_POLICY_DENIED',
+  'PROMOTIONAL_POLICY_UNKNOWN',
 ] as const);
 export type EligibilityReason = (typeof ELIGIBILITY_REASONS)[number];
 
@@ -59,8 +64,13 @@ export interface TransitionRecord {
   readonly finalReason?: FinalReason;
   /** `abandonRetry`: which recheck refused (decision D-8). */
   readonly eligibilityReason?: EligibilityReason;
-  /** Every move into `FAILED_FINAL` is flagged for a person (decision D-10, OD-W7-18, OD-W7-19). */
-  readonly escalate?: true;
+  /**
+   * Every move into `FAILED_FINAL` says whether a person is flagged (decision D-10, OD-W7-18,
+   * OD-W7-19): `true` for every final failure except a promotional notice refused by the recheck
+   * (FIX-ENG-007 D-8: a person said no, the policy is undecided or the channel is off, none of which
+   * is a communication failure).
+   */
+  readonly escalate?: boolean;
   /** `scheduleRetry` (review m6): the retry configuration the decision used. */
   readonly retryPolicy?: {
     readonly policyName: string;

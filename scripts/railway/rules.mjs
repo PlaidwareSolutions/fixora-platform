@@ -242,6 +242,8 @@ export const SECTION_SOURCES = Object.freeze({
   fulfillmentMatchingSection: 'apps/worker/src/fulfillment-config.ts',
   // FIX-ENG-006 (plan D-14): composed by fixora-api (the webhook) and fixora-worker (sending)
   emailProviderSection: 'platform/notifications/src/resend/config.ts',
+  // FIX-ENG-007 (plan D-12): the promotional delivery mode, off unless set; never in a manifest yet
+  engagementPromotionalSection: 'apps/worker/src/engagement-promotional-config.ts',
   // FIX-COM-006 Part 2 (plan P2-D9): composed by fixora-api (the ports, the webhook and the
   // publishable key) and fixora-worker (the ports only)
   paymentsSection: 'platform/payments-stripe/src/config.ts',

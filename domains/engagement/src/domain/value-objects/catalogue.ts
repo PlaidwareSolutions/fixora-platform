@@ -1,4 +1,4 @@
-import type { DeliveryChannel } from './vocabulary.js';
+import type { DeliveryChannel, MessageClass } from './vocabulary.js';
 
 /**
  * The Wave 7 notification catalogue (FIX-ENG-002 plan D-3; OD-W7-18 option A, lead-adopted
@@ -16,10 +16,16 @@ import type { DeliveryChannel } from './vocabulary.js';
 export const NOTIFICATION_TOPICS = Object.freeze(['service_updates', 'account_notices'] as const);
 export type NotificationTopic = (typeof NOTIFICATION_TOPICS)[number];
 
+/** FIX-ENG-007 D-2: the one topic a promotional notice is sent under (FD-14 statement 1). */
+export const MARKETING_TOPIC = 'marketing';
+export type PromotionalTopic = typeof MARKETING_TOPIC;
+
 export interface CatalogueEntry {
   readonly notificationType: string;
   readonly channels: readonly DeliveryChannel[];
-  readonly topic: NotificationTopic;
+  readonly topic: NotificationTopic | PromotionalTopic;
+  /** FIX-ENG-007 D-2: a promotional entry renders only promotional templates, and the reverse. */
+  readonly messageClass: MessageClass;
   /** The template key of the wording; the type's own code. */
   readonly templateKey: string;
   readonly relatedRecordType: string;
@@ -34,6 +40,7 @@ const entry = (
     notificationType,
     channels: Object.freeze(['IN_APP'] as const),
     topic,
+    messageClass: 'TRANSACTIONAL' as const,
     templateKey: notificationType,
     relatedRecordType,
   });
@@ -47,8 +54,45 @@ export const NOTIFICATION_CATALOGUE: readonly CatalogueEntry[] = Object.freeze([
   entry('PRIVACY_EXPORT_READY', 'account_notices', 'PRIVACY_EXPORT'),
 ]);
 
+/**
+ * FIX-ENG-007 plan D-2 (OD-W9-03 option C, founder round 27): the promotional catalogue, keyed by
+ * Growth's closed campaign type (the WHY, Growth's; the HOW, Engagement's). Built for in-app and
+ * email, information only, under the `marketing` topic, about a Growth campaign recipient. Nothing
+ * reaches a real person while the promotional switch-on record is `null` (D-12). No price, offer or
+ * amount exists in any entry (OD-W9-08 A); wording is staff-written (OD-W9-20 A).
+ */
+export interface PromotionalCatalogueEntry extends CatalogueEntry {
+  readonly campaignType: string;
+}
+
+export const PROMOTIONAL_CATALOGUE: readonly PromotionalCatalogueEntry[] = Object.freeze([
+  Object.freeze({
+    campaignType: 'SEASONAL_MAINTENANCE_REMINDER',
+    notificationType: 'PROMOTIONAL_SEASONAL_MAINTENANCE_REMINDER',
+    channels: Object.freeze(['IN_APP', 'EMAIL'] as const),
+    topic: MARKETING_TOPIC,
+    messageClass: 'PROMOTIONAL' as const,
+    templateKey: 'PROMOTIONAL_SEASONAL_MAINTENANCE_REMINDER',
+    relatedRecordType: 'CAMPAIGN_RECIPIENT',
+  }),
+]);
+
+/** The related record type of every promotional notice (the Growth campaign recipient, D-2). */
+export const CAMPAIGN_RECIPIENT_RECORD = 'CAMPAIGN_RECIPIENT';
+
+const ALL_ENTRIES: readonly CatalogueEntry[] = Object.freeze([
+  ...NOTIFICATION_CATALOGUE,
+  ...PROMOTIONAL_CATALOGUE,
+]);
+
+/** The entry of a notification type, transactional or promotional. */
 export function catalogueEntry(notificationType: unknown): CatalogueEntry | undefined {
-  return NOTIFICATION_CATALOGUE.find((e) => e.notificationType === notificationType);
+  return ALL_ENTRIES.find((e) => e.notificationType === notificationType);
+}
+
+/** FIX-ENG-007 D-3: the promotional entry Engagement maps Growth's campaign type to, if any. */
+export function promotionalEntryOf(campaignType: unknown): PromotionalCatalogueEntry | undefined {
+  return PROMOTIONAL_CATALOGUE.find((e) => e.campaignType === campaignType);
 }
 
 /** The catalogue entry whose template key and channel these are, if any (CreateTemplateVersion). */
@@ -56,7 +100,7 @@ export function catalogueTemplate(
   templateKey: unknown,
   channel: unknown,
 ): CatalogueEntry | undefined {
-  return NOTIFICATION_CATALOGUE.find(
+  return ALL_ENTRIES.find(
     (e) => e.templateKey === templateKey && (e.channels as readonly unknown[]).includes(channel),
   );
 }

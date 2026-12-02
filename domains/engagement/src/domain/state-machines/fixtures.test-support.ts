@@ -46,9 +46,26 @@ export function notification(
     withheldAt: null,
     withheldReason: null,
     staleFlaggedAt: null,
+    messageClass: 'TRANSACTIONAL',
+    finalReason: null,
     version: 4,
     createdAt: T0,
     updatedAt: T0,
+    ...overrides,
+  });
+}
+
+/** FIX-ENG-007: a promotional notice about a campaign recipient. */
+export const CAMPAIGN_RECIPIENT = '90000000-0000-4000-8000-000000000020';
+export function promotionalNotification(
+  state: NotificationState = 'QUEUED',
+  overrides: Partial<Notification> = {},
+): Notification {
+  return notification(state, {
+    notificationType: 'PROMOTIONAL_SEASONAL_MAINTENANCE_REMINDER',
+    relatedRecordType: 'CAMPAIGN_RECIPIENT',
+    relatedRecordId: CAMPAIGN_RECIPIENT,
+    messageClass: 'PROMOTIONAL',
     ...overrides,
   });
 }
@@ -110,6 +127,7 @@ export function suppression(channel: DeliveryChannel = 'IN_APP', userId = RECIPI
     userId,
     channel,
     reasonCode: 'COMPLAINT',
+    scope: 'ALL' as const,
     effectiveAt: T1,
     createdAt: T0,
   });

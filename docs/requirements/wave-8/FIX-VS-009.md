@@ -7,7 +7,7 @@
 **Owner:** operations
 **Participating domains:** Operations; Marketplace Fulfillment, Marketplace Supply and Engagement as producers and owning domains
 **Client applications:** Operations
-**Dependencies:** FIX-OPS-001, FIX-OPS-002, FIX-OPS-003, FIX-OPS-004, FIX-OPS-005, FIX-OPSW-002, FIX-OPSW-006, FIX-OPSW-010, FIX-OPSW-011; FIX-SEC-005 (approved, W8-C3)
+**Dependencies:** FIX-OPS-001, FIX-OPS-002, FIX-OPS-003, FIX-OPS-004, FIX-OPS-005, FIX-OPSW-002, FIX-OPSW-006, FIX-OPSW-010, FIX-OPSW-011, FIX-OPS-006 (added 2026-12-02, G-OPS-002-4 A); FIX-SEC-005 (approved, W8-C3)
 **Required reading:** Operations Domain Specification (`docs/04-domains/11-operations.md`), sections 6, 17, 20; revised roadmap section 4.13; Architecture Constitution section 19; the FIX-VS-003 and FIX-VS-004 records (the slice pattern and the Staging runs with real sign-in); `docs/runbooks/staff-script.md`; `docs/execution/wave-8/outline.md`; `docs/execution/wave-8/founder-decisions-needed.md`
 
 > Early draft from the Wave 8 outline (`docs/execution/wave-8/outline.md`). **READY for planning: the owner approved the Wave 8 sequence in founder round 23 (2026-11-27), and the catalog edit of that approval lands in the same change, as the Wave 3 to Wave 7 drafts did.** It has no plan and its body is not approved as written. Sections left at "Set by the plan" are decided when this requirement is planned. Dependencies are the real ones (outline section 2), not the catalog's column (correction W8-C1, approved in founder round 23 and applied to the catalog). No founder, legal or commercial value is invented here: every unknown is an `OD-W8-nn` stub in `docs/execution/wave-8/founder-decisions-needed.md` with a fail-closed placeholder.

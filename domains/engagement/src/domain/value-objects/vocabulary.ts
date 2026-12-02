@@ -102,6 +102,30 @@ export const DELIVERY_OUTCOMES = Object.freeze([
 ] as const);
 export type DeliveryOutcome = (typeof DELIVERY_OUTCOMES)[number];
 
+/**
+ * FIX-ENG-007 plan D-2: the class of a template and of a notice. A promotional notice (a Growth
+ * campaign send) is rechecked by its own rule (D-4) and may render only a promotional template;
+ * every notice before FIX-ENG-007 is transactional.
+ */
+export const MESSAGE_CLASSES = Object.freeze(['TRANSACTIONAL', 'PROMOTIONAL'] as const);
+export type MessageClass = (typeof MESSAGE_CLASSES)[number];
+
+/**
+ * FIX-ENG-007 plan D-9: what a suppression stops. `ALL` (every existing writer) stops every notice
+ * on the channel; `MARKETING` stops promotional notices only, so a marketing suppression never stops
+ * a service notice (the requirement's rule).
+ */
+export const SUPPRESSION_SCOPES = Object.freeze(['ALL', 'MARKETING'] as const);
+export type SuppressionScope = (typeof SUPPRESSION_SCOPES)[number];
+
+/**
+ * FIX-ENG-007 plan D-6 (I-2): how a promotional send settled, once: `DELIVERED` on any delivery;
+ * `REFUSED` when every notice ended refused by the recheck; `FAILED` otherwise. Growth reads it from
+ * the settling `NOTIFICATION_DELIVERED` / `NOTIFICATION_FAILED` v2 event.
+ */
+export const CAMPAIGN_SEND_OUTCOMES = Object.freeze(['DELIVERED', 'REFUSED', 'FAILED'] as const);
+export type CampaignSendOutcome = (typeof CAMPAIGN_SEND_OUTCOMES)[number];
+
 /** The aggregates an operation id is recorded against (decision D-15). */
 export const OPERATION_AGGREGATES = Object.freeze([
   'MessageTemplate',
@@ -121,3 +145,5 @@ export const isReviewState = member(REVIEW_STATES);
 export const isDeliveryChannel = member(DELIVERY_CHANNELS);
 export const isOperationAggregate = member(OPERATION_AGGREGATES);
 export const isDeliveryOutcome = member(DELIVERY_OUTCOMES);
+export const isMessageClass = member(MESSAGE_CLASSES);
+export const isSuppressionScope = member(SUPPRESSION_SCOPES);

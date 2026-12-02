@@ -25,7 +25,7 @@ const engagement = RETENTION_CLASSES.filter((entry) => entry.table.startsWith('e
 
 describe('FIX-ENG-001 D-13, FIX-ENG-004 D-13: one retention class per engagement table', () => {
   test('the migrations create the ten tables (eight of FIX-ENG-001, the erasure tombstones of FIX-ENG-004, the email send claims of FIX-ENG-006)', () => {
-    expect(tables).toHaveLength(10);
+    expect(tables).toHaveLength(11);
     expect(tables).toContain('engagement.erasure_intents');
     expect(tables).toContain('engagement.email_send_claims');
   });

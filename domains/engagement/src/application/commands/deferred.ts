@@ -24,7 +24,6 @@ export const ENGAGEMENT_CONSUMERS_NOT_BUILT = Object.freeze({
   PAYMENT_CAPTURED:
     'Commerce has no producer yet (W7-C10): handed to the Commerce events requirement',
   PAYOUT_FAILED: 'Commerce has no producer yet (W7-C10): handed to the Commerce events requirement',
-  CAMPAIGN_SEND_REQUESTED: 'Growth has no producer before Wave 9',
   CONSENT_WITHDRAWN:
     'consent is never projected (FIX-ENG-001 D-8): every send reads it live from Customer & Identity, so a withdrawal is reflected at the next recheck; a marketing withdrawal disables preferences through COMMUNICATION_PREFERENCE_CHANGED',
   SCOPE_CHANGE_APPROVED: 'not in the OD-W7-18 option A catalogue: no notice exists for it',

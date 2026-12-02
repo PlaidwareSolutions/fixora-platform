@@ -3610,6 +3610,7 @@ export type CustomerApprovalStatusResponse = {
 export type InboxNotification = {
   readonly id: string;
   readonly notification_type: string;
+  readonly message_class: "TRANSACTIONAL" | "PROMOTIONAL";
   readonly topic: string | null;
   readonly related_record: {
     readonly type: string;
