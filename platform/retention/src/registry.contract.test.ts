@@ -806,6 +806,14 @@ describe('the real retention registry (FD-14 statement 8)', () => {
         'operations.ops_case_signals',
         'INTERNAL',
       ],
+      // FIX-OPS-004 Part A2 (migration 0135): the unified timeline, deferred (OD-W8-12)
+      [
+        'operations-timeline-entry',
+        'deferred',
+        '@fixora/domain-operations',
+        'operations.timeline_entries',
+        'INTERNAL',
+      ],
       // FIX-GROW-001 D-17: every growth table, deferred (OD-W9-21); the key class active since FIX-GROW-004 D-14
       [
         'growth-audience-definition',
@@ -1382,6 +1390,7 @@ describe('the real retention registry (FD-14 statement 8)', () => {
         'operations-sla',
         'operations-runbook-reference',
         'operations-case-signal',
+        'operations-timeline-entry',
       ].map((id): [string, unknown] => [id, expect.stringContaining('OD-W8-12') as unknown]), // G-SUP-DEL-1: the documents wait for OD-W3-09, every other supply record for OD-SUP-RET-01
       // FIX-GROW-001 D-17: every growth record waits for OD-W9-21 (the key class active since
       // FIX-GROW-004 D-14, which added the tombstones)

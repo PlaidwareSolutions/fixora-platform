@@ -18,7 +18,8 @@
  *     `main` in and resolve it with `main`'s reconcile (merge-queue-resolve.mjs), push, and wait
  *     for that CI run; any other conflict, or a report reconcile refuses, ejects it;
  *   - an open batch (merge-queue-batch.mjs): wait for its CI, merge it when it and `main` passed,
- *     close it as failed when it failed (its members then go one at a time), drop it when stale;
+ *     re-run its failed jobs once when its first CI attempt failed, close it as failed when it
+ *     failed again (its members then go one at a time), drop it when stale;
  *   - the first two or three entries are each ready on their own: build a batch of them;
  *   - the head entry is behind `main`: merge `main` into it (update-branch), which starts its CI on
  *     exactly the tree that would land;
@@ -74,6 +75,16 @@ export function ciState(runs) {
   const newest = [...runs].sort((a, b) => Number(b.id) - Number(a.id))[0];
   if (newest.status !== 'completed') return 'pending';
   return newest.conclusion === 'success' ? 'success' : 'failure';
+}
+
+/**
+ * The newest CI run of a commit as `{ id, attempt }`, or null. A batch whose run failed on its first
+ * attempt has its failed jobs re-run once before the batch is failed (`rerun-batch`).
+ */
+export function newestRun(runs) {
+  if (!Array.isArray(runs) || runs.length === 0) return null;
+  const newest = [...runs].sort((a, b) => Number(b.id) - Number(a.id))[0];
+  return { id: Number(newest.id), attempt: Number(newest.run_attempt ?? 1) };
 }
 
 /** Entries in queue order: the time the label was (last) added, then the pull request number. */
@@ -226,6 +237,12 @@ function decideBatch(state, entries, batches) {
   }
   if (batch.baseSha !== state.mainSha) return step('drop-batch', 'main moved under it');
   if (batch.ci === 'failure') {
+    // one re-run of the failed jobs first: a single flaky test otherwise costs every member a run
+    if (batch.ciRun?.attempt === 1) {
+      return step('rerun-batch', 'its CI run failed once; its failed jobs are re-run', {
+        runId: batch.ciRun.id,
+      });
+    }
     return step('fail-batch', 'its CI run failed; its members go one at a time');
   }
   if (batch.ci === 'none') {
@@ -325,11 +342,15 @@ export async function allPages(get, path, pick = (body) => body) {
 }
 
 /** The CI state of one commit, from the runs of the CI workflow for that exact commit. */
-async function commitCi(get, sha, event) {
+async function commitRuns(get, sha, event) {
   const body = await get(
     `actions/workflows/${CI_WORKFLOW}/runs?head_sha=${sha}&event=${event}&per_page=100`,
   );
-  return ciState(body.workflow_runs);
+  return body.workflow_runs;
+}
+
+async function commitCi(get, sha, event) {
+  return ciState(await commitRuns(get, sha, event));
 }
 
 /** Reads the queue and `main` from GitHub into the shape `decide` takes. */
@@ -349,6 +370,7 @@ export async function readState(client, now = Date.now()) {
       batches.push({ number: pull.number, headRef: pull.head.ref, invalid: true, members: [] });
       continue;
     }
+    const runs = await commitRuns(get, pull.head.sha, 'pull_request');
     batches.push({
       number: pull.number,
       headSha: pull.head.sha,
@@ -356,7 +378,8 @@ export async function readState(client, now = Date.now()) {
       createdAt: pull.created_at,
       baseSha: parsed.baseSha,
       members: parsed.members,
-      ci: await commitCi(get, pull.head.sha, 'pull_request'),
+      ci: ciState(runs),
+      ciRun: newestRun(runs),
     });
   }
   // the newest closed batch that failed: its members go one at a time
@@ -570,6 +593,34 @@ export async function advance(
     if (action.type === 'drop-batch' || action.type === 'fail-batch') {
       const batch = (state.batches ?? []).find((b) => b.number === action.number);
       if (!(await closeBatch(client, batch, action.type === 'fail-batch', action.reason))) {
+        log.push(`could not close batch #${String(action.number)}; stopping`);
+        return log;
+      }
+      continue;
+    }
+    if (action.type === 'rerun-batch') {
+      // needs Actions read and write on the token; a refusal fails the batch as before
+      const res = await client.request(
+        'POST',
+        `actions/runs/${String(action.runId)}/rerun-failed-jobs`,
+      );
+      if (res.status < 300) {
+        log.push(`batch #${String(action.number)}: re-ran the failed jobs of its CI run once`);
+        return log;
+      }
+      if (isTransient(res)) {
+        log.push(`re-run batch: ${message(res)}; retry on the next run`);
+        return log;
+      }
+      // a refusal because the re-run is already under way (an earlier run of the queue asked for it)
+      const run = await client.get(`actions/runs/${String(action.runId)}`).catch(() => null);
+      if (run && (run.status !== 'completed' || Number(run.run_attempt ?? 1) > 1)) {
+        log.push(`batch #${String(action.number)}: its re-run is already under way`);
+        return log;
+      }
+      const batch = (state.batches ?? []).find((b) => b.number === action.number);
+      const reason = `its CI run failed and GitHub refused the one re-run (${message(res)}); its members go one at a time`;
+      if (!(await closeBatch(client, batch, true, reason))) {
         log.push(`could not close batch #${String(action.number)}; stopping`);
         return log;
       }

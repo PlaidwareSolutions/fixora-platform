@@ -75,6 +75,20 @@ export function accessFromResult(result: ApiResult<unknown>): AccessState {
  */
 export const DISPATCH_EXCEPTION_PERMISSION = 'dispatch.exception.read';
 
+/**
+ * The keys of the service-exception lists (FIX-OPSW-011 Part 2, D-9): Service Execution's staff read
+ * (`work-order.staff-read`: the needs-person records, the refused completions, the unconfirmed
+ * rejection paths, the work orders whose assignment ended) and Platform's job failures
+ * (`job-failure.read`). Either one shows the entry and mounts the page; each list is read only with
+ * its own key. Presentation only; a contract test ties them to the seed.
+ */
+export const WORK_ORDER_STAFF_READ_PERMISSION = 'work-order.staff-read';
+export const JOB_FAILURE_READ_PERMISSION = 'job-failure.read';
+export const SERVICE_EXCEPTION_PERMISSIONS: readonly string[] = Object.freeze([
+  WORK_ORDER_STAFF_READ_PERMISSION,
+  JOB_FAILURE_READ_PERMISSION,
+]);
+
 export const NAVIGATION: readonly NavEntry[] = Object.freeze([
   Object.freeze({
     label: 'Operations home',
@@ -96,6 +110,17 @@ export const NAVIGATION: readonly NavEntry[] = Object.freeze([
     path: '/ops/dispatch',
     permission: DISPATCH_EXCEPTION_PERMISSION,
   }),
+  Object.freeze({
+    label: 'Service exceptions',
+    path: '/ops/exceptions',
+    permission: SERVICE_EXCEPTION_PERMISSIONS,
+  }),
+  // FIX-OPSW-003 D-7: the search route's key (`searchOperationalEntities`, ops-case.read)
+  Object.freeze({
+    label: 'Search',
+    path: '/ops/search',
+    permission: 'ops-case.read',
+  }),
 ]);
 
 /** The entries the server's permission list shows. Presentation only. */
@@ -112,3 +137,23 @@ export const OPS_QUEUE_PERMISSION = 'ops-queue.read';
 
 /** The key of the "Take" action (FIX-OPSW-002 D-5: `assignOpsCase`). Presentation only, as above. */
 export const OPS_CASE_ASSIGN_PERMISSION = 'ops-case.assign';
+
+/**
+ * The keys of the case workspace (FIX-OPSW-010 D-1, D-2). Presentation only, as above: the read's key
+ * mounts the page, each command's key offers its action, and `user.read` offers the staff picker.
+ */
+export const OPS_CASE_READ_PERMISSION = 'ops-case.read';
+export const OPS_CASE_ESCALATE_PERMISSION = 'ops-case.escalate';
+export const OPS_CASE_NOTE_PERMISSION = 'ops-case.note.add';
+export const OPS_CASE_RESOLVE_PERMISSION = 'ops-case.resolve';
+export const OPS_CASE_CLOSE_PERMISSION = 'ops-case.close';
+export const STAFF_USER_READ_PERMISSION = 'user.read';
+
+/**
+ * The manual-action keys (FIX-OPSW-011 D-2, D-3) and each kind's owning key, which the execute route
+ * also checks (FIX-OPS-002 Part 2 D-26). Presentation only; `seed.contract.test.ts` and
+ * `manual-actions.test.ts` tie them to the seed and the API's own table.
+ */
+export const OPS_ACTION_PROPOSE_PERMISSION = 'ops-manual-action.propose';
+export const OPS_ACTION_AUTHORIZE_PERMISSION = 'ops-manual-action.authorize';
+export const OPS_ACTION_EXECUTE_PERMISSION = 'ops-manual-action.execute';

@@ -1,6 +1,6 @@
 # FIX-OPSW-011 - Authorized manual actions
 
-**Status:** READY
+**Status:** DONE
 **Wave:** 8 - Operations Hardening
 **Sequence:** 15 of 30 (approved, founder round 23 (2026-11-27); see `docs/execution/wave-8/execution-sequence.md`).
 **Priority:** P1

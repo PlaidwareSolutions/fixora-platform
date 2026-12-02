@@ -241,7 +241,7 @@ SMS and push; audience selection and the send decision (Growth); referrals (FIX-
 
 ## 14. Part A build record (2026-12-02)
 
-Branch `claude/project-thread-p8kywg-b` on the FIX-GROW-004 Part A branch (#624). Numbers at build: migration `0135_engagement-promotional-delivery.sql` (renumbered from 0134 when #623 took it; renumbered at merge if the queue ejects), system-actor registry version 41 (`engagement.campaign-send-requested`). Independent HIGH-tier review, no blocker; what it changed and what it left:
+Branch `claude/project-thread-p8kywg-b` on the FIX-GROW-004 Part A branch (#624). Numbers at build: migration `0136_engagement-promotional-delivery.sql` (renumbered from 0134 when #623 took it, then from 0135 when #622 took it; renumbered at merge if the queue ejects), system-actor registry version 41 (`engagement.campaign-send-requested`). Independent HIGH-tier review, no blocker; what it changed and what it left:
 
 | Finding                                                                                                                                                                 | Done in Part A                                                                                                                                                                                          |
 | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |

@@ -6,6 +6,7 @@ import {
   evidencePath,
   findingsPath,
   partsPath,
+  tasksPath,
   scopeChangePath,
   scopePath,
   visitTimePath,
@@ -55,6 +56,8 @@ export const CRITICAL_PAGES: Readonly<Record<string, string>> = Object.freeze({
   [jobPage(scopeChangePath)]: 'scope change words and price being proposed',
   [jobPage(evidencePath)]: 'photos in memory until uploaded',
   [jobPage(partsPath)]: 'parts being entered',
+  // FIX-TECH-022: the task words being typed
+  [jobPage(tasksPath)]: 'task being entered',
   [jobPage(completePath)]: 'completion being confirmed',
   [jobPage(visitTimePath)]: 'visit time being chosen',
 });
