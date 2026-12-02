@@ -141,6 +141,12 @@ describe('the AI version rules (FIX-MGMT-007 D-4 to D-10)', () => {
     expect(check('p1', 'r1')).toBeUndefined();
     expect(check('p2', 'r2')).toBeUndefined();
     expect(check('nope', 'r2')).toBe('Choose a registered prompt version.');
+    // what runs stays a valid choice when it is not among the versions read (review M-1)
+    const old = { ...active, prompt_version_id: 'p-old' };
+    expect(
+      rolloutProblem(old, { promptVersionId: 'p-old', ruleVersionId: 'r2' }, versions),
+    ).toBeUndefined();
+    expect(reasonProblem('a\u0085b')).toBeDefined();
     expect(check('p1', 'nope')).toBe('Choose a registered rule version.');
   });
 

@@ -369,10 +369,8 @@ test.describe('the AI versions screen (FIX-MGMT-007 Part 1)', () => {
     page,
   }) => {
     const ai = new AiStub();
-    ai.prompts.splice(
-      ai.prompts.findIndex((p) => p.prompt_version_id === PROMPT_1),
-      1,
-    );
+    ai.unlisted.add(PROMPT_1);
+    ai.more = true;
     await enter(page, ai);
     await ready(page);
     await expect(page.getByTestId('active-set')).toContainText(
@@ -380,6 +378,15 @@ test.describe('the AI versions screen (FIX-MGMT-007 Part 1)', () => {
     );
     // what runs stays choosable, so a rule change alone can still be proposed
     await expect(page.locator('#propose-rollout-prompt')).toHaveValue(PROMPT_1);
+    await page.locator('#propose-rollout-rule').selectOption(RULE_2);
+    await page.locator('#propose-rollout-evidence').fill('EVAL-7');
+    await review(page, 'propose-rollout', 'Stricter gas rule');
+    await confirm(page, 'propose-rollout', 'The change was proposed');
+    expect(ai.commands()[0]?.body).toMatchObject({
+      prompt_version_id: PROMPT_1,
+      rule_version_id: RULE_2,
+    });
+    await expect(page.getByTestId('history-more')).toContainText('Only the 50 newest rollouts');
     expect(ai.violations).toEqual([]);
   });
 
@@ -396,7 +403,8 @@ test.describe('the AI versions screen (FIX-MGMT-007 Part 1)', () => {
     await page.locator(`#${id}-number`).fill('3');
     await page.locator(`#${id}-checksum`).fill('not-a-checksum');
     await page.locator(`#${id}-reason`).fill('Wording reviewed in the repository');
-    await expect(page.getByTestId(`${id}-problem`)).toContainText('SHA-256');
+    await expect(page.locator(`#${id}-checksum-problem`)).toContainText('SHA-256');
+    await expect(page.locator(`#${id}-checksum`)).toHaveAttribute('aria-invalid', 'true');
     await expect(trigger).toBeDisabled();
     await page.locator(`#${id}-checksum`).fill('3'.repeat(64));
     await trigger.click();

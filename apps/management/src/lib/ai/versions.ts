@@ -26,8 +26,8 @@ const MODEL_KEY = /^[a-z0-9][a-z0-9._-]{0,127}$/;
 const VERSION_LABEL = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/;
 const CHECKSUM = /^[0-9a-f]{64}$/;
 const WHOLE = /^[1-9][0-9]{0,8}$/;
-// eslint-disable-next-line no-control-regex -- the rule is "no control characters"
-const CONTROL = /[\u0000-\u001f\u007f]/;
+/** The server's rule: no control character of any kind (`\p{Cc}`). */
+const CONTROL = /\p{Cc}/u;
 
 export type VersionKind = 'model' | 'prompt' | 'rule';
 export const VERSION_KINDS: readonly VersionKind[] = ['model', 'prompt', 'rule'];
@@ -138,10 +138,17 @@ export function rolloutProblem(
   chosen: { readonly promptVersionId: string; readonly ruleVersionId: string },
   versions: AiVersionListResponse,
 ): string | undefined {
-  if (!versions.prompts.some((v) => v.prompt_version_id === chosen.promptVersionId)) {
+  // what runs now stays a valid choice even when it is not among the 100 newest read (review M-1)
+  if (
+    chosen.promptVersionId !== active.prompt_version_id &&
+    !versions.prompts.some((v) => v.prompt_version_id === chosen.promptVersionId)
+  ) {
     return 'Choose a registered prompt version.';
   }
-  if (!versions.rules.some((v) => v.rule_version_id === chosen.ruleVersionId)) {
+  if (
+    chosen.ruleVersionId !== active.rule_version_id &&
+    !versions.rules.some((v) => v.rule_version_id === chosen.ruleVersionId)
+  ) {
     return 'Choose a registered rule version.';
   }
   if (
@@ -214,15 +221,23 @@ export interface ContentDraft {
 }
 export const EMPTY_CONTENT: ContentDraft = Object.freeze({ key: '', number: '', checksum: '' });
 
+/** The problem of each field, so each is said beside its own field (review m-3). */
+export function contentProblems(
+  draft: ContentDraft,
+): Record<keyof ContentDraft, string | undefined> {
+  return {
+    key: CONTENT_KEY.test(draft.key)
+      ? undefined
+      : 'The key starts with a lower-case letter and holds lower-case letters, digits and . _ - only, at most 64 characters.',
+    number: WHOLE.test(draft.number) ? undefined : 'The version number is a whole number from 1.',
+    checksum: CHECKSUM.test(draft.checksum)
+      ? undefined
+      : 'The checksum is the SHA-256 of the content: 64 characters, digits and lower-case a to f.',
+  };
+}
 export function contentProblem(draft: ContentDraft): string | undefined {
-  if (!CONTENT_KEY.test(draft.key)) {
-    return 'The key starts with a lower-case letter and holds lower-case letters, digits and . _ - only, at most 64 characters.';
-  }
-  if (!WHOLE.test(draft.number)) return 'The version number is a whole number from 1.';
-  if (!CHECKSUM.test(draft.checksum)) {
-    return 'The checksum is the SHA-256 of the content: 64 characters, digits and lower-case a to f.';
-  }
-  return undefined;
+  const problems = contentProblems(draft);
+  return problems.key ?? problems.number ?? problems.checksum;
 }
 
 export interface ModelDraft {
@@ -231,14 +246,19 @@ export interface ModelDraft {
 }
 export const EMPTY_MODEL: ModelDraft = Object.freeze({ modelKey: '', label: '' });
 
+export function modelProblems(draft: ModelDraft): Record<keyof ModelDraft, string | undefined> {
+  return {
+    modelKey: MODEL_KEY.test(draft.modelKey)
+      ? undefined
+      : 'The model key holds lower-case letters, digits and . _ - only, at most 128 characters.',
+    label: VERSION_LABEL.test(draft.label)
+      ? undefined
+      : 'The label holds letters, digits and . _ - only, at most 64 characters.',
+  };
+}
 export function modelProblem(draft: ModelDraft): string | undefined {
-  if (!MODEL_KEY.test(draft.modelKey)) {
-    return 'The model key holds lower-case letters, digits and . _ - only, at most 128 characters.';
-  }
-  if (!VERSION_LABEL.test(draft.label)) {
-    return 'The label holds letters, digits and . _ - only, at most 64 characters.';
-  }
-  return undefined;
+  const problems = modelProblems(draft);
+  return problems.modelKey ?? problems.label;
 }
 
 /**

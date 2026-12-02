@@ -16,7 +16,9 @@ import { ADMIN_ME, ME_ID, type Recorded } from './geography-stub';
  * (`DIAGNOSIS_VERSION_RECORD_CONFLICT`); a model of another provider refused; the reason; the
  * power-action rule on register, propose and approve (`AUTH_RECENT_SIGN_IN_REQUIRED` while
  * `recentSignIn` is false) and idempotency. `actor` stands for the signed-in staff member. Anything
- * else the screen sends is a violation a test asserts is empty. Rule R-1: stubs only.
+ * else the screen sends is a violation a test asserts is empty. Not modelled, because no test
+ * depends on it: the approver's and the proposer's eligibility, the server's order of field, reason
+ * and staleness checks, and control characters in a reason. Rule R-1: stubs only.
  */
 
 const NIL = '00000000-0000-4000-8000-000000000000';
@@ -207,6 +209,10 @@ export class AiStub {
   readonly requests: Recorded[] = [];
   readonly violations: string[] = [];
   recentSignIn = true;
+  /** The list read says older rollouts exist beyond the page. */
+  more = false;
+  /** Versions that are registered but not among the newest the list read answers. */
+  readonly unlisted = new Set<string>();
   actor: string = ME_ID;
   private readonly stored = new Map<string, { fingerprint: string; answer: ApiAnswer }>();
 
@@ -275,12 +281,16 @@ export class AiStub {
         environment: 'staging',
         active: this.active() ?? null,
         rollouts: [...this.rollouts].reverse(),
-        next_after: null,
+        next_after: this.more ? (this.rollouts[0]?.ai_rollout_id ?? null) : null,
       });
     }
     if (method === 'GET' && path === '/api/v1/manage/ai-versions') {
       if (key !== undefined) this.violations.push(`${method} ${path}: a key on a read`);
-      return ok({ models: this.models, prompts: this.prompts, rules: this.ruleVersions });
+      return ok({
+        models: this.models,
+        prompts: this.prompts.filter((p) => !this.unlisted.has(p.prompt_version_id)),
+        rules: this.ruleVersions,
+      });
     }
     const register = /^\/api\/v1\/manage\/ai-versions\/(models|prompts|rules)$/.exec(path);
     const propose = path === '/api/v1/manage/ai-rollouts';
@@ -325,7 +335,8 @@ export class AiStub {
         : decide !== null
           ? this.decide(decide[1] ?? '', decide[2] ?? '', body)
           : this.propose(body);
-    if (answer.status < 500) this.stored.set(key, { fingerprint, answer });
+    // as the server: only a recorded success is replayed; a refusal is decided again (review m-5)
+    if (answer.status < 300) this.stored.set(key, { fingerprint, answer });
     return answer;
   };
 
@@ -343,7 +354,7 @@ export class AiStub {
       const active = this.active();
       const running = this.models.find((m) => m.model_version_id === active?.model_version_id);
       if (running !== undefined && running.provider_key !== provider) {
-        return err(409, 'DIAGNOSIS_AI_PROVIDER_CHANGE_NOT_A_ROLLOUT');
+        return err(422, 'DIAGNOSIS_AI_PROVIDER_CHANGE_NOT_A_ROLLOUT');
       }
       const version: StubModel = {
         model_version_id: newId(),
@@ -432,7 +443,7 @@ export class AiStub {
     } else {
       const target = this.rollouts.find((r) => r.ai_rollout_id === body.rollback_to_rollout_id);
       if (target === undefined) return err(404, 'DIAGNOSIS_AI_ROLLOUT_NOT_FOUND');
-      if (target.status !== 'SUPERSEDED') return err(409, 'DIAGNOSIS_AI_ROLLBACK_TARGET_INVALID');
+      if (target.status !== 'SUPERSEDED') return err(422, 'DIAGNOSIS_AI_ROLLBACK_TARGET_INVALID');
       set = {
         model: target.model_version_id,
         prompt: target.prompt_version_id,
@@ -482,14 +493,14 @@ export class AiStub {
     const providerOf = (id: string | undefined) =>
       this.models.find((m) => m.model_version_id === id)?.provider_key;
     if (active !== undefined && providerOf(active.model_version_id) !== providerOf(set.model)) {
-      return err(409, 'DIAGNOSIS_AI_PROVIDER_CHANGE_NOT_A_ROLLOUT');
+      return err(422, 'DIAGNOSIS_AI_PROVIDER_CHANGE_NOT_A_ROLLOUT');
     }
     if (
       active?.model_version_id === set.model &&
       active.prompt_version_id === set.prompt &&
       active.rule_version_id === set.rule
     ) {
-      return err(409, 'DIAGNOSIS_AI_ROLLOUT_NO_CHANGE');
+      return err(422, 'DIAGNOSIS_AI_ROLLOUT_NO_CHANGE');
     }
     if (active?.model_version_id !== set.model) {
       return err(409, 'DIAGNOSIS_AI_MODEL_SWITCH_OWNER_APPROVAL_REQUIRED');

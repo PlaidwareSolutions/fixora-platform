@@ -86,6 +86,22 @@ Client (`apps/management`): `src/lib/ai/versions.ts`, `ai-api.ts`, `refusals.ts`
 | B5 | `DIAGNOSIS_AI_ROLLBACK_TARGET_INVALID` unmapped | `refusals.test.ts` "maps every Diagnosis code the eight routes declare ..." |
 | B6 | a provider input added to the model form | `ai.spec.ts` "shows the version set ... no provider, model or switch-off control exists" |
 
-Local evidence: Management typecheck and lint clean, unit 433 (20 new), browser `ai.spec.ts` 9, `baseline.spec.ts`, `shell.spec.ts` and `flags.spec.ts` 36.
+Local evidence after the review fixes: Management typecheck and lint clean, unit 433 (20 new), browser `ai.spec.ts` 9 and `baseline.spec.ts` 12; `shell.spec.ts` and `flags.spec.ts` passed before the fixes.
 
 **Not done (Part 2, so the requirement stays IN PROGRESS):** the evaluation and cost evidence (G-MGMT-007-1), after FIX-INT-004 and a read of the AI worker's cost record.
+
+## 6. Independent review (HIGH, with a security read)
+
+One pass by an independent reviewer on the first commit. No blocker. Verified clean: the field patterns against the contract, the list reads (50 rollouts, 100 versions, newest first), the idempotency scopes, closed analytics names, no client authority, no control for the provider, the model that runs or the switch-off, and the proposer never offered an approval.
+
+| ID | Finding | Resolution |
+| --- | --- | --- |
+| M-1 | With more than 100 registered versions, an active prompt or rule that is no longer listed could not be kept, so a change of the other one could not be proposed; the browser test asserted it vacuously | Fixed: what runs is always a valid choice (`rolloutProblem`); a unit case; the browser test now proposes the rule change with the active prompt unlisted |
+| m-1 | A touched prompt, rule or rollback choice survived a change of the active set | Fixed: those drafts are keyed by the active rollout; the evidence reference and the reason are kept |
+| m-2 | A drafted version no longer among those read left a select with no matching option | Fixed: it falls back to what runs |
+| m-3 | Registration errors were one unassociated paragraph | Fixed: each field carries its own problem (`aria-invalid`, `aria-describedby`); the proposal notice is tied to both selects |
+| m-4 | The reason check allowed C1 control characters the server refuses | Fixed: `\p{Cc}` |
+| m-5 | The stub replayed refusals and used 409 where the server answers 422 | Fixed; what the stub does not model is listed in its header |
+| m-6 | The "50 newest" notice and the rollback fallback were untested | The notice is asserted; the fallback is now reachable only within one active set (m-1) and is left untested |
+| nit-1 | Decision forms nested under "Proposed versions" in the outline | Fixed: level 3 |
+| nit-2, nit-3 | Unreachable defensive branches; the requirement's Definition of Done predates the 2026-11-29 owner decision | Left; the second is amended when Part 2 completes |

@@ -21,8 +21,10 @@ import {
   type VersionSet,
   changeLines,
   contentProblem,
+  contentProblems,
   evidenceProblem,
   modelProblem,
+  modelProblems,
   nameSet,
   promptLabel,
   proposedSet,
@@ -262,14 +264,23 @@ export function RolloutForm({
   readonly active: AiRolloutResponse;
 }) {
   const id = 'propose-rollout';
-  const [promptVersionId, setPrompt, resetPrompt] = useDraft(
-    `${AI_SCOPE}:${id}:prompt`,
+  // the choices are kept per active set (review m-1): a choice made against one set is never
+  // carried to the next; the evidence reference and the reason are
+  const [draftPrompt, setPrompt, resetPrompt] = useDraft(
+    `${AI_SCOPE}:${id}:prompt:${active.ai_rollout_id}`,
     active.prompt_version_id,
   );
-  const [ruleVersionId, setRule, resetRule] = useDraft(
-    `${AI_SCOPE}:${id}:rule`,
+  const [draftRule, setRule, resetRule] = useDraft(
+    `${AI_SCOPE}:${id}:rule:${active.ai_rollout_id}`,
     active.rule_version_id,
   );
+  // a drafted version that is no longer among those read falls back to what runs (review m-2)
+  const promptVersionId = view.versions.prompts.some((v) => v.prompt_version_id === draftPrompt)
+    ? draftPrompt
+    : active.prompt_version_id;
+  const ruleVersionId = view.versions.rules.some((v) => v.rule_version_id === draftRule)
+    ? draftRule
+    : active.rule_version_id;
   const [evidence, setEvidence, resetEvidence] = useDraft(`${AI_SCOPE}:${id}:evidence`);
   const chosen = { promptVersionId, ruleVersionId };
   const problem = rolloutProblem(active, chosen, view.versions);
@@ -332,6 +343,7 @@ export function RolloutForm({
       <select
         id={`${id}-prompt`}
         value={promptVersionId}
+        aria-describedby={problem === undefined ? undefined : `${id}-problem`}
         onChange={(event) => {
           setPrompt(event.target.value);
         }}
@@ -352,6 +364,7 @@ export function RolloutForm({
       <select
         id={`${id}-rule`}
         value={ruleVersionId}
+        aria-describedby={problem === undefined ? undefined : `${id}-problem`}
         onChange={(event) => {
           setRule(event.target.value);
         }}
@@ -369,7 +382,7 @@ export function RolloutForm({
         ))}
       </select>
       {problem === undefined ? null : (
-        <p className="notice" data-testid={`${id}-problem`}>
+        <p className="notice" id={`${id}-problem`} data-testid={`${id}-problem`}>
           {problem}
         </p>
       )}
@@ -401,7 +414,7 @@ export function RollbackForm({
   const id = 'propose-rollback';
   const [first] = targets;
   const [targetId, setTarget, resetTarget] = useDraft(
-    `${AI_SCOPE}:${id}:target`,
+    `${AI_SCOPE}:${id}:target:${active.ai_rollout_id}`,
     first?.ai_rollout_id ?? '',
   );
   const target = targets.find((rollout) => rollout.ai_rollout_id === targetId) ?? first;
@@ -487,7 +500,6 @@ export function DecisionForm({
       context={context}
       id={id}
       reportAs={approve ? 'approve_ai_rollout' : 'decline_ai_rollout'}
-      level={4}
       operation={approve ? 'approveAiRollout' : 'declineAiRollout'}
       title={
         approve
@@ -554,6 +566,7 @@ export function RegisterContentForm({
   const [number, setNumber, resetNumber] = useDraft(`${AI_SCOPE}:${id}:number`);
   const [checksum, setChecksum, resetChecksum] = useDraft(`${AI_SCOPE}:${id}:checksum`);
   const draft: ContentDraft = { key, number, checksum };
+  const problems = contentProblems(draft);
   const problem = contentProblem(draft);
   const name = `${key} version ${number}`;
   const reset = (): void => {
@@ -568,7 +581,7 @@ export function RegisterContentForm({
         label={`${kind === 'prompt' ? 'Prompt' : 'Rule'} key`}
         value={key}
         onChange={setKey}
-        problem={undefined}
+        problem={problems.key}
         maxLength={64}
       />
       <TextField
@@ -576,7 +589,7 @@ export function RegisterContentForm({
         label="Version number"
         value={number}
         onChange={setNumber}
-        problem={undefined}
+        problem={problems.number}
         maxLength={9}
       />
       <TextField
@@ -584,15 +597,10 @@ export function RegisterContentForm({
         label="SHA-256 checksum of the content"
         value={checksum}
         onChange={setChecksum}
-        problem={undefined}
+        problem={problems.checksum}
         maxLength={64}
         hint={CONTENT_HINT}
       />
-      {problem === undefined || (key === '' && number === '' && checksum === '') ? null : (
-        <p className="field-error" data-testid={`${id}-problem`}>
-          {problem}
-        </p>
-      )}
     </>
   );
   const statement = (
@@ -657,6 +665,7 @@ export function RegisterModelForm({
   const [modelKey, setModelKey, resetModelKey] = useDraft(`${AI_SCOPE}:${id}:key`);
   const [label, setLabel, resetLabel] = useDraft(`${AI_SCOPE}:${id}:label`);
   const draft = { modelKey, label };
+  const problems = modelProblems(draft);
   const problem = modelProblem(draft);
   return (
     <ReasonCommand
@@ -692,7 +701,7 @@ export function RegisterModelForm({
         label="Model key"
         value={modelKey}
         onChange={setModelKey}
-        problem={undefined}
+        problem={problems.modelKey}
         maxLength={128}
       />
       <TextField
@@ -700,14 +709,9 @@ export function RegisterModelForm({
         label="Version label"
         value={label}
         onChange={setLabel}
-        problem={undefined}
+        problem={problems.label}
         maxLength={64}
       />
-      {problem === undefined || (modelKey === '' && label === '') ? null : (
-        <p className="field-error" data-testid={`${id}-problem`}>
-          {problem}
-        </p>
-      )}
     </ReasonCommand>
   );
 }
