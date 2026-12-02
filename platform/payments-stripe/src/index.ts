@@ -4,12 +4,17 @@
  * Server-only; the only module that imports the Stripe server SDK (ARCH_VENDOR_SDK_SINGLE_MODULE).
  * Logs nothing; no Stripe type crosses its exports.
  */
-export { PAYMENT_ENTRY_LIFETIME_MS, createStripePaymentProviders } from './adapter.js';
+export {
+  ADJUSTMENT_METADATA_KEY,
+  PAYMENT_ENTRY_LIFETIME_MS,
+  createStripePaymentProviders,
+} from './adapter.js';
 export type {
   StripeCaptureInput,
   StripeCreateCustomerReferenceInput,
   StripePayeeOnboarding,
   StripePaymentProviderOptions,
+  StripeReadExtensions,
   StripeStatusQuery,
 } from './adapter.js';
 export {

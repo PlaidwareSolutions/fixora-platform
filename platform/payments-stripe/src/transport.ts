@@ -16,9 +16,13 @@ import Stripe from 'stripe';
  * This is the one module of the repository that imports the Stripe server SDK
  * (`ARCH_VENDOR_SDK_SINGLE_MODULE`); the adapter and the smoke run reach it only through here.
  *
- * - The SDK runs with a pinned API version, **no automatic network retries** (every send is the one
- *   attempt ADR-0019 records), no telemetry header (it would carry earlier request ids), and a
- *   request timeout held below the provider-call lease (`STRIPE_REQUEST_TIMEOUT_MS`).
+ * - The SDK runs with a pinned API version, `maxNetworkRetries: 0`, no telemetry header (it would
+ *   carry earlier request ids), and a request timeout held below the provider-call lease
+ *   (`STRIPE_REQUEST_TIMEOUT_MS`). `stripe@23` still retries once, whatever that setting, when the
+ *   fetch fails with a top-level `ECONNRESET` or `EPIPE` (it sends the same `Idempotency-Key`). So
+ *   that every send is the one attempt ADR-0019 records, the fetch wrapper replaces every failure
+ *   after the request may have been written by `StripeRequestMaybeSent`, which carries no code: the
+ *   SDK never resends it, and a test pins one fetch per send.
  * - Its HTTP client is the SDK's fetch client over an injected `fetch`: tests replay recorded
  *   answers through it, so every request shape is asserted without a network (plan P2-3).
  * - A connection that failed **before** the request was written (the name did not resolve, the
@@ -97,13 +101,26 @@ export function failedBeforeSend(error: unknown): boolean {
   );
 }
 
+/**
+ * Marks a failure after the request may have been written (a reset, a closed socket). It has no
+ * `code`, so the SDK's retry of a closed connection never fires (one fetch per send).
+ */
+export class StripeRequestMaybeSent extends Error {
+  constructor() {
+    super('the request to the payment provider may have been sent');
+    this.name = 'StripeRequestMaybeSent';
+  }
+}
+
 function classifiedFetch(fetchFn: StripeFetch): StripeFetch {
   return async (url, init) => {
     try {
       return await fetchFn(url, init);
     } catch (error) {
       if (failedBeforeSend(error)) throw new StripeRequestNotSent();
-      throw error;
+      // the SDK's own timeout aborts the fetch: kept as it is, so the SDK reports its timeout
+      if (error instanceof Error && error.name === 'AbortError') throw error;
+      throw new StripeRequestMaybeSent();
     }
   };
 }
@@ -158,6 +175,7 @@ function field(value: unknown, key: string): unknown {
  * | a connection failure before the send | `PROVIDER_UNAVAILABLE` |
  * | a timeout, a connection dropped after the send | `PROVIDER_OUTCOME_UNKNOWN` |
  * | `idempotency_error` (any status), `409` | `PROVIDER_OUTCOME_UNKNOWN` |
+ * | `400` `payment_intent_unexpected_state`, `charge_already_captured`, `charge_already_refunded` | `PROVIDER_OUTCOME_UNKNOWN` (an earlier send of the same intent may have acted) |
  * | `429` | `PROVIDER_UNAVAILABLE` |
  * | `402` `card_error` | a decline (an answer for `authorize` and `adjustAuthorization`) |
  * | `400` `balance_insufficient` | a declined payout (an answer for `createPayout`) |
@@ -165,6 +183,12 @@ function field(value: unknown, key: string): unknown {
  * | `400`, `401`, `402` (not a card), `403` | `PROVIDER_REJECTED` |
  * | `5xx`, anything else, anything thrown that is not a Stripe error | `PROVIDER_OUTCOME_UNKNOWN` |
  */
+const STATE_CODES: ReadonlySet<string> = new Set([
+  'payment_intent_unexpected_state',
+  'charge_already_captured',
+  'charge_already_refunded',
+]);
+
 export function meaningOf(error: unknown): StripeErrorMeaning {
   if (!(error instanceof Stripe.errors.StripeError)) {
     return { kind: 'FAILURE', code: 'PROVIDER_OUTCOME_UNKNOWN' };
@@ -183,6 +207,11 @@ export function meaningOf(error: unknown): StripeErrorMeaning {
     return { kind: 'FAILURE', code: 'PROVIDER_OUTCOME_UNKNOWN' };
   }
   if (status === 409) return { kind: 'FAILURE', code: 'PROVIDER_OUTCOME_UNKNOWN' };
+  // the object is not in the state the call needs: on a capture or a refund this is also what an
+  // earlier send that did act looks like (a key Stripe has pruned), so it proves nothing applied
+  if (status === 400 && error.code !== undefined && STATE_CODES.has(error.code)) {
+    return { kind: 'FAILURE', code: 'PROVIDER_OUTCOME_UNKNOWN' };
+  }
   if (status === 429) return { kind: 'FAILURE', code: 'PROVIDER_UNAVAILABLE' };
   if (status === 402 && error.rawType === 'card_error') {
     const id = field(error.payment_intent, 'id');

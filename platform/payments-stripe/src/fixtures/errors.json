@@ -49,7 +49,10 @@
   "authentication": {
     "status": 401,
     "body": {
-      "error": { "type": "invalid_request_error", "message": "fixture message, never read" }
+      "error": {
+        "type": "invalid_request_error",
+        "message": "fixture message, never read"
+      }
     }
   },
   "permission": {
@@ -74,11 +77,21 @@
   },
   "idempotency": {
     "status": 400,
-    "body": { "error": { "type": "idempotency_error", "message": "fixture message, never read" } }
+    "body": {
+      "error": {
+        "type": "idempotency_error",
+        "message": "fixture message, never read"
+      }
+    }
   },
   "server_error": {
     "status": 500,
-    "body": { "error": { "type": "api_error", "message": "fixture message, never read" } }
+    "body": {
+      "error": {
+        "type": "api_error",
+        "message": "fixture message, never read"
+      }
+    }
   },
   "balance_insufficient": {
     "status": 400,
@@ -86,6 +99,36 @@
       "error": {
         "type": "invalid_request_error",
         "code": "balance_insufficient",
+        "message": "fixture message, never read"
+      }
+    }
+  },
+  "unexpected_state": {
+    "status": 400,
+    "body": {
+      "error": {
+        "type": "invalid_request_error",
+        "code": "payment_intent_unexpected_state",
+        "message": "fixture message, never read"
+      }
+    }
+  },
+  "already_captured": {
+    "status": 400,
+    "body": {
+      "error": {
+        "type": "invalid_request_error",
+        "code": "charge_already_captured",
+        "message": "fixture message, never read"
+      }
+    }
+  },
+  "already_refunded": {
+    "status": 400,
+    "body": {
+      "error": {
+        "type": "invalid_request_error",
+        "code": "charge_already_refunded",
         "message": "fixture message, never read"
       }
     }

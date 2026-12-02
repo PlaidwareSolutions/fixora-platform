@@ -335,7 +335,11 @@ describe('adjustAuthorization (OD-W6-03 raise; incremental authorization)', () =
       account: ACCOUNT,
       idempotencyKey: `fixora.v1.adjustAuthorization.${OP}`,
     });
-    expect(sent.form).toEqual({ amount: '15000' });
+    // the raise's own operation id is written on the intent only by a raise that succeeded
+    expect(sent.form).toEqual({
+      amount: '15000',
+      'metadata[fixora_adjustment_operation_id]': OP,
+    });
     expect(answer).toEqual({
       status: 'SUCCEEDED',
       providerReference: `${ACCOUNT}/pi_Fx0000000001`,
@@ -355,6 +359,67 @@ describe('adjustAuthorization (OD-W6-03 raise; incremental authorization)', () =
       CONTEXT,
     );
     expect(answer.status).toBe('DECLINED');
+  });
+
+  test('a declined raise followed by a read: the intent still shows the first hold, so the read proves nothing about the raise', async () => {
+    // the intent after the decline: still held at the first amount, no raise written on it
+    const p = ports([error('card_declined'), ok(object('payment_intent_requires_capture'), DATE)]);
+    const reference = `${ACCOUNT}/pi_Fx0000000001`;
+    const declined = await p.gateway.adjustAuthorization(
+      { operationId: OP, authorizationReference: reference, amount: USD(15_000n) },
+      CONTEXT,
+    );
+    expect(declined.status).toBe('DECLINED');
+    // never SUCCEEDED at the old amount, never DECLINED from the hold's state: no read is made
+    expect(
+      await p.gateway.getPaymentStatus(
+        { subject: 'AUTHORIZATION_ADJUSTMENT', providerReference: reference },
+        CONTEXT,
+      ),
+    ).toEqual({ found: false });
+    expect(p.sent).toHaveLength(1);
+    // the first hold itself is still provable from the same intent
+    const hold = await p.gateway.getPaymentStatus(
+      { subject: 'AUTHORIZATION', providerReference: reference },
+      CONTEXT,
+    );
+    expect(hold).toMatchObject({ found: true, subject: 'AUTHORIZATION', status: 'SUCCEEDED' });
+  });
+
+  test('an authorization read after a raise, and after the hold was cancelled or lapsed, is found: false', async () => {
+    const reference = `${ACCOUNT}/pi_Fx0000000001`;
+    const raised = object('payment_intent_requires_capture', {
+      amount: 15_000,
+      amount_capturable: 15_000,
+      metadata: { fixora_operation_id: OP, fixora_adjustment_operation_id: OP },
+    });
+    const capturedAfterRaise = object('payment_intent_captured', {
+      metadata: { fixora_operation_id: OP, fixora_adjustment_operation_id: OP },
+    });
+    const lapsed = object('payment_intent_requires_capture', {
+      status: 'canceled',
+      cancellation_reason: 'automatic',
+      amount_capturable: 0,
+    });
+    for (const intent of [raised, capturedAfterRaise, lapsed]) {
+      const p = ports([ok(intent, DATE)]);
+      expect(
+        await p.gateway.getPaymentStatus(
+          { subject: 'AUTHORIZATION', providerReference: reference },
+          CONTEXT,
+        ),
+      ).toEqual({ found: false });
+    }
+    // an intent that never held (still waiting for a payment method) is a provable decline
+    const never = ports([
+      ok(object('payment_intent_requires_capture', { status: 'requires_payment_method' }), DATE),
+    ]);
+    expect(
+      await never.gateway.getPaymentStatus(
+        { subject: 'AUTHORIZATION', providerReference: reference },
+        CONTEXT,
+      ),
+    ).toMatchObject({ found: true, status: 'DECLINED' });
   });
 });
 
@@ -473,6 +538,26 @@ describe('refund returns the platform fee in proportion (OD-W6-06 in part; SC-3 
     });
   });
 
+  test('a refund refused for the charge state proves nothing applied: PROVIDER_OUTCOME_UNKNOWN', async () => {
+    for (const name of ['unexpected_state', 'already_refunded', 'already_captured']) {
+      const p = ports([error(name)]);
+      expect(
+        await failureCode(
+          p.gateway.refund(
+            {
+              operationId: OP,
+              captureReference: `${ACCOUNT}/pi_Fx0000000001`,
+              amount: USD(4_000n),
+            },
+            CONTEXT,
+          ),
+        ),
+        name,
+      ).toBe('PROVIDER_OUTCOME_UNKNOWN');
+      expect(p.sent).toHaveLength(1);
+    }
+  });
+
   test('a charge reference refunds the charge; a pending refund is PENDING with its reference', async () => {
     const p = ports([ok(object('refund_pending'))]);
     const answer = await p.gateway.refund(
@@ -507,6 +592,21 @@ describe('the failure table of SC-8 (one row per fixture)', () => {
     ['idempotency_error', error('idempotency'), 'PROVIDER_OUTCOME_UNKNOWN'],
     ['500', error('server_error'), 'PROVIDER_OUTCOME_UNKNOWN'],
     ['a connection reset after the send', thrown('ECONNRESET'), 'PROVIDER_OUTCOME_UNKNOWN'],
+    // review: stripe@23 resends once on a top-level ECONNRESET or EPIPE whatever maxNetworkRetries;
+    // the transport strips the code, so `sent` stays one (one fetch per send, ADR-0019)
+    [
+      'a top-level ECONNRESET (no SDK resend)',
+      { throws: Object.assign(new Error('socket hang up'), { code: 'ECONNRESET' }) },
+      'PROVIDER_OUTCOME_UNKNOWN',
+    ],
+    [
+      'a top-level EPIPE (no SDK resend)',
+      { throws: Object.assign(new Error('write EPIPE'), { code: 'EPIPE' }) },
+      'PROVIDER_OUTCOME_UNKNOWN',
+    ],
+    // review: the intent is not capturable; an earlier send that acted looks the same
+    ['400 payment_intent_unexpected_state', error('unexpected_state'), 'PROVIDER_OUTCOME_UNKNOWN'],
+    ['400 charge_already_captured', error('already_captured'), 'PROVIDER_OUTCOME_UNKNOWN'],
     [
       'a timeout',
       { throws: Object.assign(new Error('aborted'), { name: 'AbortError' }) },
@@ -636,6 +736,85 @@ describe('status reads (SC-7; ADR-0019 PC-5)', () => {
         CONTEXT,
       ),
     ).toEqual({ found: false });
+  });
+
+  test('a refund read by operation id lists only from the claim time, on the refunded payment when known', async () => {
+    const claimed = new Date('2026-12-01T12:00:00.000Z');
+    const since = String(Math.floor(claimed.getTime() / 1000) - 300);
+    const mine = object('refund_succeeded', { metadata: { fixora_operation_id: OP } });
+    const p = ports([
+      ok({ object: 'list', data: [mine], has_more: false }),
+      ok({ object: 'list', data: [], has_more: false }),
+    ]);
+    const query = {
+      subject: 'REFUND',
+      operationId: OP,
+      accountReference: ACCOUNT,
+      notBefore: claimed,
+      paymentReference: `${ACCOUNT}/pi_Fx0000000001`,
+    };
+    expect(await p.gateway.getPaymentStatus(query as never, CONTEXT)).toMatchObject({
+      found: true,
+      subject: 'REFUND',
+      status: 'SUCCEEDED',
+    });
+    expect(p.sent[0]).toMatchObject({
+      method: 'GET',
+      path: '/v1/refunds',
+      account: ACCOUNT,
+      query: { limit: '100', 'created[gte]': since, payment_intent: 'pi_Fx0000000001' },
+    });
+    const { paymentReference: _unused, ...withoutPayment } = query;
+    expect(_unused).toBeDefined();
+    expect(await p.gateway.getPaymentStatus(withoutPayment as never, CONTEXT)).toEqual({
+      found: false,
+    });
+    expect(p.sent[1]?.query).toEqual({ limit: '100', 'created[gte]': since });
+  });
+
+  test('a list read without the claim time, or on a payment of another account, is refused before any send', async () => {
+    const p = ports([]);
+    const base = { subject: 'REFUND', operationId: OP, accountReference: ACCOUNT };
+    for (const query of [
+      base,
+      { ...base, notBefore: new Date(Number.NaN) },
+      {
+        ...base,
+        notBefore: new Date(),
+        paymentReference: 'acct_Fx0000000002/pi_Fx0000000001',
+      },
+      { ...base, notBefore: new Date(), paymentReference: `${ACCOUNT}/re_Fx0000000001` },
+    ]) {
+      expect(await failureCode(p.gateway.getPaymentStatus(query as never, CONTEXT))).toBe(
+        'PROVIDER_REJECTED',
+      );
+    }
+    const payouts = ports([], { payouts: 'enabled' });
+    expect(
+      await failureCode(
+        payouts.payouts.getPayoutStatus(
+          { operationId: OP, accountReference: ACCOUNT } as never,
+          CONTEXT,
+        ),
+      ),
+    ).toBe('PROVIDER_REJECTED');
+    expect(p.sent).toHaveLength(0);
+    expect(payouts.sent).toHaveLength(0);
+  });
+
+  test('a payout read by operation id lists only from the claim time', async () => {
+    const claimed = new Date('2026-12-01T12:00:00.000Z');
+    const p = ports([ok({ object: 'list', data: [], has_more: false })], { payouts: 'enabled' });
+    expect(
+      await p.payouts.getPayoutStatus(
+        { operationId: OP, accountReference: ACCOUNT, notBefore: claimed } as never,
+        CONTEXT,
+      ),
+    ).toEqual({ found: false });
+    expect(only(p.sent)).toMatchObject({
+      path: '/v1/payouts',
+      query: { limit: '100', 'created[gte]': String(Math.floor(claimed.getTime() / 1000) - 300) },
+    });
   });
 });
 

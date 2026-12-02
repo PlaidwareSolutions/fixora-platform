@@ -83,8 +83,18 @@ export type StripeCreateCustomerReferenceInput = CreateCustomerReferenceInput & 
 /** SC-3 item 3: the platform fee Commerce computed from the active fee policy version. */
 export type StripeCaptureInput = CaptureInput & { readonly platformFee?: Money };
 
-/** SC-7: the connected account a read by operation id is made on. */
-export type StripeStatusQuery = StatusQuery & { readonly accountReference?: string };
+/**
+ * SC-7: what a read by operation id needs beyond the port on `main` (each a hand-off to Commerce):
+ * the connected account it is made on, the time the call was claimed (`notBefore`; the list is
+ * narrowed to objects created from five minutes before it), and, for a refund, the payment it
+ * refunds (`paymentReference`, a `pi_` or `ch_` composite of the same account), when known.
+ */
+export interface StripeReadExtensions {
+  readonly accountReference?: string;
+  readonly notBefore?: Date;
+  readonly paymentReference?: string;
+}
+export type StripeStatusQuery = StatusQuery & StripeReadExtensions;
 
 /**
  * How a connected account is created and onboarded (SC-7, OD-W6-21 A). Not decided: the account's
@@ -193,6 +203,26 @@ const PAYOUT = ['po'];
 const PAYMENT_METHOD = ['pm'];
 const SETUP_INTENT = ['seti'];
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+
+/**
+ * The metadata key a successful raise writes on the intent: the raise's operation id (a Fixora
+ * operation id, like SC-4's `fixora_operation_id`; nothing else).
+ */
+export const ADJUSTMENT_METADATA_KEY = 'fixora_adjustment_operation_id';
+
+/** How far before the call's claim a listed object may have been created (clock skew). */
+const LIST_SKEW_SECONDS = 300;
+
+/**
+ * The `created` filter of a list read by operation id: from `LIST_SKEW_SECONDS` before the call was
+ * claimed. Without the claim time the read is refused before any send (no unbounded scan).
+ */
+function createdSince(notBefore: unknown, operation: string): { readonly gte: number } {
+  if (!(notBefore instanceof Date) || !Number.isFinite(notBefore.getTime())) {
+    throw failure('PROVIDER_REJECTED', operation);
+  }
+  return { gte: Math.max(0, Math.floor(notBefore.getTime() / 1000) - LIST_SKEW_SECONDS) };
+}
 
 /** A PaymentIntent's status for a first hold or a raise (SC-6, SC-8). */
 function holdAnswer(intent: Obj, account: string, operation: string, at: Date): MoneyCallAnswer {
@@ -488,8 +518,10 @@ export function createStripePaymentProviders(options: StripePaymentProviderOptio
         () =>
           stripe.paymentIntents.incrementAuthorization(
             hold.objectId,
-            // the new total held, as the port defines (not a difference)
-            { amount: amount.value },
+            // the new total held, as the port defines (not a difference); the raise's operation id
+            // is written on the intent only when the raise succeeds, so a later read of the first
+            // hold can tell the held amount is no longer the authorization's (P2-7 review)
+            { amount: amount.value, metadata: { [ADJUSTMENT_METADATA_KEY]: input.operationId } },
             {
               idempotencyKey: key,
               stripeAccount: hold.account,
@@ -579,13 +611,17 @@ export function createStripePaymentProviders(options: StripePaymentProviderOptio
     },
 
     async getPaymentStatus(
-      input: PaymentStatusQuery & { readonly accountReference?: string },
+      input: PaymentStatusQuery & StripeReadExtensions,
       context: ProviderCallContext,
     ): Promise<StatusAnswer> {
       const operation = 'getPaymentStatus';
       const subject = input.subject;
       // a dispute is the provider's own initiative: there is no ask to settle (SC-11)
       if (subject === 'DISPUTE') return Object.freeze({ found: false });
+      // a raise leaves no object of its own: the intent shows the hold now, never which raise made
+      // it or whether one was declined, so a read proves nothing about a raise (PC-5). The webhook
+      // carrying the raise's echoed key settles it, or a person does.
+      if (subject === 'AUTHORIZATION_ADJUSTMENT') return Object.freeze({ found: false });
       if ('providerReference' in input) {
         if (subject === 'REFUND') {
           const ref = parseComposite(input.providerReference, REFUND);
@@ -629,8 +665,30 @@ export function createStripePaymentProviders(options: StripePaymentProviderOptio
         return intentRead(subject, only, account);
       }
       if (subject === 'REFUND') {
+        const created = createdSince(input.notBefore, operation);
+        const payment =
+          input.paymentReference === undefined
+            ? null
+            : parseComposite(input.paymentReference, CHARGE_OR_INTENT);
+        if (payment === null && input.paymentReference !== undefined) {
+          throw failure('PROVIDER_REJECTED', operation);
+        }
+        if (payment !== null && payment.account !== account) {
+          throw failure('PROVIDER_REJECTED', operation);
+        }
         const listed = await send(operation, context, () =>
-          stripe.refunds.list({ limit: 100 }, { stripeAccount: account }),
+          stripe.refunds.list(
+            {
+              limit: 100,
+              created,
+              ...(payment === null
+                ? {}
+                : payment.kind === 'pi'
+                  ? { payment_intent: payment.objectId }
+                  : { charge: payment.objectId }),
+            },
+            { stripeAccount: account },
+          ),
         );
         const data: unknown = listed.data;
         if (!Array.isArray(data)) throw failure('PROVIDER_INVALID_RESPONSE', operation);
@@ -642,7 +700,7 @@ export function createStripePaymentProviders(options: StripePaymentProviderOptio
         }
         return refundRead(only, account);
       }
-      // a raise or a capture creates no object of its own to find by operation id
+      // a capture creates no object of its own to find by operation id
       return Object.freeze({ found: false });
     },
   });
@@ -677,6 +735,11 @@ export function createStripePaymentProviders(options: StripePaymentProviderOptio
           return Object.freeze({ found: false });
       }
     }
+    // the first hold (P2-7 review): once a raise succeeded, the intent's amounts are the raised
+    // total, and the authorization's own amount can no longer be read from it
+    if (isRecord(intent.metadata) && intent.metadata[ADJUSTMENT_METADATA_KEY] !== undefined) {
+      return Object.freeze({ found: false });
+    }
     switch (intent.status) {
       case 'requires_capture':
         return read(
@@ -684,14 +747,19 @@ export function createStripePaymentProviders(options: StripePaymentProviderOptio
           positive(fromStripeAmount(intent.amount_capturable, currency), operation),
         );
       case 'succeeded':
+        // captured: `amount` stays the amount authorized (no raise, checked above)
         return read('SUCCEEDED', positive(fromStripeAmount(intent.amount, currency), operation));
       case 'processing':
         return read('PENDING', null);
+      // no hold was ever placed by an intent still waiting for a method, an action or a confirm
       case 'requires_action':
       case 'requires_payment_method':
       case 'requires_confirmation':
-      case 'canceled':
         return read('DECLINED', null);
+      case 'canceled':
+        // a hold that lapsed or was released is cancelled too: whether one was ever held cannot be
+        // read from it (G-COM-006-1), so this is no proof of a decline
+        return Object.freeze({ found: false });
       default:
         throw failure('PROVIDER_INVALID_RESPONSE', operation);
     }
@@ -866,8 +934,9 @@ export function createStripePaymentProviders(options: StripePaymentProviderOptio
       const account = input.accountReference;
       if (!isAccountId(account)) throw failure('PROVIDER_REJECTED', operation);
       const operationId = queriedOperation(input.operationId, operation);
+      const created = createdSince(input.notBefore, operation);
       const listed = await send(operation, context, () =>
-        stripe.payouts.list({ limit: 100 }, { stripeAccount: account }),
+        stripe.payouts.list({ limit: 100, created }, { stripeAccount: account }),
       );
       const data: unknown = listed.data;
       if (!Array.isArray(data)) throw failure('PROVIDER_INVALID_RESPONSE', operation);
