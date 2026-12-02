@@ -873,7 +873,7 @@ Raised by `docs/implementation/FIX-OPS-002-plan.md` (Part 2, 2026-12-01). No fou
 - **Placeholder.** Part 2 of FIX-OPSW-011, a read-only Operations page, in its own pull request; the requirement is not DONE until it merges.
 - **Closed by FIX-OPSW-011 Part 2 (2026-12-01).** `/ops/exceptions` shows the five lists read only, each with its own key (`work-order.staff-read`, `job-failure.read`), and the Operations home prompts a holder to look (plan section 7).
 
-## 21. Raised at planning: FIX-OPSW-003 (unified operational search)
+## 24. Raised at planning: FIX-OPSW-003 (unified operational search)
 
 ### G-OPSW-003-1 Exact-address search has no lookup and no named permission (owner; raised by `docs/implementation/FIX-OPSW-003-plan.md`, D-2)
 

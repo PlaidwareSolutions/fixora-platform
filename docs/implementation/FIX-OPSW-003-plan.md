@@ -57,5 +57,5 @@
 ### 5.4 Notes
 
 - `dispatch.spec.ts` "offline: actions are switched off" failed once in a full local browser run and passed three runs alone; it is not touched by this change.
-- Gaps G-OPSW-003-1 to 3 are registered in `docs/execution/wave-8/founder-decisions-needed.md` section 21.
+- Gaps G-OPSW-003-1 to 3 are registered in `docs/execution/wave-8/founder-decisions-needed.md` section 24.
 - Review (HIGH, 2026-12-01): no blocker. S-1 fixed (an address with a control character is refused `unsupported` before Identity sees it, tested); S-2 fixed (F3: Identity compares the address as stored, no case folding); N-3 and N-4 fixed (a new text clears the shown answer; the form is `aria-busy` while searching). Security review: no findings. Identity's own read audit rows are written by Identity in its own transaction, before the Operations row.
