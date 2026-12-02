@@ -6,8 +6,10 @@ import { assertThat, isRecord, isTopic, isUuid } from '../value-objects/checks.j
 import {
   type DeliveryChannel,
   type DeliveryOutcome,
+  type SuppressionScope,
   isDeliveryChannel,
   isDeliveryOutcome,
+  isSuppressionScope,
 } from '../value-objects/vocabulary.js';
 import {
   type EligibilityReason,
@@ -104,10 +106,14 @@ export interface QuietHoursConfiguration {
 export interface DeliveryFacts {
   readonly consent: ConsentFact | null;
   readonly preference: PreferenceFact | null;
-  /** Every suppression of the recipient (any channel), as `listSuppressions` loads them. */
+  /**
+   * Every suppression of the recipient (any channel), as `listSuppressions` loads them. A suppression
+   * with no scope is `ALL` (FIX-ENG-007 D-9: every writer before the unsubscribe link).
+   */
   readonly suppressions: readonly {
     readonly userId: string;
     readonly channel: DeliveryChannel;
+    readonly scope?: SuppressionScope;
   }[];
   /**
    * FIX-ENG-002 D-8: the quiet-hours configuration read at decision time; `null` while OD-W7-10 is
@@ -153,28 +159,41 @@ function assertOwnFact(
   );
 }
 
-/**
- * Invariant 2 with the requirement's fail-closed rule: no notice is treated as essential while
- * OD-W7-12 and OD-W7-18 are open, so every move into `SENT` needs no suppression of the recipient
- * on the channel, granted consent and an enabled preference. A suppression counts whatever its
- * `effectiveAt`: no lift exists (OD-ENG-001-03). No external message is sent without a quiet-hours
- * configuration, and none exists (OD-W7-10): an `EMAIL` send is refused; `IN_APP` is not held.
- * There is no input that skips a check.
- */
-export function deliveryEligibility(
+/** The recipient's suppressions, each with its scope (`ALL` when absent). */
+function suppressionsOf(
+  value: unknown,
   notification: Notification,
-  facts: unknown,
   operation: string,
-): Eligibility {
-  assertThat(isRecord(facts), operation, 'facts', 'the delivery facts');
-  const f = facts as Record<string, unknown>;
+): readonly { readonly channel: DeliveryChannel; readonly scope: SuppressionScope }[] {
+  if (!Array.isArray(value)) {
+    throw new TypeError(`${operation}: facts.suppressions must be an array`);
+  }
+  return Array.from(value as unknown[]).map((s) => {
+    if (
+      !isRecord(s) ||
+      !isUuid(s.userId) ||
+      s.userId !== notification.recipientUserId ||
+      !isDeliveryChannel(s.channel) ||
+      !(s.scope === undefined || isSuppressionScope(s.scope))
+    ) {
+      throw new TypeError(`${operation}: facts.suppressions must be suppressions of the recipient`);
+    }
+    return Object.freeze({ channel: s.channel, scope: s.scope ?? ('ALL' as const) });
+  });
+}
+
+/** The fact checks both rechecks share: consent with its basis, preference with its topic. */
+function assertContactFacts(
+  f: Record<string, unknown>,
+  notification: Notification,
+  operation: string,
+): void {
   assertThat(
     f.consent !== undefined && f.preference !== undefined,
     operation,
     'facts',
     'consent and preference (each a fact or null)',
   );
-  // FIX-ENG-002 D-8 (OD-W7-10): the input exists, and no shape is decided, so only null is accepted
   assertThat(
     f.quietHours === null,
     operation,
@@ -184,7 +203,6 @@ export function deliveryEligibility(
   assertOwnFact(f.consent, notification, operation, 'facts.consent', 'granted');
   if (f.consent !== null) {
     const c = f.consent as Record<string, unknown>;
-    // review m1: a basis exactly when delivery is permitted, and only a known one
     assertThat(
       c.granted === true
         ? (CONSENT_BASES as readonly unknown[]).includes(c.basis)
@@ -199,26 +217,39 @@ export function deliveryEligibility(
     const topic = (f.preference as Record<string, unknown>).topic;
     assertThat(isTopic(topic), operation, 'facts.preference.topic', 'a topic key');
   }
-  if (!Array.isArray(f.suppressions)) {
-    throw new TypeError(`${operation}: facts.suppressions must be an array`);
-  }
-  const suppressions = Array.from(f.suppressions as unknown[]);
-  for (const s of suppressions) {
-    if (
-      !isRecord(s) ||
-      !isUuid(s.userId) ||
-      s.userId !== notification.recipientUserId ||
-      !isDeliveryChannel(s.channel)
-    ) {
-      throw new TypeError(`${operation}: facts.suppressions must be suppressions of the recipient`);
-    }
-  }
+}
+
+/**
+ * Invariant 2 with the requirement's fail-closed rule: no notice is treated as essential while
+ * OD-W7-12 and OD-W7-18 are open, so every move into `SENT` needs no suppression of the recipient
+ * on the channel, granted consent and an enabled preference. A suppression counts whatever its
+ * `effectiveAt`: no lift exists (OD-ENG-001-03). No external message is sent without a quiet-hours
+ * configuration, and none exists (OD-W7-10): an `EMAIL` send is refused; `IN_APP` is not held.
+ * There is no input that skips a check.
+ */
+export function deliveryEligibility(
+  notification: Notification,
+  facts: unknown,
+  operation: string,
+): Eligibility {
+  assertThat(isRecord(facts), operation, 'facts', 'the delivery facts');
+  // FIX-ENG-007 D-4: a promotional notice is never decided by the transactional rule (it would
+  // accept the in-app NOT_REQUIRED basis)
+  assertThat(
+    (notification as { readonly messageClass?: unknown }).messageClass !== 'PROMOTIONAL',
+    operation,
+    'notification.messageClass',
+    'TRANSACTIONAL (a promotional notice has its own recheck)',
+  );
+  const f = facts as Record<string, unknown>;
+  // FIX-ENG-002 D-8 (OD-W7-10) and review m1: the facts are the recipient's own, with their basis
+  assertContactFacts(f, notification, operation);
+  const suppressions = suppressionsOf(f.suppressions, notification, operation);
   const consent = f.consent as ConsentFact | null;
   const preference = f.preference as PreferenceFact | null;
 
-  if (
-    suppressions.some((s) => (s as { readonly channel: string }).channel === notification.channel)
-  ) {
+  // FIX-ENG-007 D-9: a MARKETING suppression never stops a service notice
+  if (suppressions.some((s) => s.channel === notification.channel && s.scope === 'ALL')) {
     return Object.freeze({ eligible: false, reason: 'SUPPRESSED' });
   }
   if (consent?.granted !== true) {
@@ -232,6 +263,140 @@ export function deliveryEligibility(
     return Object.freeze({ eligible: false, reason: 'QUIET_HOURS_UNCONFIGURED' });
   }
   return Object.freeze({ eligible: true });
+}
+
+// the promotional recheck (FIX-ENG-007 plan D-4; Constitution section 24) -------------------------
+
+/**
+ * FIX-ENG-007 D-12: the promotional delivery mode the composition runs under. `OFF` (the default
+ * everywhere) refuses every promotional notice; `TEST` (never in production) and `LIVE` (refused at
+ * start while the switch-on record is `null`) let the recheck go on.
+ */
+export const PROMOTIONAL_DELIVERY_MODES = Object.freeze(['OFF', 'TEST', 'LIVE'] as const);
+export type PromotionalDeliveryMode = (typeof PROMOTIONAL_DELIVERY_MODES)[number];
+
+/**
+ * The promotional contact policy's decision record (OD-W9-05, specification section 14): a
+ * versioned Trust & Risk policy with founder values. None exists: the only port implementation
+ * answers `null`, which refuses every promotional notice (the register's placeholder).
+ */
+export interface PromotionalPolicyDecision {
+  readonly policyName: string;
+  readonly policyVersion: number;
+  readonly decision: 'PERMIT' | 'DENY';
+  readonly reasonCodes: readonly string[];
+  readonly evaluatedAt: Date;
+}
+
+/** What the promotional recheck reads, at decision time (D-4). */
+export interface PromotionalFacts extends DeliveryFacts {
+  readonly mode: PromotionalDeliveryMode;
+  /** The policy port's answer as received: a decision record, `null`, or anything else (unknown). */
+  readonly policy: unknown;
+}
+
+const POLICY_NAME_FORMAT = /^[a-z][a-z0-9-]*(?:\.[a-z][a-z0-9-]*)+$/;
+const REASON_CODE_FORMAT = /^[A-Z][A-Z0-9_]{0,63}$/;
+
+/** A well-formed decision record, or `undefined` (anything malformed is unknown, D-4 step 5). */
+export function readPolicyDecision(value: unknown): PromotionalPolicyDecision | undefined {
+  if (!isRecord(value)) return undefined;
+  const { policyName, policyVersion, decision, reasonCodes, evaluatedAt } = value;
+  if (
+    typeof policyName !== 'string' ||
+    policyName.length > 128 ||
+    !POLICY_NAME_FORMAT.test(policyName) ||
+    typeof policyVersion !== 'number' ||
+    !Number.isSafeInteger(policyVersion) ||
+    policyVersion < 1 ||
+    (decision !== 'PERMIT' && decision !== 'DENY') ||
+    !Array.isArray(reasonCodes) ||
+    !Array.from(reasonCodes as unknown[]).every(
+      (code) => typeof code === 'string' && REASON_CODE_FORMAT.test(code),
+    ) ||
+    !(evaluatedAt instanceof Date) ||
+    !Number.isFinite(evaluatedAt.getTime())
+  ) {
+    return undefined;
+  }
+  return Object.freeze({
+    policyName,
+    policyVersion,
+    decision,
+    reasonCodes: Object.freeze([...(reasonCodes as string[])]),
+    evaluatedAt,
+  });
+}
+
+/**
+ * FIX-ENG-007 D-4 (Constitution section 24: the recheck immediately before promotional delivery;
+ * the requirement's "any uncertainty suppresses"). In this order, the first refusal wins:
+ * 1. the delivery mode (`OFF` refuses, before any fact is needed);
+ * 2. a suppression of the recipient on the channel, scope `ALL` or `MARKETING`;
+ * 3. the marketing consent, `GRANTED` as a recorded consent only (`NOT_REQUIRED` never permits a
+ *    promotional notice);
+ * 4. the `marketing` preference on the channel, enabled;
+ * 5. the promotional contact policy (OD-W9-05): `null` undecided, `DENY` denied, malformed unknown;
+ * 6. on `EMAIL`, the unchanged OD-W7-10 quiet-hours check.
+ * Pure: no clock, no database. There is no input that skips a check.
+ */
+export function promotionalEligibility(
+  notification: Notification,
+  facts: unknown,
+  operation: string,
+): Eligibility {
+  assertThat(isRecord(facts), operation, 'facts', 'the promotional facts');
+  const f = facts as Record<string, unknown>;
+  assertThat(
+    (PROMOTIONAL_DELIVERY_MODES as readonly unknown[]).includes(f.mode),
+    operation,
+    'facts.mode',
+    'OFF, TEST or LIVE',
+  );
+  if (f.mode === 'OFF') return Object.freeze({ eligible: false, reason: 'PROMOTIONAL_DELIVERY_OFF' });
+  assertThat(f.policy !== undefined, operation, 'facts.policy', 'the policy answer (null allowed)');
+  assertContactFacts(f, notification, operation);
+  const suppressions = suppressionsOf(f.suppressions, notification, operation);
+  const consent = f.consent as ConsentFact | null;
+  const preference = f.preference as PreferenceFact | null;
+  if (suppressions.some((s) => s.channel === notification.channel)) {
+    return Object.freeze({ eligible: false, reason: 'SUPPRESSED' });
+  }
+  if (consent?.granted !== true || consent.basis !== 'RECORDED_CONSENT') {
+    return Object.freeze({ eligible: false, reason: 'CONSENT_NOT_GRANTED' });
+  }
+  if (preference?.enabled !== true) {
+    return Object.freeze({ eligible: false, reason: 'PREFERENCE_NOT_ENABLED' });
+  }
+  if (f.policy === null) {
+    return Object.freeze({ eligible: false, reason: 'PROMOTIONAL_POLICY_UNDECIDED' });
+  }
+  const decision = readPolicyDecision(f.policy);
+  if (decision === undefined) {
+    return Object.freeze({ eligible: false, reason: 'PROMOTIONAL_POLICY_UNKNOWN' });
+  }
+  if (decision.decision !== 'PERMIT') {
+    return Object.freeze({ eligible: false, reason: 'PROMOTIONAL_POLICY_DENIED' });
+  }
+  if (notification.channel !== 'IN_APP') {
+    // OD-W7-10: no quiet-hours configuration exists, so no external message is sent
+    return Object.freeze({ eligible: false, reason: 'QUIET_HOURS_UNCONFIGURED' });
+  }
+  return Object.freeze({ eligible: true });
+}
+
+/**
+ * The recheck of a notice: the promotional rule for a promotional notice, the transactional rule
+ * otherwise (D-13: transactional notices keep `deliveryEligibility` exactly).
+ */
+export function eligibilityOf(
+  notification: Notification,
+  facts: unknown,
+  operation: string,
+): Eligibility {
+  return notification.messageClass === 'PROMOTIONAL'
+    ? promotionalEligibility(notification, facts, operation)
+    : deliveryEligibility(notification, facts, operation);
 }
 
 // the template version of a send (invariant 4; decision D-14) -----------------------------------

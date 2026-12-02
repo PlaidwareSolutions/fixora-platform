@@ -1,11 +1,15 @@
 import type { Transaction } from '@fixora/platform-database';
 
+import type { FinalReason } from '../state-machines/common.js';
 import type {
+  CampaignSendOutcome,
   DeliveryChannel,
   FeedbackAnswers,
+  MessageClass,
   NotificationState,
   OperationAggregate,
   ReviewState,
+  SuppressionScope,
 } from '../value-objects/vocabulary.js';
 
 /**
@@ -28,6 +32,8 @@ export interface MessageTemplate {
   readonly id: string;
   readonly templateKey: string;
   readonly channel: DeliveryChannel;
+  /** FIX-ENG-007 D-2: written once with the template. */
+  readonly messageClass: MessageClass;
   readonly version: number;
   readonly createdAt: Date;
   readonly updatedAt: Date;
@@ -38,6 +44,8 @@ export interface NewMessageTemplate {
   /** An opaque code; no catalogue is seeded (OD-W7-18 is FIX-ENG-002's). */
   readonly templateKey: string;
   readonly channel: DeliveryChannel;
+  /** FIX-ENG-007 D-2: `TRANSACTIONAL` when absent. */
+  readonly messageClass?: MessageClass;
 }
 
 export interface TemplateVersion {
@@ -109,6 +117,10 @@ export interface Notification {
   readonly withheldReason: string | null;
   /** Review m-1: when a stale SENT notice was surfaced for a person (written once). */
   readonly staleFlaggedAt: Date | null;
+  /** FIX-ENG-007 D-2: the notice's class, equal to its template's (written once). */
+  readonly messageClass: MessageClass;
+  /** FIX-ENG-007 D-6: why it ended `FAILED_FINAL`, written with that move (null before 0132). */
+  readonly finalReason: FinalReason | null;
   readonly version: number;
   readonly createdAt: Date;
   readonly updatedAt: Date;
@@ -128,6 +140,8 @@ export interface NewNotification {
   readonly relatedRecordId?: string | null;
   /** One notice per event, recipient, type and channel (decision D-6). */
   readonly sourceEventId?: string | null;
+  /** FIX-ENG-007 D-2: `TRANSACTIONAL` when absent; the template's own class. */
+  readonly messageClass?: MessageClass;
 }
 
 /**
@@ -138,6 +152,8 @@ export interface NotificationChange {
   readonly id: string;
   readonly state: NotificationState;
   readonly version: number;
+  /** FIX-ENG-007 D-6: present exactly on a move into `FAILED_FINAL`. */
+  readonly finalReason?: FinalReason;
 }
 
 export interface DeliveryAttempt {
@@ -369,6 +385,8 @@ export interface Suppression {
   readonly userId: string;
   readonly channel: DeliveryChannel;
   readonly reasonCode: string;
+  /** FIX-ENG-007 D-9: `ALL` stops every notice on the channel, `MARKETING` promotional ones only. */
+  readonly scope: SuppressionScope;
   readonly effectiveAt: Date;
   readonly createdAt: Date;
 }
@@ -380,6 +398,8 @@ export interface NewSuppression {
   readonly channel: DeliveryChannel;
   /** An opaque code; no list is seeded. */
   readonly reasonCode: string;
+  /** FIX-ENG-007 D-9: `ALL` when absent (every writer before the unsubscribe link). */
+  readonly scope?: SuppressionScope;
   readonly effectiveAt: Date;
 }
 
@@ -388,6 +408,67 @@ export interface SuppressionRepository {
   listSuppressions(tx: Transaction, userId: string): Promise<readonly Suppression[]>;
   /** FIX-ENG-004 D-2: the saved row the outbox writer announces. */
   loadSuppression(tx: Transaction, id: string): Promise<Suppression | undefined>;
+}
+
+// promotional send (FIX-ENG-007 plan D-5, D-6) -------------------------------------------------
+
+/** One Growth send request as Engagement delivers it; a record of the `Notification` aggregate. */
+export interface PromotionalSend {
+  readonly id: string;
+  readonly campaignRecipientId: string;
+  readonly sourceEventId: string;
+  readonly campaignId: string;
+  readonly campaignRunId: string;
+  readonly recipientUserId: string;
+  readonly campaignType: string;
+  readonly createdAt: Date;
+  readonly settledAt: Date | null;
+  readonly settledOutcome: CampaignSendOutcome | null;
+}
+
+export interface NewPromotionalSend {
+  readonly id?: string;
+  readonly campaignRecipientId: string;
+  readonly sourceEventId: string;
+  readonly campaignId: string;
+  readonly campaignRunId: string;
+  readonly recipientUserId: string;
+  readonly campaignType: string;
+}
+
+export interface PromotionalSendRepository {
+  /**
+   * D-3: inserts the send unless one exists for the campaign recipient (or the event); a replay or a
+   * second event for the same recipient inserts nothing, never aborts the transaction, and answers
+   * `created: false` with the row already there.
+   */
+  recordSend(
+    tx: Transaction,
+    input: NewPromotionalSend,
+  ): Promise<{ readonly created: boolean; readonly send: PromotionalSend }>;
+  /**
+   * D-4: a transaction advisory lock on the recipient, so two promotional notices for one person
+   * are decided one at a time (the frequency read then sees the first).
+   */
+  lockRecipient(tx: Transaction, userId: string): Promise<void>;
+  /** The send of a campaign recipient, or undefined. */
+  findByCampaignRecipient(
+    tx: Transaction,
+    campaignRecipientId: string,
+  ): Promise<PromotionalSend | undefined>;
+  /** D-6: the send locked `FOR UPDATE` (after the notice the command holds), or undefined. */
+  lockByCampaignRecipient(
+    tx: Transaction,
+    campaignRecipientId: string,
+  ): Promise<PromotionalSend | undefined>;
+  /** D-6: the notices of the send (one per channel), as saved in this transaction. */
+  listNotices(tx: Transaction, campaignRecipientId: string): Promise<readonly Notification[]>;
+  /** D-6: writes the settlement once (the guard refuses a second). */
+  settle(
+    tx: Transaction,
+    id: string,
+    input: { readonly outcome: CampaignSendOutcome; readonly settledAt: Date },
+  ): Promise<PromotionalSend>;
 }
 
 // preference projection (decision D-8) ---------------------------------------------------------
@@ -494,6 +575,8 @@ export interface UserRecords {
   readonly preferences: readonly ExportRow[];
   readonly suppressions: readonly ExportRow[];
   readonly reviewRequests: readonly ExportRow[];
+  /** FIX-ENG-007 D-14: campaign type, created, settled outcome; no campaign wording. */
+  readonly promotionalSends: readonly ExportRow[];
 }
 
 export interface ErasureRepository {
@@ -541,7 +624,10 @@ export interface ErasureRepository {
   listErasable(tx: Transaction, asOf: Date, limit: number): Promise<readonly ErasureIntent[]>;
   /** Every engagement record of the user the export section names. */
   readUserRecords(tx: Transaction, userId: string): Promise<UserRecords>;
-  /** Deletes the user's attempts, notifications, preference projections and review requests. */
+  /**
+   * Deletes the user's attempts, notifications, preference projections, review requests and
+   * promotional sends (FIX-ENG-007 D-14).
+   */
   deleteUserRecords(
     tx: Transaction,
     userId: string,
@@ -550,5 +636,6 @@ export interface ErasureRepository {
     readonly attempts: number;
     readonly preferences: number;
     readonly reviews: number;
+    readonly promotionalSends: number;
   }>;
 }

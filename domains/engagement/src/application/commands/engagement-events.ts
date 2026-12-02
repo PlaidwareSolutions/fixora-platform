@@ -1,7 +1,7 @@
 import type {
   NotificationCreatedPayloadV1,
-  NotificationDeliveredPayloadV1,
-  NotificationFailedPayloadV1,
+  NotificationDeliveredPayloadV2,
+  NotificationFailedPayloadV2,
   NotificationSentPayloadV1,
   ReviewRequestedPayloadV1,
   ReviewSubmittedPayloadV1,
@@ -28,6 +28,7 @@ import type {
   Suppression,
 } from '../../domain/aggregates/model.js';
 import type { TransitionRecord } from '../../domain/state-machines/common.js';
+import type { CampaignSendOutcome } from '../../domain/value-objects/vocabulary.js';
 import type { TransitionContext } from '../ports/transition-sink.js';
 
 /**
@@ -43,6 +44,34 @@ import type { TransitionContext } from '../ports/transition-sink.js';
 
 export interface EventContext {
   readonly actor: TransitionContext['actor'];
+}
+
+/**
+ * FIX-ENG-007 plan D-6 (I-2): the campaign send this event settles, or `null` (a transactional
+ * notice, or a promotional move that settles nothing). Non-null on exactly one event per send.
+ */
+export interface CampaignSettlement {
+  readonly campaignRecipientId: string;
+  readonly outcome: CampaignSendOutcome;
+}
+
+/** The v2 campaign fields: both null, or both set on a promotional notice's settling event. */
+function campaignFields(
+  identity: EngagementEventIdentity,
+  n: Notification,
+  settlement: CampaignSettlement | null,
+): {
+  readonly campaign_recipient_id: string | null;
+  readonly campaign_send_outcome: CampaignSendOutcome | null;
+} {
+  if (settlement === null) return { campaign_recipient_id: null, campaign_send_outcome: null };
+  if (n.messageClass !== 'PROMOTIONAL' || n.relatedRecordId !== settlement.campaignRecipientId) {
+    refuse(identity, "a settlement names the promotional notice's own campaign recipient");
+  }
+  return {
+    campaign_recipient_id: settlement.campaignRecipientId,
+    campaign_send_outcome: settlement.outcome,
+  };
 }
 
 function envelope(
@@ -137,17 +166,25 @@ export function notificationDeliveredEvent(
   n: Notification,
   record: TransitionRecord,
   attempts: readonly DeliveryAttempt[],
+  settlement: CampaignSettlement | null = null,
 ): OutboxEventInput {
   const attempt = attemptOf(NOTIFICATION_DELIVERED, record, attempts);
   // section 17: only an exact DELIVERED answer is ever announced as delivered
   if (attempt.outcomeCode !== 'DELIVERED' || attempt.outcomeRecordedAt === null) {
     refuse(NOTIFICATION_DELIVERED, 'the attempt is not recorded DELIVERED');
   }
-  const payload: NotificationDeliveredPayloadV1 = {
+  if (settlement !== null && settlement.outcome !== 'DELIVERED') {
+    refuse(NOTIFICATION_DELIVERED, 'a delivery settles a send DELIVERED only');
+  }
+  const campaign = campaignFields(NOTIFICATION_DELIVERED, n, settlement);
+  const payload: NotificationDeliveredPayloadV2 = {
     notification_id: n.id,
     delivery_attempt_id: attempt.id,
     channel: n.channel,
     delivered_at: iso(attempt.outcomeRecordedAt),
+    message_class: n.messageClass,
+    campaign_recipient_id: campaign.campaign_recipient_id,
+    campaign_send_outcome: campaign.campaign_send_outcome as 'DELIVERED' | null,
   };
   return envelope(
     context,
@@ -173,7 +210,8 @@ export function attemptFailedEvent(
   ) {
     refuse(NOTIFICATION_FAILED, 'the attempt is not recorded as a failure');
   }
-  const payload: NotificationFailedPayloadV1 = {
+  // an attempt's failure never settles a campaign send (the retry rule decides next)
+  const payload: NotificationFailedPayloadV2 = {
     notification_id: n.id,
     delivery_attempt_id: attempt.id,
     channel: n.channel,
@@ -182,6 +220,9 @@ export function attemptFailedEvent(
     final_reason: null,
     escalate: false,
     failed_at: iso(attempt.outcomeRecordedAt),
+    message_class: n.messageClass,
+    campaign_recipient_id: null,
+    campaign_send_outcome: null,
   };
   return envelope(
     context,
@@ -192,26 +233,44 @@ export function attemptFailedEvent(
   );
 }
 
-/** `failNotification` and `abandonRetry`: the notice ended `FAILED_FINAL`, escalated (invariant 6). */
+/**
+ * `failNotification`, `abandonRetry` and `refusePromotional`: the notice ended `FAILED_FINAL`,
+ * escalated (invariant 6) except a promotional notice refused by the recheck (FIX-ENG-007 D-8).
+ */
 export function finalFailureEvent(
   context: EventContext,
   n: Notification,
   record: TransitionRecord,
   attempts: readonly DeliveryAttempt[],
+  settlement: CampaignSettlement | null = null,
 ): OutboxEventInput {
-  if (record.finalReason === undefined || record.escalate !== true) {
-    refuse(NOTIFICATION_FAILED, 'a final failure carries its reason and is escalated');
+  if (record.finalReason === undefined || typeof record.escalate !== 'boolean') {
+    refuse(NOTIFICATION_FAILED, 'a final failure carries its reason and its escalation');
   }
+  const promotionalRefusal = n.messageClass === 'PROMOTIONAL' && record.finalReason === 'NOT_ELIGIBLE';
+  if (record.escalate === promotionalRefusal) {
+    refuse(
+      NOTIFICATION_FAILED,
+      'a final failure is escalated exactly when it is not a promotional refusal (D-8)',
+    );
+  }
+  if (settlement !== null && settlement.outcome === 'DELIVERED') {
+    refuse(NOTIFICATION_FAILED, 'a failure settles a send REFUSED or FAILED only');
+  }
+  const campaign = campaignFields(NOTIFICATION_FAILED, n, settlement);
   const latest = attempts.at(-1);
-  const payload: NotificationFailedPayloadV1 = {
+  const payload: NotificationFailedPayloadV2 = {
     notification_id: n.id,
     delivery_attempt_id: record.deliveryAttemptId ?? latest?.id ?? null,
     channel: n.channel,
     final: true,
     outcome_code: null,
     final_reason: record.finalReason,
-    escalate: true,
+    escalate: record.escalate,
     failed_at: iso(n.stateChangedAt),
+    message_class: n.messageClass,
+    campaign_recipient_id: campaign.campaign_recipient_id,
+    campaign_send_outcome: campaign.campaign_send_outcome as 'REFUSED' | 'FAILED' | null,
   };
   return envelope(
     context,

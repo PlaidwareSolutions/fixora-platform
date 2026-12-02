@@ -101,6 +101,12 @@ import {
   getUnreadNotificationCount,
 } from '../application/queries/queries.js';
 import { erasureRepository } from '../infrastructure/repositories/erasure-repository.js';
+import { promotionalSendRepository } from '../infrastructure/repositories/promotional-send-repository.js';
+import {
+  NO_PROMOTIONAL_CONTACT_POLICY,
+  type PromotionalContactPolicyPort,
+} from '../application/ports/promotional-policy.js';
+import type { PromotionalDeliveryMode } from '../domain/state-machines/delivery-rules.js';
 import { notificationRepository } from '../infrastructure/repositories/notification-repository.js';
 import { operationRepository } from '../infrastructure/repositories/operation-repository.js';
 import { preferenceProjectionRepository } from '../infrastructure/repositories/preference-projection-repository.js';
@@ -213,9 +219,23 @@ export type {
 export {
   NOTIFICATION_CATALOGUE,
   NOTIFICATION_TOPICS,
+  PROMOTIONAL_CATALOGUE,
   type CatalogueEntry,
   type NotificationTopic,
+  type PromotionalCatalogueEntry,
 } from '../domain/value-objects/catalogue.js';
+// FIX-ENG-007 D-4, D-12: the policy port and the promotional delivery mode a composition binds
+export {
+  NO_PROMOTIONAL_CONTACT_POLICY,
+  type PromotionalContactPolicyPort,
+  type PromotionalPolicyRequest,
+} from '../application/ports/promotional-policy.js';
+export {
+  PROMOTIONAL_SWITCH_ON,
+  promotionalDeliveryModeFrom,
+  type PromotionalSwitchOn,
+} from '../domain/value-objects/promotional-switch.js';
+export type { PromotionalDeliveryMode } from '../domain/state-machines/delivery-rules.js';
 export type {
   ContactFactsAnswer,
   ContactFactsPort,
@@ -268,6 +288,13 @@ export interface EngagementApplicationDeps {
   readonly deliveryAddress?: DeliveryAddressPort;
   /** Test-only: a switch-on record other than `EMAIL_SWITCH_ON` (`null` on main). */
   readonly emailSwitchOn?: EmailSwitchOn | null;
+  /** FIX-ENG-007 D-4 step 5: the policy port; absent, `NO_PROMOTIONAL_CONTACT_POLICY` (`null`). */
+  readonly promotionalPolicy?: PromotionalContactPolicyPort;
+  /**
+   * FIX-ENG-007 D-12: the mode from `promotionalDeliveryModeFrom` (`ENGAGEMENT_PROMOTIONAL_DELIVERY`);
+   * absent, `OFF`.
+   */
+  readonly promotionalDelivery?: PromotionalDeliveryMode;
   readonly clock?: () => Date;
   readonly newId?: () => string;
   /** Test-only: the system-actor registry; `SYSTEM_ACTORS` by default. */
@@ -367,6 +394,7 @@ export function composeEngagementApplication(
         notifications: notificationRepository,
         suppressions: suppressionRepository,
         reviews: reviewRepository,
+        promotionalSends: promotionalSendRepository,
       },
       audit,
     });
@@ -393,6 +421,9 @@ export function composeEngagementApplication(
         (p) => p.channel === request.channel && p.topic === request.topic,
       )?.sourceOccurredAt ?? null,
     emailSwitchOn: deps.emailSwitchOn === undefined ? EMAIL_SWITCH_ON : deps.emailSwitchOn,
+    promotionalSends: promotionalSendRepository,
+    promotionalPolicy: deps.promotionalPolicy ?? NO_PROMOTIONAL_CONTACT_POLICY,
+    promotionalDelivery: deps.promotionalDelivery ?? 'OFF',
     transitions: sink,
     logger: deps.logger.child({ domain: 'engagement' }),
     counter: telemetry.counter(ENGAGEMENT_COMMANDS_COUNTER),

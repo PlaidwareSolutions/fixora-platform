@@ -75,8 +75,11 @@ export function createTemplateVersionCommand(
     if (existing !== undefined && input.expectedVersion === undefined) {
       throw requestInvalid(['expected_version']);
     }
+    // FIX-ENG-007 D-2: the template's class is its catalogue entry's
+    const messageClass = catalogueEntry(templateKey)?.messageClass ?? 'TRANSACTIONAL';
     const template =
-      existing ?? (await runtime.templates.createTemplate(tx, { templateKey, channel }));
+      existing ??
+      (await runtime.templates.createTemplate(tx, { templateKey, channel, messageClass }));
     const aggregate = { type: 'MessageTemplate' as const, id: template.id };
     if (!(await claimOperation(runtime, tx, aggregate, input.operationId, name))) {
       const versions = await runtime.templates.listTemplateVersions(tx, template.id);

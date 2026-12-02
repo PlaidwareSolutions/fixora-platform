@@ -16,6 +16,7 @@ import {
   ENGAGEMENT_WRITE_CONFLICT,
 } from '../../domain/errors/engagement-errors.js';
 import { isMintedChange } from '../../domain/state-machines/changes.js';
+import { FINAL_REASONS, type FinalReason } from '../../domain/state-machines/common.js';
 import { classifyOutcome } from '../../domain/state-machines/delivery-rules.js';
 import {
   assertThat,
@@ -30,8 +31,10 @@ import {
   DELIVERY_OUTCOMES,
   type DeliveryChannel,
   INBOX_STATE,
+  type MessageClass,
   type NotificationState,
   isDeliveryChannel,
+  isMessageClass,
   isNotificationState,
 } from '../../domain/value-objects/vocabulary.js';
 import { assertTransaction, bumpRoot, insertOne, saveVersioned, write } from './sql.js';
@@ -49,7 +52,8 @@ import { assertTransaction, bumpRoot, insertOne, saveVersioned, write } from './
 
 const NOTIFICATION_COLUMNS = `id, recipient_user_id, notification_type, channel, template_version_id,
   related_record_type, related_record_id, source_event_id, state, state_changed_at, read_at,
-  withheld_at, withheld_reason, stale_flagged_at, version, created_at, updated_at`;
+  withheld_at, withheld_reason, stale_flagged_at, message_class, final_reason, version, created_at,
+  updated_at`;
 const ATTEMPT_COLUMNS = `id, notification_id, attempt_number, attempted_at, provider_reference,
   outcome_code, outcome_recorded_at, created_at`;
 
@@ -68,6 +72,8 @@ interface NotificationRow extends QueryRow {
   readonly withheld_at: Date | null;
   readonly withheld_reason: string | null;
   readonly stale_flagged_at: Date | null;
+  readonly message_class: MessageClass;
+  readonly final_reason: FinalReason | null;
   readonly version: number;
   readonly created_at: Date;
   readonly updated_at: Date;
@@ -105,6 +111,8 @@ const toNotification = (row: NotificationRow): Notification =>
     withheldAt: row.withheld_at,
     withheldReason: row.withheld_reason,
     staleFlaggedAt: row.stale_flagged_at,
+    messageClass: row.message_class,
+    finalReason: row.final_reason,
     version: row.version,
     createdAt: row.created_at,
     updatedAt: row.updated_at,
@@ -123,9 +131,10 @@ const toAttempt = (row: AttemptRow): DeliveryAttempt =>
   });
 
 const SELECT_SQL = `SELECT ${NOTIFICATION_COLUMNS} FROM engagement.notifications WHERE id = $1`;
+// FIX-ENG-007 D-6: a null final reason keeps what is stored (the guard writes it once)
 const SAVE_SQL = `UPDATE engagement.notifications SET
   state_changed_at = CASE WHEN state IS DISTINCT FROM $2 THEN now() ELSE state_changed_at END,
-  state = $2, updated_at = now(), version = version + 1
+  state = $2, final_reason = coalesce($4, final_reason), updated_at = now(), version = version + 1
   WHERE id = $1 AND version = $3 RETURNING version`;
 const SELECT_VERSION_SQL = 'SELECT version FROM engagement.notifications WHERE id = $1';
 const APPEND_ATTEMPT_SQL = `INSERT INTO engagement.delivery_attempts
@@ -146,11 +155,11 @@ const REFERENCE_SQL = `UPDATE engagement.delivery_attempts SET provider_referenc
   WHERE id = $1 AND notification_id = $2 AND provider_reference IS NULL AND outcome_code IS NULL
   RETURNING ${ATTEMPT_COLUMNS}`;
 const INSERT_COLUMNS = `(id, recipient_user_id, notification_type, channel, template_version_id,
-    related_record_type, related_record_id, source_event_id)`;
+    related_record_type, related_record_id, source_event_id, message_class)`;
 const INSERT_SQL = `INSERT INTO engagement.notifications ${INSERT_COLUMNS}
-  VALUES ($1, $2, $3, $4, $5, $6, $7, $8) RETURNING ${NOTIFICATION_COLUMNS}`;
+  VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9) RETURNING ${NOTIFICATION_COLUMNS}`;
 const INSERT_FOR_EVENT_SQL = `INSERT INTO engagement.notifications ${INSERT_COLUMNS}
-  VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+  VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
   ON CONFLICT (source_event_id, recipient_user_id, notification_type, channel)
     WHERE source_event_id IS NOT NULL DO NOTHING
   RETURNING ${NOTIFICATION_COLUMNS}`;
@@ -284,6 +293,8 @@ function notificationParams(input: NewNotification, operation: string): QueryPar
     'sourceEventId',
     'a lowercase uuid or null',
   );
+  const messageClass = input.messageClass ?? 'TRANSACTIONAL';
+  assertThat(isMessageClass(messageClass), operation, 'messageClass', 'a message class');
   return [
     id,
     input.recipientUserId,
@@ -293,6 +304,7 @@ function notificationParams(input: NewNotification, operation: string): QueryPar
     relatedRecordType,
     relatedRecordId,
     sourceEventId,
+    messageClass,
   ];
 }
 
@@ -354,10 +366,17 @@ export function createNotificationRepository(): NotificationRepository {
       assertThat(isUuid(change.id), operation, 'id', 'a lowercase uuid');
       assertThat(isNotificationState(change.state), operation, 'state', 'a notification state');
       assertThat(isVersionNumber(change.version), operation, 'version', 'a positive integer');
+      const finalReason = (change as { readonly finalReason?: unknown }).finalReason ?? null;
+      assertThat(
+        finalReason === null || (FINAL_REASONS as readonly unknown[]).includes(finalReason),
+        operation,
+        'finalReason',
+        'a final reason or absent',
+      );
       await saveVersioned(tx, {
         id: change.id,
         updateSql: SAVE_SQL,
-        updateParams: [change.id, change.state, change.version],
+        updateParams: [change.id, change.state, change.version, finalReason as string | null],
         currentVersionSql: SELECT_VERSION_SQL,
         notFound: ENGAGEMENT_NOTIFICATION_NOT_FOUND,
       });

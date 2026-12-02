@@ -1,0 +1,103 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:fixora:events:engagement:notification_delivered:v2",
+  "title": "fixora.engagement.notification_delivered payload, version 2",
+  "description": "The channel recorded the attempt as exactly DELIVERED (RecordDeliveryStatus); in-app, the notice is now listed in the recipient's inbox. Provider or network ambiguity never becomes this event (specification section 17). Version 2 (FIX-ENG-007 plan D-6) is version 1 plus message_class, campaign_recipient_id and campaign_send_outcome, published for every notice. The two campaign fields are non-null (campaign_send_outcome DELIVERED) on exactly one event per promotional send, the delivery that settles it; every other event carries null and Growth ignores it. A transactional notice always carries null. Identifiers, closed codes and instants only: never a recipient id, a subject or body, template wording, a provider reference, an address or free text (Engagement specification sections 9 and 18; Canonical Event Catalog section 20).",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "notification_id",
+    "delivery_attempt_id",
+    "channel",
+    "delivered_at",
+    "message_class",
+    "campaign_recipient_id",
+    "campaign_send_outcome"
+  ],
+  "properties": {
+    "notification_id": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "delivery_attempt_id": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "channel": {
+      "type": "string",
+      "enum": [
+        "IN_APP",
+        "EMAIL"
+      ]
+    },
+    "delivered_at": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "message_class": {
+      "type": "string",
+      "enum": [
+        "TRANSACTIONAL",
+        "PROMOTIONAL"
+      ]
+    },
+    "campaign_recipient_id": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "format": "uuid"
+    },
+    "campaign_send_outcome": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "enum": [
+        "DELIVERED",
+        null
+      ]
+    }
+  },
+  "allOf": [
+    {
+      "if": {
+        "properties": {
+          "message_class": {
+            "const": "TRANSACTIONAL"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "campaign_recipient_id": {
+            "type": "null"
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "campaign_recipient_id": {
+            "type": "null"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "campaign_send_outcome": {
+            "type": "null"
+          }
+        }
+      },
+      "else": {
+        "properties": {
+          "campaign_send_outcome": {
+            "type": "string"
+          }
+        }
+      }
+    }
+  ]
+}
