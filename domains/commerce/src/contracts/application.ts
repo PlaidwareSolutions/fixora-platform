@@ -335,6 +335,11 @@ export interface CommerceApplicationDeps {
    * until a provider is chosen (OD-W6-17); tests compose the scripted fake.
    */
   readonly providers?: RegisteredPaymentProviders;
+  /**
+   * The provider's public browser key that `PreparePaymentEntry` answers with hosted fields
+   * (FIX-HO-013 Part 2, P2-1). Composition only: never stored, logged or audited. Never a secret key.
+   */
+  readonly entryClientKey?: string;
   /** Service Execution's approved scope, on the decision pool. Absent: commands fail closed. */
   readonly approvedScope?: ApprovedScopePort;
   /** Fulfillment and Supply's payer and payee, on the decision pool. Absent: creation fails closed. */
@@ -555,6 +560,7 @@ export function composeCommerceApplication(deps: CommerceApplicationDeps): Comme
     ...runtime,
     customerReferences: customerReferenceIntentRepository,
     payeeReferences: payeeReferenceRepository,
+    entryClientKey: deps.entryClientKey,
   });
   return Object.freeze({
     paymentEntry: Object.freeze({

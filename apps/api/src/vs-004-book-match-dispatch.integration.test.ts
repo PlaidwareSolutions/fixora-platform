@@ -1549,16 +1549,76 @@ describe('FIX-VS-004 part 1: Book + Match + Dispatch end to end (server side)', 
     expect(await fingerprint(id)).toBe(before);
     // the world changes through the real routes (the companies' administrators extend their zones), then assign
     await setCoverage([ZIP_COVERED, ZIP_UNCOVERED]);
-    const assigned = await act(
-      'ops assigns a technician who now covers the area',
-      ops(),
-      'assignTechnician',
-      'POST',
-      `/manage/service-requests/${id}/assign`,
-      { assignee_technician_id: techA },
+    // FIX-OPS-006: the person resolves it through a manual action on the request's case (scenario 4c
+    // keeps the direct route): the technician is recorded with the proposal, and the execute runs
+    // Fulfillment's own assign, which checks eligibility again
+    // the request's dispatch case is the one the intake opened from `manual_dispatch_required`
+    const [intake] = await sql<{ id: string }>(
+      "SELECT id FROM operations.ops_cases WHERE case_kind = 'DISPATCH' AND subject_id = $1",
+      [id],
     );
-    expect([assigned.status, assigned.code]).toEqual([200, undefined]);
+    const read = await act(
+      'ops reads the dispatch case',
+      ops(),
+      'getOpsCase',
+      'GET',
+      `/manage/ops/cases/${intake?.id ?? ''}`,
+    );
+    expect(read.status, JSON.stringify(read.body)).toBe(200);
+    const opsCase = read.data.case as { id: string; version: number };
+    const proposed = await act(
+      'ops proposes the assign of a technician who now covers the area',
+      ops(),
+      'proposeOpsManualAction',
+      'POST',
+      `/manage/ops/cases/${opsCase.id}/manual-actions`,
+      {
+        action_kind: 'DISPATCH_ASSIGN',
+        target_type: 'SERVICE_REQUEST',
+        target_id: id,
+        reason_code: 'NO_ELIGIBLE_TECHNICIAN',
+        input: { assignee_technician_id: techA },
+        expected_version: opsCase.version,
+      },
+    );
+    expect(proposed.status, JSON.stringify(proposed.body)).toBe(201);
+    const action = proposed.data.manual_action as { id: string; version: number };
+    const authorizedAction = await act(
+      'ops authorizes the assign',
+      ops(),
+      'authorizeOpsManualAction',
+      'POST',
+      `/manage/ops/manual-actions/${action.id}/authorization`,
+      { expected_version: action.version },
+    );
+    expect(authorizedAction.status, JSON.stringify(authorizedAction.body)).toBe(200);
+    const executed = await act(
+      'ops executes the assign',
+      ops(),
+      'executeOpsManualAction',
+      'POST',
+      `/manage/ops/manual-actions/${action.id}/execution`,
+      { expected_version: (authorizedAction.data.manual_action as { version: number }).version },
+    );
+    expect(executed.status, JSON.stringify(executed.body)).toBe(202);
+    // the owning call runs after the answer: wait for its recorded result
+    let outcome: { state: string; outcome_code: string | null } | undefined;
+    for (let i = 0; i < 100; i += 1) {
+      [outcome] = await sql<{ state: string; outcome_code: string | null }>(
+        'SELECT state, outcome_code FROM operations.manual_actions WHERE id = $1',
+        [action.id],
+      );
+      if (outcome?.state !== 'EXECUTING') break;
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    }
+    expect(outcome).toEqual({ state: 'SUCCEEDED', outcome_code: 'APPLIED' });
     expect(await requestState(id)).toBe('ASSIGNED');
+    // one assignment, to the recorded technician
+    expect(
+      await sql('SELECT technician_id FROM fulfillment.assignments WHERE service_request_id = $1', [
+        id,
+      ]),
+    ).toEqual([{ technician_id: techA }]);
     const apt = await schedule('the assigned technician schedules', techA, id, booked.window);
     expect(
       (

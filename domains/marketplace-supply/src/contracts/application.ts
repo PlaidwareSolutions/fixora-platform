@@ -154,6 +154,8 @@ export {
   TECHNICIAN_SUSPEND,
   TRADE_MANAGE,
 } from '../application/commands/runtime.js';
+// FIX-OPS-006 D-4: the reject's closed list, read by the manual-action composition (as the takeover's is)
+export { CREDENTIAL_REJECTION_REASONS } from '../domain/value-objects/staff-reasons.js';
 export {
   ACTIVATION_REVIEW_STATUSES,
   CREDENTIAL_EVIDENCE_LINK_SECONDS,

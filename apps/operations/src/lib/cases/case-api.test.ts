@@ -241,6 +241,7 @@ describe('the manual actions (FIX-OPSW-011 D-1 to D-3): the client only asks the
     target_type: 'SERVICE_REQUEST',
     target_id: '00000301-0000-4000-8000-000000000000',
     reason_code: 'CUSTOMER_REQUEST',
+    recorded_input: {},
     state: 'PROPOSED',
     proposed_by_user_id: ME,
     proposed_at: '2026-12-01T09:00:00.000Z',
@@ -294,6 +295,52 @@ describe('the manual actions (FIX-OPSW-011 D-1 to D-3): the client only asks the
       { expected_version: 2 },
     ]);
     expect(new Set(seen.slice(1).map((s) => s.headers['idempotency-key'])).size).toBe(3);
+  });
+
+  it('sends the recorded input only for a kind that has fields (FIX-OPS-006 D-2)', async () => {
+    const { deps, seen } = await setup([commandAnswer, commandAnswer]);
+    const credential = '00000c01-0000-4000-8000-000000000000';
+    await proposeAction(
+      deps,
+      CASE_ID,
+      {
+        kind: 'CREDENTIAL_REJECT',
+        targetType: 'CREDENTIAL',
+        targetId: credential,
+        reasonCode: 'DOCUMENT_EXPIRED',
+        input: { credential_version: 3 },
+      },
+      3,
+    );
+    await proposeAction(
+      deps,
+      CASE_ID,
+      {
+        kind: 'DISPATCH_TAKEOVER',
+        targetType: 'SERVICE_REQUEST',
+        targetId: '00000301-0000-4000-8000-000000000000',
+        reasonCode: 'CUSTOMER_REQUEST',
+        input: {},
+      },
+      4,
+    );
+    expect(seen.map((s) => s.body)).toEqual([
+      {
+        action_kind: 'CREDENTIAL_REJECT',
+        target_type: 'CREDENTIAL',
+        target_id: credential,
+        reason_code: 'DOCUMENT_EXPIRED',
+        input: { credential_version: 3 },
+        expected_version: 3,
+      },
+      {
+        action_kind: 'DISPATCH_TAKEOVER',
+        target_type: 'SERVICE_REQUEST',
+        target_id: '00000301-0000-4000-8000-000000000000',
+        reason_code: 'CUSTOMER_REQUEST',
+        expected_version: 4,
+      },
+    ]);
   });
 
   it.each([
