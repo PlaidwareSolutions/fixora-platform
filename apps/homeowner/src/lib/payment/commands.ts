@@ -1,0 +1,212 @@
+import type { ApiClient, ApiResult, CommandOutcome, Intent } from '@fixora/api-client';
+
+import type { ViewState } from '../../components/state-view';
+import type { ServicePayment } from './load';
+
+/**
+ * The payer's two commands (FIX-HO-013 D-5, D-8, D-9, D-10): the ONE module that sends
+ * `createPayment` and `authorizePayment`. Each goes through the command book (one `Idempotency-Key`
+ * per step and payload, reused after a failure and for a second tap, so a double submission
+ * authorizes once), never while the device is offline, and is settled from the server's answer
+ * only. The authorization's 202 means Fixora recorded the request and asks the provider after its
+ * commit: it is NEVER shown as authorized; the page reads Fixora again.
+ */
+
+/** Which payment the authorization is for, at the version the page read or the create answered. */
+export interface Target {
+  readonly paymentId: string;
+  readonly version: number;
+}
+
+/** One create per work order and per failed payment it follows (a new payment after a decline). */
+export const createStep = (workOrderId: string): string => `payment-create:${workOrderId}`;
+export const createPayload = (after: string | null): string => `after:${after ?? 'none'}`;
+/** One authorization per payment, version and entered method. */
+export const authorizeStep = (target: Target): string => `payment-authorize:${target.paymentId}`;
+export const authorizePayload = (target: Target, reference: string): string =>
+  `${String(target.version)}:${reference}`;
+
+export function sendCreate(
+  api: Pick<ApiClient, 'call'>,
+  workOrderId: string,
+  intent: Intent,
+): Promise<ApiResult<unknown>> {
+  return api.call('createPayment', {
+    params: { workOrderId },
+    body: {},
+    idempotencyKey: intent.idempotencyKey,
+    correlationId: intent.correlationId,
+  });
+}
+
+/** The body of `AuthorizePaymentRequest`: the version read and the provider's opaque reference. */
+export function authorizeBody(
+  target: Target,
+  reference: string,
+): { readonly expected_version: number; readonly payment_method_reference: string } {
+  return Object.freeze({ expected_version: target.version, payment_method_reference: reference });
+}
+
+export function sendAuthorize(
+  api: Pick<ApiClient, 'call'>,
+  target: Target,
+  reference: string,
+  intent: Intent,
+): Promise<ApiResult<unknown>> {
+  return api.call('authorizePayment', {
+    params: { paymentId: target.paymentId },
+    body: authorizeBody(target, reference),
+    idempotencyKey: intent.idempotencyKey,
+    correlationId: intent.correlationId,
+  });
+}
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  typeof value === 'object' && value !== null && !Array.isArray(value);
+
+/** The payment a create answered (`PaymentCommandResponse.payment`): its id and version only. */
+export function createdTarget(data: unknown, workOrderId: string): Target | undefined {
+  if (!isRecord(data) || !isRecord(data.payment)) return undefined;
+  const { id, version, state } = data.payment;
+  const workOrder = data.payment.work_order_id;
+  if (typeof id !== 'string' || !UUID.test(id)) return undefined;
+  if (typeof workOrder !== 'string' || workOrder.toLowerCase() !== workOrderId.toLowerCase()) {
+    return undefined;
+  }
+  if (typeof version !== 'number' || !Number.isSafeInteger(version) || version < 1) {
+    return undefined;
+  }
+  return state === 'CREATED' ? Object.freeze({ paymentId: id, version }) : undefined;
+}
+
+export type CommandResult =
+  /** createPayment's 201 (the payment to authorize) or authorizePayment's 202 (recorded, not authorized). */
+  | { readonly kind: 'accepted'; readonly data: unknown }
+  /** 409 on a version or a payment created meanwhile: nothing written; the page re-reads. */
+  | { readonly kind: 'conflict' }
+  /** A recent sign-in is needed (ADR-0014) or the session ended: sign in, then send again. */
+  | { readonly kind: 'step_up' }
+  /** 403: the server refused this person (the non-participant answer, no reason). */
+  | { readonly kind: 'refused' }
+  /** No payment can be taken now (no provider, no entry, no price or no payee): a person can help. */
+  | { readonly kind: 'not_available' }
+  /** The device was offline before the send: nothing was sent (the only "nothing was sent" answer). */
+  | { readonly kind: 'offline' }
+  /**
+   * Sent, but not settled: the answer was lost (a network error after the send, a timeout) or was a
+   * failure this app cannot read as a decision. The request may have reached Fixora, so the page
+   * reads Fixora again and never says that nothing was sent; the person's own resend reuses the key.
+   */
+  | { readonly kind: 'unsettled'; readonly state: ViewState; readonly reference?: string };
+
+/** The server's refusals that mean "payment cannot be taken in this app now" (D-10). */
+const NOT_AVAILABLE: ReadonlySet<string> = new Set([
+  'COMMERCE_PROVIDER_NOT_CONFIGURED',
+  'COMMERCE_PAYMENT_METHOD_NOT_READY',
+  'COMMERCE_APPROVED_PRICE_UNAVAILABLE',
+  'COMMERCE_PARTIES_UNAVAILABLE',
+  'COMMERCE_PRECONDITION_NOT_MET',
+]);
+
+export function settleCommand(outcome: CommandOutcome<unknown>): CommandResult {
+  if (outcome.ok) return { kind: 'accepted', data: outcome.data };
+  const code = outcome.failure.kind === 'api' ? outcome.failure.code : undefined;
+  if (code !== undefined && NOT_AVAILABLE.has(code)) return { kind: 'not_available' };
+  switch (outcome.state) {
+    case 'session_expired':
+      return { kind: 'step_up' };
+    case 'conflict':
+      return { kind: 'conflict' };
+    case 'forbidden':
+      return { kind: 'refused' };
+    default:
+      // `offline` here is a network error AFTER the send (the pre-check is `attempt*`'s): unsettled
+      return { kind: 'unsettled', state: outcome.state, reference: outcome.failure.correlationId };
+  }
+}
+
+export interface CommandDeps {
+  readonly api: Pick<ApiClient, 'call'>;
+  /** Whether the device believes it is online (`navigator.onLine`). */
+  readonly online: () => boolean;
+  /** The command book's runner (one intent per step and payload, kept across failed attempts). */
+  readonly run: (
+    step: string,
+    payload: string,
+    send: (intent: Intent) => Promise<ApiResult<unknown>>,
+  ) => Promise<CommandOutcome<unknown>>;
+}
+
+/** Creates the payment (no payment yet, or after a failed one). Nothing is sent while offline. */
+export async function attemptCreate(
+  deps: CommandDeps,
+  workOrderId: string,
+  after: string | null,
+): Promise<CommandResult> {
+  if (!deps.online()) return { kind: 'offline' };
+  const outcome = await deps.run(createStep(workOrderId), createPayload(after), (intent) =>
+    sendCreate(deps.api, workOrderId, intent),
+  );
+  return settleCommand(outcome);
+}
+
+/** Sends the authorization with the provider's reference. Nothing is sent while offline. */
+export async function attemptAuthorize(
+  deps: CommandDeps,
+  target: Target,
+  reference: string,
+): Promise<CommandResult> {
+  if (!deps.online()) return { kind: 'offline' };
+  const outcome = await deps.run(
+    authorizeStep(target),
+    authorizePayload(target, reference),
+    (intent) => sendAuthorize(deps.api, target, reference, intent),
+  );
+  return settleCommand(outcome);
+}
+
+/**
+ * A send whose answer was lost or unreadable (review round 2026-12-01, MAJOR-1, MINOR-3): it may have
+ * reached Fixora. The page reads Fixora again (and every 5 s while it still shows the same thing),
+ * and an authorization's entered reference stays in memory so the person's own resend is the same
+ * payload, hence the same `Idempotency-Key`, never a second card entry.
+ */
+export type Unsettled =
+  | { readonly step: 'create'; readonly after: string | null }
+  | { readonly step: 'authorize'; readonly target: Target; readonly reference: string };
+
+/** Whether the server's read still shows what it showed before the unsettled send. */
+export function stillUnsettled(data: ServicePayment, unsettled: Unsettled): boolean {
+  if (data.kind !== 'payment') return false;
+  const payment = data.payment;
+  if (unsettled.step === 'create') return payment === null || payment.id === unsettled.after;
+  return (
+    payment !== null &&
+    payment.id === unsettled.target.paymentId &&
+    payment.version === unsettled.target.version &&
+    payment.state === 'CREATED'
+  );
+}
+
+/** What the page says after a command (presentation; placeholder wording, OD-W6-12). */
+export const COMMAND_WORDS = Object.freeze({
+  sent: 'Fixora recorded your authorization and asked the card provider. Nothing is confirmed until the card provider answers; this page shows its answer once Fixora has it.',
+  conflict:
+    'Nothing was sent. The payment changed in the meantime, so this page now shows what Fixora holds. Check it, then try again.',
+  refused: 'You do not have access to pay for this work. Nothing was sent.',
+  notAvailable:
+    'Payment cannot be taken in this app now. Nothing was charged. Fixora support can help.',
+  offline:
+    'This needs a connection, and nothing was sent. Connect, then try again; it is never authorized twice.',
+  unsettledAuthorize:
+    'Fixora could not confirm whether your authorization arrived. Do not enter your card again until this page updates: it is reading what Fixora holds now. If it still shows no authorization, send the same authorization again; it is never authorized twice.',
+  unsettledCreate:
+    'Fixora could not confirm whether the payment was set up. This page is reading what Fixora holds now; check it, then try again.',
+  resendKept: 'Send the authorization again',
+  cancelled: 'Card entry was closed. Nothing was sent.',
+  stepUpHeading: 'Sign in again to continue',
+  stepUp:
+    'For your security, authorizing a payment needs a sign-in from the last 15 minutes. Sign in again, then send the authorization once more. You do not need to enter your card again.',
+  resend: 'Send the authorization',
+});
