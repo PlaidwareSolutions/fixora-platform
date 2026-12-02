@@ -25,6 +25,7 @@ import {
   findingsPath,
   partsPath,
   scopeChangePath,
+  tasksPath,
 } from '../lib/routes';
 import {
   type NamedField,
@@ -633,6 +634,7 @@ export function ScopeRegion({
   const findings = findingsPath(requestId);
   const changes = scopeChangePath(requestId);
   const parts = partsPath(requestId);
+  const tasks = tasksPath(requestId);
   const evidence = evidencePath(requestId);
   const complete = completePath(requestId);
   let confirmPart: ReactNode = null;
@@ -730,6 +732,14 @@ export function ScopeRegion({
           <p>
             <Link href={parts} data-testid="scope-parts-link">
               Parts used on this job
+            </Link>
+          </p>
+        )}
+        {/* FIX-TECH-022 D-1: beside the parts link, and like it not drawn while a send or re-read is in flight */}
+        {tasks === undefined || busy ? null : (
+          <p>
+            <Link href={tasks} data-testid="scope-tasks-link">
+              Tasks done on this job
             </Link>
           </p>
         )}

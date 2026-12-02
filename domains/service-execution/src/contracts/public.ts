@@ -36,6 +36,7 @@ export type {
   EvidenceLimitsDto,
   InstalledPartDto,
   InstalledPartsDto,
+  WorkTasksDto,
   PendingLiveness,
   PendingScopeChangeListDto,
   RejectionPathLiveness,
