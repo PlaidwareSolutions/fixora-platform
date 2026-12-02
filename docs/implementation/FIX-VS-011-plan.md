@@ -181,3 +181,45 @@ One production line changed, packages rebuilt where the real worker runs them, t
 **Completion record (for the build):** the build notes (deviations from D-1 to D-15), the break-by-hand results, validation, the independent HIGH review and its fix rounds.
 
 **Measures (W9-C11).** Recorded as facts by Part 1: recipients per state and reason per run; send requests; deliveries and refusals by reason at Engagement; unsubscribes (suppressions, opt-out requests); paused runs with their code; escalated delivery failures and their cases. **Not evidenced:** conversion facts (pending OD-W9-10, L1); attribution and every Phase J measure (OD-W9-10, FD-12, OD-ENG-001-01); lifecycle state (G-GROW-004-3); the unsubscribe link in an email (G-VS-011-8; on Staging too unless email exists); any email delivery (OD-W7-10, OD-W7-15); delivery from the deployed worker (G-VS-011-7; Part 2 proves a fixture composition); suppression before the send request (deviation L2).
+
+### 9.1 Build notes, step 1a (2026-12-02)
+
+**Delivered:** `apps/api/src/vs-011-growth-campaign.integration.test.ts` (13 tests, the matrix rows mapped as: row 1 test 1; row 2 test 2; rows 3 and 4 test 3; row 5 tests 4, 9 (the `null` policy notice) and 11 (C6); row 6 tests 5 (H10 escalated, H11 unknown) and 6 (D-8); row 7 test 7; row 8 test 8; row 9 tests 9 (a), 5 (c) and 12 (b, last); row 10 test 10; row 11 test 13) and the D-13 harness change (`startIdentityApi` option `engagementUnsubscribeLinks`, test support only). No product code changed. Validation: `tsc --noEmit -p apps/api`, ESLint and Prettier clean on both files; two consecutive runs green, 13 of 13 each (about 25 s a run).
+
+**Deviations from D-1 to D-15 (each the smallest honest one; no assertion weakened):**
+
+| # | Plan text | What the suite does | Why |
+| --- | --- | --- | --- |
+| V-1 | D-6: regions R2 to R6 | Each row is inserted `CLOSED` by SQL (a named test-only write, added to the D-13 list), then covered and opened through the Home routes | No route creates a service region |
+| V-2 | D-6 cast; row 4 "once with the frequency fixture `UNDECIDED`" | One more R1 homeowner, H4u, is switched to `UNDECIDED` between evaluation and send and ends `SUPPRESSED FREQUENCY_POLICY_UNDECIDED` | Proving the undecided answer on a person of the main run would have removed one of the eight send requests the matrix counts |
+| V-3 | D-6 H7: "then a retry of that notice is refused too" | After the refusal, the retry and send jobs leave H7's `FAILED_FINAL` notice untouched, `sendMessage` on it is refused `ENGAGEMENT_INVALID_STATE_TRANSITION`, and there is no delivery attempt and no delivered event | A `FAILED_FINAL` notice is never retried, so it cannot be refused `CONSENT_NOT_GRANTED` a second time |
+| V-4 | D-6 C6: the `EMAIL` notice refused `QUIET_HOURS_UNCONFIGURED` | The Engagement worker gets an email switch-on fixture (`vs011.fixture-email-switch-on`, an instant before the suite), and H13's preference event is handed to `engagement.preference-changed` first | **Finding:** on `main` with no switch-on (G-HO-017-2), the `EMAIL` preference reads `null` and the notice is refused `PREFERENCE_NOT_ENABLED` before the quiet-hours step, so the fact of section 2 cannot be shown without the fixture |
+| V-5 | D-13: "every outbox row before the D-9 (b) leg marked published" | Those rows are also marked `redispatch_settled_at` (the same named test-only write) | **Finding:** the real worker's `event-redispatch` sweep re-sends every published row that no consumer marker settles. Marking rows published only would hand the suite's whole history to the real consumers, and Fulfillment, Home and Supply rows would change during the leg (seen on the first run: `fulfillment_decisions`, `home.service_request_links`, `supply.eligibility_recalculation_requests`) |
+| V-6 | D-9 (a): C2 at `pageSize: 1` | The audience job runs three times; each run evaluates one page (asserted 1, 2, then 3 `ELIGIBLE`) before the send job requests one send | `jobs.ts` paging: a page in which every recipient moved leaves the next page to the next run |
+| V-7 | D-9: "S-B reads C2 `PAUSED` with its cause" | S-B reads the state through `getCampaign` and the cause through `listAuditEvents` and `revealAuditEvent` (the `growth.campaign.run_failed` row, `STEP_CONTRACT_FAULT`) | The campaign view carries no pause cause |
+| V-8 | B5 site: `suppressOnContactEvent` | The break is applied at the function's one call site (`consumers.ts`, the pending loop): the `MARKETING_CONSENT_WITHDRAWN` cause on an `ELIGIBLE` recipient returns without moving it | The domain function must return a move, so "leave it alone" can only be expressed at the caller |
+
+Also noted: the FIX-VS-005 8a check compares each hop's events as a multiset, because events written in one transaction share `recorded_at` and their uuid order is arbitrary. H5's suppression is created before evaluation, so the proof shows Growth requests its send anyway (L2). Campaign order: C1, C3, C4, C2, C6, then C5 (the real worker, last).
+
+**Break by hand (section 7).** Each break was applied, the package's `dist` rebuilt, the suite run, and the change reverted and rebuilt. The tree was clean afterwards. Test numbers are the suite's.
+
+| Break | Named test failed | Exact failure seen | As planned |
+| --- | --- | --- | --- |
+| B1 | 2 | H2 `SUPPRESSED PREFERENCE_OPTED_OUT`, expected `CONSENT_NOT_GRANTED`; test 3 also fails (H4b) | yes |
+| B2 | 2 | H3 `SUPPRESSED FREQUENCY_POLICY_UNDECIDED`, expected `PREFERENCE_OPTED_OUT`; test 3: H4c gets a send request | detected; H3 is not `ELIGIBLE` because the frequency fixture gives H3 no answer (only the people meant to be eligible get one), so the next check in line suppresses H3 |
+| B3 | 2 | H6 `ELIGIBLE`; test 3: H4d gets a send request | yes |
+| B4 | 3 | H4b and H4c `SEND_REQUESTED` | yes |
+| B5 (V-8) | 3 | The withdrawal consumer on H4a answers `skipped`, expected `applied`; H4a stays `ELIGIBLE` | yes |
+| B6 | 4 (row 5), 7 | H5 `DELIVERED`, expected `FAILED_FINAL`; test 7: C3's H8 notice `DELIVERED` | yes |
+| B7 | 4 (row 5) | H7 refused `PREFERENCE_NOT_ENABLED`, expected `CONSENT_NOT_GRANTED` | yes |
+| B8 | 4 (row 5) | H7p `DELIVERED` | yes |
+| B9 | 4 (row 5) | H7d `DELIVERED` | yes |
+| B10 | 12 (row 9 b) | The C5 notices never end: timed out waiting for "both C5 notices final" | detected, but by a different failure. **Finding:** in OFF mode Engagement loads only `{ mode: 'OFF' }` (`notification-commands.ts`), so without the OFF step the rule's `facts.policy` assertion throws and the send step fails. The predicted `PROMOTIONAL_POLICY_UNDECIDED` cannot be reached |
+| B11 | 6 | Redelivering the send request with no marker answers `applied`, expected `skipped` (before the audit-row comparison) | yes |
+| B12 | 7 | No `MARKETING` suppressions, expected `EMAIL` and `IN_APP` | yes |
+| B13 | 9 | The audience job summary shows `paused: 0`, expected 1 | yes |
+| B14 | 1 | S-C's approval answers 500 `GROWTH_WRITE_REJECTED` (the database guard), expected 422 `GROWTH_APPROVER_IS_DRAFTER` | yes |
+| B15 | 3 | H4d and H4u `SEND_REQUESTED` | yes |
+| B16 | 3 | H4c `SEND_REQUESTED` | yes |
+
+Every break failed its named test, so no rule is left unguarded. The later tests that also fail under a break do so because the suite is one ordered run (for example, test 6 needs test 4's settled notices).
