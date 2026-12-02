@@ -31,6 +31,7 @@ import {
   type MutatingAnswers,
   type MutatingInputs,
   type MutatingOperation,
+  type StatusReadScope,
   isMoneyOperation,
   isMutatingOperation,
 } from './ports.js';
@@ -689,12 +690,17 @@ const UNRESOLVED = Object.freeze({ kind: 'UNRESOLVED' as const });
  * another reference or another amount leave it unknown for a person (OD-W6-25). A read-resolved fact
  * carries origin `PROVIDER_READ`, which the owning domain applies only after a person confirms it
  * (ADR-0019 PC-5a option B).
+ *
+ * FIX-COM-006 P2-D3 (ADR-0021 SC-7): a read by operation id carries `notBefore`, the record's own
+ * claim time, and the caller's `scope`: the payee's account the call was made on and, for a refund,
+ * the payment it refunds, each a reference the owning domain recorded.
  */
 export async function resolvePaymentCall(
   database: Database,
   providers: RegisteredPaymentProviders,
   operationId: string,
   context: ProviderCallContext,
+  scope: StatusReadScope = {},
 ): Promise<ResolveOutcome> {
   assertDatabase(database, 'resolvePaymentCall');
   assertRegistered(providers, 'resolvePaymentCall');
@@ -727,7 +733,8 @@ export async function resolvePaymentCall(
     providers,
     subject,
     row.provider_reference === null
-      ? { operationId }
+      ? // P2-D3 (ADR-0021 SC-7): the caller's recorded scope, and the claim time from the record
+        { operationId, ...scope, notBefore: row.claimed_at }
       : { providerReference: row.provider_reference },
     context,
   );

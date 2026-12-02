@@ -22,7 +22,10 @@ import {
 } from './facts.js';
 import {
   MONEY_OPERATION_SUBJECT,
+  PAYMENT_DISPUTE_STAGES,
   PAYMENT_FACT_SUBJECTS,
+  type PaymentDisputeDetail,
+  type PaymentDisputeStage,
   type PaymentFactSubject,
   isMoneyOperation,
 } from './ports.js';
@@ -103,6 +106,7 @@ interface Normalised {
   readonly amount: Money | null;
   readonly occurredAt: Date;
   readonly operationId: string | null;
+  readonly dispute: PaymentDisputeDetail | undefined;
 }
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
@@ -130,7 +134,26 @@ function normalised(payload: unknown): Normalised {
   ) {
     return refuse();
   }
+  // FIX-COM-006 P2-D3 (ADR-0021 SC-3 item 6): a dispute may state its stage and the disputed charge;
+  // no other subject may, and an unknown stage is not read as a known one
+  const stage = payload.dispute_stage;
+  const disputed = payload.disputed_reference;
+  const stated = stage !== null && stage !== undefined;
+  if (stated && !(PAYMENT_DISPUTE_STAGES as readonly unknown[]).includes(stage)) return refuse();
+  if (disputed !== null && disputed !== undefined && !isProviderReference(disputed)) {
+    return refuse();
+  }
+  if (
+    subject !== 'DISPUTE'
+      ? stated || (disputed ?? null) !== null
+      : !stated && (disputed ?? null) !== null
+  ) {
+    return refuse();
+  }
   return {
+    dispute: stated
+      ? { stage: stage as PaymentDisputeStage, disputedReference: disputed ?? null }
+      : undefined,
     operationId: operationId ?? null,
     subject: subject as PaymentFactSubject,
     outcome,
@@ -201,6 +224,7 @@ export async function readPaymentWebhook(
     ask: joined.ask,
     occurredAt: parsed.occurredAt,
     origin: { kind: 'PROVIDER_EVENT', source, eventId: event.eventId },
+    ...(parsed.dispute === undefined ? {} : { dispute: parsed.dispute }),
     // third review Maj1: open, or settled other than by its own answer, needs a person
     needsConfirmation:
       joined.ask.kind === 'RECORDED' &&

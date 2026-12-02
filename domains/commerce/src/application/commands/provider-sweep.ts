@@ -22,7 +22,12 @@ import type {
   SweepFact,
 } from '../../domain/aggregates/model.js';
 import type { FactSource } from '../../domain/state-machines/common.js';
-import { type AdvanceRun, advancePaymentIntent, isWriteConflict } from './advance.js';
+import {
+  type AdvanceRun,
+  advancePaymentIntent,
+  isWriteConflict,
+  statusReadScopeOf,
+} from './advance.js';
 import { RECONCILE_PROVIDER_FACTS_ACTOR } from './actors.js';
 import {
   type Settled,
@@ -482,12 +487,21 @@ async function readUnknownCall(
   if (claimed.kind === 'CONCLUDED') {
     outcome = claimed.outcome;
   } else {
+    // FIX-COM-006 P2-D3: the recorded scope of the read, in a transaction of its own, committed
+    // before the provider is read
+    const scope = await database.transaction((tx) => statusReadScopeOf(runtime, tx, operationId));
     outsideAnyTransaction('resolvePaymentCall');
     try {
-      const resolved = await resolvePaymentCall(database, providers, operationId, {
-        correlationId: getContext()?.correlation_id ?? operationId,
-        cancellation: NEVER_CANCELLED,
-      });
+      const resolved = await resolvePaymentCall(
+        database,
+        providers,
+        operationId,
+        {
+          correlationId: getContext()?.correlation_id ?? operationId,
+          cancellation: NEVER_CANCELLED,
+        },
+        scope,
+      );
       outcome =
         resolved.kind === 'RESOLVED'
           ? 'RESOLVED'

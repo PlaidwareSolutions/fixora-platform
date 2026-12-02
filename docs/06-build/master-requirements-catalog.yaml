@@ -1419,7 +1419,7 @@ requirements:
   wave: 5
   owner: service-execution
   clients: Homeowner/Technician/Ops
-  deps: 'FIX-VS-005, FIX-TECH-009, FIX-HO-012'
+  deps: 'FIX-VS-005, FIX-TECH-009, FIX-HO-012, FIX-HO-022'
   priority: P0
   status: PLANNED
 - id: FIX-VS-007
@@ -1663,6 +1663,15 @@ requirements:
   owner: platform
   clients: Homeowner
   deps: FIX-HO-001,FIX-ID-005,FIX-SEC-002
+  priority: P0
+  status: PLANNED
+- id: FIX-HO-022
+  title: 'Homeowner: the price of a scope change on the change page'
+  category: Client
+  wave: 6
+  owner: platform
+  clients: Homeowner
+  deps: 'FIX-HO-012, FIX-SVC-006, FIX-TECH-021'
   priority: P0
   status: PLANNED
 - id: FIX-TECH-001

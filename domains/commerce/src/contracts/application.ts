@@ -493,6 +493,7 @@ function createRuntime(deps: CommerceApplicationDeps, sink: TransitionSink): Com
     reconciliation: reconciliationRepository,
     providerEvents: providerEventRepository,
     profiles: customerPaymentProfileRepository,
+    payeeReferences: payeeReferenceRepository,
     database: deps.database,
     providers: deps.providers,
     approvedScope: deps.approvedScope,
