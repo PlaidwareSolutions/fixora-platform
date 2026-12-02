@@ -238,3 +238,9 @@ export type {
   CampaignSuppressionReasonV1,
   CampaignTypeV1,
 } from './growth.js';
+// FIX-INT-004: the registered Intelligence Platform payloads
+export type {
+  EvaluationStageV1,
+  ModelEvaluationRecordedPayloadV1,
+  ProjectionRebuiltPayloadV1,
+} from './intelligence.js';

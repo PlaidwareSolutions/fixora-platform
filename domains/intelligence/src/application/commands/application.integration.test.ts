@@ -28,6 +28,7 @@ import {
   projectionIn,
   useTestDatabase,
 } from '../../infrastructure/repositories/intelligence.test-support.js';
+import { PREDICTION_ACTOR, testOutbox } from './application.test-support.js';
 
 /**
  * FIX-INT-002 against a real PostgreSQL (plan section 5): the three commands and four queries over
@@ -62,6 +63,8 @@ describe('FIX-INT-002: Intelligence commands and queries', () => {
       clock: () => clockAt,
       evaluationConsent: (subject) =>
         consent === undefined ? Promise.reject(new Error('unset')) : consent(subject),
+      // FIX-INT-004 D-15: a composition that records an evaluation announces it
+      outbox: testOutbox(),
     });
   });
 
@@ -446,6 +449,7 @@ describe('FIX-INT-002: Intelligence commands and queries', () => {
     const prediction = () => {
       const p = newPrediction();
       return {
+        actor: PREDICTION_ACTOR,
         stage: 'AI_PREDICTION' as const,
         diagnosticCaseId: p.diagnosticCaseId,
         subjectUserId: p.subjectUserId,
@@ -489,6 +493,7 @@ describe('FIX-INT-002: Intelligence commands and queries', () => {
       const again = await record(named, input);
       expect(again.data).toEqual({ evaluation_id: opened.data.evaluation_id, written: false });
       const review = {
+        actor: PREDICTION_ACTOR,
         stage: 'HUMAN_REVIEW' as const,
         evaluationId: opened.data.evaluation_id,
         value: { code: 'CONFIRMED', sourceEventId: newId(), at: later(5) },
@@ -497,6 +502,7 @@ describe('FIX-INT-002: Intelligence commands and queries', () => {
       expect((await record(named, review)).data.written).toBe(false);
       const merged = await appRejection(
         record(named, {
+          actor: PREDICTION_ACTOR,
           stage: 'FINAL_OUTCOME',
           evaluationId: opened.data.evaluation_id,
           value: { code: 'RESOLVED', sourceEventId: input.prediction.sourceEventId, at: later(9) },
@@ -506,6 +512,7 @@ describe('FIX-INT-002: Intelligence commands and queries', () => {
       consent = () => Promise.resolve('NOT_GRANTED');
       const withdrawn = await appRejection(
         record(named, {
+          actor: PREDICTION_ACTOR,
           stage: 'TECHNICIAN_CONFIRMATION',
           evaluationId: opened.data.evaluation_id,
           value: { code: 'IGNITER_REPLACED', sourceEventId: newId(), at: later(7) },
@@ -558,6 +565,7 @@ describe('FIX-INT-002: Intelligence commands and queries', () => {
     // RecordModelEvaluation, refused (no reader) and written (granted), then GetModelEvaluation
     const p = newPrediction({ diagnosticCaseId: NEEDLE_CASE, subjectUserId: NEEDLE_SUBJECT });
     const input = {
+      actor: PREDICTION_ACTOR,
       stage: 'AI_PREDICTION' as const,
       diagnosticCaseId: p.diagnosticCaseId,
       subjectUserId: p.subjectUserId,

@@ -47,7 +47,12 @@ describe('FIX-INT-001 D-19: the source touches only the intelligence schema', ()
       '@fixora/platform-audit',
     ]);
     expect(importFindingsFor('contracts/public.ts', audit)).toEqual(['@fixora/platform-audit']);
-    for (const other of ["import '@fixora/platform-outbox';", "import '@fixora/domain-growth';"]) {
+    // FIX-INT-004 D-15: the application layer runs under the outbox, the marker and the scheduler
+    const outbox = "import '@fixora/platform-outbox';";
+    expect(importFindingsFor('application/commands/x.ts', outbox)).toEqual([]);
+    expect(importFindingsFor('infrastructure/repositories/x.ts', outbox)).not.toEqual([]);
+    expect(importFindingsFor('domain/state-machines/x.ts', outbox)).not.toEqual([]);
+    for (const other of ["import '@fixora/platform-queue';", "import '@fixora/domain-growth';"]) {
       expect(importFindingsFor('application/commands/x.ts', other)).not.toEqual([]);
     }
   });
