@@ -4,6 +4,10 @@ account.deletion.read
 account.deletion.request
 account.read
 account.register
+analytics-evaluation.read
+analytics-metric.define
+analytics-projection.rebuild
+analytics.read
 appointment.cancel
 appointment.reschedule
 audit-event.read

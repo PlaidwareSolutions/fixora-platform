@@ -82,6 +82,7 @@ decideClaim
 declineFeatureFlagRollout
 declineJobOffer
 declineRoleChange
+defineAnalyticsMetric
 degradeIntegration
 disableIntegration
 disputePropertyFact
@@ -94,6 +95,9 @@ generateMatchCandidates
 getAITrace
 getAccountDeletionStatus
 getAnalysisStatus
+getAnalyticsDashboardProjection
+getAnalyticsGeoDensity
+getAnalyticsMetric
 getApiRoot
 getAppointment
 getAssignment
@@ -138,6 +142,7 @@ getIntegrationStatus
 getJobOffer
 getLifecycleState
 getMatchCandidates
+getModelEvaluation
 getMyAvailability
 getMyCredentialStatus
 getMyEarnings
@@ -271,6 +276,7 @@ proposeComplaintResolution
 proposeFeatureFlagRollout
 proposeOpsManualAction
 proposeRoleChange
+rebuildAnalyticsProjection
 reconcilePayment
 recordBackgroundCheck
 recordClaimEvidence
