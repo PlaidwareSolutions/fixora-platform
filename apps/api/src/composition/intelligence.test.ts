@@ -9,8 +9,8 @@ import { composeIntelligenceRoutes, intelligenceDeps } from './intelligence.js';
 
 /**
  * FIX-INT-002 (plan D-6; OD-W9-15, OD-W9-14): the API composes the owner's minimum group size of
- * 10 (decided 2026-12-02) and no minimum for event counts (G-INT-002-1: every metric value stays
- * withheld), and binds no evaluation consent reader.
+ * 10 (decided 2026-12-02), for groups of homeowners and for event counts alike (G-INT-002-1), and
+ * binds no evaluation consent reader.
  */
 const logger = createLogger({
   identity: { service_name: 'fixora-api', service_version: 'test', environment: 'development' },
@@ -19,15 +19,20 @@ const logger = createLogger({
 const database = { transaction: () => Promise.reject(new Error('no database')) };
 
 describe('FIX-INT-002 the Intelligence composition of fixora-api', () => {
-  test('OD-W9-15: the minimum group size composed is 10, none for event counts; no consent reader is bound', () => {
+  test('OD-W9-15: the minimum group size composed is 10, for event counts too; no consent reader is bound', () => {
     expect(MINIMUM_GROUP_SIZE).toBe(10);
-    expect(EVENT_COUNT_MINIMUM_GROUP_SIZE).toBeNull();
+    expect(EVENT_COUNT_MINIMUM_GROUP_SIZE).toBe(10);
     const deps = intelligenceDeps({ database, logger });
     expect(deps.minimumGroupSize).toBe(10);
-    expect(deps.eventCountMinimumGroupSize).toBeUndefined();
+    expect(deps.eventCountMinimumGroupSize).toBe(10);
     expect(Object.hasOwn(deps, 'minimumGroupSize')).toBe(true);
     expect(deps.evaluationConsent).toBeUndefined();
-    expect(Object.keys(deps).sort()).toEqual(['database', 'logger', 'minimumGroupSize']);
+    expect(Object.keys(deps).sort()).toEqual([
+      'database',
+      'eventCountMinimumGroupSize',
+      'logger',
+      'minimumGroupSize',
+    ]);
   });
 
   test('the routes compose over the request pool', () => {

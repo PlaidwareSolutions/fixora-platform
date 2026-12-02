@@ -202,7 +202,14 @@ export interface MetricValue {
  * source event ids are pseudonymous (each names a canonical event that names a person in its
  * producer's records) and never leave the domain on a read.
  */
-export type MetricValueSummary = Omit<MetricValue, 'sourceEventIds'>;
+export type MetricValueSummary = Omit<MetricValue, 'sourceEventIds'> & {
+  /**
+   * For a market total (no service region): the smallest group among the service region values of
+   * the same metric version, period and market, or `null` when there is none. `null` on a region's
+   * own value. A read withholds the total while a region of it is withheld (OD-INT-002-02 A).
+   */
+  readonly smallestRegionGroup: number | null;
+};
 
 /**
  * Which values a summary read lists (FIX-INT-002 plan D-7): exactly one of the definition version

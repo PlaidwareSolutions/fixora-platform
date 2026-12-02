@@ -30498,7 +30498,7 @@ paths:
     get:
       operationId: listAnalyticsCatalog
       summary: 'List the analytics metric list and projections (staff, administrators only)'
-      description: 'ListAnalyticsCatalog (FIX-MGMT-011 D-2): the metric list in code (OD-W9-13 A), each metric with every version the list holds and the instant that version was recorded (null while it is not), and the projections the platform feeds with their state and version (null while no row exists yet), with the minimum group size the metric reads apply to event counts (null while whether the minimum of 10 homes the owner named, OD-W9-15, may be applied to counts of events is undecided, G-INT-002-1). It tells a staff screen which keys the other analytics reads accept. It reads no fact and no value, so it carries no count, rate or density. Read only; no query parameter. Staff route: two factors and the staff session. Permission analytics.read (platform_admin only).'
+      description: 'ListAnalyticsCatalog (FIX-MGMT-011 D-2): the metric list in code (OD-W9-13 A), each metric with every version the list holds and the instant that version was recorded (null while it is not), and the projections the platform feeds with their state and version (null while no row exists yet), with the minimum group size the metric reads apply to event counts (10: OD-W9-15 and G-INT-002-1, decided by the owner 2026-12-02; null when a composition states none). It tells a staff screen which keys the other analytics reads accept. It reads no fact and no value, so it carries no count, rate or density. Read only; no query parameter. Staff route: two factors and the staff session. Permission analytics.read (platform_admin only).'
       security:
         - bearerAuth: []
       responses:
@@ -30548,7 +30548,7 @@ paths:
     get:
       operationId: getAnalyticsMetric
       summary: 'Read a metric of the analytics catalogue (staff, administrators only)'
-      description: 'GetMetric (FIX-INT-002 D-3, D-6, D-7): a metric of the catalogue (OD-W9-13 A) with every defined version and the stored values of one version (the one asked for, or the newest defined), newest period first, one page (limit 1 to 100, default 50; has_more when more exist). Each value names its period, its market or service region (never finer), the projection it was computed from and that projection state. Every count is withheld while the minimum group size for event counts is undecided (the minimum of 10 homes the owner named, OD-W9-15, is not applied to counts of events until G-INT-002-1 is answered: minimum_group_size is null and each value is WITHHELD with reason MINIMUM_GROUP_SIZE_UNDECIDED); once one is composed, a value is shown only when each count it is made of is at least that size (BELOW_MINIMUM_GROUP_SIZE otherwise), and a value of a projection that is not CURRENT is never shown (PROJECTION_NOT_CURRENT). A key outside the catalogue is 404 INTELLIGENCE_METRIC_NOT_IN_CATALOG; a catalogued key with no defined version (or the version asked for not defined) is 404 INTELLIGENCE_METRIC_DEFINITION_NOT_FOUND. No person, no source event id, no free text. Read only. Staff route: two factors and the staff session. Permission analytics.read (platform_admin only).'
+      description: 'GetMetric (FIX-INT-002 D-3, D-6, D-7): a metric of the catalogue (OD-W9-13 A) with every defined version and the stored values of one version (the one asked for, or the newest defined), newest period first, one page (limit 1 to 100, default 50; has_more when more exist). Each value names its period, its market or service region (never finer), the projection it was computed from and that projection state. The minimum group size for event counts is 10 (OD-W9-15; G-INT-002-1, decided by the owner 2026-12-02: 10 events, rounded to tens; minimum_group_size). A value is shown only when each count it is made of is at least 10 and, for a ratio whose numerator is no larger than its denominator, the remainder is too; a market total is withheld while a service region value of the same metric version, period and market is (BELOW_MINIMUM_GROUP_SIZE otherwise; a zero is a small group). Every shown count is rounded down to a multiple of 10. A composition with no minimum answers minimum_group_size null and each value WITHHELD with reason MINIMUM_GROUP_SIZE_UNDECIDED; a value of a projection that is not CURRENT is never shown (PROJECTION_NOT_CURRENT). A key outside the catalogue is 404 INTELLIGENCE_METRIC_NOT_IN_CATALOG; a catalogued key with no defined version (or the version asked for not defined) is 404 INTELLIGENCE_METRIC_DEFINITION_NOT_FOUND. No person, no source event id, no free text. Read only. Staff route: two factors and the staff session. Permission analytics.read (platform_admin only).'
       security:
         - bearerAuth: []
       parameters:
@@ -30626,7 +30626,7 @@ paths:
     get:
       operationId: getAnalyticsGeoDensity
       summary: 'Read the density of a metric per service region (staff, administrators only)'
-      description: 'GetGeoDensity (FIX-INT-002 D-6): the stored values of one metric version per service region only, never finer (no address, no coordinate, no community), newest period first, one page (limit 1 to 100, default 50). Every count is withheld while the minimum group size for event counts is undecided (OD-W9-15, G-INT-002-1), as GetMetric. A key outside the catalogue is 404 INTELLIGENCE_METRIC_NOT_IN_CATALOG; no defined version is 404 INTELLIGENCE_METRIC_DEFINITION_NOT_FOUND. Read only. Staff route: two factors and the staff session. Permission analytics.read (platform_admin only).'
+      description: 'GetGeoDensity (FIX-INT-002 D-6): the stored values of one metric version per service region only, never finer (no address, no coordinate, no community), newest period first, one page (limit 1 to 100, default 50). Every count is under the minimum group size of 10 events and rounded down to a multiple of 10 (OD-W9-15, G-INT-002-1), as GetMetric. A key outside the catalogue is 404 INTELLIGENCE_METRIC_NOT_IN_CATALOG; no defined version is 404 INTELLIGENCE_METRIC_DEFINITION_NOT_FOUND. Read only. Staff route: two factors and the staff session. Permission analytics.read (platform_admin only).'
       security:
         - bearerAuth: []
       parameters:
@@ -30791,7 +30791,7 @@ paths:
     get:
       operationId: getAnalyticsDashboardProjection
       summary: 'Read an analytics dashboard projection (staff, administrators only)'
-      description: 'GetDashboardProjection (FIX-INT-002 D-7; FIX-INT-003 D-7): a projection with its state and version, and, only while it is CURRENT (served_as_current), the values computed from it, newest period first, one page (limit 1 to 100, default 50). A projection that is PENDING, STALE or REBUILDING lists no value. Every count is withheld while the minimum group size for event counts is undecided (OD-W9-15, G-INT-002-1). An unknown key is 404 INTELLIGENCE_EVENT_PROJECTION_NOT_FOUND. Read only. Staff route: two factors and the staff session. Permission analytics.read (platform_admin only).'
+      description: 'GetDashboardProjection (FIX-INT-002 D-7; FIX-INT-003 D-7): a projection with its state and version, and, only while it is CURRENT (served_as_current), the values computed from it, newest period first, one page (limit 1 to 100, default 50). A projection that is PENDING, STALE or REBUILDING lists no value. Every count is under the minimum group size of 10 events and rounded down to a multiple of 10 (OD-W9-15, G-INT-002-1), as GetMetric. An unknown key is 404 INTELLIGENCE_EVENT_PROJECTION_NOT_FOUND. Read only. Staff route: two factors and the staff session. Permission analytics.read (platform_admin only).'
       security:
         - bearerAuth: []
       parameters:
@@ -42754,7 +42754,7 @@ components:
           type: string
           enum: [PENDING, CURRENT, STALE, REBUILDING]
     AnalyticsMetricResponse:
-      description: 'GetMetric (FIX-INT-002): a catalogued metric, its defined versions and one page of the values of one version. minimum_group_size is null while the minimum for event counts is undecided (OD-W9-15, G-INT-002-1: every value withheld).'
+      description: 'GetMetric (FIX-INT-002): a catalogued metric, its defined versions and one page of the values of one version. minimum_group_size is the minimum for event counts, 10 (OD-W9-15, G-INT-002-1); null when a composition states none (every value withheld).'
       type: object
       required:
         - metric_key

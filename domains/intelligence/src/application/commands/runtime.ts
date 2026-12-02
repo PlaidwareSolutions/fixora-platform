@@ -84,8 +84,8 @@ export interface IntelligenceRuntime {
    */
   readonly minimumGroupSize: number | null;
   /**
-   * The minimum the metric reads apply to event counts: `null` on main (G-INT-002-1 undecided), so
-   * every metric value is withheld.
+   * The minimum the metric reads apply to event counts: 10 on main (G-INT-002-1, decided by the
+   * owner); `null` withholds every metric value.
    */
   readonly eventCountMinimumGroupSize: number | null;
   /** OD-W9-14: absent on main, so every evaluation record is refused (`UNVERIFIED`). */

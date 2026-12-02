@@ -236,12 +236,12 @@ describe('FIX-INT-002: Intelligence commands and queries', () => {
       await recordValue(count, current, { numerator: N - 1, minute: 0 });
       await recordValue(count, current, { numerator: N, minute: 10, serviceRegionId: region });
       await recordValue(count, stale, { numerator: 50, minute: 20 });
-      await recordValue(ratio, current, { numerator: N, denominator: N, minute: 0 });
+      await recordValue(ratio, current, { numerator: N, denominator: 2 * N + 3, minute: 0 });
       await recordValue(ratio, current, { numerator: N - 1, denominator: 40, minute: 10 });
       await recordValue(ratio, current, { numerator: N, denominator: N - 1, minute: 20 });
     });
 
-    test('OD-W9-15 on main: GetMetric withholds every value, the largest included', async () => {
+    test('a composition that states no minimum for event counts: GetMetric withholds every value, the largest included', async () => {
       const view = await ctx(() => main.queries.getMetric('MANUAL_DISPATCHES'));
       expect(view.minimum_group_size).toBeNull();
       expect(view.values).toHaveLength(3);
@@ -259,7 +259,7 @@ describe('FIX-INT-002: Intelligence commands and queries', () => {
       }
     });
 
-    test('with a composed minimum: a count at N is shown, below N withheld; a stale projection never shown', async () => {
+    test('with a composed minimum: a count at N is shown, below N withheld, a rate rounded down to multiples of N; a stale projection never shown', async () => {
       const view = await ctx(() => named.queries.getMetric('MANUAL_DISPATCHES'));
       expect(view).toMatchObject({
         metric_key: 'MANUAL_DISPATCHES',
@@ -284,8 +284,100 @@ describe('FIX-INT-002: Intelligence commands and queries', () => {
       expect(rates.values.map((v) => v.value)).toEqual([
         { status: 'WITHHELD', reason: 'BELOW_MINIMUM_GROUP_SIZE' },
         { status: 'WITHHELD', reason: 'BELOW_MINIMUM_GROUP_SIZE' },
-        { status: 'SHOWN', numerator: N, denominator: N },
+        { status: 'SHOWN', numerator: N, denominator: 2 * N },
       ]);
+    });
+
+    test('OD-INT-002-02 A: a rate whose remainder is below N is withheld, and a market total is withheld while a service region of it is', async () => {
+      // defined by an earlier test of this suite, or here
+      for (const key of ['SAFETY_ESCALATIONS', 'HUMAN_REVIEW_RATE']) {
+        if ((await versionsOf(key)).length === 0) {
+          await define(main, user(), key, { reason: 'list' });
+        }
+      }
+      const escalations = await firstVersion('SAFETY_ESCALATIONS');
+      const reviews = await firstVersion('HUMAN_REVIEW_RATE');
+      const other = await run((tx) => projectionIn(tx, 'CURRENT'));
+      const market = newId();
+      const below = { status: 'WITHHELD', reason: 'BELOW_MINIMUM_GROUP_SIZE' };
+      // period 100: the market total beside a region below N and a region at N
+      await recordValue(escalations, other, {
+        numerator: 9 * N + 2,
+        minute: 100,
+        marketId: market,
+      });
+      await recordValue(escalations, other, {
+        numerator: N - 1,
+        minute: 100,
+        marketId: market,
+        serviceRegionId: newId(),
+      });
+      await recordValue(escalations, other, {
+        numerator: 3 * N,
+        minute: 100,
+        marketId: market,
+        serviceRegionId: newId(),
+      });
+      // period 110: every region of the total reaches N; another market's small region is no part of it
+      await recordValue(escalations, other, {
+        numerator: 9 * N + 2,
+        minute: 110,
+        marketId: market,
+      });
+      await recordValue(escalations, other, {
+        numerator: N,
+        minute: 110,
+        marketId: market,
+        serviceRegionId: newId(),
+      });
+      await recordValue(escalations, other, {
+        numerator: 1,
+        minute: 110,
+        marketId: newId(),
+        serviceRegionId: newId(),
+      });
+      const view = await ctx(() => named.queries.getMetric('SAFETY_ESCALATIONS'));
+      const shown = (numerator: number) => ({ status: 'SHOWN', numerator, denominator: null });
+      const of = (minute: number, regional: boolean) =>
+        view.values
+          .filter(
+            (v) =>
+              v.period_start === later(minute).toISOString() &&
+              (v.service_region_id !== null) === regional &&
+              v.market_id === market,
+          )
+          .map((v) => v.value);
+      expect(of(100, false)).toEqual([below]);
+      expect(of(100, true)).toEqual(expect.arrayContaining([below, shown(3 * N)]));
+      expect(of(110, false)).toEqual([shown(9 * N)]);
+      expect(of(110, true)).toEqual([shown(N)]);
+      // the remainder of a rate: all but N - 1 sent to review is withheld, all but N is shown
+      await recordValue(reviews, other, { numerator: 31, denominator: 30 + N, minute: 100 });
+      await recordValue(reviews, other, { numerator: 30, denominator: 30 + N, minute: 110 });
+      const rates = await ctx(() => named.queries.getMetric('HUMAN_REVIEW_RATE'));
+      expect(
+        rates.values.filter((v) => v.period_start >= later(100).toISOString()).map((v) => v.value),
+      ).toEqual([{ status: 'SHOWN', numerator: 30, denominator: 35 }, below]);
+      // the region rule reads a region's smallest group as the value rule does: a region rate with a
+      // remainder of four withholds its market's total
+      const second = newId();
+      await recordValue(reviews, other, {
+        numerator: 60,
+        denominator: 90,
+        minute: 120,
+        marketId: second,
+      });
+      await recordValue(reviews, other, {
+        numerator: 31,
+        denominator: 35,
+        minute: 120,
+        marketId: second,
+        serviceRegionId: newId(),
+      });
+      const again = await ctx(() => named.queries.getMetric('HUMAN_REVIEW_RATE'));
+      expect(
+        again.values.filter((v) => v.period_start === later(120).toISOString()).map((v) => v.value),
+      ).toEqual([below, below]);
     });
 
     test('GetGeoDensity lists service regions only, under the same rule', async () => {

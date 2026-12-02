@@ -4,6 +4,7 @@ import {
   DEFAULT_INTELLIGENCE_JOB_SETTINGS,
   type EvaluationConsentReader,
   type IntelligenceWorker,
+  EVENT_COUNT_MINIMUM_GROUP_SIZE,
   MINIMUM_GROUP_SIZE,
   createIntelligenceWorker,
   validateIntelligenceJobSettings,
@@ -32,8 +33,9 @@ import {
  *   FD-14 statement 8; lead item G-INT-004-1).
  *
  * The job settings are engineering constants of this deployable (no worker variable), never a
- * founder, legal or commercial value. `MINIMUM_GROUP_SIZE` is the owner's 10 (OD-W9-15); the
- * worker serves no read, and it is passed only because every composition must state it.
+ * founder, legal or commercial value. `MINIMUM_GROUP_SIZE` and `EVENT_COUNT_MINIMUM_GROUP_SIZE` are
+ * the owner's 10 (OD-W9-15, G-INT-002-1); the worker serves no read, and they are passed only because
+ * every composition states them.
  */
 export const INTELLIGENCE_JOB_SETTINGS = validateIntelligenceJobSettings(
   DEFAULT_INTELLIGENCE_JOB_SETTINGS,
@@ -89,6 +91,7 @@ export function composeIntelligenceWorker(options: {
     logger: options.logger,
     telemetry: options.telemetry,
     minimumGroupSize: MINIMUM_GROUP_SIZE,
+    eventCountMinimumGroupSize: EVENT_COUNT_MINIMUM_GROUP_SIZE,
     outbox: options.outbox,
     evaluationConsent: createEvaluationConsentReader(identity),
     eventSource: outboxEventSource,

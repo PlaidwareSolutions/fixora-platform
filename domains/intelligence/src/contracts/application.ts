@@ -158,9 +158,9 @@ export interface IntelligenceApplicationDeps {
    */
   readonly minimumGroupSize: number | null;
   /**
-   * The minimum the metric reads apply to event counts. Absent on main, which is `null`
-   * (`EVENT_COUNT_MINIMUM_GROUP_SIZE`; G-INT-002-1 undecided): every metric value is withheld. Only
-   * a suite states one, to prove the boundary.
+   * The minimum the metric reads apply to event counts: 10 on main
+   * (`EVENT_COUNT_MINIMUM_GROUP_SIZE`; G-INT-002-1, decided by the owner). Absent or `null`, every
+   * metric value is withheld (fail closed).
    */
   readonly eventCountMinimumGroupSize?: number | null;
   /**
@@ -228,7 +228,7 @@ function composeIntelligenceRuntime(deps: IntelligenceApplicationDeps): Intellig
     !isMinimumGroupSize(deps.eventCountMinimumGroupSize)
   ) {
     throw new TypeError(
-      'composeIntelligenceApplication: eventCountMinimumGroupSize must be null (G-INT-002-1 undecided) or a whole number from 1',
+      'composeIntelligenceApplication: eventCountMinimumGroupSize must be null or a whole number from 1',
     );
   }
   if (deps.evaluationConsent !== undefined && typeof deps.evaluationConsent !== 'function') {

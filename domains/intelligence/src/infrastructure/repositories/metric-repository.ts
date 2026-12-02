@@ -93,7 +93,9 @@ const toValue = (row: ValueRow, sourceEventIds: readonly string[]): MetricValue 
     createdAt: row.created_at,
   });
 
-const toSummary = (row: ValueRow): MetricValueSummary =>
+const toSummary = (
+  row: ValueRow & { readonly smallest_region_group: number | null },
+): MetricValueSummary =>
   Object.freeze({
     id: row.id,
     metricDefinitionId: row.metric_definition_id,
@@ -106,6 +108,7 @@ const toSummary = (row: ValueRow): MetricValueSummary =>
     denominator: row.denominator,
     computedAt: row.computed_at,
     createdAt: row.created_at,
+    smallestRegionGroup: row.smallest_region_group,
   });
 
 async function sourcesOf(tx: Transaction, metricValueId: string): Promise<readonly string[]> {
@@ -355,8 +358,21 @@ export function createMetricRepository(): MetricRepository {
       assertThat(isPositiveLimit(limit), operation, 'limit', 'an integer from 1 to 1000');
       const column = byDefinition ? 'metric_definition_id' : 'event_projection_id';
       const region = filter.serviceRegionOnly === true ? ' AND service_region_id IS NOT NULL' : '';
-      const { rows } = await tx.query<ValueRow>(
-        `SELECT ${VALUE_COLUMNS} FROM intelligence.metric_values
+      // smallest_region_group mirrors `smallestGroup` of suppression.ts, over the region values
+      // under a market total (OD-INT-002-02 A)
+      const { rows } = await tx.query<ValueRow & { readonly smallest_region_group: number | null }>(
+        `SELECT ${VALUE_COLUMNS},
+                CASE WHEN v.service_region_id IS NULL THEN (
+                  SELECT min(LEAST(r.numerator, COALESCE(r.denominator, r.numerator),
+                                   CASE WHEN r.denominator >= r.numerator
+                                        THEN r.denominator - r.numerator ELSE r.numerator END))
+                    FROM intelligence.metric_values r
+                   WHERE r.metric_definition_id = v.metric_definition_id
+                     AND r.period_start = v.period_start AND r.period_end = v.period_end
+                     AND (r.market_id = v.market_id OR (r.market_id IS NULL AND v.market_id IS NULL))
+                     AND r.service_region_id IS NOT NULL
+                ) END AS smallest_region_group
+           FROM intelligence.metric_values v
          WHERE ${column} = $1${region} ORDER BY period_start DESC, id LIMIT $2`,
         [id, limit],
       );

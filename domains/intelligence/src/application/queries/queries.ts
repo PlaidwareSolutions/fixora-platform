@@ -58,11 +58,11 @@ import {
  * None is used by a transactional decision (invariant 1): only staff routes call them.
  *
  * - **Small groups (OD-W9-15).** Every count, rate or density is a `DisplayedValue`. A metric value
- *   is a count of events, and whether the owner's minimum of 10 homes may be applied to event counts
- *   is undecided (G-INT-002-1), so the metric reads use `eventCountMinimumGroupSize`, `null` on
- *   main: every metric value is withheld, and `minimum_group_size` on those answers is `null`. The
- *   evaluation agreement counts people and uses the owner's 10. Nothing finer than a service region
- *   exists to return (FIX-INT-001 D-6).
+ *   is a count of events; the owner decided the minimum of 10 applies to event counts, rounded to
+ *   tens (G-INT-002-1), so the metric reads use `eventCountMinimumGroupSize` (10 on main) with
+ *   the rules of `displayedValue`: every term and a ratio's remainder reach it, and a market total
+ *   is withheld while a service region of it is. The evaluation agreement counts people under the
+ *   same 10. Nothing finer than a service region exists to return (FIX-INT-001 D-6).
  * - **Not current is never current (FIX-INT-003 D-7).** A value is shown only when its projection
  *   passes `servedAsCurrent`; otherwise it is withheld as `PROJECTION_NOT_CURRENT`, and a dashboard
  *   projection that is not `CURRENT` lists no value at all, with its state.
@@ -140,7 +140,7 @@ function shown(
   projection: EventProjection,
 ): DisplayedValue {
   if (!isServedAsCurrent(projection)) return withheld('PROJECTION_NOT_CURRENT');
-  return displayedValue(summary, runtime.eventCountMinimumGroupSize);
+  return displayedValue(summary, runtime.eventCountMinimumGroupSize, summary.smallestRegionGroup);
 }
 
 /** The definition a metric read lists: the version asked for, or the newest. */

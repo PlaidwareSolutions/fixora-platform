@@ -6,6 +6,7 @@ import {
   MINIMUM_GROUP_SIZE,
   agreementValues,
   roundedDown,
+  smallestGroup,
   WITHHELD_REASONS,
   displayedValue,
   isMinimumGroupSize,
@@ -16,46 +17,82 @@ import {
  * until the owner names the minimum; named 10 on 2026-12-02 for groups of homes). The rule at its boundary, with a composed N.
  */
 describe('FIX-INT-002 D-6: small-group suppression', () => {
-  test('OD-W9-15: the owner named 10; event counts have no minimum on main (G-INT-002-1), so every metric value is withheld, a large count included', () => {
+  test('OD-W9-15, G-INT-002-1: the owner named 10, for event counts too; a composition that states none withholds every value, a large count included', () => {
     expect(MINIMUM_GROUP_SIZE).toBe(10);
-    expect(EVENT_COUNT_MINIMUM_GROUP_SIZE).toBeNull();
+    expect(EVENT_COUNT_MINIMUM_GROUP_SIZE).toBe(10);
     for (const counts of [
       { numerator: 0, denominator: null },
       { numerator: 1_000_000, denominator: null },
       { numerator: 900, denominator: 1000 },
     ]) {
-      expect(displayedValue(counts, EVENT_COUNT_MINIMUM_GROUP_SIZE)).toEqual({
+      expect(displayedValue(counts, null)).toEqual({
         status: 'WITHHELD',
         reason: 'MINIMUM_GROUP_SIZE_UNDECIDED',
       });
     }
   });
 
+  const below = { status: 'WITHHELD', reason: 'BELOW_MINIMUM_GROUP_SIZE' };
+
   test('a count at the named minimum is shown; one below it is withheld (the boundary)', () => {
-    const n = 5;
+    const n = 10;
     expect(displayedValue({ numerator: n, denominator: null }, n)).toEqual({
       status: 'SHOWN',
       numerator: n,
       denominator: null,
     });
-    expect(displayedValue({ numerator: n - 1, denominator: null }, n)).toEqual({
-      status: 'WITHHELD',
-      reason: 'BELOW_MINIMUM_GROUP_SIZE',
-    });
-    expect(displayedValue({ numerator: 0, denominator: null }, n).status).toBe('WITHHELD');
+    expect(displayedValue({ numerator: n - 1, denominator: null }, n)).toEqual(below);
+    expect(displayedValue({ numerator: 0, denominator: null }, n)).toEqual(below);
   });
 
-  test('a rate is shown only when its numerator and its denominator both reach the minimum', () => {
-    const n = 5;
-    expect(displayedValue({ numerator: n, denominator: n }, n).status).toBe('SHOWN');
-    expect(displayedValue({ numerator: n - 1, denominator: 100 }, n)).toEqual({
-      status: 'WITHHELD',
-      reason: 'BELOW_MINIMUM_GROUP_SIZE',
+  test('a rate is shown only when its numerator, its denominator and its remainder reach the minimum (OD-INT-002-02 A)', () => {
+    const n = 10;
+    const rate = (numerator: number, denominator: number) =>
+      displayedValue({ numerator, denominator }, n);
+    expect(rate(10, 20)).toEqual({ status: 'SHOWN', numerator: 10, denominator: 20 });
+    expect(rate(9, 100)).toEqual(below);
+    // the complement: 91 of 100 holds a group of 9, and all of them a group of none
+    expect(rate(91, 100)).toEqual(below);
+    expect(rate(100, 100)).toEqual(below);
+    expect(rate(90, 100)).toEqual({ status: 'SHOWN', numerator: 90, denominator: 100 });
+    // a numerator above its denominator is no part of it: there is no remainder to protect
+    expect(rate(10, 9)).toEqual(below);
+    expect(rate(25, 12)).toEqual({ status: 'SHOWN', numerator: 20, denominator: 10 });
+    expect(smallestGroup({ numerator: 25, denominator: 12 })).toBe(12);
+    expect(smallestGroup({ numerator: 91, denominator: 100 })).toBe(9);
+    expect(smallestGroup({ numerator: 7, denominator: null })).toBe(7);
+  });
+
+  test('every shown term is rounded down to a multiple of the minimum (G-INT-002-1: rounded to tens)', () => {
+    expect(displayedValue({ numerator: 137, denominator: null }, 10)).toEqual({
+      status: 'SHOWN',
+      numerator: 130,
+      denominator: null,
     });
-    expect(displayedValue({ numerator: n, denominator: n - 1 }, n)).toEqual({
-      status: 'WITHHELD',
-      reason: 'BELOW_MINIMUM_GROUP_SIZE',
+    expect(displayedValue({ numerator: 37, denominator: 52 }, 10)).toEqual({
+      status: 'SHOWN',
+      numerator: 30,
+      denominator: 50,
     });
+    // one event more or fewer inside a multiple shows nothing
+    expect(displayedValue({ numerator: 138, denominator: null }, 10)).toEqual(
+      displayedValue({ numerator: 131, denominator: null }, 10),
+    );
+  });
+
+  test('a market total is withheld while a service region of it is below the minimum (OD-INT-002-02 A)', () => {
+    const total = { numerator: 57, denominator: null };
+    expect(displayedValue(total, 10, null)).toEqual({
+      status: 'SHOWN',
+      numerator: 50,
+      denominator: null,
+    });
+    expect(displayedValue(total, 10, 10).status).toBe('SHOWN');
+    expect(displayedValue(total, 10, 9)).toEqual(below);
+    expect(displayedValue(total, 10, 0)).toEqual(below);
+    expect(displayedValue(total, null, 9).status).toBe('WITHHELD');
+    expect(() => displayedValue(total, 10, -1)).toThrow(TypeError);
+    expect(() => displayedValue(total, 10, 1.5)).toThrow(TypeError);
   });
 
   test('a withheld value carries no count at all', () => {

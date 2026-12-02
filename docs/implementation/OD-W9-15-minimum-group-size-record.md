@@ -10,7 +10,7 @@
 | Read | Counts | After this change |
 | --- | --- | --- |
 | `GetModelEvaluationAgreement` | Homeowners, each once, by their latest evaluation under the set | The owner's 10 applies, by rules R-1 to R-4. `minimum_group_size` 10, `rounded_to` 10 |
-| `GetMetric`, `GetGeoDensity`, `GetDashboardProjection` (and the `minimum_group_size` of `ListAnalyticsCatalog`) | Canonical events per market or service region; no fact holds a household | Still withheld, `MINIMUM_GROUP_SIZE_UNDECIDED`, `minimum_group_size` null. See section 3 |
+| `GetMetric`, `GetGeoDensity`, `GetDashboardProjection` (and the `minimum_group_size` of `ListAnalyticsCatalog`) | Canonical events per market or service region; no fact holds a household | First change (#691): still withheld. Second change, after the owner answered G-INT-002-1: the owner's 10 applies to event counts, by rules E-1 to E-4 of section 3. `minimum_group_size` 10 |
 
 **This read is live, not dormant.** The worker already binds the consent reader of OD-W9-14 (`apps/worker/src/intelligence-composition.ts`), so wherever the worker runs and homeowners have granted the consent, evaluation records exist and this change shows real figures once a group reaches 10. A set below 10 (or with none) now answers `BELOW_MINIMUM_GROUP_SIZE` instead of `MINIMUM_GROUP_SIZE_UNDECIDED`.
 
@@ -30,19 +30,30 @@
 - **L-3 Precision.** 37 of 52 reads 30 of 50 (60% for 71%); 19 of 29 reads 10 of 20; 370 of 520 reads exactly. The shown rate can be off by up to a third at the smallest sizes and the error shrinks with volume. A small sample is shown coarsely on purpose, and a client should say the figures are rounded down.
 - **L-4 Latest evaluation only.** A homeowner's earlier evaluations under the same set are not in the figures. When a new evaluation replaces a reviewed one, that homeowner leaves the reviewed until the new one is reviewed.
 
-## 3. Why event counts stay withheld
+## 3. Event counts (G-INT-002-1, decided by the owner on 2026-12-02)
 
-Two things stand between the owner's 10 and a shown metric value, and this change builds neither:
+The first change kept every metric value withheld, because a metric value counts events, ten events can be one household, and no fact holds a household to count with (G-INT-001-1, by design). The question was put to the owner on a decision card. **The owner chose: yes, 10 events, rounded to tens**, with the consequence on the card: "Ten events can come from fewer than ten homes." Record: `docs/01-business/founder-decisions/owner-decision-2026-12-02-g-int-002-1-event-counts.md`. Counsel has not reviewed it.
 
-1. **G-INT-002-1 (owner).** A metric value counts events. Ten events can be one household. No fact holds a household to count with (G-INT-001-1, by design). Whether 10 may be applied to event counts as they are is put to the owner with this change.
-2. **OD-INT-002-02, adopted as A (lead-adopted).** Before any event count is shown, a ratio's complement must reach the minimum and a market total must not reveal a withheld service region. Only the first half exists for the agreement. Today every value is per market only (G-INT-004-3), so the second half has nothing to protect yet, but it must be built before a region value is shown.
+The second change composes `eventCountMinimumGroupSize` 10 with OD-INT-002-02 A (lead-adopted) built for the metric reads:
 
-So the composition carries two numbers: `minimumGroupSize` (10, people) and `eventCountMinimumGroupSize` (absent on main, which is `null`). A suite composes both to prove the boundaries.
+| # | Rule | Why |
+| --- | --- | --- |
+| E-1 | Every term of a value reaches 10 (a count; a ratio's numerator and denominator). A zero is a small group | The primary rule (FIX-INT-002 D-6) |
+| E-2 | **Complement.** When a ratio's numerator is no larger than its denominator, the remainder reaches 10 too | 91 of 100 holds a group of 9. A numerator above its denominator is no part of it and has no remainder |
+| E-3 | **Secondary suppression.** A market total is withheld while any service region value of the same metric version, period and market has a smallest group below 10 | The total less the shown regions would bound the withheld one. Withholding the total is the simplest rule that never reveals it; it costs a total whenever one region is small |
+| E-4 | Every shown term is rounded down to a multiple of 10 | The owner's choice. It also means a total and its regions never subtract to an exact number |
+
+**Limits.**
+
+- **L-5 Events are not homes.** A shown 10 may be one household's ten events. Accepted by the owner on the card.
+- **L-6 A region with no event has no row.** A market total beside regions that all reach 10 is shown even when another region of the market had no event at all in the period; the rounded figures then bound that region near zero. Today every value is per market only (G-INT-004-3), so no region value exists yet; when events carry a region, this is to be revisited (registered as G-INT-002-2).
+- **L-7 Periods are closed days.** `ComputeMetrics` computes closed UTC days, so a value does not move between reads except after a rebuild or an erasure of source events; no live differencing as in L-1.
 
 ## 4. Built
 
 - `domains/intelligence`: `MINIMUM_GROUP_SIZE = 10`, `EVENT_COUNT_MINIMUM_GROUP_SIZE = null`, `roundedDown`, `agreementValues` (pure, unit-tested at the boundary); `countAgreement` counts each homeowner once, by their latest evaluation, in one statement; the metric reads use the event-count minimum.
-- `apps/api`, `apps/worker`: compose `MINIMUM_GROUP_SIZE` (10). The API's composition test pins 10 and that no event-count minimum is passed.
+- `apps/api`, `apps/worker`: compose `MINIMUM_GROUP_SIZE` (10) and, in the second change, `EVENT_COUNT_MINIMUM_GROUP_SIZE` (10). The API's composition test pins both.
+- Second change: `displayedValue` holds E-1, E-2 and E-4 and takes the smallest group of the regions under a market total (E-3), which `listValueSummaries` computes in the same statement (`smallestRegionGroup`).
 - Contract: `ModelEvaluationAgreementResponse.rounded_to` (additive); descriptions of the five analytics reads.
 - `apps/management`: only the fixtures and the stub carry the new field. The wording on `/manage/ai` and on the analytics pages is the Management lane's (the standing sentence "until the owner names the smallest group" is now out of date).
 - No migration, no event, no permission, no ADR.

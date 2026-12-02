@@ -599,6 +599,7 @@ Registered by `docs/implementation/FIX-INT-002-plan.md` (section 6). Neither cha
 - **Options.** (A) Require both: a ratio is shown only when its complement also reaches N, and a withheld cell forces enough related cells withheld that no total reveals it. (B) Complement only. (C) Neither (the primary rule alone).
 - **Engineering recommendation.** A. **Placeholder (fails closed):** everything stays withheld (`MINIMUM_GROUP_SIZE` is `null`); naming N alone does not show a value until this is answered.
 - **Adopted 2026-12-02: A (engineering recommendation, under the owner's standing rule).** Built for the evaluation agreement read (the complement of the agreement is a group; record `docs/implementation/OD-W9-15-minimum-group-size-record.md`). Not yet built for the metric reads, which therefore stay withheld: the complement of a metric ratio, and the rule that a market total never reveals a withheld service region, are built before any event count is shown (after G-INT-002-1).
+- **Built for the metric reads 2026-12-02** (after the owner answered G-INT-002-1): a ratio's remainder reaches the minimum, and a market total is withheld while a service region value under it is below the minimum. One limit registered: G-INT-002-2.
 
 ### G-INT-002-1 Event counts and the minimum group size (lead item; raised by the FIX-INT-002 plan, section 6)
 
@@ -606,6 +607,13 @@ Registered by `docs/implementation/FIX-INT-002-plan.md` (section 6). Neither cha
 - **Blocks.** Showing any count once N is named. Nothing now: N is not named, so every count is withheld.
 - **Placeholder (fails closed).** `MINIMUM_GROUP_SIZE` is `null` and every value of every read is `WITHHELD` (`MINIMUM_GROUP_SIZE_UNDECIDED`). The row that records N changes that one constant; whether event counts qualify is asked with it, in the same round as OD-W9-15.
 - **Still open after OD-W9-15 was decided (2026-12-02).** The owner named 10 for groups of homes; the card did not ask whether 10 may be applied to counts of events. It is put to the owner as its own question with the change that composes 10. Until answered, the metric reads compose no minimum (`EVENT_COUNT_MINIMUM_GROUP_SIZE` is `null`) and every metric value stays withheld; the evaluation agreement read counts homeowners and is not affected.
+- **Decided by the owner, 2026-12-02 (decision card): yes, 10 events, rounded to tens.** The card stated that ten events can come from fewer than ten homes. Record: `docs/01-business/founder-decisions/owner-decision-2026-12-02-g-int-002-1-event-counts.md`. Composed with OD-INT-002-02 A built for the metric reads (record `docs/implementation/OD-W9-15-minimum-group-size-record.md` section 3). Counsel has not reviewed it.
+
+### G-INT-002-2 A service region with no event has no value row (lead item; raised by the OD-W9-15 record, L-6)
+
+- **Question.** A market total is withheld while a region value under it is below 10. A region with no event in the period has no row, so it does not withhold the total, and the rounded total beside the shown regions bounds it near zero. Should a total be shown only when every service region of the market has a value at or above 10?
+- **Blocks.** Nothing now: every value is per market only (G-INT-004-3), so no region value exists.
+- **Placeholder.** As built. To be answered before an event carries a service region.
 
 ### G-ENG-007-1 to G-ENG-007-7 The promotional delivery gaps (lead items; raised by the FIX-ENG-007 plan, section 12; registered at the Part A build, 2026-12-02)
 

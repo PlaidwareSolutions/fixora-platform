@@ -543,8 +543,7 @@ export interface StartIdentityApiOptions {
   readonly operationsEscalationReasons?: readonly string[];
   /**
    * FIX-INT-002 (OD-W9-15): the minimum group size a suite composes to prove the boundary, for
-   * people and for event counts alike; absent, the bootstrap's composition (10 homeowners for the
-   * evaluation agreement; none for event counts, so every metric value withheld).
+   * people and for event counts alike; absent, the bootstrap's composition (10 for both).
    */
   readonly intelligenceMinimumGroupSize?: number;
   /**

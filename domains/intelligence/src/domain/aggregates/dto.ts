@@ -47,7 +47,7 @@ export interface MetricView {
   /** The version whose values are listed: the one asked for, or the newest defined. */
   readonly definition_version: number;
   readonly value_kind: MetricValueKind;
-  /** The minimum the metric reads apply to event counts: `null` (G-INT-002-1; every value withheld). */
+  /** The minimum the metric reads apply to event counts: 10 (G-INT-002-1); `null` withholds all. */
   readonly minimum_group_size: number | null;
   readonly versions: readonly MetricVersionView[];
   readonly values: readonly MetricReadValueView[];

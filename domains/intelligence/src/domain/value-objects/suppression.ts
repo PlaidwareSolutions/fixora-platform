@@ -4,28 +4,26 @@ import { isCount } from './checks.js';
  * Small-group suppression of every count, rate or density read (FIX-INT-002 plan D-6; OD-W9-15;
  * hand-off H-13, HOME6-F2; record `docs/implementation/OD-W9-15-minimum-group-size-record.md`).
  *
- * **The owner named the minimum on 2026-12-02: 10, at service region or market level only.** It is
- * a number of people's homes, so it is composed where a group can be counted in people
- * (`MINIMUM_GROUP_SIZE`): the evaluation agreement read, which counts each homeowner once
- * (`agreementValues` below). A zero is a group smaller than the minimum too.
+ * **The owner named the minimum on 2026-12-02: 10, at service region or market level only**
+ * (`MINIMUM_GROUP_SIZE`). The evaluation agreement read counts each homeowner once and applies it
+ * to groups of people (`agreementValues` below).
  *
- * **Event counts stay withheld** (`EVENT_COUNT_MINIMUM_GROUP_SIZE` is `null`). Every metric value is
- * a count of canonical events per market or service region (FIX-INT-001 D-6, D-24), and ten events
- * can be one household. Whether the owner's 10 may be applied to event counts as they are is lead
- * item G-INT-002-1, asked of the owner with this change; no household key exists on a fact to count
- * with instead (G-INT-001-1). The primary rule `displayedValue` holds for them is also necessary,
- * not sufficient (review M-2; OD-INT-002-02, adopted as option A): before an event count is shown,
- * a market total must not reveal a withheld region. That rule is not built, which is the second
- * reason the event-count minimum is `null`. A suite composes its own to prove the boundary.
+ * **Event counts (G-INT-002-1, decided by the owner on 2026-12-02: yes, 10 events, rounded to
+ * tens).** Every metric value is a count of canonical events per market or service region
+ * (FIX-INT-001 D-6, D-24); ten events can come from fewer than ten homes, which the owner accepted.
+ * `EVENT_COUNT_MINIMUM_GROUP_SIZE` is therefore 10 too, applied by `displayedValue` with the three
+ * rules of OD-INT-002-02 A: every term reaches the minimum, a ratio's remainder does too, and a
+ * market total is withheld while a service region of it is. A zero is a group smaller than the
+ * minimum. Every shown term is rounded down to a multiple of the minimum.
  */
 export const MINIMUM_GROUP_SIZE: number | null = 10;
 
-/** The minimum the metric reads apply to event counts: undecided (G-INT-002-1), so all withheld. */
-export const EVENT_COUNT_MINIMUM_GROUP_SIZE: number | null = null;
+/** The minimum the metric reads apply to event counts (G-INT-002-1: the owner's 10). */
+export const EVENT_COUNT_MINIMUM_GROUP_SIZE: number | null = 10;
 
 /** Why a value is withheld. */
 export const WITHHELD_REASONS = Object.freeze([
-  /** No minimum group size is composed for this kind of count (event counts: G-INT-002-1). */
+  /** No minimum group size is composed (a composition that states none). */
   'MINIMUM_GROUP_SIZE_UNDECIDED',
   /** A count it is made of is below the named minimum ("fewer than N"). */
   'BELOW_MINIMUM_GROUP_SIZE',
@@ -52,37 +50,68 @@ export function withheld(reason: WithheldReason): DisplayedValue {
   return Object.freeze({ status: 'WITHHELD', reason });
 }
 
-/**
- * The value shown for stored counts under the composed minimum. A malformed count is the caller's
- * `TypeError`; a stored value is always well formed (the schema's CHECKs).
- */
-export function displayedValue(
-  counts: { readonly numerator: number; readonly denominator: number | null },
-  minimumGroupSize: number | null,
-): DisplayedValue {
-  if (!isMinimumGroupSize(minimumGroupSize)) {
-    throw new TypeError('displayedValue: minimumGroupSize must be null or a whole number from 1');
-  }
-  const terms =
-    counts.denominator === null ? [counts.numerator] : [counts.numerator, counts.denominator];
-  if (!terms.every(isCount)) {
-    throw new TypeError('displayedValue: the counts must be whole numbers from 0');
-  }
-  if (minimumGroupSize === null) return withheld('MINIMUM_GROUP_SIZE_UNDECIDED');
-  if (terms.some((count) => count < minimumGroupSize)) return withheld('BELOW_MINIMUM_GROUP_SIZE');
-  return Object.freeze({
-    status: 'SHOWN',
-    numerator: counts.numerator,
-    denominator: counts.denominator,
-  });
-}
-
 /** A count rounded down to a whole multiple of `base` (a whole number from 1). */
 export function roundedDown(count: number, base: number): number {
   if (!isCount(count) || !isCount(base) || base < 1) {
     throw new TypeError('roundedDown: a whole count and a base from 1 are required');
   }
   return count - (count % base);
+}
+
+/**
+ * The smallest group stored counts are made of: the count; for a ratio also its denominator and,
+ * when the numerator is no larger than the denominator, the remainder (9 of 10 holds a group of 1:
+ * the complement, OD-INT-002-02 A). `metric-repository.ts` computes the same in SQL for the service
+ * regions of a market total (`smallestRegionGroup`); the two are held together by its test.
+ */
+export function smallestGroup(counts: {
+  readonly numerator: number;
+  readonly denominator: number | null;
+}): number {
+  const { numerator, denominator } = counts;
+  if (denominator === null) return numerator;
+  return Math.min(
+    numerator,
+    denominator,
+    denominator >= numerator ? denominator - numerator : numerator,
+  );
+}
+
+/**
+ * The value shown for stored event counts under the composed minimum (OD-INT-002-02 A). Withheld
+ * when its smallest group is below the minimum, and, for a market total, when the smallest group of
+ * any service region value of the same metric version, period and market is (`smallestRegionGroup`;
+ * `null` when the value is a region's own or the market has no region value): the total less the
+ * shown regions would otherwise bound the withheld one. A shown term is rounded down to a multiple
+ * of the minimum. A malformed count is the caller's `TypeError`; a stored value is always well
+ * formed (the schema's CHECKs).
+ */
+export function displayedValue(
+  counts: { readonly numerator: number; readonly denominator: number | null },
+  minimumGroupSize: number | null,
+  smallestRegionGroup: number | null = null,
+): DisplayedValue {
+  if (!isMinimumGroupSize(minimumGroupSize)) {
+    throw new TypeError('displayedValue: minimumGroupSize must be null or a whole number from 1');
+  }
+  const terms =
+    counts.denominator === null ? [counts.numerator] : [counts.numerator, counts.denominator];
+  if (!terms.every(isCount) || (smallestRegionGroup !== null && !isCount(smallestRegionGroup))) {
+    throw new TypeError('displayedValue: the counts must be whole numbers from 0');
+  }
+  if (minimumGroupSize === null) return withheld('MINIMUM_GROUP_SIZE_UNDECIDED');
+  if (
+    smallestGroup(counts) < minimumGroupSize ||
+    (smallestRegionGroup !== null && smallestRegionGroup < minimumGroupSize)
+  ) {
+    return withheld('BELOW_MINIMUM_GROUP_SIZE');
+  }
+  return Object.freeze({
+    status: 'SHOWN',
+    numerator: roundedDown(counts.numerator, minimumGroupSize),
+    denominator:
+      counts.denominator === null ? null : roundedDown(counts.denominator, minimumGroupSize),
+  });
 }
 
 /**

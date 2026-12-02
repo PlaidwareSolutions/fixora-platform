@@ -4525,7 +4525,7 @@ export type AnalyticsMetricValue = {
   readonly projection_state: "PENDING" | "CURRENT" | "STALE" | "REBUILDING";
 };
 
-/** GetMetric (FIX-INT-002): a catalogued metric, its defined versions and one page of the values of one version. minimum_group_size is null while the minimum for event counts is undecided (OD-W9-15, G-INT-002-1: every value withheld). */
+/** GetMetric (FIX-INT-002): a catalogued metric, its defined versions and one page of the values of one version. minimum_group_size is the minimum for event counts, 10 (OD-W9-15, G-INT-002-1); null when a composition states none (every value withheld). */
 export type AnalyticsMetricResponse = {
   readonly metric_key: AnalyticsCode;
   readonly definition_version: number;
