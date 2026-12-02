@@ -419,3 +419,11 @@ Recorded under founder round 23, OD-W8-06 option A and OD-W8-19 option A (lead-a
 - **The answer.** Kind, identifier and status, and a work order's service request; never a name, an address, an amount or the text.
 - **Audit.** `operations.search.performed` per accepted search: the key kind and the hits per kind, never the text. A refused key writes nothing. Customer & Identity audits its own reads.
 - **Not searched (G-OPSW-003-1, G-OPSW-003-2).** Exact address, service requests and properties.
+
+# Amendment 2026-12-02: FIX-OPS-004 Part B (the Commerce and claims signals)
+
+Recorded under founder round 23, OD-W8-01 option A (correction W8-C14: the specification amendments land as dated notes with wording closed at planning), OD-W8-14 option A and OD-W8-15 option A (lead-adopted). The text above is unchanged and reads together with this note, which records the plan `docs/implementation/FIX-OPS-004-plan.md` section 11 (decisions D-21 to D-25). It adds one case kind and its queue (an expand migration), three consumers and their system actors; no route, permission, event or job.
+
+- **Section 3, queues (OD-W8-15 A).** The `PAYMENT` queue joins the six, for the `PAYMENT` case kind, whose subject is a Commerce payment or payout by reference (never an amount, a payee or a state).
+- **Consumed events (section 10; OD-W8-14 A).** The case intake also consumes `PAYMENT_CAPTURE_FAILED` (a `PAYMENT` case about the payment), `PAYOUT_FAILED` (a `PAYMENT` case about the payout) and `CLAIM_OPENED` (a `COMPLAINT_CLAIM` case about the claim), with the linking rule of Part A1. A case moves no money and decides nothing of a claim; the Commerce and Trust & Risk commands stay the only way to act (FIX-OPSW-008, FIX-OPSW-009).
+- **The timeline (Part A2).** A payment and a payout are case subjects, so the Commerce events that name them (`payment_id`, `payout_id`) are projected for them, identifiers only.

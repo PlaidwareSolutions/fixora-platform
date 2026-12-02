@@ -1,6 +1,6 @@
 # FIX-OPS-004 - Operations: canonical events and consumers
 
-**Status:** IN PROGRESS
+**Status:** DONE
 **Wave:** 8 - Operations Hardening
 **Sequence:** 04 of 30 (approved, founder round 23 (2026-11-27); see `docs/execution/wave-8/execution-sequence.md`). Two parts: Part A (producers merged today), Part B (Commerce and claims, Wave 6).
 **Priority:** P0
@@ -76,10 +76,10 @@ Set by the plan, following the FIX-ENG-004 and FIX-SVC-004 records: duplicate an
 
 ## Acceptance Criteria
 
-- [ ] Each Part A event received twice creates one case (tested against real PostgreSQL and Redis).
-- [ ] Each published event is written in the same transaction as its state change (outbox atomicity test).
-- [ ] With no SLA target, `SLAMonitor` publishes nothing (tested).
-- [ ] Part B consumers exist and are tested once their producers merge; until then the row is not DONE.
+- [x] Each Part A event received twice creates one case (tested against real PostgreSQL and Redis).
+- [x] Each published event is written in the same transaction as its state change (outbox atomicity test).
+- [x] With no SLA target, `SLAMonitor` publishes nothing (tested).
+- [x] Part B consumers exist and are tested once their producers merge; until then the row is not DONE.
 
 ## Tests
 
@@ -115,8 +115,8 @@ As the Wave 3 to Wave 7 domain requirement files: plan recorded, independent rev
 
 Carried from the FIX-OPS-001 record (`docs/implementation/FIX-OPS-001-plan.md`, section 7; register entry G-OPS-001-1, option A recommended). They add to the criteria above; dependencies and scope are unchanged except as G-OPS-001-1 option A adds, if the lead assigns it here.
 
-- [ ] **One case per subject and kind** (OD-W8-14 A). FIX-OPS-001 built only the non-unique lookup index `ops_cases_subject_kind_idx`; this row decides when a repeat signal links to an open case and when a new case may open (after `RESOLVED`, after `CLOSED`), and adds the unique rule by an expand migration with a test. A unique violation aborts the transaction, so the consumer uses an `ON CONFLICT` insert or a locked lookup, never a caught violation.
-- [ ] **Consumers and `VERSION_CONFLICT`.** A consumer that writes a case child at a version a concurrent command moved reloads the case and retries once inside `consumeOnce`; a second conflict fails the delivery for redelivery.
-- [ ] **Note text never in an event or audit payload.** Event payloads hold identifiers and closed codes only.
-- [ ] **No SLA target** (OD-W8-05): `operations.slas` refuses every row, so `SLAMonitor` computes nothing and publishes no `SLA_AT_RISK`.
-- [ ] **The Operations account-erasure participant (G-OPS-001-1 option A).** A consumer of `USER_DELETION_DUE` and `ACCOUNT_ERASURE_REQUESTED`, a tombstone like `engagement.erasure_intents`, and an expand migration that relaxes only the DELETE guards it needs under ADR-0017, with an explicit rule for the notes of cases whose subject is the erased person (a note's free text may name a person that no erasure by user id can find). The Operations section of the privacy export waits for counsel's answer to OD-W8-07. Until merged, account erasure is not activated for real users (`docs/runbooks/account-erasure.md`). *Amended 2026-11-29 (founder round 31):* the reporting half is built outside this row (`operations.erasure-held-report`, `docs/implementation/FIX-OPS-001-erasure-report-plan.md`); this item keeps the erasure half only, and its `ACCOUNT_ERASURE_REQUESTED` consumer is a second consumer beside the held report.
+- [x] **One case per subject and kind** (OD-W8-14 A). FIX-OPS-001 built only the non-unique lookup index `ops_cases_subject_kind_idx`; this row decides when a repeat signal links to an open case and when a new case may open (after `RESOLVED`, after `CLOSED`), and adds the unique rule by an expand migration with a test. A unique violation aborts the transaction, so the consumer uses an `ON CONFLICT` insert or a locked lookup, never a caught violation.
+- [x] **Consumers and `VERSION_CONFLICT`.** A consumer that writes a case child at a version a concurrent command moved reloads the case and retries once inside `consumeOnce`; a second conflict fails the delivery for redelivery.
+- [x] **Note text never in an event or audit payload.** Event payloads hold identifiers and closed codes only.
+- [x] **No SLA target** (OD-W8-05): `operations.slas` refuses every row, so `SLAMonitor` computes nothing and publishes no `SLA_AT_RISK`.
+- [ ] *Not assigned to this row (2026-12-02, FIX-OPS-004 plan section 11):* the lead never assigned the erasure half here; it stays open under G-OPS-001-1 and blocks real customers, not this row. **The Operations account-erasure participant (G-OPS-001-1 option A).** A consumer of `USER_DELETION_DUE` and `ACCOUNT_ERASURE_REQUESTED`, a tombstone like `engagement.erasure_intents`, and an expand migration that relaxes only the DELETE guards it needs under ADR-0017, with an explicit rule for the notes of cases whose subject is the erased person (a note's free text may name a person that no erasure by user id can find). The Operations section of the privacy export waits for counsel's answer to OD-W8-07. Until merged, account erasure is not activated for real users (`docs/runbooks/account-erasure.md`). *Amended 2026-11-29 (founder round 31):* the reporting half is built outside this row (`operations.erasure-held-report`, `docs/implementation/FIX-OPS-001-erasure-report-plan.md`); this item keeps the erasure half only, and its `ACCOUNT_ERASURE_REQUESTED` consumer is a second consumer beside the held report.

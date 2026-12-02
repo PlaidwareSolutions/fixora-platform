@@ -933,3 +933,12 @@ Raised by `docs/implementation/FIX-OPS-002-plan.md` (Part 2, 2026-12-01). No fou
 - **What would close it.** A filter on `listAuditEvents` that leaves an action out (or selects by prefix), a Platform row with its own plan; the trail then offers "changes only".
 - **Placeholder (as built).** The hint says the trail includes each time staff opened the case; older pages are read on request.
 
+
+## 30. Raised at planning: FIX-OPS-004 Part B (the Commerce and claims signals)
+
+### G-OPS-004-6 Payment and payout timeline entries start at Part B (lead; raised by `docs/implementation/FIX-OPS-004-plan.md`, D-24)
+
+- **Gap.** Part B makes a payment and a payout case subjects, so the timeline projects Commerce events for them from the day it merges. Events the projection recorded before carry `WORK_ORDER` entries only; their `PAYMENT` and `PAYOUT` entries appear only after a rebuild of the projection from the outbox.
+- **What would close it.** A rebuild of `operations.timeline_entries` from the outbox (the projection is rebuildable by design, OD-W8-18 C), run once if any payment event predates the merge on an environment staff use. No real money has moved (OD-W6-08), so none is needed today.
+- **Placeholder (as built).** A payment case's timeline shows the payment events recorded after Part B merged; the work order's entries are unchanged.
+- **Also recorded (adopted under the owner's standing rule; the owner may reopen).** D-21: a failed payout opens its own case about the payout, not its payment; a claim opens its own case about the claim, not its work order. D-22: the queue is named "Payments" on the Operations screen. FIX-OPS-004 is set DONE on Part B: acceptance criteria 1 to 4 are met, and G-OPS-004-5's job-schedule half (`SLAMonitor`, `StaleCaseReminder` unscheduled while no SLA target can exist, FD-15) is not an acceptance criterion.
