@@ -407,6 +407,9 @@ importers:
       '@fixora/platform-payments':
         specifier: workspace:*
         version: link:../../platform/payments
+      '@fixora/platform-payments-stripe':
+        specifier: workspace:*
+        version: link:../../platform/payments-stripe
       '@fixora/platform-policy':
         specifier: workspace:*
         version: link:../../platform/policy
@@ -788,6 +791,12 @@ importers:
       '@fixora/platform-outbox':
         specifier: workspace:*
         version: link:../../platform/outbox
+      '@fixora/platform-payments':
+        specifier: workspace:*
+        version: link:../../platform/payments
+      '@fixora/platform-payments-stripe':
+        specifier: workspace:*
+        version: link:../../platform/payments-stripe
       '@fixora/platform-queues':
         specifier: workspace:*
         version: link:../../platform/queues

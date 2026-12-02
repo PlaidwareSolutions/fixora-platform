@@ -113,6 +113,7 @@ import {
 } from './composition/engagement.js';
 import { composeEcosystem } from './composition/ecosystem.js';
 import { composeEmailWebhook, emailProviderSection } from './composition/email-webhook.js';
+import { composePayments, paymentsSection } from './composition/payments.js';
 import {
   composeDiagnosis,
   createMediaConsentAdapter,
@@ -246,9 +247,14 @@ export async function startApi(options: ApiBootstrapOptions): Promise<void> {
       optionalStorageSection,
       privacyExportSection,
       emailProviderSection,
+      paymentsSection,
     ],
   });
   const settings = apiSettingsFrom(config.api, config.runtime.APP_ENV);
+  // FIX-COM-006 Part 2 (P2-D9, P2-D10; ADR-0021): the payment provider, refused here before anything
+  // opens when `PAYMENT_PROVIDER=stripe` and a key is missing, malformed or live; with `unselected`
+  // (the default) nothing is composed and Commerce keeps COMMERCE_PROVIDER_NOT_CONFIGURED
+  const payments = composePayments(config.payments, config.runtime.APP_ENV);
   // FIX-VS-002 Part 2: the private object store of this environment, only when all five storage keys
   // are set (a partial set is refused here, by key); absent, Diagnosis keeps its
   // DIAGNOSIS_STORAGE_UNAVAILABLE refusal
@@ -546,8 +552,9 @@ export async function startApi(options: ApiBootstrapOptions): Promise<void> {
     });
     // FIX-COM-002 Part 1 (ADR-0011 S2, P1; plan D-7, D-8, D-21): the Commerce application. Its ports
     // read Service Execution's approved scope, Fulfillment's and Supply's payer and payee, Customer &
-    // Identity's memberships and Trust & Risk's policies, all on the decision pool. NO payment
-    // provider is composed (OD-W6-17, OD-W6-09): every command that would call one refuses with
+    // Identity's memberships and Trust & Risk's policies, all on the decision pool. A payment
+    // provider is composed only with PAYMENT_PROVIDER=stripe (FIX-COM-006 Part 2; every manifest
+    // keeps `unselected`, OD-W6-09): otherwise every command that would call one refuses with
     // COMMERCE_PROVIDER_NOT_CONFIGURED before any write. FIX-COM-004 D-13: the bootstrap's one outbox,
     // so every change's canonical events are written in the transaction of the change
     const serviceExecutionFacade = createServiceExecutionFacade({ database: decisionDatabase });
@@ -573,6 +580,8 @@ export async function startApi(options: ApiBootstrapOptions): Promise<void> {
         supply: fulfillmentSupply,
         completedWork: createServiceExecutionCompletedWork({ database: decisionDatabase }),
       }),
+      // FIX-COM-006 Part 2: the Stripe ports, only when PAYMENT_PROVIDER=stripe
+      ...(payments === undefined ? {} : { providers: payments.providers }),
     });
     // FIX-ENG-002 (ADR-0011 S2, P1; plan D-5, D-8, D-14): the Engagement application. Its
     // ContactFacts port reads Customer & Identity's facade on the decision pool, so every send reads
@@ -657,7 +666,12 @@ export async function startApi(options: ApiBootstrapOptions): Promise<void> {
           engagement: { application: engagement },
           ecosystem: { application: ecosystem },
           ...(emailWebhook === undefined ? {} : { emailWebhook }),
-          // FIX-COM-002: the Commerce payment routes (no provider composed, OD-W6-17)
+          // FIX-COM-006 Part 2 (P2-D10, P2-D11): `/webhooks/payments/stripe`, only with the provider;
+          // the signature is verified before any statement (ADR-0019 PC-8), then Commerce records it
+          ...(payments === undefined
+            ? {}
+            : { payments: payments.webhook(commerce.providerWebhooks.recorder, database) }),
+          // FIX-COM-002: the Commerce payment routes (a provider only with PAYMENT_PROVIDER=stripe)
           commerce: {
             application: commerce,
             // FIX-TECH-013 (plan D-3): the company the earnings path names, confirmed through Supply

@@ -15,8 +15,9 @@ import { paymentWebhookRoutes } from './payments-webhook.js';
 
 /**
  * FIX-COM-006 plan D-9: the payments webhook ingress fails closed when no provider is configured.
- * The bootstrap composes no payments composition in Part 1, so the composed router has no route under
- * `/webhooks/payments/`, and a delivery there is refused before the database is touched.
+ * Unless PAYMENT_PROVIDER=stripe (FIX-COM-006 Part 2) the bootstrap composes no payments composition,
+ * so the composed router has no route under `/webhooks/payments/`, and a delivery there is refused
+ * before the database is touched.
  */
 const identity = {
   service_name: 'fixora-api',
@@ -69,10 +70,16 @@ describe('paymentWebhookRoutes', () => {
     expect(routes.filter((route) => route.path.startsWith('/webhooks/'))).toEqual([]);
   });
 
-  test('the bootstrap composes no payments composition (review minor: the fail-closed ingress)', () => {
+  test('the bootstrap composes the payments route only through composePayments (review minor: the fail-closed ingress)', () => {
     const bootstrap = readFileSync(new URL('../bootstrap.ts', import.meta.url), 'utf8');
     expect(bootstrap).toMatch(/apiRoutes\(/);
-    expect(bootstrap).not.toMatch(/\bpayments\s*:/);
+    // FIX-COM-006 Part 2: one `payments:` entry, guarded by the composition being defined (it is
+    // undefined with PAYMENT_PROVIDER=unselected, the default on every manifest)
+    expect(bootstrap.match(/\bpayments\s*:/g)).toHaveLength(1);
+    expect(bootstrap).toMatch(
+      /payments === undefined\s*\?\s*\{\}\s*:\s*\{ payments: payments\.webhook\(/,
+    );
+    expect(bootstrap).toMatch(/const payments = composePayments\(config\.payments, /);
     expect(bootstrap).not.toMatch(/paymentWebhookRoutes|registerPaymentProviders/);
   });
 
