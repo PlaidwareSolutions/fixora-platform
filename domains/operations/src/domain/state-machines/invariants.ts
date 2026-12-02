@@ -91,7 +91,7 @@ export const INPUT_FIELD_TYPES = Object.freeze(['uuid', 'version'] as const);
 export type InputFieldType = (typeof INPUT_FIELD_TYPES)[number];
 
 const INPUT_FIELD_NAME = /^[a-z][a-z0-9_]{0,63}$/;
-/** No kind needs more; the column bounds the whole object (migration 0136). */
+/** No kind needs more; the column bounds the whole object (migration 0137). */
 export const INPUT_FIELDS_MAX = 8;
 
 const fieldValid = (type: InputFieldType, value: unknown): boolean =>
