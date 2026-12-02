@@ -25,6 +25,7 @@ Staff.
 ## Preconditions
 
 - Every dependency is DONE.
+- Correction (FIX-OPSW-013 plan D-0, 2026-12-02): the row uses the SLA status read and the queue ages FIX-OPS-004 and FIX-OPS-002 have merged. FIX-OPS-004 stays IN PROGRESS for Part B, which adds nothing read here.
 - OD-W8-05 decided in founder round 23 (2026-11-27) (B, age only): no at-risk mark and no reminder until the FD-15 values are named.
 
 ## Primary Flow

@@ -238,6 +238,9 @@ export class CaseStub {
   timeline: StubTimelineEntry[] = [];
   /** The page size the stub answers with; the screen asks for 50 (the server's limit). */
   timelinePageSize = 50;
+  /** The server's measure of the case's age (FIX-OPSW-013); a test moves it between reads. */
+  ageSeconds = 12_610;
+  measuredAt = '2026-12-01T12:30:10.000Z';
   /** The platform audit rows, newest first (FIX-OPSW-012); the read answers those of one resource. */
   audit: StubAuditRow[] = [];
   auditPageSize = 50;
@@ -310,6 +313,16 @@ export class CaseStub {
         }
       }
       return ok({ case_id: CASE_ID, manual_actions: this.actions });
+    }
+    if (path === `/api/v1/manage/ops/cases/${CASE_ID}/sla-status`) {
+      if (Object.keys(query).length > 0) this.violations.push(`${path}: query`);
+      return ok({
+        case_id: CASE_ID,
+        state: this.state,
+        opened_at: '2026-12-01T09:00:00.000Z',
+        measured_at: this.measuredAt,
+        age_seconds: this.ageSeconds,
+      });
     }
     if (path === '/api/v1/manage/audit') {
       const keys = Object.keys(query).sort().join(',');
