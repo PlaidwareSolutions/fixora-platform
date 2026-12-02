@@ -14,6 +14,7 @@ import { ENGAGEMENT_PERMISSIONS } from '@fixora/domain-engagement/application';
 import { COMMERCE_PERMISSIONS } from '@fixora/domain-commerce/application';
 import { ECOSYSTEM_PERMISSIONS } from '@fixora/domain-ecosystem/application';
 import { OPERATIONS_PERMISSIONS } from '@fixora/domain-operations/application';
+import { INTELLIGENCE_PERMISSIONS } from '@fixora/domain-intelligence/application';
 import { GROWTH_PERMISSIONS } from '@fixora/domain-growth/application';
 import { PERMISSION_TABLE as TRUST_RISK_PERMISSIONS } from '@fixora/domain-trust-risk/application';
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
@@ -272,6 +273,12 @@ const ROLE_MATRIX: Readonly<Record<string, readonly string[]>> = Object.freeze({
     'feature-flag.read',
     'feature-flag.propose',
     'feature-flag.decide',
+    // FIX-INT-002 (the identity-intelligence-permissions migration): the analytics reads, the
+    // evaluation read, the metric definition and the projection rebuild, platform_admin only
+    'analytics.read',
+    'analytics-evaluation.read',
+    'analytics-metric.define',
+    'analytics-projection.rebuild',
     // G-PLAT-EVT-REDELIVER-1 (the identity-event-redeliver-permission migration): the operator's
     // event redelivery, platform_admin only
     'event.redeliver',
@@ -440,6 +447,7 @@ const DECLARED = new Map<string, string | null>(
     ...FEATURE_FLAG_PERMISSIONS,
     ...EVENT_REDELIVERY_PERMISSIONS,
     ...OPERATIONS_PERMISSIONS,
+    ...INTELLIGENCE_PERMISSIONS,
     ...GROWTH_PERMISSIONS,
     // FIX-ECO-002: the seven Ecosystem keys
     ...ECOSYSTEM_PERMISSIONS,

@@ -39421,6 +39421,649 @@
           "INTERNAL_UNEXPECTED"
         ]
       }
+    },
+    "/api/v1/manage/analytics/metrics/{metricKey}": {
+      "get": {
+        "operationId": "getAnalyticsMetric",
+        "summary": "Read a metric of the analytics catalogue (staff, administrators only)",
+        "description": "GetMetric (FIX-INT-002 D-3, D-6, D-7): a metric of the catalogue (OD-W9-13 A) with every defined version and the stored values of one version (the one asked for, or the newest defined), newest period first, one page (limit 1 to 100, default 50; has_more when more exist). Each value names its period, its market or service region (never finer), the projection it was computed from and that projection state. Every count is withheld until the owner names the minimum group size (OD-W9-15: minimum_group_size is null and each value is WITHHELD with reason MINIMUM_GROUP_SIZE_UNDECIDED); once named, a value is shown only when each count it is made of is at least that size (BELOW_MINIMUM_GROUP_SIZE otherwise), and a value of a projection that is not CURRENT is never shown (PROJECTION_NOT_CURRENT). A key outside the catalogue is 404 INTELLIGENCE_METRIC_NOT_IN_CATALOG; a catalogued key with no defined version (or the version asked for not defined) is 404 INTELLIGENCE_METRIC_DEFINITION_NOT_FOUND. No person, no source event id, no free text. Read only. Staff route: two factors and the staff session. Permission analytics.read (platform_admin only).",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "metricKey",
+            "in": "path",
+            "required": true,
+            "description": "A metric key of the analytics catalogue (upper snake case, at most 64 characters); a malformed key is refused 400 and one outside the catalogue 404.",
+            "schema": {
+              "type": "string",
+              "pattern": "^[A-Z][A-Z0-9_]{0,63}$"
+            }
+          },
+          {
+            "name": "definition_version",
+            "in": "query",
+            "required": false,
+            "description": "The definition version whose values are listed (a whole number); absent, the newest defined.",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 2147483647
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "description": "The page size, 1 to 100; absent, 50.",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data",
+                    "meta"
+                  ],
+                  "additionalProperties": false,
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/AnalyticsMetricResponse"
+                    },
+                    "meta": {
+                      "$ref": "#/components/schemas/ResponseMeta"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        },
+        "x-fixora-error-codes": [
+          "API_ACTOR_NOT_REGISTERED",
+          "API_REQUEST_TIMEOUT",
+          "AUTH_AUTHORIZER_UNAVAILABLE",
+          "AUTH_CREDENTIAL_EXPIRED",
+          "AUTH_CREDENTIAL_INVALID",
+          "AUTH_FORBIDDEN",
+          "AUTH_MULTI_FACTOR_REQUIRED",
+          "AUTH_PROVIDER_UNAVAILABLE",
+          "AUTH_REQUIRED",
+          "AUTH_SESSION_TOO_OLD",
+          "DATABASE_COMMIT_UNKNOWN",
+          "DATABASE_SERIALIZATION_FAILURE",
+          "DATABASE_STATEMENT_FAILED",
+          "DATABASE_UNAVAILABLE",
+          "INTELLIGENCE_METRIC_DEFINITION_NOT_FOUND",
+          "INTELLIGENCE_METRIC_NOT_IN_CATALOG",
+          "INTELLIGENCE_REQUEST_INVALID",
+          "INTERNAL_UNEXPECTED"
+        ]
+      }
+    },
+    "/api/v1/manage/analytics/metrics/{metricKey}/geo-density": {
+      "get": {
+        "operationId": "getAnalyticsGeoDensity",
+        "summary": "Read the density of a metric per service region (staff, administrators only)",
+        "description": "GetGeoDensity (FIX-INT-002 D-6): the stored values of one metric version per service region only, never finer (no address, no coordinate, no community), newest period first, one page (limit 1 to 100, default 50). Every count is withheld until the owner names the minimum group size (OD-W9-15), as GetMetric. A key outside the catalogue is 404 INTELLIGENCE_METRIC_NOT_IN_CATALOG; no defined version is 404 INTELLIGENCE_METRIC_DEFINITION_NOT_FOUND. Read only. Staff route: two factors and the staff session. Permission analytics.read (platform_admin only).",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "metricKey",
+            "in": "path",
+            "required": true,
+            "description": "A metric key of the analytics catalogue (upper snake case, at most 64 characters); a malformed key is refused 400 and one outside the catalogue 404.",
+            "schema": {
+              "type": "string",
+              "pattern": "^[A-Z][A-Z0-9_]{0,63}$"
+            }
+          },
+          {
+            "name": "definition_version",
+            "in": "query",
+            "required": false,
+            "description": "The definition version whose values are listed (a whole number); absent, the newest defined.",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 2147483647
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "description": "The page size, 1 to 100; absent, 50.",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data",
+                    "meta"
+                  ],
+                  "additionalProperties": false,
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/AnalyticsGeoDensityResponse"
+                    },
+                    "meta": {
+                      "$ref": "#/components/schemas/ResponseMeta"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        },
+        "x-fixora-error-codes": [
+          "API_ACTOR_NOT_REGISTERED",
+          "API_REQUEST_TIMEOUT",
+          "AUTH_AUTHORIZER_UNAVAILABLE",
+          "AUTH_CREDENTIAL_EXPIRED",
+          "AUTH_CREDENTIAL_INVALID",
+          "AUTH_FORBIDDEN",
+          "AUTH_MULTI_FACTOR_REQUIRED",
+          "AUTH_PROVIDER_UNAVAILABLE",
+          "AUTH_REQUIRED",
+          "AUTH_SESSION_TOO_OLD",
+          "DATABASE_COMMIT_UNKNOWN",
+          "DATABASE_SERIALIZATION_FAILURE",
+          "DATABASE_STATEMENT_FAILED",
+          "DATABASE_UNAVAILABLE",
+          "INTELLIGENCE_METRIC_DEFINITION_NOT_FOUND",
+          "INTELLIGENCE_METRIC_NOT_IN_CATALOG",
+          "INTELLIGENCE_REQUEST_INVALID",
+          "INTERNAL_UNEXPECTED"
+        ]
+      }
+    },
+    "/api/v1/manage/analytics/metrics/{metricKey}/versions": {
+      "post": {
+        "operationId": "defineAnalyticsMetric",
+        "summary": "Define the next version of a catalogued metric (privileged)",
+        "description": "DefineMetric (FIX-INT-002 D-4; OD-W9-13 A): records the next definition version of a metric of the catalogue, exactly as the catalogue in code states it (its value kind and its numerator and denominator event types); nothing about the definition is taken from the request. expected_version is the newest defined version as read, absent only for the first version; a stale or missing one is VERSION_CONFLICT (409, details.current_version). A key outside the catalogue is 404 INTELLIGENCE_METRIC_NOT_IN_CATALOG; when the catalogue holds no later version, 409 INTELLIGENCE_METRIC_UP_TO_DATE. The reason is kept in the audit row only. A power action (OD-W8-24 A, OD-INT-002-01): two factors, the staff session and a sign-in within 15 minutes. Permission analytics-metric.define (platform_admin only).",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "metricKey",
+            "in": "path",
+            "required": true,
+            "description": "A metric key of the analytics catalogue (upper snake case, at most 64 characters); a malformed key is refused 400 and one outside the catalogue 404.",
+            "schema": {
+              "type": "string",
+              "pattern": "^[A-Z][A-Z0-9_]{0,63}$"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "description": "The client key of this mutation (FIX-API-003): a retry with the same key and body within 30 days replays the stored result; another body is refused 409.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DefineAnalyticsMetricRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Defined.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data",
+                    "meta"
+                  ],
+                  "additionalProperties": false,
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/AnalyticsMetricDefinitionResponse"
+                    },
+                    "meta": {
+                      "$ref": "#/components/schemas/ResponseMeta"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        },
+        "x-fixora-error-codes": [
+          "API_ACTOR_NOT_REGISTERED",
+          "API_BODY_INVALID_JSON",
+          "API_BODY_TOO_LARGE",
+          "API_REQUEST_TIMEOUT",
+          "API_UNSUPPORTED_MEDIA_TYPE",
+          "AUTH_AUTHORIZER_UNAVAILABLE",
+          "AUTH_CREDENTIAL_EXPIRED",
+          "AUTH_CREDENTIAL_INVALID",
+          "AUTH_FORBIDDEN",
+          "AUTH_MULTI_FACTOR_REQUIRED",
+          "AUTH_PROVIDER_UNAVAILABLE",
+          "AUTH_RECENT_SIGN_IN_REQUIRED",
+          "AUTH_REQUIRED",
+          "AUTH_SESSION_TOO_OLD",
+          "DATABASE_COMMIT_UNKNOWN",
+          "DATABASE_SERIALIZATION_FAILURE",
+          "DATABASE_STATEMENT_FAILED",
+          "DATABASE_UNAVAILABLE",
+          "IDEMPOTENCY_KEY_INVALID",
+          "IDEMPOTENCY_KEY_REQUIRED",
+          "IDEMPOTENCY_KEY_REUSED",
+          "IDEMPOTENCY_REQUEST_IN_PROGRESS",
+          "INTELLIGENCE_METRIC_NOT_IN_CATALOG",
+          "INTELLIGENCE_METRIC_UP_TO_DATE",
+          "INTELLIGENCE_REQUEST_INVALID",
+          "INTELLIGENCE_WRITE_CONFLICT",
+          "INTELLIGENCE_WRITE_REJECTED",
+          "INTERNAL_UNEXPECTED",
+          "VERSION_CONFLICT"
+        ]
+      }
+    },
+    "/api/v1/manage/analytics/projections/{projectionKey}": {
+      "get": {
+        "operationId": "getAnalyticsDashboardProjection",
+        "summary": "Read an analytics dashboard projection (staff, administrators only)",
+        "description": "GetDashboardProjection (FIX-INT-002 D-7; FIX-INT-003 D-7): a projection with its state and version, and, only while it is CURRENT (served_as_current), the values computed from it, newest period first, one page (limit 1 to 100, default 50). A projection that is PENDING, STALE or REBUILDING lists no value. Every count is withheld until the owner names the minimum group size (OD-W9-15). An unknown key is 404 INTELLIGENCE_EVENT_PROJECTION_NOT_FOUND. Read only. Staff route: two factors and the staff session. Permission analytics.read (platform_admin only).",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "projectionKey",
+            "in": "path",
+            "required": true,
+            "description": "A projection key (upper snake case, at most 64 characters); a malformed key is refused 400 and an unknown one 404.",
+            "schema": {
+              "type": "string",
+              "pattern": "^[A-Z][A-Z0-9_]{0,63}$"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "description": "The page size, 1 to 100; absent, 50.",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data",
+                    "meta"
+                  ],
+                  "additionalProperties": false,
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/AnalyticsDashboardProjectionResponse"
+                    },
+                    "meta": {
+                      "$ref": "#/components/schemas/ResponseMeta"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        },
+        "x-fixora-error-codes": [
+          "API_ACTOR_NOT_REGISTERED",
+          "API_REQUEST_TIMEOUT",
+          "AUTH_AUTHORIZER_UNAVAILABLE",
+          "AUTH_CREDENTIAL_EXPIRED",
+          "AUTH_CREDENTIAL_INVALID",
+          "AUTH_FORBIDDEN",
+          "AUTH_MULTI_FACTOR_REQUIRED",
+          "AUTH_PROVIDER_UNAVAILABLE",
+          "AUTH_REQUIRED",
+          "AUTH_SESSION_TOO_OLD",
+          "DATABASE_COMMIT_UNKNOWN",
+          "DATABASE_SERIALIZATION_FAILURE",
+          "DATABASE_STATEMENT_FAILED",
+          "DATABASE_UNAVAILABLE",
+          "INTELLIGENCE_EVENT_PROJECTION_NOT_FOUND",
+          "INTELLIGENCE_REQUEST_INVALID",
+          "INTERNAL_UNEXPECTED"
+        ]
+      }
+    },
+    "/api/v1/manage/analytics/projections/{projectionKey}/rebuild": {
+      "post": {
+        "operationId": "rebuildAnalyticsProjection",
+        "summary": "Start the rebuild of an analytics projection (privileged)",
+        "description": "RebuildProjection (FIX-INT-002 D-5; FIX-INT-003): under the version read, moves a CURRENT projection to STALE and then to REBUILDING, or a STALE one to REBUILDING, and in the same transaction deletes every analytics fact and metric value computed from it, so nothing of the old content is served while it is re-derived from the canonical events (the worker re-derives it: FIX-INT-004). A PENDING or REBUILDING projection is refused 409 INTELLIGENCE_INVALID_STATE_TRANSITION; a stale expected_version is VERSION_CONFLICT (409, details.current_version); an unknown key is 404. The reason is kept in the audit row only. Staff route: two factors and the staff session. Permission analytics-projection.rebuild (platform_admin only).",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "projectionKey",
+            "in": "path",
+            "required": true,
+            "description": "A projection key (upper snake case, at most 64 characters); a malformed key is refused 400 and an unknown one 404.",
+            "schema": {
+              "type": "string",
+              "pattern": "^[A-Z][A-Z0-9_]{0,63}$"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "description": "The client key of this mutation (FIX-API-003): a retry with the same key and body within 30 days replays the stored result; another body is refused 409.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RebuildAnalyticsProjectionRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The rebuild started.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data",
+                    "meta"
+                  ],
+                  "additionalProperties": false,
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/AnalyticsProjectionCommandResponse"
+                    },
+                    "meta": {
+                      "$ref": "#/components/schemas/ResponseMeta"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        },
+        "x-fixora-error-codes": [
+          "API_ACTOR_NOT_REGISTERED",
+          "API_BODY_INVALID_JSON",
+          "API_BODY_TOO_LARGE",
+          "API_REQUEST_TIMEOUT",
+          "API_UNSUPPORTED_MEDIA_TYPE",
+          "AUTH_AUTHORIZER_UNAVAILABLE",
+          "AUTH_CREDENTIAL_EXPIRED",
+          "AUTH_CREDENTIAL_INVALID",
+          "AUTH_FORBIDDEN",
+          "AUTH_MULTI_FACTOR_REQUIRED",
+          "AUTH_PROVIDER_UNAVAILABLE",
+          "AUTH_REQUIRED",
+          "AUTH_SESSION_TOO_OLD",
+          "DATABASE_COMMIT_UNKNOWN",
+          "DATABASE_SERIALIZATION_FAILURE",
+          "DATABASE_STATEMENT_FAILED",
+          "DATABASE_UNAVAILABLE",
+          "EXPECTED_VERSION_INVALID",
+          "EXPECTED_VERSION_REQUIRED",
+          "IDEMPOTENCY_KEY_INVALID",
+          "IDEMPOTENCY_KEY_REQUIRED",
+          "IDEMPOTENCY_KEY_REUSED",
+          "IDEMPOTENCY_REQUEST_IN_PROGRESS",
+          "INTELLIGENCE_EVENT_PROJECTION_NOT_FOUND",
+          "INTELLIGENCE_INVALID_STATE_TRANSITION",
+          "INTELLIGENCE_PROJECTION_NOT_REBUILDING",
+          "INTELLIGENCE_REQUEST_INVALID",
+          "INTELLIGENCE_WRITE_CONFLICT",
+          "INTELLIGENCE_WRITE_REJECTED",
+          "INTERNAL_UNEXPECTED",
+          "VERSION_CONFLICT"
+        ]
+      }
+    },
+    "/api/v1/manage/analytics/model-evaluations/{evaluationId}": {
+      "get": {
+        "operationId": "getModelEvaluation",
+        "summary": "Read a model evaluation (staff, administrators only)",
+        "description": "GetModelEvaluation (FIX-INT-002 D-6; OD-W9-14): one model evaluation as structured fields only: when consent was checked, the AI prediction (closed codes, a confidence from 0 to 1, the model, prompt and rule version ids) and the codes and instants of the human review, the technician confirmation and the final outcome, each null until recorded. Never the person, the diagnostic case id, a source event id, media or free text. Every read is audited. No route lists evaluations (a later Management row adds the list). An unknown id is 404 INTELLIGENCE_MODEL_EVALUATION_NOT_FOUND. Read only. Staff route: two factors and the staff session. Permission analytics-evaluation.read (platform_admin only).",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "evaluationId",
+            "in": "path",
+            "required": true,
+            "description": "The model evaluation id.",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data",
+                    "meta"
+                  ],
+                  "additionalProperties": false,
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/ModelEvaluationResponse"
+                    },
+                    "meta": {
+                      "$ref": "#/components/schemas/ResponseMeta"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        },
+        "x-fixora-error-codes": [
+          "API_ACTOR_NOT_REGISTERED",
+          "API_REQUEST_TIMEOUT",
+          "AUTH_AUTHORIZER_UNAVAILABLE",
+          "AUTH_CREDENTIAL_EXPIRED",
+          "AUTH_CREDENTIAL_INVALID",
+          "AUTH_FORBIDDEN",
+          "AUTH_MULTI_FACTOR_REQUIRED",
+          "AUTH_PROVIDER_UNAVAILABLE",
+          "AUTH_REQUIRED",
+          "AUTH_SESSION_TOO_OLD",
+          "DATABASE_COMMIT_UNKNOWN",
+          "DATABASE_SERIALIZATION_FAILURE",
+          "DATABASE_STATEMENT_FAILED",
+          "DATABASE_UNAVAILABLE",
+          "INTELLIGENCE_MODEL_EVALUATION_NOT_FOUND",
+          "INTELLIGENCE_REQUEST_INVALID",
+          "INTERNAL_UNEXPECTED"
+        ]
+      }
     }
   },
   "components": {
@@ -57346,6 +57989,692 @@
             "type": "string"
           },
           "state_changed_at": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "DefineAnalyticsMetricRequest": {
+        "description": "The next definition version of a catalogued metric, against the newest version read, with a reason kept in the audit row only (FIX-INT-002 D-4). The definition itself is the catalogue in code.",
+        "type": "object",
+        "required": [
+          "reason"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "expected_version": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 2147483646,
+            "description": "The newest defined version as read; absent only for the first version."
+          },
+          "reason": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 1000
+          }
+        }
+      },
+      "RebuildAnalyticsProjectionRequest": {
+        "description": "A projection rebuild at the version read, with a reason kept in the audit row only (FIX-INT-002 D-5).",
+        "type": "object",
+        "required": [
+          "expected_version",
+          "reason"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "expected_version": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "reason": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 1000
+          }
+        }
+      },
+      "AnalyticsDisplayedValue": {
+        "description": "A value as a staff read shows it (FIX-INT-002 D-6; OD-W9-15). status SHOWN carries numerator and denominator (null for a count) and no reason; status WITHHELD carries only its reason: no numerator, no denominator, no value. One flat object because the response checker implements no oneOf; the domain tests hold the two shapes apart.",
+        "type": "object",
+        "required": [
+          "status"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "status": {
+            "type": "string",
+            "enum": [
+              "SHOWN",
+              "WITHHELD"
+            ]
+          },
+          "numerator": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "SHOWN only. A WITHHELD value carries no numerator, no denominator and no other count or value."
+          },
+          "denominator": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 1,
+            "description": "SHOWN only (null for a count). A WITHHELD value carries no denominator."
+          },
+          "reason": {
+            "type": "string",
+            "enum": [
+              "MINIMUM_GROUP_SIZE_UNDECIDED",
+              "BELOW_MINIMUM_GROUP_SIZE",
+              "PROJECTION_NOT_CURRENT"
+            ],
+            "description": "WITHHELD only: why the value is withheld. A SHOWN value carries no reason."
+          }
+        }
+      },
+      "AnalyticsMetricVersion": {
+        "description": "One definition version of a metric: its value kind and the canonical event types it counts (FIX-INT-002 D-3).",
+        "type": "object",
+        "required": [
+          "definition_version",
+          "value_kind",
+          "defined_at",
+          "numerator_events",
+          "denominator_events"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "definition_version": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "value_kind": {
+            "type": "string",
+            "enum": [
+              "COUNT",
+              "RATIO"
+            ]
+          },
+          "defined_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "numerator_events": {
+            "type": "array",
+            "maxItems": 64,
+            "items": {
+              "$ref": "#/components/schemas/AnalyticsEventType"
+            }
+          },
+          "denominator_events": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "maxItems": 64,
+            "items": {
+              "$ref": "#/components/schemas/AnalyticsEventType"
+            }
+          }
+        }
+      },
+      "AnalyticsEventType": {
+        "description": "A canonical event type of the event registry.",
+        "type": "string",
+        "pattern": "^fixora\\.[a-z][a-z0-9_]*\\.[a-z][a-z0-9_]*$",
+        "maxLength": 128
+      },
+      "AnalyticsCode": {
+        "description": "A closed code (upper-case letters, digits and underscores).",
+        "type": "string",
+        "pattern": "^[A-Z][A-Z0-9_]{0,63}$"
+      },
+      "AnalyticsMetricDefinitionResponse": {
+        "description": "The definition version DefineMetric recorded (FIX-INT-002 D-4).",
+        "type": "object",
+        "required": [
+          "metric_definition"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "metric_definition": {
+            "type": "object",
+            "required": [
+              "id",
+              "metric_key",
+              "definition_version",
+              "value_kind",
+              "defined_at",
+              "numerator_events",
+              "denominator_events"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "id": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "metric_key": {
+                "$ref": "#/components/schemas/AnalyticsCode"
+              },
+              "definition_version": {
+                "type": "integer",
+                "minimum": 1
+              },
+              "value_kind": {
+                "type": "string",
+                "enum": [
+                  "COUNT",
+                  "RATIO"
+                ]
+              },
+              "defined_at": {
+                "type": "string",
+                "format": "date-time"
+              },
+              "numerator_events": {
+                "type": "array",
+                "maxItems": 64,
+                "items": {
+                  "$ref": "#/components/schemas/AnalyticsEventType"
+                }
+              },
+              "denominator_events": {
+                "type": [
+                  "array",
+                  "null"
+                ],
+                "maxItems": 64,
+                "items": {
+                  "$ref": "#/components/schemas/AnalyticsEventType"
+                }
+              }
+            }
+          }
+        }
+      },
+      "AnalyticsMetricValue": {
+        "description": "One stored value of a metric: its period, its market or service region (or neither; never finer), the projection it was computed from and that projection state, and the value as shown (FIX-INT-002 D-6, D-7).",
+        "type": "object",
+        "required": [
+          "period_start",
+          "period_end",
+          "market_id",
+          "service_region_id",
+          "computed_at",
+          "value",
+          "projection_key",
+          "projection_state"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "period_start": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "period_end": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "market_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "service_region_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "computed_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "value": {
+            "$ref": "#/components/schemas/AnalyticsDisplayedValue"
+          },
+          "projection_key": {
+            "$ref": "#/components/schemas/AnalyticsCode"
+          },
+          "projection_state": {
+            "type": "string",
+            "enum": [
+              "PENDING",
+              "CURRENT",
+              "STALE",
+              "REBUILDING"
+            ]
+          }
+        }
+      },
+      "AnalyticsMetricResponse": {
+        "description": "GetMetric (FIX-INT-002): a catalogued metric, its defined versions and one page of the values of one version. minimum_group_size is null while the owner has not named it (OD-W9-15: every value withheld).",
+        "type": "object",
+        "required": [
+          "metric_key",
+          "definition_version",
+          "value_kind",
+          "minimum_group_size",
+          "versions",
+          "values",
+          "has_more"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "metric_key": {
+            "$ref": "#/components/schemas/AnalyticsCode"
+          },
+          "definition_version": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "value_kind": {
+            "type": "string",
+            "enum": [
+              "COUNT",
+              "RATIO"
+            ]
+          },
+          "minimum_group_size": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 1
+          },
+          "versions": {
+            "type": "array",
+            "maxItems": 1000,
+            "items": {
+              "$ref": "#/components/schemas/AnalyticsMetricVersion"
+            }
+          },
+          "values": {
+            "type": "array",
+            "maxItems": 100,
+            "items": {
+              "$ref": "#/components/schemas/AnalyticsMetricValue"
+            }
+          },
+          "has_more": {
+            "type": "boolean"
+          }
+        }
+      },
+      "AnalyticsRegionDensity": {
+        "description": "One service region value of GetGeoDensity (FIX-INT-002 D-6): a stored value whose place is a service region.",
+        "type": "object",
+        "required": [
+          "period_start",
+          "period_end",
+          "market_id",
+          "service_region_id",
+          "computed_at",
+          "value",
+          "projection_key",
+          "projection_state"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "period_start": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "period_end": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "market_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "service_region_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "computed_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "value": {
+            "$ref": "#/components/schemas/AnalyticsDisplayedValue"
+          },
+          "projection_key": {
+            "$ref": "#/components/schemas/AnalyticsCode"
+          },
+          "projection_state": {
+            "type": "string",
+            "enum": [
+              "PENDING",
+              "CURRENT",
+              "STALE",
+              "REBUILDING"
+            ]
+          }
+        }
+      },
+      "AnalyticsGeoDensityResponse": {
+        "description": "GetGeoDensity (FIX-INT-002 D-6): one page of the values of one metric version per service region, never finer (OD-W9-15).",
+        "type": "object",
+        "required": [
+          "metric_key",
+          "definition_version",
+          "level",
+          "minimum_group_size",
+          "regions",
+          "has_more"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "metric_key": {
+            "$ref": "#/components/schemas/AnalyticsCode"
+          },
+          "definition_version": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "level": {
+            "type": "string",
+            "enum": [
+              "SERVICE_REGION"
+            ]
+          },
+          "minimum_group_size": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 1
+          },
+          "regions": {
+            "type": "array",
+            "maxItems": 100,
+            "items": {
+              "$ref": "#/components/schemas/AnalyticsRegionDensity"
+            }
+          },
+          "has_more": {
+            "type": "boolean"
+          }
+        }
+      },
+      "AnalyticsDashboardValue": {
+        "description": "One value of a dashboard projection: the metric and version it is a value of, its period and place, and the value as shown.",
+        "type": "object",
+        "required": [
+          "period_start",
+          "period_end",
+          "market_id",
+          "service_region_id",
+          "computed_at",
+          "value",
+          "metric_key",
+          "definition_version"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "period_start": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "period_end": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "market_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "service_region_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "computed_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "value": {
+            "$ref": "#/components/schemas/AnalyticsDisplayedValue"
+          },
+          "metric_key": {
+            "$ref": "#/components/schemas/AnalyticsCode"
+          },
+          "definition_version": {
+            "type": "integer",
+            "minimum": 1
+          }
+        }
+      },
+      "AnalyticsDashboardProjectionResponse": {
+        "description": "GetDashboardProjection (FIX-INT-002 D-7): a projection, its state and version, and its values only while it is CURRENT (served_as_current).",
+        "type": "object",
+        "required": [
+          "projection_key",
+          "state",
+          "served_as_current",
+          "state_changed_at",
+          "version",
+          "minimum_group_size",
+          "values",
+          "has_more"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "projection_key": {
+            "$ref": "#/components/schemas/AnalyticsCode"
+          },
+          "state": {
+            "type": "string",
+            "enum": [
+              "PENDING",
+              "CURRENT",
+              "STALE",
+              "REBUILDING"
+            ]
+          },
+          "served_as_current": {
+            "type": "boolean"
+          },
+          "state_changed_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "version": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "minimum_group_size": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 1
+          },
+          "values": {
+            "type": "array",
+            "maxItems": 100,
+            "items": {
+              "$ref": "#/components/schemas/AnalyticsDashboardValue"
+            }
+          },
+          "has_more": {
+            "type": "boolean"
+          }
+        }
+      },
+      "AnalyticsProjectionCommandResponse": {
+        "description": "RebuildProjection (FIX-INT-002 D-5): the projection as the command left it (REBUILDING).",
+        "type": "object",
+        "required": [
+          "projection"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "projection": {
+            "type": "object",
+            "required": [
+              "projection_key",
+              "state",
+              "version",
+              "state_changed_at"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "projection_key": {
+                "$ref": "#/components/schemas/AnalyticsCode"
+              },
+              "state": {
+                "type": "string",
+                "enum": [
+                  "PENDING",
+                  "CURRENT",
+                  "STALE",
+                  "REBUILDING"
+                ]
+              },
+              "version": {
+                "type": "integer",
+                "minimum": 1
+              },
+              "state_changed_at": {
+                "type": "string",
+                "format": "date-time"
+              }
+            }
+          }
+        }
+      },
+      "AnalyticsEvaluationStage": {
+        "description": "A later stage of a model evaluation: its closed code and instant.",
+        "type": [
+          "object",
+          "null"
+        ],
+        "required": [
+          "code",
+          "recorded_at"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "code": {
+            "$ref": "#/components/schemas/AnalyticsCode"
+          },
+          "recorded_at": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "ModelEvaluationResponse": {
+        "description": "GetModelEvaluation (FIX-INT-002 D-6; OD-W9-14): structured fields only; never the person, the diagnostic case id (a join key to one household's case), a source event id, media or free text.",
+        "type": "object",
+        "required": [
+          "id",
+          "consent_checked_at",
+          "prediction",
+          "human_review",
+          "technician_confirmation",
+          "final_outcome",
+          "created_at",
+          "updated_at"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "consent_checked_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "prediction": {
+            "type": "object",
+            "required": [
+              "outcome",
+              "classification",
+              "confidence",
+              "model_version_id",
+              "prompt_version_id",
+              "rule_version_id",
+              "predicted_at"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "outcome": {
+                "$ref": "#/components/schemas/AnalyticsCode"
+              },
+              "classification": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "pattern": "^[A-Z][A-Z0-9_]{0,63}$"
+              },
+              "confidence": {
+                "type": [
+                  "number",
+                  "null"
+                ],
+                "minimum": 0,
+                "maximum": 1
+              },
+              "model_version_id": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "format": "uuid"
+              },
+              "prompt_version_id": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "format": "uuid"
+              },
+              "rule_version_id": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "format": "uuid"
+              },
+              "predicted_at": {
+                "type": "string",
+                "format": "date-time"
+              }
+            }
+          },
+          "human_review": {
+            "$ref": "#/components/schemas/AnalyticsEvaluationStage"
+          },
+          "technician_confirmation": {
+            "$ref": "#/components/schemas/AnalyticsEvaluationStage"
+          },
+          "final_outcome": {
+            "$ref": "#/components/schemas/AnalyticsEvaluationStage"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "updated_at": {
             "type": "string",
             "format": "date-time"
           }
