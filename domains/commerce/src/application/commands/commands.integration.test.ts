@@ -639,9 +639,11 @@ describe('FIX-COM-002 Part 1: the payment commands', () => {
         values: { feeRateBps: 0 },
       });
       expect(await app.providerCalls.advance(followUpOf(asked))).toMatchObject({ kind: 'APPLIED' });
+      // FIX-COM-006 P2-D3: the provider is sent the same fee as the split, from the ask's version 3
       expect(fake.sentInputs('capture')[0]).toMatchObject({
         authorizationReference: 'pi_1',
         amount: usd(12_550n),
+        platformFee: usd(1_255n),
       });
       const now = await paymentOf(paymentId);
       expect(now.state).toBe('CAPTURED');

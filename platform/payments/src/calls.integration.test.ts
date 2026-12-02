@@ -127,7 +127,7 @@ describe('FIX-COM-006 provider-call record against a real PostgreSQL', () => {
     operationId: string = randomUUID(),
   ): PaymentCallRequest => ({
     operation: 'capture',
-    input: { operationId, authorizationReference: 'pi_1', amount },
+    input: { operationId, authorizationReference: 'pi_1', amount, platformFee: USD(0n) },
   });
   const answer = (providerReference: string, amount: bigint) =>
     succeed({

@@ -30,7 +30,7 @@ import {
 } from './calls.js';
 import { registerPaymentProviders } from './providers.js';
 import { observeProviderFact, readPayeeStatus } from './reads.js';
-import { MUTATING_OPERATIONS, type MutatingOperation } from './ports.js';
+import { type CaptureInput, MUTATING_OPERATIONS, type MutatingOperation } from './ports.js';
 import { COMPLETE_CALL_SQL, INSERT_CLAIM_SQL, LOCK_CALL_SQL, READ_CALL_SQL } from './sql.js';
 import {
   type ScriptedPaymentProvider,
@@ -113,7 +113,12 @@ function request(operation: MutatingOperation): PaymentCallRequest {
     case 'capture':
       return {
         operation,
-        input: { operationId, authorizationReference: 'pi_1', amount: USD(150n) },
+        input: {
+          operationId,
+          authorizationReference: 'pi_1',
+          amount: USD(150n),
+          platformFee: USD(22n),
+        },
       };
     case 'refund':
       return { operation, input: { operationId, captureReference: 'ch_1', amount: USD(50n) } };
@@ -262,6 +267,19 @@ describe('claim input', () => {
           input: { operationId: randomUUID(), captureReference: 'ch_1', amount: USD(0n) },
         },
       },
+      // FIX-COM-006 P2-D3 (ADR-0021 SC-3 item 3): a capture names its platform fee, within its amount
+      ...[undefined, null, 22, USD(-1n), USD(151n)].map((platformFee) => ({
+        provider: 'scripted',
+        call: {
+          operation: 'capture',
+          input: {
+            operationId: randomUUID(),
+            authorizationReference: 'pi_1',
+            amount: USD(150n),
+            ...(platformFee === undefined ? {} : { platformFee }),
+          },
+        },
+      })),
       // G-COM-002-1 (ADR-0021 SC-3 item 1): a customer is created on a named payee's account
       ...[undefined, '', 'acct 1'].map((payeeReference) => ({
         provider: 'scripted',
@@ -287,9 +305,16 @@ describe('claim input', () => {
       paymentCallFingerprint('scripted', {
         operation: 'capture',
         input: {
-          ...(call.input as { operationId: string; authorizationReference: string }),
+          ...(call.input as CaptureInput),
           amount: USD(151n),
         },
+      }),
+    ).not.toBe(same);
+    // FIX-COM-006 P2-D3: the platform fee is part of what a repeated claim must match
+    expect(
+      paymentCallFingerprint('scripted', {
+        operation: 'capture',
+        input: { ...(call.input as CaptureInput), platformFee: USD(23n) },
       }),
     ).not.toBe(same);
     expect(same).toMatch(/^[0-9a-f]{64}$/);

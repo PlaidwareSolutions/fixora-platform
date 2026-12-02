@@ -254,6 +254,20 @@ function checkRequest(provider: unknown, call: unknown, where: string): PaymentC
     if (!isMoney(amount) || amount.amountMinor < 1n) {
       throw new TypeError(`${where}: a money call asks for a positive Money amount`);
     }
+    // FIX-COM-006 P2-D3 (ADR-0021 SC-3 item 3): a capture carries Commerce's platform fee
+    if (call.operation === 'capture') {
+      const fee = call.input.platformFee;
+      if (
+        !isMoney(fee) ||
+        fee.currency !== amount.currency ||
+        fee.amountMinor < 0n ||
+        fee.amountMinor > amount.amountMinor
+      ) {
+        throw new TypeError(
+          `${where}: a capture names its platform fee, in the amount's currency, from zero to the amount`,
+        );
+      }
+    }
   }
   return call as unknown as PaymentCallRequest;
 }
