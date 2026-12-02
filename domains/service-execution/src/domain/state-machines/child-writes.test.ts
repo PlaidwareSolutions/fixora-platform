@@ -20,6 +20,7 @@ import {
   scopeChangeOptions,
   scopeCommandOptions,
   scopeDecisionOptions,
+  workTaskWriteOptions,
 } from './child-writes.js';
 import {
   CHANGE_ID,
@@ -872,6 +873,89 @@ describe('FIX-TECH-011 D-3: the parts read states what RecordInstalledPart accep
         [],
         confirmedScope(),
       ),
+    ).toThrow();
+  });
+});
+
+describe('FIX-TECH-022 D-3: the task read states what RecordWorkTask accepts, by its own rule', () => {
+  /** `prepareWorkTask` run here as the command runs it, under the given version id (the oracle). */
+  const accepted = (state: WorkOrderState, scope: ScopeHistory, versionId: string): boolean => {
+    try {
+      prepareWorkTask(workOrder(state), {
+        actor: TECH,
+        scopeVersionId: versionId,
+        description: 'x',
+        completedAt: T1,
+        scope,
+      });
+      return true;
+    } catch {
+      return false;
+    }
+  };
+  const scopes = [
+    draftScope(),
+    confirmedScope(),
+    withChange('PENDING'),
+    withChange('APPROVED'),
+    withChange('REJECTED'),
+  ];
+  const candidates = [V1, V2, V3];
+
+  test('the state cross-product: every state and scope answers without a defect, exactly as the command would', () => {
+    for (const state of WORK_ORDER_STATES) {
+      for (const scope of scopes) {
+        const options = workTaskWriteOptions(workOrder(state), scope);
+        // the command accepts some version id exactly when the read offers a task
+        const acceptedIds = candidates.filter((id) => accepted(state, scope, id));
+        expect(options.canRecord, state).toBe(acceptedIds.length > 0);
+        // and the version the read names is the one the command accepts, null when none
+        expect(options.scopeVersionId, state).toBe(options.canRecord ? acceptedIds[0] : null);
+        expect(acceptedIds.length, state).toBeLessThanOrEqual(1);
+      }
+    }
+    expect(
+      WORK_ORDER_STATES.filter(
+        (s) => workTaskWriteOptions(workOrder(s), confirmedScope()).canRecord,
+      ),
+    ).toEqual([...CHILD_WRITE_STATES.workTask]);
+  });
+
+  test('invariant 3: the version is the current customer-approved one (an approved change moves it)', () => {
+    expect(workTaskWriteOptions(workOrder('IN_PROGRESS'), confirmedScope())).toEqual({
+      canRecord: true,
+      scopeVersionId: V1,
+    });
+    expect(workTaskWriteOptions(workOrder('IN_PROGRESS'), withChange('APPROVED'))).toEqual({
+      canRecord: true,
+      scopeVersionId: V2,
+    });
+    expect(workTaskWriteOptions(workOrder('IN_PROGRESS'), withChange('REJECTED'))).toEqual({
+      canRecord: true,
+      scopeVersionId: V1,
+    });
+  });
+
+  test('no task and no version while nothing is approved, or outside IN_PROGRESS', () => {
+    expect(workTaskWriteOptions(workOrder('IN_PROGRESS'), draftScope())).toEqual({
+      canRecord: false,
+      scopeVersionId: null,
+    });
+    expect(workTaskWriteOptions(workOrder('COMPLETED'), confirmedScope())).toEqual({
+      canRecord: false,
+      scopeVersionId: null,
+    });
+  });
+
+  test('a defect propagates: a scope of another work order, a malformed work order', () => {
+    expect(() =>
+      workTaskWriteOptions(
+        workOrder('IN_PROGRESS'),
+        history([{ ...version(V1, 1, null), workOrderId: OTHER_WORK_ORDER_ID }]),
+      ),
+    ).toThrow();
+    expect(() =>
+      workTaskWriteOptions({ ...workOrder('IN_PROGRESS'), technicianId: 'x' }, confirmedScope()),
     ).toThrow();
   });
 });

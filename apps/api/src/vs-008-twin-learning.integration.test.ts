@@ -111,6 +111,8 @@ const OTHER_WORK_COMPLETED_CONSUMERS = [
   'commerce.work-completed',
   'engagement.work-completed',
   'fulfillment.work-completed',
+  // FIX-OPS-004 Part A2: the unified timeline's projection of the completion
+  'ops-timeline.service_execution.work_completed',
 ] as const;
 const WORKER_IDENTITY = {
   service_name: 'fixora-api',

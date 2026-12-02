@@ -33,6 +33,8 @@ const OPERATIONS_TABLES = [
   ['operations.runbook_references', 'operations-runbook-reference'],
   // FIX-OPS-004 Part A1 (migration 0104)
   ['operations.ops_case_signals', 'operations-case-signal'],
+  // FIX-OPS-004 Part A2 (migration 0122)
+  ['operations.timeline_entries', 'operations-timeline-entry'],
 ] as const;
 
 const intentId = randomUUID();

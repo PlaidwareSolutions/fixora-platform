@@ -341,6 +341,8 @@ export function serviceExecutionRoutes(options: ServiceExecutionRoutesOptions): 
         ['/findings', 'getTechnicianFindings', queries.getTechnicianFindings],
         // FIX-TECH-011 D-3: the installed parts and what RecordInstalledPart accepts now
         ['/parts', 'getInstalledPartsAsTechnician', queries.getInstalledParts],
+        // FIX-TECH-022 D-3: the work tasks and what RecordWorkTask accepts now
+        ['/tasks', 'getWorkTasksAsTechnician', queries.getWorkTasks],
         ['/evidence', 'getCompletionEvidence', queries.getCompletionEvidence],
       ] as const
     ).map(([suffix, operationId, query]) =>

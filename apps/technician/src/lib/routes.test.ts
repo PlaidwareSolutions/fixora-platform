@@ -6,6 +6,7 @@ import {
   findingsPath,
   evidencePath,
   partsPath,
+  tasksPath,
   scopeChangePath,
   scopePath,
   visitTimePath,
@@ -79,6 +80,16 @@ describe('partsPath (FIX-TECH-011 D-1): the same guard as the brief link', () =>
   it.each([['a\uD800'], ['..'], [''], [`${ID}/x`], ['<b>']])('%j: no link, no throw', (value) => {
     expect(() => partsPath(value)).not.toThrow();
     expect(partsPath(value)).toBeUndefined();
+  });
+});
+
+describe('tasksPath (FIX-TECH-022 D-1): the same guard as the brief link', () => {
+  it('a valid UUID gives the route', () => {
+    expect(tasksPath(ID)).toBe(`/jobs/${ID}/tasks`);
+  });
+  it.each([['a\uD800'], ['..'], [''], [`${ID}/x`], ['<b>']])('%j: no link, no throw', (value) => {
+    expect(() => tasksPath(value)).not.toThrow();
+    expect(tasksPath(value)).toBeUndefined();
   });
 });
 

@@ -17,6 +17,8 @@ import {
   type OperationsPermission,
   QUEUE_PAGE_DEFAULT,
   QUEUE_PAGE_LIMIT,
+  type SearchService,
+  TIMELINE_PAGE_LIMIT,
 } from '@fixora/domain-operations/application';
 import {
   type PermissionDefinition,
@@ -60,6 +62,12 @@ export interface OperationsRoutesOptions {
  * with no entry is refused.
  */
 export type ManualActionOwningPermissions = Readonly<Record<string, PermissionDefinition>>;
+
+/**
+ * FIX-OPSW-003 D-3 (OD-W8-19 A): the search port of one request, built by the composition module
+ * from each domain's own staff read and the caller's keys (`routes/index.ts`), for the same reason.
+ */
+export type OperationalSearchOf = (request: ApiRequest) => SearchService;
 
 /** Whether the session's sign-in is within the staff power-action window (ADR-0014 decision 2). */
 function signedInRecently(request: ApiRequest): boolean {
@@ -145,6 +153,14 @@ function pageLimit(value: string | null): number {
   return limit;
 }
 
+/** The timeline's `limit`: an integer from 1 to `TIMELINE_PAGE_LIMIT` (plan D-17). */
+function timelineLimit(value: string): number {
+  if (!/^[0-9]{1,2}$/.test(value)) throw requestInvalid(['limit']);
+  const limit = Number(value);
+  if (limit < 1 || limit > TIMELINE_PAGE_LIMIT) throw requestInvalid(['limit']);
+  return limit;
+}
+
 /** The versioned command's `expected_version`, validated by the pipeline (FIX-API-004). */
 function expectedVersionOf(request: ApiRequest): number {
   if (request.expectedVersion === undefined) throw requestInvalid(['expected_version']);
@@ -158,6 +174,7 @@ const accepted = (data: unknown): ApiResponse => ({ status: 202, data: data as J
 export function operationsRoutes(
   options: OperationsRoutesOptions,
   owningPermissions: ManualActionOwningPermissions,
+  searchOf: OperationalSearchOf,
 ): RouteDefinition[] {
   const { commands, queries } = options.application;
 
@@ -325,6 +342,44 @@ export function operationsRoutes(
         readQuery(request, []);
         return ok(await queries.getManualActionHistory(pathId(request, 'caseId', 'case_id')));
       },
+    }),
+    // FIX-OPS-004 Part A2 (plan D-17): the case subject's unified timeline, a projection
+    route({
+      method: 'GET',
+      path: '/cases/:caseId/timeline',
+      operationId: 'getOpsCaseTimeline',
+      permission: OPS_CASE_READ,
+      errors: [REQUEST_INVALID, CASE_NOT_FOUND],
+      handle: async (request) => {
+        readQuery(request, ['after', 'limit']);
+        const after = request.query.get('after');
+        const limit = request.query.get('limit');
+        return ok(
+          await queries.getUnifiedTimeline(pathId(request, 'caseId', 'case_id'), {
+            ...(after === null ? {} : { after: after.toLowerCase() }),
+            ...(limit === null ? {} : { limit: timelineLimit(limit) }),
+          }),
+        );
+      },
+    }),
+    // FIX-OPSW-003 D-1 to D-6: one search by a key the server allows; POST so the text is never in a
+    // URL or a request log line. Each kind is answered only to a holder of its own read key (D-4).
+    defineRoute({
+      method: 'POST',
+      path: `${API_PREFIX}/manage/ops/search`,
+      operationId: 'searchOperationalEntities',
+      auth: 'authenticated',
+      body: 'json',
+      access: staffAccess(Object.freeze({ permission: OPS_CASE_READ.permission })),
+      errors: [REQUEST_INVALID, error('OPERATIONS_SEARCH_KEY_REFUSED')],
+      handle: async (request) =>
+        ok(
+          await queries.searchOperationalEntities(
+            actingUser(request),
+            request.body,
+            searchOf(request),
+          ),
+        ),
     }),
     route({
       method: 'POST',
