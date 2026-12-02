@@ -10,6 +10,7 @@ export function inboxItem(id: string, over: Record<string, unknown> = {}): Recor
   return {
     id,
     notification_type: 'WORK_COMPLETED',
+    message_class: 'TRANSACTIONAL',
     topic: 'service_updates',
     related_record: { type: 'WORK_ORDER', id: REC },
     subject: 'Work completed',

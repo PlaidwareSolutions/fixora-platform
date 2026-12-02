@@ -55,6 +55,7 @@ The code tables are `domains/engagement/src/domain/state-machines/transitions.ts
 | `RETRYING` | `abandonRetry` | `FAILED_FINAL` | Section 5 branch; invariants 2 and 6 (D-7, D-10) |
 | `RETRYING` | `resendNotification` | `SENT` | Amendment 2026-11-24 (D-3); invariants 2 and 4 |
 | `FAILED` | `failNotification` | `FAILED_FINAL` | Amendment 2026-11-24 (D-3); invariant 6 (D-10) |
+| `QUEUED` | `refusePromotional` | `FAILED_FINAL` | Amendment 2026-12-02 (FIX-ENG-007 D-7): promotional notices only, not escalated (D-8) |
 
 `DELIVERED` and `FAILED_FINAL` are terminal. `CREATED` is the initial state (the insert's default).
 

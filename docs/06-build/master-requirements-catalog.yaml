@@ -1260,6 +1260,15 @@ requirements:
   deps: 'FIX-OPS-002, FIX-OPS-004, FIX-ID-005, FIX-RISK-002, FIX-SEC-004'
   priority: P0
   status: PLANNED
+- id: FIX-OPS-006
+  title: 'Operations: manual actions with recorded input'
+  category: Domain
+  wave: 8
+  owner: operations
+  clients: Operations
+  deps: 'FIX-OPS-002, FIX-OPS-003, FIX-OPS-004, FIX-OPS-005, FIX-OPSW-011, FIX-FUL-005, FIX-FUL-008, FIX-SUP-004, FIX-SUP-007, FIX-ENG-004'
+  priority: P0
+  status: PLANNED
 - id: FIX-INT-001
   title: 'Intelligence Platform: schema, aggregate and repository foundation'
   category: Domain
@@ -1437,7 +1446,7 @@ requirements:
   wave: 8
   owner: operations
   clients: Operations
-  deps: 'FIX-OPS-001, FIX-OPS-002, FIX-OPS-003, FIX-OPS-004, FIX-OPS-005, FIX-OPSW-002, FIX-OPSW-006, FIX-OPSW-010, FIX-OPSW-011, FIX-SEC-005'
+  deps: 'FIX-OPS-001, FIX-OPS-002, FIX-OPS-003, FIX-OPS-004, FIX-OPS-005, FIX-OPSW-002, FIX-OPSW-006, FIX-OPSW-010, FIX-OPSW-011, FIX-OPS-006, FIX-SEC-005'
   priority: P0
   status: PLANNED
 - id: FIX-VS-010

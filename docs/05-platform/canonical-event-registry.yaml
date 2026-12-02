@@ -715,10 +715,22 @@ events:
   owner: engagement
   version: 1
   classification: business_fact
+# FIX-ENG-007 (plan D-6): version 2 adds the message class and the campaign send settlement
+- constant: NOTIFICATION_DELIVERED
+  event_type: fixora.engagement.notification_delivered
+  owner: engagement
+  version: 2
+  classification: business_fact
 - constant: NOTIFICATION_FAILED
   event_type: fixora.engagement.notification_failed
   owner: engagement
   version: 1
+  classification: business_fact
+# FIX-ENG-007 (plan D-6): version 2 adds the message class and the campaign send settlement
+- constant: NOTIFICATION_FAILED
+  event_type: fixora.engagement.notification_failed
+  owner: engagement
+  version: 2
   classification: business_fact
 - constant: MESSAGE_SENT
   event_type: fixora.engagement.message_sent

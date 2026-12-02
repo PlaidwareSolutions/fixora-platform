@@ -1666,6 +1666,18 @@
       "retention_class": "delivered-outbox-event"
     },
     {
+      "constant": "NOTIFICATION_DELIVERED",
+      "event_type": "fixora.engagement.notification_delivered",
+      "owner": "engagement",
+      "version": 2,
+      "classification": "business_fact",
+      "status": "registered",
+      "payload_schema": "engagement/notification_delivered.v2.schema.json",
+      "examples": "engagement/notification_delivered.v2.examples.json",
+      "pii_classification": "INTERNAL",
+      "retention_class": "delivered-outbox-event"
+    },
+    {
       "constant": "NOTIFICATION_FAILED",
       "event_type": "fixora.engagement.notification_failed",
       "owner": "engagement",
@@ -1674,6 +1686,18 @@
       "status": "registered",
       "payload_schema": "engagement/notification_failed.v1.schema.json",
       "examples": "engagement/notification_failed.v1.examples.json",
+      "pii_classification": "INTERNAL",
+      "retention_class": "delivered-outbox-event"
+    },
+    {
+      "constant": "NOTIFICATION_FAILED",
+      "event_type": "fixora.engagement.notification_failed",
+      "owner": "engagement",
+      "version": 2,
+      "classification": "business_fact",
+      "status": "registered",
+      "payload_schema": "engagement/notification_failed.v2.schema.json",
+      "examples": "engagement/notification_failed.v2.examples.json",
       "pii_classification": "INTERNAL",
       "retention_class": "delivered-outbox-event"
     },

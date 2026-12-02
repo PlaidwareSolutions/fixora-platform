@@ -192,6 +192,8 @@ describe('source scans', () => {
         'lib/review/review-api.ts:routeHeldCaseToReview',
         'lib/review/review-api.ts:startHumanReview',
         ...credentials,
+        // FIX-OPSW-006 Part 2: the dispatch case link, one command
+        'lib/dispatch/case-link.ts:createOpsCase',
         ...dispatch,
         ...queues,
         ...cases,

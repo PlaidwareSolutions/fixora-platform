@@ -47,6 +47,8 @@ export const FORWARDED_OPERATION_IDS = Object.freeze([
   'escalateManualDispatch',
   'assignTechnician',
   'takeOverServiceRequest',
+  // FIX-OPSW-006 Part 2: the dispatch case link (Operations staff route)
+  'createOpsCase',
   // FIX-OPSW-002: the Operations queues and the take (Operations staff routes)
   'listOpsQueues',
   'listOpsQueueCases',
