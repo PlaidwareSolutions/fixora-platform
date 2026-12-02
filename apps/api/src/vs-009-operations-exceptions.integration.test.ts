@@ -34,7 +34,7 @@ import { type Company, SupplyWorld } from './test-support/supply-world.js';
 import { type WorkerProcess, createWorkerProcess } from './test-support/worker-process.js';
 
 /**
- * FIX-VS-009 Part 1, step 1a (plan `docs/implementation/FIX-VS-009-plan.md`, sections 3 and 6): the
+ * FIX-VS-009 Part 1, steps 1a and 1b (plan `docs/implementation/FIX-VS-009-plan.md`, sections 3 and 6): the
  * server-side proof that a failure in another domain reaches a person in Operations, once, and that
  * a manual action the owning domain refuses (or that never answers) leaves the owning record as it
  * was and is visible on the case.
@@ -49,7 +49,11 @@ import { type WorkerProcess, createWorkerProcess } from './test-support/worker-p
  * over a real PostgreSQL and Redis: its dispatcher, BullMQ, consumer runner and the Operations case
  * intake. Then the hostile paths: redelivery (a new job; the processed marker lost), a second failure
  * of the same subject, a takeover Fulfillment refuses, a takeover port that never answers, and the
- * actors who must not reach the cases. The resolution legs (D-8, D-9) are step 1b.
+ * actors who must not reach the cases. Step 1b (D-8, D-9, after FIX-OPS-006): a credential decision
+ * proposed on a version the credential has since left is Supply's refusal; each case is resolved by
+ * the ops agent, the dispatch and credential cases through a manual action with recorded input run
+ * by the owning command (`DISPATCH_ASSIGN`, `CREDENTIAL_VERIFY`), the notification-failure case with
+ * a note and no action (G-OPS-006-1: no re-send kind).
  *
  * Fixture data only: policy versions authored through Trust & Risk's own commands by two staff
  * members, opaque codes, the fixture ZIP and address, synthetic people. Needs `pnpm build` (the
@@ -144,7 +148,7 @@ interface ActionView {
   target_id: string;
 }
 
-describe('FIX-VS-009 part 1a: operations exception intake, refused and timed-out actions (server side)', () => {
+describe('FIX-VS-009 part 1: operations exception intake, refused, timed-out and resolving actions (server side)', () => {
   let api: IdentityApi | undefined;
   let worker: WorkerProcess | undefined;
   const a = (): IdentityApi => {
@@ -580,6 +584,13 @@ describe('FIX-VS-009 part 1a: operations exception intake, refused and timed-out
   let refusedActionId = '';
   let timedOutActionId = '';
   let staleActionId = '';
+  // step 1b (plan D-8, D-9)
+  let tradeId = '';
+  let eligibleTechnicianId = '';
+  let assignActionId = '';
+  let thirdCredentialId = '';
+  let conflictActionId = '';
+  let verifyActionId = '';
 
   /** The ops agent finds the case of a kind about a subject through the queue routes (the queue it was routed to). */
   async function caseInQueue(
@@ -744,6 +755,107 @@ describe('FIX-VS-009 part 1a: operations exception intake, refused and timed-out
     expect(view.state).toBe('AUTHORIZED');
     return view;
   }
+  /** Propose a manual action on a case and authorize it, both through the ops agent's session. */
+  async function proposeAndAuthorize(
+    kind: Kind,
+    stepName: string,
+    body: {
+      action_kind: string;
+      target_type: string;
+      target_id: string;
+      reason_code: string;
+      input: Record<string, unknown>;
+    },
+  ): Promise<ActionView & { recorded_input?: unknown }> {
+    const found = caseOf(kind);
+    const proposed = await act(
+      `ops agent proposes ${body.action_kind} (${stepName})`,
+      opsAgent,
+      'proposeOpsManualAction',
+      'POST',
+      `${M}/cases/${found.id}/manual-actions`,
+      { ...body, expected_version: found.version },
+    );
+    ok(proposed, 201);
+    found.version = (proposed.data.case as { version: number }).version;
+    const action = proposed.data.manual_action as ActionView & { recorded_input?: unknown };
+    expect(action).toMatchObject({ state: 'PROPOSED', recorded_input: body.input });
+    const authorized = await act(
+      `ops agent authorizes ${body.action_kind} (${stepName})`,
+      opsAgent,
+      'authorizeOpsManualAction',
+      'POST',
+      `${M}/manual-actions/${action.id}/authorization`,
+      { expected_version: action.version },
+    );
+    ok(authorized);
+    const view = authorized.data.manual_action as ActionView & { recorded_input?: unknown };
+    expect(view.state).toBe('AUTHORIZED');
+    return view;
+  }
+
+  /** The ops agent executes an authorized action; resolves once the after-commit step recorded its answer. */
+  async function execute(stepName: string, action: ActionView) {
+    const executed = await act(
+      `ops agent executes ${action.action_kind} (${stepName})`,
+      opsAgent,
+      'executeOpsManualAction',
+      'POST',
+      `${M}/manual-actions/${action.id}/execution`,
+      { expected_version: action.version },
+    );
+    ok(executed, 202);
+    const row = await settled(action.id);
+    note(
+      `${action.action_kind} answered (${stepName})`,
+      'operations (after commit)',
+      `${action.action_kind} port`,
+      `${String(row?.state)} ${String(row?.outcome_code)}`,
+      correlationOf(executed),
+    );
+    return { row, correlationId: correlationOf(executed) };
+  }
+
+  /** The ops agent reads the case for its version, then resolves it. */
+  async function resolveCase(kind: Kind): Promise<void> {
+    const found = caseOf(kind);
+    const read = await act(
+      `ops agent reads the ${kind} case`,
+      opsAgent,
+      'getOpsCase',
+      'GET',
+      `${M}/cases/${found.id}`,
+    );
+    ok(read);
+    found.version = (read.data.case as CaseView).version;
+    const resolved = await act(
+      `ops agent resolves the ${kind} case`,
+      opsAgent,
+      'resolveOpsCase',
+      'POST',
+      `${M}/cases/${found.id}/resolution`,
+      { expected_version: found.version },
+      (r) => `case ${String((r.data.case as { state?: string } | undefined)?.state)}`,
+    );
+    ok(resolved);
+    const view = resolved.data.case as CaseView;
+    expect(view.state).toBe('RESOLVED');
+    found.version = view.version;
+    const audit = (await caseTrail(found.id)).filter(
+      (r) => r.action === 'operations.case.resolved',
+    );
+    expect(audit.map((r) => [r.actor_id, r.correlation_id])).toEqual([
+      [opsAgent.userId, correlationOf(resolved)],
+    ]);
+  }
+
+  /** The owning domain's audit rows of an action's call: one row of `action` about `resourceId`, by the ops agent. */
+  const owningAudit = (action: string, resourceId: string) =>
+    sql<{ actor_id: string; correlation_id: string }>(
+      'SELECT actor_id, correlation_id FROM platform.audit_events WHERE action = $1 AND resource_id = $2 ORDER BY occurred_at, audit_id',
+      [action, resourceId],
+    );
+
   const logged = (message: string) => a().sink.records.filter((r) => r.message === message).length;
 
   beforeAll(async () => {
@@ -808,10 +920,11 @@ describe('FIX-VS-009 part 1a: operations exception intake, refused and timed-out
       eligibilityFindingMaxAgeSeconds: 300,
     });
     // the trade catalogue: reference data no route creates (as the TECH-003 seed)
-    await sql(
+    const trade = await sql<{ id: string }>(
       `INSERT INTO supply.trades (trade_code) VALUES ('PLUMBING')
          ON CONFLICT (trade_code) DO UPDATE SET trade_code = EXCLUDED.trade_code RETURNING id`,
     );
+    tradeId = trade[0]?.id ?? '';
     bookingCaseId = (await publishedCase(a(), diagnosis, undefined, 'PLUMBING')).caseId;
     note(
       'reviewer concludes the booking case with a result',
@@ -1439,8 +1552,328 @@ describe('FIX-VS-009 part 1a: operations exception intake, refused and timed-out
   }, 120_000);
 
   // =================================================================================================
-  test('9. evidence: every step has a correlation id in the API request log; each case audit trail matches its commands; the record is written', async () => {
-    scenario = '9 evidence';
+  test('9. D-9 dispatch resolution: an eligible technician through the real Supply routes, DISPATCH_ASSIGN proposed, authorized and executed: SUCCEEDED, the request assigned once through Fulfillment, the case resolved', async () => {
+    scenario = '9 dispatch resolution';
+    // the world changes through the real Supply routes: the skill, a technician walked to ACTIVE,
+    // the company's zone covering the fixture ZIP, the technician's own availability
+    const skill = await act(
+      'platform admin creates the plumbing skill',
+      platformAdmin,
+      'createSkill',
+      'POST',
+      `/manage/trades/${tradeId}/skills`,
+      { skill_code: 'PLUMBING_GENERAL' },
+    );
+    ok(skill, 201);
+    const skillId = String(skill.data.id ?? skill.data.skill_id);
+    const control = a().supply.control;
+    control.requirements = { codes: ['FIXTURE_CODE_ALPHA'] };
+    const ref = await world.technicianAt(company, 'ACTIVE');
+    control.requirements = 'real';
+    note(
+      'a technician walked to ACTIVE through the onboarding routes',
+      'contractor admin, technician, platform admin',
+      'technicianAt',
+      'ACTIVE',
+    );
+    if (ref.person === undefined) throw new Error('no technician person');
+    eligibleTechnicianId = ref.id;
+    const eligible: Who = {
+      name: 'eligible technician',
+      principal: ref.person.principal,
+      userId: ref.person.userId,
+    };
+    const revised = await act(
+      'platform admin gives the technician the plumbing skill',
+      platformAdmin,
+      'reviseTechnicianSkills',
+      'POST',
+      `/manage/technicians/${ref.id}/skills`,
+      {
+        expected_version: ref.version,
+        skill_ids: [skillId],
+        reason_code: 'SKILL_EVIDENCE_REVIEWED',
+      },
+    );
+    ok(revised);
+    const zones = await act(
+      'contractor admin reads the service zones',
+      contractorAdmin,
+      'getContractorServiceZones',
+      'GET',
+      `/contractors/${company.id}/service-zones`,
+    );
+    ok(zones);
+    const region = randomUUID();
+    control.regions.add(region);
+    ok(
+      await act(
+        'contractor admin extends the zones to the fixture ZIP',
+        contractorAdmin,
+        'setContractorServiceZones',
+        'POST',
+        `/contractors/${company.id}/service-zones`,
+        {
+          expected_version: zones.data.version,
+          zones: [{ service_region_id: region, postal_code: ZIP_COVERED }],
+        },
+      ),
+    );
+    const slot = await act(
+      'contractor admin reads the technician',
+      contractorAdmin,
+      'getTechnician',
+      'GET',
+      `/technicians/${ref.id}`,
+    );
+    ok(slot);
+    ok(
+      await act(
+        'technician sets their availability',
+        eligible,
+        'setMyAvailability',
+        'POST',
+        `/technicians/${ref.id}/my-availability`,
+        {
+          expected_version: slot.data.version,
+          windows: [
+            {
+              starts_at: new Date(Date.now() - DAY).toISOString(),
+              ends_at: new Date(Date.now() + 30 * DAY).toISOString(),
+            },
+          ],
+        },
+      ),
+    );
+    // the earlier legs' request: still MANUAL_DISPATCH, nothing assigned
+    expect(
+      (
+        await sql<{ state: string }>(
+          'SELECT state FROM fulfillment.service_requests WHERE id = $1',
+          [requestId],
+        )
+      )[0]?.state,
+    ).toBe('MANUAL_DISPATCH');
+    const assignedBefore = await eventsOf(
+      'fixora.marketplace_fulfillment.technician_assigned',
+      'service_request_id',
+      requestId,
+    );
+    expect(assignedBefore).toEqual([]);
+    const action = await proposeAndAuthorize('DISPATCH', 'resolution', {
+      action_kind: 'DISPATCH_ASSIGN',
+      target_type: 'SERVICE_REQUEST',
+      target_id: requestId,
+      reason_code: 'NO_ELIGIBLE_TECHNICIAN',
+      input: { assignee_technician_id: eligibleTechnicianId },
+    });
+    assignActionId = action.id;
+    const { row } = await execute('resolution', action);
+    expect(row).toMatchObject({ state: 'SUCCEEDED', outcome_code: 'APPLIED' });
+    // Fulfillment's own command assigned the recorded technician: one assignment, one event, its audit
+    expect(
+      (
+        await sql<{ state: string }>(
+          'SELECT state FROM fulfillment.service_requests WHERE id = $1',
+          [requestId],
+        )
+      )[0]?.state,
+    ).toBe('ASSIGNED');
+    expect(
+      await sql('SELECT technician_id FROM fulfillment.assignments WHERE service_request_id = $1', [
+        requestId,
+      ]),
+    ).toEqual([{ technician_id: eligibleTechnicianId }]);
+    const assigned = await eventsOf(
+      'fixora.marketplace_fulfillment.technician_assigned',
+      'service_request_id',
+      requestId,
+    );
+    expect(assigned, 'TECHNICIAN_ASSIGNED once').toHaveLength(1);
+    expect(assigned[0]?.payload_json).toMatchObject({ technician_id: eligibleTechnicianId });
+    const owning = await owningAudit('service_request.assign', requestId);
+    expect(owning.map((r) => r.actor_id)).toEqual([opsAgent.userId]);
+    expect(assigned[0]?.correlation_id).toBe(owning[0]?.correlation_id);
+    const attempts = await sql<{
+      mode: string;
+      outcome_code: string;
+      actor_user_id: string | null;
+    }>(
+      'SELECT mode, outcome_code, actor_user_id FROM fulfillment.dispatch_attempts WHERE service_request_id = $1 ORDER BY attempt_number',
+      [requestId],
+    );
+    expect(attempts.at(-1)).toEqual({
+      mode: 'MANUAL',
+      outcome_code: 'MANUAL_ASSIGNED',
+      actor_user_id: opsAgent.userId,
+    });
+    // audited in Operations too
+    expect(await actionTrail(action.id)).toEqual([
+      'operations.manual-action.proposed',
+      'operations.manual-action.authorized',
+      'operations.manual-action.execution-started',
+      'operations.manual-action.succeeded',
+    ]);
+    await resolveCase('DISPATCH');
+  }, 180_000);
+
+  // =================================================================================================
+  test('10. D-8 and D-9 credential: a decision proposed on a version the credential has since left is REJECTED with the owning code and changes nothing; then CREDENTIAL_VERIFY at the current version SUCCEEDS through Supply; the case resolved', async () => {
+    scenario = '10 credential resolution';
+    const credential = await submittedCredential();
+    thirdCredentialId = credential.id;
+    // D-8: the decision recorded at the submitted version, authorized ...
+    const stale = await proposeAndAuthorize('CREDENTIAL', 'proposed on the submitted version', {
+      action_kind: 'CREDENTIAL_VERIFY',
+      target_type: 'CREDENTIAL',
+      target_id: credential.id,
+      reason_code: 'EVIDENCE_REVIEWED',
+      input: { credential_version: credential.version },
+    });
+    conflictActionId = stale.id;
+    // ... then the credential moves through Supply's own route
+    const started = await act(
+      'ops agent starts the verification (the credential moves)',
+      opsAgent,
+      'startCredentialVerification',
+      'POST',
+      `/manage/credentials/${credential.id}/start-verification`,
+      { expected_version: credential.version },
+    );
+    ok(started);
+    const movedVersion = started.data.version as number;
+    expect(movedVersion).toBeGreaterThan(credential.version);
+    const moved = await world.fingerprint({ credentials: [credential.id] });
+    const { row } = await execute('the credential moved', stale);
+    expect(row?.state).toBe('REJECTED');
+    expect(row?.outcome_code).toBe('VERSION_CONFLICT');
+    expect(await world.fingerprint({ credentials: [credential.id] })).toBe(moved);
+    expect(
+      await eventsOf(
+        'fixora.marketplace_supply.credential_verified',
+        'credential_id',
+        credential.id,
+      ),
+    ).toEqual([]);
+    expect(await owningAudit('credential.verify', credential.id)).toEqual([]);
+    expect(await actionTrail(stale.id)).toEqual([
+      'operations.manual-action.proposed',
+      'operations.manual-action.authorized',
+      'operations.manual-action.execution-started',
+      'operations.manual-action.rejected',
+    ]);
+    // D-9: the decision at the version the credential holds now
+    const action = await proposeAndAuthorize('CREDENTIAL', 'resolution', {
+      action_kind: 'CREDENTIAL_VERIFY',
+      target_type: 'CREDENTIAL',
+      target_id: credential.id,
+      reason_code: 'EVIDENCE_REVIEWED',
+      input: { credential_version: movedVersion },
+    });
+    verifyActionId = action.id;
+    const done = await execute('resolution', action);
+    expect(done.row).toMatchObject({ state: 'SUCCEEDED', outcome_code: 'APPLIED' });
+    expect(
+      (
+        await sql<{ status: string }>('SELECT status FROM supply.credentials WHERE id = $1', [
+          credential.id,
+        ])
+      )[0]?.status,
+    ).toBe('VERIFIED');
+    const verified = await eventsOf(
+      'fixora.marketplace_supply.credential_verified',
+      'credential_id',
+      credential.id,
+    );
+    expect(verified, 'CREDENTIAL_VERIFIED once').toHaveLength(1);
+    const owning = await owningAudit('credential.verify', credential.id);
+    expect(owning.map((r) => r.actor_id)).toEqual([opsAgent.userId]);
+    expect(verified[0]?.correlation_id).toBe(owning[0]?.correlation_id);
+    expect(await actionTrail(action.id)).toEqual([
+      'operations.manual-action.proposed',
+      'operations.manual-action.authorized',
+      'operations.manual-action.execution-started',
+      'operations.manual-action.succeeded',
+    ]);
+    // the verification opened no case and added no signal: the case holds its two rejections
+    expect(await signalsOf(caseOf('CREDENTIAL').id)).toHaveLength(2);
+    const history = await act(
+      'ops agent reads the CREDENTIAL case manual-action history',
+      opsAgent,
+      'getOpsCaseManualActions',
+      'GET',
+      `${M}/cases/${caseOf('CREDENTIAL').id}/manual-actions`,
+    );
+    ok(history);
+    expect(
+      Object.fromEntries(
+        (history.data.manual_actions as ActionView[]).map((v) => [v.id, [v.state, v.outcome_code]]),
+      ),
+    ).toEqual({
+      [stale.id]: ['REJECTED', 'VERSION_CONFLICT'],
+      [action.id]: ['SUCCEEDED', 'APPLIED'],
+    });
+    await resolveCase('CREDENTIAL');
+  }, 180_000);
+
+  // =================================================================================================
+  test('11. D-9 notification failure: no re-send kind exists (G-OPS-006-1); the person records what was done and resolves the case with no action; the notice stays FAILED_FINAL', async () => {
+    scenario = '11 notification resolution';
+    const found = caseOf('NOTIFICATION_FAILURE');
+    const read = await act(
+      'ops agent reads the NOTIFICATION_FAILURE case',
+      opsAgent,
+      'getOpsCase',
+      'GET',
+      `${M}/cases/${found.id}`,
+    );
+    ok(read);
+    found.version = (read.data.case as CaseView).version;
+    const noted = await act(
+      'ops agent records what was done',
+      opsAgent,
+      'addOpsCaseNote',
+      'POST',
+      `${M}/cases/${found.id}/notes`,
+      {
+        expected_version: found.version,
+        body_text:
+          'VS009 fixture note: the homeowner reads the result on the result screen; no resend (OD-W7-19).',
+      },
+    );
+    ok(noted);
+    found.version = (noted.data.case as CaseView).version;
+    await resolveCase('NOTIFICATION_FAILURE');
+    const history = await act(
+      'ops agent reads the NOTIFICATION_FAILURE case manual-action history',
+      opsAgent,
+      'getOpsCaseManualActions',
+      'GET',
+      `${M}/cases/${found.id}/manual-actions`,
+    );
+    ok(history);
+    expect(history.data.manual_actions).toEqual([]);
+    expect(
+      await sql('SELECT id FROM operations.manual_actions WHERE ops_case_id = $1', [found.id]),
+    ).toEqual([]);
+    expect(
+      (
+        await sql<{ state: string }>('SELECT state FROM engagement.notifications WHERE id = $1', [
+          failedNoticeId,
+        ])
+      )[0]?.state,
+    ).toBe('FAILED_FINAL');
+    expect(
+      await sql<{ n: number }>(
+        'SELECT count(*)::int AS n FROM engagement.delivery_attempts WHERE notification_id = $1',
+        [failedNoticeId],
+      ),
+    ).toEqual([{ n: 1 }]);
+  }, 120_000);
+
+  // =================================================================================================
+  test('12. evidence: every step has a correlation id in the API request log; each case audit trail matches its commands; the record is written', async () => {
+    scenario = '12 evidence';
     const lines = requestLines(a().sink);
     const calls = evidence.filter((e) => e.status !== null);
     expect(calls.length).toBeGreaterThan(40);
@@ -1480,11 +1913,17 @@ describe('FIX-VS-009 part 1a: operations exception intake, refused and timed-out
         ].sort(),
       );
       expect(people.filter((x) => x === 'operations.case.assigned')).toHaveLength(1);
+      expect(people.filter((x) => x === 'operations.case.resolved')).toHaveLength(1);
       expect(new Set(people), `${kind}: the ops agent's actions on the case`).toEqual(
-        new Set(['operations.case.viewed', 'operations.case.assigned']),
+        new Set([
+          'operations.case.viewed',
+          'operations.case.assigned',
+          'operations.case.resolved',
+          ...(kind === 'NOTIFICATION_FAILURE' ? ['operations.case.note-added'] : []),
+        ]),
       );
     }
-    // the DISPATCH case's three actions: each trail is the commands run on it, by the ops agent
+    // every action of the slice: each trail is the commands run on it, by the ops agent
     const done = [
       'operations.manual-action.proposed',
       'operations.manual-action.authorized',
@@ -1494,6 +1933,9 @@ describe('FIX-VS-009 part 1a: operations exception intake, refused and timed-out
       [refusedActionId, [...done, 'operations.manual-action.rejected']],
       [timedOutActionId, done],
       [staleActionId, [...done, 'operations.manual-action.rejected']],
+      [assignActionId, [...done, 'operations.manual-action.succeeded']],
+      [conflictActionId, [...done, 'operations.manual-action.rejected']],
+      [verifyActionId, [...done, 'operations.manual-action.succeeded']],
     ] as const) {
       expect(await actionTrail(id)).toEqual(expected);
       const actors = await sql<{ actor_id: string }>(
@@ -1502,8 +1944,9 @@ describe('FIX-VS-009 part 1a: operations exception intake, refused and timed-out
       );
       expect(actors.map((r) => r.actor_id)).toEqual([opsAgent.userId]);
     }
-    // the credentials' trails: submitted by the contractor admin, reviewed and rejected by the ops agent
-    for (const id of [firstCredentialId, secondCredentialId]) {
+    // the credentials' trails: submitted by the contractor admin, then reviewed by the ops agent (two
+    // rejected through the routes, the third verified through the manual action)
+    for (const id of [firstCredentialId, secondCredentialId, thirdCredentialId]) {
       const rows = await sql<{ action: string; actor_id: string }>(
         'SELECT action, actor_id FROM platform.audit_events WHERE resource_id = $1 ORDER BY occurred_at, audit_id',
         [id],
@@ -1539,7 +1982,7 @@ describe('FIX-VS-009 part 1a: operations exception intake, refused and timed-out
         `${String(e.n).padStart(3)} | ${e.scenario} | ${e.step} | ${e.actor} | ${e.operation} | ${String(e.status ?? '-')}${e.code === null ? '' : ` ${e.code}`} | ${e.outcome} | ${e.at} | ${e.correlation_id ?? '-'}`,
     );
     process.stdout.write(
-      `FIX-VS-009 part 1a evidence (${String(evidence.length)} steps)\n${table.join('\n')}\n`,
+      `FIX-VS-009 part 1 evidence (${String(evidence.length)} steps)\n${table.join('\n')}\n`,
     );
     expect(new Set(evidence.map((e) => e.n)).size).toBe(evidence.length);
     // the completion record's table: one JSON line per run, written when VS009_EVIDENCE_FILE is set
