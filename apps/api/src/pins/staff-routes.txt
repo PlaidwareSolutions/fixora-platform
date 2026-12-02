@@ -2,6 +2,7 @@ activateIntegration
 activatePolicyVersion
 activateTechnician
 addOpsCaseNote
+approveAiRollout
 approveFeatureFlagRollout
 approvePolicyVersion
 approveRoleChange
@@ -40,6 +41,7 @@ createSuppression
 createTrade
 createWorkOrder
 decideClaim
+declineAiRollout
 declineFeatureFlagRollout
 declineRoleChange
 defineAnalyticsMetric
@@ -93,6 +95,8 @@ getWebhookDelivery
 getWorkOrderAsStaff
 grantPartnerEntitlement
 grantPropertyAccess
+listAiRollouts
+listAiVersions
 listAttentionItems
 listAuditEvents
 listClaims
@@ -135,6 +139,7 @@ overrideTechnicianAvailability
 pauseCampaign
 placeRetentionHold
 previewPolicy
+proposeAiRollout
 proposeComplaintResolution
 proposeFeatureFlagRollout
 proposeOpsManualAction
@@ -146,6 +151,9 @@ recordClaimEvidence
 recordCustomerSignoff
 recoverIntegration
 refundPayment
+registerModelVersion
+registerPromptVersion
+registerRuleVersion
 registerWebhookEndpoint
 reinstateUser
 rejectCredential

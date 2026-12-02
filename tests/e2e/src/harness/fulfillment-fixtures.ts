@@ -283,3 +283,12 @@ export async function runFulfillmentJob(job: FulfillmentJob, advanceMinutes = 0)
 export async function setFulfillmentConsumers(on: boolean): Promise<void> {
   await post('/fulfillment/consumers', { on });
 }
+
+/**
+ * FIX-VS-005 Part 2a: the worker's Service Execution consumers (`TECHNICIAN_ASSIGNED` creates the
+ * work order, `TECHNICIAN_ARRIVED` records the visit on it) fed by the in-process dispatcher, or not.
+ * Off by default, so every spec that creates its work order through the staff route is unchanged.
+ */
+export async function setServiceConsumers(on: boolean): Promise<void> {
+  await post('/service/consumers', { on });
+}

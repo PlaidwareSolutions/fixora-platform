@@ -17,11 +17,13 @@ export type AiProviderKey = (typeof AI_PROVIDERS)[number];
 /**
  * The `diagnosisAi` configuration category (FIX-DIAG-007 Part 2, ADR-0016). `DIAGNOSIS_AI_PROVIDER`
  * selects the provider and **defaults to `none`**, so a process without it composes no provider and
- * no analysis runs. The key and the three version ids are optional here and required together when
- * the provider is `anthropic` (`aiProviderSelectionFrom` refuses the start otherwise). On a hosted
- * environment the key is a sealed variable the owner creates, never a manifest value; the version
- * ids are the registered `ModelVersion`, `PromptVersion` and `RuleVersion` records (A-2) and are set
- * at activation. None is a founder, legal or commercial threshold.
+ * no analysis runs. The key is optional here and required when the provider is `anthropic`
+ * (`aiProviderSelectionFrom` refuses the start otherwise). On a hosted environment the key is a
+ * sealed variable the owner creates, never a manifest value. Since FIX-DIAG-011 (plan D-17) the
+ * versions an analysis runs as are the active AI rollout record's, read before each send, and the
+ * worker no longer reads the three version-id variables: they are the controlled run's only
+ * (`controlledRunVersionsFrom`), which records nothing. None is a founder, legal or commercial
+ * threshold.
  */
 export const diagnosisAiSection = defineSection('diagnosisAi', {
   DIAGNOSIS_AI_PROVIDER: field
@@ -40,19 +42,22 @@ export const diagnosisAiSection = defineSection('diagnosisAi', {
     .optional(),
   DIAGNOSIS_AI_MODEL_VERSION_ID: field
     .string({
-      description: 'The id of the registered ModelVersion the provider runs as (A-2)',
+      description:
+        'The id of the registered ModelVersion of the controlled real-provider run only (the worker reads the active AI rollout, FIX-DIAG-011)',
       owner: OWNER,
     })
     .optional(),
   DIAGNOSIS_AI_PROMPT_VERSION_ID: field
     .string({
-      description: 'The id of the registered PromptVersion the analysis prompt is (A-2)',
+      description:
+        'The id of the registered PromptVersion of the controlled real-provider run only (FIX-DIAG-011)',
       owner: OWNER,
     })
     .optional(),
   DIAGNOSIS_AI_RULE_VERSION_ID: field
     .string({
-      description: 'The id of the registered RuleVersion the analysis follows (A-2)',
+      description:
+        'The id of the registered RuleVersion of the controlled real-provider run only (FIX-DIAG-011)',
       owner: OWNER,
     })
     .optional(),
@@ -66,16 +71,13 @@ export type AiProviderSelection =
   | {
       readonly provider: 'anthropic';
       readonly apiKey: SecretValue;
-      readonly versions: {
-        readonly modelVersionId: string;
-        readonly promptVersionId: string;
-        readonly ruleVersionId: string;
-      };
     };
 
-/** The keys that must be present together when the provider is `anthropic`. */
-const REQUIRED_WITH_PROVIDER = Object.freeze([
-  'DIAGNOSIS_ANTHROPIC_API_KEY',
+/** The key that must be present when the provider is `anthropic`. */
+const REQUIRED_WITH_PROVIDER = Object.freeze(['DIAGNOSIS_ANTHROPIC_API_KEY'] as const);
+
+/** The version-id variables, the controlled run's only (FIX-DIAG-011 D-17). */
+const VERSION_KEYS = Object.freeze([
   'DIAGNOSIS_AI_MODEL_VERSION_ID',
   'DIAGNOSIS_AI_PROMPT_VERSION_ID',
   'DIAGNOSIS_AI_RULE_VERSION_ID',
@@ -114,11 +116,7 @@ export function aiProviderSelectionFrom(
     message: 'is required when DIAGNOSIS_AI_PROVIDER is anthropic',
     owner: OWNER,
   }));
-  for (const key of [
-    'DIAGNOSIS_AI_MODEL_VERSION_ID',
-    'DIAGNOSIS_AI_PROMPT_VERSION_ID',
-    'DIAGNOSIS_AI_RULE_VERSION_ID',
-  ] as const) {
+  for (const key of VERSION_KEYS) {
     const value = config[key];
     if (value !== undefined && !UUID.test(value)) {
       findings.push({
@@ -141,21 +139,39 @@ export function aiProviderSelectionFrom(
     });
   }
   const apiKey = config.DIAGNOSIS_ANTHROPIC_API_KEY;
+  if (findings.length > 0 || apiKey === undefined) throw new ConfigError(findings);
+  return Object.freeze({ provider: 'anthropic', apiKey });
+}
+
+/**
+ * The three version ids of the controlled real-provider run (FIX-DIAG-011 D-17): each missing one is
+ * a `CONFIG_MISSING` finding named by key, so the run refuses before any network use. The queue
+ * analysis never reads them: it runs as the active AI rollout.
+ */
+export function controlledRunVersionsFrom(config: DiagnosisAiConfig): {
+  readonly modelVersionId: string;
+  readonly promptVersionId: string;
+  readonly ruleVersionId: string;
+} {
+  const findings: ConfigFinding[] = VERSION_KEYS.filter((key) => config[key] === undefined).map(
+    (key) => ({
+      code: 'CONFIG_MISSING',
+      section: SECTION,
+      key,
+      message: 'is required by the controlled real-provider run',
+      owner: OWNER,
+    }),
+  );
   const modelVersionId = config.DIAGNOSIS_AI_MODEL_VERSION_ID;
   const promptVersionId = config.DIAGNOSIS_AI_PROMPT_VERSION_ID;
   const ruleVersionId = config.DIAGNOSIS_AI_RULE_VERSION_ID;
   if (
     findings.length > 0 ||
-    apiKey === undefined ||
     modelVersionId === undefined ||
     promptVersionId === undefined ||
     ruleVersionId === undefined
   ) {
     throw new ConfigError(findings);
   }
-  return Object.freeze({
-    provider: 'anthropic',
-    apiKey,
-    versions: Object.freeze({ modelVersionId, promptVersionId, ruleVersionId }),
-  });
+  return Object.freeze({ modelVersionId, promptVersionId, ruleVersionId });
 }

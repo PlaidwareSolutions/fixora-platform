@@ -13,6 +13,7 @@ addEquipment
 addOpsCaseNote
 addPropertySystem
 adjustAuthorization
+approveAiRollout
 approveFeatureFlagRollout
 approvePolicyVersion
 approveRoleChange
@@ -79,6 +80,7 @@ createTrade
 createWorkOrder
 deactivateTechnician
 decideClaim
+declineAiRollout
 declineFeatureFlagRollout
 declineJobOffer
 declineRoleChange
@@ -206,6 +208,8 @@ inviteToOrganization
 issueExportDownloadLink
 joinWaitlist
 leaveWaitlist
+listAiRollouts
+listAiVersions
 listAttentionItems
 listAuditEvents
 listCaseServiceRequests
@@ -273,6 +277,7 @@ overrideTechnicianAvailability
 pauseCampaign
 placeRetentionHold
 previewPolicy
+proposeAiRollout
 proposeComplaintResolution
 proposeFeatureFlagRollout
 proposeOpsManualAction
@@ -294,6 +299,9 @@ recordWarranty
 recordWorkTask
 recoverIntegration
 refundPayment
+registerModelVersion
+registerPromptVersion
+registerRuleVersion
 registerUser
 registerWebhookEndpoint
 reinstateUser
