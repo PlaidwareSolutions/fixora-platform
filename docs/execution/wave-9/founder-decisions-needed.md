@@ -484,6 +484,19 @@ Carried from earlier registers and relevant here (references only, section 3): O
 - **Placeholder (fails closed).** As built: each limit keeps data out or retries, none deletes without a clearance or writes about a tombstoned person.
 
 
+### G-INT-005-1 A rebuild does not replay an event recorded behind its watermark (lead item; raised by the FIX-INT-005 record, section 7)
+
+- **Question.** The rebuild replays the canonical events forward from its watermark. An event whose producer commits after the replay has passed its instant is not replayed; the rebuild completes at the head one fact short. Is the event's own delivery enough, or should the rebuild re-read a margin behind the head before it completes?
+- **Blocks.** Nothing in the build.
+- **Placeholder (fails closed).** As built: the delivery every recorded event gets records the fact, and `ComputeMetrics` marks the projection `STALE` when the day was already computed, so it is not served until staff rebuild (proved in `rebuild-battery.integration.test.ts`). The fact stays missing only if that delivery is dead-lettered and never redelivered. Recommended: keep, and revisit with the real load; a settle margin on the replay is the engineering fix if it is ever seen.
+
+### G-INT-005-2 A canonical event source that never answers holds the projection lock (lead item; raised by the FIX-INT-005 record, section 7)
+
+- **Question.** While a rebuild step waits on its source it holds its transaction and the `FOR UPDATE` lock on the projection. No service path waits on it, but Intelligence's own projection consumers, a consent withdrawal and the erasure pass do. Should the source read carry its own deadline?
+- **Blocks.** Nothing in the build.
+- **Placeholder.** As built: the composed source is a query on the outbox table in the same transaction, bounded by the database statement timeout. Recommended: a per-port deadline as an engineering setting if the source ever moves behind a network port (the position of G-GROW-005-2).
+
+
 
 ## 3. Carried from earlier registers (references only; each stays open where it is)
 
