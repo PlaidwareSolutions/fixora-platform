@@ -5,7 +5,8 @@ import { ADMIN_ME, ME_ID, type Recorded } from './geography-stub';
  * A real-shaped stand-in for the eight FIX-DIAG-011 routes the AI versions screen calls
  * (FIX-MGMT-007 AC-2) and the evidence read of Part 2 (`getModelEvaluationAgreement`, FIX-INT-006:
  * one exact version set by its three ids, every figure withheld while no minimum group size is
- * composed, and with one composed a figure shown only when each count it is made of reaches it;
+ * composed, and with one composed a figure shown only when each count it is made of reaches it,
+ * the number that did not agree included;
  * `getAiCost`, FIX-DIAG-012: the sums of the server's current month beside the ceiling). It keeps
  * state and answers with the contract's envelopes and codes, applying
  * the server's rules the screen depends on: one environment; the active rollout the proposer read
@@ -286,6 +287,15 @@ export class AiStub {
   /** The evidence reads received, as the query each named. */
   readonly agreementReads: Record<string, string>[] = [];
 
+  /**
+   * A faulty server: the count is sent with a withheld figure. The real one never does; a test turns
+   * this on to prove the page still shows no number.
+   */
+  leakWithheld = false;
+  private leak(numerator: number): { numerator?: number } {
+    return this.leakWithheld ? { numerator } : {};
+  }
+
   private agreement(query: Readonly<Record<string, string>>): ApiAnswer {
     const asked = { ...query };
     this.agreementReads.push(asked);
@@ -310,12 +320,18 @@ export class AiStub {
       technician: 0,
     };
     const minimum = this.minimumGroupSize;
-    const value = (numerator: number, denominator?: number) =>
+    // the server's rule (FIX-INT-006 D-3): a figure is shown when each count it is made of reaches
+    // the minimum, and for agreement the remainder that disagreed is such a count too
+    const small = (numerator: number, denominator: number | null): boolean =>
+      minimum !== null &&
+      (numerator < minimum ||
+        (denominator !== null && (denominator < minimum || denominator - numerator < minimum)));
+    const value = (numerator: number, denominator: number | null = null) =>
       minimum === null
-        ? { status: 'WITHHELD', reason: 'MINIMUM_GROUP_SIZE_UNDECIDED' }
-        : numerator < minimum || (denominator !== undefined && denominator < minimum)
-          ? { status: 'WITHHELD', reason: 'BELOW_MINIMUM_GROUP_SIZE' }
-          : { status: 'SHOWN', numerator, ...(denominator === undefined ? {} : { denominator }) };
+        ? { status: 'WITHHELD', reason: 'MINIMUM_GROUP_SIZE_UNDECIDED', ...this.leak(numerator) }
+        : small(numerator, denominator)
+          ? { status: 'WITHHELD', reason: 'BELOW_MINIMUM_GROUP_SIZE', ...this.leak(numerator) }
+          : { status: 'SHOWN', numerator, denominator };
     return ok({
       ...set,
       minimum_group_size: minimum,

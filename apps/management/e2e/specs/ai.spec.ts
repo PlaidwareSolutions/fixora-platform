@@ -528,11 +528,13 @@ test.describe('the AI versions screen (FIX-MGMT-007)', () => {
   }) => {
     const ai = new AiStub();
     // the server holds counts; with no minimum group size composed it answers none of them
+    // and a faulty server that sends a count with a withheld figure still puts no number on the page
+    ai.leakWithheld = true;
     ai.evaluations.set(setKey(ACTIVE), {
-      evaluations: 41,
-      reviewed: 37,
-      agreed: 29,
-      technician: 23,
+      evaluations: 947,
+      reviewed: 853,
+      agreed: 761,
+      technician: 673,
     });
     await enter(page, ai);
     await ready(page);
@@ -588,8 +590,21 @@ test.describe('the AI versions screen (FIX-MGMT-007)', () => {
       'Withheld: too few to show',
     ]);
     await expect(page.getByTestId('active-agreement-minimum')).toContainText(
-      'A figure is shown only when each count it is made of is at least 5',
+      'A figure is shown only when each count it is made of is at least 5; for agreement that includes the number that did not agree.',
     );
+    // 36 of 37 agreed leaves one who did not: the server withholds it, and so does the page
+    ai.evaluations.set(setKey(ACTIVE), {
+      evaluations: 41,
+      reviewed: 37,
+      agreed: 36,
+      technician: 9,
+    });
+    await page.getByRole('button', { name: 'Read the versions again' }).click();
+    await expect(page.getByTestId('active-agreement').locator('tbody td')).toHaveText([
+      '41',
+      'Withheld: too few to show',
+      '9',
+    ]);
     // no percentage and no difference: 29 of 37 is 78 per cent, and 4 were not reviewed
     const text = await page.locator('section[aria-labelledby="ai-active"]').innerText();
     expect(text).not.toMatch(/%|per cent|78|\b4 (were|not)/);

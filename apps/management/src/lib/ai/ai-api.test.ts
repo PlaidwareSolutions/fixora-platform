@@ -128,22 +128,51 @@ describe('the AI version calls (FIX-MGMT-007 D-2)', () => {
     expect(JSON.stringify(read)).not.toContain('SERVER PROSE');
   });
 
-  it('an answer that names another set than the one asked for is not shown (B10)', async () => {
-    const { deps } = await setup([ok(agreement(SET))]);
-    expect(await readAgreement(deps, ACTIVE_SET)).toEqual({
+  it('an answer that names another set than the one asked for is not shown, under the reference sent (B10)', async () => {
+    const { deps, seen } = await setup([ok(agreement(SET))]);
+    const read = await readAgreement(deps, ACTIVE_SET);
+    expect(read).toEqual({
       state: 'unread',
       why: 'malformed',
-      reference: undefined,
+      reference: expect.stringMatching(/^[0-9a-f-]{36}$/) as string,
+    });
+    expect(Object.values(seen[0]?.headers ?? {})).toContain(
+      read.state === 'unread' ? read.reference : '',
+    );
+  });
+
+  it('an evidence answer that is no record at all is unread and never fails or hangs the read (B15)', async () => {
+    for (const body of [null, 'text', 7, [], [agreement(ACTIVE_SET)]]) {
+      const { deps } = await setup([ok(WITH_PENDING), ok(VERSIONS), ok(body), ok(body), ok(body)]);
+      const read = await readAi(deps);
+      expect(read, JSON.stringify(body)).toMatchObject({
+        ok: true,
+        data: {
+          evidence: {
+            active: { state: 'unread', why: 'malformed' },
+            pending: { state: 'unread', why: 'malformed' },
+            cost: { state: 'unread', why: 'malformed' },
+          },
+        },
+      });
+    }
+  });
+
+  it("an evidence read refused for the second factor is the screen's refusal, so its gate is shown (B16)", async () => {
+    const { deps } = await setup([
+      ok(LIST),
+      ok(VERSIONS),
+      problem(403, 'AUTH_MULTI_FACTOR_REQUIRED'),
+    ]);
+    expect(await readAi(deps)).toMatchObject({
+      ok: false,
+      refusal: { id: 'second_factor', effect: 'second_factor' },
     });
   });
 
   it('a cost answer that is not well formed is not shown (B14)', async () => {
     const { deps } = await setup([ok({ ...COST, cost_micro_usd: -5 }), ok(COST)]);
-    expect(await readCost(deps)).toEqual({
-      state: 'unread',
-      why: 'malformed',
-      reference: undefined,
-    });
+    expect(await readCost(deps)).toMatchObject({ state: 'unread', why: 'malformed' });
     expect(await readCost(deps)).toEqual({ state: 'read', data: COST });
   });
 

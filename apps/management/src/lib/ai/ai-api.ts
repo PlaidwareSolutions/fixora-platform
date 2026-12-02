@@ -3,6 +3,7 @@ import type {
   AiRolloutListResponse,
   AiRolloutResponse,
   AiVersionListResponse,
+  ApiResult,
   ModelEvaluationAgreementResponse,
   ModelVersionRegistrationResponse,
   PromptVersionRegistrationResponse,
@@ -53,47 +54,89 @@ export interface AiView {
   readonly evidence: AiEvidence;
 }
 
-/**
- * The evaluation figures of one exact version set (D-16). A refusal does not fail the screen: the
- * figures are then said to be unread, with the reference. An answer naming another set than the one
- * asked for is not shown either.
- */
-export async function readAgreement(
-  deps: CommandDeps,
-  set: VersionSet,
-): Promise<Evidence<ModelEvaluationAgreementResponse>> {
-  const query = {
-    model_version_id: set.model_version_id,
-    prompt_version_id: set.prompt_version_id,
-    rule_version_id: set.rule_version_id,
-  };
-  const read = await readWith(deps, aiRefusalOf, (correlationId) =>
-    deps.api.call('getModelEvaluationAgreement', { query, correlationId }),
-  );
-  if (!read.ok) return { state: 'unread', why: read.refusal.id, reference: read.refusal.reference };
-  return ofSet(read.data, set)
-    ? { state: 'read', data: read.data }
-    : { state: 'unread', why: 'malformed', reference: undefined };
+const isRecord = (value: unknown): value is Readonly<Record<string, unknown>> =>
+  typeof value === 'object' && value !== null && !Array.isArray(value);
+
+/** One evidence read and, when the server asks for the second factor, the refusal that says so. */
+interface EvidenceRead<T> {
+  readonly evidence: Evidence<T>;
+  readonly gate?: AiRefusal;
 }
 
 /**
- * The recorded AI cost of the server's current month (D-20): no month is sent. A refusal, or an
- * answer that is not well formed, is said to be unread and does not fail the screen.
+ * An evidence read (D-19). A refusal does not fail the screen: the figures are then said to be
+ * unread, with the reference. An answer that is not a record, or that `accept` does not take, and a
+ * read that throws, are unread too (`malformed`), under the reference that was sent. Only a refusal
+ * for the second factor is handed back, so the screen's gate shows it.
  */
-export async function readCost(deps: CommandDeps): Promise<Evidence<AiCostResponse>> {
-  const read = await readWith(deps, aiRefusalOf, (correlationId) =>
-    deps.api.call('getAiCost', { query: {}, correlationId }),
-  );
-  if (!read.ok) return { state: 'unread', why: read.refusal.id, reference: read.refusal.reference };
-  return costWords(read.data) === undefined
-    ? { state: 'unread', why: 'malformed', reference: undefined }
-    : { state: 'read', data: read.data };
+async function readEvidence<T>(
+  deps: CommandDeps,
+  send: (correlationId: string) => Promise<ApiResult<T>>,
+  accept: (data: T) => boolean,
+): Promise<EvidenceRead<T>> {
+  let reference: string | undefined;
+  try {
+    const read = await readWith<T, AiRefusal>(deps, aiRefusalOf, (correlationId) => {
+      reference = correlationId;
+      return send(correlationId);
+    });
+    if (!read.ok) {
+      const { refusal } = read;
+      return {
+        evidence: { state: 'unread', why: refusal.id, reference: refusal.reference },
+        ...(refusal.effect === 'second_factor' ? { gate: refusal } : {}),
+      };
+    }
+    if (isRecord(read.data) && accept(read.data)) {
+      return { evidence: { state: 'read', data: read.data } };
+    }
+  } catch {
+    // an answer no rule here could read: unread, never a failed screen
+  }
+  return { evidence: { state: 'unread', why: 'malformed', reference } };
 }
+
+const agreementOf = (deps: CommandDeps, set: VersionSet) =>
+  readEvidence<ModelEvaluationAgreementResponse>(
+    deps,
+    (correlationId) =>
+      deps.api.call('getModelEvaluationAgreement', {
+        query: {
+          model_version_id: set.model_version_id,
+          prompt_version_id: set.prompt_version_id,
+          rule_version_id: set.rule_version_id,
+        },
+        correlationId,
+      }),
+    (data) => ofSet(data, set),
+  );
+
+const costOf = (deps: CommandDeps) =>
+  readEvidence<AiCostResponse>(
+    deps,
+    (correlationId) => deps.api.call('getAiCost', { query: {}, correlationId }),
+    (data) => costWords(data) !== undefined,
+  );
+
+/**
+ * The evaluation figures of one exact version set (D-16), by its three ids. An answer naming another
+ * set than the one asked for is not shown.
+ */
+export const readAgreement = (
+  deps: CommandDeps,
+  set: VersionSet,
+): Promise<Evidence<ModelEvaluationAgreementResponse>> =>
+  agreementOf(deps, set).then((read) => read.evidence);
+
+/** The recorded AI cost of the server's current month (D-20): no month is sent. */
+export const readCost = (deps: CommandDeps): Promise<Evidence<AiCostResponse>> =>
+  costOf(deps).then((read) => read.evidence);
 
 /**
  * The two governing reads, or the first refusal: a set is never shown without the versions that
- * name it. Then the evidence, which never fails the read: the figures of the set that runs and of
- * the proposal waiting, and the month's cost.
+ * name it. Then the evidence, read together and never failing the read: the figures of the set that
+ * runs and of the proposal waiting, and the month's cost. One exception: an evidence read the
+ * server refuses for the second factor is the screen's refusal, so its gate is shown.
  */
 export async function readAi(deps: CommandDeps): Promise<AiResult<AiView>> {
   const rollouts = await readWith(deps, aiRefusalOf, (correlationId) =>
@@ -105,15 +148,21 @@ export async function readAi(deps: CommandDeps): Promise<AiResult<AiView>> {
   );
   if (!versions.ok) return versions;
   const { active } = rollouts.data;
-  const pending = pendingOf(rollouts.data.rollouts);
-  const evidence: AiEvidence = {
-    active: active === null ? undefined : await readAgreement(deps, active),
-    pending: pending === undefined ? undefined : await readAgreement(deps, pending),
-    cost: await readCost(deps),
-  };
+  const waiting = pendingOf(rollouts.data.rollouts);
+  const [ofActive, ofWaiting, cost] = await Promise.all([
+    active === null ? undefined : agreementOf(deps, active),
+    waiting === undefined ? undefined : agreementOf(deps, waiting),
+    costOf(deps),
+  ]);
+  const gate = ofActive?.gate ?? ofWaiting?.gate ?? cost.gate;
+  if (gate !== undefined) return { ok: false, refusal: gate };
   return {
     ok: true,
-    data: { rollouts: rollouts.data, versions: versions.data, evidence },
+    data: {
+      rollouts: rollouts.data,
+      versions: versions.data,
+      evidence: { active: ofActive?.evidence, pending: ofWaiting?.evidence, cost: cost.evidence },
+    },
     replayed: false,
   };
 }

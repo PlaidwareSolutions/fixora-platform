@@ -51,7 +51,9 @@ describe('the evaluation evidence in words (FIX-MGMT-007 Part 2, D-16 to D-18)',
       'review_agreement',
       'technician_confirmed',
     ]);
-    expect(agreementMinimumText(shown)).toContain('at least 5');
+    expect(agreementMinimumText(shown)).toContain(
+      'at least 5; for agreement that includes the number that did not agree',
+    );
     expect(agreementMinimumText(WITHHELD)).toBe(
       'Every figure is withheld until the owner names the smallest group that may be shown.',
     );

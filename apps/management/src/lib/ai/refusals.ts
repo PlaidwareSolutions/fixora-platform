@@ -13,7 +13,8 @@ import {
  * The Diagnosis codes the eight AI version and rollout routes answer (FIX-MGMT-007 D-11; the routes'
  * `x-fixora-error-codes`, held to this table by `refusals.test.ts`). `VERSION_CONFLICT` is the base
  * mapping. Only the closed `fields` of a request refusal are read: no server prose and no
- * identifier reaches the screen.
+ * identifier reaches the screen. The two evidence reads of Part 2 add no code of their own to this
+ * table: a refusal of either is only ever shown as "could not be read" (D-19).
  */
 
 export type AiRefusalId =

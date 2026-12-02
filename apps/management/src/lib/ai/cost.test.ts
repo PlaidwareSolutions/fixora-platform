@@ -63,6 +63,10 @@ describe('the AI cost in words (FIX-MGMT-007 Part 2, D-20 to D-22)', () => {
 
   it('says the ceiling is reached at or over it, and only then (B13)', () => {
     expect(costWords({ ...MONTH, cost_micro_usd: 49_999_999 })?.reached).toBeUndefined();
+    // a ceiling of zero is no ceiling to reach
+    expect(
+      costWords({ ...MONTH, cost_micro_usd: 0, monthly_ceiling_micro_usd: 0 })?.reached,
+    ).toBeUndefined();
     for (const cost of [50_000_000, 50_000_001, 73_000_000]) {
       expect(costWords({ ...MONTH, cost_micro_usd: cost })?.reached).toBe(
         'The recorded cost has reached the monthly ceiling.',
@@ -80,6 +84,10 @@ describe('the AI cost in words (FIX-MGMT-007 Part 2, D-20 to D-22)', () => {
       { month: 'December' },
       { period_start: 'soon' },
       { period_end: undefined },
+      // not UTC, not the month named, or an end that is not after the start
+      { period_start: '2026-12-01T00:00:00.000+02:00' },
+      { period_start: '2026-11-01T00:00:00.000Z' },
+      { period_end: '2020-01-01T00:00:00.000Z' },
       { calls: -3 },
       { unpriced_calls: 321 },
       { input_units: 0.5 },

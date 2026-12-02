@@ -86,7 +86,7 @@ const isMinimum = (value: unknown): value is number =>
 /** What the composed minimum means for these figures (OD-W9-15: none is named on main). */
 export const agreementMinimumText = (answer: ModelEvaluationAgreementResponse): string =>
   isMinimum(answer.minimum_group_size)
-    ? `A figure is shown only when each count it is made of is at least ${String(answer.minimum_group_size)}. A smaller one is withheld. This page adds no arithmetic of its own.`
+    ? `A figure is shown only when each count it is made of is at least ${String(answer.minimum_group_size)}; for agreement that includes the number that did not agree. A smaller one is withheld. This page adds no arithmetic of its own.`
     : 'Every figure is withheld until the owner names the smallest group that may be shown.';
 
 export const EVIDENCE_STANDING_TEXT =

@@ -28,7 +28,15 @@ export function usd(micro: unknown): string | undefined {
 }
 
 const MONTH = /^[2-9][0-9]{3}-(0[1-9]|1[0-2])$/;
-const INSTANT = /^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}/;
+/** An instant in UTC, as the server writes it: the page prints its day and says "UTC". */
+const INSTANT = /^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\.[0-9]+)?Z$/;
+
+/** The bounds are of the month named: it starts on its first day and ends after it starts. */
+const boundsOf = (month: string, start: string, end: string): boolean =>
+  INSTANT.test(start) &&
+  INSTANT.test(end) &&
+  start.startsWith(`${month}-01T00:00:00`) &&
+  start < end;
 
 export interface CostRow {
   readonly key: 'cost' | 'ceiling' | 'calls' | 'unpriced' | 'input' | 'output';
@@ -42,7 +50,7 @@ export interface CostWords {
   readonly rows: readonly CostRow[];
   /** Said when a recorded answer had no price: the cost is then a floor. */
   readonly floor: string | undefined;
-  /** Said when the recorded cost is at or over the ceiling. Nothing is said when it is under. */
+  /** Said when the recorded cost is at or over a ceiling above zero. Nothing is said when under. */
   readonly reached: string | undefined;
 }
 
@@ -53,9 +61,14 @@ export const COST_UNREAD_TEXT =
   'The AI cost of this month could not be read. Nothing else on this page depends on it.';
 
 /**
- * A month's cost in words, or undefined when the answer is not well formed. The recorded cost is
- * never said to be under the ceiling: an answer with no price, or one never recorded, could make
- * that false. That it has reached the ceiling can only stay true.
+ * A month's cost in words, or undefined when the answer is not well formed. Two things are said that
+ * the server's answer does not say in words, both of the recorded figure only (an accepted reading
+ * of FIX-DIAG-012 D-5, which sends no verdict; plan D-22): with an answer that had no price the
+ * recorded cost reads "At least", and at or over the ceiling it is said to have reached it. The
+ * recorded cost is never said to be under the ceiling: an answer with no price, or one never
+ * recorded, could make that false. Each call's cost is rounded up to a whole micro-dollar by the
+ * server, so the recorded figure can pass the provider's by under a micro-dollar a call; the
+ * provider's invoice is the authority, and the page says so.
  */
 export function costWords(answer: AiCostResponse): CostWords | undefined {
   const cost = usd(answer.cost_micro_usd);
@@ -67,9 +80,8 @@ export function costWords(answer: AiCostResponse): CostWords | undefined {
     typeof answer.month !== 'string' ||
     !MONTH.test(answer.month) ||
     typeof answer.period_start !== 'string' ||
-    !INSTANT.test(answer.period_start) ||
     typeof answer.period_end !== 'string' ||
-    !INSTANT.test(answer.period_end) ||
+    !boundsOf(answer.month, answer.period_start, answer.period_end) ||
     !isCount(answer.calls) ||
     !isCount(answer.unpriced_calls) ||
     !isCount(answer.input_units) ||
@@ -99,6 +111,7 @@ export function costWords(answer: AiCostResponse): CostWords | undefined {
         ? `${String(unpriced)} recorded ${unpriced === 1 ? 'answer has' : 'answers have'} no price, so ${unpriced === 1 ? 'its' : 'their'} cost is unknown and is not in the figure: the recorded cost is a floor.`
         : undefined,
     reached:
+      answer.monthly_ceiling_micro_usd > 0 &&
       answer.cost_micro_usd >= answer.monthly_ceiling_micro_usd
         ? 'The recorded cost has reached the monthly ceiling.'
         : undefined,
