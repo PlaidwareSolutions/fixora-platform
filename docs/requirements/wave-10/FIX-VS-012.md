@@ -1,6 +1,6 @@
 # FIX-VS-012 - Partner integration/webhook flow
 
-**Status:** READY
+**Status:** IN PROGRESS
 **Wave:** 10 - Ecosystem
 **Sequence:** 08 of 8 (approved, founder round 24 (2026-11-27); see `docs/execution/wave-10/execution-sequence.md`). Two parts: CI, then the Management browser and Staging with a forced partner outage.
 **Priority:** P0
@@ -102,3 +102,7 @@ Register: `docs/execution/wave-10/founder-decisions-needed.md`. No value here is
 ## Definition of Done
 
 As the FIX-VS-001 to FIX-VS-004 slices: plan written and recorded before it starts, Part 1 in CI, Part 2 on Staging with its run record, independent review at the tier the plan assigns, completion record. DONE only by the reconciliation after merge to `main`.
+
+## Implementation
+
+Part 1 (server side, CI) is built: `apps/api/src/vs-012-partner-integration.integration.test.ts`, recorded in `docs/implementation/FIX-VS-012-plan.md` section 6 with its three deviations (D-1a, D-2a, D-7a). Part 2 (the partner adapter composed in `fixora-worker`, the Management browser and the Staging run) has not started; its gates are in the plan's section 1.
