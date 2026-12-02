@@ -391,6 +391,42 @@ Carried from earlier registers and relevant here (references only, section 3): O
 - **Blocks.** Nothing while OD-W9-11 A stands (no experiment can run). The first founder-approved experiment.
 - **Placeholder (fails closed).** The chain as drawn: a pause is final and leads only to `COMPLETED`; a draft stays `DRAFT`. No edge is added by engineering (the FIX-GROW-003 review M-2 lesson).
 
+### G-INT-004-1 A rebuild re-derives only what the outbox still holds (lead item; raised by the FIX-INT-004 plan, section 10)
+
+- **Question.** `RebuildAnalyticsProjection` replays the recorded outbox rows, which the platform keeps 30 days after delivery (FD-14 statement 8). Is a durable canonical event source needed before analytics are relied on, and who owns it (OD-W9-12)?
+- **Blocks.** Nothing in FIX-INT-004. Any use of metric history older than 30 days after a rebuild.
+- **Placeholder (fails closed).** A staff rebuild is a power action, audited with a reason, and deletes the old facts and values; history older than the outbox holds is not re-derived and is not shown as if it were. No outbox index serves the replay order; the read is bounded by its page size (a known limit while volumes are small).
+
+### G-INT-004-2 A case is evaluated only with consent at case creation and at every write (lead item; raised by the FIX-INT-004 plan, section 10)
+
+- **Question.** Should a person who grants the AI training and evaluation consent after creating a case have that earlier case evaluated? It would need a read of the case's person from Diagnosis & AI.
+- **Blocks.** Nothing. Fewer evaluation records until answered.
+- **Placeholder (fails closed).** No: the case link is written only when the consent is granted at `DIAGNOSTIC_CASE_CREATED`, and every later write reads it live again. Nothing about a person who has not consented is stored.
+
+### G-INT-004-3 Metric values are per market only (lead item; raised by the FIX-INT-004 plan, section 10)
+
+- **Question.** Only one of the eight counted events names a service region. Which events must carry one for `GetGeoDensity` to mean anything?
+- **Blocks.** Per-region values and `GetGeoDensity` content. Not FIX-INT-004.
+- **Placeholder (fails closed).** Every fact and value has a market (or none) and no service region; `GetGeoDensity` lists nothing.
+
+### G-INT-004-4 No campaign, payment or notification metric (lead item; raised by the FIX-INT-004 plan, section 10)
+
+- **Question.** The reviewed metric list (OD-W9-13 A) counts Diagnosis & AI and Marketplace Fulfillment events only. Should the owner or lead extend it with Growth, Commerce or Engagement metrics?
+- **Blocks.** Consumption of those producers' events. Not FIX-INT-004.
+- **Placeholder (fails closed).** Those events are not consumed (`INTELLIGENCE_CONSUMERS_NOT_BUILT`, pinned by `deferred.test.ts`). A new metric is a new catalogue entry (a new definition version) and its consumer, by a reviewed change.
+
+### G-INT-004-5 The technician stage records only that a finding exists (lead item; raised by the FIX-INT-004 plan, section 10)
+
+- **Question.** `TECHNICIAN_FINDING_RECORDED` carries no coded content, so the evaluation cannot say whether the technician agreed with the AI. Should Service Execution add a coded agreement field (a new event version)?
+- **Blocks.** A meaningful AI-versus-technician comparison (FIX-MGMT-007 evidence). Not FIX-INT-004.
+- **Placeholder (fails closed).** The stage stores the contract's one value (`TECHNICIAN_CONFIRMED`), its event and instant. Nothing is inferred.
+
+### G-INT-004-6 Facts are not findable by person (lead item; raised by the FIX-INT-004 plan, section 10)
+
+- **Question.** A fact names a canonical event, not a person. Erasure and withdrawal delete the facts of the events a person's evaluation rows named; the other facts of that person (for example a job offer) stay until their outbox row expires and the reference no longer resolves. Is that acceptable to counsel (OD-W9-22)?
+- **Blocks.** Nothing in the build. The counsel annex.
+- **Placeholder.** Kept: facts hold no person, case or payload, only an event reference, a constant, an instant and a market, and every count is withheld (OD-W9-15).
+
 ## 3. Carried from earlier registers (references only; each stays open where it is)
 
 - OD-W7-05 (maintenance source) and FD-13 (option A decided, no computed state): no maintenance-due or warranty-expiring trigger exists (outline G-8).
