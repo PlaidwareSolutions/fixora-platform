@@ -13,6 +13,7 @@ import {
 } from './fixtures.test-support.js';
 import {
   MANUAL_ACTION_KINDS,
+  checkRecordedInput,
   type ManualActionKindDeclaration,
   OWNING_DOMAINS,
   caseSubjectReference,
@@ -63,7 +64,7 @@ describe('invariant 1: Operations owns the case, not the underlying entity', () 
 });
 
 describe('invariants 2 and 6: one declared owning-domain operation per kind', () => {
-  test('the kinds on main are the three of FIX-OPS-002 Part 2 (D-21), each a STANDARD duty, well formed', () => {
+  test('the kinds on main are the three of FIX-OPS-002 Part 2 (D-21) and the three of FIX-OPS-006 (D-3, D-4), each a STANDARD duty, well formed', () => {
     // the literal list: a kind added or changed here is a reviewed change of this test too
     expect(MANUAL_ACTION_KINDS).toEqual([
       {
@@ -87,12 +88,109 @@ describe('invariants 2 and 6: one declared owning-domain operation per kind', ()
         targetType: 'WORK_ORDER',
         duty: 'STANDARD',
       },
+      {
+        kind: 'DISPATCH_ASSIGN',
+        owningDomain: 'marketplace-fulfillment',
+        operation: 'assignTechnician',
+        targetType: 'SERVICE_REQUEST',
+        duty: 'STANDARD',
+        input: { assignee_technician_id: 'uuid' },
+      },
+      {
+        kind: 'CREDENTIAL_VERIFY',
+        owningDomain: 'marketplace-supply',
+        operation: 'verifyCredential',
+        targetType: 'CREDENTIAL',
+        duty: 'STANDARD',
+        input: { credential_version: 'version' },
+      },
+      {
+        kind: 'CREDENTIAL_REJECT',
+        owningDomain: 'marketplace-supply',
+        operation: 'rejectCredential',
+        targetType: 'CREDENTIAL',
+        duty: 'STANDARD',
+        input: { credential_version: 'version' },
+      },
     ]);
+    expect(
+      MANUAL_ACTION_KINDS.every((k) => k.input === undefined || Object.isFrozen(k.input)),
+    ).toBe(true);
     expect(Object.isFrozen(MANUAL_ACTION_KINDS)).toBe(true);
     expect(MANUAL_ACTION_KINDS.every((k) => Object.isFrozen(k))).toBe(true);
     expect(validateKindDeclarations(MANUAL_ACTION_KINDS)).toBe(MANUAL_ACTION_KINDS);
     // no money kind exists (FIX-OPS-003 D-8) and none needs a second person yet
     expect(MANUAL_ACTION_KINDS.map((k) => k.duty)).not.toContain('MONEY');
+  });
+
+  describe('the recorded input (FIX-OPS-006 D-2)', () => {
+    const ID = '00000000-0000-4000-8000-0000000000aa';
+    const assign = { ...kindFor('STANDARD'), input: { technician_id: 'uuid' as const } };
+    const versioned = { ...kindFor('STANDARD'), input: { record_version: 'version' as const } };
+
+    test('exactly the declared fields, each of its type, is answered frozen', () => {
+      const checked = checkRecordedInput(assign, { technician_id: ID });
+      expect(checked).toEqual({ technician_id: ID });
+      expect(Object.isFrozen(checked)).toBe(true);
+      expect(checkRecordedInput(versioned, { record_version: 4 })).toEqual({ record_version: 4 });
+    });
+
+    test('a kind that declares none takes nothing, sent or not', () => {
+      expect(checkRecordedInput(kindFor('STANDARD'), undefined)).toEqual({});
+      expect(checkRecordedInput(kindFor('STANDARD'), {})).toEqual({});
+      expect(checkRecordedInput(kindFor('STANDARD'), { technician_id: ID })).toBeUndefined();
+    });
+
+    test.each([
+      ['nothing', undefined],
+      ['null', null],
+      ['an array', [ID]],
+      ['text', ID],
+      ['an empty object', {}],
+      ['an extra field', { technician_id: ID, note: 'x' }],
+      ['another field', { other_id: ID }],
+      ['an upper-case uuid', { technician_id: ID.toUpperCase() }],
+      ['a number', { technician_id: 7 }],
+      ['an object with a prototype', Object.create({ technician_id: ID }) as unknown],
+      [
+        'a class instance',
+        new (class {
+          technician_id = ID;
+        })(),
+      ],
+    ])('a uuid field refuses %s', (_name, input) => {
+      expect(checkRecordedInput(assign, input)).toBeUndefined();
+    });
+
+    test.each([0, -1, 1.5, '3', Number.NaN, Number.MAX_SAFE_INTEGER + 1, null])(
+      'a version field refuses %s',
+      (value) => {
+        expect(checkRecordedInput(versioned, { record_version: value })).toBeUndefined();
+      },
+    );
+
+    test('a declaration with a malformed input is a programming error', () => {
+      for (const input of [
+        { Technician: 'uuid' },
+        { technician_id: 'text' },
+        // the name says what the value is (the audit summary's key rule)
+        { technician: 'uuid' },
+        { technician_id: 'version' },
+        { record_version: 'uuid' },
+        Object.fromEntries(Array.from({ length: 9 }, (_, i) => [`f${String(i)}_id`, 'uuid'])),
+      ]) {
+        expect(() =>
+          validateKindDeclarations([{ ...kindFor('STANDARD'), input: input as never }]),
+        ).toThrow(TypeError);
+      }
+      // eight well-named fields are the most a kind may declare
+      const eight = Object.fromEntries(
+        Array.from({ length: 8 }, (_, i) => [`f${String(i)}_id`, 'uuid']),
+      );
+      expect(() =>
+        validateKindDeclarations([{ ...kindFor('STANDARD'), input: eight as never }]),
+      ).not.toThrow();
+    });
   });
 
   test('Operations is never an owning domain of a manual action', () => {

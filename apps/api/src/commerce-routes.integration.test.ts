@@ -280,6 +280,7 @@ describe('FIX-COM-002 Part 1: the Commerce routes', () => {
         kind: 'PROVIDER_HOSTED_FIELDS',
         handle: 'seti_fixture_secret_test',
         provider_account: 'acct_fixture',
+        client_key: null,
         url: null,
         valid_until: validUntil.toISOString(),
       },
