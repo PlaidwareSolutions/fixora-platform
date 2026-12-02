@@ -18,8 +18,11 @@ import {
   ACTION_STATE_TEXT,
   type KindEntry,
   actionOffer,
+  isRecordId,
   kindEntry,
   proposableKinds,
+  recordedInputOf,
+  recordedInputText,
 } from '../../lib/cases/manual-actions';
 import type { CaseRead } from '../../lib/cases/use-case-data';
 import { caseCopy } from '../../lib/cases/refusals';
@@ -56,6 +59,26 @@ const EXECUTION_REPORTS: ActionReportNames = Object.freeze({
 });
 
 const kindLabel = (kind: string): string => kindEntry(kind)?.label ?? kind;
+
+/** The typed fields of one kind's draft: field name to text. Anything else reads as none typed. */
+function typedFields(draft: string): Readonly<Record<string, string>> {
+  if (draft === '') return {};
+  try {
+    const parsed: unknown = JSON.parse(draft);
+    if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) return {};
+    return Object.fromEntries(
+      Object.entries(parsed).filter((e): e is [string, string] => typeof e[1] === 'string'),
+    );
+  } catch {
+    return {};
+  }
+}
+
+/** The recorded input of an action as a sentence part; empty where the kind records none. */
+const recordedSentence = (action: OpsManualActionView): string => {
+  const parts = recordedInputText(action);
+  return parts.length === 0 ? '' : ` Recorded with the proposal: ${parts.join('; ')}.`;
+};
 
 function Step({
   context,
@@ -114,42 +137,13 @@ export function ProposeForm({
   readonly view: OpsCaseViewResponse;
   readonly kinds: readonly KindEntry[];
 }) {
-  const { deps, caseId, version } = context;
-  const scope = caseScope(caseId);
-  const [picked, setPicked] = useDraft(`${scope}:propose-kind`);
+  const [picked, setPicked] = useDraft(`${caseScope(context.caseId)}:propose-kind`);
   const entry = kinds.find((k) => k.kind === picked) ?? kinds[0];
-  const [reason, setReason] = useDraft(`${scope}:propose-reason:${entry?.kind ?? ''}`);
   if (entry === undefined) return null;
-  const reasons = entry.reasons ?? [];
-  const listed = isListed(reasons, reason);
-  const subject = `${view.case.subject_type} ${shortRef(view.case.subject_id)}`;
+  // one form per kind: a change of kind is a new form, so nothing typed or confirmed for one kind
+  // is ever sent with another
   return (
-    <Step
-      context={context}
-      id="propose"
-      reportAs="propose"
-      reports={STARTED_REPORTS}
-      title="Propose a manual action"
-      statement={`Propose "${entry.label}" on ${subject}, the record this case is about, with the reason ${listed ? reason : ''}. ${entry.changes} Nothing changes until it is authorized and executed.`}
-      valid={listed}
-      send={() =>
-        proposeAction(
-          deps,
-          caseId,
-          {
-            kind: entry.kind,
-            targetType: entry.targetType,
-            targetId: view.case.subject_id,
-            reasonCode: reason,
-          },
-          version,
-        )
-      }
-      onOk={() => {
-        setReason('');
-      }}
-      done={() => `"${entry.label}" is proposed. It waits to be authorized.`}
-    >
+    <ProposeKind key={entry.kind} context={context} view={view} entry={entry}>
       <label htmlFor="propose-kind">Kind</label>
       <select
         id="propose-kind"
@@ -164,7 +158,113 @@ export function ProposeForm({
           </option>
         ))}
       </select>
-      <p className="hint">On {subject}, the record this case is about.</p>
+    </ProposeKind>
+  );
+}
+
+function ProposeKind({
+  context,
+  view,
+  entry,
+  children,
+}: {
+  readonly context: CaseContext;
+  readonly view: OpsCaseViewResponse;
+  readonly entry: KindEntry;
+  readonly children: React.ReactNode;
+}) {
+  const { deps, caseId, version } = context;
+  const scope = caseScope(caseId);
+  const [reason, setReason] = useDraft(`${scope}:propose-reason:${entry.kind}`);
+  // FIX-OPS-006 D-8: the kind's typed fields, held per kind; `target` is the record a kind names
+  // when it is not the case's subject
+  const [draft, setDraft] = useDraft(`${scope}:propose-input:${entry.kind}`);
+  const reasons = entry.reasons ?? [];
+  const listed = isListed(reasons, reason);
+  const typed = typedFields(draft);
+  const setField = (name: string, text: string) => {
+    setDraft(JSON.stringify({ ...typed, [name]: text }));
+  };
+  const named = entry.targetLabel !== undefined;
+  const targetId = named ? (typed.target ?? '') : view.case.subject_id;
+  const targetValid = !named || isRecordId(targetId);
+  const input = recordedInputOf(entry, typed);
+  const caseSubject = `${view.case.subject_type} ${shortRef(view.case.subject_id)}`;
+  const subject = named
+    ? `${entry.targetType} ${targetValid ? shortRef(targetId) : ''}`
+    : `${caseSubject}, the record this case is about`;
+  const recorded =
+    input === undefined || entry.input.length === 0
+      ? ''
+      : ` Recorded with it: ${entry.input.map((f) => `${f.label}: ${String(input[f.name])}`).join('; ')}.`;
+  return (
+    <Step
+      context={context}
+      id="propose"
+      reportAs="propose"
+      reports={STARTED_REPORTS}
+      title="Propose a manual action"
+      statement={`Propose "${entry.label}" on ${subject}, with the reason ${listed ? reason : ''}.${recorded} ${entry.changes} Nothing changes until it is authorized and executed.`}
+      valid={listed && targetValid && input !== undefined}
+      send={() =>
+        proposeAction(
+          deps,
+          caseId,
+          {
+            kind: entry.kind,
+            targetType: entry.targetType,
+            targetId,
+            reasonCode: reason,
+            ...(input === undefined ? {} : { input }),
+          },
+          version,
+        )
+      }
+      onOk={() => {
+        setReason('');
+        setDraft('');
+      }}
+      done={() => `"${entry.label}" is proposed. It waits to be authorized.`}
+    >
+      {children}
+      {named ? (
+        <>
+          <label htmlFor="propose-target">{entry.targetLabel}</label>
+          <input
+            id="propose-target"
+            type="text"
+            autoComplete="off"
+            spellCheck={false}
+            value={typed.target ?? ''}
+            aria-describedby="propose-target-hint"
+            onChange={(event) => {
+              setField('target', event.target.value);
+            }}
+          />
+          <p className="hint" id="propose-target-hint">
+            The identifier as the credential workbench shows it, for a credential of {caseSubject}.
+            The server decides whether it may be changed.
+          </p>
+        </>
+      ) : (
+        <p className="hint">On {subject}.</p>
+      )}
+      {entry.input.map((field) => (
+        <div key={field.name}>
+          <label htmlFor={`propose-input-${field.name}`}>{field.label}</label>
+          <input
+            id={`propose-input-${field.name}`}
+            type="text"
+            inputMode={field.type === 'version' ? 'numeric' : 'text'}
+            autoComplete="off"
+            spellCheck={false}
+            value={typed[field.name] ?? ''}
+            onChange={(event) => {
+              setField(field.name, event.target.value);
+            }}
+          />
+        </div>
+      ))}
       <ReasonSelect id="propose-reason" value={reason} options={reasons} onChange={setReason} />
     </Step>
   );
@@ -193,7 +293,7 @@ function ActionSteps({
           reportAs="authorize"
           reports={STARTED_REPORTS}
           title={`Authorize "${label}" (${ref})`}
-          statement={`Authorize "${label}" with the reason ${action.reason_code}. Where a second person is required, the server refuses the person who proposed it.`}
+          statement={`Authorize "${label}" with the reason ${action.reason_code}.${recordedSentence(action)} Where a second person is required, the server refuses the person who proposed it.`}
           send={() => authorizeAction(context.deps, context.caseId, action.id, action.version)}
           done={() => `"${label}" is authorized. It waits to be executed.`}
         />
@@ -205,7 +305,7 @@ function ActionSteps({
           reportAs="execute"
           reports={EXECUTION_REPORTS}
           title={`Execute "${label}" (${ref})`}
-          statement={`Execute "${label}" on ${action.target_type} ${shortRef(action.target_id)}. ${kindEntry(action.action_kind)?.changes ?? ''} The server calls the owning domain once; its answer is shown when the case is read again. This needs a sign-in from the last 15 minutes.`}
+          statement={`Execute "${label}" on ${action.target_type} ${shortRef(action.target_id)}.${recordedSentence(action)} ${kindEntry(action.action_kind)?.changes ?? ''} The server calls the owning domain once; its answer is shown when the case is read again. This needs a sign-in from the last 15 minutes.`}
           send={() => executeAction(context.deps, context.caseId, action.id, action.version)}
           done={() =>
             `"${label}" was sent to the owning domain. Its answer is shown below once it is known.`
@@ -256,6 +356,11 @@ export function ManualActionsSection({
                     <code>{a.target_type}</code> <code>{shortRef(a.target_id)}</code>, reason{' '}
                     <code>{a.reason_code}</code>
                   </p>
+                  {recordedInputText(a).length === 0 ? null : (
+                    <p data-testid="action-input">
+                      Recorded with the proposal: {recordedInputText(a).join('; ')}
+                    </p>
+                  )}
                   <p data-testid="action-state">{ACTION_STATE_TEXT[a.state]}</p>
                   {a.outcome_code === null ? null : (
                     <p>

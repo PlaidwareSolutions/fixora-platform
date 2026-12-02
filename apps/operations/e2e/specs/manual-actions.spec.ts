@@ -143,3 +143,72 @@ test('the server’s second-person refusal and the power action’s sign-in are 
   expect(cs.actions[0]?.state).toBe('AUTHORIZED');
   expect(cs.violations).toEqual([]);
 });
+
+test('a credential reject records the credential and its version, shown at every later step', async ({
+  page,
+}) => {
+  const CREDENTIAL = '00000c01-0000-4000-8000-000000000000';
+  const cs = new CaseStub();
+  cs.caseKind = 'CREDENTIAL';
+  cs.subjectType = 'TECHNICIAN';
+  await enter(page, cs);
+  const form = panel(page, 'propose');
+  // the verify has no closed reason list (G-OPS-006-3): only the reject is offered
+  await expect(form.getByLabel('Kind').locator('option')).toHaveText(['Reject a credential']);
+  const review = form.getByRole('button', { name: 'Review and confirm' });
+  await form.getByLabel('Reason').selectOption('DOCUMENT_EXPIRED');
+  await expect(review).toBeDisabled();
+  // nothing typed is corrected: a malformed identifier or version is never sent
+  await form.getByLabel('Credential identifier').fill('not-an-id');
+  await form.getByLabel('Credential version').fill('3');
+  await expect(review).toBeDisabled();
+  await form.getByLabel('Credential identifier').fill(CREDENTIAL);
+  await form.getByLabel('Credential version').fill('0');
+  await expect(review).toBeDisabled();
+  await form.getByLabel('Credential version').fill('3');
+  await review.click();
+  await expect(page.getByTestId('propose-statement')).toContainText(
+    `Propose "Reject a credential" on CREDENTIAL ${CREDENTIAL.slice(0, 8)}, with the reason DOCUMENT_EXPIRED. Recorded with it: Credential version: 3.`,
+  );
+  await form.getByRole('button', { name: 'Confirm: Propose a manual action' }).click();
+  await expect(actionState(page)).toHaveText('Proposed: waiting to be authorized.');
+  await expect(page.getByTestId('action-input')).toHaveText(
+    'Recorded with the proposal: Credential version: 3',
+  );
+
+  // the person who authorizes sees what was recorded, in the statement they confirm
+  await actionPanel(page, 'authorize').getByRole('button', { name: 'Review and confirm' }).click();
+  await expect(actionPanel(page, 'authorize')).toContainText(
+    'Recorded with the proposal: Credential version: 3.',
+  );
+  await actionPanel(page, 'authorize')
+    .getByRole('button', { name: /^Confirm: / })
+    .click();
+  await expect(actionState(page)).toHaveText('Authorized: waiting to be executed.');
+  await actionPanel(page, 'execute').getByRole('button', { name: 'Review and confirm' }).click();
+  await expect(actionPanel(page, 'execute')).toContainText(
+    `on CREDENTIAL ${CREDENTIAL.slice(0, 8)}. Recorded with the proposal: Credential version: 3.`,
+  );
+  await actionPanel(page, 'execute')
+    .getByRole('button', { name: /^Confirm: / })
+    .click();
+  await expect(actionState(page)).toHaveText('Succeeded: the owning domain applied it.');
+
+  const [proposed] = posts(cs);
+  expect(proposed?.body).toEqual({
+    action_kind: 'CREDENTIAL_REJECT',
+    target_type: 'CREDENTIAL',
+    target_id: CREDENTIAL,
+    reason_code: 'DOCUMENT_EXPIRED',
+    input: { credential_version: 3 },
+    expected_version: 1,
+  });
+  expect(posts(cs).every((r) => r.path.startsWith('/api/v1/manage/ops/'))).toBe(true);
+  expect(cs.violations).toEqual([]);
+  await new AxeBuilder({ page })
+    .withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'])
+    .analyze()
+    .then((r) => {
+      expect(r.violations.map((v) => v.id)).toEqual([]);
+    });
+});
