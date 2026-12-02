@@ -10,7 +10,6 @@ export {
   createStripePaymentProviders,
 } from './adapter.js';
 export type {
-  StripeCaptureInput,
   StripePayeeOnboarding,
   StripePaymentProviderOptions,
   StripeReadExtensions,
