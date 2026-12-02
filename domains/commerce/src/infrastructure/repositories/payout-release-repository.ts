@@ -264,6 +264,28 @@ export function createPayoutReleaseIntentRepository(): PayoutReleaseIntentReposi
       return Object.freeze(rows.map(toIntent));
     },
 
+    async listReleaseSweepCandidates(tx: Transaction, input) {
+      const operation = 'listReleaseSweepCandidates';
+      assertTransaction(tx, operation);
+      assertThat(isRecord(input), operation, 'input', 'an object');
+      assertThat(isDate(input.askedBefore), operation, 'askedBefore', 'a valid Date');
+      assertThat(
+        Number.isSafeInteger(input.limit) && input.limit >= 1 && input.limit <= 1000,
+        operation,
+        'limit',
+        'an integer from 1 to 1000',
+      );
+      // unresolved, no item yet, asked before the margin; oldest first (open_idx)
+      const { rows } = await tx.query<IntentRow>(
+        `SELECT ${INTENT_COLUMNS} FROM commerce.payout_release_intents
+           WHERE resolution IS NULL AND reconciliation_item_id IS NULL AND asked_at < $1
+           ORDER BY asked_at, operation_id
+           LIMIT $2`,
+        [input.askedBefore, input.limit],
+      );
+      return Object.freeze(rows.map(toIntent));
+    },
+
     async linkReleaseItem(tx: Transaction, operationId, reconciliationItemId) {
       const operation = 'linkReleaseItem';
       assertTransaction(tx, operation);

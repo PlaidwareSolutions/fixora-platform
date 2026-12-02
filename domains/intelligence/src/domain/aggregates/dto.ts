@@ -130,3 +130,34 @@ export interface EvaluationRecordView {
   readonly evaluation_id: string;
   readonly written: boolean;
 }
+
+/** One version of the metric list, with the instant it was recorded, or `null` while it is not. */
+export interface CatalogVersionView {
+  readonly definition_version: number;
+  readonly value_kind: MetricValueKind;
+  readonly numerator_events: readonly string[];
+  readonly denominator_events: readonly string[] | null;
+  readonly defined_at: string | null;
+}
+
+/** One metric of the metric list and every version the list holds for it. */
+export interface CatalogMetricView {
+  readonly metric_key: string;
+  readonly source: 'INITIAL_DEPLOYMENT_SPECIFICATION_48' | 'MASTER_BUSINESS_PLAN';
+  readonly versions: readonly CatalogVersionView[];
+}
+
+/** One projection the code knows; its state fields are `null` while no row exists for it yet. */
+export interface CatalogProjectionView {
+  readonly projection_key: string;
+  readonly state: ProjectionState | null;
+  readonly state_changed_at: string | null;
+  readonly version: number | null;
+}
+
+/** ListAnalyticsCatalog (FIX-MGMT-011 D-2): what can be read, with no count, rate or density. */
+export interface AnalyticsCatalogView {
+  readonly minimum_group_size: number | null;
+  readonly metrics: readonly CatalogMetricView[];
+  readonly projections: readonly CatalogProjectionView[];
+}

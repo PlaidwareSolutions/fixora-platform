@@ -101,8 +101,11 @@ grantPartnerEntitlementV2
 grantPropertyAccess
 listAiRollouts
 listAiVersions
+listAnalyticsCatalog
 listAttentionItems
+listAudiences
 listAuditEvents
+listCampaigns
 listClaims
 listComplaints
 listEndedAssignmentWorkOrders

@@ -648,3 +648,56 @@ Raised by `docs/implementation/FIX-MGMT-007-plan.md`. No founder value is set.
 - **Question.** None new: OD-DIAG-011-01 was decided in founder round 34 (the approver cites the owner's recorded decision). The mechanism is not built, so the server refuses every model version switch, the first rollout of an environment included.
 - **Blocks.** Activating any version set through Management in an environment that has none.
 - **Placeholder (fails closed).** The screen offers no model choice and says why. Closing it: the server mechanism (hand-off H-2 of the FIX-DIAG-011 plan), then a model choice and the owner decision reference on the proposal form.
+
+## 10. Raised at planning: FIX-MGMT-010 (campaign/growth configuration)
+
+Raised by `docs/implementation/FIX-MGMT-010-plan.md`. No founder value is set.
+
+### G-MGMT-010-1 A validated campaign cannot be withdrawn and a scheduled one cannot be cancelled (plan D-9, D-13)
+
+- **Question.** None new: G-GROW-002-4 records that no command returns a validated campaign to draft, and no route cancels a scheduled campaign (the state machine has the transition; nothing exposes it).
+- **Blocks.** Nothing today: nothing is sent until a run is started by hand, and nothing promotional is delivered while marketing is off.
+- **Placeholder (fails closed).** The screen offers neither control and says so on a validated and on a scheduled campaign. Closing it: the two server commands (a Growth requirement), then the controls.
+
+### G-MGMT-010-2 The marketing switch is stated, not shown (plan D-13)
+
+- **Question.** None new: OD-W9-03 C and OD-W9-22 hold promotional delivery until counsel answers and the owner switches marketing on. No read of the switch's position exists.
+- **Blocks.** Nothing. Every screen and the statements of create, approve and start say that nothing promotional is delivered until then.
+- **Placeholder (fails closed).** The rule is stated; no position is shown or inferred. Closing it: a server read of the switch, then its position on the screen.
+
+### G-MGMT-010-3 The two list reads have no supporting index (engineering; review m-6)
+
+- **Question.** None for the founder. `listCampaigns` and `listAudiences` order by creation time with no index for it, and the audience list reads each audience's criteria separately.
+- **Blocks.** Nothing while these staff-only tables are small; a page is at most 100 rows.
+- **Placeholder.** None needed. Closing it: an index migration and a single criteria read in a later Growth change.
+
+## 11. Raised at planning: FIX-MGMT-011 (analytics/marketplace-health dashboards)
+
+Raised by `docs/implementation/FIX-MGMT-011-plan.md`. No founder value is set.
+
+### G-MGMT-011-1 Platform health has no staff read (plan D-1, F-2)
+
+- **Question.** None for the founder. The Management specification's route table names a platform health page; FIX-OBS-003's workflow-health metrics are engineering telemetry with no staff HTTP read.
+- **Blocks.** Nothing: engineering reads those metrics in the monitoring tool.
+- **Placeholder (fails closed).** No health page and no navigation entry exist. Closing it: a staff read of workflow health (a platform requirement), then the page.
+
+### G-MGMT-011-2 Waitlist demand has no metric (hand-off HOME6-F2; OD-W8-11)
+
+- **Question.** None new: OD-W8-11 and OD-W9-15 ask the owner for the minimum group size. The reviewed metric list (OD-W9-13 A) holds no waitlist metric.
+- **Blocks.** Nothing today: no waitlist figure is shown anywhere.
+- **Placeholder (fails closed).** Nothing is shown. Closing it: a listed metric for waitlist demand, which then shows under the same small-group rule; HOME6-F2 stays open until then.
+
+### G-MGMT-011-3 Places are shown by identifier (plan D-10)
+
+- **Question.** None for the founder. A figure's market or service region is shown by a short identifier, not its name: the analytics reads carry identifiers only, and the names need `geography.read`, which an analytics reader may not hold.
+- **Blocks.** Nothing while every figure is withheld; a reader can match the identifier on the Markets page.
+- **Placeholder.** The full identifier is the cell's title. Closing it: names in the analytics answers, or a join on the screen for a holder of `geography.read`.
+
+### G-MGMT-011-4 Only the newest page of figures is reachable (plan D-3)
+
+- **Question.** None for the founder. The three value reads answer one page (50, at most 100) with `has_more` and no cursor.
+- **Blocks.** Nothing while every figure is withheld.
+- **Placeholder.** The screen says when only the newest are shown. The metric page shows the figures of the newest recorded version only; no metric has a second version today. Closing it: a cursor on the three reads (an Intelligence change), then "show older" and a version choice.
+
+Related, already registered: G-INT-004-3 (values are per market only, so "By service region" lists nothing until an event carries a region) and OD-INT-002-02 (whether shown figures may reveal a withheld one; the screen adds no arithmetic and makes no promise).
+
