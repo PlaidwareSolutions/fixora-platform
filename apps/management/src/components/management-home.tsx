@@ -4,6 +4,7 @@ import Link from 'next/link';
 
 import {
   AI_ROLLOUT_READ_PERMISSION,
+  ANALYTICS_READ_PERMISSION,
   CAMPAIGN_READ_PERMISSION,
   AUDIT_READ_PERMISSION,
   ECOSYSTEM_PARTNER_READ_PERMISSION,
@@ -29,12 +30,22 @@ export function ManagementHome() {
   const flags = holds(permissions, FEATURE_FLAG_READ_PERMISSION);
   const ai = holds(permissions, AI_ROLLOUT_READ_PERMISSION);
   const campaigns = holds(permissions, CAMPAIGN_READ_PERMISSION);
+  const analytics = holds(permissions, ANALYTICS_READ_PERMISSION);
   const access = holds(permissions, USER_READ_PERMISSION);
   const audit = holds(permissions, AUDIT_READ_PERMISSION);
   return (
     <>
       <h1>Management</h1>
-      {markets || trades || policies || partners || flags || ai || campaigns || access || audit ? (
+      {markets ||
+      trades ||
+      policies ||
+      partners ||
+      flags ||
+      ai ||
+      campaigns ||
+      analytics ||
+      access ||
+      audit ? (
         <ul>
           {markets ? (
             <li>
@@ -69,6 +80,11 @@ export function ManagementHome() {
           {campaigns ? (
             <li>
               <Link href="/manage/campaigns">Campaigns and their audiences</Link>
+            </li>
+          ) : null}
+          {analytics ? (
+            <li>
+              <Link href="/manage/analytics">Analytics: what is measured and its figures</Link>
             </li>
           ) : null}
           {access ? (
