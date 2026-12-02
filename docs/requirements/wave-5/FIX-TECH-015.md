@@ -2,7 +2,7 @@
 
 **Status:** DONE
 **Wave:** 5 - Service Execution / Scope Change
-**Sequence:** 19 of 23 (approved 2026-11-16; see `docs/execution/wave-5/execution-sequence.md`). After the offline queue (FIX-TECH-016): the update strategy must migrate or safely reject pending local state.
+**Sequence:** 19 of 24 (approved 2026-11-16; see `docs/execution/wave-5/execution-sequence.md`). After the offline queue (FIX-TECH-016): the update strategy must migrate or safely reject pending local state.
 **Priority:** P1
 **Owner:** platform
 **Participating domains:** None (client only)

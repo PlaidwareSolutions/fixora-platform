@@ -1401,7 +1401,7 @@ requirements:
   wave: 5
   owner: service-execution
   clients: Homeowner/Technician/Ops
-  deps: 'FIX-SVC-001, FIX-SVC-002, FIX-SVC-003, FIX-SVC-004, FIX-SVC-005, FIX-TECH-007, FIX-TECH-008, FIX-TECH-010, FIX-TECH-011, FIX-TECH-012, FIX-TECH-016, FIX-TECH-017, FIX-HO-011, FIX-VS-004'
+  deps: 'FIX-SVC-001, FIX-SVC-002, FIX-SVC-003, FIX-SVC-004, FIX-SVC-005, FIX-TECH-007, FIX-TECH-008, FIX-TECH-010, FIX-TECH-011, FIX-TECH-012, FIX-TECH-016, FIX-TECH-017, FIX-TECH-022, FIX-HO-011, FIX-VS-004'
   priority: P0
   status: PLANNED
 - id: FIX-VS-006
@@ -1843,6 +1843,15 @@ requirements:
   owner: platform
   clients: Technician
   deps: 'FIX-TECH-008, FIX-TECH-009, FIX-SVC-006'
+  priority: P0
+  status: PLANNED
+- id: FIX-TECH-022
+  title: 'Technician: record a work task'
+  category: Client
+  wave: 5
+  owner: platform
+  clients: Technician
+  deps: 'FIX-TECH-008, FIX-TECH-009, FIX-TECH-011, FIX-TECH-016, FIX-SVC-002, FIX-SVC-003, FIX-SVC-004, FIX-SVC-005'
   priority: P0
   status: PLANNED
 - id: FIX-OPSW-001
