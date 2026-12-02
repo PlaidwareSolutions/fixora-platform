@@ -1,4 +1,4 @@
--- 0138_operations-payment-queue.sql (FIX-OPS-004 Part B)
+-- 0139_operations-payment-queue.sql (FIX-OPS-004 Part B)
 -- owner: operations
 --
 -- The Operations payment queue (plan docs/implementation/FIX-OPS-004-plan.md D-22; OD-W8-15 option A,

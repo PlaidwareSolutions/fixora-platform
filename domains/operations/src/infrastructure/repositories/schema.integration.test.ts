@@ -122,6 +122,8 @@ describe('FIX-OPS-001 AC-1, AC-2: the operations schema', () => {
         'version',
         'created_at',
         'updated_at',
+        // FIX-OPS-006 D-1 (migration 0138)
+        'recorded_input',
       ],
       slas: ['id', 'ops_queue_id', 'created_at'],
       ops_case_signals: [

@@ -420,6 +420,15 @@ Recorded under founder round 23, OD-W8-06 option A and OD-W8-19 option A (lead-a
 - **Audit.** `operations.search.performed` per accepted search: the key kind and the hits per kind, never the text. A refused key writes nothing. Customer & Identity audits its own reads.
 - **Not searched (G-OPSW-003-1, G-OPSW-003-2).** Exact address, service requests and properties.
 
+# Amendment 2026-12-02: FIX-OPS-006 (manual actions with recorded input)
+
+Recorded under the owner's standing rule (gap G-OPS-002-4, option A; `docs/01-business/founder-decisions/owner-decision-2026-12-02-g-ops-002-4-manual-action-input.md`). The text above is unchanged and reads together with this note. It records the plan `docs/implementation/FIX-OPS-006-plan.md`.
+
+- **The recorded input (invariant 3; D-1, D-2).** A manual action records what its owning command is sent beyond the record, the person and the reason: a closed object per kind, of identifiers and record versions only. It is checked against the kind's declaration at the proposal (any other shape is refused and nothing is written) and can never change afterwards. The authorizer sees it, the audit row of the proposal holds it, and the executor sends exactly it.
+- **Three more kinds (invariant 2; D-3, D-4).** The dispatch assign (Marketplace Fulfillment, a service request; the technician is recorded), and the credential verify and reject (Marketplace Supply, a credential; the credential's version the proposer read is recorded). Each is one person with a recorded reason. A credential that changed after the proposal is Supply's version conflict: the action ends `REJECTED` and nothing is read again.
+- **Reasons (G-OPS-006-3).** A reject's reason is checked at the proposal against Supply's rejection list; an assign's against Fulfillment's dispatch escalation list (provisional).
+- **Not built (G-OPS-006-1).** No kind re-sends a notice: OD-W7-19 A stands, and a notification-failure case is resolved by a person without a manual action.
+
 # Amendment 2026-12-02: FIX-OPS-004 Part B (the Commerce and claims signals)
 
 Recorded under founder round 23, OD-W8-01 option A (correction W8-C14: the specification amendments land as dated notes with wording closed at planning), OD-W8-14 option A and OD-W8-15 option A (lead-adopted). The text above is unchanged and reads together with this note, which records the plan `docs/implementation/FIX-OPS-004-plan.md` section 11 (decisions D-21 to D-25). It adds one case kind and its queue (an expand migration), three consumers and their system actors; no route, permission, event or job.
