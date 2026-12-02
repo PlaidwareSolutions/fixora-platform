@@ -31,12 +31,14 @@ No ADR, no event, no new permission, no new error code. One expand migration, on
 | D-8 | Environment | The record is this environment's database, so the read is this environment's cost. One provider account billed across environments is the sum of their reads; nothing here joins them | An environment column (each database holds one) |
 | D-9 | Retention | Class `diagnosis-ai-provider-call`, deferred with the other Diagnosis classes (G-DIAG-RET-1). No period is invented | A period chosen here |
 | D-10 | Index | `recorded_at`, the range the monthly read sums | None (a scan of every call ever billed, monthly, for ever) |
+| D-11 | The architecture guard | `ARCH_MONEY_COLUMN_TYPE` reports a column with `cost` in its name that is not `*_minor`. The stored AI cost is not minor units of a currency and keeps the `_micro_usd` name ADR-0018 M-18 fixes, so it is one entry on the governed allowlist M-15 provides (`MONEY_COLUMN_ALLOWLIST`, the exact `schema.table.column`, exempt from the name only and only as a `bigint`). No ADR change: M-15 names the AI cost of M-18 as the allowlist's first entries | Renaming the column to a word the guard does not know (it would hide a cost from the guard); calling it `*_minor` (it is not minor units, and would demand a currency column for a fixed-unit figure) |
 
 ## 3. What is built
 
 - Migration `diagnosis.ai_provider_calls` (its number is the next free on `main` at merge), the table in the test database's list, the retention class.
 - `aiProviderCallRepository` (`record`, `totals`), `recordAiProviderCall`, `getAiCost`, the constant; exposed as `application.commands.recordAiProviderCall` and `application.queries.getAiCost`.
 - The worker's write and its failure counter (`apps/ai-worker/src/analysis/orchestrator.ts`).
+- One entry on the money-column allowlist of the architecture suite (D-11), with its tests.
 - The route `GET /api/v1/manage/ai-cost` (`getAiCost`), the published contract (`AiCostResponse`), the generated client and the route pins.
 
 ## 4. Acceptance criteria and their evidence
