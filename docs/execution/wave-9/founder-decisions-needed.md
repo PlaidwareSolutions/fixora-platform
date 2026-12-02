@@ -620,7 +620,9 @@ Registered by `docs/implementation/FIX-INT-002-plan.md` (section 6). Neither cha
 - **G-ENG-008-3 An expiry of a referral link (owner).** **Placeholder:** none; `EXPIRED` is not stored and no job runs.
 - **G-ENG-008-4 A staff view of referrals (owner with counsel).** **Placeholder:** none; no staff route or permission reads a referral or an attribution.
 - **G-ENG-008-5 The retention period of referral and attribution records (counsel, OD-W9-21).** **Placeholder:** two deferred retention classes; rows leave only by account erasure (ADR-0017).
-- **Blocks.** Nothing now. Until Part B merges no sign-up carries a reference, so no referral is attributed.
+- **G-ENG-008-6 The reference travels as a query parameter of the sign-up call (lead; Part B build, 2026-12-02).** The application logs the path without its query, but an edge or proxy access log may keep the full address. The reference is not a credential and names no person; such a log would show that a sign-up came through some link, never whose. **Placeholder:** accepted; moved to a header or a body field if counsel's annex (OD-W9-22) asks.
+- **G-ENG-008-7 The homeowner share screen and the sign-up landing (homeowner client, its own row).** Not built here. **Placeholder:** the server side is complete; until the landing passes the reference no real sign-up is attributed.
+- **Blocks.** Nothing now.
 
 ## 7. Raised at planning: FIX-DIAG-011 (AI version registration and the AI rollout record)
 

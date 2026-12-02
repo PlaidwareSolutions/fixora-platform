@@ -53,7 +53,7 @@ export interface SystemActorRegistry {
  * `version`; no entry is ever removed or changed.
  */
 export const SYSTEM_ACTORS: SystemActorRegistry = Object.freeze({
-  version: 44,
+  version: 45,
   entries: Object.freeze([
     Object.freeze({
       key: 'anonymous',
@@ -1206,6 +1206,16 @@ export const SYSTEM_ACTORS: SystemActorRegistry = Object.freeze({
       since: 44,
       description:
         "The marketing unsubscribe link (FIX-ENG-007 plan D-10, D-15): the actor of UnsubscribeFromMarketing, which an unauthenticated request reaches only with a token Engagement signed for one promotional notice; it creates MARKETING suppressions for that notice's recipient, their SUPPRESSION_CREATED events, one opt-out request and one audit row, and nothing else. It is not the anonymous actor: the audit names the mechanism.",
+    }),
+    // FIX-ENG-008 Part B: version 45 (placeholder, renumbered at merge if another row takes it)
+    Object.freeze({
+      key: 'engagement.user-registered',
+      actor_id: '64caa5cc-4d9b-465b-b496-689a28f8742c',
+      kind: 'consumer',
+      owner: 'FIX-ENG-008',
+      since: 45,
+      description:
+        'The Engagement consumer of USER_REGISTERED v2 (FIX-ENG-008 Part B, plan D-7): when a sign-up carried a referral reference, records one attribution row against the referral that issued it and, on the first, moves that referral to ATTRIBUTED with one audit row; any other reference changes nothing. It writes only engagement referral rows, publishes no event and never names the referred person in an audit row or a log line.',
     }),
   ]),
 });

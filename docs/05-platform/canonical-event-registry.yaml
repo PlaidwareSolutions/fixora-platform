@@ -5,6 +5,12 @@ events:
   owner: customer-identity
   version: 1
   classification: business_fact
+# FIX-ENG-008 Part B (plan D-6): version 2 adds the optional opaque referral reference of the sign-up
+- constant: USER_REGISTERED
+  event_type: fixora.customer_identity.user_registered
+  owner: customer-identity
+  version: 2
+  classification: business_fact
 - constant: USER_VERIFIED
   event_type: fixora.customer_identity.user_verified
   owner: customer-identity

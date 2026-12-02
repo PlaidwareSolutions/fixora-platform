@@ -320,6 +320,8 @@ describe('fixora-worker bootstrap against real services', () => {
         'engagement.preference-changed',
         // FIX-HO-014 Part 4 (P4-1): RequestReview on the sign-off
         'engagement.customer-signed-off',
+        // FIX-ENG-008 Part B (D-7): the attribution of a sign-up to a referral
+        'engagement.user-registered',
         'engagement.deletion-due',
         'engagement.erasure-requested',
         'engagement.deletion-cleared',

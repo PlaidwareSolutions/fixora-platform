@@ -4,6 +4,8 @@ import { readAuditEvents } from '@fixora/platform-audit/testing';
 import type { QueryParam, Transaction } from '@fixora/platform-database';
 import * as testing from '@fixora/platform-database/testing';
 import { readOutboxEvents } from '@fixora/platform-outbox/testing';
+import { consumeOnce } from '@fixora/platform-idempotency';
+import { continueCorrelation, runWithContext } from '@fixora/platform-observability';
 import { createPrivacyExportStorage } from '@fixora/platform-storage';
 import { createMemoryObjectBytesStore } from '@fixora/platform-storage/testing';
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
@@ -26,6 +28,7 @@ import {
   newId,
   newWorld,
 } from './engagement-app.test-support.js';
+import { REFERRAL_ATTRIBUTION_CONSUMER } from './consumers.js';
 import { ERASURE_CONSUMERS } from './erasure.js';
 import { PRIVACY_EXPORT_SECTION_FILE } from './privacy-export-section.js';
 import { fingerprint, refusedWith } from './proving.test-support.js';
@@ -39,7 +42,8 @@ import { fingerprint, refusedWith } from './proving.test-support.js';
  * database refuses every change the machine does not name; erasure removes a person's referral and
  * attribution rows and leaves another person's referral as it is.
  */
-const ATTRIBUTOR = actorOf('engagement.send-notification');
+// the consumer of the registration event (Part B): the actor every attribution is recorded under
+const ATTRIBUTOR = actorOf(REFERRAL_ATTRIBUTION_CONSUMER);
 const READERS = { audit: readAuditEvents, outbox: readOutboxEvents };
 const CONTEXT = () => ({ correlationId: randomUUID(), cancellation: AbortSignal.timeout(5_000) });
 
@@ -579,5 +583,121 @@ describe('FIX-ENG-008 Part A: referrals as a share link', () => {
     expect((await auditOf(referrer, made.aggregateId)).length).toBeGreaterThan(0);
     // the erased referrer's link attributes nothing afterwards
     expect(await attribute(made.data.reference)).toEqual({ outcome: 'UNKNOWN_REFERENCE' });
+  });
+
+  describe('Part B: the consumer of USER_REGISTERED', () => {
+    const consumer = () => consumerNamed(world().worker.consumers, REFERRAL_ATTRIBUTION_CONSUMER);
+    const registered = (userId: string, reference?: unknown, version = 2) =>
+      envelope(
+        CONSUMED_EVENT_TYPES.USER_REGISTERED,
+        {
+          user_id: userId,
+          account_status: 'PENDING_VERIFICATION',
+          user_version: 1,
+          ...(reference === undefined ? {} : { referral_reference: reference }),
+        },
+        { event_version: version, aggregate_type: 'User', aggregate_id: userId, actor_id: userId },
+      );
+
+    test('D-7: a sign-up through a link is attributed once, under the consumer’s own actor; a duplicate, a concurrent and a marker-less delivery add nothing', async () => {
+      const referrer = newId();
+      const made = await create(referrer);
+      const joined = newId();
+      const event = registered(joined, made.data.reference);
+      const c = consumer();
+      const [first, concurrent] = await Promise.all([deliver(db, c, event), deliver(db, c, event)]);
+      expect([first.outcome, concurrent.outcome].sort()).toEqual(['applied', 'duplicate']);
+      expect((await deliver(db, c, event)).outcome).toBe('duplicate');
+      expect(await uow((tx) => c.handle(tx, event))).toBe('applied');
+      const rows = (
+        await uow((tx) =>
+          tx.query<{ referred_user_id: string; source_event_id: string; at: Date }>(
+            `SELECT referred_user_id, source_event_id, attributed_at AS at
+               FROM engagement.referral_attributions WHERE referral_id = $1`,
+            [made.aggregateId],
+          ),
+        )
+      ).rows;
+      expect(rows).toHaveLength(1);
+      expect(rows[0]).toMatchObject({ referred_user_id: joined, source_event_id: event.event_id });
+      expect(await rowOf(made.aggregateId)).toMatchObject({ state: 'ATTRIBUTED', version: 2 });
+      expect((await auditOf(actorOf(c.name).id, made.aggregateId)).map((r) => r.action)).toEqual([
+        'engagement.referral.attributed',
+      ]);
+      expect(await inContext(() => app().queries.getReferral(referrer))).toEqual({
+        ...made.data,
+        state: 'ATTRIBUTED',
+      });
+    });
+
+    test('D-6, D-7: a sign-up with no reference, a version 1 event, and any reference that is malformed, unknown or the person’s own is settled, writes nothing and never fails', async () => {
+      const referrer = newId();
+      const made = await create(referrer);
+      const c = consumer();
+      const before = await fingerprint(db, READERS, [referrer]);
+      const cases: [string, ReturnType<typeof registered>][] = [
+        ['none', registered(newId())],
+        ['version 1', registered(newId(), undefined, 1)],
+        ['unknown', registered(newId(), 'Z'.repeat(27))],
+        ['own', registered(referrer, made.data.reference)],
+        ['too long', registered(newId(), `${made.data.reference}A`)],
+        ['a number', registered(newId(), 42)],
+        ['null', registered(newId(), null)],
+        ['an object', registered(newId(), { reference: made.data.reference })],
+        ['sql', registered(newId(), "' OR 1=1 --")],
+      ];
+      for (const [label, event] of cases) {
+        const delivered = await deliver(db, c, event);
+        expect([delivered.outcome, 'result' in delivered ? delivered.result : null], label).toEqual(
+          ['applied', 'applied'],
+        );
+      }
+      expect(await fingerprint(db, READERS, [referrer])).toBe(before);
+      expect(await rowOf(made.aggregateId)).toMatchObject({ state: 'CREATED', version: 1 });
+    });
+
+    test('no log line of the consumer carries the reference, the referral or either person; run as the worker runs it, no audit row or log line of the attribution carries the sign-up’s correlation or its event (review M1)', async () => {
+      const referrer = newId();
+      const made = await create(referrer);
+      const joined = newId();
+      const event = registered(joined, made.data.reference);
+      const c = consumer();
+      // the runner's unit of work: the event's correlation, the event as causation
+      const delivered = await runWithContext(
+        continueCorrelation(
+          { correlation_id: event.correlation_id },
+          { causation_id: event.event_id },
+        ),
+        () =>
+          db().transaction((tx) =>
+            consumeOnce(tx, { consumer: c.name, event }, (handlerTx) => c.handle(handlerTx, event)),
+          ),
+      );
+      expect(delivered).toMatchObject({ outcome: 'applied', result: 'applied' });
+      await deliver(db, c, registered(newId(), 'Y'.repeat(27)));
+      const audit = await auditOf(actorOf(c.name).id, made.aggregateId);
+      expect(audit.map((r) => r.action)).toEqual(['engagement.referral.attributed']);
+      expect(audit[0]?.correlation_id).toMatch(/^[0-9a-f-]{36}$/);
+      expect(audit[0]?.correlation_id).not.toBe(event.correlation_id);
+      const lines = world().logs.records.filter(
+        (r) => (r as { consumer?: string }).consumer === REFERRAL_ATTRIBUTION_CONSUMER,
+      );
+      expect(lines.map((r) => (r as { reason?: string }).reason)).toEqual(
+        expect.arrayContaining(['ATTRIBUTED', 'UNKNOWN_REFERENCE']),
+      );
+      const text = JSON.stringify(world().logs.records);
+      for (const needle of [
+        made.data.reference,
+        'Y'.repeat(27),
+        joined,
+        referrer,
+        made.aggregateId,
+        event.correlation_id,
+        event.event_id,
+      ]) {
+        expect(text).not.toContain(needle);
+      }
+      expect(JSON.stringify(audit)).not.toContain(event.event_id);
+    });
   });
 });

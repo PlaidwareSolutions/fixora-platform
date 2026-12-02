@@ -248,7 +248,10 @@ section 1.2.1; `platform_admin` holds no household key in Wave 1 (OD-ID-005-02).
 `RegisterUser` assigns the `homeowner` role in `platform` scope in the same transaction
 (OD-ID-002-03), audited with the registered system actor `customer-identity.registration`, and
 appends `USER_REGISTERED` (the user as actor) and `ROLE_ASSIGNED` (the registration actor) through
-the outbox in the same transaction (FIX-ID-004 D6). The facade
+the outbox in the same transaction (FIX-ID-004 D6). Since FIX-ENG-008 Part B it accepts an
+optional opaque `referral_reference` (a query parameter of the route), checks its shape only and
+carries it in the payload of `USER_REGISTERED` version 2 and nowhere else: no column, no audit
+detail, no log line; a value of the wrong shape is treated exactly as none. The facade
 query `isSoleActivePlatformHolder(userId, permissionKey)` answers whether the user is the only
 `ACTIVE` holder of a platform-scope permission (ADR-0010 PE-19), naming no role.
 

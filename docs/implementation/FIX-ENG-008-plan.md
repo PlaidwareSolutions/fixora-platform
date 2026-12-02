@@ -104,3 +104,45 @@ Each is a narrowing: nothing here adds a capability the plan did not name.
 | Informational, left: `attributed_at` equals the registration event's instant, so a database join on instants could link the two people | No route, event or export returns it. Coarsening it is decided with the retention period (G-ENG-008-5) |
 | Note, left: the platform idempotency store keeps the two POST answers, reference included, for its own retention | The same holds for every idempotent answer; the reference is not a credential |
 | Notes for Part B | The attribution runs only in the asynchronous consumer and its outcome never reaches the sign-up answer (no oracle on valid references); the consumer gets its own registered actor, pinned in the matrix |
+
+## 10. Part B build record (2026-12-02)
+
+**Built.** `RegisterUser` accepts an optional `referral_reference`, shape-checked, carried only by `USER_REGISTERED` version 2 (version 1 stays registered, no longer published; registry classification `CONFIDENTIAL`). Engagement's consumer `engagement.user-registered` (versions 1 and 2) under its own registered system actor runs `AttributeReferral` with the event's id and instant. Specification amendments of 2026-12-02 in both domains.
+
+**Amendments at the Part B build.**
+
+| # | Plan text | Built | Why |
+|---|---|---|---|
+| A-8 | D-6: "optional `referral_reference` on `RegisterUser`" (read as a body field) | A query parameter of `POST /api/v1/registrations` | The operation had no request body; the API contract treats a newly required body as a breaking change, and both sign-up clients would have had to change. An optional query parameter breaks no caller. The generated client now lets a query whose parameters are all optional be left out |
+| A-9 | D-7: five no-op cases | The same five, plus: a sign-up with no reference and a version 1 event are settled without a read | Version 1 rows written before the change must settle, not park |
+
+**Tests.** `domains/customer-identity`: the reference rides on the event and reaches no identity table and no audit row; ten malformed values give the plain sign-up (`identity-events.integration.test.ts`); the registry contract test knows the superseded version. `domains/engagement`: the consumer applies once under its own actor through duplicate, concurrent and marker-less deliveries; nine non-attributing events settle and write nothing; no log line carries the reference, the referral or either person; the failure battery covers the fifteenth consumer. `apps/api`: over HTTP a sign-up with a valid, a malformed, a repeated and no reference answers alike, and only the valid one puts the reference on the event. `apps/worker`: the consumer is composed.
+
+**Break by hand, each mutation applied once and reverted:**
+
+| Id | Mutation | Failed, as it must |
+| --- | --- | --- |
+| B7 | The reference written to the registration's audit row | `identity-events.integration.test.ts` (D-6) |
+| B8 | The shape check removed in Customer & Identity | `identity-events.integration.test.ts` (D-6: a malformed value then fails the sign-up) |
+| B9 | The consumer refuses an unknown reference | `referral.integration.test.ts` (the settled cases; the log scan) |
+| B10 | The consumer logs the referred person | `referral.integration.test.ts` (the log scan) |
+| B11 | The attribution runs under the event's correlation | `referral.integration.test.ts` (the log and audit scan, run as the worker runs it) |
+
+**Not built, named parts outside this row.** The homeowner share screen and the sign-up landing that passes the reference (homeowner client); Growth's consumer of `REFERRAL_CREATED`. Until the landing exists no real sign-up carries a reference.
+
+**Review (2026-12-02, one independent HIGH-tier pass with the security review, on the diff over Part A).** No blocker.
+
+| Id | Finding | What was done |
+| --- | --- | --- |
+| M1 | The runner gives the consumer the sign-up's correlation, and the audit record takes the ambient one, so the attribution's audit row (the referral, so the referrer) could be joined to the registration's audit row (the new person); the consumer's log line and the runner's line gave the same join | Amendment A-10: the attribution and its log line run under a fresh correlation with no causation, and the handler answers the runner `applied` for every event. Test: run as the worker runs it, no audit row or log line of the attribution carries the event's correlation or id (mutation B11) |
+| m1, m2 | The HTTP idempotency record's request fingerprint covers the query, so it holds a one-way hash that includes the reference for the record's lifetime; a retry of one key with a different or a dropped reference is a key conflict (409) whatever the reference | Left, recorded here and at the event's facts in `register-user.ts`: the hash cannot be reversed, and the conflict does not depend on whether a reference exists, so it is no oracle. A client must retry a sign-up with the same link it started with (for the landing, G-ENG-008-7) |
+| m3 | The reference is in the URL and may reach edge access logs outside this repository | Already G-ENG-008-6 |
+| m4 | `@fixora/event-types` had no version 2 payload type | `UserRegisteredPayloadV2` added |
+| m5 | The log test drove the handler outside the runner's context | The test now runs the consumer under the event's correlation and causation |
+| m6 | The HTTP test compared part of the answer and had no replay or repeat registration with a reference | Header names compared; a replay answers the stored result; a repeat registration with a reference is the existing user and adds no event |
+
+| # | Plan said | Built | Why |
+| --- | --- | --- | --- |
+| A-10 | D-7: the consumer runs in the runner's unit of work | The attribution inside it runs under its own correlation; one effect for every event | Review M1: OD-W9-09 option B allows no record that links a referrer to a referred person other than the attribution row itself |
+
+A residual the row does not close: the attribution row holds the source event's id beside the referred person. That row is the one record of the link by design (D-4), it is removed by either person's erasure, and no reader exposes it.

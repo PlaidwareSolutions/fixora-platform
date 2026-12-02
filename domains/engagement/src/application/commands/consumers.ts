@@ -1,3 +1,5 @@
+import { randomUUID } from 'node:crypto';
+
 import type { EventEnvelope } from '@fixora/event-types';
 import type { Transaction } from '@fixora/platform-database';
 import { isAppError } from '@fixora/platform-errors';
@@ -6,6 +8,7 @@ import {
   type EventConsumer,
   defineEventConsumer,
 } from '@fixora/platform-idempotency';
+import { runWithContext } from '@fixora/platform-observability';
 
 import { CONSUMED_EVENT_TYPES } from '../../contracts/events.js';
 import { ENGAGEMENT_TEMPLATE_NOT_CONFIGURED } from '../../domain/errors/engagement-application-errors.js';
@@ -16,6 +19,7 @@ import { derivedOperationId } from '../../domain/value-objects/operation-ids.js'
 import { isDeliveryChannel } from '../../domain/value-objects/vocabulary.js';
 import { canReadInApp } from './delivery-facts.js';
 import { createNotificationCommand, queueNotificationCommand } from './notification-commands.js';
+import { attributeReferralCommand } from './referral-commands.js';
 import { requestReviewCommand } from './review-commands.js';
 import type { EngagementRuntime } from './runtime.js';
 
@@ -370,6 +374,51 @@ async function onCustomerSignedOff(
 }
 
 /**
+ * `USER_REGISTERED` -> the attribution of a sign-up to a referral (FIX-ENG-008 plan D-7; OD-W9-09
+ * option B). A sign-up with no reference is settled without a read. Otherwise `AttributeReferral`
+ * decides: an unknown or malformed reference, the referrer's own, a person or an event already
+ * attributed and a person under erasure change nothing and fail nothing, so no reference, however
+ * it was made, can leave this event retrying or tell anyone whether a reference exists (the
+ * sign-up was answered before this ran). The log line carries the closed outcome code only:
+ * never the reference, the referral or the person. The attribution runs under a correlation of
+ * its own and every event answers the runner `applied`, so no audit row or log line of it can be
+ * joined to the sign-up's own records (review M1).
+ */
+export const REFERRAL_ATTRIBUTION_CONSUMER = 'engagement.user-registered';
+
+async function onUserRegistered(
+  runtime: EngagementRuntime,
+  tx: Transaction,
+  event: EventEnvelope,
+): Promise<ConsumerEffect> {
+  const name = REFERRAL_ATTRIBUTION_CONSUMER;
+  const eventId = eventIdOf(name, event);
+  const payload = payloadOf(name, event);
+  const referredUserId = uuidOf(name, payload, 'user_id');
+  // one effect for every event, so the runner's line (which names the event, and so the person)
+  // never tells a referred sign-up from any other (review M1)
+  if (!Object.hasOwn(payload, 'referral_reference')) return 'applied';
+  const occurredAt = new Date(event.occurred_at);
+  if (Number.isNaN(occurredAt.getTime())) {
+    throw new TypeError(`${name}: occurred_at is not an instant`);
+  }
+  // The attribution runs as a journey of its own: under the event's correlation its audit row and
+  // log line would be joinable to the sign-up's own audit row, which names the new person (review
+  // M1; OD-W9-09 option B). A fresh correlation and no causation: nothing here leads back.
+  await runWithContext({ correlation_id: randomUUID() }, async () => {
+    const { outcome } = await attributeReferralCommand(runtime, tx, {
+      actor: { type: 'system', id: actorIdOf(runtime, name) },
+      reference: payload.referral_reference,
+      referredUserId,
+      sourceEventId: eventId,
+      attributedAt: occurredAt,
+    });
+    logged(runtime, name, outcome === 'ATTRIBUTED' ? 'applied' : 'skipped', { reason: outcome });
+  });
+  return 'applied';
+}
+
+/**
  * `CAMPAIGN_SEND_REQUESTED` -> promotional notices (FIX-ENG-007 plan D-3; the interface agreed with
  * FIX-GROW-004 Part A, I-1). One send per campaign recipient whatever the event; for each channel of
  * the promotional catalogue entry with a current promotional template version, one notice created
@@ -510,6 +559,14 @@ export function createEngagementConsumers(runtime: EngagementRuntime): readonly 
       eventType: CONSUMED_EVENT_TYPES.CAMPAIGN_SEND_REQUESTED,
       versions: [1],
       handle: (tx, event) => onCampaignSendRequested(runtime, tx, event),
+    }),
+    defineEventConsumer({
+      name: REFERRAL_ATTRIBUTION_CONSUMER,
+      eventType: CONSUMED_EVENT_TYPES.USER_REGISTERED,
+      // version 1 carries no reference: accepted and skipped, so a row written before the change
+      // is settled and never parked
+      versions: [1, 2],
+      handle: (tx, event) => onUserRegistered(runtime, tx, event),
     }),
   ]);
 }
