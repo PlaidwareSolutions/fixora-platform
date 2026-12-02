@@ -40,6 +40,7 @@ describe('the window reading (FIX-DATA-007 D3)', () => {
       'service-aggregate-operation': { years: 0, days: 30 }, // FIX-SVC-004 D-12
       'engagement-aggregate-operation': { years: 0, days: 30 }, // FIX-ENG-004 D-13
       'ecosystem-aggregate-operation': { years: 0, days: 30 }, // FIX-ECO-002 D-16
+      'growth-aggregate-operation': { years: 0, days: 30 }, // FIX-GROW-004 D-14
     });
     expect(Object.isFrozen(windowParams({ days: 30 }))).toBe(true);
   });

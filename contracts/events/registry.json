@@ -1751,7 +1751,11 @@
       "owner": "growth",
       "version": 1,
       "classification": "business_fact",
-      "status": "pending"
+      "status": "registered",
+      "payload_schema": "growth/campaign_created.v1.schema.json",
+      "examples": "growth/campaign_created.v1.examples.json",
+      "pii_classification": "INTERNAL",
+      "retention_class": "delivered-outbox-event"
     },
     {
       "constant": "CAMPAIGN_SCHEDULED",
@@ -1759,7 +1763,11 @@
       "owner": "growth",
       "version": 1,
       "classification": "business_fact",
-      "status": "pending"
+      "status": "registered",
+      "payload_schema": "growth/campaign_scheduled.v1.schema.json",
+      "examples": "growth/campaign_scheduled.v1.examples.json",
+      "pii_classification": "INTERNAL",
+      "retention_class": "delivered-outbox-event"
     },
     {
       "constant": "CAMPAIGN_RUN_STARTED",
@@ -1767,7 +1775,11 @@
       "owner": "growth",
       "version": 1,
       "classification": "business_fact",
-      "status": "pending"
+      "status": "registered",
+      "payload_schema": "growth/campaign_run_started.v1.schema.json",
+      "examples": "growth/campaign_run_started.v1.examples.json",
+      "pii_classification": "INTERNAL",
+      "retention_class": "delivered-outbox-event"
     },
     {
       "constant": "CAMPAIGN_RECIPIENT_ELIGIBLE",
@@ -1775,7 +1787,11 @@
       "owner": "growth",
       "version": 1,
       "classification": "business_fact",
-      "status": "pending"
+      "status": "registered",
+      "payload_schema": "growth/campaign_recipient_eligible.v1.schema.json",
+      "examples": "growth/campaign_recipient_eligible.v1.examples.json",
+      "pii_classification": "INTERNAL",
+      "retention_class": "delivered-outbox-event"
     },
     {
       "constant": "CAMPAIGN_RECIPIENT_SUPPRESSED",
@@ -1783,7 +1799,11 @@
       "owner": "growth",
       "version": 1,
       "classification": "business_fact",
-      "status": "pending"
+      "status": "registered",
+      "payload_schema": "growth/campaign_recipient_suppressed.v1.schema.json",
+      "examples": "growth/campaign_recipient_suppressed.v1.examples.json",
+      "pii_classification": "CONFIDENTIAL",
+      "retention_class": "delivered-outbox-event"
     },
     {
       "constant": "CAMPAIGN_SEND_REQUESTED",
@@ -1791,7 +1811,11 @@
       "owner": "growth",
       "version": 1,
       "classification": "business_fact",
-      "status": "pending"
+      "status": "registered",
+      "payload_schema": "growth/campaign_send_requested.v1.schema.json",
+      "examples": "growth/campaign_send_requested.v1.examples.json",
+      "pii_classification": "CONFIDENTIAL",
+      "retention_class": "delivered-outbox-event"
     },
     {
       "constant": "CAMPAIGN_CONVERTED",
