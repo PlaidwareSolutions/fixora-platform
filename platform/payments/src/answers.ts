@@ -101,12 +101,25 @@ export function readMoneyCallAnswer(value: unknown): MoneyCallAnswer {
   const occurredAt = instant(answer.occurredAt);
   if (status === 'SUCCEEDED' && (providerReference === null || amount === null)) return invalid();
   if (status === 'PENDING' && providerReference === null) return invalid();
+  // FIX-COM-006 P2-D3: the provider's fees, read only on a succeeded answer and within its amount
+  const processingFee = feeWithin(answer.processingFee, status, amount);
+  const platformFeeReturned = feeWithin(answer.platformFeeReturned, status, amount);
   return Object.freeze({
     status: status as MoneyCallStatus,
     providerReference,
     amount,
     occurredAt,
+    processingFee,
+    platformFeeReturned,
   });
+}
+
+function feeWithin(value: unknown, status: string, amount: Money | null): Money | null {
+  const fee = optionalAmount(value);
+  if (fee === null) return null;
+  if (status !== 'SUCCEEDED' || amount === null) return invalid();
+  if (fee.currency !== amount.currency || fee.amountMinor < 0n) return invalid();
+  return fee.amountMinor > amount.amountMinor ? invalid() : fee;
 }
 
 export function readCustomerReferenceAnswer(value: unknown): CustomerReferenceAnswer {
