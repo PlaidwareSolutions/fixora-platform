@@ -69,7 +69,7 @@ export const CONFLICT_CONSTRAINTS: ReadonlySet<string> = new Set([
   'reconciliation_items_resolved_fixed',
   'customer_payment_profile_references_pkey',
   'customer_payment_profile_references_reference_key',
-  // G-COM-002-1 (migration 0130): one customer reference per payer, provider and payee (ADR-0021
+  // G-COM-002-1 (migration 0131): one customer reference per payer, provider and payee (ADR-0021
   // SC-2 option A), and one open ask of it
   'customer_payment_profile_references_payer_payee_key',
   'customer_reference_intents_pkey',

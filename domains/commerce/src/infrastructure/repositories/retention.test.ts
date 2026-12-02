@@ -29,7 +29,7 @@ const files = readdirSync(migrations).filter(
     name.endsWith('_commerce-provider-fact-sweep.sql') ||
     // FIX-COM-002 Part 3: the payee references and the payout release intents (migration 0117)
     name.endsWith('_commerce-payout-release.sql') ||
-    // G-COM-002-1: the asks of a payer's customer reference (migration 0130)
+    // G-COM-002-1: the asks of a payer's customer reference (migration 0131)
     name.endsWith('_commerce-payment-entry.sql'),
 );
 const sql = files.map((file) => readFileSync(`${migrations}${file}`, 'utf8')).join('\n');
