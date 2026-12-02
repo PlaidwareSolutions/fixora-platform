@@ -680,3 +680,83 @@ operations 60/60 (ports 5600 to 5603) and management 28/28 (ports 5604 to 5606),
   epoch, 1 failed.
 - Results: staff-shell 77, operations 266, management 192 unit tests; operations browser 60/60,
   management browser 28/28.
+
+## 14. Part 3a plan: the edge check at the origin (2026-12-02)
+
+**State:** written before build on `main` at `59c1a8a` or later, after the owner decided OD-W8-13 at option A on 2026-12-02 (hosts for both staff applications on Development and Staging, behind Cloudflare Access with a policy naming the staff by email). Review tier HIGH with a security read. Recommended options adopted under the owner's standing rule; no founder, legal or commercial value is set.
+
+**Part 3 is delivered in three steps**, because the owner's values arrive in between and ADR-0015 decision 3 forbids a bound host before the check exists:
+
+| Step | Holds | Waits on |
+| --- | --- | --- |
+| **3a (this plan)** | The Access assertion check in both applications' request hook, refusing a request without a valid assertion; the configuration keys; a deployed service without them closed | nothing |
+| 3b | The edge baseline (`accessMechanism: "cloudflare-access"`, `originLock: "cloudflare-access-jwt"`) for both roles; the hosts in `deploy/cloudflare/development.json` and `staging.json`; the manifest keys of both services (sealed names and plain values); the recorded bypass check; the AC-14 live proof | the owner's team domain, audience tags and section 7 actions |
+| 3c | The session store out of process memory (G-SEC-005-2, G-SEC-005-3) | the owner's choice between that and turning sleep off (a spend) |
+
+The requirement stays IN PROGRESS through 3a; rule R-1 stands until 3b's live proof.
+
+**Checked on `main` before building.**
+
+- Both request hooks (`apps/operations/src/proxy.ts`, `apps/management/src/proxy.ts`) are Next 16 `proxy` functions on the Node runtime; their matcher excluded `/health` and the static assets. The session routes and the forwarder pass the hook.
+- No JWT library is in the workspace. Node's Web Crypto verifies RS256 against a JWK.
+- Cloudflare Access puts its assertion in `Cf-Access-Jwt-Assertion`, publishes the team's signing keys at `https://<team>.cloudflareaccess.com/cdn-cgi/access/certs`, issues as `https://<team>.cloudflareaccess.com` and puts the application's audience tag in `aud` (Cloudflare's published documentation, as read for ADR-0015; unverified against the owner's team until 3b).
+- Both staff services exist on Railway in Development and Staging with no host bound (`deploy/cloudflare/*.json`: `null`); the hosting platform gives each a public address of its own, which is the bypass path ADR-0015 decision 2 closes.
+
+| ID | Topic | Adopted | Rejected |
+| --- | --- | --- | --- |
+| P3-D1 | Where the check lives | A vendor-neutral port `EdgeAccessVerifier` and the Cloudflare Access adapter in a new entry `@fixora/platform-security/edge-access` (beside the Turnstile adapter: an edge control with a vendor adapter on an injected `fetch`), composed for both applications by `staffAppEdgeAccess` in the shared `@fixora/platform-auth-stytch/staff-app`. No SDK and no JWT library: about sixty lines of Web Crypto | A JWT dependency (a new supply-chain entry for one algorithm); a copy in each application |
+| P3-D2 | Configuration | Two server-only keys, set together, neither a secret: `STAFF_EDGE_ACCESS_TEAM_DOMAIN` (must match `<one label>.cloudflareaccess.com`) and `STAFF_EDGE_ACCESS_AUDIENCE` (64 hexadecimal characters). With both: verify. With neither: **closed** (every request refused) on a deployed service (the `RAILWAY_*` marker of review MINOR-1) and in every environment but Development; **open** only on a local machine in Development (the browser suites, a developer). One without the other, or a malformed value: closed, naming keys and never values. So merging 3a closes both deployed staff services until 3b sets their keys, which is the fail-closed placeholder of OD-W8-13 made real | Open by default until the keys exist (the bypass stays open exactly while nobody is looking); refusing to start (a crash loop for a missing optional key, and `/health` must keep answering) |
+| P3-D3 | What is checked | RS256 only (the header's `alg` is compared, never used to choose); a signature by a key the team's endpoint publishes under the header's `kid`; then, and only for a signed assertion, `iss` equal to the team, `aud` holding this application's tag, `exp` required and not passed, `nbf` and `iat` not in the future, each with 60 seconds of clock tolerance. An assertion over 8192 characters is not parsed. Nothing of the assertion is logged or returned | Trusting `alg`; reading claims before the signature; accepting a missing `exp` |
+| P3-D4 | The signing keys | Read from the team's endpoint on first use (5 second limit, no redirect followed), again after an hour, and at most once a minute when an assertion names a key that is not held (once in five seconds while no key is held); one read at a time, waited for by every request that needs it. An answer with no usable key never replaces held keys, and keys that cannot be read again stay in use (the edge publishes the next key ahead of use). With no key ever read: 503. These five numbers are implementation bounds, not policy | A read per request; dropping held keys on a failed read (an outage of one endpoint would close both consoles to signed-in staff) |
+| P3-D5 | Where in the request | First in the hook, before the nonce, the page headers and the `/` redirect (made by the hook, since a configured redirect is answered before it), on every path the matcher gives it. The matcher now excludes `/health` only: the static assets pass the check and carry no page header. `/health` stays open because the hosting platform's probe does not come through the edge; it answers a status word and nothing else | Leaving the static assets outside the check (ADR-0015 says every request; the bundle names the routes and operations of a staff console) |
+| P3-D6 | The refusal | `403 Forbidden`, plain text, `no-store`, no reason; `503` only when no key could be read. One structured line to standard error per reason at most every ten seconds, with the service, the closed reason and a count | A reason in the body (an oracle for a forger); a line per refused request (a log flood on a public address) |
+| P3-D7 | The Access identity and the staff session | Not compared. The assertion proves the request passed the edge's policy; who the person is and what they may do stays the application's sign-in, second factor and the API's authorisation (ADR-0015: "in front of, never instead of") | Requiring the Access email to equal the signed-in staff email (a second identity source to keep in step; gap G-SEC-005-5) |
+| P3-D8 | A process-wide guard | One guard per application on `globalThis`, as the session layer, so every bundle shares the keys; a build that throws is not kept and the request is answered closed | |
+
+**Acceptance criteria this step serves.** AC-14 is not met here (no host, no live proof). 3a delivers the part of the Primary Flow steps 5 and 6 and of ADR-0015 decisions 2 and 3 that needs no owner value: "implements the JWT verification" and, once a host exists, "the origin refuses a direct request that bypasses the edge".
+
+| Rule | Proof |
+| --- | --- |
+| A request without a valid assertion is refused on a page, a session route, the forwarder and a static asset | both `proxy.test.ts` "a deployed service without its edge keys answers nobody ...", "with the keys set, a request without an assertion ... is refused before anything else"; `edge-access.test.ts` guard tests |
+| Only a signature by a published key counts; RS256 only | `edge-access.test.ts` "refuses an assertion signed by a key the team does not publish ...", "accepts RS256 only ..." |
+| Another team's or another application's assertion is refused | `edge-access.test.ts` "refuses another team's or another application's assertion" |
+| The validity window | `edge-access.test.ts` "holds the assertion to its own window ..." |
+| Keys: rotation, the once-a-minute bound, an outage | `edge-access.test.ts` "reads the keys again for a key id it does not hold ...", "with no key ever read ...", "an answer with no usable key ..." |
+| Closed without keys except on a local machine in Development | `edge-access.test.ts` "is open only on a local machine in Development ..."; both `proxy.test.ts` "Staging is closed without the keys ...", "a misconfiguration ... answers closed" |
+| Nothing of a request is logged | `edge-access.test.ts` "logs one line per reason every ten seconds ..."; both `proxy.test.ts` (the exact line) |
+
+**Break by hand (each must fail its named test):** P3-B1 a missing assertion allowed; P3-B2 the signature not checked; P3-B3 `alg` not compared; P3-B4 the issuer not compared; P3-B5 the audience not compared; P3-B6 `exp` not compared; P3-B7 a deployed service without keys open; P3-B8 the hook's check removed from one application; P3-B9 the static assets back outside the matcher.
+
+**Gaps registered.**
+
+- **G-SEC-005-5 (new).** The Access identity is not tied to the staff session (P3-D7): a person on the Access policy who signs in to the application as another staff account is not noticed by this layer. The application's own factors still apply. Closing it: compare the assertion's verified email with the signed-in account at sign-in (a decision on which is the source).
+- **G-SEC-005-6 (new).** A Cloudflare Access service token passes this check like a person's assertion if the owner's policy admits one. The policy is the owner's (ADR-0015 decision 4); 3b's walkthrough says to add none.
+- **G-SEC-005-7 (new).** The check is closed on the hosting platform by its runtime marker and outside Development by `APP_ENV`; a process on another host with `APP_ENV=development` and no keys is taken for a local one and runs open (the same limit as re-review F2).
+- **G-SEC-005-8 (new, from the review).** The framework answers a path with a trailing slash with its own `308` to the path without one before the request hook runs, so a direct request to the hosting address learns that a Next application answers there. No page, asset or data is served by it. Closing it: `skipTrailingSlashRedirect` with a proof that every page still resolves, or the origin lock at the network level.
+- G-SEC-005-2 and G-SEC-005-3 are unchanged (step 3c).
+
+### 14.1 Implementation record (Part 3a, 2026-12-02)
+
+Built on `main` at `380881534`. Changed: `platform/security` (new entry `./edge-access`, 22 tests), `platform/auth-stytch` (`staffAppEdgeAccess`, dependency on `@fixora/platform-security`; the lockfile importer entry written by hand, since an install that resolves cannot run in the build container), both applications' `proxy.ts`, `proxy.test.ts`, `lib/server-settings.ts` (`edgeAccessRefusal`: the request hook reaches the composition through the settings loader, as the source scans require), `next.config.ts`, `.env.example`, `README.md`.
+
+**Deviation from P3-D1.** The adapter is one file of about 470 lines with its comments, not "about sixty lines": the key cache, the configuration rule, the guard and the two logs are in it.
+
+**Checks run.** Type check, lint and unit tests of the four packages (security 77, auth-stytch 77, management 493, operations 764), the architecture suite, workspace validation, the secret scan, the conflict marker check, the formatting check, and both browser suites on a local build (the check is off there: no key, Development, no hosting marker). Break by hand P3-B1 to P3-B9: each failed its named test and was restored.
+
+**Independent review (HIGH, security read), 2026-12-02: approve with changes, no blocker.** It found no path where an exception, a malformed assertion or a bad configuration leads to "allowed". Fixed in this step:
+
+| Finding | Fix | Proof |
+| --- | --- | --- |
+| R3-1 A cold start answered `503` to every request but the first: a request arriving during the first key read did not wait for it | Every request that needs a read waits for the one in flight; only the start of a new read is bounded | `edge-access.test.ts` "a cold start answers its first requests together ..." |
+| R3-2 One failed first read closed the application for a minute | While no key is held the next read is tried after five seconds (`KEYS_EMPTY_RETRY_MS`); the minute stands for an unknown key id | "a failed first read is tried again after five seconds ..." |
+| R3-3 The `/` redirect configured in `next.config.ts` was answered before the hook, so without the check | The hook makes the redirect, after the check; `next.config.ts` configures none | both `proxy.test.ts` "`/` is redirected to the first page by the hook itself ..." |
+| R3-4 A misconfiguration answered `403` and wrote nothing | One error line at most every ten seconds, with the configuration error's message (keys, never values) | both `proxy.test.ts` "a misconfiguration ... says so once in the log ..." |
+| R3-5 The key read relied on the default cache mode | `cache: 'no-store'` | by reading |
+| R3-6 The key filter was unproven | | "holds only signing keys published as RSA for RS256, and no more than the bound" |
+
+Left open, on purpose: the trailing-slash redirect (G-SEC-005-8); the refusal log writes a held count with the next refusal, not on a timer (said in its comment); no test passes a signed assertion through `proxy()` itself (the guard tests do; 3b's live proof is the end-to-end one); the key response body is not size-bounded (a fixed TLS host, five seconds).
+
+**A test race found on the way.** `apps/operations/e2e/specs/second-factor.spec.ts` "m-4: a draft typed on the workbench survives ..." counted the "Enter the code" button and then clicked it; its own comment says the gate may re-ask on its own, which removes the button, and the click then waited out the whole test. With the hook now running on the static assets the timing moved and the full suite hit it every time (the two files alone, and `main`, passed). The click now gives up after two seconds when the button has left; every assertion of the test stands.
+
+**What merging 3a does.** Both staff services on Development and Staging answer `403` to everything but `/health` until 3b sets the two keys, which is the intended state: they have no bound host and were reachable only at the hosting platform's own address.
+
