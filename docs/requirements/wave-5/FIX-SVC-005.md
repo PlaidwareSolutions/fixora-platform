@@ -2,7 +2,7 @@
 
 **Status:** DONE
 **Wave:** 5 - Service Execution / Scope Change
-**Sequence:** 05 of 23 (approved 2026-11-16; see `docs/execution/wave-5/execution-sequence.md`).
+**Sequence:** 05 of 24 (approved 2026-11-16; see `docs/execution/wave-5/execution-sequence.md`).
 **Priority:** P0
 **Owner:** service-execution
 **Participating domains:** Service Execution
