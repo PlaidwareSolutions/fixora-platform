@@ -109,6 +109,8 @@ const POWER_ACTIONS = [
   'executeOpsManualAction',
   // FIX-ECO-002 D-3
   'grantPartnerEntitlement',
+  // FIX-MGMT-009 Part 2 (P2-D2): the successor
+  'grantPartnerEntitlementV2',
   // FIX-ECO-002 D-3
   'mapExternalIdentifier',
   'overrideEligibilityBlock',
@@ -163,6 +165,8 @@ const POWER_ACTIONS = [
   'reviseTechnicianSkills',
   // FIX-ECO-002 D-3
   'revokePartnerEntitlement',
+  // FIX-MGMT-009 Part 2 (P2-D2): the successor
+  'revokePartnerEntitlementV2',
   'revokeRole',
   // FIX-ECO-002 D-3
   'rotateIntegrationCredential',
@@ -170,6 +174,9 @@ const POWER_ACTIONS = [
   // approving a campaign and starting its run each let a promotional send to real people begin
   // (OD-W9-06: a second staff member approves each send), so each needs a recent sign-in
   'scheduleCampaign',
+  // FIX-MGMT-009 Part 2 (as FIX-ECO-002 D-3): a test delivery to a partner is an Ecosystem staff
+  // mutation
+  'sendTestDelivery',
   'startCampaignRun',
   'suspendUser',
   // FIX-ECO-002 D-3

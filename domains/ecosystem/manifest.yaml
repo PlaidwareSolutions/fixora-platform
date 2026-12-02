@@ -48,6 +48,8 @@ operations:
     - RotateIntegrationCredential
     # amendment 2026-12-01 (FIX-ECO-005, OD-W10-14 A)
     - ResolveAttentionItem
+    # amendment 2026-12-01 (FIX-MGMT-009 Part 2; the FIX-ECO-004 D-5 hand-off)
+    - SendTestDelivery
   # Section 8
   queries:
     - GetPartner

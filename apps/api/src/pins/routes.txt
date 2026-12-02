@@ -157,6 +157,7 @@ getOrganizationMemberships
 getOverrideHistory
 getPartner
 getPartnerEntitlements
+getPartnerEntitlementsV2
 getPayment
 getPaymentAsStaff
 getPaymentStatus
@@ -193,12 +194,14 @@ getUnreadNotificationCount
 getUser
 getWaitlistDemand
 getWebhookDelivery
+getWebhookDeliveryV2
 getWorkOrder
 getWorkOrderAsStaff
 getWorkOrderAsTechnician
 getWorkOrderReview
 grantConsent
 grantPartnerEntitlement
+grantPartnerEntitlementV2
 grantPropertyAccess
 identifyEquipment
 inviteHouseholdMember
@@ -336,12 +339,14 @@ revealUserContactDetails
 reviseTechnicianSkills
 revokeOrganizationInvitation
 revokePartnerEntitlement
+revokePartnerEntitlementV2
 revokePropertyAccess
 revokeRole
 rotateIntegrationCredential
 routeHeldCaseToReview
 scheduleAppointment
 scheduleCampaign
+sendTestDelivery
 setContactAddress
 setContractorServiceZones
 setMyAvailability
