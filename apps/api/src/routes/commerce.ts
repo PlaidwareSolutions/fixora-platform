@@ -145,7 +145,7 @@ export function commerceRoutes(options: CommerceRoutesOptions | undefined): Rout
     readonly errors: readonly ErrorDefinition[];
     readonly handle: (request: ApiRequest) => Promise<ApiResponse>;
     /** Review M1: a provider command re-runs its idempotent advance on a replayed key. */
-    readonly replay?: 'advance' | 'read' | 'payout';
+    readonly replay?: 'advance' | 'read' | 'payout' | 'payout-read';
     /**
      * G-COM-002-1 (plan D-2): a POST whose command calls the provider itself, outside any
      * transaction, so the pipeline opens none and keeps no idempotency record (the command is safe
@@ -191,7 +191,9 @@ export function commerceRoutes(options: CommerceRoutesOptions | undefined): Rout
             afterReplay: (request: ApiRequest, data: JsonValue) =>
               input.replay === 'payout'
                 ? advancePayoutOnReplay(data)
-                : advanceOnReplay(request, data, input.replay === 'read'),
+                : input.replay === 'payout-read'
+                  ? readPayoutOnReplay(request, data)
+                  : advanceOnReplay(request, data, input.replay === 'read'),
           }),
       handle: async (request) => {
         try {
@@ -279,8 +281,22 @@ export function commerceRoutes(options: CommerceRoutesOptions | undefined): Rout
     if (request.afterCommit === undefined) {
       throw new Error('a payout release was reached without afterCommit');
     }
+    // Part 8: a READ's advance sends nothing and writes under the person who asked
+    const resolverUserId = followUp.read === true ? actingUser(request).userId : undefined;
     request.afterCommit(async () => {
-      await payoutCalls.advance(followUp);
+      await (resolverUserId === undefined
+        ? payoutCalls.advance(followUp)
+        : payoutCalls.advance(followUp, { resolverUserId }));
+    });
+  }
+
+  /** A replayed READ is the person's own READ again: nothing is sent, the call is read (Part 8). */
+  async function readPayoutOnReplay(request: ApiRequest, data: JsonValue): Promise<void> {
+    const stored = data as { readonly request?: { readonly operation_id?: unknown } } | null;
+    const operationId = stored?.request?.operation_id;
+    if (typeof operationId !== 'string' || !UUID.test(operationId)) return;
+    await payoutCalls.advance(Object.freeze({ operationId, read: true }), {
+      resolverUserId: actingUser(request).userId,
     });
   }
 
@@ -614,6 +630,41 @@ export function commerceRoutes(options: CommerceRoutesOptions | undefined): Rout
         });
         afterPayoutCommit(request, result.followUp);
         return accepted(result.data);
+      },
+    }),
+    route({
+      // FIX-COM-002 Part 8 (G-COM-002-8): a person's READ or CONFIRM for one release call; nothing
+      // is sent and no state is set by hand
+      method: 'POST',
+      path: '/manage/payouts/:payoutId/reconcile',
+      operationId: 'reconcilePayout',
+      replay: 'payout-read',
+      permission: PAYMENT_RECONCILE,
+      audience: 'staff',
+      versioned: true,
+      errors: [
+        ...COMMAND_ERRORS,
+        error('COMMERCE_PAYOUT_NOT_FOUND'),
+        error('COMMERCE_INTENT_NOT_FOUND'),
+        error('COMMERCE_RECONCILIATION_NOT_APPLICABLE'),
+        error('COMMERCE_PROVIDER_FACT_REQUIRED'),
+        error('COMMERCE_PROVIDER_OUTCOME_NOT_ESTABLISHED'),
+      ],
+      handle: async (request) => {
+        const body = readBody(request.body, [
+          'expected_version',
+          'operation_id',
+          'action',
+          'reason',
+        ]);
+        const result = await commands.reconcilePayout(transactionOf(request), {
+          ...onPayout(request),
+          operationId: body.operation_id,
+          action: body.action,
+          reason: body.reason,
+        });
+        afterPayoutCommit(request, result.followUp);
+        return result.followUp === undefined ? ok(result.data) : accepted(result.data);
       },
     }),
     route({

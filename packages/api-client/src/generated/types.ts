@@ -2885,6 +2885,14 @@ export type ReconcilePaymentRequest = {
   readonly reason: string;
 };
 
+/** A staff reconciliation of one release call of the payout (FIX-COM-002 Part 8): the payout's version, the release request's operation id, READ or CONFIRM, and a reason recorded in the audit. */
+export type ReconcilePayoutRequest = {
+  readonly expected_version: number;
+  readonly operation_id: string;
+  readonly action: "READ" | "CONFIRM";
+  readonly reason: string;
+};
+
 /** A staff resolution of one reconciliation item (FIX-COM-002 Part 2, P2-D3): the item version and a reason recorded in the audit. */
 export type ResolveReconciliationItemRequest = {
   readonly expected_version: number;
@@ -2992,7 +3000,7 @@ export type PayoutEligibility = {
   } | null;
 };
 
-/** What a payout command answers: the payout as it now is, the evaluation, and for a release the request it recorded (WAITING until the call is applied after the commit). */
+/** What a payout command answers: the payout as it now is, the evaluation, for a release or a reconciliation READ the request (WAITING until the call is applied or read after the commit), and for a reconciliation CONFIRM its result. */
 export type PayoutCommandResponse = {
   readonly payout: PayoutResponse;
   readonly eligibility?: PayoutEligibility;
@@ -3000,6 +3008,7 @@ export type PayoutCommandResponse = {
     readonly operation_id: string;
     readonly status: "WAITING";
   };
+  readonly result?: "APPLIED" | "ALREADY_APPLIED" | "RECONCILIATION";
 };
 
 /** One release request of a payout (FIX-COM-002 Part 3, P3-D7): when it was asked, how it was resolved (APPLIED or RECONCILIATION; null while open) and its reconciliation item, if any. */
@@ -5710,6 +5719,12 @@ export interface OperationTypes {
     readonly params: { readonly payoutId: string; };
     readonly query: undefined;
     readonly body: PaymentVersionRequest;
+    readonly data: PayoutCommandResponse;
+  };
+  readonly reconcilePayout: {
+    readonly params: { readonly payoutId: string; };
+    readonly query: undefined;
+    readonly body: ReconcilePayoutRequest;
     readonly data: PayoutCommandResponse;
   };
   readonly releasePayout: {

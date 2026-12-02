@@ -153,6 +153,7 @@ proposeOpsManualAction
 proposeRoleChange
 rebuildAnalyticsProjection
 reconcilePayment
+reconcilePayout
 recordBackgroundCheck
 recordClaimEvidence
 recordCustomerSignoff
