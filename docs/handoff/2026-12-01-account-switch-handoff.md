@@ -4,13 +4,22 @@ Written for: the coordinator and lane threads of the new Claude project that con
 
 Read with it, in this order: `CLAUDE.md`, `docs/00-governance/claude-led-engineering-operating-model.md` (section 13 is the current way of working), `docs/execution/handover/2026-12-01-session-handover.md` (sections 1, 7, 8 and 9 still apply; its state sections are older than this file), and `docs/progress/COFOUNDER_DEVELOPMENT_PROGRESS.md`.
 
+## 0. Update, 2026-12-02 00:40 UTC (read this first; it wins over sections 2 to 4)
+
+- **Merged since the snapshot:** #597 and #602 (FIX-CON-010). `main` has **199 DONE**; migrations end at **0129**.
+- **In the merge queue (`queue` label):** #589 (OPSW-010/011), #591 (MGMT-009, now Parts 1 and 2), #604 (MGMT-014), #605 (HO-013 Part 1), #607 (VS-005/006 Part 2a), #608 (INT-002), #610 (this doc), #613 (G-COM-002-1 payer card entry), #615 (merge queue: batches leave out members whose migration version clashes).
+- **Drafts pushed for hand-over:** #611 (FIX-OPS-004 Part A2 + FIX-OPSW-003, Operations) and #612 (FIX-MGMT-015 Part 1, stacked on #604). #609 (FIX-DIAG-011) is open with `needs-owner`.
+- **Work-in-progress bundles** in the old project's files: `handover/lane4/lane4-wip.bundle` (Homeowner lane: FIX-GROW-004 Part A in progress) and `handover/lane1-operations/` (bundle + patches). Restore with `git fetch <bundle> '+refs/heads/*:refs/remotes/bundle/*'` and continue on your own branch. Copy `handover/` over with the other project files (section 10).
+- **Stripe is set up (sandbox):** Connect with direct charges, Stripe-hosted onboarding and the Express dashboard. `PAYMENT_PROVIDER_SECRET` and `PAYMENT_PUBLISHABLE_KEY` are set on `fixora-api` and `fixora-worker` in Railway Development and Staging. **The Stripe adapter (FIX-COM-006 Part 2) is in progress in the Commerce lane** and is its next row. After it merges, the owner adds the webhook signing secret and sets `PAYMENT_PROVIDER=stripe` in Development. Owner to-do 1 in section 8 is therefore done; the webhook secret replaces it.
+- **Optional for the owner:** to let the queue re-run a failed batch once, give `MERGE_QUEUE_TOKEN` Actions read and write.
+
 ## 1. Kickoff prompt for the new project
 
 Paste this as the first message in the new project's chat:
 
 ```text
 Continue the Homendly (repo name: fixora-platform) build from the previous Claude project.
-Read docs/handoff/2026-12-01-account-switch-handoff.md on main first, then the files it lists.
+Read docs/handoff/2026-12-01-account-switch-handoff.md on main first (section 0 is the latest), then the files it lists.
 1. Re-check live state before acting: open PRs and the `queue` label, main's CI, and
    `node scripts/progress-metrics.mjs --check`. The hand-off is a snapshot; GitHub and main win.
 2. Restart one thread per lane in section 3 of the hand-off, each picking up at its "Now" row,
@@ -133,6 +142,7 @@ These live in the old project's shared files, not in the repository. Copy them o
 - `lane-3/payment-provider-evidence-2026-12.md`
 - `lane-5/adr-0016-note.md`
 - `handoff/` (a copy of this file)
+- `handover/lane4/` and `handover/lane1-operations/` (work-in-progress git bundles and patches, section 0)
 
 ## 11. Agreed contracts worth knowing
 
