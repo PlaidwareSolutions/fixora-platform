@@ -28,8 +28,9 @@ describe('FIX-GROW-001: every repository method refuses a call outside a transac
     // 33 FIX-GROW-001 methods, plus the six FIX-GROW-002 adds (decisions, validation, approval,
     // drafters, recipient counts and the campaign share lock of review m-3), and the twelve
     // FIX-GROW-004 adds (running campaigns, a person's pending recipients, the key expiry and its
-    // oldest key, and the eight methods of the erasure repository)
-    expect(entries).toHaveLength(51);
+    // oldest key, and the eight methods of the erasure repository), and the two staff lists of
+    // FIX-MGMT-010 (campaigns, audience definitions)
+    expect(entries).toHaveLength(53);
   });
 
   test.each(entries)('$name', async ({ call }) => {
