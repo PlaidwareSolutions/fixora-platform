@@ -10,7 +10,12 @@ import { NOOP_TELEMETRY, type Telemetry, defineCounter } from '@fixora/platform-
 import type { JsonValue } from '@fixora/shared-types';
 
 import {
+  AI_ROLLOUT_DECIDE,
+  AI_ROLLOUT_PROPOSE,
+  AI_ROLLOUT_READ,
+  AI_VERSION_REGISTER,
   type CommandResult,
+  DIAGNOSIS_AI_ROLLOUT_ERRORS,
   DIAGNOSIS_APPLICATION_ERRORS,
   DIAGNOSIS_ERRORS,
   DIAGNOSIS_SAFETY_ERRORS,
@@ -80,6 +85,7 @@ const byCode = new Map(
     ...DIAGNOSIS_TRANSITION_ERRORS,
     ...DIAGNOSIS_SAFETY_ERRORS,
     ...DIAGNOSIS_APPLICATION_ERRORS,
+    ...DIAGNOSIS_AI_ROLLOUT_ERRORS,
   ].map((definition) => [definition.code, definition]),
 );
 function error(code: string): ErrorDefinition {
@@ -228,6 +234,8 @@ export function diagnosisRoutes(options: DiagnosisRoutesOptions): RouteDefinitio
     readonly versioned?: boolean;
     /** A staff route (FIX-SEC-004 Part 1): two factors and the staff session age. */
     readonly staff?: boolean;
+    /** A staff power action (ADR-0014 decision 2): also a sign-in within 15 minutes. */
+    readonly powerAction?: boolean;
     readonly errors: readonly ErrorDefinition[];
     readonly handle: RouteHandler;
   }): RouteDefinition {
@@ -247,7 +255,10 @@ export function diagnosisRoutes(options: DiagnosisRoutesOptions): RouteDefinitio
         ? { body: 'json' as const, idempotency: 'required' as const }
         : {}),
       ...(input.versioned === true ? { concurrency: 'expected-version' as const } : {}),
-      access: input.staff === true ? staffAccess(declared) : declared,
+      access:
+        input.staff === true
+          ? staffAccess(declared, { powerAction: input.powerAction === true })
+          : declared,
       errors: input.errors,
       handle: counted(input.operationId, input.handle),
     });
@@ -640,5 +651,139 @@ export function diagnosisRoutes(options: DiagnosisRoutesOptions): RouteDefinitio
       errors: READ_ERRORS,
       handle: async (request) => ok(await queries.getAITrace(caseId(request))),
     }),
+    // FIX-DIAG-011 (plan D-15; founder round 27, OD-W9-17): version registration and the AI rollout
+    // record, platform_admin only. Registering and proposing record a governed value and approving
+    // activates one, so each is a power action (OD-W8-24 A, as createMessageTemplateVersion and
+    // approvePolicyVersion); a decline activates nothing
+    ...(
+      [
+        ['models', 'registerModelVersion', commands.registerModelVersion],
+        ['prompts', 'registerPromptVersion', commands.registerPromptVersion],
+        ['rules', 'registerRuleVersion', commands.registerRuleVersion],
+      ] as const
+    ).map(([kind, operationId, command]) =>
+      route({
+        method: 'POST',
+        path: `/manage/ai-versions/${kind}`,
+        staff: true,
+        powerAction: true,
+        operationId,
+        permission: AI_VERSION_REGISTER,
+        errors: [
+          REQUEST_INVALID,
+          error('DIAGNOSIS_REASON_REQUIRED'),
+          error('DIAGNOSIS_VERSION_RECORD_CONFLICT'),
+          error('DIAGNOSIS_WRITE_REJECTED'),
+          ...(kind === 'models' ? [error('DIAGNOSIS_AI_PROVIDER_CHANGE_NOT_A_ROLLOUT')] : []),
+        ],
+        handle: async (request) => {
+          const result: CommandResult<{ readonly created: boolean }> = await command(
+            transactionOf(request),
+            { actor: actingUser(request), body: request.body },
+          );
+          // an identical registration is idempotent: the stored record, 200 and no audit row
+          return respond(result, result.data.created ? 201 : 200);
+        },
+      }),
+    ),
+    route({
+      method: 'GET',
+      path: '/manage/ai-versions',
+      staff: true,
+      operationId: 'listAiVersions',
+      permission: AI_ROLLOUT_READ,
+      errors: [],
+      handle: async () => ok(await queries.listAiVersions()),
+    }),
+    route({
+      method: 'GET',
+      path: '/manage/ai-rollouts',
+      staff: true,
+      operationId: 'listAiRollouts',
+      permission: AI_ROLLOUT_READ,
+      errors: [REQUEST_INVALID],
+      handle: async (request) =>
+        ok(
+          await queries.listAiRollouts({
+            limit: request.query.get('limit'),
+            after: request.query.get('after'),
+          }),
+        ),
+    }),
+    route({
+      method: 'POST',
+      path: '/manage/ai-rollouts',
+      staff: true,
+      powerAction: true,
+      operationId: 'proposeAiRollout',
+      permission: AI_ROLLOUT_PROPOSE,
+      errors: [
+        REQUEST_INVALID,
+        error('DIAGNOSIS_REASON_REQUIRED'),
+        error('DIAGNOSIS_AI_VERSION_NOT_FOUND'),
+        error('DIAGNOSIS_AI_ROLLOUT_NOT_FOUND'),
+        error('DIAGNOSIS_AI_ROLLOUT_ALREADY_PROPOSED'),
+        error('DIAGNOSIS_AI_ROLLOUT_STALE'),
+        error('DIAGNOSIS_AI_PROVIDER_CHANGE_NOT_A_ROLLOUT'),
+        error('DIAGNOSIS_AI_MODEL_SWITCH_OWNER_APPROVAL_REQUIRED'),
+        error('DIAGNOSIS_AI_ROLLOUT_NO_CHANGE'),
+        error('DIAGNOSIS_AI_ROLLBACK_TARGET_INVALID'),
+        error('DIAGNOSIS_WRITE_REJECTED'),
+      ],
+      handle: async (request) =>
+        respond(
+          await commands.proposeAiRollout(transactionOf(request), {
+            actor: actingUser(request),
+            body: request.body,
+          }),
+          201,
+        ),
+    }),
+    ...(
+      [
+        ['approve', 'approveAiRollout', commands.approveAiRollout, true],
+        ['decline', 'declineAiRollout', commands.declineAiRollout, false],
+      ] as const
+    ).map(([verb, operationId, command, powerAction]) =>
+      route({
+        method: 'POST',
+        path: `/manage/ai-rollouts/:rolloutId/${verb}`,
+        staff: true,
+        powerAction,
+        operationId,
+        permission: AI_ROLLOUT_DECIDE,
+        versioned: true,
+        errors: [
+          REQUEST_INVALID,
+          VERSION_CONFLICT,
+          error('DIAGNOSIS_REASON_REQUIRED'),
+          error('DIAGNOSIS_AI_ROLLOUT_NOT_FOUND'),
+          error('DIAGNOSIS_AI_ROLLOUT_DECIDED'),
+          error('DIAGNOSIS_WRITE_REJECTED'),
+          ...(verb === 'approve'
+            ? [
+                error('DIAGNOSIS_AI_VERSION_NOT_FOUND'),
+                error('DIAGNOSIS_AI_ROLLOUT_SECOND_PERSON_REQUIRED'),
+                // review M-1: both grants re-read at approval (FIX-ID-009 m-2, m-A)
+                error('DIAGNOSIS_AI_ROLLOUT_APPROVER_INELIGIBLE'),
+                error('DIAGNOSIS_AI_ROLLOUT_PROPOSER_INELIGIBLE'),
+                error('DIAGNOSIS_AI_ROLLOUT_STALE'),
+                error('DIAGNOSIS_AI_PROVIDER_CHANGE_NOT_A_ROLLOUT'),
+                error('DIAGNOSIS_AI_MODEL_SWITCH_OWNER_APPROVAL_REQUIRED'),
+                error('DIAGNOSIS_AI_ROLLOUT_NO_CHANGE'),
+              ]
+            : []),
+        ],
+        handle: async (request) =>
+          respond(
+            await command(transactionOf(request), {
+              actor: actingUser(request),
+              rolloutId: pathId(request, 'rolloutId', 'ai_rollout_id'),
+              body: request.body,
+            }),
+            200,
+          ),
+      }),
+    ),
   ];
 }

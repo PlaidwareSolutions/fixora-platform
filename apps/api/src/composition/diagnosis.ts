@@ -1,5 +1,8 @@
 import type { CustomerIdentityFacade } from '@fixora/domain-customer-identity';
 import {
+  AI_ROLLOUT_DECIDE,
+  AI_ROLLOUT_PROPOSE,
+  type AiRolloutStaffGrants,
   type DiagnosisApplication,
   type DiagnosisApplicationOptions,
   type MediaConsentPort,
@@ -14,11 +17,13 @@ import {
 import type { MarketplaceSupplyFacade } from '@fixora/domain-marketplace-supply';
 import type { TrustRiskFacade } from '@fixora/domain-trust-risk';
 import type { AppEnvironment } from '@fixora/platform-config';
-import type { Database } from '@fixora/platform-database';
+import type { Database, Transaction } from '@fixora/platform-database';
 import type { Logger, Telemetry } from '@fixora/platform-observability';
 import type { Outbox } from '@fixora/platform-outbox';
 import type { ObjectStore } from '@fixora/platform-storage';
 import { isRecord } from '@fixora/shared-types';
+
+import type { StaffGrantChecks } from './feature-flags.js';
 
 /**
  * The Diagnosis & AI composition of `fixora-api` (FIX-DIAG-002 decisions D-1, D-2, D-12, D-17): the
@@ -102,6 +107,21 @@ export function createTradeCatalogAdapter(
   });
 }
 
+/**
+ * FIX-DIAG-011 review M-1 (plan D-20): the approval's staff-grant port over Customer & Identity's
+ * `application.staffGrants.lockActiveStaffGrant` (FIX-PLAT-010 D-16), bound to the two rollout
+ * permissions: the approver's `ai-rollout.decide`, the proposer's `ai-rollout.propose`. Diagnosis
+ * reads no identity table (ADR-0012 R11).
+ */
+export function composeRolloutStaffGrants(staffGrants: StaffGrantChecks): AiRolloutStaffGrants {
+  return Object.freeze({
+    lockApproverGrant: (tx: Transaction, userId: string) =>
+      staffGrants.lockActiveStaffGrant(tx, userId, AI_ROLLOUT_DECIDE.permission),
+    proposerStillEligible: (tx: Transaction, userId: string) =>
+      staffGrants.lockActiveStaffGrant(tx, userId, AI_ROLLOUT_PROPOSE.permission),
+  });
+}
+
 export interface DiagnosisCompositionDependencies {
   readonly database: Database;
   readonly logger: Logger;
@@ -112,6 +132,8 @@ export interface DiagnosisCompositionDependencies {
   /** FIX-DIAG-010: Supply's trades for the reviewer's bookable trade (A-52). */
   readonly tradeCatalog: TradeCatalogPort;
   readonly environment: AppEnvironment;
+  /** FIX-DIAG-011 review M-1: Customer & Identity's staff-grant check, for the rollout approval. */
+  readonly staffGrants: StaffGrantChecks;
   /** The process outbox of the bootstrap (FIX-DIAG-004 D-8; one per process, FIX-HOME-004 H-2). */
   readonly outbox: Outbox;
   /** Composed only by a deployment that wires the `storage` section (D-17). */
@@ -153,6 +175,9 @@ export function diagnosisApplicationOptions(
       mediaLimits: deps.mediaLimits ?? null,
     }),
     release: deps.environment === 'production',
+    // FIX-DIAG-011 D-6: the AI rollout record of this environment
+    environment: deps.environment,
+    rolloutStaffGrants: composeRolloutStaffGrants(deps.staffGrants),
     ...(deps.objectStore === undefined ? {} : { objectStore: deps.objectStore }),
   });
 }

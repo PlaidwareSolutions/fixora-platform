@@ -13,6 +13,7 @@ addEquipment
 addOpsCaseNote
 addPropertySystem
 adjustAuthorization
+approveAiRollout
 approveFeatureFlagRollout
 approvePolicyVersion
 approveRoleChange
@@ -79,6 +80,7 @@ createTrade
 createWorkOrder
 deactivateTechnician
 decideClaim
+declineAiRollout
 declineFeatureFlagRollout
 declineJobOffer
 declineRoleChange
@@ -155,6 +157,7 @@ getOrganizationMemberships
 getOverrideHistory
 getPartner
 getPartnerEntitlements
+getPartnerEntitlementsV2
 getPayment
 getPaymentAsStaff
 getPaymentStatus
@@ -191,12 +194,14 @@ getUnreadNotificationCount
 getUser
 getWaitlistDemand
 getWebhookDelivery
+getWebhookDeliveryV2
 getWorkOrder
 getWorkOrderAsStaff
 getWorkOrderAsTechnician
 getWorkOrderReview
 grantConsent
 grantPartnerEntitlement
+grantPartnerEntitlementV2
 grantPropertyAccess
 identifyEquipment
 inviteHouseholdMember
@@ -205,6 +210,8 @@ inviteToOrganization
 issueExportDownloadLink
 joinWaitlist
 leaveWaitlist
+listAiRollouts
+listAiVersions
 listAttentionItems
 listAuditEvents
 listCaseServiceRequests
@@ -273,6 +280,7 @@ pauseCampaign
 placeRetentionHold
 preparePaymentEntry
 previewPolicy
+proposeAiRollout
 proposeComplaintResolution
 proposeFeatureFlagRollout
 proposeOpsManualAction
@@ -294,6 +302,9 @@ recordWarranty
 recordWorkTask
 recoverIntegration
 refundPayment
+registerModelVersion
+registerPromptVersion
+registerRuleVersion
 registerUser
 registerWebhookEndpoint
 reinstateUser
@@ -329,12 +340,14 @@ revealUserContactDetails
 reviseTechnicianSkills
 revokeOrganizationInvitation
 revokePartnerEntitlement
+revokePartnerEntitlementV2
 revokePropertyAccess
 revokeRole
 rotateIntegrationCredential
 routeHeldCaseToReview
 scheduleAppointment
 scheduleCampaign
+sendTestDelivery
 setContactAddress
 setContractorServiceZones
 setMyAvailability
