@@ -230,4 +230,36 @@ describe('the other answers', () => {
     );
     invalid(() => readStatusAnswer({ found: 'yes' }));
   });
+
+  test("G-COM-002-6: a succeeded capture's read may carry the provider's fee, and only that read", () => {
+    const capture = {
+      found: true,
+      subject: 'CAPTURE',
+      status: 'SUCCEEDED',
+      providerReference: 'ch_1',
+      amount: USD(1_000n),
+      occurredAt: AT,
+    };
+    expect(readStatusAnswer(capture)).toMatchObject({ processingFee: null });
+    expect(readStatusAnswer({ ...capture, processingFee: null })).toMatchObject({
+      processingFee: null,
+    });
+    expect(readStatusAnswer({ ...capture, processingFee: USD(59n) })).toMatchObject({
+      processingFee: USD(59n),
+    });
+    expect(readStatusAnswer({ ...capture, processingFee: USD(0n) })).toMatchObject({
+      processingFee: USD(0n),
+    });
+    // a fee above the captured amount, a negative one, or one that is not Money is unusable
+    invalid(() => readStatusAnswer({ ...capture, processingFee: USD(1_001n) }));
+    invalid(() => readStatusAnswer({ ...capture, processingFee: USD(-1n) }));
+    invalid(() => readStatusAnswer({ ...capture, processingFee: 59 }));
+    // a fee is a fact about a succeeded capture: not of a pending one, not of another subject
+    invalid(() =>
+      readStatusAnswer({ ...capture, status: 'PENDING', amount: null, processingFee: USD(59n) }),
+    );
+    invalid(() =>
+      readStatusAnswer({ ...capture, subject: 'AUTHORIZATION', processingFee: USD(59n) }),
+    );
+  });
 });

@@ -1,0 +1,42 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:fixora:events:intelligence:model_evaluation_recorded:v1",
+  "title": "fixora.intelligence.model_evaluation_recorded payload, version 1",
+  "description": "One stage of a model evaluation record was written (RecordModelEvaluation), for a person who holds the AI training and evaluation consent, read live at the write (OD-W9-14 A). Announced once per stage written. The version references are Diagnosis & AI record ids of the prediction. Registered by FIX-INT-004 (plan section 4). Identifiers of Intelligence records, version record ids, a closed stage and an instant only: never a person, a diagnostic case id, a source event id, the code or outcome of a stage, a classification, a confidence, media or text (Intelligence specification sections 15 and 18; Canonical Event Catalog section 21).",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "model_evaluation_id",
+    "stage",
+    "model_version_id",
+    "prompt_version_id",
+    "rule_version_id",
+    "recorded_at"
+  ],
+  "properties": {
+    "model_evaluation_id": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "stage": {
+      "type": "string",
+      "enum": ["AI_PREDICTION", "HUMAN_REVIEW", "TECHNICIAN_CONFIRMATION", "FINAL_OUTCOME"]
+    },
+    "model_version_id": {
+      "type": ["string", "null"],
+      "format": "uuid"
+    },
+    "prompt_version_id": {
+      "type": ["string", "null"],
+      "format": "uuid"
+    },
+    "rule_version_id": {
+      "type": ["string", "null"],
+      "format": "uuid"
+    },
+    "recorded_at": {
+      "type": "string",
+      "format": "date-time"
+    }
+  }
+}

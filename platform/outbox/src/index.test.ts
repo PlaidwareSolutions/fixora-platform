@@ -23,6 +23,7 @@ describe('the entry points', () => {
       'OUTBOX_DISPATCH_JOB_TYPE',
       'OUTBOX_PUBLISH_TIMEOUT',
       'OUTBOX_TABLE',
+      'RECORDED_EVENT_TYPES_LIMIT', // FIX-INT-004 D-6
       'RESOLVED_JOB_FAILURE_RETENTION',
       'backoffDelayMs',
       'claimDueEvents',
@@ -39,12 +40,14 @@ describe('the entry points', () => {
       'parkEvent',
       'readDispatchFailures',
       'readEventRedelivery',
+      'readNewestRecordedEventOfTypes', // FIX-INT-004 D-6: the replay read
       'readOpenJobFailureKeys',
       'readOpenJobFailures',
       'readOutboxBacklog',
       'readOutboxHealth',
       'readPendingEventRedeliveries',
       'readPublishedEvent',
+      'readRecordedEventsOfTypes', // FIX-INT-004 D-6
       'readWatchedEvents',
       'recordDispatchFailure',
       'recordJobFailure',
