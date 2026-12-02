@@ -792,7 +792,7 @@ describe('the real retention registry (FD-14 statement 8)', () => {
         'operations.ops_case_signals',
         'INTERNAL',
       ],
-      // FIX-OPS-004 Part A2 (migration 0134): the unified timeline, deferred (OD-W8-12)
+      // FIX-OPS-004 Part A2 (migration 0135): the unified timeline, deferred (OD-W8-12)
       [
         'operations-timeline-entry',
         'deferred',
