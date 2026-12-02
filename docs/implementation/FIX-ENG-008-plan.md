@@ -104,3 +104,27 @@ Each is a narrowing: nothing here adds a capability the plan did not name.
 | Informational, left: `attributed_at` equals the registration event's instant, so a database join on instants could link the two people | No route, event or export returns it. Coarsening it is decided with the retention period (G-ENG-008-5) |
 | Note, left: the platform idempotency store keeps the two POST answers, reference included, for its own retention | The same holds for every idempotent answer; the reference is not a credential |
 | Notes for Part B | The attribution runs only in the asynchronous consumer and its outcome never reaches the sign-up answer (no oracle on valid references); the consumer gets its own registered actor, pinned in the matrix |
+
+## 10. Part B build record (2026-12-02)
+
+**Built.** `RegisterUser` accepts an optional `referral_reference`, shape-checked, carried only by `USER_REGISTERED` version 2 (version 1 stays registered, no longer published; registry classification `CONFIDENTIAL`). Engagement's consumer `engagement.user-registered` (versions 1 and 2) under its own registered system actor runs `AttributeReferral` with the event's id and instant. Specification amendments of 2026-12-02 in both domains.
+
+**Amendments at the Part B build.**
+
+| # | Plan text | Built | Why |
+|---|---|---|---|
+| A-8 | D-6: "optional `referral_reference` on `RegisterUser`" (read as a body field) | A query parameter of `POST /api/v1/registrations` | The operation had no request body; the API contract treats a newly required body as a breaking change, and both sign-up clients would have had to change. An optional query parameter breaks no caller. The generated client now lets a query whose parameters are all optional be left out |
+| A-9 | D-7: five no-op cases | The same five, plus: a sign-up with no reference and a version 1 event are settled without a read | Version 1 rows written before the change must settle, not park |
+
+**Tests.** `domains/customer-identity`: the reference rides on the event and reaches no identity table and no audit row; ten malformed values give the plain sign-up (`identity-events.integration.test.ts`); the registry contract test knows the superseded version. `domains/engagement`: the consumer applies once under its own actor through duplicate, concurrent and marker-less deliveries; nine non-attributing events settle and write nothing; no log line carries the reference, the referral or either person; the failure battery covers the fifteenth consumer. `apps/api`: over HTTP a sign-up with a valid, a malformed, a repeated and no reference answers alike, and only the valid one puts the reference on the event. `apps/worker`: the consumer is composed.
+
+**Break by hand, each mutation applied once and reverted:**
+
+| Id | Mutation | Failed, as it must |
+| --- | --- | --- |
+| B7 | The reference written to the registration's audit row | `identity-events.integration.test.ts` (D-6) |
+| B8 | The shape check removed in Customer & Identity | `identity-events.integration.test.ts` (D-6: a malformed value then fails the sign-up) |
+| B9 | The consumer refuses an unknown reference | `referral.integration.test.ts` (the settled cases; the log scan) |
+| B10 | The consumer logs the referred person | `referral.integration.test.ts` (the log scan) |
+
+**Not built, named parts outside this row.** The homeowner share screen and the sign-up landing that passes the reference (homeowner client); Growth's consumer of `REFERRAL_CREATED`. Until the landing exists no real sign-up carries a reference.
