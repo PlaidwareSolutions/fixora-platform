@@ -31,6 +31,7 @@ proposeAiRollout
 proposeFeatureFlagRollout
 proposeRoleChange
 reconcilePayment
+reconcilePayout
 recordCustomerSignoff
 recoverIntegration
 refundPayment

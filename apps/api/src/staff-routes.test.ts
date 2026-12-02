@@ -123,6 +123,7 @@ const POWER_ACTIONS = [
   'proposeRoleChange',
   // FIX-COM-002 D-14 (OD-W6-08 option A, as capturePayment)
   'reconcilePayment',
+  'reconcilePayout',
   // FIX-SVC-002 review M5: a sign-off a person records at the homeowner's instruction (OD-W5-09).
   // The founder's list does not name it; the lead applied the stricter rule (fail closed) pending
   // the owner's word, recorded in docs/implementation/FIX-SVC-002-plan.md
