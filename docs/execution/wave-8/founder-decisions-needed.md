@@ -984,6 +984,15 @@ Raised by `docs/implementation/FIX-OPS-006-plan.md` (2026-12-02). No founder, le
 - **What would close it.** The Operations queue reads answer `age_seconds` with `measured_at` (a contract change of the Operations domain), and the queue screens show that.
 - **Placeholder (as built).** Unchanged queue screens: the age there is display wording only, carries no mark and decides nothing.
 
+## 30. Raised at planning: FIX-OPS-004 Part B (the Commerce and claims signals)
+
+### G-OPS-004-6 Payment and payout timeline entries start at Part B (lead; raised by `docs/implementation/FIX-OPS-004-plan.md`, D-24)
+
+- **Gap.** Part B makes a payment and a payout case subjects, so the timeline projects Commerce events for them from the day it merges. Events the projection recorded before carry `WORK_ORDER` entries only; their `PAYMENT` and `PAYOUT` entries appear only after a rebuild of the projection from the outbox.
+- **What would close it.** A rebuild of `operations.timeline_entries` from the outbox (the projection is rebuildable by design, OD-W8-18 C), run once if any payment event predates the merge on an environment staff use. No real money has moved (OD-W6-08), so none is needed today.
+- **Placeholder (as built).** A payment case's timeline shows the payment events recorded after Part B merged; the work order's entries are unchanged.
+- **Also recorded (adopted under the owner's standing rule; the owner may reopen).** D-21: a failed payout opens its own case about the payout, not its payment; a claim opens its own case about the claim, not its work order. D-22: the queue is named "Payments" on the Operations screen. FIX-OPS-004 stays IN PROGRESS after Part B: G-OPS-004-2's three manual-action events are this row's (FIX-OPS-002's record hands them back) and are built as Part C after FIX-OPS-006 (plan section 11.6). G-OPS-004-5's job-schedule half (FD-15) does not hold the row.
+
 ## 31. Raised at planning: FIX-OPSW-009 (complaint/claim workbench, Part 1: claims)
 
 ### G-OPSW-009-1 No approved claim outcome list (owner list; raised by `docs/implementation/FIX-OPSW-009-plan.md`, F4, D-7)

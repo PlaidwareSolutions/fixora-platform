@@ -31,8 +31,8 @@ import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 import { createConsumerRouter } from './consumers.js';
 
 /**
- * FIX-OPS-004 Part A1 acceptance criterion 1 over a REAL PostgreSQL and a REAL Redis: each of the
- * five failure signals, appended through the real outbox and published by the dispatcher to BullMQ,
+ * FIX-OPS-004 Part A1 acceptance criterion 1 and Part B (criterion 4) over a REAL PostgreSQL and a
+ * REAL Redis: each of the eight failure signals, appended through the real outbox and published by the dispatcher to BullMQ,
  * is consumed by the Operations case intake through the real runner and router (which validates the
  * envelope against its registered contract) and opens exactly one case with one signal record and
  * one OPS_CASE_CREATED; the same event published again creates nothing more. Redis keys live under
@@ -133,6 +133,10 @@ describe('FIX-OPS-004: the Operations case intake through the real router and Re
       'technician_id',
       'notification_id',
       'diagnostic_case_id',
+      // FIX-OPS-004 Part B (D-21)
+      'payment_id',
+      'payout_id',
+      'claim_id',
     ]) {
       if (field in payload) payload[field] = subjectId;
     }
@@ -159,7 +163,7 @@ describe('FIX-OPS-004: the Operations case intake through the real router and Re
     };
   }
 
-  test('each of the five signals received twice opens one case', async () => {
+  test('each of the eight signals (Part A1 and Part B) received twice opens one case', async () => {
     if (connection === undefined || harness === undefined) throw new Error('not initialised');
     const intake = createOperationsCaseIntake({ outbox, logger, telemetry: NOOP_TELEMETRY });
     const router = createConsumerRouter({
