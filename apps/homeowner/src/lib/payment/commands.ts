@@ -266,6 +266,9 @@ export const COMMAND_WORDS = Object.freeze({
   entryStepUp:
     'For your security, entering a card needs a sign-in from the last 15 minutes. Sign in again, then open card entry once more.',
   entryReopen: 'Open card entry',
+  keptOfflineHeading: 'Connect to continue',
+  keptOffline:
+    'This needs a connection, and nothing was sent. Connect, then send the authorization. You do not need to enter your card again; it is never authorized twice.',
   stepUpHeading: 'Sign in again to continue',
   stepUp:
     'For your security, authorizing a payment needs a sign-in from the last 15 minutes. Sign in again, then send the authorization once more. You do not need to enter your card again.',

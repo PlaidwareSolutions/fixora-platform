@@ -214,3 +214,29 @@ An independent review of `57625c6a7` found two major and five minor problems. Ea
 - Only the provider's reference leaves card entry; a failed or unfinished set-up sends nothing (unit; browser, with the traffic inspected for card data as AC-5).
 - The provider's origins are on the payment page only and never in production (unit on `proxy`/headers; browser).
 - The vendor is named in `entry.ts` only (`ARCH_VENDOR_SDK_SINGLE_MODULE`).
+
+## 10. Part 2 build and review record (2026-12-02)
+
+**Built as planned (section 9)**, with these changes made while building:
+
+- `entryKindFor` became `entryOfferFor` (production: nothing; elsewhere: ask the server) and `fallbackKindFor` (the fixture in development only).
+- The card-entry request goes through the command runner, so a `503` is tried three times (about 1.5 s) before the page falls back or says so. It carries no `Idempotency-Key` (the contract: every entry is new).
+- `preparePaymentEntry` joined the operations never committed offline (`lib/offline/mutations.ts`).
+
+**Independent and security review (tier HIGH, 2026-12-02): no blocker, one major, minors.**
+
+| # | Finding | What was done |
+| --- | --- | --- |
+| MAJOR-1 | The content security policy belongs to the loaded document, so a payment page reached by a client-side route change kept the policy of the page it came from and the provider's frames would be blocked | The link into the page is a plain link (as FIX-HO-005 N-1 for the capture page), and the screen checks once on mount how the document was loaded (`lib/payment/document.ts`) and loads itself as a document when it was not the payment page. The browser stand-in now draws a real frame from the provider's origin, so a policy that does not allow it fails the test. Leaving the page by a client-side link keeps the provider's origins for that document's life (accepted: the origins are the provider's own, and no script of theirs is loaded outside the page) |
+| MINOR-2 | Cancel was disabled while a confirmation was in flight; a confirmation that never answers left the section stuck | Cancel is never disabled by a confirmation; a late answer after closing is dropped and nothing is sent |
+| MINOR-3 | A read failure could unmount the entry while a confirmation was in flight, and its late answer could still send | The late answer of an unmounted entry is dropped. When the read recovers the fields open again on the same entry |
+| MINOR-4 | A script that loaded without the library was remembered as a load | It is treated as a failed load: forgotten and removed, so the next opening tries again |
+| MINOR-5 | A device that went offline between the provider taking the card and the send lost the reference, forcing a second card entry | The reference is kept in memory and the person sends it when connected ("Connect to continue"); the kept send disappears once Fixora shows the payment changed |
+| MINOR-6 | The entry's validity (server clock) was compared with the device clock and an expired answer read as "not available" | An expired answer is "try again"; the check stays (an entry is never opened past its stated validity) |
+| MINOR-7 | The set-up confirmation passed the handle twice; a used-up set-up said "try again" | The handle is given once, when the fields are created; a set-up that succeeded with nothing sendable asks for a new entry |
+| MINOR-8 | No behavioural unit test of the screen's flow; soft navigation not tested in a browser | Recorded. The flow is covered by the browser spec (21 payment tests) and source pins; the document-load rule by a unit test of `loadedAsPaymentPage` and a source pin |
+| NIT-9, NIT-10 | Focus is not moved to the step-up; polling pauses while a step-up waits | Not changed (the Part 1 pattern, announced by `role="alert"`); recorded for the screen's next change |
+
+**For the Staging smoke (G-HO-013-P2-1):** the library address, the set-up confirmation call and the adapter's `allowed_payment_method_types` parameter on the SetupIntent (the reviewer knows `payment_method_types`; Commerce lane told) are the three things to watch first.
+
+**Evidence:** homeowner unit suite 146 files, 1,250 tests; Commerce `payment-entry.integration.test.ts` 11; API `commerce.test.ts` 41 and the Commerce route and matrix integration tests 29; architecture tests 289; payment page browser tests 21, all passing on this branch.

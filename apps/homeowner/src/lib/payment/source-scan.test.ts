@@ -43,6 +43,7 @@ describe('FIX-HO-013 source scans', () => {
         'components/payment/payment-view.tsx',
         'lib/payment/change-price.ts',
         'lib/payment/commands.ts',
+        'lib/payment/document.ts',
         'lib/payment/entry.ts',
         'lib/payment/funnel.ts',
         'lib/payment/load.ts',
@@ -191,7 +192,7 @@ describe('FIX-HO-013 source scans', () => {
       /if \(sending\.current \|\| data\.kind !== 'payment' \|\| entryOffer === 'unavailable'\) return;/,
     );
     expect(screen).toContain(
-      "stepUp === undefined && entryStepUp === undefined && entryOffer !== 'unavailable'",
+      "waiting === undefined && entryStepUp === undefined && entryOffer !== 'unavailable'",
     );
     expect(screen).toContain("if (sending.current || entryOffer === 'unavailable') return;");
   });
@@ -231,6 +232,27 @@ describe('FIX-HO-013 source scans', () => {
     expect(entry).toContain("host.document.createElement('script')");
     expect(entry).toContain('script.src = PROVIDER_LIBRARY;');
     expect(entry).toContain("export const PROVIDER_LIBRARY = 'https://js.stripe.com/v3/';");
+  });
+
+  it('Part 2 review MAJOR-1: the payment page is always a loaded document: the link is plain, and a page reached by a route change loads itself', () => {
+    const link = named('components/payment/payment-link.tsx');
+    expect(link).not.toMatch(/next\/link|<Link\b|useRouter/);
+    expect(link).toContain('<a href={ROUTES.servicePayment(requestId)}');
+    const screen = named('components/payment/payment-screen.tsx');
+    expect(screen).toContain(
+      "if (loadedAsPaymentPage(window.performance.getEntriesByType('navigation'))) return;",
+    );
+    expect(screen).toContain('window.location.replace(window.location.pathname);');
+  });
+
+  it('Part 2 review MINOR-2, MINOR-3, MINOR-5: cancel is never blocked by a confirmation, a late answer is dropped, and an offline send keeps the reference', () => {
+    const entry = named('components/payment/payment-entry.tsx');
+    expect(entry).toContain('if (!shown.current) return;');
+    expect(entry).not.toContain(
+      'disabled={busy || working}\n        onClick={() => {\n          shown',
+    );
+    const screen = named('components/payment/payment-screen.tsx');
+    expect(screen).toContain("setStepUp({ target, reference, reason: 'offline' });");
   });
 
   it('D-12: the page writes no kept read for offline viewing', () => {

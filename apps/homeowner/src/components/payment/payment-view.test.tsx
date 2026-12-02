@@ -254,6 +254,12 @@ describe('FIX-HO-013 D-5, D-6, D-8: the offer, the entry and the notices', () =>
     expect(stepUp).toContain(COMMAND_WORDS.entryStepUp);
     expect(stepUp).toContain(COMMAND_WORDS.entryReopen);
     expect(stepUp).not.toContain(COMMAND_WORDS.resend + '<');
+    // review MINOR-5: the card was taken, the device was offline: the reference is kept
+    const kept = renderToStaticMarkup(<StepUp step="offline" busy={false} onResend={noop} />);
+    expect(kept).toContain(COMMAND_WORDS.keptOfflineHeading);
+    expect(kept).toContain('nothing was sent');
+    expect(kept).toContain('You do not need to enter your card again');
+    expect(kept).toContain(COMMAND_WORDS.resend);
   });
 
   it('MAJOR-1: an unsettled send says it could not confirm, never "nothing was sent", with the reference and the contact', () => {

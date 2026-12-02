@@ -751,7 +751,10 @@ test('D-12: offline nothing is sent and the page says so; on reconnect the page 
   await page.getByTestId('payment-start').click();
   await context.setOffline(true);
   await page.getByTestId('payment-entry-fixture').click();
-  await expect(page.getByTestId('payment-notice')).toHaveAttribute('data-notice', 'offline');
+  // Part 2 review MINOR-5: nothing was sent, and the entered reference is kept for the person's send
+  const kept = page.getByTestId('payment-step-up');
+  await expect(kept).toHaveAttribute('data-step', 'offline');
+  await expect(kept).toContainText('nothing was sent');
   expect(posts(stub, '/authorize')).toEqual([]);
   const reads = stub.reads;
   // meanwhile the server moved (a person or another device); the reconnect re-reads it
@@ -759,6 +762,8 @@ test('D-12: offline nothing is sent and the page says so; on reconnect the page 
   await context.setOffline(false);
   await expect(page.getByTestId('payment-status-title')).toHaveText('The card was not authorized');
   expect(stub.reads).toBeGreaterThan(reads);
+  // the payment changed meanwhile: nothing is left to send, so the kept send is gone
+  await expect(page.getByTestId('payment-step-up')).toHaveCount(0);
   expect(posts(stub, '/authorize')).toEqual([]);
 });
 
@@ -866,6 +871,14 @@ test('D-15: the FIX-HO-020 baseline (A1 to A6) on the payment states, at 320 and
 async function standInLibrary(page: Page): Promise<{ loads: () => number }> {
   let loads = 0;
   await page.route(`${LIBRARY}**`, async (route) => {
+    if (route.request().url().endsWith('stand-in-frame.html')) {
+      await route.fulfill({
+        status: 200,
+        contentType: 'text/html',
+        body: '<!doctype html><html lang="en"><title>Stand-in</title><body><p id="stand-in-loaded">Card provider fields (stand-in)</p></body></html>',
+      });
+      return;
+    }
     loads += 1;
     await route.fulfill({
       status: 200,
@@ -882,9 +895,12 @@ async function standInLibrary(page: Page): Promise<{ loads: () => number }> {
                   var marker;
                   return {
                     mount: function (container) {
-                      marker = document.createElement('div');
+                      // a frame from the provider's origin, as the real fields are: a policy that
+                      // does not allow it leaves the frame unloaded (review MAJOR-1)
+                      marker = document.createElement('iframe');
                       marker.setAttribute('data-testid', 'stand-in-frame');
-                      marker.textContent = 'Card provider fields (stand-in)';
+                      marker.setAttribute('title', 'Card provider fields (stand-in)');
+                      marker.src = 'https://js.stripe.com/v3/stand-in-frame.html';
                       container.appendChild(marker);
                       window.__standIn.mounted += 1;
                     },
@@ -904,7 +920,7 @@ async function standInLibrary(page: Page): Promise<{ loads: () => number }> {
             },
             confirmSetup: function (config) {
               window.__standIn.confirmed.push({
-                clientSecret: config.clientSecret,
+                keys: Object.keys(config).sort().join(','),
                 redirect: config.redirect,
                 returnAddress: config.confirmParams.return_url,
               });
@@ -927,7 +943,7 @@ interface StandIn {
   mounted: number;
   destroyed: number;
   submitted: number;
-  confirmed: { clientSecret: string; redirect: string; returnAddress: string }[];
+  confirmed: { keys: string; redirect: string; returnAddress: string }[];
   next: 'succeeded' | 'declined' | 'incomplete';
 }
 const standIn = (page: Page): Promise<StandIn> =>
@@ -956,6 +972,10 @@ test("Part 2, P2-1 to P2-3, AC-5: the server's card entry opens the provider's o
   await expect(entry).toHaveAttribute('data-entry', 'provider');
   await expect(entry).toHaveAttribute('data-phase', 'ready');
   await expect(page.getByTestId('stand-in-frame')).toBeVisible();
+  // the provider's frame really loaded: the page's policy allows the provider's origin to be framed
+  await expect(
+    page.frameLocator('[data-testid="stand-in-frame"]').locator('#stand-in-loaded'),
+  ).toHaveText('Card provider fields (stand-in)');
   await expect(page.getByRole('heading', { name: 'Card entry' })).toBeFocused();
   // Fixora's page holds no field of its own
   expect(await page.locator('main input, main textarea, main select, main form').count()).toBe(0);
@@ -1003,7 +1023,7 @@ test("Part 2, P2-1 to P2-3, AC-5: the server's card entry opens the provider's o
   // the double tap asked the provider once; the return address is the path alone
   expect(seen.confirmed).toHaveLength(2);
   expect(seen.confirmed.at(-1)).toEqual({
-    clientSecret: ENTRY_HANDLE,
+    keys: 'confirmParams,elements,redirect',
     redirect: 'if_required',
     returnAddress: `${WEB_ORIGIN}${PAGE}`,
   });
@@ -1130,4 +1150,33 @@ test("Part 2, P2-7: the card provider's origins are in the content security poli
   const scope = await policyOf(`/service/${REQUEST}/scope`);
   expect(scope).not.toMatch(/stripe/);
   expect(directive(scope, 'frame-src')).toBe("frame-src 'none'");
+});
+
+test('Part 2 review MINOR-5: a card taken while the device went offline is kept; back online the person sends it once, with no second card entry', async ({
+  page,
+  context,
+  signInAs,
+}) => {
+  await signInAs('homeowner');
+  const stub = await install(page, { payment: created(PAY) });
+  await page.goto(PAGE);
+  await page.getByTestId('payment-start').click();
+  await context.setOffline(true);
+  await page.getByTestId('payment-entry-fixture').click();
+  await expect(page.getByTestId('payment-step-up')).toHaveAttribute('data-step', 'offline');
+  await context.setOffline(false);
+  await page.waitForTimeout(1_500);
+  // nothing is sent by itself on reconnect
+  expect(posts(stub, '/authorize')).toEqual([]);
+  const asked = posts(stub, '/payment-entry').length;
+  await page.getByTestId('payment-resend').click();
+  await expect(page.getByTestId('payment-notice')).toHaveAttribute('data-notice', 'sent');
+  const sent = posts(stub, '/authorize');
+  expect(sent).toHaveLength(1);
+  expect(String((sent[0]?.body as Record<string, unknown>).payment_method_reference)).toMatch(
+    /^fixture-method-/,
+  );
+  // no card entry was asked for again
+  expect(posts(stub, '/payment-entry')).toHaveLength(asked);
+  await expect(page.getByTestId('payment-entry')).toHaveCount(0);
 });

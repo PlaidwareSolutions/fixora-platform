@@ -97,8 +97,10 @@ export interface ProviderEntry {
 
 export type EntryAnswer =
   | { readonly kind: 'provider'; readonly entry: ProviderEntry }
-  /** An answer this app does not open: a hosted page (P2-4), no key, an expired or unreadable one. */
-  | { readonly kind: 'unusable' };
+  /** An answer this app does not open: a hosted page (P2-4), no key, or an unreadable one. */
+  | { readonly kind: 'unusable' }
+  /** A readable entry whose validity is not ahead of this device's clock: ask for a new one. */
+  | { readonly kind: 'expired' };
 
 const UNUSABLE: EntryAnswer = Object.freeze({ kind: 'unusable' });
 const PRINTABLE = /^[\x21-\x7e]{1,512}$/;
@@ -123,7 +125,9 @@ export function readEntryAnswer(data: unknown, paymentId: string, now: number): 
   if (!clientKey.startsWith('pk_')) return UNUSABLE;
   if (account !== null && !printable(account)) return UNUSABLE;
   const validUntil = typeof until === 'string' ? Date.parse(until) : Number.NaN;
-  if (!Number.isFinite(validUntil) || validUntil <= now) return UNUSABLE;
+  if (!Number.isFinite(validUntil)) return UNUSABLE;
+  // the server's clock against this device's: not a verdict on the provider, only "ask again"
+  if (validUntil <= now) return Object.freeze({ kind: 'expired' });
   return Object.freeze({
     kind: 'provider',
     entry: Object.freeze({ handle, clientKey, account, validUntil }),
@@ -137,7 +141,7 @@ export type ConfirmResult =
   | { readonly kind: 'incomplete' }
   /** The provider did not take the card: nothing reached Fixora; the person may try again. */
   | { readonly kind: 'not_taken' }
-  /** The entry's validity has passed: a new entry is needed. */
+  /** This entry can take nothing more (its validity passed, or it is used up): a new one is needed. */
   | { readonly kind: 'expired' };
 
 /** The provider's mounted fields. Nothing of the card is readable through this handle. */
@@ -170,7 +174,6 @@ interface VendorClient {
   elements(options: { readonly clientSecret: string }): VendorElements;
   confirmSetup(options: {
     readonly elements: VendorElements;
-    readonly clientSecret: string;
     readonly redirect: 'if_required';
     readonly confirmParams: { readonly return_url: string };
   }): Promise<{
@@ -210,15 +213,19 @@ function loadLibrary(host: LibraryHost): Promise<VendorFactory | undefined> {
   const script = host.document.createElement('script');
   script.src = PROVIDER_LIBRARY;
   script.async = true;
-  script.addEventListener('load', () => {
-    settle(present());
-  });
-  script.addEventListener('error', () => {
+  const failed = (): void => {
     // a failed load is not remembered: the next opening tries again
     pending.delete(host.global);
     script.remove();
     settle(undefined);
+  };
+  script.addEventListener('load', () => {
+    const factory = present();
+    // a script that loaded without the library (a blocked or rewritten answer) is a failed load
+    if (factory === undefined) failed();
+    else settle(factory);
   });
+  script.addEventListener('error', failed);
   host.document.head.append(script);
   return loading;
 }
@@ -258,7 +265,6 @@ export function createFieldsOpener(host: LibraryHost): FieldsOpener {
             }
             const answer = await client.confirmSetup({
               elements,
-              clientSecret: entry.handle,
               redirect: 'if_required',
               confirmParams: { return_url: returnAddress },
             });
@@ -266,7 +272,8 @@ export function createFieldsOpener(host: LibraryHost): FieldsOpener {
             if (answer.setupIntent?.status !== 'succeeded') return { kind: 'not_taken' };
             const reference = methodOf(answer.setupIntent.payment_method);
             if (reference === undefined || !isMethodReference(reference)) {
-              return { kind: 'not_taken' };
+              // the set-up is used up and gave nothing this app can send: only a new entry helps
+              return { kind: 'expired' };
             }
             return { kind: 'method', reference };
           } catch {

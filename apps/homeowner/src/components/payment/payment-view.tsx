@@ -292,7 +292,8 @@ export function StepUp({
 }: {
   readonly onResend: () => void;
   readonly busy: boolean;
-  readonly step?: 'authorize' | 'entry';
+  /** `offline`: the card was taken but the device was offline before the send (review MINOR-5). */
+  readonly step?: 'authorize' | 'entry' | 'offline';
 }) {
   return (
     <section
@@ -301,8 +302,16 @@ export function StepUp({
       role="alert"
       aria-labelledby="payment-step-up-heading"
     >
-      <h2 id="payment-step-up-heading">{COMMAND_WORDS.stepUpHeading}</h2>
-      <p>{step === 'entry' ? COMMAND_WORDS.entryStepUp : COMMAND_WORDS.stepUp}</p>
+      <h2 id="payment-step-up-heading">
+        {step === 'offline' ? COMMAND_WORDS.keptOfflineHeading : COMMAND_WORDS.stepUpHeading}
+      </h2>
+      <p>
+        {step === 'entry'
+          ? COMMAND_WORDS.entryStepUp
+          : step === 'offline'
+            ? COMMAND_WORDS.keptOffline
+            : COMMAND_WORDS.stepUp}
+      </p>
       <button type="button" data-testid="payment-resend" disabled={busy} onClick={onResend}>
         {step === 'entry' ? COMMAND_WORDS.entryReopen : COMMAND_WORDS.resend}
       </button>

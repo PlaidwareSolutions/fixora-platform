@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { schema, validate } from '../property-dashboard/contract-schema.test-support';
+import { loadedAsPaymentPage } from './document';
 import {
   type LibraryHost,
   type ProviderEntry,
@@ -137,8 +138,6 @@ describe("FIX-HO-013 Part 2, P2-2, P2-4: reading the server's card entry", () =>
       { handle: null },
       { handle: '' },
       { provider_account: 7 },
-      { valid_until: '2026-12-02T10:00:00.000Z' },
-      { valid_until: '2026-12-02T09:59:59.000Z' },
       { valid_until: 'soon' },
       { valid_until: null },
     ]) {
@@ -147,6 +146,22 @@ describe("FIX-HO-013 Part 2, P2-2, P2-4: reading the server's card entry", () =>
     for (const data of [null, undefined, 'x', [], {}, { payment_id: PAYMENT }, { entry: {} }]) {
       expect(readEntryAnswer(data, PAYMENT, NOW)).toEqual(unusable);
     }
+  });
+
+  it('review MINOR-6: a readable entry whose validity is not ahead of this clock is "expired" (ask again), never opened', () => {
+    for (const until of ['2026-12-02T10:00:00.000Z', '2026-12-02T09:59:59.000Z']) {
+      expect(readEntryAnswer(answer({ valid_until: until }), PAYMENT, NOW)).toEqual({
+        kind: 'expired',
+      });
+    }
+    // an unusable answer stays unusable whatever its validity
+    expect(
+      readEntryAnswer(
+        answer({ client_key: 'sk_test_never', valid_until: '2026-12-02T09:00:00.000Z' }),
+        PAYMENT,
+        NOW,
+      ),
+    ).toEqual({ kind: 'unusable' });
   });
 });
 
@@ -173,7 +188,7 @@ describe('FIX-HO-013 Part 2, P2-7: the origins of the card provider', () => {
 function standIn(
   options: {
     readonly preloaded?: boolean;
-    readonly loads?: boolean;
+    readonly loads?: boolean | 'empty';
     readonly submit?: () => unknown;
     readonly confirm?: () => unknown;
   } = {},
@@ -240,6 +255,7 @@ function standIn(
         append: (script: { src: string; removed: boolean; fire: (name: string) => void }) => {
           seen.scripts.push(script);
           if (options.loads === false) script.fire('error');
+          else if (options.loads === 'empty') script.fire('load');
           else {
             global.Stripe = factory;
             script.fire('load');
@@ -287,8 +303,12 @@ describe("FIX-HO-013 Part 2, P2-3: the provider's own fields", () => {
     const { host, seen } = standIn();
     const fields = await createFieldsOpener(host)(ENTRY, CONTAINER);
     expect(await fields?.confirm(RETURN)).toEqual({ kind: 'method', reference: 'pm_1Abc' });
+    expect(Object.keys(seen.confirmed[0] ?? {}).sort()).toEqual([
+      'confirmParams',
+      'elements',
+      'redirect',
+    ]);
     expect(seen.confirmed[0]).toMatchObject({
-      clientSecret: 'seti_1_secret_test',
       redirect: 'if_required',
       confirmParams: { return_url: RETURN },
     });
@@ -314,9 +334,6 @@ describe("FIX-HO-013 Part 2, P2-3: the provider's own fields", () => {
       () => ({ error: { message: 'Your card was declined.' } }),
       () => ({ setupIntent: { status: 'requires_action', payment_method: 'pm_1' } }),
       () => ({ setupIntent: { status: 'processing', payment_method: 'pm_1' } }),
-      () => ({ setupIntent: { status: 'succeeded', payment_method: null } }),
-      () => ({ setupIntent: { status: 'succeeded', payment_method: '4242424242424242' } }),
-      () => ({ setupIntent: { status: 'succeeded', payment_method: { id: 7 } } }),
       () => ({}),
       () => {
         throw new Error('library failed');
@@ -325,6 +342,16 @@ describe("FIX-HO-013 Part 2, P2-3: the provider's own fields", () => {
       const { host } = standIn({ confirm });
       const fields = await createFieldsOpener(host)(ENTRY, CONTAINER);
       expect(await fields?.confirm(RETURN)).toEqual({ kind: 'not_taken' });
+    }
+  });
+
+  it('a set-up that succeeded with nothing this app can send is used up: a new entry is needed, and a card-shaped value is never a method', async () => {
+    for (const method of [null, '4242424242424242', { id: 7 }]) {
+      const { host } = standIn({
+        confirm: () => ({ setupIntent: { status: 'succeeded', payment_method: method } }),
+      });
+      const fields = await createFieldsOpener(host)(ENTRY, CONTAINER);
+      expect(await fields?.confirm(RETURN)).toEqual({ kind: 'expired' });
     }
   });
 
@@ -349,5 +376,34 @@ describe("FIX-HO-013 Part 2, P2-3: the provider's own fields", () => {
     expect(await open(ENTRY, CONTAINER)).toBeUndefined();
     expect(seen.scripts.map((s) => s.removed)).toEqual([true, true]);
     expect(seen.factory).toEqual([]);
+  });
+
+  it('review MINOR-4: a script that loads without the library is a failed load too, and is not remembered', async () => {
+    const { host, seen } = standIn({ loads: 'empty' });
+    const open = createFieldsOpener(host);
+    expect(await open(ENTRY, CONTAINER)).toBeUndefined();
+    expect(await open(ENTRY, CONTAINER)).toBeUndefined();
+    expect(seen.scripts.map((s) => s.removed)).toEqual([true, true]);
+  });
+});
+
+describe('FIX-HO-013 Part 2 review MAJOR-1: the page is loaded as a document', () => {
+  const payment = 'https://app.example/service/33333333-3333-4333-8333-333333333333/payment';
+  it('a document loaded as the payment page (with or without a query) is; any other loaded page is not', () => {
+    expect(loadedAsPaymentPage([{ name: payment }])).toBe(true);
+    expect(loadedAsPaymentPage([{ name: `${payment}?redirect_status=succeeded` }])).toBe(true);
+    for (const name of [
+      'https://app.example/service/33333333-3333-4333-8333-333333333333',
+      'https://app.example/service/33333333-3333-4333-8333-333333333333/scope',
+      'https://app.example/home',
+      'https://app.example/sign-in',
+    ]) {
+      expect(loadedAsPaymentPage([{ name }]), name).toBe(false);
+    }
+  });
+
+  it('unknown is treated as loaded, so the page can never reload in a loop', () => {
+    expect(loadedAsPaymentPage([])).toBe(true);
+    expect(loadedAsPaymentPage([{ name: 'not an address' }])).toBe(true);
   });
 });

@@ -25,6 +25,7 @@ import {
   readEntryAnswer,
 } from '../../lib/payment/entry';
 import { usePaymentFunnel } from '../../lib/payment/funnel';
+import { loadedAsPaymentPage } from '../../lib/payment/document';
 import { loadServicePayment } from '../../lib/payment/load';
 import { addressWithoutReturn, isProviderReturn } from '../../lib/payment/provider-return';
 import { offerOf, paymentWordingShown, refreshDelay } from '../../lib/payment/status';
@@ -82,7 +83,13 @@ function PaymentScreen({ requestId }: { readonly requestId: string }) {
   const [entryStepUp, setEntryStepUp] = useState<Target | undefined>(undefined);
   // after a stale sign-in: the entered reference, kept in memory to send once more (ADR-0014)
   const [stepUp, setStepUp] = useState<
-    { readonly target: Target; readonly reference: string } | undefined
+    | {
+        readonly target: Target;
+        readonly reference: string;
+        /** Why the send waits: a stale sign-in, or the device was offline before it (MINOR-5). */
+        readonly reason: 'sign_in' | 'offline';
+      }
+    | undefined
   >(undefined);
   const entryHeading = useRef<HTMLHeadingElement>(null);
   const startButton = useRef<HTMLButtonElement>(null);
@@ -96,6 +103,26 @@ function PaymentScreen({ requestId }: { readonly requestId: string }) {
       ? unsettled
       : undefined;
   const shownNotice = notice?.kind === 'unsettled' && live === undefined ? undefined : notice;
+  // a kept reference waits only while the read still shows its payment as it was (review MINOR-5):
+  // once Fixora shows anything else, there is nothing left to send
+  const waiting =
+    stepUp !== undefined &&
+    (state.phase !== 'success' ||
+      stillUnsettled(state.data, {
+        step: 'authorize',
+        target: stepUp.target,
+        reference: stepUp.reference,
+      }))
+      ? stepUp
+      : undefined;
+
+  // Part 2 review MAJOR-1: the card provider's frames are allowed by the headers of the loaded
+  // document, so a page reached by a client-side route change is loaded again as a document
+  useEffect(() => {
+    if (entryOffer === 'unavailable') return;
+    if (loadedAsPaymentPage(window.performance.getEntriesByType('navigation'))) return;
+    window.location.replace(window.location.pathname);
+  }, [entryOffer]);
 
   // D-7: a return from the provider's page is the browser's word: removed from the address, never
   // read; the page's own read (this mount's load) is what it shows
@@ -128,7 +155,7 @@ function PaymentScreen({ requestId }: { readonly requestId: string }) {
     state.phase === 'success' &&
     !busy &&
     entering === undefined &&
-    stepUp === undefined &&
+    waiting === undefined &&
     entryStepUp === undefined
       ? refreshDelay(state.data, live !== undefined)
       : undefined;
@@ -202,6 +229,7 @@ function PaymentScreen({ requestId }: { readonly requestId: string }) {
     if (result.kind === 'answered') {
       const answer = readEntryAnswer(result.data, target.paymentId, Date.now());
       if (answer.kind === 'provider') setEntering({ target, entry: answer });
+      else if (answer.kind === 'expired') setNotice({ kind: 'entry_try_again' });
       else setNotice({ kind: 'entry_unavailable' });
       return;
     }
@@ -273,7 +301,13 @@ function PaymentScreen({ requestId }: { readonly requestId: string }) {
     setBusy(false);
     if (result.kind === 'step_up') {
       setEntering(undefined);
-      setStepUp({ target, reference });
+      setStepUp({ target, reference, reason: 'sign_in' });
+      return;
+    }
+    if (result.kind === 'offline') {
+      // review MINOR-5: nothing was sent; the entered reference is kept for the person's own send
+      setEntering(undefined);
+      setStepUp({ target, reference, reason: 'offline' });
       return;
     }
     setStepUp(undefined);
@@ -301,15 +335,16 @@ function PaymentScreen({ requestId }: { readonly requestId: string }) {
 
   return (
     <>
-      {stepUp === undefined ? null : (
+      {waiting === undefined ? null : (
         <StepUp
+          step={waiting.reason === 'offline' ? 'offline' : 'authorize'}
           busy={busy || status === 'session_expired'}
           onResend={() => {
-            void send(stepUp.target, stepUp.reference);
+            void send(waiting.target, waiting.reference);
           }}
         />
       )}
-      {entryStepUp === undefined || stepUp !== undefined ? null : (
+      {entryStepUp === undefined || waiting !== undefined ? null : (
         <StepUp
           step="entry"
           busy={busy || status === 'session_expired'}
@@ -333,7 +368,7 @@ function PaymentScreen({ requestId }: { readonly requestId: string }) {
           ) : entering === undefined ? (
             <OfferSection
               offer={
-                stepUp === undefined && entryStepUp === undefined && entryOffer !== 'unavailable'
+                waiting === undefined && entryStepUp === undefined && entryOffer !== 'unavailable'
                   ? offerOf(data)
                   : 'none'
               }

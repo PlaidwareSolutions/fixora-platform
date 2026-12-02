@@ -80,6 +80,8 @@ function ProviderFields({
   const container = useRef<HTMLDivElement>(null);
   const fields = useRef<MountedFields | undefined>(undefined);
   const confirming = useRef(false);
+  // false once the section is gone: a confirmation that answers later hands nothing back
+  const shown = useRef(true);
   const [phase, setPhase] = useState<FieldsPhase>('loading');
   const [working, setWorking] = useState(false);
   const [message, setMessage] = useState<FieldsMessage>(undefined);
@@ -88,6 +90,7 @@ function ProviderFields({
     const target = container.current;
     if (target === null) return;
     let live = true;
+    shown.current = true;
     void open(entry, target).then((mounted) => {
       if (!live) {
         mounted?.close();
@@ -98,6 +101,7 @@ function ProviderFields({
     });
     return () => {
       live = false;
+      shown.current = false;
       fields.current?.close();
       fields.current = undefined;
     };
@@ -113,6 +117,8 @@ function ProviderFields({
     // the path alone: a return from the provider is a prompt to read Fixora again, never a result
     const answer = await mounted.confirm(`${window.location.origin}${window.location.pathname}`);
     confirming.current = false;
+    // review MINOR-2, MINOR-3: closed or cancelled meanwhile: the late answer is dropped, unsent
+    if (!shown.current) return;
     setWorking(false);
     if (answer.kind === 'method') {
       onResult({ kind: 'method', reference: answer.reference });
@@ -157,8 +163,10 @@ function ProviderFields({
       <button
         type="button"
         data-testid="payment-entry-cancel"
-        disabled={busy || working}
+        // never disabled by a confirmation in flight: the person can always leave card entry
+        disabled={busy}
         onClick={() => {
+          shown.current = false;
           onResult({ kind: 'cancelled' });
         }}
       >
