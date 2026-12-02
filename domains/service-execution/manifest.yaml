@@ -64,8 +64,6 @@ operations:
     - GetApprovedScopeVersion
     # Amendment 2026-11-25 (FIX-TECH-011 D-3): the technician's read of the installed parts
     - GetInstalledParts
-    # Amendment 2026-12-02 (FIX-TECH-022 D-3): the technician's read of the work tasks
-    - GetWorkTasks
     # Amendment 2026-11-25 (G-TECH-009-1): the staff list of rejection paths awaiting a person
     - ListUnconfirmedRejectionPaths
     # Amendment 2026-11-27 (OD-SVC-003-02): the staff list of work orders stranded after their assignment ended
@@ -75,6 +73,8 @@ operations:
     - ListRefusedCompletions
     # Amendment 2026-11-29 (FIX-HO-014 Part 3): the staff list of the open homeowner statements
     - ListOpenCustomerConcerns
+    # Amendment 2026-12-02 (FIX-TECH-022 D-3): the technician's read of the work tasks
+    - GetWorkTasks
   # Section 16
   jobs:
     - CompletionEvidenceValidation
