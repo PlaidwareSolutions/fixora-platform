@@ -109,6 +109,13 @@ const answer = (r: CallResult) =>
 const status = (got: CallResult, wanted: number): string | undefined =>
   got.status === wanted ? undefined : `${String(got.status)} ${JSON.stringify(got.body)}`;
 
+/** The version set the agreement read is asked for; the read scan stores an evaluation under it. */
+const VERSION_SET = Object.freeze({
+  model: '0b0f6a52-7c7e-4f65-9d3f-5f3a1f2c9a01',
+  prompt: '0b0f6a52-7c7e-4f65-9d3f-5f3a1f2c9a02',
+  rule: '0b0f6a52-7c7e-4f65-9d3f-5f3a1f2c9a03',
+});
+
 const ROWS: readonly Row[] = [
   {
     operationId: 'listAnalyticsCatalog',
@@ -175,6 +182,22 @@ const ROWS: readonly Row[] = [
       (JSON.stringify(got.data).includes('REBUILDING') ? undefined : JSON.stringify(got.data)),
   },
   {
+    // FIX-INT-006: an aggregate of one exact version set, on the aggregate key
+    operationId: 'getModelEvaluationAgreement',
+    permission: 'analytics.read',
+    method: 'GET',
+    path: () =>
+      `/model-evaluation-agreement?model_version_id=${VERSION_SET.model}&prompt_version_id=${VERSION_SET.prompt}&rule_version_id=${VERSION_SET.rule}`,
+    power: false,
+    // no minimum group size is named: the handler's withheld answer proves the caller was let through
+    check: (got) =>
+      status(got, 200) ??
+      (JSON.stringify(got.data.review_agreement) ===
+      '{"status":"WITHHELD","reason":"MINIMUM_GROUP_SIZE_UNDECIDED"}'
+        ? undefined
+        : JSON.stringify(got.data)),
+  },
+  {
     operationId: 'getModelEvaluation',
     permission: 'analytics-evaluation.read',
     method: 'GET',
@@ -198,7 +221,7 @@ function denial(row: Row, kind: Kind): [number, string] {
 }
 const allowedKinds = (row: Row): readonly Kind[] => (row.power ? ['staff'] : STAFF_SESSION_KINDS);
 
-describe('FIX-INT-005: the Intelligence authorization matrix (7 routes x 10 actor kinds)', () => {
+describe('FIX-INT-005: the Intelligence authorization matrix (8 routes x 10 actor kinds)', () => {
   let api: IdentityApi | undefined;
   const a = (): IdentityApi => {
     if (api === undefined) throw new Error('api not started');
@@ -317,10 +340,10 @@ describe('FIX-INT-005: the Intelligence authorization matrix (7 routes x 10 acto
     await api?.close();
   });
 
-  test('D-3: the matrix covers exactly the 7 Intelligence routes, each with its permission, method and power flag', () => {
+  test('D-3: the matrix covers exactly the 8 Intelligence routes, each with its permission, method and power flag', () => {
     const routes = intelligenceRoutes(stubIntelligenceRoutes());
     expect(ROWS).toHaveLength(routes.length);
-    expect(routes).toHaveLength(7);
+    expect(routes).toHaveLength(8);
     for (const route of routes) {
       const row = ROWS.find((r) => r.operationId === route.operationId);
       expect(row, route.operationId).toBeDefined();
@@ -411,12 +434,12 @@ describe('FIX-INT-005: the Intelligence authorization matrix (7 routes x 10 acto
     }, 120_000);
   }
 
-  test('the matrix ran every cell: 12 allowed and 58 refused, and the counts cannot shrink without this file changing', () => {
+  test('the matrix ran every cell: 14 allowed and 66 refused, and the counts cannot shrink without this file changing', () => {
     const allowed = ROWS.reduce((n, r) => n + allowedKinds(r).length, 0);
-    expect(allowed).toBe(12);
+    expect(allowed).toBe(14);
     expect(executed.allow).toBe(allowed);
     expect(executed.deny).toBe(ROWS.length * KINDS.length - allowed);
-    expect(executed.deny).toBe(58);
+    expect(executed.deny).toBe(66);
   });
 
   test('the five reads answer no person, case, contact data or free text, and the four analytics reads write nothing', async () => {
@@ -435,9 +458,18 @@ describe('FIX-INT-005: the Intelligence authorization matrix (7 routes x 10 acto
     const [evaluation] = await a().admin.rows<{ id: string }>(
       `INSERT INTO intelligence.model_evaluations
          (diagnostic_case_id, subject_user_id, consent_checked_at, prediction_outcome,
-          prediction_classification, prediction_confidence, prediction_source_event_id, predicted_at)
-       VALUES ($1, $2, now(), 'RESULT_READY', 'WATER_HEATER', 0.8125, $3, now()) RETURNING id`,
-      [diagnosticCase, subject, randomUUID()],
+          prediction_classification, prediction_confidence, prediction_source_event_id, predicted_at,
+          model_version_id, prompt_version_id, rule_version_id)
+       VALUES ($1, $2, now(), 'RESULT_READY', 'WATER_HEATER', 0.8125, $3, now(), $4, $5, $6)
+       RETURNING id`,
+      [
+        diagnosticCase,
+        subject,
+        randomUUID(),
+        VERSION_SET.model,
+        VERSION_SET.prompt,
+        VERSION_SET.rule,
+      ],
     );
     const stored: Fixture = { ...f, evaluationId: evaluation?.id ?? '' };
     const before = await fingerprint();
@@ -454,6 +486,11 @@ describe('FIX-INT-005: the Intelligence authorization matrix (7 routes x 10 acto
         // the stored value is in the answer, withheld (OD-W9-15: no minimum group size is named)
         expect((got.data.values as unknown[]).length, text).toBeGreaterThan(0);
         expect(text).not.toContain('"numerator":7');
+      }
+      if (row.operationId === 'getModelEvaluationAgreement') {
+        // the stored evaluation is counted and withheld: neither its id nor a count is in the answer
+        expect(text.includes(stored.evaluationId), text).toBe(false);
+        expect(text).not.toMatch(/numerator|denominator/);
       }
       if (row.operationId === 'getModelEvaluation') {
         expect(got.data.id).toBe(stored.evaluationId);
