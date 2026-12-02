@@ -614,7 +614,13 @@ export function createStripePaymentProviders(options: StripePaymentProviderOptio
         const intent = await attempt(
           operation,
           context,
-          () => stripe.paymentIntents.retrieve(ref.objectId, {}, { stripeAccount: ref.account }),
+          () =>
+            stripe.paymentIntents.retrieve(
+              ref.objectId,
+              // G-COM-002-6: a capture read by reference also shows Stripe's card fee (SC-3 item 4)
+              subject === 'CAPTURE' ? { expand: ['latest_charge.balance_transaction'] } : {},
+              { stripeAccount: ref.account },
+            ),
           notFoundIsAbsent(operation),
         );
         return intent.ok ? intentRead(subject, intent.value, ref.account) : intent.answer;
@@ -697,10 +703,13 @@ export function createStripePaymentProviders(options: StripePaymentProviderOptio
     if (subject === 'CAPTURE') {
       switch (intent.status) {
         case 'succeeded':
-          return read(
-            'SUCCEEDED',
-            positive(fromStripeAmount(intent.amount_received, currency), operation),
-          );
+          return Object.freeze({
+            ...read(
+              'SUCCEEDED',
+              positive(fromStripeAmount(intent.amount_received, currency), operation),
+            ),
+            processingFee: processingFeeOf(intent),
+          });
         case 'processing':
           return read('PENDING', null);
         case 'canceled':

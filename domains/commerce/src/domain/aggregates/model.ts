@@ -290,6 +290,14 @@ export interface PaymentRepository {
     input: NewProcessingFee,
   ): Promise<UnderVersion<'processingFee', ProcessingFee>>;
   listProcessingFees(tx: Transaction, paymentId: string): Promise<readonly ProcessingFee[]>;
+  /**
+   * G-COM-002-6: the captures of one provider that carry a provider reference and no processing
+   * fee yet, and whose payment holds no `PAYOUT_NOT_CREATED` item (a person has it). Oldest first.
+   */
+  listCapturesAwaitingProcessingFee(
+    tx: Transaction,
+    input: { readonly provider: string; readonly limit: number },
+  ): Promise<readonly PaymentCapture[]>;
 
   requestRefund(
     tx: Transaction,

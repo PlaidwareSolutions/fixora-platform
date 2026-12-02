@@ -1,10 +1,15 @@
 import type { AuditEventInput } from '@fixora/platform-audit';
+import type { SystemActorRegistry } from '@fixora/platform-events';
+import type { Outbox } from '@fixora/platform-outbox';
 import { type Transaction, VERSION_CONFLICT } from '@fixora/platform-database';
 import { AppError, isAppError } from '@fixora/platform-errors';
 import { type Counter, type Logger, defineCounter } from '@fixora/platform-observability';
 
 import type {
+  ErasureRepository,
+  EvaluationLinkRepository,
   EvaluationRepository,
+  ExperimentRepository,
   MetricRepository,
   ProjectionRepository,
 } from '../../domain/aggregates/model.js';
@@ -15,6 +20,7 @@ import {
   intelligenceLogContext,
 } from '../../domain/value-objects/log-context.js';
 import type { OperationAggregate } from '../../domain/value-objects/vocabulary.js';
+import type { CanonicalEventSource } from '../ports/ports.js';
 
 /**
  * What every Intelligence command and query shares (FIX-INT-002 plan D-11, D-13; the FIX-OPS-002
@@ -38,11 +44,18 @@ export interface UserActor {
   readonly userId: string;
 }
 
+/** A registered system actor, by its registry `actor_id` (the FIX-INT-004 consumers and jobs). */
+export interface SystemActor {
+  readonly type: 'system';
+  readonly actorId: string;
+}
+
 /**
  * The live read of the "AI training and evaluation use" consent at evaluation time (OD-W9-14
  * placeholder; FD-14 statement 1): `GRANTED` or `NOT_GRANTED` for the person. Anything else, a
- * throw included, is unverified, and unverified is never consent. FIX-INT-004 binds it to the
- * Customer & Identity consent read; no composition binds it yet, so no evaluation can be recorded.
+ * throw included, is unverified, and unverified is never consent. `fixora-worker` binds it to the
+ * Customer & Identity consent read (FIX-INT-004 D-15); `fixora-api` binds none, so no evaluation
+ * can be recorded there.
  */
 export type EvaluationConsentReader = (subjectUserId: string) => Promise<'GRANTED' | 'NOT_GRANTED'>;
 
@@ -50,6 +63,21 @@ export interface IntelligenceRuntime {
   readonly projections: ProjectionRepository;
   readonly metrics: MetricRepository;
   readonly evaluations: EvaluationRepository;
+  /** FIX-INT-004 D-8, D-9: the case, service request and work order links of consenting people. */
+  readonly links: EvaluationLinkRepository;
+  /** FIX-INT-004 D-13: the erasure tombstones. */
+  readonly erasures: ErasureRepository;
+  /** FIX-INT-004 D-13: read only by the erasure pass, to delete a person's assignments. */
+  readonly experiments: ExperimentRepository;
+  /**
+   * FIX-INT-004 D-15: the transactional outbox. Absent in `fixora-api` (it publishes nothing); a
+   * command that announces an event refuses without one, before any write.
+   */
+  readonly outbox: Outbox | undefined;
+  /** FIX-INT-004 D-6: the rebuild's source; absent outside `fixora-worker`. */
+  readonly eventSource: CanonicalEventSource | undefined;
+  /** FIX-INT-004 D-16: the registry the consumers and jobs take their actor ids from. */
+  readonly systemActors: SystemActorRegistry;
   /** OD-W9-15: the owner's minimum group size; `null` on main, so every count is withheld. */
   readonly minimumGroupSize: number | null;
   /** OD-W9-14: absent on main, so every evaluation record is refused (`UNVERIFIED`). */
@@ -58,6 +86,21 @@ export interface IntelligenceRuntime {
   readonly counter: Counter;
   readonly audit: (tx: Transaction, input: AuditEventInput) => Promise<unknown>;
   readonly clock: () => Date;
+}
+
+/** A registered system actor's id by key (ADR-0012 R4); an unregistered key is a `TypeError`. */
+export function systemActorOf(runtime: IntelligenceRuntime, key: string): SystemActor {
+  const entry = runtime.systemActors.entries.find((e) => e.key === key);
+  if (entry === undefined) throw new TypeError(`${key}: no registered system actor`);
+  return Object.freeze({ type: 'system', actorId: entry.actor_id });
+}
+
+/** The outbox of a composition that publishes; a `TypeError` (before any write) without one. */
+export function requireOutbox(runtime: IntelligenceRuntime, operation: string): Outbox {
+  if (runtime.outbox === undefined) {
+    throw new TypeError(`${operation}: this composition has no outbox (FIX-INT-004 D-15)`);
+  }
+  return runtime.outbox;
 }
 
 export function requestInvalid(fields: readonly string[]): AppError {

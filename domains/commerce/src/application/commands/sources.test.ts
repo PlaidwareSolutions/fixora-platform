@@ -28,7 +28,9 @@ const sources = readdirSync(root, { recursive: true, encoding: 'utf8' })
 
 // FIX-COM-004 Part 3: the provider sweep's bound read and its re-settlement of a recorded event
 // (the payments package's own transaction) are held to the same rule
-const PROVIDER_CALLS = /\b(callPaymentProvider|resolvePaymentCall|settleFromRecordedEvent)\s*\(/g;
+// G-COM-002-6: the payout creation sweep's fee read of a recorded capture, held to the same rule
+const PROVIDER_CALLS =
+  /\b(callPaymentProvider|resolvePaymentCall|settleFromRecordedEvent|readCaptureProcessingFee)\s*\(/g;
 const PROVIDER_CALLERS: ReadonlySet<string> = new Set([
   'commands/advance.ts',
   'commands/provider-sweep.ts',
@@ -36,6 +38,8 @@ const PROVIDER_CALLERS: ReadonlySet<string> = new Set([
   'commands/payout-advance.ts',
   // G-COM-002-1 (plan D-2): the card entry's two non-money calls, each in no transaction
   'commands/payment-entry.ts',
+  // G-COM-002-6: the payout creation sweep reads a recorded capture's fee, in no transaction
+  'commands/payout-creation.ts',
 ]);
 
 /** The index ranges inside the parentheses of every `.transaction(` call. */

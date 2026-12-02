@@ -276,6 +276,22 @@ export function createEvaluationRepository(): EvaluationRepository {
       );
       return Object.freeze({ deleted: result.rowCount });
     },
+
+    async sourceEventsOfSubject(tx: Transaction, subjectUserId) {
+      const operation = 'sourceEventsOfSubject';
+      assertTransaction(tx, operation);
+      assertThat(isUuid(subjectUserId), operation, 'subjectUserId', 'a lowercase uuid');
+      const { rows } = await tx.query<QueryRow & { readonly source_event_id: string }>(
+        `SELECT DISTINCT e.source_event_id
+           FROM intelligence.model_evaluations m
+           CROSS JOIN LATERAL (VALUES (m.prediction_source_event_id), (m.review_source_event_id),
+             (m.technician_source_event_id), (m.outcome_source_event_id)) AS e (source_event_id)
+          WHERE m.subject_user_id = $1 AND e.source_event_id IS NOT NULL
+          ORDER BY e.source_event_id`,
+        [subjectUserId],
+      );
+      return Object.freeze(rows.map((row) => row.source_event_id));
+    },
   });
 }
 
