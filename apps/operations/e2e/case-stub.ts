@@ -1,0 +1,440 @@
+import type { ApiAnswer, ApiRequestView, MeAnswer } from './fixtures';
+
+/**
+ * A real-shaped stand-in for the Operations case routes and the staff read the case workspace calls
+ * (FIX-OPSW-010). It keeps one case's state and answers with the contract's envelopes and codes, and
+ * applies the case machine's rows the screen depends on (`case-machine.ts`): assign or reassign,
+ * escalate, note, resolve only when taken, close only RESOLVED; every command checks the version and
+ * is idempotent by key. It checks what it is sent: the bearer, the `Idempotency-Key`, the closed body
+ * fields of each command, the staff read's query; anything else is recorded as a violation a test
+ * asserts is empty. It proves this app against the contract; it does not prove the server.
+ */
+
+export const AGENT_ID = '11111111-1111-4111-8111-111111111111';
+export const OTHER_ID = '22222222-2222-4222-8222-222222222222';
+export const ADMIN_ID = '33333333-3333-4333-8333-333333333333';
+const NIL = '00000000-0000-4000-8000-000000000000';
+
+export const CASE_ID = '00000801-0000-4000-8000-000000000000';
+export const QUEUE_ID = '00000700-0000-4000-8000-000000000000';
+
+export const CASE_AGENT_ME: MeAnswer = {
+  status: 200,
+  body: {
+    data: {
+      registered: true,
+      user_id: AGENT_ID,
+      account_status: 'ACTIVE',
+      version: 1,
+      households: [],
+      permissions: [
+        'diagnostic.review.read',
+        'ops-queue.read',
+        'ops-case.read',
+        'ops-case.assign',
+        'ops-case.escalate',
+        'ops-case.note.add',
+        'ops-case.resolve',
+        'ops-case.close',
+        'user.read',
+        'ops-manual-action.propose',
+        'ops-manual-action.authorize',
+        'ops-manual-action.execute',
+        'dispatch.assign',
+      ],
+    },
+    meta: {},
+  },
+};
+
+const ESCALATION_REASONS = [
+  'SAFETY_CONCERN',
+  'CUSTOMER_COMPLAINT',
+  'PAYMENT_ISSUE',
+  'TECHNICAL_FAULT',
+  'POLICY_QUESTION',
+  'DEADLINE_AT_RISK',
+  'NEEDS_ADMINISTRATOR',
+];
+const WORKING = [
+  'OPEN',
+  'ASSIGNED',
+  'IN_PROGRESS',
+  'WAITING_EXTERNAL',
+  'WAITING_CUSTOMER',
+  'ESCALATED',
+];
+
+const err = (status: number, code: string): ApiAnswer => ({
+  status,
+  body: {
+    error: { code, message: 'SERVER PROSE THAT MUST NOT BE SHOWN', retryable: false, details: {} },
+  },
+});
+const ok = (data: unknown): ApiAnswer => ({
+  status: 200,
+  body: { data, meta: { request_id: NIL, correlation_id: NIL } },
+});
+
+interface Recorded {
+  readonly method: string;
+  readonly path: string;
+  readonly query: Readonly<Record<string, string>>;
+  readonly key: string | undefined;
+  readonly body: unknown;
+}
+
+interface Assignment {
+  id: string;
+  assignee_user_id: string;
+  assigned_by_user_id: string;
+  assigned_at: string;
+  ended_at: string | null;
+}
+
+const BODY_FIELDS: Readonly<Record<string, readonly string[]>> = {
+  assignment: ['assignee_user_id', 'expected_version'],
+  escalations: ['expected_version', 'reason_code'],
+  notes: ['body_text', 'expected_version'],
+  resolution: ['expected_version'],
+  closure: ['expected_version'],
+  'manual-actions': ['action_kind', 'expected_version', 'reason_code', 'target_id', 'target_type'],
+  authorization: ['expected_version'],
+  execution: ['expected_version'],
+};
+
+export interface StubAction {
+  id: string;
+  action_kind: string;
+  target_type: string;
+  target_id: string;
+  reason_code: string;
+  state: string;
+  proposed_by_user_id: string;
+  proposed_at: string;
+  authorized_by_user_id: string | null;
+  authorized_at: string | null;
+  execution_started_at: string | null;
+  outcome_code: string | null;
+  finished_at: string | null;
+  version: number;
+}
+
+const staffUser = (id: string, role: string) => ({
+  user_id: id,
+  status: 'ACTIVE',
+  status_changed_at: '2026-11-01T00:00:00.000Z',
+  created_at: '2026-11-01T00:00:00.000Z',
+  erased: false,
+  version: 1,
+  role_assignments: [
+    {
+      role_assignment_id: NIL,
+      role_key: role,
+      role_kind: 'staff',
+      scope: { type: 'platform' },
+      assigned_at: '2026-11-01T00:00:00.000Z',
+    },
+  ],
+});
+
+export class CaseStub {
+  state = 'OPEN';
+  version = 1;
+  assignments: Assignment[] = [];
+  escalations: {
+    id: string;
+    escalated_by_user_id: string;
+    reason_code: string;
+    escalated_at: string;
+  }[] = [];
+  notes: { id: string; author_user_id: string; body_text: string; written_at: string }[] = [];
+  actions: StubAction[] = [];
+  /** How the owning domain answers an execution, applied at the next read; `null`: not known yet. */
+  executionOutcome: { state: 'SUCCEEDED' | 'REJECTED' | 'FAILED'; code: string } | null = {
+    state: 'SUCCEEDED',
+    code: 'APPLIED',
+  };
+  /** The proposer may not authorize (a second-person kind, OD-W8-04 B). */
+  secondPersonRequired = false;
+  /** The power action's sign-in is older than 15 minutes (OD-W8-24 A). */
+  signInStale = false;
+  readonly requests: Recorded[] = [];
+  readonly violations: string[] = [];
+  failNext: { match: RegExp; answer: ApiAnswer } | undefined;
+  /** Another person changes the case the moment before the next command lands (a lost race). */
+  changedByOtherFirst = false;
+  private readonly stored = new Map<string, { fingerprint: string; answer: ApiAnswer }>();
+  private counter = 0;
+
+  requestsTo(pattern: RegExp): Recorded[] {
+    return this.requests.filter((r) => pattern.test(`${r.method} ${r.path}`));
+  }
+
+  current(): Assignment | undefined {
+    return this.assignments.find((a) => a.ended_at === null);
+  }
+
+  handler = (request: ApiRequestView): ApiAnswer | undefined => {
+    const { method, path } = request;
+    if (path === '/api/v1/me' || path === '/api/v1/manage/diagnostic-reviews') return undefined;
+    const key = request.headers['idempotency-key'];
+    this.requests.push({ method, path, query: request.query, key, body: request.body });
+    if (!/^Bearer [A-Za-z0-9._-]+$/.test(request.headers.authorization ?? '')) {
+      this.violations.push(`${method} ${path}: no bearer credential`);
+    }
+    if (this.failNext?.match.test(path) === true) {
+      const { answer } = this.failNext;
+      this.failNext = undefined;
+      return answer;
+    }
+    return method === 'GET' ? this.read(request) : this.write(request, key);
+  };
+
+  private next(): string {
+    this.counter += 1;
+    return `00000${String(900 + this.counter).padStart(3, '0')}-0000-4000-8000-000000000000`;
+  }
+
+  private at(): string {
+    return `2026-12-01T10:${String(this.counter).padStart(2, '0')}:00.000Z`;
+  }
+
+  private summary() {
+    return {
+      id: CASE_ID,
+      case_kind: 'DISPATCH',
+      subject_type: 'SERVICE_REQUEST',
+      subject_id: '00000301-0000-4000-8000-000000000000',
+      ops_queue_id: QUEUE_ID,
+      state: this.state,
+      state_changed_at: '2026-12-01T09:00:00.000Z',
+      opened_at: '2026-12-01T09:00:00.000Z',
+      version: this.version,
+    };
+  }
+
+  private read(request: ApiRequestView): ApiAnswer | undefined {
+    const { path, query } = request;
+    if (path === `/api/v1/manage/ops/cases/${CASE_ID}/manual-actions`) {
+      for (const a of this.actions) {
+        if (a.state === 'EXECUTING' && this.executionOutcome !== null) {
+          a.state = this.executionOutcome.state;
+          a.outcome_code = this.executionOutcome.code;
+          a.finished_at = this.at();
+          a.version += 1;
+        }
+      }
+      return ok({ case_id: CASE_ID, manual_actions: this.actions });
+    }
+    if (path === `/api/v1/manage/ops/cases/${CASE_ID}`) {
+      return ok({
+        case: this.summary(),
+        current_assignment: this.current() ?? null,
+        assignments: this.assignments,
+        escalations: this.escalations,
+        notes: this.notes,
+      });
+    }
+    if (path.startsWith('/api/v1/manage/ops/cases/')) return err(404, 'OPERATIONS_CASE_NOT_FOUND');
+    if (path === '/api/v1/manage/users') {
+      const keys = Object.keys(query).sort().join(',');
+      if (keys !== 'role_key,status' || query.status !== 'ACTIVE') {
+        this.violations.push(`${path}: query ${JSON.stringify(query)}`);
+      }
+      if (query.role_key === 'ops_agent') {
+        return ok({
+          users: [staffUser(AGENT_ID, 'ops_agent'), staffUser(OTHER_ID, 'ops_agent')],
+          next_after: null,
+        });
+      }
+      if (query.role_key === 'platform_admin') {
+        return ok({ users: [staffUser(ADMIN_ID, 'platform_admin')], next_after: null });
+      }
+      this.violations.push(`${path}: role_key ${String(query.role_key)}`);
+      return ok({ users: [], next_after: null });
+    }
+    return err(404, 'NOT_FOUND');
+  }
+
+  private write(request: ApiRequestView, key: string | undefined): ApiAnswer {
+    const { method, path, body } = request;
+    if (key === undefined) this.violations.push(`${method} ${path}: no Idempotency-Key`);
+    const action = /^\/api\/v1\/manage\/ops\/manual-actions\/([0-9a-f-]{36})\/([a-z]+)$/.exec(path);
+    const m = /^\/api\/v1\/manage\/ops\/cases\/([0-9a-f-]{36})\/([a-z-]+)$/.exec(path) ?? action;
+    const command = m?.[2] ?? '';
+    if (m === null) this.violations.push(`${method} ${path}: not an Operations case route`);
+    const record = (body ?? {}) as Record<string, unknown>;
+    const fields = Object.keys(record).sort();
+    if (JSON.stringify(fields) !== JSON.stringify(BODY_FIELDS[command] ?? [])) {
+      this.violations.push(`${method} ${path}: body fields ${JSON.stringify(fields)}`);
+    }
+    const fingerprint = `${path}:${JSON.stringify(record)}`;
+    const replay = key === undefined ? undefined : this.stored.get(key);
+    if (replay !== undefined) {
+      return replay.fingerprint === fingerprint
+        ? replay.answer
+        : err(409, 'IDEMPOTENCY_KEY_REUSED');
+    }
+    if (action !== null) {
+      const answer = this.step(action[1] ?? '', command, record);
+      if (key !== undefined && answer.status < 300) this.stored.set(key, { fingerprint, answer });
+      return answer;
+    }
+    if (m?.[1] !== CASE_ID) return err(404, 'OPERATIONS_CASE_NOT_FOUND');
+    if (this.changedByOtherFirst) {
+      this.changedByOtherFirst = false;
+      this.notes.push({
+        id: this.next(),
+        author_user_id: OTHER_ID,
+        body_text: 'Written by someone else first.',
+        written_at: this.at(),
+      });
+      this.version += 1;
+    }
+    const answer = this.apply(command, record);
+    if (key !== undefined && answer.status < 300) this.stored.set(key, { fingerprint, answer });
+    return answer;
+  }
+
+  private step(id: string, command: string, record: Record<string, unknown>): ApiAnswer {
+    const found = this.actions.find((a) => a.id === id);
+    if (found === undefined) return err(404, 'OPERATIONS_MANUAL_ACTION_NOT_FOUND');
+    if (record.expected_version !== found.version) return err(409, 'VERSION_CONFLICT');
+    const answer = (status: number): ApiAnswer => ({
+      status,
+      body: {
+        data: { manual_action: found, case: this.summary() },
+        meta: { request_id: NIL, correlation_id: NIL },
+      },
+    });
+    // the machine's requireCaseOpen (review M-1): no step on a case that is not open
+    if (!WORKING.includes(this.state)) return err(409, 'OPERATIONS_MANUAL_ACTION_CASE_NOT_OPEN');
+    if (command === 'authorization') {
+      if (found.state !== 'PROPOSED') return err(409, 'OPERATIONS_MANUAL_ACTION_MOVE_NOT_ALLOWED');
+      if (this.secondPersonRequired && found.proposed_by_user_id === AGENT_ID) {
+        return err(403, 'OPERATIONS_SECOND_PERSON_REQUIRED');
+      }
+      found.state = 'AUTHORIZED';
+      found.authorized_by_user_id = AGENT_ID;
+      found.authorized_at = this.at();
+      found.version += 1;
+      return answer(200);
+    }
+    if (command === 'execution') {
+      if (this.signInStale) return err(403, 'AUTH_RECENT_SIGN_IN_REQUIRED');
+      if (found.state !== 'AUTHORIZED')
+        return err(409, 'OPERATIONS_MANUAL_ACTION_MOVE_NOT_ALLOWED');
+      found.state = 'EXECUTING';
+      found.execution_started_at = this.at();
+      found.version += 1;
+      return answer(202);
+    }
+    return err(404, 'NOT_FOUND');
+  }
+
+  private apply(command: string, record: Record<string, unknown>): ApiAnswer {
+    if (record.expected_version !== this.version) return err(409, 'VERSION_CONFLICT');
+    const moved = (data: Record<string, string>): ApiAnswer => {
+      this.version += 1;
+      return ok({ case: this.summary(), ...data });
+    };
+    switch (command) {
+      case 'assignment': {
+        const assignee = String(record.assignee_user_id);
+        const held = this.current();
+        if (held?.assignee_user_id === assignee)
+          return err(409, 'OPERATIONS_CASE_ALREADY_ASSIGNED');
+        if (!WORKING.includes(this.state)) return err(409, 'OPERATIONS_CASE_MOVE_NOT_ALLOWED');
+        if (held !== undefined) held.ended_at = this.at();
+        const id = this.next();
+        this.assignments.push({
+          id,
+          assignee_user_id: assignee,
+          assigned_by_user_id: AGENT_ID,
+          assigned_at: this.at(),
+          ended_at: null,
+        });
+        if (this.state === 'OPEN') this.state = 'ASSIGNED';
+        return moved({ assignment_id: id });
+      }
+      case 'escalations': {
+        const reason = String(record.reason_code);
+        if (!ESCALATION_REASONS.includes(reason)) {
+          return err(422, 'OPERATIONS_ESCALATION_REASON_UNKNOWN');
+        }
+        if (!WORKING.includes(this.state) || this.state === 'ESCALATED') {
+          return err(409, 'OPERATIONS_CASE_MOVE_NOT_ALLOWED');
+        }
+        const id = this.next();
+        this.escalations.push({
+          id,
+          escalated_by_user_id: AGENT_ID,
+          reason_code: reason,
+          escalated_at: this.at(),
+        });
+        this.state = 'ESCALATED';
+        return moved({ escalation_id: id });
+      }
+      case 'notes': {
+        const text = String(record.body_text);
+        if (text.trim().length === 0 || text.length > 4000) {
+          this.violations.push('note: blank or too long');
+          return err(400, 'OPERATIONS_REQUEST_INVALID');
+        }
+        if (this.state === 'CLOSED') return err(409, 'OPERATIONS_CASE_MOVE_NOT_ALLOWED');
+        const id = this.next();
+        this.notes.push({ id, author_user_id: AGENT_ID, body_text: text, written_at: this.at() });
+        return moved({ note_id: id });
+      }
+      case 'resolution': {
+        if (!WORKING.includes(this.state) || this.state === 'OPEN') {
+          return err(409, 'OPERATIONS_CASE_MOVE_NOT_ALLOWED');
+        }
+        if (this.current() === undefined) return err(409, 'OPERATIONS_CASE_NOT_TAKEN');
+        this.state = 'RESOLVED';
+        return moved({});
+      }
+      case 'manual-actions': {
+        if (!WORKING.includes(this.state))
+          return err(409, 'OPERATIONS_MANUAL_ACTION_CASE_NOT_OPEN');
+        if (record.target_id !== '00000301-0000-4000-8000-000000000000') {
+          this.violations.push(`propose: target ${String(record.target_id)}`);
+        }
+        const id = this.next();
+        this.actions.push({
+          id,
+          action_kind: String(record.action_kind),
+          target_type: String(record.target_type),
+          target_id: String(record.target_id),
+          reason_code: String(record.reason_code),
+          state: 'PROPOSED',
+          proposed_by_user_id: AGENT_ID,
+          proposed_at: this.at(),
+          authorized_by_user_id: null,
+          authorized_at: null,
+          execution_started_at: null,
+          outcome_code: null,
+          finished_at: null,
+          version: 1,
+        });
+        this.version += 1;
+        const created = this.actions.at(-1);
+        return {
+          status: 201,
+          body: {
+            data: { manual_action: created, case: this.summary() },
+            meta: { request_id: NIL, correlation_id: NIL },
+          },
+        };
+      }
+      case 'closure': {
+        if (this.state !== 'RESOLVED') return err(409, 'OPERATIONS_CASE_MOVE_NOT_ALLOWED');
+        this.state = 'CLOSED';
+        return moved({});
+      }
+      default:
+        return err(404, 'NOT_FOUND');
+    }
+  }
+}
