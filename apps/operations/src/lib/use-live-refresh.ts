@@ -1,0 +1,193 @@
+'use client';
+
+import {
+  type ApiClient,
+  type StatusStream,
+  type StatusStreamEvent,
+  type StreamingApiClient,
+  canOpenStreams,
+} from '@fixora/api-client';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+
+import { useServices } from './app-context';
+
+/**
+ * Live refresh of one screen (FIX-OPSW-014 D-6, D-7; OD-W8-20 A). The stream only says "read again":
+ * every `sync` and every `changed` calls the screen's own read, and what is shown is that read's
+ * answer, never a notice's content (the reader hands none over).
+ *
+ * There is no timer and no retry by time:
+ * - the stream is opened once the screen's first read has answered;
+ * - `ended` (the server closed a stream that had opened: its lifetime, a deploy) reconnects at once,
+ *   and the new connection's `sync` reads again;
+ * - a stream that failed, was refused, or ended sooner than `MIN_STREAM_LIFE_MS` after it opened is
+ *   not retried by itself: it is opened again when the browser reports `online`, when the tab becomes
+ *   visible, or on Refresh, each of which already reads again;
+ * - 404 (the server has no streams, plan D-2) and 403 switch live refresh off until the screen is
+ *   opened again, and the screen works as it did before this row.
+ */
+
+/** `off`: not available here. `on`: a stream is open. `lost`: it was open or wanted and is not now. */
+export type LiveState = 'off' | 'on' | 'lost';
+
+export type OpenLiveStream = (onEvent: (event: StatusStreamEvent) => void) => StatusStream;
+
+/**
+ * A stream the server ended sooner than this after it opened is treated as failed, so a server or
+ * a proxy that closes every stream at once cannot make the screen reconnect in a loop. An
+ * implementation bound, not a policy and not a retry interval: nothing is scheduled by it.
+ */
+export const MIN_STREAM_LIFE_MS = 5000;
+
+export interface LiveRefreshInput {
+  /** Opens the screen's stream; `undefined` until the first read answered, or where none exists. */
+  readonly open: OpenLiveStream | undefined;
+  /** The screen's own read. */
+  readonly refresh: () => void;
+  /** The screen's route, for the two reports. */
+  readonly route: string;
+  /** Test seam: the clock `MIN_STREAM_LIFE_MS` is measured on. */
+  readonly now?: () => number;
+}
+
+export interface LiveRefresh {
+  readonly state: LiveState;
+  /** Opens the stream again if it is not open (the screen's Refresh calls it). */
+  readonly reconnect: () => void;
+}
+
+/** The opener of one stream operation of the generated client, or `undefined` for a client without streams. */
+export function useStreamOpener(
+  api: ApiClient | undefined,
+  build: (client: StreamingApiClient, onEvent: (event: StatusStreamEvent) => void) => StatusStream,
+  enabled: boolean,
+): OpenLiveStream | undefined {
+  return useMemo(() => {
+    if (!enabled || api === undefined || !canOpenStreams(api)) return undefined;
+    return (onEvent) => build(api, onEvent);
+  }, [api, build, enabled]);
+}
+
+/** What one screen's live connection needs; pure of React, so the rules are tested as they are. */
+export interface LiveConnectionInput {
+  readonly open: OpenLiveStream;
+  readonly refresh: () => void;
+  readonly onState: (state: LiveState) => void;
+  readonly report: (name: 'live_refresh_connected' | 'live_refresh_lost') => void;
+  readonly now: () => number;
+}
+
+export interface LiveConnection {
+  /** Opens the stream unless one is open or live refresh is over for this screen. */
+  start(): void;
+  /** The screen closed: the stream is closed and nothing more is heard or reported. */
+  stop(): void;
+}
+
+/** The rules of FIX-OPSW-014 D-6 for one screen's stream. */
+export function createLiveConnection(input: LiveConnectionInput): LiveConnection {
+  let current: StatusStream | undefined;
+  let over = false; // the screen closed, or the server said there is no stream for this person
+  function start(): void {
+    if (over || current !== undefined) return;
+    const openedAt = input.now();
+    let synced = false;
+    const heard: { stream?: StatusStream } = {};
+    const stream = input.open((event) => {
+      // a stream that was replaced or closed is no longer heard
+      if (over || current !== heard.stream) return;
+      if (!synced && event.kind !== 'sync') return;
+      if (!synced) {
+        synced = true;
+        input.onState('on');
+        input.report('live_refresh_connected');
+      }
+      // D-7: a notice only triggers the read the screen already makes
+      input.refresh();
+    });
+    heard.stream = stream;
+    current = stream;
+    void stream.done.then((end) => {
+      if (current !== stream) return;
+      current = undefined;
+      if (over || end.kind === 'closed') return;
+      if (end.kind === 'refused' && (end.status === 404 || end.status === 403)) {
+        over = true;
+        input.onState('off');
+        return;
+      }
+      if (end.kind === 'ended' && synced && input.now() - openedAt >= MIN_STREAM_LIFE_MS) {
+        start();
+        return;
+      }
+      input.onState('lost');
+      input.report('live_refresh_lost');
+    });
+  }
+  return {
+    start,
+    stop() {
+      over = true;
+      const stream = current;
+      current = undefined;
+      stream?.close();
+    },
+  };
+}
+
+export function useLiveRefresh(input: LiveRefreshInput): LiveRefresh {
+  const { open, route } = input;
+  const { reporter } = useServices();
+  // the state of one opener's stream: another opener (another record) starts from `off`
+  const [held, setHeld] = useState<{ readonly of: OpenLiveStream; readonly state: LiveState }>();
+  // the screen's read and the clock, kept current without reopening the stream
+  const refresh = useRef(input.refresh);
+  const now = useRef(input.now ?? Date.now);
+  useEffect(() => {
+    refresh.current = input.refresh;
+    now.current = input.now ?? Date.now;
+  }, [input.refresh, input.now]);
+  const connect = useRef<() => void>(() => undefined);
+
+  useEffect(() => {
+    if (open === undefined) return;
+    const connection = createLiveConnection({
+      open,
+      refresh: () => {
+        refresh.current();
+      },
+      onState: (state) => {
+        setHeld({ of: open, state });
+      },
+      report: (name) => {
+        reporter.report({
+          kind: name === 'live_refresh_lost' ? 'error' : 'funnel',
+          name,
+          route,
+        });
+      },
+      now: () => now.current(),
+    });
+    const start = (): void => {
+      connection.start();
+    };
+    connect.current = start;
+    const onVisible = (): void => {
+      if (document.visibilityState === 'visible') start();
+    };
+    document.addEventListener('visibilitychange', onVisible);
+    window.addEventListener('online', start);
+    start();
+    return () => {
+      connect.current = () => undefined;
+      document.removeEventListener('visibilitychange', onVisible);
+      window.removeEventListener('online', start);
+      connection.stop();
+    };
+  }, [open, reporter, route]);
+
+  const reconnect = useCallback(() => {
+    connect.current();
+  }, []);
+  return { state: held !== undefined && held.of === open ? held.state : 'off', reconnect };
+}
