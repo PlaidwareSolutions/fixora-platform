@@ -4,6 +4,7 @@ import Link from 'next/link';
 
 import {
   AUDIT_READ_PERMISSION,
+  ECOSYSTEM_PARTNER_READ_PERMISSION,
   GEOGRAPHY_READ_PERMISSION,
   POLICY_VERSION_READ_PERMISSION,
   TRADE_MANAGE_PERMISSION,
@@ -21,12 +22,13 @@ export function ManagementHome() {
   const markets = holds(permissions, GEOGRAPHY_READ_PERMISSION);
   const trades = holds(permissions, TRADE_MANAGE_PERMISSION);
   const policies = holds(permissions, POLICY_VERSION_READ_PERMISSION);
+  const partners = holds(permissions, ECOSYSTEM_PARTNER_READ_PERMISSION);
   const access = holds(permissions, USER_READ_PERMISSION);
   const audit = holds(permissions, AUDIT_READ_PERMISSION);
   return (
     <>
       <h1>Management</h1>
-      {markets || trades || policies || access || audit ? (
+      {markets || trades || policies || partners || access || audit ? (
         <ul>
           {markets ? (
             <li>
@@ -41,6 +43,11 @@ export function ManagementHome() {
           {trades ? (
             <li>
               <Link href="/manage/trades">Trades and skills</Link>
+            </li>
+          ) : null}
+          {partners ? (
+            <li>
+              <Link href="/manage/partners">Partners and integrations</Link>
             </li>
           ) : null}
           {access ? (

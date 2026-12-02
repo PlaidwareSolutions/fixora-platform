@@ -48,6 +48,7 @@ describe('fixora-worker with http-idempotency-key deferred (FIX-DATA-007 Ops Fal
       'ecosystem-aggregate-operation', // FIX-ECO-002 D-16
       'engagement-aggregate-operation', // FIX-ENG-004 D-13
       'fulfillment-aggregate-operation',
+      'growth-aggregate-operation', // FIX-GROW-004 D-14
       'identity-privacy-export',
       'resolved-job-failure',
       'service-aggregate-operation', // FIX-SVC-004 D-12

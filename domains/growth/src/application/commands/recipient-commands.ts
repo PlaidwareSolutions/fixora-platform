@@ -27,6 +27,7 @@ import {
   evaluateRecipient,
   recordConversion,
   sendDecision,
+  suppressOnContactEvent,
 } from '../../domain/state-machines/recipient-operations.js';
 import { readConsentFreshness } from '../../domain/state-machines/recipient-facts.js';
 import { isCode, isUuid } from '../../domain/value-objects/checks.js';
@@ -40,6 +41,7 @@ import {
   auditChange,
   growthActor,
   observed,
+  publish,
   requestInvalid,
 } from './runtime.js';
 
@@ -113,15 +115,26 @@ function readRecipientInput(
   };
 }
 
-async function saveAndAudit(
+/**
+ * Saves the minted move by compare-and-set, appends its event in the same transaction (FIX-GROW-004
+ * D-2: `CAMPAIGN_RECIPIENT_ELIGIBLE`, `_SUPPRESSED` or `CAMPAIGN_SEND_REQUESTED`; none for an
+ * ineligible one) and audits it. Shared by the recipient commands and the FIX-GROW-004 consumers.
+ */
+export async function saveAndAudit(
   runtime: GrowthRuntime,
   tx: Transaction,
   actor: GrowthActor,
   before: CampaignRecipient,
   move: RecipientMove,
   extra: Readonly<Record<string, unknown>>,
+  context: { readonly run: CampaignRun; readonly campaign?: Campaign },
 ): Promise<CampaignRecipient> {
   const saved = await runtime.repositories.recipients.saveRecipientState(tx, move.change);
+  await publish(runtime, tx, actor, move.transition, {
+    recipient: saved,
+    run: context.run,
+    ...(context.campaign === undefined ? {} : { campaign: context.campaign }),
+  });
   await auditChange(runtime, tx, {
     actor,
     // the FIX-GROW-003 operation name in the audit action's snake case (`suppress_recipient`)
@@ -136,6 +149,37 @@ async function saveAndAudit(
     },
   });
   return saved;
+}
+
+/**
+ * FIX-GROW-004 review: the erasure tombstone is read again inside the command, in the step's
+ * transaction. The audience job's tombstone check and its `createRecipient` can interleave with the
+ * erasure consumer (which suppresses only the pending recipients it can already see), so a
+ * `CANDIDATE` can be committed for a person mid-erasure; the next evaluation or send request finds
+ * the committed tombstone and suppresses the recipient (`ERASURE_REQUESTED`, the consumer's own
+ * arrow and reason) instead of reading any port. Returns the suppressed recipient, or `undefined`
+ * when the person has no tombstone.
+ */
+async function suppressIfErased(
+  runtime: GrowthRuntime,
+  tx: Transaction,
+  actor: GrowthActor,
+  context: RecipientContext,
+): Promise<CampaignRecipient | undefined> {
+  const { recipient } = context;
+  if (!(await runtime.repositories.erasures.hasErasureIntent(tx, recipient.recipientUserId))) {
+    return undefined;
+  }
+  const move = suppressOnContactEvent(recipient, 'ACCOUNT_ERASURE_DUE');
+  return saveAndAudit(
+    runtime,
+    tx,
+    actor,
+    recipient,
+    move,
+    { cause: 'ACCOUNT_ERASURE_DUE' },
+    context,
+  );
 }
 
 // EvaluateRecipient -------------------------------------------------------------------------------
@@ -175,6 +219,11 @@ export function evaluateRecipientCommand(
         };
       }
       const context = await loadContext(runtime, tx, recipient);
+      // a person mid-erasure is suppressed, whatever the campaign's state, before any port read
+      const erased = await suppressIfErased(runtime, tx, actor, context);
+      if (erased !== undefined) {
+        return { outcome: 'changed', aggregateId: recipientId, data: toRecipientStatus(erased) };
+      }
       // review m-7: only a running campaign decides anybody; nothing is read through a port first
       if (context.campaign.state !== 'RUNNING') {
         throw new AppError(GROWTH_CAMPAIGN_NOT_RUNNING, {
@@ -203,9 +252,15 @@ export function evaluateRecipientCommand(
         contact,
         frequency: frequency?.decision,
       });
-      const saved = await saveAndAudit(runtime, tx, actor, recipient, move, {
-        frequency_policy: frequency?.record ?? null,
-      });
+      const saved = await saveAndAudit(
+        runtime,
+        tx,
+        actor,
+        recipient,
+        move,
+        { frequency_policy: frequency?.record ?? null },
+        context,
+      );
       return { outcome: 'changed', aggregateId: recipientId, data: toRecipientStatus(saved) };
     },
   );
@@ -229,8 +284,9 @@ const isStale = (error: unknown): boolean =>
  * (G-GROW-003-1) the send is refused (`GROWTH_SEND_NOT_PERMITTED`, `CONSENT_FRESHNESS_UNDECIDED`)
  * and the recipient stays `ELIGIBLE`. A send request commits only while the campaign is `RUNNING`
  * (the repository's share lock on the campaign row, FIX-GROW-003 D-7). Growth never calls a
- * delivery provider and renders nothing (invariant 1): the request is a state, and FIX-GROW-004
- * writes its event.
+ * delivery provider and renders nothing (invariant 1): the request is a state and its
+ * `CAMPAIGN_SEND_REQUESTED` event, written in the same transaction (FIX-GROW-004 D-4), which
+ * Engagement consumes.
  */
 export function requestCampaignSendCommand(
   runtime: GrowthRuntime,
@@ -252,6 +308,12 @@ export function requestCampaignSendCommand(
           data: toRecipientStatus(recipient),
         };
       }
+      const context = await loadContext(runtime, tx, recipient);
+      // a person mid-erasure is never sent to: suppressed before any port read, bound or no bound
+      const erased = await suppressIfErased(runtime, tx, actor, context);
+      if (erased !== undefined) {
+        return { outcome: 'changed', aggregateId: recipientId, data: toRecipientStatus(erased) };
+      }
       // review m-7: with no freshness bound (G-GROW-003-1) no send can be requested, so the ports
       // are not read at all; the recipient stays ELIGIBLE
       if (readConsentFreshness(runtime.consentFreshness) === undefined) {
@@ -259,7 +321,6 @@ export function requestCampaignSendCommand(
           details: { reason: 'CONSENT_FRESHNESS_UNDECIDED' },
         });
       }
-      const context = await loadContext(runtime, tx, recipient);
       const { ports, clock } = runtime;
       for (let attempt = 1; ; attempt += 1) {
         const contact = await readContact(
@@ -281,9 +342,16 @@ export function requestCampaignSendCommand(
             },
             clock(),
           );
-          const saved = await saveAndAudit(runtime, tx, actor, recipient, move, {
-            frequency_policy: frequency.record,
-          });
+          // FIX-GROW-004 D-4: CAMPAIGN_SEND_REQUESTED commits with the move or not at all
+          const saved = await saveAndAudit(
+            runtime,
+            tx,
+            actor,
+            recipient,
+            move,
+            { frequency_policy: frequency.record },
+            context,
+          );
           return { outcome: 'changed', aggregateId: recipientId, data: toRecipientStatus(saved) };
         } catch (error) {
           if (isStale(error) && attempt < CONTACT_READ_ATTEMPTS) continue;
@@ -337,9 +405,17 @@ export function recordCampaignConversionCommand(
         },
         runtime.attributionPolicy,
       );
-      const saved = await saveAndAudit(runtime, tx, actor, recipient, move, {
-        source_event_type: input.sourceEventType,
-      });
+      const run = await runtime.repositories.runs.loadRun(tx, recipient.campaignRunId);
+      if (run === undefined) throw new AppError(GROWTH_CAMPAIGN_RUN_NOT_FOUND);
+      const saved = await saveAndAudit(
+        runtime,
+        tx,
+        actor,
+        recipient,
+        move,
+        { source_event_type: input.sourceEventType },
+        { run },
+      );
       return { outcome: 'changed', aggregateId: recipientId, data: toRecipientStatus(saved) };
     },
   );

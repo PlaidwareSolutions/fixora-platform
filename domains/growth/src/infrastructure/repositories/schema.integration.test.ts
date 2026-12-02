@@ -66,13 +66,14 @@ describe('FIX-GROW-001 AC-1, AC-3, AC-4: the growth schema', () => {
        WHERE table_schema = 'growth'`,
     );
 
-  test('the twelve tables exist and nothing else: no offers, promotions or experiment table (OD-W9-08 A, OD-W9-11 A)', async () => {
+  test('the thirteen tables exist and nothing else: no offers, promotions or experiment table (OD-W9-08 A, OD-W9-11 A)', async () => {
     const tables = (
       await rows<{ table_name: string }>(
         `SELECT table_name FROM information_schema.tables WHERE table_schema = 'growth'`,
       )
     ).map((r) => r.table_name);
-    expect(TABLES).toHaveLength(12);
+    // twelve of FIX-GROW-001 and FIX-GROW-004's erasure tombstones (D-7)
+    expect(TABLES).toHaveLength(13);
     expect(tables.sort()).toEqual([...TABLES].sort());
     expect(tables.filter((t) => /offer|promotion|experiment|variant/.test(t))).toEqual([]);
   });
@@ -146,16 +147,19 @@ describe('FIX-GROW-001 AC-1, AC-3, AC-4: the growth schema', () => {
       'campaigns.created_by_user_id',
       'campaigns.validated_by_user_id',
       'campaigns.validated_version_id',
+      // FIX-GROW-004 D-7: the person and the account intent the tombstone follows, by reference
+      'erasure_intents.account_intent_id',
+      'erasure_intents.user_id',
       'lifecycle_states.user_id',
       'segments.created_by_user_id',
     ]);
   });
 
-  test('a version column exists on campaigns and campaign runs and nowhere else (D-1)', async () => {
+  test('a version column exists on campaigns, campaign runs and erasure intents and nowhere else (D-1; FIX-GROW-004 D-7)', async () => {
     const withVersion = (await columns())
       .filter((c) => c.column_name === 'version')
       .map((c) => c.table_name);
-    expect(withVersion.sort()).toEqual(['campaign_runs', 'campaigns']);
+    expect(withVersion.sort()).toEqual(['campaign_runs', 'campaigns', 'erasure_intents']);
   });
 
   test('no row is seeded: no audience, campaign, run, recipient or lifecycle row', async () => {
@@ -221,12 +225,17 @@ describe('FIX-GROW-001 AC-1, AC-3, AC-4: the growth schema', () => {
       `SELECT c.relname AS name, obj_description(c.oid) AS comment
        FROM pg_class c WHERE c.relnamespace = 'growth'::regnamespace AND c.relkind = 'r'`,
     );
-    expect(comments).toHaveLength(12);
+    expect(comments).toHaveLength(13);
     for (const row of comments) {
       expect(row.comment, row.name).toMatch(/^(INTERNAL|CONFIDENTIAL|RESTRICTED):/);
     }
     const level = (name: string) => comments.find((r) => r.name === name)?.comment?.split(':')[0];
-    for (const name of ['campaign_recipients', 'attributions', 'lifecycle_states']) {
+    for (const name of [
+      'campaign_recipients',
+      'attributions',
+      'lifecycle_states',
+      'erasure_intents',
+    ]) {
       expect(level(name), name).toBe('CONFIDENTIAL');
     }
     const columnComments = await rows<{ name: string; comment: string | null }>(
@@ -238,6 +247,7 @@ describe('FIX-GROW-001 AC-1, AC-3, AC-4: the growth schema', () => {
       'campaign_recipients.recipient_user_id',
       'campaign_recipients.property_id',
       'lifecycle_states.user_id',
+      'erasure_intents.user_id',
     ]) {
       expect(columnComments.find((r) => r.name === marked)?.comment, marked).toMatch(
         /^CONFIDENTIAL: .*never logged/,
