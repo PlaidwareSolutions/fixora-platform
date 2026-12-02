@@ -495,6 +495,8 @@ export function operationsRoutes(
           'target_id',
           'reason_code',
           'expected_version',
+          // FIX-OPS-006 D-2: the kind's input; its shape is the kind's declaration, checked by the command
+          'input',
         ]);
         const result = await commands.proposeManualAction(transactionOf(request), {
           actor: actingUser(request),
@@ -505,6 +507,7 @@ export function operationsRoutes(
           targetType: body.target_type,
           targetId: body.target_id,
           reasonCode: body.reason_code,
+          recordedInput: body.input,
         });
         return created(result.data);
       },

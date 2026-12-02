@@ -1290,6 +1290,7 @@ export async function startIdentityApi(
                   database: faults,
                   fulfillment: serviceFulfillment,
                   serviceExecution: serviceExecution.application,
+                  supply: supply.application,
                 }),
             ),
             ...(options.operationsManualActionPortTimeoutMs === undefined
