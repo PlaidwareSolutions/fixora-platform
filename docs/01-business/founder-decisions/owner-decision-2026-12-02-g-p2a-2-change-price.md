@@ -18,7 +18,7 @@
 
 ## Consequences (engineering reading, marked as such)
 
-- FIX-HO-022 is added to Wave 6 as sequence 13 (the price exists since Wave 6: FIX-SVC-006 and FIX-TECH-021); FIX-TECH-013, FIX-CON-010 and FIX-VS-007 move to 14, 15 and 16. The catalog grows from 256 to 257 rows, Wave 6 from 15 to 16.
+- FIX-HO-022 is added to Wave 6 as sequence 13 (the price exists since Wave 6: FIX-SVC-006 and FIX-TECH-021); FIX-TECH-013, FIX-CON-010 and FIX-VS-007 move to 14, 15 and 16. The catalog grows from 257 to 258 rows, Wave 6 from 15 to 16.
 - OD-W5-04 option A (no amount, price or payment field) bound the Wave 5 screens and was amended for Wave 6 by founder round 18; it is not reopened. The other homeowner service screens (the scope and its history, the completion page) still show no amount.
 - No price, fee, tax, minimum or threshold is set by this decision: the page shows only what the server already sends, to the reader the server already sends it to (the request's creator, OD-SVC-006-03 option C). The wording stays placeholder text marked "not for release" until counsel confirms the approval wording (OD-W5-03).
 - FIX-VS-006 Part 2b item 2 is shown on the real page once FIX-HO-022 is DONE.

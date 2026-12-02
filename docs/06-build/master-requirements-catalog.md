@@ -2,7 +2,7 @@
 # Master Requirements Catalog
 
 **Status:** Baseline catalog before detailed Wave 0 requirement generation  
-**Total catalog items:** 257  
+**Total catalog items:** 258  
 **Permanent ID rule:** Published IDs are never reused.
 
 # 1. Purpose
@@ -309,11 +309,8 @@ This catalog is the implementation index connecting architecture to buildable re
 - 2026-11-28 (owner-approved, founder round 27, OD-W9-01): 4 Wave 9 rows added (FIX-PLAT-010, the feature-flag store and governed write path, W9-C4, reversing for Wave 9 the owner's 2026-11-02 rule that kept a database-backed flag store out of Wave 1; FIX-DIAG-011, version registration and the AI rollout record, W9-C5; FIX-ENG-007, promotional delivery from Growth, W9-C6; FIX-ENG-008, referrals, W9-C7, OD-W9-09 B; 248 to 252, Wave 9 from 17 to 21), each priority the highest of the rows that depend on it (FIX-ENG-008 has no dependant and keeps P1); the Wave 9 dependency columns now carry the real dependencies as FIX identifiers (W9-C1 to W9-C3; ADRs, decisions, `live:` gates and the named follow-up FIX-GROW-004 Part B stay in the sequence). FIX-MGMT-008 stays in Wave 9, held until a price list exists (W9-C9, OD-W9-19). FIX-MGMT-009 (to Wave 10, round 24) and FIX-MGMT-010 and 011 (to Wave 9, round 23) are moved by their own waves' changes and are not edited here. No ID was reused or renumbered.
 - 2026-11-28 (owner-approved, founder round 28, OD-W11-01): 1 Wave 11 row added (FIX-PROD-008, Production activation: each production refusal R-2 to R-6, R-8 to R-12 and R-15 lifted by its own reviewed change once its decision record exists, W11-C5; 248 to 249, Wave 11 from 9 to 10), P0, the priority of FIX-PROD-007, which depends on it; the Wave 11 dependency columns now carry the real dependencies as FIX identifiers (W11-C1), counting a named part's entries (`application half:`, `payment and messaging:`, `Production rollback:`, `sign-off:`, `closing:`) and leaving `live:` gates, ADRs and decisions in the sequence. No Production, account or key is created by this change. No ID was reused or renumbered.
 - 2026-12-02 (owner-approved, decision card on gap G-P2a-1, `docs/01-business/founder-decisions/owner-decision-2026-12-02-g-p2a-1-work-task-screen.md`): 1 Wave 5 row added (FIX-TECH-022, the technician records a work task; 255 to 256, Wave 5 from 23 to 24), P0, the priority of FIX-VS-005, which depends on it; FIX-VS-005's dependency column gains it. No ID was reused or renumbered.
-<<<<<<< HEAD
-- 2026-12-02 (owner-approved, the recommended option of the decision card on gap G-P2a-2 under the owner's standing rule, `docs/01-business/founder-decisions/owner-decision-2026-12-02-g-p2a-2-change-price.md`): 1 Wave 6 row added (FIX-HO-022, the price of a scope change on the homeowner's change page; 256 to 257, Wave 6 from 15 to 16), P0, the priority of FIX-VS-006, which depends on it; FIX-VS-006's dependency column gains it. No ID was reused or renumbered.
-=======
 - 2026-12-02 (owner's standing rule, engineering recommendation A on gap G-OPS-002-4, `docs/01-business/founder-decisions/owner-decision-2026-12-02-g-ops-002-4-manual-action-input.md`): 1 Wave 8 row added (FIX-OPS-006, manual actions with recorded input; 256 to 257, Wave 8 from 34 to 35), P0, the priority of FIX-VS-009, which depends on it; FIX-VS-009's dependency column gains it. No ID was reused or renumbered.
->>>>>>> origin/main
+- 2026-12-02 (owner-approved, the recommended option of the decision card on gap G-P2a-2 under the owner's standing rule, `docs/01-business/founder-decisions/owner-decision-2026-12-02-g-p2a-2-change-price.md`): 1 Wave 6 row added (FIX-HO-022, the price of a scope change on the homeowner's change page; 257 to 258, Wave 6 from 15 to 16), P0, the priority of FIX-VS-006, which depends on it; FIX-VS-006's dependency column gains it. No ID was reused or renumbered.
 
 # 5. Implementation Order
 

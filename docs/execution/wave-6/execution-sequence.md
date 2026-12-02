@@ -16,7 +16,7 @@ A homeowner authorizes payment for a technician-confirmed scope, an approved sco
 
 ## Count reconciliation
 
-The catalog has 229 rows (227 before round 18 added FIX-COM-006 and FIX-SVC-006), 14 in Wave 6: FIX-COM-001 to 006 (6), FIX-SVC-006 (1), FIX-RISK-008, 009, 011 (3), FIX-VS-007 (1), FIX-HO-013 (1), FIX-TECH-013 (1), FIX-CON-010 (1). FIX-CON-010 moved in from Wave 3 by W3-C3 (round 8). Since 2026-11-26 (round 21) the catalog has 242 rows, 15 in Wave 6: FIX-TECH-021 (1) was added. Since 2026-12-02 (owner decision on gap G-P2a-2) the catalog has 257 rows, 16 in Wave 6: FIX-HO-022 (1) was added.
+The catalog has 229 rows (227 before round 18 added FIX-COM-006 and FIX-SVC-006), 14 in Wave 6: FIX-COM-001 to 006 (6), FIX-SVC-006 (1), FIX-RISK-008, 009, 011 (3), FIX-VS-007 (1), FIX-HO-013 (1), FIX-TECH-013 (1), FIX-CON-010 (1). FIX-CON-010 moved in from Wave 3 by W3-C3 (round 8). Since 2026-11-26 (round 21) the catalog has 242 rows, 15 in Wave 6: FIX-TECH-021 (1) was added. Since 2026-12-02 (owner decision on gap G-P2a-2) the catalog has 258 rows, 16 in Wave 6: FIX-HO-022 (1) was added.
 
 ## Entry gates
 
