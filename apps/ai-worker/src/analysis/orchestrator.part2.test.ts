@@ -59,7 +59,7 @@ function rig(
     answer?: unknown;
     behaviours?: Behaviour[];
     versions?: AnalysisVersionSource;
-    costRecordFails?: boolean;
+    costRecordFails?: boolean | 'stalls';
   } = {},
 ) {
   const exporter = createMemoryExporter();
@@ -76,7 +76,9 @@ function rig(
         return Promise.resolve({ data: { accepted: input.analysis.kind === 'output' } });
       },
       recordAiProviderCall: (_tx: unknown, input: Record<string, unknown>) => {
-        if (options.costRecordFails === true) return Promise.reject(new Error('database down'));
+        if (options.costRecordFails === true)
+          return Promise.reject(new RangeError('database down'));
+        if (options.costRecordFails === 'stalls') return new Promise(() => undefined);
         providerCalls.push(input);
         return Promise.resolve({ recorded: true });
       },
@@ -111,6 +113,7 @@ function rig(
     ...(options.consent === false ? {} : { consent }),
     ...(options.lease === true ? { lease } : {}),
     ...(options.versions === undefined ? {} : { versions: options.versions }),
+    ...(options.costRecordFails === 'stalls' ? { costRecordTimeoutMs: 20 } : {}),
     logger,
     telemetry,
     sleep: () => Promise.resolve(),
@@ -118,7 +121,9 @@ function rig(
   const metric = (name: string) =>
     exporter.records.filter((r) => r.kind === 'metric' && r.name === name);
   const warnings = () =>
-    sink.records.filter((r) => r.level === 'warn' && r.message === 'ai provider call not recorded');
+    sink.records.filter(
+      (r) => r.level === 'warn' && r.message === 'ai provider call may not be recorded',
+    );
   return {
     orchestrator,
     provider,
@@ -455,8 +460,33 @@ describe('FIX-DIAG-012: a billed answer is stored as a cost record', () => {
     expect(r.metric('diagnosis.ai_cost_micro_usd')).toHaveLength(1);
     const warnings = r.warnings();
     expect(warnings).toHaveLength(1);
-    expect(JSON.stringify(warnings)).toContain('4400');
-    expect(JSON.stringify(warnings)).not.toContain(CASE);
+    const logged = JSON.stringify(warnings);
+    expect(logged).toContain('4400');
+    // the kind of failure, never its message; the id of the write, never the case
+    expect(logged).toContain('RangeError');
+    expect(logged).not.toContain('database down');
+    expect(logged).toMatch(/"call_id":"[0-9a-f-]{36}"/);
+    expect(logged).not.toContain(CASE);
+  });
+
+  test('a write that stalls is given up on: the analysis is recorded and the stall is counted', async () => {
+    const r = rig({ costRecordFails: 'stalls' });
+    expect(await run(r)).toBe('analysed');
+    expect(r.recorded.map((x) => x.analysis.kind)).toEqual(['output']);
+    expect(r.metric('diagnosis.ai_cost_record_failures')).toHaveLength(1);
+    expect(JSON.stringify(r.warnings())).toContain('CostRecordStalled');
+  });
+
+  test('the versions the send ran as are on the record', async () => {
+    const versions = {
+      modelVersionId: '11111111-1111-4111-8111-111111111111',
+      promptVersionId: '22222222-2222-4222-8222-222222222222',
+      ruleVersionId: '33333333-3333-4333-8333-333333333333',
+    };
+    const r = rig({ versions: { read: () => Promise.resolve(versions) } });
+    expect(await run(r)).toBe('analysed');
+    expect(r.provider.requests()[0]?.versions).toEqual(versions);
+    expect(r.providerCalls).toMatchObject([{ versions }]);
   });
 });
 

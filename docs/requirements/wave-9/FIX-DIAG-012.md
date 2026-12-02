@@ -33,7 +33,7 @@ Staff holding the AI rollout read permission (`platform_admin` only, OD-W9-17); 
 ## Business Rules / Invariants
 
 - The ceiling is monitored, never a hard stop (FIX-DIAG-007 P2-9): no call is refused or delayed for cost.
-- Recording a cost never fails the analysis it belongs to, and never changes a case. It is one short write before the answer is judged, never retried.
+- Recording a cost never fails the analysis it belongs to, and never changes a case. It is one short write before the answer is judged, never retried and given up on after 2 seconds.
 - The record is written once: no update, no delete outside a retention rule the plan sets.
 - Money is whole micro-US-dollars, never a fraction (ADR-0018).
 
@@ -67,11 +67,11 @@ One expand migration (the cost record), taking the next free migration number on
 
 ## Idempotency, Concurrency, Audit, Observability, Security, Ops Fallback
 
-Idempotent on the worker's id of the call. No audit row: the record names no person and the read is sums only. A failed write of the record is counted (`diagnosis.ai_cost_record_failures`) and logged with its figures, never silent. No ops fallback: the provider's invoice stays the authority (plan section 5).
+The command is idempotent on the id of the call; the worker writes each call once and does not retry. No audit row: the record names no person and the read is sums only. A failed write of the record is counted (`diagnosis.ai_cost_record_failures`) and logged with its figures, never silent. No ops fallback: the provider's invoice stays the authority (plan section 5).
 
 ## Acceptance Criteria
 
-- [x] Every billed provider answer, a malformed one included, leaves one record with its units and cost; an answer with no price leaves a record with no cost and is counted as unpriced.
+- [x] Every provider answer that reported usage, a malformed one included, leaves one record with its units and cost; an answer with no price leaves a record with no cost and is counted as unpriced.
 - [x] A failed write of the record does not fail the analysis and is counted.
 - [x] The staff read returns a month's cost, call count, unpriced count and the ceiling; a month with no call returns zeros.
 - [x] The record holds no case, person or content, and cannot be updated or deleted by the application.

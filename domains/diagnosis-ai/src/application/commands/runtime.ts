@@ -1,4 +1,3 @@
-import type { AiProviderCallRepository } from '../../domain/value-objects/ai-cost.js';
 import { type AuditEventInput, recordAuditEvent } from '@fixora/platform-audit';
 import { type PermissionDefinition, definePermission } from '@fixora/platform-auth';
 import type { Transaction } from '@fixora/platform-database';
@@ -31,6 +30,7 @@ import type {
   AiRolloutStaffGrants,
   VersionRegistrations,
 } from '../../domain/aggregates/ai-rollout.js';
+import type { AiProviderCallRepository } from '../../domain/value-objects/ai-cost.js';
 import type { AiRolloutEnvironment } from '../../domain/value-objects/ai-rollout.js';
 import { isUuid } from '../../domain/value-objects/checks.js';
 import type { ApplicationRepository } from '../../infrastructure/repositories/application-repository.js';

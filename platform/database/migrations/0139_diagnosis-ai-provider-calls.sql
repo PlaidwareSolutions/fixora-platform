@@ -10,7 +10,7 @@
 -- the units the provider reported and the cost the adapter computed from the committed price list
 -- (null when the list has no price for the call: an unpriced call is never counted as free). The AI
 -- worker writes it through RecordAiProviderCall, beside the counter diagnosis.ai_cost_micro_usd it
--- already keeps. The id is the worker's id of the call, so a repeated write records nothing new.
+-- already keeps. The id is the worker's id of the call: a repeated write of one id records nothing new.
 --
 -- The row holds no case, no person and no content: a cost is owed whatever became of the analysis,
 -- and nothing here can be joined to a household. The three version ids are the versions the send ran

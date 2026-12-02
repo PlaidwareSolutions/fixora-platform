@@ -720,6 +720,7 @@ export function diagnosisRoutes(options: DiagnosisRoutesOptions): RouteDefinitio
       permission: AI_ROLLOUT_READ,
       errors: [REQUEST_INVALID],
       handle: async (request) => {
+        // only `month`, and once: a repeated key is two entries here
         const keys = [...request.query.keys()];
         if (keys.some((key) => key !== 'month') || keys.length > 1) {
           throw requestInvalid([...new Set(keys)]);

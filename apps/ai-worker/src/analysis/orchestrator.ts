@@ -79,8 +79,9 @@ export const AI_UNPRICED_CALLS_COUNTER = defineCounter({
   labels: [],
 });
 /**
- * FIX-DIAG-012: billed provider answers whose stored cost record could not be written. The analysis
- * goes on; the units and the cost of the call are in the warning logged with it.
+ * FIX-DIAG-012: billed provider answers whose stored cost record could not be written, or was not
+ * written in time. The analysis goes on; the id, the units and the cost of the call are in the
+ * warning logged with it.
  */
 export const AI_COST_RECORD_FAILURES_COUNTER = defineCounter({
   name: 'diagnosis.ai_cost_record_failures',
@@ -88,6 +89,13 @@ export const AI_COST_RECORD_FAILURES_COUNTER = defineCounter({
   description: 'Billed provider answers whose stored cost record could not be written',
   labels: [],
 });
+/** How long the cost record's write may take before the analysis goes on without it. */
+export const AI_COST_RECORD_TIMEOUT_MS = 2_000;
+
+class CostRecordStalled extends Error {
+  override readonly name = 'CostRecordStalled';
+}
+
 export const AI_SENDS_BLOCKED_COUNTER = defineCounter({
   name: 'diagnosis.ai_sends_blocked',
   unit: '1',
@@ -174,6 +182,8 @@ export interface OrchestratorOptions {
    * which states its own; the real adapter refuses a request without versions anyway).
    */
   readonly versions?: AnalysisVersionSource;
+  /** FIX-DIAG-012: the bound on the cost record's write; `AI_COST_RECORD_TIMEOUT_MS` when absent. */
+  readonly costRecordTimeoutMs?: number;
   readonly logger: Logger;
   readonly telemetry: Telemetry;
   /** Test seam for the back-off wait. */
@@ -254,6 +264,7 @@ export function createOrchestrator(options: OrchestratorOptions): Orchestrator {
   const unpricedCounter = options.telemetry.counter(AI_UNPRICED_CALLS_COUNTER);
   const blockedCounter = options.telemetry.counter(AI_SENDS_BLOCKED_COUNTER);
   const costRecordFailures = options.telemetry.counter(AI_COST_RECORD_FAILURES_COUNTER);
+  const costRecordTimeoutMs = options.costRecordTimeoutMs ?? AI_COST_RECORD_TIMEOUT_MS;
   const sleep = options.sleep ?? sleepFor;
   const actor = { type: 'system', id: systemActorId(AI_WORKER_KEY) } as const;
 
@@ -463,28 +474,48 @@ export function createOrchestrator(options: OrchestratorOptions): Orchestrator {
     // record that cannot be written is counted and logged with its figures
     if (billed !== undefined) {
       const cost = readCost(called.answer) ?? null;
+      // this write's id, in the warning too: a write whose commit is unknown can be looked up
+      const callId = randomUUID();
+      let waited: ReturnType<typeof setTimeout> | undefined;
       try {
-        await commit((tx) =>
+        const written = commit((tx) =>
           diagnosis.commands.recordAiProviderCall(tx, {
             actor,
-            callId: randomUUID(),
+            callId,
             ...(versions === undefined ? {} : { versions }),
             inputUnits: billed.inputUnits,
             outputUnits: billed.outputUnits,
             costMicroUsd: cost,
           }),
         );
-      } catch {
+        // the lease of the case is held: a write that stalls is given up on, never waited for
+        const stalled = new Promise<never>((_resolve, reject) => {
+          waited = setTimeout(() => {
+            reject(new CostRecordStalled());
+          }, costRecordTimeoutMs);
+        });
+        written.catch(() => undefined);
+        await Promise.race([written, stalled]);
+      } catch (error) {
         try {
           costRecordFailures.add(1);
-          logger.warn('ai provider call not recorded', {
+          // the kind of failure only (an error code or class name), never its message
+          logger.warn('ai provider call may not be recorded', {
+            call_id: callId,
             input_units: billed.inputUnits,
             output_units: billed.outputUnits,
             cost_micro_usd: cost,
+            failure: isAppError(error)
+              ? error.code
+              : error instanceof Error
+                ? error.name
+                : 'unknown',
           });
         } catch {
           // telemetry never fails the work it observes
         }
+      } finally {
+        if (waited !== undefined) clearTimeout(waited);
       }
     }
     // ValidateStructuredAIOutput: an invalid answer is never a result, and is not retried
