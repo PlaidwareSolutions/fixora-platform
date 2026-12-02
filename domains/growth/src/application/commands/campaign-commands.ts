@@ -21,7 +21,12 @@ import {
   startCampaignRun,
   validateCampaign,
 } from '../../domain/state-machines/campaign-operations.js';
-import { isOpenRun, precondition } from '../../domain/state-machines/common.js';
+import {
+  RUN_FAILURE_CODES,
+  type RunFailureCode,
+  isOpenRun,
+  precondition,
+} from '../../domain/state-machines/common.js';
 import { assertCampaignTypeDecided } from '../../domain/state-machines/invariant-rules.js';
 import {
   isCode,
@@ -530,14 +535,7 @@ export function pauseCampaignCommand(
   });
 }
 
-/** FIX-GROW-004 D-10: why a job paused a run (OD-W9-24 A); closed codes, never free text. */
-export const RUN_FAILURE_CODES = Object.freeze([
-  'AUDIENCE_SOURCE_UNAVAILABLE',
-  'AUDIENCE_SOURCE_REFUSED',
-  'AUDIENCE_UNREADABLE',
-  'STEP_CONTRACT_FAULT',
-] as const);
-export type RunFailureCode = (typeof RUN_FAILURE_CODES)[number];
+export { RUN_FAILURE_CODES, type RunFailureCode };
 
 /** The audit action of a run a job paused (OD-W9-24 A: what the named engineer reads). */
 export const RUN_FAILED_ACTION = 'growth.campaign.run_failed';
@@ -547,6 +545,8 @@ export const RUN_FAILED_ACTION = 'growth.campaign.run_failed';
  * fails stops (`PAUSED`), sends nothing more, and records an audit row"): `RUNNING -> PAUSED` with
  * cause `RUN_FAILED`, by a registered job actor, in its own transaction, saved under the version it
  * read. No route reaches it; no staff reason exists, so the closed failure code is the audit reason.
+ * FIX-GROW-006: it writes `CAMPAIGN_RUN_FAILED` about the open run in the same transaction, which
+ * the Operations case intake turns into a case; the staff pause above announces nothing.
  * A campaign no longer `RUNNING` answers `unchanged` (a pause or completion got there first).
  */
 export function pauseCampaignOnRunFailure(
@@ -580,7 +580,19 @@ export function pauseCampaignOnRunFailure(
     }
     const move = pauseCampaign(campaign, 'RUN_FAILED');
     const saved = await save(runtime, tx, move);
-    await publish(runtime, tx, input.actor, move.transition, { campaign: saved });
+    // FIX-GROW-006: CAMPAIGN_RUN_FAILED in this transaction, about the open run. A RUNNING
+    // campaign always has one (StartCampaignRun records its start with the move); none is a fault
+    // that rolls the pause back and fails the job run, never a pause nobody hears of
+    const runs = await runtime.repositories.runs.listRuns(tx, campaign.id);
+    const run = runs.find(isOpenRun);
+    if (run === undefined) throw new Error(`${name}: a RUNNING campaign has no open run`);
+    await publish(
+      runtime,
+      tx,
+      input.actor,
+      { aggregate: 'Campaign', operation: 'pauseCampaignOnRunFailure' },
+      { campaign: saved, run, failureCode: input.code },
+    );
     await auditChange(runtime, tx, {
       actor: input.actor,
       action: RUN_FAILED_ACTION,

@@ -69,6 +69,8 @@ consumes:
   - PAYOUT_FAILED
   - CREDENTIAL_REJECTED
   - CLAIM_OPENED
+  # FIX-GROW-006 (plan D-4; OD-W9-24 A): a campaign run paused on a terminal failure
+  - CAMPAIGN_RUN_FAILED
   - NOTIFICATION_FAILED
   # FIX-OPS-004 Part A1 (OD-W8-14 A, founder round 23; specification amendment of 2026-11-30): further
   # failure signals that end in "a person must act"

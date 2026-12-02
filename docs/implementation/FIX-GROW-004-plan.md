@@ -104,7 +104,7 @@ All paths under `domains/growth/src/` unless named.
 | H-3 | A Home Intelligence read listing the active properties of a service region with their owners (`userId`, `propertyId`), paged, for `AudienceCandidates` (D-9); until it exists no run can select anyone | Home Intelligence (an amendment and its row) |
 | H-4 | Declare `growth.promotional-frequency` with the parameters OD-W9-05 names (D-11) | The requirement that answers OD-W9-05 |
 | H-5 | Schedule `runErasureHardDeletePass` with the other passes at the runbook step (OD-ENG-004-02 gate) | The owner's activation of account erasure |
-| H-6 | A catalogued Growth failure signal for the Operations case intake, if the lead wants an `OpsCase` per failed run (OD-W9-24 A after Operations) | Operations / the lead |
+| H-6 | A catalogued Growth failure signal for the Operations case intake, if the lead wants an `OpsCase` per failed run (OD-W9-24 A after Operations). **Closed 2026-12-02 by FIX-GROW-006** (`CAMPAIGN_RUN_FAILED`, `docs/implementation/FIX-GROW-006-plan.md`) | Operations / the lead |
 | H-7 | `LifecycleRecalculation` and `LIFECYCLE_STATE_CHANGED` once a derivation rule is recorded under OD-W9-26 A | The lead (G-GROW-004-3) |
 
 ## 8. Open decisions and lead items
