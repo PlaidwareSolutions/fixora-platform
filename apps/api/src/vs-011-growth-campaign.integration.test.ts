@@ -161,6 +161,11 @@ const WORKER_IDENTITY = {
 };
 /** The schemas a campaign must never change (plan D-9: "changes no service record"). */
 const SERVICE_SCHEMAS = ['home', 'fulfillment', 'service', 'supply', 'commerce', 'identity'];
+/**
+ * The campaign-only windows (tests 5, 9 and 12) also hold the Diagnosis and Intelligence rows
+ * still (OD-W9-20: no AI writes content or picks recipients; review item 5).
+ */
+const WINDOW_SCHEMAS = [...SERVICE_SCHEMAS, 'diagnosis', 'intelligence'];
 
 // test-only signing keys, derived in this file (the engagement-unsubscribe suite's pattern)
 const testKey = (label: string) =>
@@ -211,6 +216,10 @@ interface Evidence {
   readonly at: string;
   readonly correlation_id: string | null;
   readonly actor_user_id: string | null;
+  /** A route step: its HTTP method. */
+  readonly method?: string;
+  /** A consumer step: the correlation ids of the events it handed over (review item 18). */
+  readonly correlation_ids?: readonly string[];
 }
 
 interface Who {
@@ -401,8 +410,10 @@ describe('FIX-VS-011 part 1 step 1a: a lifecycle growth campaign, consent rechec
     operation: string,
     outcome: string,
     correlationId: string | null = null,
+    correlationIds?: readonly string[],
   ): void {
     evidence.push({
+      ...(correlationIds === undefined ? {} : { correlation_ids: correlationIds }),
       n: evidence.length + 1,
       scenario,
       step,
@@ -434,6 +445,7 @@ describe('FIX-VS-011 part 1 step 1a: a lifecycle growth campaign, consent rechec
       ...(method === 'GET' ? {} : { body: body ?? {} }),
     });
     evidence.push({
+      method,
       n: evidence.length + 1,
       scenario,
       step,
@@ -450,6 +462,13 @@ describe('FIX-VS-011 part 1 step 1a: a lifecycle growth campaign, consent rechec
     });
     return result;
   }
+  /** The correlation id a route call answered with (its `meta`, else its header). */
+  const correlationOf = (r: CallResult): string =>
+    (r.body.meta as { correlation_id?: string } | undefined)?.correlation_id ??
+    r.headers.get('x-correlation-id') ??
+    '';
+  /** Every unsubscribe token the suite minted or forged: none may reach a log (review item 12). */
+  const tokens: string[] = [];
   const ok = (r: CallResult, status = 200): void => {
     expect([r.status, r.code], JSON.stringify(r.body)).toEqual([status, undefined]);
   };
@@ -508,27 +527,61 @@ describe('FIX-VS-011 part 1 step 1a: a lifecycle growth campaign, consent rechec
     }) as unknown as Envelope;
 
   /**
+   * This suite's own outbox rows (review item 1: the package database is shared with every other
+   * suite of the package, run one file at a time before or after this one). A row is ours when it
+   * names one of our people (`user_id`, `recipient_user_id`), or its aggregate is one of our
+   * people's notices or campaign recipients, or one of our campaigns or runs. `$1` is the array of
+   * our user ids, `$2` the array of our campaign and run ids. Read only.
+   */
+  const OURS = `(payload_json->>'user_id' = ANY($1::text[])
+      OR payload_json->>'recipient_user_id' = ANY($1::text[])
+      OR aggregate_id::text IN (SELECT id::text FROM engagement.notifications WHERE recipient_user_id::text = ANY($1::text[]))
+      OR aggregate_id::text IN (SELECT id::text FROM growth.campaign_recipients WHERE recipient_user_id::text = ANY($1::text[]))
+      OR aggregate_id::text = ANY($2::text[]))`;
+  const pgArray = (values: readonly string[]) => `{${values.join(',')}}`;
+  const ourUsers = () => pgArray([...H.values()].map((p) => p.userId));
+  const ourCampaigns = () =>
+    pgArray([...campaigns.values()].flatMap((c) => [c.id, ...c.runs.map((r) => r.id)]));
+  /** Our notices (every channel, every campaign and the transactional ones), by id. */
+  const ourNotices = async () =>
+    (
+      await sql<{ id: string }>(
+        'SELECT id::text FROM engagement.notifications WHERE recipient_user_id::text = ANY($1::text[]) ORDER BY id',
+        [ourUsers()],
+      )
+    ).map((r) => r.id);
+
+  /**
    * Hands the outbox rows of the consumer's event type (optionally only those naming `userId`, or
    * only the given ids) to that consumer through `consumeOnce`, oldest first, each validated against
    * its registered contract first (the FIX-VS-012 shape). Returns each outcome.
    */
   async function pump(
     name: string,
-    filter: { readonly userId?: string; readonly ids?: readonly string[] } = {},
+    filter: {
+      readonly userId?: string;
+      readonly ids?: readonly string[];
+      readonly except?: readonly string[];
+    } = {},
   ): Promise<{ eventId: string; outcome: string }[]> {
     const consumer = consumers.find((c) => c.name === name);
     if (consumer === undefined) throw new Error(`no consumer ${name}`);
     const rows = await sql<Record<string, unknown>>(
       `SELECT * FROM platform.outbox_events
-        WHERE event_type = $1 AND event_version = ANY($2::int[])
-          AND ($3::text IS NULL OR payload_json->>'user_id' = $3)
-          AND ($4::uuid[] IS NULL OR id = ANY($4::uuid[]))
+        WHERE event_type = $3 AND event_version = ANY($4::int[])
+          AND ($5::text IS NULL OR payload_json->>'user_id' = $5)
+          AND ($6::uuid[] IS NULL OR id = ANY($6::uuid[]))
+          AND NOT (id = ANY($7::uuid[]))
+          AND ${OURS}
         ORDER BY recorded_at, id`,
       [
+        ourUsers(),
+        ourCampaigns(),
         consumer.eventType,
         `{${consumer.versions.join(',')}}`,
         filter.userId ?? null,
         filter.ids === undefined ? null : `{${filter.ids.join(',')}}`,
+        pgArray(filter.except ?? []),
       ],
     );
     const outcomes: { eventId: string; outcome: string }[] = [];
@@ -554,6 +607,8 @@ describe('FIX-VS-011 part 1 step 1a: a lifecycle growth campaign, consent rechec
       name,
       'consumeOnce',
       outcomes.map((o) => o.outcome).join(',') || 'none',
+      null,
+      rows.map((row) => String(row.correlation_id)),
     );
     return outcomes;
   }
@@ -647,7 +702,10 @@ describe('FIX-VS-011 part 1 step 1a: a lifecycle growth campaign, consent rechec
   }
 
   /** A digest of every row of each table of `schemas` (plan D-9: the service-record fingerprint). */
-  async function fingerprint(schemas: readonly string[]): Promise<Record<string, string>> {
+  async function fingerprint(
+    schemas: readonly string[],
+    except: readonly string[] = [],
+  ): Promise<Record<string, string>> {
     const tables = await sql<{ name: string; schema: string }>(
       `SELECT format('%I.%I', schemaname, relname) AS name, schemaname AS schema
          FROM pg_stat_user_tables WHERE schemaname = ANY($1::text[]) ORDER BY 1`,
@@ -655,6 +713,7 @@ describe('FIX-VS-011 part 1 step 1a: a lifecycle growth campaign, consent rechec
     );
     const out: Record<string, string> = {};
     for (const table of tables) {
+      if (except.includes(table.name)) continue;
       // the names come from the catalog, never from input
       const [row] = await sql<{ digest: string }>(
         `SELECT md5(coalesce(string_agg(t::text, '|' ORDER BY t::text), '')) AS digest FROM ${table.name} t`,
@@ -1137,10 +1196,19 @@ describe('FIX-VS-011 part 1 step 1a: a lifecycle growth campaign, consent rechec
       afternoonEndMinute: 1020,
       offeredWeekdays: ['MON', 'TUE', 'WED', 'THU', 'FRI', 'SAT'],
     });
-    await sql(
-      `INSERT INTO supply.trades (trade_code) VALUES ('PLUMBING')
-         ON CONFLICT (trade_code) DO UPDATE SET trade_code = EXCLUDED.trade_code RETURNING id`,
+    // the trade, entered by staff through FIX-SUP-006's route (review item 7: no SQL); an earlier
+    // suite in this database may have entered it already
+    const trade = await act(
+      'S-A enters the PLUMBING trade',
+      sA,
+      'createTrade',
+      'POST',
+      '/manage/trades',
+      {
+        trade_code: 'PLUMBING',
+      },
     );
+    expect([201, 409], JSON.stringify(trade.body)).toContain(trade.status);
 
     // the cast (plan D-6): H1 is the diagnosis owner (a household and an R1 property already)
     const owner = diagnosis.actors.owner;
@@ -1348,6 +1416,18 @@ describe('FIX-VS-011 part 1 step 1a: a lifecycle growth campaign, consent rechec
     expect(await growthRows()).toBe(before);
     await approve('C1');
     expect(campaign('C1')).toMatchObject({ state: 'SCHEDULED', approved_by_user_id: sB.userId });
+    const scheduledRows = async () =>
+      JSON.stringify(
+        await sql(
+          `SELECT (SELECT state FROM growth.campaigns WHERE id = $1) AS state,
+                  (SELECT version FROM growth.campaigns WHERE id = $1) AS version,
+                  (SELECT count(*) FROM growth.campaign_runs WHERE campaign_id = $1) AS runs,
+                  (SELECT count(*) FROM platform.audit_events) AS audit,
+                  (SELECT count(*) FROM platform.outbox_events) AS events`,
+          [id],
+        ),
+      );
+    const beforeStale = await scheduledRows();
     refused(
       await act(
         'S-B starts C1 with a stale sign-in',
@@ -1363,6 +1443,7 @@ describe('FIX-VS-011 part 1 step 1a: a lifecycle growth campaign, consent rechec
       401,
       'AUTH_RECENT_SIGN_IN_REQUIRED',
     );
+    expect(await scheduledRows()).toBe(beforeStale);
     await start('C1');
     expect(campaign('C1').state).toBe('RUNNING');
     // every staff step audited by its actor with its reason (D-14)
@@ -1405,12 +1486,24 @@ describe('FIX-VS-011 part 1 step 1a: a lifecycle growth campaign, consent rechec
       },
     );
     ok(made, 201);
-    const summary = await runJob(
-      growth.evaluateCampaignAudienceJob,
-      JOB.evaluate,
-      'the audience job evaluates C1',
-    );
-    expect(summary).toMatchObject({ campaigns: 1, failed: 0, paused: 0 });
+    const suppressionId = String(made.data.id ?? made.data.suppression_id);
+    expect(
+      (await auditOf('engagement.suppression.created', suppressionId)).map((x) => [
+        x.actor_type,
+        x.actor_id,
+        x.correlation_id,
+      ]),
+    ).toEqual([['user', sB.userId, evidence.at(-1)?.correlation_id]]);
+    await runJob(growth.evaluateCampaignAudienceJob, JOB.evaluate, 'the audience job evaluates C1');
+    // C1's own outcome (the job also visits any other suite's running campaign in this database)
+    expect(
+      (
+        await sql<{ state: string }>('SELECT state FROM growth.campaigns WHERE id = $1', [
+          campaign('C1').id,
+        ])
+      )[0]?.state,
+    ).toBe('RUNNING');
+    expect(await auditOf('growth.campaign.run_failed', campaign('C1').id)).toEqual([]);
     expect(await states('C1')).toEqual({
       H1: 'ELIGIBLE',
       H2: 'SUPPRESSED CONSENT_NOT_GRANTED',
@@ -1496,12 +1589,21 @@ describe('FIX-VS-011 part 1 step 1a: a lifecycle growth campaign, consent rechec
     const eventsBefore = await sql<{ n: number }>(
       'SELECT count(*)::int AS n FROM platform.outbox_events',
     );
+    // the job holds each running campaign that has an ELIGIBLE recipient: C1, and any other
+    // suite's campaign in this database that has one (counted, not assumed)
+    const holdable = await sql<{ id: string }>(
+      `SELECT DISTINCT c.id::text FROM growth.campaigns c
+         JOIN growth.campaign_runs r ON r.campaign_id = c.id
+         JOIN growth.campaign_recipients p ON p.campaign_run_id = r.id
+        WHERE c.state = 'RUNNING' AND p.state = 'ELIGIBLE'`,
+    );
+    expect(holdable.map((x) => x.id)).toContain(campaign('C1').id);
     const held = await runJob(
       growthHeld.processCampaignRecipientsJob,
       JOB.process,
       'the send job without a bound',
     );
-    expect(held).toMatchObject({ held: 1, changed: 0, failed: 0 });
+    expect(held).toMatchObject({ held: holdable.length, changed: 0, failed: 0 });
     expect(await states('C1')).toEqual(before);
     expect(await sql('SELECT count(*)::int AS n FROM platform.outbox_events')).toEqual(
       eventsBefore,
@@ -1564,8 +1666,18 @@ describe('FIX-VS-011 part 1 step 1a: a lifecycle growth campaign, consent rechec
       ...(await pump(CONSUMER.preferenceChanged, { userId: h('H4c').userId })),
       ...(await pump(CONSUMER.preferenceChanged, { userId: h('H4a').userId })),
     ];
-    expect(late.length).toBeGreaterThanOrEqual(3);
+    // H4b's withdrawal (1), and the preference events of H4b, H4c and H4a: each switched marketing
+    // on in-app at setup and off once since (the withdrawal or the switch), 2 each
+    expect(late).toHaveLength(7);
     for (const x of late) expect(x.outcome).toBe('applied:skipped');
+    const switchedOff = await sql<{ id: string }>(
+      `SELECT id::text FROM platform.outbox_events WHERE id = ANY($1::uuid[]) AND event_type = $2
+          AND (payload_json->>'enabled')::boolean = false`,
+      [pgArray(late.map((x) => x.eventId)), EV.PREFERENCE_CHANGED],
+    );
+    expect(switchedOff).toHaveLength(3);
+    for (const off of switchedOff)
+      expect(late.find((x) => x.eventId === off.id)?.outcome).toBe('applied:skipped');
     expect(await states('C1')).toMatchObject({
       H4a: 'SUPPRESSED CONSENT_NOT_GRANTED',
       H4b: 'SUPPRESSED CONSENT_NOT_GRANTED',
@@ -1588,12 +1700,42 @@ describe('FIX-VS-011 part 1 step 1a: a lifecycle growth campaign, consent rechec
     // H10 and H11 go through the in-app channel stand-in before the send job (D-3 f)
     await standIn((await noticeOf('H10')).id, 'FAILED_PERMANENT');
     await standIn((await noticeOf('H11')).id, 'UNKNOWN');
+    // the job sends every QUEUED notice in the database: ours (six: H10 and H11 already went
+    // through the stand-in) and any another suite left; theirs are counted, then read back
+    const queued = await sql<{ id: string; ours: boolean }>(
+      `SELECT id::text, recipient_user_id::text = ANY($1::text[]) AS ours
+         FROM engagement.notifications WHERE state = 'QUEUED'`,
+      [ourUsers()],
+    );
+    expect(queued.filter((n) => n.ours)).toHaveLength(6);
+    const theirs = queued.filter((n) => !n.ours).map((n) => n.id);
     const summary = await runJob(
       engagement.sendNotificationJob,
       JOB.send,
       'the send job delivers C1',
     );
-    expect(summary).toBeDefined();
+    const theirsDelivered = (
+      await sql(
+        'SELECT 1 FROM engagement.notifications WHERE id::text = ANY($1::text[]) AND state = $2',
+        [pgArray(theirs), 'DELIVERED'],
+      )
+    ).length;
+    // ours: H1 and H8 delivered, H5, H7, H7p and H7d refused (final, so counted as other)
+    expect(summary).toMatchObject({
+      scanned: 6 + theirs.length,
+      delivered: 2 + theirsDelivered,
+      failed: 0,
+    });
+    expect(Number(summary.withheld) + Number(summary.other)).toBe(
+      4 + theirs.length - theirsDelivered,
+    );
+    expect(Number(summary.other)).toBeGreaterThanOrEqual(4);
+    expect(
+      await sql(
+        'SELECT 1 FROM engagement.notifications WHERE recipient_user_id::text = ANY($1::text[]) AND stale_flagged_at IS NOT NULL',
+        [ourUsers()],
+      ),
+    ).toEqual([]);
     const expected: Record<string, [string, string | null]> = {
       H1: ['DELIVERED', null],
       H8: ['DELIVERED', null],
@@ -1678,16 +1820,7 @@ describe('FIX-VS-011 part 1 step 1a: a lifecycle growth campaign, consent rechec
     ok(inbox);
     const listed = inbox.data.notifications as { id: string; body: string }[];
     expect(listed.map((n) => [n.id, n.body])).toEqual([[(await noticeOf('H1')).id, WORDING]]);
-    // no refusal opened an Operations case
-    const refusedIds = await Promise.all(
-      ['H5', 'H7', 'H7p', 'H7d'].map(async (k) => (await noticeOf(k)).id),
-    );
-    expect(
-      await sql(
-        "SELECT 1 FROM operations.ops_cases WHERE subject_type = 'NOTIFICATION' AND subject_id = ANY($1::uuid[])",
-        [`{${refusedIds.join(',')}}`],
-      ),
-    ).toEqual([]);
+    // that no refusal opens an Operations case is asserted in test 5, after the intake has run
     // H7's notice once more after the withdrawal (deviation, section 9): a FAILED_FINAL notice is
     // never retried; the retry job leaves it and a send on it is refused by the notice machine
     const h7 = await noticeOf('H7');
@@ -1720,7 +1853,7 @@ describe('FIX-VS-011 part 1 step 1a: a lifecycle growth campaign, consent rechec
   // =================================================================================================
   test('5. the escalated delivery failure (D-9 c) reaches a person: H10 FAILED_FINAL escalated, recipient FAILED, an Operations case S-D takes, notes and resolves; no service record changes', async () => {
     scenario = '5 escalated failure';
-    const before = await fingerprint(SERVICE_SCHEMAS);
+    const before = await fingerprint(WINDOW_SCHEMAS);
     const h10 = await noticeOf('H10');
     await runJob(engagement.retryDeliveryJob, JOB.retry, 'the retry job decides H10');
     expect((await noticeOf('H10')).state).toBe('FAILED_FINAL');
@@ -1737,8 +1870,25 @@ describe('FIX-VS-011 part 1 step 1a: a lifecycle growth campaign, consent rechec
     ]);
     await pump(CONSUMER.failed);
     expect((await states('C1')).H10).toBe('FAILED ENGAGEMENT_FAILED');
-    await pump(CONSUMER.intake);
-    expect(await fingerprint(SERVICE_SCHEMAS)).toEqual(before);
+    expect(
+      (
+        await auditOf('growth.recipient.record_send_failure', (await recipient('C1', 'H10')).id)
+      ).map((x) => [x.actor_id, x.after_summary?.reason_code]),
+    ).toEqual([[systemActorId(CONSUMER.failed), 'ENGAGEMENT_FAILED']]);
+    const intake = await pump(CONSUMER.intake);
+    expect(await fingerprint(WINDOW_SCHEMAS)).toEqual(before);
+    // the intake saw every failure of ours so far; only H10's final, escalated one opens a case
+    const escalated = failed.at(-1)?.id;
+    expect(intake.map((x) => x.eventId)).toContain(escalated);
+    expect(intake.find((x) => x.eventId === escalated)?.outcome).toBe('applied:applied');
+    for (const x of intake.filter((y) => y.eventId !== escalated))
+      expect(x.outcome, x.eventId).toBe('applied:skipped');
+    expect(
+      await sql<{ subject_id: string }>(
+        "SELECT subject_id::text FROM operations.ops_cases WHERE subject_type = 'NOTIFICATION' AND subject_id::text = ANY($1::text[])",
+        [pgArray(await ourNotices())],
+      ),
+    ).toEqual([{ subject_id: h10.id }]);
     const [opsCase] = await sql<{ id: string; version: number; state: string; case_kind: string }>(
       "SELECT id::text, version, state, case_kind FROM operations.ops_cases WHERE subject_type = 'NOTIFICATION' AND subject_id = $1",
       [h10.id],
@@ -1916,7 +2066,7 @@ describe('FIX-VS-011 part 1 step 1a: a lifecycle growth campaign, consent rechec
     ).toEqual([{ n: 1 }]);
     const applied = await sql<{ actor_id: string }>(
       "SELECT actor_id::text FROM platform.audit_events WHERE action = 'engagement.unsubscribe.applied' AND correlation_id = $1",
-      [evidence.at(-1)?.correlation_id ?? ''],
+      [correlationOf(first)],
     );
     expect(applied.map((r) => r.actor_id)).toEqual([systemActorId('engagement.unsubscribe-link')]);
     const rows = await written();
@@ -1933,6 +2083,7 @@ describe('FIX-VS-011 part 1 step 1a: a lifecycle growth campaign, consent rechec
     expect(await written()).toBe(rows);
     // one character altered; another homeowner's valid link re-pointed at H8's notice
     const altered = `${token.slice(0, -2)}${token.endsWith('AA') ? 'BB' : 'AA'}`;
+    tokens.push(token, altered);
     const foreign = issueUnsubscribeToken(keyring, {
       notificationId: (await noticeOf('H1')).id,
       issuedAt: new Date(),
@@ -1949,6 +2100,7 @@ describe('FIX-VS-011 part 1 step 1a: a lifecycle growth campaign, consent rechec
       Buffer.from(JSON.stringify({ ...payload, n: notice.id })).toString('base64url'),
       parts[3],
     ].join('.');
+    tokens.push(foreign, repointed);
     const refusals = [
       await act(
         'a link altered by one character',
@@ -2004,11 +2156,20 @@ describe('FIX-VS-011 part 1 step 1a: a lifecycle growth campaign, consent rechec
       [EV.PREFERENCE_CHANGED, h('H8').userId],
     );
     expect(changed.length).toBeGreaterThanOrEqual(1);
-    await pump(CONSUMER.preferenceChanged, { userId: h('H8').userId });
+    // H8 has no pending recipient now (C3's is FAILED, C4 starts after this): each of H8's
+    // preference events (setup's switch-on and the opt-out's switch-offs) changes nothing
+    const h8Preference = await pump(CONSUMER.preferenceChanged, { userId: h('H8').userId });
+    expect(h8Preference).toHaveLength(1 + changed.length);
+    for (const x of h8Preference) expect(x.outcome).toBe('applied:skipped');
     // C4: H8 is suppressed at evaluation, PREFERENCE_OPTED_OUT
     await launch('C4', 'R4', ['H8']);
     await runJob(growth.evaluateCampaignAudienceJob, JOB.evaluate, 'the audience job evaluates C4');
     expect((await states('C4')).H8).toBe('SUPPRESSED PREFERENCE_OPTED_OUT');
+    expect(
+      (await auditOf('growth.recipient.suppress_recipient', (await recipient('C4', 'H8')).id)).map(
+        (x) => [x.actor_id, x.after_summary?.reason_code],
+      ),
+    ).toEqual([[systemActorId(JOB.evaluate), 'PREFERENCE_OPTED_OUT']]);
     await runJob(growth.processCampaignRecipientsJob, JOB.process, 'the send job of C4');
     expect(await sendRequestsOf('C4')).toEqual([]);
     await complete('C4');
@@ -2169,6 +2330,16 @@ describe('FIX-VS-011 part 1 step 1a: a lifecycle growth campaign, consent rechec
     );
     ok(inbox);
     expect(inbox.data.notifications).toEqual([]);
+    const h1NoticeRow = async () =>
+      JSON.stringify(
+        await sql(
+          `SELECT (SELECT row(state, read_at, version)::text FROM engagement.notifications WHERE id = $1) AS notice,
+                  (SELECT count(*) FROM platform.audit_events) AS audit,
+                  (SELECT count(*) FROM platform.outbox_events) AS events`,
+          [h1Notice.id],
+        ),
+      );
+    const beforeRead = await h1NoticeRow();
     const foreign = await act(
       "H9 marks H1's promotional notice read",
       h('H9'),
@@ -2187,6 +2358,7 @@ describe('FIX-VS-011 part 1 step 1a: a lifecycle growth campaign, consent rechec
     );
     expect(answerOf(foreign)).toMatchObject({ status: 403, error: { code: 'AUTH_FORBIDDEN' } });
     expect(answerOf(unknown)).toEqual(answerOf(foreign));
+    expect(await h1NoticeRow()).toBe(beforeRead);
     refused(
       await act(
         'anonymous reads the inbox',
@@ -2211,7 +2383,7 @@ describe('FIX-VS-011 part 1 step 1a: a lifecycle growth campaign, consent rechec
   test('9. forced failure (D-9 a): C2 requests one send, the candidate source answers a malformed page, the run pauses with its audit row and sends nothing more; no service record changes; a booking still works; S-B reads the cause and completes C2', async () => {
     scenario = '9 forced failure';
     await launch('C2', 'R2', ['G1', 'G2', 'G3']);
-    const before = await fingerprint(SERVICE_SCHEMAS);
+    const before = await fingerprint(WINDOW_SCHEMAS);
     // page size 1: a page that all moved leaves the next page to the next run (jobs.ts paging)
     for (const eligible of [1, 2, 3]) {
       await runJob(
@@ -2242,7 +2414,8 @@ describe('FIX-VS-011 part 1 step 1a: a lifecycle growth campaign, consent rechec
       JOB.evaluate,
       'the audience job meets the malformed page',
     );
-    expect(failed).toMatchObject({ paused: 1, error_codes: ['STEP_CONTRACT_FAULT'] });
+    // C2's own outcome below (the job also visits any other suite's running campaign)
+    expect(failed.error_codes).toContain('STEP_CONTRACT_FAULT');
     const c2 = campaign('C2').id;
     expect(
       (await sql<{ state: string }>('SELECT state FROM growth.campaigns WHERE id = $1', [c2]))[0]
@@ -2293,18 +2466,25 @@ describe('FIX-VS-011 part 1 step 1a: a lifecycle growth campaign, consent rechec
       ),
     ).toEqual(['PROMOTIONAL_POLICY_UNDECIDED']);
     await pump(CONSUMER.failed);
+    // no Operations case exists for the paused run: G-VS-011-3 (L3) is open, the interim is a person
+    // reading the audit row (below); nor for its refused notice
+    expect(
+      await sql('SELECT 1 FROM operations.ops_cases WHERE subject_id::text = ANY($1::text[])', [
+        pgArray([c2, runOf('C2'), g?.id ?? '']),
+      ]),
+    ).toEqual([]);
     // no service record changed during the leg; the detector tells a changed row apart
-    expect(await fingerprint(SERVICE_SCHEMAS)).toEqual(before);
+    expect(await fingerprint(WINDOW_SCHEMAS)).toEqual(before);
     await sql(
       "UPDATE home.service_regions SET display_name = display_name || ' (changed)' WHERE id = $1 RETURNING id",
       [regionOf('R2')],
     );
-    expect(await fingerprint(SERVICE_SCHEMAS)).not.toEqual(before);
+    expect(await fingerprint(WINDOW_SCHEMAS)).not.toEqual(before);
     await sql(
       "UPDATE home.service_regions SET display_name = replace(display_name, ' (changed)', '') WHERE id = $1 RETURNING id",
       [regionOf('R2')],
     );
-    expect(await fingerprint(SERVICE_SCHEMAS)).toEqual(before);
+    expect(await fingerprint(WINDOW_SCHEMAS)).toEqual(before);
     note(
       'detector control: one row changed and restored (test-only write)',
       'test fixture',
@@ -2360,7 +2540,11 @@ describe('FIX-VS-011 part 1 step 1a: a lifecycle growth campaign, consent rechec
       await sql('SELECT 1 FROM growth.attributions WHERE campaign_recipient_id = $1', [h1.id]),
     ).toEqual([]);
     expect(
-      await sql('SELECT 1 FROM platform.outbox_events WHERE event_type = $1', [EV.CONVERTED]),
+      await sql(`SELECT 1 FROM platform.outbox_events WHERE event_type = $3 AND ${OURS}`, [
+        ourUsers(),
+        ourCampaigns(),
+        EV.CONVERTED,
+      ]),
     ).toEqual([]);
     expect((await recipient('C1', 'H1')).state).toBe('SENT');
     const listed = await act(
@@ -2428,21 +2612,40 @@ describe('FIX-VS-011 part 1 step 1a: a lifecycle growth campaign, consent rechec
     await runJob(growth.processCampaignRecipientsJob, JOB.process, 'the send job of C5');
     const [request] = await eventsAbout(EV.SEND_REQUESTED, (await recipient('C5', 'H12')).id);
     if (request === undefined) throw new Error('no C5 send request');
-    // every other campaign is finished; every in-process notice is final but H11's (UNKNOWN, by design)
-    const others = await sql<{ state: string }>(
-      'SELECT state FROM growth.campaigns WHERE id <> $1',
-      [campaign('C5').id],
+    // every other campaign of ours is finished; every notice of ours is final but H11's (UNKNOWN,
+    // by design). Only this suite's rows: other suites' campaigns and notices share the database
+    const others = [...campaigns.entries()].filter(([key]) => key !== 'C5');
+    expect(others.map(([key]) => key).sort()).toEqual(['C1', 'C2', 'C3', 'C4', 'C6']);
+    const otherStates = await sql<{ state: string }>(
+      'SELECT state FROM growth.campaigns WHERE id::text = ANY($1::text[])',
+      [pgArray(others.map(([, c]) => c.id))],
     );
-    for (const c of others) expect(['COMPLETED', 'PAUSED']).toContain(c.state);
+    expect(otherStates).toHaveLength(others.length);
+    for (const c of otherStates) expect(['COMPLETED', 'PAUSED']).toContain(c.state);
     expect(
       await sql<{ id: string }>(
-        "SELECT id::text FROM engagement.notifications WHERE state NOT IN ('DELIVERED', 'FAILED_FINAL')",
+        "SELECT id::text FROM engagement.notifications WHERE recipient_user_id::text = ANY($1::text[]) AND state NOT IN ('DELIVERED', 'FAILED_FINAL')",
+        [ourUsers()],
       ),
     ).toEqual([{ id: (await noticeOf('H11')).id }]);
+    // nothing of ours that a consumer driven here reads is left pending before the mark hides it
+    // (review item 17): every such row of ours, C5's request aside, is a duplicate or changes nothing
+    for (const name of [
+      CONSUMER.consentWithdrawn,
+      CONSUMER.preferenceChanged,
+      CONSUMER.campaignSend,
+      CONSUMER.delivered,
+      CONSUMER.failed,
+      CONSUMER.intake,
+    ]) {
+      const left = await pump(name, { except: [request.id] });
+      for (const x of left)
+        expect(['duplicate', 'applied:skipped'], `${name} ${x.eventId}`).toContain(x.outcome);
+    }
     // the real dispatcher carries only C5's row (plan D-13: a named test-only write). Marked
     // redispatch-settled too: the real worker's `event-redispatch` sweep re-sends every published row
-    // no consumer marker settles, which would hand the whole suite's history to the real consumers
-    // (plan section 9, deviation V-5)
+    // no consumer marker settles, which would hand the whole database's history to the real
+    // consumers (plan section 9, deviation V-5)
     await sql(
       'UPDATE platform.outbox_events SET published_at = coalesce(published_at, now()), redispatch_settled_at = coalesce(redispatch_settled_at, now()) WHERE id <> $1 RETURNING 1',
       [request.id],
@@ -2453,66 +2656,103 @@ describe('FIX-VS-011 part 1 step 1a: a lifecycle growth campaign, consent rechec
       'outbox',
       'marked',
     );
-    const before = await fingerprint(SERVICE_SCHEMAS);
+    // the real worker's analytics projection (Intelligence, not AI: it projects each event it is
+    // handed) writes these two; they are checked below to hold only this leg's events (item 15)
+    const PROJECTION = ['intelligence.analytics_facts', 'intelligence.event_projections'];
+    const before = await fingerprint(WINDOW_SCHEMAS, PROJECTION);
+    const [legStart] = await sql<{ at: Date }>('SELECT now() AS at');
     await queueKeys();
-    const from = w().lines.length;
-    await w().start();
-    const finished = (job: string, after: number) =>
-      w().waitFor(
-        (l) =>
-          w().lines.indexOf(l) >= after && l.message === 'scheduled job finished' && l.job === job,
-        `a run of ${job}`,
-        60_000,
+    try {
+      const from = w().lines.length;
+      await w().start();
+      const finished = (job: string, after: number) =>
+        w().waitFor(
+          (l) =>
+            w().lines.indexOf(l) >= after &&
+            l.message === 'scheduled job finished' &&
+            l.job === job,
+          `a run of ${job}`,
+          60_000,
+        );
+      await finished(WORKER_JOB.evaluate, from);
+      note(
+        'fixora-worker started; the audience job ran',
+        'fixora-worker',
+        WORKER_JOB.evaluate,
+        'ran',
       );
-    await finished(WORKER_JOB.evaluate, from);
-    note(
-      'fixora-worker started; the audience job ran',
-      'fixora-worker',
-      WORKER_JOB.evaluate,
-      'ran',
-    );
-    await until(
-      'C5 paused',
-      async () =>
-        (
-          await sql<{ state: string }>('SELECT state FROM growth.campaigns WHERE id = $1', [
-            campaign('C5').id,
-          ])
-        )[0]?.state === 'PAUSED',
-    );
-    expect(
-      (await auditOf('growth.campaign.run_failed', campaign('C5').id)).map((r) => [
-        r.actor_id,
-        r.after_summary?.failure_code,
-      ]),
-    ).toEqual([[systemActorId(JOB.evaluate), 'AUDIENCE_SOURCE_UNAVAILABLE']]);
-    // the dispatcher hands the send request to the real Engagement consumer; a restart asks for a send run
-    await until('the C5 notices', async () => (await noticesOf(h('H12').userId)).length === 2);
-    await w().stop();
-    const next = w().lines.length;
-    await w().start();
-    await finished(WORKER_JOB.send, next);
-    note('fixora-worker restarted; the send job ran', 'fixora-worker', WORKER_JOB.send, 'ran');
-    await until('both C5 notices final', async () =>
-      (await noticesOf(h('H12').userId)).every((n) => n.state === 'FAILED_FINAL'),
-    );
-    for (const n of await noticesOf(h('H12').userId)) {
+      await until(
+        'C5 paused',
+        async () =>
+          (
+            await sql<{ state: string }>('SELECT state FROM growth.campaigns WHERE id = $1', [
+              campaign('C5').id,
+            ])
+          )[0]?.state === 'PAUSED',
+      );
       expect(
-        (await auditOf('engagement.notification.refused-promotional', n.id)).map(
-          (x) => x.after_summary?.eligibility_reason,
-        ),
-        n.channel,
-      ).toEqual(['PROMOTIONAL_DELIVERY_OFF']);
+        (await auditOf('growth.campaign.run_failed', campaign('C5').id)).map((r) => [
+          r.actor_id,
+          r.after_summary?.failure_code,
+        ]),
+      ).toEqual([[systemActorId(JOB.evaluate), 'AUDIENCE_SOURCE_UNAVAILABLE']]);
+      // the dispatcher hands the send request to the real Engagement consumer; a restart asks for a send run
+      await until('the C5 notices', async () => (await noticesOf(h('H12').userId)).length === 2);
+      await w().stop();
+      const next = w().lines.length;
+      await w().start();
+      await finished(WORKER_JOB.send, next);
+      note('fixora-worker restarted; the send job ran', 'fixora-worker', WORKER_JOB.send, 'ran');
+      await until('both C5 notices final', async () =>
+        (await noticesOf(h('H12').userId)).every((n) => n.state === 'FAILED_FINAL'),
+      );
+      for (const n of await noticesOf(h('H12').userId)) {
+        expect(
+          (await auditOf('engagement.notification.refused-promotional', n.id)).map(
+            (x) => x.after_summary?.eligibility_reason,
+          ),
+          n.channel,
+        ).toEqual(['PROMOTIONAL_DELIVERY_OFF']);
+      }
+      await until(
+        'H12 recipient failed',
+        async () => (await recipient('C5', 'H12')).state === 'FAILED',
+      );
+      expect((await recipient('C5', 'H12')).reason_code).toBe('ENGAGEMENT_REFUSED');
+    } finally {
+      // stopped on a failure too, so no worker outlives the test (review item 15)
+      await w().stop();
+      note('fixora-worker stopped', 'fixora-worker', 'stop', 'stopped');
     }
-    await until(
-      'H12 recipient failed',
-      async () => (await recipient('C5', 'H12')).state === 'FAILED',
+    expect(await fingerprint(WINDOW_SCHEMAS, PROJECTION)).toEqual(before);
+    // what the projection wrote: its rebuild job replays the projected events from the outbox (the
+    // Diagnosis and Fulfillment events of this suite's service-request legs); no Growth or
+    // Engagement event is a projected type, so no campaign or notice reaches it
+    const projected = await sql<{ event_type: string | null }>(
+      `SELECT DISTINCT e.event_type FROM intelligence.analytics_facts f
+         LEFT JOIN platform.outbox_events e ON e.id = f.source_event_id
+        WHERE f.created_at >= $1 ORDER BY 1`,
+      [legStart?.at],
     );
-    expect((await recipient('C5', 'H12')).reason_code).toBe('ENGAGEMENT_REFUSED');
-    await w().stop();
-    expect(await fingerprint(SERVICE_SCHEMAS)).toEqual(before);
-    note('fixora-worker stopped', 'fixora-worker', 'stop', 'stopped');
+    for (const p of projected)
+      expect(p.event_type ?? 'no source event').toMatch(
+        /^fixora\.(diagnosis_ai|marketplace_fulfillment)\./,
+      );
+    // of the rows recorded before the leg, the real worker's consumers handled C5's request only
+    const handled = await sql<{ key: string }>(
+      `SELECT DISTINCT idempotency_key AS key FROM platform.idempotency_records
+        WHERE operation LIKE 'event-consumer:%' AND created_at >= $1
+          AND idempotency_key IN (SELECT id::text FROM platform.outbox_events WHERE recorded_at < $1)`,
+      [legStart?.at],
+    );
+    expect(handled).toEqual([{ key: request.id }]);
     await complete('C5');
+    // H11 stays SENT with its UNKNOWN answer (D-8 e). It cannot be settled afterwards: an attempt's
+    // outcome is written once (`recordDeliveryOutcome` answers a conflict for a second answer) and no
+    // command closes a SENT notice whose attempt is answered. Once stale, another suite's send job in
+    // this database flags it and records it once for a person (FIX-ENG-003); it is never delivered
+    // or resent (review item 16, not applied as worded; plan section 9.1)
+    expect((await noticeOf('H11')).state).toBe('SENT');
   }, 240_000);
 
   // =================================================================================================
@@ -2545,9 +2785,11 @@ describe('FIX-VS-011 part 1 step 1a: a lifecycle growth campaign, consent rechec
       for (const e of events) {
         expect([hop.step, e.actor_type, e.actor_id]).toEqual([hop.step, 'user', hop.actor_user_id]);
       }
+      // a withdrawal also switches off each marketing preference that was on: every person here
+      // who withdraws (H4a, H4b, H7) had it on in-app only, so exactly one PREFERENCE_CHANGED
       const expected =
         hop.operation === 'withdrawConsent'
-          ? [EV.CONSENT_WITHDRAWN, ...events.slice(1).map(() => EV.PREFERENCE_CHANGED)]
+          ? [EV.CONSENT_WITHDRAWN, EV.PREFERENCE_CHANGED]
           : (EVENTS_OF_OPERATION[hop.operation] ?? []);
       // events of one transaction share recorded_at: compared as a multiset, not by uuid order
       expect([hop.step, events.map((e) => e.event_type).sort()]).toEqual([
@@ -2557,6 +2799,19 @@ describe('FIX-VS-011 part 1 step 1a: a lifecycle growth campaign, consent rechec
       for (const type of expected) seen.add(type);
     }
     expect(seen.has(EV.CONSENT_WITHDRAWN)).toBe(true);
+    // every successful staff write left at least one audit row under its call and its actor (D-14)
+    const staffIds = new Set([sA, sB, sC, sD].map((p) => p.userId));
+    const staffWrites = hops.filter(
+      (e) => e.actor_user_id !== null && staffIds.has(e.actor_user_id) && e.method !== 'GET',
+    );
+    expect(staffWrites.length).toBeGreaterThan(30);
+    for (const e of staffWrites) {
+      const audited = await sql(
+        'SELECT 1 FROM platform.audit_events WHERE correlation_id = $1 AND actor_id::text = $2',
+        [e.correlation_id, e.actor_user_id],
+      );
+      expect(audited.length, `the audit row of step ${String(e.n)} ${e.step}`).toBeGreaterThan(0);
+    }
     // a refused call leaves no event
     const refusedIds = calls
       .filter((e) => (e.status ?? 0) >= 400)
@@ -2570,7 +2825,10 @@ describe('FIX-VS-011 part 1 step 1a: a lifecycle growth campaign, consent rechec
     ).toEqual([]);
     // nothing carries money (OD-W9-08 A): no amount or currency in a campaign or a notice payload
     const payloads = await sql<{ payload: Record<string, unknown> }>(
-      "SELECT payload_json AS payload FROM platform.outbox_events WHERE event_type LIKE 'fixora.growth.%' OR (event_type LIKE 'fixora.engagement.notification_%')",
+      `SELECT payload_json AS payload FROM platform.outbox_events
+        WHERE (event_type LIKE 'fixora.growth.%' OR event_type LIKE 'fixora.engagement.notification_%')
+          AND ${OURS}`,
+      [ourUsers(), ourCampaigns()],
     );
     expect(payloads.length).toBeGreaterThan(20);
     for (const p of payloads) expect(JSON.stringify(p.payload)).not.toMatch(/amount|currency/);
@@ -2583,15 +2841,34 @@ describe('FIX-VS-011 part 1 step 1a: a lifecycle growth campaign, consent rechec
       for (const p of [sA, sB, sC, sD, ...H.values()])
         expect(text).not.toContain(p.principal.token);
     }
+    // no unsubscribe token, minted or forged, in the API or worker logs or the record (item 12)
+    expect(tokens).toHaveLength(4);
+    for (const text of [record, logs]) for (const t of tokens) expect(text).not.toContain(t);
+    // the staff-written wording in no log: API, worker sink and worker output
+    expect(JSON.stringify(a().sink.records)).not.toContain(WORDING);
     expect(w().text()).not.toContain(WORDING);
     expect(JSON.stringify(workerSink.records)).not.toContain(WORDING);
+    // the plan's section 9 "Measures" (W9-C11), not evidenced here, word for word in substance
     const statement = {
       identities: 'every identity synthetic; no real person reached',
       open: ['OD-W9-03', 'OD-W9-22'],
       fixtures: Object.values(FIXTURE),
+      fixture_dependent: [
+        'frequency decisions at Growth and Engagement (G-VS-011-4, vs011.fixture-frequency)',
+        'the consent-read freshness bound (G-VS-011-5, vs011.fixture-consent-freshness)',
+        'the audience candidates (G-VS-011-6, vs011.fixture-audience-candidates)',
+      ],
+      reused_test_values: [
+        'fulfillment.scheduling and fulfillment.booking-blocks versions with the FIX-VS-004 suite values (test values, not decisions)',
+      ],
       not_evidenced: [
-        'conversion facts (OD-W9-10)',
+        'conversion facts (pending OD-W9-10, L1); the completed-job conversion leg is not tested (no WORK_COMPLETED consumer)',
+        'attribution and every Phase J measure (OD-W9-10, FD-12, OD-ENG-001-01)',
+        'lifecycle state (G-GROW-004-3)',
         'the unsubscribe link in an email (G-VS-011-8)',
+        'any email delivery (OD-W7-10, OD-W7-15)',
+        'delivery from the deployed worker (G-VS-011-7)',
+        'suppression before the send request (deviation L2)',
       ],
     };
     const table = evidence.map(
