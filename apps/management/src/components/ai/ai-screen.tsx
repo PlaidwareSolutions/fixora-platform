@@ -1,0 +1,385 @@
+'use client';
+
+import type { AiRolloutResponse } from '@fixora/api-client';
+import { StateView } from '@fixora/staff-shell';
+import { useEffect, useState } from 'react';
+
+import { holds } from '../../lib/access';
+import { type AiView, readAi } from '../../lib/ai/ai-api';
+import { type AiRefusal, aiCopy } from '../../lib/ai/refusals';
+import {
+  AI_ROLLOUT_DECIDE_PERMISSION,
+  AI_ROLLOUT_PROPOSE_PERMISSION,
+  AI_VERSION_REGISTER_PERMISSION,
+  decisionsFor,
+  nameSet,
+  pendingOf,
+  providerOf,
+  rollbackTargets,
+  shortId,
+  stillCurrent,
+} from '../../lib/ai/versions';
+import { useServices } from '../../lib/app-context';
+import { useCommandDeps } from '../../lib/commands/use-command-deps';
+import { useReadWhenActionsReturn, useScreenRead } from '../../lib/commands/use-screen-read';
+import { useShell } from '../../lib/shell-context';
+import type { Outcome } from '../common/command';
+import { NotForRealData } from '../common/not-for-real-data';
+import { RefusalNotice } from '../common/refusal-notice';
+import {
+  type AiFormContext,
+  AiOutcomeView,
+  DecisionForm,
+  RegisterContentForm,
+  RegisterModelForm,
+  RollbackForm,
+  RolloutForm,
+  SetView,
+} from './ai-forms';
+
+/**
+ * `/manage/ai` (FIX-MGMT-007 D-1): the model, prompt and rule versions this environment's diagnosis
+ * analysis runs as, the proposal waiting for a second person, the rollout history, and the governed
+ * commands over the eight FIX-DIAG-011 routes. The screen offers a prompt or rule change and a
+ * rollback; it holds no control for the model that runs, the provider or the switch-off (AC-3).
+ * Evaluation and cost evidence are not shown: no read of them exists yet (gap G-MGMT-007-1).
+ */
+
+const REPORT = Object.freeze({ name: 'ai_load_failed', route: '/manage/ai' });
+
+/** A time as the server sent it, in UTC. */
+const at = (value: string | null): string =>
+  value === null ? 'not yet' : `${value.slice(0, 10)} ${value.slice(11, 16)} UTC`;
+
+const STATUS_WORDS: Readonly<Record<AiRolloutResponse['status'], string>> = Object.freeze({
+  PROPOSED: 'waiting for a second person',
+  ACTIVE: 'running now',
+  SUPERSEDED: 'replaced',
+  DECLINED: 'declined',
+});
+
+function who(id: string, me: string | undefined) {
+  return <span title={id}>{id === me ? 'you' : `account ${shortId(id)}`}</span>;
+}
+
+function Pending({
+  rollout,
+  view,
+  context,
+  canDecide,
+  me,
+}: {
+  readonly rollout: AiRolloutResponse;
+  readonly view: AiView;
+  readonly context: AiFormContext | undefined;
+  readonly canDecide: boolean;
+  readonly me: string | undefined;
+}) {
+  const { active } = view.rollouts;
+  const current = stillCurrent(rollout, active);
+  const allowed = decisionsFor(rollout, me);
+  const mine = rollout.proposed_by === me;
+  return (
+    <section aria-labelledby="ai-pending" data-rollout={rollout.ai_rollout_id}>
+      <h2 id="ai-pending">
+        {rollout.kind === 'ROLLBACK' ? 'A rollback' : 'A change'} waiting for a second person
+      </h2>
+      <dl>
+        <dt>Proposed by</dt>
+        <dd>
+          {who(rollout.proposed_by, me)} on {at(rollout.proposed_at)}
+        </dd>
+        <dt>Evidence reference</dt>
+        <dd data-testid="pending-evidence">{rollout.evidence_reference}</dd>
+      </dl>
+      <h3>Proposed versions</h3>
+      <SetView set={rollout} view={view} testId="pending-set" />
+      {current ? null : (
+        <p className="notice" data-testid="pending-stale">
+          The versions that run changed since this was proposed: it can no longer be approved.
+          Decline it, and propose again from what runs now.
+        </p>
+      )}
+      {context === undefined || !canDecide ? null : (
+        <>
+          {allowed.approve && current ? (
+            <DecisionForm
+              context={context}
+              view={view}
+              rollout={rollout}
+              active={active}
+              decision="approve"
+              mine={mine}
+            />
+          ) : mine ? (
+            <p data-testid="approve-not-offered">
+              You proposed this, so you may not approve it: another administrator must.
+            </p>
+          ) : null}
+          {allowed.decline ? (
+            <DecisionForm
+              context={context}
+              view={view}
+              rollout={rollout}
+              active={active}
+              decision="decline"
+              mine={mine}
+            />
+          ) : null}
+        </>
+      )}
+    </section>
+  );
+}
+
+function History({ view, me }: { readonly view: AiView; readonly me: string | undefined }) {
+  const { rollouts, next_after: more } = view.rollouts;
+  return (
+    <section aria-labelledby="ai-history">
+      <h2 id="ai-history">Rollout history</h2>
+      {rollouts.length === 0 ? (
+        <p data-testid="no-history">No rollout is recorded for this environment.</p>
+      ) : (
+        <table data-testid="history">
+          <caption>The newest rollouts of this environment, newest first</caption>
+          <thead>
+            <tr>
+              <th scope="col">Proposed</th>
+              <th scope="col">Kind</th>
+              <th scope="col">State</th>
+              <th scope="col">Versions</th>
+              <th scope="col">Evidence reference</th>
+              <th scope="col">Proposed by</th>
+              <th scope="col">Decided</th>
+            </tr>
+          </thead>
+          <tbody>
+            {rollouts.map((rollout) => {
+              const named = nameSet(rollout, view.versions);
+              return (
+                <tr key={rollout.ai_rollout_id} data-status={rollout.status}>
+                  <td>{at(rollout.proposed_at)}</td>
+                  <td>{rollout.kind === 'ROLLBACK' ? 'Rollback' : 'Rollout'}</td>
+                  <td>{STATUS_WORDS[rollout.status]}</td>
+                  <td>
+                    {named.model}; {named.prompt}; {named.rule}
+                  </td>
+                  <td>{rollout.evidence_reference}</td>
+                  <td>{who(rollout.proposed_by, me)}</td>
+                  <td>
+                    {rollout.decided_by === null ? (
+                      'not yet'
+                    ) : (
+                      <>
+                        {at(rollout.decided_at)} by {who(rollout.decided_by, me)}
+                      </>
+                    )}
+                  </td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      )}
+      {more === null ? null : (
+        <p className="notice" data-testid="history-more">
+          Only the 50 newest rollouts are shown. A rollback can return only to one of these.
+        </p>
+      )}
+    </section>
+  );
+}
+
+export function AiScreen() {
+  const deps = useCommandDeps();
+  const shell = useShell();
+  const { reporter } = useServices();
+  const { state, refresh, reading } = useScreenRead<AiView, AiRefusal>(readAi, REPORT);
+  const [outcome, setOutcome] = useState<Outcome<AiRefusal> | undefined>(undefined);
+  const [blocked, setBlocked] = useState<AiRefusal | undefined>(undefined);
+
+  useEffect(() => {
+    reporter.report({ kind: 'funnel', name: 'ai_opened', route: '/manage/ai' });
+  }, [reporter]);
+  useReadWhenActionsReturn(shell.actionsAllowed, refresh);
+
+  const readRefusal =
+    state.phase === 'failed' ? state.refusal : state.phase === 'ready' ? state.stale : undefined;
+  const secondFactor =
+    blocked ?? (readRefusal?.effect === 'second_factor' ? readRefusal : undefined);
+  if (secondFactor !== undefined) {
+    return (
+      <>
+        <StateView state="second_factor_required" reference={secondFactor.reference} />
+        {shell.retryAccess === undefined ? null : (
+          <button type="button" onClick={shell.retryAccess}>
+            Enter the code
+          </button>
+        )}
+      </>
+    );
+  }
+
+  const context: AiFormContext | undefined =
+    deps === undefined || !shell.actionsAllowed
+      ? undefined
+      : {
+          deps,
+          blocked:
+            state.phase === 'ready' && state.stale !== undefined
+              ? 'stale'
+              : reading
+                ? 'reading'
+                : undefined,
+          onOutcome: setOutcome,
+          refresh,
+          onBlock: setBlocked,
+        };
+  const canPropose = holds(shell.permissions, AI_ROLLOUT_PROPOSE_PERMISSION);
+  const canDecide = holds(shell.permissions, AI_ROLLOUT_DECIDE_PERMISSION);
+  const canRegister = holds(shell.permissions, AI_VERSION_REGISTER_PERMISSION);
+  const view = state.phase === 'ready' ? state.data : undefined;
+  const active = view?.rollouts.active ?? null;
+  const pending = view === undefined ? undefined : pendingOf(view.rollouts.rollouts);
+  const targets =
+    view === undefined || active === null ? [] : rollbackTargets(view.rollouts.rollouts, active);
+  const provider = view === undefined ? undefined : providerOf(active, view.versions);
+
+  return (
+    <>
+      <h1>AI versions</h1>
+      <NotForRealData />
+      <p className="notice" data-testid="governed">
+        The diagnosis analysis runs as one set of versions per environment: a model, a prompt and
+        the safety and decision rules. A change is proposed by one administrator and applied only
+        when another approves it. Whatever versions run, a person still reviews the result where
+        review is required and the deterministic safety rules still apply.
+      </p>
+      <p className="notice" data-testid="not-here">
+        Three things are not changed here. The AI provider: that is a founder decision with its own
+        architecture record. The model that runs: the owner approves each model change, and that
+        approval cannot be recorded yet, so the server refuses a model switch. Switching the
+        analysis off: that is the service&rsquo;s own configuration.
+      </p>
+      <p className="notice" data-testid="no-evidence">
+        Evaluation results and the cost against the monthly ceiling are not shown yet: no read of
+        them exists. A proposal carries a reference to the evidence, which the approver reads where
+        it is kept.
+      </p>
+      {outcome === undefined ? null : <AiOutcomeView outcome={outcome} />}
+      <p>
+        <button type="button" onClick={refresh} disabled={reading}>
+          Read the versions again
+        </button>
+      </p>
+      {state.phase === 'loading' ? <p role="status">Reading the versions.</p> : null}
+      {state.phase === 'failed' ? (
+        <RefusalNotice
+          id={state.refusal.id}
+          copy={aiCopy(state.refusal.id)}
+          reference={state.refusal.reference}
+        />
+      ) : null}
+      {state.phase === 'ready' && state.stale !== undefined ? (
+        <RefusalNotice
+          id={state.stale.id}
+          copy={{
+            title: 'The versions could not be read again',
+            body: 'What is shown may be out of date, so every change is switched off until a read succeeds.',
+          }}
+          reference={state.stale.reference}
+        />
+      ) : null}
+      {view === undefined ? null : (
+        <>
+          <section aria-labelledby="ai-active">
+            <h2 id="ai-active">Running now</h2>
+            <dl>
+              <dt>Environment</dt>
+              <dd data-testid="environment">{view.rollouts.environment}</dd>
+            </dl>
+            <p>
+              This is the environment this page is served from. Each environment has its own set;
+              the others are not visible from here.
+            </p>
+            {active === null ? (
+              <p className="notice" data-testid="no-active">
+                No version set is recorded as running in this environment. The first set includes a
+                model, so it cannot be proposed here: it needs the owner&rsquo;s approval, which
+                cannot be recorded yet.
+              </p>
+            ) : (
+              <>
+                <SetView set={active} view={view} testId="active-set" />
+                <p data-testid="active-since">
+                  Since {at(active.decided_at)}, approved by{' '}
+                  {active.decided_by === null ? 'nobody' : who(active.decided_by, shell.userId)}.
+                  Evidence reference: {active.evidence_reference}.
+                </p>
+              </>
+            )}
+          </section>
+          {pending === undefined ? null : (
+            <Pending
+              rollout={pending}
+              view={view}
+              context={context}
+              canDecide={canDecide}
+              me={shell.userId}
+            />
+          )}
+          {context === undefined || !canPropose || active === null ? null : pending ===
+            undefined ? (
+            <section aria-labelledby="ai-propose">
+              <h2 id="ai-propose">Propose</h2>
+              {/* keyed by the active rollout: an untyped choice follows what runs now */}
+              <RolloutForm
+                key={active.ai_rollout_id}
+                context={context}
+                view={view}
+                active={active}
+              />
+              {targets.length === 0 ? (
+                <p data-testid="no-rollback">
+                  There is no earlier rollout with this model to return to.
+                </p>
+              ) : (
+                <RollbackForm
+                  key={`rollback-${active.ai_rollout_id}`}
+                  context={context}
+                  view={view}
+                  active={active}
+                  targets={targets}
+                />
+              )}
+            </section>
+          ) : (
+            <p className="notice" data-testid="one-at-a-time">
+              One proposal at a time: a new change can be proposed once this one is decided.
+            </p>
+          )}
+          <History view={view} me={shell.userId} />
+          {context === undefined || !canRegister ? null : (
+            <section aria-labelledby="ai-register">
+              <h2 id="ai-register">Register a version</h2>
+              <p>
+                A version is registered before it can be proposed. Registering changes nothing that
+                runs.
+              </p>
+              <RegisterContentForm context={context} kind="prompt" />
+              <RegisterContentForm context={context} kind="rule" />
+              {provider === undefined ? (
+                <p className="notice" data-testid="no-model-registration">
+                  A model version cannot be registered here while the provider of the model that
+                  runs is not known: the provider is never typed.
+                </p>
+              ) : (
+                <RegisterModelForm context={context} provider={provider} />
+              )}
+            </section>
+          )}
+        </>
+      )}
+    </>
+  );
+}
