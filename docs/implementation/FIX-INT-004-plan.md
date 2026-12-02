@@ -70,7 +70,7 @@ Each stays inside the delegated boundary; the lead may overturn any.
 | D-3 | The watermark | Moved only by the two jobs, under the projection's version: the rebuild job in source order while it replays (FIX-INT-003 hand-off: never ahead of a gap), `ComputeMetrics` to the newest fact while `CURRENT` | The consumers moving it (events arrive in any order; a compare-and-set per event makes every concurrent delivery a conflict) |
 | D-4 | `ComputeMetrics` | Scheduled. For the `CURRENT` projection, under a lock that excludes the consumers: for each stored definition version of the metric list, each closed UTC day and each market (the envelope's `market_id`, or none), count the facts of the version's numerator and denominator events and record the value with every counted event as a source (`metricValueFor`). A period is closed once it ended more than the settle margin ago (an engineering setting, default 6 hours). A ratio whose denominator counted nothing has no value (the schema refuses a zero denominator). Values are per market only (G-INT-004-3) | Open periods (a value is written once and never overwritten: FIX-INT-001 section 6 item 2) |
 | D-5 | Staleness | `ComputeMetrics` marks the projection `STALE` (`markStale`, audited) when a fact exists in a computed period that the period's value did not count: an event that arrived after the value was written. Exact and clock-free (it compares the value's sources with the facts). An erasure deletes a fact and its value source together, so it never reads as stale. A stale projection is not served (FIX-INT-002 D-7) until staff run `RebuildProjection` | Recomputing in place (a stored value is immutable); comparing instants (a transaction's start time can precede a value it missed) |
-| D-6 | `RebuildAnalyticsProjection` and its source | Scheduled. For a `PENDING` or `REBUILDING` projection: replay the published events of the eight types from a `CanonicalEventSource` port in source order (`occurred_at`, event id), a page per transaction, recording each fact and moving the watermark to the page's last event; when the watermark is the source head read in the same transaction and every closed period has its values, `completeBuild` or `completeRebuild`, audited, with `PROJECTION_REBUILT` for a rebuild. The port is composed in `fixora-worker` over a new `@fixora/platform-outbox` read (`readPublishedEventsOfTypes`, `readNewestPublishedEventOfTypes`). The requirement's "shadow, swap when complete" is the `REBUILDING` state of FIX-INT-003: not served until complete. **A rebuild re-derives only what the outbox still holds (30 days): older facts and values are lost by a rebuild** (G-INT-004-1, FIX-INT-001 review m-6) | A second table set as a shadow (FIX-INT-003 already decided the machine); keeping the facts across a rebuild (a wrongly derived fact would never be corrected; FIX-INT-002 D-5 clears them) |
+| D-6 | `RebuildAnalyticsProjection` and its source (built with one deviation, section 11: recorded rows, not only published ones) | Scheduled. For a `PENDING` or `REBUILDING` projection: replay the published events of the eight types from a `CanonicalEventSource` port in source order (`occurred_at`, event id), a page per transaction, recording each fact and moving the watermark to the page's last event; when the watermark is the source head read in the same transaction and every closed period has its values, `completeBuild` or `completeRebuild`, audited, with `PROJECTION_REBUILT` for a rebuild. The port is composed in `fixora-worker` over a new `@fixora/platform-outbox` read (`readPublishedEventsOfTypes`, `readNewestPublishedEventOfTypes`). The requirement's "shadow, swap when complete" is the `REBUILDING` state of FIX-INT-003: not served until complete. **A rebuild re-derives only what the outbox still holds (30 days): older facts and values are lost by a rebuild** (G-INT-004-1, FIX-INT-001 review m-6) | A second table set as a shadow (FIX-INT-003 already decided the machine); keeping the facts across a rebuild (a wrongly derived fact would never be corrected; FIX-INT-002 D-5 clears them) |
 | D-7 | The prediction is `AI_ANALYSIS_COMPLETED` | The requirement asks to choose between a Diagnosis read and a new event version for the model, prompt and rule versions. Neither: the registered `AI_ANALYSIS_COMPLETED` already carries them, and it is the AI's own answer. `DIAGNOSTIC_RESULT_READY` may be the human-reviewed result, and using it as the prediction would merge two stages (invariant 5). The evaluation id is derived from the analysis id, so a review naming the analysis finds it without a stored index. Classification and confidence stay `null` (no event carries them) | A Diagnosis port (a new synchronous dependency, against section 11); a v2 of `DIAGNOSTIC_RESULT_READY` (another domain's contract, for data an existing event has) |
 | D-8 | Who is evaluated | The case's person is `created_by_user_id` of `DIAGNOSTIC_CASE_CREATED`. That consumer reads the consent live and writes a link (case, person) **only when it is granted**; every later consumer finds the case through its link, and `RecordModelEvaluation` reads the consent live again before every write (OD-W9-14: judged at evaluation time). So a case counts only if the consent was granted when the case was created **and** at each write: stricter than either reading of OD-W9-14 (ii), and nothing about a person who did not consent is stored (G-INT-004-2) | A link for every case (stores person-to-case links of people who did not consent) |
 | D-9 | The chain to the work order | `SERVICE_REQUESTED` links its service request and `WORK_ORDER_CREATED` its work order to the case, each only when the parent link exists and the consent is still granted. The technician finding and the outcome attach to the case's newest prediction not later than them. A correction (`supersedes_*` set) is skipped: a stage is written once | A staging table of every event (person-adjacent rows for people who did not consent) |
@@ -109,14 +109,14 @@ All paths under `domains/intelligence/src/` unless named.
 | Criterion | Test |
 | --- | --- |
 | A rebuild from the same events yields the same projection and metric values | `application/commands/jobs.integration.test.ts` (build, compute, rebuild through the staff command and the job, facts and values compared; completion only at the head; a late fact marks stale) |
-| Each consumer tested for duplicate and out-of-order delivery | `application/commands/projection-consumers.integration.test.ts`, `evaluation-consumers.integration.test.ts`, `erasure.integration.test.ts` |
+| Each consumer tested for duplicate and out-of-order delivery | `application/commands/jobs.integration.test.ts` (the projection consumers), `evaluation-consumers.integration.test.ts`, `erasure.integration.test.ts` |
 | An evaluation keeps the four stages separable and is created only for allowed cases, including a withdrawn consent | `evaluation-consumers.integration.test.ts` (four stages from four events; no consent, no link; a consent withdrawn between stages; the withdrawal deletes records, links, facts and sources; the lock) |
-| A failing consumer or job does not affect any producer's transaction | `jobs.integration.test.ts` and `projection-consumers.integration.test.ts` (a producer commit while a consumer fails; a refusing source) |
+| A failing consumer or job does not affect any producer's transaction | `jobs.integration.test.ts` (a refusing, malformed or disordered source rolls back only the step's own transaction) and `infrastructure/repositories/boundary.test.ts` (no source names another schema, so no consumer or job can take a producer's row or lock); each delivery runs after the producer's commit under the platform runner |
 | Erasure removes person-linked rows | `erasure.integration.test.ts` (the full run, a veto, a window not passed, the re-sweep, out of order) |
 | Events registered and written with their state change | `application/commands/intelligence-events.test.ts`, the consumer and job suites; `events:validate` |
 | Not built, with reasons | `contracts/deferred.test.ts` |
 | Platform read | `platform/outbox` unit and integration tests |
-| Composition | the worker bootstrap and bindings suites; `contracts/application.contract.test.ts` |
+| Composition | `apps/worker/src/intelligence-composition.test.ts`, `intelligence-worker.integration.test.ts` (the real consent ledger, outbox and source) and the worker bootstrap suite (the consumers, the jobs, the pass not scheduled) |
 
 Each key rule is broken by hand once (section 11).
 
@@ -145,4 +145,30 @@ Registered in `docs/execution/wave-9/founder-decisions-needed.md`.
 
 ## 11. Break-by-hand, validation and review
 
-Recorded here when the build is complete.
+### Deviations from the plan as written
+
+| Where | Planned | Built | Why |
+| --- | --- | --- | --- |
+| D-6 | The rebuild replays **published** outbox rows | It replays every **recorded** (committed) row of the eight types, published or not (`readRecordedEventsOfTypes`, `readNewestRecordedEventOfTypes` in `@fixora/platform-outbox`) | A row is committed before the dispatcher marks it published. Reading only published rows lets a rebuild complete "at the head" while a committed event is still unpublished; the consumer then delivers it into a period already computed and the fresh projection is marked stale at once. A recorded row is the source of truth of the fact. |
+| D-6 | - | No outbox index serves the replay order (`occurred_at`, id, by type); the read is bounded by its page size | Adding an index to `platform.outbox_events` for one reader is a platform change of its own; volumes are small while the product is in alpha. Registered with G-INT-004-1 |
+| D-11 | An evaluation per prediction event | Also: a second event naming an analysis that already has an evaluation is skipped before the write | The evaluation id is derived from the analysis id, so a second event would lose on the primary key and be retried for ever; found by the duplicate suite |
+| Section 8 | A separate `projection-consumers.integration.test.ts` and `application.contract.test.ts` | The projection consumers are proved in `jobs.integration.test.ts` (the projection is one row, so the consumers and the jobs are one story); the composition is proved in the worker suites | One fixture, no duplicated setup |
+
+### Break-by-hand (each change made, the named suite run, the change reverted)
+
+| Rule broken | Change | Caught by |
+| --- | --- | --- |
+| No link without consent (D-8) | `recordLink` skips `requireEvaluationConsent` | `evaluation-consumers.integration.test.ts` (4 tests) |
+| Completion only at the head (invariant 6) | The `atHead` check removed | `jobs.integration.test.ts` (2 tests) |
+| A late event marks stale (D-5) | The stale branch never taken | `jobs.integration.test.ts` |
+| A withdrawal deletes the facts (D-12) | `deletePersonRecords` keeps the facts | `evaluation-consumers.integration.test.ts` |
+| A veto wins (ADR-0017) | A clearance accepted over a veto | `erasure.integration.test.ts` (2 tests) |
+| No write after a tombstone (D-13) | The tombstone check removed | `erasure.integration.test.ts` |
+| No person in a payload (section 4) | The person added to `MODEL_EVALUATION_RECORDED` | `intelligence-events.test.ts` (2 tests) |
+| A rebuild is announced (section 4) | The outbox append removed | `jobs.integration.test.ts` |
+
+Honest limit: the pass's re-read of a tombstone under its row lock (a veto landing between the list and the delete) is not driven by a test; the veto-before-the-pass case is.
+
+### Validation and review
+
+Recorded in the pull request.
