@@ -105,6 +105,8 @@ interface Upstream {
     redirect: RequestInit['redirect'];
   }[];
   answer: { status: number; body: string; headers?: Record<string, string> };
+  /** When set, answers instead of `answer` (the stream tests hand back an open body). */
+  respond?: ((init: RequestInit | undefined) => Response | Promise<Response>) | undefined;
 }
 
 function setup(storeOptions: Parameters<typeof createSessionStore>[0] = {}) {
@@ -122,6 +124,7 @@ function setup(storeOptions: Parameters<typeof createSessionStore>[0] = {}) {
       body: typeof init?.body === 'string' ? init.body : undefined,
       redirect: init?.redirect,
     });
+    if (upstream.respond !== undefined) return Promise.resolve(upstream.respond(init));
     return Promise.resolve(
       new Response(upstream.answer.status === 204 ? null : upstream.answer.body, {
         status: upstream.answer.status,
@@ -145,6 +148,7 @@ function setup(storeOptions: Parameters<typeof createSessionStore>[0] = {}) {
       { method: 'GET', path: '/api/v1/me' },
       { method: 'GET', path: '/api/v1/manage/diagnostic-reviews' },
       { method: 'POST', path: '/api/v1/manage/diagnostic-reviews/{reviewId}/start' },
+      { method: 'GET', path: '/api/v1/manage/ops/queues/{queueId}/events', stream: true },
     ],
     store,
     fetch: fetchStub as unknown as typeof fetch,
@@ -794,5 +798,202 @@ describe('no session material leaves the server (AC-15 of FIX-SEC-004, D13)', ()
     ]) {
       expect(all, secret).not.toContain(secret);
     }
+  });
+});
+
+describe('a forwarded stream (FIX-OPSW-014 D-11)', () => {
+  const PATH = '/api/v1/manage/ops/queues/q-1/events';
+  const encoder = new TextEncoder();
+
+  /** An upstream event stream the test writes to, which records the abort of its call. */
+  function openUpstream(s: Setup) {
+    const state: { aborted: boolean; write: (text: string) => void; end: () => void } = {
+      aborted: false,
+      write: () => undefined,
+      end: () => undefined,
+    };
+    s.upstream.respond = (init) => {
+      const body = new ReadableStream<Uint8Array>({
+        start(sink) {
+          state.write = (text) => {
+            sink.enqueue(encoder.encode(text));
+          };
+          state.end = () => {
+            sink.close();
+          };
+          init?.signal?.addEventListener('abort', () => {
+            state.aborted = true;
+            try {
+              sink.error(new Error('aborted'));
+            } catch {
+              // already closed
+            }
+          });
+        },
+      });
+      return new Response(body, {
+        status: 200,
+        headers: {
+          'content-type': 'text/event-stream; charset=utf-8',
+          'x-request-id': 'req-stream',
+          'set-cookie': 'upstream=1',
+          'x-internal': 'secret-ish',
+        },
+      });
+    };
+    return state;
+  }
+
+  const decoder = new TextDecoder();
+  async function readChunk(reader: ReadableStreamDefaultReader<Uint8Array>): Promise<string> {
+    const { done, value } = await reader.read();
+    return done ? '<end>' : decoder.decode(value);
+  }
+
+  it('passes the open stream through as it arrives, with the server-held bearer and no upstream header but the ids', async () => {
+    const s = setup();
+    const key = await signIn(s);
+    const up = openUpstream(s);
+    const response = await s.layer.forward(
+      get(PATH, key, { authorization: 'Bearer from-the-browser', accept: 'text/event-stream' }),
+    );
+    expect(response.status).toBe(200);
+    expect(response.headers.get('content-type')).toBe('text/event-stream; charset=utf-8');
+    expect(response.headers.get('cache-control')).toBe('no-store');
+    expect(response.headers.get('x-request-id')).toBe('req-stream');
+    expect(response.headers.get('set-cookie')).toBeNull();
+    expect(response.headers.get('x-internal')).toBeNull();
+    const sent = s.upstream.requests.at(-1);
+    expect(sent?.url).toBe(`${API}${PATH}`);
+    expect(sent?.headers.get('authorization')).toMatch(/^Bearer jwt-fixture-\d+$/);
+    expect(sent?.headers.get('cookie')).toBeNull();
+    expect(sent?.redirect).toBe('manual');
+    const reader = (response.body as ReadableStream<Uint8Array>).getReader();
+    up.write('event: sync\ndata: {}\n\n');
+    expect(await readChunk(reader)).toBe('event: sync\ndata: {}\n\n');
+    // the second event arrives while the first was already read: nothing waits for the end
+    up.write('event: changed\ndata: {}\n\n');
+    expect(await readChunk(reader)).toBe('event: changed\ndata: {}\n\n');
+    up.end();
+    expect(await readChunk(reader)).toBe('<end>');
+    expect(up.aborted).toBe(false);
+  });
+
+  it('an open stream outlives the deadline of an ordinary call', async () => {
+    vi.useFakeTimers();
+    try {
+      const s = setup();
+      const up = openUpstream(s);
+      const response = await s.layer.forward(get(PATH));
+      await vi.advanceTimersByTimeAsync(60 * 60 * 1000);
+      expect(up.aborted).toBe(false);
+      const reader = (response.body as ReadableStream<Uint8Array>).getReader();
+      up.write(': keep-alive\n\n');
+      expect(await readChunk(reader)).toBe(': keep-alive\n\n');
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('the upstream call ends when the browser leaves', async () => {
+    const s = setup();
+    const up = openUpstream(s);
+    const left = new AbortController();
+    const response = await s.layer.forward(
+      new Request(`${ORIGIN}${PATH}`, { signal: left.signal }),
+    );
+    expect(response.status).toBe(200);
+    left.abort();
+    expect(up.aborted).toBe(true);
+    // and when the reader of the response gives it up
+    const again = setup();
+    const second = openUpstream(again);
+    const other = await again.layer.forward(get(PATH));
+    await other.body?.cancel();
+    expect(second.aborted).toBe(true);
+  });
+
+  it('signing out ends the streams opened under that session, and only those', async () => {
+    const s = setup();
+    const key = await signIn(s);
+    const mine = openUpstream(s);
+    const response = await s.layer.forward(get(PATH, key));
+    const anonymous = openUpstream(s);
+    await s.layer.forward(get(PATH));
+    const reader = (response.body as ReadableStream<Uint8Array>).getReader();
+    await s.layer.session(post('/session/sign-out', {}, key));
+    expect(mine.aborted).toBe(true);
+    expect(await readChunk(reader)).toBe('<end>');
+    expect(anonymous.aborted).toBe(false);
+  });
+
+  it('a session the provider ended ends its streams at the next renewal', async () => {
+    const s = setup();
+    const key = await signIn(s);
+    const up = openUpstream(s);
+    await s.layer.forward(get(PATH, key));
+    s.upstream.respond = undefined;
+    clock += BEARER_RENEW_MS + 1;
+    s.provider.refreshAnswer = 'ended';
+    await s.layer.forward(get('/api/v1/me', key));
+    expect(up.aborted).toBe(true);
+  });
+
+  it('a refusal of a stream is read whole and answered as any other', async () => {
+    const s = setup();
+    s.upstream.answer = {
+      status: 403,
+      body: '{"error":{"code":"AUTH_FORBIDDEN","message":"x","retryable":false,"details":{}}}',
+    };
+    const refused = await s.layer.forward(get(PATH));
+    expect(refused.status).toBe(403);
+    expect(await refused.json()).toMatchObject({ error: { code: 'AUTH_FORBIDDEN' } });
+  });
+
+  it('a 200 that is no event stream is refused as unavailable, and its call ended', async () => {
+    const s = setup();
+    let aborted = false;
+    s.upstream.respond = (init) => {
+      init?.signal?.addEventListener('abort', () => {
+        aborted = true;
+      });
+      return new Response('{"data":{}}', {
+        status: 200,
+        headers: { 'content-type': 'application/json' },
+      });
+    };
+    const answer = await s.layer.forward(get(PATH));
+    expect(answer.status).toBe(503);
+    expect(await answer.json()).toMatchObject({ error: { code: 'API_NOT_READY' } });
+    expect(aborted).toBe(true);
+  });
+
+  it('an operation that is not declared a stream is read whole even when the API answers a stream', async () => {
+    const s = setup();
+    s.upstream.answer = {
+      status: 200,
+      body: 'event: sync\ndata: {}\n\n',
+      headers: { 'content-type': 'text/event-stream' },
+    };
+    const answer = await s.layer.forward(get('/api/v1/me'));
+    expect(await answer.text()).toBe('event: sync\ndata: {}\n\n');
+  });
+
+  it('a stream is declared on a GET, as a boolean', () => {
+    const build = (operation: object) =>
+      createStaffSessionLayer({
+        provider: fakeProvider(),
+        origin: ORIGIN,
+        cookieName: COOKIE,
+        apiOrigin: API,
+        operations: [operation as never],
+      });
+    expect(() => build({ method: 'POST', path: '/api/v1/x/events', stream: true })).toThrow(
+      TypeError,
+    );
+    expect(() => build({ method: 'GET', path: '/api/v1/x/events', stream: 'yes' })).toThrow(
+      TypeError,
+    );
+    expect(() => build({ method: 'GET', path: '/api/v1/x/events', stream: false })).not.toThrow();
   });
 });
