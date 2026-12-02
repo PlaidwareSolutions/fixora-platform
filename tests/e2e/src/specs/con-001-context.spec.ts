@@ -135,6 +135,7 @@ test('AC: a contractor administrator lands in their organization, with the role 
     'Insurance', // FIX-CON-006
     'Team and roles', // FIX-CON-011: the administrator's fifth entry
     'Jobs', // FIX-CON-009
+    'Payouts', // FIX-CON-010
   ]);
   await checkAccessibility();
 });

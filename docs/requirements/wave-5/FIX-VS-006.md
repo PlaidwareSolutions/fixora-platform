@@ -1,6 +1,6 @@
 # FIX-VS-006 - Scope change approval end-to-end Vertical Slice
 
-**Status:** READY
+**Status:** IN PROGRESS
 **Wave:** 5 - Service Execution / Scope Change
 **Sequence:** 23 of 23 (approved 2026-11-16; see `docs/execution/wave-5/execution-sequence.md`). Two parts, as FIX-VS-005. The payment-adjustment half of the roadmap gate is Wave 6 evidence unless W5-C6 decides otherwise.
 **Priority:** P0
@@ -35,7 +35,7 @@ A homeowner, a technician mid-job, and the person running the interim fallback.
 
 - No extra work proceeds without a current valid approval; a stale version returns a conflict and writes nothing (invariants 3 and 4).
 - Every approved scope references an immutable version (invariant 2).
-- The run uses test data; no price or payment appears (OD-W5-04).
+- The run uses test data; no payment appears, and no amount other than the technician's scope prices, which are test data (OD-W5-04) (amended 2026-12-01, G-VS-005-1, adopted provisionally by the lead under the owner's standing rule of 2026-12-01 to take the recommended option: OD-SVC-006-02 option B, applied by FIX-TECH-021, refuses an unpriced scope; earlier text: "no price or payment appears").
 
 ## Policy Decisions
 

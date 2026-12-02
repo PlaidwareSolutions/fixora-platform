@@ -6,18 +6,58 @@ import type { Refusal } from '../../lib/commands/refusals';
 import type { ActionState } from '../../lib/commands/use-action';
 import { useShell } from '../../lib/shell-context';
 
+/** The sign-in rule of a power action, said once for every screen (FIX-MGMT-014 D-1). */
+export const POWER_TEXT =
+  'This is a power action: the server asks for a sign-in from the last 15 minutes, and if yours is older you are asked to sign in again first; what you typed is kept.';
+
+/**
+ * What every confirmation says under its statement (FIX-MGMT-014 D-1, D-4; specification section
+ * 17): the reason recorded, or that the command records none; the sign-in rule when the server makes
+ * the operation a power action; and that the action is a new entry in the audit history, never an
+ * edit of an earlier one (OD-W8-22 A).
+ */
+export function ConfirmationFacts({
+  id,
+  reason,
+  power,
+}: {
+  readonly id: string;
+  readonly reason: string | null;
+  readonly power: boolean;
+}) {
+  return (
+    <div className="facts" data-testid={`${id}-facts`}>
+      {reason === null ? (
+        <p data-fact="no-reason">
+          This command records no reason: it takes none. The audit history records it as a new
+          entry, with your name, the time and what it changed; no earlier entry is edited.
+        </p>
+      ) : (
+        <p data-fact="reason">
+          The audit history records it as a new entry, with your name, the time and your reason:{' '}
+          <q data-testid={`${id}-facts-reason`}>{reason}</q>. No earlier entry is edited.
+        </p>
+      )}
+      {power ? <p data-fact="power">{POWER_TEXT}</p> : null}
+    </div>
+  );
+}
+
 /**
  * One authoritative action (FIX-MGMT-002 D-5; the Operations `ActionPanel`, FIX-OPSW-005 D5): its
  * fields, a button that moves to a confirmation step stating what the action will change, and
  * nothing sent until "Confirm". The fields are locked while the statement is shown, so what is
  * confirmed is what is sent. Switched off while the shell says actions are not allowed (offline, or
  * the access re-check could not be answered; specification section 11), while the screen's data is
- * stale or being read again.
+ * stale or being read again. Under the statement, the same facts on every screen
+ * (`ConfirmationFacts`, FIX-MGMT-014 D-1).
  */
 export function ActionPanel({
   id,
   title,
   statement,
+  reason,
+  power,
   valid,
   blocked,
   level = 4,
@@ -29,6 +69,10 @@ export function ActionPanel({
   readonly title: string;
   /** What the action will change, in functional text. */
   readonly statement: ReactNode;
+  /** The reason the action records, or `null` when its command takes none. */
+  readonly reason: string | null;
+  /** The server makes the operation a staff power action (`POWER_OPERATIONS`). */
+  readonly power: boolean;
   /** The shape checks the contract already requires pass. */
   readonly valid: boolean;
   /** The screen's own reason to switch actions off: a stale list or a read in flight. */
@@ -63,6 +107,7 @@ export function ActionPanel({
         <div role="group" aria-label={`Confirm: ${title}`}>
           <div data-testid={`${id}-statement`} ref={statementRef} tabIndex={-1}>
             {statement}
+            <ConfirmationFacts id={id} reason={reason} power={power} />
           </div>
           <button type="button" disabled={disabled} onClick={onConfirm}>
             Confirm: {title}
