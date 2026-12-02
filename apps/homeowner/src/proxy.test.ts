@@ -80,6 +80,61 @@ describe('the referrer policy of the token page', () => {
     }
   });
 
+  it("FIX-HO-013 Part 2, P2-7: the card provider's origins are in the policy of the payment page only, and never in production", async () => {
+    const payment = '/service/33333333-3333-4333-8333-333333333333/payment';
+    const policy = async (path: string, extra: Record<string, string> = {}) => {
+      Object.assign(env, extra);
+      try {
+        return (await run(path)).headers.get('content-security-policy') ?? '';
+      } finally {
+        Object.assign(env, {
+          APP_ENV: 'development',
+          PUBLIC_APP_ENV: 'development',
+          PUBLIC_API_BASE_URL: 'http://127.0.0.1:4310',
+        });
+      }
+    };
+    const directive = (csp: string, name: string) =>
+      csp.split('; ').find((part) => part.startsWith(`${name} `)) ?? '';
+    for (const path of [payment, `${payment}/`, `${payment}?redirect_status=succeeded`]) {
+      const csp = await policy(path);
+      expect(directive(csp, 'script-src'), path).toContain('https://js.stripe.com');
+      expect(directive(csp, 'frame-src'), path).toBe(
+        'frame-src https://js.stripe.com https://*.js.stripe.com https://hooks.stripe.com',
+      );
+      expect(directive(csp, 'connect-src'), path).toContain('https://api.stripe.com');
+      // nothing else is widened
+      expect(directive(csp, 'default-src'), path).toBe("default-src 'self'");
+      expect(directive(csp, 'form-action'), path).toBe("form-action 'self'");
+      expect(directive(csp, 'frame-ancestors'), path).toBe("frame-ancestors 'none'");
+    }
+    for (const path of [
+      '/',
+      '/sign-in',
+      '/service/33333333-3333-4333-8333-333333333333',
+      '/service/33333333-3333-4333-8333-333333333333/scope',
+      '/service/33333333-3333-4333-8333-333333333333/payment/more',
+      '/payment',
+    ]) {
+      const csp = await policy(path);
+      expect(csp, path).not.toMatch(/stripe/);
+      expect(directive(csp, 'frame-src'), path).toBe("frame-src 'none'");
+    }
+    const production = await policy(payment, {
+      APP_ENV: 'production',
+      PUBLIC_APP_ENV: 'production',
+      PUBLIC_API_BASE_URL: 'https://api.example.test',
+    });
+    expect(production).not.toMatch(/stripe/);
+    expect(directive(production, 'frame-src')).toBe("frame-src 'none'");
+    const staging = await policy(payment, {
+      APP_ENV: 'staging',
+      PUBLIC_APP_ENV: 'staging',
+      PUBLIC_API_BASE_URL: 'https://api.example.test',
+    });
+    expect(directive(staging, 'frame-src')).toContain('https://js.stripe.com');
+  });
+
   it('keeps the usual policy elsewhere', async () => {
     for (const path of [
       '/sign-in',

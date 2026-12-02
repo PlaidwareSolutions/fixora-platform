@@ -54104,12 +54104,13 @@
         }
       },
       "PaymentEntry": {
-        "description": "The provider's card entry, one shape for both kinds. PROVIDER_HOSTED_FIELDS: the app opens the provider's browser library with handle (the provider's short-lived client handle, never a secret key) and, when present, provider_account (the provider account the entry belongs to: the payee's under direct charges); url is null. PROVIDER_HOSTED_PAGE: the app sends the payer to url (https, on the provider's domain), and the return is a prompt to refetch the payment, never a result; handle and provider_account are null.",
+        "description": "The provider's card entry, one shape for both kinds. PROVIDER_HOSTED_FIELDS: the app opens the provider's browser library with client_key (the provider's public browser key, never a secret key; null when the deployment has none, and then no entry can be opened), handle (the provider's short-lived client handle, never a secret key) and, when present, provider_account (the provider account the entry belongs to: the payee's under direct charges); url is null. PROVIDER_HOSTED_PAGE: the app sends the payer to url (https, on the provider's domain), and the return is a prompt to refetch the payment, never a result; handle, provider_account and client_key are null.",
         "type": "object",
         "required": [
           "kind",
           "handle",
           "provider_account",
+          "client_key",
           "url",
           "valid_until"
         ],
@@ -54131,6 +54132,13 @@
             "maxLength": 512
           },
           "provider_account": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "pattern": "^[\\x21-\\x7e]{1,255}$"
+          },
+          "client_key": {
             "type": [
               "string",
               "null"
@@ -58967,6 +58975,7 @@
           "target_type",
           "target_id",
           "reason_code",
+          "recorded_input",
           "state",
           "proposed_by_user_id",
           "proposed_at",
@@ -58995,6 +59004,9 @@
           },
           "reason_code": {
             "type": "string"
+          },
+          "recorded_input": {
+            "$ref": "#/components/schemas/OpsManualActionInput"
           },
           "state": {
             "type": "string",
@@ -59055,8 +59067,20 @@
           }
         }
       },
+      "OpsManualActionInput": {
+        "description": "What a manual action's owning command is sent beyond the record, the person and the reason (FIX-OPS-006 D-1, D-2): a closed object per kind, checked at the proposal and never changed after it. DISPATCH_ASSIGN: assignee_technician_id (a uuid). CREDENTIAL_VERIFY and CREDENTIAL_REJECT: credential_version (the credential's version the proposer read). Every other kind: an empty object.",
+        "type": "object",
+        "additionalProperties": {
+          "type": [
+            "string",
+            "integer"
+          ],
+          "minimum": 1,
+          "maxLength": 36
+        }
+      },
       "ProposeOpsManualActionRequest": {
-        "description": "A manual action proposed on a working case at the case version the client read (FIX-API-004; FIX-OPS-002 D-20): one declared kind, the record of its owning domain it changes, and a reason code (OD-W8-17 A).",
+        "description": "A manual action proposed on a working case at the case version the client read (FIX-API-004; FIX-OPS-002 D-20): one declared kind, the record of its owning domain it changes, and a reason code (OD-W8-17 A). A kind that needs more names it in input (FIX-OPS-006): exactly the fields of its kind, else 400 OPERATIONS_REQUEST_INVALID; a kind that needs none sends no input or an empty one.",
         "type": "object",
         "required": [
           "action_kind",
@@ -59072,14 +59096,18 @@
             "enum": [
               "DISPATCH_TAKEOVER",
               "REJECTION_PATH_CONFIRM",
-              "WORK_ORDER_STAFF_CLOSE"
+              "WORK_ORDER_STAFF_CLOSE",
+              "DISPATCH_ASSIGN",
+              "CREDENTIAL_VERIFY",
+              "CREDENTIAL_REJECT"
             ]
           },
           "target_type": {
             "type": "string",
             "enum": [
               "SERVICE_REQUEST",
-              "WORK_ORDER"
+              "WORK_ORDER",
+              "CREDENTIAL"
             ]
           },
           "target_id": {
@@ -59093,6 +59121,9 @@
           "expected_version": {
             "type": "integer",
             "minimum": 1
+          },
+          "input": {
+            "$ref": "#/components/schemas/OpsManualActionInput"
           }
         }
       },
