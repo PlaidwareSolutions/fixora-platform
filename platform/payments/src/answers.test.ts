@@ -31,6 +31,8 @@ describe('money call answers (the amount is mandatory on a success)', () => {
       providerReference: 'ch_1',
       amount: USD(12_550n),
       occurredAt: AT,
+      processingFee: null,
+      platformFeeReturned: null,
     });
     expect(Object.isFrozen(answer)).toBe(true);
     expect(answer.occurredAt).not.toBe(AT);
@@ -47,6 +49,38 @@ describe('money call answers (the amount is mandatory on a success)', () => {
         providerReference: null,
         occurredAt: AT,
       }),
+    );
+  });
+
+  test('FIX-COM-006 P2-D3: the provider fees are read on a success, within its amount and currency', () => {
+    const base = {
+      status: 'SUCCEEDED',
+      providerReference: 'ch_1',
+      amount: USD(5_500n),
+      occurredAt: AT,
+    };
+    expect(readMoneyCallAnswer({ ...base, processingFee: USD(190n) })).toMatchObject({
+      processingFee: USD(190n),
+      platformFeeReturned: null,
+    });
+    expect(readMoneyCallAnswer({ ...base, platformFeeReturned: USD(0n) })).toMatchObject({
+      processingFee: null,
+      platformFeeReturned: USD(0n),
+    });
+    for (const fee of [USD(-1n), USD(5_501n), 10, 'USD 1'])
+      for (const field of ['processingFee', 'platformFeeReturned'])
+        invalid(() => readMoneyCallAnswer({ ...base, [field]: fee }));
+    // a fee on anything but a success cannot be read as one
+    invalid(() =>
+      readMoneyCallAnswer({
+        status: 'PENDING',
+        providerReference: 'ch_1',
+        occurredAt: AT,
+        processingFee: USD(1n),
+      }),
+    );
+    invalid(() =>
+      readMoneyCallAnswer({ status: 'DECLINED', occurredAt: AT, platformFeeReturned: USD(1n) }),
     );
   });
 

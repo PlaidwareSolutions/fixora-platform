@@ -423,6 +423,13 @@ Items 1 to 3 were made on the continuation branch with #613 merged in (2026-12-0
 3. The tests' `as never` casts on those inputs become typed.
 4. Then P2-D3's remaining port fields (`platformFee`, `processingFee`, `platformFeeReturned`, the dispute stage, `accountReference` on a status query) land in `@fixora/platform-payments` with the fake and the shared port suite, and the adapter's optional extensions become the port's types.
 
+### P2-D3 part 1: the fee on the capture and the fees in the answers (2026-12-02)
+
+- **Port.** `CaptureInput.platformFee` is required: `Money`, in the amount's currency, from zero to the amount. `claimPaymentCall` refuses any other value (`TypeError`, before any statement), and the fee is part of the call's fingerprint, so a repeated claim must carry the same fee (PC-3). `MoneyCallAnswer` may carry `processingFee` (a capture: the provider's card fee) and `platformFeeReturned` (a refund: the share of the fee the provider returned). The validator reads either only on a `SUCCEEDED` answer, in the amount's currency, from zero to the amount, and otherwise answers `PROVIDER_INVALID_RESPONSE`; absent is `null`.
+- **Commerce.** The capture request is built with `applyRate(amount, recordedRate, 'down')`, the rate of the `commerce.platform-fee` version the capture's ask recorded. This is exactly the split recorded after the capture (Commerce section 14), so the provider's application fee and Fixora's ledger cannot disagree. A test pins this: a later version (rate 0) set between the ask and the call does not change the fee sent (1,255 of 12,550 at the recorded 10%).
+- **Adapter.** `StripeCaptureInput` is gone. The capture's refusal of a missing or malformed fee stays as a defensive check before any send.
+- **Still open.** No capture can happen until the owner activates a fee version (P2-O5). The refund answer carries no `platformFeeReturned` yet, because Stripe reports the returned share on the platform's application fee, not on the refund (a platform-account read, a follow-up). Commerce does not record `processingFee` or the returned fee yet (G-COM-002-6, a schema change). Part 2 covers SC-7's read inputs on a status query (`accountReference`, `notBefore`, the payment reference) and the dispute stage.
+
 ### Review (tier HIGH, self-review for money correctness, 2026-12-02)
 
 | Check | Finding | Result |
