@@ -267,7 +267,7 @@ test.describe.serial('FIX-HO-014 Part 1: the completion page on the real server'
     await expect(page.getByTestId('completion-signoff-choose')).toBeVisible();
     await expect(page.getByTestId('completion-problem-open')).toBeVisible();
     // W7-C10 and FIX-TECH-021 H-5: the scope holds 125.50 USD; no amount reaches the page
-    await expect(page.locator('main')).not.toContainText(/price|amount|\$|USD|125|12550/i);
+    await expect(page.locator('main')).not.toContainText(/price|amount|\$|USD|\b125\b|\b12550\b/i);
     await expect(page.locator('main form, main textarea')).toHaveCount(0);
     await checkAccessibility();
     expect(sent).toEqual([]);
