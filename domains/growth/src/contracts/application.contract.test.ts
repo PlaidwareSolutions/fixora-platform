@@ -34,6 +34,7 @@ describe('FIX-GROW-002 application entry', () => {
       'PROCESS_RECIPIENTS_JOB_NAME',
       'RUN_FAILED_ACTION',
       'RUN_FAILURE_CODES',
+      'SEND_OUTCOME_CONSUMERS',
       'composeGrowthApplication',
       'composeGrowthPorts',
       'createCampaignStaffGrantsAdapter',

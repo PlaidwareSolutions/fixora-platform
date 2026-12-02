@@ -49,7 +49,7 @@ export const GROWTH_EVENTS: readonly GrowthEventIdentity[] = Object.freeze([
  */
 export const GROWTH_EVENTS_NOT_REGISTERED: Readonly<Record<string, string>> = Object.freeze({
   CAMPAIGN_CONVERTED:
-    'OD-W9-10 deferred: RecordCampaignConversion is refused until an attribution rule exists, so no conversion can be announced; the requirement deciding OD-W9-10 registers it (FIX-GROW-004 Part B hand-off H-2)',
+    'OD-W9-10 deferred: RecordCampaignConversion is refused until an attribution rule exists, so no conversion can be announced; the requirement deciding OD-W9-10 registers it (G-GROW-004-9)',
   LIFECYCLE_STATE_CHANGED:
     'OD-W9-26 A names the states but no derivation rule is recorded; UpdateLifecycleState is refused (FIX-GROW-002 D-13), so no lifecycle state changes (lead item G-GROW-004-3)',
   OFFER_CREATED: 'OD-W9-08 A (founder round 27): no monetary offer; no Offer is built',
@@ -71,6 +71,9 @@ export const CONSUMED_EVENT_TYPES = Object.freeze({
   ACCOUNT_ERASURE_REQUESTED: 'fixora.customer_identity.account_erasure_requested',
   TRUST_RISK_DELETION_CLEARED: 'fixora.trust_risk.trust_risk_deletion_cleared',
   TRUST_RISK_DELETION_VETOED: 'fixora.trust_risk.trust_risk_deletion_vetoed',
+  // FIX-GROW-004 Part B (FIX-ENG-007 I-2): the settling events of a promotional send
+  NOTIFICATION_DELIVERED: 'fixora.engagement.notification_delivered',
+  NOTIFICATION_FAILED: 'fixora.engagement.notification_failed',
 } as const);
 
 /**
@@ -87,7 +90,7 @@ export const GROWTH_CONSUMERS_NOT_BUILT: Readonly<Record<string, string>> = Obje
   TECHNICIAN_AVAILABILITY_CHANGED:
     'OD-W9-04 (i): capacity campaigns are not a decided type and depend on FD-12 (open)',
   WORK_COMPLETED:
-    'OD-W9-10 deferred: it feeds AttributionProjection, which Part B builds with the attribution rule (hand-off H-2)',
+    'OD-W9-10 deferred: it feeds AttributionProjection, and no rule says which completed work relates to which send; the requirement deciding OD-W9-10 builds both (G-GROW-004-9)',
   REVIEW_SUBMITTED:
     'Engagement left REVIEW_SUBMITTED pending (FIX-ENG-004); no Growth use is decided (lifecycle derivation, lead item G-GROW-004-3)',
 });
@@ -97,7 +100,7 @@ export const GROWTH_JOBS_NOT_BUILT: Readonly<Record<string, string>> = Object.fr
   CapacityDemandScan:
     'OD-W9-04 (i): capacity campaigns are not a decided type and depend on FD-12 (open)',
   AttributionProjection:
-    'OD-W9-10 deferred: no attribution rule exists; Part B builds it (hand-off H-2)',
+    'OD-W9-10 deferred: no attribution rule exists, so no fact can be related to a send; the requirement deciding OD-W9-10 builds it (G-GROW-004-9)',
   LifecycleRecalculation:
     'OD-W9-26 A names the states but no derivation rule is recorded (lead item G-GROW-004-3)',
 });

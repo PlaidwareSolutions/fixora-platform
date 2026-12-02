@@ -105,6 +105,8 @@ consumes:
   - TRUST_RISK_DELETION_VETOED
   # Amendment 2026-12-01 (FIX-HO-014 Part 4, plan P4-1): RequestReview runs on the sign-off fact
   - CUSTOMER_SIGNED_OFF
+  # Amendment 2026-12-02 (FIX-ENG-008 Part B, plan D-7): a sign-up may carry a referral reference
+  - USER_REGISTERED
 # Section 11, verbatim. Targets are not resolved to package names here: no package-level dependency
 # between domains exists in FIX-REPO-004 (see domains/README.md).
 sync_dependencies:

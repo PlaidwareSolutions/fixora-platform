@@ -1,6 +1,6 @@
 # FIX-ENG-008 - Engagement: referrals
 
-**Status:** IN PROGRESS
+**Status:** DONE
 **Wave:** 9 - Growth + Intelligence
 **Sequence:** unnumbered row (`-`) after sequence 07 (approved, founder round 27 (2026-11-28); see `docs/execution/wave-9/execution-sequence.md`). Follows FIX-GROW-004, whose `Attribution` consumes the referral events.
 **Priority:** P1

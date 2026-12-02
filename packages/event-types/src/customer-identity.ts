@@ -14,11 +14,22 @@ export type AccountStatusV1 = 'PENDING_VERIFICATION' | 'ACTIVE' | 'SUSPENDED' | 
 export type ConsentTypeV1 =
   'media_capture' | 'audio_narration' | 'ai_training_evaluation' | 'marketing' | 'waitlist';
 
-/** The account events: `USER_REGISTERED`, `USER_VERIFIED`, `USER_SUSPENDED`, `USER_REINSTATED`. */
+/**
+ * The account events: `USER_VERIFIED`, `USER_SUSPENDED`, `USER_REINSTATED`, and `USER_REGISTERED`
+ * version 1 (superseded by version 2, `UserRegisteredPayloadV2`).
+ */
 export interface UserAccountPayloadV1 {
   readonly user_id: string;
   readonly account_status: AccountStatusV1;
   readonly user_version: number;
+}
+
+/**
+ * `USER_REGISTERED` version 2 (FIX-ENG-008 D-6): the account fields and, only when the sign-up
+ * carried a well-formed one, the referral reference (`^[A-Za-z0-9_-]{27}$`).
+ */
+export interface UserRegisteredPayloadV2 extends UserAccountPayloadV1 {
+  readonly referral_reference?: string;
 }
 
 export interface UserClosedPayloadV1 {

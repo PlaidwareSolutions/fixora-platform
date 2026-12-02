@@ -107,8 +107,9 @@ opaque reference (20 random bytes, base64url) and publishes `REFERRAL_CREATED` (
 the instant, no person); a later call returns the same one. `MarkReferralShared` records that the
 share sheet was used. `GetReferral` answers the caller's own referral as `{ reference, state,
 created_at }` and nothing else: no count, no time of attribution, nobody who joined. None of the
-three takes an id, so nobody can ask for another person's referral. `AttributeReferral` (a
-registered system actor; the consumer of the registration event arrives with Part B) writes one
+three takes an id, so nobody can ask for another person's referral. `AttributeReferral` (run by
+the consumer `engagement.user-registered` of `USER_REGISTERED`, Part B, under its own registered
+actor, when a sign-up carried a reference) writes one
 `referral_attributions` row per referred person, first reference wins, and moves the referral to
 `ATTRIBUTED` once; a malformed, unknown or own reference, a person or event already attributed, and
 a person under erasure are no-ops that fail nothing. Fixora never messages the neighbour. Not

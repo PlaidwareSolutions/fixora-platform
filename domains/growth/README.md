@@ -50,6 +50,13 @@ candidate source exists yet, so the audience job pauses a running campaign (`RUN
 G-GROW-004-2). What is not built is listed with its reason in `src/contracts/events.ts` and
 pinned by `deferred.test.ts`. The plan is `docs/implementation/FIX-GROW-004-plan.md`.
 
+**FIX-GROW-004 Part B (the outcome of a requested send).** Two more consumers read Engagement's
+`NOTIFICATION_DELIVERED` and `NOTIFICATION_FAILED` (version 2). Only the one event per promotional
+send that names the recipient is an outcome: `DELIVERED` moves the recipient to `SENT`, `REFUSED`
+and `FAILED` to `FAILED`. Anything else moves nothing, so a provider timeout never becomes `SENT`,
+and a send that is never settled stays `SEND_REQUESTED`. Attribution is still not built
+(OD-W9-10; G-GROW-004-9). Plan section 13.
+
 ## Aggregates
 
 | Aggregate          | Tables                                                                                          | Concurrency                                      |

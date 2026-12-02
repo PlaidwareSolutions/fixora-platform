@@ -80,6 +80,7 @@ export type {
   RoleAssignmentPayloadV1,
   TermsAcceptedPayloadV1,
   UserAccountPayloadV1,
+  UserRegisteredPayloadV2,
   UserClosedPayloadV1,
   UserDeletionDuePayloadV1,
   AccountDeletionRequestedPayloadV1,

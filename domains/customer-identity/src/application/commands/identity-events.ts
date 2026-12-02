@@ -101,7 +101,16 @@ const ACCESS_FIELDS = ['property_access_grant_id', 'property_id', 'grantee_type'
 
 /** D1: the event each facts `eventType` stands for, and its payload builder (D3). */
 const EVENT_SPECS: Readonly<Record<string, EventSpec>> = Object.freeze({
-  USER_REGISTERED: spec(USER_REGISTERED, account('USER_REGISTERED')),
+  // FIX-ENG-008 Part B (D-6): the sign-up's referral reference rides here and nowhere else in
+  // Customer & Identity; absent when the sign-up carried none or one of the wrong shape
+  USER_REGISTERED: spec(USER_REGISTERED, (facts) =>
+    Object.freeze({
+      ...account('USER_REGISTERED')(facts),
+      ...(Object.hasOwn(facts, 'referral_reference')
+        ? { referral_reference: facts.referral_reference }
+        : {}),
+    }),
+  ),
   USER_VERIFIED: spec(USER_VERIFIED, account('USER_VERIFIED')),
   USER_SUSPENDED: spec(USER_SUSPENDED, account('USER_SUSPENDED')),
   USER_REINSTATED: spec(USER_REINSTATED, account('USER_REINSTATED')),
