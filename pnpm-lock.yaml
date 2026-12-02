@@ -517,6 +517,9 @@ importers:
       '@fixora/auth-client':
         specifier: workspace:*
         version: link:../../packages/auth-client
+      '@fixora/money':
+        specifier: workspace:*
+        version: link:../../packages/money
       '@fixora/platform-config':
         specifier: workspace:*
         version: link:../../platform/config

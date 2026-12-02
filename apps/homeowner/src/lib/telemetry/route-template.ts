@@ -39,6 +39,7 @@ export const ROUTE_TEMPLATES = Object.freeze([
   '/property/onboard/equipment',
   '/reset-password',
   '/service/[requestId]/complete',
+  '/service/[requestId]/payment',
   '/service/[requestId]/scope',
   '/service/[requestId]/scope-change',
   '/sign-in',

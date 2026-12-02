@@ -33,7 +33,6 @@ import { MAX_REASON_LENGTH, reasonProblem } from '../../lib/users/rules';
 import { Command, type FormContext, type Outcome } from '../common/command';
 import { NotForRealData } from '../common/not-for-real-data';
 import { RefusalNotice } from '../common/refusal-notice';
-import { POWER_TEXT } from '../users/forms';
 
 /**
  * `/manage/audit` (FIX-MGMT-013 D-1 to D-6): the history of administrative changes from the audit
@@ -152,19 +151,17 @@ function RevealForm({
         reports={AUDIT_REPORTS}
         id={id}
         reportAs="reveal_audit_row"
+        operation="revealAuditEvent"
+        reason={reason}
         title="Reveal what this entry recorded"
         level={4}
         statement={
-          <>
-            <p>
-              This shows the reason and the before and after summaries recorded with this entry,
-              which can hold personal details, with the reason{' '}
-              <q data-testid={`${id}-reason-text`}>{reason}</q>. The reveal is recorded with your
-              name and the reason, never with the text shown. The text is shown once here and kept
-              nowhere.
-            </p>
-            <p>{POWER_TEXT}</p>
-          </>
+          <p>
+            This shows the reason and the before and after summaries recorded with this entry, which
+            can hold personal details, with the reason{' '}
+            <q data-testid={`${id}-reason-text`}>{reason}</q>. The reveal is recorded with your name
+            and the reason, never with the text shown. The text is shown once here and kept nowhere.
+          </p>
         }
         valid={reasonProblem(reason) === undefined}
         send={() => {

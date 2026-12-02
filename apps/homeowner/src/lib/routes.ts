@@ -65,6 +65,8 @@ export const ROUTES = Object.freeze({
     `/service/${encodeURIComponent(requestId)}/scope-change`,
   /** FIX-HO-014: the technician's record of the completed work of a request's current work order. */
   serviceComplete: (requestId: string) => `/service/${encodeURIComponent(requestId)}/complete`,
+  /** FIX-HO-013: the payment of a request's current work order: what is authorized and its status. */
+  servicePayment: (requestId: string) => `/service/${encodeURIComponent(requestId)}/payment`,
   /** FIX-HO-017: the caller's in-app notices, with marking read. */
   notifications: '/notifications',
   /** FIX-HO-017 Part 2: the notification choices the server states, each change confirmed in place. */
@@ -76,3 +78,21 @@ export const ROUTES = Object.freeze({
   history: '/history',
   historyFor: (propertyId: string) => `/history?property=${encodeURIComponent(propertyId)}`,
 });
+
+/**
+ * Pages whose address may carry another party's words, which must never be kept or sent on (FIX-HO-013
+ * D-7, review round 2026-12-01 MAJOR-2): the card provider's return to the payment page (a "succeeded"
+ * status, a client secret). Their query is never remembered for after sign-in (`Protected`), and the
+ * proxy gives them `Referrer-Policy: no-referrer`, as the reset page's token (FIX-HO-021).
+ */
+const QUERY_NOT_KEPT: readonly RegExp[] = Object.freeze([/^\/service\/[^/]+\/payment\/?$/]);
+
+/** Whether this path's query may be kept (remembered or sent on in a referrer). */
+export function keepsQuery(path: string): boolean {
+  return !QUERY_NOT_KEPT.some((pattern) => pattern.test(path));
+}
+
+/** The address remembered for after sign-in: the path, and its query only where it may be kept. */
+export function rememberedAddress(path: string, search: string): string {
+  return keepsQuery(path) ? `${path}${search}` : path;
+}
