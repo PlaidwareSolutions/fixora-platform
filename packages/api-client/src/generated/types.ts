@@ -2849,11 +2849,12 @@ export type PaymentEntryResponse = {
   readonly entry: PaymentEntry;
 };
 
-/** The provider's card entry, one shape for both kinds. PROVIDER_HOSTED_FIELDS: the app opens the provider's browser library with handle (the provider's short-lived client handle, never a secret key) and, when present, provider_account (the provider account the entry belongs to: the payee's under direct charges); url is null. PROVIDER_HOSTED_PAGE: the app sends the payer to url (https, on the provider's domain), and the return is a prompt to refetch the payment, never a result; handle and provider_account are null. */
+/** The provider's card entry, one shape for both kinds. PROVIDER_HOSTED_FIELDS: the app opens the provider's browser library with client_key (the provider's public browser key, never a secret key; null when the deployment has none, and then no entry can be opened), handle (the provider's short-lived client handle, never a secret key) and, when present, provider_account (the provider account the entry belongs to: the payee's under direct charges); url is null. PROVIDER_HOSTED_PAGE: the app sends the payer to url (https, on the provider's domain), and the return is a prompt to refetch the payment, never a result; handle, provider_account and client_key are null. */
 export type PaymentEntry = {
   readonly kind: "PROVIDER_HOSTED_FIELDS" | "PROVIDER_HOSTED_PAGE";
   readonly handle: string | null;
   readonly provider_account: string | null;
+  readonly client_key: string | null;
   readonly url: string | null;
   readonly valid_until: string;
 };
@@ -4341,6 +4342,38 @@ export type GrowthSegmentResponse = {
   readonly created_at: string;
 };
 
+/** One campaign of the staff list (FIX-MGMT-010 D-2): the root only. */
+export type GrowthCampaignSummary = {
+  readonly id: string;
+  readonly campaign_type: string;
+  readonly display_name: string;
+  readonly state: string;
+  readonly state_changed_at: string;
+  readonly version: number;
+  readonly created_at: string;
+};
+
+/** A page of campaigns, newest first. */
+export type GrowthCampaignListResponse = {
+  readonly campaigns: readonly GrowthCampaignSummary[];
+  readonly next_after: string | null;
+};
+
+/** An audience definition with its segments (FIX-MGMT-010 D-2). */
+export type GrowthAudience = {
+  readonly id: string;
+  readonly display_name: string;
+  readonly created_at: string;
+  readonly in_use: boolean;
+  readonly segments: readonly GrowthSegmentResponse[];
+};
+
+/** A page of audience definitions, newest first. */
+export type GrowthAudienceListResponse = {
+  readonly audiences: readonly GrowthAudience[];
+  readonly next_after: string | null;
+};
+
 /** A person's lifecycle state (OD-W9-26 A). */
 export type GrowthLifecycleStateResponse = {
   readonly user_id: string;
@@ -5139,6 +5172,12 @@ export interface OperationTypes {
     readonly body: undefined;
     readonly data: FraudSignalListResponse;
   };
+  readonly listAudiences: {
+    readonly params: undefined;
+    readonly query: { readonly limit?: number; readonly after?: string; };
+    readonly body: undefined;
+    readonly data: GrowthAudienceListResponse;
+  };
   readonly getCampaignRecipientStatus: {
     readonly params: { readonly campaignRecipientId: string; };
     readonly query: undefined;
@@ -5156,6 +5195,12 @@ export interface OperationTypes {
     readonly query: undefined;
     readonly body: undefined;
     readonly data: GrowthCampaignRunStatusResponse;
+  };
+  readonly listCampaigns: {
+    readonly params: undefined;
+    readonly query: { readonly limit?: number; readonly after?: string; };
+    readonly body: undefined;
+    readonly data: GrowthCampaignListResponse;
   };
   readonly createCampaign: {
     readonly params: undefined;

@@ -157,6 +157,37 @@ export function createAudienceRepository(): AudienceRepository {
       );
       return Object.freeze(rows.map(toSegment));
     },
+
+    async listAudienceDefinitions(tx: Transaction, limit, afterId) {
+      const operation = 'listAudienceDefinitions';
+      assertTransaction(tx, operation);
+      assertThat(
+        Number.isSafeInteger(limit) && limit >= 1 && limit <= 500,
+        operation,
+        'limit',
+        'an integer from 1 to 500',
+      );
+      assertThat(
+        afterId === undefined || isUuid(afterId),
+        operation,
+        'afterId',
+        'a lowercase uuid',
+      );
+      const { rows } = await tx.query<DefinitionRow & { readonly in_use: boolean }>(
+        `SELECT d.id, d.display_name, d.created_at,
+                EXISTS (SELECT 1 FROM growth.campaign_versions v
+                         WHERE v.audience_definition_id = d.id) AS in_use
+           FROM growth.audience_definitions d
+          WHERE $2::uuid IS NULL
+             OR (d.created_at, d.id) <
+                (SELECT created_at, id FROM growth.audience_definitions WHERE id = $2::uuid)
+          ORDER BY d.created_at DESC, d.id DESC LIMIT $1`,
+        [limit, afterId ?? null],
+      );
+      return Object.freeze(
+        rows.map((row) => Object.freeze({ ...toDefinition(row), inUse: row.in_use })),
+      );
+    },
   });
 }
 

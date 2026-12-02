@@ -123,6 +123,41 @@ describe('G-COM-002-1: PreparePaymentEntry', () => {
     );
   const payeeAccount = (job: Job) => `acct_${job.payeeOrganizationId.slice(0, 12)}`;
 
+  test('FIX-HO-013 P2-1: the composed public browser key is answered with hosted fields only, and never for a hosted page', async () => {
+    const keyed = composeFor(db(), world, fake.providers, { entryClientKey: 'pk_test_browser' });
+    const job = seedJob(world);
+    const paymentId = await payable(job);
+    fake.scripts.createCustomerReference.script(customer('acct_payee/cus_k'));
+    fake.scripts.createPaymentEntry.script(
+      fields(1),
+      succeed({
+        kind: 'PROVIDER_HOSTED_PAGE',
+        entryReference: 'cs_k',
+        url: 'https://pay.provider.example/c/k',
+        expiresAt: VALID_UNTIL,
+      }),
+    );
+    const ask = () =>
+      inContext(() =>
+        keyed.paymentEntry.prepare({
+          actor: person(job.payerUserId),
+          paymentId,
+        }),
+      );
+    const hosted = await ask();
+    expect(hosted.entry).toMatchObject({
+      kind: 'PROVIDER_HOSTED_FIELDS',
+      client_key: 'pk_test_browser',
+      provider_account: 'acct_payee',
+    });
+    const page = await ask();
+    expect(page.entry).toMatchObject({ kind: 'PROVIDER_HOSTED_PAGE', client_key: null });
+    // the key is a composition value: nothing of it is written
+    const audit = await readAuditEvents(db(), { actorId: job.payerUserId });
+    expect(audit.length).toBeGreaterThan(0);
+    expect(JSON.stringify(audit)).not.toContain('pk_test_browser');
+  });
+
   test("the first call creates the payer's customer on the payee's account and answers only what card entry needs", async () => {
     const job = seedJob(world);
     const paymentId = await payable(job);
@@ -136,6 +171,8 @@ describe('G-COM-002-1: PreparePaymentEntry', () => {
         kind: 'PROVIDER_HOSTED_FIELDS',
         handle: 'seti_1_secret_test',
         provider_account: 'acct_payee',
+        // FIX-HO-013 P2-1: no key is composed here (the scripted provider), so none is answered
+        client_key: null,
         url: null,
         valid_until: VALID_UNTIL.toISOString(),
       },
@@ -194,6 +231,7 @@ describe('G-COM-002-1: PreparePaymentEntry', () => {
       kind: 'PROVIDER_HOSTED_PAGE',
       handle: null,
       provider_account: null,
+      client_key: null,
       url: 'https://pay.provider.example/c/2',
       valid_until: VALID_UNTIL.toISOString(),
     });

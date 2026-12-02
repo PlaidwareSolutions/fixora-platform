@@ -54,6 +54,7 @@ import {
   type PayoutCreationSummary,
   createCapturePayoutsSweep,
 } from '../application/commands/payout-creation.js';
+import { reconcilePayoutReleasesSweep } from '../application/commands/payout-sweep.js';
 import {
   type PayoutCommandData,
   type PayoutCommandInput,
@@ -334,6 +335,11 @@ export interface CommerceApplicationDeps {
    * until a provider is chosen (OD-W6-17); tests compose the scripted fake.
    */
   readonly providers?: RegisteredPaymentProviders;
+  /**
+   * The provider's public browser key that `PreparePaymentEntry` answers with hosted fields
+   * (FIX-HO-013 Part 2, P2-1). Composition only: never stored, logged or audited. Never a secret key.
+   */
+  readonly entryClientKey?: string;
   /** Service Execution's approved scope, on the decision pool. Absent: commands fail closed. */
   readonly approvedScope?: ApprovedScopePort;
   /** Fulfillment and Supply's payer and payee, on the decision pool. Absent: creation fails closed. */
@@ -554,6 +560,7 @@ export function composeCommerceApplication(deps: CommerceApplicationDeps): Comme
     ...runtime,
     customerReferences: customerReferenceIntentRepository,
     payeeReferences: payeeReferenceRepository,
+    entryClientKey: deps.entryClientKey,
   });
   return Object.freeze({
     paymentEntry: Object.freeze({
@@ -631,7 +638,17 @@ export function composeCommerceApplication(deps: CommerceApplicationDeps): Comme
         claimOnce: ports.claimOnce,
       }),
     jobs: Object.freeze({
-      reconcilePayments: (run?: SweepRun) => reconcilePaymentsSweep(runtime, run),
+      // FIX-COM-002 Part 6 (G-COM-002-8): the payment half, then the payout release half, in one run
+      reconcilePayments: async (run?: SweepRun) => {
+        const payments = await reconcilePaymentsSweep(runtime, run);
+        if (payments.interrupted) return payments;
+        const releases = await reconcilePayoutReleasesSweep(payoutRuntime, run);
+        return Object.freeze({
+          examined: payments.examined + releases.examined,
+          outcomes: Object.freeze({ ...payments.outcomes, ...releases.outcomes }),
+          interrupted: releases.interrupted,
+        });
+      },
       reconcileProviderFacts: (run?: ProviderSweepRun) => reconcileProviderFactsSweep(runtime, run),
       createCapturePayouts: (run?: PayoutCreationRun) =>
         createCapturePayoutsSweep(payoutRuntime, run),

@@ -1172,4 +1172,113 @@ describe('FIX-COM-002 Part 3: payout evaluation and person-initiated release', (
       expect(movesOf()).toEqual([]);
     });
   });
+
+  describe('Part 6 (G-COM-002-8): the sweep of unresolved payout releases (record-only)', () => {
+    const PAST_MARGIN = 11 * 60_000;
+    const sweepAt = (offsetMs: number) =>
+      app.jobs.reconcilePayments({ now: new Date(world.now.getTime() + offsetMs), batch: 1000 });
+    const itemsOf = (payoutId: string) =>
+      rows<{ id: string; kind: string; status: string }>(
+        'SELECT id, kind, status FROM commerce.reconciliation_items WHERE payout_id = $1 ORDER BY detected_at, id',
+        [payoutId],
+      );
+    const sendDirectly = (s: Seeded, operationId: string) =>
+      runWithContext({ correlation_id: randomUUID() }, () =>
+        callPaymentProvider(
+          db(),
+          fake.providers,
+          {
+            operation: 'createPayout',
+            input: {
+              operationId,
+              payeeReference: `acct_${s.payeeOrganizationId.slice(0, 8)}`,
+              amount: usd(8_700n),
+            },
+          },
+          { correlationId: randomUUID(), cancellation: NEVER_CANCELLED },
+        ),
+      );
+
+    test('a release whose after-commit step never ran: one PROVIDER_CALL_NOT_SENT item, nothing sent, the intent open', async () => {
+      const s = await held();
+      const followUp = followUpOf(await release(s.payout.id));
+      // within the margin the intent is left alone
+      await sweepAt(60_000);
+      expect(await itemsOf(s.payout.id)).toEqual([]);
+
+      const summary = await sweepAt(PAST_MARGIN);
+      expect(summary.outcomes.payout_item_provider_call_not_sent).toBeGreaterThanOrEqual(1);
+      expect(fake.scripts.createPayout.callCount).toBe(0);
+      expect((await itemsOf(s.payout.id)).map((item) => item.kind)).toEqual([
+        'PROVIDER_CALL_NOT_SENT',
+      ]);
+      expect((await intents(s.payout.id))[0]).toMatchObject({
+        operationId: followUp.operationId,
+        resolution: null,
+      });
+      expect((await payoutNow(s.payout.id)).state).toBe('RELEASE_PENDING');
+      // an intent with an item is not examined again
+      await sweepAt(PAST_MARGIN * 2);
+      expect(await itemsOf(s.payout.id)).toHaveLength(1);
+    });
+
+    test('an answered call with no Commerce step is applied from the record under the job actor', async () => {
+      const s = await held();
+      const followUp = followUpOf(await release(s.payout.id));
+      fake.scripts.createPayout.script(released('SUCCEEDED', 8_700n));
+      await sendDirectly(s, followUp.operationId);
+      expect((await payoutNow(s.payout.id)).state).toBe('RELEASE_PENDING');
+      world.recorded.length = 0;
+
+      const summary = await sweepAt(PAST_MARGIN);
+      expect(summary.outcomes.payout_applied).toBeGreaterThanOrEqual(1);
+      expect(fake.scripts.createPayout.callCount).toBe(1);
+      expect((await payoutNow(s.payout.id)).state).toBe('RELEASED');
+      expect((await intents(s.payout.id))[0]).toMatchObject({ resolution: 'APPLIED' });
+      expect(world.recorded.at(-1)?.actor).toEqual({
+        type: 'system',
+        id: COMMERCE_SYSTEM_ACTORS['commerce.reconcile-payments'],
+      });
+      expect(await itemsOf(s.payout.id)).toEqual([]);
+    });
+
+    test('a call still PENDING past the margin goes to a person; the intent stays open', async () => {
+      const s = await held();
+      const followUp = followUpOf(await release(s.payout.id));
+      fake.scripts.createPayout.script(
+        succeed({
+          status: 'PENDING',
+          providerReference: `po_${randomUUID().slice(0, 8)}`,
+          amount: null,
+          occurredAt: PROVIDER_TIME,
+        }),
+      );
+      expect(await app.payoutCalls.advance(followUp)).toEqual({
+        kind: 'WAITING',
+        reason: 'PENDING',
+      });
+      const summary = await sweepAt(PAST_MARGIN);
+      expect(summary.outcomes.payout_item_provider_outcome_unknown).toBeGreaterThanOrEqual(1);
+      expect((await itemsOf(s.payout.id)).map((item) => item.kind)).toEqual([
+        'PROVIDER_OUTCOME_UNKNOWN',
+      ]);
+      expect((await intents(s.payout.id))[0]).toMatchObject({ resolution: null });
+      expect((await payoutNow(s.payout.id)).state).toBe('RELEASE_PENDING');
+      expect(fake.scripts.createPayout.callCount).toBe(1);
+    });
+
+    test('with no provider composed the sweep still runs: it reads only the call record', async () => {
+      const s = await held();
+      await release(s.payout.id);
+      const without = composeFor(db(), world, undefined);
+      const summary = await without.jobs.reconcilePayments({
+        now: new Date(world.now.getTime() + PAST_MARGIN),
+        batch: 1000,
+      });
+      expect(summary.outcomes.payout_item_provider_call_not_sent).toBeGreaterThanOrEqual(1);
+      expect((await itemsOf(s.payout.id)).map((item) => item.kind)).toEqual([
+        'PROVIDER_CALL_NOT_SENT',
+      ]);
+    });
+  });
 });
