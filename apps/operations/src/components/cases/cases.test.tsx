@@ -360,6 +360,26 @@ describe('the case as answered (D-1, D-7)', () => {
     expect(markupOf(<CaseDetails view={base} userId={ME} />).markup).not.toContain('claim-link');
   });
 
+  it('links a COMPLAINT case to its complaint workbench, a route and no call (FIX-OPSW-009 Part 2 D-18)', () => {
+    const complaintId = '0c1d2e3f-4a5b-4c6d-8e7f-000000910101';
+    const base = viewOf('OPEN');
+    const view: OpsCaseViewResponse = {
+      ...base,
+      case: {
+        ...base.case,
+        case_kind: 'COMPLAINT_CLAIM',
+        subject_type: 'COMPLAINT',
+        subject_id: complaintId,
+      },
+    };
+    expect(markupOf(<CaseDetails view={view} userId={ME} />).markup).toContain(
+      `<a data-testid="complaint-link" href="/ops/complaints/${complaintId}">Open the complaint workbench</a>`,
+    );
+    expect(markupOf(<CaseDetails view={base} userId={ME} />).markup).not.toContain(
+      'complaint-link',
+    );
+  });
+
   it('says that the work moves cannot be recorded yet in the states they would apply (G-OPSW-010-1)', () => {
     expect(markupOf(<CaseDetails view={viewOf('IN_PROGRESS', ME)} userId={ME} />).markup).toContain(
       'data-testid="no-work-moves"',

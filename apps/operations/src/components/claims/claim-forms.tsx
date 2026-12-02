@@ -79,6 +79,7 @@ export function ClaimCommand<T>({
   send,
   done,
   children,
+  reports = CLAIM_REPORTS,
 }: {
   readonly context: Pick<ClaimContext, 'onDone' | 'onNotice' | 'onBlock' | 'onRefetch'>;
   readonly id: string;
@@ -90,8 +91,10 @@ export function ClaimCommand<T>({
   readonly send: () => Promise<ClaimResult<T>>;
   readonly done: (data: T) => string;
   readonly children?: ReactNode;
+  /** The section 15 names reported; the claim names unless a complaint or incident screen says. */
+  readonly reports?: ActionReportNames;
 }) {
-  const action = useAction<ClaimRefusal>(CLAIM_REPORTS);
+  const action = useAction<ClaimRefusal>(reports);
   const onRefusal = useClaimRefusalHandler(context);
   return (
     <ActionPanel
