@@ -533,13 +533,14 @@ describe('FIX-ID-004 Customer & Identity events against a real PostgreSQL', () =
         );
         if (Number(r.rows[0]?.n) > 0) hits.push(t);
       }
-      const audit = await tx.query<{ n: string }>(
-        "SELECT count(*) AS n FROM platform.audit_events a WHERE a::text LIKE '%' || $1 || '%'",
-        [reference],
-      );
-      return { hits, audit: Number(audit.rows[0]?.n) };
+      return hits;
     });
-    expect(found).toEqual({ hits: [], audit: 0 });
+    expect(found).toEqual([]);
+    const audits = await readAuditEvents(db(), {
+      actorId: referred.userId,
+    });
+    expect(audits.length).toBeGreaterThan(0);
+    expect(JSON.stringify(audits)).not.toContain(reference);
     // a value of the wrong shape never fails or changes a sign-up
     for (const bad of [
       '',
