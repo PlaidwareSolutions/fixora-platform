@@ -38,7 +38,7 @@ A homeowner, an arrived technician, and the person running the interim fallback.
 - The slice passes only if automation failure reaches a person (specification section 17).
 - A technician-confirmed finding is shown apart from the AI hypothesis throughout.
 - The run uses test data and no real customer, technician or location data.
-- No price, payment or amount appears anywhere in the run.
+- No payment appears, and no amount other than the technician's scope price, which is test data (amended 2026-12-01, G-VS-005-1, adopted provisionally by the lead under the owner's standing rule of 2026-12-01 to take the recommended option: OD-SVC-006-02 option B, applied by FIX-TECH-021, refuses an unpriced scope; earlier text: "No price, payment or amount appears anywhere in the run.").
 
 ## Policy Decisions
 

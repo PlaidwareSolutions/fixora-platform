@@ -18,6 +18,7 @@ import type {
 import type { ExperimentState, ProjectionState } from '../../domain/value-objects/vocabulary.js';
 import { experimentRepository } from './experiment-repository.js';
 import { projectionRepository } from './projection-repository.js';
+import { testChange } from '../../domain/state-machines/minted.test-support.js';
 
 /**
  * Shared support of the Intelligence schema and repository suites (the repository test pattern of
@@ -93,7 +94,10 @@ export const NEEDLE_CASE = '7e3a0c11-5d1f-4c6b-9a2e-00000000ca5e';
 export const at = new Date('2026-12-01T12:00:00.000Z');
 export const later = (minutes: number): Date => new Date(at.getTime() + minutes * 60_000);
 
-/** A projection moved to `state` through the repository (two saves at most). */
+/**
+ * A projection moved to `state` through the repository (two saves at most): a persistence probe,
+ * minted by hand (FIX-INT-003 D-2), not a legal move.
+ */
 export async function projectionIn(
   tx: Transaction,
   state: ProjectionState,
@@ -102,11 +106,15 @@ export async function projectionIn(
     projectionKey: newCode('PROJECTION'),
   });
   if (state === 'PENDING') return created;
-  return projectionRepository.saveProjectionState(tx, {
-    id: created.id,
-    expectedVersion: created.version,
-    state,
-  });
+  return projectionRepository.saveProjectionState(
+    tx,
+    testChange({
+      id: created.id,
+      expectedVersion: created.version,
+      expectedState: created.state,
+      state,
+    }),
+  );
 }
 
 /** A draft experiment, or one moved to a state the gate admits. */
@@ -115,11 +123,15 @@ export async function experimentIn(tx: Transaction, state: ExperimentState): Pro
     experimentKey: newCode('EXPERIMENT'),
   });
   if (state === 'DRAFT') return created;
-  return experimentRepository.saveExperimentState(tx, {
-    id: created.id,
-    expectedVersion: created.version,
-    state,
-  });
+  return experimentRepository.saveExperimentState(
+    tx,
+    testChange({
+      id: created.id,
+      expectedVersion: created.version,
+      expectedState: created.state,
+      state,
+    }),
+  );
 }
 
 /**

@@ -383,6 +383,13 @@ Carried from earlier registers and relevant here (references only, section 3): O
 - **Question.** Intelligence owns experiments and deterministic assignment (outline A-4); Growth's `ExperimentVariant` was not built (FIX-GROW-001 D-4). Where is the list of an experiment's variants, and their split, recorded?
 - **Blocks.** FIX-INT-003 (the deterministic assignment rule) and the first founder-approved experiment (OD-W9-11). Not FIX-INT-001.
 - **Placeholder (fails closed).** An assignment stores an opaque variant code; no variant list or split is stored, and no experiment can run (OD-W9-11 A). FIX-INT-003's pure rule takes the variant list as its input; the storage of that list arrives by expand migration with the first approved experiment.
+- **Status (2026-12-01, FIX-INT-003).** Applied as the placeholder says: `assignmentFor` takes the variant list and split as an input and refuses `INTELLIGENCE_EXPERIMENT_VARIANTS_UNDECIDED` without one (plan D-9). When the list is stored, it is fixed per experiment version (a changed list is a new version), or the assignment of a subject could change within one version.
+
+### G-INT-003-1 How an experiment ends other than by pause (lead item; raised by the FIX-INT-003 plan, section 6)
+
+- **Question.** Section 5 draws `DRAFT -> RUNNING -> PAUSED -> COMPLETED` only. May a paused experiment resume, may a running one complete without a pause, and may a draft that will never run be closed? Likewise for projections: the only way out of `PENDING` is `completeBuild` (no abandoning or rebuilding a projection that never completed its first build).
+- **Blocks.** Nothing while OD-W9-11 A stands (no experiment can run). The first founder-approved experiment.
+- **Placeholder (fails closed).** The chain as drawn: a pause is final and leads only to `COMPLETED`; a draft stays `DRAFT`. No edge is added by engineering (the FIX-GROW-003 review M-2 lesson).
 
 ## 3. Carried from earlier registers (references only; each stays open where it is)
 
