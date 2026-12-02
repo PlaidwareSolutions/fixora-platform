@@ -91,6 +91,7 @@ import {
 import { createEventRedeliveries } from './composition/event-redeliveries.js';
 import { composeIntelligenceRoutes } from './composition/intelligence.js';
 import { createPlatformRecordReads } from './composition/platform-records.js';
+import { createLocalStatusNotifier } from '@fixora/platform-realtime';
 import { composeGrowthPorts } from './composition/growth.js';
 import {
   COMMERCE_DECIDED_VALUE_POLICIES,
@@ -723,6 +724,12 @@ export async function startApi(options: ApiBootstrapOptions): Promise<void> {
           // pool, no cross-domain call (ADR-0011 P1). No escalation reason exists until the owner
           // names the list (OD-OPS-002-01), so every escalation is refused
           operations: {
+            // FIX-OPSW-014 D-2, D-4: the queue and case streams exist only where this process has its
+            // stream settings; one process-local notifier (a change made in another process is seen
+            // at the next `sync`, G-OPSW-014-1)
+            ...(settings.stream === undefined
+              ? {}
+              : { stream: { notifier: createLocalStatusNotifier() } }),
             application: composeOperationsApplication({
               database,
               logger,

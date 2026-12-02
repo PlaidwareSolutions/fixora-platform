@@ -89,6 +89,9 @@ export const FORWARDED_OPERATION_IDS = Object.freeze([
   'startClaimRemediation',
   'closeClaim',
   'withdrawClaim',
+  // FIX-OPSW-014: the queue and case streams (Operations staff routes; passed through as they arrive)
+  'streamOpsQueueEvents',
+  'streamOpsCaseEvents',
   // FIX-OPSW-009 Part 2: the complaint and incident screens (Trust & Risk staff routes; the server decides)
   'listComplaints',
   'getComplaint',
@@ -106,6 +109,11 @@ export const FORWARDED_OPERATION_IDS = Object.freeze([
 /** Method and contract path of each forwarded operation, from the generated operation table. */
 export const FORWARDED_OPERATIONS: readonly ForwardedOperation[] = Object.freeze(
   FORWARDED_OPERATION_IDS.map((id) =>
-    Object.freeze({ method: OPERATIONS[id].method, path: OPERATIONS[id].path }),
+    Object.freeze({
+      method: OPERATIONS[id].method,
+      path: OPERATIONS[id].path,
+      // FIX-OPSW-014 D-11: the contract's own mark decides what is passed through as a stream
+      ...(OPERATIONS[id].stream ? { stream: true } : {}),
+    }),
   ),
 );

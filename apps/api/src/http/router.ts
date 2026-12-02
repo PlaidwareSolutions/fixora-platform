@@ -67,6 +67,13 @@ export interface RouteStream {
   readonly permission: PermissionDefinition;
   readonly resource: (request: ApiRequest) => StreamResource;
   readonly notifier: StatusNotifier;
+  /**
+   * What the permission is checked on (FIX-OPSW-014 D-1). `resource` (the default): the stream's own
+   * resource. `platform`: no resource, for a key that is declared with no resource type (a staff key
+   * held platform-wide, which the authoriser allows on no resource only); the stream still shows
+   * only its own resource's notices.
+   */
+  readonly scope?: 'resource' | 'platform';
 }
 
 /**
@@ -710,10 +717,16 @@ function defineStream(
       `defineRoute: a stream route is an authenticated GET under ${API_PREFIX} ending in /events, with no body, idempotency or version`,
     );
   }
+  // a JavaScript caller or an unsafe cast may pass anything
+  const scope: unknown = stream.scope;
+  if (scope !== undefined && scope !== 'resource' && scope !== 'platform') {
+    throw new TypeError('defineRoute: stream.scope is "resource" or "platform" when given');
+  }
   return Object.freeze({
     permission: stream.permission,
     resource: stream.resource,
     notifier: stream.notifier,
+    ...(stream.scope === undefined ? {} : { scope: stream.scope }),
   });
 }
 

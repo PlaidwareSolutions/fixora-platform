@@ -1,9 +1,14 @@
 'use client';
 
-import type { OpsCaseSummary, OpsQueueCasePageResponse } from '@fixora/api-client';
+import type {
+  OpsCaseSummary,
+  OpsQueueCasePageResponse,
+  StatusStreamEvent,
+  StreamingApiClient,
+} from '@fixora/api-client';
 import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 
 import { OPS_CASE_ASSIGN_PERMISSION, holdsAny } from '../../lib/access';
 import { useServices } from '../../lib/app-context';
@@ -26,6 +31,8 @@ import type { QueueRefusal } from '../../lib/queues/refusals';
 import { useQueueCases, useQueueDeps } from '../../lib/queues/use-queue-data';
 import { type ActionReportNames, useAction } from '../../lib/review/use-action';
 import { ShellContext, type ShellState, useShell } from '../../lib/shell-context';
+import { useLiveRefresh, useStreamOpener } from '../../lib/use-live-refresh';
+import { LiveStatus } from '../live-status';
 import { ConfirmButton } from '../review/confirm-button';
 import { shortRef, when } from '../review/labels';
 import { NotForRealData } from '../review/not-for-real-data';
@@ -293,6 +300,18 @@ function QueuePageForFilters({
 }) {
   const { state, refresh, busy, offline } = useQueueCases(queueId, filters);
   const deps = useQueueDeps();
+  // FIX-OPSW-014 D-8: the queue's stream, opened once the first read answered; it only reads again
+  const openQueueStream = useCallback(
+    (api: StreamingApiClient, onEvent: (event: StatusStreamEvent) => void) =>
+      api.openStatusStream('streamOpsQueueEvents', { params: { queueId }, onEvent }),
+    [queueId],
+  );
+  const live = useLiveRefresh({
+    open: useStreamOpener(deps?.api, openQueueStream, state.phase === 'ready'),
+    refresh,
+    busy,
+    route: '/ops/queues',
+  });
   const shell = useShell();
   const { reporter } = useServices();
   const [notice, setNotice] = useState<QueueRefusal | undefined>(undefined);
@@ -332,11 +351,13 @@ function QueuePageForFilters({
           onClick={() => {
             shell.retryAccess?.();
             refresh();
+            live.reconnect();
           }}
         >
           Refresh
         </button>
       </p>
+      <LiveStatus state={live.state} />
       {offline ? (
         <p className="notice" role="status" data-testid="offline">
           You are offline. Take is switched off; the queue is read again when you are back online.

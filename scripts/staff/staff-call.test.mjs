@@ -134,6 +134,9 @@ describe('what the script may call', () => {
       'revealUserContactDetails',
       'revealAuditEvent',
       'searchOperationalEntities',
+      // FIX-OPSW-014: a status stream is not a call with one answer; the script reads none
+      'streamOpsQueueEvents',
+      'streamOpsCaseEvents',
     ]);
     for (const operation of manage) {
       const expected = !CLOSED.has(operation.operationId);

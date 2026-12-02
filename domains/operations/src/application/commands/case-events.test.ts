@@ -51,7 +51,8 @@ const append = (input: Parameters<typeof outbox.append>[1]) => {
 };
 
 describe('FIX-OPS-004 D-8: the five case events', () => {
-  test('the five events are registered in the contracts', () => {
+  test('the eight published events (five case, three manual-action) are registered in the contracts', () => {
+    expect(OPERATIONS_PUBLISHED_EVENTS).toHaveLength(8);
     for (const e of OPERATIONS_PUBLISHED_EVENTS) {
       expect(
         contracts.registry.events.find((r) => r.eventType === e.eventType),
