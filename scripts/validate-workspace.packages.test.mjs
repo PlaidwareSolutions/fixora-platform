@@ -65,6 +65,8 @@ const CANONICAL_PACKAGES = [
   'platform/observability',
   'platform/outbox',
   'platform/payments',
+  // FIX-COM-006 Part 2 (ADR-0021): the Stripe Connect adapter of the payments ports
+  'platform/payments-stripe',
   'platform/policy',
   'platform/queues',
   'platform/realtime',

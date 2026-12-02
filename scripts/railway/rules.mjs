@@ -244,6 +244,9 @@ export const SECTION_SOURCES = Object.freeze({
   emailProviderSection: 'platform/notifications/src/resend/config.ts',
   // FIX-ENG-007 (plan D-12): the promotional delivery mode, off unless set; never in a manifest yet
   engagementPromotionalSection: 'apps/worker/src/engagement-promotional-config.ts',
+  // FIX-COM-006 Part 2 (plan P2-D9): composed by fixora-api (the ports, the webhook and the
+  // publishable key) and fixora-worker (the ports only)
+  paymentsSection: 'platform/payments-stripe/src/config.ts',
 });
 
 /**
@@ -269,6 +272,18 @@ export const SEALED_SELECTORS = Object.freeze([
     key: 'EMAIL_PROVIDER',
     value: 'resend',
     names: Object.freeze(['EMAIL_PROVIDER_SECRET', 'EMAIL_PROVIDER_WEBHOOK_SECRET']),
+  }),
+  // FIX-COM-006 Part 2 (plan P2-D9): with PAYMENT_PROVIDER=stripe the API seals the server key, the
+  // webhook secret and the publishable key, the worker the server key and the publishable key (set
+  // there by the owner; the worker reads only the server key); with unselected they may be absent
+  Object.freeze({
+    key: 'PAYMENT_PROVIDER',
+    value: 'stripe',
+    names: Object.freeze([
+      'PAYMENT_PROVIDER_SECRET',
+      'PAYMENT_WEBHOOK_SECRET',
+      'PAYMENT_PUBLISHABLE_KEY',
+    ]),
   }),
   // FIX-DIAG-009 (plan D-15, security review M5): only with processing switched on does the AI
   // worker read storage, so only then are the two R2 credentials required live, and only those two
@@ -1454,6 +1469,8 @@ export const PRODUCTION_ADAPTERS_OFF = Object.freeze({
   DIAGNOSIS_AI_PROVIDER: 'none',
   DIAGNOSIS_PROCESSING: 'off',
   FULFILLMENT_MATCHING_ENABLED: 'false',
+  // FIX-COM-006 Part 2: no payment provider in Production (OD-W6-09: no live key until Wave 11)
+  PAYMENT_PROVIDER: 'unselected',
 });
 
 /**

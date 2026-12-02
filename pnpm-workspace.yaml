@@ -39,6 +39,9 @@ saveExact: true
 # (@axe-core/playwright, tests/e2e and, from FIX-OPSW-005, apps/operations/e2e: the axe checks
 # FIX-OPSW-001 required before the first data screen) and the identity provider's browser SDK
 # (@stytch/vanilla-js, behind @fixora/auth-client's one adapter module only; OD-HO-001-04).
+# FIX-COM-006 Part 2 (ADR-0021 SC-1) adds the Stripe server SDK (stripe), behind
+# @fixora/platform-payments-stripe (platform/payments-stripe) only, governed by
+# ARCH_VENDOR_SDK_SINGLE_MODULE. Pinned exactly; it has no dependencies and no install script.
 catalogMode: strict
 catalog:
   '@eslint/js': 10.0.1
@@ -61,6 +64,7 @@ catalog:
   pg: 8.23.0
   react: 19.3.0
   react-dom: 19.3.0
+  stripe: 23.1.0
   typescript: 6.0.3
   typescript-eslint: 8.70.1
   vitest: 4.1.11
