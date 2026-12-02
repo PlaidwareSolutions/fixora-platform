@@ -323,6 +323,28 @@ describe('FIX-GROW-002: the Growth staff routes', () => {
       `/lifecycle-states/${randomUUID()}`,
     );
     expect(lifecycle.status).toBe(404);
+
+    // FIX-MGMT-010 D-2: the two staff lists
+    const listed = await call(drafter, 'listCampaigns', 'GET', '/campaigns?limit=1');
+    expect(listed.status).toBe(200);
+    const page = (listed.body as { data: { campaigns: { id: string }[]; next_after: unknown } })
+      .data;
+    expect(page.campaigns).toHaveLength(1);
+    expect(JSON.stringify(page)).not.toContain('user_id');
+    const audiences = await call(drafter, 'listAudiences', 'GET', '/audiences');
+    expect(audiences.status).toBe(200);
+    expect(
+      (audiences.body as { data: { audiences: { in_use: boolean }[] } }).data.audiences.some(
+        (a) => a.in_use,
+      ),
+    ).toBe(true);
+    for (const path of ['/campaigns?limit=0', '/campaigns?state=DRAFT', '/audiences?after=x']) {
+      const refused = await call(drafter, 'listCampaigns', 'GET', path);
+      expect(refused.status, path).toBe(400);
+      expect((refused.body as { error: { code: string } }).error.code).toBe(
+        'GROWTH_REQUEST_INVALID',
+      );
+    }
   });
 
   test('an idempotent replay returns the stored answer and creates one campaign', async () => {
@@ -351,6 +373,8 @@ describe('FIX-GROW-002: the Growth staff routes', () => {
         '/campaigns',
         { campaign_type: 'SEASONAL_MAINTENANCE_REMINDER', display_name: 'x', reason: REASON },
       ],
+      ['listCampaigns', 'GET', '/campaigns', undefined],
+      ['listAudiences', 'GET', '/audiences', undefined],
       ['getCampaign', 'GET', `/campaigns/${id}`, undefined],
       [
         'createCampaignVersion',
