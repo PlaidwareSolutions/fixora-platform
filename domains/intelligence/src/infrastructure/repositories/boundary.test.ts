@@ -3,7 +3,11 @@ import { fileURLToPath } from 'node:url';
 
 import { describe, expect, test } from 'vitest';
 
-import { boundaryFindings, importFindings } from './boundary-scan.test-support.js';
+import {
+  boundaryFindings,
+  importFindings,
+  importFindingsFor,
+} from './boundary-scan.test-support.js';
 
 /**
  * Mechanical guards for the rules FIX-INT-001 asks later changes to keep (decision D-19; AC-4;
@@ -29,7 +33,23 @@ describe('FIX-INT-001 D-19: the source touches only the intelligence schema', ()
   });
 
   test('the sources import only own modules, the platform and node:crypto', () => {
-    for (const { name, text } of sources) expect(importFindings(text), name).toEqual([]);
+    for (const { name, text } of sources) expect(importFindingsFor(name, text), name).toEqual([]);
+  });
+
+  test('FIX-INT-002 D-13: only the application layer may import the audit writer, permissions and telemetry', () => {
+    const audit = "import { recordAuditEvent } from '@fixora/platform-audit';";
+    expect(importFindingsFor('application/commands/x.ts', audit)).toEqual([]);
+    expect(importFindingsFor('contracts/application.ts', audit)).toEqual([]);
+    expect(importFindingsFor('infrastructure/repositories/x.ts', audit)).toEqual([
+      '@fixora/platform-audit',
+    ]);
+    expect(importFindingsFor('domain/state-machines/x.ts', audit)).toEqual([
+      '@fixora/platform-audit',
+    ]);
+    expect(importFindingsFor('contracts/public.ts', audit)).toEqual(['@fixora/platform-audit']);
+    for (const other of ["import '@fixora/platform-outbox';", "import '@fixora/domain-growth';"]) {
+      expect(importFindingsFor('application/commands/x.ts', other)).not.toEqual([]);
+    }
   });
 
   test('the scan sees what it must: probes with a quoted identifier, a search_path change and a plain foreign table', () => {

@@ -11,8 +11,8 @@ Intelligence Platform domain module. Owning PostgreSQL schema: `intelligence`. S
 tables for the entities Wave 9 uses and `intelligence.aggregate_operations`. This package holds the
 aggregates, the domain-private repositories, the closed vocabularies and the stable errors, all
 tested against real PostgreSQL. `GeospatialCell`, `DemandForecast`, `SupplyForecast` and
-`FeatureProjection` are not built (OD-W9-16 A). There is no command, query, route, event, consumer
-or job yet. Those arrive with FIX-INT-002 (commands and queries) and FIX-INT-004 (events,
+`FeatureProjection` are not built (OD-W9-16 A). There was no command, query, route, event, consumer
+or job then. Those arrive with FIX-INT-002 (commands and queries) and FIX-INT-004 (events,
 consumers, jobs, the consent-withdrawal deletion and the erasure participant). The plan and its
 decision list are in `docs/implementation/FIX-INT-001-plan.md`.
 
@@ -20,6 +20,17 @@ decision list are in `docs/implementation/FIX-INT-001-plan.md`.
 `Projection` and `Experiment` machines as pure operations over transition tables, and invariants 1
 to 6 as pure rules with stable codes. The `Forecast` machine is not built (OD-W9-16 A). No
 migration, route, event or job. The plan is `docs/implementation/FIX-INT-003-plan.md`.
+
+**FIX-INT-002 (commands and queries).** `src/application/` holds `DefineMetric`,
+`RebuildProjection` and `RecordModelEvaluation` (a system command with no route) and the queries
+`GetMetric`, `GetGeoDensity`, `GetDashboardProjection` and `GetModelEvaluation`, composed by
+`composeIntelligenceApplication` in `src/contracts/application.ts` (the `./application` entry,
+importable only from `apps/`). The metric catalogue (OD-W9-13 A) is five event-count metrics in
+`src/domain/value-objects/metric-catalog.ts`, values only. Every count is withheld until the owner
+names the minimum group size (`MINIMUM_GROUP_SIZE` is `null`, OD-W9-15), and every evaluation write
+is refused until a consent reader is composed (OD-W9-14). `apps/api` serves six staff routes under
+`/api/v1/manage/analytics`, held by `platform_admin` only. No event, consumer or job (FIX-INT-004).
+The plan is `docs/implementation/FIX-INT-002-plan.md`.
 
 ## State machines
 
@@ -88,8 +99,12 @@ migration, route, event or job. The plan is `docs/implementation/FIX-INT-003-pla
 
 - The public surface is the exports map only. `@fixora/domain-intelligence` resolves to
   `src/contracts/public.ts` (the closed vocabularies), and `@fixora/domain-intelligence/events`
-  resolves to `src/contracts/events.ts` (empty until FIX-INT-004). The `domain/`, `application/`
-  and `infrastructure/` layers are internal and cannot be imported by another package.
+  resolves to `src/contracts/events.ts` (empty until FIX-INT-004). `@fixora/domain-intelligence/application`
+  resolves to `src/contracts/application.ts`, the composition root `apps/` alone imports. The
+  `domain/`, `application/` and `infrastructure/` layers are internal and cannot be imported by
+  another package.
+- The application layer may also import `platform-audit`, `platform-auth` and
+  `platform-observability`; `boundary.test.ts` holds that list.
 - No dependency on another domain package. The repositories take the caller's `Transaction`.
   `boundary.test.ts` scans the SQL text and imports.
 - Other domains never write the `intelligence` schema, and this domain never writes theirs.
@@ -101,5 +116,6 @@ migration, route, event or job. The plan is `docs/implementation/FIX-INT-003-pla
   - checks and errors
   - the static column scan and the boundary scan
   - retention and transaction checks
-- `pnpm test:integration` runs the schema, projection, metric, experiment and evaluation suites.
+- `pnpm test:integration` runs the schema, projection, metric, experiment and evaluation suites,
+  and the application suite (`src/application/commands/application.integration.test.ts`).
   Set `DATABASE_URL` to the dedicated test database first.
