@@ -167,3 +167,47 @@ An independent review of `57625c6a7` found two major and five minor problems. Ea
 | MINOR-5 | The request page's "Payment for this work" link showed in production | `PaymentLink` renders nothing unless `paymentWordingShown` | U `payment-view.test.tsx` "MINOR-5 ..." |
 | MINOR-6 | Requirement invariant 5 ("wording is server data") contradicted by client-held copy; the plan said "None found" | Section 5 C-1 and H-4: handed to the lead with OD-W6-12; not resolved here | (record only) |
 | MINOR-7 | After capture "Held on your card" showed beside "Charged" | The hold is shown only while no charge exists | U `payment-view.test.tsx` "MINOR-7 ..." |
+
+## 9. Part 2 plan (2026-12-02): the provider's card entry (hand-off H-2)
+
+**Tier: HIGH** (a payment surface, a contract field, a content security policy change, a vendor browser library). Independent review and security review before merge.
+
+**What changed since Part 1:** H-1 is on `main` (`POST /api/v1/payments/{paymentId}/payment-entry`, `preparePaymentEntry`, G-COM-002-1) and so is the Stripe adapter (FIX-COM-006 Part 2, ADR-0021; `PAYMENT_PROVIDER` stays `unselected` in every manifest until Commerce's switch-on change). Lead decision 2026-12-02: the API serves the publishable key, homeowner-web holds no Stripe variable, and "the exact field on the card-entry answer lands with the switch-on change or FIX-HO-013". The Commerce lane agreed on 2026-12-02 that this change adds that field.
+
+### 9.1 Decisions
+
+| # | Decision | Chosen | Rejected |
+| --- | --- | --- | --- |
+| P2-1 | **Where the browser key comes from** | `PaymentEntry.client_key` (string or null) on the `preparePaymentEntry` answer: the provider's public browser key for `PROVIDER_HOSTED_FIELDS`, null for a hosted page and whenever the composition gives none (the scripted provider of the test suites). It reaches Commerce only as a composition value (`entryClientKey`, from `PaymentComposition.publishableKey`); Commerce stores, logs and audits nothing of it. It is not a secret (ADR-0021 SC-10), and the secret key and the webhook secret are never answered | A homeowner-web variable (lead decision); a separate configuration route (a second request and a second place the key is served) |
+| P2-2 | **Which entry a page offers** | Production: `unavailable`, as today, and no request is made (OD-W6-09: test mode only until Wave 11). Development and staging: when the person opens card entry the page asks the server (`preparePaymentEntry`); a readable hosted-fields answer with a key opens the **`provider`** kind; `COMMERCE_PROVIDER_NOT_CONFIGURED` falls back to the `fixture` in development only and says card entry is not available in staging; every other answer is shown as what it is (step-up, refused, not available, offline, try again) and opens nothing | Choosing by `PUBLIC_APP_ENV` alone (the deployed Development environment is `development` and gets a real provider at switch-on; the fixture's reference would be refused there); a new homeowner-web variable |
+| P2-3 | **The `provider` kind** (`lib/payment/entry.ts`, the one web-client module `ARCH_VENDOR_SDK_SINGLE_MODULE` lets name the vendor) | Loads the provider's browser library by a script element from the provider's own origin (never bundled, no package added), opens it with `client_key` and `provider_account` (direct charges: the payee's account), mounts the provider's own fields (iframes of the provider) with `handle`, and on "Use this card" asks the library to confirm the set-up. Fixora receives back only the provider's opaque payment-method reference, which is the `payment_method_reference` of the existing `authorizePayment` send (Part 1 D-8, D-9 unchanged: one key per payment, version and reference; kept in memory only). A library error, a set-up that is not `succeeded`, or an unreadable answer sends nothing and says so; the provider's own message is not shown (it is the provider's words, and the fields show their own validation inside the provider's frame) | A Fixora card form; reading the provider's error text into the page or a report |
+| P2-4 | **Hosted page (`PROVIDER_HOSTED_PAGE`)** | Not opened: the adapter answers hosted fields only (ADR-0021), so a hosted-page answer is treated as "card entry is not available" and nothing navigates. Recorded as hand-off H-8 for the day a provider answers one (the return handling of D-7 is already in place) | Navigating to an address from an answer with no allow-list (an open redirect risk for no present use) |
+| P2-5 | **The entry's lifetime** | The handle lives in the mounted component's memory only; closing card entry destroys the fields; an entry past `valid_until`, or one the library refuses, is replaced by a new request when the person opens card entry again (every request is a new entry, G-COM-002-1 D-5). Nothing of the answer is stored, logged or reported (the source scan covers it) | Keeping the handle across mounts |
+| P2-6 | **Recent sign-in** | `preparePaymentEntry` needs a recent sign-in as the authorization does. A stale sign-in answer shows the existing step-up section with wording for this step; after signing in the person opens card entry again (nothing was entered yet) | A silent retry |
+| P2-7 | **Content security policy** | The provider's origins are added only on `/service/:id/payment`, and never in production: `script-src https://js.stripe.com https://*.js.stripe.com`, `frame-src https://js.stripe.com https://*.js.stripe.com https://hooks.stripe.com`, `connect-src https://api.stripe.com`. They are exported by `lib/payment/entry.ts` (`paymentEntryOrigins`) and merged in `proxy.ts`; `security-headers.ts` still names no vendor. The list is recorded in ADR-0021 as a dated note (requirement invariant 4: "only as the provider ADR states") | Origins on every page; the address-lookup origin (not used: the fields ask for a card only) |
+| P2-8 | **Wording** | Placeholder, client-held and not for release, as Part 1 (C-1, H-4, OD-W6-12) | New server wording (no Commerce read serves any) |
+
+### 9.2 Not decided here (fail closed)
+
+- **AC-1 stays open.** A real test-mode round trip needs `PAYMENT_PROVIDER=stripe` in an environment (Commerce's switch-on change, after the owner's webhook endpoint and secret) and a payee with a recorded provider reference. The browser proof here is against a stand-in for the provider's library, so the requirement stays IN PROGRESS and is not marked DONE by this change.
+- **The library's address** (`https://js.stripe.com/v3/`) and its set-up confirmation call are written against the provider's published interface and are unverified against the live library until the staging smoke (this build environment cannot reach the provider). Recorded as G-HO-013-P2-1.
+- **A bank challenge that leaves the page** (a redirect during confirmation): the return lands on this page and is D-7's refetch; the entered method is not read from the address, so the person enters the card again. Recorded as G-HO-013-P2-2.
+
+### 9.3 Files
+
+| Area | Files |
+| --- | --- |
+| Contract | `contracts/api/openapi.yaml` (`PaymentEntry.client_key`), generated contract and client types |
+| Commerce | `domains/commerce/src/application/commands/payment-entry.ts`, `contracts/application.ts` (`entryClientKey`), tests |
+| API | `apps/api/src/bootstrap.ts` (passes the composition's key), route and matrix tests |
+| Homeowner | `lib/payment/entry.ts`, `lib/payment/entry-request.ts` (the read of the answer and the send), `components/payment/payment-entry.tsx`, `payment-screen.tsx`, `payment-view.tsx`, `proxy.ts`, tests and the source scan |
+| Browser tests | `tests/e2e/src/specs/ho-013-payment-states.spec.ts` (the provider kind against a stand-in library; the fixture fallback; the policy header on the payment page only) |
+| Records | ADR-0021 note (browser origins), this plan, the requirement's notes |
+
+### 9.4 Tests (each key rule broken once by hand)
+
+- The key is answered only for hosted fields and only from the composition; never the secret key (Commerce unit and integration; API route test).
+- The page asks the server before opening any entry; production asks nothing (unit; browser).
+- Only the provider's reference leaves card entry; a failed or unfinished set-up sends nothing (unit; browser, with the traffic inspected for card data as AC-5).
+- The provider's origins are on the payment page only and never in production (unit on `proxy`/headers; browser).
+- The vendor is named in `entry.ts` only (`ARCH_VENDOR_SDK_SINGLE_MODULE`).
