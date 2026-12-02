@@ -33,12 +33,19 @@ const CORS = {
   'access-control-allow-headers': '*',
   'access-control-allow-methods': 'GET,POST,OPTIONS',
 };
-const MONEY =
-  /\$|\bprice|\bamount|\bcost|\bestimate|\bquote|\bpay(ment|ing)?\b|\bfee\b|\bcharge|USD|125/i;
 const PRICE = {
   total: { amount_minor: 12500, currency: 'USD' },
   lines: [{ kind: 'LABOR', amount: { amount_minor: 12500, currency: 'USD' } }],
 };
+/** FIX-HO-022: the proposed version's price (labor and materials), and the change the server states. */
+const PROPOSED_PRICE = {
+  total: { amount_minor: 16050, currency: 'USD' },
+  lines: [
+    { kind: 'LABOR', amount: { amount_minor: 12500, currency: 'USD' } },
+    { kind: 'MATERIALS', amount: { amount_minor: 3550, currency: 'USD' } },
+  ],
+};
+const PRICE_CHANGE = { amount_minor: 3550, currency: 'USD' };
 
 interface Stub {
   requestState: string;
@@ -47,6 +54,8 @@ interface Stub {
   canApprove: boolean;
   canReject: boolean;
   priced: boolean;
+  /** FIX-HO-022: the change the server states beside two prices (a wrong one makes the body unreadable). */
+  priceChange: { amount_minor: number; currency: string };
   statusWorkOrder: string;
   /** What the next decision POST answers: a status and an error code, or `abort` (no answer). */
   decision: { status: number; code?: string } | 'abort';
@@ -84,6 +93,7 @@ async function install(page: Page, over: Partial<Stub> = {}): Promise<Stub> {
     canApprove: true,
     canReject: true,
     priced: false,
+    priceChange: PRICE_CHANGE,
     statusWorkOrder: WO,
     decision: { status: 200 },
     sent: [],
@@ -134,8 +144,8 @@ async function install(page: Page, over: Partial<Stub> = {}): Promise<Stub> {
                 proposed_scope_version_id: stub.pending.proposedId,
                 proposed_work_description: stub.pending.proposedText,
                 base_price: stub.priced ? PRICE : null,
-                proposed_price: stub.priced ? PRICE : null,
-                price_change: stub.priced ? { amount_minor: 0, currency: 'USD' } : null,
+                proposed_price: stub.priced ? PROPOSED_PRICE : null,
+                price_change: stub.priced ? stub.priceChange : null,
               },
         last_decision: null,
         can_approve_scope_change: stub.pending !== null && stub.canApprove,
@@ -225,19 +235,74 @@ test('invariant 4: a stale proposal (SERVICE_SCOPE_VERSION_STALE) re-reads, show
   await checkAccessibility();
 });
 
-test('D-6: a priced approval status shows no amount anywhere; the answer wording is marked not for release', async ({
+test('FIX-HO-022 D-4, D-5 (gap G-P2a-2): a priced change shows both prices and the change between them, and the change again before an approval is sent', async ({
   page,
   signInAs,
   checkAccessibility,
 }) => {
   await signInAs('homeowner');
-  await install(page, { priced: true });
+  const stub = await install(page, { priced: true });
   await openChange(page);
-  await expect(page.getByTestId('change-approve')).toBeVisible();
+  await expect(page.getByTestId('change-base-price-total')).toHaveText('$125.00');
+  await expect(page.getByTestId('change-proposed-price-labor')).toHaveText('$125.00');
+  await expect(page.getByTestId('change-proposed-price-materials')).toHaveText('$35.50');
+  await expect(page.getByTestId('change-proposed-price-total')).toHaveText('$160.50');
+  await expect(page.getByTestId('change-price-change')).toHaveText(
+    'Approving this change raises the total by $35.50.',
+  );
   await expect(page.getByTestId('not-for-release')).toHaveText(
     'Placeholder text, not for release.',
   );
-  await expect(page.locator('main')).not.toContainText(MONEY);
+  await checkAccessibility();
+  // a decline says no amount again; an approval repeats the change before anything is sent
+  await page.getByTestId('change-reject').click();
+  await expect(page.getByTestId('change-confirm')).toHaveAttribute('data-answer', 'reject');
+  await expect(page.getByTestId('confirm-price-change')).toHaveCount(0);
+  await page.getByTestId('change-confirm-back').click();
+  await page.getByTestId('change-approve').click();
+  await expect(page.getByTestId('confirm-price-change')).toHaveText(
+    'Approving this change raises the total by $35.50.',
+  );
+  expect(stub.sent).toHaveLength(0);
+  await checkAccessibility();
+  await page.getByTestId('change-confirm-send').click();
+  await expect(page.getByTestId('change-outcome')).toBeVisible();
+  // the answer carries no amount: exactly the two fields the contract names
+  expect(stub.sent[0]?.body).toEqual({ expected_version: 2, proposed_scope_version_id: V2 });
+});
+
+test('FIX-HO-022 D-6: a reader the server sends no price to is told so; no amount is shown', async ({
+  page,
+  signInAs,
+  checkAccessibility,
+}) => {
+  await signInAs('homeowner');
+  await install(page, { canApprove: false, canReject: false });
+  await openChange(page);
+  await expect(page.getByTestId('change-base-no-price')).toHaveText(
+    'No price is shown to you here for this scope.',
+  );
+  await expect(page.getByTestId('change-proposed-no-price')).toBeVisible();
+  await expect(page.getByTestId('change-price-change')).toHaveAttribute(
+    'data-direction',
+    'unknown',
+  );
+  await expect(page.locator('main')).not.toContainText(/\$|USD/);
+  await checkAccessibility();
+});
+
+test('FIX-HO-022 D-2: a change that does not agree with the two prices beside it makes the page unreadable: no words, no price, no answer', async ({
+  page,
+  signInAs,
+  checkAccessibility,
+}) => {
+  await signInAs('homeowner');
+  await install(page, { priced: true, priceChange: { amount_minor: 3500, currency: 'USD' } });
+  await openChange(page);
+  await expect(page.getByTestId('change-unreadable')).toBeVisible();
+  await expect(page.getByTestId('change-proposed-text')).toHaveCount(0);
+  await expect(page.getByTestId('change-approve')).toHaveCount(0);
+  await expect(page.locator('main')).not.toContainText(/\$|USD/);
   await checkAccessibility();
 });
 

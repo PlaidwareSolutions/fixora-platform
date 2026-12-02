@@ -51,7 +51,7 @@ The catalog has 227 rows, 23 in Wave 5: FIX-SVC (5), FIX-RISK-007 (1), FIX-VS-00
 | 21 | `FIX-TECH-019` | Accessibility and field observability | FIX-TECH-007, FIX-TECH-008, FIX-TECH-009, FIX-TECH-010, FIX-TECH-011, FIX-TECH-012, FIX-TECH-014, FIX-TECH-015, FIX-TECH-016, FIX-TECH-017, FIX-TECH-018, FIX-OBS-002, OD-W5-16 |
 | 22 | `FIX-TECH-022` | Technician: record a work task (owner decision 2026-12-02, gap G-P2a-1) | FIX-TECH-008, FIX-TECH-009, FIX-TECH-011, FIX-TECH-016, FIX-SVC-002, FIX-SVC-003, FIX-SVC-004, FIX-SVC-005 |
 | 23 | `FIX-VS-005` | Service execution end-to-end Vertical Slice | FIX-SVC-001, FIX-SVC-002, FIX-SVC-003, FIX-SVC-004, FIX-SVC-005, FIX-TECH-007, FIX-TECH-008, FIX-TECH-010, FIX-TECH-011, FIX-TECH-012, FIX-TECH-016, FIX-TECH-017, FIX-TECH-022, FIX-HO-011, FIX-VS-004, OD-W5-02 |
-| 24 | `FIX-VS-006` | Scope change approval end-to-end Vertical Slice | FIX-VS-005, FIX-TECH-009, FIX-HO-012, OD-W5-02 |
+| 24 | `FIX-VS-006` | Scope change approval end-to-end Vertical Slice | FIX-VS-005, FIX-TECH-009, FIX-HO-012, FIX-HO-022 (Wave 6, for Part 2b; owner decision 2026-12-02 on gap G-P2a-2), OD-W5-02 |
 
 ## Notes on the order
 

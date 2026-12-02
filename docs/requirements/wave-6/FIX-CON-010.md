@@ -2,7 +2,7 @@
 
 **Status:** IN PROGRESS
 **Wave:** 6 - Commerce  
-**Sequence:** 14 of 15 (approved 2026-11-23; see `docs/execution/wave-6/execution-sequence.md`); moved out of Wave 3 by correction W3-C3 (founder round 8, 2026-11-08)  
+**Sequence:** 15 of 16 (approved 2026-11-23; see `docs/execution/wave-6/execution-sequence.md`); moved out of Wave 3 by correction W3-C3 (founder round 8, 2026-11-08)  
 **Priority:** P1  
 **Owner:** platform  
 **Participating domains:** Later domains through the API  

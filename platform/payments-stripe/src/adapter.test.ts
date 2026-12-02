@@ -689,7 +689,7 @@ describe('status reads (SC-7; ADR-0019 PC-5)', () => {
       }),
     ]);
     const answer = await p.gateway.getPaymentStatus(
-      { subject: 'AUTHORIZATION', operationId: OP, accountReference: ACCOUNT } as never,
+      { subject: 'AUTHORIZATION', operationId: OP, accountReference: ACCOUNT },
       CONTEXT,
     );
     expect(only(p.sent)).toMatchObject({
@@ -710,7 +710,7 @@ describe('status reads (SC-7; ADR-0019 PC-5)', () => {
             subject: 'AUTHORIZATION',
             operationId: "x' OR metadata['a']:'b",
             accountReference: ACCOUNT,
-          } as never,
+          },
           CONTEXT,
         ),
       ),
@@ -722,7 +722,7 @@ describe('status reads (SC-7; ADR-0019 PC-5)', () => {
     const p = ports([ok({ object: 'search_result', data: [] })]);
     expect(
       await p.gateway.getPaymentStatus(
-        { subject: 'AUTHORIZATION', operationId: OP, accountReference: ACCOUNT } as never,
+        { subject: 'AUTHORIZATION', operationId: OP, accountReference: ACCOUNT },
         CONTEXT,
       ),
     ).toEqual({ found: false });
@@ -743,13 +743,13 @@ describe('status reads (SC-7; ADR-0019 PC-5)', () => {
       ok({ object: 'list', data: [], has_more: false }),
     ]);
     const query = {
-      subject: 'REFUND',
+      subject: 'REFUND' as const,
       operationId: OP,
       accountReference: ACCOUNT,
       notBefore: claimed,
       paymentReference: `${ACCOUNT}/pi_Fx0000000001`,
     };
-    expect(await p.gateway.getPaymentStatus(query as never, CONTEXT)).toMatchObject({
+    expect(await p.gateway.getPaymentStatus(query, CONTEXT)).toMatchObject({
       found: true,
       subject: 'REFUND',
       status: 'SUCCEEDED',
@@ -762,7 +762,7 @@ describe('status reads (SC-7; ADR-0019 PC-5)', () => {
     });
     const { paymentReference: _unused, ...withoutPayment } = query;
     expect(_unused).toBeDefined();
-    expect(await p.gateway.getPaymentStatus(withoutPayment as never, CONTEXT)).toEqual({
+    expect(await p.gateway.getPaymentStatus(withoutPayment, CONTEXT)).toEqual({
       found: false,
     });
     expect(p.sent[1]?.query).toEqual({ limit: '100', 'created[gte]': since });
@@ -788,10 +788,7 @@ describe('status reads (SC-7; ADR-0019 PC-5)', () => {
     const payouts = ports([], { payouts: 'enabled' });
     expect(
       await failureCode(
-        payouts.payouts.getPayoutStatus(
-          { operationId: OP, accountReference: ACCOUNT } as never,
-          CONTEXT,
-        ),
+        payouts.payouts.getPayoutStatus({ operationId: OP, accountReference: ACCOUNT }, CONTEXT),
       ),
     ).toBe('PROVIDER_REJECTED');
     expect(p.sent).toHaveLength(0);
@@ -803,7 +800,7 @@ describe('status reads (SC-7; ADR-0019 PC-5)', () => {
     const p = ports([ok({ object: 'list', data: [], has_more: false })], { payouts: 'enabled' });
     expect(
       await p.payouts.getPayoutStatus(
-        { operationId: OP, accountReference: ACCOUNT, notBefore: claimed } as never,
+        { operationId: OP, accountReference: ACCOUNT, notBefore: claimed },
         CONTEXT,
       ),
     ).toEqual({ found: false });

@@ -598,3 +598,13 @@ Registered by `docs/implementation/FIX-DIAG-011-plan.md` (section 4). None chang
 - **Adopted by the lead under OD-W8-24 option A (2026-12-01); the founder is told, as the rule requires.**
 - **What.** Registering a model, prompt or rule version, proposing an AI rollout and approving one need a sign-in within 15 minutes (`registerModelVersion`, `registerPromptVersion`, `registerRuleVersion`, `proposeAiRollout`, `approveAiRollout`); a decline, which changes nothing, does not.
 - **Engineering recommendation.** As built. **Placeholder:** as built (the stricter rule).
+
+## 8. Raised at planning: FIX-MGMT-006 (feature flag management)
+
+Raised by `docs/implementation/FIX-MGMT-006-plan.md`. No founder value is set.
+
+### G-MGMT-006-1 Flag exposure is not shown (lead item; raised by the FIX-MGMT-006 plan, D-11)
+
+- **Question.** The requirement asks to show exposure "where FIX-OBS-002 telemetry provides it" (FIX-PLAT-007 F-12). No read of flag exposure exists: `resolveFlag` returns a `FlagResolution` a caller may record, but nothing records or serves it.
+- **Blocks.** Nothing. The screen says exposure is not shown yet.
+- **Placeholder (fails closed).** No number is shown or inferred. Closing it: a server read of recorded resolutions per flag (a later requirement), then a column on the screen.

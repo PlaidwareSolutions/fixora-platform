@@ -256,7 +256,7 @@ export async function main(argv: readonly string[], env: NodeJS.ProcessEnv): Pro
               subject: 'AUTHORIZATION',
               operationId: authorizeId,
               accountReference: account,
-            } as never,
+            },
             CONTEXT,
           );
           if (answer.found) return `found after about ${String(attempt * 10)} s`;
