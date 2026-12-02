@@ -23,6 +23,7 @@ disableIntegration
 evaluatePayoutEligibility
 executeOpsManualAction
 grantPartnerEntitlement
+grantPartnerEntitlementV2
 mapExternalIdentifier
 overrideEligibilityBlock
 placeRetentionHold
@@ -51,9 +52,11 @@ revealAuditEvent
 revealUserContactDetails
 reviseTechnicianSkills
 revokePartnerEntitlement
+revokePartnerEntitlementV2
 revokeRole
 rotateIntegrationCredential
 scheduleCampaign
+sendTestDelivery
 startCampaignRun
 suspendUser
 syncExternalCatalog

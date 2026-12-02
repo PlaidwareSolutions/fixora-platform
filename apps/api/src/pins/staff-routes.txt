@@ -81,6 +81,7 @@ getOpsCaseSlaStatus
 getOverrideHistory
 getPartner
 getPartnerEntitlements
+getPartnerEntitlementsV2
 getPaymentAsStaff
 getPayoutAsStaff
 getPolicyDecision
@@ -91,8 +92,10 @@ getSegment
 getUser
 getWaitlistDemand
 getWebhookDelivery
+getWebhookDeliveryV2
 getWorkOrderAsStaff
 grantPartnerEntitlement
+grantPartnerEntitlementV2
 grantPropertyAccess
 listAiRollouts
 listAiVersions
@@ -175,10 +178,12 @@ revealAuditEvent
 revealUserContactDetails
 reviseTechnicianSkills
 revokePartnerEntitlement
+revokePartnerEntitlementV2
 revokeRole
 rotateIntegrationCredential
 routeHeldCaseToReview
 scheduleCampaign
+sendTestDelivery
 startCampaignRun
 startClaimRemediation
 startComplaintInvestigation

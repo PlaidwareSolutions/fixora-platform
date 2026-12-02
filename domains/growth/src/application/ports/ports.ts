@@ -115,3 +115,25 @@ export interface GrowthPorts {
   readonly frequency: FrequencyPolicyPort;
   readonly staffGrants: CampaignStaffGrants;
 }
+
+/** One person a run may consider: a user and the property the reminder would be about. */
+export interface AudienceCandidate {
+  readonly userId: string;
+  readonly propertyId: string | null;
+}
+
+/**
+ * `AudienceCandidates` (FIX-GROW-004 plan D-9): the people with a property in a service region, a
+ * page at a time after a cursor (`null` for the first page; the answer's `next` is `null` on the
+ * last). Declared in TypeScript ONLY: no provider operation exists (Home Intelligence lists no
+ * properties by region; hand-off H-3), so it is not in the manifest and no composition on `main`
+ * passes one. Without it the audience job selects nobody and pauses the run
+ * (`AUDIENCE_SOURCE_UNAVAILABLE`).
+ */
+export interface AudienceCandidatesPort {
+  listCandidates(request: {
+    readonly serviceRegionId: string;
+    readonly after: string | null;
+    readonly limit: number;
+  }): Promise<{ readonly candidates: readonly AudienceCandidate[]; readonly next: string | null }>;
+}

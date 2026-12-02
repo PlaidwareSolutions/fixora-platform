@@ -1,0 +1,440 @@
+import type { EventEnvelope } from '@fixora/event-types';
+import type { Transaction } from '@fixora/platform-database';
+import { AppError } from '@fixora/platform-errors';
+import {
+  type ConsumerEffect,
+  type EventConsumer,
+  defineEventConsumer,
+} from '@fixora/platform-idempotency';
+
+import { CONSUMED_EVENT_TYPES } from '../../contracts/events.js';
+import type { ErasureIntent } from '../../domain/aggregates/model.js';
+import { GROWTH_CAMPAIGN_RUN_NOT_FOUND } from '../../domain/errors/growth-errors.js';
+import { GROWTH_ERASURE_OUT_OF_ORDER } from '../../domain/errors/growth-event-errors.js';
+import {
+  type ContactEventCause,
+  suppressOnContactEvent,
+} from '../../domain/state-machines/recipient-operations.js';
+import { isRecord, isUuid } from '../../domain/value-objects/checks.js';
+import { saveAndAudit } from './recipient-commands.js';
+import { type GrowthRuntime, type SystemActor, systemActorOf } from './runtime.js';
+
+/**
+ * The Growth consumers (FIX-GROW-004 Part A plan D-5 to D-7; specification section 10; ADR-0017).
+ * Each runs inside the platform's `consumeOnce` unit of work (one marker per consumer and event),
+ * with its own registered system actor, and is idempotent by state as well: a redelivery finds
+ * nothing pending and writes nothing.
+ *
+ * - `growth.consent-withdrawn` (`CONSENT_WITHDRAWN`, consent type `marketing` only) and
+ *   `growth.preference-changed` (`COMMUNICATION_PREFERENCE_CHANGED`, topic `marketing` switched off
+ *   on any channel) suppress every `CANDIDATE` or `ELIGIBLE` recipient of the person, in every
+ *   campaign, each with its `CAMPAIGN_RECIPIENT_SUPPRESSED` event (D-5). A send already requested
+ *   is not touched: Engagement rechecks consent at delivery (invariant 2). Anything else is
+ *   acknowledged with no write.
+ * - The erasure participant (D-7; the FIX-ENG-004 shape): `growth.deletion-due` records the Growth
+ *   tombstone of the user, `REQUESTED`, and suppresses the person's pending recipients at once;
+ *   `growth.erasure-requested` links it to the account intent and its generation (creating it, and
+ *   suppressing, if that event arrived first) and re-opens a `VETOED` tombstone on a higher
+ *   generation; `growth.deletion-cleared` and `growth.deletion-vetoed` store Trust & Risk's answer
+ *   for the account intent (`source_domain = customer-identity`); a decision for an intent or a
+ *   generation not yet seen is the retryable `GROWTH_ERASURE_OUT_OF_ORDER`.
+ *
+ * No log line, audit row or error carries the person's id.
+ */
+
+export const CONTACT_CONSUMERS = Object.freeze({
+  consentWithdrawn: 'growth.consent-withdrawn',
+  preferenceChanged: 'growth.preference-changed',
+} as const);
+
+export const ERASURE_CONSUMERS = Object.freeze({
+  deletionDue: 'growth.deletion-due',
+  erasureRequested: 'growth.erasure-requested',
+  cleared: 'growth.deletion-cleared',
+  vetoed: 'growth.deletion-vetoed',
+} as const);
+
+/** The `source_domain` of the account intent in a Trust & Risk decision. */
+export const ACCOUNT_SOURCE_DOMAIN = 'customer-identity';
+/** Customer & Identity's consent type and preference topic of marketing (OD-W9-03). */
+export const MARKETING = 'marketing';
+/** How many pending recipients are read per page while suppressing a person: an engineering bound. */
+const SUPPRESS_PAGE = 100;
+
+const lower = (value: unknown): unknown =>
+  typeof value === 'string' ? value.toLowerCase() : value;
+
+function fieldsOf(
+  event: EventEnvelope,
+  consumer: string,
+  fields: readonly string[],
+): Readonly<Record<string, unknown>> {
+  const payload: unknown = event.payload;
+  if (!isRecord(payload) || fields.some((field) => payload[field] === undefined)) {
+    throw new TypeError(`${consumer}: the payload lacks a required field`);
+  }
+  return payload;
+}
+
+const uuidOf = (payload: Readonly<Record<string, unknown>>, field: string, consumer: string) => {
+  const id = lower(payload[field]);
+  if (!isUuid(id)) throw new TypeError(`${consumer}: ${field} is not a uuid`);
+  return id;
+};
+
+const dateOf = (value: unknown, consumer: string): Date => {
+  const date = typeof value === 'string' ? new Date(value) : new Date(Number.NaN);
+  if (!Number.isFinite(date.getTime())) throw new TypeError(`${consumer}: an instant is invalid`);
+  return date;
+};
+
+const generationOf = (value: unknown, consumer: string): number => {
+  if (typeof value !== 'number' || !Number.isSafeInteger(value) || value < 1) {
+    throw new TypeError(`${consumer}: the generation is invalid`);
+  }
+  return value;
+};
+
+/**
+ * D-5: every pending recipient of the person becomes `SUPPRESSED` with the cause's reason, each
+ * saved by compare-and-set on the state read, with its event and its audit row, in the consumer's
+ * transaction. Returns how many moved.
+ */
+export async function suppressPendingRecipients(
+  runtime: GrowthRuntime,
+  tx: Transaction,
+  actor: SystemActor,
+  userId: string,
+  cause: ContactEventCause,
+): Promise<number> {
+  const { recipients, runs } = runtime.repositories;
+  let moved = 0;
+  for (;;) {
+    const page = await recipients.listPendingRecipientsOfUser(tx, userId, SUPPRESS_PAGE);
+    if (page.length === 0) return moved;
+    for (const recipient of page) {
+      const run = await runs.loadRun(tx, recipient.campaignRunId);
+      if (run === undefined) throw new AppError(GROWTH_CAMPAIGN_RUN_NOT_FOUND);
+      const move = suppressOnContactEvent(recipient, cause);
+      await saveAndAudit(runtime, tx, actor, recipient, move, { cause }, { run });
+      moved += 1;
+    }
+  }
+}
+
+// contact consumers (D-5) ------------------------------------------------------------------------
+
+async function onConsentWithdrawn(
+  runtime: GrowthRuntime,
+  tx: Transaction,
+  event: EventEnvelope,
+): Promise<ConsumerEffect> {
+  const name = CONTACT_CONSUMERS.consentWithdrawn;
+  const payload = fieldsOf(event, name, ['user_id', 'consent_type']);
+  // another consent type (media capture, AI training, ...) is not Growth's
+  if (payload.consent_type !== MARKETING) return 'skipped';
+  const userId = uuidOf(payload, 'user_id', name);
+  const moved = await suppressPendingRecipients(
+    runtime,
+    tx,
+    systemActorOf(runtime, name),
+    userId,
+    'MARKETING_CONSENT_WITHDRAWN',
+  );
+  return moved > 0 ? 'applied' : 'skipped';
+}
+
+async function onPreferenceChanged(
+  runtime: GrowthRuntime,
+  tx: Transaction,
+  event: EventEnvelope,
+): Promise<ConsumerEffect> {
+  const name = CONTACT_CONSUMERS.preferenceChanged;
+  const payload = fieldsOf(event, name, ['user_id', 'channel', 'topic', 'enabled']);
+  if (typeof payload.enabled !== 'boolean') {
+    throw new TypeError(`${name}: enabled is not a boolean`);
+  }
+  // only switching marketing off suppresses; switching it on decides nothing (read live later)
+  if (payload.topic !== MARKETING || payload.enabled) return 'skipped';
+  const userId = uuidOf(payload, 'user_id', name);
+  const moved = await suppressPendingRecipients(
+    runtime,
+    tx,
+    systemActorOf(runtime, name),
+    userId,
+    'MARKETING_PREFERENCE_DISABLED',
+  );
+  return moved > 0 ? 'applied' : 'skipped';
+}
+
+// the erasure participant (D-7) ------------------------------------------------------------------
+
+async function auditIntent(
+  runtime: GrowthRuntime,
+  tx: Transaction,
+  key: string,
+  action: string,
+  intent: ErasureIntent,
+  before: string | null,
+  extra: Readonly<Record<string, number>> = {},
+): Promise<void> {
+  await runtime.audit(tx, {
+    actor: { type: 'system', id: systemActorOf(runtime, key).actorId },
+    action,
+    resource: { type: 'erasure_intent', id: intent.id },
+    ...(before === null ? {} : { before: { phase: before } }),
+    after: { phase: intent.phase, generation: intent.generation, ...extra },
+  });
+}
+
+export const intentFields = (intent: ErasureIntent) => ({
+  id: intent.id,
+  version: intent.version,
+  phase: intent.phase,
+  accountIntentId: intent.accountIntentId,
+  generation: intent.generation,
+  requestedAt: intent.requestedAt,
+  erasableFrom: intent.erasableFrom,
+  decidedAt: intent.decidedAt,
+  deletedAt: intent.deletedAt,
+});
+
+/** A new tombstone: audited, and the person's pending recipients suppressed at once. */
+async function opened(
+  runtime: GrowthRuntime,
+  tx: Transaction,
+  name: string,
+  intent: ErasureIntent,
+): Promise<void> {
+  const suppressed = await suppressPendingRecipients(
+    runtime,
+    tx,
+    systemActorOf(runtime, name),
+    intent.userId,
+    'ACCOUNT_ERASURE_DUE',
+  );
+  await auditIntent(runtime, tx, name, 'growth.erasure.requested', intent, null, {
+    suppressed_recipients: suppressed,
+  });
+}
+
+/** Phase 1 (`USER_DELETION_DUE`): the tombstone, or the one that already exists. */
+async function onDeletionDue(
+  runtime: GrowthRuntime,
+  tx: Transaction,
+  event: EventEnvelope,
+): Promise<ConsumerEffect> {
+  const name = ERASURE_CONSUMERS.deletionDue;
+  const payload = fieldsOf(event, name, ['user_id', 'effective_at']);
+  const userId = uuidOf(payload, 'user_id', name);
+  const { created, intent } = await runtime.repositories.erasures.openIntent(tx, {
+    userId,
+    accountIntentId: null,
+    generation: 1,
+    requestedAt: runtime.clock(),
+  });
+  if (!created) return 'skipped';
+  await opened(runtime, tx, name, intent);
+  return 'applied';
+}
+
+/**
+ * Phase 1 (`ACCOUNT_ERASURE_REQUESTED`): link the tombstone to the account intent and generation. A
+ * higher generation is a re-open of the account's intent (its hold was released): a VETOED tombstone
+ * returns to REQUESTED with a fresh request instant and no window.
+ */
+async function onErasureRequested(
+  runtime: GrowthRuntime,
+  tx: Transaction,
+  event: EventEnvelope,
+): Promise<ConsumerEffect> {
+  const name = ERASURE_CONSUMERS.erasureRequested;
+  const { erasures } = runtime.repositories;
+  const payload = fieldsOf(event, name, ['intent_id', 'generation', 'user_id', 'requested_at']);
+  const accountIntentId = uuidOf(payload, 'intent_id', name);
+  const userId = uuidOf(payload, 'user_id', name);
+  const generation = generationOf(payload.generation, name);
+  const requestedAt = runtime.clock();
+  const known = await erasures.findIntentByAccountIntent(tx, accountIntentId);
+  const { created, intent } =
+    known === undefined
+      ? await erasures.openIntent(tx, { userId, accountIntentId, generation, requestedAt })
+      : { created: false, intent: known };
+  if (intent.userId !== userId) {
+    throw new TypeError(`${name}: the account intent names another user`);
+  }
+  if (created) {
+    await opened(runtime, tx, name, intent);
+    return 'applied';
+  }
+  if (intent.phase === 'DELETED' || generation < intent.generation) return 'skipped';
+  if (intent.accountIntentId === null) {
+    // the tombstone of USER_DELETION_DUE: now it knows the account intent it follows
+    const linked = await erasures.saveIntent(tx, {
+      ...intentFields(intent),
+      accountIntentId,
+      generation,
+    });
+    await auditIntent(runtime, tx, name, 'growth.erasure.linked', linked, intent.phase);
+    return 'applied';
+  }
+  if (intent.accountIntentId !== accountIntentId) {
+    throw new TypeError(`${name}: the user's open tombstone follows another account intent`);
+  }
+  if (generation === intent.generation) return 'skipped';
+  if (intent.phase !== 'VETOED') {
+    // a higher generation only follows a veto; anything else is a producer fault for an operator
+    throw new AppError(GROWTH_ERASURE_OUT_OF_ORDER);
+  }
+  const reopened = await erasures.saveIntent(tx, {
+    ...intentFields(intent),
+    phase: 'REQUESTED',
+    generation,
+    requestedAt,
+    erasableFrom: null,
+    decidedAt: null,
+  });
+  await auditIntent(runtime, tx, name, 'growth.erasure.reopened', reopened, intent.phase);
+  return 'applied';
+}
+
+/** The tombstone a Trust & Risk decision answers, or why it is skipped or retried. */
+async function decided(
+  runtime: GrowthRuntime,
+  tx: Transaction,
+  event: EventEnvelope,
+  name: string,
+  extra: readonly string[],
+): Promise<
+  | { readonly skip: true }
+  | {
+      readonly skip: false;
+      readonly intent: ErasureIntent;
+      readonly payload: Readonly<Record<string, unknown>>;
+    }
+> {
+  const payload = fieldsOf(event, name, [
+    'intent_id',
+    'generation',
+    'source_domain',
+    'decided_at',
+    ...extra,
+  ]);
+  // Trust & Risk answers every deleting domain; only the account's intents are followed here
+  if (payload.source_domain !== ACCOUNT_SOURCE_DOMAIN) return { skip: true };
+  const accountIntentId = uuidOf(payload, 'intent_id', name);
+  const generation = generationOf(payload.generation, name);
+  const intent = await runtime.repositories.erasures.findIntentByAccountIntent(tx, accountIntentId);
+  // not yet linked (the request is still on its way) or a generation not yet seen: retried
+  if (intent === undefined || generation > intent.generation) {
+    throw new AppError(GROWTH_ERASURE_OUT_OF_ORDER);
+  }
+  if (generation < intent.generation || intent.phase === 'DELETED') return { skip: true };
+  return { skip: false, intent, payload };
+}
+
+async function onCleared(
+  runtime: GrowthRuntime,
+  tx: Transaction,
+  event: EventEnvelope,
+): Promise<ConsumerEffect> {
+  const name = ERASURE_CONSUMERS.cleared;
+  const found = await decided(runtime, tx, event, name, ['window_ends_at']);
+  if (found.skip) return 'skipped';
+  const { intent, payload } = found;
+  // only a REQUESTED tombstone is cleared; a veto that arrived first wins (ADR-0017)
+  if (intent.phase !== 'REQUESTED') return 'skipped';
+  const cleared = await runtime.repositories.erasures.saveIntent(tx, {
+    ...intentFields(intent),
+    phase: 'CLEARED',
+    erasableFrom: dateOf(payload.window_ends_at, name),
+    decidedAt: dateOf(payload.decided_at, name),
+  });
+  await auditIntent(runtime, tx, name, 'growth.erasure.cleared', cleared, intent.phase);
+  return 'applied';
+}
+
+async function onVetoed(
+  runtime: GrowthRuntime,
+  tx: Transaction,
+  event: EventEnvelope,
+): Promise<ConsumerEffect> {
+  const name = ERASURE_CONSUMERS.vetoed;
+  const found = await decided(runtime, tx, event, name, []);
+  if (found.skip) return 'skipped';
+  const { intent, payload } = found;
+  if (intent.phase === 'VETOED') return 'skipped';
+  const vetoed = await runtime.repositories.erasures.saveIntent(tx, {
+    ...intentFields(intent),
+    phase: 'VETOED',
+    decidedAt: dateOf(payload.decided_at, name),
+  });
+  await auditIntent(runtime, tx, name, 'growth.erasure.vetoed', vetoed, intent.phase);
+  return 'applied';
+}
+
+type Handler = (r: GrowthRuntime, tx: Transaction, e: EventEnvelope) => Promise<ConsumerEffect>;
+
+function consumerOf(
+  runtime: GrowthRuntime,
+  name: string,
+  eventType: string,
+  handle: Handler,
+): EventConsumer {
+  // an unregistered actor key fails the composition, not the first delivery
+  systemActorOf(runtime, name);
+  return defineEventConsumer({
+    name,
+    eventType,
+    versions: [1],
+    handle: (tx, e) => handle(runtime, tx, e),
+  });
+}
+
+/** The two contact consumers (D-5). */
+export function createContactConsumers(runtime: GrowthRuntime): readonly EventConsumer[] {
+  return Object.freeze([
+    consumerOf(
+      runtime,
+      CONTACT_CONSUMERS.consentWithdrawn,
+      CONSUMED_EVENT_TYPES.CONSENT_WITHDRAWN,
+      onConsentWithdrawn,
+    ),
+    consumerOf(
+      runtime,
+      CONTACT_CONSUMERS.preferenceChanged,
+      CONSUMED_EVENT_TYPES.COMMUNICATION_PREFERENCE_CHANGED,
+      onPreferenceChanged,
+    ),
+  ]);
+}
+
+/** The four erasure consumers (D-7). */
+export function createErasureConsumers(runtime: GrowthRuntime): readonly EventConsumer[] {
+  return Object.freeze([
+    consumerOf(
+      runtime,
+      ERASURE_CONSUMERS.deletionDue,
+      CONSUMED_EVENT_TYPES.USER_DELETION_DUE,
+      onDeletionDue,
+    ),
+    consumerOf(
+      runtime,
+      ERASURE_CONSUMERS.erasureRequested,
+      CONSUMED_EVENT_TYPES.ACCOUNT_ERASURE_REQUESTED,
+      onErasureRequested,
+    ),
+    consumerOf(
+      runtime,
+      ERASURE_CONSUMERS.cleared,
+      CONSUMED_EVENT_TYPES.TRUST_RISK_DELETION_CLEARED,
+      onCleared,
+    ),
+    consumerOf(
+      runtime,
+      ERASURE_CONSUMERS.vetoed,
+      CONSUMED_EVENT_TYPES.TRUST_RISK_DELETION_VETOED,
+      onVetoed,
+    ),
+  ]);
+}

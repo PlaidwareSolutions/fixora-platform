@@ -37,7 +37,7 @@ import {
 import { SupplyWorld } from './test-support/supply-world.js';
 
 /**
- * FIX-ECO-005 plan section 2: the authorization matrix over every Ecosystem staff route (25), on
+ * FIX-ECO-005 plan section 2: the authorization matrix over every Ecosystem staff route (30 since FIX-MGMT-009 Part 2), on
  * the real HTTP pipeline, PostgreSQL, the migrated seeds and the real Customer & Identity
  * `Authorizer`. Each refusal is its own named case: anonymous, a homeowner, a technician and a
  * contractor administrator; staff without the route's own key (a role holding every other
@@ -117,7 +117,7 @@ interface Row {
     | null;
 }
 
-describe('FIX-ECO-005: the Ecosystem authorization matrix (25 routes) and the secret battery', () => {
+describe('FIX-ECO-005: the Ecosystem authorization matrix (30 routes) and the secret battery', () => {
   let api: IdentityApi | undefined;
   const a = (): IdentityApi => {
     if (api === undefined) throw new Error('api not started');
@@ -311,6 +311,13 @@ describe('FIX-ECO-005: the Ecosystem authorization matrix (25 routes) and the se
       return { partnerId, ...(await newIntegration(partnerId, stage, options)) };
     };
   const partnerOnly = async () => ({ partnerId: await newPartner() });
+  /** FIX-MGMT-009 Part 2: an active, signed integration whose partner holds WEBHOOK_TEST. */
+  const testable = async (): Promise<Partial<Fixture>> => {
+    const partnerId = await newPartner();
+    const i = await newIntegration(partnerId, 'ACTIVE', { signed: true });
+    await grant(partnerId, 'WEBHOOK_TEST');
+    return { partnerId, ...i };
+  };
 
   // ---- the rows ---------------------------------------------------------------------------------
 
@@ -728,6 +735,94 @@ describe('FIX-ECO-005: the Ecosystem authorization matrix (25 routes) and the se
         code: 'ECOSYSTEM_WEBHOOK_DELIVERY_NOT_FOUND',
       }),
     },
+    // ---- FIX-MGMT-009 Part 2: the test delivery and the version 2 successors (P2-D2) ---------
+    {
+      operationId: 'getPartnerEntitlementsV2',
+      method: 'GET',
+      key: 'ecosystem.partner.read',
+      setup: partnerOnly,
+      path: (f) => `/partners/${f.partnerId ?? ''}/entitlements/v2`,
+      allowed: 200,
+      malformed: () => ({ path: `/partners/${BAD}/entitlements/v2` }),
+      missing: () => ({
+        path: `/partners/${NOPE()}/entitlements/v2`,
+        status: 404,
+        code: 'ECOSYSTEM_PARTNER_NOT_FOUND',
+      }),
+    },
+    {
+      operationId: 'grantPartnerEntitlementV2',
+      method: 'POST',
+      key: 'ecosystem.entitlement.change',
+      setup: partnerOnly,
+      path: (f) => `/partners/${f.partnerId ?? ''}/entitlements/v2`,
+      body: () => ({ entitlement_key: 'WEBHOOK_TEST', reason_code: 'SCRIPTED_TEST' }),
+      allowed: 201,
+      malformed: () => ({
+        path: `/partners/${BAD}/entitlements/v2`,
+        body: { entitlement_key: 'WEBHOOK_TEST', reason_code: 'SCRIPTED_TEST' },
+      }),
+      missing: () => ({
+        path: `/partners/${NOPE()}/entitlements/v2`,
+        body: { entitlement_key: 'WEBHOOK_TEST', reason_code: 'SCRIPTED_TEST' },
+        status: 404,
+        code: 'ECOSYSTEM_PARTNER_NOT_FOUND',
+      }),
+    },
+    {
+      operationId: 'revokePartnerEntitlementV2',
+      method: 'POST',
+      key: 'ecosystem.entitlement.change',
+      setup: async () => {
+        const partnerId = await newPartner();
+        return { partnerId, entitlementId: await grant(partnerId, 'WEBHOOK_TEST') };
+      },
+      path: (f) => `/partners/${f.partnerId ?? ''}/entitlements/${f.entitlementId ?? ''}/revoke/v2`,
+      body: () => ({ expected_version: 1, reason_code: 'PARTNER_OFFBOARDED' }),
+      allowed: 200,
+      malformed: (f) => ({
+        path: `/partners/${f.partnerId ?? ''}/entitlements/${BAD}/revoke/v2`,
+        body: { expected_version: 1, reason_code: 'PARTNER_OFFBOARDED' },
+      }),
+      missing: (f) => ({
+        path: `/partners/${f.partnerId ?? ''}/entitlements/${NOPE()}/revoke/v2`,
+        body: { expected_version: 1, reason_code: 'PARTNER_OFFBOARDED' },
+        status: 404,
+        code: 'ECOSYSTEM_PARTNER_ENTITLEMENT_NOT_FOUND',
+      }),
+    },
+    {
+      operationId: 'sendTestDelivery',
+      method: 'POST',
+      key: 'ecosystem.integration.configure',
+      setup: testable,
+      path: (f) => `/integrations/${f.integrationId ?? ''}/test-deliveries`,
+      body: (f) => ({ webhook_endpoint_id: f.endpointId }),
+      allowed: 201,
+      malformed: integrationMalformed('/test-deliveries', (f) => ({
+        webhook_endpoint_id: f.endpointId,
+      })),
+      missing: integrationMissing('/test-deliveries', (f) => ({
+        webhook_endpoint_id: f.endpointId,
+      })),
+    },
+    {
+      operationId: 'getWebhookDeliveryV2',
+      method: 'GET',
+      key: 'ecosystem.integration.read',
+      setup: delivery,
+      path: (f) =>
+        `/integrations/${f.integrationId ?? ''}/webhook-deliveries/${f.deliveryId ?? ''}/v2`,
+      allowed: 200,
+      malformed: (f) => ({
+        path: `/integrations/${f.integrationId ?? ''}/webhook-deliveries/${BAD}/v2`,
+      }),
+      missing: (f) => ({
+        path: `/integrations/${f.integrationId ?? ''}/webhook-deliveries/${NOPE()}/v2`,
+        status: 404,
+        code: 'ECOSYSTEM_WEBHOOK_DELIVERY_NOT_FOUND',
+      }),
+    },
     {
       operationId: 'listAttentionItems',
       method: 'GET',
@@ -763,9 +858,9 @@ describe('FIX-ECO-005: the Ecosystem authorization matrix (25 routes) and the se
     },
   ];
 
-  test('the inventory: the matrix covers exactly the 25 Ecosystem routes, each with its method and key; every POST is a power action and no GET is', () => {
+  test('the inventory: the matrix covers exactly the 30 Ecosystem routes, each with its method and key; every POST is a power action and no GET is', () => {
     const routes = ecosystemRoutes(stubEcosystemRoutes());
-    expect(ROWS).toHaveLength(25);
+    expect(ROWS).toHaveLength(30);
     expect(new Set(KEYS)).toEqual(new Set(ROWS.map((row) => row.key)));
     expect(new Map(ROWS.map((r) => [r.operationId, [r.method, r.key]]))).toEqual(
       new Map(routes.map((r) => [r.operationId, [r.method, r.access?.permission.key]])),
