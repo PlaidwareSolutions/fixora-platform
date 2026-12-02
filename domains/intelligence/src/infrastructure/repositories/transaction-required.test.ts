@@ -14,8 +14,10 @@ describe('FIX-INT-001: every repository method refuses a call outside a transact
     })),
   );
 
-  test('the walk covers the five repositories and every method', () => {
+  test('the walk covers the seven repositories and every method', () => {
     expect(Object.keys(repositories).sort()).toEqual([
+      'erasureRepository',
+      'evaluationLinkRepository',
       'evaluationRepository',
       'experimentRepository',
       'metricRepository',
@@ -23,7 +25,8 @@ describe('FIX-INT-001: every repository method refuses a call outside a transact
       'projectionRepository',
     ]);
     // FIX-INT-002 (plan D-7): +1, metricRepository.listValueSummaries
-    expect(entries).toHaveLength(32);
+    // FIX-INT-004: +19 (projection 4, metric 2, evaluation 1, the link repository 5, erasure 7)
+    expect(entries).toHaveLength(51);
   });
 
   test.each(entries)('$name', async ({ call }) => {

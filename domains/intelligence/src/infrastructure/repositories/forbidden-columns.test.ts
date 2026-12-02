@@ -22,8 +22,12 @@ import {
 const migrations = fileURLToPath(
   new URL('../../../../../platform/database/migrations/', import.meta.url),
 );
-const file = readdirSync(migrations).find((name) => name.endsWith('_intelligence-foundation.sql'));
-const sql = readFileSync(`${migrations}${file ?? 'missing'}`, 'utf8');
+/** The migrations that create an `intelligence` table: FIX-INT-001's and FIX-INT-004's. */
+const files = [
+  '_intelligence-foundation.sql',
+  '_intelligence-evaluation-links-and-erasure.sql',
+].map((suffix) => readdirSync(migrations).find((name) => name.endsWith(suffix)) ?? 'missing');
+const sql = files.map((file) => readFileSync(`${migrations}${file}`, 'utf8')).join('\n');
 
 /** Every `CREATE TABLE intelligence.<t> ( ... );` body, comments removed. */
 const bodies = [...sql.matchAll(/^CREATE TABLE (intelligence\.[a-z_]+) \(\n([\s\S]*?)\n\);/gm)].map(
@@ -50,8 +54,8 @@ const columns = bodies.flatMap(({ table, body }) =>
 );
 
 describe('FIX-INT-001 D-14 (static): exactly the pinned columns; no media, free-text, contact, location or threshold column', () => {
-  test('the scan reads every column of the nine tables', () => {
-    expect(bodies).toHaveLength(9);
+  test('the scan reads every column of the eleven tables', () => {
+    expect(bodies).toHaveLength(11);
     expect(columns.length).toBeGreaterThanOrEqual(75);
     expect(columns.some((c) => c.name === 'subject_user_id' && c.type === 'uuid')).toBe(true);
   });

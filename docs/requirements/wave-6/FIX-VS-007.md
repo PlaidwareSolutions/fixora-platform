@@ -2,7 +2,7 @@
 
 **Status:** READY
 **Wave:** 6 - Commerce
-**Sequence:** 15 of 15 (approved 2026-11-23; see `docs/execution/wave-6/execution-sequence.md`). Two parts: CI against the scripted fake, then browsers and Staging in the chosen provider's test mode. Carries the payment-adjustment half of the Phase G gate (W5-C6); the paid-pilot half of the Phase H gate is Wave 11 evidence unless W6-C5 decides otherwise.
+**Sequence:** 16 of 16 (approved 2026-11-23; see `docs/execution/wave-6/execution-sequence.md`). Two parts: CI against the scripted fake, then browsers and Staging in the chosen provider's test mode. Carries the payment-adjustment half of the Phase G gate (W5-C6); the paid-pilot half of the Phase H gate is Wave 11 evidence unless W6-C5 decides otherwise.
 **Priority:** P0
 **Owner:** commerce
 **Participating domains:** Commerce, Service Execution, Trust & Risk, Customer & Identity, Marketplace Supply
