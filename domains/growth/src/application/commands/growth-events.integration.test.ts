@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 
 import * as testing from '@fixora/platform-database/testing';
 import type { Transaction } from '@fixora/platform-database';
+import { readAuditEvents } from '@fixora/platform-audit/testing';
 import type { Outbox } from '@fixora/platform-outbox';
 import { readOutboxEvents } from '@fixora/platform-outbox/testing';
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from 'vitest';
@@ -231,6 +232,41 @@ describe('FIX-GROW-004: the Growth events', () => {
       code: 'GROWTH_CAMPAIGN_NOT_FOUND',
     });
     expect(await eventsOf(campaignId)).toEqual([]);
+  });
+
+  test('D-4: a refused append rolls RequestCampaignSend back: the recipient stays ELIGIBLE, no event and no audit row', async () => {
+    const run = await running(h.app, inTx, people);
+    const r = await recipientOf(run);
+    h.scripted.frequency = PERMIT;
+    await evaluate(r.id);
+    expect((await h.app.queries.getRecipientStatus(r.id)).state).toBe('ELIGIBLE');
+    const before = await eventsOf(r.id);
+    const refusing = {
+      append: () => Promise.reject(new Error('the outbox refused the append')),
+    } as unknown as Outbox;
+    const broken = composeFor(handle.db(), { outbox: refusing, consentFreshness: TEST_FRESHNESS });
+    broken.scripted.reachable(r.userId, r.propertyId);
+    broken.scripted.frequency = PERMIT;
+    await expect(
+      inTx((tx) =>
+        broken.app.commands.requestCampaignSend(tx, {
+          actor: job,
+          recipientId: r.id,
+          operationId: randomUUID(),
+        }),
+      ),
+    ).rejects.toThrow(/the outbox refused the append/);
+    // the ports were read: the refusal is the append's, after the decision
+    expect(broken.scripted.calls).toContain('frequency');
+    const status = await h.app.queries.getRecipientStatus(r.id);
+    expect(status).toMatchObject({ state: 'ELIGIBLE', reason_code: null });
+    expect(await eventsOf(r.id)).toEqual(before);
+    expect(before.map((e) => e.type)).toEqual(['fixora.growth.campaign_recipient_eligible']);
+    const audit = await readAuditEvents(handle.db(), { actorId: TEST_JOB_ACTOR_ID });
+    // only the evaluation's row: the send decision's audit row rolled back with the change
+    expect(audit.filter((a) => a.resource_id === r.id).map((a) => a.action)).toEqual([
+      'growth.recipient.mark_eligible',
+    ]);
   });
 
   test('a draft never published anything before its creation event', async () => {
