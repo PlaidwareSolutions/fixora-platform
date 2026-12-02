@@ -212,11 +212,11 @@ export async function main(argv: readonly string[], env: NodeJS.ProcessEnv): Pro
             authorizationReference: reference,
             amount: USD(5_500n),
             platformFee: USD(500n),
-          } as never,
+          },
           CONTEXT,
         ),
       (answer) =>
-        `${moneyOutcome(answer)}; card fee ${(answer as { processingFee?: unknown }).processingFee === null ? 'not yet readable' : 'read'}`,
+        `${moneyOutcome(answer)}; card fee ${(answer.processingFee ?? null) === null ? 'not yet readable' : 'read'}`,
     );
     await step(
       'refund 1100 with the application fee returned in proportion',
