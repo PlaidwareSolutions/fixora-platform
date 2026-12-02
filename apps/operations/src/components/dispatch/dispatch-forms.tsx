@@ -5,6 +5,7 @@ import type { ReactNode } from 'react';
 
 import { useServices } from '../../lib/app-context';
 import { UUID } from '../../lib/dispatch/bodies';
+import type { DispatchCaseLink } from '../../lib/dispatch/case-link';
 import { DISPATCH_ESCALATION_REASONS, TAKEOVER_REASONS, isListed } from '../../lib/reason-codes';
 import { ReasonSelect } from '../reason-select';
 import {
@@ -71,6 +72,10 @@ export interface DispatchContext {
   readonly onBlock: (refusal: DispatchRefusal) => void;
   /** The server's last refusal, shown once above the actions; `undefined` clears it. */
   readonly onNotice: (refusal: DispatchRefusal | undefined) => void;
+  /** The case this request was linked to on this screen (Part 2, P2-3), if any. */
+  readonly caseLink?: DispatchCaseLink | undefined;
+  /** The server answered the case command: keep the link. */
+  readonly onCaseLink?: ((link: DispatchCaseLink) => void) | undefined;
 }
 
 const applied = (replayed: boolean): string =>

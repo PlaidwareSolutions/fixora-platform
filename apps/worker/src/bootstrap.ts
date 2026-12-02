@@ -167,6 +167,10 @@ import {
 } from './fulfillment-config.js';
 import { composeFulfillmentPorts } from './fulfillment-composition.js';
 import { composeEngagementWorker } from './engagement-composition.js';
+import {
+  engagementPromotionalModeFrom,
+  engagementPromotionalSection,
+} from './engagement-promotional-config.js';
 import { composeGrowthWorker } from './growth-composition.js';
 import { composeEmailChannel, emailProviderSection } from './email-composition.js';
 import { createEligibilityBlockPort } from './supply-blocks.js';
@@ -341,11 +345,17 @@ export async function startWorker(options: WorkerBootstrapOptions): Promise<void
       privacyExportJobSection,
       fulfillmentMatchingSection,
       emailProviderSection,
+      engagementPromotionalSection,
       paymentsSection,
     ],
   });
   // FIX-ENG-006 D-4: refused here, before anything opens, unless none or switched on and complete
   const emailChannel = composeEmailChannel(config.emailProvider, config.runtime.APP_ENV);
+  // FIX-ENG-007 D-12: off unless set; test refused in production, live refused until switched on
+  const promotionalDelivery = engagementPromotionalModeFrom(
+    config.engagement_promotional,
+    config.runtime.APP_ENV,
+  );
   // FIX-COM-006 Part 2 (P2-D9): the payment provider, refused here before anything opens when
   // PAYMENT_PROVIDER=stripe and the key is missing, malformed or live; `unselected` composes nothing
   const paymentProviders = composeWorkerPayments(config.payments, config.runtime.APP_ENV);
@@ -648,6 +658,7 @@ export async function startWorker(options: WorkerBootstrapOptions): Promise<void
             workOrderFacts: decisionService.lookups.workOrderFacts,
           },
           ...(emailChannel === undefined ? {} : { emailChannel }),
+          promotionalDelivery,
         });
         // FIX-COM-004 Part 1 (D-7, D-8, D-13): the Commerce consumers and the record-only
         // ReconcilePayments sweep over the worker's outbox; no payment provider is composed
@@ -859,6 +870,7 @@ export async function startWorker(options: WorkerBootstrapOptions): Promise<void
           declared_flags: flagCatalog.flags.length, // FIX-PLAT-010 D-5
           flag_source: flagSource.name, // FIX-PLAT-010 D-4
           fulfillment_matching: matchingMode.wired, // FIX-FUL-009 D-2: the switch, at every start
+          promotional_delivery: promotionalDelivery, // FIX-ENG-007 D-12
         });
         logger.info('fixora-worker consumer runner running', {
           consumers: Object.values(router.routes).flat(),

@@ -3,6 +3,7 @@ import {
   type EmailChannel,
   type EngagementWorker,
   type NoticeRecipientsPort,
+  type PromotionalDeliveryMode,
   createContactFactsAdapter,
   createDeliveryAddressAdapter,
   createEngagementWorker,
@@ -73,6 +74,8 @@ export function composeEngagementWorker(options: {
   readonly lookups: EngagementLookups;
   /** FIX-ENG-006 D-4: absent (the default everywhere), the email channel is off. */
   readonly emailChannel?: EmailChannel;
+  /** FIX-ENG-007 D-12: absent, `OFF` (every promotional notice is refused at the recheck). */
+  readonly promotionalDelivery?: PromotionalDeliveryMode;
 }): EngagementWorker {
   const identity = createCustomerIdentityFacade({ database: options.decisionDatabase });
   return createEngagementWorker({
@@ -85,6 +88,9 @@ export function composeEngagementWorker(options: {
     deliveryAddress: createDeliveryAddressAdapter(identity),
     ...(options.emailChannel === undefined ? {} : { emailChannel: options.emailChannel }),
     recipients: createNoticeRecipients(options.lookups),
+    ...(options.promotionalDelivery === undefined
+      ? {}
+      : { promotionalDelivery: options.promotionalDelivery }),
     jobs: ENGAGEMENT_DELIVERY_SETTINGS.jobs,
     retry: ENGAGEMENT_DELIVERY_SETTINGS.retry,
   });

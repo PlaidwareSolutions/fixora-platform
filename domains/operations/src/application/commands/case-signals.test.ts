@@ -37,7 +37,12 @@ describe('FIX-OPS-004 D-2: the case signals', () => {
       ],
       [CONSUMED_EVENT_TYPES.SAFETY_ESCALATED, 'SAFETY', 'operations.safety-escalated'],
     ]);
-    for (const s of CASE_SIGNALS) expect(s.version).toBe(1);
+    // FIX-ENG-007 D-6: NOTIFICATION_FAILED is read at v1 and v2; the others at v1
+    for (const s of CASE_SIGNALS) {
+      expect(s.versions, s.consumer).toEqual(
+        s.consumer === 'operations.notification-failed' ? [1, 2] : [1],
+      );
+    }
   });
 
   test('D-3, D-4: HUMAN_REVIEW_REQUESTED and TECHNICIAN_SUSPENDED open no case', () => {

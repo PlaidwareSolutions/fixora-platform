@@ -2,7 +2,7 @@
 # Master Requirements Catalog
 
 **Status:** Baseline catalog before detailed Wave 0 requirement generation  
-**Total catalog items:** 256  
+**Total catalog items:** 257  
 **Permanent ID rule:** Published IDs are never reused.
 
 # 1. Purpose
@@ -170,6 +170,7 @@ This catalog is the implementation index connecting architecture to buildable re
 | `FIX-OPS-003` | Operations: state-machine and invariant enforcement | Domain | 8 | operations | - | FIX-OPS-001 | P0 |
 | `FIX-OPS-004` | Operations: canonical events and consumers | Domain | 8 | operations | - | FIX-OPS-002, FIX-EVT-001, FIX-EVT-002, FIX-EVT-003, FIX-EVT-003B, FIX-EVT-004, FIX-DIAG-004, FIX-FUL-004, FIX-SUP-004, FIX-ENG-004, FIX-COM-004, FIX-RISK-009 | P0 |
 | `FIX-OPS-005` | Operations: authorization, policy, audit and failure tests | Domain | 8 | operations | - | FIX-OPS-002, FIX-OPS-004, FIX-ID-005, FIX-RISK-002, FIX-SEC-004 | P0 |
+| `FIX-OPS-006` | Operations: manual actions with recorded input | Domain | 8 | operations | Operations | FIX-OPS-002, FIX-OPS-003, FIX-OPS-004, FIX-OPS-005, FIX-OPSW-011, FIX-FUL-005, FIX-FUL-008, FIX-SUP-004, FIX-SUP-007, FIX-ENG-004 | P0 |
 | `FIX-INT-001` | Intelligence Platform: schema, aggregate and repository foundation | Domain | 9 | intelligence | - | FIX-DATA-002, FIX-DATA-003, FIX-DATA-007, FIX-SEC-003, FIX-ID-001 | P0 |
 | `FIX-INT-002` | Intelligence Platform: command/query application layer | Domain | 9 | intelligence | - | FIX-INT-001, FIX-INT-003, FIX-ID-005, FIX-RISK-002, FIX-API-003, FIX-API-004 | P0 |
 | `FIX-INT-003` | Intelligence Platform: state-machine and invariant enforcement | Domain | 9 | intelligence | - | FIX-INT-001 | P0 |
@@ -189,7 +190,7 @@ This catalog is the implementation index connecting architecture to buildable re
 | `FIX-VS-006` | Scope change approval end-to-end | Vertical Slice | 5 | service-execution | Homeowner/Technician/Ops | FIX-VS-005, FIX-TECH-009, FIX-HO-012 | P0 |
 | `FIX-VS-007` | Payment + payout foundation end-to-end | Vertical Slice | 6 | commerce | Homeowner/Technician/Ops | FIX-COM-001, FIX-COM-002, FIX-COM-003, FIX-COM-004, FIX-COM-005, FIX-COM-006, FIX-SVC-006, FIX-RISK-009, FIX-HO-013, FIX-TECH-013, FIX-TECH-021, FIX-CON-010, FIX-VS-006 | P0 |
 | `FIX-VS-008` | Completion -> Digital Twin learning | Vertical Slice | 7 | home-intelligence/service-execution | Homeowner/Technician | FIX-VS-005, FIX-SVC-004, FIX-HOME-004, FIX-HOME-008, FIX-SVC-008, FIX-HO-015 | P0 |
-| `FIX-VS-009` | Operations exception handling | Vertical Slice | 8 | operations | Operations | FIX-OPS-001, FIX-OPS-002, FIX-OPS-003, FIX-OPS-004, FIX-OPS-005, FIX-OPSW-002, FIX-OPSW-006, FIX-OPSW-010, FIX-OPSW-011, FIX-SEC-005 | P0 |
+| `FIX-VS-009` | Operations exception handling | Vertical Slice | 8 | operations | Operations | FIX-OPS-001, FIX-OPS-002, FIX-OPS-003, FIX-OPS-004, FIX-OPS-005, FIX-OPSW-002, FIX-OPSW-006, FIX-OPSW-010, FIX-OPSW-011, FIX-OPS-006, FIX-SEC-005 | P0 |
 | `FIX-VS-010` | Transactional engagement/notifications | Vertical Slice | 7 | engagement | Homeowner | FIX-ENG-001, FIX-ENG-002, FIX-ENG-003, FIX-ENG-004, FIX-ENG-005, FIX-ENG-006, FIX-ID-008, FIX-HO-017, FIX-SVC-004, FIX-FUL-004, FIX-DIAG-004 | P0 |
 | `FIX-VS-011` | Lifecycle growth campaign | Vertical Slice | 9 | growth | Homeowner/Management | FIX-GROW-001, FIX-GROW-002, FIX-GROW-003, FIX-GROW-004, FIX-GROW-005, FIX-ENG-005, FIX-ENG-006, FIX-ENG-007, FIX-ID-008, FIX-HO-017, FIX-MGMT-010 | P0 |
 | `FIX-VS-012` | Partner integration/webhook flow | Vertical Slice | 10 | ecosystem | Management | FIX-ECO-001, FIX-ECO-002, FIX-ECO-003, FIX-ECO-004, FIX-ECO-005, FIX-ECO-006, FIX-MGMT-009, FIX-VS-004 | P0 |
@@ -307,6 +308,7 @@ This catalog is the implementation index connecting architecture to buildable re
 - 2026-11-28 (owner-approved, founder round 27, OD-W9-01): 4 Wave 9 rows added (FIX-PLAT-010, the feature-flag store and governed write path, W9-C4, reversing for Wave 9 the owner's 2026-11-02 rule that kept a database-backed flag store out of Wave 1; FIX-DIAG-011, version registration and the AI rollout record, W9-C5; FIX-ENG-007, promotional delivery from Growth, W9-C6; FIX-ENG-008, referrals, W9-C7, OD-W9-09 B; 248 to 252, Wave 9 from 17 to 21), each priority the highest of the rows that depend on it (FIX-ENG-008 has no dependant and keeps P1); the Wave 9 dependency columns now carry the real dependencies as FIX identifiers (W9-C1 to W9-C3; ADRs, decisions, `live:` gates and the named follow-up FIX-GROW-004 Part B stay in the sequence). FIX-MGMT-008 stays in Wave 9, held until a price list exists (W9-C9, OD-W9-19). FIX-MGMT-009 (to Wave 10, round 24) and FIX-MGMT-010 and 011 (to Wave 9, round 23) are moved by their own waves' changes and are not edited here. No ID was reused or renumbered.
 - 2026-11-28 (owner-approved, founder round 28, OD-W11-01): 1 Wave 11 row added (FIX-PROD-008, Production activation: each production refusal R-2 to R-6, R-8 to R-12 and R-15 lifted by its own reviewed change once its decision record exists, W11-C5; 248 to 249, Wave 11 from 9 to 10), P0, the priority of FIX-PROD-007, which depends on it; the Wave 11 dependency columns now carry the real dependencies as FIX identifiers (W11-C1), counting a named part's entries (`application half:`, `payment and messaging:`, `Production rollback:`, `sign-off:`, `closing:`) and leaving `live:` gates, ADRs and decisions in the sequence. No Production, account or key is created by this change. No ID was reused or renumbered.
 - 2026-12-02 (owner-approved, decision card on gap G-P2a-1, `docs/01-business/founder-decisions/owner-decision-2026-12-02-g-p2a-1-work-task-screen.md`): 1 Wave 5 row added (FIX-TECH-022, the technician records a work task; 255 to 256, Wave 5 from 23 to 24), P0, the priority of FIX-VS-005, which depends on it; FIX-VS-005's dependency column gains it. No ID was reused or renumbered.
+- 2026-12-02 (owner's standing rule, engineering recommendation A on gap G-OPS-002-4, `docs/01-business/founder-decisions/owner-decision-2026-12-02-g-ops-002-4-manual-action-input.md`): 1 Wave 8 row added (FIX-OPS-006, manual actions with recorded input; 256 to 257, Wave 8 from 34 to 35), P0, the priority of FIX-VS-009, which depends on it; FIX-VS-009's dependency column gains it. No ID was reused or renumbered.
 
 # 5. Implementation Order
 
