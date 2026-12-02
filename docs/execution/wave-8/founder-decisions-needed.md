@@ -788,6 +788,7 @@ Raised by `docs/implementation/FIX-OPS-002-plan.md` (Part 2, 2026-12-01). No fou
 - **Options.** (A) An expand migration adding a recorded-input column (a closed, kind-specific JSON shape validated by the kind's declaration, shown as "what will change" at authorization, FIX-OPS-001 D-8), then one row per kind with its port. (B) Those actions stay on their owning routes and the staff script (no manual action).
 - **Engineering recommendation.** A, in a later Wave 8 row once the manual-action screen (FIX-OPSW-011) shows what will change.
 - **Placeholder (as built, fails closed).** Three kinds exist (the takeover, the rejection-path confirm, the stranded work-order close); every other kind is refused `OPERATIONS_MANUAL_ACTION_KIND_UNKNOWN`. The stranded-review hand-over (OD-OPSW-005-03 (b)) still waits for Diagnosis's command.
+- **Built by FIX-OPS-006 (2026-12-02).** The recorded-input column and three kinds: the dispatch assign and the credential verify and reject (plan `docs/implementation/FIX-OPS-006-plan.md`). The eligibility override and the stranded-review hand-over stay refused; the notice re-send is G-OPS-006-1.
 
 ### G-OPS-005-1 "Refused and audited": a refusal is logged, not audited (lead; requirement wording; raised by the FIX-OPS-005 plan, D-6)
 
@@ -932,4 +933,40 @@ Raised by `docs/implementation/FIX-OPS-002-plan.md` (Part 2, 2026-12-01). No fou
 - **Gap.** Every read of a case writes `operations.case.viewed` under `ops_case`, and the workspace reads the case on open, on return to the tab and after each command. The first page of a busy case's trail can be mostly views; the audit read filters by one exact action only.
 - **What would close it.** A filter on `listAuditEvents` that leaves an action out (or selects by prefix), a Platform row with its own plan; the trail then offers "changes only".
 - **Placeholder (as built).** The hint says the trail includes each time staff opened the case; older pages are read on request.
+
+## 28. Raised at planning: FIX-OPS-006 (manual actions with recorded input)
+
+Raised by `docs/implementation/FIX-OPS-006-plan.md` (2026-12-02). No founder, legal or commercial value is invented: the one list reused below is the owner's own.
+
+### G-OPS-006-1 A failed notice cannot be sent again by a person (owner; raised by the FIX-OPS-006 plan, D-5)
+
+- **Gap.** The requirement names a notice re-send among the new kinds. Engagement has no staff command that re-sends a notice, and OD-W7-19 A decided that after `FAILED_FINAL` nothing moves or resends it.
+- **Options.** (A) Keep OD-W7-19 A: a notification-failure case is resolved by a person without a manual action (the note and the resolution record what was done outside the platform). (B) Reverse OD-W7-19 A for staff: a new Engagement command and state edge, then a kind for it.
+- **Engineering recommendation.** A.
+- **Placeholder (as built).** A. No kind exists for a notice; a proposal of one is refused `OPERATIONS_MANUAL_ACTION_KIND_UNKNOWN`.
+
+### G-OPS-006-2 The case workspace does not read a technician's credentials (lead; raised by the same plan, D-8)
+
+- **Gap.** A credential case is about a technician or a contractor. The credential kinds need the credential's identifier and its version, and the case workspace has no read of them.
+- **What would close it.** A staff read of a technician's credentials in the case workspace (or a link from the credential workbench that opens the proposal with both values).
+- **Placeholder (as built).** The person types the credential's identifier and version as the credential workbench shows them. The server checks the shape, and Supply refuses a credential that does not exist or changed.
+
+### G-OPS-006-3 The reason of an assign and of a verify (owner; raised by the same plan, D-3, D-4)
+
+- **Gap.** A proposal needs a reason code (OD-W8-17 A) and the screens offer only an approved list (founder round 34 item 4). Fulfillment's assign and Supply's verify take no reason, so no list exists for either.
+- **Options.** (A) The owner names a list for each. (B) The assign reuses Fulfillment's approved dispatch escalation list (`STAFF_DISPATCH_ESCALATION_REASONS`: the reasons a person is asked to dispatch); the verify waits for the owner's list.
+- **Engineering recommendation.** B until the owner names lists.
+- **Placeholder (as built).** B. The assign's proposal is checked against the dispatch escalation list at the server and offered from it on the screen. The verify takes any well-formed code through the API (as the rejection-path confirm does, G-OPSW-011-1) and is not offered on the screen.
+
+### G-OPS-006-4 An owning domain's own-company rule sees the executor only (lead; raised by the FIX-OPS-006 review, finding 3)
+
+- **Gap.** Supply refuses a credential decision by a person of the credential's own company, and Fulfillment an assign to the caller's own technician row. A manual action sends the executor as the actor, so the rule holds for the executor (tested). The proposer and the authorizer are not checked: a person the rule bars may propose and authorize, and a colleague who holds the owning key executes.
+- **Why it is bounded.** The executor holds the kind's owning key, confirms the full target and the recorded input, and is the accountable actor in the owning domain's audit; the action's own audit names the proposer and the authorizer.
+- **What would close it.** A read port per owning domain that answers whether a person may decide on the record, asked at authorization for the proposer and the authorizer.
+- **Placeholder (as built).** The executor only.
+
+### G-OPS-006-5 An assign is likelier than the earlier kinds to stay `EXECUTING` (lead; raised by the same review, finding 5)
+
+- **Gap.** Fulfillment's assign reads Supply and the policy source, and each can answer "unavailable" (retryable). The port reads that as an unknown answer and the action stays `EXECUTING` with nothing committed; no command reconciles it (G-OPS-003-3), and the screen does not offer the kind again on that case meanwhile.
+- **Placeholder (as built).** As every unknown answer: the action stays `EXECUTING` for a person. The direct assign on the dispatch workbench remains available.
 
