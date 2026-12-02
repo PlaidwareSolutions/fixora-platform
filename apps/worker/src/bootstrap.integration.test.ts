@@ -556,6 +556,9 @@ describe('fixora-worker bootstrap against real services', () => {
         'engagement-email-send-claim',
         'engagement-promotional-send', // FIX-ENG-007 D-14
         'engagement-marketing-opt-out-request', // FIX-ENG-007 D-11
+        // FIX-ENG-008 D-10: the referral and its attributions, deferred (OD-W9-21 A)
+        'engagement-referral',
+        'engagement-referral-attribution',
         // FIX-RISK-007 D-12: the incident record, deferred (OD-RISK-007-01)
         'risk-incident',
         // FIX-RISK-008 D-15: the complaint records, deferred (OD-RISK-008-03)

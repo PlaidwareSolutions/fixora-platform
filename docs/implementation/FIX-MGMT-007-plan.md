@@ -4,7 +4,7 @@
 **State of this plan:** written before build on 2026-12-02, on `main` at `3a43e44a` with FIX-MGMT-006 (pull request #636) underneath, whose shared pieces this screen follows.
 **Review tier:** HIGH (the requirement: AI behaviour for customers).
 **Decision rule:** recommended options adopted (owner's standing rule). No founder, legal or commercial value is set. OD-W9-17 is as decided in founder round 27.
-**Delivery in two parts.** Part 1 (this plan): the screen over the eight FIX-DIAG-011 routes, client only. Part 2: the evaluation and cost evidence, which waits for FIX-INT-004 (READY, not built) and a read of the AI worker's cost record (no route exists). **The requirement goes IN PROGRESS with Part 1 and is DONE only with Part 2.**
+**Delivery in two parts.** Part 1 (this plan): the screen over the eight FIX-DIAG-011 routes, client only. Part 2: the evaluation and cost evidence, which waits for FIX-INT-004 (READY, not built) and a read of the AI worker's cost record (no route exists). **The requirement goes IN PROGRESS with Part 1 and is DONE only with Part 2.** Part 2 is recorded in sections 7 to 9 (built 2026-12-02 over the two reads the decision on G-MGMT-007-1 added: FIX-INT-006 and FIX-DIAG-012).
 
 ## 1. What exists on `main` (verified)
 
@@ -105,3 +105,86 @@ One pass by an independent reviewer on the first commit. No blocker. Verified cl
 | m-6 | The "50 newest" notice and the rollback fallback were untested | The notice is asserted; the fallback is now reachable only within one active set (m-1) and is left untested |
 | nit-1 | Decision forms nested under "Proposed versions" in the outline | Fixed: level 3 |
 | nit-2, nit-3 | Unreachable defensive branches; the requirement's Definition of Done predates the 2026-11-29 owner decision | Left; the second is amended when Part 2 completes |
+
+## 7. Part 2: the evaluation and cost evidence (plan, 2026-12-02)
+
+**State:** written before build on `main` at `5df6ce870` (FIX-INT-006 merged, pull request #668) with FIX-DIAG-012 (pull request #671) underneath. Client only: no contract, migration or server change. Review tier HIGH. Recommended options adopted (owner's standing rule); no founder, legal or commercial value is set.
+
+**What exists (verified).**
+
+- `getModelEvaluationAgreement` (FIX-INT-006; `analytics.read`, `platform_admin` only; no audit row): one exact version set by its three ids, all required; `evaluations`, `review_agreement` (agreed over reviewed) and `technician_confirmed`, each a displayed value the server marks shown or withheld, and `minimum_group_size` (null on main: OD-W9-15 is not answered, so every figure is withheld). Its hand-off H-1: render a withheld value as withheld, with its reason.
+- `getAiCost` (FIX-DIAG-012; `ai-rollout.read`): the sums of one calendar month in UTC of this environment (calls, unpriced calls, units, cost in whole micro-US-dollars) beside the monthly ceiling (OD-W2-12: $50, monitored, never a hard stop). No verdict in the answer. Its hand-off H-1: show the cost beside the ceiling and say the cost is a floor when an answer had no price.
+
+| ID | Topic | Adopted | Rejected |
+| --- | --- | --- | --- |
+| D-16 | Which sets | The figures of the set that runs and of the proposal waiting, each read by its three ids from the rollout record, after the two governing reads; the evidence reads run together, so a slow one holds the screen for one timeout, not three | A read per row of the history (50 reads a page); a read while a choice is still being typed in the proposal form (a set that has never run has no figures) |
+| D-17 | A figure | The server's answer in words: a count as its number, agreement as its two counts ("29 of 37"), a withheld figure as the words of why. Never zero, never a percentage, no difference between two figures, no colour or ranking. A figure that is missing or not well formed reads as withheld. The words reuse the analytics screens' rule (`valueText`, FIX-MGMT-011) | A percentage or a "better than" mark (arithmetic the page does not own, and the complement of a shown figure can be a small group: G-INT-006-1) |
+| D-18 | The technician stage | Shown as a count labelled "a count, not agreement": that stage holds no coded finding (G-INT-004-5) | Calling it agreement |
+| D-19 | A failed evidence read | Does not fail the screen and switches no command off: the place says the figures could not be read, with the support reference, and the failure is reported as `ai_evidence_unread` with a closed state (which read, and the refusal's id). An answer naming another set than the one asked for, one that is no record at all, or a cost answer that is not well formed (its bounds not the UTC month it names included), is treated the same (`malformed`, under the reference that was sent). One exception: a refusal for the second factor is the screen's refusal, so the gate's own screen is shown | Failing the whole screen (the evidence is advisory and a second domain's outage would stop a rollback); showing nothing silently |
+| D-20 | Which month | The server's current month in UTC: no month is sent, and the answer's own month and bounds are shown | A month picker (no reader has asked; G-MGMT-007-4) |
+| D-21 | The cost | The sums as sent beside the ceiling, in a table, with whole micro-US-dollars written as dollars exactly: at least two decimal places, never rounded ("$12.345678"). The section is a statement: it holds no control | Rounding to cents (a cost a fraction under the ceiling would read as at it) |
+| D-22 | Verdicts | With an unpriced answer the cost reads "At least ..." and a sentence says it is a floor. At or over a ceiling above zero the page says the recorded cost has reached it. Both are said of the recorded figure only and are words the server's answer does not send: an accepted reading of FIX-DIAG-012 D-5, which rejected a server flag because an unpriced call could falsify it; "reached" is not falsified by an unpriced or unrecorded call, though each call's cost is rounded up by under a micro-dollar, and the provider's invoice stays the authority. Nothing says the cost is under the ceiling, and no share or remainder is worked out: an unpriced or unrecorded answer could make that false (FIX-DIAG-012 D-5, G-DIAG-012-1 and 2). Reaching the ceiling switches nothing off (OD-W2-12) | A progress bar; "under budget" |
+| D-23 | Permission | Both reads are sent to every holder of the page's key (`ai-rollout.read`). The agreement read needs `analytics.read`, which `platform_admin` also holds; an account without it sees the unread notice (D-19) | Hiding the figures by a client check of `analytics.read` (the server decides; a second gate to keep in step) |
+
+**Acceptance criteria added by Part 2 (the requirement's flow step 3).**
+
+| AC | Proof |
+| --- | --- |
+| AC-5 The evaluation figures of the set that runs and of the proposal waiting are shown as the server answers them; as main composes it every figure is withheld and no number reaches the page | `ai.spec.ts` "as main composes it every evaluation figure is withheld ..."; `ai-api.test.ts` "reads the evaluation figures of the set that runs and of the proposal waiting ..."; `evidence.test.ts` "a withheld figure is the words of why ..." |
+| AC-6 A figure is shown only when the server shows it, as the counts sent; nothing is worked out | `ai.spec.ts` "once a minimum is composed ..."; `evidence.test.ts` "a shown figure is the counts as sent ...", "a malformed or missing figure reads as withheld" |
+| AC-7 The month's recorded AI cost is shown beside the monthly ceiling as a statement with no control; a floor and a reached ceiling are said, and "under" never is | `ai.spec.ts` "shows the month's recorded AI cost beside the monthly ceiling ..."; `cost.test.ts` (all five) |
+| AC-8 An evidence read that fails leaves the versions and every command as they are, says what could not be read, and is reported | `ai.spec.ts` "evidence reads that are refused leave the versions and every command as they are ..."; `ai-api.test.ts` "an evidence read that is refused does not fail the screen ...", "an answer that names another set ...", "a cost answer that is not well formed ..." |
+
+AC-4 (accessibility): axe runs in each of the four new browser tests and in `baseline.spec.ts`, whose ready state now holds both tables.
+
+## 8. Implementation record (Part 2)
+
+Built on 2026-12-02 as planned; client only.
+
+Client (`apps/management`): `src/lib/ai/evidence.ts` (the figures in words, the unread states), `cost.ts` (the cost in words), `ai-api.ts` (`readAgreement`, `readCost`; `readAi` now answers the evidence with the view), each with tests; `src/components/ai/ai-evidence.tsx` (`AgreementView`, `CostView`), `ai-screen.tsx` (the figures under each set, the cost section, the report of an unread read; the "not shown yet" notice is replaced by what the figures are); `forwarded-operations.ts` and the source scan (two operations); the README (the screen section, one catalogue row); `e2e/ai-stub.ts` (both reads; the agreement read applies the server's rule as FIX-INT-006 D-3 has it, the number that did not agree included, and can be made to send a count with a withheld figure), `e2e/specs/ai.spec.ts` (four tests).
+
+**Deviations from the plan.** None before review; the review's changes are in section 9.
+
+**Break by hand (each run, then reverted):**
+
+| # | Broken | Failed |
+| --- | --- | --- |
+| B7 | a withheld figure prints the number sent with it | `evidence.test.ts` "a withheld figure is the words of why, never zero and never a number ..." |
+| B8 | agreement printed as a percentage | `evidence.test.ts` "a shown figure is the counts as sent ..." |
+| B9 | a refused evidence read fails the read | `ai-api.test.ts` "an evidence read that is refused does not fail the screen ..." |
+| B10 | an answer of another set accepted | `ai-api.test.ts` "an answer that names another set than the one asked for is not shown" |
+| B11 | dollars rounded to cents | `cost.test.ts` "writes whole micro-dollars as dollars exactly, never rounded" |
+| B12 | the floor not said | `cost.test.ts` "an answer with no price makes the cost a floor ..." |
+| B13 | the ceiling said reached only when passed | `cost.test.ts` "says the ceiling is reached at or over it, and only then" |
+| B14 | a malformed cost answer shown | `ai-api.test.ts` "a cost answer that is not well formed is not shown" |
+| B15 | an answer that is no record is read (the record check and the catch both removed) | `ai-api.test.ts` "an evidence answer that is no record at all is unread and never fails or hangs the read" |
+| B16 | a second-factor refusal of an evidence read swallowed | `ai-api.test.ts` "an evidence read refused for the second factor is the screen's refusal ..." |
+
+Local evidence after the review fixes: Management typecheck and lint clean, unit 488 (55 new since Part 1's count), browser `ai.spec.ts` 13 and `baseline.spec.ts` 16. B9, B10, B14, B15 and B16 were run again on the reworked reads.
+
+**Gaps.**
+
+- **G-MGMT-007-1** is closed by this part: both figures are on the screen.
+- **G-MGMT-007-3** (new) a candidate set has no figures before it runs: the agreement read is of sets that have run, so the page compares nothing for a new prompt or rule, and the evidence before a rollout stays what the evidence reference names. The figures serve a rollback (the set returned to has run) and the watch after a rollout. Closing it: an evaluation of a candidate on recorded cases before it runs, which no requirement holds.
+- **G-MGMT-007-4** (new) only the current month's cost is shown; an earlier month is readable by the server (`month=YYYY-MM`) and is not offered.
+- G-MGMT-007-2 is unchanged.
+
+## 9. Independent review of Part 2 (HIGH, with a security read)
+
+One pass by an independent reviewer on head `3877e8dec`. No blocker. Verified clean: no withheld or unmarked number reaches the page on any path; no percentage, difference or "under" is rendered; the dollar formatting against an exact reference over about 8.4 million values; the copy against the server (consent, the technician count, unrecorded calls, the UTC month, the exact set); the report's closed state; no client permission gate, no new query beyond the three ids, both operations on the allowlist; captions and header scopes on both tables.
+
+| ID | Finding | Resolution |
+| --- | --- | --- |
+| M-1 | An evidence answer of `null` threw inside the read, which never settled: the screen stayed "reading" and every command stayed blocked | Fixed: an answer that is no record is unread, and a read that throws is unread (`readEvidence`); unit case over five such bodies (B15) |
+| M-2 | The browser check that no withheld number reaches the page looked for numbers the stub never held, and the stub never sent a count with a withheld figure | Fixed: the stub holds 947, 853, 761 and 673 and, as a faulty server, sends them with the withheld figures; the page's HTML holds none |
+| m-1 | The three evidence reads ran one after another and hold the commands while they run | Fixed: they run together (D-16) |
+| m-2 | A second-factor refusal of an evidence read was shown as "could not be read" | Fixed: it is the screen's refusal and the gate is shown (D-19, B16) |
+| m-3 | A malformed answer lost its support reference | Fixed: the reference that was sent is kept |
+| m-4 | The stub did not withhold agreement when the number that did not agree is small, and omitted `denominator: null` | Fixed; a browser case (36 of 37 at a minimum of 5 is withheld) |
+| m-5 | The sentence on the minimum did not say the remainder rule | Fixed: "for agreement that includes the number that did not agree" |
+| m-6 | "Reached" and "At least" are words the server does not send, and "can only stay true" ignored the per-call rounding up; a ceiling of zero read as reached | Recorded as an accepted reading of FIX-DIAG-012 D-5 (D-22), the wording corrected; a ceiling of zero says nothing |
+| nit-1 | The bounds were not checked as UTC or as the month named | Fixed: `Z` only, the start is the month's first instant, the end is after it |
+| nit-2 | "Sections 7 to 9" named a section that did not exist | This section |
+| nit-3 | An account with the page's key and without `analytics.read` reports `ai_evidence_unread` at each read; a tab left open over a month's end shows the earlier month under "this month" until read again (the caption names the month) | Left: no role holds one key without the other, and the next read corrects the month |
+| nit-4 | The refusal table's header claimed a contract test the two new reads are not in | The header says they add no code |
+
