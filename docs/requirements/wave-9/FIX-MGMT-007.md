@@ -1,6 +1,6 @@
 # FIX-MGMT-007 - AI/model rollout management
 
-**Status:** IN PROGRESS
+**Status:** DONE
 **Wave:** 9 - Growth + Intelligence
 **Sequence:** 14 of 16 (approved, founder round 27 (2026-11-28); see `docs/execution/wave-9/execution-sequence.md`). Needs the Wave 8 Management shell, FIX-DIAG-011 and the Intelligence evaluation records.
 **Priority:** P1
