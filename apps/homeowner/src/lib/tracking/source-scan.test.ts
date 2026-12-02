@@ -19,8 +19,11 @@ const etaFiles = [
   resolve(SRC, 'components/booking'),
   resolve(SRC, 'app/diagnose'),
 ].flatMap(sources);
+// FIX-HO-013 D-1: an import specifier is a module path, not copy (the request page imports the
+// payment lane's link, whose words that lane's own scan reads)
 const code = (f: string): string =>
   readFileSync(f, 'utf8')
+    .replace(/^import [^;]*? from '[^']*';$/gm, '')
     .replace(/\/\*[\s\S]*?\*\//g, '')
     .replace(/(^|[^:])\/\/.*$/gm, '$1')
     .replace(/\{\/\*[\s\S]*?\*\/\}/g, '');

@@ -4,7 +4,7 @@ import { usePathname, useRouter } from 'next/navigation';
 import { type ReactNode, useEffect, useRef, useState } from 'react';
 
 import { useServices, useSessionState } from '../lib/app-context';
-import { ROUTES } from '../lib/routes';
+import { ROUTES, rememberedAddress } from '../lib/routes';
 import { SignInMethods } from './sign-in-methods';
 import { StateView } from './state-view';
 
@@ -17,6 +17,8 @@ import { StateView } from './state-view';
  *   on the tab lands on the home screen (review finding C).
  * - Session expired: the screen **stays mounted** with its unsent input, and the person signs in
  *   again in place (review finding A, AC-08); the path is remembered too, in case they reload.
+ * - A page whose query must not be kept (`keepsQuery`: the card provider's return to the payment
+ *   page) is remembered by its path alone (FIX-HO-013 review round 2026-12-01, MAJOR-2).
  */
 export function Protected({ children }: { readonly children: ReactNode }) {
   const state = useSessionState();
@@ -36,11 +38,11 @@ export function Protected({ children }: { readonly children: ReactNode }) {
         router.replace(ROUTES.entry);
         return;
       }
-      destinations.remember(`${path}${window.location.search}`);
+      destinations.remember(rememberedAddress(path, window.location.search));
       router.replace(ROUTES.signIn);
     } else if (status === 'session_expired') {
       expired.current = true;
-      destinations.remember(`${path}${window.location.search}`);
+      destinations.remember(rememberedAddress(path, window.location.search));
     } else if (status === 'signed_in' && expired.current) {
       expired.current = false;
       destinations.clear(); // re-authenticated in place: the screen is still here

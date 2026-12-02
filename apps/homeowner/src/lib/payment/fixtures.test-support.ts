@@ -1,0 +1,109 @@
+/**
+ * Wire bodies of the payment reads, shaped as the published contract (`PaymentStatusResponse`,
+ * `PaymentResponse`, `CurrentScopeResponse`), for the payment lane's unit tests.
+ */
+export const REQUEST = '33333333-3333-4333-8333-333333333333';
+export const WO = '55555555-5555-4555-8555-555555555555';
+export const OTHER = '66666666-6666-4666-8666-666666666666';
+export const PAY = '99999999-9999-4999-8999-999999999999';
+export const V1 = '77777777-7777-4777-8777-777777777771';
+export const AT = '2030-03-01T15:30:00.000Z';
+
+export const usd = (minor: number) => ({ amount_minor: minor, currency: 'USD' });
+
+export const PRICE = {
+  total: usd(18550),
+  lines: [
+    { kind: 'MATERIALS', amount: usd(6050) },
+    { kind: 'LABOR', amount: usd(12500) },
+  ],
+};
+
+export function statusBody(payment: { state: string; id?: string } | null, workOrderId = WO) {
+  return {
+    work_order_id: workOrderId,
+    payment:
+      payment === null
+        ? null
+        : { id: payment.id ?? PAY, state: payment.state, version: 2, state_changed_at: AT },
+  };
+}
+
+export interface PaymentOptions {
+  readonly state?: string;
+  readonly holds?: readonly number[];
+  readonly capture?: number | null;
+  readonly refunds?: readonly { minor: number; completed: boolean }[];
+  readonly requests?: readonly ('WAITING' | 'RESOLVED')[];
+  readonly id?: string;
+  readonly workOrderId?: string;
+}
+
+export function paymentBody(o: PaymentOptions = {}) {
+  const id = o.id ?? PAY;
+  return {
+    id,
+    work_order_id: o.workOrderId ?? WO,
+    state: o.state ?? 'CREATED',
+    version: 2,
+    currency: 'USD',
+    state_changed_at: AT,
+    created_at: AT,
+    authorizations: (o.holds ?? []).map((minor, i) => ({
+      id: `aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa${String(i)}`,
+      sequence_number: i + 1,
+      scope_version_id: V1,
+      amount: usd(minor),
+      authorized_at: AT,
+    })),
+    capture:
+      o.capture === undefined || o.capture === null
+        ? null
+        : { id: 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb', amount: usd(o.capture), captured_at: AT },
+    refunds: (o.refunds ?? []).map((r, i) => ({
+      id: `cccccccc-cccc-4ccc-8ccc-cccccccccc${String(i).padStart(2, '0')}`,
+      payment_id: id,
+      amount: usd(r.minor),
+      status: r.completed ? 'COMPLETED' : 'REQUESTED',
+      requested_at: AT,
+      completed_at: r.completed ? AT : null,
+    })),
+    requests: (o.requests ?? []).map((status, i) => ({
+      operation_id: `dddddddd-dddd-4ddd-8ddd-dddddddddd${String(i).padStart(2, '0')}`,
+      command: 'AuthorizePayment',
+      asked_at: AT,
+      status,
+    })),
+  };
+}
+
+export function scopeBody(
+  options: { priced?: boolean; current?: boolean; workOrderId?: string } = {},
+) {
+  const workOrderId = options.workOrderId ?? WO;
+  return {
+    work_order_id: workOrderId,
+    work_order_state: 'SCOPE_CONFIRMED',
+    current:
+      options.current === false
+        ? null
+        : {
+            id: V1,
+            work_order_id: workOrderId,
+            version_number: 1,
+            based_on_scope_version_id: null,
+            work_description: 'Clear the condensate line',
+            created_at: AT,
+            price: options.priced === false ? null : PRICE,
+          },
+    pending_change: null,
+    work_order_version: 3,
+    can_confirm_scope: false,
+    can_start_work: false,
+    can_request_scope_change: false,
+    can_record_rejection_path: false,
+    rejection_path: null,
+    can_confirm_scope_with_price: false,
+    can_request_scope_change_with_price: false,
+  };
+}

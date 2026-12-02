@@ -1,0 +1,278 @@
+import { type ReactElement, type ReactNode, isValidElement } from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
+import { describe, expect, it } from 'vitest';
+
+import { PAY, WO, paymentBody, scopeBody } from '../../lib/payment/fixtures.test-support';
+import { COMMAND_WORDS } from '../../lib/payment/commands';
+import type { EntryResult } from '../../lib/payment/entry';
+import { parseAuthorizedScope, parsePayment, type PaymentView } from '../../lib/payment/read';
+import { NOT_FOR_RELEASE, STATUS_COPY } from '../../lib/payment/status';
+import { render, testServices } from '../../lib/test-services';
+import { EntryUnavailable, PaymentEntry } from './payment-entry';
+import { PaymentLink } from './payment-link';
+import {
+  NoticeView,
+  NotForRelease,
+  OfferSection,
+  RETURN_WORDS,
+  ScopeSection,
+  StatusSection,
+  StepUp,
+} from './payment-view';
+
+const noop = () => undefined;
+const view = (o: Parameters<typeof paymentBody>[0]): PaymentView => {
+  const answer = parsePayment(paymentBody(o), PAY, WO);
+  if (answer.kind !== 'payment') throw new Error('fixture unreadable');
+  return answer.view;
+};
+const scope = (options?: Parameters<typeof scopeBody>[0]) => {
+  const answer = parseAuthorizedScope(scopeBody(options), WO);
+  if (answer.kind !== 'scope') throw new Error('fixture unreadable');
+  return answer.view;
+};
+
+/** Expands function components and walks the element tree for the element with this test id. */
+function find(node: ReactNode, testId: string): ReactElement<Record<string, unknown>> | undefined {
+  if (Array.isArray(node)) {
+    for (const child of node as ReactNode[]) {
+      const hit = find(child, testId);
+      if (hit !== undefined) return hit;
+    }
+    return undefined;
+  }
+  if (!isValidElement(node)) return undefined;
+  const element = node as ReactElement<Record<string, unknown>>;
+  if (typeof element.type === 'function') {
+    return find((element.type as (p: unknown) => ReactNode)(element.props), testId);
+  }
+  if (element.props['data-testid'] === testId) return element;
+  return find(element.props.children as ReactNode, testId);
+}
+
+describe('FIX-HO-013 D-4: what is being authorized', () => {
+  it('the scope words and the technician-confirmed price, each line and the total, formatted', () => {
+    const html = renderToStaticMarkup(<ScopeSection scope={scope()} />);
+    expect(html).toContain('Clear the condensate line');
+    expect(html).toContain('$125.00');
+    expect(html).toContain('$60.50');
+    expect(html).toContain('$185.50');
+    expect(html.indexOf('Labor')).toBeLessThan(html.indexOf('Materials'));
+  });
+
+  it('no current version or no price: nothing to authorize, no amount', () => {
+    const none = renderToStaticMarkup(<ScopeSection scope={scope({ current: false })} />);
+    expect(none).toContain('data-testid="payment-no-scope"');
+    const unpriced = renderToStaticMarkup(<ScopeSection scope={scope({ priced: false })} />);
+    expect(unpriced).toContain('data-testid="payment-no-price"');
+    expect(unpriced).not.toContain('$');
+  });
+
+  it('OD-W6-12: the not-for-release mark is a note', () => {
+    expect(renderToStaticMarkup(<NotForRelease />)).toBe(
+      `<p role="note" data-testid="payment-not-for-release">${NOT_FOR_RELEASE}</p>`,
+    );
+  });
+});
+
+describe('FIX-HO-013 D-4, D-10: the server-confirmed status', () => {
+  it('authorized: the hold; a raised hold (adjusted) names the earlier one', () => {
+    const one = renderToStaticMarkup(
+      <StatusSection
+        payment={view({ state: 'AUTHORIZED', holds: [18550] })}
+        stale={false}
+        onRetry={noop}
+      />,
+    );
+    expect(one).toContain(STATUS_COPY.AUTHORIZED.title);
+    expect(one).toContain('Held on your card');
+    expect(one).toContain('$185.50');
+    const raised = renderToStaticMarkup(
+      <StatusSection
+        payment={view({ state: 'AUTHORIZED', holds: [12500, 18550] })}
+        stale={false}
+        onRetry={noop}
+      />,
+    );
+    expect(raised).toContain('the hold was raised');
+    expect(raised).toContain('data-testid="payment-earlier-hold">$125.00');
+    expect(raised).toContain('data-testid="payment-hold-amount">$185.50');
+  });
+
+  it('MINOR-7: once the card was charged, the hold is no longer shown beside the charge', () => {
+    const html = renderToStaticMarkup(
+      <StatusSection
+        payment={view({ state: 'CAPTURED', holds: [18550], capture: 18550 })}
+        stale={false}
+        onRetry={noop}
+      />,
+    );
+    expect(html).toContain('data-testid="payment-capture-amount">$185.50');
+    expect(html).not.toContain('payment-holds');
+    expect(html).not.toContain('Held on your card');
+    const pending = renderToStaticMarkup(
+      <StatusSection
+        payment={view({ state: 'CAPTURE_PENDING', holds: [18550] })}
+        stale={false}
+        onRetry={noop}
+      />,
+    );
+    expect(pending).toContain('Held on your card');
+  });
+
+  it('captured and refunded: the charge and each refund with its own status', () => {
+    const html = renderToStaticMarkup(
+      <StatusSection
+        payment={view({
+          state: 'PARTIALLY_REFUNDED',
+          holds: [18550],
+          capture: 18550,
+          refunds: [
+            { minor: 5000, completed: true },
+            { minor: 1000, completed: false },
+          ],
+        })}
+        stale={false}
+        onRetry={noop}
+      />,
+    );
+    expect(html).toContain(STATUS_COPY.PARTIALLY_REFUNDED.title);
+    expect(html).toContain('data-testid="payment-capture-amount">$185.50');
+    expect(html).toContain('$50.00 refunded');
+    expect(html).toContain('$10.00 refund asked; waiting for the card provider');
+  });
+
+  it('AC-3: an unclear answer is "a person is checking", with the contact, and never says authorized', () => {
+    const html = renderToStaticMarkup(
+      <StatusSection
+        payment={view({ state: 'AUTHORIZATION_PENDING', requests: ['RESOLVED'] })}
+        stale={false}
+        onRetry={noop}
+      />,
+    );
+    expect(html).toContain(STATUS_COPY.checking.title);
+    expect(html).toContain('data-testid="payment-support"');
+    expect(html).not.toMatch(/Your card is authorized|was charged/);
+    expect(html).not.toContain('<button');
+  });
+
+  it('the status is its own polite region', () => {
+    const html = renderToStaticMarkup(
+      <StatusSection payment={null} stale={false} onRetry={noop} />,
+    );
+    expect(html).toContain('aria-live="polite"');
+    expect(html).not.toContain('role="status"');
+  });
+});
+
+describe('FIX-HO-013 D-5, D-6, D-8: the offer, the entry and the notices', () => {
+  it('the offer is absent for none and names what each offer does', () => {
+    expect(renderToStaticMarkup(<OfferSection offer="none" busy={false} onStart={noop} />)).toBe(
+      '',
+    );
+    const start = renderToStaticMarkup(
+      <OfferSection offer="authorize" busy={false} onStart={noop} />,
+    );
+    expect(start).toContain('Enter your card');
+    expect(start).toContain('never in this app');
+    expect(
+      renderToStaticMarkup(<OfferSection offer="retry" busy={false} onStart={noop} />),
+    ).toContain('Try again with a card');
+    expect(
+      renderToStaticMarkup(<OfferSection offer="start" busy={true} onStart={noop} />),
+    ).toContain('disabled=""');
+  });
+
+  it('AC-5: the fixture entry has no field at all and hands back only an opaque reference or a cancel', () => {
+    const results: EntryResult[] = [];
+    const tree = PaymentEntry({ kind: 'fixture', busy: false, onResult: (r) => results.push(r) });
+    const html = renderToStaticMarkup(tree);
+    expect(html).not.toMatch(/<input|<form|<textarea|<select/);
+    (find(tree, 'payment-entry-fixture')?.props.onClick as () => void)();
+    (find(tree, 'payment-entry-cancel')?.props.onClick as () => void)();
+    expect(results[0]?.kind).toBe('method');
+    expect(results[0]?.kind === 'method' ? results[0].reference : '').toMatch(/^fixture-method-/);
+    expect(results[1]).toEqual({ kind: 'cancelled' });
+  });
+
+  it('MINOR-4: the unavailable entry names the contact, offers nothing and never says something was sent', () => {
+    for (const html of [
+      renderToStaticMarkup(<PaymentEntry kind="unavailable" busy={false} onResult={noop} />),
+      renderToStaticMarkup(<EntryUnavailable />),
+    ]) {
+      expect(html).toContain('Card entry is not available in this app yet');
+      expect(html).toContain('data-testid="payment-support"');
+      expect(html).not.toContain('<button');
+      expect(html).not.toMatch(/was sent/i);
+    }
+  });
+
+  it('MAJOR-1: an unsettled send says it could not confirm, never "nothing was sent", with the reference and the contact', () => {
+    const authorize = renderToStaticMarkup(
+      <NoticeView notice={{ kind: 'unsettled', step: 'authorize', reference: 'corr-1' }} />,
+    );
+    expect(authorize).toContain(COMMAND_WORDS.unsettledAuthorize);
+    expect(authorize).toContain('data-notice="unsettled"');
+    expect(authorize).toContain('corr-1');
+    expect(authorize).toContain('data-testid="payment-support"');
+    expect(authorize).not.toMatch(/nothing was sent/i);
+    const create = renderToStaticMarkup(
+      <NoticeView notice={{ kind: 'unsettled', step: 'create' }} />,
+    );
+    expect(create).toContain(COMMAND_WORDS.unsettledCreate);
+    expect(create).not.toMatch(/nothing was sent/i);
+  });
+
+  it('MINOR-3: after an unsettled authorization the offer resends the entered reference, without a card entry', () => {
+    const html = renderToStaticMarkup(
+      <OfferSection offer="authorize" resend busy={false} onStart={noop} />,
+    );
+    expect(html).toContain(COMMAND_WORDS.resendKept);
+    expect(html).toContain('Do not enter your card again');
+    expect(html).not.toContain('Enter your card<');
+  });
+
+  it('rule 1: after the 202 the notice says nothing is confirmed; after a return, only Fixora decides', () => {
+    expect(renderToStaticMarkup(<NoticeView notice={{ kind: 'sent' }} />)).toContain(
+      COMMAND_WORDS.sent,
+    );
+    expect(renderToStaticMarkup(<NoticeView notice={{ kind: 'returned' }} />)).toContain(
+      RETURN_WORDS,
+    );
+    const refused = renderToStaticMarkup(<NoticeView notice={{ kind: 'not_available' }} />);
+    expect(refused).toContain('Nothing was charged');
+    expect(refused).toContain('data-testid="payment-support"');
+  });
+
+  it("ADR-0014: the step-up is an alert and resends with the kept reference on the person's tap only", () => {
+    let sent = 0;
+    const tree = StepUp({ busy: false, onResend: () => (sent += 1) });
+    const html = renderToStaticMarkup(tree);
+    expect(html).toContain('role="alert"');
+    expect(html).toContain(COMMAND_WORDS.stepUp);
+    expect(sent).toBe(0);
+    (find(tree, 'payment-resend')?.props.onClick as () => void)();
+    expect(sent).toBe(1);
+  });
+
+  it('D-1: the request page link goes to the payment page', () => {
+    const { services } = testServices();
+    expect(
+      render(services, <PaymentLink requestId="33333333-3333-4333-8333-333333333333" />),
+    ).toContain('href="/service/33333333-3333-4333-8333-333333333333/payment"');
+  });
+
+  it('MINOR-5 (OD-W6-12): production shows no link to the payment page; staging does', () => {
+    for (const [appEnv, shown] of [
+      ['production', false],
+      ['staging', true],
+    ] as const) {
+      const { services } = testServices();
+      const html = render(
+        { ...services, settings: { ...services.settings, appEnv } },
+        <PaymentLink requestId="33333333-3333-4333-8333-333333333333" />,
+      );
+      expect(html.includes('service-payment-link'), appEnv).toBe(shown);
+    }
+  });
+});
