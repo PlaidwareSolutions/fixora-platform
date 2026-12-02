@@ -60,6 +60,7 @@ describe('FIX-COM-006: a fact delivered twice reaches the rules as the same fact
         operationId: randomUUID(),
         authorizationReference: 'pi_TEST_1',
         amount: USD(10_000n),
+        platformFee: USD(1_500n),
       },
     };
     const outcome = await callPaymentProvider(db(), fake.providers, call, CONTEXT);
