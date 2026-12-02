@@ -359,7 +359,8 @@ export function createMetricRepository(): MetricRepository {
       const column = byDefinition ? 'metric_definition_id' : 'event_projection_id';
       const region = filter.serviceRegionOnly === true ? ' AND service_region_id IS NOT NULL' : '';
       // smallest_region_group mirrors `smallestGroup` of suppression.ts, over the region values
-      // under a market total (OD-INT-002-02 A)
+      // under a market total (OD-INT-002-02 A). A region value that names no market is counted
+      // under every total of its period: it could belong to any of them (fail closed)
       const { rows } = await tx.query<ValueRow & { readonly smallest_region_group: number | null }>(
         `SELECT ${VALUE_COLUMNS},
                 CASE WHEN v.service_region_id IS NULL THEN (
@@ -369,7 +370,7 @@ export function createMetricRepository(): MetricRepository {
                     FROM intelligence.metric_values r
                    WHERE r.metric_definition_id = v.metric_definition_id
                      AND r.period_start = v.period_start AND r.period_end = v.period_end
-                     AND (r.market_id = v.market_id OR (r.market_id IS NULL AND v.market_id IS NULL))
+                     AND (r.market_id = v.market_id OR r.market_id IS NULL)
                      AND r.service_region_id IS NOT NULL
                 ) END AS smallest_region_group
            FROM intelligence.metric_values v

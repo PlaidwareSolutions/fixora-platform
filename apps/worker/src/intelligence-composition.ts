@@ -34,8 +34,8 @@ import {
  *
  * The job settings are engineering constants of this deployable (no worker variable), never a
  * founder, legal or commercial value. `MINIMUM_GROUP_SIZE` and `EVENT_COUNT_MINIMUM_GROUP_SIZE` are
- * the owner's 10 (OD-W9-15, G-INT-002-1); the worker serves no read, and they are passed only because
- * every composition states them.
+ * the owner's 10 (OD-W9-15, G-INT-002-1); the worker serves no read, and they are passed so that this
+ * composition reads as the API's does (an absent event-count minimum would withhold, fail closed).
  */
 export const INTELLIGENCE_JOB_SETTINGS = validateIntelligenceJobSettings(
   DEFAULT_INTELLIGENCE_JOB_SETTINGS,

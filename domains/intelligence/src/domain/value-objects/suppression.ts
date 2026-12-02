@@ -62,7 +62,8 @@ export function roundedDown(count: number, base: number): number {
  * The smallest group stored counts are made of: the count; for a ratio also its denominator and,
  * when the numerator is no larger than the denominator, the remainder (9 of 10 holds a group of 1:
  * the complement, OD-INT-002-02 A). `metric-repository.ts` computes the same in SQL for the service
- * regions of a market total (`smallestRegionGroup`); the two are held together by its test.
+ * regions of a market total (`smallestRegionGroup`); `application.integration.test.ts` holds the
+ * two equal shape by shape.
  */
 export function smallestGroup(counts: {
   readonly numerator: number;

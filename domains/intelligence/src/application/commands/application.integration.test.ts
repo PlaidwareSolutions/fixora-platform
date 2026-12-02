@@ -12,6 +12,7 @@ import {
 } from '../../contracts/application.js';
 import type { EventProjection, MetricDefinition } from '../../domain/aggregates/model.js';
 import { derivedFact, metricValueFor } from '../../domain/state-machines/invariant-rules.js';
+import { smallestGroup } from '../../domain/value-objects/suppression.js';
 import { metricRepository } from '../../infrastructure/repositories/metric-repository.js';
 import { projectionRepository } from '../../infrastructure/repositories/projection-repository.js';
 import { evaluationRepository } from '../../infrastructure/repositories/evaluation-repository.js';
@@ -378,6 +379,84 @@ describe('FIX-INT-002: Intelligence commands and queries', () => {
       expect(
         again.values.filter((v) => v.period_start === later(120).toISOString()).map((v) => v.value),
       ).toEqual([below, below]);
+    });
+
+    test('OD-INT-002-02 A: the repository reads the smallest group of the regions under a total as `smallestGroup` does, shape by shape; a region that names no market counts under every total; the dashboard read withholds the total too', async () => {
+      const reviews = await firstVersion('HUMAN_REVIEW_RATE');
+      // defined by the test above (the geo density test below counts MANUAL_DISPATCHES regions)
+      const escalations = await firstVersion('SAFETY_ESCALATIONS');
+      const board = await run((tx) => projectionIn(tx, 'CURRENT'));
+      const shapes = [
+        { numerator: 7, denominator: null },
+        { numerator: 40, denominator: 40 },
+        { numerator: 31, denominator: 35 },
+        { numerator: 12, denominator: 50 },
+        { numerator: 25, denominator: 12 },
+        { numerator: 30, denominator: 60 },
+      ];
+      const totalOf = async (minute: number, marketId: string) => {
+        const summaries = await run((tx) =>
+          metricRepository.listValueSummaries(tx, { eventProjectionId: board.id }, 100),
+        );
+        return summaries.find(
+          (v) =>
+            v.serviceRegionId === null &&
+            v.marketId === marketId &&
+            v.periodStart.getTime() === later(minute).getTime(),
+        );
+      };
+      let minute = 200;
+      for (const shape of shapes) {
+        const marketId = newId();
+        // a ratio total for a ratio region; the count shape goes under the count metric
+        const definition = shape.denominator === null ? escalations : reviews;
+        await recordValue(definition, board, {
+          numerator: 500,
+          denominator: shape.denominator === null ? null : 900,
+          minute,
+          marketId,
+        });
+        expect((await totalOf(minute, marketId))?.smallestRegionGroup, JSON.stringify(shape)).toBe(
+          null,
+        );
+        await recordValue(definition, board, {
+          ...shape,
+          minute,
+          marketId,
+          serviceRegionId: newId(),
+        });
+        expect((await totalOf(minute, marketId))?.smallestRegionGroup, JSON.stringify(shape)).toBe(
+          smallestGroup(shape),
+        );
+        minute += 10;
+      }
+      // a region's own value never carries one
+      const summaries = await run((tx) =>
+        metricRepository.listValueSummaries(tx, { eventProjectionId: board.id }, 100),
+      );
+      for (const v of summaries.filter((x) => x.serviceRegionId !== null)) {
+        expect(v.smallestRegionGroup).toBeNull();
+      }
+      // a region value that names no market withholds the total of any market in its period
+      const marketId = newId();
+      await recordValue(reviews, board, { numerator: 500, denominator: 900, minute, marketId });
+      await recordValue(reviews, board, {
+        numerator: 3,
+        denominator: 40,
+        minute,
+        marketId: null,
+        serviceRegionId: newId(),
+      });
+      expect((await totalOf(minute, marketId))?.smallestRegionGroup).toBe(3);
+      // through the dashboard read: every total above with a region below N is withheld
+      const view = await ctx(() => named.queries.getDashboardProjection(board.projectionKey));
+      const totals = view.values.filter((v) => v.service_region_id === null);
+      expect(totals.map((v) => v.value.status)).toEqual(
+        [
+          ...shapes.map((shape) => (smallestGroup(shape) < N ? 'WITHHELD' : 'SHOWN')),
+          'WITHHELD',
+        ].reverse(),
+      );
     });
 
     test('GetGeoDensity lists service regions only, under the same rule', async () => {

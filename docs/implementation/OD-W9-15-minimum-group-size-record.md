@@ -40,13 +40,13 @@ The second change composes `eventCountMinimumGroupSize` 10 with OD-INT-002-02 A 
 | --- | --- | --- |
 | E-1 | Every term of a value reaches 10 (a count; a ratio's numerator and denominator). A zero is a small group | The primary rule (FIX-INT-002 D-6) |
 | E-2 | **Complement.** When a ratio's numerator is no larger than its denominator, the remainder reaches 10 too | 91 of 100 holds a group of 9. A numerator above its denominator is no part of it and has no remainder |
-| E-3 | **Secondary suppression.** A market total is withheld while any service region value of the same metric version, period and market has a smallest group below 10 | The total less the shown regions would bound the withheld one. Withholding the total is the simplest rule that never reveals it; it costs a total whenever one region is small |
+| E-3 | **Secondary suppression.** A market total is withheld while any service region value of the same metric version, period and market (or naming no market) has a smallest group below 10 | The total less the shown regions would bound the withheld one. Withholding the total is the simplest rule that never reveals it; it costs a total whenever one region is small |
 | E-4 | Every shown term is rounded down to a multiple of 10 | The owner's choice. It also means a total and its regions never subtract to an exact number |
 
 **Limits.**
 
 - **L-5 Events are not homes.** A shown 10 may be one household's ten events. Accepted by the owner on the card.
-- **L-6 A region with no event has no row.** A market total beside regions that all reach 10 is shown even when another region of the market had no event at all in the period; the rounded figures then bound that region near zero. Today every value is per market only (G-INT-004-3), so no region value exists yet; when events carry a region, this is to be revisited (registered as G-INT-002-2).
+- **L-6 The part of a total not covered by shown regions.** E-3 looks only at region values that exist. A market total beside regions that all reach 10 is shown even when another region of the market had no event in the period (it has no row), or when some events of the market carry no region; the rounded figures then bound that remaining part to a band (for example 0 to 9), never to an exact number. A region value that names no market is counted under every total of its period (fail closed). Today every value is per market only (G-INT-004-3), so no region value exists yet; when events carry a region, this is to be revisited (registered as G-INT-002-2).
 - **L-7 Periods are closed days.** `ComputeMetrics` computes closed UTC days, so a value does not move between reads except after a rebuild or an erasure of source events; no live differencing as in L-1.
 
 ## 4. Built
@@ -65,3 +65,5 @@ Filled in by the pull request description: unit tests of the rules (boundary, an
 ## 6. Independent review (tier HIGH)
 
 One independent review of the first draft. Major 1 (the scaled numerator stepped inside a multiple and told a review's outcome): fixed by R-2 as now written. Major 2 (groups gated in people but shown in records): fixed by R-1 as now written. Major 5 (the record called the read dormant; the worker binds the consent reader): section 1 corrected. Minors and nits: the threshold transition added to L-1; the pure rule refuses a part above its group; sweep tests for R-2 and R-3 and a minimum of 1; contract and comment wording corrected. Left for the Management lane: `/manage/ai` does not yet say the figures are rounded down.
+
+A second independent review covered the event-count change (section 3): no Major finding. Answered: a region value naming no market now withholds every total of its period (m2); the SQL mirror of `smallestGroup` is tested shape by shape, and the region rule through the dashboard read (m3, m4); L-6 and G-INT-002-2 widened (m1). Not built: the metric answers carry no `rounded_to` field; the rounding base is their `minimum_group_size`, which the contract descriptions state, and the Management lane words it (m5).
