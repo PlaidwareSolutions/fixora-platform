@@ -38,6 +38,17 @@ version from validation; `0127_identity-growth-campaign-permissions.sql` seeds t
 recipient is suppressed, and with no consent-read freshness bound no send is requested. The plan
 is `docs/implementation/FIX-GROW-002-plan.md`.
 
+**FIX-GROW-004 Part A (events, consumers, jobs, erasure).** Six events are registered and written
+through the outbox in their state change's transaction (`application/commands/growth-events.ts`;
+the composition requires an outbox). `fixora-worker` composes six consumers: a marketing consent
+withdrawal or marketing switched off suppresses the person's pending recipients, and four ADR-0017
+erasure consumers keep the tombstone `growth.erasure_intents` (migration
+`0129_growth-events-and-erasure.sql`). It also schedules `growth-evaluate-campaign-audience` and
+`growth-process-campaign-recipients`, and exposes the erasure pass without scheduling it. No
+candidate source exists yet, so the audience job pauses a running campaign (`RUN_FAILED`,
+G-GROW-004-2). What is not built is listed with its reason in `src/contracts/events.ts` and
+pinned by `deferred.test.ts`. The plan is `docs/implementation/FIX-GROW-004-plan.md`.
+
 ## Aggregates
 
 | Aggregate          | Tables                                                                                          | Concurrency                                      |
@@ -68,20 +79,21 @@ is `docs/implementation/FIX-GROW-002-plan.md`.
 - **Invariant 2 in storage.** A send request, and every state after it, holds the consent-read
   instant, written once. A refusal names its reason, and only a refusal does.
 - **Lifecycle (OD-W9-26 A).** Five states derivable from registered events; never a score.
-- **Nothing is deleted (OD-W9-21).** Every entity table refuses DELETE and TRUNCATE and is a
-  deferred retention class. The erasure participant is FIX-GROW-004's, and erasure is not
-  activated for real users before it (`docs/runbooks/account-erasure.md`). The idempotency-key
-  class is activated by FIX-GROW-004 with its expiry operation (FIX-GROW-002 D-13).
+- **Nothing is deleted except by erasure (OD-W9-21).** Every entity table refuses TRUNCATE and is
+  a deferred retention class. Since FIX-GROW-004 (migration `0129`), campaign recipients,
+  attributions and lifecycle states admit DELETE only for a person whose erasure intent is CLEARED
+  past its window, or DELETED; every other table refuses DELETE. The staff columns are kept. The
+  idempotency-key class `growth-aggregate-operation` is active at 30 days.
 
 ## Boundary
 
 - The public surface is the exports map only. `@fixora/domain-growth` resolves to
   `src/contracts/public.ts` (the closed vocabularies), `@fixora/domain-growth/events` resolves
-  to `src/contracts/events.ts` (empty until FIX-GROW-004), and `@fixora/domain-growth/application`
+  to `src/contracts/events.ts` (the registered and consumed events), and `@fixora/domain-growth/application`
   to `src/contracts/application.ts` (the composition root only). The `domain/`, `application/` and
   `infrastructure/` layers are internal and cannot be imported by another package.
 - No dependency on another domain package; other domains are reached through the ports of
-  `src/application/ports/`, composed in `apps/api`. The repositories name only `growth.*` tables and take
+  `src/application/ports/`, composed in `apps/api` and `fixora-worker`. The repositories name only `growth.*` tables and take
   the caller's `Transaction`. `boundary.test.ts` scans the SQL text and imports.
 - Other domains never write the `growth` schema, and this domain never writes theirs.
 

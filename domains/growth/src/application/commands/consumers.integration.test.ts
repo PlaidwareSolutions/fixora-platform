@@ -140,6 +140,37 @@ describe('FIX-GROW-004: the contact consumers', () => {
     expect(events).toHaveLength(1);
   });
 
+  test('D-6 out of order: a withdrawal before the recipient exists writes nothing and the later evaluation reads consent live; a marker-less redelivery and a later opt-out change nothing', async () => {
+    const person = randomUUID();
+    const run = await running(w.app, inTx, people);
+    // the withdrawal arrives before the audience job has created the person's recipient
+    expect(await deliver(handle.db(), consentConsumer(), consentEvent(person))).toEqual(SKIPPED);
+    const id = await recipientFor(run, person);
+    w.scripted.contact.set(`${person}/in_app`, { consent: 'NOT_GRANTED', preference: 'ENABLED' });
+    w.scripted.frequency = PERMIT;
+    await evaluate(id);
+    expect(await w.app.queries.getRecipientStatus(id)).toMatchObject({
+      state: 'SUPPRESSED',
+      reason_code: 'CONSENT_NOT_GRANTED',
+    });
+
+    // the same withdrawal redelivered with its marker lost, then an opt-out arriving later:
+    // the person has nothing pending, so the state answers and nothing more is written
+    const event = consentEvent(person);
+    await withContext(() => handle.db().transaction((tx) => consentConsumer().handle(tx, event)));
+    expect(
+      await deliver(handle.db(), preferenceConsumer(), preferenceEvent(person, 'marketing', false)),
+    ).toEqual(SKIPPED);
+    expect(await w.app.queries.getRecipientStatus(id)).toMatchObject({
+      state: 'SUPPRESSED',
+      reason_code: 'CONSENT_NOT_GRANTED',
+    });
+    const suppressed = (await readOutboxEvents(handle.db(), { aggregateId: id })).filter(
+      (e) => e.event_type === 'fixora.growth.campaign_recipient_suppressed',
+    );
+    expect(suppressed).toHaveLength(1);
+  });
+
   test('another consent type, a person with no recipient, and a requested send are left alone', async () => {
     const person = randomUUID();
     const run = await running(w.app, inTx, people);

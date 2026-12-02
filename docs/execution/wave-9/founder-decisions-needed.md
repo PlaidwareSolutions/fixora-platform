@@ -364,13 +364,37 @@ Carried from earlier registers and relevant here (references only, section 3): O
 
 - **Question.** OD-W9-05 is deferred: no Trust & Risk definition `growth.promotional-frequency` is declared, and the Growth job actor that will evaluate it (FIX-GROW-004) is not in Trust & Risk's `EVALUATE_SYSTEM_ACTOR_KEYS`.
 - **Blocks.** Any `ELIGIBLE` recipient. Not FIX-GROW-002.
-- **Placeholder (fails closed).** The adapter reads `POLICY_NOT_DECLARED` and `POLICY_UNRESOLVED` (`NO_ACTIVE_VERSION`) as undecided: every recipient is `SUPPRESSED` (`FREQUENCY_POLICY_UNDECIDED`). A `review` answer, an actor Trust & Risk refuses or any fault is unknown and suppresses too (`FREQUENCY_DECISION_UNKNOWN`). FIX-GROW-004 declares the definition (no values) and registers its actor key; the founder's values arrive as an active version.
+- **Placeholder (fails closed).** The adapter reads `POLICY_NOT_DECLARED` and `POLICY_UNRESOLVED` (`NO_ACTIVE_VERSION`) as undecided: every recipient is `SUPPRESSED` (`FREQUENCY_POLICY_UNDECIDED`). A `review` answer, an actor Trust & Risk refuses or any fault is unknown and suppresses too (`FREQUENCY_DECISION_UNKNOWN`). FIX-GROW-004 registers its actor keys; it does not declare the definition (G-GROW-004-1); the founder's values arrive with its declaration.
 
 ### G-GROW-002-4 A validated campaign that cannot be approved (lead item; raised by the FIX-GROW-002 review, m-6)
 
 - **Question.** A `VALIDATED` campaign whose approval keeps failing (no eligible second person, the proposer lost `campaign.draft`, a drafter unknown) has no way out: section 5 has no `VALIDATED -> DRAFT` or `VALIDATED -> CANCELLED` arrow, and a validated version is frozen (G-GROW-003-3). Should staff be able to send it back to draft or cancel it, and who may?
 - **Blocks.** Nothing in FIX-GROW-002; the Management screen (FIX-MGMT-010) will show such a campaign with no action.
 - **Placeholder (fails closed).** The campaign stays `VALIDATED` and sends nothing; staff create a new campaign. An edge needs a dated amendment of section 5 and a command.
+
+### G-GROW-004-1 Declaring the promotional frequency policy (lead item; raised by the FIX-GROW-004 Part A plan, D-11)
+
+- **Question.** G-GROW-002-3 expected FIX-GROW-004 to declare the Trust & Risk definition `growth.promotional-frequency` with no values. A declared definition is frozen from its first merge (`ARCH_POLICY_DEFINITION_SNAPSHOT`): its parameters, reasons and logic can never change. Its parameters are exactly OD-W9-05's open question (a cap per period, a quiet window, a gap after a visit). Should it be declared before OD-W9-05 is answered?
+- **Blocks.** Nothing in FIX-GROW-004 Part A. Any `ELIGIBLE` recipient, as today.
+- **Placeholder (fails closed).** Not declared. The adapter reads `POLICY_NOT_DECLARED` as undecided, so every recipient is `SUPPRESSED` (`FREQUENCY_POLICY_UNDECIDED`). The two Growth job actors are in `EVALUATE_SYSTEM_ACTOR_KEYS`. Recommended: the requirement that answers OD-W9-05 declares the definition with its parameters.
+
+### G-GROW-004-2 No source of campaign candidates (lead item; raised by the FIX-GROW-004 Part A plan, D-9)
+
+- **Question.** A campaign's audience is a service region (OD-W9-04 (i)), but no Home Intelligence operation lists the properties of a region with their owners. Growth declares the port `AudienceCandidates` in TypeScript only; it is not composed.
+- **Blocks.** Selecting anyone for a run. Not FIX-GROW-004 Part A's other rules.
+- **Placeholder (fails closed).** With no source, `growth-evaluate-campaign-audience` pauses a running campaign (`RUN_FAILED`, `AUDIENCE_SOURCE_UNAVAILABLE`) with one audit row; nothing is created or sent. Recommended: Home Intelligence adds a paged read of the active properties of a service region with their owners (plan hand-off H-3), by amendment and its own row.
+
+### G-GROW-004-3 The lifecycle derivation rule (lead item; raised by the FIX-GROW-004 Part A plan, section 2)
+
+- **Question.** OD-W9-26 A names lifecycle states but no rule that derives them from registered events. Without one, `LifecycleRecalculation` and `LIFECYCLE_STATE_CHANGED` cannot be built, though the requirement's primary flow step 3 lists the job.
+- **Blocks.** `LifecycleRecalculation`, `LIFECYCLE_STATE_CHANGED`, `UpdateLifecycleState`. Not the rest of Part A.
+- **Placeholder (fails closed).** No lifecycle state is written; the job is listed as not built with its reason (pinned by `deferred.test.ts`); the event stays `pending`. Recommended: the lead records the rule (each first qualifying event moves the state forward, never back) and a later row builds the job.
+
+### G-GROW-004-4 `AttributionProjection` moves to Part B (lead item; raised by the FIX-GROW-004 Part A plan, section 2)
+
+- **Question.** The requirement's step 3 lists `AttributionProjection` (facts only, OD-W9-10 placeholder) in Part A, but an attribution fact needs a `SENT` recipient, which only Part B (the send outcome from Engagement) produces; the `WORK_COMPLETED` consumer goes with it.
+- **Blocks.** Recording attribution facts. Not Part A's events, consumers or jobs.
+- **Placeholder (fails closed).** Not built; listed as not built with its reason (pinned by `deferred.test.ts`); no fact is recorded. Recommended: Part B builds the job and the `WORK_COMPLETED` consumer.
 
 ### G-INT-001-1 Metrics that count distinct households (lead item; raised by the FIX-INT-001 plan, section 5)
 

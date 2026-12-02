@@ -47,7 +47,10 @@ import {
   type SegmentCommandResult,
   createSegmentCommand,
 } from '../application/commands/segment-commands.js';
-import { createContactConsumers, createErasureConsumers } from '../application/commands/consumers.js';
+import {
+  createContactConsumers,
+  createErasureConsumers,
+} from '../application/commands/consumers.js';
 import {
   type ErasurePassResult,
   runErasureHardDeletePass,
@@ -87,7 +90,10 @@ export {
   CONTACT_CONSUMERS,
   ERASURE_CONSUMERS,
 } from '../application/commands/consumers.js';
-export { ERASURE_HARD_DELETE_ACTOR, resweepHorizonMs } from '../application/commands/erasure-pass.js';
+export {
+  ERASURE_HARD_DELETE_ACTOR,
+  resweepHorizonMs,
+} from '../application/commands/erasure-pass.js';
 export type { ErasurePassResult } from '../application/commands/erasure-pass.js';
 export {
   DEFAULT_GROWTH_JOB_SETTINGS,

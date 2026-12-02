@@ -8,10 +8,7 @@ import type { Campaign, CampaignRun } from '../../domain/aggregates/model.js';
 import { GROWTH_CAMPAIGN_NOT_RUNNING } from '../../domain/errors/growth-application-errors.js';
 import { GROWTH_SEND_NOT_PERMITTED } from '../../domain/errors/growth-rule-errors.js';
 import { type RunFailureCode, pauseCampaignOnRunFailure } from './campaign-commands.js';
-import {
-  evaluateRecipientCommand,
-  requestCampaignSendCommand,
-} from './recipient-commands.js';
+import { evaluateRecipientCommand, requestCampaignSendCommand } from './recipient-commands.js';
 import { type GrowthRuntime, type SystemActor, systemActorOf } from './runtime.js';
 import type { AudienceCandidatesPort } from '../ports/ports.js';
 
