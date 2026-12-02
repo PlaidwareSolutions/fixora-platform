@@ -110,6 +110,20 @@ its own specs.
 - `scripts/exit-journey-no-mock.test.mjs` (under `pnpm workspace:test`): fails when a `vs-*` spec
   intercepts, fulfils or stubs a request (founder round 20, D-12).
 
+## FIX-VS-005 and FIX-VS-006 Part 2a additions
+
+- One control endpoint, test-only: `POST /service/consumers {on}` (the worker's Service Execution
+  consumers, composed as `fixora-worker` composes them: `TECHNICIAN_ASSIGNED` creates the work order,
+  `TECHNICIAN_ARRIVED` records the visit; fed by the in-process outbox dispatcher; off by default, so
+  the specs that create their work order through `POST /manage/work-orders` are unchanged).
+- `harness/fulfillment-fixtures.ts`: `setServiceConsumers`.
+- `specs/vs-005-006-service-execution.spec.ts`: the service execution and scope change journey in a
+  homeowner and a technician browser plus the named engineer's staff routes, nothing mocked (the
+  plans' section 10). It runs in the `chromium` project after `vs-004` and leaves the same fixtures
+  as it found them: it retires the scheduling and completion-evidence fixtures and switches both
+  consumer sets off. The technician's findings leg runs on a throttled link (Chromium's own network
+  emulation over the DevTools protocol), then offline (`context.setOffline`).
+
 ## Service workers (FIX-HO-018)
 
 The homeowner app registers a service worker. The `chromium` project blocks service workers

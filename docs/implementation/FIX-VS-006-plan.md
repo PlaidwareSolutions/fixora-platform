@@ -113,3 +113,48 @@ Run on `req/FIX-VS-006-part1` against PostgreSQL (database `fixora_vs006`) and R
 - The evidence table (`VS006_EVIDENCE_FILE`): 112 recorded steps per run after the fix round (110 before it): 43 successful calls, 60 refusals (each with its exact code and a correlation id with no outbox or work-order audit row), 9 worker, fixture and governance steps. Actors: the homeowner (and the same person with an hour-old sign-in), a household member, another homeowner, a stranger, anonymous, four technicians of two companies, the named engineer, Trust & Risk's two people, the worker's dispatcher and its Service Execution and Commerce consumers.
 - `@fixora/api` lint and typecheck green on the new file; prettier clean on both files; `tests/architecture` suite: 36 tests passed.
 - No production file changed.
+
+## 10. Part 2 addendum: Part 2a, the local two-browser journey (built 2026-12-01)
+
+**Scope:** the FIX-VS-004 Part 2a precedent (founder round 20, D-1 and D-12): the cycle of section 8 in the real homeowner and technician screens on the local stack, **no mocked server**, before the Staging run. Built with FIX-VS-005 Part 2a as ONE spec on one work order; the shared understanding, decisions (P2a-1 to P2a-8), stand-ins (S1 to S4), files and runs are FIX-VS-005 plan section 10. Proof work only: no route, contract, migration, permission, event, policy definition or product behaviour changes. **Status stays `IN PROGRESS`**: Part 2b (Staging) follows.
+
+### 10.1 Understanding (facts read on `5030683d7`)
+
+- The technician's change screen (`tech-009`) requests a priced change, shows its status, and records the rejection path; the homeowner's change page (`ho-012`) shows the base and proposed words and lets only the request's creator answer, with a recent sign-in; the work status card on the request page follows the server's state (OD-W5-10 A).
+- The homeowner's change page shows **no price**: its read goes through an allowlist of id, number, words and instant (FIX-HO-012), although `getCustomerApprovalStatus` serves `base_price` and `proposed_price`. See 10.4.
+- The engineer's steps are staff routes only (OD-W5-02 option A): `GET /manage/pending-scope-changes`, `GET /manage/unconfirmed-rejection-paths`, `POST /manage/work-orders/{id}/rejection-path/confirm`.
+
+### 10.2 Test matrix (section 8 items to tests of `vs-005-006-service-execution.spec.ts`)
+
+| Item of section 8 | Test (title begins) | What the people see, asserted |
+| --- | --- | --- |
+| 2 approved: request with price, approve, resume | "4." | the Technician requests from the scope-change screen (labor 145.50, test data): "Change requested. Fixora recorded it.", "Waiting for the homeowner's decision"; while it waits a task is 409 `SERVICE_WRITE_NOT_ALLOWED_IN_STATE`; Homeowner "A change to the scope of work is waiting for an answer", the change page shows the base and proposed words, Approve, then "Fixora recorded your approval of the change." (`scope_change_approved`, audit `work-order.scope-change.approve`); Homeowner "Work in progress"; Technician "Approved by the homeowner", "Current scope: version 2", the server's V2 price 14550 USD, `IN_PROGRESS` |
+| invariant 3 on the screens' work order | "4." | a task naming the superseded V1 is 409 `SERVICE_SCOPE_APPROVAL_REQUIRED`; under V2 it is recorded (S4, the route) |
+| 2 rejected: request, reject, path, engineer confirms, resume | "5." | a second change from the screen; the engineer's pending list holds it (`SCOPE_CHANGE_PENDING`, `AWAITING_HOMEOWNER`); Homeowner declines on the change page: "Fixora recorded that you declined the change." (`scope_change_rejected`, audit `work-order.scope-change.reject`), "The change to the scope of work was declined"; Technician "Rejected by the homeowner", records "continue" on the screen ("Your choice is recorded."; no event), "A person at Fixora has not confirmed it yet", `CUSTOMER_REJECTED`; the engineer's list holds it (`RESUME`, `AWAITING_PERSON`) and the engineer confirms (no event); Technician "Fixora confirmed it"; the current scope stays V2 (the last approved), `IN_PROGRESS`; Homeowner "Work in progress" |
+| 4 an unanswered change found by the engineer | "5." | the pending list above, read while the change waited |
+| 5 the approval event and its audit row; no payment applied | "4." | the approval hop's correlation id leads to `scope_change_approved` and the audit action; the Commerce consumer is not composed locally (Part 1 2h proves it applies nothing) |
+| the work completes after both outcomes | "6.", "7." (FIX-VS-005) | completion on the screen, then no customer data for the technician |
+
+### 10.3 Not in Part 2a (proven elsewhere, or Staging's)
+
+- Item 3, a stale decision from a second homeowner tab: proven on the real server by `ho-012-scope-change-live.spec.ts` AC-2 (the conflict writes nothing, the page re-reads); not repeated here. Part 2b runs it in two tabs on Staging.
+- The household member and another household (negative cases): `ho-012-scope-change-live.spec.ts` AC-1 and Part 1; Part 2b with the Staging identities.
+- The `CANCEL` path: OD-SVC-004-01 open (O-3).
+
+### 10.4 Findings (not fixed here)
+
+- **G-P2a-2: the homeowner never sees a price on the change page.** Section 8 item 2 reads "the homeowner sees both prices and approves". Since G-VS-005-1 (adopted provisionally 2026-12-01) every scope version, the changed one included, carries the technician's price, and the server serves both prices to the creator (`getCustomerApprovalStatus`), but the FIX-HO-012 screen drops them by design (no price was decided for the homeowner when it was built). The journey asserts the page shows no amount. For the owner: either item 2 drops "both prices" (the homeowner approves the words; the prices stay test data the technician sees), or a homeowner price display is decided and built before Part 2b. Nothing invented here.
+- G-P2a-1 (FIX-VS-005 plan 10.4): no task screen; the task after the approval and the refused one under V1 go through the route.
+
+### 10.5 Completion record (Part 2a)
+
+As FIX-VS-005 plan section 10.5: the same spec and files, six consecutive green runs of 7 tests (about 26 s each), 26 passed together with `vs-001`, `vs-003` and `vs-004`; lint, typecheck, prettier, the no-mock scan and `tests/architecture` green. The hops of this requirement in one run: `scope_change_requested` (technician), `scope_change_approved` (homeowner), `work_task_completed` (route), `scope_change_requested` (technician), `scope_change_rejected` (homeowner), the path record and the engineer's confirm (no event). CI is the spec's first run outside this container.
+
+### 10.6 Part 2b checklist: what only Staging can prove (for the owner session)
+
+1. Real Stytch sessions; the approval and the rejection by the request's creator with a real recent sign-in (the step-up after 15 minutes on Staging, as `ho-012` AC-4 shows locally); the engineer through the audited script with the second factor.
+2. `SCOPE_CHANGE_APPROVED` v2 delivered by the Staging worker to Commerce's `commerce.scope-change-approved` consumer over Redis, applying nothing (the local stack composes no Commerce consumer); the audit rows read on Staging.
+3. Item 3: two homeowner tabs, one stale decision, the conflict and the re-read.
+4. Item 4: the unanswered change left waiting long enough to be found by the engineer's polling (`docs/runbooks/staff-script.md`), and a conflict after which the engineer reads the state from the staff routes; each recorded with actor, time and outcome.
+5. G-P2a-2 decided (the item reworded, or a price on the homeowner's page built first).
+6. Cleanup of the synthetic records; nothing real retained.

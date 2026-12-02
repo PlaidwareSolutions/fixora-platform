@@ -38,7 +38,10 @@ import {
   createServiceExecutionFacade,
   createServiceExecutionWorkOrderCounts,
 } from '@fixora/domain-service-execution';
-import { composeServiceApplication } from '@fixora/domain-service-execution/application';
+import {
+  composeServiceApplication,
+  createServiceWorker,
+} from '@fixora/domain-service-execution/application';
 import { createManualActionPorts } from '../bootstrap.js';
 import {
   ESCALATION_REASONS,
@@ -563,12 +566,17 @@ export async function startE2eApi(): Promise<{ close(): Promise<void> }> {
   // consumers among them), fed by the same in-process dispatcher only while a spec switches them on
   // through `POST /fulfillment/consumers` (off by default, so no earlier spec changes behaviour)
   let fulfillmentConsumers: typeof consumers = [];
+  // FIX-VS-005 Part 2a: the Service Execution consumers of `fixora-worker` (TECHNICIAN_ASSIGNED
+  // creates the work order, TECHNICIAN_ARRIVED records the visit on it), switched the same way
+  // through `POST /service/consumers` (off by default: the specs that create their work order through
+  // the staff route keep the H-9 shape of FIX-SVC-004)
+  let serviceConsumers: typeof consumers = [];
   const dispatcher = createOutboxDispatcher({
     database,
     logger,
     publisher: {
       async publish(event) {
-        for (const consumer of [...consumers, ...fulfillmentConsumers]) {
+        for (const consumer of [...consumers, ...fulfillmentConsumers, ...serviceConsumers]) {
           if (consumer.eventType !== event.event_type) continue;
           if (!consumer.versions.includes(event.event_version)) continue;
           await database.transaction((tx) =>
@@ -905,6 +913,17 @@ export async function startE2eApi(): Promise<{ close(): Promise<void> }> {
     // FIX-HO-014 H-6: as the bootstrap, the interim sign-off statement version this
     // environment serves (development: served; production would read null, OD-W7-13)
     signoffStatementVersion: interimSignoffStatementVersion(IDENTITY.environment),
+  });
+  // FIX-VS-005 Part 2a: the worker side of Service Execution, composed as `fixora-worker` composes it
+  // (the outbox sink, the lookups of a Fulfillment instance on the decision pool); its consumers are
+  // the switchable set the dispatcher above feeds (`POST /service/consumers`)
+  const serviceWorker = createServiceWorker({
+    logger,
+    telemetry: NOOP_TELEMETRY,
+    outbox,
+    fulfillment: createServiceFulfillmentAdapter(
+      composeFulfillmentApplication({ database: decisionDatabase, logger, outbox }).lookups,
+    ),
   });
   const server = createApiServer({
     router: createRouter(
@@ -1624,6 +1643,17 @@ export async function startE2eApi(): Promise<{ close(): Promise<void> }> {
             return;
           }
           fulfillmentConsumers = body.on ? [...fulfillmentWorker.consumers] : [];
+          send(response, 204, {});
+          return;
+        }
+        // FIX-VS-005 Part 2a: the worker's Service Execution consumers on or off (off by default)
+        if (request.method === 'POST' && url.pathname === '/service/consumers') {
+          const body = (await readJson(request)) as { on?: unknown };
+          if (typeof body.on !== 'boolean') {
+            send(response, 400, {});
+            return;
+          }
+          serviceConsumers = body.on ? [...serviceWorker.consumers] : [];
           send(response, 204, {});
           return;
         }
