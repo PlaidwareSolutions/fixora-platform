@@ -87,15 +87,18 @@ export function FlagOutcomeView({ outcome }: { readonly outcome: Outcome<FlagRef
 export function RuleList({
   rules,
   testId,
+  label,
   empty = 'No rule: the flag is off everywhere.',
 }: {
   readonly rules: readonly FeatureFlagRule[];
   readonly testId: string;
+  /** The id of the text that names the list (review nit: lists tied to their caption). */
+  readonly label?: string | undefined;
   readonly empty?: string;
 }) {
   if (rules.length === 0) return <p data-testid={testId}>{empty}</p>;
   return (
-    <ol data-testid={testId}>
+    <ol data-testid={testId} aria-labelledby={label}>
       {rules.map((rule, index) => (
         // the position is the rule's identity: the server keeps the order
         <li key={index}>{ruleText(rule)}</li>
@@ -114,14 +117,17 @@ export function Effects({
   readonly after: readonly FeatureFlagRule[];
   readonly testId: string;
 }) {
-  const effects = effectsOf(before, after);
+  const { effects, exact } = effectsOf(before, after);
   return (
     <>
-      <p>What it would change:</p>
+      <p id={`${testId}-label`}>
+        What it would change, for each kind of request (a line names the values a rule names; any
+        other value of the request is one no rule names):
+      </p>
       {effects.length === 0 ? (
         <p data-testid={testId}>Nothing turns on or off.</p>
       ) : (
-        <ul data-testid={testId}>
+        <ul data-testid={testId} aria-labelledby={`${testId}-label`}>
           {effects.map((effect) => (
             <li key={effect.text} data-effect={effect.kind}>
               {effect.text}
@@ -129,9 +135,16 @@ export function Effects({
           ))}
         </ul>
       )}
+      {exact ? null : (
+        <p className="notice" data-testid={`${testId}-partial`}>
+          The rules name too many values to compare every kind of request: this compares one request
+          per rule only, so a request matching several rules may change in a way not listed. Read
+          both rule lists before you confirm.
+        </p>
+      )}
       <p>
-        A request no rule matches stays off: a flag has no default. Turning a flag off takes effect
-        within about 30 seconds, as each service reads it again.
+        A request no rule matches stays off: a flag has no default. A change takes effect within
+        about 30 seconds, as each service reads the flag again.
       </p>
     </>
   );
@@ -184,9 +197,11 @@ function ReasonCommand({
   send,
   done,
   reasonLabel,
+  level = 3,
   children,
 }: {
   readonly context: FlagFormContext;
+  readonly level?: 3 | 4;
   readonly id: string;
   readonly reportAs: string;
   readonly title: string;
@@ -212,7 +227,7 @@ function ReasonCommand({
       operation={operation}
       reason={reason}
       title={title}
-      level={3}
+      level={level}
       statement={statement}
       valid={ready && reasonProblem(reason) === undefined}
       send={() => send(reason)}
@@ -251,8 +266,14 @@ function parseDraft(text: string): DraftRule[] | undefined {
   }
 }
 
+/**
+ * Whether two rule lists are the same, independent of the order of a target's keys (review m-2:
+ * the server keeps rules as `jsonb`, which does not keep key order).
+ */
+const canonical = (rules: readonly FeatureFlagRule[]): string =>
+  JSON.stringify(rules.map((rule) => toRule(toDraft(rule))));
 const sameRules = (a: readonly FeatureFlagRule[], b: readonly FeatureFlagRule[]): boolean =>
-  JSON.stringify(a) === JSON.stringify(b);
+  canonical(a) === canonical(b);
 
 function RuleEditor({
   id,
@@ -266,11 +287,26 @@ function RuleEditor({
   const set = (index: number, patch: Partial<DraftRule>): void => {
     onChange(rules.map((rule, at) => (at === index ? { ...rule, ...patch } : rule)));
   };
+  /** Keyboard users keep their place (review m-5): focus follows the rule moved or removed. */
+  const focusLater = (target: string): void => {
+    requestAnimationFrame(() => {
+      const element = document.getElementById(target);
+      if (element instanceof HTMLButtonElement && !element.disabled) element.focus();
+      else document.getElementById(`${id}-add`)?.focus();
+    });
+  };
   const move = (index: number, by: -1 | 1): void => {
     const next = [...rules];
     const [rule] = next.splice(index, 1);
     if (rule !== undefined) next.splice(index + by, 0, rule);
     onChange(next);
+    focusLater(`${id}-rule-${String(index + by + 1)}-${by === -1 ? 'up' : 'down'}`);
+  };
+  const remove = (index: number): void => {
+    onChange(rules.filter((_, at) => at !== index));
+    // the rule that takes its place, or the one before it, or "Add a rule"
+    const next = index < rules.length - 1 ? index + 1 : index;
+    focusLater(next === 0 ? `${id}-add` : `${id}-rule-${String(next)}-remove`);
   };
   return (
     <div data-testid={`${id}-rules`}>
@@ -354,6 +390,7 @@ function RuleEditor({
             ) : null}
             <p>
               <button
+                id={`${base}-up`}
                 type="button"
                 className="secondary"
                 disabled={index === 0}
@@ -364,6 +401,7 @@ function RuleEditor({
                 Move rule {n} up
               </button>{' '}
               <button
+                id={`${base}-down`}
                 type="button"
                 className="secondary"
                 disabled={index === rules.length - 1}
@@ -374,10 +412,11 @@ function RuleEditor({
                 Move rule {n} down
               </button>{' '}
               <button
+                id={`${base}-remove`}
                 type="button"
                 className="secondary"
                 onClick={() => {
-                  onChange(rules.filter((_, at) => at !== index));
+                  remove(index);
                 }}
               >
                 Remove rule {n}
@@ -388,6 +427,7 @@ function RuleEditor({
       })}
       <p>
         <button
+          id={`${id}-add`}
           type="button"
           className="secondary"
           disabled={rules.length >= MAX_RULES}
@@ -433,10 +473,10 @@ export function ChangeForm({
             This proposes version {String(next)} of {flag.flag_key}, against version{' '}
             {String(flag.version)} as you read it. {SECOND_PERSON_TEXT}
           </p>
-          <p>Rules now:</p>
-          <RuleList rules={flag.rules} testId={`${id}-now`} />
-          <p>Rules after approval:</p>
-          <RuleList rules={proposed} testId={`${id}-after`} />
+          <p id={`${id}-now-label`}>Rules now:</p>
+          <RuleList rules={flag.rules} testId={`${id}-now`} label={`${id}-now-label`} />
+          <p id={`${id}-after-label`}>Rules after approval:</p>
+          <RuleList rules={proposed} testId={`${id}-after`} label={`${id}-after-label`} />
           <Effects before={flag.rules} after={proposed} testId={`${id}-effects`} />
         </>
       }
@@ -539,6 +579,7 @@ export function DecisionForm({
       context={context}
       id={id}
       reportAs={approve ? 'approve_flag_rollout' : 'decline_flag_rollout'}
+      level={4}
       operation={approve ? 'approveFeatureFlagRollout' : 'declineFeatureFlagRollout'}
       title={
         decision === 'approve'
@@ -554,8 +595,8 @@ export function DecisionForm({
             <p>
               This applies {what} now, as version {String(next)}, with you as the second person.
             </p>
-            <p>Rules after approval:</p>
-            <RuleList rules={rollout.rules} testId={`${id}-after`} />
+            <p id={`${id}-after-label`}>Rules after approval:</p>
+            <RuleList rules={rollout.rules} testId={`${id}-after`} label={`${id}-after-label`} />
             <Effects before={flag.rules} after={rollout.rules} testId={`${id}-effects`} />
           </>
         ) : (

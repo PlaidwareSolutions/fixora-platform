@@ -29,7 +29,7 @@
 | D-2 | Calls | `src/lib/flags/flags-api.ts` over the shared command layer: the list with no key; every command one key per submission (the same key on a step-up resend) | |
 | D-3 | Refusals | `src/lib/flags/refusals.ts`: the nine `FEATURE_FLAG_*` codes the four routes declare (held to the contract by a test). A moved flag (`VERSION_CONFLICT`), another person's proposal (`ROLLOUT_ALREADY_PROPOSED`), a decided rollout (`TRANSITION_NOT_ALLOWED`), an undeclared flag and an unknown rollout read the list again; the second person and eligibility refusals keep the screen. Only closed `details` read: field names, and `current_version` as a whole number | |
 | D-4 | The change form | The full ordered rule list, starting from the rules in force: per rule the four targets (empty: any), on or off, and a percentage (only when on; empty: all). Add, remove, move up, move down. The typed list lives in the in-memory draft store (it survives a step-up sign-in). The same shape checks as the server (F4, F5); a list equal to the rules in force cannot be proposed | A free-form JSON field (unsafe and unreadable); a per-attribute matrix (hides the order, which decides) |
-| D-5 | What it changes | The confirmation lists the rules now, the rules after approval and what turns on or off, compared per target on the first rule that names it (the one that decides); a reorder is reported because the first match wins. It says a request no rule matches is off (no default) and that a change reaches services within about 30 seconds (F8). The shared confirmation adds the reason and the power-action rule (FIX-MGMT-014) | Showing the new rules only |
+| D-5 | What it changes | The confirmation lists the rules now, the rules after approval and what turns on or off. The effect is computed as the resolver applies it (review M-1): for each kind of request (one value per attribute, from the values the rules name or a value no rule names) both lists are resolved, first match wins, and every request whose share changes is listed. Above 4096 kinds it compares one request per rule and says the summary is partial. It says a request no rule matches is off (no default) and that a change reaches services within about 30 seconds (F8). The shared confirmation adds the reason and the power-action rule (FIX-MGMT-014) | Showing the new rules only |
 | D-6 | Rollback | Offered from version 2, for a flag with no waiting proposal. The screen does not hold earlier versions, so the statement names the version restored (and says a rollback of a rollback puts back what it replaced); the restored rules are shown with the waiting proposal before anyone approves it (`rules`, `restores_version`) | A version history read (no route; out of scope) |
 | D-7 | The second person | The waiting proposal shows kind, proposer (you or a short account id), time, version and its rules. Approve is not offered to the proposer (a sentence says another administrator must) nor on a proposal whose flag moved since (it can only be declined); decline is offered to every decide holder, and to the proposer as "Withdraw". Propose is not offered while a proposal waits (one per flag). The server decides again | Offering both to everyone |
 | D-8 | Not authority | Only the four targeting attributes and a percentage exist on the screen; a notice says a flag never grants a permission, records consent or replaces a safety or business rule; no flag can be created (flags are declared in code) | |
@@ -70,3 +70,21 @@ Client: `src/lib/flags/rules.ts`, `flags-api.ts`, `refusals.ts` (with tests); `s
 | B5 | another person's proposal keeps the screen instead of reading again | `refusals.test.ts` "the second person and the eligibility refusals keep the screen ..." |
 | E1 | no `expected_version` sent | browser AC-1, AC-2, withdraw and step-up tests |
 | E2 | approve offered to the proposer | browser AC-1 |
+| R1 | the effect match made exact-target only (the review's M-1 bug) | `rules.test.ts` "states what a new rule list turns on or off ... (D-5; review M-1)" |
+
+## 6. Independent review (HIGH, with a security read)
+
+One pass by an independent reviewer on the first commit. No blocker. Security read clean: server authority kept, no flag-as-authority control, closed report names, closed `details`, no server prose, no raw HTML.
+
+| ID | Finding | Resolution |
+| --- | --- | --- |
+| M-1 | The effects compared identical targets only, so overlapping rules (a broad rule after a narrow one) were misstated | Fixed: `effectsOf` runs the resolver per kind of request (D-5); the three overlap cases, a reorder and a two-attribute case are tests; R1 above |
+| m-1 | An untyped change form kept an old version's rules after a re-read | Fixed: the form is keyed by the flag version; a typed draft is still kept across a conflict (AC-2); browser test "a proposal whose flag moved since ..." |
+| m-2 | "Unchanged" compared JSON key order (`jsonb` does not keep it) | Fixed: canonical comparison through `toRule(toDraft(...))` |
+| m-3 | DONE without the ledger row and reconcile | Done in the completing pull request |
+| m-4 | Decision panels at heading level 3 inside an h3 section | Fixed: level 4 |
+| m-5 | Focus lost or misplaced after move or remove | Fixed: focus follows the moved rule's button, or the next rule, or "Add a rule" |
+| m-6 | Second-person refusal, the moved state and the reader's rules untested | Added: browser "the server's second-person refusal is shown ...", "a proposal whose flag moved since ...", the reader test reads the rules |
+| nits | "turning off" timing wording; 0% wording; times without a zone; list captions | Fixed (a change takes about 30 seconds; "On for 0% (so off)"; "UTC"; `aria-labelledby`). The shared layer's key reuse after a non-aborted refusal is noted, not changed here |
+
+Local evidence after the fixes: Management typecheck and lint clean, unit 413, browser `flags.spec.ts` 11 and `baseline.spec.ts` 11, architecture 36.

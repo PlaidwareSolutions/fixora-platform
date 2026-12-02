@@ -1,3 +1,4 @@
+import type { FeatureFlagRule } from '@fixora/api-client';
 import { describe, expect, it } from 'vitest';
 
 import {
@@ -83,39 +84,55 @@ describe('the feature flag rules (FIX-MGMT-006 D-4 to D-7)', () => {
     ).toBe('On for 5% of environment dev, market austin');
   });
 
-  it('states what a new rule list turns on or off against the one in force (D-5)', () => {
+  it('states what a new rule list turns on or off against the one in force, as the resolver applies it (D-5; review M-1)', () => {
     const austin = { target: { market: 'austin' } };
-    expect(effectsOf([], [{ ...austin, enabled: true }]).map((e) => e.kind)).toEqual(['on']);
-    expect(effectsOf([{ ...austin, enabled: true }], []).map((e) => e.kind)).toEqual(['off']);
+    const all = { target: {}, enabled: true };
+    const kinds = (before: FeatureFlagRule[], after: FeatureFlagRule[]) =>
+      effectsOf(before, after).effects.map((e) => e.text);
+    expect(kinds([], [{ ...austin, enabled: true }])).toEqual(['Turns on for market austin.']);
+    expect(kinds([{ ...austin, enabled: true }], [])).toEqual(['Turns off for market austin.']);
     expect(
-      effectsOf(
+      kinds(
         [{ ...austin, enabled: true, percentage: 10 }],
         [{ ...austin, enabled: true, percentage: 50 }],
-      )[0],
-    ).toEqual({ kind: 'more', text: 'On for more of market austin: from 10% to 50%.' });
-    expect(
-      effectsOf([{ ...austin, enabled: true }], [{ ...austin, enabled: true, percentage: 20 }])[0]
-        ?.kind,
-    ).toBe('less');
-    expect(
-      effectsOf([{ ...austin, enabled: true }], [{ ...austin, enabled: false }])[0]?.kind,
-    ).toBe('off');
-    // the same rules: nothing
-    expect(effectsOf([{ ...austin, enabled: true }], [{ ...austin, enabled: true }])).toEqual([]);
-    // only the first rule of a target decides
-    expect(
-      effectsOf(
-        [{ ...austin, enabled: false }],
-        [
-          { ...austin, enabled: false },
-          { ...austin, enabled: true },
-        ],
       ),
-    ).toEqual([]);
-    // a reorder is reported: the first match wins
-    const all = { target: {}, enabled: true };
+    ).toEqual(['On for more of market austin: from 10% to 50%.']);
+    // the same rules, or a reorder that changes no request: nothing
+    expect(kinds([{ ...austin, enabled: true }], [{ ...austin, enabled: true }])).toEqual([]);
+    expect(kinds([{ ...austin, enabled: true }, all], [all, { ...austin, enabled: true }])).toEqual(
+      [],
+    );
+    // overlapping rules (the review's three cases): the broader rule decides what is not named
+    expect(kinds([all], [{ ...austin, enabled: true, percentage: 10 }, all])).toEqual([
+      'On for fewer of market austin: from 100% to 10%.',
+    ]);
+    expect(kinds([{ ...austin, enabled: false }, all], [all])).toEqual([
+      'Turns on for market austin.',
+    ]);
+    expect(kinds([all], [{ ...austin, enabled: false }, all])).toEqual([
+      'Turns off for market austin.',
+    ]);
+    // a reorder that changes who decides
     const off = { ...austin, enabled: false };
-    expect(effectsOf([off, all], [all, off]).map((e) => e.kind)).toEqual(['moved', 'moved']);
+    expect(kinds([off, all], [all, off])).toEqual(['Turns on for market austin.']);
+    // turning everything off names the requests no rule names a value of
+    expect(kinds([all], [])).toEqual(['Turns off for requests no rule names a value of.']);
+    // two attributes together are compared too
+    const dev = { target: { environment: 'dev' }, enabled: false };
+    expect(kinds([dev, { ...austin, enabled: true }], [{ ...austin, enabled: true }, dev])).toEqual(
+      ['Turns on for environment dev, market austin.'],
+    );
+    expect(effectsOf([all], []).exact).toBe(true);
+  });
+
+  it('says when it cannot compare every kind of request', () => {
+    const many = Array.from({ length: 70 }, (_, i) => ({
+      target: { market: `m${String(i)}`, trade: `t${String(i)}` },
+      enabled: true,
+    }));
+    const result = effectsOf(many, many.slice(1));
+    expect(result.exact).toBe(false);
+    expect(result.effects.map((e) => e.text)).toContain('Turns off for market m0, trade t0.');
   });
 
   it('never lets the proposer approve; the proposer may withdraw; nobody decides a decided rollout', () => {

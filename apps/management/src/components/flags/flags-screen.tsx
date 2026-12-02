@@ -40,7 +40,9 @@ import {
 
 const REPORT = Object.freeze({ name: 'flags_load_failed', route: '/manage/flags' });
 
-const at = (value: string | null): string => (value === null ? 'never' : value.slice(0, 16));
+/** A time as the server sent it, in UTC (review nit: say the zone). */
+const at = (value: string | null): string =>
+  value === null ? 'never' : `${value.slice(0, 10)} ${value.slice(11, 16)} UTC`;
 
 function Flag({
   flag,
@@ -99,8 +101,12 @@ function Flag({
               </>
             ) : null}
           </dl>
-          <p>Proposed rules:</p>
-          <RuleList rules={rollout.rules} testId={`${key}-proposed`} />
+          <p id={`${key}-proposed-label`}>Proposed rules:</p>
+          <RuleList
+            rules={rollout.rules}
+            testId={`${key}-proposed`}
+            label={`${key}-proposed-label`}
+          />
           {moved ? (
             <p className="notice" data-testid={`${key}-moved`}>
               The flag changed since this was proposed: it can no longer be approved. Decline it,
@@ -137,7 +143,9 @@ function Flag({
       )}
       {context === undefined || !canPropose ? null : rollout === undefined ? (
         <>
-          <ChangeForm context={context} flag={flag} />
+          {/* keyed by version (review m-1): an untyped draft follows the rules in force; a typed
+              one is kept in the draft store across a re-read */}
+          <ChangeForm key={flag.version} context={context} flag={flag} />
           {canRollBack(flag.version) ? <RollbackForm context={context} flag={flag} /> : null}
         </>
       ) : (

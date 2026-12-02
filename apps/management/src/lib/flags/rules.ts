@@ -136,79 +136,106 @@ export function targetText(rule: FeatureFlagRule): string {
 export function ruleText(rule: FeatureFlagRule): string {
   if (!rule.enabled) return `Off for ${targetText(rule)}`;
   if (rule.percentage === undefined) return `On for ${targetText(rule)}`;
+  if (rule.percentage === 0) return `On for 0% (so off) of ${targetText(rule)}`;
   return `On for ${String(rule.percentage)}% of ${targetText(rule)}`;
 }
-
-/** The key of a rule's target, to compare two lists (order of attributes fixed). */
-const targetKey = (rule: FeatureFlagRule): string =>
-  TARGET_ATTRIBUTES.map((name) => rule.target[name] ?? '\u0000').join('\u0001');
 
 /** What a rule turns on: 0 (off) to 100 (on for all). */
 const share = (rule: FeatureFlagRule): number => (rule.enabled ? (rule.percentage ?? 100) : 0);
 
+/** A request's targeting values; `undefined` stands for a value no rule names. */
+type Probe = Readonly<Partial<Record<TargetAttribute, string>>>;
+
+/** The resolver's match (FIX-PLAT-007): every attribute the rule names equals the request's. */
+const matches = (rule: FeatureFlagRule, probe: Probe): boolean =>
+  TARGET_ATTRIBUTES.every(
+    (name) => rule.target[name] === undefined || rule.target[name] === probe[name],
+  );
+
+/** The share the first matching rule gives a request; no match is off (no default). */
+const resolve = (rules: readonly FeatureFlagRule[], probe: Probe): number => {
+  const rule = rules.find((candidate) => matches(candidate, probe));
+  return rule === undefined ? 0 : share(rule);
+};
+
+const probeText = (probe: Probe): string => {
+  const named = TARGET_ATTRIBUTES.filter((name) => probe[name] !== undefined);
+  return named.length === 0
+    ? 'requests no rule names a value of'
+    : named.map((name) => `${name} ${String(probe[name])}`).join(', ');
+};
+
+/** The most kinds of request compared one by one; above it, one per target (and it says so). */
+export const MAX_PROBES = 4096;
+
 export interface Effect {
-  readonly kind: 'on' | 'off' | 'more' | 'less' | 'moved';
+  readonly kind: 'on' | 'off' | 'more' | 'less';
   readonly text: string;
 }
 
+export interface Effects {
+  readonly effects: readonly Effect[];
+  /** Every kind of request was compared; false when the lists name too many values. */
+  readonly exact: boolean;
+}
+
 /**
- * What a new rule list changes against the one in force (D-5): for each target the first rule for
- * it decides, so the first rule of each target in each list is compared. A target that gains a
- * share is turned on (or on for more), one that loses it is turned off (or on for fewer); a target
- * no rule names stays off (no default exists). A rule whose target is unchanged but whose position
- * changed is reported as moved, because the first matching rule wins.
+ * What a new rule list changes against the one in force (D-5; review M-1): the resolver is run on
+ * both lists for each kind of request, so overlapping rules are judged as the server applies them
+ * (the first rule whose every named value matches decides; nothing matching is off). A kind of
+ * request is one value per attribute, from the values the rules name or "a value no rule names".
+ * When there are more kinds than `MAX_PROBES`, one request per target (and the no-value request)
+ * is compared instead, and `exact` is false so the statement says so.
  */
 export function effectsOf(
   before: readonly FeatureFlagRule[],
   after: readonly FeatureFlagRule[],
-): readonly Effect[] {
-  const first = (rules: readonly FeatureFlagRule[]) => {
-    const found = new Map<string, { rule: FeatureFlagRule; at: number }>();
-    rules.forEach((rule, at) => {
-      const key = targetKey(rule);
-      if (!found.has(key)) found.set(key, { rule, at });
+): Effects {
+  const rules = [...before, ...after];
+  const values = TARGET_ATTRIBUTES.map((name) => [
+    undefined,
+    ...new Set(
+      rules.flatMap((rule) => (rule.target[name] === undefined ? [] : [rule.target[name]])),
+    ),
+  ]);
+  const count = values.reduce((product, list) => product * list.length, 1);
+  const exact = count <= MAX_PROBES;
+  let probes: Probe[];
+  if (exact) {
+    probes = [{}];
+    TARGET_ATTRIBUTES.forEach((name, index) => {
+      probes = probes.flatMap((probe) =>
+        (values[index] ?? [undefined]).map((value) =>
+          value === undefined ? probe : { ...probe, [name]: value },
+        ),
+      );
     });
-    return found;
-  };
-  const was = first(before);
-  const will = first(after);
+  } else {
+    const seen = new Map<string, Probe>([['', {}]]);
+    for (const rule of rules) seen.set(JSON.stringify(probeText(rule.target)), rule.target);
+    probes = [...seen.values()];
+  }
   const effects: Effect[] = [];
-  const keys = [...new Set([...was.keys(), ...will.keys()])];
-  for (const key of keys) {
-    const a = was.get(key);
-    const b = will.get(key);
-    const target = targetText((b ?? a)?.rule ?? { target: {}, enabled: false });
-    const from = a === undefined ? 0 : share(a.rule);
-    const to = b === undefined ? 0 : share(b.rule);
-    if (from === to) {
-      if (a !== undefined && b !== undefined && a.at !== b.at) {
-        effects.push({
-          kind: 'moved',
-          text: `The rule for ${target} moves from position ${String(a.at + 1)} to ${String(b.at + 1)}; an earlier rule that also matches would now decide first.`,
-        });
-      }
-      continue;
-    }
+  for (const probe of probes) {
+    const from = resolve(before, probe);
+    const to = resolve(after, probe);
+    if (from === to) continue;
+    const who = probeText(probe);
     if (from === 0) {
       effects.push({
         kind: 'on',
-        text: to === 100 ? `Turns on for ${target}.` : `Turns on for ${String(to)}% of ${target}.`,
+        text: to === 100 ? `Turns on for ${who}.` : `Turns on for ${String(to)}% of ${who}.`,
       });
     } else if (to === 0) {
-      effects.push({ kind: 'off', text: `Turns off for ${target}.` });
-    } else if (to > from) {
-      effects.push({
-        kind: 'more',
-        text: `On for more of ${target}: from ${String(from)}% to ${String(to)}%.`,
-      });
+      effects.push({ kind: 'off', text: `Turns off for ${who}.` });
     } else {
       effects.push({
-        kind: 'less',
-        text: `On for fewer of ${target}: from ${String(from)}% to ${String(to)}%.`,
+        kind: to > from ? 'more' : 'less',
+        text: `On for ${to > from ? 'more' : 'fewer'} of ${who}: from ${String(from)}% to ${String(to)}%.`,
       });
     }
   }
-  return effects;
+  return { effects, exact };
 }
 
 export type RolloutView = Pick<FeatureFlagRolloutResponse, 'proposed_by' | 'status'>;

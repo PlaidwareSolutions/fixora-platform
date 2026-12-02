@@ -297,6 +297,8 @@ test.describe('the feature flag screen (FIX-MGMT-006)', () => {
       'This withdraws the change of EXAMPLE_NEW_FLOW. Nothing changes',
     );
     await expect(page.getByTestId(`decline-${rolloutId}-facts`)).not.toContainText('power action');
+    // the proposer was never offered an approval
+    await expect(panel(page, `approve-${rolloutId}`)).toHaveCount(0);
     await confirm(page, `decline-${rolloutId}`, 'The proposal was withdrawn');
     expect(fs.rollouts[0]?.status).toBe('DECLINED');
     expect(fs.flag(NEW_FLOW)?.versions).toHaveLength(1);
@@ -358,7 +360,63 @@ test.describe('the feature flag screen (FIX-MGMT-006)', () => {
     const fs = new FlagsStub();
     await enter(page, fs, FLAG_READER_ME);
     await ready(page);
+    await expect(page.getByTestId(`${NEW_FLOW}-rules`)).toHaveText('On for environment staging');
     await expect(page.locator('[data-action]')).toHaveCount(0);
+  });
+
+  test("the server's second-person refusal is shown and nothing changes (review m-6)", async ({
+    page,
+  }) => {
+    expectConsoleErrors(REFUSED_STATUS);
+    const fs = new FlagsStub();
+    const stubs = await enter(page, fs);
+    await ready(page);
+    const id = `change-${NEW_FLOW}`;
+    await page.locator(`#${id}-rule-1-percentage`).fill('20');
+    await review(page, id, 'Twenty percent');
+    await confirm(page, id, 'The change was proposed');
+    const rolloutId = openRollout(fs, NEW_FLOW)?.id ?? '';
+    // the screen believes another person is signed in; the server knows it is the proposer
+    stubs.me = flagsMe(ADMIN_B);
+    await page.context().clearCookies();
+    await page.goto('/manage/flags');
+    await signInWithEmailCode(page);
+    await ready(page);
+    await review(page, `approve-${rolloutId}`, 'Looks fine');
+    await panel(page, `approve-${rolloutId}`)
+      .getByRole('button', { name: /^Confirm: / })
+      .click();
+    await expect(page.locator('[data-refusal="second_person"]')).toContainText(
+      'A second person is required',
+    );
+    await expect(page.locator('[data-refusal="second_person"]')).not.toContainText('SERVER PROSE');
+    expect(fs.flag(NEW_FLOW)?.versions).toHaveLength(1);
+    expect(openRollout(fs, NEW_FLOW)?.status).toBe('PROPOSED');
+    expect(fs.violations).toEqual([]);
+  });
+
+  test('a proposal whose flag moved since can only be declined; an untyped change form follows the new rules (review m-1, m-6)', async ({
+    page,
+  }) => {
+    const fs = new FlagsStub();
+    const stubs = await enter(page, fs);
+    await ready(page);
+    const id = `change-${NEW_FLOW}`;
+    await page.locator(`#${id}-rule-1-market`).fill('austin');
+    await review(page, id, 'Austin staging only');
+    await confirm(page, id, 'The change was proposed');
+    const rolloutId = openRollout(fs, NEW_FLOW)?.id ?? '';
+    fs.applyBehind(NEW_FLOW, [{ target: { environment: 'dev' }, enabled: true }]);
+    await switchPerson(page, fs, stubs, ADMIN_B);
+    await expect(page.getByTestId(`${NEW_FLOW}-moved`)).toBeVisible();
+    await expect(panel(page, `approve-${rolloutId}`)).toHaveCount(0);
+    await review(page, `decline-${rolloutId}`, 'Overtaken');
+    await confirm(page, `decline-${rolloutId}`, 'The proposal was declined');
+    // nothing was typed in this session: the form starts from version 2's rules
+    await expect(page.locator(`#${id}-rule-1-environment`)).toHaveValue('dev');
+    await expect(page.getByTestId(`${id}-unchanged`)).toBeVisible();
+    await axe(page);
+    expect(fs.violations).toEqual([]);
   });
 
   test('a person admitted to the shell without feature-flag.read sees the refusal and no read is sent', async ({
