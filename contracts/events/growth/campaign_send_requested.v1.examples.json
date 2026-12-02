@@ -1,0 +1,29 @@
+[
+  {
+    "event_id": "0f6a9a3e-6c2b-4f0e-9b1a-000000009106",
+    "event_type": "fixora.growth.campaign_send_requested",
+    "event_version": 1,
+    "aggregate_type": "CampaignRecipient",
+    "aggregate_id": "4c1f0a2e-8b3d-4e5f-9a60-000000000104",
+    "occurred_at": "2026-12-08T09:02:00.000Z",
+    "recorded_at": "2026-12-08T09:30:00.120Z",
+    "actor_type": "system",
+    "actor_id": "9606649d-c3c0-4e48-b0e2-d4e94ea900b9",
+    "market_id": null,
+    "correlation_id": "7c1d3e5f-2a4b-4c6d-8e0f-000000009106",
+    "causation_id": null,
+    "payload": {
+      "campaign_recipient_id": "4c1f0a2e-8b3d-4e5f-9a60-000000000104",
+      "campaign_id": "4c1f0a2e-8b3d-4e5f-9a60-000000000101",
+      "campaign_run_id": "4c1f0a2e-8b3d-4e5f-9a60-000000000103",
+      "recipient_user_id": "4c1f0a2e-8b3d-4e5f-9a60-000000000105",
+      "property_id": "4c1f0a2e-8b3d-4e5f-9a60-000000000106",
+      "campaign_type": "SEASONAL_MAINTENANCE_REMINDER",
+      "requested_at": "2026-12-08T09:02:00.000Z"
+    },
+    "metadata": {
+      "producer": "growth",
+      "schema": "fixora.growth.campaign_send_requested.v1"
+    }
+  }
+]

@@ -21,7 +21,7 @@ const TABLES = Object.freeze({
   RunbookReference: 'runbook_references',
   // FIX-OPS-004 Part A1 (plan D-6; migration 0104): the signals a case received
   OpsCaseSignal: 'ops_case_signals',
-  // FIX-OPS-004 Part A2 (plan D-15; migration 0133): the unified timeline projection
+  // FIX-OPS-004 Part A2 (plan D-15; migration 0135): the unified timeline projection
   TimelineEntry: 'timeline_entries',
 } as const);
 

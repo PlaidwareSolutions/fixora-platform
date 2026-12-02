@@ -1238,6 +1238,115 @@
         ]
       }
     },
+    "/api/v1/payments/{paymentId}/payment-entry": {
+      "post": {
+        "operationId": "preparePaymentEntry",
+        "summary": "Prepare the card entry of my payment",
+        "description": "PreparePaymentEntry (G-COM-002-1; ADR-0021 SC-2 option A, direct charges): the payer of a CREATED payment asks for the payment provider's own card entry. The server reuses, or creates once on the payee's provider account, the payer's customer reference at the provider (never answered) and makes a fresh, short-lived entry for every request. The answer carries only what card entry needs: provider-hosted fields (the provider's client handle, never a secret key, and the provider account the entry belongs to) or a provider-hosted page address, with its validity. No card data is sent or answered. Not idempotent and no Idempotency-Key: the provider is called outside any transaction, a repeated request never creates a second customer, and every entry is new. The payer only, with a recent sign-in; anyone else, and an unknown payment, is refused 403 alike. Permission payment.authorize.",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "paymentId",
+            "in": "path",
+            "required": true,
+            "description": "The payment id.",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PreparePaymentEntryRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Created: a new payment entry at the provider.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data",
+                    "meta"
+                  ],
+                  "additionalProperties": false,
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/PaymentEntryResponse"
+                    },
+                    "meta": {
+                      "$ref": "#/components/schemas/ResponseMeta"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        },
+        "x-fixora-error-codes": [
+          "API_ACTOR_NOT_REGISTERED",
+          "API_BODY_INVALID_JSON",
+          "API_BODY_TOO_LARGE",
+          "API_REQUEST_TIMEOUT",
+          "API_UNSUPPORTED_MEDIA_TYPE",
+          "AUTH_AUTHORIZER_UNAVAILABLE",
+          "AUTH_CREDENTIAL_EXPIRED",
+          "AUTH_CREDENTIAL_INVALID",
+          "AUTH_FORBIDDEN",
+          "AUTH_MULTI_FACTOR_REQUIRED",
+          "AUTH_PROVIDER_UNAVAILABLE",
+          "AUTH_RECENT_SIGN_IN_REQUIRED",
+          "AUTH_REQUIRED",
+          "AUTH_SESSION_TOO_OLD",
+          "COMMERCE_APPROVED_PRICE_UNAVAILABLE",
+          "COMMERCE_OPERATION_NOT_ALLOWED_IN_STATE",
+          "COMMERCE_PARTIES_UNAVAILABLE",
+          "COMMERCE_PAYMENT_ENTRY_HELD",
+          "COMMERCE_PAYMENT_ENTRY_UNAVAILABLE",
+          "COMMERCE_PAYMENT_METHOD_NOT_READY",
+          "COMMERCE_PORT_UNAVAILABLE",
+          "COMMERCE_PROVIDER_NOT_CONFIGURED",
+          "COMMERCE_REQUEST_INVALID",
+          "COMMERCE_WRITE_CONFLICT",
+          "COMMERCE_WRITE_REJECTED",
+          "DATABASE_COMMIT_UNKNOWN",
+          "DATABASE_SERIALIZATION_FAILURE",
+          "DATABASE_STATEMENT_FAILED",
+          "DATABASE_UNAVAILABLE",
+          "INTERNAL_UNEXPECTED"
+        ]
+      }
+    },
     "/api/v1/payments/{paymentId}/authorize": {
       "post": {
         "operationId": "authorizePayment",
@@ -36322,7 +36431,8 @@
       "get": {
         "operationId": "getPartnerEntitlements",
         "summary": "Read a partner's entitlements (staff)",
-        "description": "The partner's entitlements, current and revoked (OD-W10-12 A); no staff member's id is returned. Permission ecosystem.partner.read. Staff only (two factors, the staff session age).",
+        "description": "The partner's entitlements, current and revoked (OD-W10-12 A); no staff member's id is returned. Permission ecosystem.partner.read. Staff only (two factors, the staff session age). Retired in place (FIX-MGMT-009 Part 2, decision P2-D2): never answers the key WEBHOOK_TEST, which its closed list lacks; the successor is getPartnerEntitlementsV2.",
+        "deprecated": true,
         "security": [
           {
             "bearerAuth": []
@@ -36406,7 +36516,8 @@
       "post": {
         "operationId": "grantPartnerEntitlement",
         "summary": "Grant a partner an entitlement (staff)",
-        "description": "GrantPartnerEntitlement (OD-W10-12 A; amendment 2026-12-01): one of the closed entitlement keys, with an opaque reason code; the granting staff member is the caller. A key already current for the partner is refused 409. Permission ecosystem.entitlement.change. A staff power action (two factors and a sign-in within 15 minutes; FIX-ECO-002 plan D-3, OD-W10-13 A).",
+        "description": "GrantPartnerEntitlement (OD-W10-12 A; amendment 2026-12-01): one of the closed entitlement keys, with an opaque reason code; the granting staff member is the caller. A key already current for the partner is refused 409. Permission ecosystem.entitlement.change. A staff power action (two factors and a sign-in within 15 minutes; FIX-ECO-002 plan D-3, OD-W10-13 A). Retired in place (FIX-MGMT-009 Part 2, decision P2-D2): never answers the key WEBHOOK_TEST, which its closed list lacks; the successor is grantPartnerEntitlementV2.",
+        "deprecated": true,
         "security": [
           {
             "bearerAuth": []
@@ -36544,11 +36655,238 @@
         ]
       }
     },
+    "/api/v1/manage/partners/{partnerId}/entitlements/v2": {
+      "get": {
+        "operationId": "getPartnerEntitlementsV2",
+        "summary": "Read a partner's entitlements (staff)",
+        "description": "The partner's entitlements, current and revoked (OD-W10-12 A); no staff member's id is returned. Permission ecosystem.partner.read. Staff only (two factors, the staff session age). Version 2 (FIX-MGMT-009 Part 2, decision P2-D2): the successor of getPartnerEntitlements; its key list includes WEBHOOK_TEST.",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "partnerId",
+            "in": "path",
+            "required": true,
+            "description": "The partner id.",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data",
+                    "meta"
+                  ],
+                  "additionalProperties": false,
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/EntitlementListV2Response"
+                    },
+                    "meta": {
+                      "$ref": "#/components/schemas/ResponseMeta"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        },
+        "x-fixora-error-codes": [
+          "API_ACTOR_NOT_REGISTERED",
+          "API_REQUEST_TIMEOUT",
+          "AUTH_AUTHORIZER_UNAVAILABLE",
+          "AUTH_CREDENTIAL_EXPIRED",
+          "AUTH_CREDENTIAL_INVALID",
+          "AUTH_FORBIDDEN",
+          "AUTH_MULTI_FACTOR_REQUIRED",
+          "AUTH_PROVIDER_UNAVAILABLE",
+          "AUTH_REQUIRED",
+          "AUTH_SESSION_TOO_OLD",
+          "DATABASE_COMMIT_UNKNOWN",
+          "DATABASE_SERIALIZATION_FAILURE",
+          "DATABASE_STATEMENT_FAILED",
+          "DATABASE_UNAVAILABLE",
+          "ECOSYSTEM_PARTNER_NOT_FOUND",
+          "INTEGRATION_REQUEST_INVALID",
+          "INTERNAL_UNEXPECTED"
+        ]
+      },
+      "post": {
+        "operationId": "grantPartnerEntitlementV2",
+        "summary": "Grant a partner an entitlement (staff)",
+        "description": "GrantPartnerEntitlement (OD-W10-12 A; amendment 2026-12-01): one of the closed entitlement keys, with an opaque reason code; the granting staff member is the caller. A key already current for the partner is refused 409. Permission ecosystem.entitlement.change. A staff power action (two factors and a sign-in within 15 minutes; FIX-ECO-002 plan D-3, OD-W10-13 A). Version 2 (FIX-MGMT-009 Part 2, decision P2-D2): the successor of grantPartnerEntitlement; its key list includes WEBHOOK_TEST.",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "partnerId",
+            "in": "path",
+            "required": true,
+            "description": "The partner id.",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "description": "The client key of this mutation (FIX-API-003): a retry with the same key and body within 30 days (FD-14 statement 8) replays the stored result; another body is refused 409; after 30 days the key is forgotten and a retry is a new request.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/GrantEntitlementV2Request"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK: the record already existed for this operation; nothing new was created.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data",
+                    "meta"
+                  ],
+                  "additionalProperties": false,
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/EntitlementV2Response"
+                    },
+                    "meta": {
+                      "$ref": "#/components/schemas/ResponseMeta"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "201": {
+            "description": "Created.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data",
+                    "meta"
+                  ],
+                  "additionalProperties": false,
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/EntitlementV2Response"
+                    },
+                    "meta": {
+                      "$ref": "#/components/schemas/ResponseMeta"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        },
+        "x-fixora-error-codes": [
+          "API_ACTOR_NOT_REGISTERED",
+          "API_BODY_INVALID_JSON",
+          "API_BODY_TOO_LARGE",
+          "API_REQUEST_TIMEOUT",
+          "API_UNSUPPORTED_MEDIA_TYPE",
+          "AUTH_AUTHORIZER_UNAVAILABLE",
+          "AUTH_CREDENTIAL_EXPIRED",
+          "AUTH_CREDENTIAL_INVALID",
+          "AUTH_FORBIDDEN",
+          "AUTH_MULTI_FACTOR_REQUIRED",
+          "AUTH_PROVIDER_UNAVAILABLE",
+          "AUTH_RECENT_SIGN_IN_REQUIRED",
+          "AUTH_REQUIRED",
+          "AUTH_SESSION_TOO_OLD",
+          "DATABASE_COMMIT_UNKNOWN",
+          "DATABASE_SERIALIZATION_FAILURE",
+          "DATABASE_STATEMENT_FAILED",
+          "DATABASE_UNAVAILABLE",
+          "ECOSYSTEM_PARTNER_NOT_FOUND",
+          "ECOSYSTEM_WRITE_CONFLICT",
+          "ECOSYSTEM_WRITE_REJECTED",
+          "IDEMPOTENCY_KEY_INVALID",
+          "IDEMPOTENCY_KEY_REQUIRED",
+          "IDEMPOTENCY_KEY_REUSED",
+          "IDEMPOTENCY_REQUEST_IN_PROGRESS",
+          "INTEGRATION_IDEMPOTENCY_MISMATCH",
+          "INTEGRATION_REQUEST_INVALID",
+          "INTERNAL_UNEXPECTED"
+        ]
+      }
+    },
     "/api/v1/manage/partners/{partnerId}/entitlements/{entitlementId}/revoke": {
       "post": {
         "operationId": "revokePartnerEntitlement",
         "summary": "Revoke a partner's entitlement (staff)",
-        "description": "RevokePartnerEntitlement (OD-W10-12 A; amendment 2026-12-01): under the entitlement's expected_version, with an opaque reason code. Another partner's entitlement answers as an unknown one. Permission ecosystem.entitlement.change. A staff power action (two factors and a sign-in within 15 minutes; FIX-ECO-002 plan D-3, OD-W10-13 A).",
+        "description": "RevokePartnerEntitlement (OD-W10-12 A; amendment 2026-12-01): under the entitlement's expected_version, with an opaque reason code. Another partner's entitlement answers as an unknown one. Permission ecosystem.entitlement.change. A staff power action (two factors and a sign-in within 15 minutes; FIX-ECO-002 plan D-3, OD-W10-13 A). Retired in place (FIX-MGMT-009 Part 2, decision P2-D2): never answers the key WEBHOOK_TEST, which its closed list lacks; the successor is revokePartnerEntitlementV2.",
+        "deprecated": true,
         "security": [
           {
             "bearerAuth": []
@@ -36610,6 +36948,139 @@
                   "properties": {
                     "data": {
                       "$ref": "#/components/schemas/EntitlementResponse"
+                    },
+                    "meta": {
+                      "$ref": "#/components/schemas/ResponseMeta"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        },
+        "x-fixora-error-codes": [
+          "API_ACTOR_NOT_REGISTERED",
+          "API_BODY_INVALID_JSON",
+          "API_BODY_TOO_LARGE",
+          "API_REQUEST_TIMEOUT",
+          "API_UNSUPPORTED_MEDIA_TYPE",
+          "AUTH_AUTHORIZER_UNAVAILABLE",
+          "AUTH_CREDENTIAL_EXPIRED",
+          "AUTH_CREDENTIAL_INVALID",
+          "AUTH_FORBIDDEN",
+          "AUTH_MULTI_FACTOR_REQUIRED",
+          "AUTH_PROVIDER_UNAVAILABLE",
+          "AUTH_RECENT_SIGN_IN_REQUIRED",
+          "AUTH_REQUIRED",
+          "AUTH_SESSION_TOO_OLD",
+          "DATABASE_COMMIT_UNKNOWN",
+          "DATABASE_SERIALIZATION_FAILURE",
+          "DATABASE_STATEMENT_FAILED",
+          "DATABASE_UNAVAILABLE",
+          "ECOSYSTEM_PARTNER_ENTITLEMENT_NOT_FOUND",
+          "ECOSYSTEM_PARTNER_NOT_FOUND",
+          "ECOSYSTEM_WRITE_CONFLICT",
+          "ECOSYSTEM_WRITE_REJECTED",
+          "EXPECTED_VERSION_INVALID",
+          "EXPECTED_VERSION_REQUIRED",
+          "IDEMPOTENCY_KEY_INVALID",
+          "IDEMPOTENCY_KEY_REQUIRED",
+          "IDEMPOTENCY_KEY_REUSED",
+          "IDEMPOTENCY_REQUEST_IN_PROGRESS",
+          "INTEGRATION_IDEMPOTENCY_MISMATCH",
+          "INTEGRATION_REQUEST_INVALID",
+          "INTERNAL_UNEXPECTED",
+          "VERSION_CONFLICT"
+        ]
+      }
+    },
+    "/api/v1/manage/partners/{partnerId}/entitlements/{entitlementId}/revoke/v2": {
+      "post": {
+        "operationId": "revokePartnerEntitlementV2",
+        "summary": "Revoke a partner's entitlement (staff)",
+        "description": "RevokePartnerEntitlement (OD-W10-12 A; amendment 2026-12-01): under the entitlement's expected_version, with an opaque reason code. Another partner's entitlement answers as an unknown one. Permission ecosystem.entitlement.change. A staff power action (two factors and a sign-in within 15 minutes; FIX-ECO-002 plan D-3, OD-W10-13 A). Version 2 (FIX-MGMT-009 Part 2, decision P2-D2): the successor of revokePartnerEntitlement; its key list includes WEBHOOK_TEST.",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "partnerId",
+            "in": "path",
+            "required": true,
+            "description": "The partner id.",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "entitlementId",
+            "in": "path",
+            "required": true,
+            "description": "The entitlement id.",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "description": "The client key of this mutation (FIX-API-003): a retry with the same key and body within 30 days (FD-14 statement 8) replays the stored result; another body is refused 409; after 30 days the key is forgotten and a retry is a new request.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RevokeEntitlementRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data",
+                    "meta"
+                  ],
+                  "additionalProperties": false,
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/EntitlementV2Response"
                     },
                     "meta": {
                       "$ref": "#/components/schemas/ResponseMeta"
@@ -38843,11 +39314,136 @@
         ]
       }
     },
+    "/api/v1/manage/integrations/{integrationId}/test-deliveries": {
+      "post": {
+        "operationId": "sendTestDelivery",
+        "summary": "Send a test delivery to a partner endpoint (staff)",
+        "description": "SendTestDelivery (specification section 7, amendment of FIX-MGMT-009 Part 2; the FIX-ECO-004 D-5 hand-off): the only producer of a WEBHOOK_TEST delivery. Creates one PENDING delivery to one unretired endpoint of an operating integration, only under the partner's current WEBHOOK_TEST entitlement; the integration lane sends it like any other delivery. No canonical event is written. Moves no integration version, so it takes no expected_version. Permission ecosystem.integration.configure. A staff power action (two factors and a sign-in within 15 minutes; FIX-ECO-002 plan D-3, OD-W10-13 A).",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "integrationId",
+            "in": "path",
+            "required": true,
+            "description": "The integration id.",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "description": "The client key of this mutation (FIX-API-003): a retry with the same key and body within 30 days (FD-14 statement 8) replays the stored result; another body is refused 409; after 30 days the key is forgotten and a retry is a new request.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SendTestDeliveryRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Created: the PENDING test delivery.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data",
+                    "meta"
+                  ],
+                  "additionalProperties": false,
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/WebhookDeliveryV2Response"
+                    },
+                    "meta": {
+                      "$ref": "#/components/schemas/ResponseMeta"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "422": {
+            "$ref": "#/components/responses/UnprocessableEntity"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        },
+        "x-fixora-error-codes": [
+          "API_ACTOR_NOT_REGISTERED",
+          "API_BODY_INVALID_JSON",
+          "API_BODY_TOO_LARGE",
+          "API_REQUEST_TIMEOUT",
+          "API_UNSUPPORTED_MEDIA_TYPE",
+          "AUTH_AUTHORIZER_UNAVAILABLE",
+          "AUTH_CREDENTIAL_EXPIRED",
+          "AUTH_CREDENTIAL_INVALID",
+          "AUTH_FORBIDDEN",
+          "AUTH_MULTI_FACTOR_REQUIRED",
+          "AUTH_PROVIDER_UNAVAILABLE",
+          "AUTH_RECENT_SIGN_IN_REQUIRED",
+          "AUTH_REQUIRED",
+          "AUTH_SESSION_TOO_OLD",
+          "DATABASE_COMMIT_UNKNOWN",
+          "DATABASE_SERIALIZATION_FAILURE",
+          "DATABASE_STATEMENT_FAILED",
+          "DATABASE_UNAVAILABLE",
+          "ECOSYSTEM_DELIVERY_NOT_PERMITTED",
+          "ECOSYSTEM_INTEGRATION_NOT_FOUND",
+          "ECOSYSTEM_WRITE_CONFLICT",
+          "ECOSYSTEM_WRITE_REJECTED",
+          "IDEMPOTENCY_KEY_INVALID",
+          "IDEMPOTENCY_KEY_REQUIRED",
+          "IDEMPOTENCY_KEY_REUSED",
+          "IDEMPOTENCY_REQUEST_IN_PROGRESS",
+          "INTEGRATION_IDEMPOTENCY_MISMATCH",
+          "INTEGRATION_REQUEST_INVALID",
+          "INTEGRATION_WEBHOOK_ENDPOINT_NOT_FOUND",
+          "INTERNAL_UNEXPECTED"
+        ]
+      }
+    },
     "/api/v1/manage/integrations/{integrationId}/webhook-deliveries/{deliveryId}": {
       "get": {
         "operationId": "getWebhookDelivery",
         "summary": "Read a webhook delivery (staff)",
-        "description": "GetWebhookDelivery (specification section 8): a delivery's state and version; another integration's delivery answers as an unknown one. Permission ecosystem.integration.read. Staff only (two factors, the staff session age).",
+        "description": "GetWebhookDelivery (specification section 8): a delivery's state and version; another integration's delivery answers as an unknown one. Permission ecosystem.integration.read. Staff only (two factors, the staff session age). Retired in place (FIX-MGMT-009 Part 2, decision P2-D2): never answers the key WEBHOOK_TEST, which its closed list lacks; the successor is getWebhookDeliveryV2.",
+        "deprecated": true,
         "security": [
           {
             "bearerAuth": []
@@ -40426,6 +41022,102 @@
           "DATABASE_UNAVAILABLE",
           "GROWTH_LIFECYCLE_STATE_NOT_FOUND",
           "GROWTH_REQUEST_INVALID",
+          "INTERNAL_UNEXPECTED"
+        ]
+      }
+    },
+    "/api/v1/manage/integrations/{integrationId}/webhook-deliveries/{deliveryId}/v2": {
+      "get": {
+        "operationId": "getWebhookDeliveryV2",
+        "summary": "Read a webhook delivery (staff)",
+        "description": "GetWebhookDelivery (specification section 8): a delivery's state and version; another integration's delivery answers as an unknown one. Permission ecosystem.integration.read. Staff only (two factors, the staff session age). Version 2 (FIX-MGMT-009 Part 2, decision P2-D2): the successor of getWebhookDelivery; its key list includes WEBHOOK_TEST.",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "integrationId",
+            "in": "path",
+            "required": true,
+            "description": "The integration id.",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "deliveryId",
+            "in": "path",
+            "required": true,
+            "description": "The webhook delivery id.",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data",
+                    "meta"
+                  ],
+                  "additionalProperties": false,
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/WebhookDeliveryV2Response"
+                    },
+                    "meta": {
+                      "$ref": "#/components/schemas/ResponseMeta"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        },
+        "x-fixora-error-codes": [
+          "API_ACTOR_NOT_REGISTERED",
+          "API_REQUEST_TIMEOUT",
+          "AUTH_AUTHORIZER_UNAVAILABLE",
+          "AUTH_CREDENTIAL_EXPIRED",
+          "AUTH_CREDENTIAL_INVALID",
+          "AUTH_FORBIDDEN",
+          "AUTH_MULTI_FACTOR_REQUIRED",
+          "AUTH_PROVIDER_UNAVAILABLE",
+          "AUTH_REQUIRED",
+          "AUTH_SESSION_TOO_OLD",
+          "DATABASE_COMMIT_UNKNOWN",
+          "DATABASE_SERIALIZATION_FAILURE",
+          "DATABASE_STATEMENT_FAILED",
+          "DATABASE_UNAVAILABLE",
+          "ECOSYSTEM_WEBHOOK_DELIVERY_NOT_FOUND",
+          "INTEGRATION_REQUEST_INVALID",
           "INTERNAL_UNEXPECTED"
         ]
       }
@@ -53150,6 +53842,82 @@
         "additionalProperties": false,
         "properties": {}
       },
+      "PreparePaymentEntryRequest": {
+        "description": "PreparePaymentEntry takes nothing from the client: the payment, its payer and its payee are read by the server (G-COM-002-1). Send an empty object.",
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {}
+      },
+      "PaymentEntryResponse": {
+        "description": "The provider's card entry of a payment (G-COM-002-1): the provider label and the entry. Never the payer's customer reference, the entry's own reference or any key.",
+        "type": "object",
+        "required": [
+          "payment_id",
+          "provider",
+          "entry"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "payment_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "provider": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9-]{0,31}$"
+          },
+          "entry": {
+            "$ref": "#/components/schemas/PaymentEntry"
+          }
+        }
+      },
+      "PaymentEntry": {
+        "description": "The provider's card entry, one shape for both kinds. PROVIDER_HOSTED_FIELDS: the app opens the provider's browser library with handle (the provider's short-lived client handle, never a secret key) and, when present, provider_account (the provider account the entry belongs to: the payee's under direct charges); url is null. PROVIDER_HOSTED_PAGE: the app sends the payer to url (https, on the provider's domain), and the return is a prompt to refetch the payment, never a result; handle and provider_account are null.",
+        "type": "object",
+        "required": [
+          "kind",
+          "handle",
+          "provider_account",
+          "url",
+          "valid_until"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": [
+              "PROVIDER_HOSTED_FIELDS",
+              "PROVIDER_HOSTED_PAGE"
+            ]
+          },
+          "handle": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "minLength": 1,
+            "maxLength": 512
+          },
+          "provider_account": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "pattern": "^[\\x21-\\x7e]{1,255}$"
+          },
+          "url": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uri"
+          },
+          "valid_until": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
       "PaymentVersionRequest": {
         "description": "A payment command at the version the client read (FIX-API-004). No amount: a hold is the approved price and a charge is the held price, both read by the server.",
         "type": "object",
@@ -58243,6 +59011,35 @@
           }
         }
       },
+      "GrantEntitlementV2Request": {
+        "description": "An entitlement key (one of the closed list) and an opaque upper-case reason code. Version 2 (FIX-MGMT-009 Part 2): the key list includes WEBHOOK_TEST.",
+        "type": "object",
+        "required": [
+          "entitlement_key",
+          "reason_code"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "entitlement_key": {
+            "type": "string",
+            "enum": [
+              "PARTNER_CREATED",
+              "INTEGRATION_CONFIGURED",
+              "INTEGRATION_ACTIVATED",
+              "INTEGRATION_DEGRADED",
+              "INTEGRATION_DISABLED",
+              "EXTERNAL_IDENTIFIER_MAPPED",
+              "WEBHOOK_DELIVERY_FAILED",
+              "EXTERNAL_CATALOG_SYNCED",
+              "WEBHOOK_TEST"
+            ]
+          },
+          "reason_code": {
+            "type": "string",
+            "pattern": "^[A-Z][A-Z0-9_]{0,63}$"
+          }
+        }
+      },
       "RevokeEntitlementRequest": {
         "description": "The entitlement's version and an opaque upper-case reason code.",
         "type": "object",
@@ -58328,6 +59125,73 @@
           }
         }
       },
+      "EntitlementV2Response": {
+        "description": "A partner's entitlement; no staff member's id is returned. Version 2 (FIX-MGMT-009 Part 2): the key list includes WEBHOOK_TEST.",
+        "type": "object",
+        "required": [
+          "id",
+          "partner_id",
+          "entitlement_key",
+          "current",
+          "grant_reason_code",
+          "granted_at",
+          "revoke_reason_code",
+          "revoked_at",
+          "version"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "partner_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "entitlement_key": {
+            "type": "string",
+            "enum": [
+              "PARTNER_CREATED",
+              "INTEGRATION_CONFIGURED",
+              "INTEGRATION_ACTIVATED",
+              "INTEGRATION_DEGRADED",
+              "INTEGRATION_DISABLED",
+              "EXTERNAL_IDENTIFIER_MAPPED",
+              "WEBHOOK_DELIVERY_FAILED",
+              "EXTERNAL_CATALOG_SYNCED",
+              "WEBHOOK_TEST"
+            ]
+          },
+          "current": {
+            "type": "boolean"
+          },
+          "grant_reason_code": {
+            "type": "string"
+          },
+          "granted_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "revoke_reason_code": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "revoked_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "version": {
+            "type": "integer",
+            "minimum": 1
+          }
+        }
+      },
       "EntitlementListResponse": {
         "description": "A partner's entitlements, current and revoked.",
         "type": "object",
@@ -58340,6 +59204,22 @@
             "type": "array",
             "items": {
               "$ref": "#/components/schemas/EntitlementResponse"
+            }
+          }
+        }
+      },
+      "EntitlementListV2Response": {
+        "description": "A partner's entitlements, current and revoked. Version 2 (FIX-MGMT-009 Part 2): the key list includes WEBHOOK_TEST.",
+        "type": "object",
+        "required": [
+          "items"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/EntitlementV2Response"
             }
           }
         }
@@ -58590,6 +59470,20 @@
             "$ref": "#/components/schemas/RotateCredentialAdd"
           },
           "retire_reference_id": {
+            "type": "string",
+            "format": "uuid"
+          }
+        }
+      },
+      "SendTestDeliveryRequest": {
+        "description": "The unretired endpoint of this integration the test delivery goes to.",
+        "type": "object",
+        "required": [
+          "webhook_endpoint_id"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "webhook_endpoint_id": {
             "type": "string",
             "format": "uuid"
           }
@@ -59688,6 +60582,71 @@
             "type": "string"
           },
           "state_changed_at": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "WebhookDeliveryV2Response": {
+        "description": "A webhook delivery's state and version (no payload). Version 2 (FIX-MGMT-009 Part 2): the key list includes WEBHOOK_TEST.",
+        "type": "object",
+        "required": [
+          "id",
+          "integration_id",
+          "webhook_endpoint_id",
+          "event_type",
+          "state",
+          "state_changed_at",
+          "version",
+          "created_at"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "integration_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "webhook_endpoint_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "event_type": {
+            "type": "string",
+            "enum": [
+              "PARTNER_CREATED",
+              "INTEGRATION_CONFIGURED",
+              "INTEGRATION_ACTIVATED",
+              "INTEGRATION_DEGRADED",
+              "INTEGRATION_DISABLED",
+              "EXTERNAL_IDENTIFIER_MAPPED",
+              "WEBHOOK_DELIVERY_FAILED",
+              "EXTERNAL_CATALOG_SYNCED",
+              "WEBHOOK_TEST"
+            ]
+          },
+          "state": {
+            "type": "string",
+            "enum": [
+              "PENDING",
+              "SENT",
+              "ACKNOWLEDGED",
+              "RETRYING",
+              "FAILED_FINAL"
+            ]
+          },
+          "state_changed_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "version": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "created_at": {
             "type": "string",
             "format": "date-time"
           }

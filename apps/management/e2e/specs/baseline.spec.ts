@@ -12,6 +12,7 @@ import {
   stub,
   test,
 } from '../fixtures';
+import { EcosystemStub, NO_PARTNERS_ME, PARTNERS_ME } from '../ecosystem-stub';
 import { ADMIN_ME, GeographyStub, NO_GEOGRAPHY_ME } from '../geography-stub';
 import { POLICY_ADMIN_ME, PoliciesStub, VETO } from '../policies-stub';
 import { NO_TRADES_ME, TRADES_ME, TradesStub } from '../trades-stub';
@@ -78,6 +79,16 @@ const SCREENS: readonly Screen[] = [
     handler: () => new PoliciesStub().handler,
     read: /^\/api\/v1\/manage\/policies\/[^/]+\/versions$/,
     failedReport: 'policy_versions_load_failed',
+  },
+  {
+    name: 'partners',
+    path: '/manage/partners',
+    heading: 'Partners and integrations',
+    me: PARTNERS_ME,
+    refusedMe: NO_PARTNERS_ME,
+    handler: () => new EcosystemStub().handler,
+    read: /^\/api\/v1\/manage\/partners$/,
+    failedReport: 'partners_load_failed',
   },
   {
     name: 'access',

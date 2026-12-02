@@ -2,7 +2,7 @@
   "name": "@fixora/domain-growth",
   "version": "0.0.0",
   "private": true,
-  "description": "Growth & Demand Orchestration domain module of the fixora-api modular monolith (owning PostgreSQL schema `growth`). A logical module, never a separate deployable. FIX-GROW-001 holds the schema foundation, FIX-GROW-003 the state machines and FIX-GROW-002 the commands, queries and ports composed by fixora-api; events and jobs arrive with FIX-GROW-004.",
+  "description": "Growth & Demand Orchestration domain module of the fixora-api modular monolith (owning PostgreSQL schema `growth`). A logical module, never a separate deployable. FIX-GROW-001 holds the schema foundation, FIX-GROW-003 the state machines and FIX-GROW-002 the commands, queries and ports composed by fixora-api; FIX-GROW-004 Part A its events (written through the transactional outbox), consumers, jobs and erasure participation, composed by fixora-worker.",
   "type": "module",
   "exports": {
     ".": {
@@ -32,7 +32,6 @@
   "devDependencies": {
     "@fixora/eslint-config": "workspace:*",
     "@fixora/platform-config": "workspace:*",
-    "@fixora/platform-retention": "workspace:*",
     "@fixora/test-utils": "workspace:*",
     "@fixora/tsconfig": "workspace:*",
     "@types/node": "catalog:",
@@ -41,12 +40,18 @@
     "vitest": "catalog:"
   },
   "dependencies": {
+    "@fixora/event-types": "workspace:*",
     "@fixora/platform-audit": "workspace:*",
     "@fixora/platform-auth": "workspace:*",
     "@fixora/platform-database": "workspace:*",
     "@fixora/platform-errors": "workspace:*",
     "@fixora/platform-events": "workspace:*",
+    "@fixora/platform-idempotency": "workspace:*",
     "@fixora/platform-observability": "workspace:*",
+    "@fixora/platform-outbox": "workspace:*",
+    "@fixora/platform-policy": "workspace:*",
+    "@fixora/platform-retention": "workspace:*",
+    "@fixora/platform-scheduler": "workspace:*",
     "@fixora/shared-types": "workspace:*"
   }
 }

@@ -89,7 +89,10 @@ function request(operation: MutatingOperation): PaymentCallRequest {
   const operationId = randomUUID();
   switch (operation) {
     case 'createCustomerReference':
-      return { operation, input: { operationId, customerId: randomUUID() } };
+      return {
+        operation,
+        input: { operationId, customerId: randomUUID(), payeeReference: 'acct_1' },
+      };
     case 'createPaymentEntry':
       return { operation, input: { operationId, customerReference: 'cus_1', currency: 'USD' } };
     case 'authorize':
@@ -259,6 +262,14 @@ describe('claim input', () => {
           input: { operationId: randomUUID(), captureReference: 'ch_1', amount: USD(0n) },
         },
       },
+      // G-COM-002-1 (ADR-0021 SC-3 item 1): a customer is created on a named payee's account
+      ...[undefined, '', 'acct 1'].map((payeeReference) => ({
+        provider: 'scripted',
+        call: {
+          operation: 'createCustomerReference',
+          input: { operationId: randomUUID(), customerId: randomUUID(), payeeReference },
+        },
+      })),
     ];
     for (const input of bad)
       await expect(claimPaymentCall(tx, input as never)).rejects.toThrow(TypeError);

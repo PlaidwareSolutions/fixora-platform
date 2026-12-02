@@ -980,6 +980,7 @@ export async function startE2eApi(): Promise<{ close(): Promise<void> }> {
             application: composeGrowthApplication({
               database,
               logger,
+              outbox,
               ports: composeGrowthPorts({
                 contactFacts: identityFacade,
                 propertyRegion: {

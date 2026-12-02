@@ -45,6 +45,7 @@ const QUALIFIED_FUNCTION =
 export const BUNDLED_MIGRATION_TABLES: readonly string[] = Object.freeze([
   'commerce.aggregate_operations',
   'commerce.customer_payment_profile_references',
+  'commerce.customer_reference_intents',
   'commerce.disputes',
   'commerce.payee_amounts',
   'commerce.payee_provider_references',
@@ -131,6 +132,7 @@ export const BUNDLED_MIGRATION_TABLES: readonly string[] = Object.freeze([
   'growth.campaign_versions',
   'growth.campaigns',
   'growth.eligibility_rules',
+  'growth.erasure_intents',
   'growth.lifecycle_states',
   'growth.segments',
   'growth.suppression_rules',
@@ -273,6 +275,7 @@ export const BUNDLED_MIGRATION_TABLES: readonly string[] = Object.freeze([
 
 /** The functions the bundled migration set creates, sorted by name, dropped after the tables (FIX-ID-001 D14). */
 export const BUNDLED_MIGRATION_FUNCTIONS: readonly string[] = Object.freeze([
+  'commerce.customer_reference_intents_guard()',
   'commerce.disputes_guard()',
   'commerce.payments_guard()',
   'commerce.payout_claim_holds_guard()',
@@ -330,9 +333,13 @@ export const BUNDLED_MIGRATION_FUNCTIONS: readonly string[] = Object.freeze([
   'growth.campaign_versions_guard()',
   'growth.campaigns_approval_guard()',
   'growth.campaigns_guard()',
+  'growth.erasure_intents_guard()',
+  'growth.erasure_intents_insert_guard()',
+  'growth.is_erasable_user(uuid)',
   'growth.lifecycle_states_guard()',
   'growth.reject_append_only_change()',
   'growth.reject_delete()',
+  'growth.reject_delete_unless_erased()',
   'growth.require_read_committed(text)',
   'growth.segments_guard()',
   'home.fact_disputes_status_check()',
