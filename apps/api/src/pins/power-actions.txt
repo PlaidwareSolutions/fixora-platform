@@ -30,6 +30,7 @@ placeRetentionHold
 proposeAiRollout
 proposeFeatureFlagRollout
 proposeRoleChange
+rebuildAnalyticsProjection
 reconcilePayment
 recordCustomerSignoff
 recoverIntegration
