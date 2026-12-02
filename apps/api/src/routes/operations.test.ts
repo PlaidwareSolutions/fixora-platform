@@ -75,6 +75,10 @@ describe('FIX-OPS-002: the Operations route table', () => {
       DISPATCH_TAKEOVER: 'dispatch.assign',
       REJECTION_PATH_CONFIRM: 'work-order.rejection-path.confirm',
       WORK_ORDER_STAFF_CLOSE: 'work-order.ended-assignment.close',
+      // FIX-OPS-006 D-3, D-4: each new kind under its owning staff route's key
+      DISPATCH_ASSIGN: 'dispatch.assign',
+      CREDENTIAL_VERIFY: 'credential.verify',
+      CREDENTIAL_REJECT: 'credential.reject',
     });
     // the execute route checks it before any transaction: it declares a resource step
     const execute = routes.find((r) => r.operationId === 'executeOpsManualAction');

@@ -3897,6 +3897,7 @@ export type OpsManualActionView = {
   readonly target_type: string;
   readonly target_id: string;
   readonly reason_code: string;
+  readonly recorded_input: OpsManualActionInput;
   readonly state: "PROPOSED" | "AUTHORIZED" | "EXECUTING" | "SUCCEEDED" | "FAILED" | "REJECTED";
   readonly proposed_by_user_id: string;
   readonly proposed_at: string;
@@ -3908,13 +3909,17 @@ export type OpsManualActionView = {
   readonly version: number;
 };
 
-/** A manual action proposed on a working case at the case version the client read (FIX-API-004; FIX-OPS-002 D-20): one declared kind, the record of its owning domain it changes, and a reason code (OD-W8-17 A). */
+/** What a manual action's owning command is sent beyond the record, the person and the reason (FIX-OPS-006 D-1, D-2): a closed object per kind, checked at the proposal and never changed after it. DISPATCH_ASSIGN: assignee_technician_id (a uuid). CREDENTIAL_VERIFY and CREDENTIAL_REJECT: credential_version (the credential's version the proposer read). Every other kind: an empty object. */
+export type OpsManualActionInput = Readonly<Record<string, unknown>>;
+
+/** A manual action proposed on a working case at the case version the client read (FIX-API-004; FIX-OPS-002 D-20): one declared kind, the record of its owning domain it changes, and a reason code (OD-W8-17 A). A kind that needs more names it in input (FIX-OPS-006): exactly the fields of its kind, else 400 OPERATIONS_REQUEST_INVALID; a kind that needs none sends no input or an empty one. */
 export type ProposeOpsManualActionRequest = {
-  readonly action_kind: "DISPATCH_TAKEOVER" | "REJECTION_PATH_CONFIRM" | "WORK_ORDER_STAFF_CLOSE";
-  readonly target_type: "SERVICE_REQUEST" | "WORK_ORDER";
+  readonly action_kind: "DISPATCH_TAKEOVER" | "REJECTION_PATH_CONFIRM" | "WORK_ORDER_STAFF_CLOSE" | "DISPATCH_ASSIGN" | "CREDENTIAL_VERIFY" | "CREDENTIAL_REJECT";
+  readonly target_type: "SERVICE_REQUEST" | "WORK_ORDER" | "CREDENTIAL";
   readonly target_id: string;
   readonly reason_code: string;
   readonly expected_version: number;
+  readonly input?: OpsManualActionInput;
 };
 
 /** A manual-action command at the action version the client read (FIX-API-004). */
