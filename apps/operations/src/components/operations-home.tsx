@@ -4,6 +4,8 @@ import Link from 'next/link';
 
 import {
   CLAIM_READ_PERMISSION,
+  COMPLAINT_READ_PERMISSION,
+  INCIDENT_READ_PERMISSION,
   CREDENTIAL_REVIEW_PERMISSION,
   DIAGNOSIS_REVIEW_PERMISSION,
   DISPATCH_EXCEPTION_PERMISSION,
@@ -55,6 +57,16 @@ export function OperationsHome() {
       {holdsAny(permissions, CLAIM_READ_PERMISSION) ? (
         <p>
           <Link href="/ops/claims">Claims</Link>
+        </p>
+      ) : null}
+      {holdsAny(permissions, COMPLAINT_READ_PERMISSION) ? (
+        <p>
+          <Link href="/ops/complaints">Complaints</Link>
+        </p>
+      ) : null}
+      {holdsAny(permissions, INCIDENT_READ_PERMISSION) ? (
+        <p>
+          <Link href="/ops/incidents">Incidents</Link>
         </p>
       ) : null}
     </>

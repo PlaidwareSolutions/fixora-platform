@@ -590,6 +590,8 @@ describe('fixora-worker bootstrap against real services', () => {
         'identity-role-change-request',
         // FIX-DIAG-011: the AI rollout record, deferred (G-DIAG-RET-1)
         'diagnosis-ai-rollout',
+        // FIX-DIAG-012: the AI provider cost record, deferred (G-DIAG-RET-1)
+        'diagnosis-ai-provider-call',
         // FIX-ECO-001 D-17: every ecosystem table, deferred (OD-W10-07; the key class until FIX-ECO-002)
         'ecosystem-partner',
         'ecosystem-partner-organization',

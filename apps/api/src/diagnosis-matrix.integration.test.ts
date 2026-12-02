@@ -299,6 +299,13 @@ const ROUTES: readonly MatrixRoute[] = [
     path: () => `${M}/ai-rollouts`,
     cells: reviewerCells([200, undefined]),
   },
+  // FIX-DIAG-012: the monthly AI cost read, under the same key as the rollout reads
+  {
+    operationId: 'getAiCost',
+    method: 'GET',
+    path: () => `${M}/ai-cost`,
+    cells: reviewerCells([200, undefined]),
+  },
   {
     operationId: 'proposeAiRollout',
     method: 'POST',
@@ -431,7 +438,7 @@ describe('FIX-DIAG-005: the Diagnosis authorization matrix on the real Authorize
       .map((route) => route.operationId)
       .sort();
     expect(ROUTES.map((r) => r.operationId).sort()).toEqual(running);
-    expect(running).toHaveLength(30);
+    expect(running).toHaveLength(31);
     // every cell is defined for every actor
     for (const route of ROUTES)
       expect(Object.keys(route.cells).sort()).toEqual([...ACTOR_KINDS].sort());

@@ -660,6 +660,14 @@ describe('the real retention registry (FD-14 statement 8)', () => {
         'diagnosis.ai_rollouts',
         'INTERNAL',
       ],
+      // FIX-DIAG-012 D-7: the AI provider cost record, deferred (G-DIAG-RET-1)
+      [
+        'diagnosis-ai-provider-call',
+        'deferred',
+        '@fixora/domain-diagnosis-ai',
+        'diagnosis.ai_provider_calls',
+        'INTERNAL',
+      ],
       // FIX-ECO-001 D-17: every ecosystem table, deferred (OD-W10-07; the key class until FIX-ECO-002)
       [
         'ecosystem-partner',
@@ -1380,6 +1388,8 @@ describe('the real retention registry (FD-14 statement 8)', () => {
       ['identity-role-change-request', expect.stringContaining('G-ID-RET-1')],
       // FIX-DIAG-011: the AI rollout record waits for the Diagnosis & AI pass
       ['diagnosis-ai-rollout', expect.stringContaining('G-DIAG-RET-1')],
+      // FIX-DIAG-012: the AI provider cost record waits for the same pass
+      ['diagnosis-ai-provider-call', expect.stringContaining('G-DIAG-RET-1')],
       // FIX-ECO-001 D-17: every ecosystem record waits for OD-W10-07 (the key is active since FIX-ECO-002)
       ...[
         'ecosystem-partner',
@@ -1517,7 +1527,8 @@ describe('the real retention registry (FD-14 statement 8)', () => {
                               ? /OD-W7-14[\s\S]*never purged automatically/
                               : entry.id === 'identity-role-change-request'
                                 ? /G-ID-RET-1[\s\S]*never purged automatically/
-                                : entry.id === 'diagnosis-ai-rollout'
+                                : entry.id === 'diagnosis-ai-rollout' ||
+                                    entry.id === 'diagnosis-ai-provider-call'
                                   ? /G-DIAG-RET-1[\s\S]*never purged automatically/
                                   : entry.id === 'risk-incident'
                                     ? /OD-RISK-007-01[\s\S]*never purged automatically/

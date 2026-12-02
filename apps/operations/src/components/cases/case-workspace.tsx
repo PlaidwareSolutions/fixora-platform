@@ -91,6 +91,18 @@ export function CaseDetails({
                 </Link>
               </>
             ) : null}
+            {c.subject_type === 'COMPLAINT' ? (
+              // FIX-OPSW-009 Part 2 D-18: a route, no call; the complaint page checks its own key
+              <>
+                {' '}
+                <Link
+                  href={`/ops/complaints/${encodeURIComponent(c.subject_id)}`}
+                  data-testid="complaint-link"
+                >
+                  Open the complaint workbench
+                </Link>
+              </>
+            ) : null}
           </dd>
           <dt>Held by</dt>
           <dd data-testid="case-assignee">

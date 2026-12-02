@@ -9,6 +9,11 @@ import {
   CLAIM_OPEN_PERMISSION,
   CLAIM_PROGRESS_PERMISSION,
   CLAIM_READ_PERMISSION,
+  COMPLAINT_ADVANCE_PERMISSION,
+  COMPLAINT_OPEN_PERMISSION,
+  COMPLAINT_READ_PERMISSION,
+  INCIDENT_OPEN_PERMISSION,
+  INCIDENT_READ_PERMISSION,
   CREDENTIAL_REVIEW_PERMISSION,
   DIAGNOSIS_REVIEW_PERMISSION,
   DISPATCH_EXCEPTION_PERMISSION,
@@ -596,5 +601,57 @@ describe('the claim screens: the permissions and the operations (FIX-OPSW-009 D-
     const at = contract.indexOf(`    ${method}:\n      operationId: ${operation}\n`);
     expect(at).toBeGreaterThan(-1);
     expect(/risk\.claim\.[a-z]+/.exec(contract.slice(at, at + 2500))?.[0]).toBe(key);
+  });
+});
+
+describe('the complaint and incident screens: the permissions and the operations (FIX-OPSW-009 Part 2 D-13)', () => {
+  const KEYS = [
+    COMPLAINT_READ_PERMISSION,
+    COMPLAINT_OPEN_PERMISSION,
+    COMPLAINT_ADVANCE_PERMISSION,
+    INCIDENT_READ_PERMISSION,
+    INCIDENT_OPEN_PERMISSION,
+  ];
+
+  it.each(KEYS)(
+    '%s is declared once with no resource type, granted to platform_admin only, and in no household role cell',
+    (key) => {
+      const permission = `'${key}'`;
+      const declared = statements(allSql, 'identity.permissions').filter((s) =>
+        s.includes(permission),
+      );
+      expect(declared).toHaveLength(1);
+      expect(declared[0]).toContain(`(${permission}, NULL, false)`);
+      const roles = [
+        ...new Set(
+          statements(allSql, 'identity.role_permissions')
+            .filter((s) => s.includes(permission))
+            .flatMap((s) => rolesOf(s)),
+        ),
+      ];
+      expect(roles).toEqual(['platform_admin']);
+      for (const cell of statements(allSql, 'identity.household_role_permissions')) {
+        expect(cell).not.toContain(permission);
+      }
+    },
+  );
+
+  it.each([
+    ['listComplaints', 'get', COMPLAINT_READ_PERMISSION],
+    ['getComplaint', 'get', COMPLAINT_READ_PERMISSION],
+    ['openComplaint', 'post', COMPLAINT_OPEN_PERMISSION],
+    ['triageComplaint', 'post', COMPLAINT_ADVANCE_PERMISSION],
+    ['startComplaintInvestigation', 'post', COMPLAINT_ADVANCE_PERMISSION],
+    ['proposeComplaintResolution', 'post', COMPLAINT_ADVANCE_PERMISSION],
+    ['resolveComplaint', 'post', COMPLAINT_ADVANCE_PERMISSION],
+    ['closeComplaint', 'post', COMPLAINT_ADVANCE_PERMISSION],
+    ['listIncidents', 'get', INCIDENT_READ_PERMISSION],
+    ['getIncident', 'get', INCIDENT_READ_PERMISSION],
+    ['openIncident', 'post', INCIDENT_OPEN_PERMISSION],
+  ] as const)('%s is a %s of the contract that states %s', (operation, method, key) => {
+    const contract = readFileSync(join(ROOT, 'contracts', 'api', 'openapi.yaml'), 'utf8');
+    const at = contract.indexOf(`    ${method}:\n      operationId: ${operation}\n`);
+    expect(at).toBeGreaterThan(-1);
+    expect(/risk\.(complaint|incident)\.[a-z]+/.exec(contract.slice(at, at + 2500))?.[0]).toBe(key);
   });
 });

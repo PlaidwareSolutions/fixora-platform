@@ -18,7 +18,9 @@ and workbench (`/ops/credentials`, `/ops/credentials/{technicianId}`). Record:
 **FIX-OPSW-006** Part 1 adds the dispatch exception list and workbench (`/ops/dispatch`,
 `/ops/dispatch/{requestId}`). Record: `docs/implementation/FIX-OPSW-006-plan.md`.
 **FIX-OPSW-009** Part 1 adds the claims list and the claim workbench (`/ops/claims`,
-`/ops/claims/{claimId}`). Record: `docs/implementation/FIX-OPSW-009-plan.md`.
+`/ops/claims/{claimId}`); Part 2 the complaints and incidents of a work order and their screens
+(`/ops/complaints`, `/ops/complaints/{complaintId}`, `/ops/incidents`, `/ops/incidents/{incidentId}`).
+Record: `docs/implementation/FIX-OPSW-009-plan.md`.
 
 > **Rule R-1: this application must not go live and no staff member may use real data in it until
 > FIX-SEC-005 is complete (it took over FIX-SEC-004 Part 4, W8-C3), the live proof (AC-14) is recorded
@@ -225,6 +227,25 @@ connected. The API mounts the two streams only where its three `API_SSE_*` value
 them this application's server answers "no stream" and the screens work by Refresh as before. No
 value is set by this application. Notices do not cross API processes yet: a case the worker opens is
 seen at the next `sync`, Refresh, focus or reconnection (G-OPSW-014-1).
+
+## The complaints and incidents (FIX-OPSW-009 Part 2)
+
+Trust & Risk lists complaints and incidents by work order only, so `/ops/complaints` and
+`/ops/incidents` read nothing until a work order identifier is typed (`listComplaints`, `listIncidents`:
+at most 50, newest first; the screen says when more exist; G-OPSW-009-3). Each page also opens a new
+record on a work order: a complaint with what it is about (the job, the technician or the contractor)
+and a typed category code; an incident with a typed reason code and when it occurred (the browser's
+time zone, sent as an instant with an offset). No text and no party is taken, and no list of codes is
+read or shown: until the owner approves the category and reason lists the server refuses every open and
+the refusal is shown (G-OPSW-009-4). `/ops/complaints/{complaintId}` offers the one step the state
+allows (`complaintOffer` in `src/lib/complaints/offer.ts`, held by `offer.test.ts` to the domain's
+machine: triage, investigate, propose a resolution, resolve, close), to a holder of
+`risk.complaint.advance`; a step carries no content and each statement says nothing follows from it
+(OD-W6-15 placeholder). `/ops/incidents/{incidentId}` shows the record; an incident has no step. Eleven
+Trust & Risk operations are called, only from `src/lib/complaints/complaint-api.ts` and
+`src/lib/incidents/incident-api.ts`, with the claim screens' mechanics and refusal texts. The pages
+mount on `risk.complaint.read` and `risk.incident.read`; the case workspace links a `COMPLAINT` case to
+its workbench. Rule R-1 applies: on stubs only.
 
 ## Configuration
 

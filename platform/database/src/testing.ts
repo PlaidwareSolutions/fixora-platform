@@ -70,6 +70,7 @@ export const BUNDLED_MIGRATION_TABLES: readonly string[] = Object.freeze([
   'commerce.work_order_service_facts',
   'diagnosis.ai_analyses',
   'diagnosis.ai_hypotheses',
+  'diagnosis.ai_provider_calls',
   'diagnosis.ai_rollouts',
   'diagnosis.case_openings',
   'diagnosis.case_operations',
